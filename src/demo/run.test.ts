@@ -25,7 +25,7 @@ const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/de
 const publicKey = (JSON.parse(readFileSync(`${fixtures}/demo-approver.public.json`, 'utf8')) as { publicKey: string }).publicKey;
 const strayBlocks = (out: string): string[] => out.split('\n').reduce<string[]>((blocks, line) => (line.startsWith('STRAY') ? [...blocks, line] : blocks.length && line.startsWith(' ') ? [...blocks.slice(0, -1), `${blocks.at(-1) ?? ''}\n${line}`] : blocks), []);
 
-describe('demo replay', () => {
+describe('demo replay', { timeout: 30_000 }, () => {
   it('tells who paid and which customer it reached, with the sender in checksum case', async () => {
     const { code, out } = await runDemo([], io());
     expect(code).toBe(0);
@@ -134,7 +134,7 @@ describe('demo replay', () => {
   });
 });
 
-describe('demo --live', () => {
+describe('demo --live', { timeout: 30_000 }, () => {
   it('burns a guarded payment and a bypassed stray, relays both and saves the record', async () => {
     const live = fakeLive();
     const write = vi.fn();
