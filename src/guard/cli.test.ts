@@ -1,8 +1,8 @@
 import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { FORWARDERS } from './check.js';
-import { runGuard } from './cli.js';
-import { buildCustomerHook, buildHookData } from './hook.js';
+import { FORWARDERS } from './check.ts';
+import { runGuard } from './cli.ts';
+import { buildCustomerHook, buildHookData } from './hook.ts';
 
 const hex = (b: Uint8Array) => '0x' + Buffer.from(b).toString('hex');
 const fwd = hex(StrKey.decodeContract(FORWARDERS.testnet));
@@ -25,7 +25,7 @@ describe('guard CLI', () => {
   it('prints ok and exits 0', () => {
     const r = run(['check', 'p.json'], plan());
     expect(r.code).toBe(0);
-    expect(r.out).toContain('ok');
+    expect(r.out).toContain('Ok');
   });
 
   it('prints refusals in words and exits 1', () => {

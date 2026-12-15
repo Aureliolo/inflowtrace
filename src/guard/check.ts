@@ -1,5 +1,5 @@
-import { StrKey } from '@stellar/stellar-sdk';
-import { parseCustomerHook, parseHookData } from './hook.js';
+import { StrKey } from '@stellar/stellar-sdk/base';
+import { parseCustomerHook, parseHookData } from './hook.ts';
 
 export type Network = 'testnet' | 'mainnet';
 

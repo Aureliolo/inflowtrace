@@ -1,4 +1,4 @@
-import { StrKey } from '@stellar/stellar-sdk';
+import { StrKey } from '@stellar/stellar-sdk/base';
 import { getAddress, isAddress } from 'viem';
 import type { SourceChain } from './types.ts';
 
