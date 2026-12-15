@@ -112,16 +112,16 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const second = (await runDemo([], io())).out;
     expect(first).toContain(publicKey);
     expect(second).toBe(first);
-    expect(first.match(/signature valid/g)).toHaveLength(strayBlocks(first).length);
-    expect(first).not.toContain('signature INVALID');
+    expect(first.match(/Signature valid\./g)).toHaveLength(strayBlocks(first).length);
+    expect(first).not.toContain('Signature INVALID');
   });
 
   it('marks a decision INVALID when it was signed by a key other than the committed one', () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
     const story = tell({ deposits, records: [], ...customers, signer: Keypair.random(), approver: publicKey, now: new Date('2026-12-15T12:00:00Z') });
-    expect(story).toContain('signature INVALID');
-    expect(story).not.toContain('signature valid');
+    expect(story).toContain('Signature INVALID');
+    expect(story).not.toContain('Signature valid');
   });
 
   it('exits 2 on an unknown flag', async () => {
