@@ -65,10 +65,11 @@ const COMMANDS: Record<string, Command> = {
   },
   recover: {
     summary: 'Explain deposits that cannot be attributed, with ranked likely owners.',
-    options: ['<deposits.json>  The deposits to classify.', '<customers.json> The treasury and the customers, with integers as strings.'],
+    options: ['<deposits.json>  The deposits to classify.', '<customers.json> The treasury and the customers, with integers as strings.', '--html <out.html>  Write a self-contained review page instead of text.'],
     needsLive: false,
     usage: async () => (await import('./recovery/cli.ts')).RECOVER_USAGE,
-    run: async (args, io) => (await import('./recovery/cli.ts')).runRecover(args, io.read),
+    run: async (args, io) =>
+      args.includes('--html') ? (await import('./recovery/html.ts')).runRecoverHtml(args, io.read, io.write) : (await import('./recovery/cli.ts')).runRecover(args, io.read),
   },
   w: {
     summary: 'Print the deposit address (W address) of a customer on the treasury.',
@@ -96,7 +97,7 @@ const COMMANDS: Record<string, Command> = {
   },
   demo: {
     summary: 'Replay the recorded testnet run from fixtures, with no keys.',
-    options: ['--live            Burn on Ethereum Sepolia for real. Needs keys and about 15 minutes.', '--record <file>  Save the live arrivals to a file.'],
+    options: ['--live            Burn on Ethereum Sepolia for real. Needs keys and about 15 minutes.', '--record <file>  Save the live arrivals to a file.', '--html <out.html>  Also write the stray review page.'],
     needsLive: true,
     usage: async () => (await import('./demo/run.ts')).DEMO_USAGE,
     run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo') }),
