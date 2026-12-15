@@ -134,7 +134,7 @@ describe('stray review page', () => {
   it('shows an INVALID signature in the bad span', () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
-    const items = deskItems({ deposits, records: [], ...customers, signer: Keypair.random(), approver: Keypair.random().publicKey(), now: new Date('2026-12-15T12:00:00Z') });
+    const items = deskItems({ deposits, records: [], ...customers, signer: Keypair.random(), approvers: [{ name: 'Other', publicKey: Keypair.random().publicKey() }], now: new Date('2026-12-15T12:00:00Z') });
     const page = renderPage(items, customers.treasury, [], 'none');
     expect(page).toContain('<span class="bad">Signature INVALID.</span>');
     expect(page).not.toContain('Signature valid.');
