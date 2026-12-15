@@ -62,7 +62,7 @@ describe('stray review page', () => {
     expect(card).toContain('class="card review"');
     expect(card).toContain('Needs review');
     expect(card).toContain('Alice Ltd (id 258), score 50');
-    expect(card).toContain('not signed, no approver key');
+    expect(card).toContain('Not signed, no approver key.');
   });
 
   it('marks a held card and never credits it', () => {
@@ -83,7 +83,7 @@ describe('stray review page', () => {
     const handWritten = cards(page).filter((c) => c.includes('Hand-written deposit'));
     expect(handWritten).toHaveLength(5);
     for (const c of handWritten) expect(c).not.toContain('href=');
-    expect(page).not.toContain('signature INVALID');
+    expect(page).not.toContain('Signature INVALID');
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
   });
 

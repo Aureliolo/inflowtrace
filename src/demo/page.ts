@@ -61,7 +61,7 @@ function stray(item: DeskItem & { status: 'stray' }, treasury: Treasury, noRecor
   const owners = item.candidates.length
     ? `<ol>${item.candidates.map((c) => `<li>${escapeHtml(c.label)} (id ${String(c.customerId)}), score ${String(c.score)}: ${escapeHtml(c.evidence.join(' '))}</li>`).join('')}</ol>`
     : '<p>No likely owner.</p>';
-  const signature = item.signature === 'valid' ? 'signature valid' : item.signature === 'INVALID' ? '<span class="bad">signature INVALID</span>' : 'not signed, no approver key';
+  const signature = item.signature === 'valid' ? 'Signature valid.' : item.signature === 'INVALID' ? '<span class="bad">Signature INVALID.</span>' : 'Not signed, no approver key.';
   return `<article class="card ${mark}">
 <h3>${escapeHtml(formatAmount(d.amount))} ${treasury.assets.includes(d.asset) ? 'USDC' : escapeHtml(d.asset)}${tag}</h3>
 <p>From ${escapeHtml(item.sender)}</p>
@@ -69,7 +69,7 @@ ${memo(item)}${links(item, noRecord)}
 <p><b>${escapeHtml(e.reason)}</b>: ${escapeHtml(e.explanation)}</p>
 <p>Likely owners</p>
 ${owners}
-<p class="decision">Decision: ${escapeHtml(item.verdict)}. ${signature}.</p>
+<p class="decision">Decision: ${escapeHtml(item.verdict)}. ${signature}</p>
 </article>`;
 }
 
