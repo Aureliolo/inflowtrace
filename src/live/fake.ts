@@ -1,0 +1,41 @@
+import { readFileSync } from 'node:fs';
+import { xdr } from '@stellar/stellar-sdk';
+import { vi } from 'vitest';
+import type { Deployments } from '../deploy/record.ts';
+import type { Live } from './live.ts';
+
+const fixture = JSON.parse(readFileSync(new URL('../../test/fixtures/arrival-tx.json', import.meta.url), 'utf8')) as {
+  hash: string;
+  contractEventsXdr: string[][];
+};
+
+const RECEIVER = 'CC2C5QDACCF6QQE5NFFUHTPU4HSG4ELXEAXKQXHILY55BIPJ5OPCTDVW';
+const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
+export const ARRIVAL_HASH = fixture.hash;
+export const ARRIVAL_EVENTS = fixture.contractEventsXdr.flat();
+
+const contract = (id: string) => ({ id, wasmHash: 'aa', uploadTx: 'bb', deployTx: 'cc' });
+export const DEPLOYMENTS: Deployments = {
+  network: 'testnet',
+  deployedAt: '2026-12-15T00:00:00.000Z',
+  deployer: 'GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY',
+  usdc: 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA',
+  transmitter: 'CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY',
+  treasury: contract(TREASURY),
+  receiver: contract(RECEIVER),
+};
+
+/** A Live whose burns, attestations and receive calls all succeed with the recorded spike arrival. */
+export function fakeLive(overrides: Partial<Live> = {}): Live {
+  let burns = 0;
+  return {
+    deployments: () => DEPLOYMENTS,
+    sender: () => '0x9ef2513068b57e791e193d9bb176216ca7182fc6',
+    sendBurn: vi.fn(() => Promise.resolve(`0x${String((burns += 1)).repeat(64)}` as const)),
+    attest: vi.fn(() => Promise.resolve({ message: '0x0102', attestation: '0x03' })),
+    receiveClient: () => ({
+      receive: vi.fn(() => Promise.resolve({ hash: ARRIVAL_HASH, events: ARRIVAL_EVENTS.map((e) => xdr.ContractEvent.fromXdr(e, 'base64')) })),
+    }),
+    ...overrides,
+  };
+}

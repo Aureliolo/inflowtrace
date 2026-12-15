@@ -1,6 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk';
 import { bytesToHex, parseUnits, type Hex } from 'viem';
-import { checkBurn, type BurnPlan, type CheckResult, type Route } from '../guard/check.ts';
+import { checkBurn, type CheckResult } from '../guard/check.ts';
 import { buildCustomerHook } from '../guard/hook.ts';
 import { CHAINS, STELLAR_DOMAIN, USDC_DECIMALS, type ChainName } from './chains.ts';
 
@@ -32,12 +32,12 @@ export type BurnPlanResult = { ok: true; call: BurnCall } | { ok: false; result:
 // 2000 is the finalized threshold, so the mint takes the standard path.
 const FINALIZED = 2000;
 
-export function planBurn(request: BurnRequest, check: (plan: BurnPlan, route: Route) => CheckResult = checkBurn): BurnPlanResult {
+export function planBurn(request: BurnRequest): BurnPlanResult {
   const chain = CHAINS[request.chain];
   const receiverBytes = StrKey.decodeContract(request.receiver);
   const receiver = bytesToHex(receiverBytes);
   const hookData = buildCustomerHook(request.customerId);
-  const result = check({
+  const result = checkBurn({
     sourceDomain: chain.domain,
     destinationDomain: STELLAR_DOMAIN,
     mintRecipient: receiverBytes,

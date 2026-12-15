@@ -8,7 +8,7 @@ const KEY = '0x0123456789012345678901234567890123456789012345678901234567890123'
 const HASH = `0x${'ab'.repeat(32)}` as const;
 const RECEIVER = 'CC2C5QDACCF6QQE5NFFUHTPU4HSG4ELXEAXKQXHILY55BIPJ5OPCTDVW';
 const call = (() => {
-  const plan = planBurn({ chain: 'ethereum-sepolia', amount: '1', receiver: RECEIVER, customerId: 1n }, () => ({ ok: true, refusals: [], warnings: [] }));
+  const plan = planBurn({ chain: 'ethereum-sepolia', amount: '1', receiver: RECEIVER, customerId: 1n });
   if (!plan.ok) throw new Error('plan refused');
   return plan.call;
 })();
@@ -20,7 +20,9 @@ const messenger = parseAbi([
   'function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)',
 ]);
 
-function fakeChain(allowance: bigint, chainId = '0xaa36a7') {
+/** After the approval is sent, the allowance reads as zero for staleReads more reads, then covers the burn. */
+function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, status = '0x1') {
+  let stale = staleReads;
   const methods: string[] = [];
   const sent: Hex[] = [];
   const calls: Hex[] = [];
@@ -33,7 +35,9 @@ function fakeChain(allowance: bigint, chainId = '0xaa36a7') {
         case 'eth_call': {
           const data = (p[0] as { data: Hex }).data;
           calls.push(data);
-          return Promise.resolve(data.startsWith('0xdd62ed3e') ? toHex(allowance, { size: 32 }) : '0x');
+          if (!data.startsWith('0xdd62ed3e')) return Promise.resolve('0x');
+          const approved = sent.length > 0 && stale-- <= 0;
+          return Promise.resolve(toHex(approved ? call.amount : allowance, { size: 32 }));
         }
         case 'eth_getTransactionCount': return Promise.resolve('0x0');
         case 'eth_estimateGas': return Promise.resolve('0x30d40');
@@ -41,7 +45,7 @@ function fakeChain(allowance: bigint, chainId = '0xaa36a7') {
         case 'eth_gasPrice': return Promise.resolve('0x3b9aca00');
         case 'eth_getBlockByNumber': return Promise.resolve({ number: '0x1', baseFeePerGas: '0x3b9aca00', timestamp: '0x1', transactions: [] });
         case 'eth_sendRawTransaction': sent.push(p[0] as Hex); return Promise.resolve(HASH);
-        case 'eth_getTransactionReceipt': return Promise.resolve({ transactionHash: HASH, status: '0x1', blockNumber: '0x1', blockHash: HASH, transactionIndex: '0x0', from: '0x0', to: '0x0', cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x0', type: '0x2', contractAddress: null });
+        case 'eth_getTransactionReceipt': return Promise.resolve({ transactionHash: HASH, status, blockNumber: '0x1', blockHash: HASH, transactionIndex: '0x0', from: '0x0', to: '0x0', cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x0', type: '0x2', contractAddress: null });
         default: return Promise.reject(new Error(`unexpected ${method}`));
       }
     },
@@ -57,8 +61,21 @@ describe('sendBurn', () => {
     expect(decodeFunctionData({ abi: erc20, data: chain.calls[0] ?? '0x' }).functionName).toBe('allowance');
   });
 
+  it('waits until the RPC shows the new allowance before simulating the burn', async () => {
+    const chain = fakeChain(0n, '0xaa36a7', 3);
+    await sendBurn(call, { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport, pollMs: 0 });
+    expect(chain.calls.filter((data) => data.startsWith('0xdd62ed3e'))).toHaveLength(5);
+    expect(chain.methods.filter((m) => m === 'eth_sendRawTransaction')).toHaveLength(2);
+  });
+
+  it('gives up when the allowance never shows', async () => {
+    const chain = fakeChain(0n, '0xaa36a7', Infinity);
+    await expect(sendBurn(call, { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport, pollMs: 0 })).rejects.toThrow(/no allowance/);
+    expect(chain.sent).toHaveLength(1);
+  });
+
   it.each([['ethereum-sepolia', '0xaa36a7'], ['base-sepolia', '0x14a34']] as const)('sends exactly the planned approve and burn on %s', async (name, chainId) => {
-    const planned = planBurn({ chain: name, amount: '1', receiver: RECEIVER, customerId: 1n, maxFee: 5n }, () => ({ ok: true, refusals: [], warnings: [] }));
+    const planned = planBurn({ chain: name, amount: '1', receiver: RECEIVER, customerId: 1n, maxFee: 5n });
     if (!planned.ok) throw new Error('plan refused');
     const burn = planned.call;
     const chain = fakeChain(0n, chainId);
@@ -88,5 +105,10 @@ describe('sendBurn', () => {
     await expect(attempt).rejects.toThrow(/EVM_PRIVATE_KEY/);
     await attempt.catch((e: unknown) => { expect(String(e)).not.toContain('not-a-key'); });
     expect(chain.methods).toEqual([]);
+  });
+
+  it('fails when the burn is mined but reverts', async () => {
+    const chain = fakeChain(call.amount, '0xaa36a7', 0, '0x0');
+    await expect(sendBurn(call, { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport })).rejects.toThrow('reverted');
   });
 });
