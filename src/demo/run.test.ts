@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ARRIVAL_EVENTS, fakeLive } from '../live/fake.ts';
 import { Keypair, StrKey, encodeMuxedContractAddress } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
+import { parseApprovers } from '../recovery/approve.ts';
 import { depositOf, parseArrivals, tell } from './demo.ts';
 import { runDemo, type DemoIo } from './run.ts';
 
@@ -15,6 +16,7 @@ function io(overrides: Partial<DemoIo> = {}): DemoIo {
     write: vi.fn(),
     live: () => fakeLive(),
     fixtures,
+    approvers,
     now: () => new Date('2026-12-15T12:00:00Z'),
     say: vi.fn(),
     ...overrides,
@@ -22,7 +24,9 @@ function io(overrides: Partial<DemoIo> = {}): DemoIo {
 }
 
 const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/deployments.json', import.meta.url)), 'utf8')) as { treasury: { id: string } };
-const publicKey = (JSON.parse(readFileSync(`${fixtures}/demo-approver.public.json`, 'utf8')) as { publicKey: string }).publicKey;
+const approvers = fileURLToPath(new URL('../../docs/approvers.json', import.meta.url));
+const list = parseApprovers(readFileSync(approvers, 'utf8'));
+const publicKey = list[0]?.publicKey ?? '';
 const strayBlocks = (out: string): string[] => out.split('\n').reduce<string[]>((blocks, line) => (line.startsWith('STRAY') ? [...blocks, line] : blocks.length && line.startsWith(' ') ? [...blocks.slice(0, -1), `${blocks.at(-1) ?? ''}\n${line}`] : blocks), []);
 
 describe('demo replay', { timeout: 30_000 }, () => {
@@ -65,16 +69,15 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('labels every deposit without a chain record as hand-written', async () => {
     const { out } = await runDemo([], io());
     const strays = strayBlocks(out);
-    const handWritten = strays.filter((b) => b.startsWith('STRAY (hand-written)'));
+    const handWritten = strays.filter((b) => b.includes('Hand-written deposit, no chain record.'));
     expect(handWritten).toHaveLength(5);
-    for (const b of handWritten) expect(b).toContain('hand-written, no chain record');
-    expect(strays.filter((b) => !b.startsWith('STRAY (hand-written)'))).toHaveLength(1);
+    expect(strays).toHaveLength(6);
   });
 
   it('never credits a held-back amount and holds it', async () => {
     const { out } = await runDemo([], io());
     const dust = strayBlocks(out).find((b) => b.includes('AMOUNT_DUST')) ?? '';
-    expect(dust).toContain('Decision: hold, not credited.');
+    expect(dust).toContain('Suggested decision: hold, not credited.');
     expect(dust).not.toContain('credit customer');
   });
 
@@ -82,17 +85,17 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const { out } = await runDemo([], io());
     const ranked = strayBlocks(out).find((b) => b.includes('2. Dana BV (id 258), score 30')) ?? '';
     expect(ranked).toContain('1. Bob GmbH (id 7), score 50');
-    expect(ranked).toContain('Decision: needs review');
-    expect(strayBlocks(out).find((b) => b.includes('HOOK_RECIPIENT_INVALID'))).toContain('Decision: needs review');
+    expect(ranked).toContain('Suggested decision: needs review');
+    expect(strayBlocks(out).find((b) => b.includes('HOOK_RECIPIENT_INVALID'))).toContain('Suggested decision: needs review');
   });
 
   it('credits only when the top score clears the threshold and leads', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('1. Bob GmbH (id 7), score 65');
-    expect(out).toContain('Decision: credit customer 7 (Bob GmbH).');
-    expect(out).toContain('Decision: credit customer 43 (Alice Ltd).');
-    expect(out.match(/Decision: credit/g)).toHaveLength(2);
-    expect(out).toMatch(/Decision: refund to GDKUEB62DF\.\.\.UNUPKW on Stellar\./);
+    expect(out).toContain('Suggested decision: credit customer 7 (Bob GmbH).');
+    expect(out).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
+    expect(out.match(/Suggested decision: credit/g)).toHaveLength(2);
+    expect(out).toMatch(/Suggested decision: refund to GDKUEB62DF\.\.\.UNUPKW on Stellar\./);
   });
 
   it('states the score scale and threshold once, in words', async () => {
@@ -101,25 +104,28 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('at least 60 and leads the second by at least 20');
   });
 
-  it('says the decision is a signed record and that executing it is not built', async () => {
+  it('says the desk only suggests, and that executing a decision is not built', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('signed record for the finance team');
+    expect(out).toContain('The desk only suggests decisions.');
     expect(out).toContain('Executing the refund or credit is not built.');
+    expect(out).not.toMatch(/signed record|Signed by|Decision:/);
   });
 
-  it('signs with the committed demo approver, the same every run, and checks against its public key', async () => {
+  it('records one approval by the demo key, the same every run, checked against the approvers list', async () => {
     const first = (await runDemo([], io())).out;
     const second = (await runDemo([], io())).out;
     expect(first).toContain(publicKey);
     expect(second).toBe(first);
-    expect(first.match(/Signature valid\./g)).toHaveLength(strayBlocks(first).length);
+    expect(first.match(/Approved by Demo approver \(demo key, testnet only\) \(GBTBUHPSMZ\.\.\.GIVAH3\) at 2026-12-15T12:00:00.000Z\. Signature valid\./g)).toHaveLength(1);
+    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 1);
     expect(first).not.toContain('Signature INVALID');
   });
 
-  it('marks a decision INVALID when it was signed by a key other than the committed one', () => {
+  it('marks an approval INVALID when its key is not on the approvers list', () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
-    const story = tell({ deposits, records: [], ...customers, signer: Keypair.random(), approver: publicKey, now: new Date('2026-12-15T12:00:00Z') });
+    const story = tell({ deposits, records: [], ...customers, signer: Keypair.random(), approvers: list, now: new Date('2026-12-15T12:00:00Z') });
+    expect(story).toContain('Approved by unknown signer');
     expect(story).toContain('Signature INVALID');
     expect(story).not.toContain('Signature valid');
   });

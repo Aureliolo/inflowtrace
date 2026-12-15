@@ -1,11 +1,10 @@
-import { Keypair, xdr } from '@stellar/stellar-sdk';
+import { type Keypair, xdr } from '@stellar/stellar-sdk';
 import { CHAINS } from '../burn/chains.ts';
 import { displayAddress, isValidSender } from '../recovery/address.ts';
-import { decide, verify } from '../recovery/decide.ts';
+import { decide, verify, type Choice } from '../recovery/decide.ts';
 import { suggest } from '../recovery/policy.ts';
-import { analyse, candidateLine } from '../recovery/cli.ts';
+import { analyse, candidateLine } from '../recovery/analyse.ts';
 import { formatAmount } from '../recovery/format.ts';
-import type { Decision } from '../recovery/decide.ts';
 import type { Candidate } from '../recovery/rank.ts';
 import type { Customer, Deposit, Exception, Treasury } from '../recovery/types.ts';
 import { decodeArrival } from '../relayer/arrival.ts';
@@ -88,16 +87,22 @@ function chainLinks(arrival: RecordedArrival | undefined): ChainLink[] {
   ];
 }
 
+/** A person who may approve decisions, as listed in the approvers file. */
+export interface Approver {
+  readonly name: string;
+  readonly publicKey: string;
+}
+
 export interface StoryInput {
   deposits: readonly Deposit[];
   /** The recorded arrivals the deposits came from. A deposit with no record is hand-written. */
   records: readonly RecordedArrival[];
   customers: readonly Customer[];
   treasury: Treasury;
-  /** Without it the desk only suggests, and nothing is signed. */
+  /** With it, the first suggested credit is approved by this key. Without it nothing is approved. */
   signer?: Keypair;
-  /** The committed public key of the demo approver. Decisions are checked against it. */
-  approver?: string;
+  /** The committed list of keys whose approvals count. */
+  approvers?: readonly Approver[];
   now: Date;
 }
 
@@ -108,60 +113,82 @@ interface ItemBase {
   readonly links: readonly ChainLink[];
 }
 
+interface Approval {
+  readonly by: string;
+  readonly at: string;
+  readonly signature: 'valid' | 'INVALID';
+}
+
 export type DeskItem =
   | (ItemBase & { status: 'paid'; customerId: bigint; customer: string; via: string })
   | (ItemBase & {
       status: 'stray';
       exception: Exception;
       candidates: readonly Candidate[];
-      kind: Decision['kind'];
+      choice: Choice;
       verdict: string;
-      signature: 'valid' | 'INVALID' | 'unsigned';
+      approval: Approval | null;
     });
 
-/** Every deposit as the desk sees it: paid, or a stray with its reason, likely owners and decision. */
-export function deskItems({ deposits, records, customers, treasury, signer, approver, now }: StoryInput): DeskItem[] {
+/** Every deposit as the desk sees it: paid, or a stray with its reason, likely owners and suggested decision. */
+export function deskItems({ deposits, records, customers, treasury, signer, approvers = [], now }: StoryInput): DeskItem[] {
   const label = (id: bigint): string => customers.find((c) => c.id === id)?.label ?? 'unknown';
+  let approved = false;
   return analyse(deposits, customers, treasury).map((item): DeskItem => {
     const d = item.status === 'attributed' ? item.deposit : item.exception.deposit;
     const base = { deposit: d, sender: `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`, links: chainLinks(records.find((r) => r.receiveTx === d.txHash)) };
     if (item.status === 'attributed') return { ...base, status: 'paid', customerId: item.customerId, customer: label(item.customerId), via: item.via };
     const { exception: e, candidates } = item;
-    const choice = suggest(e, candidates);
-    const decision = signer && decide(e, choice, { customers, candidates, decidedBy: 'demo desk', decidedAt: now, signer });
-    const unrefundable = !decision && choice.kind === 'refund' && !isValidSender(d.sourceChain, d.sender);
-    const target = decision ?? (unrefundable ? { kind: 'review' as const, customerId: null, refundTo: null } : { kind: choice.kind, customerId: choice.kind === 'credit' ? choice.customerId : null, refundTo: choice.kind === 'refund' ? d.sender : null });
-    const verdicts = {
-      credit: `credit customer ${String(target.customerId)} (${label(target.customerId ?? 0n)})`,
-      refund: `refund to ${short(displayAddress(target.refundTo ?? ''))} on ${chainLabel(d.sourceChain)}`,
-      hold: 'hold, not credited',
-      review: 'needs review, nothing is credited yet',
-    };
-    const signature = decision && approver !== undefined ? (verify(decision, approver) ? 'valid' : 'INVALID') : 'unsigned';
-    return { ...base, status: 'stray', exception: e, candidates, kind: target.kind, verdict: verdicts[target.kind], signature };
+    const suggested = suggest(e, candidates);
+    const choice: Choice = suggested.kind === 'refund' && !isValidSender(d.sourceChain, d.sender) ? { kind: 'review' } : suggested;
+    const verdict =
+      choice.kind === 'credit'
+        ? `credit customer ${String(choice.customerId)} (${label(choice.customerId)})`
+        : choice.kind === 'refund'
+          ? `refund to ${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`
+          : choice.kind === 'hold'
+            ? 'hold, not credited'
+            : 'needs review, nothing is credited yet';
+    let approval: Approval | null = null;
+    if (signer && !approved && choice.kind === 'credit') {
+      approved = true;
+      const by = signer.publicKey();
+      const decision = decide(e, choice, { customers, candidates, decidedBy: by, decidedAt: now, signer });
+      const listed = approvers.find((a) => a.publicKey === by);
+      approval = { by: listed ? `${listed.name} (${short(by)})` : `unknown signer (${short(by)})`, at: decision.decidedAt, signature: listed && verify(decision, listed.publicKey) ? 'valid' : 'INVALID' };
+    }
+    return { ...base, status: 'stray', exception: e, candidates, choice, verdict, approval };
   });
 }
 
-const chainRecord = (links: readonly ChainLink[]): string[] =>
-  links.length ? links.map((l) => `  ${l.label}: ${l.hash} ${l.url}`) : ['  Chain record: hand-written, no chain record.'];
+export const HAND_WRITTEN = 'Hand-written deposit, no chain record.';
 
-/** Who paid, which customer it reached, and for each stray its reason, likely owners and signed decision. */
+const recordLines = (item: DeskItem, noRecord: string): string[] =>
+  item.links.length ? item.links.map((l) => `  ${l.label}: ${l.hash} ${l.url}`) : [`  ${noRecord} Hash ${item.deposit.txHash}`];
+
+/** The same lines for a stray in the demo and in recover. */
+export function strayLines(item: DeskItem & { status: 'stray' }, noRecord: string): string[] {
+  const d = item.deposit;
+  const { approval } = item;
+  return [
+    `STRAY ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
+    ...recordLines(item, noRecord),
+    `  Reason ${item.exception.reason}: ${item.exception.explanation}`,
+    ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
+    `  Suggested decision: ${item.verdict}.`,
+    approval ? `  Approved by ${approval.by} at ${approval.at}. Signature ${approval.signature}.` : '  Not approved yet.',
+  ];
+}
+
+/** Who paid, which customer it reached, and for each stray its reason, likely owners and suggested decision. */
 export function tell(input: StoryInput): string {
   const lines = deskItems(input).flatMap((item) => {
+    if (item.status === 'stray') return strayLines(item, HAND_WRITTEN);
     const d = item.deposit;
-    if (item.status === 'paid') {
-      return [
-        `PAID  ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
-        `  It reached ${item.customer} (customer ${String(item.customerId)}) at ${d.destination}, attributed by its ${item.via}.`,
-        ...chainRecord(item.links),
-      ];
-    }
     return [
-      `STRAY${item.links.length ? '' : ' (hand-written)'} ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
-      ...chainRecord(item.links),
-      `  Reason ${item.exception.reason}: ${item.exception.explanation}`,
-      ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
-      `  Decision: ${item.verdict}. Signed by the demo approver. Signature ${item.signature}.`,
+      `PAID  ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
+      `  It reached ${item.customer} (customer ${String(item.customerId)}) at ${d.destination}, attributed by its ${item.via}.`,
+      ...recordLines(item, HAND_WRITTEN),
     ];
   });
   return lines.join('\n');

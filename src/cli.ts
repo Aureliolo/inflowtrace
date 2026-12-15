@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { Live } from './live/live.ts';
@@ -25,7 +26,10 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
   const realLive = needsLive ? (await import('./live/live.ts')).realLive : undefined;
   return {
     read,
-    write: (path, text) => { writeFileSync(path, text); },
+    write: (path, text) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, text);
+    },
     env,
     exec: realExec,
     live: (deploymentsPath = root(DEPLOYMENTS)) => {
@@ -92,11 +96,17 @@ const COMMANDS: Record<string, Command> = {
   },
   recover: {
     summary: 'Explain deposits that cannot be attributed, with ranked likely owners.',
-    options: ['<deposits.json>  The deposits to classify.', '<customers.json> The treasury and the customers, with integers as strings.', '--html <out.html>  Write a self-contained review page instead of text.'],
+    options: ['<deposits.json>  The deposits to classify.', '<customers.json> The treasury and the customers, with integers as strings.', '--html <out.html>  Also write a self-contained review page.', '--decisions <out.json>  Also write the suggested decisions for approve to read.'],
     needsLive: false,
     usage: async () => (await import('./recovery/cli.ts')).RECOVER_USAGE,
-    run: async (args, io) =>
-      args.includes('--html') ? (await import('./recovery/html.ts')).runRecoverHtml(args, io.read, io.write) : (await import('./recovery/cli.ts')).runRecover(args, io.read),
+    run: async (args, io) => (await import('./recovery/cli.ts')).runRecover(args, io.read, io.write),
+  },
+  approve: {
+    summary: 'Sign a suggested decision as a named approver. Reads STELLAR_APPROVER_SECRET.',
+    options: ['<decisions.json>  The suggestions that recover --decisions wrote.', '--stray <hash>  The deposit to approve.', '--decision <choice>  credit:<id>, refund or hold. Defaults to the suggestion.', '--approvers <file>  The public keys that may approve. Defaults to docs/approvers.json.', '--out <file>  Where the approval record goes. Defaults to approvals.json.'],
+    needsLive: false,
+    usage: async () => (await import('./recovery/approve.ts')).APPROVE_USAGE,
+    run: async (args, io) => (await import('./recovery/approve.ts')).runApprove(args, { ...io, approvers: root('docs/approvers.json') }),
   },
   w: {
     summary: 'Print the deposit address (W address) of a customer on the treasury.',
@@ -133,7 +143,7 @@ const COMMANDS: Record<string, Command> = {
     options: ['--live            Burn on Ethereum Sepolia for real. Needs keys and about 15 minutes.', '--record <file>  Save the live arrivals to a file.', '--html <out.html>  Also write the stray review page.'],
     needsLive: true,
     usage: async () => (await import('./demo/run.ts')).DEMO_USAGE,
-    run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo') }),
+    run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), approvers: root('docs/approvers.json') }),
   },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',

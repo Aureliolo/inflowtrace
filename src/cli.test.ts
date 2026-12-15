@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { run, type Io } from './cli.ts';
@@ -29,7 +31,7 @@ describe('inflowtrace CLI', () => {
     const r = await run([flag], io());
     expect(r.code).toBe(0);
     const lines = r.out.split('\n').filter((line) => /^ {2}\w+ {2,}\S/.test(line));
-    expect(lines.map((line) => line.trim().split(' ')[0])).toEqual(['guard', 'recover', 'w', 'burn', 'relay', 'demo', 'deploy']);
+    expect(lines.map((line) => line.trim().split(' ')[0])).toEqual(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'demo', 'deploy']);
     expect(lines.every((line) => line.endsWith('.'))).toBe(true);
   });
 
@@ -55,7 +57,8 @@ describe('inflowtrace CLI', () => {
 
   it.each([
     ['guard', 'inflowtrace guard check <plan.json> [--json]', '--json'],
-    ['recover', 'inflowtrace recover <deposits.json> <customers.json>', '<deposits.json>'],
+    ['recover', 'inflowtrace recover <deposits.json> <customers.json> [--html <out.html>] [--decisions <out.json>]', '--decisions <out.json>'],
+    ['approve', 'inflowtrace approve <decisions.json> --stray <hash>', '--approvers <file>'],
     ['w', 'inflowtrace w <customerId>', '<customerId>'],
     ['burn', 'inflowtrace burn --chain <ethereum-sepolia|base-sepolia>', '--dry-run'],
     ['relay', 'inflowtrace relay --chain <ethereum-sepolia|base-sepolia> <burnTxHash>', '<burnTxHash>'],
@@ -76,6 +79,12 @@ describe('inflowtrace CLI', () => {
     expect((await run(['recover'], io())).code).toBe(2);
   });
 
+  it('says the customer id is missing when w gets none', async () => {
+    const r = await run(['w'], io({ read: () => JSON.stringify(DEPLOYMENTS) }));
+    expect(r.code).toBe(2);
+    expect(r.out).toContain('The customer id is missing.');
+  });
+
   it('routes w, burn and relay to the live commands', async () => {
     const noLive = io({ read: () => JSON.stringify(DEPLOYMENTS), live: () => { throw new Error('w needs no live access'); } });
     expect((await run(['w', '43'], noLive)).out).toMatch(/^W/);
@@ -88,6 +97,19 @@ describe('inflowtrace CLI', () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain('STRAY');
   });
+
+  it('creates the folder for demo --html when it does not exist', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'inflowtrace-'));
+    try {
+      const page = join(dir, 'new', 'folder', 'desk.html');
+      const r = await run(['demo', '--html', page]);
+      expect(r.code).toBe(0);
+      expect(r.out).toContain('STRAY');
+      expect(readFileSync(page, 'utf8')).toContain('Inflowtrace stray desk');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   it('deploys and writes the record to docs/deployments.json', async () => {
     const write = vi.fn();

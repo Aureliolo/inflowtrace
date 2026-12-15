@@ -3,17 +3,17 @@ import type { Customer, Deposit, Memo, SourceChain, Treasury } from './types.ts'
 
 type Fields = Record<string, unknown>;
 
-function fields(value: unknown, what: string): Fields {
+export function fields(value: unknown, what: string): Fields {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${what} must be an object.`);
   return value as Fields;
 }
 
-function list(value: unknown, what: string): unknown[] {
+export function list(value: unknown, what: string): unknown[] {
   if (!Array.isArray(value)) throw new Error(`${what} must be a list.`);
   return value as unknown[];
 }
 
-function text(value: unknown, what: string): string {
+export function text(value: unknown, what: string): string {
   if (typeof value !== 'string') throw new Error(`${what} must be a string.`);
   return value;
 }
@@ -21,7 +21,7 @@ function text(value: unknown, what: string): string {
 const U64_MAX = 2n ** 64n - 1n;
 
 /** Integers arrive as strings, since a JSON number above 2^53 silently rounds to another id. */
-function big(value: unknown, what: string): bigint {
+export function big(value: unknown, what: string): bigint {
   if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) throw new Error(`${what} must be an integer string.`);
   const n = BigInt(value);
   if (n > U64_MAX) throw new Error(`${what} does not fit in 64 bits.`);
@@ -33,7 +33,7 @@ function ledgerTime(value: unknown): number {
   return value;
 }
 
-function chain(value: unknown): SourceChain {
+export function chain(value: unknown): SourceChain {
   if (isSupportedChain(value)) return value;
   throw new Error('sourceChain must be "stellar" or a supported CCTP domain number.');
 }
