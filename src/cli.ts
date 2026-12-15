@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { usageError } from './live/args.ts';
 import type { Live } from './live/live.ts';
 import type { CliResult } from './result.ts';
 import { realExec, type Exec } from './stellar-cli.ts';
@@ -41,7 +42,9 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
 function takeDeployments(args: string[]): { path: string | undefined; rest: string[] } {
   const at = args.indexOf('--deployments');
   if (at < 0) return { path: undefined, rest: args };
-  return { path: args[at + 1], rest: [...args.slice(0, at), ...args.slice(at + 2)] };
+  const path = args[at + 1];
+  if (path === undefined || path.startsWith('--')) throw new Error('--deployments needs a file name.');
+  return { path, rest: [...args.slice(0, at), ...args.slice(at + 2)] };
 }
 
 function recordExists(io: Io, path: string): boolean {
@@ -114,8 +117,13 @@ const COMMANDS: Record<string, Command> = {
     needsLive: true,
     usage: async () => (await import('./live/commands.ts')).BURN_USAGE,
     run: async (args, io) => {
-      const { path, rest } = takeDeployments(args);
-      return (await import('./live/commands.ts')).runBurn(rest, io.live(path));
+      const { runBurn, BURN_USAGE } = await import('./live/commands.ts');
+      try {
+        const { path, rest } = takeDeployments(args);
+        return await runBurn(rest, io.live(path));
+      } catch (error) {
+        return usageError(error, BURN_USAGE);
+      }
     },
   },
   relay: {
@@ -124,8 +132,13 @@ const COMMANDS: Record<string, Command> = {
     needsLive: true,
     usage: async () => (await import('./live/commands.ts')).RELAY_USAGE,
     run: async (args, io) => {
-      const { path, rest } = takeDeployments(args);
-      return (await import('./live/commands.ts')).runRelay(rest, io.live(path));
+      const { runRelay, RELAY_USAGE } = await import('./live/commands.ts');
+      try {
+        const { path, rest } = takeDeployments(args);
+        return await runRelay(rest, io.live(path));
+      } catch (error) {
+        return usageError(error, RELAY_USAGE);
+      }
     },
   },
   demo: {

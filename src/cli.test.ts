@@ -136,6 +136,16 @@ describe('inflowtrace CLI', () => {
     expect(live.mock.calls).toEqual([['mine.json'], ['mine.json'], [undefined]]);
   });
 
+  it('rejects --deployments without a file, never reading a record', async () => {
+    const live = vi.fn(() => fakeLive());
+    const burn = ['burn', '--chain', 'base-sepolia', '--amount', '1', '--customer', '43', '--dry-run'];
+    for (const args of [[...burn, '--deployments'], ['--deployments', ...burn], [...burn, '--deployments', '--dry-run'], ['relay', '--chain', 'base-sepolia', '0xabc', '--deployments']]) {
+      const r = await run(args, io({ live }));
+      expect(r.code).toBe(2);
+    }
+    expect(live).not.toHaveBeenCalled();
+  });
+
   it('reports a failed deploy', async () => {
     const r = await run(['deploy'], io({ read: missing, exec: () => { throw new Error('no cli'); } }));
     expect(r).toEqual({ code: 1, out: 'Deploy failed: no cli' });
