@@ -42,6 +42,7 @@ export type RefusalCode =
   | 'DESTINATION_CALLER_NOT_FORWARDER'
   | 'MINT_RECIPIENT_NOT_RECEIVER'
   | 'DESTINATION_CALLER_NOT_RECEIVER'
+  | 'RECEIVER_IS_FORWARDER'
   | 'HOOK_NOT_CUSTOMER_ID'
   | 'W_TO_FORWARDER'
   | 'RECIPIENT_INVALID'
@@ -98,6 +99,13 @@ function receiverMismatch(field: string, value: Uint8Array, receiver: Uint8Array
 function checkReceiverRoute(plan: BurnPlan, receiver: string): Refusal[] {
   const bytes = StrKey.decodeContract(receiver);
   const refusals: Refusal[] = [];
+  if (Object.values(FORWARDERS).includes(receiver)) {
+    refusals.push({
+      code: 'RECEIVER_IS_FORWARDER',
+      message: 'The route receiver is Circle\'s CctpForwarder. It rejects an 8-byte hook, so the message could never be delivered and the funds would strand.',
+      fix: 'Set the route receiver to the Inflowtrace receiver contract, or use the forwarder route.',
+    });
+  }
   const fields = [
     ['mintRecipient', plan.mintRecipient, 'MINT_RECIPIENT_NOT_RECEIVER'],
     ['destinationCaller', plan.destinationCaller, 'DESTINATION_CALLER_NOT_RECEIVER'],

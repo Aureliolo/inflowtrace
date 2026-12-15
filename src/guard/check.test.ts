@@ -127,6 +127,14 @@ describe('checkBurn on the inflowtrace route', () => {
     expect(codes(goodOwn({ mintRecipient: forwarder('testnet') }), own)).toEqual(['MINT_RECIPIENT_NOT_RECEIVER']);
   });
 
+  it('refuses a route whose receiver is the Circle forwarder', () => {
+    for (const network of ['testnet', 'mainnet'] as const) {
+      const bytes = forwarder(network);
+      const plan = goodOwn({ mintRecipient: bytes, destinationCaller: bytes });
+      expect(codes(plan, { kind: 'inflowtrace', receiver: FORWARDERS[network] })).toEqual(['RECEIVER_IS_FORWARDER']);
+    }
+  });
+
   it('refuses DESTINATION_CALLER_NOT_RECEIVER', () => {
     expect(codes(goodOwn({ destinationCaller: forwarder('testnet') }), own)).toEqual(['DESTINATION_CALLER_NOT_RECEIVER']);
   });
