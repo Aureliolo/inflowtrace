@@ -3,7 +3,7 @@ resolver = "2"
 members = ["receiver"]
 
 [workspace.dependencies]
-soroban-sdk = "30.0.0"
+soroban-sdk = { version = "=30.0.0", features = ["hazmat-address"] }
 
 [profile.release]
 opt-level = "z"
