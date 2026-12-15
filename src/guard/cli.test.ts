@@ -41,7 +41,8 @@ describe('guard CLI', () => {
   });
 
   it('accepts issued customer ids as strings', () => {
-    expect(run(['guard', 'check', 'p.json'], plan({ issuedCustomerIds: ['1'] })).code).toBe(0);
+    const hookData = hex(buildHookData({ recipient: StrKey.encodeContract(new Uint8Array(32)), customerId: 1n }));
+    expect(run(['guard', 'check', 'p.json'], plan({ hookData, issuedCustomerIds: ['1'] })).code).toBe(0);
   });
 
   it('exits 2 on a bad file or bad usage', () => {

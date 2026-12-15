@@ -5,6 +5,9 @@ export type Network = 'testnet' | 'mainnet';
 
 const STELLAR_DOMAIN = 27;
 
+// Stellar USDC has 7 decimals, every other CCTP source domain has 6.
+const decimalsFor = (domain: number): number => (domain === STELLAR_DOMAIN ? 7 : 6);
+
 // Circle CctpForwarder contract ids.
 export const FORWARDERS: Record<Network, string> = {
   testnet: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
@@ -29,6 +32,9 @@ export interface BurnPlan {
 
 export type RefusalCode =
   | 'DESTINATION_NOT_STELLAR'
+  | 'SOURCE_DOMAIN_STELLAR'
+  | 'SOURCE_DECIMALS_MISMATCH'
+  | 'HOOK_RECIPIENT_IS_FORWARDER'
   | 'MINT_RECIPIENT_NOT_FORWARDER'
   | 'DESTINATION_CALLER_NOT_FORWARDER'
   | 'W_TO_FORWARDER'
@@ -85,11 +91,12 @@ function checkAmount(plan: BurnPlan): Refusal[] {
   if (/^0*$/.test((match[1] ?? '') + fraction)) {
     refusals.push({ code: 'AMOUNT_ZERO', message: 'The amount is zero.', fix: 'Burn an amount above zero.' });
   }
-  if (fraction.length > plan.sourceDecimals) {
+  const decimals = decimalsFor(plan.sourceDomain);
+  if (fraction.length > decimals) {
     refusals.push({
       code: 'AMOUNT_PRECISION',
-      message: `The amount has ${String(fraction.length)} decimal places but the source token allows ${String(plan.sourceDecimals)}.`,
-      fix: `Round the amount to ${String(plan.sourceDecimals)} decimal places.`,
+      message: `The amount has ${String(fraction.length)} decimal places but the source token allows ${String(decimals)}.`,
+      fix: `Round the amount to ${String(decimals)} decimal places.`,
     });
   }
   return refusals;
@@ -121,10 +128,17 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string } 
       fix: 'Check the address for typos and a correct checksum.',
     });
   }
-  if (customerId !== undefined && plan.issuedCustomerIds && !plan.issuedCustomerIds.includes(customerId)) {
+  if (recipient === FORWARDERS[plan.network]) {
+    refusals.push({
+      code: 'HOOK_RECIPIENT_IS_FORWARDER',
+      message: 'The hook recipient is the forwarder itself. The forwarder rejects it on every redeem and the funds would strand.',
+      fix: 'Set the hook recipient to the receiver contract or the destination account.',
+    });
+  }
+  if (plan.issuedCustomerIds && (customerId === undefined || !plan.issuedCustomerIds.includes(customerId))) {
     refusals.push({
       code: 'UNKNOWN_CUSTOMER_ID',
-      message: `Customer id ${String(customerId)} has not been issued.`,
+      message: customerId === undefined ? 'The hook carries no customer id.' : `Customer id ${String(customerId)} has not been issued.`,
       fix: 'Use an id from the issued list, or issue this one first.',
     });
   }
@@ -138,6 +152,20 @@ export function checkBurn(plan: BurnPlan): CheckResult {
       code: 'DESTINATION_NOT_STELLAR',
       message: `Destination domain ${String(plan.destinationDomain)} is not Stellar.`,
       fix: `Set the destination domain to ${String(STELLAR_DOMAIN)}.`,
+    });
+  }
+  if (plan.sourceDomain === STELLAR_DOMAIN) {
+    refusals.push({
+      code: 'SOURCE_DOMAIN_STELLAR',
+      message: 'The source domain is Stellar. A burn must come from another chain.',
+      fix: 'Burn on the source chain, not on Stellar.',
+    });
+  }
+  if (plan.sourceDecimals !== decimalsFor(plan.sourceDomain)) {
+    refusals.push({
+      code: 'SOURCE_DECIMALS_MISMATCH',
+      message: `sourceDecimals ${String(plan.sourceDecimals)} does not match source domain ${String(plan.sourceDomain)}.`,
+      fix: `Set sourceDecimals to ${String(decimalsFor(plan.sourceDomain))}.`,
     });
   }
   const fields = [
