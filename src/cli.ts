@@ -102,14 +102,14 @@ const COMMANDS: Record<string, Command> = {
   },
   recover: {
     summary: 'Explain deposits that cannot be attributed, with ranked likely owners.',
-    options: ['<deposits.json>  The deposits to classify.', '<customers.json> The treasury and the customers, with integers as strings.', '--html <out.html>  Also write a self-contained review page.', '--decisions <out.json>  Also write the suggested decisions for approve to read.'],
+    options: ['<deposits.json>  The deposits to classify.', '<customers.json> The treasury and the customers, with integers as strings.', '--html <out.html>  Also write a self-contained review page.', '--decisions <out.json>  Also write the suggested decisions for approve to read.', '--approvals <file>  The approval record that approve wrote. Each stray shows as approved, invalid or not approved yet. Needs --approvers.', '--approvers <file>  The public keys that may approve.', '--csv <file>  Also write the valid approvals as CSV. Needs --approvals.'],
     needsLive: false,
     usage: async () => (await import('./recovery/cli.ts')).RECOVER_USAGE,
     run: async (args, io) => (await import('./recovery/cli.ts')).runRecover(args, io.read, io.write),
   },
   approve: {
     summary: 'Sign a suggested decision as a named approver. Reads STELLAR_APPROVER_SECRET.',
-    options: ['<decisions.json>  The suggestions that recover --decisions wrote.', '--stray <hash>  The deposit to approve.', '--decision <choice>  credit:<id>, refund or hold. Defaults to the suggestion.', '--approvers <file>  The public keys that may approve. Required. The tool ships no default list.', '--out <file>  Where the approval record goes. Defaults to approvals.json.'],
+    options: ['<decisions.json>  The suggestions that recover --decisions wrote.', '--stray <hash>  The deposit to approve.', '--decision <choice>  credit:<id>, refund or hold. Defaults to the suggestion.', '--approvers <file>  The public keys that may approve. Required. The tool ships no default list.', '--out <file>  Where the approval record goes. Defaults to approvals.json.', '--replace  Add a new approval for a stray that already has one. The earlier record stays in the file.'],
     needsLive: false,
     usage: async () => (await import('./recovery/approve.ts')).APPROVE_USAGE,
     run: async (args, io) => (await import('./recovery/approve.ts')).runApprove(args, io),

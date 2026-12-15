@@ -2,41 +2,52 @@ import { parseArgs } from 'node:util';
 import { deskItems, strayLines } from '../demo/demo.ts';
 import { renderPage } from '../demo/page.ts';
 import type { CliResult } from '../result.ts';
-import { suggestionsJson } from './approve.ts';
+import { parseApprovals, parseApprovers, suggestionsJson } from './approve.ts';
+import { exportDecisions } from './export.ts';
 import { parseCustomers, parseDeposits } from './load.ts';
 
-export const RECOVER_USAGE = 'inflowtrace recover <deposits.json> <customers.json> [--html <out.html>] [--decisions <out.json>]';
+export const RECOVER_USAGE =
+  'inflowtrace recover <deposits.json> <customers.json> [--html <out.html>] [--decisions <out.json>] [--approvals <file> --approvers <file>] [--csv <out.csv>]';
 
-const NO_RECORD = 'No chain record in this run.';
 const INTRO = [
   'Each stray shows its reason, the likely owners and the decision the desk suggests.',
-  'These are suggestions. Nothing here is signed or approved until a named approver signs it with "inflowtrace approve".',
+  'These are suggestions until a named approver signs one with "inflowtrace approve". An approval counts only when its signature checks against the approvers list.',
 ];
 
-/** Prints each stray as the demo does. --html adds the review page, --decisions the file that approve reads. */
+/** Prints each stray as the demo does. --html adds the review page, --decisions the file that approve reads, --approvals the signed records, --csv the valid ones as a table. */
 export function runRecover(args: string[], read: (path: string) => string, write: (path: string, text: string) => void): CliResult {
   let parsed;
   try {
-    parsed = parseArgs({ args, allowPositionals: true, options: { html: { type: 'string' }, decisions: { type: 'string' } } });
+    parsed = parseArgs({ args, allowPositionals: true, options: { html: { type: 'string' }, decisions: { type: 'string' }, approvals: { type: 'string' }, approvers: { type: 'string' }, csv: { type: 'string' } } });
   } catch (error) {
     return { code: 2, out: `${error instanceof Error ? error.message : String(error)}\nUsage: ${RECOVER_USAGE}` };
   }
   const { values, positionals: [depositsPath, customersPath, ...extra] } = parsed;
   if (depositsPath === undefined || customersPath === undefined || extra.length) return { code: 2, out: `Usage: ${RECOVER_USAGE}` };
+  if ((values.approvals === undefined) !== (values.approvers === undefined) || (values.csv !== undefined && values.approvals === undefined)) {
+    return { code: 2, out: `--approvals and --approvers go together, and --csv needs them.\nUsage: ${RECOVER_USAGE}` };
+  }
   try {
     const { customers, treasury } = parseCustomers(read(customersPath));
-    const items = deskItems({ deposits: parseDeposits(read(depositsPath)), records: [], customers, treasury, now: new Date() });
+    const approvals = values.approvals === undefined ? [] : parseApprovals(read(values.approvals));
+    const approvers = values.approvers === undefined ? [] : parseApprovers(read(values.approvers));
+    const items = deskItems({ deposits: parseDeposits(read(depositsPath)), records: [], customers, treasury, approvals, approvers });
     const strays = items.flatMap((item) => (item.status === 'stray' ? [item] : []));
     const written: string[] = [];
     if (values.html !== undefined) {
-      write(values.html, renderPage(items, treasury, INTRO, NO_RECORD));
+      write(values.html, renderPage(items, treasury, INTRO));
       written.push(`Page written to ${values.html}`);
     }
     if (values.decisions !== undefined) {
       write(values.decisions, suggestionsJson(items, customers.map((c) => c.id)));
       written.push(`Suggestions written to ${values.decisions}. Approve one with: inflowtrace approve ${values.decisions} --stray <hash> --approvers docs/approvers.json`);
     }
-    const report = strays.length ? strays.flatMap((s) => strayLines(s, NO_RECORD)).join('\n') : 'No exceptions.';
+    if (values.csv !== undefined) {
+      const valid = strays.flatMap((s) => (s.approval?.signature === 'valid' ? [s.approval.decision] : []));
+      write(values.csv, exportDecisions(valid));
+      written.push(`${String(valid.length)} valid approvals written to ${values.csv}`);
+    }
+    const report = strays.length ? strays.flatMap(strayLines).join('\n') : 'No exceptions.';
     return { code: 0, out: [report, ...written].join('\n') + '\n' };
   } catch (error) {
     return { code: 2, out: `Cannot read the files: ${error instanceof Error ? error.message : String(error)}\n` };

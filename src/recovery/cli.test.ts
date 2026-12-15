@@ -17,12 +17,26 @@ describe('runRecover', () => {
     const { out, code } = recover([deposit()]);
     expect(code).toBe(0);
     expect(out).toContain('STRAY 0xCdCDCdCd...cDCDcD on Base Sepolia sent 100.0000000 USDC.');
-    expect(out).toContain('No chain record in this run. Hash tx1');
+    expect(out).toContain('Hand-written deposit, no chain record. Hash tx1');
     expect(out).toContain('Reason NO_MEMO: The deposit went to a shared account');
     expect(out).toContain('  No likely owner.');
     expect(out).toContain('Suggested decision: refund to 0xCdCDCdCd...cDCDcD on Base Sepolia.');
     expect(out).toContain('Not approved yet.');
-    expect(out).not.toMatch(/hand-written|Signature|Signed/i);
+    expect(out).not.toMatch(/Signature|Signed/i);
+  });
+  it('keeps the chain record a scan wrote, so the deposit shows its links and is never hand-written', () => {
+    const chain = { network: 'testnet', ledger: 77, eventId: '0000077-0000000001', cctp: { sourceDomain: 6, nonce: 'abc123', sender: evmSender } };
+    const { out } = recover([deposit({ txHash: 'tx5', chain } as never)]);
+    expect(out).toContain('Receive on Stellar: tx5 https://stellar.expert/explorer/testnet/tx/tx5');
+    for (const line of ['Ledger: 77', 'Event: 0000077-0000000001', 'CCTP nonce: abc123']) expect(out).toContain(line);
+    expect(out).not.toMatch(/hand-written/i);
+  });
+  it('refuses a malformed chain record', () => {
+    expect(recover([deposit({ chain: { network: 'mainnet' } } as never)]).code).toBe(2);
+  });
+  it('needs --approvals and --approvers together, and --csv needs them', () => {
+    expect(recover([deposit()], ['--approvals', 'a.json']).code).toBe(2);
+    expect(recover([deposit()], ['--csv', 'o.csv']).code).toBe(2);
   });
   it('prints the top three candidates', () => {
     const many = Array.from({ length: 4 }, (_, i) => ({ ...bob, id: BigInt(300 + i), knownSenders: [evmSender] }));
@@ -48,6 +62,8 @@ describe('runRecover', () => {
   it('lists --html and --decisions in its usage', () => {
     expect(RECOVER_USAGE).toContain('[--html <out.html>]');
     expect(RECOVER_USAGE).toContain('[--decisions <out.json>]');
+    expect(RECOVER_USAGE).toContain('--approvals <file> --approvers <file>');
+    expect(RECOVER_USAGE).toContain('[--csv <out.csv>]');
     expect(runRecover(['d'], () => '', vi.fn()).out).toContain('--decisions');
   });
   it('writes the page and says so, without losing the text', () => {
