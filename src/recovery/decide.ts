@@ -3,11 +3,12 @@ import { isValidSender } from './address.ts';
 import type { Candidate } from './rank.ts';
 import type { Customer, Exception, Reason, SourceChain } from './types.ts';
 
-export type Choice = { kind: 'credit'; customerId: bigint } | { kind: 'refund' };
+/** Hold keeps the deposit where it is. Review leaves the choice to a person. */
+export type Choice = { kind: 'credit'; customerId: bigint } | { kind: 'refund' } | { kind: 'hold' } | { kind: 'review' };
 
 /** Its fields are exactly the exported CSV columns, so a row can be checked against its signature. */
 export interface Decision {
-  readonly kind: 'credit' | 'refund';
+  readonly kind: Choice['kind'];
   readonly txHash: string;
   readonly customerId: bigint | null;
   readonly refundTo: string | null;

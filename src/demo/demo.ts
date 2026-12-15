@@ -1,6 +1,8 @@
 import { Keypair, xdr } from '@stellar/stellar-sdk';
 import { CHAINS } from '../burn/chains.ts';
-import { decide, verify, type Choice } from '../recovery/decide.ts';
+import { displayAddress } from '../recovery/address.ts';
+import { decide, verify } from '../recovery/decide.ts';
+import { suggest } from '../recovery/policy.ts';
 import { analyse, candidateLine } from '../recovery/cli.ts';
 import { formatAmount } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
@@ -59,46 +61,61 @@ export function depositOf(arrival: RecordedArrival): Deposit {
   };
 }
 
-// The demo desk credits a top candidate with at least this score, otherwise it refunds the sender.
-const CREDIT_AT = 50;
-
 const short = (text: string): string => `${text.slice(0, 10)}...${text.slice(-6)}`;
+const STELLAR_EXPLORER = 'https://stellar.expert/explorer/testnet/tx/';
 
 function chainLabel(domain: Deposit['sourceChain']): string {
+  if (domain === 'stellar') return 'Stellar';
   const name = Object.entries(CHAINS).find(([, chain]) => chain.domain === domain)?.[0];
   return name === undefined ? String(domain) : name.replace(/(^|-)(\w)/g, (_, gap: string, letter: string) => `${gap && ' '}${letter.toUpperCase()}`);
 }
 
+/** The full burn and receive hashes with their explorer links, or a note that there is no chain record. */
+function chainRecord(arrival: RecordedArrival | undefined): string[] {
+  if (!arrival) return ['  Chain record: hand-written, no chain record.'];
+  return [`  Burn on ${chainLabel(CHAINS[arrival.chain].domain)}: ${arrival.burnTx} ${CHAINS[arrival.chain].explorer}${arrival.burnTx}`, `  Receive on Stellar: ${arrival.receiveTx} ${STELLAR_EXPLORER}${arrival.receiveTx}`];
+}
+
 export interface StoryInput {
   deposits: readonly Deposit[];
+  /** The recorded arrivals the deposits came from. A deposit with no record is hand-written. */
+  records: readonly RecordedArrival[];
   customers: readonly Customer[];
   treasury: Treasury;
   signer: Keypair;
+  /** The committed public key of the demo approver. Decisions are checked against it. */
+  approver: string;
   now: Date;
 }
 
 /** Who paid, which customer it reached, and for each stray its reason, likely owners and signed decision. */
-export function tell({ deposits, customers, treasury, signer, now }: StoryInput): string {
+export function tell({ deposits, records, customers, treasury, signer, approver, now }: StoryInput): string {
   const label = (id: bigint): string => customers.find((c) => c.id === id)?.label ?? 'unknown';
   const lines = analyse(deposits, customers, treasury).flatMap((item) => {
+    const d = item.status === 'attributed' ? item.deposit : item.exception.deposit;
+    const record = records.find((r) => r.receiveTx === d.txHash);
+    const sender = `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`;
     if (item.status === 'attributed') {
-      const { deposit: d } = item;
       return [
-        `PAID  ${short(d.sender)} on ${chainLabel(d.sourceChain)} sent ${formatAmount(d.amount)} USDC.`,
+        `PAID  ${sender} sent ${formatAmount(d.amount)} USDC.`,
         `  It reached ${label(item.customerId)} (customer ${String(item.customerId)}) at ${d.destination}, attributed by its ${item.via}.`,
+        ...chainRecord(record),
       ];
     }
     const { exception: e, candidates } = item;
-    const d = e.deposit;
-    const choice: Choice = candidates[0] && candidates[0].score >= CREDIT_AT ? { kind: 'credit', customerId: candidates[0].customerId } : { kind: 'refund' };
-    const decision = decide(e, choice, { customers, candidates, decidedBy: 'demo desk', decidedAt: now, signer });
-    const verdict =
-      decision.kind === 'credit' ? `credit customer ${String(decision.customerId)} (${label(decision.customerId ?? 0n)})` : `refund to ${short(decision.refundTo ?? '')} on ${chainLabel(d.sourceChain)}`;
+    const decision = decide(e, suggest(e, candidates), { customers, candidates, decidedBy: 'demo desk', decidedAt: now, signer });
+    const verdicts = {
+      credit: `credit customer ${String(decision.customerId)} (${label(decision.customerId ?? 0n)})`,
+      refund: `refund to ${short(displayAddress(decision.refundTo ?? ''))} on ${chainLabel(d.sourceChain)}`,
+      hold: 'hold, not credited',
+      review: 'needs review, nothing is credited yet',
+    };
     return [
-      `STRAY ${short(d.sender)} on ${chainLabel(d.sourceChain)} sent ${formatAmount(d.amount)} USDC (tx ${short(d.txHash)}).`,
+      `STRAY${record ? '' : ' (hand-written)'} ${sender} sent ${formatAmount(d.amount)} USDC.`,
+      ...chainRecord(record),
       `  Reason ${e.reason}: ${e.explanation}`,
       ...(candidates.length ? candidates.map(candidateLine) : ['  No likely owner.']),
-      `  Decision: ${verdict}. Signed by ${short(signer.publicKey())}, signature ${verify(decision, signer.publicKey()) ? 'valid' : 'INVALID'}.`,
+      `  Decision: ${verdicts[decision.kind]}. Signed by the demo approver, signature ${verify(decision, approver) ? 'valid' : 'INVALID'}.`,
     ];
   });
   return lines.join('\n');
