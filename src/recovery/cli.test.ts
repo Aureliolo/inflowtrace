@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { recoverReport } from './cli.ts';
+import { recoverReport, runRecover } from './cli.ts';
 import { account, alice, bob, deposit, evmSender, treasury } from './fixtures.ts';
 
 const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
 const customersFile = json({ treasury, customers: [alice, bob] });
+
+describe('runRecover', () => {
+  it('reads both files, exits 0 and prints the report', () => {
+    const files: Record<string, string> = { d: json([deposit()]), c: customersFile };
+    const r = runRecover(['d', 'c'], (path) => files[path] ?? '');
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('NO_MEMO');
+  });
+  it('exits 2 on missing arguments or an unreadable file', () => {
+    expect(runRecover(['d'], () => '').code).toBe(2);
+    expect(runRecover(['d', 'c'], () => 'not json').code).toBe(2);
+  });
+});
 
 describe('recoverReport', () => {
   it('prints each exception with its reason and the top three candidates', () => {

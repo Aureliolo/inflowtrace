@@ -1,10 +1,9 @@
-#!/usr/bin/env node
-import { readFileSync } from 'node:fs';
 import { classify } from './classify.ts';
 import { formatAmount } from './format.ts';
 import { parseCustomers, parseDeposits } from './load.ts';
 import { rankCandidates } from './rank.ts';
 import type { PastDeposit } from './rank.ts';
+import type { CliResult } from '../result.ts';
 
 const TOP = 3;
 
@@ -25,12 +24,14 @@ export function recoverReport(depositsJson: string, customersJson: string): stri
   return lines.length ? lines.join('\n') + '\n' : 'No exceptions.\n';
 }
 
-if (import.meta.main) {
-  const [command, depositsPath, customersPath] = process.argv.slice(2);
-  if (command !== 'recover' || depositsPath === undefined || customersPath === undefined) {
-    console.error('Usage: inflowtrace recover <deposits.json> <customers.json>');
-    process.exitCode = 2;
-  } else {
-    process.stdout.write(recoverReport(readFileSync(depositsPath, 'utf8'), readFileSync(customersPath, 'utf8')));
+export const RECOVER_USAGE = 'inflowtrace recover <deposits.json> <customers.json>';
+
+export function runRecover(args: string[], readFile: (path: string) => string): CliResult {
+  const [depositsPath, customersPath] = args;
+  if (depositsPath === undefined || customersPath === undefined) return { code: 2, out: `usage: ${RECOVER_USAGE}` };
+  try {
+    return { code: 0, out: recoverReport(readFile(depositsPath), readFile(customersPath)) };
+  } catch (error) {
+    return { code: 2, out: `cannot read the files: ${error instanceof Error ? error.message : String(error)}\n` };
   }
 }
