@@ -1,5 +1,5 @@
-import type { CliResult } from '../result.js';
-import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.js';
+import type { CliResult } from '../result.ts';
+import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.ts';
 
 const hex = (value: unknown, field: string): Uint8Array => {
   if (typeof value !== 'string' || !/^(?:0x)?(?:[0-9a-f]{2})*$/i.test(value)) throw new TypeError(`${field} must be a hex string`);

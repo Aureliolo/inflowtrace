@@ -1,7 +1,7 @@
 import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { checkBurn, checkTrustline, FORWARDERS, type BurnPlan, type RefusalCode, type Route } from './check.js';
-import { buildCustomerHook, buildHookData } from './hook.js';
+import { checkBurn, checkTrustline, FORWARDERS, type BurnPlan, type RefusalCode, type Route } from './check.ts';
+import { buildCustomerHook, buildHookData } from './hook.ts';
 
 const G = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(1));
 const M = StrKey.encodeMed25519PublicKey(new Uint8Array(40).fill(2));

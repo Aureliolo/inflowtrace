@@ -1,8 +1,8 @@
 import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { FORWARDERS } from './check.js';
-import { runGuard } from './cli.js';
-import { buildCustomerHook, buildHookData } from './hook.js';
+import { FORWARDERS } from './check.ts';
+import { runGuard } from './cli.ts';
+import { buildCustomerHook, buildHookData } from './hook.ts';
 
 const hex = (b: Uint8Array) => '0x' + Buffer.from(b).toString('hex');
 const fwd = hex(StrKey.decodeContract(FORWARDERS.testnet));
