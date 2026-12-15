@@ -3,7 +3,7 @@
 USDC burned on Base or Ethereum through Circle CCTP V2 arrives on Stellar in our receiver contract (mintRecipient and destinationCaller both the receiver, hookData the 8-byte customer id), which forwards it to the customer's W address. Circle's CctpForwarder stays a second guarded route. A recovery desk explains unattributed deposits.
 
 ## Where things are
-- `contracts/receiver`: Rust Soroban contract (workspace in `contracts/`).
+- `contracts/receiver`: Rust Soroban contract (workspace in `contracts/`). `contracts/treasury`: the demo treasury it pays.
 - `src/`: TypeScript (ESM), tests beside the code.
 - `docs/invariants.md`: the receiver invariants.
 
@@ -11,7 +11,9 @@ USDC burned on Base or Ethereum through Circle CCTP V2 arrives on Stellar in our
 - Gate: `npm run gate` (Rust fmt, clippy pedantic, tests, wasm build, cargo-shear, tsc, eslint, vitest, knip, jscpd).
 - Contract wasm: `npm run build:contract` (needs stellar CLI 30.0.1, which the Soroban SDK requires for wasm builds, so it is outside the gate).
 - One CLI, `bin/inflowtrace.js`: `npm run guard -- <plan.json> [--json]` (the plan names its route, `inflowtrace` or `forwarder`) and `npm run recover -- <deposits.json> <customers.json>`. The customers file holds `{ treasury, customers }`, with integers as strings.
-- Demo: not built yet.
+- More subcommands: `w <customerId>` (deposit address), `burn --chain <ethereum-sepolia|base-sepolia> --amount <usdc> --customer <id> [--dry-run]` (guard first, then send), `relay --chain <...> <burnTxHash>` (wait for the attestation, deliver once) and `deploy`. Burn and relay read `docs/deployments.json`.
+- Deploy: `npm run deploy:testnet` builds the wasm and deploys the treasury and receiver with the stellar CLI (`STELLAR_BIN` or PATH, identity `STELLAR_IDENTITY`), then rewrites `docs/deployments.json`.
+- Demo: `npm run demo` replays `test/fixtures/demo` with no keys. `npm run demo -- --live [--record <file>]` burns on Ethereum Sepolia and needs `EVM_PRIVATE_KEY` plus a funded stellar identity. It waits about 15 minutes for Circle.
 
 ## Hard rules
 - Never commit secrets. Use `.env.example` for placeholders.
