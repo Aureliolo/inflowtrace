@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Account, Address, Contract, Keypair, Memo, Networks, StrKey, TransactionBuilder, nativeToScVal, encodeMuxedContractAddress, Operation, Asset } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
+import { isValidSender } from '../recovery/address.ts';
 import { classify } from '../recovery/classify.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { RpcFetch } from './rpc.ts';
@@ -102,13 +103,34 @@ describe('scan with synthetic RPC answers', () => {
     expect(result.skipped).toEqual([expect.stringContaining('CCTP source domain 3')]);
   });
 
+  it('gives no refund address to a transfer from the receiver that carried no CCTP message, such as a sweep', async () => {
+    const sweep = new Contract(target.receiver).call('sweep');
+    const { fetchFn } = replay([health(10), eventsPage([transferEvent(1, target.treasury, amount(5n), target.receiver)], 1000), eventsPage([], 1000), transaction(envelope(sweep))]);
+    const { deposits } = await scan(fetchFn, target);
+    expect(deposits).toHaveLength(1);
+    expect(deposits[0]?.sender).toContain('unknown');
+    expect(isValidSender(deposits[0]?.sourceChain ?? 'stellar', deposits[0]?.sender ?? '')).toBe(false);
+  });
+
+  it('reads a CCTP mint straight to the treasury, with the burner from the transmitter call', async () => {
+    const message = Buffer.alloc(148 + 228);
+    Buffer.from('9eF2513068b57e791e193D9bB176216cA7182Fc6', 'hex').copy(message, 148 + 100 + 12);
+    const call = new Contract(contractId(7)).call('receive_message', new Address(payer).toScVal(), nativeToScVal(message, { type: 'bytes' }), nativeToScVal(Buffer.alloc(1), { type: 'bytes' }));
+    const mint = { ...transferEvent(1, target.treasury, amount(9n)), topic: [nativeToScVal('mint', { type: 'symbol' }), new Address(target.treasury).toScVal(), nativeToScVal(ASSET, { type: 'string' })].map((t) => t.toXdr('base64')) };
+    const { fetchFn, calls } = replay([health(10), eventsPage([mint], 1000), eventsPage([], 1000), transaction(envelope(call))]);
+    const { deposits } = await scan(fetchFn, target);
+    expect(deposits).toEqual([expect.objectContaining({ sourceChain: 0, sender: '0x9eF2513068b57e791e193D9bB176216cA7182Fc6', amount: 9n, destination: target.treasury })]);
+    const filters = (calls[1]?.params as { filters: { topics: string[][] }[] }).filters;
+    expect(filters[2]?.topics[0]).toEqual([nativeToScVal('mint', { type: 'symbol' }).toXdr('base64'), new Address(target.treasury).toScVal().toXdr('base64'), '*']);
+  });
+
   it('asks for transfers into the treasury and from the receiver, and starts clear of the oldest ledger', async () => {
     const { fetchFn, calls } = replay([health(500), eventsPage([], 1000)]);
     const result = await scan(fetchFn, target);
     expect(result.fromLedger).toBe(600);
     const params = calls[1]?.params as { startLedger: number; filters: { contractIds: string[]; topics: string[][] }[] };
     expect(params.startLedger).toBe(600);
-    expect(params.filters.map((f) => f.contractIds)).toEqual([[target.usdc], [target.usdc]]);
+    expect(params.filters.map((f) => f.contractIds)).toEqual([[target.usdc], [target.usdc], [target.usdc]]);
     expect(params.filters[0]?.topics[0]?.[2]).toBe(new Address(target.treasury).toScVal().toXdr('base64'));
     expect(params.filters[1]?.topics[0]?.[1]).toBe(new Address(target.receiver).toScVal().toXdr('base64'));
   });
@@ -155,6 +177,11 @@ describe('scan of recorded testnet answers', () => {
       expect(deposit.chain.cctp?.sender).toMatch(/^0x[0-9a-fA-F]{40}$/);
       expect(deposit.sender).toBe(deposit.chain.cctp?.sender);
     }
+  });
+
+  it('reproduces the committed deposits file that recover reads', async () => {
+    const { deposits } = await scan(replay(recorded).fetchFn, real);
+    expect(depositsJson(deposits)).toBe(readFileSync(new URL('../../test/fixtures/demo/deposits.json', import.meta.url), 'utf8'));
   });
 
   it('writes the format recover reads, and the desk gives each real stray its reason', async () => {
