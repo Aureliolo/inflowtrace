@@ -2,19 +2,21 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeLive } from '../live/fake.ts';
-import { runRecoverHtml } from '../recovery/html.ts';
+import { runRecover } from '../recovery/cli.ts';
+import { formatUsdc } from '../recovery/format.ts';
 import { alice, bob, deposit, evmSender, treasury } from '../recovery/fixtures.ts';
 import { parseArrivals } from './demo.ts';
 import { escapeHtml } from './page.ts';
 import { runDemo } from './run.ts';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/demo', import.meta.url));
+const approvers = fileURLToPath(new URL('../../docs/approvers.json', import.meta.url));
 const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
 
 function recoverPage(deposits: unknown[]): string {
   const files: Record<string, string> = { d: json(deposits), c: json({ treasury, customers: [alice, bob] }) };
   const write = vi.fn();
-  const result = runRecoverHtml(['--html', 'out.html', 'd', 'c'], (path) => files[path] ?? '', write);
+  const result = runRecover(['--html', 'out.html', 'd', 'c'], (path) => files[path] ?? '', write);
   expect(result.code).toBe(0);
   return write.mock.calls[0]?.[1] as string;
 }
@@ -26,6 +28,7 @@ async function demoPage(): Promise<string> {
     write,
     live: () => fakeLive(),
     fixtures,
+    approvers,
     now: () => new Date('2026-12-15T12:00:00Z'),
     say: vi.fn(),
   });
@@ -46,23 +49,52 @@ describe('stray review page', () => {
     expect(escapeHtml(`<a href="x">&'`)).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&#39;');
   });
 
-  it('counts paid, stray, held and needs-review deposits in the header', async () => {
+  it('counts paid, to credit, to refund, held and needs-review deposits in the header', async () => {
     const page = await demoPage();
     const total = (name: string): string => new RegExp(`<span>${name}</span><b>(\\d+)</b>`).exec(page)?.[1] ?? '';
+    const count = (kind: string): string => String(cards(page).filter((c) => c.includes(`class="card ${kind}"`)).length);
     expect(total('Paid')).toBe('1');
-    expect(total('Stray')).toBe(String(cards(page).length));
-    expect(total('Held')).toBe(String(cards(page).filter((c) => c.includes('class="card hold"')).length));
-    expect(total('Needs review')).toBe(String(cards(page).filter((c) => c.includes('class="card review"')).length));
-    expect(page).toContain('<span>Paid</span><b>1</b><span class="muted">1.0000000 USDC</span>');
+    expect(total('To credit')).toBe(count('credit'));
+    expect(total('To refund')).toBe(count('refund'));
+    expect(total('Held')).toBe(count('hold'));
+    expect(total('Needs review')).toBe(count('review'));
+    expect(Number(count('credit')) + Number(count('refund')) + Number(count('hold')) + Number(count('review'))).toBe(cards(page).length);
+    expect(page).toContain('<span>Paid</span><b>1</b><span class="muted">1.00 USDC</span>');
   });
 
-  it('marks a needs-review card, with ranked owners, and says an unsigned run is unsigned', () => {
+  it('styles a refund card apart from a credit card, and sums each', () => {
+    const page = recoverPage([
+      deposit({ txHash: 'refund1', amount: 12_3450000n }),
+      deposit({ txHash: 'credit1', sender: evmSender, amount: 250_0000000n }),
+    ]);
+    const [refund = '', credit = ''] = cards(page);
+    expect(refund).toContain('class="card refund"');
+    expect(refund).toContain('Suggested refund');
+    expect(credit).toContain('class="card credit"');
+    expect(credit).toContain('Suggested credit');
+    expect(page).toContain('<span>To refund</span><b>1</b><span class="muted">12.345 USDC</span>');
+    expect(page).toContain('<span>To credit</span><b>1</b><span class="muted">250.00 USDC</span>');
+  });
+
+  it('shows the asset as USDC on Stellar testnet with the ids in a detail line', () => {
+    const page = recoverPage([deposit()]);
+    expect(cards(page)[0]).toContain('100.00 USDC (Stellar testnet)');
+    expect(page).toContain(`<p class="detail">Asset ids: ${treasury.assets[0] ?? ''}</p>`);
+  });
+
+  it('writes amounts at two decimals unless more are needed', () => {
+    expect([0n, 1_0000000n, 1_5000000n, 1_2345678n, 100n].map(formatUsdc)).toEqual(['0.00', '1.00', '1.50', '1.2345678', '0.00001']);
+  });
+
+  it('marks a needs-review card, with ranked owners, and says nothing is approved', () => {
     const page = recoverPage([deposit({ sender: evmSender, memo: { type: 'text', value: 'zzz' } })]);
     const [card = ''] = cards(page);
     expect(card).toContain('class="card review"');
     expect(card).toContain('Needs review');
     expect(card).toContain('Alice Ltd (id 258), score 50');
-    expect(card).toContain('Not signed, no approver key.');
+    expect(card).toContain('Suggested decision:');
+    expect(card).toContain('Not approved yet.');
+    expect(card).not.toMatch(/signed by|Signature/i);
   });
 
   it('marks a held card and never credits it', () => {
@@ -73,7 +105,7 @@ describe('stray review page', () => {
     expect(card).not.toContain('credit customer');
   });
 
-  it('links only deposits that have a chain record, and signs the demo decisions', async () => {
+  it('links only deposits that have a chain record, and shows one approval by the demo key', async () => {
     const page = await demoPage();
     const records = parseArrivals(readFileSync(`${fixtures}/arrivals.json`, 'utf8'));
     for (const a of records) {
@@ -84,6 +116,8 @@ describe('stray review page', () => {
     expect(handWritten).toHaveLength(5);
     for (const c of handWritten) expect(c).not.toContain('href=');
     expect(page).not.toContain('Signature INVALID');
+    expect(page.match(/Approved by Demo approver \(demo key, testnet only\)/g)).toHaveLength(1);
+    expect(page.match(/Not approved yet\./g)).toHaveLength(cards(page).length - 1);
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
   });
 
@@ -105,12 +139,11 @@ describe('stray review page', () => {
     const page = recoverPage([deposit({ asset: 'EVIL:<i>x</i>', amount: 90000000n, memo: { type: 'id', value: '258' } })]);
     const [card = ''] = cards(page);
     expect(card).toContain('EVIL:&lt;i&gt;x&lt;/i&gt;');
-    expect(card).not.toContain('9.0000000 USDC');
-    expect(page).toContain('<span>Stray</span><b>1</b><span class="muted">0.0000000 USDC</span>');
-    expect(page).toContain('<span>Held</span><b>1</b><span class="muted">0.0000000 USDC</span>');
+    expect(card).not.toContain('9.00 USDC');
+    expect(page).toContain('<span>Held</span><b>1</b><span class="muted">0.00 USDC</span>');
   });
 
-  it('exits 2 without an output path', () => {
-    expect(runRecoverHtml(['d', 'c'], () => '', vi.fn()).code).toBe(2);
+  it('exits 2 without the customers file', () => {
+    expect(runRecover(['--html', 'out.html', 'd'], () => '', vi.fn()).code).toBe(2);
   });
 });

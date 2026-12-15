@@ -1,44 +1,67 @@
-import { describe, expect, it } from 'vitest';
-import { recoverReport, runRecover } from './cli.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { RECOVER_USAGE, runRecover } from './cli.ts';
 import { account, alice, bob, deposit, evmSender, treasury } from './fixtures.ts';
 
 const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
 const customersFile = json({ treasury, customers: [alice, bob] });
 
-describe('runRecover', () => {
-  it('reads both files, exits 0 and prints the report', () => {
-    const files: Record<string, string> = { d: json([deposit()]), c: customersFile };
-    const r = runRecover(['d', 'c'], (path) => files[path] ?? '');
-    expect(r.code).toBe(0);
-    expect(r.out).toContain('NO_MEMO');
-  });
-  it('exits 2 on missing arguments or an unreadable file', () => {
-    expect(runRecover(['d'], () => '').code).toBe(2);
-    expect(runRecover(['d', 'c'], () => 'not json').code).toBe(2);
-  });
-});
+function recover(deposits: unknown[], extra: string[] = []): { out: string; files: Map<string, string>; code: number } {
+  const files = new Map<string, string>();
+  const input: Record<string, string> = { d: json(deposits), c: customersFile };
+  const r = runRecover(['d', 'c', ...extra], (path) => input[path] ?? '', (path, text) => { files.set(path, text); });
+  return { out: r.out, files, code: r.code };
+}
 
-describe('recoverReport', () => {
-  it('prints each exception with its reason and the top three candidates', () => {
-    const many = Array.from({ length: 4 }, (_, i) => ({ ...bob, id: BigInt(300 + i), knownSenders: [evmSender] }));
-    const file = json({ treasury, customers: [alice, ...many] });
-    const out = recoverReport(json([deposit({ sender: evmSender })]), file);
-    const lines = out.trimEnd().split('\n');
-    expect(lines[0]).toBe('tx1  100.0000000  NO_MEMO: The deposit went to a shared account and carried no memo, so nothing says whose it is.');
-    expect(lines).toHaveLength(4);
-    expect(lines[1]).toBe('  1. Alice Ltd (id 258), score 50: The same sender address was seen before for this customer.');
-    expect(lines[2]).toContain('(id 300)');
+describe('runRecover', () => {
+  it('prints each stray as the demo does, with its hash, reason, owners and suggested decision', () => {
+    const { out, code } = recover([deposit()]);
+    expect(code).toBe(0);
+    expect(out).toContain('STRAY 0xCdCDCdCd...cDCDcD on Base Sepolia sent 100.0000000 USDC.');
+    expect(out).toContain('No chain record in this run. Hash tx1');
+    expect(out).toContain('Reason NO_MEMO: The deposit went to a shared account');
+    expect(out).toContain('  No likely owner.');
+    expect(out).toContain('Suggested decision: refund to 0xCdCDCdCd...cDCDcD on Base Sepolia.');
+    expect(out).toContain('Not approved yet.');
+    expect(out).not.toMatch(/hand-written|Signature|Signed/i);
   });
-  it('says so when no candidate has evidence', () => {
-    expect(recoverReport(json([deposit()]), customersFile)).toContain('  No likely owner.');
+  it('prints the top three candidates', () => {
+    const many = Array.from({ length: 4 }, (_, i) => ({ ...bob, id: BigInt(300 + i), knownSenders: [evmSender] }));
+    const files: Record<string, string> = { d: json([deposit({ sender: evmSender })]), c: json({ treasury, customers: [alice, ...many] }) };
+    const { out } = runRecover(['d', 'c'], (p) => files[p] ?? '', vi.fn());
+    const owners = out.split('\n').filter((line) => /^ {2}\d\. /.test(line));
+    expect(owners).toHaveLength(3);
+    expect(owners[0]).toBe('  1. Alice Ltd (id 258), score 50: The same sender address was seen before for this customer.');
   });
   it('uses attributed deposits in the same file as history', () => {
     const paid = deposit({ txHash: 'tx0', sender: '0x' + '99'.repeat(20), memo: { type: 'id', value: '777' } });
     const stray = deposit({ txHash: 'tx2', sender: paid.sender });
-    expect(recoverReport(json([paid, stray]), customersFile)).toContain('Bob GmbH (id 777)');
+    expect(recover([paid, stray]).out).toContain('Bob GmbH (id 777)');
   });
   it('reports a clean batch', () => {
     const paid = deposit({ memo: { type: 'id', value: '258' }, destination: account });
-    expect(recoverReport(json([paid]), customersFile)).toBe('No exceptions.\n');
+    expect(recover([paid]).out).toBe('No exceptions.\n');
+  });
+  it('exits 2 on missing arguments or an unreadable file', () => {
+    expect(runRecover(['d'], () => '', vi.fn()).code).toBe(2);
+    expect(runRecover(['d', 'c'], () => 'not json', vi.fn()).code).toBe(2);
+  });
+  it('lists --html and --decisions in its usage', () => {
+    expect(RECOVER_USAGE).toContain('[--html <out.html>]');
+    expect(RECOVER_USAGE).toContain('[--decisions <out.json>]');
+    expect(runRecover(['d'], () => '', vi.fn()).out).toContain('--decisions');
+  });
+  it('writes the page and says so, without losing the text', () => {
+    const { out, files } = recover([deposit()], ['--html', 'out/desk.html']);
+    expect(out).toContain('STRAY');
+    expect(out).toContain('Page written to out/desk.html');
+    expect(files.get('out/desk.html')).toContain('Suggested decision');
+  });
+  it('writes the unsigned suggestions that approve reads', () => {
+    const { out, files } = recover([deposit({ sender: evmSender, amount: 250_0000000n }), deposit({ txHash: 'tx9' })], ['--decisions', 'decisions.json']);
+    expect(out).toContain('Suggestions written to decisions.json');
+    const file = JSON.parse(files.get('decisions.json') ?? '') as { customerIds: string[]; strays: { txHash: string; suggested: { kind: string; customerId?: string } }[] };
+    expect(file.customerIds).toEqual(['258', '777']);
+    expect(file.strays.map((s) => [s.txHash, s.suggested])).toEqual([['tx1', { kind: 'credit', customerId: '258' }], ['tx9', { kind: 'refund' }]]);
+    expect(files.get('decisions.json')).not.toMatch(/signature|decidedBy/);
   });
 });

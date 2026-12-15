@@ -4,7 +4,8 @@ import type { CliResult } from '../result.ts';
 const U64_MAX = 2n ** 64n - 1n;
 
 export function customerOf(text: string | undefined): bigint {
-  const id = text !== undefined && /^[0-9]+$/.test(text) ? BigInt(text) : -1n;
+  if (text === undefined) throw new Error('The customer id is missing.');
+  const id = /^[0-9]+$/.test(text) ? BigInt(text) : -1n;
   if (id < 0n || id > U64_MAX) throw new Error(`The customer id must be a whole number from 0 to ${String(U64_MAX)}.`);
   return id;
 }

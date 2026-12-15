@@ -32,6 +32,19 @@ export interface DecideContext {
 
 export class DecisionRefused extends Error {}
 
+/** What a decision says about one stray, before anyone has put their name and signature to it. */
+export type Payload = Omit<Decision, 'decidedBy' | 'decidedAt' | 'signature'>;
+
+export interface Stray {
+  readonly txHash: string;
+  readonly sender: string;
+  readonly sourceChain: SourceChain;
+  readonly asset: string;
+  readonly amount: bigint;
+  readonly reason: Reason;
+  readonly candidates: readonly bigint[];
+}
+
 /** Sorted keys and bigints as strings, so the same decision always signs the same bytes. */
 function canonical(value: unknown): string {
   if (typeof value === 'bigint') return JSON.stringify(value.toString());
@@ -43,28 +56,35 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-export function decide(exception: Exception, choice: Choice, context: DecideContext): Decision {
-  const { deposit } = exception;
-  if (choice.kind === 'credit' && !context.customers.some((c) => c.id === choice.customerId)) {
+export function propose(stray: Stray, choice: Choice, customerIds: readonly bigint[]): Payload {
+  if (choice.kind === 'credit' && !customerIds.includes(choice.customerId)) {
     throw new DecisionRefused(`Customer ${String(choice.customerId)} does not exist, so it cannot be credited.`);
   }
-  if (choice.kind === 'refund' && !isValidSender(deposit.sourceChain, deposit.sender)) {
-    throw new DecisionRefused(`Sender "${deposit.sender}" is not a valid address on its source chain, so it cannot be refunded.`);
+  if (choice.kind === 'refund' && !isValidSender(stray.sourceChain, stray.sender)) {
+    throw new DecisionRefused(`Sender "${stray.sender}" is not a valid address on its source chain, so it cannot be refunded.`);
   }
-  const payload = {
+  return {
     kind: choice.kind,
-    txHash: deposit.txHash,
+    txHash: stray.txHash,
     customerId: choice.kind === 'credit' ? choice.customerId : null,
-    refundTo: choice.kind === 'refund' ? deposit.sender : null,
-    sourceChain: deposit.sourceChain,
-    asset: deposit.asset,
-    amount: deposit.amount,
-    reason: exception.reason,
-    candidates: context.candidates.map((c) => c.customerId),
-    decidedBy: context.decidedBy,
-    decidedAt: context.decidedAt.toISOString(),
+    refundTo: choice.kind === 'refund' ? stray.sender : null,
+    sourceChain: stray.sourceChain,
+    asset: stray.asset,
+    amount: stray.amount,
+    reason: stray.reason,
+    candidates: stray.candidates,
   };
-  return { ...payload, signature: Buffer.from(context.signer.sign(Buffer.from(canonical(payload)))).toString('base64') };
+}
+
+export function sign(proposal: Payload, by: Pick<DecideContext, 'decidedBy' | 'decidedAt' | 'signer'>): Decision {
+  const payload = { ...proposal, decidedBy: by.decidedBy, decidedAt: by.decidedAt.toISOString() };
+  return { ...payload, signature: Buffer.from(by.signer.sign(Buffer.from(canonical(payload)))).toString('base64') };
+}
+
+export function decide(exception: Exception, choice: Choice, context: DecideContext): Decision {
+  const { deposit, reason } = exception;
+  const stray: Stray = { ...deposit, reason, candidates: context.candidates.map((c) => c.customerId) };
+  return sign(propose(stray, choice, context.customers.map((c) => c.id)), context);
 }
 
 export function verify(decision: Decision, publicKey: string): boolean {
