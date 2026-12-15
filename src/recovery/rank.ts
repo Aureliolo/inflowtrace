@@ -14,7 +14,7 @@ export interface Candidate {
   readonly evidence: readonly string[];
 }
 
-const SCORE = { sender: 50, invoice: 30, usualAmount: 15, nearMemo: 20, nearId: 20 } as const;
+export const SCORE = { sender: 50, invoice: 30, usualAmount: 15, nearMemo: 20, nearId: 20 } as const;
 const MIN_NEAR_LENGTH = 3;
 
 /** One edit away: a single wrong, missing or extra character, or two neighbours swapped. */

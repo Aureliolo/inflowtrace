@@ -5,9 +5,13 @@ import { planBurn } from '../burn/plan.ts';
 import { checkBurn } from '../guard/check.ts';
 import { receiveAttested } from '../live/commands.ts';
 import type { Live } from '../live/live.ts';
+import { POLICY_NOTE } from '../recovery/policy.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { CliResult } from '../result.ts';
 import { depositOf, parseArrivals, recording, tell, type RecordedArrival } from './demo.ts';
+
+// The key is a fixed testnet demo key, so the signer is the same every run.
+const note = (approver: string): string => `Each decision is a signed record for the finance team, signed by the demo approver key ${approver}. Executing the refund or credit is not built.`;
 
 export const DEMO_USAGE = 'inflowtrace demo [--live] [--record <arrivals.json>]';
 
@@ -21,7 +25,7 @@ export interface DemoIo {
   read: (path: string) => string;
   write: (path: string, text: string) => void;
   live: () => Live;
-  /** The folder holding customers.json, arrivals.json and strays.json. */
+  /** The folder holding customers.json, arrivals.json, strays.json and the demo approver key files. */
   fixtures: string;
   now: () => Date;
   say: (line: string) => void;
@@ -84,9 +88,11 @@ export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
     const arrivals = live ? await liveArrivals(io.live(), io.say, io.now()) : parseArrivals(io.read(`${io.fixtures}/arrivals.json`));
     if (options.record !== undefined) io.write(options.record, JSON.stringify(arrivals, null, 2) + '\n');
     const strays = live ? [] : parseDeposits(io.read(`${io.fixtures}/strays.json`));
-    const head = live ? 'Live testnet run.' : 'Replay of a recorded testnet run. The first arrivals are real testnet transactions, the last deposits are written by hand.';
-    const story = tell({ deposits: [...arrivals.map(depositOf), ...strays], customers, treasury, signer: Keypair.random(), now: io.now() });
-    return { code: 0, out: `${head}\n\n${story}` };
+    const head = live ? 'Live testnet run.' : 'Replay of a recorded testnet run. The arrivals with a burn and receive hash are real testnet transactions, the deposits marked hand-written are not.';
+    const signer = Keypair.fromSecret((JSON.parse(io.read(`${io.fixtures}/demo-approver.secret.json`)) as { secret: string }).secret);
+    const { publicKey: approver } = JSON.parse(io.read(`${io.fixtures}/demo-approver.public.json`)) as { publicKey: string };
+    const story = tell({ deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, signer, approver, now: io.now() });
+    return { code: 0, out: `${head}\n\n${note(approver)}\n\n${POLICY_NOTE}\n\n${story}` };
   } catch (error) {
     return { code: 1, out: `demo failed: ${error instanceof Error ? error.message : String(error)}` };
   }
