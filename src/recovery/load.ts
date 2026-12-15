@@ -1,3 +1,4 @@
+import { isSupportedChain } from './address.ts';
 import type { Customer, Deposit, Memo, SourceChain, Treasury } from './types.ts';
 
 type Fields = Record<string, unknown>;
@@ -17,15 +18,24 @@ function text(value: unknown, what: string): string {
   return value;
 }
 
-/** Integers arrive as strings so a u64 id never loses precision in JSON. */
+const U64_MAX = 2n ** 64n - 1n;
+
+/** Integers arrive as strings, since a JSON number above 2^53 silently rounds to another id. */
 function big(value: unknown, what: string): bigint {
-  if (typeof value !== 'string' && typeof value !== 'number') throw new Error(`${what} must be an integer string.`);
-  return BigInt(value);
+  if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) throw new Error(`${what} must be an integer string.`);
+  const n = BigInt(value);
+  if (n > U64_MAX) throw new Error(`${what} does not fit in 64 bits.`);
+  return n;
+}
+
+function ledgerTime(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('ledgerTime must be a whole number.');
+  return value;
 }
 
 function chain(value: unknown): SourceChain {
-  if (value === 'stellar' || typeof value === 'number') return value;
-  throw new Error('sourceChain must be "stellar" or a CCTP domain number.');
+  if (isSupportedChain(value)) return value;
+  throw new Error('sourceChain must be "stellar" or a supported CCTP domain number.');
 }
 
 function memo(value: unknown): Memo | null {
@@ -55,7 +65,7 @@ function deposit(value: unknown): Deposit {
   const hook = d['hookCustomerId'];
   return {
     txHash: text(d['txHash'], 'txHash'),
-    ledgerTime: Number(big(d['ledgerTime'], 'ledgerTime')),
+    ledgerTime: ledgerTime(d['ledgerTime']),
     sourceChain: chain(d['sourceChain']),
     sender: text(d['sender'], 'sender'),
     amount: big(d['amount'], 'amount'),
@@ -76,6 +86,6 @@ export function parseCustomers(json: string): { customers: Customer[]; treasury:
   const treasury = fields(file['treasury'], 'treasury');
   return {
     customers: list(file['customers'], 'customers').map(customer),
-    treasury: { asset: text(treasury['asset'], 'treasury asset'), minAmount: big(treasury['minAmount'], 'treasury minAmount') },
+    treasury: { assets: list(treasury['assets'], 'treasury assets').map((a) => text(a, 'treasury asset')), minAmount: big(treasury['minAmount'], 'treasury minAmount') },
   };
 }

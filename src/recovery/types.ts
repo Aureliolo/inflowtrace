@@ -31,8 +31,9 @@ export interface Deposit {
   readonly hookCustomerId: bigint | null;
 }
 
+/** Every accepted form of the one asset: "CODE:ISSUER" and its contract id. */
 export interface Treasury {
-  readonly asset: string;
+  readonly assets: readonly string[];
   readonly minAmount: bigint;
 }
 

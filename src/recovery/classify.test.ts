@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classify } from './classify.ts';
+import { Asset, Networks } from '@stellar/stellar-sdk';
 import { account, alice, bob, contract, deposit, muxedAccount, muxedContract, treasury } from './fixtures.ts';
 import type { Deposit, Reason } from './types.ts';
 
@@ -30,6 +31,16 @@ describe('attribution', () => {
   });
   it('attributes a hook recipient that is a customer', () => {
     expect(run({ hookCustomerId: 777n })).toEqual({ status: 'attributed', customerId: 777n, via: 'hook' });
+  });
+});
+
+describe('asset forms', () => {
+  it('attributes USDC given as its contract id', () => {
+    const [code = '', issuer = ''] = (treasury.assets[0] ?? '').split(':');
+    const sac = new Asset(code, issuer).contractId(Networks.TESTNET);
+    const both = { ...treasury, assets: [...treasury.assets, sac] };
+    const result = classify(deposit({ asset: sac, memo: { type: 'id', value: '258' } }), customers, both);
+    expect(result.status).toBe('attributed');
   });
 });
 

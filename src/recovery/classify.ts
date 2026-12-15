@@ -32,7 +32,7 @@ function route(deposit: Deposit, customers: readonly Customer[]): Classification
 
 export function classify(deposit: Deposit, customers: readonly Customer[], treasury: Treasury): Classification {
   const verdict =
-    deposit.asset !== treasury.asset
+    !treasury.assets.includes(deposit.asset)
       ? 'WRONG_ASSET'
       : deposit.amount < treasury.minAmount
         ? 'AMOUNT_DUST'
