@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { AttestationTimeout, waitForAttestation, type Clock, type FetchResponse } from './attestation.ts';
+
+const reply = (status: number, body: unknown = {}): FetchResponse => ({ status, ok: status >= 200 && status < 300, json: () => Promise.resolve(body) });
+const pending = reply(200, { messages: [{ status: 'pending_confirmations', message: '0x', attestation: 'PENDING' }] });
+const complete = reply(200, { messages: [{ status: 'complete', message: '0xaa', attestation: '0xbb' }] });
+
+function setup(responses: FetchResponse[]) {
+  let time = 0;
+  const urls: string[] = [];
+  const clock: Clock = { now: () => time, sleep: (ms) => { time += ms; return Promise.resolve(); } };
+  const fetchFn = (url: string) => {
+    urls.push(url);
+    return Promise.resolve(responses[Math.min(urls.length - 1, responses.length - 1)] ?? pending);
+  };
+  return { clock, fetchFn, urls, elapsed: () => time };
+}
+
+describe('waitForAttestation', () => {
+  it('keeps polling through 404 and pending until complete', async () => {
+    const s = setup([reply(404), pending, complete]);
+    await expect(waitForAttestation(s.fetchFn, 0, '0xtx', { intervalMs: 10, timeoutMs: 1000, clock: s.clock })).resolves.toEqual({ message: '0xaa', attestation: '0xbb' });
+    expect(s.urls).toHaveLength(3);
+    expect(s.urls[0]).toBe('https://iris-api-sandbox.circle.com/v2/messages/0?transactionHash=0xtx');
+    expect(s.elapsed()).toBe(20);
+  });
+
+  it('times out with a typed error when it never completes', async () => {
+    const s = setup([pending]);
+    await expect(waitForAttestation(s.fetchFn, 6, '0xtx', { intervalMs: 10, timeoutMs: 35, clock: s.clock })).rejects.toBeInstanceOf(AttestationTimeout);
+    expect(s.elapsed()).toBeLessThanOrEqual(35);
+  });
+
+  it('times out when the burn is never indexed', async () => {
+    const s = setup([reply(404)]);
+    await expect(waitForAttestation(s.fetchFn, 0, '0xtx', { intervalMs: 10, timeoutMs: 30, clock: s.clock })).rejects.toBeInstanceOf(AttestationTimeout);
+  });
+
+  it('fails fast on a server error', async () => {
+    const s = setup([reply(500)]);
+    await expect(waitForAttestation(s.fetchFn, 0, '0xtx', { intervalMs: 10, timeoutMs: 1000, clock: s.clock })).rejects.toThrow('500');
+    expect(s.urls).toHaveLength(1);
+  });
+});
