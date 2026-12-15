@@ -1,0 +1,29 @@
+name: gate
+on:
+  push:
+  pull_request:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+          components: rustfmt, clippy
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-shear,cargo-binstall
+      - run: npm ci
+      - run: git fetch origin main:main
+        if: github.ref != 'refs/heads/main'
+      - run: npm run gate
+      - run: cargo binstall -y --locked stellar-cli@30.0.1
+      - run: npm run build:contract

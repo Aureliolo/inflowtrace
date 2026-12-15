@@ -1,0 +1,12 @@
+{
+  "path": [
+    "src",
+    "contracts/receiver/src"
+  ],
+  "minLines": 5,
+  "minTokens": 50,
+  "gitignore": true,
+  "reporters": [
+    "console"
+  ]
+}
