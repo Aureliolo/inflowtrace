@@ -19,7 +19,7 @@ export function runRecoverHtml(args: string[], read: (path: string) => string, w
     }
     const { customers, treasury } = parseCustomers(read(customersPath));
     const items = deskItems({ deposits: parseDeposits(read(depositsPath)), records: [], customers, treasury, now: new Date() });
-    write(values.html, renderPage(items, treasury, INTRO));
+    write(values.html, renderPage(items, treasury, INTRO, 'No chain record in this run.'));
     return { code: 0, out: `Page written to ${values.html}\n` };
   } catch (error) {
     return { code: 2, out: `Cannot write the page: ${error instanceof Error ? error.message : String(error)}\n` };

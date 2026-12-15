@@ -43,10 +43,10 @@ th{background:#eaeef3;font-size:.85rem}
 const link = (l: { label: string; hash: string; url: string }): string =>
   `<li>${escapeHtml(l.label)}: <a class="hash" href="${escapeHtml(l.url)}">${escapeHtml(l.hash)}</a></li>`;
 
-function links(item: DeskItem): string {
+function links(item: DeskItem, noRecord: string): string {
   return item.links.length
     ? `<ul>${item.links.map(link).join('')}</ul>`
-    : `<p class="muted">Hand-written deposit, no chain record. Hash <span class="hash">${escapeHtml(item.deposit.txHash)}</span></p>`;
+    : `<p class="muted">${escapeHtml(noRecord)} Hash <span class="hash">${escapeHtml(item.deposit.txHash)}</span></p>`;
 }
 
 function memo(item: DeskItem): string {
@@ -54,7 +54,7 @@ function memo(item: DeskItem): string {
   return m ? `<p>Memo (${escapeHtml(m.type)}): ${escapeHtml(m.value)}</p>` : '';
 }
 
-function stray(item: DeskItem & { status: 'stray' }): string {
+function stray(item: DeskItem & { status: 'stray' }, treasury: Treasury, noRecord: string): string {
   const { deposit: d, exception: e } = item;
   const mark = item.kind === 'review' ? 'review' : item.kind === 'hold' ? 'hold' : '';
   const tag = mark ? `<span class="tag">${mark === 'review' ? 'Needs review' : 'Held'}</span>` : '';
@@ -63,9 +63,9 @@ function stray(item: DeskItem & { status: 'stray' }): string {
     : '<p>No likely owner.</p>';
   const signature = item.signature === 'valid' ? 'signature valid' : item.signature === 'INVALID' ? '<span class="bad">signature INVALID</span>' : 'not signed, no approver key';
   return `<article class="card ${mark}">
-<h3>${escapeHtml(formatAmount(d.amount))} USDC${tag}</h3>
+<h3>${escapeHtml(formatAmount(d.amount))} ${treasury.assets.includes(d.asset) ? 'USDC' : escapeHtml(d.asset)}${tag}</h3>
 <p>From ${escapeHtml(item.sender)}</p>
-${memo(item)}${links(item)}
+${memo(item)}${links(item, noRecord)}
 <p><b>${escapeHtml(e.reason)}</b>: ${escapeHtml(e.explanation)}</p>
 <p>Likely owners</p>
 ${owners}
@@ -79,16 +79,18 @@ function paidTable(items: readonly (DeskItem & { status: 'paid' })[]): string {
   return `<div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Customer</th><th>Attributed by</th><th>Chain record</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
-const sum = (items: readonly DeskItem[]): string => formatAmount(items.reduce((total, i) => total + i.deposit.amount, 0n));
+/** Only deposits in a treasury asset add up, since a stray token's amount says nothing about USDC. */
+const sum = (items: readonly DeskItem[], treasury: Treasury): string =>
+  formatAmount(items.reduce((total, i) => (treasury.assets.includes(i.deposit.asset) ? total + i.deposit.amount : total), 0n));
 
 /** One self-contained page: inline CSS, no scripts, nothing fetched. */
-export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[]): string {
+export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[], noRecord: string): string {
   const paid = items.filter((i) => i.status === 'paid');
   const strays = items.filter((i) => i.status === 'stray');
   const held = strays.filter((i) => i.kind === 'hold');
   const review = strays.filter((i) => i.kind === 'review');
   const total = (cls: string, name: string, list: readonly DeskItem[]): string =>
-    `<div class="total ${cls}"><span>${name}</span><b>${String(list.length)}</b><span class="muted">${sum(list)} USDC</span></div>`;
+    `<div class="total ${cls}"><span>${name}</span><b>${String(list.length)}</b><span class="muted">${sum(list, treasury)} USDC</span></div>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -104,7 +106,7 @@ export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro
 ${intro.map((line) => `<p class="note">${escapeHtml(line)}</p>`).join('\n')}
 <section class="totals">${total('paid', 'Paid', paid)}${total('stray', 'Stray', strays)}${total('hold', 'Held', held)}${total('review', 'Needs review', review)}</section>
 <h2>Strays</h2>
-<section class="cards">${strays.length ? strays.map((i) => stray(i)).join('\n') : '<p class="muted">No strays.</p>'}</section>
+<section class="cards">${strays.length ? strays.map((i) => stray(i, treasury, noRecord)).join('\n') : '<p class="muted">No strays.</p>'}</section>
 <h2>Paid arrivals</h2>
 ${paidTable(paid)}
 </main>

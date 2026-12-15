@@ -87,6 +87,29 @@ describe('stray review page', () => {
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
   });
 
+  it('does not suggest a refund to an invalid sender', () => {
+    const page = recoverPage([deposit({ sender: '<b>notanaddress', memo: null })]);
+    const [card = ''] = cards(page);
+    expect(card).not.toContain('refund to');
+    expect(card).toContain('needs review');
+    expect(card).not.toContain('<b>notanaddress');
+  });
+
+  it('says a recover deposit has no chain record in this run, not that it is hand-written', () => {
+    const card = cards(recoverPage([deposit({ amount: 5n })]))[0] ?? '';
+    expect(card).toContain('No chain record in this run.');
+    expect(card).not.toContain('Hand-written');
+  });
+
+  it('shows a wrong asset on its card and keeps it out of the USDC totals', () => {
+    const page = recoverPage([deposit({ asset: 'EVIL:<i>x</i>', amount: 90000000n, memo: { type: 'id', value: '258' } })]);
+    const [card = ''] = cards(page);
+    expect(card).toContain('EVIL:&lt;i&gt;x&lt;/i&gt;');
+    expect(card).not.toContain('9.0000000 USDC');
+    expect(page).toContain('<span>Stray</span><b>1</b><span class="muted">0.0000000 USDC</span>');
+    expect(page).toContain('<span>Held</span><b>1</b><span class="muted">0.0000000 USDC</span>');
+  });
+
   it('exits 2 without an output path', () => {
     expect(runRecoverHtml(['d', 'c'], () => '', vi.fn()).code).toBe(2);
   });
