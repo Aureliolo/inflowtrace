@@ -13,6 +13,7 @@ function io(overrides: Partial<Io> = {}): Io {
     write: vi.fn(),
     env: {},
     exec: () => ({ stdout: '', stderr: '' }),
+    fetch: () => Promise.reject(new Error('no network in this test')),
     live: () => fakeLive(),
     now: () => new Date('2026-12-15T12:00:00Z'),
     say: vi.fn(),
@@ -31,7 +32,7 @@ describe('inflowtrace CLI', () => {
     const r = await run([flag], io());
     expect(r.code).toBe(0);
     const lines = r.out.split('\n').filter((line) => /^ {2}\w+ {2,}\S/.test(line));
-    expect(lines.map((line) => line.trim().split(' ')[0])).toEqual(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'demo', 'deploy']);
+    expect(lines.map((line) => line.trim().split(' ')[0])).toEqual(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'scan', 'demo', 'deploy']);
     expect(lines.every((line) => line.endsWith('.'))).toBe(true);
   });
 
@@ -62,6 +63,7 @@ describe('inflowtrace CLI', () => {
     ['w', 'inflowtrace w <customerId>', '<customerId>'],
     ['burn', 'inflowtrace burn --chain <ethereum-sepolia|base-sepolia>', '--dry-run'],
     ['relay', 'inflowtrace relay --chain <ethereum-sepolia|base-sepolia> <burnTxHash>', '<burnTxHash>'],
+    ['scan', 'inflowtrace scan [--deployments <file>] [--from-ledger <n>] --out <deposits.json>', 'seven days'],
     ['demo', 'inflowtrace demo [--live]', '--record <file>'],
     ['deploy', 'inflowtrace deploy', '--force'],
   ])('prints the usage and options of %s for --help', async (command, usage, option) => {
@@ -88,7 +90,7 @@ describe('inflowtrace CLI', () => {
   it('routes w, burn and relay to the live commands', async () => {
     const noLive = io({ read: () => JSON.stringify(DEPLOYMENTS), live: () => { throw new Error('w needs no live access'); } });
     expect((await run(['w', '43'], noLive)).out).toMatch(/^W/);
-    expect((await run(['burn', '--chain', 'base-sepolia', '--amount', '1', '--customer', '43', '--dry-run'], io())).out).toContain('Dry run');
+    expect((await run(['burn', '--chain', 'base-sepolia', '--amount', '1', '--customer', '43', '--any-customer', '--dry-run'], io())).out).toContain('Dry run');
     expect((await run(['relay', '--chain', 'base-sepolia', '0xabc'], io())).out).toContain('Arrived');
   });
 

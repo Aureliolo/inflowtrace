@@ -70,8 +70,8 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const { out } = await runDemo([], io());
     const strays = strayBlocks(out);
     const handWritten = strays.filter((b) => b.includes('Hand-written deposit, no chain record.'));
-    expect(handWritten).toHaveLength(5);
-    expect(strays).toHaveLength(6);
+    expect(handWritten).toHaveLength(3);
+    expect(strays).toHaveLength(7);
   });
 
   it('never credits a held-back amount and holds it', async () => {
@@ -86,7 +86,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const ranked = strayBlocks(out).find((b) => b.includes('2. Dana BV (id 258), score 30')) ?? '';
     expect(ranked).toContain('1. Bob GmbH (id 7), score 50');
     expect(ranked).toContain('Suggested decision: needs review');
-    expect(strayBlocks(out).find((b) => b.includes('HOOK_RECIPIENT_INVALID'))).toContain('Suggested decision: needs review');
+    expect(strayBlocks(out).find((b) => b.includes('0x784cAE7e'))).toContain('Suggested decision: needs review');
   });
 
   it('credits only when the top score clears the threshold and leads', async () => {
@@ -94,7 +94,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('1. Bob GmbH (id 7), score 65');
     expect(out).toContain('Suggested decision: credit customer 7 (Bob GmbH).');
     expect(out).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
-    expect(out.match(/Suggested decision: credit/g)).toHaveLength(2);
+    expect(out.match(/Suggested decision: credit/g)).toHaveLength(3);
     expect(out).toMatch(/Suggested decision: refund to GDKUEB62DF\.\.\.UNUPKW on Stellar\./);
   });
 

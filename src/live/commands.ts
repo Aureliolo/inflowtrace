@@ -1,6 +1,7 @@
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { planBurn } from '../burn/plan.ts';
 import type { CliResult } from '../result.ts';
+import { parseCustomers } from '../recovery/load.ts';
 import { formatAmount } from '../recovery/format.ts';
 import type { Attestation } from '../relayer/attestation.ts';
 import { deliver, type DeliverResult, type ReceiveClient } from '../relayer/deliver.ts';
@@ -8,7 +9,7 @@ import { customerOf, parse, usageError } from './args.ts';
 import type { Live } from './live.ts';
 
 const CHAIN_NAMES = Object.keys(CHAINS).join('|');
-export const BURN_USAGE = `inflowtrace burn --chain <${CHAIN_NAMES}> --amount <usdc> --customer <id> [--dry-run]`;
+export const BURN_USAGE = `inflowtrace burn --chain <${CHAIN_NAMES}> --amount <usdc> --customer <id> (--customers <customers.json> | --any-customer) [--dry-run]`;
 export const RELAY_USAGE = `inflowtrace relay --chain <${CHAIN_NAMES}> <burnTxHash>`;
 
 const ALIASES: Record<string, ChainName> = { 'eth-sepolia': 'ethereum-sepolia' };
@@ -19,31 +20,44 @@ function chainOf(name: string | undefined): ChainName {
   throw new Error(`The chain must be one of ${CHAIN_NAMES}.`);
 }
 
-export async function runBurn(args: string[], live: Live): Promise<CliResult> {
+const UNKNOWN_CUSTOMERS = 'Refused: the guard cannot tell whether this customer id was issued. Pass --customers <customers.json>, or --any-customer to send for any id (unsafe: the deposit may arrive unattributed).';
+
+export async function runBurn(args: string[], live: Live, readFile: (path: string) => string): Promise<CliResult> {
   try {
     const { values } = parse({
       args,
-      options: { chain: { type: 'string' }, amount: { type: 'string' }, customer: { type: 'string' }, 'dry-run': { type: 'boolean' } },
+      options: {
+        chain: { type: 'string' },
+        amount: { type: 'string' },
+        customer: { type: 'string' },
+        customers: { type: 'string' },
+        'any-customer': { type: 'boolean' },
+        'dry-run': { type: 'boolean' },
+      },
     });
     if (values.amount === undefined) throw new Error('The amount is required.');
+    if (values.customers === undefined && !values['any-customer']) return { code: 1, out: UNKNOWN_CUSTOMERS };
+    const issuedCustomerIds = values.customers === undefined ? undefined : parseCustomers(readFile(values.customers)).customers.map((c) => c.id);
     const plan = planBurn({
       chain: chainOf(values.chain),
       amount: values.amount,
       receiver: live.deployments().receiver.id,
       customerId: customerOf(values.customer),
+      ...(issuedCustomerIds && { issuedCustomerIds }),
     });
     if (!plan.ok) {
       const refusals = plan.result.refusals.map((r) => `- ${r.code}: ${r.message} Fix: ${r.fix}`);
       return { code: 1, out: ['Refused: do not send this burn.', ...refusals].join('\n') };
     }
     const { call } = plan;
+    const unsafe = issuedCustomerIds === undefined ? '!!! UNSAFE: --any-customer skips the issued-customer check.\n' : '';
     if (values['dry-run']) {
-      return { code: 0, out: `Ok: the guard accepts this burn. Dry run, nothing sent.\nhookData ${call.hookData} to receiver ${call.mintRecipient}` };
+      return { code: 0, out: `${unsafe}Ok: the guard accepts this burn. Dry run, nothing sent.\nhookData ${call.hookData} to receiver ${call.mintRecipient}` };
     }
     const hash = await live.sendBurn(call).catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
     return hash instanceof Error
       ? { code: 1, out: hash.message }
-      : { code: 0, out: `Burn sent: ${hash}\nNext: inflowtrace relay --chain ${call.chain} ${hash}` };
+      : { code: 0, out: `${unsafe}Burn sent: ${hash}\nNext: inflowtrace relay --chain ${call.chain} ${hash}` };
   } catch (error) {
     return usageError(error, BURN_USAGE);
   }
