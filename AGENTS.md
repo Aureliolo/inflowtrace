@@ -1,6 +1,6 @@
 # Inflowtrace
 
-USDC burned on Base or Ethereum through Circle CCTP V2 arrives on Stellar through CctpForwarder into our receiver contract, which forwards it to the customer's W address. A recovery desk explains unattributed deposits.
+USDC burned on Base or Ethereum through Circle CCTP V2 arrives on Stellar in our receiver contract (mintRecipient and destinationCaller both the receiver, hookData the 8-byte customer id), which forwards it to the customer's W address. Circle's CctpForwarder stays a second guarded route. A recovery desk explains unattributed deposits.
 
 ## Where things are
 - `contracts/receiver`: Rust Soroban contract (workspace in `contracts/`).
@@ -10,7 +10,7 @@ USDC burned on Base or Ethereum through Circle CCTP V2 arrives on Stellar throug
 ## Commands
 - Gate: `npm run gate` (Rust fmt, clippy pedantic, tests, wasm build, cargo-shear, tsc, eslint, vitest, knip, jscpd).
 - Contract wasm: `npm run build:contract` (needs stellar CLI 30.0.1, which the Soroban SDK requires for wasm builds, so it is outside the gate).
-- Recovery desk: `npm run recover -- <deposits.json> <customers.json>`. The customers file holds `{ treasury, customers }`, with integers as strings.
+- One CLI, `bin/inflowtrace.js`: `npm run guard -- <plan.json> [--json]` (the plan names its route, `inflowtrace` or `forwarder`) and `npm run recover -- <deposits.json> <customers.json>`. The customers file holds `{ treasury, customers }`, with integers as strings.
 - Demo: not built yet.
 
 ## Hard rules

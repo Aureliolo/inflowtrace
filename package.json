@@ -14,7 +14,7 @@
     "gate:clones": "jscpd --baseline-from-ref main --fail-on-new-clones",
     "gate": "npm run gate:rust && npm run gate:ts && npm run gate:clones",
     "guard": "node bin/inflowtrace.js guard check",
-    "recover": "node src/recovery/cli.ts recover"
+    "recover": "node bin/inflowtrace.js recover"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.4.0",

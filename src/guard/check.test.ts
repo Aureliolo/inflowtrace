@@ -1,7 +1,7 @@
 import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { checkBurn, checkTrustline, FORWARDERS, type BurnPlan, type RefusalCode } from './check.js';
-import { buildHookData } from './hook.js';
+import { checkBurn, checkTrustline, FORWARDERS, type BurnPlan, type RefusalCode, type Route } from './check.js';
+import { buildCustomerHook, buildHookData } from './hook.js';
 
 const G = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(1));
 const M = StrKey.encodeMed25519PublicKey(new Uint8Array(40).fill(2));
@@ -22,13 +22,19 @@ const good = (over: Partial<BurnPlan> = {}): BurnPlan => ({
   ...over,
 });
 
-const codes = (plan: BurnPlan): RefusalCode[] => checkBurn(plan).refusals.map((r) => r.code);
+const fwd: Route = { kind: 'forwarder' };
+const RECEIVER = StrKey.encodeContract(new Uint8Array(32).fill(9));
+const receiverBytes = StrKey.decodeContract(RECEIVER);
+const own: Route = { kind: 'inflowtrace', receiver: RECEIVER };
+const codes = (plan: BurnPlan, route: Route = fwd): RefusalCode[] => checkBurn(plan, route).refusals.map((r) => r.code);
+const goodOwn = (over: Partial<BurnPlan> = {}): BurnPlan =>
+  good({ mintRecipient: receiverBytes, destinationCaller: receiverBytes, hookData: buildCustomerHook(7n), ...over });
 
 describe('checkBurn', () => {
   it('accepts a correct plan on both networks', () => {
-    expect(checkBurn(good())).toEqual({ ok: true, refusals: [], warnings: [] });
+    expect(checkBurn(good(), fwd)).toEqual({ ok: true, refusals: [], warnings: [] });
     const main = good({ network: 'mainnet', mintRecipient: forwarder('mainnet'), destinationCaller: forwarder('mainnet') });
-    expect(checkBurn(main).ok).toBe(true);
+    expect(checkBurn(main, fwd).ok).toBe(true);
   });
 
   it('refuses DESTINATION_NOT_STELLAR', () => {
@@ -98,17 +104,55 @@ describe('checkBurn', () => {
   });
 
   it('lists every problem at once with a plain message and a fix', () => {
-    const result = checkBurn(good({ destinationDomain: 0, amount: '0', hookData: new Uint8Array(1) }));
+    const result = checkBurn(good({ destinationDomain: 0, amount: '0', hookData: new Uint8Array(1) }), fwd);
     expect(result.refusals.map((r) => r.code)).toEqual(['DESTINATION_NOT_STELLAR', 'AMOUNT_ZERO', 'HOOK_MALFORMED']);
     for (const r of result.refusals) expect([r.message, r.fix].every((s) => s.length > 0)).toBe(true);
   });
 
   it('warns about a trustline for a G recipient without refusing', () => {
     const plan = good({ hookData: buildHookData({ recipient: G }) });
-    const result = checkBurn(plan);
+    const result = checkBurn(plan, fwd);
     expect(result.ok).toBe(true);
     expect(result.warnings.map((w) => w.code)).toEqual(['TRUSTLINE_REQUIRED']);
-    expect(checkBurn({ ...plan, hasTrustline: true }).warnings).toEqual([]);
+    expect(checkBurn({ ...plan, hasTrustline: true }, fwd).warnings).toEqual([]);
+  });
+});
+
+describe('checkBurn on the inflowtrace route', () => {
+  it('accepts a plan that mints into the receiver with a bare customer id', () => {
+    expect(checkBurn(goodOwn(), own)).toEqual({ ok: true, refusals: [], warnings: [] });
+  });
+
+  it('refuses MINT_RECIPIENT_NOT_RECEIVER, including the forwarder', () => {
+    expect(codes(goodOwn({ mintRecipient: forwarder('testnet') }), own)).toEqual(['MINT_RECIPIENT_NOT_RECEIVER']);
+  });
+
+  it('refuses DESTINATION_CALLER_NOT_RECEIVER', () => {
+    expect(codes(goodOwn({ destinationCaller: forwarder('testnet') }), own)).toEqual(['DESTINATION_CALLER_NOT_RECEIVER']);
+  });
+
+  it('refuses a zero destinationCaller and says anyone could deliver it unattributed', () => {
+    const result = checkBurn(goodOwn({ destinationCaller: new Uint8Array(32) }), own);
+    expect(result.refusals.map((r) => r.code)).toEqual(['DESTINATION_CALLER_NOT_RECEIVER']);
+    expect(result.refusals[0]?.message).toContain('anyone could deliver');
+    expect(result.refusals[0]?.message).toContain('unattributed');
+  });
+
+  it('refuses HOOK_NOT_CUSTOMER_ID unless the hook is exactly 8 bytes', () => {
+    expect(codes(goodOwn({ hookData: new Uint8Array(7) }), own)).toEqual(['HOOK_NOT_CUSTOMER_ID']);
+    expect(codes(goodOwn({ hookData: new Uint8Array(9) }), own)).toEqual(['HOOK_NOT_CUSTOMER_ID']);
+    expect(codes(goodOwn({ hookData: buildHookData({ recipient: C, customerId: 7n }) }), own)).toEqual(['HOOK_NOT_CUSTOMER_ID']);
+  });
+
+  it('refuses UNKNOWN_CUSTOMER_ID only when a list is given', () => {
+    expect(codes(goodOwn({ issuedCustomerIds: [1n] }), own)).toEqual(['UNKNOWN_CUSTOMER_ID']);
+    expect(codes(goodOwn({ issuedCustomerIds: [7n] }), own)).toEqual([]);
+  });
+
+  it('keeps the shared domain, amount and precision refusals', () => {
+    expect(codes(goodOwn({ destinationDomain: 6 }), own)).toEqual(['DESTINATION_NOT_STELLAR']);
+    expect(codes(goodOwn({ amount: '0' }), own)).toEqual(['AMOUNT_ZERO']);
+    expect(codes(goodOwn({ amount: '1.1234567' }), own)).toEqual(['AMOUNT_PRECISION']);
   });
 });
 

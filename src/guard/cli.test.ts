@@ -2,7 +2,7 @@ import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { FORWARDERS } from './check.js';
 import { runGuard } from './cli.js';
-import { buildHookData } from './hook.js';
+import { buildCustomerHook, buildHookData } from './hook.js';
 
 const hex = (b: Uint8Array) => '0x' + Buffer.from(b).toString('hex');
 const fwd = hex(StrKey.decodeContract(FORWARDERS.testnet));
@@ -16,38 +16,50 @@ const plan = (over: object = {}) =>
     sourceDecimals: 6,
     hookData: hex(buildHookData({ recipient: StrKey.encodeContract(new Uint8Array(32)) })),
     network: 'testnet',
+    route: { kind: 'forwarder' },
     ...over,
   });
 const run = (args: string[], file: string) => runGuard(args, () => file);
 
 describe('guard CLI', () => {
   it('prints ok and exits 0', () => {
-    const r = run(['guard', 'check', 'p.json'], plan());
+    const r = run(['check', 'p.json'], plan());
     expect(r.code).toBe(0);
     expect(r.out).toContain('ok');
   });
 
   it('prints refusals in words and exits 1', () => {
-    const r = run(['guard', 'check', 'p.json'], plan({ destinationDomain: 6 }));
+    const r = run(['check', 'p.json'], plan({ destinationDomain: 6 }));
     expect(r.code).toBe(1);
     expect(r.out).toContain('DESTINATION_NOT_STELLAR');
     expect(r.out).toContain('Fix:');
   });
 
   it('prints machine output with --json', () => {
-    const r = run(['guard', 'check', 'p.json', '--json'], plan({ amount: '0' }));
+    const r = run(['check', 'p.json', '--json'], plan({ amount: '0' }));
     expect(r.code).toBe(1);
     expect((JSON.parse(r.out) as { refusals: { code: string }[] }).refusals[0]?.code).toBe('AMOUNT_ZERO');
   });
 
   it('accepts issued customer ids as strings', () => {
     const hookData = hex(buildHookData({ recipient: StrKey.encodeContract(new Uint8Array(32)), customerId: 1n }));
-    expect(run(['guard', 'check', 'p.json'], plan({ hookData, issuedCustomerIds: ['1'] })).code).toBe(0);
+    expect(run(['check', 'p.json'], plan({ hookData, issuedCustomerIds: ['1'] })).code).toBe(0);
+  });
+
+  it('checks the inflowtrace route from the plan file', () => {
+    const receiver = StrKey.encodeContract(new Uint8Array(32).fill(9));
+    const bytes = hex(StrKey.decodeContract(receiver));
+    const own = { route: { kind: 'inflowtrace', receiver }, mintRecipient: bytes, destinationCaller: bytes, hookData: hex(buildCustomerHook(5n)) };
+    expect(run(['check', 'p.json'], plan(own)).code).toBe(0);
+    expect(run(['check', 'p.json'], plan({ ...own, destinationCaller: hex(new Uint8Array(32)) })).out).toContain(
+      'DESTINATION_CALLER_NOT_RECEIVER',
+    );
   });
 
   it('exits 2 on a bad file or bad usage', () => {
-    expect(run(['guard', 'check', 'p.json'], 'not json').code).toBe(2);
-    expect(run(['guard', 'check', 'p.json'], plan({ network: 'x' })).code).toBe(2);
-    expect(run(['guard'], plan()).code).toBe(2);
+    expect(run(['check', 'p.json'], 'not json').code).toBe(2);
+    expect(run(['check', 'p.json'], plan({ network: 'x' })).code).toBe(2);
+    expect(run(['check', 'p.json'], plan({ route: undefined })).code).toBe(2);
+    expect(run(['check'], plan()).code).toBe(2);
   });
 });

@@ -1,9 +1,5 @@
-import { checkBurn, type BurnPlan, type CheckResult } from './check.js';
-
-export interface CliResult {
-  code: number;
-  out: string;
-}
+import type { CliResult } from '../result.js';
+import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.js';
 
 const hex = (value: unknown, field: string): Uint8Array => {
   if (typeof value !== 'string' || !/^(?:0x)?(?:[0-9a-f]{2})*$/i.test(value)) throw new TypeError(`${field} must be a hex string`);
@@ -11,7 +7,14 @@ const hex = (value: unknown, field: string): Uint8Array => {
 };
 
 /** Reads the plan file shape. Bytes are hex strings and customer ids are decimal strings. */
-function parsePlan(json: string): BurnPlan {
+function parseRoute(value: unknown): Route {
+  const route = value as { kind?: unknown; receiver?: unknown } | null;
+  if (route?.kind === 'forwarder') return { kind: 'forwarder' };
+  if (route?.kind === 'inflowtrace' && typeof route.receiver === 'string') return { kind: 'inflowtrace', receiver: route.receiver };
+  throw new TypeError('route must be {"kind":"forwarder"} or {"kind":"inflowtrace","receiver":"<C address>"}');
+}
+
+function parsePlan(json: string): { plan: BurnPlan; route: Route } {
   const raw = JSON.parse(json) as Record<string, unknown>;
   const num = (field: string): number => {
     const v = raw[field];
@@ -33,7 +36,7 @@ function parsePlan(json: string): BurnPlan {
   };
   if (Array.isArray(issuedCustomerIds)) plan.issuedCustomerIds = issuedCustomerIds.map((id) => BigInt(id as string));
   if (typeof hasTrustline === 'boolean') plan.hasTrustline = hasTrustline;
-  return plan;
+  return { plan, route: parseRoute(raw['route']) };
 }
 
 function formatResult(result: CheckResult): string {
@@ -43,14 +46,15 @@ function formatResult(result: CheckResult): string {
   return lines.join('\n');
 }
 
+export const GUARD_USAGE = 'inflowtrace guard check <plan.json> [--json]';
+
 export function runGuard(args: string[], readFile: (path: string) => string): CliResult {
   const json = args.includes('--json');
-  const [command, sub, path] = args.filter((a) => a !== '--json');
-  if (command !== 'guard' || sub !== 'check' || path === undefined) {
-    return { code: 2, out: 'usage: inflowtrace guard check <file.json> [--json]' };
-  }
+  const [sub, path] = args.filter((a) => a !== '--json');
+  if (sub !== 'check' || path === undefined) return { code: 2, out: `usage: ${GUARD_USAGE}` };
   try {
-    const result = checkBurn(parsePlan(readFile(path)));
+    const { plan, route } = parsePlan(readFile(path));
+    const result = checkBurn(plan, route);
     return { code: result.ok ? 0 : 1, out: json ? JSON.stringify(result, null, 2) : formatResult(result) };
   } catch (error) {
     return { code: 2, out: `cannot read the plan: ${error instanceof Error ? error.message : String(error)}` };

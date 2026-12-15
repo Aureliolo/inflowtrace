@@ -1,7 +1,7 @@
 {
   "entry": [
     "src/index.ts",
-    "src/guard/main.ts"
+    "src/main.ts"
   ],
   "project": [
     "src/**/*.ts"
