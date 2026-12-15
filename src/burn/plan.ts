@@ -23,6 +23,8 @@ export interface BurnRequest {
   /** The receiver contract id (C address). */
   receiver: string;
   customerId: bigint;
+  /** The ids that were issued. A burn for any other id is refused. */
+  issuedCustomerIds?: readonly bigint[];
   /** Zero unless Circle's fee endpoint asks for more. */
   maxFee?: bigint;
 }
@@ -46,6 +48,7 @@ export function planBurn(request: BurnRequest): BurnPlanResult {
     sourceDecimals: USDC_DECIMALS,
     hookData,
     network: 'testnet',
+    ...(request.issuedCustomerIds && { issuedCustomerIds: request.issuedCustomerIds }),
   }, { kind: 'inflowtrace', receiver: request.receiver });
   if (!result.ok) return { ok: false, result };
   return {
