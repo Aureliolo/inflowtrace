@@ -1,28 +1,193 @@
 #![no_std]
 #![deny(dead_code)]
+// The contract macros take owned arguments, so the entry points cannot borrow them.
+#![allow(clippy::needless_pass_by_value)]
 
-use soroban_sdk::{Env, contract, contractimpl};
+use soroban_sdk::{
+    Address, Bytes, BytesN, Env, MuxedAddress, address_payload::AddressPayload, contract,
+    contractclient, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
+    token,
+};
+
+#[contractclient(name = "TransmitterClient")]
+pub trait Transmitter {
+    fn receive_message(env: Env, caller: Address, message: Bytes, attestation: Bytes) -> bool;
+}
+
+#[contracttype]
+enum Key {
+    Treasury,
+    Usdc,
+    Transmitter,
+}
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum Error {
+    TreasuryNotContract = 1,
+    TransmitterRejected = 2,
+    NothingMinted = 3,
+    MalformedMessage = 4,
+    WrongDomain = 5,
+    WrongRecipient = 6,
+}
+
+#[contractevent]
+pub struct Arrival {
+    pub source_domain: u32,
+    pub nonce: BytesN<32>,
+    pub customer_id: Option<u64>,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct Swept {
+    pub amount: i128,
+}
+
+// Offsets follow the CCTP V2 message and burn body layout in
+// https://github.com/circlefin/stellar-cctp (packages/cctp-utils): a 148-byte header,
+// then a burn body whose hookData starts 228 bytes in.
+const SOURCE_DOMAIN: u32 = 4;
+const DESTINATION_DOMAIN: u32 = 8;
+const NONCE: u32 = 12;
+const MINT_RECIPIENT: u32 = 148 + 36;
+const HOOK_DATA: u32 = 148 + 228;
+const STELLAR_DOMAIN: u32 = 27;
+const ID_LEN: u32 = 8;
+
+// Strkey version byte of a muxed contract address (W...).
+const W_VERSION: u8 = 22 << 3;
+const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+fn crc16_xmodem(data: &[u8]) -> u16 {
+    let mut crc: u16 = 0;
+    for byte in data {
+        crc ^= u16::from(*byte) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 == 0 {
+                crc << 1
+            } else {
+                (crc << 1) ^ 0x1021
+            };
+        }
+    }
+    crc
+}
+
+fn contract_hash(env: &Env, address: &Address) -> [u8; 32] {
+    match address.to_payload() {
+        Some(AddressPayload::ContractIdHash(hash)) => hash.to_array(),
+        _ => panic_with_error!(env, Error::TreasuryNotContract),
+    }
+}
+
+// soroban-sdk has no constructor from (Address, u64), so the W strkey is built by hand.
+fn w_address(env: &Env, treasury: &Address, id: u64) -> MuxedAddress {
+    let mut raw = [0u8; 43];
+    raw[0] = W_VERSION;
+    raw[1..33].copy_from_slice(&contract_hash(env, treasury));
+    raw[33..41].copy_from_slice(&id.to_be_bytes());
+    let crc = crc16_xmodem(&raw[..41]).to_le_bytes();
+    raw[41..].copy_from_slice(&crc);
+
+    let mut text = [0u8; 69];
+    let (mut acc, mut bits, mut len) = (0u32, 0u32, 0usize);
+    for byte in raw {
+        acc = (acc << 8) + u32::from(byte);
+        bits += 8;
+        while bits >= 5 {
+            text[len] = BASE32[((acc >> (bits - 5)) & 31) as usize];
+            len += 1;
+            bits -= 5;
+        }
+    }
+    // 43 bytes leave 4 bits over, which pad to one last character.
+    text[len] = BASE32[((acc << 1) & 31) as usize];
+    MuxedAddress::from_string_bytes(&Bytes::from_array(env, &text))
+}
+
+fn read<const N: usize>(message: &Bytes, at: u32) -> [u8; N] {
+    let mut out = [0u8; N];
+    message
+        .slice(at..at + u32::try_from(N).unwrap())
+        .copy_into_slice(&mut out);
+    out
+}
+
+fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key) -> T {
+    env.storage().instance().get(key).unwrap()
+}
+
+#[cfg(test)]
+mod test;
 
 #[contract]
 pub struct Receiver;
 
 #[contractimpl]
 impl Receiver {
-    #[must_use]
-    pub fn version(_env: Env) -> u32 {
-        1
+    pub fn __constructor(env: Env, treasury: Address, usdc: Address, transmitter: Address) {
+        contract_hash(&env, &treasury);
+        let storage = env.storage().instance();
+        storage.set(&Key::Treasury, &treasury);
+        storage.set(&Key::Usdc, &usdc);
+        storage.set(&Key::Transmitter, &transmitter);
     }
-}
 
-#[cfg(test)]
-mod test {
-    use super::{Receiver, ReceiverClient};
-    use soroban_sdk::Env;
+    pub fn receive(env: Env, message: Bytes, attestation: Bytes) {
+        let treasury: Address = get(&env, &Key::Treasury);
+        let usdc = token::TokenClient::new(&env, &get::<Address>(&env, &Key::Usdc));
+        let transmitter = TransmitterClient::new(&env, &get::<Address>(&env, &Key::Transmitter));
+        let me = env.current_contract_address();
 
-    #[test]
-    fn reports_its_version() {
-        let env = Env::default();
-        let id = env.register(Receiver, ());
-        assert_eq!(ReceiverClient::new(&env, &id).version(), 1);
+        let before = usdc.balance(&me);
+        if !transmitter.receive_message(&me, &message, &attestation) {
+            panic_with_error!(&env, Error::TransmitterRejected);
+        }
+        let amount = usdc.balance(&me) - before;
+        if amount <= 0 {
+            panic_with_error!(&env, Error::NothingMinted);
+        }
+
+        if message.len() < HOOK_DATA {
+            panic_with_error!(&env, Error::MalformedMessage);
+        }
+        if u32::from_be_bytes(read(&message, DESTINATION_DOMAIN)) != STELLAR_DOMAIN {
+            panic_with_error!(&env, Error::WrongDomain);
+        }
+        if read::<32>(&message, MINT_RECIPIENT) != contract_hash(&env, &me) {
+            panic_with_error!(&env, Error::WrongRecipient);
+        }
+
+        let customer_id = (message.len() - HOOK_DATA == ID_LEN)
+            .then(|| u64::from_be_bytes(read(&message, HOOK_DATA)));
+        match customer_id {
+            Some(id) => usdc.transfer(&me, w_address(&env, &treasury, id), &amount),
+            None => usdc.transfer(&me, &treasury, &amount),
+        }
+
+        Arrival {
+            source_domain: u32::from_be_bytes(read(&message, SOURCE_DOMAIN)),
+            nonce: BytesN::from_array(&env, &read(&message, NONCE)),
+            customer_id,
+            amount,
+        }
+        .publish(&env);
+    }
+
+    pub fn sweep(env: Env) {
+        let treasury: Address = get(&env, &Key::Treasury);
+        let usdc = token::TokenClient::new(&env, &get::<Address>(&env, &Key::Usdc));
+        let me = env.current_contract_address();
+        let amount = usdc.balance(&me);
+        usdc.transfer(&me, &treasury, &amount);
+        Swept { amount }.publish(&env);
+    }
+
+    #[must_use]
+    pub fn w_for(env: Env, id: u64) -> MuxedAddress {
+        w_address(&env, &get(&env, &Key::Treasury), id)
     }
 }
