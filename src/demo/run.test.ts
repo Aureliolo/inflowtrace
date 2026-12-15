@@ -46,7 +46,7 @@ describe('demo replay', () => {
   it('routes every hand-written stray and recorded arrival through the declared treasury', () => {
     const arrivals = parseArrivals(readFileSync(`${fixtures}/arrivals.json`, 'utf8')).map(depositOf);
     const strays = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
-    const throughContracts = [...arrivals, ...strays].filter((d) => d.sourceChain !== 'stellar');
+    const throughContracts = [...arrivals, ...strays];
     expect(throughContracts.length).toBeGreaterThan(0);
     for (const d of throughContracts) {
       const raw = StrKey.isValidMuxedContract(d.destination) ? StrKey.encodeContract(Buffer.from(StrKey.decodeMuxedContract(d.destination).subarray(0, 32))) : d.destination;
