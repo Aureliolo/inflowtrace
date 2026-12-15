@@ -8,12 +8,13 @@ import type { Live } from '../live/live.ts';
 import { POLICY_NOTE } from '../recovery/policy.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { CliResult } from '../result.ts';
-import { depositOf, parseArrivals, recording, tell, type RecordedArrival } from './demo.ts';
+import { renderPage } from './page.ts';
+import { depositOf, deskItems, parseArrivals, recording, tell, type RecordedArrival } from './demo.ts';
 
 // The key is a fixed testnet demo key, so the signer is the same every run.
 const note = (approver: string): string => `Each decision is a signed record for the finance team, signed by the demo approver key ${approver}. Executing the refund or credit is not built.`;
 
-export const DEMO_USAGE = 'inflowtrace demo [--live] [--record <arrivals.json>]';
+export const DEMO_USAGE = 'inflowtrace demo [--live] [--record <arrivals.json>] [--html <out.html>]';
 
 const DEMO_CUSTOMER = 43n;
 const CHAIN = 'ethereum-sepolia';
@@ -76,9 +77,9 @@ async function liveArrivals(live: Live, say: (line: string) => void, now: Date):
 }
 
 export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
-  let options: { live?: boolean; record?: string };
+  let options: { live?: boolean; record?: string; html?: string };
   try {
-    options = parseArgs({ args, options: { live: { type: 'boolean' }, record: { type: 'string' } } }).values;
+    options = parseArgs({ args, options: { live: { type: 'boolean' }, record: { type: 'string' }, html: { type: 'string' } } }).values;
   } catch (error) {
     return { code: 2, out: `${error instanceof Error ? error.message : String(error)}\nusage: ${DEMO_USAGE}` };
   }
@@ -91,7 +92,9 @@ export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
     const head = live ? 'Live testnet run.' : 'Replay of a recorded testnet run. The arrivals with a burn and receive hash are real testnet transactions, the deposits marked hand-written are not.';
     const signer = Keypair.fromSecret((JSON.parse(io.read(`${io.fixtures}/demo-approver.secret.json`)) as { secret: string }).secret);
     const { publicKey: approver } = JSON.parse(io.read(`${io.fixtures}/demo-approver.public.json`)) as { publicKey: string };
-    const story = tell({ deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, signer, approver, now: io.now() });
+    const input = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, signer, approver, now: io.now() };
+    const story = tell(input);
+    if (options.html !== undefined) io.write(options.html, renderPage(deskItems(input), treasury, [head, note(approver), ...POLICY_NOTE.split('\n')]));
     return { code: 0, out: `${head}\n\n${note(approver)}\n\n${POLICY_NOTE}\n\n${story}` };
   } catch (error) {
     return { code: 1, out: `demo failed: ${error instanceof Error ? error.message : String(error)}` };
