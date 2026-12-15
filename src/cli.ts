@@ -73,9 +73,12 @@ const COMMANDS: Record<string, Command> = {
   w: {
     summary: 'Print the deposit address (W address) of a customer on the treasury.',
     options: ['<customerId>  A whole number from 0 to 18446744073709551615.'],
-    needsLive: true,
+    needsLive: false,
     usage: async () => (await import('./live/w.ts')).W_USAGE,
-    run: async (args, io) => (await import('./live/w.ts')).runW(args, io.live()),
+    run: async (args, io) => {
+      const { parseDeployments } = await import('./deploy/record.ts');
+      return (await import('./live/w.ts')).runW(args, () => parseDeployments(io.read(root(DEPLOYMENTS))));
+    },
   },
   burn: {
     summary: 'Run the guard on a burn, then send it from the EVM chain.',

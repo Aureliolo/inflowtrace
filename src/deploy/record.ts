@@ -1,4 +1,4 @@
-import { StrKey } from '@stellar/stellar-sdk/base';
+import { isValidContract } from '../strkey.ts';
 
 export interface DeployedContract {
   id: string;
@@ -20,7 +20,7 @@ export interface Deployments {
 function contract(value: unknown, what: string): DeployedContract {
   const c = value as Record<string, unknown> | null;
   const { id, wasmHash, uploadTx, deployTx } = c ?? {};
-  if (typeof id !== 'string' || !StrKey.isValidContract(id)) throw new Error(`${what}.id must be a contract address.`);
+  if (typeof id !== 'string' || !isValidContract(id)) throw new Error(`${what}.id must be a contract address.`);
   if (typeof wasmHash !== 'string' || typeof uploadTx !== 'string' || typeof deployTx !== 'string') {
     throw new Error(`${what} needs wasmHash, uploadTx and deployTx.`);
   }
