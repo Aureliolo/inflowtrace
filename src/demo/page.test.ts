@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeLive } from '../live/fake.ts';
 import { runRecoverHtml } from '../recovery/html.ts';
 import { alice, bob, deposit, evmSender, treasury } from '../recovery/fixtures.ts';
-import { parseArrivals } from './demo.ts';
-import { escapeHtml } from './page.ts';
+import { deskItems, parseArrivals } from './demo.ts';
+import { Keypair } from '@stellar/stellar-sdk';
+import { parseCustomers, parseDeposits } from '../recovery/load.ts';
+import { escapeHtml, renderPage } from './page.ts';
 import { runDemo } from './run.ts';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/demo', import.meta.url));
@@ -85,6 +87,23 @@ describe('stray review page', () => {
     for (const c of handWritten) expect(c).not.toContain('href=');
     expect(page).not.toContain('Signature INVALID');
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
+  });
+
+  it('writes the signature state as its own sentence', async () => {
+    const page = await demoPage();
+    const strays = cards(page);
+    expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(strays.length);
+    for (const c of strays) expect(/<p class="decision">([^<]*)<\/p>/.exec(c)?.[1]).not.toMatch(/[^.]\.\.(?!\.)|\. signature/);
+    expect(page).not.toContain('signature valid');
+  });
+
+  it('shows an INVALID signature in the bad span', () => {
+    const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
+    const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
+    const items = deskItems({ deposits, records: [], ...customers, signer: Keypair.random(), approver: Keypair.random().publicKey(), now: new Date('2026-12-15T12:00:00Z') });
+    const page = renderPage(items, customers.treasury, [], 'none');
+    expect(page).toContain('<span class="bad">Signature INVALID.</span>');
+    expect(page).not.toContain('Signature valid.');
   });
 
   it('does not suggest a refund to an invalid sender', () => {
