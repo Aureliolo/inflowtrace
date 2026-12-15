@@ -71,9 +71,10 @@ describe('inflowtrace CLI', () => {
   });
 
   it('routes w, burn and relay to the live commands', async () => {
-    expect((await run(['w', '43'], io())).out).toMatch(/^W/);
+    const noLive = io({ read: () => JSON.stringify(DEPLOYMENTS), live: () => { throw new Error('w needs no live access'); } });
+    expect((await run(['w', '43'], noLive)).out).toMatch(/^W/);
     expect((await run(['burn', '--chain', 'base-sepolia', '--amount', '1', '--customer', '43', '--dry-run'], io())).out).toContain('Dry run');
-    expect((await run(['relay', '--chain', 'base-sepolia', '0xabc'], io())).out).toContain('arrived');
+    expect((await run(['relay', '--chain', 'base-sepolia', '0xabc'], io())).out).toContain('Arrived');
   });
 
   it('runs the replay demo from the recorded fixtures', async () => {

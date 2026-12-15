@@ -25,7 +25,7 @@ describe('guard CLI', () => {
   it('prints ok and exits 0', () => {
     const r = run(['check', 'p.json'], plan());
     expect(r.code).toBe(0);
-    expect(r.out).toContain('ok');
+    expect(r.out).toContain('Ok');
   });
 
   it('prints refusals in words and exits 1', () => {

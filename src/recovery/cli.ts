@@ -43,10 +43,10 @@ export const RECOVER_USAGE = 'inflowtrace recover <deposits.json> <customers.jso
 
 export function runRecover(args: string[], readFile: (path: string) => string): CliResult {
   const [depositsPath, customersPath] = args;
-  if (depositsPath === undefined || customersPath === undefined) return { code: 2, out: `usage: ${RECOVER_USAGE}` };
+  if (depositsPath === undefined || customersPath === undefined) return { code: 2, out: `Usage: ${RECOVER_USAGE}` };
   try {
     return { code: 0, out: recoverReport(readFile(depositsPath), readFile(customersPath)) };
   } catch (error) {
-    return { code: 2, out: `cannot read the files: ${error instanceof Error ? error.message : String(error)}\n` };
+    return { code: 2, out: `Cannot read the files: ${error instanceof Error ? error.message : String(error)}\n` };
   }
 }

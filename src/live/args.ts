@@ -9,10 +9,22 @@ export function customerOf(text: string | undefined): bigint {
   return id;
 }
 
+/** A value such as -1 would be read as an option, so it is attached to its option and left for the command to word. */
+function negativeValuesJoined({ args = [], options = {} }: ParseArgsConfig): string[] {
+  const out: string[] = [];
+  for (const arg of args) {
+    const previous = out.at(-1);
+    const name = previous?.startsWith('--') ? options[previous.slice(2)] : undefined;
+    if (name?.type === 'string' && /^-[\d.]/.test(arg)) out[out.length - 1] = `${previous ?? ''}=${arg}`;
+    else out.push(arg);
+  }
+  return out;
+}
+
 /** Node's own parse errors name its internals, so they are replaced with one plain message. */
 export function parse<const T extends ParseArgsConfig>(config: T): ReturnType<typeof parseArgs<T>> {
   try {
-    return parseArgs(config);
+    return parseArgs({ ...config, args: negativeValuesJoined(config) }) as ReturnType<typeof parseArgs<T>>;
   } catch (error) {
     if (error instanceof TypeError && String((error as { code?: unknown }).code).startsWith('ERR_PARSE_ARGS')) throw new Error('The options are not valid.', { cause: error });
     throw error;
