@@ -1,0 +1,141 @@
+import { Keypair } from '@stellar/stellar-sdk/base';
+import type { Approver, DeskItem } from '../demo/demo.ts';
+import { parse, usageError } from '../live/args.ts';
+import type { CliResult } from '../result.ts';
+import { propose, sign, DecisionRefused, type Choice, type Decision, type Stray } from './decide.ts';
+import { formatAmount } from './format.ts';
+import { big, chain, fields, list, text } from './load.ts';
+import { REASONS, type Reason } from './types.ts';
+
+export const APPROVE_USAGE = 'inflowtrace approve <decisions.json> --stray <hash> [--decision credit:<id>|refund|hold] --approvers <file> [--out <file>]';
+
+/** One stray as recover wrote it, with what the desk suggested. */
+interface Suggestion {
+  readonly stray: Stray;
+  readonly suggested: Choice;
+}
+
+const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n';
+
+/** The suggestions file, which recover writes and approve reads. Nothing in it is signed. */
+export function suggestionsJson(items: readonly DeskItem[], customerIds: readonly bigint[]): string {
+  const strays = items.flatMap((item) =>
+    item.status === 'stray'
+      ? [{
+          txHash: item.deposit.txHash,
+          sender: item.deposit.sender,
+          sourceChain: item.deposit.sourceChain,
+          asset: item.deposit.asset,
+          amount: item.deposit.amount,
+          reason: item.exception.reason,
+          candidates: item.candidates.map((c) => c.customerId),
+          suggested: item.choice,
+        }]
+      : [],
+  );
+  return json({ customerIds, strays });
+}
+
+function parseSuggestions(source: string): { customerIds: bigint[]; strays: Suggestion[] } {
+  const file = fields(JSON.parse(source), 'The decisions file');
+  const reasons = Object.keys(REASONS);
+  return {
+    customerIds: list(file['customerIds'], 'customerIds').map((id) => big(id, 'customer id')),
+    strays: list(file['strays'], 'strays').map((value) => {
+      const s = fields(value, 'stray');
+      const reason = text(s['reason'], 'reason');
+      if (!reasons.includes(reason)) throw new Error(`Unknown reason "${reason}".`);
+      const suggested = fields(s['suggested'], 'suggested');
+      const kind = text(suggested['kind'], 'suggested kind');
+      return {
+        stray: {
+          txHash: text(s['txHash'], 'txHash'),
+          sender: text(s['sender'], 'sender'),
+          sourceChain: chain(s['sourceChain']),
+          asset: text(s['asset'], 'asset'),
+          amount: big(s['amount'], 'amount'),
+          reason: reason as Reason,
+          candidates: list(s['candidates'], 'candidates').map((id) => big(id, 'candidate')),
+        },
+        suggested: kind === 'credit' ? { kind, customerId: big(suggested['customerId'], 'customerId') } : { kind: kind === 'refund' || kind === 'hold' ? kind : 'review' },
+      };
+    }),
+  };
+}
+
+/** The approvers file lists names and public keys only. */
+export function parseApprovers(source: string): Approver[] {
+  return list(fields(JSON.parse(source), 'The approvers file')['approvers'], 'approvers').map((value) => {
+    const a = fields(value, 'approver');
+    return { name: text(a['name'], 'approver name'), publicKey: text(a['publicKey'], 'approver publicKey') };
+  });
+}
+
+function chosen(option: string | undefined, suggested: Choice): Choice {
+  if (option === undefined) {
+    if (suggested.kind === 'review') throw new Error('The desk suggests no decision for this stray. Pass --decision credit:<id>, refund or hold.');
+    return suggested;
+  }
+  const credit = /^credit:([0-9]+)$/.exec(option);
+  if (credit) return { kind: 'credit', customerId: BigInt(credit[1] ?? '') };
+  if (option === 'refund' || option === 'hold') return { kind: option };
+  throw new Error('--decision must be credit:<id>, refund or hold.');
+}
+
+export interface ApproveIo {
+  read: (path: string) => string;
+  write: (path: string, text: string) => void;
+  env: Record<string, string | undefined>;
+  now: () => Date;
+}
+
+const DEFAULT_OUT = 'approvals.json';
+
+/** A named approver signs one decision with their own key. The key stays in memory. */
+export function runApprove(args: string[], io: ApproveIo): CliResult {
+  try {
+    const { values, positionals } = parse({
+      args,
+      allowPositionals: true,
+      options: { stray: { type: 'string' }, decision: { type: 'string' }, approvers: { type: 'string' }, out: { type: 'string' } },
+    });
+    const [path] = positionals;
+    if (path === undefined || positionals.length > 1 || values.stray === undefined || values.approvers === undefined) return { code: 2, out: `Usage: ${APPROVE_USAGE}` };
+    const secret = io.env['STELLAR_APPROVER_SECRET'];
+    if (!secret) return { code: 2, out: 'Set STELLAR_APPROVER_SECRET to the approver\'s Stellar secret key.' };
+    let signer: Keypair;
+    try {
+      signer = Keypair.fromSecret(secret);
+    } catch {
+      return { code: 2, out: 'STELLAR_APPROVER_SECRET is not a valid Stellar secret key.' };
+    }
+    const approver = signer.publicKey();
+    if (!parseApprovers(io.read(values.approvers)).some((a) => a.publicKey === approver)) {
+      return { code: 1, out: `${approver} is not on the approvers list, so its approval would not count.` };
+    }
+    const { customerIds, strays } = parseSuggestions(io.read(path));
+    const found = strays.find((s) => s.stray.txHash === values.stray);
+    if (!found) return { code: 1, out: `No stray with hash ${values.stray} in ${path}.` };
+    const decision = sign(propose(found.stray, chosen(values.decision, found.suggested), customerIds), { decidedBy: approver, decidedAt: io.now(), signer });
+    const out = values.out ?? DEFAULT_OUT;
+    const earlier = existing(io.read, out).filter((d) => d.txHash !== decision.txHash);
+    io.write(out, json({ approvals: [...earlier, decision] }));
+    return { code: 0, out: `Approved ${decision.kind} for ${decision.txHash} as ${approver}, who is on the approvers list.\nSigned: ${formatAmount(decision.amount)} ${decision.asset}, ${target(decision)}.\nRecord written to ${out}.` };
+  } catch (error) {
+    return error instanceof DecisionRefused ? { code: 1, out: error.message } : usageError(error, APPROVE_USAGE);
+  }
+}
+
+function target(d: Decision): string {
+  if (d.kind === 'credit') return `credit to customer ${String(d.customerId)}`;
+  if (d.kind === 'refund') return `refund to ${String(d.refundTo)}`;
+  return 'held, nothing is paid';
+}
+
+function existing(read: (path: string) => string, path: string): Decision[] {
+  try {
+    return (JSON.parse(read(path)) as { approvals: Decision[] }).approvals;
+  } catch {
+    return [];
+  }
+}
