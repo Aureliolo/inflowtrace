@@ -43,6 +43,12 @@ describe('planBurn', () => {
     expect(Buffer.from(given?.hookData ?? []).toString('hex')).toBe('000000000000002b');
   });
 
+  it('accepts the proven spike-3 inputs with the real guard', () => {
+    const plan = planBurn({ ...request, amount: '10' });
+    expect(plan.ok).toBe(true);
+    expect(plan.ok && plan.call.hookData).toBe('0x000000000000002b');
+  });
+
   it('refuses without building a call when the guard refuses', () => {
     const plan = planBurn({ ...request, amount: '0' });
     expect(plan.ok).toBe(false);

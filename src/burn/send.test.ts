@@ -1,4 +1,5 @@
-import { custom, decodeFunctionData, parseAbi, toHex, type Hex } from 'viem';
+import { custom, decodeFunctionData, parseAbi, parseTransaction, toHex, type Hex } from 'viem';
+import { CHAINS } from './chains.ts';
 import { describe, expect, it } from 'vitest';
 import { planBurn } from './plan.ts';
 import { sendBurn } from './send.ts';
@@ -11,17 +12,24 @@ const call = (() => {
   if (!plan.ok) throw new Error('plan refused');
   return plan.call;
 })();
-const erc20 = parseAbi(['function allowance(address,address) view returns (uint256)']);
+const erc20 = parseAbi([
+  'function allowance(address,address) view returns (uint256)',
+  'function approve(address spender, uint256 amount) returns (bool)',
+]);
+const messenger = parseAbi([
+  'function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)',
+]);
 
-function fakeChain(allowance: bigint) {
+function fakeChain(allowance: bigint, chainId = '0xaa36a7') {
   const methods: string[] = [];
+  const sent: Hex[] = [];
   const calls: Hex[] = [];
   const transport = custom({
     request({ method, params }: { method: string; params?: unknown }) {
       methods.push(method);
       const p = params as unknown[];
       switch (method) {
-        case 'eth_chainId': return Promise.resolve('0xaa36a7');
+        case 'eth_chainId': return Promise.resolve(chainId);
         case 'eth_call': {
           const data = (p[0] as { data: Hex }).data;
           calls.push(data);
@@ -32,13 +40,13 @@ function fakeChain(allowance: bigint) {
         case 'eth_maxPriorityFeePerGas': return Promise.resolve('0x1');
         case 'eth_gasPrice': return Promise.resolve('0x3b9aca00');
         case 'eth_getBlockByNumber': return Promise.resolve({ number: '0x1', baseFeePerGas: '0x3b9aca00', timestamp: '0x1', transactions: [] });
-        case 'eth_sendRawTransaction': return Promise.resolve(HASH);
+        case 'eth_sendRawTransaction': sent.push(p[0] as Hex); return Promise.resolve(HASH);
         case 'eth_getTransactionReceipt': return Promise.resolve({ transactionHash: HASH, status: '0x1', blockNumber: '0x1', blockHash: HASH, transactionIndex: '0x0', from: '0x0', to: '0x0', cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x0', type: '0x2', contractAddress: null });
         default: return Promise.reject(new Error(`unexpected ${method}`));
       }
     },
   });
-  return { transport, methods, calls };
+  return { transport, methods, calls, sent };
 }
 
 describe('sendBurn', () => {
@@ -47,6 +55,25 @@ describe('sendBurn', () => {
     await expect(sendBurn(call, { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport })).resolves.toBe(HASH);
     expect(chain.methods.filter((m) => m === 'eth_sendRawTransaction')).toHaveLength(2);
     expect(decodeFunctionData({ abi: erc20, data: chain.calls[0] ?? '0x' }).functionName).toBe('allowance');
+  });
+
+  it.each([['ethereum-sepolia', '0xaa36a7'], ['base-sepolia', '0x14a34']] as const)('sends exactly the planned approve and burn on %s', async (name, chainId) => {
+    const planned = planBurn({ chain: name, amount: '1', receiver: RECEIVER, customerId: 1n, maxFee: 5n }, () => ({ ok: true, refusals: [], warnings: [] }));
+    if (!planned.ok) throw new Error('plan refused');
+    const burn = planned.call;
+    const chain = fakeChain(0n, chainId);
+    await sendBurn(burn, { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport });
+    const [approveTx, burnTx] = chain.sent.map((raw) => parseTransaction(raw));
+    expect(chain.sent).toHaveLength(2);
+    const target = CHAINS[name];
+    expect(approveTx?.to?.toLowerCase()).toBe(target.usdc.toLowerCase());
+    const approve = decodeFunctionData({ abi: erc20, data: approveTx?.data ?? '0x' });
+    expect(approve.functionName).toBe('approve');
+    expect(approve.args).toEqual([target.tokenMessenger, burn.amount]);
+    expect(burnTx?.to?.toLowerCase()).toBe(target.tokenMessenger.toLowerCase());
+    const deposit = decodeFunctionData({ abi: messenger, data: burnTx?.data ?? '0x' });
+    expect(deposit.functionName).toBe('depositForBurnWithHook');
+    expect(deposit.args).toEqual([burn.amount, 27, burn.mintRecipient, burn.burnToken, burn.destinationCaller, 5n, 2000, burn.hookData]);
   });
 
   it('skips the approval when the allowance covers the burn', async () => {
