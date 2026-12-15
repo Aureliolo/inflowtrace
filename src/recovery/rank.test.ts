@@ -1,0 +1,103 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { classify } from './classify.ts';
+import { alice, bob, deposit, evmSender, muxedAccount, treasury } from './fixtures.ts';
+import { nearMiss, rankCandidates } from './rank.ts';
+import type { Customer, Deposit, Exception } from './types.ts';
+
+function exceptionOf(changes: Partial<Deposit>): Exception {
+  const result = classify(deposit(changes), [alice, bob], treasury);
+  if (result.status !== 'exception') throw new Error('fixture should be an exception');
+  return result;
+}
+
+describe('nearMiss', () => {
+  it.each([
+    ['INV-1042', 'INV-1024', true],
+    ['INV-1042', 'INV-1043', true],
+    ['INV-1042', 'INV-104', true],
+    ['INV-1042', 'INV-1042', false],
+    ['INV-1042', 'INV-2401', false],
+    ['12', '13', false],
+  ])('%s against %s is %s', (a, b, expected) => {
+    expect(nearMiss(a, b)).toBe(expected);
+  });
+});
+
+describe('rankCandidates', () => {
+  it('scores a sender seen before in the customer record', () => {
+    const [top] = rankCandidates(exceptionOf({ sender: evmSender }), [alice, bob], []);
+    expect(top?.customerId).toBe(258n);
+    expect(top?.evidence).toEqual(['The same sender address was seen before for this customer.']);
+  });
+  it('scores a sender seen before in the history, ignoring address case', () => {
+    const history = [{ sender: evmSender.toUpperCase().replace('0X', '0x'), customerId: 777n }];
+    expect(rankCandidates(exceptionOf({ sender: evmSender }), [bob], history).map((c) => c.customerId)).toEqual([777n]);
+  });
+  it('scores an amount that equals an open invoice', () => {
+    const [top] = rankCandidates(exceptionOf({ amount: 1200_0000000n }), [alice, bob], []);
+    expect(top?.evidence).toEqual(['The amount 1200.0000000 equals open invoice INV-1042.']);
+  });
+  it('scores a usual amount lower than an invoice', () => {
+    const [top] = rankCandidates(exceptionOf({ amount: 250_0000000n }), [alice], []);
+    expect(top?.score).toBe(15);
+  });
+  it('scores a memo with digits swapped', () => {
+    const [top] = rankCandidates(exceptionOf({ memo: { type: 'text', value: 'INV-1024' } }), [alice, bob], []);
+    expect(top?.evidence).toEqual(['The memo "INV-1024" is one edit from the issued "INV-1042".']);
+  });
+  it('scores a muxed id one edit from an issued one', () => {
+    const [top] = rankCandidates(exceptionOf({ destination: muxedAccount(259n) }), [alice, bob], []);
+    expect(top?.evidence).toEqual(['The recipient id 259 is one edit from the issued id 258.']);
+  });
+  it('adds the scores of all evidence and ranks the stronger customer first', () => {
+    const ranked = rankCandidates(exceptionOf({ sender: evmSender, amount: 1200_0000000n }), [bob, alice], []);
+    expect(ranked.map((c) => [c.customerId, c.score])).toEqual([[258n, 80]]);
+  });
+  it('gives no candidate and no score without evidence', () => {
+    expect(rankCandidates(exceptionOf({}), [alice, bob], [])).toEqual([]);
+  });
+  it('breaks a tie by the lower customer id', () => {
+    const twin: Customer = { ...bob, id: 100n, knownSenders: [evmSender] };
+    expect(rankCandidates(exceptionOf({ sender: evmSender }), [alice, twin], []).map((c) => c.customerId)).toEqual([100n, 258n]);
+  });
+});
+
+const senders = ['0x' + '11'.repeat(20), '0x' + '22'.repeat(20)];
+const customerArb = fc.record({
+  id: fc.bigInt({ min: 100n, max: 999n }),
+  label: fc.constant('c'),
+  knownSenders: fc.subarray(senders),
+  usualAmounts: fc.array(fc.bigInt({ min: 1n, max: 5n }), { maxLength: 2 }),
+  openInvoices: fc.array(fc.record({ amount: fc.bigInt({ min: 1n, max: 5n }), reference: fc.stringMatching(/^INV-[0-9]{4}$/) }), { maxLength: 2 }),
+});
+const depositArb = fc.record({
+  sender: fc.constantFrom(...senders),
+  amount: fc.bigInt({ min: 1n, max: 5n }),
+  memo: fc.option(fc.record({ type: fc.constant('text' as const), value: fc.stringMatching(/^INV-[0-9]{4}$/) }), { nil: null }),
+  hookCustomerId: fc.option(fc.bigInt({ min: 100n, max: 999n }), { nil: null }),
+});
+
+describe('ranking properties', () => {
+  it('is deterministic, whatever order the customers come in', () => {
+    fc.assert(
+      fc.property(fc.uniqueArray(customerArb, { selector: (c) => c.id }), depositArb, (customers, changes) => {
+        const exception: Exception = { deposit: deposit(changes), reason: 'NO_MEMO', explanation: '' };
+        const first = rankCandidates(exception, customers, []);
+        expect(rankCandidates(exception, customers, [])).toEqual(first);
+        expect(rankCandidates(exception, [...customers].reverse(), [])).toEqual(first);
+      }),
+    );
+  });
+  it('gives every candidate a positive score and evidence', () => {
+    fc.assert(
+      fc.property(fc.uniqueArray(customerArb, { selector: (c) => c.id }), depositArb, (customers, changes) => {
+        const exception: Exception = { deposit: deposit(changes), reason: 'NO_MEMO', explanation: '' };
+        for (const c of rankCandidates(exception, customers, [])) {
+          expect(c.score).toBeGreaterThan(0);
+          expect(c.evidence.length).toBeGreaterThan(0);
+        }
+      }),
+    );
+  });
+});

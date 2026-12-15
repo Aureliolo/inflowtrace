@@ -1,0 +1,69 @@
+import { parseDestination, sameAddress } from './address.ts';
+import type { Customer, Exception } from './types.ts';
+import { formatAmount } from './format.ts';
+
+export interface PastDeposit {
+  readonly sender: string;
+  readonly customerId: bigint;
+}
+
+export interface Candidate {
+  readonly customerId: bigint;
+  readonly label: string;
+  readonly score: number;
+  readonly evidence: readonly string[];
+}
+
+const SCORE = { sender: 50, invoice: 30, usualAmount: 15, nearMemo: 20, nearId: 20 } as const;
+const MIN_NEAR_LENGTH = 3;
+
+/** One edit away: a single wrong, missing or extra character, or two neighbours swapped. */
+export function nearMiss(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < MIN_NEAR_LENGTH) return false;
+  if (a.length !== b.length) {
+    const [short, long] = a.length < b.length ? [a, b] : [b, a];
+    return Array.from(long, (_, i) => long.slice(0, i) + long.slice(i + 1)).includes(short);
+  }
+  const diff = Array.from(a, (c, i) => (c === b[i] ? -1 : i)).filter((i) => i >= 0);
+  const [i, j] = diff;
+  if (diff.length === 1) return true;
+  return diff.length === 2 && i !== undefined && j !== undefined && j === i + 1 && a[i] === b[j] && a[j] === b[i];
+}
+
+function evidenceFor(exception: Exception, customer: Customer, history: readonly PastDeposit[]): { score: number; evidence: string[] } {
+  const { deposit } = exception;
+  const found: { score: number; text: string }[] = [];
+  const seen =
+    customer.knownSenders.some((s) => sameAddress(s, deposit.sender)) ||
+    history.some((h) => h.customerId === customer.id && sameAddress(h.sender, deposit.sender));
+  if (seen) found.push({ score: SCORE.sender, text: 'The same sender address was seen before for this customer.' });
+
+  const invoice = customer.openInvoices.find((i) => i.amount === deposit.amount);
+  if (invoice) {
+    found.push({ score: SCORE.invoice, text: `The amount ${formatAmount(deposit.amount)} equals open invoice ${invoice.reference}.` });
+  } else if (customer.usualAmounts.includes(deposit.amount)) {
+    found.push({ score: SCORE.usualAmount, text: `The amount ${formatAmount(deposit.amount)} is one this customer usually pays.` });
+  }
+
+  const issued = [String(customer.id), ...customer.openInvoices.map((i) => i.reference)];
+  const memo = deposit.memo?.value;
+  const closeMemo = memo === undefined ? undefined : issued.find((m) => nearMiss(memo, m));
+  if (closeMemo !== undefined) {
+    found.push({ score: SCORE.nearMemo, text: `The memo "${memo ?? ''}" is one edit from the issued "${closeMemo}".` });
+  }
+
+  const destination = parseDestination(deposit.destination);
+  const recipient = destination && 'id' in destination ? destination.id : deposit.hookCustomerId;
+  if (recipient !== null && nearMiss(String(recipient), String(customer.id))) {
+    found.push({ score: SCORE.nearId, text: `The recipient id ${String(recipient)} is one edit from the issued id ${String(customer.id)}.` });
+  }
+  return { score: found.reduce((sum, f) => sum + f.score, 0), evidence: found.map((f) => f.text) };
+}
+
+/** Best first. Ties go to the lower customer id. Customers without evidence are left out. */
+export function rankCandidates(exception: Exception, customers: readonly Customer[], history: readonly PastDeposit[]): Candidate[] {
+  return customers
+    .map((c) => ({ customerId: c.id, label: c.label, ...evidenceFor(exception, c, history) }))
+    .filter((c) => c.evidence.length > 0)
+    .sort((a, b) => b.score - a.score || (a.customerId < b.customerId ? -1 : a.customerId > b.customerId ? 1 : 0));
+}
