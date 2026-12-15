@@ -11,6 +11,9 @@ describe('suggest', () => {
   it('holds a dust amount even when one owner is certain', () => {
     expect(suggest(exception('AMOUNT_DUST'), [candidate(1n, 100)])).toEqual({ kind: 'hold' });
   });
+  it('holds a wrong-asset deposit even when one owner is certain', () => {
+    expect(suggest(exception('WRONG_ASSET'), [candidate(1n, 100)])).toEqual({ kind: 'hold' });
+  });
   it('credits a top score that clears the threshold with a clear lead', () => {
     expect(suggest(exception('NO_MEMO'), [candidate(1n, 65), candidate(2n, 30)])).toEqual({ kind: 'credit', customerId: 1n });
   });
