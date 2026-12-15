@@ -99,7 +99,8 @@ function receivedMessage(tx: Transaction, { receiver, transmitter }: ScanTarget)
     const callee = Address.fromScAddress(call.contractAddress).toString();
     const message = name === 'receive_message' && callee === transmitter ? call.args[1] : name === 'receive' && callee === receiver ? call.args[0] : undefined;
     // A call to any other contract proves nothing, and an argument that is not bytes is no message.
-    if (message?.switch() === xdr.ScValType.scvBytes()) return scValToNative(message) as Uint8Array;
+    const native: unknown = message && scValToNative(message);
+    if (native instanceof Uint8Array) return native;
   }
   return undefined;
 }
