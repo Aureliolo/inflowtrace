@@ -80,7 +80,7 @@ Each command, with one example:
 | `recover` | `npx inflowtrace recover test/fixtures/demo/strays.json test/fixtures/demo/customers.json` |
 | `recover --html` | `npx inflowtrace recover --html strays.html test/fixtures/demo/strays.json test/fixtures/demo/customers.json` |
 | `recover --decisions` | `npx inflowtrace recover --decisions decisions.json test/fixtures/demo/strays.json test/fixtures/demo/customers.json` writes the suggestions for `approve` |
-| `approve` | `npx inflowtrace approve decisions.json --stray <hash> --decision refund` |
+| `approve` | `npx inflowtrace approve decisions.json --stray <hash> --approvers <file> --decision refund` |
 | `w` | `npx inflowtrace w 43` prints customer 43's W address on the treasury |
 | `burn` | `npx inflowtrace burn --chain ethereum-sepolia --amount 1 --customer 43 --dry-run` |
 | `relay` | `npx inflowtrace relay --chain ethereum-sepolia <burnTxHash>` |
@@ -99,7 +99,7 @@ The guard refuses, among others: a destinationCaller or mintRecipient that is no
 
 ### Approving a decision
 
-`recover --decisions <out.json>` writes the suggestions as they are, unsigned. `approve <decisions.json> --stray <hash> [--decision credit:<id>|refund|hold]` lets a named approver sign one. It signs the suggestion unless `--decision` picks another, and it needs `STELLAR_APPROVER_SECRET` set to the approver's own Stellar secret key. The key is read from the environment, held in memory and never printed or written. The signer must be on the approvers list (`docs/approvers.json`, public keys only, or `--approvers <file>`), otherwise nothing is written. The approval record holds the decision, the approver's public key, the time and the signature, and goes to `approvals.json` or `--out <file>`.
+`recover --decisions <out.json>` writes the suggestions as they are, unsigned. `approve <decisions.json> --stray <hash> [--decision credit:<id>|refund|hold]` lets a named approver sign one. It signs the suggestion unless `--decision` picks another, and it needs `STELLAR_APPROVER_SECRET` set to the approver's own Stellar secret key. The key is read from the environment, held in memory and never printed or written. `--approvers <file>` is required and names the public keys that may approve. The tool trusts no key by default. `docs/approvers.json` lists the demo key, whose secret is public, so use it only for the demo. The signer must be on the list, otherwise nothing is written. The success message shows the amount, asset and refund address or customer that was signed. The approval record holds the decision, the approver's public key, the time and the signature, and goes to `approvals.json` or `--out <file>`.
 
 ### The live path
 
