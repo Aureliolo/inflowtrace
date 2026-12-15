@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { buildCustomerHook, buildHookData, parseCustomerHook, parseHookData } from './hook.js';
+import { buildCustomerHook, buildHookData, parseCustomerHook, parseHookData } from './hook.ts';
 
 const G = 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7';
 
