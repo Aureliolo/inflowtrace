@@ -1,0 +1,42 @@
+import { parseDestination } from './address.ts';
+import { REASONS } from './types.ts';
+import type { Customer, Deposit, Exception, Memo, Reason, Treasury } from './types.ts';
+
+export type Classification =
+  | { status: 'attributed'; customerId: bigint; via: 'hook' | 'muxed' | 'memo' }
+  | ({ status: 'exception' } & Exception);
+
+function attribute(customerId: bigint | undefined, via: 'hook' | 'muxed' | 'memo', otherwise: Reason): Classification | Reason {
+  return customerId === undefined ? otherwise : { status: 'attributed', customerId, via };
+}
+
+/** Text memos carry invoice references. An issued id inside a text memo is the wrong memo type. */
+function fromMemo(memo: Memo, customers: readonly Customer[]): Classification | Reason {
+  if (memo.type === 'id') {
+    return attribute(customers.find((c) => String(c.id) === memo.value)?.id, 'memo', 'UNKNOWN_MEMO');
+  }
+  if (memo.type !== 'text') return 'MEMO_WRONG_TYPE';
+  const invoiced = customers.find((c) => c.openInvoices.some((i) => i.reference === memo.value));
+  if (invoiced) return attribute(invoiced.id, 'memo', 'UNKNOWN_MEMO');
+  return customers.some((c) => String(c.id) === memo.value) ? 'MEMO_WRONG_TYPE' : 'UNKNOWN_MEMO';
+}
+
+function route(deposit: Deposit, customers: readonly Customer[]): Classification | Reason {
+  const known = (id: bigint | null) => customers.find((c) => c.id === id)?.id;
+  if (deposit.hookCustomerId !== null) return attribute(known(deposit.hookCustomerId), 'hook', 'HOOK_RECIPIENT_INVALID');
+  const destination = parseDestination(deposit.destination);
+  if (destination && 'id' in destination) return attribute(known(destination.id), 'muxed', 'UNKNOWN_MUXED_ID');
+  if (deposit.memo) return fromMemo(deposit.memo, customers);
+  return destination?.kind === 'C' ? 'PLAIN_TREASURY_ADDRESS' : 'NO_MEMO';
+}
+
+export function classify(deposit: Deposit, customers: readonly Customer[], treasury: Treasury): Classification {
+  const verdict =
+    deposit.asset !== treasury.asset
+      ? 'WRONG_ASSET'
+      : deposit.amount < treasury.minAmount
+        ? 'AMOUNT_DUST'
+        : route(deposit, customers);
+  if (typeof verdict === 'object') return verdict;
+  return { status: 'exception', deposit, reason: verdict, explanation: REASONS[verdict] };
+}
