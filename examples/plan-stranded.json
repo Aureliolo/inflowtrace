@@ -1,0 +1,19 @@
+{
+  "sourceDomain": 0,
+  "destinationDomain": 27,
+  "mintRecipient": "0x9681557ac88c7672454f1534e3c256c97c6d9645c9945bcc430a05aa422055ab",
+  "destinationCaller": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "amount": "25",
+  "sourceDecimals": 6,
+  "hookData": "0x000000000000002b",
+  "network": "testnet",
+  "route": {
+    "kind": "inflowtrace",
+    "receiver": "CCLICVL2ZCGHM4SFJ4KTJY6CK3EXY3MWIXEZIW6MIMFALKSCEBK2X2CR"
+  },
+  "issuedCustomerIds": [
+    "7",
+    "43",
+    "258"
+  ]
+}
