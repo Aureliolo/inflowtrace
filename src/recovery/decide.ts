@@ -1,18 +1,21 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { isValidSender } from './address.ts';
 import type { Candidate } from './rank.ts';
-import type { Customer, Exception, Reason } from './types.ts';
+import type { Customer, Exception, Reason, SourceChain } from './types.ts';
 
 export type Choice = { kind: 'credit'; customerId: bigint } | { kind: 'refund' };
 
+/** Its fields are exactly the exported CSV columns, so a row can be checked against its signature. */
 export interface Decision {
   readonly kind: 'credit' | 'refund';
   readonly txHash: string;
   readonly customerId: bigint | null;
   readonly refundTo: string | null;
+  readonly sourceChain: SourceChain;
+  readonly asset: string;
   readonly amount: bigint;
   readonly reason: Reason;
-  readonly candidates: readonly Candidate[];
+  readonly candidates: readonly bigint[];
   readonly decidedBy: string;
   readonly decidedAt: string;
   readonly signature: string;
@@ -52,9 +55,11 @@ export function decide(exception: Exception, choice: Choice, context: DecideCont
     txHash: deposit.txHash,
     customerId: choice.kind === 'credit' ? choice.customerId : null,
     refundTo: choice.kind === 'refund' ? deposit.sender : null,
+    sourceChain: deposit.sourceChain,
+    asset: deposit.asset,
     amount: deposit.amount,
     reason: exception.reason,
-    candidates: context.candidates,
+    candidates: context.candidates.map((c) => c.customerId),
     decidedBy: context.decidedBy,
     decidedAt: context.decidedAt.toISOString(),
   };

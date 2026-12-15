@@ -5,7 +5,7 @@ const issuer = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 1)).publicKey();
 export const account = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 2)).publicKey();
 export const contract = StrKey.encodeContract(new Uint8Array(32).fill(7));
 export const evmSender = '0x' + 'ab'.repeat(20);
-export const treasury: Treasury = { asset: `USDC:${issuer}`, minAmount: 10_000_000n };
+export const treasury: Treasury = { assets: [`USDC:${issuer}`], minAmount: 10_000_000n };
 
 export const alice: Customer = {
   id: 258n,
@@ -32,7 +32,7 @@ export function deposit(changes: Partial<Deposit> = {}): Deposit {
     sourceChain: 6,
     sender: '0x' + 'cd'.repeat(20),
     amount: 100_0000000n,
-    asset: treasury.asset,
+    asset: treasury.assets[0] ?? '',
     destination: account,
     memo: null,
     hookCustomerId: null,

@@ -1,6 +1,6 @@
 import type { Decision } from './decide.ts';
 
-const HEADER = ['txHash', 'kind', 'customerId', 'refundTo', 'amount', 'reason', 'candidates', 'decidedBy', 'decidedAt', 'signature'];
+const HEADER = ['txHash', 'kind', 'customerId', 'refundTo', 'sourceChain', 'asset', 'amount', 'reason', 'candidates', 'decidedBy', 'decidedAt', 'signature'];
 
 function cell(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
@@ -13,9 +13,11 @@ export function exportDecisions(decisions: readonly Decision[]): string {
     d.kind,
     d.customerId === null ? '' : String(d.customerId),
     d.refundTo ?? '',
+    String(d.sourceChain),
+    d.asset,
     String(d.amount),
     d.reason,
-    d.candidates.map((c) => String(c.customerId)).join(';'),
+    d.candidates.map(String).join(';'),
     d.decidedBy,
     d.decidedAt,
     d.signature,
