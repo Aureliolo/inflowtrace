@@ -1,3 +1,4 @@
+import { parse, usageError } from '../live/args.ts';
 import type { CliResult } from '../result.ts';
 import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.ts';
 
@@ -49,13 +50,18 @@ function formatResult(result: CheckResult): string {
 export const GUARD_USAGE = 'inflowtrace guard check <plan.json> [--json]';
 
 export function runGuard(args: string[], readFile: (path: string) => string): CliResult {
-  const json = args.includes('--json');
-  const [sub, path] = args.filter((a) => a !== '--json');
-  if (sub !== 'check' || path === undefined) return { code: 2, out: `Usage: ${GUARD_USAGE}` };
+  let parsed;
+  try {
+    parsed = parse({ args, allowPositionals: true, options: { json: { type: 'boolean' } } });
+  } catch (error) {
+    return usageError(error, GUARD_USAGE);
+  }
+  const { values: { json }, positionals: [sub, path, ...extra] } = parsed;
+  if (sub !== 'check' || path === undefined || extra.length > 0) return { code: 2, out: `Usage: ${GUARD_USAGE}` };
   try {
     const { plan, route } = parsePlan(readFile(path));
     const result = checkBurn(plan, route);
-    return { code: result.ok ? 0 : 1, out: json ? JSON.stringify(result, null, 2) : formatResult(result) };
+    return { code: result.ok ? 0 : 1, out: json === true ? JSON.stringify(result, null, 2) : formatResult(result) };
   } catch (error) {
     return { code: 2, out: `Cannot read the plan: ${error instanceof Error ? error.message : String(error)}` };
   }

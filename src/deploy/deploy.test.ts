@@ -6,6 +6,7 @@ import { parseDeployments } from './record.ts';
 const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
 const RECEIVER = 'CC2C5QDACCF6QQE5NFFUHTPU4HSG4ELXEAXKQXHILY55BIPJ5OPCTDVW';
 const DEPLOYER = 'GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY';
+const contractOf = (id: string) => ({ id, wasmHash: 'aa', uploadTx: 'bb', deployTx: 'cc' });
 const link = (hash: string): string => `https://stellar.expert/explorer/testnet/tx/${hash}`;
 
 /** A stellar CLI that has no identity until one is generated. */
@@ -41,7 +42,7 @@ function fakeStellar(options: { identityExists: boolean; link?: boolean }) {
 describe('deploy', () => {
   it('builds, deploys the treasury, then the receiver pointing at it, and records every id and hash', () => {
     const { exec, calls } = fakeStellar({ identityExists: true });
-    const record = deploy(exec, { STELLAR_BIN: 'stellar-x' }, '/contracts', new Date('2026-12-15T10:00:00Z'));
+    const record = deploy(exec, { STELLAR_BIN: 'stellar-x' }, '/contracts', () => new Date('2026-12-15T10:00:00Z'));
     expect(calls.map((c) => c.slice(0, 3).join(' '))).toEqual([
       'stellar-x contract build',
       'stellar-x keys address',
@@ -68,13 +69,23 @@ describe('deploy', () => {
 
   it('creates and funds the identity when the CLI has none, and runs from PATH when STELLAR_BIN is unset', () => {
     const { exec, calls } = fakeStellar({ identityExists: false });
-    deploy(exec, {}, '/contracts', new Date());
+    deploy(exec, {}, '/contracts', () => new Date());
     expect(calls.map((c) => c.join(' ')).find((c) => c.includes('keys generate'))).toBe('stellar keys generate inflowtrace-testnet --fund --network testnet');
+  });
+
+  it('stamps the record after the last transaction, not before the first', () => {
+    const { exec, calls } = fakeStellar({ identityExists: true });
+    let callsAtStamp = -1;
+    deploy(exec, {}, '/contracts', () => {
+      callsAtStamp = calls.length;
+      return new Date();
+    });
+    expect(callsAtStamp).toBe(calls.length);
   });
 
   it('fails when the CLI prints no transaction link', () => {
     const { exec } = fakeStellar({ identityExists: true, link: false });
-    expect(() => deploy(exec, {}, '/contracts', new Date())).toThrow(/transaction link/);
+    expect(() => deploy(exec, {}, '/contracts', () => new Date())).toThrow(/transaction link/);
   });
 });
 
@@ -96,6 +107,13 @@ describe('stellar CLI lookup', () => {
 });
 
 describe('parseDeployments', () => {
+  it('keeps the issued customer ids and rejects a malformed list', () => {
+    const base = { network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: contractOf(TREASURY), receiver: contractOf(RECEIVER) };
+    expect(parseDeployments(JSON.stringify({ ...base, customerIds: ['7', '43'] })).customerIds).toEqual(['7', '43']);
+    expect(parseDeployments(JSON.stringify(base)).customerIds).toBeUndefined();
+    expect(() => parseDeployments(JSON.stringify({ ...base, customerIds: ['-1'] }))).toThrow(/customerIds/);
+  });
+
   it('rejects a record whose contract id is not a contract address', () => {
     expect(() => parseDeployments(JSON.stringify({ network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: { id: 'nope' }, receiver: {} }))).toThrow(/treasury.id/);
   });

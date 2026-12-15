@@ -45,7 +45,7 @@ export const REASONS = {
   WRONG_ASSET: 'The deposit is not in the asset we accept, so it cannot be credited as it stands.',
   PLAIN_TREASURY_ADDRESS: 'The deposit went to the bare contract address with no customer id attached.',
   HOOK_RECIPIENT_INVALID: 'The cross-chain hook named a recipient that is not one of our customers.',
-  AMOUNT_DUST: 'The amount is below the minimum we attribute, so it was held back.',
+  AMOUNT_DUST: 'The amount is below the minimum we attribute, so it is held for review.',
 } as const;
 
 export type Reason = keyof typeof REASONS;

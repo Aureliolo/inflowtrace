@@ -1,9 +1,9 @@
-import { parseArgs } from 'node:util';
 import { Keypair } from '@stellar/stellar-sdk';
 import { CHAINS } from '../burn/chains.ts';
 import { planBurn } from '../burn/plan.ts';
 import { checkBurn } from '../guard/check.ts';
 import { receiveAttested } from '../live/commands.ts';
+import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import { POLICY_NOTE } from '../recovery/policy.ts';
 import { parseApprovers } from '../recovery/approve.ts';
@@ -83,9 +83,9 @@ async function liveArrivals(live: Live, say: (line: string) => void, now: Date):
 export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
   let options: { live?: boolean; record?: string; html?: string };
   try {
-    options = parseArgs({ args, options: { live: { type: 'boolean' }, record: { type: 'string' }, html: { type: 'string' } } }).values;
+    options = parse({ args, options: { live: { type: 'boolean' }, record: { type: 'string' }, html: { type: 'string' } } }).values;
   } catch (error) {
-    return { code: 2, out: `${error instanceof Error ? error.message : String(error)}\nusage: ${DEMO_USAGE}` };
+    return usageError(error, DEMO_USAGE);
   }
   try {
     const { customers, treasury } = parseCustomers(io.read(`${io.fixtures}/customers.json`));

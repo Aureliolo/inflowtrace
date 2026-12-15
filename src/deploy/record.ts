@@ -15,6 +15,8 @@ export interface Deployments {
   transmitter: string;
   treasury: DeployedContract;
   receiver: DeployedContract;
+  /** The customer ids issued on this deployment. burn checks against them when no customers file is given. */
+  customerIds?: string[];
 }
 
 function contract(value: unknown, what: string): DeployedContract {
@@ -33,5 +35,9 @@ export function parseDeployments(json: string): Deployments {
   if (network !== 'testnet') throw new Error('network must be "testnet".');
   if (typeof deployedAt !== 'string' || typeof deployer !== 'string') throw new Error('deployedAt and deployer must be strings.');
   if (typeof usdc !== 'string' || typeof transmitter !== 'string') throw new Error('usdc and transmitter must be contract addresses.');
-  return { network, deployedAt, deployer, usdc, transmitter, treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver') };
+  const { customerIds } = raw;
+  if (customerIds !== undefined && (!Array.isArray(customerIds) || !customerIds.every((id) => typeof id === 'string' && /^[0-9]+$/.test(id)))) {
+    throw new Error('customerIds must be a list of whole-number strings.');
+  }
+  return { network, deployedAt, deployer, usdc, transmitter, treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(customerIds && { customerIds: customerIds as string[] }) };
 }
