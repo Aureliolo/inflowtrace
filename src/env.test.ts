@@ -9,8 +9,8 @@ const SET = 'INFLOWTRACE_ENV_TEST_SET';
 
 describe('loadDotEnv', () => {
   afterEach(() => {
-    delete process.env[KEY];
-    delete process.env[SET];
+    Reflect.deleteProperty(process.env, KEY);
+    Reflect.deleteProperty(process.env, SET);
   });
 
   it('loads variables from the file', () => {
