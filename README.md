@@ -6,6 +6,8 @@ It is for a business that takes USDC from Ethereum and Base onto Stellar: an exc
 
 Inflowtrace is a hackathon entry for Stellar Hacks: Full Orbit. It runs on Stellar testnet.
 
+![The stray desk: suggested decisions for each stray, with one approval recorded by the demo key](docs/stray-desk.png)
+
 ## How it works
 
 ```text
@@ -31,7 +33,7 @@ customer pays 25 USDC
 
 - **Guard.** Before the burn is sent, `inflowtrace guard check` reads the plan and refuses one that would strand the money, such as a wrong recipient, an unknown customer id or a zero destinationCaller.
 - **Arrival.** The burn names our receiver contract as the mint recipient and as the only allowed caller. `destinationCaller` matters because without it anyone could submit the attested message to Circle's contract themselves. The USDC would mint without our receiver reading the customer id, and the deposit would arrive unattributed. With it, only our receiver can spend the message. The receiver reads the id from the hook data and pays the treasury at the customer's W address (a contract address with a number attached, from CAP-84). Hook data that is not exactly 8 bytes sends the money to the treasury's plain address, where the stray desk picks it up.
-- **Stray desk.** A deposit that reaches the treasury without an id gets a typed reason (for example `PLAIN_TREASURY_ADDRESS`, `HOOK_RECIPIENT_INVALID`, `AMOUNT_DUST`), a ranked list of likely owners with the evidence for each, and a decision: credit, refund, hold or review. Every decision is signed, so the finance team has a record to act on.
+- **Stray desk.** A deposit that reaches the treasury without an id gets a typed reason (for example `PLAIN_TREASURY_ADDRESS`, `HOOK_RECIPIENT_INVALID`, `AMOUNT_DUST`), a ranked list of likely owners with the evidence for each, and a suggested decision: credit, refund, hold or review. A suggestion is not signed. A named approver signs the one they choose with their own Stellar key (`inflowtrace approve`), and the approval is checked against a list of approver public keys, so the finance team has a record to act on.
 
 Circle's own CctpForwarder stays available as a second guarded route. The guard knows both.
 
@@ -57,16 +59,18 @@ Two real arrivals from the recorded run, from `test/fixtures/demo/arrivals.json`
 
 The stray was made on purpose, with the guard bypassed for that one step, so the desk has a real deposit to explain.
 
-## Run it
+## How to run
 
-You need Node 24 or newer.
+You need Node 24 or newer, and `npm ci` once before the first run.
 
 ```sh
-npm ci
 npm run demo
+npm run demo -- --html desk.html
 ```
 
-`npm run demo` needs no keys and no network. It replays the recorded run. It prints the paid arrival with its hashes and explorer links, then six stray deposits. For each stray it prints the reason, the ranked likely owners with the evidence, a decision and whether the signature on it is valid. It states the score scale once and says plainly which deposits are hand-written.
+`npm run demo` needs no keys and no network. It replays the recorded run. It prints the paid arrival with its hashes and explorer links, then six stray deposits. For each stray it prints the reason, the ranked likely owners with the evidence and the decision the desk suggests. The suggestions are not signed. The demo then records one approval, made with the demo approver key (a demo key, testnet only), and shows that it verifies against the committed list in `docs/approvers.json`. It states the score scale once and says plainly which deposits are hand-written.
+
+`npm run demo -- --html desk.html` also writes the review page, a local file you open in a browser. It creates the folder if it does not exist.
 
 Each command, with one example:
 
@@ -75,6 +79,8 @@ Each command, with one example:
 | `guard check` | `npx inflowtrace guard check examples/plan.json` |
 | `recover` | `npx inflowtrace recover test/fixtures/demo/strays.json test/fixtures/demo/customers.json` |
 | `recover --html` | `npx inflowtrace recover --html strays.html test/fixtures/demo/strays.json test/fixtures/demo/customers.json` |
+| `recover --decisions` | `npx inflowtrace recover --decisions decisions.json test/fixtures/demo/strays.json test/fixtures/demo/customers.json` writes the suggestions for `approve` |
+| `approve` | `npx inflowtrace approve decisions.json --stray <hash> --approvers <file> --decision refund` |
 | `w` | `npx inflowtrace w 43` prints customer 43's W address on the treasury |
 | `burn` | `npx inflowtrace burn --chain ethereum-sepolia --amount 1 --customer 43 --dry-run` |
 | `relay` | `npx inflowtrace relay --chain ethereum-sepolia <burnTxHash>` |
@@ -89,7 +95,11 @@ The guard refuses, among others: a destinationCaller or mintRecipient that is no
 
 ### The stray review page
 
-`recover --html <out.html>` writes one page for the finance desk. It lists each stray with its reason, ranked owners and decision, so a person can read it without a terminal. It is opened as a local file. Use the paths under `test/fixtures/demo` as input.
+`recover --html <out.html>` writes one page for the finance desk. Tiles show what is paid, to credit, to refund, held and needing review, with their sums. Each stray is a card with its reason, ranked owners and suggested decision, and refund cards look different from credit cards. The page says when a decision is only a suggestion and when someone has approved it. It is opened as a local file. Use the paths under `test/fixtures/demo` as input.
+
+### Approving a decision
+
+`recover --decisions <out.json>` writes the suggestions as they are, unsigned. `approve <decisions.json> --stray <hash> [--decision credit:<id>|refund|hold]` lets a named approver sign one. It signs the suggestion unless `--decision` picks another, and it needs `STELLAR_APPROVER_SECRET` set to the approver's own Stellar secret key. The key is read from the environment, held in memory and never printed or written. `--approvers <file>` is required and names the public keys that may approve. The tool trusts no key by default. `docs/approvers.json` lists the demo key, whose secret is public, so use it only for the demo. The signer must be on the list, otherwise nothing is written. The success message shows the amount, asset and refund address or customer that was signed. The approval record holds the decision, the approver's public key, the time and the signature, and goes to `approvals.json` or `--out <file>`.
 
 ### The live path
 
@@ -109,12 +119,12 @@ Real:
 - The recovery desk, on recorded and hand-written data.
 
 Stubbed:
-- The demo approver key that signs decisions. Its secret is committed on purpose, so the replay is the same every run.
+- The demo approver key that approves one decision in the replay. Its secret is committed on purpose, so the replay is the same every run. A real approver uses their own key.
 - Five of the six strays in the replay are written by hand, because testnet cannot make them cheaply. The output labels them.
 - The treasury. It is a tiny contract with one admin who can withdraw. A real business would use a multisig or a smart account with its own signing policy.
 
 Missing:
-- Executing refunds and credits. The desk produces the signed decision and stops there.
+- Executing refunds and credits. The desk produces suggestions and approvals, and stops there.
 - Mainnet.
 - A hosted service.
 
