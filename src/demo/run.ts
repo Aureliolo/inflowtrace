@@ -94,7 +94,7 @@ export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
     const { publicKey: approver } = JSON.parse(io.read(`${io.fixtures}/demo-approver.public.json`)) as { publicKey: string };
     const input = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, signer, approver, now: io.now() };
     const story = tell(input);
-    if (options.html !== undefined) io.write(options.html, renderPage(deskItems(input), treasury, [head, note(approver), ...POLICY_NOTE.split('\n')]));
+    if (options.html !== undefined) io.write(options.html, renderPage(deskItems(input), treasury, [head, note(approver), ...POLICY_NOTE.split('\n')], 'Hand-written deposit, no chain record.'));
     return { code: 0, out: `${head}\n\n${note(approver)}\n\n${POLICY_NOTE}\n\n${story}` };
   } catch (error) {
     return { code: 1, out: `demo failed: ${error instanceof Error ? error.message : String(error)}` };

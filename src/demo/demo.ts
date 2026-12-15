@@ -1,6 +1,6 @@
 import { Keypair, xdr } from '@stellar/stellar-sdk';
 import { CHAINS } from '../burn/chains.ts';
-import { displayAddress } from '../recovery/address.ts';
+import { displayAddress, isValidSender } from '../recovery/address.ts';
 import { decide, verify } from '../recovery/decide.ts';
 import { suggest } from '../recovery/policy.ts';
 import { analyse, candidateLine } from '../recovery/cli.ts';
@@ -129,7 +129,8 @@ export function deskItems({ deposits, records, customers, treasury, signer, appr
     const { exception: e, candidates } = item;
     const choice = suggest(e, candidates);
     const decision = signer && decide(e, choice, { customers, candidates, decidedBy: 'demo desk', decidedAt: now, signer });
-    const target = decision ?? { kind: choice.kind, customerId: choice.kind === 'credit' ? choice.customerId : null, refundTo: choice.kind === 'refund' ? d.sender : null };
+    const unrefundable = !decision && choice.kind === 'refund' && !isValidSender(d.sourceChain, d.sender);
+    const target = decision ?? (unrefundable ? { kind: 'review' as const, customerId: null, refundTo: null } : { kind: choice.kind, customerId: choice.kind === 'credit' ? choice.customerId : null, refundTo: choice.kind === 'refund' ? d.sender : null });
     const verdicts = {
       credit: `credit customer ${String(target.customerId)} (${label(target.customerId ?? 0n)})`,
       refund: `refund to ${short(displayAddress(target.refundTo ?? ''))} on ${chainLabel(d.sourceChain)}`,
