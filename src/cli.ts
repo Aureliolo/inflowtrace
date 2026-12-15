@@ -1,8 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
-import { usageError } from './live/args.ts';
+import { parse, usageError } from './live/args.ts';
 import type { Live } from './live/live.ts';
 import type { CliResult } from './result.ts';
 import type { RpcFetch } from './scan/rpc.ts';
@@ -66,9 +65,9 @@ function recordExists(io: Io, path: string): boolean {
 async function runDeploy(args: string[], io: Io): Promise<CliResult> {
   let options;
   try {
-    options = parseArgs({ args, options: { force: { type: 'boolean' }, out: { type: 'string' } } }).values;
+    options = parse({ args, options: { force: { type: 'boolean' }, out: { type: 'string' } } }).values;
   } catch (error) {
-    return { code: 2, out: `${error instanceof Error ? error.message : String(error)}\nUsage: ${DEPLOY_USAGE}` };
+    return usageError(error, DEPLOY_USAGE);
   }
   const target = options.out ?? root(DEPLOYMENTS);
   if (!options.force && recordExists(io, target)) {
@@ -76,7 +75,7 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
   }
   try {
     const { deploy } = await import('./deploy/deploy.ts');
-    const record = deploy(io.exec, io.env, root('contracts'), io.now());
+    const record = deploy(io.exec, io.env, root('contracts'), io.now);
     io.write(target, JSON.stringify(record, null, 2) + '\n');
     return { code: 0, out: `receiver ${record.receiver.id}\ntreasury ${record.treasury.id}\nwritten to ${options.out ?? DEPLOYMENTS}` };
   } catch (error) {
@@ -166,10 +165,16 @@ const COMMANDS: Record<string, Command> = {
     needsLive: false,
     usage: async () => (await import('./scan/cli.ts')).SCAN_USAGE,
     run: async (args, io) => {
-      const { path, rest } = takeDeployments(args);
+      const { runScan, SCAN_USAGE } = await import('./scan/cli.ts');
+      let taken;
+      try {
+        taken = takeDeployments(args);
+      } catch (error) {
+        return usageError(error, SCAN_USAGE);
+      }
       const { parseDeployments } = await import('./deploy/record.ts');
-      return (await import('./scan/cli.ts')).runScan(rest, {
-        deployments: () => parseDeployments(io.read(path ?? root(DEPLOYMENTS))),
+      return runScan(taken.rest, {
+        deployments: () => parseDeployments(io.read(taken.path ?? root(DEPLOYMENTS))),
         fetch: io.fetch,
         write: io.write,
         rpcUrl: setting(io.env, 'STELLAR_RPC_URL'),
@@ -197,7 +202,7 @@ const commandNames = Object.keys(COMMANDS);
 function overview(): string {
   const width = Math.max(...commandNames.map((name) => name.length));
   const lines = Object.entries(COMMANDS).map(([name, { summary }]) => `  ${name.padEnd(width)}  ${summary}`);
-  return ['Usage: inflowtrace <command> [options]', '', 'Commands:', ...lines, '', 'Run "inflowtrace <command> --help" for the usage of one command.'].join('\n');
+  return ['Usage: inflowtrace <command> [options]', '       inflowtrace --version', '', 'Commands:', ...lines, '', 'Run "inflowtrace <command> --help" for the usage of one command.'].join('\n');
 }
 
 async function commandHelp(command: Command): Promise<string> {
@@ -210,6 +215,7 @@ export async function run(args: string[], io?: Io): Promise<CliResult> {
   const [name, ...rest] = args;
   if (name === undefined) return { code: 2, out: overview() };
   if (HELP_FLAGS.has(name) || name === 'help') return { code: 0, out: overview() };
+  if (name === '--version') return { code: 0, out: (JSON.parse(readFileSync(root('package.json'), 'utf8')) as { version: string }).version };
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (command === undefined) return { code: 2, out: `Unknown command: ${name}\n\n${overview()}` };
   if (rest.some((arg) => HELP_FLAGS.has(arg))) return { code: 0, out: await commandHelp(command) };

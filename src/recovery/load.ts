@@ -1,3 +1,4 @@
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { isSupportedChain } from './address.ts';
 import type { Customer, Deposit, Memo, SourceChain, Treasury } from './types.ts';
 
@@ -86,6 +87,6 @@ export function parseCustomers(json: string): { customers: Customer[]; treasury:
   const treasury = fields(file['treasury'], 'treasury');
   return {
     customers: list(file['customers'], 'customers').map(customer),
-    treasury: { assets: list(treasury['assets'], 'treasury assets').map((a) => text(a, 'treasury asset')), minAmount: big(treasury['minAmount'], 'treasury minAmount') },
+    treasury: { assets: list(treasury['assets'], 'treasury assets').map((a) => text(a, 'treasury asset')), minAmount: treasury['minAmount'] === undefined ? MIN_ATTRIBUTABLE : big(treasury['minAmount'], 'treasury minAmount') },
   };
 }
