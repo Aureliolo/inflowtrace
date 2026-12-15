@@ -9,6 +9,7 @@ import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import { waitForAttestation, type Attestation } from '../relayer/attestation.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
 import { createReceiveClient } from '../relayer/stellar.ts';
+import { TESTNET_RPC } from '../scan/rpc.ts';
 import { identitySecret, realExec, setting, type Exec } from '../stellar-cli.ts';
 
 /** Everything the burn, relay and demo commands reach outside the process for. */
@@ -21,7 +22,6 @@ export interface Live {
   receiveClient: () => ReceiveClient;
 }
 
-const TESTNET_RPC = 'https://soroban-testnet.stellar.org';
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 const POLL_MS = 15_000;
 const WAIT_MS = 45 * 60_000;

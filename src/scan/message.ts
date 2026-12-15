@@ -1,0 +1,38 @@
+import { StrKey } from '@stellar/stellar-sdk/base';
+import { getAddress } from 'viem';
+import { CHAINS } from '../burn/chains.ts';
+
+// A CCTP V2 message is a 148-byte header, then the burn body. The body holds mintRecipient at 36 and messageSender at 100.
+const HEADER = 148;
+const MINT_RECIPIENT_AT = HEADER + 36;
+const SENDER_AT = HEADER + 100;
+
+/** Circle's testnet TokenMessengerMinter on Stellar, the recipient of every USDC burn message. */
+const STELLAR_TOKEN_MESSENGER_MINTER = StrKey.decodeContract('CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP');
+
+export interface CctpMessage {
+  sourceDomain: number;
+  /** The 32-byte message nonce as hex. It identifies the burn at Circle, the burn hash is not in the message. */
+  nonce: string;
+  /** The EVM address that burned, in checksum case. */
+  sender: string;
+}
+
+const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
+const same = (bytes: Uint8Array, expected: Uint8Array): boolean => Buffer.from(bytes).equals(expected);
+
+/** Reads a USDC burn message from a source chain's TokenMessenger to Stellar's TokenMessengerMinter that mints to the receiver. Any other message gives nothing. */
+export function parseCctpMessage(message: Uint8Array, receiver: string): CctpMessage | undefined {
+  if (message.length < SENDER_AT + 32) return undefined;
+  const sourceDomain = new DataView(message.buffer, message.byteOffset, message.byteLength).getUint32(4);
+  const source = Object.values(CHAINS).find((chain) => chain.domain === sourceDomain);
+  if (!source) return undefined;
+  const tokenMessenger = Buffer.concat([Buffer.alloc(12), Buffer.from(source.tokenMessenger.slice(2), 'hex')]);
+  const pinned = same(message.subarray(44, 76), tokenMessenger) && same(message.subarray(76, 108), STELLAR_TOKEN_MESSENGER_MINTER) && same(message.subarray(MINT_RECIPIENT_AT, MINT_RECIPIENT_AT + 32), StrKey.decodeContract(receiver));
+  if (!pinned) return undefined;
+  return {
+    sourceDomain,
+    nonce: `0x${hex(message.subarray(12, 44))}`,
+    sender: getAddress(`0x${hex(message.subarray(SENDER_AT + 12, SENDER_AT + 32))}`),
+  };
+}
