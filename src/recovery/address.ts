@@ -1,4 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk';
+import { getAddress, isAddress } from 'viem';
 import type { SourceChain } from './types.ts';
 
 export type Destination = { kind: 'G' | 'C' } | { kind: 'M' | 'W'; id: bigint };
@@ -30,6 +31,11 @@ export function isSupportedChain(chain: unknown): chain is SourceChain {
 export function isValidSender(chain: SourceChain, sender: string): boolean {
   if (chain === 'stellar') return parseDestination(sender) !== null;
   return EVM_DOMAINS.includes(chain) && /^0x[0-9a-fA-F]{40}$/.test(sender);
+}
+
+/** EIP-55 checksum case, so one sender prints in one form. Anything else is returned as it is. */
+export function displayAddress(address: string): string {
+  return isAddress(address, { strict: false }) ? getAddress(address) : address;
 }
 
 /** EVM addresses differ only by checksum case, Stellar ones are case sensitive. */
