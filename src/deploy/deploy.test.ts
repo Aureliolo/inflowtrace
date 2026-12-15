@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { identitySecret, stellarBin, type Exec } from '../stellar-cli.ts';
+import { TESTNET_TRANSMITTER, TESTNET_USDC, deploy } from './deploy.ts';
+import { parseDeployments } from './record.ts';
+
+const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
+const RECEIVER = 'CC2C5QDACCF6QQE5NFFUHTPU4HSG4ELXEAXKQXHILY55BIPJ5OPCTDVW';
+const DEPLOYER = 'GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY';
+const link = (hash: string): string => `https://stellar.expert/explorer/testnet/tx/${hash}`;
+
+/** A stellar CLI that has no identity until one is generated. */
+function fakeStellar(options: { identityExists: boolean; link?: boolean }) {
+  const calls: string[][] = [];
+  let known = options.identityExists;
+  let uploads = 0;
+  let deploys = 0;
+  const exec: Exec = (command, args) => {
+    calls.push([command, ...args]);
+    const [a, b] = args;
+    if (a === 'keys' && b === 'address') {
+      if (!known) throw new Error('no identity');
+      return { stdout: DEPLOYER + '\n', stderr: '' };
+    }
+    if (a === 'keys' && b === 'generate') {
+      known = true;
+      return { stdout: '', stderr: '' };
+    }
+    if (a === 'contract' && b === 'upload') {
+      uploads += 1;
+      return { stdout: `${'0'.repeat(63)}${String(uploads)}\n`, stderr: options.link === false ? '' : link(String(uploads).repeat(64)) };
+    }
+    if (a === 'contract' && b === 'deploy') {
+      deploys += 1;
+      return { stdout: (deploys === 1 ? TREASURY : RECEIVER) + '\n', stderr: link(String(deploys + 2).repeat(64)) };
+    }
+    return { stdout: '', stderr: '' };
+  };
+  return { exec, calls };
+}
+
+describe('deploy', () => {
+  it('builds, deploys the treasury, then the receiver pointing at it, and records every id and hash', () => {
+    const { exec, calls } = fakeStellar({ identityExists: true });
+    const record = deploy(exec, { STELLAR_BIN: 'stellar-x' }, '/contracts', new Date('2026-12-15T10:00:00Z'));
+    expect(calls.map((c) => c.slice(0, 3).join(' '))).toEqual([
+      'stellar-x contract build',
+      'stellar-x keys address',
+      'stellar-x keys address',
+      'stellar-x contract upload',
+      'stellar-x contract deploy',
+      'stellar-x contract upload',
+      'stellar-x contract deploy',
+    ]);
+    const receiverDeploy = calls[6]?.join(' ') ?? '';
+    expect(receiverDeploy).toContain(`--treasury ${TREASURY} --usdc ${TESTNET_USDC} --transmitter ${TESTNET_TRANSMITTER}`);
+    expect(calls[4]?.join(' ')).toContain(`--admin ${DEPLOYER}`);
+    expect(record).toEqual({
+      network: 'testnet',
+      deployedAt: '2026-12-15T10:00:00.000Z',
+      deployer: DEPLOYER,
+      usdc: TESTNET_USDC,
+      transmitter: TESTNET_TRANSMITTER,
+      treasury: { id: TREASURY, wasmHash: '0'.repeat(63) + '1', uploadTx: '1'.repeat(64), deployTx: '3'.repeat(64) },
+      receiver: { id: RECEIVER, wasmHash: '0'.repeat(63) + '2', uploadTx: '2'.repeat(64), deployTx: '4'.repeat(64) },
+    });
+    expect(parseDeployments(JSON.stringify(record))).toEqual(record);
+  });
+
+  it('creates and funds the identity when the CLI has none, and runs from PATH when STELLAR_BIN is unset', () => {
+    const { exec, calls } = fakeStellar({ identityExists: false });
+    deploy(exec, {}, '/contracts', new Date());
+    expect(calls.map((c) => c.join(' ')).find((c) => c.includes('keys generate'))).toBe('stellar keys generate inflowtrace-testnet --fund --network testnet');
+  });
+
+  it('fails when the CLI prints no transaction link', () => {
+    const { exec } = fakeStellar({ identityExists: true, link: false });
+    expect(() => deploy(exec, {}, '/contracts', new Date())).toThrow(/transaction link/);
+  });
+});
+
+describe('stellar CLI lookup', () => {
+  it('prefers STELLAR_BIN and falls back to PATH', () => {
+    expect(stellarBin({ STELLAR_BIN: '/opt/stellar' })).toBe('/opt/stellar');
+    expect(stellarBin({})).toBe('stellar');
+  });
+
+  it('reads the secret of the chosen identity from the CLI', () => {
+    const calls: string[] = [];
+    const exec: Exec = (command, args) => {
+      calls.push([command, ...args].join(' '));
+      return { stdout: 'S-secret\n', stderr: '' };
+    };
+    expect(identitySecret(exec, { STELLAR_IDENTITY: 'me' })).toBe('S-secret');
+    expect(calls).toEqual(['stellar keys secret me']);
+  });
+});
+
+describe('parseDeployments', () => {
+  it('rejects a record whose contract id is not a contract address', () => {
+    expect(() => parseDeployments(JSON.stringify({ network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: { id: 'nope' }, receiver: {} }))).toThrow(/treasury.id/);
+  });
+});
