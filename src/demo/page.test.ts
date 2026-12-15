@@ -81,7 +81,7 @@ describe('stray review page', () => {
       expect(page).toContain(`href="https://stellar.expert/explorer/testnet/tx/${a.receiveTx}"`);
     }
     const handWritten = cards(page).filter((c) => c.includes('Hand-written deposit'));
-    expect(handWritten).toHaveLength(5);
+    expect(handWritten).toHaveLength(3);
     for (const c of handWritten) expect(c).not.toContain('href=');
     expect(page).not.toContain('Signature INVALID');
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);

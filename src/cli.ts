@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { Live } from './live/live.ts';
 import type { CliResult } from './result.ts';
-import { realExec, type Exec } from './stellar-cli.ts';
+import type { RpcFetch } from './scan/rpc.ts';
+import { realExec, setting, type Exec } from './stellar-cli.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const DEPLOYMENTS = 'docs/deployments.json';
@@ -14,6 +15,7 @@ export interface Io {
   write: (path: string, text: string) => void;
   env: Record<string, string | undefined>;
   exec: Exec;
+  fetch: RpcFetch;
   live: (deploymentsPath?: string) => Live;
   now: () => Date;
   say: (line: string) => void;
@@ -28,6 +30,7 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
     write: (path, text) => { writeFileSync(path, text); },
     env,
     exec: realExec,
+    fetch: (url, init) => fetch(url, init),
     live: (deploymentsPath = root(DEPLOYMENTS)) => {
       if (realLive === undefined) throw new Error('This command needs no live access.');
       return realLive(env, read, deploymentsPath);
@@ -110,12 +113,12 @@ const COMMANDS: Record<string, Command> = {
   },
   burn: {
     summary: 'Run the guard on a burn, then send it from the EVM chain.',
-    options: ['--chain <name>     The source chain.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '--amount <usdc>    Whole USDC, for example 12.5.', '--customer <id>    The customer who is paid.', '--dry-run         Run the guard only and send nothing.'],
+    options: ['--chain <name>     The source chain.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '--amount <usdc>    Whole USDC, for example 12.5.', '--customer <id>    The customer who is paid.', '--customers <file>  The customers file. The guard refuses an id it does not list.', '--any-customer    Send for any id, with no issued-customer check. Unsafe.', '--dry-run         Run the guard only and send nothing.'],
     needsLive: true,
     usage: async () => (await import('./live/commands.ts')).BURN_USAGE,
     run: async (args, io) => {
       const { path, rest } = takeDeployments(args);
-      return (await import('./live/commands.ts')).runBurn(rest, io.live(path));
+      return (await import('./live/commands.ts')).runBurn(rest, io.live(path), io.read);
     },
   },
   relay: {
@@ -126,6 +129,28 @@ const COMMANDS: Record<string, Command> = {
     run: async (args, io) => {
       const { path, rest } = takeDeployments(args);
       return (await import('./live/commands.ts')).runRelay(rest, io.live(path));
+    },
+  },
+  scan: {
+    summary: 'Read the treasury deposits from Stellar testnet into a deposits file.',
+    options: [
+      '--out <deposits.json>  Where to write the deposits, in the format recover reads.',
+      '--from-ledger <n>  Start at this ledger. Defaults to the oldest one the RPC holds.',
+      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      'The testnet RPC keeps about seven days of events, so keep the output file as your record.',
+      'Reads STELLAR_RPC_URL.',
+    ],
+    needsLive: false,
+    usage: async () => (await import('./scan/cli.ts')).SCAN_USAGE,
+    run: async (args, io) => {
+      const { path, rest } = takeDeployments(args);
+      const { parseDeployments } = await import('./deploy/record.ts');
+      return (await import('./scan/cli.ts')).runScan(rest, {
+        deployments: () => parseDeployments(io.read(path ?? root(DEPLOYMENTS))),
+        fetch: io.fetch,
+        write: io.write,
+        rpcUrl: setting(io.env, 'STELLAR_RPC_URL'),
+      });
     },
   },
   demo: {
