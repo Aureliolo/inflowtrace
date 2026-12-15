@@ -225,8 +225,24 @@ proptest! {
         let f = Fixture::new();
         f.fund(stray);
         f.receive(&Message::new(&f, amount.cast_unsigned(), &id.to_be_bytes())).unwrap();
+        let (usdc_events, receiver_events) = (f.events_of(&f.usdc), f.events_of(&f.receiver));
         prop_assert_eq!(f.balance(&f.receiver), stray);
         prop_assert_eq!(f.balance(&f.treasury), amount);
+        let transfer = Transfer {
+            from: f.receiver.clone(),
+            to: f.treasury.clone(),
+            asset: soroban_sdk::String::from_str(&f.env, TEST_ASSET),
+            to_muxed_id: Some(id),
+            amount,
+        };
+        prop_assert!(usdc_events.events().contains(&transfer.to_xdr(&f.env, &f.usdc)));
+        let arrival = Arrival {
+            source_domain: 6,
+            nonce: BytesN::from_array(&f.env, &[&[0u8; 31][..], &[1]].concat().try_into().unwrap()),
+            customer_id: Some(id),
+            amount,
+        };
+        prop_assert_eq!(receiver_events, [arrival.to_xdr(&f.env, &f.receiver)]);
     }
 
     #[test]
