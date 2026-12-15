@@ -34,7 +34,7 @@ export function runRecover(args: string[], read: (path: string) => string, write
     }
     if (values.decisions !== undefined) {
       write(values.decisions, suggestionsJson(items, customers.map((c) => c.id)));
-      written.push(`Suggestions written to ${values.decisions}. Approve one with: inflowtrace approve ${values.decisions} --stray <hash>`);
+      written.push(`Suggestions written to ${values.decisions}. Approve one with: inflowtrace approve ${values.decisions} --stray <hash> --approvers docs/approvers.json`);
     }
     const report = strays.length ? strays.flatMap((s) => strayLines(s, NO_RECORD)).join('\n') : 'No exceptions.';
     return { code: 0, out: [report, ...written].join('\n') + '\n' };
