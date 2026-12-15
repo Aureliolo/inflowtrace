@@ -3,10 +3,11 @@ import type { Approver, DeskItem } from '../demo/demo.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { CliResult } from '../result.ts';
 import { propose, sign, DecisionRefused, type Choice, type Decision, type Stray } from './decide.ts';
+import { formatAmount } from './format.ts';
 import { big, chain, fields, list, text } from './load.ts';
 import { REASONS, type Reason } from './types.ts';
 
-export const APPROVE_USAGE = 'inflowtrace approve <decisions.json> --stray <hash> [--decision credit:<id>|refund|hold] [--approvers <file>] [--out <file>]';
+export const APPROVE_USAGE = 'inflowtrace approve <decisions.json> --stray <hash> [--decision credit:<id>|refund|hold] --approvers <file> [--out <file>]';
 
 /** One stray as recover wrote it, with what the desk suggested. */
 interface Suggestion {
@@ -86,8 +87,6 @@ export interface ApproveIo {
   write: (path: string, text: string) => void;
   env: Record<string, string | undefined>;
   now: () => Date;
-  /** The approvers file used when --approvers is not given. */
-  approvers: string;
 }
 
 const DEFAULT_OUT = 'approvals.json';
@@ -101,7 +100,7 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
       options: { stray: { type: 'string' }, decision: { type: 'string' }, approvers: { type: 'string' }, out: { type: 'string' } },
     });
     const [path] = positionals;
-    if (path === undefined || positionals.length > 1 || values.stray === undefined) return { code: 2, out: `Usage: ${APPROVE_USAGE}` };
+    if (path === undefined || positionals.length > 1 || values.stray === undefined || values.approvers === undefined) return { code: 2, out: `Usage: ${APPROVE_USAGE}` };
     const secret = io.env['STELLAR_APPROVER_SECRET'];
     if (!secret) return { code: 2, out: 'Set STELLAR_APPROVER_SECRET to the approver\'s Stellar secret key.' };
     let signer: Keypair;
@@ -111,7 +110,7 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
       return { code: 2, out: 'STELLAR_APPROVER_SECRET is not a valid Stellar secret key.' };
     }
     const approver = signer.publicKey();
-    if (!parseApprovers(io.read(values.approvers ?? io.approvers)).some((a) => a.publicKey === approver)) {
+    if (!parseApprovers(io.read(values.approvers)).some((a) => a.publicKey === approver)) {
       return { code: 1, out: `${approver} is not on the approvers list, so its approval would not count.` };
     }
     const { customerIds, strays } = parseSuggestions(io.read(path));
@@ -121,10 +120,16 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
     const out = values.out ?? DEFAULT_OUT;
     const earlier = existing(io.read, out).filter((d) => d.txHash !== decision.txHash);
     io.write(out, json({ approvals: [...earlier, decision] }));
-    return { code: 0, out: `Approved ${decision.kind} for ${decision.txHash} as ${approver}, who is on the approvers list. Record written to ${out}.` };
+    return { code: 0, out: `Approved ${decision.kind} for ${decision.txHash} as ${approver}, who is on the approvers list.\nSigned: ${formatAmount(decision.amount)} ${decision.asset}, ${target(decision)}.\nRecord written to ${out}.` };
   } catch (error) {
     return error instanceof DecisionRefused ? { code: 1, out: error.message } : usageError(error, APPROVE_USAGE);
   }
+}
+
+function target(d: Decision): string {
+  if (d.kind === 'credit') return `credit to customer ${String(d.customerId)}`;
+  if (d.kind === 'refund') return `refund to ${String(d.refundTo)}`;
+  return 'held, nothing is paid';
 }
 
 function existing(read: (path: string) => string, path: string): Decision[] {

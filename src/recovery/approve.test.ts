@@ -1,6 +1,7 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { APPROVE_USAGE, runApprove } from './approve.ts';
+import { formatAmount } from './format.ts';
 import { runRecover } from './cli.ts';
 import { verify, type Decision } from './decide.ts';
 import { alice, bob, deposit, evmSender, treasury } from './fixtures.ts';
@@ -16,7 +17,7 @@ function desk(deposits: unknown[]) {
   const input: Record<string, string> = { d: json(deposits), c: json({ treasury, customers: [alice, bob] }) };
   runRecover(['d', 'c', '--decisions', 'decisions.json'], (p) => input[p] ?? '', (p, text) => { files.set(p, text); });
   const approve = (args: string[], env: Record<string, string | undefined> = { STELLAR_APPROVER_SECRET: approver.secret() }) =>
-    runApprove(['decisions.json', ...args], {
+    runApprove(['decisions.json', '--approvers', 'approvers.json', ...args], {
       read: (p) => {
         const text = files.get(p);
         if (text === undefined) throw new Error('missing');
@@ -25,7 +26,6 @@ function desk(deposits: unknown[]) {
       write: (p, text) => { files.set(p, text); },
       env,
       now: () => NOW,
-      approvers: 'approvers.json',
     });
   const records = (): Decision[] =>
     (JSON.parse(files.get('approvals.json') ?? '{"approvals":[]}') as { approvals: Record<string, unknown>[] }).approvals.map((a) => ({
@@ -106,6 +106,23 @@ describe('approve', () => {
     const { approve } = desk(refundCase);
     expect(approve(['--stray', 'nope']).out).toContain('No stray with hash nope');
     expect(approve([]).out).toBe(`Usage: ${APPROVE_USAGE}`);
+  });
+
+  it('needs --approvers, so no key is trusted by default', () => {
+    const { approve } = desk(refundCase);
+    const r = runApprove(['decisions.json', '--stray', 'tx1'], { read: () => '', write: () => undefined, env: { STELLAR_APPROVER_SECRET: approver.secret() }, now: () => NOW });
+    expect(r.code).toBe(2);
+    expect(r.out).toBe(`Usage: ${APPROVE_USAGE}`);
+    expect(approve(['--stray', 'tx1']).code).toBe(0);
+  });
+
+  it('shows the amount, the asset and where the money goes in what it signed', () => {
+    const { approve } = desk(refundCase);
+    const out = approve(['--stray', 'tx1']).out;
+    expect(out).toContain(`refund to ${deposit({}).sender}`);
+    expect(out).toContain(formatAmount(deposit({}).amount));
+    expect(out).toContain(deposit({}).asset);
+    expect(approve(['--stray', 'tx1', '--decision', 'credit:258']).out).toContain('credit to customer 258');
   });
 
   it('rejects an unknown --decision', () => {
