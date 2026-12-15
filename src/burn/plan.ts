@@ -1,4 +1,4 @@
-import { StrKey } from '@stellar/stellar-sdk';
+import { StrKey } from '@stellar/stellar-sdk/base';
 import { bytesToHex, parseUnits, type Hex } from 'viem';
 import { checkBurn, type CheckResult } from '../guard/check.ts';
 import { buildCustomerHook } from '../guard/hook.ts';

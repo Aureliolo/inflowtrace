@@ -1,4 +1,4 @@
-import { StrKey } from '@stellar/stellar-sdk';
+import { StrKey } from '@stellar/stellar-sdk/base';
 import type { SourceChain } from './types.ts';
 
 export type Destination = { kind: 'G' | 'C' } | { kind: 'M' | 'W'; id: bigint };

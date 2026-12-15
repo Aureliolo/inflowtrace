@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
 import { ARRIVAL_HASH, fakeLive } from './fake.ts';
-import { runBurn, runRelay, runW } from './commands.ts';
+import { runBurn, runRelay } from './commands.ts';
+import { runW } from './w.ts';
 
 describe('inflowtrace w', () => {
   it('prints the W address of the customer on the treasury', () => {
@@ -13,6 +14,14 @@ describe('inflowtrace w', () => {
   it('exits 2 on a missing or non-numeric customer id', () => {
     expect(runW([], fakeLive()).code).toBe(2);
     expect(runW(['abc'], fakeLive()).code).toBe(2);
+  });
+  it.each([['-1'], ['99999999999999999999999'], ['18446744073709551616']])('says plainly that %s is not a customer id', (id) => {
+    const result = runW([id], fakeLive());
+    expect(result.code).toBe(2);
+    expect(result.out).toBe('The customer id must be a whole number from 0 to 18446744073709551615.\nUsage: inflowtrace w <customerId>');
+  });
+  it('accepts the largest customer id', () => {
+    expect(runW(['18446744073709551615'], fakeLive()).code).toBe(0);
   });
 });
 
@@ -49,6 +58,17 @@ describe('inflowtrace burn', () => {
     expect((await runBurn(['--chain', 'solana', '--amount', '1', '--customer', '43'], fakeLive())).code).toBe(2);
     expect((await runBurn(['--chain', 'base-sepolia', '--customer', '43'], fakeLive())).code).toBe(2);
     expect((await runBurn(['--chain', 'base-sepolia', '--amount', '1', '--customer', '-1'], fakeLive())).code).toBe(2);
+  });
+
+  it('words option errors itself and never shows the parser text', async () => {
+    for (const bad of [['--amount', '-1'], ['--customer', '-1'], ['--nope']]) {
+      const result = await runBurn(['--chain', 'base-sepolia', '--amount', '1', '--customer', '43', ...bad], fakeLive());
+      expect(result.code).toBe(2);
+      expect(result.out).toMatch(/^The (options are not valid|customer id must be)/);
+      expect(result.out).not.toMatch(/ERR_|ambiguous|Unknown option/);
+    }
+    const unknown = await runBurn(['--chain', 'solana', '--amount', '1', '--customer', '43'], fakeLive());
+    expect(unknown.out).toMatch(/^The chain must be one of/);
   });
 
   it('exits 1 with the reason when the send fails', async () => {

@@ -1,4 +1,4 @@
-import { Keypair } from '@stellar/stellar-sdk';
+import { Keypair } from '@stellar/stellar-sdk/base';
 import { isValidSender } from './address.ts';
 import type { Candidate } from './rank.ts';
 import type { Customer, Exception, Reason, SourceChain } from './types.ts';

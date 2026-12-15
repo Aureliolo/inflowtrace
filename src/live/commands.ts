@@ -1,15 +1,13 @@
-import { parseArgs } from 'node:util';
-import { encodeMuxedContractAddress } from '@stellar/stellar-sdk';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { planBurn } from '../burn/plan.ts';
 import type { CliResult } from '../result.ts';
 import { formatAmount } from '../recovery/format.ts';
 import type { Attestation } from '../relayer/attestation.ts';
 import { deliver, type DeliverResult, type ReceiveClient } from '../relayer/deliver.ts';
+import { customerOf, parse, usageError } from './args.ts';
 import type { Live } from './live.ts';
 
 const CHAIN_NAMES = Object.keys(CHAINS).join('|');
-export const W_USAGE = 'inflowtrace w <customerId>';
 export const BURN_USAGE = `inflowtrace burn --chain <${CHAIN_NAMES}> --amount <usdc> --customer <id> [--dry-run]`;
 export const RELAY_USAGE = `inflowtrace relay --chain <${CHAIN_NAMES}> <burnTxHash>`;
 
@@ -18,36 +16,16 @@ const ALIASES: Record<string, ChainName> = { 'eth-sepolia': 'ethereum-sepolia' }
 function chainOf(name: string | undefined): ChainName {
   const resolved = ALIASES[name ?? ''] ?? name;
   if (resolved !== undefined && resolved in CHAINS) return resolved as ChainName;
-  throw new Error(`--chain must be one of ${CHAIN_NAMES}.`);
-}
-
-function customerOf(text: string | undefined): bigint {
-  if (text === undefined || !/^[0-9]+$/.test(text)) throw new Error('The customer id must be a whole number.');
-  return BigInt(text);
-}
-
-const usageError = (error: unknown, usage: string): CliResult => ({
-  code: 2,
-  out: `${error instanceof Error ? error.message : String(error)}\nusage: ${usage}`,
-});
-
-export function runW(args: string[], live: Live): CliResult {
-  try {
-    const { positionals } = parseArgs({ args, allowPositionals: true });
-    const id = customerOf(positionals[0]);
-    return { code: 0, out: encodeMuxedContractAddress(live.deployments().treasury.id, String(id)) };
-  } catch (error) {
-    return usageError(error, W_USAGE);
-  }
+  throw new Error(`The chain must be one of ${CHAIN_NAMES}.`);
 }
 
 export async function runBurn(args: string[], live: Live): Promise<CliResult> {
   try {
-    const { values } = parseArgs({
+    const { values } = parse({
       args,
       options: { chain: { type: 'string' }, amount: { type: 'string' }, customer: { type: 'string' }, 'dry-run': { type: 'boolean' } },
     });
-    if (values.amount === undefined) throw new Error('--amount is required.');
+    if (values.amount === undefined) throw new Error('The amount is required.');
     const plan = planBurn({
       chain: chainOf(values.chain),
       amount: values.amount,
@@ -90,7 +68,7 @@ export async function runRelay(args: string[], live: Live): Promise<CliResult> {
   let chain: ChainName;
   let burnTx: string;
   try {
-    const { values, positionals } = parseArgs({ args, options: { chain: { type: 'string' } }, allowPositionals: true });
+    const { values, positionals } = parse({ args, options: { chain: { type: 'string' } }, allowPositionals: true });
     if (positionals[0] === undefined) throw new Error('The burn transaction hash is required.');
     burnTx = positionals[0];
     chain = chainOf(values.chain);
