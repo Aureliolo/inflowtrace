@@ -1,19 +1,20 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import type { Live } from './live/live.ts';
 import type { CliResult } from './result.ts';
 import { realExec, type Exec } from './stellar-cli.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const DEPLOYMENTS = 'docs/deployments.json';
-const DEPLOY_USAGE = 'inflowtrace deploy';
+const DEPLOY_USAGE = 'inflowtrace deploy [--out <file>] [--force]';
 
 export interface Io {
   read: (path: string) => string;
   write: (path: string, text: string) => void;
   env: Record<string, string | undefined>;
   exec: Exec;
-  live: () => Live;
+  live: (deploymentsPath?: string) => Live;
   now: () => Date;
   say: (line: string) => void;
 }
@@ -27,21 +28,47 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
     write: (path, text) => { writeFileSync(path, text); },
     env,
     exec: realExec,
-    live: () => {
+    live: (deploymentsPath = root(DEPLOYMENTS)) => {
       if (realLive === undefined) throw new Error('This command needs no live access.');
-      return realLive(env, read, root(DEPLOYMENTS));
+      return realLive(env, read, deploymentsPath);
     },
     now: () => new Date(),
     say: (line) => { console.log(line); },
   };
 }
 
-async function runDeploy(io: Io): Promise<CliResult> {
+/** Splits `--deployments <file>` off the arguments, so the command parsers never see it. */
+function takeDeployments(args: string[]): { path: string | undefined; rest: string[] } {
+  const at = args.indexOf('--deployments');
+  if (at < 0) return { path: undefined, rest: args };
+  return { path: args[at + 1], rest: [...args.slice(0, at), ...args.slice(at + 2)] };
+}
+
+function recordExists(io: Io, path: string): boolean {
+  try {
+    io.read(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function runDeploy(args: string[], io: Io): Promise<CliResult> {
+  let options;
+  try {
+    options = parseArgs({ args, options: { force: { type: 'boolean' }, out: { type: 'string' } } }).values;
+  } catch (error) {
+    return { code: 2, out: `${error instanceof Error ? error.message : String(error)}\nUsage: ${DEPLOY_USAGE}` };
+  }
+  const target = options.out ?? root(DEPLOYMENTS);
+  if (!options.force && recordExists(io, target)) {
+    return { code: 1, out: `${options.out ?? DEPLOYMENTS} already exists. Pass --force to overwrite it or --out <file> to write elsewhere.` };
+  }
   try {
     const { deploy } = await import('./deploy/deploy.ts');
     const record = deploy(io.exec, io.env, root('contracts'), io.now());
-    io.write(root(DEPLOYMENTS), JSON.stringify(record, null, 2) + '\n');
-    return { code: 0, out: `receiver ${record.receiver.id}\ntreasury ${record.treasury.id}\nwritten to ${DEPLOYMENTS}` };
+    io.write(target, JSON.stringify(record, null, 2) + '\n');
+    return { code: 0, out: `receiver ${record.receiver.id}\ntreasury ${record.treasury.id}\nwritten to ${options.out ?? DEPLOYMENTS}` };
   } catch (error) {
     return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
   }
@@ -83,17 +110,23 @@ const COMMANDS: Record<string, Command> = {
   },
   burn: {
     summary: 'Run the guard on a burn, then send it from the EVM chain.',
-    options: ['--chain <name>     The source chain.', '--amount <usdc>    Whole USDC, for example 12.5.', '--customer <id>    The customer who is paid.', '--dry-run         Run the guard only and send nothing.'],
+    options: ['--chain <name>     The source chain.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '--amount <usdc>    Whole USDC, for example 12.5.', '--customer <id>    The customer who is paid.', '--dry-run         Run the guard only and send nothing.'],
     needsLive: true,
     usage: async () => (await import('./live/commands.ts')).BURN_USAGE,
-    run: async (args, io) => (await import('./live/commands.ts')).runBurn(args, io.live()),
+    run: async (args, io) => {
+      const { path, rest } = takeDeployments(args);
+      return (await import('./live/commands.ts')).runBurn(rest, io.live(path));
+    },
   },
   relay: {
     summary: 'Wait for Circle to attest a burn, then deliver it to the receiver once.',
-    options: ['--chain <name>  The chain the burn was sent on.', '<burnTxHash>   The hash that burn printed.'],
+    options: ['--chain <name>  The chain the burn was sent on.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '<burnTxHash>   The hash that burn printed.'],
     needsLive: true,
     usage: async () => (await import('./live/commands.ts')).RELAY_USAGE,
-    run: async (args, io) => (await import('./live/commands.ts')).runRelay(args, io.live()),
+    run: async (args, io) => {
+      const { path, rest } = takeDeployments(args);
+      return (await import('./live/commands.ts')).runRelay(rest, io.live(path));
+    },
   },
   demo: {
     summary: 'Replay the recorded testnet run from fixtures, with no keys.',
@@ -104,10 +137,10 @@ const COMMANDS: Record<string, Command> = {
   },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',
-    options: ['Reads STELLAR_BIN and STELLAR_IDENTITY, and rewrites docs/deployments.json.'],
+    options: ['--out <file>  Write the record there instead of docs/deployments.json.', '--force       Overwrite an existing record.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],
     needsLive: false,
     usage: () => Promise.resolve(DEPLOY_USAGE),
-    run: (_args, io) => runDeploy(io),
+    run: (args, io) => runDeploy(args, io),
   },
 };
 

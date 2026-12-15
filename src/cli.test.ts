@@ -18,6 +18,12 @@ function io(overrides: Partial<Io> = {}): Io {
   };
 }
 
+const missingError = (): Error => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+const missing = (): string => { throw missingError(); };
+const deployExec = vi.fn((_: string, args: string[]) =>
+  args[1] === 'upload' ? { stdout: 'aa\n', stderr: `/tx/${'a'.repeat(64)}` } : args[1] === 'deploy' ? { stdout: `${DEPLOYMENTS.receiver.id}\n`, stderr: `/tx/${'b'.repeat(64)}` } : { stdout: 'GX\n', stderr: '' },
+);
+
 describe('inflowtrace CLI', () => {
   it.each([['--help'], ['-h'], ['help']])('prints one line per command for %s and exits 0', async (flag) => {
     const r = await run([flag], io());
@@ -54,7 +60,7 @@ describe('inflowtrace CLI', () => {
     ['burn', 'inflowtrace burn --chain <ethereum-sepolia|base-sepolia>', '--dry-run'],
     ['relay', 'inflowtrace relay --chain <ethereum-sepolia|base-sepolia> <burnTxHash>', '<burnTxHash>'],
     ['demo', 'inflowtrace demo [--live]', '--record <file>'],
-    ['deploy', 'inflowtrace deploy', 'STELLAR_IDENTITY'],
+    ['deploy', 'inflowtrace deploy', '--force'],
   ])('prints the usage and options of %s for --help', async (command, usage, option) => {
     for (const flag of ['--help', '-h']) {
       const r = await run([command, flag], io());
@@ -85,17 +91,53 @@ describe('inflowtrace CLI', () => {
 
   it('deploys and writes the record to docs/deployments.json', async () => {
     const write = vi.fn();
-    const exec = vi.fn((_: string, args: string[]) =>
-      args[1] === 'upload' ? { stdout: 'aa\n', stderr: `/tx/${'a'.repeat(64)}` } : args[1] === 'deploy' ? { stdout: `${DEPLOYMENTS.receiver.id}\n`, stderr: `/tx/${'b'.repeat(64)}` } : { stdout: 'GX\n', stderr: '' },
-    );
-    const r = await run(['deploy'], io({ write, exec }));
+    const r = await run(['deploy'], io({ write, exec: deployExec, read: missing }));
     expect(r.code).toBe(0);
     expect(write.mock.calls[0]?.[0]).toMatch(/docs[\\/]deployments\.json$/);
     expect(r.out).toContain(DEPLOYMENTS.receiver.id);
   });
 
+  it('refuses to overwrite an existing deployment record', async () => {
+    const write = vi.fn();
+    const exec = vi.fn();
+    const r = await run(['deploy'], io({ write, exec }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('--force');
+    expect(exec).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('overwrites the record with --force', async () => {
+    const write = vi.fn();
+    const r = await run(['deploy', '--force'], io({ write, exec: deployExec }));
+    expect(r.code).toBe(0);
+    expect(write).toHaveBeenCalledOnce();
+  });
+
+  it('writes to --out and checks that file for an existing record', async () => {
+    const write = vi.fn();
+    const read = vi.fn((path: string) => { if (path === 'mine.json') throw missingError(); return ''; });
+    const r = await run(['deploy', '--out', 'mine.json'], io({ write, exec: deployExec, read }));
+    expect(r.code).toBe(0);
+    expect(write.mock.calls[0]?.[0]).toBe('mine.json');
+    expect(r.out).toContain('written to mine.json');
+    expect((await run(['deploy', '--out', 'other.json'], io({ write, exec: deployExec }))).code).toBe(1);
+  });
+
+  it('rejects an unknown deploy flag', async () => {
+    expect((await run(['deploy', '--nope'], io())).code).toBe(2);
+  });
+
+  it('reads the record named by --deployments for burn and relay', async () => {
+    const live = vi.fn(() => fakeLive());
+    await run(['burn', '--deployments', 'mine.json', '--chain', 'base-sepolia', '--amount', '1', '--customer', '43', '--dry-run'], io({ live }));
+    await run(['relay', '--chain', 'base-sepolia', '0xabc', '--deployments', 'mine.json'], io({ live }));
+    await run(['burn', '--chain', 'base-sepolia', '--amount', '1', '--customer', '43', '--dry-run'], io({ live }));
+    expect(live.mock.calls).toEqual([['mine.json'], ['mine.json'], [undefined]]);
+  });
+
   it('reports a failed deploy', async () => {
-    const r = await run(['deploy'], io({ exec: () => { throw new Error('no cli'); } }));
+    const r = await run(['deploy'], io({ read: missing, exec: () => { throw new Error('no cli'); } }));
     expect(r).toEqual({ code: 1, out: 'Deploy failed: no cli' });
   });
 });
