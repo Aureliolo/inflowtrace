@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { parseCctpMessage } from './message.ts';
 
 const [first] = JSON.parse(readFileSync(new URL('../../test/fixtures/demo/arrivals.json', import.meta.url), 'utf8')) as { message: string; sender: string }[];
+const RECEIVER = (JSON.parse(readFileSync(new URL('../../docs/deployments.json', import.meta.url), 'utf8')) as { receiver: { id: string } }).receiver.id;
 const bytes = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(hex.replace(/^0x/, ''), 'hex'));
 
 describe('parseCctpMessage', () => {
   it('reads the source domain, nonce and burner from a recorded testnet message', () => {
-    expect(parseCctpMessage(bytes(first?.message ?? ''))).toEqual({
+    expect(parseCctpMessage(bytes(first?.message ?? ''), RECEIVER)).toEqual({
       sourceDomain: 0,
       nonce: '0xb77bc876471afea317b525c149697f4738e0f55d3de75a4fa58f93ab5cfd11a2',
       sender: first?.sender,
@@ -15,6 +16,6 @@ describe('parseCctpMessage', () => {
   });
 
   it('returns nothing for a message too short to hold a burn body', () => {
-    expect(parseCctpMessage(bytes('0x00000001'))).toBeUndefined();
+    expect(parseCctpMessage(bytes('0x00000001'), RECEIVER)).toBeUndefined();
   });
 });

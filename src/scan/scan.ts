@@ -1,6 +1,5 @@
-import { Address, FeeBumpTransaction, Networks, TransactionBuilder, nativeToScVal, scValToNative, xdr, type Transaction } from '@stellar/stellar-sdk';
+import { Address, FeeBumpTransaction, encodeMuxedContractAddress, Networks, TransactionBuilder, nativeToScVal, scValToNative, xdr, type Transaction } from '@stellar/stellar-sdk';
 import { FORWARDERS } from '../guard/check.ts';
-import { isSupportedChain } from '../recovery/address.ts';
 import type { Deposit, Memo } from '../recovery/types.ts';
 import { mintFrom, transferFrom } from '../relayer/arrival.ts';
 import { parseCctpMessage, type CctpMessage } from './message.ts';
@@ -16,8 +15,6 @@ export interface ScanTarget {
   usdc: string;
   treasury: string;
   receiver: string;
-  /** Circle's MessageTransmitter, the only contract whose receive_message proves a CCTP message. */
-  transmitter: string;
   /** Defaults to the oldest ledger the RPC still holds. */
   fromLedger?: number | undefined;
 }
@@ -36,8 +33,6 @@ export interface ScanResult {
   deposits: ScannedDeposit[];
   fromLedger: number;
   latestLedger: number;
-  /** Events that could not be turned into a deposit, each with the reason. */
-  skipped: string[];
 }
 
 interface RawEvent {
@@ -90,16 +85,13 @@ function memoOf(tx: Transaction): Memo | null {
   return { type, value: Buffer.from(value ?? []).toString(type === 'text' ? 'utf8' : 'hex') };
 }
 
-function receivedMessage(tx: Transaction, { receiver, transmitter }: ScanTarget): Uint8Array | undefined {
+/** The message of a top-level call to our receiver's receive. A call to any other contract proves nothing, and an argument that is not bytes is no message. */
+function receivedMessage(tx: Transaction, receiver: string): Uint8Array | undefined {
   for (const op of tx.operations) {
     if (op.type !== 'invokeHostFunction' || op.func.type !== 'hostFunctionTypeInvokeContract') continue;
     const call = op.func.invokeContract;
-    const name = call.functionName.toString();
-    // The receiver's own receive, or a direct call to the message transmitter that mints to the treasury.
-    const callee = Address.fromScAddress(call.contractAddress).toString();
-    const message = name === 'receive_message' && callee === transmitter ? call.args[1] : name === 'receive' && callee === receiver ? call.args[0] : undefined;
-    // A call to any other contract proves nothing, and an argument that is not bytes is no message.
-    const native: unknown = message && scValToNative(message);
+    if (call.functionName.toString() !== 'receive' || Address.fromScAddress(call.contractAddress).toString() !== receiver) continue;
+    const native: unknown = call.args[0] && scValToNative(call.args[0]);
     if (native instanceof Uint8Array) return native;
   }
   return undefined;
@@ -109,8 +101,8 @@ async function txFacts(fetchFn: RpcFetch, target: ScanTarget, hash: string): Pro
   const { envelopeXdr } = (await rpcCall(fetchFn, target.rpcUrl, 'getTransaction', { hash })) as { envelopeXdr: string };
   const built = TransactionBuilder.fromXdr(envelopeXdr, Networks.TESTNET);
   const tx = built instanceof FeeBumpTransaction ? built.innerTransaction : built;
-  const message = receivedMessage(tx, target);
-  return { memo: memoOf(tx), message: message && parseCctpMessage(message) };
+  const message = receivedMessage(tx, target.receiver);
+  return { memo: memoOf(tx), message: message && parseCctpMessage(message, target.receiver) };
 }
 
 /** Reads every USDC transfer into the treasury, and every arrival from the receiver, from the RPC's retained ledgers. */
@@ -119,22 +111,20 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
   const fromLedger = Math.max(target.fromLedger ?? 0, health.oldestLedger + RETENTION_MARGIN);
   const facts = new Map<string, Promise<TxFacts>>();
   const deposits: ScannedDeposit[] = [];
-  const skipped: string[] = [];
   for (const event of await fetchEvents(fetchFn, target, fromLedger)) {
     const topics = event.topic.map(scVal);
     const transfer = transferFrom(topics, scVal(event.value)) ?? mintFrom(topics, scVal(event.value));
     if (!transfer) continue;
     const known = facts.get(event.txHash) ?? txFacts(fetchFn, target, event.txHash);
     facts.set(event.txHash, known);
-    const { memo, message } = await known;
+    const { memo, message: received } = await known;
+    // The message belongs only to the transfer the receiver's receive made into the treasury. A sweep or any other transfer in the transaction never carries it.
+    const toTreasury = transfer.to === target.treasury || (transfer.toMuxedId !== undefined && transfer.to === encodeMuxedContractAddress(target.treasury, String(transfer.toMuxedId)));
+    const message = transfer.from === target.receiver && toTreasury ? received : undefined;
     // Without a CCTP message the payer is unknown when the funds came through our receiver or a forwarder, so no refund address exists.
     const relayed = transfer.from === '' || transfer.from === target.receiver || Object.values(FORWARDERS).includes(transfer.from);
     const chain: ChainRecord = { network: 'testnet', ledger: event.ledger, eventId: event.id };
     if (message) chain.cctp = { sourceDomain: message.sourceDomain, nonce: message.nonce, sender: message.sender };
-    if (message && !isSupportedChain(message.sourceDomain)) {
-      skipped.push(`${event.txHash}: CCTP source domain ${String(message.sourceDomain)} is not one the desk reads.`);
-      continue;
-    }
     deposits.push({
       txHash: event.txHash,
       ledgerTime: Math.floor(Date.parse(event.ledgerClosedAt) / 1000),
@@ -148,7 +138,7 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
       chain,
     });
   }
-  return { deposits, fromLedger, latestLedger: health.latestLedger, skipped };
+  return { deposits, fromLedger, latestLedger: health.latestLedger };
 }
 
 /** The deposits.json text: integers as strings, as the recover command reads them. */
