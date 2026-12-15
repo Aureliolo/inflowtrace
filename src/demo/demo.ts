@@ -161,7 +161,7 @@ export function tell(input: StoryInput): string {
       ...chainRecord(item.links),
       `  Reason ${item.exception.reason}: ${item.exception.explanation}`,
       ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
-      `  Decision: ${item.verdict}. Signed by the demo approver, signature ${item.signature}.`,
+      `  Decision: ${item.verdict}. Signed by the demo approver. Signature ${item.signature}.`,
     ];
   });
   return lines.join('\n');

@@ -96,7 +96,7 @@ The guard refuses, among others: a destinationCaller or mintRecipient that is no
 `npm run demo -- --live [--record <file>]` does it for real on testnet. It burns 1 USDC on Ethereum Sepolia for a customer, relays it, then makes one deliberate stray. That spends 2 testnet USDC and a little ETH, and Circle takes about 15 minutes to attest.
 
 It needs the keys in `.env.example`. Copy it to `.env` in the repo root and fill it in. The CLI reads `.env` from the directory you run it in. A variable already set in the shell wins. `EVM_PRIVATE_KEY` is a Sepolia key funded from Circle's faucet. The Stellar side needs the stellar CLI 30.0.1 or newer, from PATH or `STELLAR_BIN`, and a funded identity (`STELLAR_IDENTITY`) or `STELLAR_SECRET_KEY`.
-To deploy your own contracts, run `npm run deploy:testnet` in a clone of the repo. It rewrites `docs/deployments.json`, and `burn` and `relay` read that file, so do not run it in the checkout you submit from. If you did, `git checkout docs/deployments.json` restores the submitted record.
+To deploy your own contracts, run `npm run deploy:testnet` in a clone of the repo. It refuses to overwrite `docs/deployments.json`, the record of the submitted contracts that `burn` and `relay` read. Pass `--out <file>` to write a record elsewhere, then give `burn` and `relay` the same file with `--deployments <file>`. `--force` overwrites the existing record.
 
 The contracts build with `npm run build:contract`. The full check is `npm run gate`.
 
