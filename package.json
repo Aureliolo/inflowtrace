@@ -8,13 +8,15 @@
     "node": ">=24"
   },
   "scripts": {
-    "gate:rust": "cargo fmt --manifest-path contracts/Cargo.toml --check && cargo clippy -j 4 --manifest-path contracts/Cargo.toml --all-targets -- -D warnings -W clippy::pedantic && cargo test -j 4 --manifest-path contracts/Cargo.toml && cargo shear contracts",
+    "gate:rust": "cargo fmt --all --manifest-path contracts/Cargo.toml --check && cargo clippy -j 4 --manifest-path contracts/Cargo.toml --all-targets -- -D warnings -W clippy::pedantic && cargo test -j 4 --manifest-path contracts/Cargo.toml && cargo shear contracts",
     "build:contract": "cd contracts && stellar contract build",
     "gate:ts": "tsc --noEmit && eslint src bin eslint.config.js && vitest run --dir src && knip",
     "gate:clones": "jscpd --baseline-from-ref main --fail-on-new-clones",
     "gate": "npm run gate:rust && npm run gate:ts && npm run gate:clones",
     "guard": "node bin/inflowtrace.js guard check",
-    "recover": "node bin/inflowtrace.js recover"
+    "recover": "node bin/inflowtrace.js recover",
+    "deploy:testnet": "node bin/inflowtrace.js deploy",
+    "demo": "node bin/inflowtrace.js demo"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.4.0",

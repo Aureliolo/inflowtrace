@@ -1,0 +1,43 @@
+{
+  "treasury": {
+    "assets": [
+      "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+    ],
+    "minAmount": "10000000"
+  },
+  "customers": [
+    {
+      "id": "7",
+      "label": "Bob GmbH",
+      "knownSenders": [
+        "0x7777777777777777777777777777777777777777"
+      ],
+      "usualAmounts": [
+        "2500000000"
+      ],
+      "openInvoices": []
+    },
+    {
+      "id": "43",
+      "label": "Alice Ltd",
+      "knownSenders": [],
+      "usualAmounts": [
+        "10000000"
+      ],
+      "openInvoices": []
+    },
+    {
+      "id": "258",
+      "label": "Dana BV",
+      "knownSenders": [],
+      "usualAmounts": [],
+      "openInvoices": [
+        {
+          "amount": "12000000000",
+          "reference": "INV-2210"
+        }
+      ]
+    }
+  ]
+}
