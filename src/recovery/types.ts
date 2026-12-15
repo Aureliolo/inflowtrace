@@ -1,0 +1,57 @@
+export type SourceChain = 'stellar' | number;
+
+export interface Memo {
+  readonly type: 'text' | 'id' | 'hash' | 'return';
+  readonly value: string;
+}
+
+interface Invoice {
+  readonly amount: bigint;
+  readonly reference: string;
+}
+
+export interface Customer {
+  readonly id: bigint;
+  readonly label: string;
+  readonly knownSenders: readonly string[];
+  readonly usualAmounts: readonly bigint[];
+  readonly openInvoices: readonly Invoice[];
+}
+
+/** Amounts are 7-decimal integer units. The asset is "CODE:ISSUER" or a contract id. */
+export interface Deposit {
+  readonly txHash: string;
+  readonly ledgerTime: number;
+  readonly sourceChain: SourceChain;
+  readonly sender: string;
+  readonly amount: bigint;
+  readonly asset: string;
+  readonly destination: string;
+  readonly memo: Memo | null;
+  readonly hookCustomerId: bigint | null;
+}
+
+/** Every accepted form of the one asset: "CODE:ISSUER" and its contract id. */
+export interface Treasury {
+  readonly assets: readonly string[];
+  readonly minAmount: bigint;
+}
+
+export const REASONS = {
+  NO_MEMO: 'The deposit went to a shared account and carried no memo, so nothing says whose it is.',
+  UNKNOWN_MEMO: 'The memo does not match any customer id or invoice reference we issued.',
+  MEMO_WRONG_TYPE: 'The memo is not the type we read, so the id inside it was never used to attribute the deposit.',
+  UNKNOWN_MUXED_ID: 'The deposit went to a muxed address whose id we never issued.',
+  WRONG_ASSET: 'The deposit is not in the asset we accept, so it cannot be credited as it stands.',
+  PLAIN_TREASURY_ADDRESS: 'The deposit went to the bare contract address with no customer id attached.',
+  HOOK_RECIPIENT_INVALID: 'The cross-chain hook named a recipient that is not one of our customers.',
+  AMOUNT_DUST: 'The amount is below the minimum we attribute, so it was held back.',
+} as const;
+
+export type Reason = keyof typeof REASONS;
+
+export interface Exception {
+  readonly deposit: Deposit;
+  readonly reason: Reason;
+  readonly explanation: string;
+}
