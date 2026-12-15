@@ -14,10 +14,25 @@ export interface Hook {
 
 export type HookParse = { ok: true; hook: Hook } | { ok: false; reason: string };
 
+function assertU64(id: bigint): void {
+  if (id < 0n || id > MAX_U64) throw new RangeError('customerId must fit in an unsigned 64-bit integer');
+}
+
+/** Our own route: the hook data is exactly the 8-byte big-endian customer id. */
+export function buildCustomerHook(id: bigint): Uint8Array {
+  assertU64(id);
+  const out = new Uint8Array(ID_BYTES);
+  new DataView(out.buffer).setBigUint64(0, id);
+  return out;
+}
+
+export function parseCustomerHook(data: Uint8Array): bigint | undefined {
+  if (data.length !== ID_BYTES) return undefined;
+  return new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(0);
+}
+
 export function buildHookData({ recipient, customerId }: Hook): Uint8Array {
-  if (customerId !== undefined && (customerId < 0n || customerId > MAX_U64)) {
-    throw new RangeError('customerId must fit in an unsigned 64-bit integer');
-  }
+  if (customerId !== undefined) assertU64(customerId);
   const strkey = new TextEncoder().encode(recipient);
   const payload = customerId === undefined ? 0 : ID_BYTES;
   const out = new Uint8Array(HEADER + strkey.length + payload);
@@ -34,6 +49,7 @@ export function parseHookData(data: Uint8Array): HookParse {
   if (data.subarray(0, MAGIC).some((b) => b !== 0)) return { ok: false, reason: 'first 24 bytes are not zero' };
   if (view.getUint32(MAGIC) !== 0) return { ok: false, reason: 'version is not 0' };
   const length = view.getUint32(MAGIC + 4);
+  // The forwarder source only needs HEADER + length bytes, so one byte less is truncated.
   const end = HEADER + length;
   if (length === 0 || end > data.length) return { ok: false, reason: 'recipient length does not fit the data' };
   const rest = data.length - end;

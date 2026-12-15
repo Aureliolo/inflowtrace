@@ -2,4 +2,4 @@
 import { register } from 'tsx/esm/api';
 
 register();
-await import('../src/guard/main.ts');
+await import('../src/main.ts');
