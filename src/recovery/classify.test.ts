@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { classify } from './classify.ts';
+import { account, alice, bob, contract, deposit, muxedAccount, muxedContract, treasury } from './fixtures.ts';
+import type { Deposit, Reason } from './types.ts';
+
+const customers = [alice, bob];
+const run = (changes: Partial<Deposit>) => classify(deposit(changes), customers, treasury);
+
+function expectReason(changes: Partial<Deposit>, reason: Reason): void {
+  const result = run(changes);
+  expect(result.status).toBe('exception');
+  if (result.status === 'exception') {
+    expect(result.reason).toBe(reason);
+    expect(result.explanation.length).toBeGreaterThan(0);
+  }
+}
+
+describe('attribution', () => {
+  it('attributes an id memo that was issued', () => {
+    expect(run({ memo: { type: 'id', value: '258' } })).toEqual({ status: 'attributed', customerId: 258n, via: 'memo' });
+  });
+  it('attributes a text memo that is an open invoice reference', () => {
+    expect(run({ memo: { type: 'text', value: 'INV-1042' } })).toEqual({ status: 'attributed', customerId: 258n, via: 'memo' });
+  });
+  it('attributes an M address with an issued id', () => {
+    expect(run({ destination: muxedAccount(777n) })).toEqual({ status: 'attributed', customerId: 777n, via: 'muxed' });
+  });
+  it('attributes a W address with an issued id', () => {
+    expect(run({ destination: muxedContract(258n) })).toEqual({ status: 'attributed', customerId: 258n, via: 'muxed' });
+  });
+  it('attributes a hook recipient that is a customer', () => {
+    expect(run({ hookCustomerId: 777n })).toEqual({ status: 'attributed', customerId: 777n, via: 'hook' });
+  });
+});
+
+describe('exception reasons', () => {
+  it('NO_MEMO for a bare account address without a memo', () => {
+    expectReason({}, 'NO_MEMO');
+  });
+  it('UNKNOWN_MEMO for an id memo nobody holds', () => {
+    expectReason({ memo: { type: 'id', value: '999' } }, 'UNKNOWN_MEMO');
+  });
+  it('UNKNOWN_MEMO for a text memo that matches no invoice', () => {
+    expectReason({ memo: { type: 'text', value: 'thanks' } }, 'UNKNOWN_MEMO');
+  });
+  it('MEMO_WRONG_TYPE for a hash memo', () => {
+    expectReason({ memo: { type: 'hash', value: 'ff'.repeat(32) } }, 'MEMO_WRONG_TYPE');
+  });
+  it('MEMO_WRONG_TYPE for an issued id written as a text memo', () => {
+    expectReason({ memo: { type: 'text', value: '258' } }, 'MEMO_WRONG_TYPE');
+  });
+  it('UNKNOWN_MUXED_ID for an M address with an id never issued', () => {
+    expectReason({ destination: muxedAccount(5n) }, 'UNKNOWN_MUXED_ID');
+  });
+  it('UNKNOWN_MUXED_ID for a W address with an id never issued', () => {
+    expectReason({ destination: muxedContract(2n ** 63n) }, 'UNKNOWN_MUXED_ID');
+  });
+  it('WRONG_ASSET for another asset', () => {
+    expectReason({ asset: 'EURC:' + account, memo: { type: 'id', value: '258' } }, 'WRONG_ASSET');
+  });
+  it('PLAIN_TREASURY_ADDRESS for the bare contract address', () => {
+    expectReason({ destination: contract }, 'PLAIN_TREASURY_ADDRESS');
+  });
+  it('HOOK_RECIPIENT_INVALID for a hook naming nobody we issued', () => {
+    expectReason({ hookCustomerId: 31337n }, 'HOOK_RECIPIENT_INVALID');
+  });
+  it('AMOUNT_DUST below the minimum', () => {
+    expectReason({ amount: treasury.minAmount - 1n, memo: { type: 'id', value: '258' } }, 'AMOUNT_DUST');
+  });
+  it('accepts an amount exactly at the minimum', () => {
+    expect(run({ amount: treasury.minAmount, memo: { type: 'id', value: '258' } }).status).toBe('attributed');
+  });
+});

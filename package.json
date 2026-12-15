@@ -12,7 +12,8 @@
     "build:contract": "cd contracts && stellar contract build",
     "gate:ts": "tsc --noEmit && eslint . && vitest run && knip",
     "gate:clones": "jscpd --baseline-from-ref main --fail-on-new-clones",
-    "gate": "npm run gate:rust && npm run gate:ts && npm run gate:clones"
+    "gate": "npm run gate:rust && npm run gate:ts && npm run gate:clones",
+    "inflowtrace": "node src/recovery/cli.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.4.0"
@@ -21,10 +22,14 @@
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
+    "fast-check": "4.11.0",
     "jscpd": "5.4.3",
     "knip": "6.56.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
     "vitest": "5.1.2"
+  },
+  "bin": {
+    "inflowtrace": "src/recovery/cli.ts"
   }
 }
