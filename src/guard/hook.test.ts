@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { buildHookData, parseHookData } from './hook.js';
+import { buildCustomerHook, buildHookData, parseCustomerHook, parseHookData } from './hook.js';
 
 const G = 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7';
 
@@ -33,6 +33,21 @@ describe('hook data', () => {
         },
       ),
     );
+  });
+
+  it('needs exactly the header plus the recipient length, as the forwarder source does', () => {
+    const data = buildHookData({ recipient: G });
+    expect(data.length).toBe(88);
+    expect(parseHookData(data).ok).toBe(true);
+    expect(parseHookData(data.subarray(0, 87)).ok).toBe(false);
+  });
+
+  it('builds and parses the bare 8-byte customer id', () => {
+    expect([...buildCustomerHook(258n)]).toEqual([0, 0, 0, 0, 0, 0, 1, 2]);
+    expect(parseCustomerHook(buildCustomerHook((1n << 64n) - 1n))).toBe((1n << 64n) - 1n);
+    expect(parseCustomerHook(new Uint8Array(7))).toBeUndefined();
+    expect(parseCustomerHook(new Uint8Array(9))).toBeUndefined();
+    expect(() => buildCustomerHook(1n << 64n)).toThrow(RangeError);
   });
 
   it('never throws on arbitrary bytes', () => {

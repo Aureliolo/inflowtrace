@@ -1,5 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk';
-import { parseHookData } from './hook.js';
+import { parseCustomerHook, parseHookData } from './hook.js';
 
 export type Network = 'testnet' | 'mainnet';
 
@@ -30,6 +30,9 @@ export interface BurnPlan {
   hasTrustline?: boolean;
 }
 
+/** The inflowtrace route mints into our receiver. The forwarder route is Circle's documented one. */
+export type Route = { kind: 'inflowtrace'; receiver: string } | { kind: 'forwarder' };
+
 export type RefusalCode =
   | 'DESTINATION_NOT_STELLAR'
   | 'SOURCE_DOMAIN_STELLAR'
@@ -37,6 +40,9 @@ export type RefusalCode =
   | 'HOOK_RECIPIENT_IS_FORWARDER'
   | 'MINT_RECIPIENT_NOT_FORWARDER'
   | 'DESTINATION_CALLER_NOT_FORWARDER'
+  | 'MINT_RECIPIENT_NOT_RECEIVER'
+  | 'DESTINATION_CALLER_NOT_RECEIVER'
+  | 'HOOK_NOT_CUSTOMER_ID'
   | 'W_TO_FORWARDER'
   | 'RECIPIENT_INVALID'
   | 'HOOK_MALFORMED'
@@ -80,6 +86,44 @@ function forwarderMismatch(field: string, value: Uint8Array, network: Network): 
     ? undefined
     : `${field} must be the ${network} CctpForwarder ${FORWARDERS[network]} as 32 bytes. Anything else can strand the funds.`;
 }
+
+function receiverMismatch(field: string, value: Uint8Array, receiver: Uint8Array): string | undefined {
+  if (sameBytes(value, receiver)) return undefined;
+  const base = `${field} must be the Inflowtrace receiver contract as 32 bytes.`;
+  return value.length > 0 && value.every((b) => b === 0)
+    ? `${base} It is all zeros, so anyone could deliver the message and the deposit would arrive unattributed.`
+    : `${base} Anything else lets someone else spend the message.`;
+}
+
+function checkReceiverRoute(plan: BurnPlan, receiver: string): Refusal[] {
+  const bytes = StrKey.decodeContract(receiver);
+  const refusals: Refusal[] = [];
+  const fields = [
+    ['mintRecipient', plan.mintRecipient, 'MINT_RECIPIENT_NOT_RECEIVER'],
+    ['destinationCaller', plan.destinationCaller, 'DESTINATION_CALLER_NOT_RECEIVER'],
+  ] as const;
+  for (const [field, value, code] of fields) {
+    const message = receiverMismatch(field, value, bytes);
+    if (message) refusals.push({ code, message, fix: `Set ${field} to the receiver contract id ${receiver}.` });
+  }
+  const customerId = parseCustomerHook(plan.hookData);
+  if (customerId === undefined) {
+    refusals.push({
+      code: 'HOOK_NOT_CUSTOMER_ID',
+      message: 'The hook data is not exactly an 8-byte customer id.',
+      fix: 'Build the hook data with buildCustomerHook.',
+    });
+  } else if (plan.issuedCustomerIds && !plan.issuedCustomerIds.includes(customerId)) {
+    refusals.push(unknownCustomer(`Customer id ${String(customerId)} has not been issued.`));
+  }
+  return refusals;
+}
+
+const unknownCustomer = (message: string): Refusal => ({
+  code: 'UNKNOWN_CUSTOMER_ID',
+  message,
+  fix: 'Use an id from the issued list, or issue this one first.',
+});
 
 function checkAmount(plan: BurnPlan): Refusal[] {
   const match = /^(\d+)(?:\.(\d+))?$/.exec(plan.amount);
@@ -136,16 +180,14 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string } 
     });
   }
   if (plan.issuedCustomerIds && (customerId === undefined || !plan.issuedCustomerIds.includes(customerId))) {
-    refusals.push({
-      code: 'UNKNOWN_CUSTOMER_ID',
-      message: customerId === undefined ? 'The hook carries no customer id.' : `Customer id ${String(customerId)} has not been issued.`,
-      fix: 'Use an id from the issued list, or issue this one first.',
-    });
+    refusals.push(
+      unknownCustomer(customerId === undefined ? 'The hook carries no customer id.' : `Customer id ${String(customerId)} has not been issued.`),
+    );
   }
   return { refusals, recipient };
 }
 
-export function checkBurn(plan: BurnPlan): CheckResult {
+export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
   const refusals: Refusal[] = [];
   if (plan.destinationDomain !== STELLAR_DOMAIN) {
     refusals.push({
@@ -168,6 +210,11 @@ export function checkBurn(plan: BurnPlan): CheckResult {
       fix: `Set sourceDecimals to ${String(decimalsFor(plan.sourceDomain))}.`,
     });
   }
+  refusals.push(...checkAmount(plan));
+  if (route.kind === 'inflowtrace') {
+    refusals.push(...checkReceiverRoute(plan, route.receiver));
+    return { ok: refusals.length === 0, refusals, warnings: [] };
+  }
   const fields = [
     ['mintRecipient', plan.mintRecipient, 'MINT_RECIPIENT_NOT_FORWARDER'],
     ['destinationCaller', plan.destinationCaller, 'DESTINATION_CALLER_NOT_FORWARDER'],
@@ -176,7 +223,6 @@ export function checkBurn(plan: BurnPlan): CheckResult {
     const message = forwarderMismatch(field, value, plan.network);
     if (message) refusals.push({ code, message, fix: `Set ${field} to the ${plan.network} forwarder contract id.` });
   }
-  refusals.push(...checkAmount(plan));
   const hook = checkHook(plan);
   refusals.push(...hook.refusals);
   const warning = hook.recipient === undefined ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
