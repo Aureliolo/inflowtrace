@@ -72,7 +72,9 @@ function stray(item: DeskItem & { status: 'stray' }, treasury: Treasury, noRecor
     ? `<ol>${item.candidates.map((c) => `<li>${escapeHtml(c.label)} (id ${String(c.customerId)}), score ${String(c.score)}: ${escapeHtml(c.evidence.join(' '))}</li>`).join('')}</ol>`
     : '<p>No likely owner.</p>';
   const approved = approval
-    ? `<p>Approved by ${escapeHtml(approval.by)} at ${escapeHtml(approval.at)}. ${approval.signature === 'valid' ? 'Signature valid.' : '<span class="bad">Signature INVALID.</span>'}</p>`
+    ? approval.signature === 'valid'
+      ? `<p>Approved by ${escapeHtml(approval.by)} at ${escapeHtml(approval.at)}. Signature valid.</p>`
+      : `<p><span class="bad">Signature INVALID.</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
     : '<p class="muted">Not approved yet.</p>';
   return `<article class="card ${item.choice.kind}">
 <h3>${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury)}<span class="tag">${TAGS[item.choice.kind]}</span></h3>

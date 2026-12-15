@@ -123,21 +123,26 @@ describe('stray review page', () => {
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
   });
 
-  it('writes the signature state as its own sentence', async () => {
+  it('writes the approval state as its own sentence with a capital letter', async () => {
     const page = await demoPage();
     const strays = cards(page);
-    expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(strays.length);
-    for (const c of strays) expect(/<p class="decision">([^<]*)<\/p>/.exec(c)?.[1]).not.toMatch(/[^.]\.\.(?!\.)|\. signature/);
+    expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(1);
+    for (const c of strays) {
+      expect(/<p class="decision">([^<]*)<\/p>/.exec(c)?.[1]).not.toMatch(/[^.]\.\.(?!\.)|\. signature/);
+      expect(c).toMatch(/<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.)<\/p>/);
+    }
     expect(page).not.toContain('signature valid');
+    expect(page).not.toContain('not approved yet');
   });
 
-  it('shows an INVALID signature in the bad span', () => {
+  it('shows an approval by a key that is not on the approvers list as invalid, never as approved', () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
-    const items = deskItems({ deposits, records: [], ...customers, signer: Keypair.random(), approver: Keypair.random().publicKey(), now: new Date('2026-12-15T12:00:00Z') });
+    const items = deskItems({ deposits, records: [], ...customers, signer: Keypair.random(), approvers: [], now: new Date('2026-12-15T12:00:00Z') });
     const page = renderPage(items, customers.treasury, [], 'none');
-    expect(page).toContain('<span class="bad">Signature INVALID.</span>');
+    expect(page).toContain('<span class="bad">Signature INVALID.</span> Not approved. Signed by unknown signer');
     expect(page).not.toContain('Signature valid.');
+    expect(page).not.toMatch(/Approved by/);
   });
 
   it('does not suggest a refund to an invalid sender', () => {
