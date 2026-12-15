@@ -71,7 +71,24 @@ describe('checkBurn', () => {
 
   it('refuses AMOUNT_PRECISION by source decimals', () => {
     expect(codes(good({ amount: '1.1234567' }))).toEqual(['AMOUNT_PRECISION']);
-    expect(codes(good({ amount: '1.1234567', sourceDecimals: 7 }))).toEqual([]);
+    expect(codes(good({ amount: '1.1234567', sourceDecimals: 7 }))).toEqual(['SOURCE_DECIMALS_MISMATCH', 'AMOUNT_PRECISION']);
+  });
+
+  it('derives decimals from the source domain, never from the plan', () => {
+    expect(codes(good({ sourceDomain: 0, sourceDecimals: 7, amount: '1.1234567' }))).toEqual(['SOURCE_DECIMALS_MISMATCH', 'AMOUNT_PRECISION']);
+    expect(codes(good({ sourceDomain: 0, sourceDecimals: 18, amount: '1.123456789012345678' }))).toEqual(['SOURCE_DECIMALS_MISMATCH', 'AMOUNT_PRECISION']);
+  });
+
+  it('refuses a Stellar source domain', () => {
+    expect(codes(good({ sourceDomain: 27, sourceDecimals: 7 }))).toEqual(['SOURCE_DOMAIN_STELLAR']);
+  });
+
+  it('refuses a hook recipient equal to the forwarder', () => {
+    expect(codes(good({ hookData: buildHookData({ recipient: FORWARDERS.testnet, customerId: 7n }) }))).toEqual(['HOOK_RECIPIENT_IS_FORWARDER']);
+  });
+
+  it('refuses a hook with no customer id when a list is given', () => {
+    expect(codes(good({ hookData: buildHookData({ recipient: C }), issuedCustomerIds: [7n] }))).toEqual(['UNKNOWN_CUSTOMER_ID']);
   });
 
   it('refuses UNKNOWN_CUSTOMER_ID only when a list is given', () => {
