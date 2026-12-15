@@ -16,6 +16,8 @@ export interface ScanTarget {
   usdc: string;
   treasury: string;
   receiver: string;
+  /** Circle's MessageTransmitter, the only contract whose receive_message proves a CCTP message. */
+  transmitter: string;
   /** Defaults to the oldest ledger the RPC still holds. */
   fromLedger?: number | undefined;
 }
@@ -88,14 +90,16 @@ function memoOf(tx: Transaction): Memo | null {
   return { type, value: Buffer.from(value ?? []).toString(type === 'text' ? 'utf8' : 'hex') };
 }
 
-function receivedMessage(tx: Transaction, receiver: string): Uint8Array | undefined {
+function receivedMessage(tx: Transaction, { receiver, transmitter }: ScanTarget): Uint8Array | undefined {
   for (const op of tx.operations) {
     if (op.type !== 'invokeHostFunction' || op.func.type !== 'hostFunctionTypeInvokeContract') continue;
     const call = op.func.invokeContract;
     const name = call.functionName.toString();
     // The receiver's own receive, or a direct call to the message transmitter that mints to the treasury.
-    const message = name === 'receive_message' ? call.args[1] : name === 'receive' && Address.fromScAddress(call.contractAddress).toString() === receiver ? call.args[0] : undefined;
-    if (message) return scValToNative(message) as Uint8Array;
+    const callee = Address.fromScAddress(call.contractAddress).toString();
+    const message = name === 'receive_message' && callee === transmitter ? call.args[1] : name === 'receive' && callee === receiver ? call.args[0] : undefined;
+    // A call to any other contract proves nothing, and an argument that is not bytes is no message.
+    if (message?.switch() === xdr.ScValType.scvBytes()) return scValToNative(message) as Uint8Array;
   }
   return undefined;
 }
@@ -104,7 +108,7 @@ async function txFacts(fetchFn: RpcFetch, target: ScanTarget, hash: string): Pro
   const { envelopeXdr } = (await rpcCall(fetchFn, target.rpcUrl, 'getTransaction', { hash })) as { envelopeXdr: string };
   const built = TransactionBuilder.fromXdr(envelopeXdr, Networks.TESTNET);
   const tx = built instanceof FeeBumpTransaction ? built.innerTransaction : built;
-  const message = receivedMessage(tx, target.receiver);
+  const message = receivedMessage(tx, target);
   return { memo: memoOf(tx), message: message && parseCctpMessage(message) };
 }
 

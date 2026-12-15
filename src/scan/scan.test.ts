@@ -8,7 +8,7 @@ import type { RpcFetch } from './rpc.ts';
 import { depositsJson, scan, type ScanTarget } from './scan.ts';
 
 const contractId = (byte: number): string => StrKey.encodeContract(Buffer.alloc(32, byte));
-const target: ScanTarget = { rpcUrl: 'https://rpc.test', usdc: contractId(1), treasury: contractId(2), receiver: contractId(3) };
+const target: ScanTarget = { rpcUrl: 'https://rpc.test', usdc: contractId(1), treasury: contractId(2), receiver: contractId(3), transmitter: contractId(7) };
 const ASSET = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 const payer = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
 
@@ -112,10 +112,25 @@ describe('scan with synthetic RPC answers', () => {
     expect(isValidSender(deposits[0]?.sourceChain ?? 'stellar', deposits[0]?.sender ?? '')).toBe(false);
   });
 
+  it('ignores a receive_message call on a contract that is not the transmitter, and a message argument that is not bytes', async () => {
+    const forged = Buffer.alloc(148 + 228);
+    Buffer.from('a77ac4e7a77ac4e7a77ac4e7a77ac4e7a77ac4e7', 'hex').copy(forged, 148 + 100 + 12);
+    const foreign = new Contract(contractId(9)).call('receive_message', new Address(payer).toScVal(), nativeToScVal(forged, { type: 'bytes' }));
+    const notBytes = new Contract(contractId(9)).call('receive_message', new Address(payer).toScVal(), nativeToScVal(5, { type: 'u32' }));
+    const wrongArg = new Contract(target.transmitter).call('receive_message', new Address(payer).toScVal(), nativeToScVal(5, { type: 'u32' }));
+    for (const op of [foreign, notBytes, wrongArg]) {
+      const { fetchFn } = replay([health(10), eventsPage([transferEvent(1, target.treasury, amount(5n), target.receiver)], 1000), eventsPage([], 1000), transaction(envelope(op))]);
+      const { deposits, skipped } = await scan(fetchFn, target);
+      expect(skipped).toEqual([]);
+      expect(deposits).toEqual([expect.objectContaining({ sender: expect.stringContaining('unknown') })]);
+      expect(deposits[0]?.chain.cctp).toBeUndefined();
+    }
+  });
+
   it('reads a CCTP mint straight to the treasury, with the burner from the transmitter call', async () => {
     const message = Buffer.alloc(148 + 228);
     Buffer.from('9eF2513068b57e791e193D9bB176216cA7182Fc6', 'hex').copy(message, 148 + 100 + 12);
-    const call = new Contract(contractId(7)).call('receive_message', new Address(payer).toScVal(), nativeToScVal(message, { type: 'bytes' }), nativeToScVal(Buffer.alloc(1), { type: 'bytes' }));
+    const call = new Contract(target.transmitter).call('receive_message', new Address(payer).toScVal(), nativeToScVal(message, { type: 'bytes' }), nativeToScVal(Buffer.alloc(1), { type: 'bytes' }));
     const mint = { ...transferEvent(1, target.treasury, amount(9n)), topic: [nativeToScVal('mint', { type: 'symbol' }), new Address(target.treasury).toScVal(), nativeToScVal(ASSET, { type: 'string' })].map((t) => t.toXdr('base64')) };
     const { fetchFn, calls } = replay([health(10), eventsPage([mint], 1000), eventsPage([], 1000), transaction(envelope(call))]);
     const { deposits } = await scan(fetchFn, target);
