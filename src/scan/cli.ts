@@ -27,8 +27,8 @@ export async function runScan(args: string[], io: ScanIo): Promise<CliResult> {
     return usageError(error, SCAN_USAGE);
   }
   try {
-    const { treasury, receiver, usdc } = io.deployments();
-    const result = await scan(io.fetch, { rpcUrl: io.rpcUrl ?? TESTNET_RPC, usdc, treasury: treasury.id, receiver: receiver.id, fromLedger });
+    const { treasury, receiver, usdc, transmitter } = io.deployments();
+    const result = await scan(io.fetch, { rpcUrl: io.rpcUrl ?? TESTNET_RPC, usdc, treasury: treasury.id, receiver: receiver.id, transmitter, fromLedger });
     io.write(out, depositsJson(result.deposits));
     const lines = [`Scanned ledgers ${String(result.fromLedger)} to ${String(result.latestLedger)}: ${String(result.deposits.length)} deposits written to ${out}.`, ...result.skipped.map((s) => `Skipped ${s}`)];
     return { code: 0, out: lines.join('\n') };
