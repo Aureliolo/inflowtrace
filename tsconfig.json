@@ -29,6 +29,8 @@
   "include": [
     "src",
     "test",
+    "contracts/evm/test",
+    "contracts/evm/artifacts/**/*.d.ts",
     "*.config.ts",
     "*.config.js"
   ]
