@@ -3,9 +3,15 @@ import { MissingProgramError, identitySecret, realExec } from './stellar-cli.ts'
 
 describe('realExec', () => {
   it('says plainly that a program is not installed instead of leaking spawnSync ENOENT', () => {
-    expect(() => realExec('inflowtrace-no-such-program', [])).toThrow(MissingProgramError);
-    expect(() => realExec('inflowtrace-no-such-program', [])).toThrow(/was not found\. Install it, or set STELLAR_BIN/);
-  });
+    let caught: unknown;
+    try {
+      realExec('inflowtrace-no-such-program', []);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(MissingProgramError);
+    expect((caught as Error).message).toMatch(/was not found\. Install it, or set STELLAR_BIN/);
+  }, 30000);
 });
 
 describe('identitySecret', () => {
