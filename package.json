@@ -44,6 +44,11 @@
     "vite": "8.4.4",
     "vitest": "5.1.2"
   },
+  "overrides": {
+    "zod": "4.6.7",
+    "glob": "15.0.5",
+    "minimatch": "11.0.13"
+  },
   "bin": {
     "inflowtrace": "bin/inflowtrace.js"
   }
