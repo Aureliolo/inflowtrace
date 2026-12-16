@@ -221,11 +221,14 @@ impl Treasury {
     }
 
     /// Marks a customer id as issued, so an arrival for it counts as paid and can be neither refunded nor credited.
+    /// The first ledger an id was issued in is kept: issuing again must not turn earlier paid arrivals into strays.
     pub fn issue_customer(env: Env, customer_id: u64) {
         require_admin(&env);
-        env.storage()
-            .persistent()
-            .set(&Key::Issued(customer_id), &env.ledger().sequence());
+        let storage = env.storage().persistent();
+        let key = Key::Issued(customer_id);
+        if !storage.has(&key) {
+            storage.set(&key, &env.ledger().sequence());
+        }
     }
 
     /// Pays one paid arrival's exact amount out to `to`. A stray can never leave this way, and an arrival leaves once.
