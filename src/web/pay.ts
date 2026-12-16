@@ -34,7 +34,7 @@ byId('app').innerHTML = `${NAV}
 </form>
 <h2>Progress</h2>
 <ol id="steps" class="steps"><li class="muted">Nothing sent yet.</li></ol>
-<p class="note">Get test USDC from Circle's faucet. This page does not deliver the attested burn to the receiver on Stellar. Someone must run the relay command shown in the progress list, which needs the stellar CLI and a funded Stellar key. Until then the arrival step stays open, and the burn is not lost.</p>`;
+<p class="note">Get test USDC from Circle's faucet. This page does not deliver the attested burn itself. A running \`inflowtrace watch\` does, and it needs the stellar CLI, a funded Stellar key and an EVM key. Without one, the arrival step stays open until \`inflowtrace relay\` (shown in the progress list) delivers it. The burn is not lost.</p>`;
 
 const NO_WALLET = 'No wallet found. Install a browser wallet such as MetaMask or Rabby (any EIP-1193 wallet), then reload.';
 function field(id: string): string {
