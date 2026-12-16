@@ -23,8 +23,8 @@ export function parseArtifact(text: string): FactoryArtifact {
 }
 
 /** Deploys the factory on Ethereum Sepolia, set to burn to this record's receiver, and returns the record with it added. */
-export async function deployFactory(record: Deployments, artifact: FactoryArtifact, account: Account, transport: Transport): Promise<Deployments> {
-  if (record.depositFactory) throw new Error(`A deposit factory is already recorded at ${record.depositFactory.address}.`);
+export async function deployFactory(record: Deployments, artifact: FactoryArtifact, account: Account, transport: Transport, replace = false): Promise<Deployments> {
+  if (record.depositFactory && !replace) throw new Error(`A deposit factory is already recorded at ${record.depositFactory.address}. Pass --replace to deploy a new one and keep the old one in the history.`);
   const client = createPublicClient({ chain: CHAIN.viemChain, transport });
   const wallet = createWalletClient({ account, chain: CHAIN.viemChain, transport });
   const deployTx = await wallet.deployContract({
@@ -35,5 +35,9 @@ export async function deployFactory(record: Deployments, artifact: FactoryArtifa
   const receipt = await client.waitForTransactionReceipt({ hash: deployTx });
   if (receipt.status !== 'success' || !receipt.contractAddress) throw new Error(`The factory deploy ${deployTx} did not succeed.`);
   const hash = await client.readContract({ address: receipt.contractAddress, abi: initCodeHash, functionName: 'DEPOSIT_INIT_CODE_HASH' });
-  return { ...record, depositFactory: { address: receipt.contractAddress, initCodeHash: hash, deployTx } };
+  const previous = { ...record };
+  delete previous.history;
+  delete previous.customerIds;
+  const replaced = record.depositFactory ? { history: [...(record.history ?? []), previous] } : {};
+  return { ...record, ...replaced, depositFactory: { address: receipt.contractAddress, initCodeHash: hash, deployTx } };
 }

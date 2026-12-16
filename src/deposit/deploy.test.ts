@@ -1,6 +1,7 @@
 import { custom, decodeAbiParameters, getAddress, parseTransaction, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
+import { depositFactoriesOf } from '../deploy/record.ts';
 import { DEPLOYMENTS } from '../live/fake.ts';
 import { receiverBytes32 } from '../watch/reader.ts';
 import { NODE_STUBS, receiptOf } from './rpc-stubs.ts';
@@ -47,6 +48,14 @@ describe('deployFactory', () => {
   it('refuses to deploy a second factory over a recorded one', async () => {
     const recorded = { ...DEPLOYMENTS, depositFactory: { address: FACTORY, initCodeHash: INIT, deployTx: HASH } };
     await expect(deployFactory(recorded, artifact, account, chain().transport)).rejects.toThrow('already recorded');
+  });
+
+  it('replaces a recorded factory on request and keeps the old one in the history', async () => {
+    const old = { address: getAddress(`0x${'34'.repeat(20)}`), initCodeHash: INIT, deployTx: HASH };
+    const recorded = { ...DEPLOYMENTS, depositFactory: old };
+    const record = await deployFactory(recorded, artifact, account, chain().transport, true);
+    expect(record.depositFactory?.address).toBe(FACTORY);
+    expect(depositFactoriesOf(record).map((x) => x.address)).toEqual([FACTORY, old.address]);
   });
 
   it('throws when the deploy is mined as a failure', async () => {
