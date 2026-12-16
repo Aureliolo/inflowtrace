@@ -6,7 +6,7 @@ const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;'
 /** Deposit data is untrusted, so every value goes through this. */
 export const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
 
-const STYLE = `
+export const STYLE = `
 :root{color-scheme:light;--ink:#1b2430;--muted:#5b6674;--line:#d6dce4;--bg:#f4f6f9;--card:#fff;--review:#b42318;--hold:#9a6700;--credit:#067647;--refund:#175cd3}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -147,8 +147,8 @@ function ownTable(items: readonly (DeskItem & { status: 'own' })[]): string {
 const sum = (items: readonly DeskItem[], treasury: Treasury): string =>
   formatUsdc(items.reduce((total, i) => (treasury.assets.includes(i.deposit.asset) ? total + i.deposit.amount : total), 0n));
 
-/** One self-contained page: inline CSS, no scripts, nothing fetched. */
-export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[]): string {
+/** The desk itself, from its heading to its notes, for a page that is not the whole document. */
+export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[]): string {
   const paid = items.filter((i) => i.status === 'paid');
   const strays = items.filter((i) => i.status === 'stray');
   const own = items.filter((i) => i.status === 'own');
@@ -156,17 +156,7 @@ export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro
   const only = (kind: string): DeskItem[] => inState('suggested').filter((i) => i.status === 'stray' && i.choice.kind === kind);
   const total = (cls: string, name: string, list: readonly DeskItem[]): string =>
     `<div class="total ${cls}"><span>${name}</span><b>${String(list.length)}</b><span class="muted">${sum(list, treasury)} USDC</span></div>`;
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inflowtrace stray desk</title>
-<style>${STYLE}</style>
-</head>
-<body>
-<main>
-<h1>Inflowtrace stray desk</h1>
+  return `<h1>Inflowtrace stray desk</h1>
 <p class="muted">Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.</p>
 <section class="totals">${total('paid', 'Paid', paid)}${total('credit', 'To credit', only('credit'))}${total('refund', 'To refund', only('refund'))}${total('hold', 'Held', only('hold'))}${total('review', 'Needs review', only('review'))}${total('approved', 'Approved', inState('approved'))}${total('done', 'Done', inState('done'))}${inState('alert').length ? total('review', 'Refunded, not approved', inState('alert')) : ''}</section>
 <h2>Strays</h2>
@@ -177,7 +167,22 @@ ${ownTable(own)}
 <h2>About this page</h2>
 <p class="muted">Smallest amount attributed: ${formatUsdc(treasury.minAmount)} USDC.</p>
 <p class="detail">Asset ids: ${treasury.assets.map(escapeHtml).join(' / ')}</p>
-${intro.map((line) => `<p class="note">${escapeHtml(line)}</p>`).join('\n')}
+${intro.map((line) => `<p class="note">${escapeHtml(line)}</p>`).join('\n')}`;
+}
+
+/** One self-contained page: inline CSS, no scripts, nothing fetched. */
+export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[]): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inflowtrace stray desk</title>
+<style>${STYLE}</style>
+</head>
+<body>
+<main>
+${deskBody(items, treasury, intro)}
 </main>
 </body>
 </html>
