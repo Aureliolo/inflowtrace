@@ -1,0 +1,43 @@
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+
+/** Loads both built pages in headless Chromium and fails on any console error. Run it after build:web. */
+const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
+const base = server.resolvedUrls?.local[0];
+const browser = await chromium.launch({ headless: true });
+const problems: string[] = [];
+try {
+  if (!base) throw new Error('The preview server gave no address.');
+  const context = await browser.newContext();
+  // Headless Chromium on Windows clips the real cursor when a page takes pointer lock.
+  await context.addInitScript(() => {
+    Element.prototype.requestPointerLock = () => Promise.resolve();
+  });
+  const open = async (path: string) => {
+    const page = await context.newPage();
+    page.on('console', (m) => m.type() === 'error' && problems.push(`${path}: ${m.text()}`));
+    page.on('pageerror', (e) => problems.push(`${path}: ${e.message}`));
+    await page.goto(base + path);
+    return page;
+  };
+
+  const desk = await open('');
+  await desk.locator('#status', { hasText: 'Read ledgers' }).waitFor({ timeout: 120_000 });
+  await desk.locator('.totals').waitFor();
+  console.log(`desk: ${await desk.locator('#status').innerText()}`);
+
+  const pay = await open('pay.html');
+  await pay.locator('#guard .accepted').waitFor();
+  await pay.locator('#amount').fill('0.5');
+  await pay.locator('#guard .refused').waitFor();
+  console.log(`pay: ${await pay.locator('#guard').innerText()}`);
+} catch (error) {
+  problems.push(error instanceof Error ? error.message : String(error));
+} finally {
+  await browser.close();
+  await server.close();
+}
+if (problems.length) {
+  console.error(problems.join('\n'));
+  process.exitCode = 1;
+} else console.log('Both pages loaded with no console error.');

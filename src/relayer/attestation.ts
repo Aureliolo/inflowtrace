@@ -24,11 +24,13 @@ export interface Attestation {
   attestation: string;
 }
 
+export const attestationUrl = (sourceDomain: number, txHash: string, baseUrl: string = IRIS_SANDBOX): string => `${baseUrl}/v2/messages/${String(sourceDomain)}?transactionHash=${txHash}`;
+
 export class AttestationTimeout extends Error {
   override name = 'AttestationTimeout';
 }
 
-const realClock: Clock = {
+export const realClock: Clock = {
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
@@ -44,7 +46,7 @@ function readComplete(body: unknown): Attestation | undefined {
 /** Polls Iris until the burn is attested. A 404 means not indexed yet, so it keeps waiting. */
 export async function waitForAttestation(fetchFn: FetchFn, sourceDomain: number, txHash: string, options: WaitOptions): Promise<Attestation> {
   const clock = options.clock ?? realClock;
-  const url = `${options.baseUrl ?? IRIS_SANDBOX}/v2/messages/${String(sourceDomain)}?transactionHash=${txHash}`;
+  const url = attestationUrl(sourceDomain, txHash, options.baseUrl);
   const deadline = clock.now() + options.timeoutMs;
   for (;;) {
     const response = await fetchFn(url);

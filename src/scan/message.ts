@@ -22,7 +22,7 @@ export interface CctpMessage {
 }
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
-const same = (bytes: Uint8Array, expected: Uint8Array): boolean => Buffer.from(bytes).equals(expected);
+const same = (bytes: Uint8Array, expected: Uint8Array): boolean => hex(bytes) === hex(expected);
 
 /** Bytes of hookData after the burn body. */
 export const hookLengthOf = (message: Uint8Array): number => Math.max(0, message.length - HOOK_AT);
