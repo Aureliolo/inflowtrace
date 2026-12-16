@@ -1,7 +1,8 @@
 use super::{
-    ArrivalRecord, Credited, Error, PaidOut, Refunded, Released, Settlement, Treasury,
+    ArrivalRecord, Credited, Error, Key, PaidOut, Refunded, Released, Settlement, Treasury,
     TreasuryClient,
 };
+use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::{
     Address, BytesN, Env, Event, IntoVal, Vec, contract, contractimpl, contracttype, token,
@@ -40,6 +41,8 @@ impl MockReceiver {
     pub fn put(env: Env, nonce: BytesN<32>, arrival: ArrivalRecord) {
         let key = MockKey::Arrival(arrival.source_domain, nonce);
         env.storage().persistent().set(&key, &arrival);
+        let ttl = env.storage().max_ttl();
+        env.storage().persistent().extend_ttl(&key, ttl, ttl);
     }
 
     pub fn arrival(env: Env, source_domain: u32, nonce: BytesN<32>) -> Option<ArrivalRecord> {
@@ -293,6 +296,160 @@ fn an_arrival_is_settled_once() {
     f.credit(2, 43).unwrap();
     assert_eq!(f.refund(2), refused(Error::AlreadySettled));
     assert_eq!(f.credit(2, 43), refused(Error::AlreadySettled));
+}
+
+// Well past the default persistent TTL of the test environment.
+const PAST_DEFAULT_TTL: u32 = 100_000;
+
+fn assert_kept(f: &Fixture, key: &Key) {
+    let ttl = f.env.as_contract(&f.treasury.address, || {
+        f.env.storage().persistent().get_ttl(key)
+    });
+    assert!(ttl > PAST_DEFAULT_TTL, "ttl {ttl} was not extended");
+}
+
+fn assert_instance_kept(f: &Fixture) {
+    let ttl = f
+        .env
+        .as_contract(&f.treasury.address, || f.env.storage().instance().get_ttl());
+    assert!(
+        ttl > PAST_DEFAULT_TTL,
+        "instance ttl {ttl} was not extended"
+    );
+}
+
+fn age_ledger(f: &Fixture) {
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + PAST_DEFAULT_TTL);
+}
+
+#[test]
+fn a_settled_arrival_is_still_settled_after_the_default_ttl() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    f.refund(1).unwrap();
+    assert_kept(&f, &Key::Settled(DOMAIN, nonce(&f.env, 1)));
+    assert_kept(&f, &Key::Issued(43));
+    assert_kept(&f, &Key::Approver(f.approver.clone()));
+    assert_instance_kept(&f);
+    age_ledger(&f);
+    assert_eq!(f.refund(1), refused(Error::AlreadySettled));
+    assert_eq!(f.credit(1, 43), refused(Error::AlreadySettled));
+    assert_eq!(
+        f.treasury.settlement(&DOMAIN, &nonce(&f.env, 1)),
+        Some(Settlement::Refunded)
+    );
+}
+
+#[test]
+fn an_issued_id_stays_issued_after_the_default_ttl() {
+    let f = Fixture::new();
+    assert_kept(&f, &Key::Issued(43));
+    age_ledger(&f);
+    f.arrive(1, 300, Some(43));
+    assert_eq!(f.refund(1), refused(Error::NotStray));
+    f.arrive(2, 300, None);
+    f.credit(2, 43).unwrap();
+}
+
+#[test]
+fn a_paid_out_deposit_and_an_approver_survive_the_default_ttl() {
+    let f = Fixture::new();
+    let to = Address::generate(&f.env);
+    f.pay_out(&f.approver, 10, &to).unwrap();
+    assert_kept(&f, &Key::PaidOut(nonce(&f.env, 77)));
+    age_ledger(&f);
+    assert_eq!(
+        f.pay_out(&f.approver, 10, &to),
+        refused(Error::AlreadyPaidOut)
+    );
+}
+
+// Less than the TTL the fixture leaves, so nothing is archived and a full TTL proves a check extended the entry.
+const PART_WAY: u32 = 50_000;
+
+fn assert_full(f: &Fixture, key: &Key) {
+    let ttl = f.env.as_contract(&f.treasury.address, || {
+        f.env.storage().persistent().get_ttl(key)
+    });
+    assert_eq!(ttl, f.env.storage().max_ttl(), "entry was not extended");
+}
+
+fn assert_instance_full(f: &Fixture) {
+    let ttl = f
+        .env
+        .as_contract(&f.treasury.address, || f.env.storage().instance().get_ttl());
+    assert_eq!(ttl, f.env.storage().max_ttl(), "instance was not extended");
+}
+
+fn age_part_way(f: &Fixture) {
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + PART_WAY);
+}
+
+#[test]
+fn recording_an_arrival_extends_the_instance() {
+    let f = Fixture::new();
+    age_part_way(&f);
+    f.treasury.record_arrival(&1);
+    assert_instance_full(&f);
+}
+
+#[test]
+fn an_admin_check_extends_the_instance() {
+    let f = Fixture::new();
+    age_part_way(&f);
+    f.treasury.remove_approver(&Address::generate(&f.env));
+    assert_instance_full(&f);
+}
+
+#[test]
+fn an_approver_check_extends_the_approver_and_the_instance() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    age_part_way(&f);
+    f.refund(1).unwrap();
+    assert_full(&f, &Key::Approver(f.approver.clone()));
+    assert_instance_full(&f);
+}
+
+#[test]
+fn issuing_an_id_again_extends_it() {
+    let f = Fixture::new();
+    age_part_way(&f);
+    f.treasury.issue_customer(&43);
+    assert_full(&f, &Key::Issued(43));
+}
+
+#[test]
+fn paying_an_arrival_checks_and_extends_its_issued_id() {
+    let f = Fixture::new();
+    age_part_way(&f);
+    f.arrive(1, 300, Some(43));
+    f.release(1, &Address::generate(&f.env)).unwrap();
+    assert_full(&f, &Key::Issued(43));
+}
+
+#[test]
+fn crediting_extends_the_issued_id_and_the_credited_total() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    age_part_way(&f);
+    f.credit(1, 43).unwrap();
+    assert_full(&f, &Key::Issued(43));
+    assert_full(&f, &Key::Credited(43));
+}
+
+#[test]
+fn releasing_a_credited_arrival_extends_the_credited_total() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    f.credit(1, 43).unwrap();
+    age_part_way(&f);
+    f.release(1, &Address::generate(&f.env)).unwrap();
+    assert_full(&f, &Key::Credited(43));
 }
 
 #[test]
