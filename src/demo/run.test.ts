@@ -74,7 +74,15 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const strays = strayBlocks(out);
     const handWritten = strays.filter((b) => b.includes('Hand-written deposit, no chain record.'));
     expect(handWritten).toHaveLength(3);
-    expect(strays).toHaveLength(7);
+    expect(strays).toHaveLength(8);
+  });
+
+  it('shows the real deposit address arrival as a held stray that is never refunded, and says why', async () => {
+    const { out } = await runDemo([], io());
+    const via = strayBlocks(out).filter((b) => b.includes('swept again to the same customer id'));
+    expect(via).toHaveLength(1);
+    expect(via[0]).toContain('hold, not credited');
+    expect(via[0]).not.toContain('refund to');
   });
 
   it('never credits a held-back amount and holds it', async () => {
@@ -178,7 +186,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('ends with one summary line that counts the deposits by state', async () => {
     const { out } = await runDemo([], io());
-    expect(out.split('\n').at(-1)).toBe('Summary: 2 paid arrivals. 7 strays: 2 suggested, 2 approved, 3 done.');
+    expect(out.split('\n').at(-1)).toBe('Summary: 2 paid arrivals. 8 strays: 3 suggested, 2 approved, 3 done.');
   });
 
   it('says that the ranking depends on the paid arrivals it was given', async () => {

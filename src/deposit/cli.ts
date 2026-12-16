@@ -1,9 +1,39 @@
 import type { Deployments } from '../deploy/record.ts';
 import { customerOf, unknownOption, usageError } from '../live/args.ts';
 import type { CliResult } from '../result.ts';
+import { privateKeyToAccount } from 'viem/accounts';
+import { http } from 'viem';
+import { evmKey } from '../burn/send.ts';
+import { setting } from '../stellar-cli.ts';
+import { watchRpcName } from '../live/live.ts';
+import { parseDeployments } from '../deploy/record.ts';
 import { depositAddress } from './address.ts';
+import { deployFactory, parseArtifact } from './deploy.ts';
 
 export const DEPOSIT_ADDRESS_USAGE = 'inflowtrace deposit-address <customerId>';
+
+export const DEPLOY_FACTORY_USAGE = 'inflowtrace deploy-factory';
+
+/** Deploys the factory with EVM_PRIVATE_KEY and records it in the deployments file. The RPC comes from EVM_RPC_URL_ETHEREUM_SEPOLIA. */
+export async function runDeployFactory(
+  args: string[],
+  io: { read: (path: string) => string; write: (path: string, text: string) => void; env: Record<string, string | undefined> },
+  paths: { deployments: string; artifact: string },
+): Promise<CliResult> {
+  if (args.length > 0) return usageError(new Error(unknownOption(args[0] ?? '')), DEPLOY_FACTORY_USAGE);
+  try {
+    const record = await deployFactory(
+      parseDeployments(io.read(paths.deployments)),
+      parseArtifact(io.read(paths.artifact)),
+      privateKeyToAccount(evmKey(io.env)),
+      http(setting(io.env, watchRpcName('ethereum-sepolia'))),
+    );
+    io.write(paths.deployments, JSON.stringify(record, null, 2) + '\n');
+    return { code: 0, out: `factory ${record.depositFactory?.address ?? ''}\ntransaction ${record.depositFactory?.deployTx ?? ''}` };
+  } catch (error) {
+    return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
 
 export function runDepositAddress(args: string[], deployments: () => Deployments): CliResult {
   let id: bigint;

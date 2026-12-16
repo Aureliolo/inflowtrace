@@ -33,8 +33,9 @@ describe('runRecover', () => {
     expect(out).not.toMatch(/hand-written/i);
   });
   it('does not suggest a refund for a stray from a deposit address, and says why', () => {
-    const depositFactories = [{ address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const];
-    const stray = deposit({ sourceChain: 0, hookCustomerId: 999n, sender: depositAddress(depositFactories[0], 999n) });
+    const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const;
+    const depositFactories = [factory];
+    const stray = deposit({ sourceChain: 0, hookCustomerId: 999n, sender: depositAddress(factory, 999n) });
     const input: Record<string, string> = { d: json([stray]), c: customersFile };
     const out = runRecover(['d', 'c'], (path) => input[path] ?? '', vi.fn(), { depositFactories }).out;
     expect(out).toContain('needs review');

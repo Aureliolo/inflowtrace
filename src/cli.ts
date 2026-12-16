@@ -350,6 +350,14 @@ const COMMANDS: Record<string, Command> = {
     usage: async () => (await import('./demo/run.ts')).DEMO_USAGE,
     run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), approvers: root('docs/approvers.json'), deployments: root(DEPLOYMENTS) }),
   },
+  'deploy-factory': {
+    summary: 'Deploy the Ethereum Sepolia deposit factory for the recorded receiver and record it in docs/deployments.json.',
+    options: ['Needs npm run build:evm first. Reads EVM_PRIVATE_KEY and EVM_RPC_URL_ETHEREUM_SEPOLIA.'],
+    needsLive: false,
+    usage: async () => (await import('./deposit/cli.ts')).DEPLOY_FACTORY_USAGE,
+    run: async (args, io) =>
+      (await import('./deposit/cli.ts')).runDeployFactory(args, io, { deployments: root(DEPLOYMENTS), artifact: root('contracts/evm/artifacts/contracts/evm/src/DepositFactory.sol/DepositFactory.json') }),
+  },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',
     options: ['--out <file>  Write the record there instead of docs/deployments.json.', '--force       Overwrite an existing record.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],

@@ -7,8 +7,8 @@
   "treasury": {
     "id": "CDDVN4UJPNEA3IW55TWI5T752SOP7XXMS62DMYIE7W5XNNBDMZG72C2T",
     "wasmHash": "edcbe1e740d02afaafb65b3835570de5e923945171772a4ec989c8a31e20b839",
-    "uploadTx": "69f1005abf0042ddbb4063d2015c746f9f23cee6d78d0c398d4625ae3cd7d9b5",
-    "deployTx": "42b0ff97e2a57ff1c39f51d06790ae50c11b6ae97655321a54371de28aebb3e7"
+    "deployTx": "42b0ff97e2a57ff1c39f51d06790ae50c11b6ae97655321a54371de28aebb3e7",
+    "uploadTx": "69f1005abf0042ddbb4063d2015c746f9f23cee6d78d0c398d4625ae3cd7d9b5"
   },
   "receiver": {
     "id": "CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6",
@@ -113,5 +113,10 @@
         "258"
       ]
     }
-  ]
+  ],
+  "depositFactory": {
+    "address": "0xcfd45821308355f484d1e502d5577a70d535edd8",
+    "initCodeHash": "0x385a44adad4ff52f30dffc9155fcbf05dd1dbd6c4a4bdfa0fbaefbd9742356c4",
+    "deployTx": "0xe7c0ae4887903f6c1fb39dbba7e64c72ab35754fe1d8d7b4ed354b1792e67ff9"
+  }
 }

@@ -1,6 +1,6 @@
 # Contract invariants
 
-I1 to I10 are the receiver's. T1 to T11 are the treasury's.
+I1 to I10 are the receiver's. T1 to T11 are the treasury's. D1 to D4 are the Ethereum deposit factory's.
 
 ## Receiver
 
@@ -30,3 +30,10 @@ All USDC of every arrival, paid or stray, sits in the treasury. The money rules 
 - T9 Settlement is readable: `settlement(source domain, nonce)` says refunded or credited to whom, and `credited(customer)` gives the total, so a desk can show each stray's state from the chain alone. Tests: `a_refund_emits_one_event_and_marks_the_arrival_settled`, `a_credit_marks_the_arrival_and_totals_per_customer`.
 - T10 Unrecorded funds are payable: the treasury keeps an open total, the sum of recorded arrivals whose USDC has not left, credited strays included. It is added to when the bound receiver records an arrival (`record_arrival`, which only that receiver may call) and taken off when an arrival is refunded or released. `release_unrecorded` lets a listed approver pay an address they name any amount up to the token balance minus the open total, and emits one event naming the deposit it pays out. A deposit is paid out once: a second payout naming the same deposit is refused, so the desk never shows one deposit as paid twice. The `payout` command also checks the named deposit against the scan file. An amount of zero or less, or above that cap, is refused. Recorded strays, paid arrivals and credited strays stay protected, since they are inside the open total. Funds that skipped the receiver (a plain Stellar transfer, a forwarder mint, a sweep) are the part above it. Tests: `unrecorded_funds_are_paid_out_up_to_the_balance_minus_the_open_total`, `a_payout_leaves_recorded_strays_and_paid_arrivals_whole`, `a_credited_stray_stays_out_of_the_unrecorded_payout_until_released`, `a_deposit_is_paid_out_once`, `only_a_listed_approver_pays_out_a_positive_amount`, `only_the_bound_receiver_records_an_arrival`, and in the receiver `receive_reports_every_arrival_to_the_treasury`, `a_refused_message_reports_nothing_to_the_treasury`.
 - T11 Admin only: issuing an id, removing an approver and binding the receiver need the admin. Test: `a_non_admin_cannot_issue_remove_or_bind`.
+
+## Deposit factory (Ethereum)
+
+- D1 One address per customer: `addressOf(id)` is the CREATE2 address of the id, known before anything is deployed, and the off-chain computation matches it. Test: `gives an address before deployment that the off-chain computation matches`.
+- D2 Fixed route: `sweep` burns the whole balance through `depositForBurnWithHook` to the receiver as both mint recipient and destination caller, on the Stellar domain, with the 8-byte id as hook data. Every setting is immutable. Tests: `burns the full balance to our receiver under the customer id`, `refuses settings that would strand funds`.
+- D3 Nobody redirects funds: a deposit contract obeys only its factory, and `sweep` is open to anyone but takes no destination argument. Test: `lets nobody but the factory move a deposit`.
+- D4 Bounded cost: the fee limit may not exceed 10 basis points, and a balance below the minimum is refused, so dust cannot be swept. Tests: `refuses a fee limit above the cap and accepts the cap`, `refuses a balance below the minimum and leaves no contract behind`.

@@ -1,13 +1,16 @@
 import { createPublicClient, createWalletClient, parseAbi, type Account, type Hex, type Transport } from 'viem';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
+import { MAX_FAST_BPS } from '../burn/fee.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { depositAddress, type DepositFactory } from './address.ts';
 
 const erc20 = parseAbi(['function balanceOf(address account) view returns (uint256)']);
 const factoryAbi = parseAbi(['function sweep(uint64 customerId) returns (uint256 amount)']);
 
-/** The smallest balance a sweep burns, in USDC base units. It is the desk's minimum, and the factory is deployed with it. */
-export const MIN_SWEEP = MIN_ATTRIBUTABLE / 10n;
+const BPS = 10_000n;
+
+/** The smallest balance worth sweeping, in USDC base units: the desk's minimum plus the most Circle's fast fee can take, so what arrives is never dust. */
+export const MIN_SWEEP = ((MIN_ATTRIBUTABLE / 10n) * BPS + (BPS - BigInt(MAX_FAST_BPS)) - 1n) / (BPS - BigInt(MAX_FAST_BPS));
 
 /** The deposit addresses of the issued customers on one chain. */
 export interface DepositSweeps {
