@@ -1,4 +1,5 @@
 import { DEFAULT_IDENTITY, setting, stellarBin, type Exec } from '../stellar-cli.ts';
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import type { DeployedContract, Deployments } from './record.ts';
 
 // Circle's testnet MessageTransmitter, TokenMessengerMinter and the testnet USDC Stellar Asset Contract.
@@ -38,7 +39,7 @@ export function deploy(exec: Exec, env: Record<string, string | undefined>, cont
     const created = stellarCmd('contract', 'deploy', '--wasm-hash', wasmHash, ...source, '--', ...constructorArgs);
     return { id: created.stdout.trim(), wasmHash, uploadTx: txOf(upload.stderr), deployTx: txOf(created.stderr) };
   };
-  const treasury = publish('treasury', ['--admin', deployer, '--usdc', TESTNET_USDC, '--messenger', TESTNET_MESSENGER]);
+  const treasury = publish('treasury', ['--admin', deployer, '--usdc', TESTNET_USDC, '--messenger', TESTNET_MESSENGER, '--min_attributed', MIN_ATTRIBUTABLE.toString()]);
   const receiver = publish('receiver', ['--treasury', treasury.id, '--usdc', TESTNET_USDC, '--transmitter', TESTNET_TRANSMITTER]);
   const call = (...args: string[]) => stellarCmd('contract', 'invoke', '--id', treasury.id, ...source, '--', ...args);
   call('bind_receiver', '--receiver', receiver.id);

@@ -85,7 +85,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('holds a held-back amount when no refund was executed', async () => {
     const { out } = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : readFileSync(path, 'utf8')) }));
     expect(strayBlocks(out).find((b) => b.includes('AMOUNT_DUST'))).toContain('Suggested decision: hold, not credited.');
-    expect(out).toContain('Executing the refund or credit is not built.');
+    expect(out).toContain('No refund or credit was executed on testnet.');
   });
 
   it('sends a score below the threshold to review and shows two ranked owners', async () => {
@@ -114,7 +114,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('says the desk only suggests, and that executing a decision is not built', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('The desk only suggests decisions.');
-    expect(out).toContain('One refund, approved with the same key, was executed on testnet and is listed with its hashes. Executing a credit is not built.');
+    expect(out).toContain('One refund, approved with the same key, was executed on testnet and is listed with its hashes. No credit was executed on testnet.');
     expect(out).not.toMatch(/signed record|Signed by|Decision:/);
   });
 

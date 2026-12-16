@@ -50,6 +50,7 @@ enum Key {
     Issued(u64),
     Settled(u32, BytesN<32>),
     Credited(u64),
+    MinAttributed,
 }
 
 /// How a stray was settled.
@@ -58,6 +59,7 @@ enum Key {
 pub enum Settlement {
     Refunded,
     Credited(u64),
+    Released,
 }
 
 #[contracterror]
@@ -71,6 +73,7 @@ pub enum Error {
     UnknownCustomer = 5,
     ReceiverAlreadyBound = 6,
     ReceiverNotBound = 7,
+    NotPaid = 8,
 }
 
 #[contractevent]
@@ -80,6 +83,15 @@ pub struct Refunded {
     pub amount: i128,
     pub burner: BytesN<32>,
     pub approver: Address,
+}
+
+#[contractevent]
+pub struct Released {
+    pub source_domain: u32,
+    pub nonce: BytesN<32>,
+    pub amount: i128,
+    pub customer_id: u64,
+    pub to: Address,
 }
 
 #[contractevent]
@@ -101,21 +113,8 @@ fn require_admin(env: &Env) {
     get::<Address>(env, &Key::Admin).require_auth();
 }
 
-/// The stray an approver may settle: an arrival that exists, is not settled and was not paid to an issued customer.
-fn open_stray(
-    env: &Env,
-    approver: &Address,
-    source_domain: u32,
-    nonce: &BytesN<32>,
-) -> ArrivalRecord {
-    approver.require_auth();
-    if !env
-        .storage()
-        .persistent()
-        .has(&Key::Approver(approver.clone()))
-    {
-        panic_with_error!(env, Error::NotApprover);
-    }
+/// An arrival that exists and is not settled yet.
+fn open_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRecord {
     let receiver: Address = env
         .storage()
         .instance()
@@ -131,10 +130,35 @@ fn open_stray(
     {
         panic_with_error!(env, Error::AlreadySettled);
     }
-    if arrival
+    arrival
+}
+
+/// The customer an arrival was paid to: an issued id with an amount at or above the minimum the desk attributes.
+/// Anything else is a stray, which matches the desk's `AMOUNT_DUST` rule.
+fn paid_customer(env: &Env, arrival: &ArrivalRecord) -> Option<u64> {
+    let minimum: i128 = get(env, &Key::MinAttributed);
+    arrival
         .customer_id
-        .is_some_and(|id| env.storage().persistent().has(&Key::Issued(id)))
+        .filter(|id| arrival.amount >= minimum && env.storage().persistent().has(&Key::Issued(*id)))
+}
+
+/// The stray an approver may settle: an open arrival that was not paid to an issued customer.
+fn open_stray(
+    env: &Env,
+    approver: &Address,
+    source_domain: u32,
+    nonce: &BytesN<32>,
+) -> ArrivalRecord {
+    approver.require_auth();
+    if !env
+        .storage()
+        .persistent()
+        .has(&Key::Approver(approver.clone()))
     {
+        panic_with_error!(env, Error::NotApprover);
+    }
+    let arrival = open_arrival(env, source_domain, nonce);
+    if paid_customer(env, &arrival).is_some() {
         panic_with_error!(env, Error::NotStray);
     }
     arrival
@@ -147,18 +171,25 @@ fn settle(env: &Env, source_domain: u32, nonce: &BytesN<32>, how: &Settlement) {
 }
 
 /// Demo treasury: a contract address that holds the receiver's USDC. Funds leave only through
-/// `settle_refund`, which burns an unclaimed arrival back to its payer. A real business would put a
-/// multisig or smart account behind the admin.
+/// `settle_refund`, which burns a stray back to its payer, and `release_paid`, which pays the admin's
+/// chosen address exactly one paid arrival. A real business would put a multisig or smart account behind the admin.
 #[contract]
 pub struct Treasury;
 
 #[contractimpl]
 impl Treasury {
-    pub fn __constructor(env: Env, admin: Address, usdc: Address, messenger: Address) {
+    pub fn __constructor(
+        env: Env,
+        admin: Address,
+        usdc: Address,
+        messenger: Address,
+        min_attributed: i128,
+    ) {
         let storage = env.storage().instance();
         storage.set(&Key::Admin, &admin);
         storage.set(&Key::Usdc, &usdc);
         storage.set(&Key::Messenger, &messenger);
+        storage.set(&Key::MinAttributed, &min_attributed);
     }
 
     /// Names the receiver whose arrivals can be settled. It can be set once.
@@ -188,6 +219,29 @@ impl Treasury {
         env.storage()
             .persistent()
             .set(&Key::Issued(customer_id), &true);
+    }
+
+    /// Pays one paid arrival's exact amount out to `to`. A stray can never leave this way, and an arrival leaves once.
+    pub fn release_paid(env: Env, source_domain: u32, nonce: BytesN<32>, to: Address) {
+        require_admin(&env);
+        let arrival = open_arrival(&env, source_domain, &nonce);
+        let Some(customer_id) = paid_customer(&env, &arrival) else {
+            panic_with_error!(&env, Error::NotPaid)
+        };
+        settle(&env, source_domain, &nonce, &Settlement::Released);
+        token::TokenClient::new(&env, &get::<Address>(&env, &Key::Usdc)).transfer(
+            &env.current_contract_address(),
+            &to,
+            &arrival.amount,
+        );
+        Released {
+            source_domain,
+            nonce,
+            amount: arrival.amount,
+            customer_id,
+            to,
+        }
+        .publish(&env);
     }
 
     /// Burns the arrival's amount from this contract back to its payer on the source chain.
