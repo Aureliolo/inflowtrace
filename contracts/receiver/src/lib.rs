@@ -14,6 +14,12 @@ pub trait Transmitter {
     fn receive_message(env: Env, caller: Address, message: Bytes, attestation: Bytes) -> bool;
 }
 
+/// The treasury's side of an arrival: it keeps the open total its unrecorded payout is capped by.
+#[contractclient(name = "TreasuryClient")]
+pub trait Treasury {
+    fn record_arrival(env: Env, amount: i128);
+}
+
 #[contracttype]
 enum Key {
     Treasury,
@@ -182,6 +188,8 @@ impl Receiver {
             Some(id) => usdc.transfer(&me, w_address(&env, &treasury, id), &amount),
             None => usdc.transfer(&me, &treasury, &amount),
         }
+
+        TreasuryClient::new(&env, &treasury).record_arrival(&amount);
 
         let source_domain = u32::from_be_bytes(read(&message, SOURCE_DOMAIN));
         let nonce = BytesN::from_array(&env, &read(&message, NONCE));

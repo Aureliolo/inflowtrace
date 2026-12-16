@@ -7,7 +7,7 @@ import { suggest } from '../recovery/policy.ts';
 import { analyse, candidateLine } from '../recovery/analyse.ts';
 import { formatAmount, short } from '../recovery/format.ts';
 import type { Candidate } from '../recovery/rank.ts';
-import type { Customer, Deposit, Exception, Treasury } from '../recovery/types.ts';
+import type { Customer, Deposit, Exception, Settled, Treasury } from '../recovery/types.ts';
 import { hookLengthOf } from '../scan/message.ts';
 import { decodeArrival } from '../relayer/arrival.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
@@ -93,7 +93,7 @@ function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): Cha
     { label: 'Ledger', value: String(chain.ledger) },
     { label: 'Event', value: chain.eventId },
     ...(chain.cctp ? [{ label: 'CCTP nonce', value: chain.cctp.nonce }] : []),
-    ...(chain.settled ? [{ label: chain.settled.kind === 'refund' ? 'Refund burned by the treasury on Stellar' : 'Credit settled by the treasury on Stellar', value: chain.settled.txHash, url: STELLAR_EXPLORER + chain.settled.txHash }] : []),
+    ...(chain.settled ? [{ label: SETTLED_LABEL[chain.settled.kind], value: chain.settled.txHash, url: STELLAR_EXPLORER + chain.settled.txHash }] : []),
   ];
 }
 
@@ -226,6 +226,19 @@ export const HAND_WRITTEN = 'Hand-written deposit, no chain record.';
 const recordLines = (item: DeskItem): string[] =>
   item.links.length ? item.links.map((l) => `  ${l.label}: ${l.value}${l.url === undefined ? '' : ` ${l.url}`}`) : [`  ${HAND_WRITTEN} Hash ${item.deposit.txHash}`];
 
+const SETTLED_LABEL = { refund: 'Refund burned by the treasury on Stellar', credit: 'Credit settled by the treasury on Stellar', release: 'Credited funds released by the treasury on Stellar', payout: 'Unrecorded funds paid out by the treasury on Stellar' } as const;
+
+function settledLine(settled: Settled): string {
+  const customer = settled.customerId ?? '';
+  const lines = {
+    refund: `Refunded on chain: the treasury burned it back to the payer in ${settled.txHash}.`,
+    credit: `Credited on chain to customer ${customer} in ${settled.txHash}.`,
+    release: `Credited to customer ${customer} and released on chain in ${settled.txHash}.`,
+    payout: `Paid out on chain by an approver, since no arrival record held it, in ${settled.txHash}.`,
+  };
+  return `  ${lines[settled.kind]}`;
+}
+
 /** The same lines for a stray in the demo and in recover. */
 export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
   const d = item.deposit;
@@ -238,7 +251,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
     ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
     `  Suggested decision: ${item.verdict}.`,
     ...(settled
-      ? [settled.kind === 'refund' ? `  Refunded on chain: the treasury burned it back to the payer in ${settled.txHash}.` : `  Credited on chain to customer ${settled.customerId ?? ''} in ${settled.txHash}.`]
+      ? [settledLine(settled)]
       : approval?.signature === 'valid'
       ? [`  Approved by ${approval.by} at ${approval.at}. Signature valid.`, `  Approved decision: ${approval.verdict}.`]
       : approval

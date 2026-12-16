@@ -102,12 +102,12 @@ async function txFacts(fetchFn: RpcFetch, target: ScanTarget, hash: string): Pro
   return { memo: memoOf(tx), message: message && parseCctpMessage(message, target.receiver) };
 }
 
-/** What a treasury refunded or credited event says, keyed by the arrival it settles. */
+/** What a treasury refunded, credited or released event says, keyed by the arrival it settles. */
 function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settled: Settled } | undefined {
   const name: unknown = topics[0] && scValToNative(topics[0]);
-  if (name !== 'refunded' && name !== 'credited') return undefined;
+  if (name !== 'refunded' && name !== 'credited' && name !== 'released') return undefined;
   const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint };
-  const settled: Settled = name === 'refunded' ? { kind: 'refund', txHash: event.txHash } : { kind: 'credit', txHash: event.txHash, customerId: String(data.customer_id) };
+  const settled: Settled = name === 'refunded' ? { kind: 'refund', txHash: event.txHash } : { kind: name === 'credited' ? 'credit' : 'release', txHash: event.txHash, customerId: String(data.customer_id) };
   return { key: `${String(data.source_domain)}:0x${Buffer.from(data.nonce).toString('hex')}`, settled };
 }
 

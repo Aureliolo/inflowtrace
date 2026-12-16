@@ -28,6 +28,25 @@ enum MockError {
 enum MockKey {
     Usdc,
     Used(BytesN<32>),
+    Open,
+}
+
+// Stands in for the treasury: it keeps the total the receiver reports.
+#[contract]
+struct MockTreasury;
+
+#[contractimpl]
+impl MockTreasury {
+    pub fn record_arrival(env: Env, amount: i128) {
+        let open = Self::open(env.clone());
+        env.storage()
+            .instance()
+            .set(&MockKey::Open, &(open + amount));
+    }
+
+    pub fn open(env: Env) -> i128 {
+        env.storage().instance().get(&MockKey::Open).unwrap_or(0)
+    }
 }
 
 // Stands in for Circle's MessageTransmitter: it checks destinationCaller, spends each nonce once
@@ -160,6 +179,7 @@ impl Fixture {
     fn new() -> Self {
         let env = Env::default();
         let treasury = Address::from_str(&env, TREASURY_STRKEY);
+        env.register_at(&treasury, MockTreasury, ());
         let transmitter = env.register(MockTransmitter, ());
         let usdc = env
             .register_stellar_asset_contract_v2(transmitter.clone())
@@ -201,6 +221,27 @@ impl Fixture {
     fn events_of(&self, contract: &Address) -> ContractEvents {
         self.env.events().all().filter_by_contract(contract)
     }
+}
+
+#[test]
+fn receive_reports_every_arrival_to_the_treasury() {
+    let f = Fixture::new();
+    f.receive(&Message::new(&f, 40, &7u64.to_be_bytes()))
+        .unwrap();
+    let mut second = Message::new(&f, 25, &[]);
+    second.nonce = 2;
+    f.receive(&second).unwrap();
+    assert_eq!(MockTreasuryClient::new(&f.env, &f.treasury).open(), 65);
+}
+
+#[test]
+fn a_refused_message_reports_nothing_to_the_treasury() {
+    let f = Fixture::new();
+    assert!(
+        f.submit(&Message::new(&f, 40, &[]).bytes(&f.env), b"")
+            .is_err()
+    );
+    assert_eq!(MockTreasuryClient::new(&f.env, &f.treasury).open(), 0);
 }
 
 #[test]

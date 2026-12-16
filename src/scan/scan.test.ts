@@ -135,6 +135,13 @@ describe('scan with synthetic RPC answers', () => {
       expect(deposit?.chain.settled).toEqual({ kind: 'credit', txHash: '3'.padStart(64, '0'), customerId: '43' });
     });
 
+    it('marks an arrival the admin released, and a release after a credit replaces the credit', async () => {
+      const [released] = await scanned([settleEvent(4, 'released', { customer_id: 43n })]);
+      expect(released?.chain.settled).toEqual({ kind: 'release', txHash: '4'.padStart(64, '0'), customerId: '43' });
+      const [after] = await scanned([settleEvent(3, 'credited', { customer_id: 43n }), settleEvent(4, 'released', { customer_id: 43n })]);
+      expect(after?.chain.settled?.kind).toBe('release');
+    });
+
     it('leaves a stray unmarked when the settle names another arrival', async () => {
       const [deposit] = await scanned([settleEvent(2, 'refunded', { source_domain: 6n })]);
       expect(deposit?.chain.settled).toBeUndefined();

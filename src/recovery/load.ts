@@ -1,6 +1,6 @@
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { isSupportedChain } from './address.ts';
-import type { ChainRecord, Customer, Deposit, Memo, Settled, SourceChain, Treasury } from './types.ts';
+import { SETTLED_KINDS, type ChainRecord, type Customer, type Deposit, type Memo, type Settled, type SourceChain, type Treasury } from './types.ts';
 
 type Fields = Record<string, unknown>;
 
@@ -64,9 +64,10 @@ function chainRecord(value: unknown): ChainRecord | undefined {
 
 function settledRecord(value: unknown): Settled {
   const s = fields(value, 'settled');
-  if (s['kind'] !== 'refund' && s['kind'] !== 'credit') throw new Error('settled kind must be "refund" or "credit".');
+  const kind = SETTLED_KINDS.find((k) => k === s['kind']);
+  if (kind === undefined) throw new Error('settled kind must be "refund", "credit", "release" or "payout".');
   const customerId = s['customerId'] === undefined ? undefined : big(s['customerId'], 'settled customerId');
-  return { kind: s['kind'], txHash: text(s['txHash'], 'settled txHash'), ...(customerId !== undefined && { customerId: String(customerId) }) };
+  return { kind, txHash: text(s['txHash'], 'settled txHash'), ...(customerId !== undefined && { customerId: String(customerId) }) };
 }
 
 function customer(value: unknown): Customer {
