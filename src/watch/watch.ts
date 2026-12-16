@@ -1,0 +1,145 @@
+import { formatUnits } from 'viem';
+import { CHAINS, USDC_DECIMALS, type ChainName } from '../burn/chains.ts';
+import { formatAmount } from '../recovery/format.ts';
+import type { Attestation, Attested } from '../relayer/attestation.ts';
+import type { DeliverResult } from '../relayer/deliver.ts';
+import type { ChainReader } from './reader.ts';
+
+interface ChainState {
+  /** The first block not yet read. */
+  next: string;
+  /** Burns found and not yet received, by transaction hash. */
+  pending: string[];
+  /** When each waiting burn was first seen, in milliseconds. Present while any burn waits. */
+  since?: Record<string, number>;
+}
+export type WatchState = Partial<Record<ChainName, ChainState>>;
+
+export interface WatchDeps {
+  readers: Record<ChainName, ChainReader>;
+  attestOnce: (chain: ChainName, burnTx: string) => Promise<Attested | undefined>;
+  receive: (attestation: Attestation) => Promise<DeliverResult>;
+  load: () => WatchState;
+  save: (state: WatchState) => void;
+  say: (line: string) => void;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+}
+
+/** A burn that Circle or the receiver has not settled after this long is given up, so the list cannot grow for ever. */
+export const GIVE_UP_MS = 24 * 60 * 60 * 1000;
+
+export interface WatchOptions {
+  once: boolean;
+  intervalMs: number;
+  /** Where to start on a chain with no saved state. Defaults to its current head, so only new burns are taken. */
+  fromBlock?: Partial<Record<ChainName, bigint>>;
+}
+
+/** Parses the state file, so a hand-edited or damaged one gets a plain refusal. */
+export function parseState(text: string): WatchState {
+  const bad = new Error('The state file is not a watch state. Delete it to start again.');
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch (error) {
+    throw new Error(bad.message, { cause: error });
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw bad;
+  const state: WatchState = {};
+  for (const [name, value] of Object.entries(body)) {
+    const { next, pending, since } = (value ?? {}) as { next?: unknown; pending?: unknown; since?: unknown };
+    if (!(name in CHAINS) || typeof next !== 'string' || !/^\d+$/.test(next) || !Array.isArray(pending) || !pending.every((tx) => typeof tx === 'string')) throw bad;
+    if (since !== undefined && (typeof since !== 'object' || since === null || Array.isArray(since) || !Object.values(since).every((time) => typeof time === 'number' && Number.isFinite(time)))) throw bad;
+    state[name as ChainName] = { next, pending: pending, ...(since !== undefined && { since: since as Record<string, number> }) };
+  }
+  return state;
+}
+
+/** Finds, attests and receives burns until stopped, or for one pass. Returns the number of problems met. */
+export async function watch(deps: WatchDeps, options: WatchOptions): Promise<number> {
+  const state = deps.load();
+  let problems = 0;
+  const problem = (line: string): void => {
+    problems += 1;
+    deps.say(line);
+  };
+
+  async function scan(chain: ChainName, saved: ChainState | undefined): Promise<ChainState> {
+    const reader = deps.readers[chain];
+    const head = await reader.head();
+    const known = new Set(saved?.pending);
+    const since: Record<string, number> = {};
+    for (const tx of known) since[tx] = saved?.since?.[tx] ?? deps.now();
+    const snapshot = (next: bigint): ChainState => ({ next: String(next), pending: [...known], ...(known.size > 0 && { since: { ...since } }) });
+    let from = saved ? BigInt(saved.next) : (options.fromBlock?.[chain] ?? head);
+    const span = CHAINS[chain].logRange;
+    while (from <= head) {
+      const to = from + span - 1n < head ? from + span - 1n : head;
+      for (const burn of await reader.burns(from, to)) {
+        if (known.has(burn.tx)) continue;
+        known.add(burn.tx);
+        since[burn.tx] = deps.now();
+        const customer = burn.customerId === undefined ? 'no customer id' : `customer ${String(burn.customerId)}`;
+        deps.say(`${chain} burn ${burn.tx}: ${formatUnits(burn.amount, USDC_DECIMALS)} USDC, ${customer}, waiting for Circle`);
+      }
+      from = to + 1n;
+      state[chain] = snapshot(from);
+      deps.save(state);
+    }
+    return snapshot(from);
+  }
+
+  async function settle(chain: ChainName, tx: string): Promise<boolean> {
+    const attested = await deps.attestOnce(chain, tx);
+    if (!attested) return false;
+    const { attestations, refused } = attested;
+    if (refused > 0) deps.say(`${chain} burn ${tx}: ${String(refused)} message${refused === 1 ? '' : 's'} naming our receiver ${refused === 1 ? 'is' : 'are'} not a USDC burn, ignored`);
+    let all = true;
+    for (const attestation of attestations) {
+      const delivery = await deps.receive(attestation);
+      if (delivery.status === 'failed') {
+        problem(`${chain} burn ${tx}: delivery failed, will retry: ${delivery.error}`);
+        all = false;
+      } else if (delivery.status === 'already-delivered') {
+        deps.say(`${chain} burn ${tx}: already received, nothing to do`);
+      } else {
+        const { arrival } = delivery;
+        const who = arrival?.toMuxedId === undefined ? '' : ` for customer ${String(arrival.toMuxedId)}`;
+        deps.say(`${chain} burn ${tx}: arrived on Stellar${arrival ? `, ${formatAmount(arrival.amount)} USDC${who}` : ''}, transaction ${delivery.hash}`);
+      }
+    }
+    return all;
+  }
+
+  for (;;) {
+    for (const chain of Object.keys(CHAINS) as ChainName[]) {
+      try {
+        const scanned = await scan(chain, state[chain]);
+        state[chain] = scanned;
+        deps.save(state);
+        for (const tx of scanned.pending) {
+          const settled = await settle(chain, tx).catch((error: unknown) => {
+            problem(`${chain} burn ${tx}: ${error instanceof Error ? error.message : String(error)}`);
+            return false;
+          });
+          const expired = !settled && deps.now() - (scanned.since?.[tx] ?? deps.now()) > GIVE_UP_MS;
+          if (expired) problem(`${chain} burn ${tx}: not received after 24 hours, giving up. Try \`relay\` by hand.`);
+          if (settled || expired) {
+            scanned.pending = scanned.pending.filter((other) => other !== tx);
+            if (scanned.since) {
+              const kept = Object.entries(scanned.since).filter(([other]) => other !== tx);
+              if (kept.length > 0) scanned.since = Object.fromEntries(kept);
+              else delete scanned.since;
+            }
+            deps.save(state);
+          }
+        }
+      } catch (error) {
+        problem(`${chain}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (options.once) return problems;
+    await deps.sleep(options.intervalMs);
+  }
+}

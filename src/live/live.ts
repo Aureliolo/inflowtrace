@@ -11,8 +11,10 @@ import type { RefundClient } from '../refund/refund.ts';
 import type { CreditClient } from '../refund/credit.ts';
 import type { ReleaseClient } from '../refund/release.ts';
 import { createSettler } from '../refund/stellar.ts';
-import { waitForAttestation, type Attestation } from '../relayer/attestation.ts';
+import { fetchFastFeeBps } from '../burn/fee.ts';
+import { checkAttestationsTo, waitForAttestation, type Attestation, type Attested } from '../relayer/attestation.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
+import { evmReader, receiverBytes32, type ChainReader } from '../watch/reader.ts';
 import { createReceiveClient } from '../relayer/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { identitySecret, realExec, setting, type Exec } from '../stellar-cli.ts';
@@ -24,6 +26,12 @@ export interface Live {
   sender: () => string;
   sendBurn: (call: BurnCall) => Promise<Hex>;
   attest: (chain: ChainName, burnTx: string) => Promise<Attestation>;
+  /** One look at Iris, without waiting: every message of the transaction bound for Stellar. Undefined while any is not attested. */
+  attestOnce: (chain: ChainName, burnTx: string) => Promise<Attested | undefined>;
+  /** Circle's fast transfer fee in basis points from this chain to Stellar. Throws when there is none or it is too high. */
+  fastFeeBps: (chain: ChainName) => Promise<number>;
+  /** Reads the burns that name our receiver on one chain. */
+  burnReader: (chain: ChainName) => ChainReader;
   receiveClient: () => ReceiveClient;
   refundClient: () => RefundClient;
   creditClient: () => CreditClient;
@@ -35,6 +43,9 @@ export interface Live {
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 const POLL_MS = 15_000;
 const WAIT_MS = 45 * 60_000;
+
+/** The setting that names the RPC watch reads one chain through. Never shared, since one endpoint serves one chain. */
+export const watchRpcName = (chain: ChainName): string => `EVM_RPC_URL_${chain.toUpperCase().replaceAll('-', '_')}`;
 
 export function realLive(env: Record<string, string | undefined>, readFile: (path: string) => string, deploymentsPath: string, exec: Exec = realExec): Live {
   const deployments = (): Deployments => parseDeployments(readFile(deploymentsPath));
@@ -51,6 +62,9 @@ export function realLive(env: Record<string, string | undefined>, readFile: (pat
     sendBurn: (call) => sendBurn(call, { env, rpcUrl: setting(env, 'EVM_RPC_URL') }),
     attest: (chain, burnTx) =>
       waitForAttestation((url) => fetch(url), CHAINS[chain].domain, burnTx, { intervalMs: POLL_MS, timeoutMs: WAIT_MS }),
+    attestOnce: (chain, burnTx) => checkAttestationsTo((url) => fetch(url), CHAINS[chain].domain, burnTx, STELLAR_DOMAIN, receiverBytes32(deployments().receiver.id)),
+    fastFeeBps: (chain) => fetchFastFeeBps((url) => fetch(url), CHAINS[chain].domain, STELLAR_DOMAIN),
+    burnReader: (chain) => evmReader(chain, receiverBytes32(deployments().receiver.id), { rpcUrl: setting(env, watchRpcName(chain)) }),
     receiveClient: () => createReceiveClient({ ...stellar(), receiver: deployments().receiver.id }),
     creditClient: settler,
     releaseClient: settler,
