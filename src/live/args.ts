@@ -22,13 +22,25 @@ function negativeValuesJoined({ args = [], options = {} }: ParseArgsConfig): str
   return out;
 }
 
+export const unknownOption = (option: string): string => `${option} is not an option of this command.`;
+
+const OPTION = /'(--?[^\s'<]+)/;
+
+function parseMessage(error: TypeError): string {
+  const option = OPTION.exec(error.message)?.[1];
+  const code = String((error as { code?: unknown }).code);
+  if (option !== undefined && code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') return unknownOption(option);
+  if (option !== undefined && code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') return `${option} needs a value.`;
+  if (code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') return 'Unexpected argument.';
+  return 'The options are not valid.';
+}
+
 /** Node's own parse errors name its internals, so they are replaced with one plain message. */
 export function parse<const T extends ParseArgsConfig>(config: T): ReturnType<typeof parseArgs<T>> {
   try {
     return parseArgs({ ...config, args: negativeValuesJoined(config) }) as ReturnType<typeof parseArgs<T>>;
   } catch (error) {
-    if (error instanceof TypeError && String((error as { code?: unknown }).code).startsWith('ERR_PARSE_ARGS')) throw new Error('The options are not valid.', { cause: error });
-    throw error;
+    throw error instanceof TypeError ? new Error(parseMessage(error), { cause: error }) : error;
   }
 }
 

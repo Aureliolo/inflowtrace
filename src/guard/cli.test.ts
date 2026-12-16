@@ -28,6 +28,13 @@ describe('guard CLI', () => {
     expect(r.out).toContain('Ok');
   });
 
+  it('rejects an unknown flag and a missing plan with the usage line', () => {
+    const unknown = run(['check', 'p.json', '--verbose'], plan());
+    expect(unknown.code).toBe(2);
+    expect(unknown.out).toBe('--verbose is not an option of this command.\nUsage: inflowtrace guard check <plan.json> [--json]');
+    expect(run(['check', 'p.json', 'extra'], plan()).code).toBe(2);
+  });
+
   it('prints refusals in words and exits 1', () => {
     const r = run(['check', 'p.json'], plan({ destinationDomain: 6 }));
     expect(r.code).toBe(1);

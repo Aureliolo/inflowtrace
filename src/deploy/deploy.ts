@@ -13,8 +13,8 @@ function txOf(stderr: string): string {
   return hash;
 }
 
-/** Builds both contracts and deploys the treasury, then the receiver that pays it. */
-export function deploy(exec: Exec, env: Record<string, string | undefined>, contractsDir: string, now: Date): Deployments {
+/** Builds both contracts and deploys the treasury, then the receiver that pays it. The record is stamped after the last transaction. */
+export function deploy(exec: Exec, env: Record<string, string | undefined>, contractsDir: string, now: () => Date): Deployments {
   const stellar = stellarBin(env);
   const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
   const stellarCmd = (...args: string[]) => exec(stellar, args, contractsDir);
@@ -36,5 +36,5 @@ export function deploy(exec: Exec, env: Record<string, string | undefined>, cont
   };
   const treasury = publish('treasury', ['--admin', deployer]);
   const receiver = publish('receiver', ['--treasury', treasury.id, '--usdc', TESTNET_USDC, '--transmitter', TESTNET_TRANSMITTER]);
-  return { network: 'testnet', deployedAt: now.toISOString(), deployer, usdc: TESTNET_USDC, transmitter: TESTNET_TRANSMITTER, treasury, receiver };
+  return { network: 'testnet', deployedAt: now().toISOString(), deployer, usdc: TESTNET_USDC, transmitter: TESTNET_TRANSMITTER, treasury, receiver };
 }

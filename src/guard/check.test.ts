@@ -1,6 +1,8 @@
 import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { checkBurn, checkTrustline, FORWARDERS, type BurnPlan, type RefusalCode, type Route } from './check.ts';
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
+import { formatUsdc } from '../recovery/format.ts';
 import { buildCustomerHook, buildHookData } from './hook.ts';
 
 const G = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(1));
@@ -69,6 +71,13 @@ describe('checkBurn', () => {
 
   it('refuses AMOUNT_ZERO', () => {
     expect(codes(good({ amount: '0.000' }))).toEqual(['AMOUNT_ZERO']);
+  });
+
+  it('refuses AMOUNT_BELOW_MINIMUM just under what the desk attributes, and accepts the minimum', () => {
+    expect(codes(good({ amount: '0.999999' }))).toEqual(['AMOUNT_BELOW_MINIMUM']);
+    expect(codes(good({ amount: '0.1' }))).toEqual(['AMOUNT_BELOW_MINIMUM']);
+    expect(codes(good({ amount: formatUsdc(MIN_ATTRIBUTABLE) }))).toEqual([]);
+    expect(codes(goodOwn({ amount: '0.5' }), own)).toEqual(['AMOUNT_BELOW_MINIMUM']);
   });
 
   it('refuses AMOUNT_INVALID', () => {

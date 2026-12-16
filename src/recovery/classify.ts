@@ -1,4 +1,5 @@
 import { parseDestination } from './address.ts';
+import { formatUsdc } from './format.ts';
 import { REASONS } from './types.ts';
 import type { Customer, Deposit, Exception, Memo, Reason, Treasury } from './types.ts';
 
@@ -30,6 +31,13 @@ function route(deposit: Deposit, customers: readonly Customer[]): Classification
   return destination?.kind === 'C' ? 'PLAIN_TREASURY_ADDRESS' : 'NO_MEMO';
 }
 
+/** A dust deposit may still have reached a customer, and the desk says so instead of claiming it was held back. */
+function dustExplanation(deposit: Deposit, customers: readonly Customer[], treasury: Treasury): string {
+  const routed = route(deposit, customers);
+  if (typeof routed !== 'object' || routed.status !== 'attributed') return REASONS.AMOUNT_DUST;
+  return `The deposit reached customer ${String(routed.customerId)}, but ${formatUsdc(deposit.amount)} USDC is below the ${formatUsdc(treasury.minAmount)} USDC minimum we attribute, so it is held for review.`;
+}
+
 export function classify(deposit: Deposit, customers: readonly Customer[], treasury: Treasury): Classification {
   const verdict =
     !treasury.assets.includes(deposit.asset)
@@ -38,5 +46,6 @@ export function classify(deposit: Deposit, customers: readonly Customer[], treas
         ? 'AMOUNT_DUST'
         : route(deposit, customers);
   if (typeof verdict === 'object') return verdict;
-  return { status: 'exception', deposit, reason: verdict, explanation: REASONS[verdict] };
+  const explanation = verdict === 'AMOUNT_DUST' ? dustExplanation(deposit, customers, treasury) : REASONS[verdict];
+  return { status: 'exception', deposit, reason: verdict, explanation };
 }

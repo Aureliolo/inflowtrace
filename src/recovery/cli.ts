@@ -1,6 +1,6 @@
-import { parseArgs } from 'node:util';
 import { deskItems, strayLines } from '../demo/demo.ts';
 import { renderPage } from '../demo/page.ts';
+import { parse, usageError } from '../live/args.ts';
 import type { CliResult } from '../result.ts';
 import { parseApprovals, parseApprovers, suggestionsJson } from './approve.ts';
 import { exportDecisions } from './export.ts';
@@ -18,9 +18,9 @@ const INTRO = [
 export function runRecover(args: string[], read: (path: string) => string, write: (path: string, text: string) => void): CliResult {
   let parsed;
   try {
-    parsed = parseArgs({ args, allowPositionals: true, options: { html: { type: 'string' }, decisions: { type: 'string' }, approvals: { type: 'string' }, approvers: { type: 'string' }, csv: { type: 'string' } } });
+    parsed = parse({ args, allowPositionals: true, options: { html: { type: 'string' }, decisions: { type: 'string' }, approvals: { type: 'string' }, approvers: { type: 'string' }, csv: { type: 'string' } } });
   } catch (error) {
-    return { code: 2, out: `${error instanceof Error ? error.message : String(error)}\nUsage: ${RECOVER_USAGE}` };
+    return usageError(error, RECOVER_USAGE);
   }
   const { values, positionals: [depositsPath, customersPath, ...extra] } = parsed;
   if (depositsPath === undefined || customersPath === undefined || extra.length) return { code: 2, out: `Usage: ${RECOVER_USAGE}` };
