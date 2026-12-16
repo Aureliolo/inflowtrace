@@ -1,5 +1,6 @@
 import { CHAINS, STELLAR_EXPLORER, type ChainName } from '../burn/chains.ts';
 import { planBurn, type BurnCall } from '../burn/plan.ts';
+import { chainLabel as domainLabel } from '../recovery/format.ts';
 import { attestationUrl, type Clock, realClock } from '../relayer/attestation.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import type { WebConfig } from './config.ts';
@@ -29,6 +30,9 @@ export function planPayment({ chain, amount, customerId }: PaymentInput, { deplo
   return plan.ok ? plan : refused(...plan.result.refusals.map((r) => `${r.message} ${r.fix}`));
 }
 
+/** The chain's name as the desk and README write it. */
+export const chainLabel = (name: ChainName): string => domainLabel(CHAINS[name].domain);
+
 type StepId = 'approve' | 'burn' | 'attestation' | 'arrival';
 
 /** What the page has seen of one payment so far. */
@@ -57,8 +61,8 @@ export interface StepView {
 
 /** The four steps in order. The first one not yet finished is the active one, unless a step failed. */
 export function stepsOf(t: Tracking): StepView[] {
-  const { explorer, domain, viemChain } = CHAINS[t.chain];
-  const chainName = viemChain.name;
+  const { explorer, domain } = CHAINS[t.chain];
+  const chainName = chainLabel(t.chain);
   const steps: StepView[] = [
     { id: 'approve', label: `Approve USDC on ${chainName}`, state: t.approveTx ? 'done' : t.burnTx ? 'skipped' : 'waiting', ...(t.approveTx && { url: explorer + t.approveTx }), ...(!t.approveTx && t.burnTx && { detail: 'The allowance already covered this payment.' }) },
     { id: 'burn', label: `Burn on ${chainName}`, state: t.burnTx ? 'done' : 'waiting', ...(t.burnTx && { url: explorer + t.burnTx }) },
