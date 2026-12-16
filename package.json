@@ -8,6 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "test": "vitest run --dir src",
     "gate:rust": "cargo fmt --all --manifest-path contracts/Cargo.toml --check && cargo clippy -j 4 --manifest-path contracts/Cargo.toml --all-targets -- -D warnings -W clippy::pedantic && cargo test -j 4 --manifest-path contracts/Cargo.toml && cargo shear contracts",
     "build:contract": "cd contracts && stellar contract build",
     "build:evm": "hardhat build",

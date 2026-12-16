@@ -9,7 +9,7 @@ import { waitForAttestation } from '../relayer/attestation.ts';
 import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
 import { parseConfig } from './config.ts';
-import { chainLabel, planPayment, stepsOf, waitForArrival, type StepView, type Tracking } from './pay-model.ts';
+import { chainLabel, issuedIds, planPayment, stepsOf, waitForArrival, type StepView, type Tracking } from './pay-model.ts';
 import { NAV, browserFetch, byId, control, mountStyle } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
@@ -21,6 +21,7 @@ const customers = config.customers.map((c) => `<option value="${String(c.id)}">$
 byId('app').innerHTML = `${NAV}
 <h1>Pay with Inflowtrace</h1>
 <p class="muted">Send test USDC from Ethereum Sepolia or Base Sepolia to a customer on Stellar. Your wallet signs. Nothing leaves this page except calls to the wallet, the public test networks and Circle's test attestation service.</p>
+<p class="muted">Issued customer ids: ${issuedIds(config.deployments).join(', ')}.</p>
 <form id="pay">
 <label>Customer id<input id="customer" list="customers" value="7" inputmode="numeric" autocomplete="off"><datalist id="customers">${customers}</datalist></label>
 <label>Amount in USDC<input id="amount" value="1" inputmode="decimal" autocomplete="off"></label>

@@ -10,6 +10,9 @@ import { parseDeployments } from '../deploy/record.ts';
 import { depositAddress } from './address.ts';
 import { deployFactory, parseArtifact } from './deploy.ts';
 
+/** The factory is on Ethereum Sepolia only, so the same address on another network holds no contract. */
+export const WRONG_NETWORK_WARNING = 'This address exists only on Ethereum Sepolia. USDC sent to it on any other network is not swept.';
+
 export const DEPOSIT_ADDRESS_USAGE = 'inflowtrace deposit-address <customerId>';
 
 export const DEPLOY_FACTORY_USAGE = 'inflowtrace deploy-factory [--replace]';
@@ -52,5 +55,5 @@ export function runDepositAddress(args: string[], deployments: () => Deployments
   if (customerIds && !customerIds.includes(String(id))) {
     return { code: 1, out: `Customer ${String(id)} is not issued on the treasury. Money sent to that address would arrive as a stray.` };
   }
-  return { code: 0, out: depositAddress(depositFactory, id) };
+  return { code: 0, out: `${depositAddress(depositFactory, id)}\n${WRONG_NETWORK_WARNING}` };
 }

@@ -6,7 +6,7 @@ It is for a business that takes USDC from Ethereum and Base onto Stellar, such a
 
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only.
 
-![The stray desk from the demo replay: three paid arrivals, strays marked done, approved, to refund and needs review](docs/stray-desk.png)
+![The stray desk from the demo replay: three paid arrivals, with strays marked held, needs review, approved and done](docs/stray-desk.png)
 
 ## Try it in a few minutes
 
@@ -20,6 +20,7 @@ npm run guard -- examples/plan.json
 npm run guard -- examples/plan-stranded.json
 ```
 
+- `npm test` runs the vitest suite alone, with no Rust needed. `npm run gate` runs every check.
 - `npm run demo` replays a recorded testnet run: 3 paid arrivals and 7 strays. Four of the strays are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each stray it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
 - `--html desk.html` writes the same desk as a local page you open in a browser.
 - The first guard plan is safe and exits 0. The second has an all-zero `destinationCaller`, so the guard prints `DESTINATION_CALLER_NOT_RECEIVER`, says how to fix it and exits 1.
@@ -51,6 +52,7 @@ A customer can pay with a plain USDC transfer, such as an exchange withdrawal, a
 - A sweep burns the whole balance of the address through Circle's fast CCTP V2 route. The only destination is our receiver under that id, and the fee is capped at 10 basis points. Anyone may trigger a sweep, and no one can choose where the money goes (D1 to D4 in `docs/invariants.md`).
 - `inflowtrace watch` sweeps the address of each issued customer before it relays, so it needs `EVM_PRIVATE_KEY` and an Ethereum Sepolia RPC (`EVM_RPC_URL_ETHEREUM_SEPOLIA`, or the public one when empty). It then delivers the burn on Stellar.
 - Send more than the sweep minimum, 1.001002 USDC, so the arrival is not dust. A smaller balance is left in the address.
+- The address exists only on Ethereum Sepolia. USDC sent to it on Base Sepolia or any other network is not swept. `deposit-address` prints the same warning.
 - Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory`. The factory of this entry is in the table below.
 
 ```sh
@@ -96,7 +98,7 @@ The cases recorded on it, from `test/fixtures/demo`. Amounts are 1 USDC unless s
 | Stray: 0.50001 USDC for customer 43, below the 1 USDC minimum. Held on an approver's signed decision | [burn `0x67dbdf51...807b76`](https://sepolia.etherscan.io/tx/0x67dbdf51b70fa83df3fdab9af0e848c908d28c1f6b153a0e8069f153b8807b76) | [receive `445c2d86...25facc`](https://stellar.expert/explorer/testnet/tx/445c2d86dff24e0b185eda270c889e7c1c1ab7d08704742e43d54952b625facc) |
 | Stray: 0.5 USDC sent straight to the treasury from a Stellar account. Paid out by an approver |  | [receive `2d979033...2541ff`](https://stellar.expert/explorer/testnet/tx/2d979033687e95a25cbd85171c93cbd184ad9b14c0e96343c2374fed592541ff), [payout `c9e9aaa1...826694`](https://stellar.expert/explorer/testnet/tx/c9e9aaa13ecab318d71cb9113f4a7988312e89147f71456cb2a46fac09826694) |
 
-The four real strays are the last four rows above. The three hand-written strays have no chain record: 800 USDC from a Stellar account (suggested refund), 1200 USDC from Base Sepolia (needs review) and 250 USDC from Base Sepolia (credit, approved with the demo key). The demo approver key is committed on purpose so the replay is the same every run, and it is for testnet only. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `docs/approvers.json`.
+The four real strays of the replay are the last four rows above. A fifth real stray is not in the replay and shows on the live desk: 0.9999 USDC from the deposit address of customer 43 on an earlier factory, received in [Stellar transaction `73414d42...ebb952`](https://stellar.expert/explorer/testnet/tx/73414d42172ecd399302b16d5548c17ca7a7021a569ebae2a6a6e93777ebb952). Its reason is `AMOUNT_DUST` and it is held. For a deposit-address stray the desk never suggests a refund, because the burn sender is the deposit contract, so a refund would go to that contract and not to the payer. An approver can still sign one, so review it before approving. The current factory cannot make this case, since it leaves any balance below its 1.001002 USDC sweep minimum in the address. That makes five real strays in all. The three hand-written strays have no chain record: 800 USDC from a Stellar account (held, since a Stellar transfer has no burner to refund), 1200 USDC from Base Sepolia (needs review) and 250 USDC from Base Sepolia (credit, approved with the demo key). The demo approver key is committed on purpose so the replay is the same every run, and it is for testnet only. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `docs/approvers.json`.
 
 ## Commands
 
@@ -147,6 +149,18 @@ npx vite preview --outDir ../../dist-web
 ```
 
 Open the printed address for the desk, and `/pay.html` for the pay page. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads both pages in a headless browser. It needs `npx playwright install chromium` once.
+
+## Who pays
+
+The buyer is a business that takes USDC into Stellar from other chains: an exchange, a payroll provider or a marketplace. It pays because an unattributed deposit costs it support time and unhappy customers today.
+
+Pricing is a proposal, not a quote: 200 USD per month for the desk, plus 0.05 USD per attributed arrival and 5 USD per settled stray, since a settled stray is the work that saves a manual trace.
+
+A plain per-invoice W address attributes the money that arrives with its address. It says nothing about the money that does not. Inflowtrace adds three things on top:
+
+- The stray desk gives each stray a typed reason, ranked likely owners and a suggested decision.
+- The guard refuses a cross-chain burn that would strand before it is sent.
+- Refunds, credits, releases and payouts are signed by a listed approver and settle on chain. Refunds, credits and releases settle once.
 
 ## What is not covered
 
