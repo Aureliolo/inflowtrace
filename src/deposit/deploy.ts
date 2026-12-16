@@ -19,7 +19,7 @@ export function parseArtifact(text: string): FactoryArtifact {
   if (!Array.isArray(abi) || typeof bytecode !== 'string' || !/^0x[0-9a-f]+$/i.test(bytecode)) {
     throw new Error('The artifact has no abi and bytecode. Run npm run build:evm first.');
   }
-  return { abi, bytecode: bytecode as Hex };
+  return { abi, bytecode: bytecode };
 }
 
 /** Deploys the factory on Ethereum Sepolia, set to burn to this record's receiver, and returns the record with it added. */
