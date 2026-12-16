@@ -1,6 +1,6 @@
 import { Address, FeeBumpTransaction, encodeMuxedContractAddress, Networks, TransactionBuilder, nativeToScVal, scValToNative, xdr, type Transaction } from '@stellar/stellar-sdk';
 import { FORWARDERS } from '../guard/check.ts';
-import type { Deposit, Memo } from '../recovery/types.ts';
+import type { ChainRecord, Deposit, Memo } from '../recovery/types.ts';
 import { mintFrom, transferFrom } from '../relayer/arrival.ts';
 import { parseCctpMessage, type CctpMessage } from './message.ts';
 import { rpcCall, type RpcFetch } from './rpc.ts';
@@ -17,14 +17,6 @@ export interface ScanTarget {
   receiver: string;
   /** Defaults to the oldest ledger the RPC still holds. */
   fromLedger?: number | undefined;
-}
-
-interface ChainRecord {
-  network: 'testnet';
-  ledger: number;
-  eventId: string;
-  /** Present when the transfer came from a CCTP message the receiver delivered. The burn hash is not in the message. */
-  cctp?: { sourceDomain: number; nonce: string; sender: string };
 }
 
 export type ScannedDeposit = Deposit & { readonly chain: ChainRecord };

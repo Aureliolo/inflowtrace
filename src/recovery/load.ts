@@ -1,5 +1,5 @@
 import { isSupportedChain } from './address.ts';
-import type { Customer, Deposit, Memo, SourceChain, Treasury } from './types.ts';
+import type { ChainRecord, Customer, Deposit, Memo, SourceChain, Treasury } from './types.ts';
 
 type Fields = Record<string, unknown>;
 
@@ -46,6 +46,18 @@ function memo(value: unknown): Memo | null {
   return { type, value: text(m['value'], 'memo value') };
 }
 
+function chainRecord(value: unknown): ChainRecord | undefined {
+  if (value === undefined) return undefined;
+  const c = fields(value, 'chain');
+  if (c['network'] !== 'testnet') throw new Error('chain network must be "testnet".');
+  const ledger = ledgerTime(c['ledger']);
+  const eventId = text(c['eventId'], 'chain eventId');
+  if (c['cctp'] === undefined) return { network: 'testnet', ledger, eventId };
+  const cctp = fields(c['cctp'], 'chain cctp');
+  const sourceDomain = ledgerTime(cctp['sourceDomain']);
+  return { network: 'testnet', ledger, eventId, cctp: { sourceDomain, nonce: text(cctp['nonce'], 'cctp nonce'), sender: text(cctp['sender'], 'cctp sender') } };
+}
+
 function customer(value: unknown): Customer {
   const c = fields(value, 'customer');
   return {
@@ -63,6 +75,7 @@ function customer(value: unknown): Customer {
 function deposit(value: unknown): Deposit {
   const d = fields(value, 'deposit');
   const hook = d['hookCustomerId'];
+  const record = chainRecord(d['chain']);
   return {
     txHash: text(d['txHash'], 'txHash'),
     ledgerTime: ledgerTime(d['ledgerTime']),
@@ -73,6 +86,7 @@ function deposit(value: unknown): Deposit {
     destination: text(d['destination'], 'destination'),
     memo: memo(d['memo']),
     hookCustomerId: hook === null || hook === undefined ? null : big(hook, 'hookCustomerId'),
+    ...(record && { chain: record }),
   };
 }
 
