@@ -57,6 +57,20 @@ describe('rankCandidates', () => {
   it('gives no candidate and no score without evidence', () => {
     expect(rankCandidates(exceptionOf({}), [alice, bob], [])).toEqual([]);
   });
+  it('ranks the customer a hook names exactly above one that only shared the sender', () => {
+    const ranked = rankCandidates(exceptionOf({ sender: evmSender, hookCustomerId: 777n, amount: treasury.minAmount - 1n }), [alice, bob], []);
+    expect(ranked.map((c) => [c.customerId, c.score])).toEqual([[777n, 80], [258n, 50]]);
+    expect(ranked[0]?.evidence).toEqual(["The recipient id 777 is exactly this customer's issued id."]);
+  });
+  it('ranks the customer a muxed address names exactly first', () => {
+    const [top] = rankCandidates(exceptionOf({ sender: evmSender, destination: muxedAccount(777n), amount: treasury.minAmount - 1n }), [alice, bob], []);
+    expect(top?.customerId).toBe(777n);
+  });
+  it('says a sender shared by several customers does not say whose the deposit is', () => {
+    const twin: Customer = { ...bob, id: 100n, knownSenders: [evmSender] };
+    const ranked = rankCandidates(exceptionOf({ sender: evmSender }), [alice, twin], []);
+    for (const c of ranked) expect(c.evidence).toEqual(['The same sender address was seen before for 2 customers, so it does not say whose this is.']);
+  });
   it('breaks a tie by the lower customer id', () => {
     const twin: Customer = { ...bob, id: 100n, knownSenders: [evmSender] };
     expect(rankCandidates(exceptionOf({ sender: evmSender }), [alice, twin], []).map((c) => c.customerId)).toEqual([100n, 258n]);

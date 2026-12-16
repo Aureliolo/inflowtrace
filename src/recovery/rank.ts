@@ -16,7 +16,7 @@ export interface Candidate {
   readonly kinds: readonly (keyof typeof SCORE)[];
 }
 
-export const SCORE = { sender: 50, invoice: 30, usualAmount: 15, nearMemo: 20, nearId: 20 } as const;
+export const SCORE = { exactId: 80, sender: 50, invoice: 30, usualAmount: 15, nearMemo: 20, nearId: 20 } as const;
 const MIN_NEAR_LENGTH = 3;
 
 /** One edit away: a single wrong, missing or extra character, or two neighbours swapped. */
@@ -56,16 +56,25 @@ function evidenceFor(exception: Exception, customer: Customer, history: readonly
 
   const destination = parseDestination(deposit.destination);
   const recipient = destination && 'id' in destination ? destination.id : deposit.hookCustomerId;
+  if (recipient !== null && String(recipient) === String(customer.id)) {
+    found.push({ kind: 'exactId', score: SCORE.exactId, text: `The recipient id ${String(recipient)} is exactly this customer's issued id.` });
+  }
   if (recipient !== null && nearMiss(String(recipient), String(customer.id))) {
     found.push({ kind: 'nearId', score: SCORE.nearId, text: `The recipient id ${String(recipient)} is one edit from the issued id ${String(customer.id)}.` });
   }
   return { score: found.reduce((sum, f) => sum + f.score, 0), evidence: found.map((f) => f.text), kinds: found.map((f) => f.kind) };
 }
 
-/** Best first. Ties go to the lower customer id. Customers without evidence are left out. */
+const senderOnly = (c: Candidate): boolean => c.kinds.length === 1 && c.kinds[0] === 'sender';
+
+/** Best first. Ties go to the lower customer id, but customers tied on a shared sender alone say so. Customers without evidence are left out. */
 export function rankCandidates(exception: Exception, customers: readonly Customer[], history: readonly PastDeposit[]): Candidate[] {
-  return customers
+  const ranked = customers
     .map((c) => ({ customerId: c.id, label: c.label, ...evidenceFor(exception, c, history) }))
     .filter((c) => c.evidence.length > 0)
     .sort((a, b) => b.score - a.score || (a.customerId < b.customerId ? -1 : a.customerId > b.customerId ? 1 : 0));
+  const shared = ranked.filter(senderOnly);
+  if (shared.length < 2) return ranked;
+  const text = `The same sender address was seen before for ${String(shared.length)} customers, so it does not say whose this is.`;
+  return ranked.map((c) => (senderOnly(c) ? { ...c, evidence: [text] } : c));
 }

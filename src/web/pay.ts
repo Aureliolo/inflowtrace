@@ -9,13 +9,13 @@ import { waitForAttestation } from '../relayer/attestation.ts';
 import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
 import { parseConfig } from './config.ts';
-import { planPayment, stepsOf, waitForArrival, type StepView, type Tracking } from './pay-model.ts';
+import { chainLabel, planPayment, stepsOf, waitForArrival, type StepView, type Tracking } from './pay-model.ts';
 import { NAV, browserFetch, byId, control, mountStyle } from './shared.ts';
-import { connect, useChain } from './wallet.ts';
+import { connect, isContract, useChain } from './wallet.ts';
 
 mountStyle();
 const config = parseConfig(deploymentsJson, customersJson);
-const chains = (Object.keys(CHAINS) as ChainName[]).map((name) => `<option value="${name}">${CHAINS[name].viemChain.name}</option>`).join('');
+const chains = (Object.keys(CHAINS) as ChainName[]).map((name) => `<option value="${name}">${chainLabel(name)}</option>`).join('');
 const customers = config.customers.map((c) => `<option value="${String(c.id)}">${escapeHtml(c.label)}</option>`).join('');
 
 byId('app').innerHTML = `${NAV}
@@ -27,6 +27,7 @@ byId('app').innerHTML = `${NAV}
 <label>Pay from<select id="chain">${chains}</select></label>
 <p id="guard" aria-live="polite"></p>
 <p id="wallet" class="muted"></p>
+<p id="contract-warning" class="refused" aria-live="polite"></p>
 <button id="connect" type="button">Connect wallet</button>
 <button id="submit" type="submit" disabled>Pay</button>
 </form>
@@ -34,7 +35,7 @@ byId('app').innerHTML = `${NAV}
 <ol id="steps" class="steps"><li class="muted">Nothing sent yet.</li></ol>
 <p class="note">Get test USDC from Circle's faucet. This page does not deliver the attested burn to the receiver on Stellar. Someone must run the relay command shown in the progress list, which needs the stellar CLI and a funded Stellar key. Until then the arrival step stays open, and the burn is not lost.</p>`;
 
-const NO_WALLET = 'No wallet found. Install a browser wallet that supports EIP-1193, then reload.';
+const NO_WALLET = 'No wallet found. Install a browser wallet such as MetaMask or Rabby (any EIP-1193 wallet), then reload.';
 function field(id: string): string {
   const element = byId(id);
   if (!(element instanceof HTMLInputElement || element instanceof HTMLSelectElement)) throw new Error(`#${id} is not a field.`);
@@ -123,10 +124,15 @@ byId('connect').addEventListener('click', () => {
     return;
   }
   connect(ethereum).then(
-    (address) => {
+    async (address) => {
       account = address;
       byId('wallet').textContent = `Connected: ${address}`;
+      const warning = byId('contract-warning');
+      warning.textContent = '';
       refreshForm();
+      if (await isContract(ethereum, address).catch(() => false)) {
+        warning.textContent = `Warning: ${address} is a contract. A refund is burned back to the paying address, so it would land at this contract and may be stuck. Pay from a plain account unless this contract can receive and move USDC.`;
+      }
     },
     (error: unknown) => {
       byId('wallet').textContent = `The wallet did not connect: ${message(error)}`;
@@ -134,4 +140,5 @@ byId('connect').addEventListener('click', () => {
   );
 });
 byId('wallet').textContent = window.ethereum ? 'A wallet is available. Connect it to pay.' : NO_WALLET;
+control('connect', HTMLButtonElement).disabled = !window.ethereum;
 refreshForm();
