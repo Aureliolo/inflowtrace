@@ -180,7 +180,7 @@ impl Fixture {
 
     fn pay_out(&self, approver: &Address, amount: i128, to: &Address) -> Outcome {
         self.treasury
-            .try_release_unrecorded(approver, &amount, to)
+            .try_release_unrecorded(approver, &amount, to, &nonce(&self.env, 77))
             .map(Result::unwrap)
     }
 
@@ -423,6 +423,7 @@ fn unrecorded_funds_are_paid_out_up_to_the_balance_minus_the_open_total() {
     );
     f.pay_out(&f.approver, 400, &to).unwrap();
     assert!(f.emitted(&PaidOut {
+        deposit: nonce(&f.env, 77),
         amount: 400,
         to: to.clone(),
         approver: f.approver.clone(),
@@ -477,7 +478,7 @@ fn only_a_listed_approver_pays_out_a_positive_amount() {
     f.env.set_auths(&[]);
     assert!(
         f.treasury
-            .try_release_unrecorded(&f.approver, &10, &to)
+            .try_release_unrecorded(&f.approver, &10, &to, &nonce(&f.env, 77))
             .is_err()
     );
     assert_eq!(f.balance(&to), 0);

@@ -105,6 +105,10 @@ async function txFacts(fetchFn: RpcFetch, target: ScanTarget, hash: string): Pro
 /** What a treasury refunded, credited or released event says, keyed by the arrival it settles. */
 function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settled: Settled } | undefined {
   const name: unknown = topics[0] && scValToNative(topics[0]);
+  if (name === 'paid_out') {
+    const { deposit } = scValToNative(scVal(event.value)) as { deposit: Uint8Array };
+    return { key: Buffer.from(deposit).toString('hex'), settled: { kind: 'payout', txHash: event.txHash } };
+  }
   if (name !== 'refunded' && name !== 'credited' && name !== 'released') return undefined;
   const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint };
   const settled: Settled = name === 'refunded' ? { kind: 'refund', txHash: event.txHash } : { kind: name === 'credited' ? 'credit' : 'release', txHash: event.txHash, customerId: String(data.customer_id) };
@@ -150,8 +154,8 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
       chain,
     });
   }
-  for (const { chain } of deposits) {
-    const settled = chain.cctp && settlements.get(`${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce}`);
+  for (const { chain, txHash } of deposits) {
+    const settled = chain.cctp ? settlements.get(`${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce}`) : settlements.get(txHash);
     if (settled) chain.settled = settled;
   }
   const movedFrom = target.fromLedger !== undefined && target.fromLedger < fromLedger ? target.fromLedger : undefined;
