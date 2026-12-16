@@ -130,7 +130,7 @@ Each command, with one example:
 | `refund` | `npx inflowtrace refund approvals.json --stray <hash> --approvers docs/approvers.json --deposits scan.json` |
 | `credit` | `npx inflowtrace credit approvals.json --stray <hash> --approvers docs/approvers.json --deposits scan.json` |
 | `release` | `npx inflowtrace release --stray <hash> --deposits scan.json --to <address>` has the admin release a paid arrival or credited stray once |
-| `payout` | `npx inflowtrace payout --deposit <hash> --amount 0.5 --to <address>` has an approver pay out unrecorded funds for one deposit, once |
+| `payout` | `npx inflowtrace payout --deposit <hash> --deposits <scan.json> --amount 0.5 --to <address>` has an approver pay out unrecorded funds for one plain deposit in the scan file, once, and never more than that deposit |
 | `w` | `npx inflowtrace w 43` prints customer 43's W address on the treasury |
 | `burn` | `npx inflowtrace burn --chain ethereum-sepolia --amount 1 --customer 43 --dry-run` runs the guard and sends nothing |
 | `relay` | `npx inflowtrace relay --chain ethereum-sepolia <burnTxHash>` |
@@ -182,7 +182,7 @@ To see the approvals back on the desk, run `recover <deposits.json> <customers.j
 - Both act only on the newest approval of that stray, and only when it is the right kind, signed by a listed approver, and matches the deposit in `--deposits`.
 - The Stellar key in use must be the approver who signed, and that approver must be on the treasury's approver set. It is a funded identity (`STELLAR_IDENTITY` or `STELLAR_SECRET_KEY`). `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. Both check every key and the stellar CLI before any step.
 - A refund never pays twice. The contract settles an arrival once, and the refund record (`refunds.json`, or `--record <file>`) lets a run that stopped part way carry on from the last saved step.
-- `release --stray <hash> --deposits <scan.json> --to <address>` has the admin pay out one paid arrival, or one credited stray, once. The stellar key in use must be the treasury admin. `payout --deposit <hash> --amount <usdc> --to <address>` has an approver pay out unrecorded funds for one named deposit, and the treasury refuses a deposit it has already paid out. Both take `--deployments <file>`, check the stellar CLI and key before any step, and show a refusal of the treasury as a plain sentence. `scan` shows the result.
+- `release --stray <hash> --deposits <scan.json> --to <address>` has the admin pay out one paid arrival, or one credited stray, once. The stellar key in use must be the treasury admin. `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` has an approver pay out unrecorded funds for one named deposit. The command refuses a hash that is not a plain deposit in the file, one already settled, and an amount above the deposit. The treasury source also refuses a deposit it has already paid out; the deployed treasury predates that check (its wasm hash is in docs/deployments.json), so against it the once-only rule is held by the command and the scan file alone. Both take `--deployments <file>`, check the stellar CLI and key before any step, and show a refusal of the treasury as a plain sentence. `scan` shows the result.
 
 ### The live path
 
