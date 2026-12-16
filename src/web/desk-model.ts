@@ -1,3 +1,4 @@
+import { depositFactoriesOf } from '../deploy/record.ts';
 import { deskItems, type DeskItem } from '../demo/demo.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
@@ -17,7 +18,7 @@ export interface DeskView {
 export async function loadDesk(fetchFn: RpcFetch, { deployments, customers, treasury }: WebConfig, rpcUrl: string = TESTNET_RPC): Promise<DeskView> {
   const { deposits, fromLedger, latestLedger } = await scan(fetchFn, { rpcUrl, usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id });
   return {
-    items: deskItems({ deposits, records: [], customers, treasury }),
+    items: deskItems({ deposits, records: [], customers, treasury, depositFactories: depositFactoriesOf(deployments) }),
     treasury,
     fromLedger,
     latestLedger,

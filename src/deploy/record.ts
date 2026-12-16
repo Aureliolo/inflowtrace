@@ -40,7 +40,7 @@ function contract(value: unknown, what: string): DeployedContract {
 
 /** Every treasury deployed, newest first. */
 export const treasuriesOf = (record: Deployments): { treasury: string; deployedAt: string }[] =>
-  [record, ...(record.history ?? []).toReversed()].map((x) => ({ treasury: x.treasury.id, deployedAt: x.deployedAt }));
+  [record, ...(record.history ?? []).toReversed()].map((x) => ({ treasury: x.treasury.id, deployedAt: x.deployedAt })).filter((x, i, all) => all.findIndex((y) => y.treasury === x.treasury) === i);
 
 /** Every deposit factory deployed, newest first. A deposit from any of them is a deposit address arrival. */
 export const depositFactoriesOf = (record: Deployments): DepositFactory[] => [record, ...(record.history ?? []).toReversed()].flatMap((x) => x.depositFactory ?? []);

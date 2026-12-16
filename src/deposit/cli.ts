@@ -12,7 +12,7 @@ import { deployFactory, parseArtifact } from './deploy.ts';
 
 export const DEPOSIT_ADDRESS_USAGE = 'inflowtrace deposit-address <customerId>';
 
-export const DEPLOY_FACTORY_USAGE = 'inflowtrace deploy-factory';
+export const DEPLOY_FACTORY_USAGE = 'inflowtrace deploy-factory [--replace]';
 
 /** Deploys the factory with EVM_PRIVATE_KEY and records it in the deployments file. The RPC comes from EVM_RPC_URL_ETHEREUM_SEPOLIA. */
 export async function runDeployFactory(
@@ -20,13 +20,15 @@ export async function runDeployFactory(
   io: { read: (path: string) => string; write: (path: string, text: string) => void; env: Record<string, string | undefined> },
   paths: { deployments: string; artifact: string },
 ): Promise<CliResult> {
-  if (args.length > 0) return usageError(new Error(unknownOption(args[0] ?? '')), DEPLOY_FACTORY_USAGE);
+  const unknown = args.find((a) => a !== '--replace');
+  if (unknown !== undefined) return usageError(new Error(unknownOption(unknown)), DEPLOY_FACTORY_USAGE);
   try {
     const record = await deployFactory(
       parseDeployments(io.read(paths.deployments)),
       parseArtifact(io.read(paths.artifact)),
       privateKeyToAccount(evmKey(io.env)),
       http(setting(io.env, watchRpcName('ethereum-sepolia'))),
+      args.includes('--replace'),
     );
     io.write(paths.deployments, JSON.stringify(record, null, 2) + '\n');
     return { code: 0, out: `factory ${record.depositFactory?.address ?? ''}\ntransaction ${record.depositFactory?.deployTx ?? ''}` };
