@@ -2,7 +2,7 @@ import { custom, decodeFunctionData, getAddress, parseAbi, parseTransaction, toH
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
 import { depositAddress } from './address.ts';
-import { evmSweeps } from './sweep.ts';
+import { evmSweeps, MIN_SWEEP } from './sweep.ts';
 
 const HASH = `0x${'ab'.repeat(32)}` as const;
 const factory = { address: getAddress('0xabababababababababababababababababababab'), initCodeHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd' } as const;
@@ -37,6 +37,14 @@ function fakeChain(balance: bigint, status = '0x1') {
 }
 
 const sweeps = (chain: ReturnType<typeof fakeChain>) => evmSweeps({ chain: 'ethereum-sepolia', factory, customerIds: [43n], account, transport: chain.transport });
+
+describe('MIN_SWEEP', () => {
+  it('leaves at least the desk minimum after the largest fast fee, and not one unit less would', () => {
+    const net = (gross: bigint): bigint => gross - (gross * 10n + 9_999n) / 10_000n;
+    expect(net(MIN_SWEEP)).toBeGreaterThanOrEqual(1_000_000n);
+    expect(net(MIN_SWEEP - 1n)).toBeLessThan(1_000_000n);
+  });
+});
 
 describe('evmSweeps', () => {
   it('reads the USDC balance of the customer\'s own deposit address', async () => {

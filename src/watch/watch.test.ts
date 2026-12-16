@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChainName } from '../burn/chains.ts';
 import type { DeliverResult } from '../relayer/deliver.ts';
-import type { DepositSweeps } from '../deposit/sweep.ts';
+import { MIN_SWEEP, type DepositSweeps } from '../deposit/sweep.ts';
 import type { Burn, ChainReader } from './reader.ts';
 import { GIVE_UP_MS, parseState, watch, type WatchDeps, type WatchState } from './watch.ts';
 
@@ -41,18 +41,18 @@ describe('watch deposit addresses', () => {
   };
 
   it('sweeps an issued id at or above the minimum before it scans, so the burn is taken in the same pass', async () => {
-    const { deposits, sweep } = sweeps({ '43': 1_000_000n });
+    const { deposits, sweep } = sweeps({ '43': MIN_SWEEP });
     const order: string[] = [];
     const s = setup({ deposits: { ...deposits, sweep: (id) => { order.push('sweep'); return sweep(id); } } });
     s.deps.readers['ethereum-sepolia'] = { head: () => { order.push('scan'); return Promise.resolve(100n); }, burns: () => Promise.resolve([]) };
     await expect(watch(s.deps, once)).resolves.toBe(0);
     expect(order.slice(0, 2)).toEqual(['sweep', 'scan']);
     expect(sweep).toHaveBeenCalledExactlyOnceWith(43n);
-    expect(s.lines).toEqual([`ethereum-sepolia deposit address of customer 43: swept 1 USDC, transaction ${tx(3)}`]);
+    expect(s.lines).toEqual([`ethereum-sepolia deposit address of customer 43: swept 1.001002 USDC, transaction ${tx(3)}`]);
   });
 
   it('leaves a balance below the minimum alone', async () => {
-    const { deposits, sweep } = sweeps({ '7': 999_999n });
+    const { deposits, sweep } = sweeps({ '7': MIN_SWEEP - 1n });
     await watch(setup({ deposits }).deps, once);
     expect(sweep).not.toHaveBeenCalled();
   });
@@ -65,7 +65,7 @@ describe('watch deposit addresses', () => {
 
   it('counts a failed sweep as a problem and still sweeps the next id', async () => {
     const sweep = vi.fn((id: bigint) => (id === 7n ? Promise.reject(new Error('out of gas')) : Promise.resolve(tx(3))));
-    const { deposits } = sweeps({ '7': 1_000_000n, '43': 1_000_000n }, { sweep });
+    const { deposits } = sweeps({ '7': MIN_SWEEP, '43': MIN_SWEEP }, { sweep });
     const s = setup({ deposits });
     await expect(watch(s.deps, once)).resolves.toBe(1);
     expect(s.lines[0]).toBe('ethereum-sepolia deposit address of customer 7: out of gas');
