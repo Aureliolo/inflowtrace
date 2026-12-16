@@ -79,7 +79,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const strays = strayBlocks(out);
     const handWritten = strays.filter((b) => b.includes('Hand-written deposit, no chain record.'));
     expect(handWritten).toHaveLength(3);
-    expect(strays).toHaveLength(9);
+    expect(strays).toHaveLength(10);
   });
 
   it('never credits a held-back amount and holds it', async () => {
@@ -92,10 +92,10 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('shows the on-chain refund and the on-chain credit as done, each with its explorer link', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Refund burned by the treasury: 13ad376e3ac55c9ec66c5ba1a449ff8b1be7d33e5244d826e617432502b499d1 https://stellar.expert/explorer/testnet/tx/13ad376e3ac55c9ec66c5ba1a449ff8b1be7d33e5244d826e617432502b499d1');
-    expect(out).toContain('Refund receive on Ethereum Sepolia: 0xce3487cb086775f0b253f9995afc976a6f2e81962d59e1e7df3142f1d6a3135f https://sepolia.etherscan.io/tx/0xce3487cb086775f0b253f9995afc976a6f2e81962d59e1e7df3142f1d6a3135f');
-    expect(out).toContain('Credit settled by the treasury on Stellar: fbb91d7f9a5043d3090d5fc6f2c92c1ee0ebf96e17a9b297cad9c821533b8168 https://stellar.expert/explorer/testnet/tx/fbb91d7f9a5043d3090d5fc6f2c92c1ee0ebf96e17a9b297cad9c821533b8168');
-    expect(out).toContain('Credited on chain to customer 43 in fbb91d7f9a5043d3090d5fc6f2c92c1ee0ebf96e17a9b297cad9c821533b8168.');
+    expect(out).toContain('Refund burned by the treasury: aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510 https://stellar.expert/explorer/testnet/tx/aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510');
+    expect(out).toContain('Refund receive on Ethereum Sepolia: 0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f https://sepolia.etherscan.io/tx/0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f');
+    expect(out).toContain('Credited funds released by the treasury on Stellar: 02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22 https://stellar.expert/explorer/testnet/tx/02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22');
+    expect(out).toContain('Credited to customer 43 and released on chain in 02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22.');
     expect(out).toContain('Done: the refund has run.');
   });
 
@@ -131,7 +131,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('says the desk only suggests, and that executing a decision is not built', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('The desk only suggests decisions.');
-    expect(out).toContain('Two refunds and one credit were executed on testnet and are listed with their hashes.');
+    expect(out).toContain('Two refunds, one credit release and one unrecorded payout were executed on testnet and are listed with their hashes.');
     expect(out).not.toMatch(/signed record|Signed by|Decision:/);
   });
 
@@ -142,7 +142,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(second).toBe(first);
     expect(first.match(/Approved by Demo approver \(demo key, testnet only\) \(GBTBUHPSMZ\.\.\.GIVAH3\) at 2026-12-15T12:00:00.000Z\. Signature valid\./g)).toHaveLength(1);
     expect(first.match(/Approved by Demo approver/g)).toHaveLength(2);
-    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 4);
+    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 5);
     expect(first).not.toContain('does not match');
   });
 

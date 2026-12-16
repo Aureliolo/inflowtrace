@@ -23,10 +23,10 @@
       "receiveTx": "0xc93e67835d40de7461dfa279e56f36eedb3bb3c243f1eed387c2966b4190882e"
     },
     {
-      "stray": "f7f1a98156f4f1ea61816947a971e54bb97ba78d2a378cc04aa9a226cd977e76",
+      "stray": "a73201d24d566de009daa299db59d3716b116b4314a1795ce4738f16476f765f",
       "approval": {
         "kind": "refund",
-        "txHash": "f7f1a98156f4f1ea61816947a971e54bb97ba78d2a378cc04aa9a226cd977e76",
+        "txHash": "a73201d24d566de009daa299db59d3716b116b4314a1795ce4738f16476f765f",
         "customerId": null,
         "refundTo": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
         "sourceChain": 0,
@@ -37,11 +37,11 @@
           "43"
         ],
         "decidedBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
-        "decidedAt": "2026-12-16T03:46:42.568Z",
-        "signature": "RWqIPlVDdwnzwt3162uZgLh9ruLRAk0xSDoP4g0qjt0N58psmLF+mXfOqXjxqBLWVq60eh1mZDFXnpCIFKMTDQ=="
+        "decidedAt": "2026-12-16T05:03:56.878Z",
+        "signature": "3w6oD1KyTxYsro3v3myhkssQqNoZrXAq6dlf68411fF5kJf9wkkPGDKH8H1EMSGZNDLAO+XwBfoq+3nIrnhqDA=="
       },
-      "settleTx": "13ad376e3ac55c9ec66c5ba1a449ff8b1be7d33e5244d826e617432502b499d1",
-      "receiveTx": "0xce3487cb086775f0b253f9995afc976a6f2e81962d59e1e7df3142f1d6a3135f"
+      "settleTx": "aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510",
+      "receiveTx": "0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f"
     }
   ]
 }
