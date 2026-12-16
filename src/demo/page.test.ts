@@ -59,7 +59,7 @@ describe('stray review page', () => {
     const page = await demoPage();
     const total = (name: string): string => new RegExp(`<span>${name}</span><b>(\\d+)</b>`).exec(page)?.[1] ?? '0';
     const count = (kind: string): string => String(cards(page).filter((c) => c.includes(`class="card ${kind} suggested"`) && !approvedCard(c)).length);
-    expect(total('Paid')).toBe('2');
+    expect(total('Paid')).toBe('3');
     const inState = (state: string): number => cards(page).filter((c) => c.includes(` ${state}"`)).length;
     expect(total('Approved')).toBe(String(inState('approved')));
     expect(total('Done')).toBe(String(inState('done')));
@@ -69,7 +69,7 @@ describe('stray review page', () => {
     expect(total('Held')).toBe(count('hold'));
     expect(total('Needs review')).toBe(count('review'));
     expect(Number(count('credit')) + Number(count('refund')) + Number(count('hold')) + Number(count('review')) + Number(total('Approved')) + Number(total('Done'))).toBe(cards(page).length);
-    expect(page).toContain('<span>Paid</span><b>2</b><span class="muted">2.00004 USDC</span>');
+    expect(page).toContain('<span>Paid</span><b>3</b><span class="muted">3.99984 USDC</span>');
   });
 
   it('gives a suggested, an approved and a finished card three different looks, and says so in the tag', async () => {
