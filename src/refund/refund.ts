@@ -121,7 +121,8 @@ export function readRefunds(read: (path: string) => string, path: string): Refun
   try {
     return parseRefunds(read(path));
   } catch (error) {
-    if ((error as { code?: unknown }).code === 'ENOENT') return [];
+    const code = (error as { code?: unknown; cause?: { code?: unknown } });
+    if (code.code === 'ENOENT' || code.cause?.code === 'ENOENT') return [];
     throw error;
   }
 }
