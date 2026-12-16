@@ -1,7 +1,8 @@
 import { type Keypair, xdr } from '@stellar/stellar-sdk';
 import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain } from '../burn/chains.ts';
 import { newestApproval } from '../recovery/approve.ts';
-import { contractOf, displayAddress, isValidSender } from '../recovery/address.ts';
+import { depositAddress, type DepositFactory } from '../deposit/address.ts';
+import { contractOf, displayAddress, isValidSender, sameAddress } from '../recovery/address.ts';
 import { decide, verify, type Choice, type Decision } from '../recovery/decide.ts';
 import { suggest } from '../recovery/policy.ts';
 import { analyse, candidateLine } from '../recovery/analyse.ts';
@@ -129,6 +130,8 @@ export interface StoryInput {
   refunds?: readonly RefundRecord[];
   /** Every treasury deployment, newest first. Cards name their deployment only when the deposits span more than one. */
   deployments?: readonly DeploymentRef[];
+  /** Every deposit factory, so a deposit from one of its addresses is known as such. */
+  depositFactories?: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[];
 }
 
 export interface DeploymentRef {
@@ -170,8 +173,16 @@ export type DeskItem =
       state: DeskState;
     });
 
+const DEPOSIT_ADDRESS_STRAY = 'It came through a deposit address, so a refund would go back to the deposit contract and be swept again to the same customer id. Credit it to its owner or hold it.';
+
+/** True when the sender is the deposit contract of the customer id in the hook, under any known factory. */
+function viaDepositAddress(d: Deposit, factories: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[]): boolean {
+  const id = d.hookCustomerId;
+  return id !== null && typeof d.sourceChain === 'number' && factories.some((f) => sameAddress(depositAddress(f, id), d.sender));
+}
+
 /** Every deposit as the desk sees it: paid, or a stray with its reason, likely owners and suggested decision. */
-export function deskItems({ deposits, records, customers, treasury, approvals = [], approvers = [], refunds = [], deployments = [] }: StoryInput): DeskItem[] {
+export function deskItems({ deposits, records, customers, treasury, approvals = [], approvers = [], refunds = [], deployments = [], depositFactories = [] }: StoryInput): DeskItem[] {
   // One signed record approves one deposit, even when a transaction carries several.
   const claimed = new Set<Decision>();
   const label = (id: bigint): string => customers.find((c) => c.id === id)?.label ?? 'unknown';
@@ -186,12 +197,14 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
   return analyse(deposits, customers, treasury).map((item): DeskItem => {
     const d = item.status === 'exception' ? item.exception.deposit : item.deposit;
     const deployment = deploymentOf(d);
+    const fromDepositAddress = viaDepositAddress(d, depositFactories);
     const base = { deposit: d, ...(deployment !== undefined && { deployment }), sender: `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`, links: [...chainLinks(records.find((r) => r.receiveTx === d.txHash), d), ...refundLinks(refunds.find((r) => r.stray === d.txHash))] };
     if (item.status === 'own') return { ...base, status: 'own' };
-    if (item.status === 'attributed') return { ...base, status: 'paid', customerId: item.customerId, customer: label(item.customerId), via: item.via };
-    const { exception: e, candidates } = item;
+    if (item.status === 'attributed') return { ...base, status: 'paid', customerId: item.customerId, customer: label(item.customerId), via: fromDepositAddress ? `${item.via}, via deposit address` : item.via };
+    const { candidates } = item;
+    const e = fromDepositAddress ? { ...item.exception, explanation: `${item.exception.explanation} ${DEPOSIT_ADDRESS_STRAY}` } : item.exception;
     const suggested = suggest(e, candidates);
-    const choice: Choice = suggested.kind === 'refund' && !isValidSender(d.sourceChain, d.sender) ? { kind: 'review' } : suggested;
+    const choice: Choice = suggested.kind === 'refund' && (fromDepositAddress || !isValidSender(d.sourceChain, d.sender)) ? { kind: 'review' } : suggested;
     const verdictOf = (c: Choice, refundTo: string = d.sender): string =>
       c.kind === 'credit'
         ? `credit customer ${String(c.customerId)} (${label(c.customerId)})`
