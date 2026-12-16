@@ -38,6 +38,8 @@ export interface Deposit {
   readonly destination: string;
   readonly memo: Memo | null;
   readonly hookCustomerId: bigint | null;
+  /** Bytes of hookData, when the CCTP message is known but no chain record is. */
+  readonly hookLength?: number;
   /** Only a deposit read from the chain has one. */
   readonly chain?: ChainRecord;
 }

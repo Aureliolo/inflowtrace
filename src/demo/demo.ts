@@ -8,6 +8,7 @@ import { analyse, candidateLine } from '../recovery/analyse.ts';
 import { formatAmount, short } from '../recovery/format.ts';
 import type { Candidate } from '../recovery/rank.ts';
 import type { Customer, Deposit, Exception, Treasury } from '../recovery/types.ts';
+import { hookLengthOf } from '../scan/message.ts';
 import { decodeArrival } from '../relayer/arrival.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
 import type { RefundRecord } from '../refund/refund.ts';
@@ -60,6 +61,7 @@ export function depositOf(arrival: RecordedArrival): Deposit {
     destination: decoded.to,
     memo: null,
     hookCustomerId: decoded.toMuxedId ?? null,
+    hookLength: hookLengthOf(Uint8Array.from(Buffer.from(arrival.message.replace(/^0x/, ''), 'hex'))),
   };
 }
 
@@ -144,8 +146,8 @@ interface Approval {
   readonly verdict: string;
 }
 
-/** Where a stray stands: suggested by the desk, signed by an approver, or finished by a refund that ran. */
-export type DeskState = 'suggested' | 'approved' | 'done';
+/** Where a stray stands: suggested by the desk, signed by an approver, or finished by a refund that ran. An alert is a refund that ran with no valid approval. */
+export type DeskState = 'suggested' | 'approved' | 'done' | 'alert';
 
 export type DeskItem =
   | (ItemBase & { status: 'paid'; customerId: bigint; customer: string; via: string })
@@ -199,7 +201,7 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
       };
     }
     const done = refunds.some((r) => r.stray === d.txHash && r.receiveTx !== undefined);
-    const state: DeskState = done ? 'done' : approval?.signature === 'valid' ? 'approved' : 'suggested';
+    const state: DeskState = done ? (approval?.signature === 'valid' ? 'done' : 'alert') : approval?.signature === 'valid' ? 'approved' : 'suggested';
     return { ...base, status: 'stray', exception: e, candidates, choice, verdict: verdictOf(choice), approval, state };
   });
 }
@@ -237,6 +239,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
         ? [`  Not approved. The record signed by ${approval.by} at ${approval.at}: ${approval.signature === 'unlisted' ? 'signed by a key not on the approvers list' : 'signature does not match'}.`]
         : ['  Not approved yet.']),
     ...(item.state === 'done' ? ['  Done: the refund has run.'] : []),
+    ...(item.state === 'alert' ? ['  WARNING: the refund has run without a valid approval.'] : []),
   ];
 }
 

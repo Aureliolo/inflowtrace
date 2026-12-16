@@ -5,11 +5,12 @@ import { fakeLive } from '../live/fake.ts';
 import { runRecover } from '../recovery/cli.ts';
 import { formatUsdc } from '../recovery/format.ts';
 import { alice, bob, deposit, evmSender, treasury } from '../recovery/fixtures.ts';
-import { demoApprovals, deskItems, parseArrivals } from './demo.ts';
+import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from './demo.ts';
 import { Keypair } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import { escapeHtml, renderPage } from './page.ts';
 import { runDemo } from './run.ts';
+import { readRefunds } from '../refund/refund.ts';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/demo', import.meta.url));
 const approvers = fileURLToPath(new URL('../../docs/approvers.json', import.meta.url));
@@ -85,6 +86,23 @@ describe('stray review page', () => {
     const rule = /\.full code\{([^}]*)\}/.exec(page)?.[1] ?? '';
     expect(rule).toContain('overflow-wrap:anywhere');
     expect(rule).not.toMatch(/nowrap|overflow-x/);
+  });
+
+  it('flags a refund that ran without a valid approval, never as calmly done', () => {
+    const read = (path: string): string => readFileSync(path, 'utf8');
+    const { customers, treasury: desk } = parseCustomers(read(`${fixtures}/customers.json`));
+    const refunds = readRefunds(read, `${fixtures}/refunds.json`);
+    const deposits = [...parseArrivals(read(`${fixtures}/arrivals.json`)).map(depositOf), ...parseDeposits(read(`${fixtures}/strays.json`))];
+    const items = deskItems({ deposits, records: [], customers, treasury: desk, approvers: [], refunds });
+    const page = renderPage(items, desk, []);
+    const alert = cards(page).filter((c) => c.includes(' alert"'));
+    expect(alert.length).toBeGreaterThan(0);
+    for (const c of alert) {
+      expect(c).toContain('<span class="tag">Refunded, not approved</span>');
+      expect(c).not.toContain('Done');
+    }
+    expect(cards(page).some((c) => c.includes(' done"'))).toBe(false);
+    expect(items.flatMap((i) => (i.status === 'stray' && i.state === 'alert' ? strayLines(i) : [])).join('\n')).toContain('without a valid approval');
   });
 
   it('lists the treasury\'s own transfers apart, not as strays', () => {
