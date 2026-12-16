@@ -113,6 +113,34 @@ describe('scan with synthetic RPC answers', () => {
     }
   });
 
+  describe('settle events from the treasury', () => {
+    const NONCE = Buffer.alloc(32, 0x12);
+    const message = () => burnMessage((m) => NONCE.copy(m, 12));
+    const settleEvent = (index: number, name: string, extra: Record<string, bigint>) => {
+      const data = nativeToScVal({ amount: 9n, approver: payer, nonce: NONCE, source_domain: 0, ...extra }, { type: { amount: ['symbol', 'i128'], approver: ['symbol', 'address'], nonce: ['symbol', 'bytes'], source_domain: ['symbol', 'u32'], customer_id: ['symbol', 'u64'] } });
+      return { ...transferEvent(index, target.treasury, data), contractId: target.treasury, topic: [nativeToScVal(name, { type: 'symbol' }).toXdr('base64')] };
+    };
+    const scanned = async (settle: unknown[]) => {
+      const { fetchFn } = replay([health(10), eventsPage([transferEvent(1, target.treasury, amount(9n), target.receiver), ...settle], 1000), eventsPage([], 1000), transaction(envelope(receiveCall(message())))]);
+      return (await scan(fetchFn, target)).deposits;
+    };
+
+    it('marks the stray whose arrival the treasury refunded, with the settle transaction', async () => {
+      const [deposit] = await scanned([settleEvent(2, 'refunded', {})]);
+      expect(deposit?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0') });
+    });
+
+    it('marks a credited stray with the customer it went to', async () => {
+      const [deposit] = await scanned([settleEvent(3, 'credited', { customer_id: 43n })]);
+      expect(deposit?.chain.settled).toEqual({ kind: 'credit', txHash: '3'.padStart(64, '0'), customerId: '43' });
+    });
+
+    it('leaves a stray unmarked when the settle names another arrival', async () => {
+      const [deposit] = await scanned([settleEvent(2, 'refunded', { source_domain: 6n })]);
+      expect(deposit?.chain.settled).toBeUndefined();
+    });
+  });
+
   it('gives no metadata to a message that is not a USDC burn from a TokenMessenger to our receiver', async () => {
     const forged: Record<string, Buffer> = {
       'a header sender that is not the TokenMessenger': burnMessage((m) => m.fill(0xa7, 44, 76)),
@@ -180,7 +208,7 @@ describe('scan with synthetic RPC answers', () => {
     expect(result.fromLedger).toBe(600);
     const params = calls[1]?.params as { startLedger: number; filters: { contractIds: string[]; topics: string[][] }[] };
     expect(params.startLedger).toBe(600);
-    expect(params.filters.map((f) => f.contractIds)).toEqual([[target.usdc], [target.usdc], [target.usdc]]);
+    expect(params.filters.map((f) => f.contractIds)).toEqual([[target.usdc], [target.usdc], [target.usdc], [target.treasury]]);
     expect(params.filters[0]?.topics[0]?.[2]).toBe(new Address(target.treasury).toScVal().toXdr('base64'));
     expect(params.filters[1]?.topics[0]?.[1]).toBe(new Address(target.receiver).toScVal().toXdr('base64'));
   });

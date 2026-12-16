@@ -175,6 +175,12 @@ describe('inflowtrace relay', () => {
     expect(await runRelay(['--chain', 'base-sepolia', '0xabc'], late)).toEqual({ code: 1, out: 'No attestation' });
   });
 
+  it('stops before any step when a key or the stellar CLI is missing', async () => {
+    const live = fakeLive({ preflight: () => { throw new Error('The program "stellar" was not found.'); } });
+    expect(await runRelay(['--chain', 'base-sepolia', '0xabc'], live)).toEqual({ code: 1, out: 'Cannot start: The program "stellar" was not found.\nNothing was run.' });
+    expect(live.attest).not.toHaveBeenCalled();
+  });
+
   it('exits 2 without a hash or chain', async () => {
     expect((await runRelay(['--chain', 'base-sepolia'], fakeLive())).code).toBe(2);
     expect((await runRelay(['0xabc'], fakeLive())).code).toBe(2);

@@ -1,4 +1,6 @@
 #![no_std]
+// Circle's deposit_for_burn takes nine arguments and the generated client repeats them.
+#![allow(clippy::too_many_arguments)]
 // The contract macros take owned arguments, so the entry points cannot borrow them.
 #![allow(clippy::needless_pass_by_value)]
 
@@ -7,7 +9,7 @@ use soroban_sdk::{
     contracttype, panic_with_error, token,
 };
 
-/// Circle's TokenMessengerMinter.
+/// Circle's `TokenMessengerMinter`.
 #[contractclient(name = "MessengerClient")]
 pub trait Messenger {
     fn deposit_for_burn(
@@ -23,7 +25,7 @@ pub trait Messenger {
     );
 }
 
-/// The receiver's record of an arrival. The fields match its ArrivalRecord.
+/// The receiver's record of an arrival. The fields match its `ArrivalRecord`.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ArrivalRecord {
@@ -145,7 +147,7 @@ fn settle(env: &Env, source_domain: u32, nonce: &BytesN<32>, how: &Settlement) {
 }
 
 /// Demo treasury: a contract address that holds the receiver's USDC. Funds leave only through
-/// settle_refund, which burns an unclaimed arrival back to its payer. A real business would put a
+/// `settle_refund`, which burns an unclaimed arrival back to its payer. A real business would put a
 /// multisig or smart account behind the admin.
 #[contract]
 pub struct Treasury;

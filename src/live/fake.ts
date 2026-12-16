@@ -14,6 +14,9 @@ const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
 export const ARRIVAL_HASH = fixture.hash;
 export const ARRIVAL_EVENTS = fixture.contractEventsXdr.flat();
 
+/** The Stellar address the fake signer holds. */
+const APPROVER = 'GBTBUHPSMZ4XN5RJDKJWFPNHS3KFEVGCG3FUOUYWTG5QVYS5Q5GIVAH3';
+
 const contract = (id: string) => ({ id, wasmHash: 'aa', uploadTx: 'bb', deployTx: 'cc' });
 export const DEPLOYMENTS: Deployments = {
   network: 'testnet',
@@ -36,10 +39,11 @@ export function fakeLive(overrides: Partial<Live> = {}): Live {
     receiveClient: () => ({
       receive: vi.fn(() => Promise.resolve({ hash: ARRIVAL_HASH, events: ARRIVAL_EVENTS.map((e) => xdr.ContractEvent.fromXdr(e, 'base64')) })),
     }),
+    preflight: () => APPROVER,
+    creditClient: () => ({ settleCredit: vi.fn(() => Promise.resolve('c'.repeat(64))) }),
     refundClient: () => ({
       settle: vi.fn(() => Promise.resolve('success' as const)),
-      withdraw: vi.fn(() => Promise.resolve('w'.repeat(64))),
-      burn: vi.fn(() => Promise.resolve('b'.repeat(64))),
+      settleRefund: vi.fn(() => Promise.resolve('b'.repeat(64))),
       attest: vi.fn(() => Promise.resolve({ message: '0x0102', attestation: '0x03' })),
       receive: vi.fn(() => Promise.resolve(`0x${'e'.repeat(64)}`)),
     }),

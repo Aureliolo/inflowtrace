@@ -21,6 +21,18 @@ describe('parseDeposits', () => {
   });
 });
 
+describe('parseDeposits settled', () => {
+  const chain = { network: 'testnet', ledger: 1, eventId: 'e' };
+  it('reads how the treasury settled a stray', () => {
+    const settled = { kind: 'credit', txHash: 'h', customerId: '43' };
+    expect(parseDeposits(file({ chain: { ...chain, settled } }))[0]?.chain?.settled).toEqual(settled);
+    expect(parseDeposits(file({ chain: { ...chain, settled: { kind: 'refund', txHash: 'h' } } }))[0]?.chain?.settled).toEqual({ kind: 'refund', txHash: 'h' });
+  });
+  it('refuses a settled kind that is neither', () => {
+    expect(() => parseDeposits(file({ chain: { ...chain, settled: { kind: 'hold', txHash: 'h' } } }))).toThrow(/refund. or .credit/);
+  });
+});
+
 describe('parseCustomers', () => {
   const customers = (minAmount?: string): string =>
     JSON.stringify({ customers: [], treasury: { assets: [], ...(minAmount === undefined ? {} : { minAmount }) } });

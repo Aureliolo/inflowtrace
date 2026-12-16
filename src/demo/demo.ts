@@ -91,6 +91,7 @@ function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): Cha
     { label: 'Ledger', value: String(chain.ledger) },
     { label: 'Event', value: chain.eventId },
     ...(chain.cctp ? [{ label: 'CCTP nonce', value: chain.cctp.nonce }] : []),
+    ...(chain.settled ? [{ label: chain.settled.kind === 'refund' ? 'Refund burned by the treasury on Stellar' : 'Credit settled by the treasury on Stellar', value: chain.settled.txHash, url: STELLAR_EXPLORER + chain.settled.txHash }] : []),
   ];
 }
 
@@ -216,13 +217,16 @@ const recordLines = (item: DeskItem): string[] =>
 export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
   const d = item.deposit;
   const { approval } = item;
+  const settled = d.chain?.settled;
   return [
     `STRAY ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
     ...recordLines(item),
     `  Reason ${item.exception.reason}: ${item.exception.explanation}`,
     ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
     `  Suggested decision: ${item.verdict}.`,
-    ...(approval?.signature === 'valid'
+    ...(settled
+      ? [settled.kind === 'refund' ? `  Refunded on chain: the treasury burned it back to the payer in ${settled.txHash}.` : `  Credited on chain to customer ${settled.customerId ?? ''} in ${settled.txHash}.`]
+      : approval?.signature === 'valid'
       ? [`  Approved by ${approval.by} at ${approval.at}. Signature valid.`, `  Approved decision: ${approval.verdict}.`]
       : approval
         ? [`  Not approved. The record signed by ${approval.by} at ${approval.at} has Signature INVALID.`]
