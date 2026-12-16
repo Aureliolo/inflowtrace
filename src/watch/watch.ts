@@ -15,7 +15,7 @@ export type WatchState = Partial<Record<ChainName, ChainState>>;
 
 export interface WatchDeps {
   readers: Record<ChainName, ChainReader>;
-  attestOnce: (chain: ChainName, burnTx: string) => Promise<Attestation | undefined>;
+  attestOnce: (chain: ChainName, burnTx: string) => Promise<Attestation[] | undefined>;
   receive: (attestation: Attestation) => Promise<DeliverResult>;
   load: () => WatchState;
   save: (state: WatchState) => void;
@@ -78,21 +78,23 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
   }
 
   async function settle(chain: ChainName, tx: string): Promise<boolean> {
-    const attestation = await deps.attestOnce(chain, tx);
-    if (!attestation) return false;
-    const delivery = await deps.receive(attestation);
-    if (delivery.status === 'failed') {
-      problem(`${chain} burn ${tx}: delivery failed, will retry: ${delivery.error}`);
-      return false;
+    const attestations = await deps.attestOnce(chain, tx);
+    if (!attestations) return false;
+    let all = true;
+    for (const attestation of attestations) {
+      const delivery = await deps.receive(attestation);
+      if (delivery.status === 'failed') {
+        problem(`${chain} burn ${tx}: delivery failed, will retry: ${delivery.error}`);
+        all = false;
+      } else if (delivery.status === 'already-delivered') {
+        deps.say(`${chain} burn ${tx}: already received, nothing to do`);
+      } else {
+        const { arrival } = delivery;
+        const who = arrival?.toMuxedId === undefined ? '' : ` for customer ${String(arrival.toMuxedId)}`;
+        deps.say(`${chain} burn ${tx}: arrived on Stellar${arrival ? `, ${formatAmount(arrival.amount)} USDC${who}` : ''}, transaction ${delivery.hash}`);
+      }
     }
-    if (delivery.status === 'already-delivered') {
-      deps.say(`${chain} burn ${tx}: already received, nothing to do`);
-      return true;
-    }
-    const { arrival } = delivery;
-    const who = arrival?.toMuxedId === undefined ? '' : ` for customer ${String(arrival.toMuxedId)}`;
-    deps.say(`${chain} burn ${tx}: arrived on Stellar${arrival ? `, ${formatAmount(arrival.amount)} USDC${who}` : ''}, transaction ${delivery.hash}`);
-    return true;
+    return all;
   }
 
   for (;;) {

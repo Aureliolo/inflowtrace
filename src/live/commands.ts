@@ -65,7 +65,7 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
     }
     if (issuedCustomerIds === undefined && !values['any-customer']) return { code: 1, out: UNKNOWN_CUSTOMERS };
     const { call } = plan;
-    const speed = fast ? `Fast transfer: burning ${formatUnits(call.amount, USDC_DECIMALS)} USDC with a fee limit of ${formatUnits(call.maxFee, USDC_DECIMALS)} so ${values.amount} arrives.\n` : '';
+    const speed = fast ? `Fast transfer: burning ${formatUnits(call.amount, USDC_DECIMALS)} USDC with a fee limit of ${formatUnits(call.maxFee, USDC_DECIMALS)} so at least ${values.amount} arrives.\n` : '';
     const unsafe = issuedCustomerIds === undefined ? '!!! UNSAFE: --any-customer skips the issued-customer check.\n' : '';
     const notes = speed + unsafe;
     if (values['dry-run']) {

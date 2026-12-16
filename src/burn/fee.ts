@@ -28,13 +28,12 @@ export async function fetchFastFeeBps(fetchFn: FetchFn, sourceDomain: number, de
   return bps;
 }
 
-/** The smallest burn whose mint, after Circle's fee, is still `want`. The fee is taken from the minted amount. */
+/** The smallest burn whose mint is at least `want` even when Circle takes the whole fee limit. The fee is taken from the minted amount. */
 export function grossUp(want: bigint, feeBps: number): FastBurnAmounts {
   const ppm = BigInt(Math.round(feeBps * 100));
-  const feeOf = (amount: bigint): bigint => (amount * ppm) / PPM;
-  // Flooring the fee can make one unit less enough, so start just below the exact answer and step up.
-  let amount = (((want > 0n ? want : 1n) - 1n) * PPM) / (PPM - ppm);
-  while (amount - feeOf(amount) < want) amount += 1n;
-  const fee = feeOf(amount);
-  return { amount, maxFee: (fee * BUFFER_PERCENT + 99n) / 100n };
+  const limitOf = (amount: bigint): bigint => (((amount * ppm) / PPM) * BUFFER_PERCENT + 99n) / 100n;
+  // Rounding can make one unit less enough, so start just below the exact answer and step up.
+  let amount = (((want > 0n ? want : 1n) - 1n) * PPM * 100n) / (PPM * 100n - ppm * BUFFER_PERCENT);
+  while (amount - limitOf(amount) < want) amount += 1n;
+  return { amount, maxFee: limitOf(amount) };
 }

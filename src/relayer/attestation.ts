@@ -41,12 +41,30 @@ function readComplete(body: unknown): Attestation | undefined {
   return status === 'complete' && typeof message === 'string' && typeof attestation === 'string' ? { message, attestation } : undefined;
 }
 
-/** One look at Iris. Undefined means the burn is not indexed or not attested yet. */
-export async function checkAttestation(fetchFn: FetchFn, sourceDomain: number, txHash: string, baseUrl = IRIS_SANDBOX): Promise<Attestation | undefined> {
+async function fetchMessages(fetchFn: FetchFn, sourceDomain: number, txHash: string, baseUrl: string): Promise<unknown> {
   const response = await fetchFn(`${baseUrl}/v2/messages/${String(sourceDomain)}?transactionHash=${txHash}`);
-  if (response.ok) return readComplete(await response.json());
+  if (response.ok) return response.json();
   if (response.status !== 404) throw new Error(`Iris answered ${String(response.status)}`);
   return undefined;
+}
+
+/** One look at Iris. Undefined means the burn is not indexed or not attested yet. */
+export async function checkAttestation(fetchFn: FetchFn, sourceDomain: number, txHash: string, baseUrl = IRIS_SANDBOX): Promise<Attestation | undefined> {
+  const body = await fetchMessages(fetchFn, sourceDomain, txHash, baseUrl);
+  return body === undefined ? undefined : readComplete(body);
+}
+
+/**
+ * Every message of the transaction bound for one destination domain, since a transaction may hold burns to other places or several to us.
+ * Undefined while there is none or any of them is not attested yet.
+ */
+export async function checkAttestationsTo(fetchFn: FetchFn, sourceDomain: number, txHash: string, destinationDomain: number, baseUrl = IRIS_SANDBOX): Promise<Attestation[] | undefined> {
+  const messages = ((await fetchMessages(fetchFn, sourceDomain, txHash, baseUrl)) as { messages?: unknown } | null | undefined)?.messages;
+  const ours = (Array.isArray(messages) ? messages : []).filter(
+    (item) => String((item as { decodedMessage?: { destinationDomain?: unknown } } | null)?.decodedMessage?.destinationDomain) === String(destinationDomain),
+  );
+  const done = ours.flatMap((item) => readComplete({ messages: [item] }) ?? []);
+  return done.length > 0 && done.length === ours.length ? done : undefined;
 }
 
 /** Polls Iris until the burn is attested. A 404 means not indexed yet, so it keeps waiting. */
