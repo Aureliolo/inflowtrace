@@ -1,8 +1,8 @@
 {
   "sourceDomain": 0,
   "destinationDomain": 27,
-  "mintRecipient": "0x41afd8ffdac538686708b0890aebed13bf3caf947163c19147288148130c1e99",
-  "destinationCaller": "0x41afd8ffdac538686708b0890aebed13bf3caf947163c19147288148130c1e99",
+  "mintRecipient": "0x8fe58afff5ae61615d18c12f7ded4df5fd4bf5a8b0350217d7c1e5435b9df4cc",
+  "destinationCaller": "0x8fe58afff5ae61615d18c12f7ded4df5fd4bf5a8b0350217d7c1e5435b9df4cc",
   "amount": "25",
   "sourceDecimals": 6,
   "hookData": "0x000000000000002b",
