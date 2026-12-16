@@ -6,7 +6,7 @@ It is for a business that takes USDC from Ethereum and Base onto Stellar, such a
 
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only.
 
-![The live stray desk scrolled to its two open strays: 1.50 USDC with a suggested refund and 1.100022 USDC with a suggested credit to customer 43, beside a finished payout](docs/stray-desk.png)
+![The live stray desk scrolled to its two open strays: 1.50 USDC with a suggested refund and 1.100022 USDC that needs review, beside a finished payout](docs/stray-desk.png)
 
 ## Try it in a few minutes
 
@@ -103,7 +103,7 @@ Two more real strays are left open on purpose, so a judge sees the desk's centra
 
 | What | Burn on Ethereum Sepolia | Stellar testnet |
 | --- | --- | --- |
-| Open stray from sender B: hook id 888, never issued, 1.100022 USDC, the amount of INV-4301. The desk ranks customer 43 at score 80 and suggests a credit | [burn `0x879cf3a6...853583`](https://sepolia.etherscan.io/tx/0x879cf3a6caaadc43c94810fd73d0311b4a53fed7b3bd2461782df36d7d853583) | [receive `7801c936...96711a`](https://stellar.expert/explorer/testnet/tx/7801c93689f2789fd193940101db9cc6fce6a7a1f5bb5f564103383c8c96711a) |
+| Open stray from sender B: hook id 888, never issued, 1.100022 USDC, the amount of INV-4301, which the credited stray above already paid. The desk treats a paid invoice as closed, so it ranks customer 43 on the sender alone (score 50) and says needs review | [burn `0x879cf3a6...853583`](https://sepolia.etherscan.io/tx/0x879cf3a6caaadc43c94810fd73d0311b4a53fed7b3bd2461782df36d7d853583) | [receive `7801c936...96711a`](https://stellar.expert/explorer/testnet/tx/7801c93689f2789fd193940101db9cc6fce6a7a1f5bb5f564103383c8c96711a) |
 | Open stray from a fresh third wallet: hook id 999, never issued, 1.5 USDC. No likely owner, so the desk suggests a refund to the burner | [burn `0x751289a9...c703cb`](https://sepolia.etherscan.io/tx/0x751289a991af3faf0a46bd109352e97d4c28da69312eb1d9f156b75c2cc703cb) | [receive `346d1216...f15158`](https://stellar.expert/explorer/testnet/tx/346d1216d6cbd25d0675bf88e8ec3fa40a637245ecfa9b12df7b35a3ddf15158) |
 
 They stay open because settling needs the treasury's approver, which is the deployer key. The live desk shows them with their suggested decision and no approval.

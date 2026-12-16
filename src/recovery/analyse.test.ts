@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { analyse } from './analyse.ts';
+import { alice, deposit, evmSender, treasury } from './fixtures.ts';
+import type { Deposit } from './types.ts';
+
+const invoiceAmount = 1200_0000000n;
+const credited = (kind: 'credit' | 'release'): Deposit =>
+  deposit({ txHash: 'paid', amount: invoiceAmount, sender: evmSender, chain: { network: 'testnet', ledger: 1, eventId: 'e', settled: { kind, txHash: 's', customerId: String(alice.id) } } });
+const stray = deposit({ txHash: 'stray', amount: invoiceAmount, sender: evmSender });
+
+function kindsOfStray(deposits: Deposit[]): readonly string[] {
+  const item = analyse(deposits, [alice], treasury).find((a) => a.status === 'exception' && a.exception.deposit.txHash === 'stray');
+  return item?.status === 'exception' ? (item.candidates[0]?.kinds ?? []) : [];
+}
+
+describe('analyse', () => {
+  it('matches a stray to an invoice that is still open', () => {
+    expect(kindsOfStray([stray])).toContain('invoice');
+  });
+
+  it('still matches the credited stray itself to its own invoice', () => {
+    const paid = credited('credit');
+    const item = analyse([paid], [alice], treasury)[0];
+    expect(item?.status === 'exception' ? item.candidates[0]?.kinds : []).toContain('invoice');
+  });
+
+  it.each(['credit', 'release'] as const)('does not match a stray to an invoice a settled %s already paid', (kind) => {
+    expect(kindsOfStray([credited(kind), stray])).not.toContain('invoice');
+  });
+});
