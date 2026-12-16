@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseDeposits } from './load.ts';
+import { parseCustomers, parseDeposits } from './load.ts';
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { evmSender } from './fixtures.ts';
 
 const file = (changes: Record<string, unknown>): string =>
@@ -17,5 +18,17 @@ describe('parseDeposits', () => {
   });
   it('refuses a source chain that is not supported', () => {
     for (const sourceChain of [999, -1, 1.5, 'solana']) expect(() => parseDeposits(file({ sourceChain }))).toThrow();
+  });
+});
+
+describe('parseCustomers', () => {
+  const customers = (minAmount?: string): string =>
+    JSON.stringify({ customers: [], treasury: { assets: [], ...(minAmount === undefined ? {} : { minAmount }) } });
+  it('always uses the minimum the burn guard enforces', () => {
+    expect(parseCustomers(customers()).treasury.minAmount).toBe(MIN_ATTRIBUTABLE);
+    expect(parseCustomers(customers(MIN_ATTRIBUTABLE.toString())).treasury.minAmount).toBe(MIN_ATTRIBUTABLE);
+  });
+  it('refuses a minAmount that differs from the guard minimum', () => {
+    expect(() => parseCustomers(customers('50000000'))).toThrow(/fixed at/);
   });
 });
