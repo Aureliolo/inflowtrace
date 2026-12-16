@@ -54,15 +54,30 @@ export async function checkAttestation(fetchFn: FetchFn, sourceDomain: number, t
   return body === undefined ? undefined : readComplete(body);
 }
 
+const ZERO_BYTES32 = `0x${'00'.repeat(32)}`;
+
+interface DecodedMessage {
+  destinationDomain?: unknown;
+  destinationCaller?: unknown;
+  decodedMessageBody?: { mintRecipient?: unknown };
+}
+
 /**
- * Every message of the transaction bound for one destination domain, since a transaction may hold burns to other places or several to us.
+ * Every message of the transaction that our receiver can deliver on one destination domain, since a transaction may hold burns to other places or other recipients.
  * Undefined while there is none or any of them is not attested yet.
  */
-export async function checkAttestationsTo(fetchFn: FetchFn, sourceDomain: number, txHash: string, destinationDomain: number, baseUrl = IRIS_SANDBOX): Promise<Attestation[] | undefined> {
+export async function checkAttestationsTo(fetchFn: FetchFn, sourceDomain: number, txHash: string, destinationDomain: number, receiver: string, baseUrl = IRIS_SANDBOX): Promise<Attestation[] | undefined> {
   const messages = ((await fetchMessages(fetchFn, sourceDomain, txHash, baseUrl)) as { messages?: unknown } | null | undefined)?.messages;
-  const ours = (Array.isArray(messages) ? messages : []).filter(
-    (item) => String((item as { decodedMessage?: { destinationDomain?: unknown } } | null)?.decodedMessage?.destinationDomain) === String(destinationDomain),
-  );
+  const mine = receiver.toLowerCase();
+  const ours = (Array.isArray(messages) ? messages : []).filter((item) => {
+    const decoded = (item as { decodedMessage?: DecodedMessage } | null)?.decodedMessage;
+    const caller = String(decoded?.destinationCaller).toLowerCase();
+    return (
+      String(decoded?.destinationDomain) === String(destinationDomain) &&
+      String(decoded?.decodedMessageBody?.mintRecipient).toLowerCase() === mine &&
+      (caller === mine || caller === ZERO_BYTES32)
+    );
+  });
   const done = ours.flatMap((item) => readComplete({ messages: [item] }) ?? []);
   return done.length > 0 && done.length === ours.length ? done : undefined;
 }
