@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { ARRIVAL_HASH, fakeLive } from '../live/fake.ts';
+import { ARRIVAL_HASH, DEPLOYMENTS, fakeLive } from '../live/fake.ts';
 import { runWatch } from './cli.ts';
 import type { Burn } from './reader.ts';
 
@@ -29,6 +29,31 @@ describe('inflowtrace watch --once', () => {
       'ethereum-sepolia': { next: '101', pending: [] },
       'base-sepolia': { next: '101', pending: [] },
     });
+  });
+
+  it('checks the EVM key and hands the deposit addresses to the watch when a factory is recorded', async () => {
+    const { statePath, io } = fresh();
+    const preflight = vi.fn(() => 'G');
+    const sweep = vi.fn(() => Promise.resolve(TX));
+    const deposits = { chain: 'ethereum-sepolia' as const, customerIds: [43n], balance: () => Promise.resolve(3_000_000n), sweep };
+    const withFactory = fakeLive({ preflight, depositSweeps: () => deposits, deployments: () => ({ ...DEPLOYMENTS, depositFactory: { address: `0x${'ab'.repeat(20)}`, initCodeHash: TX, deployTx: TX } }) });
+    const result = await runWatch(['--once', '--state', statePath], io, withFactory);
+    expect(preflight).toHaveBeenCalledWith({ evm: true });
+    expect(sweep).toHaveBeenCalledWith(43n);
+    expect(result.out).toContain('deposit address of customer 43: swept 3 USDC');
+  });
+
+  it('says so when a factory is recorded but no customer id is', async () => {
+    const { statePath, io } = fresh();
+    const none = { chain: 'ethereum-sepolia' as const, customerIds: [], balance: () => Promise.resolve(0n), sweep: vi.fn() };
+    const result = await runWatch(['--once', '--state', statePath], io, fakeLive({ depositSweeps: () => none }));
+    expect(result.out).toContain('lists no issued customer ids');
+  });
+
+  it('asks for no EVM key without a factory', async () => {
+    const preflight = vi.fn(() => 'G');
+    await runWatch(['--once', '--state', fresh().statePath], fresh().io, fakeLive({ preflight }));
+    expect(preflight).toHaveBeenCalledWith({ evm: false });
   });
 
   it('says plainly when nothing is waiting', async () => {

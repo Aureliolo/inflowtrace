@@ -1,6 +1,7 @@
 import { custom, decodeFunctionData, parseAbi, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
+import { NODE_STUBS } from '../deposit/rpc-stubs.ts';
 import { receiveOnEvm } from './evm.ts';
 
 const KEY = '0x0123456789012345678901234567890123456789012345678901234567890123';
@@ -13,12 +14,7 @@ const receipt = (status: string) => ({ transactionHash: HASH, status, blockNumbe
 function fakeChain(status = '0x1') {
   const calls: { to: string; data: Hex }[] = [];
   const answers: Record<string, unknown> = {
-    eth_chainId: '0xaa36a7',
-    eth_getTransactionCount: '0x0',
-    eth_estimateGas: '0x30d40',
-    eth_maxPriorityFeePerGas: '0x1',
-    eth_gasPrice: '0x3b9aca00',
-    eth_getBlockByNumber: { number: '0x1', baseFeePerGas: '0x3b9aca00', timestamp: '0x1', transactions: [] },
+    ...NODE_STUBS,
     eth_sendRawTransaction: HASH,
     eth_getTransactionReceipt: receipt(status),
     eth_call: ok,

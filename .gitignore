@@ -1,6 +1,8 @@
 target/
 dist-web/
 node_modules/
+contracts/evm/artifacts/
+contracts/evm/cache/
 .env
 coverage/
 test_snapshots/

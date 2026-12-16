@@ -1,3 +1,5 @@
+import { isAddress, isHash } from 'viem';
+import type { DepositFactory } from '../deposit/address.ts';
 import { isValidContract } from '../strkey.ts';
 
 export interface DeployedContract {
@@ -18,6 +20,8 @@ export interface Deployments {
   receiver: DeployedContract;
   /** The customer ids issued on this deployment. burn checks against them when no customers file is given. */
   customerIds?: string[];
+  /** The Ethereum Sepolia factory whose deposit addresses burn to this receiver. Absent until one is deployed. */
+  depositFactory?: DepositFactory;
   /** Why this record matters, for a deployment that was replaced. */
   note?: string;
   /** The earlier deployments this one replaced, oldest first. */
@@ -36,7 +40,19 @@ function contract(value: unknown, what: string): DeployedContract {
 
 /** Every treasury deployed, newest first. */
 export const treasuriesOf = (record: Deployments): { treasury: string; deployedAt: string }[] =>
-  [record, ...(record.history ?? []).toReversed()].map((x) => ({ treasury: x.treasury.id, deployedAt: x.deployedAt }));
+  [record, ...(record.history ?? []).toReversed()].map((x) => ({ treasury: x.treasury.id, deployedAt: x.deployedAt })).filter((x, i, all) => all.findIndex((y) => y.treasury === x.treasury) === i);
+
+/** Every deposit factory deployed, newest first. A deposit from any of them is a deposit address arrival. */
+export const depositFactoriesOf = (record: Deployments): DepositFactory[] => [record, ...(record.history ?? []).toReversed()].flatMap((x) => x.depositFactory ?? []);
+
+function factory(value: unknown): DepositFactory | undefined {
+  if (value === undefined) return undefined;
+  const { address, initCodeHash, deployTx } = (value ?? {}) as Record<string, unknown>;
+  if (typeof address !== 'string' || !isAddress(address, { strict: false }) || typeof initCodeHash !== 'string' || !isHash(initCodeHash) || typeof deployTx !== 'string' || !isHash(deployTx)) {
+    throw new Error('depositFactory needs an address, an initCodeHash and a deployTx.');
+  }
+  return { address, initCodeHash, deployTx };
+}
 
 export function parseDeployments(json: string): Deployments {
   const raw = JSON.parse(json) as Record<string, unknown>;
@@ -55,7 +71,8 @@ export function parseDeployments(json: string): Deployments {
     delete parsed.history;
     return parsed;
   });
+  const depositFactory = factory(raw['depositFactory']);
   const { note } = raw;
   if (note !== undefined && typeof note !== 'string') throw new Error('note must be a string.');
-  return { network, deployedAt, deployer, usdc, transmitter, ...(note !== undefined && { note }), treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }) };
+  return { network, deployedAt, deployer, usdc, transmitter, ...(note !== undefined && { note }), treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(depositFactory && { depositFactory }), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }) };
 }

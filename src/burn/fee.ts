@@ -3,7 +3,7 @@ import { IRIS_SANDBOX, type FetchFn } from '../relayer/attestation.ts';
 /** Circle's finality threshold for a fast transfer. */
 export const FAST_FINALITY = 1000;
 // Circle charges 1 to 1.3 basis points on these routes. A fee far above that is a fault in the answer, not a price to pay.
-const MAX_FAST_BPS = 10;
+export const MAX_FAST_BPS = 10;
 const PPM = 1_000_000n;
 const MAX_FEE_PPM = BigInt(MAX_FAST_BPS * 100);
 // Circle advises 10 to 20 percent over the fee, and refunds what the mint does not use.

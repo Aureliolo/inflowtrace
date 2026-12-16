@@ -51,7 +51,7 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
     return usageError(error, WATCH_USAGE);
   }
   try {
-    live.preflight({ evm: false });
+    live.preflight({ evm: live.deployments().depositFactory !== undefined });
   } catch (error) {
     return notStarted(error);
   }
@@ -63,6 +63,8 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
   };
   try {
     const client = live.receiveClient();
+    const deposits = live.depositSweeps();
+    if (deposits?.customerIds.length === 0) say('The deployments file lists no issued customer ids, so no deposit address is swept.');
     const problems = await watch(
       {
         readers: { 'ethereum-sepolia': live.burnReader('ethereum-sepolia'), 'base-sepolia': live.burnReader('base-sepolia') },
@@ -74,6 +76,7 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
           io.write(statePath, JSON.stringify(state, null, 2) + '\n');
         },
         say,
+        ...(deposits && { deposits }),
         sleep: io.sleep,
         now: () => Date.now(),
       },

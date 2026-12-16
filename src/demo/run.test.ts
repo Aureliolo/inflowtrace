@@ -45,7 +45,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('shows each paid arrival of customer 43 at the address that w 43 prints for its own treasury, and nothing else', async () => {
     const { out } = await runDemo([], io());
     const w43 = (treasury: string | undefined): string => encodeMuxedContractAddress(treasury ?? '', '43');
-    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual([`(customer 43) at ${w43(deployments.treasury.id)}`]);
+    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual(Array(2).fill(`(customer 43) at ${w43(deployments.treasury.id)}`));
   });
 
   it('routes every hand-written stray and recorded arrival through the declared treasury', () => {
@@ -75,6 +75,16 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const handWritten = strays.filter((b) => b.includes('Hand-written deposit, no chain record.'));
     expect(handWritten).toHaveLength(3);
     expect(strays).toHaveLength(7);
+  });
+
+  it('shows the real deposit address arrival as a paid arrival for customer 43 with both hashes linked', async () => {
+    const { out } = await runDemo([], io());
+    const via = out.split('\n\n').flatMap((p) => p.split(/\n(?=PAID|STRAY)/)).filter((b) => b.includes('via deposit address'));
+    expect(via).toHaveLength(1);
+    expect(via[0]).toMatch(/^PAID /);
+    expect(via[0]).toContain('customer 43');
+    expect(via[0]).toContain('https://sepolia.etherscan.io/tx/0x516528c805b28cbb7fd5605801ea94133406b3d50f9fd9f7be8110f90957e8b2');
+    expect(via[0]).toContain('https://stellar.expert/explorer/testnet/tx/2838e00faeb1d4bca5d55e1f38193ec7e850dcf724b8f2f9904100254f3c268c');
   });
 
   it('never credits a held-back amount and holds it', async () => {
@@ -179,12 +189,12 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('ends with one summary line that counts the deposits by state', async () => {
     const { out } = await runDemo([], io());
-    expect(out.split('\n').at(-1)).toBe('Summary: 2 paid arrivals. 7 strays: 2 suggested, 2 approved, 3 done.');
+    expect(out.split('\n').at(-1)).toBe('Summary: 3 paid arrivals. 7 strays: 2 suggested, 2 approved, 3 done.');
   });
 
   it('says that the ranking depends on the paid arrivals it was given', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Owners are ranked using the 2 paid arrivals read here as sender history. The same stray can rank lower, and need review, when fewer paid arrivals are read.');
+    expect(out).toContain('Owners are ranked using the 3 paid arrivals read here as sender history. The same stray can rank lower, and need review, when fewer paid arrivals are read.');
   });
 
   it('never suggests a credit for a never-issued id on the sender and a usual amount alone', async () => {

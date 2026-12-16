@@ -1,5 +1,6 @@
 import { deskItems, historyNote, ownLines, strayLines, type DeploymentRef } from '../demo/demo.ts';
 import { renderPage } from '../demo/page.ts';
+import type { DepositFactory } from '../deposit/address.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { CliResult } from '../result.ts';
 import { parseApprovals, parseApprovers, suggestionsJson } from './approve.ts';
@@ -18,10 +19,12 @@ const INTRO = [
 export interface RecoverContext {
   ownAccounts?: readonly string[];
   deployments?: readonly DeploymentRef[];
+  /** Every deposit factory, newest first. */
+  depositFactories?: readonly DepositFactory[];
 }
 
 /** Prints each stray as the demo does. --html adds the review page, --decisions the file that approve reads, --approvals the signed records, --csv the valid ones as a table. */
-export function runRecover(args: string[], read: (path: string) => string, write: (path: string, text: string) => void, { ownAccounts = [], deployments = [] }: RecoverContext = {}): CliResult {
+export function runRecover(args: string[], read: (path: string) => string, write: (path: string, text: string) => void, { ownAccounts = [], deployments = [], depositFactories = [] }: RecoverContext = {}): CliResult {
   let parsed;
   try {
     parsed = parse({ args, allowPositionals: true, options: { html: { type: 'string' }, decisions: { type: 'string' }, approvals: { type: 'string' }, approvers: { type: 'string' }, csv: { type: 'string' } } });
@@ -37,7 +40,7 @@ export function runRecover(args: string[], read: (path: string) => string, write
     const { customers, treasury } = parseCustomers(read(customersPath));
     const approvals = values.approvals === undefined ? [] : parseApprovals(read(values.approvals));
     const approvers = values.approvers === undefined ? [] : parseApprovers(read(values.approvers));
-    const items = deskItems({ deposits: parseDeposits(read(depositsPath)), records: [], customers, treasury: { ...treasury, ownAccounts }, approvals, approvers, deployments });
+    const items = deskItems({ deposits: parseDeposits(read(depositsPath)), records: [], customers, treasury: { ...treasury, ownAccounts }, approvals, approvers, deployments, depositFactories });
     const strays = items.flatMap((item) => (item.status === 'stray' ? [item] : []));
     const written: string[] = [];
     if (values.html !== undefined) {

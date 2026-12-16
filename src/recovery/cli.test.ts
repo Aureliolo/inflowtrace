@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { depositAddress } from '../deposit/address.ts';
 import { RECOVER_USAGE, runRecover } from './cli.ts';
 import { account, alice, bob, deposit, evmSender, treasury } from './fixtures.ts';
 
@@ -30,6 +31,16 @@ describe('runRecover', () => {
     expect(out).toContain('Receive on Stellar: tx5 https://stellar.expert/explorer/testnet/tx/tx5');
     for (const line of ['Ledger: 77', 'Event: 77-1', 'CCTP nonce: abc123']) expect(out).toContain(line);
     expect(out).not.toMatch(/hand-written/i);
+  });
+  it('does not suggest a refund for a stray from a deposit address, and says why', () => {
+    const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const;
+    const depositFactories = [factory];
+    const stray = deposit({ sourceChain: 0, hookCustomerId: 999n, sender: depositAddress(factory, 999n) });
+    const input: Record<string, string> = { d: json([stray]), c: customersFile };
+    const out = runRecover(['d', 'c'], (path) => input[path] ?? '', vi.fn(), { depositFactories }).out;
+    expect(out).toContain('needs review');
+    expect(out).toContain('swept again to the same customer id');
+    expect(out).not.toContain('Suggested decision: refund');
   });
   it('refuses a malformed chain record', () => {
     expect(recover([deposit({ chain: { network: 'mainnet' } } as never)]).code).toBe(2);

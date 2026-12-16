@@ -1,3 +1,4 @@
+import { depositFactoriesOf } from '../deploy/record.ts';
 import { deskItems, type DeskItem } from '../demo/demo.ts';
 import type { Approver } from '../demo/demo.ts';
 import type { Decision } from '../recovery/decide.ts';
@@ -25,8 +26,8 @@ export interface Signed {
 }
 
 /** Sorts the deposits into paid or stray, shows each signed approval the loaded file holds, and links the burns Iris knows. */
-export async function arrange(deposits: Deposit[], { customers, treasury }: WebConfig, { approvals = [], approvers = [], lookup }: Signed = {}): Promise<DeskItem[]> {
-  const items = deskItems({ deposits, records: [], customers, treasury, approvals, approvers });
+export async function arrange(deposits: Deposit[], { customers, treasury, deployments }: WebConfig, { approvals = [], approvers = [], lookup }: Signed = {}): Promise<DeskItem[]> {
+  const items = deskItems({ deposits, records: [], customers, treasury, approvals, approvers, depositFactories: depositFactoriesOf(deployments) });
   return lookup ? addSourceLinks(items, lookup) : items;
 }
 
