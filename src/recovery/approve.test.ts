@@ -40,10 +40,23 @@ function desk(deposits: unknown[]) {
 }
 
 const refundCase = [deposit({ txHash: 'tx1' })];
+const settledOnChain = { network: 'testnet', ledger: 1, eventId: 'e', settled: { kind: 'refund', txHash: 'f'.repeat(64) } };
 
 const stateOf = (r: { out: string }): string => (r.out.includes('Not approved. The record') ? 'INVALID' : r.out.includes('Approved decision') ? 'approved' : 'none');
 
 describe('approve', () => {
+  it('leaves a stray the treasury already settled out of the suggestions and refuses to sign it', () => {
+    const { approve, files, records } = desk([deposit({ txHash: 'tx1' }), { ...deposit({ txHash: 'tx2' }), chain: settledOnChain }]);
+    const written = JSON.parse(files.get('decisions.json') ?? '{}') as { strays: { txHash: string }[]; settled: { txHash: string; kind: string }[] };
+    expect(written.strays.map((s) => s.txHash)).toEqual(['tx1']);
+    expect(written.settled).toEqual([{ txHash: 'tx2', kind: 'refund' }]);
+    const refused = approve(['--stray', 'tx2', '--decision', 'refund']);
+    expect(refused.code).toBe(1);
+    expect(refused.out).toBe('Stray tx2 is already refunded on chain, so there is nothing to approve.');
+    expect(records()).toHaveLength(0);
+    expect(approve(['--stray', 'tx1']).code).toBe(0);
+  });
+
   it('signs the suggested decision as the named approver and records who, when and the signature', () => {
     const { approve, records } = desk(refundCase);
     const r = approve(['--stray', 'tx1']);
