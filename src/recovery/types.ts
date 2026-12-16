@@ -33,7 +33,7 @@ export interface ChainRecord {
   ledger: number;
   eventId: string;
   /** The burn hash is not in the message. */
-  cctp?: { sourceDomain: number; nonce: string; sender: string };
+  cctp?: { sourceDomain: number; nonce: string; sender: string; /** Bytes of hookData. Older files lack it. */ hookLength?: number };
   /** Set once the treasury has refunded or credited the stray. */
   settled?: Settled;
 }
@@ -49,6 +49,8 @@ export interface Deposit {
   readonly destination: string;
   readonly memo: Memo | null;
   readonly hookCustomerId: bigint | null;
+  /** Bytes of hookData, when the CCTP message is known but no chain record is. */
+  readonly hookLength?: number;
   /** Only a deposit read from the chain has one. */
   readonly chain?: ChainRecord;
 }
@@ -57,6 +59,8 @@ export interface Deposit {
 export interface Treasury {
   readonly assets: readonly string[];
   readonly minAmount: bigint;
+  /** The treasury's own accounts. A transfer from one is the treasury moving its own money, never a stray. */
+  readonly ownAccounts?: readonly string[];
 }
 
 export const REASONS = {
@@ -66,6 +70,7 @@ export const REASONS = {
   UNKNOWN_MUXED_ID: 'The deposit went to a muxed address whose id we never issued.',
   WRONG_ASSET: 'The deposit is not in the asset we accept, so it cannot be credited as it stands.',
   PLAIN_TREASURY_ADDRESS: 'The deposit went to the bare contract address with no customer id attached.',
+  HOOK_MALFORMED: 'The cross-chain hook is not an 8-byte customer id, so the receiver sent the deposit to the bare contract address.',
   HOOK_RECIPIENT_INVALID: 'The cross-chain hook named a recipient that is not one of our customers.',
   AMOUNT_DUST: 'The amount is below the minimum we attribute, so it is held for review.',
 } as const;

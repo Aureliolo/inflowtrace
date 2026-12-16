@@ -30,7 +30,8 @@ export async function runScan(args: string[], io: ScanIo): Promise<CliResult> {
     const { treasury, receiver, usdc } = io.deployments();
     const result = await scan(io.fetch, { rpcUrl: io.rpcUrl ?? TESTNET_RPC, usdc, treasury: treasury.id, receiver: receiver.id, fromLedger });
     io.write(out, depositsJson(result.deposits));
-    return { code: 0, out: `Scanned ledgers ${String(result.fromLedger)} to ${String(result.latestLedger)}: ${String(result.deposits.length)} deposits written to ${out}.` };
+    const moved = result.movedFrom === undefined ? '' : `Ledger ${String(result.movedFrom)} is older than the RPC keeps, so the scan started at ledger ${String(result.fromLedger)} instead.\n`;
+    return { code: 0, out: `${moved}Scanned ledgers ${String(result.fromLedger)} to ${String(result.latestLedger)}: ${String(result.deposits.length)} deposits written to ${out}.` };
   } catch (error) {
     return { code: 1, out: `Scan failed: ${error instanceof Error ? error.message : String(error)}` };
   }

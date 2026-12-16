@@ -41,7 +41,7 @@ function desk(deposits: unknown[]) {
 
 const refundCase = [deposit({ txHash: 'tx1' })];
 
-const stateOf = (r: { out: string }): string => (r.out.includes('INVALID') ? 'INVALID' : r.out.includes('Approved decision') ? 'approved' : 'none');
+const stateOf = (r: { out: string }): string => (r.out.includes('Not approved. The record') ? 'INVALID' : r.out.includes('Approved decision') ? 'approved' : 'none');
 
 describe('approve', () => {
   it('signs the suggested decision as the named approver and records who, when and the signature', () => {
@@ -174,11 +174,14 @@ describe('recover with approvals', () => {
     approve(['--stray', 'tx1']);
     const stranger = JSON.stringify({ approvers: [{ name: 'Someone else', publicKey: Keypair.random().publicKey() }] });
     files.set('other.json', stranger);
-    expect(recover(['--approvals', 'approvals.json', '--approvers', 'other.json']).out).toContain('Signature INVALID');
+    const unlisted = recover(['--approvals', 'approvals.json', '--approvers', 'other.json']).out;
+    expect(unlisted).toContain('signed by a key not on the approvers list');
+    expect(unlisted).not.toContain('signature does not match');
     files.set('approvals.json', (files.get('approvals.json') ?? '').replace('"refund"', '"hold"'));
     const out = recover(approvalArgs).out;
     expect(out).toContain('Not approved. The record signed by');
-    expect(out).toContain('Signature INVALID');
+    expect(out).toContain('signature does not match');
+    expect(out).not.toContain('not on the approvers list');
     expect(out).not.toContain('Signature valid');
   });
 
@@ -187,7 +190,7 @@ describe('recover with approvals', () => {
     approve(['--stray', 'tx1']);
     files.set('d2', json([deposit({ txHash: 'tx1', amount: 5_0000000n })]));
     const out = runRecover(['d2', 'c', ...approvalArgs], (p) => files.get(p) ?? (p === 'c' ? json({ treasury, customers: [alice, bob] }) : ''), () => undefined).out;
-    expect(out).toContain('Signature INVALID');
+    expect(out).toContain('signature does not match');
   });
 
   it('puts the approved strays on the page apart from the suggested ones, and writes valid approvals to CSV', () => {

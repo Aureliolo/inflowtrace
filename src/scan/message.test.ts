@@ -12,6 +12,7 @@ describe('parseCctpMessage', () => {
       sourceDomain: 0,
       nonce: '0xb77bc876471afea317b525c149697f4738e0f55d3de75a4fa58f93ab5cfd11a2',
       sender: first?.sender,
+      hookLength: 8,
     });
   });
 
