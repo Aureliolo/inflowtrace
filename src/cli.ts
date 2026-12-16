@@ -166,7 +166,7 @@ const COMMANDS: Record<string, Command> = {
   },
   burn: {
     summary: 'Run the guard on a burn, then send it from the EVM chain.',
-    options: ['--chain <name>     The source chain.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '--amount <usdc>    Whole USDC, for example 12.5.', '--customer <id>    The customer who is paid.', '--customers <file>  The customers file. The guard refuses an id it does not list.', '--any-customer    Send for any id, with no issued-customer check. Unsafe.', '--fast            Mint at Circle\'s fast finality. The amount is grossed up by Circle\'s fee so the customer receives at least what you asked.', '--dry-run         Run the guard only and send nothing.'],
+    options: ['--chain <name>     The source chain.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '--amount <usdc>    Whole USDC, for example 12.5.', '--customer <id>    The customer who is paid.', '--customers <file>  The customers file. The guard refuses an id it does not list.', '--any-customer    Send for any id, with no issued-customer check. Unsafe.', '--allow-dust      Send below the 1 USDC minimum, to make a deliberate dust stray. Unsafe.', '--fast            Mint at Circle\'s fast finality. The amount is grossed up by Circle\'s fee so the customer receives at least what you asked.', '--dry-run         Run the guard only and send nothing.'],
     needsLive: true,
     usage: async () => (await import('./live/commands.ts')).BURN_USAGE,
     run: async (args, io) => {
