@@ -60,7 +60,7 @@ export function realLive(env: Record<string, string | undefined>, readFile: (pat
     sendBurn: (call) => sendBurn(call, { env, rpcUrl: setting(env, 'EVM_RPC_URL') }),
     attest: (chain, burnTx) =>
       waitForAttestation((url) => fetch(url), CHAINS[chain].domain, burnTx, { intervalMs: POLL_MS, timeoutMs: WAIT_MS }),
-    attestOnce: (chain, burnTx) => checkAttestationsTo((url) => fetch(url), CHAINS[chain].domain, burnTx, STELLAR_DOMAIN),
+    attestOnce: (chain, burnTx) => checkAttestationsTo((url) => fetch(url), CHAINS[chain].domain, burnTx, STELLAR_DOMAIN, receiverBytes32(deployments().receiver.id)),
     fastFeeBps: (chain) => fetchFastFeeBps((url) => fetch(url), CHAINS[chain].domain, STELLAR_DOMAIN),
     burnReader: (chain) => evmReader(chain, receiverBytes32(deployments().receiver.id), { rpcUrl: setting(env, watchRpcName(chain)) }),
     receiveClient: () => createReceiveClient({ ...stellar(), receiver: deployments().receiver.id }),

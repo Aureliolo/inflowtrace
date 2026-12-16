@@ -28,22 +28,37 @@ describe('checkAttestation', () => {
 });
 
 describe('checkAttestationsTo', () => {
-  const message = (destinationDomain: string, status: string, tag: string) => ({ status, message: tag, attestation: tag + '-att', decodedMessage: { destinationDomain } });
+  const RECEIVER = `0x${'ab'.repeat(32)}`;
+  const message = (destinationDomain: string, status: string, tag: string, mintRecipient = RECEIVER, destinationCaller = RECEIVER) => ({
+    status,
+    message: tag,
+    attestation: tag + '-att',
+    decodedMessage: { destinationDomain, destinationCaller, decodedMessageBody: { mintRecipient } },
+  });
   const body = (...messages: unknown[]) => reply(200, { messages });
 
   it('skips a message bound elsewhere, even when it comes first', async () => {
-    const got = await checkAttestationsTo(setup([body(message('3', 'complete', '0xaa'), message('27', 'complete', '0xbb'))]).fetchFn, 0, '0xtx', 27);
+    const got = await checkAttestationsTo(setup([body(message('3', 'complete', '0xaa'), message('27', 'complete', '0xbb'))]).fetchFn, 0, '0xtx', 27, RECEIVER);
     expect(got).toEqual([{ message: '0xbb', attestation: '0xbb-att' }]);
   });
+  it('ignores a message to another recipient or caller, so a mixed transaction still settles', async () => {
+    const other = `0x${'cd'.repeat(32)}`;
+    const zero = `0x${'00'.repeat(32)}`;
+    const got = await checkAttestationsTo(
+      setup([body(message('27', 'complete', '0xaa'), message('27', 'complete', '0xbb', other), message('27', 'complete', '0xcc', RECEIVER, other), message('27', 'complete', '0xdd', RECEIVER, zero))]).fetchFn,
+      0, '0xtx', 27, RECEIVER.toUpperCase().replace('0X', '0x'),
+    );
+    expect(got?.map((item) => item.message)).toEqual(['0xaa', '0xdd']);
+  });
   it('returns every message to the destination', async () => {
-    const got = await checkAttestationsTo(setup([body(message('27', 'complete', '0xaa'), message('27', 'complete', '0xbb'))]).fetchFn, 0, '0xtx', 27);
+    const got = await checkAttestationsTo(setup([body(message('27', 'complete', '0xaa'), message('27', 'complete', '0xbb'))]).fetchFn, 0, '0xtx', 27, RECEIVER);
     expect(got).toHaveLength(2);
   });
   it('waits while any message to the destination is pending, or none is found', async () => {
-    await expect(checkAttestationsTo(setup([body(message('27', 'complete', '0xaa'), message('27', 'pending_confirmations', '0xbb'))]).fetchFn, 0, '0xtx', 27)).resolves.toBeUndefined();
-    await expect(checkAttestationsTo(setup([body(message('3', 'complete', '0xaa'))]).fetchFn, 0, '0xtx', 27)).resolves.toBeUndefined();
-    await expect(checkAttestationsTo(setup([reply(404)]).fetchFn, 0, '0xtx', 27)).resolves.toBeUndefined();
-    await expect(checkAttestationsTo(setup([reply(500)]).fetchFn, 0, '0xtx', 27)).rejects.toThrow('500');
+    await expect(checkAttestationsTo(setup([body(message('27', 'complete', '0xaa'), message('27', 'pending_confirmations', '0xbb'))]).fetchFn, 0, '0xtx', 27, RECEIVER)).resolves.toBeUndefined();
+    await expect(checkAttestationsTo(setup([body(message('3', 'complete', '0xaa'))]).fetchFn, 0, '0xtx', 27, RECEIVER)).resolves.toBeUndefined();
+    await expect(checkAttestationsTo(setup([reply(404)]).fetchFn, 0, '0xtx', 27, RECEIVER)).resolves.toBeUndefined();
+    await expect(checkAttestationsTo(setup([reply(500)]).fetchFn, 0, '0xtx', 27, RECEIVER)).rejects.toThrow('500');
   });
 });
 
