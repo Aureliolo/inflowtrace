@@ -23,7 +23,8 @@ function io(overrides: Partial<DemoIo> = {}): DemoIo {
   };
 }
 
-const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/deployments.json', import.meta.url)), 'utf8')) as { treasury: { id: string } };
+const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/deployments.json', import.meta.url)), 'utf8')) as { treasury: { id: string }; history: { treasury: { id: string } }[] };
+const treasuries = [deployments.treasury.id, ...deployments.history.map((h) => h.treasury.id)];
 const approvers = fileURLToPath(new URL('../../docs/approvers.json', import.meta.url));
 const list = parseApprovers(readFileSync(approvers, 'utf8'));
 const publicKey = list[0]?.publicKey ?? '';
@@ -39,10 +40,10 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).not.toMatch(/on stellar/);
   });
 
-  it('shows customer 43 at the one address that w 43 prints, and nothing from the old deployment', async () => {
+  it('shows each paid arrival of customer 43 at the address that w 43 prints for its own treasury, and nothing else', async () => {
     const { out } = await runDemo([], io());
-    const w43 = encodeMuxedContractAddress(deployments.treasury.id, '43');
-    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual([`(customer 43) at ${w43}`]);
+    const w43 = (treasury: string | undefined): string => encodeMuxedContractAddress(treasury ?? '', '43');
+    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual([`(customer 43) at ${w43(deployments.history[0]?.treasury.id)}`, `(customer 43) at ${w43(deployments.treasury.id)}`]);
     expect(out).not.toContain('2ad923b9');
     expect(out).not.toContain('WDHYX4EQ');
   });
@@ -54,7 +55,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(throughContracts.length).toBeGreaterThan(0);
     for (const d of throughContracts) {
       const raw = StrKey.isValidMuxedContract(d.destination) ? StrKey.encodeContract(Buffer.from(StrKey.decodeMuxedContract(d.destination).subarray(0, 32))) : d.destination;
-      expect(raw).toBe(deployments.treasury.id);
+      expect(treasuries).toContain(raw);
     }
   });
 
@@ -78,7 +79,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const strays = strayBlocks(out);
     const handWritten = strays.filter((b) => b.includes('Hand-written deposit, no chain record.'));
     expect(handWritten).toHaveLength(3);
-    expect(strays).toHaveLength(7);
+    expect(strays).toHaveLength(9);
   });
 
   it('never credits a held-back amount and holds it', async () => {
@@ -87,6 +88,15 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(dust).toContain('Approved decision: refund to 0x9eF25130...182Fc6 on Ethereum Sepolia.');
     expect(dust).toContain('Refund receive on Ethereum Sepolia: 0xc93e');
     expect(dust).not.toContain('credit customer');
+  });
+
+  it('shows the on-chain refund and the on-chain credit as done, each with its explorer link', async () => {
+    const { out } = await runDemo([], io());
+    expect(out).toContain('Refund burned by the treasury: 13ad376e3ac55c9ec66c5ba1a449ff8b1be7d33e5244d826e617432502b499d1 https://stellar.expert/explorer/testnet/tx/13ad376e3ac55c9ec66c5ba1a449ff8b1be7d33e5244d826e617432502b499d1');
+    expect(out).toContain('Refund receive on Ethereum Sepolia: 0xce3487cb086775f0b253f9995afc976a6f2e81962d59e1e7df3142f1d6a3135f https://sepolia.etherscan.io/tx/0xce3487cb086775f0b253f9995afc976a6f2e81962d59e1e7df3142f1d6a3135f');
+    expect(out).toContain('Credit settled by the treasury on Stellar: fbb91d7f9a5043d3090d5fc6f2c92c1ee0ebf96e17a9b297cad9c821533b8168 https://stellar.expert/explorer/testnet/tx/fbb91d7f9a5043d3090d5fc6f2c92c1ee0ebf96e17a9b297cad9c821533b8168');
+    expect(out).toContain('Credited on chain to customer 43 in fbb91d7f9a5043d3090d5fc6f2c92c1ee0ebf96e17a9b297cad9c821533b8168.');
+    expect(out).toContain('Done: the refund has run.');
   });
 
   it('holds a held-back amount when no refund was executed', async () => {
@@ -108,7 +118,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('1. Bob GmbH (id 7), score 65');
     expect(out).toContain('Suggested decision: credit customer 7 (Bob GmbH).');
     expect(out).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
-    expect(out.match(/Suggested decision: credit/g)).toHaveLength(3);
+    expect(out.match(/Suggested decision: credit/g)).toHaveLength(5);
     expect(out).toMatch(/Suggested decision: refund to GDKUEB62DF\.\.\.UNUPKW on Stellar\./);
   });
 
@@ -121,7 +131,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('says the desk only suggests, and that executing a decision is not built', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('The desk only suggests decisions.');
-    expect(out).toContain('One refund, approved with the same key, was executed on testnet and is listed with its hashes. No credit was executed on testnet.');
+    expect(out).toContain('Two refunds and one credit were executed on testnet and are listed with their hashes.');
     expect(out).not.toMatch(/signed record|Signed by|Decision:/);
   });
 
@@ -132,7 +142,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(second).toBe(first);
     expect(first.match(/Approved by Demo approver \(demo key, testnet only\) \(GBTBUHPSMZ\.\.\.GIVAH3\) at 2026-12-15T12:00:00.000Z\. Signature valid\./g)).toHaveLength(1);
     expect(first.match(/Approved by Demo approver/g)).toHaveLength(2);
-    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 2);
+    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 4);
     expect(first).not.toContain('does not match');
   });
 

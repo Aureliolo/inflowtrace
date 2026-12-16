@@ -15,7 +15,7 @@ import { demoApprovals, depositOf, deskItems, parseArrivals, recording, tell, ty
 
 // The key is a fixed testnet demo key, so the signer is the same every run.
 const note = (approver: string, refunded: boolean): string =>
-  `The desk only suggests decisions. A named approver signs one with their own key. This run records one approval, made with the demo approver key ${approver}, a demo key for testnet only, and checks it against the committed approvers list. ${refunded ? 'One refund, approved with the same key, was executed on testnet and is listed with its hashes. No credit was executed on testnet.' : 'No refund or credit was executed on testnet.'}`;
+  `The desk only suggests decisions. A named approver signs one with their own key. This run records one approval, made with the demo approver key ${approver}, a demo key for testnet only, and checks it against the committed approvers list. ${refunded ? 'Two refunds and one credit were executed on testnet and are listed with their hashes. The newer ones were approved by the treasury approver and settled by the treasury contract on chain.' : 'No refund or credit was executed on testnet.'}`;
 
 // A fixed time keeps the replay, and the signature over it, the same every run.
 const REPLAY_APPROVED_AT = new Date('2026-12-15T12:00:00Z');

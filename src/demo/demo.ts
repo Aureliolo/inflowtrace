@@ -104,6 +104,7 @@ function refundLinks(refund: RefundRecord | undefined): ChainLink[] {
   const stellar = (label: string, value: string | undefined): ChainLink[] => (value === undefined ? [] : [{ label, value, url: STELLAR_EXPLORER + value }]);
   const { explorer, domain } = CHAINS[chain];
   return [
+    ...stellar('Refund burned by the treasury', refund.settleTx),
     ...stellar('Refund withdrawn from the treasury', refund.withdrawTx),
     ...stellar('Refund burn on Stellar', refund.burnTx),
     ...(refund.receiveTx === undefined ? [] : [{ label: `Refund receive on ${chainLabel(domain)}`, value: refund.receiveTx, url: explorer + refund.receiveTx }]),
@@ -201,8 +202,9 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
         verdict: verdictOf(approved, decision.refundTo ?? d.sender),
       };
     }
-    const done = refunds.some((r) => r.stray === d.txHash && r.receiveTx !== undefined);
-    const state: DeskState = done ? (approval?.signature === 'valid' ? 'done' : 'alert') : approval?.signature === 'valid' ? 'approved' : 'suggested';
+    const settledOnChain = d.chain?.settled !== undefined;
+    const done = settledOnChain || refunds.some((r) => r.stray === d.txHash && r.receiveTx !== undefined);
+    const state: DeskState = done ? (settledOnChain || approval?.signature === 'valid' ? 'done' : 'alert') : approval?.signature === 'valid' ? 'approved' : 'suggested';
     return { ...base, status: 'stray', exception: e, candidates, choice, verdict: verdictOf(choice), approval, state };
   });
 }
