@@ -2,6 +2,7 @@ import { custom, decodeFunctionData, getAddress, parseAbi, parseTransaction, toH
 import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
 import { depositAddress } from './address.ts';
+import { NODE_STUBS, receiptOf } from './rpc-stubs.ts';
 import { evmSweeps, MIN_SWEEP } from './sweep.ts';
 
 const HASH = `0x${'ab'.repeat(32)}` as const;
@@ -14,23 +15,16 @@ function fakeChain(balance: bigint, status = '0x1') {
   const sent: Hex[] = [];
   const transport = custom({
     request({ method, params }: { method: string; params?: unknown }) {
-      const p = params as unknown[];
-      switch (method) {
-        case 'eth_chainId': return Promise.resolve('0xaa36a7');
-        case 'eth_call': {
-          const { to, data } = p[0] as { to: string; data: Hex };
-          calls.push({ to, data });
-          return Promise.resolve(toHex(balance, { size: 32 }));
-        }
-        case 'eth_getTransactionCount': return Promise.resolve('0x0');
-        case 'eth_estimateGas': return Promise.resolve('0x30d40');
-        case 'eth_maxPriorityFeePerGas': return Promise.resolve('0x1');
-        case 'eth_gasPrice': return Promise.resolve('0x3b9aca00');
-        case 'eth_getBlockByNumber': return Promise.resolve({ number: '0x1', baseFeePerGas: '0x3b9aca00', timestamp: '0x1', transactions: [] });
-        case 'eth_sendRawTransaction': sent.push(p[0] as Hex); return Promise.resolve(HASH);
-        case 'eth_getTransactionReceipt': return Promise.resolve({ transactionHash: HASH, status, blockNumber: '0x1', blockHash: HASH, transactionIndex: '0x0', from: '0x0', to: '0x0', cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x0', type: '0x2', contractAddress: null });
-        default: return Promise.reject(new Error(`unexpected ${method}`));
-      }
+      const [first] = (params ?? []) as unknown[];
+      if (method === 'eth_call') calls.push(first as { to: string; data: Hex });
+      if (method === 'eth_sendRawTransaction') sent.push(first as Hex);
+      const answers: Record<string, unknown> = {
+        ...NODE_STUBS,
+        eth_call: toHex(balance, { size: 32 }),
+        eth_sendRawTransaction: HASH,
+        eth_getTransactionReceipt: receiptOf(HASH, status),
+      };
+      return method in answers ? Promise.resolve(answers[method]) : Promise.reject(new Error(`unexpected ${method}`));
     },
   });
   return { transport, calls, sent };
