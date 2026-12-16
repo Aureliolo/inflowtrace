@@ -16,7 +16,9 @@
     "guard": "node bin/inflowtrace.js guard check",
     "recover": "node bin/inflowtrace.js recover",
     "deploy:testnet": "node bin/inflowtrace.js deploy",
-    "demo": "node bin/inflowtrace.js demo"
+    "demo": "node bin/inflowtrace.js demo",
+    "build:web": "vite build",
+    "check:web": "npm run build:web && node src/web/headless.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.4.0",
@@ -25,12 +27,15 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.12",
+    "buffer": "6.0.3",
     "eslint": "10.17.0",
     "fast-check": "4.11.0",
     "jscpd": "5.4.3",
     "knip": "6.56.0",
+    "playwright": "1.66.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
+    "vite": "8.4.4",
     "vitest": "5.1.2"
   },
   "bin": {
