@@ -1,7 +1,7 @@
 import { type Keypair, xdr } from '@stellar/stellar-sdk';
-import { CHAINS } from '../burn/chains.ts';
+import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain } from '../burn/chains.ts';
 import { displayAddress, isValidSender } from '../recovery/address.ts';
-import { decide, verify, type Choice } from '../recovery/decide.ts';
+import { decide, verify, type Choice, type Decision } from '../recovery/decide.ts';
 import { suggest } from '../recovery/policy.ts';
 import { analyse, candidateLine } from '../recovery/analyse.ts';
 import { formatAmount } from '../recovery/format.ts';
@@ -9,6 +9,7 @@ import type { Candidate } from '../recovery/rank.ts';
 import type { Customer, Deposit, Exception, Treasury } from '../recovery/types.ts';
 import { decodeArrival } from '../relayer/arrival.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
+import type { RefundRecord } from '../refund/refund.ts';
 
 /** One relayed burn as it happened: enough to decode the arrival again without any network. */
 export interface RecordedArrival {
@@ -42,9 +43,6 @@ export function recording(inner: ReceiveClient): ReceiveClient & { last(): { has
   };
 }
 
-// The testnet USDC issuer. The receiver only ever forwards this asset.
-const USDC_ASSET = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
-
 /** Decodes the receive events into the deposit the recovery code reads. */
 export function depositOf(arrival: RecordedArrival): Deposit {
   const decoded = decodeArrival(arrival.events.map((e) => xdr.ContractEvent.fromXdr(e, 'base64')));
@@ -63,7 +61,6 @@ export function depositOf(arrival: RecordedArrival): Deposit {
 }
 
 const short = (text: string): string => `${text.slice(0, 10)}...${text.slice(-6)}`;
-const STELLAR_EXPLORER = 'https://stellar.expert/explorer/testnet/tx/';
 
 function chainLabel(domain: Deposit['sourceChain']): string {
   if (domain === 'stellar') return 'Stellar';
@@ -87,6 +84,19 @@ function chainLinks(arrival: RecordedArrival | undefined): ChainLink[] {
   ];
 }
 
+/** The burn, withdrawal and receive hashes of an executed refund. */
+function refundLinks(refund: RefundRecord | undefined): ChainLink[] {
+  const chain = chainOfDomain(refund?.approval.sourceChain);
+  if (!refund || chain === undefined) return [];
+  const stellar = (label: string, hash: string | undefined): ChainLink[] => (hash === undefined ? [] : [{ label, hash, url: STELLAR_EXPLORER + hash }]);
+  const { explorer, domain } = CHAINS[chain];
+  return [
+    ...stellar('Refund withdrawn from the treasury', refund.withdrawTx),
+    ...stellar('Refund burn on Stellar', refund.burnTx),
+    ...(refund.receiveTx === undefined ? [] : [{ label: `Refund receive on ${chainLabel(domain)}`, hash: refund.receiveTx, url: explorer + refund.receiveTx }]),
+  ];
+}
+
 /** A person who may approve decisions, as listed in the approvers file. */
 export interface Approver {
   readonly name: string;
@@ -103,6 +113,8 @@ export interface StoryInput {
   signer?: Keypair;
   /** The committed list of keys whose approvals count. */
   approvers?: readonly Approver[];
+  /** Refunds that ran. A stray with a record shows its approval and the hashes of the refund. */
+  refunds?: readonly RefundRecord[];
   now: Date;
 }
 
@@ -119,6 +131,12 @@ interface Approval {
   readonly signature: 'valid' | 'INVALID';
 }
 
+function approvalOf(decision: Decision, approvers: readonly Approver[]): Approval {
+  const listed = approvers.find((a) => a.publicKey === decision.decidedBy);
+  const by = short(decision.decidedBy);
+  return { by: listed ? `${listed.name} (${by})` : `unknown signer (${by})`, at: decision.decidedAt, signature: listed && verify(decision, listed.publicKey) ? 'valid' : 'INVALID' };
+}
+
 export type DeskItem =
   | (ItemBase & { status: 'paid'; customerId: bigint; customer: string; via: string })
   | (ItemBase & {
@@ -131,31 +149,31 @@ export type DeskItem =
     });
 
 /** Every deposit as the desk sees it: paid, or a stray with its reason, likely owners and suggested decision. */
-export function deskItems({ deposits, records, customers, treasury, signer, approvers = [], now }: StoryInput): DeskItem[] {
+export function deskItems({ deposits, records, customers, treasury, signer, approvers = [], refunds = [], now }: StoryInput): DeskItem[] {
   const label = (id: bigint): string => customers.find((c) => c.id === id)?.label ?? 'unknown';
   let approved = false;
   return analyse(deposits, customers, treasury).map((item): DeskItem => {
     const d = item.status === 'attributed' ? item.deposit : item.exception.deposit;
-    const base = { deposit: d, sender: `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`, links: chainLinks(records.find((r) => r.receiveTx === d.txHash)) };
+    const refund = refunds.find((r) => r.stray === d.txHash);
+    const base = { deposit: d, sender: `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`, links: [...chainLinks(records.find((r) => r.receiveTx === d.txHash)), ...refundLinks(refund)] };
     if (item.status === 'attributed') return { ...base, status: 'paid', customerId: item.customerId, customer: label(item.customerId), via: item.via };
     const { exception: e, candidates } = item;
     const suggested = suggest(e, candidates);
-    const choice: Choice = suggested.kind === 'refund' && !isValidSender(d.sourceChain, d.sender) ? { kind: 'review' } : suggested;
+    const choice: Choice = refund ? { kind: 'refund' } : suggested.kind === 'refund' && !isValidSender(d.sourceChain, d.sender) ? { kind: 'review' } : suggested;
     const verdict =
-      choice.kind === 'credit'
-        ? `credit customer ${String(choice.customerId)} (${label(choice.customerId)})`
-        : choice.kind === 'refund'
-          ? `refund to ${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`
-          : choice.kind === 'hold'
-            ? 'hold, not credited'
-            : 'needs review, nothing is credited yet';
-    let approval: Approval | null = null;
+      refund
+        ? `refunded to ${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}, executed`
+        : choice.kind === 'credit'
+          ? `credit customer ${String(choice.customerId)} (${label(choice.customerId)})`
+          : choice.kind === 'refund'
+            ? `refund to ${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`
+            : choice.kind === 'hold'
+              ? 'hold, not credited'
+              : 'needs review, nothing is credited yet';
+    let approval: Approval | null = refund ? approvalOf(refund.approval, approvers) : null;
     if (signer && !approved && choice.kind === 'credit') {
       approved = true;
-      const by = signer.publicKey();
-      const decision = decide(e, choice, { customers, candidates, decidedBy: by, decidedAt: now, signer });
-      const listed = approvers.find((a) => a.publicKey === by);
-      approval = { by: listed ? `${listed.name} (${short(by)})` : `unknown signer (${short(by)})`, at: decision.decidedAt, signature: listed && verify(decision, listed.publicKey) ? 'valid' : 'INVALID' };
+      approval = approvalOf(decide(e, choice, { customers, candidates, decidedBy: signer.publicKey(), decidedAt: now, signer }), approvers);
     }
     return { ...base, status: 'stray', exception: e, candidates, choice, verdict, approval };
   });

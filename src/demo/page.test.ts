@@ -107,7 +107,7 @@ describe('stray review page', () => {
     expect(card).not.toContain('credit customer');
   });
 
-  it('links only deposits that have a chain record, and shows one approval by the demo key', async () => {
+  it('links only deposits that have a chain record, and shows two approvals by the demo key', async () => {
     const page = await demoPage();
     const records = parseArrivals(readFileSync(`${fixtures}/arrivals.json`, 'utf8'));
     for (const a of records) {
@@ -118,15 +118,15 @@ describe('stray review page', () => {
     expect(handWritten).toHaveLength(3);
     for (const c of handWritten) expect(c).not.toContain('href=');
     expect(page).not.toContain('Signature INVALID');
-    expect(page.match(/Approved by Demo approver \(demo key, testnet only\)/g)).toHaveLength(1);
-    expect(page.match(/Not approved yet\./g)).toHaveLength(cards(page).length - 1);
+    expect(page.match(/Approved by Demo approver \(demo key, testnet only\)/g)).toHaveLength(2);
+    expect(page.match(/Not approved yet\./g)).toHaveLength(cards(page).length - 2);
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
   });
 
   it('writes the approval state as its own sentence with a capital letter', async () => {
     const page = await demoPage();
     const strays = cards(page);
-    expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(1);
+    expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(2);
     for (const c of strays) {
       expect(/<p class="decision">([^<]*)<\/p>/.exec(c)?.[1]).not.toMatch(/[^.]\.\.(?!\.)|\. signature/);
       expect(c).toMatch(/<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.)<\/p>/);

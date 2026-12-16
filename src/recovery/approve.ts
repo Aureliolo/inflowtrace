@@ -15,7 +15,7 @@ interface Suggestion {
   readonly suggested: Choice;
 }
 
-const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n';
+export const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n';
 
 /** The suggestions file, which recover writes and approve reads. Nothing in it is signed. */
 export function suggestionsJson(items: readonly DeskItem[], customerIds: readonly bigint[]): string {
@@ -61,6 +61,34 @@ function parseSuggestions(source: string): { customerIds: bigint[]; strays: Sugg
       };
     }),
   };
+}
+
+/** One signed decision as approve wrote it. The signature is not checked here. */
+export function parseDecision(value: unknown): Decision {
+  const d = fields(value, 'approval');
+  const kind = text(d['kind'], 'kind');
+  if (kind !== 'credit' && kind !== 'refund' && kind !== 'hold' && kind !== 'review') throw new Error(`Unknown decision kind "${kind}".`);
+  const reason = text(d['reason'], 'reason');
+  if (!Object.keys(REASONS).includes(reason)) throw new Error(`Unknown reason "${reason}".`);
+  return {
+    kind,
+    txHash: text(d['txHash'], 'txHash'),
+    customerId: d['customerId'] === null ? null : big(d['customerId'], 'customerId'),
+    refundTo: d['refundTo'] === null ? null : text(d['refundTo'], 'refundTo'),
+    sourceChain: chain(d['sourceChain']),
+    asset: text(d['asset'], 'asset'),
+    amount: big(d['amount'], 'amount'),
+    reason: reason as Reason,
+    candidates: list(d['candidates'], 'candidates').map((id) => big(id, 'candidate')),
+    decidedBy: text(d['decidedBy'], 'decidedBy'),
+    decidedAt: text(d['decidedAt'], 'decidedAt'),
+    signature: text(d['signature'], 'signature'),
+  };
+}
+
+/** The approvals file that approve writes. */
+export function parseApprovals(source: string): Decision[] {
+  return list(fields(JSON.parse(source), 'The approvals file')['approvals'], 'approvals').map(parseDecision);
 }
 
 /** The approvers file lists names and public keys only. */
@@ -134,7 +162,7 @@ function target(d: Decision): string {
 
 function existing(read: (path: string) => string, path: string): Decision[] {
   try {
-    return (JSON.parse(read(path)) as { approvals: Decision[] }).approvals;
+    return parseApprovals(read(path));
   } catch {
     return [];
   }

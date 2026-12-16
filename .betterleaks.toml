@@ -4,4 +4,4 @@ useDefault = true
 # Public chain data only: addresses and transaction hashes.
 [[allowlists]]
 description = "Public chain data"
-paths = ['''test/fixtures/.*''', '''docs/deployments\.json''', '''src/burn/chains\.ts''']
+paths = ['''test/fixtures/.*''', '''docs/deployments\.json''', '''src/burn/chains\.ts''', '''src/refund/stellar\.ts''']

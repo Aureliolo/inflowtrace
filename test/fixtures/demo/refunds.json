@@ -1,0 +1,26 @@
+{
+  "refunds": [
+    {
+      "stray": "041d0664c5a9a1a3ee9d779db20e77c3ec909636a31adf4e108c4d025faf8fe7",
+      "approval": {
+        "kind": "refund",
+        "txHash": "041d0664c5a9a1a3ee9d779db20e77c3ec909636a31adf4e108c4d025faf8fe7",
+        "customerId": null,
+        "refundTo": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
+        "sourceChain": 0,
+        "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "amount": "1000000",
+        "reason": "AMOUNT_DUST",
+        "candidates": [
+          "43"
+        ],
+        "decidedBy": "GBTBUHPSMZ4XN5RJDKJWFPNHS3KFEVGCG3FUOUYWTG5QVYS5Q5GIVAH3",
+        "decidedAt": "2026-12-15T23:34:38.198Z",
+        "signature": "F2fO53IRzXpYh0fJjfhAmeoTGFb+bJnZIZAeK5t4O+dTFLcpEpIU6BGUFHbRZkr49eve7MiQdPGEmccENeyNCw=="
+      },
+      "withdrawTx": "3c7a13352c1db374d15a7bd36a20e798c2b6605974366c6ab971621f1bc83db4",
+      "burnTx": "c39af7a6a6bcda37e4b70fdd52c78a250fb0a83de0efc24e1647bed2583c425d",
+      "receiveTx": "0xc93e67835d40de7461dfa279e56f36eedb3bb3c243f1eed387c2966b4190882e"
+    }
+  ]
+}
