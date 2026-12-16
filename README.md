@@ -119,7 +119,7 @@ npx inflowtrace recover scan.json test/fixtures/demo/customers.json --html scan.
 
 ## The web app
 
-Two static pages. The live desk reads the treasury from Stellar testnet. The pay page connects a browser wallet (any EIP-1193 wallet), runs the same guard as `burn`, lets the wallet sign the burn on Ethereum Sepolia or Base Sepolia and follows Circle's attestation. The page does not deliver the attested burn itself. A running `inflowtrace watch` does that.
+Two static pages. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in sessionStorage. It has an approvals file input, checked in the browser against the approvers list. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The pay page connects a browser wallet (any EIP-1193 wallet), runs the same guard as `burn`, lets the wallet sign the burn on Ethereum Sepolia or Base Sepolia and follows Circle's attestation. The page does not deliver the attested burn itself. A running `inflowtrace watch` does that.
 
 ```sh
 npm run build:web

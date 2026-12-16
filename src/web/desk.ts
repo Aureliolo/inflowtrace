@@ -16,10 +16,12 @@ const lookup = cachedLookup(irisLookup((url) => fetch(url)), sessionStorage);
 const approvers = parseApprovers(approversJson);
 let approvals: Decision[] = [];
 let current: DeskView | undefined;
+let approvalsVersion = 0;
 
 byId('app').innerHTML = `${NAV}
 <p id="status" class="muted">Reading the testnet.</p>
 <p><button id="refresh" type="button">Refresh</button></p>
+<p class="muted">The signed approvals of the demo are in test/fixtures/demo/approvals.json in the repo. Load that file to see the stray it approves.</p>
 <p><label>Approvals file (read here, never uploaded)<input id="approvals" type="file" accept="application/json,.json"></label></p>
 <p id="approvals-status" class="muted"></p>
 <div id="desk"></div>`;
@@ -34,7 +36,9 @@ async function refresh(): Promise<void> {
   button.disabled = true;
   byId('status').textContent = 'Reading the testnet.';
   try {
-    current = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup });
+    const version = approvalsVersion;
+    const view = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup });
+    current = version === approvalsVersion ? view : { ...view, items: await arrange(view.deposits, config, { approvals, approvers, lookup }) };
     show(current);
   } catch (error) {
     byId('status').innerHTML = `<span class="bad">The desk could not read the testnet: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
@@ -45,11 +49,14 @@ async function refresh(): Promise<void> {
 async function loadApprovals(): Promise<void> {
   const file = control('approvals', HTMLInputElement).files?.[0];
   const note = byId('approvals-status');
-  if (!file || !current) return;
+  if (!file) return;
   try {
     approvals = parseApprovals(await file.text());
-    current = { ...current, items: await arrange(current.deposits, config, { approvals, approvers, lookup }) };
-    show(current);
+    approvalsVersion += 1;
+    if (current) {
+      current = { ...current, items: await arrange(current.deposits, config, { approvals, approvers, lookup }) };
+      show(current);
+    }
     note.textContent = `Read ${String(approvals.length)} approval records from ${file.name}. Each signature is checked here against the approvers list.`;
   } catch (error) {
     note.innerHTML = `<span class="bad">That is not an approvals file: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;

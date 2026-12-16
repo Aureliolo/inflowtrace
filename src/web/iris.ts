@@ -3,9 +3,9 @@ import { IRIS_SANDBOX, attestationUrl, type FetchFn } from '../relayer/attestati
 import { chainLabel } from '../recovery/format.ts';
 import type { ChainLink, DeskItem } from '../demo/demo.ts';
 
-export type IrisQuery = { nonce: string } | { transactionHash: string };
+type IrisQuery = { nonce: string } | { transactionHash: string };
 
-export interface IrisHit {
+interface IrisHit {
   sourceTxHash?: string;
   destinationMintTxHash?: string;
   destinationDomain?: number;
