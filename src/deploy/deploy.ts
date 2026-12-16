@@ -9,11 +9,7 @@ export const TESTNET_USDC = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMX
 
 const WASM_DIR = 'target/wasm32v1-none/release';
 
-function txOf(stderr: string): string {
-  const hash = /\/tx\/([0-9a-f]{64})/.exec(stderr)?.[1];
-  if (!hash) throw new Error('The stellar CLI printed no transaction link.');
-  return hash;
-}
+const txOf = (stderr: string): string | undefined => /\/tx\/([0-9a-f]{64})/.exec(stderr)?.[1];
 
 /**
  * Builds both contracts and deploys the treasury, then the receiver that pays it, then binds the receiver to the treasury.
@@ -37,7 +33,11 @@ export function deploy(exec: Exec, env: Record<string, string | undefined>, cont
     const upload = stellarCmd('contract', 'upload', '--wasm', `${WASM_DIR}/${name}.wasm`, ...source);
     const wasmHash = upload.stdout.trim();
     const created = stellarCmd('contract', 'deploy', '--wasm-hash', wasmHash, ...source, '--', ...constructorArgs);
-    return { id: created.stdout.trim(), wasmHash, uploadTx: txOf(upload.stderr), deployTx: txOf(created.stderr) };
+    // An upload of a wasm already on chain sends no transaction, so it prints no link.
+    const uploadTx = txOf(upload.stderr);
+    const deployTx = txOf(created.stderr);
+    if (!deployTx) throw new Error('The stellar CLI printed no transaction link for the deploy.');
+    return { id: created.stdout.trim(), wasmHash, ...(uploadTx && { uploadTx }), deployTx };
   };
   const treasury = publish('treasury', ['--admin', deployer, '--usdc', TESTNET_USDC, '--messenger', TESTNET_MESSENGER, '--min_attributed', MIN_ATTRIBUTABLE.toString()]);
   const receiver = publish('receiver', ['--treasury', treasury.id, '--usdc', TESTNET_USDC, '--transmitter', TESTNET_TRANSMITTER]);

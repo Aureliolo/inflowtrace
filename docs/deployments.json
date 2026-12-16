@@ -69,6 +69,26 @@
         "43",
         "258"
       ]
+    },
+    {
+      "network": "testnet",
+      "deployedAt": "2026-12-16T04:13:13.000Z",
+      "deployer": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+      "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "transmitter": "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY",
+      "note": "Superseded by the next deployment.",
+      "treasury": {
+        "id": "CA4FOWUWLY74G3I77FGAA2ZJSMMAU7PPQJEY2TVHDYTSSURNRTZL6MPI",
+        "wasmHash": "7be8b3b21b560c8b9d992dece37493146783a3b2362002ae26ccb687fe5fb155",
+        "uploadTx": "1bc7fcfa7916b2957947245e8e742c90a9962cc9258d9d54f1a7a8608848a6a5",
+        "deployTx": "1b07d7535e142aa1dc0a654ab2c541819c9c8e05116a1cc2b017e658139f17f3"
+      },
+      "receiver": {
+        "id": "CCG4PMZKB477Z4BHK436GRUWRWBABFK4GRXDMZSA23M2JDJAJILBIA3C",
+        "wasmHash": "24483aaa8a8a8f7157a50b59431e63129335b96d3ca5f9a85940d49817f7e1c3",
+        "uploadTx": "2a1f7ced3fe6c1cbf1f189e823fc0eae69842fb8baae584c0830cac5e3752587",
+        "deployTx": "d874f5fabef5547e104060db1f0144a6cf90f98a0bcb27f94b0b6d32aa37bba3"
+      }
     }
   ]
 }

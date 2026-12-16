@@ -96,9 +96,11 @@ describe('deploy', () => {
     expect(callsAtStamp).toBe(calls.length);
   });
 
-  it('fails when the CLI prints no transaction link', () => {
+  it('goes on when the wasm is already installed and records the hash without an upload transaction', () => {
     const { exec } = fakeStellar({ identityExists: true, link: false });
-    expect(() => deploy(exec, {}, '/contracts', () => new Date())).toThrow(/transaction link/);
+    const record = deploy(exec, {}, '/contracts', () => new Date());
+    expect(record.treasury).toEqual({ id: TREASURY, wasmHash: '0'.repeat(63) + '1', deployTx: '3'.repeat(64) });
+    expect(parseDeployments(JSON.stringify(record))).toEqual(record);
   });
 });
 
@@ -125,6 +127,7 @@ describe('parseDeployments', () => {
     expect(parseDeployments(JSON.stringify({ ...base, customerIds: ['7', '43'] })).customerIds).toEqual(['7', '43']);
     expect(parseDeployments(JSON.stringify(base)).customerIds).toBeUndefined();
     expect(() => parseDeployments(JSON.stringify({ ...base, customerIds: ['-1'] }))).toThrow(/customerIds/);
+    expect(parseDeployments(JSON.stringify({ ...base, note: 'Replaced.' })).note).toBe('Replaced.');
   });
 
   it('rejects a record whose contract id is not a contract address', () => {

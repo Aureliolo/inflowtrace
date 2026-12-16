@@ -99,6 +99,11 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('Done: the refund has run.');
   });
 
+  it('says what each done card did, not always that the refund has run', async () => {
+    const { out } = await runDemo([], io());
+    expect(out).toContain('Done: released to the customer.');
+  });
+
   it('holds a held-back amount when no refund was executed', async () => {
     const { out } = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : readFileSync(path, 'utf8')) }));
     expect(strayBlocks(out).find((b) => b.includes('AMOUNT_DUST'))).toContain('Suggested decision: hold, not credited.');
