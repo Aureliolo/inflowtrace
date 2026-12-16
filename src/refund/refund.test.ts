@@ -4,7 +4,8 @@ import { USDC_ASSET } from '../burn/chains.ts';
 import { fakeLive } from '../live/fake.ts';
 import { json } from '../recovery/approve.ts';
 import { propose, sign, type Decision } from '../recovery/decide.ts';
-import { REFUND_USAGE, refusalOf, runRefund, type RefundClient } from './refund.ts';
+import { parseDeposits } from '../recovery/load.ts';
+import { REFUND_USAGE, depositRefusal, refusalOf, runRefund, type RefundClient } from './refund.ts';
 
 const approver = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 5));
 const approvers = [{ name: 'Test approver', publicKey: approver.publicKey() }];
@@ -31,9 +32,10 @@ function desk(decision: Decision, refundClient: RefundClient, record?: string) {
   const files = new Map<string, string>([
     ['approvals.json', json({ approvals: [decision] })],
     ['approvers.json', json({ approvers })],
+    ['deposits.json', JSON.stringify([{ txHash: STRAY, ledgerTime: 1797333998, sourceChain: decision.sourceChain, sender: decision.refundTo ?? SENDER, amount: String(decision.amount), asset: decision.asset, destination: 'D', memo: null, hookCustomerId: null }])],
   ]);
   if (record !== undefined) files.set('refunds.json', record);
-  const run = (args: string[] = ['approvals.json', '--stray', STRAY, '--approvers', 'approvers.json', '--record', 'refunds.json']) =>
+  const run = (args: string[] = ['approvals.json', '--stray', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json', '--record', 'refunds.json']) =>
     runRefund(args, { read: (p) => files.get(p) ?? missing(), write: (p, text) => { files.set(p, text); }, say: vi.fn() }, fakeLive({ refundClient: () => refundClient }));
   return { run, files };
 }
@@ -69,8 +71,8 @@ describe('inflowtrace refund', () => {
     const { run, files } = desk(approval(), c);
     const result = await run();
     expect(result.code).toBe(0);
-    expect(c.withdraw).toHaveBeenCalledExactlyOnceWith(1_000_000n);
-    expect(c.burn).toHaveBeenCalledExactlyOnceWith(1_000_000n, 0, SENDER);
+    expect(c.withdraw).toHaveBeenCalledExactlyOnceWith(1_000_000n, expect.any(Function));
+    expect(c.burn).toHaveBeenCalledExactlyOnceWith(1_000_000n, 0, SENDER, expect.any(Function));
     expect(c.attest).toHaveBeenCalledWith('b'.repeat(64));
     expect(c.receive).toHaveBeenCalledWith('ethereum-sepolia', { message: '0x0102', attestation: '0x03' });
     const record = JSON.parse(files.get('refunds.json') ?? '') as { refunds: { stray: string; withdrawTx: string; burnTx: string; receiveTx: string; approval: { signature: string } }[] };
@@ -83,7 +85,7 @@ describe('inflowtrace refund', () => {
   it('refunds to Base Sepolia when the deposit came from there', async () => {
     const c = client();
     await desk(approval({ sourceChain: 6 }), c).run();
-    expect(c.burn).toHaveBeenCalledWith(1_000_000n, 6, SENDER);
+    expect(c.burn).toHaveBeenCalledWith(1_000_000n, 6, SENDER, expect.any(Function));
     expect(c.receive).toHaveBeenCalledWith('base-sepolia', expect.anything());
   });
 
@@ -113,7 +115,7 @@ describe('inflowtrace refund', () => {
   });
 
   it('refuses a stray with no approval in the file', async () => {
-    const result = await desk(approval(), client()).run(['approvals.json', '--stray', 'f'.repeat(64), '--approvers', 'approvers.json']);
+    const result = await desk(approval(), client()).run(['approvals.json', '--stray', 'f'.repeat(64), '--approvers', 'approvers.json', '--deposits', 'deposits.json']);
     expect(result).toMatchObject({ code: 1 });
     expect(result.out).toContain('no approval for stray');
   });
@@ -142,5 +144,71 @@ describe('inflowtrace refund', () => {
   it('exits 2 with the usage when the stray or the approvers file is missing', async () => {
     const result = await desk(approval(), client()).run(['approvals.json']);
     expect(result).toEqual({ code: 2, out: `Usage: ${REFUND_USAGE}` });
+  });
+});
+
+describe('refund safety', () => {
+  const args = (record = 'refunds.json'): string[] => ['approvals.json', '--stray', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json', '--record', record];
+
+  it('ignores the approval in a hand-edited record and refuses a different one', async () => {
+    const forged = { ...approval(), amount: 900_000_000n, signature: 'AAAA' };
+    const c = client();
+    const { run } = desk(approval(), c, json({ refunds: [{ stray: STRAY, approval: forged }] }));
+    const result = await run();
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('different approval');
+    expect(c.withdraw).not.toHaveBeenCalled();
+  });
+
+  it('does not refund again when another record file is given', async () => {
+    const c = client();
+    const first = desk(approval(), c);
+    await first.run(args('refunds.json'));
+    const files = first.files;
+    const again = await runRefund(args('other.json'), { read: (p) => files.get(p) ?? missing(), write: (p, text) => { files.set(p, text); }, say: vi.fn() }, fakeLive({ refundClient: () => c }));
+    expect(again.code).toBe(1);
+    expect(again.out).toContain('already refunded');
+    expect(c.withdraw).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an approval that differs from the deposit', async () => {
+    const c = client();
+    const { run, files } = desk(approval(), c);
+    files.set('deposits.json', files.get('deposits.json')?.replace('1000000', '2000000') ?? '');
+    const result = await run();
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('does not match the deposit');
+    expect(c.withdraw).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stray that is not a deposit', () => {
+    expect(depositRefusal(approval(), parseDeposits('[]'))).toContain('not in the deposits file');
+  });
+
+  it('does not send a burn again while an earlier one has an unknown outcome', async () => {
+    const c = client({
+      burn: vi.fn().mockImplementation((_a: bigint, _d: number, _r: string, onSigned: (h: string) => void) => { onSigned('pending-burn'); return Promise.reject(new Error('NOT_FOUND')); }),
+      settle: vi.fn().mockResolvedValue('unknown'),
+    });
+    const { run, files } = desk(approval(), c);
+    expect((await run()).code).toBe(1);
+    expect(JSON.parse(files.get('refunds.json') ?? '')).toMatchObject({ refunds: [{ burnPending: 'pending-burn' }] });
+    const second = await run();
+    expect(second.out).toContain('not known yet');
+    expect(c.burn).toHaveBeenCalledTimes(1);
+    expect(c.withdraw).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries on with a pending burn that did succeed, and resends one that failed', async () => {
+    const settle = vi.fn().mockResolvedValueOnce('success');
+    const c = client({
+      burn: vi.fn().mockImplementationOnce((_a: bigint, _d: number, _r: string, onSigned: (h: string) => void) => { onSigned('pending-burn'); return Promise.reject(new Error('NOT_FOUND')); }).mockResolvedValue('b2'),
+      settle,
+    });
+    const { run } = desk(approval(), c);
+    await run();
+    expect((await run()).code).toBe(0);
+    expect(c.attest).toHaveBeenCalledWith('pending-burn');
+    expect(c.burn).toHaveBeenCalledTimes(1);
   });
 });

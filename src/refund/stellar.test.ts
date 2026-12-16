@@ -34,6 +34,14 @@ function setup() {
 }
 
 describe('createStellarRefund', () => {
+  it('reports the hash of the burn before it is sent', async () => {
+    const { refund } = setup();
+    const hashes: string[] = [];
+    await refund.burn(1_000_000n, 0, SENDER, (h) => hashes.push(h));
+    expect(hashes).toHaveLength(1);
+    expect(hashes[0]).toMatch(/^[0-9a-f]{64}$/);
+  });
+
   it('sets the trustline, then withdraws the amount from the treasury to the signer', async () => {
     const { refund, call, sent } = setup();
     await expect(refund.withdraw(1_000_000n)).resolves.toBe('hash2');

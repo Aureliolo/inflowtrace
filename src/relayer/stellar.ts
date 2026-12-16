@@ -17,11 +17,13 @@ export async function invoke(
   contract: string,
   method: string,
   args: xdr.ScVal[],
+  onSigned?: (hash: string) => void,
 ): Promise<{ hash: string; events: xdr.ContractEvent[] }> {
   const source: Account = await server.getAccount(signer.publicKey());
   const built = new TransactionBuilder(source, { fee: '1000000', networkPassphrase }).addOperation(new Contract(contract).call(method, ...args)).setTimeout(60).build();
   const prepared = await server.prepareTransaction(built);
   prepared.sign(signer);
+  onSigned?.(Buffer.from(prepared.hash()).toString('hex'));
   const sent = await server.sendTransaction(prepared);
   if (sent.status === 'ERROR') throw new Error(`Stellar rejected the transaction ${sent.hash}`);
   const done = await server.pollTransaction(sent.hash);

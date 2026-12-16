@@ -2,20 +2,24 @@ import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain, type ChainName } f
 import { isValidSender } from '../recovery/address.ts';
 import { json, parseApprovals, parseApprovers, parseDecision } from '../recovery/approve.ts';
 import { verify, type Decision } from '../recovery/decide.ts';
-import { fields, list, text } from '../recovery/load.ts';
+import { fields, list, parseDeposits, text } from '../recovery/load.ts';
 import { formatAmount } from '../recovery/format.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import type { Attestation } from '../relayer/attestation.ts';
 import type { CliResult } from '../result.ts';
+import type { Deposit } from '../recovery/types.ts';
 import type { Approver } from '../demo/demo.ts';
 
-export const REFUND_USAGE = 'inflowtrace refund <approvals.json> --stray <hash> --approvers <file> [--record <file>] [--deployments <file>]';
+export const REFUND_USAGE = 'inflowtrace refund <approvals.json> --stray <hash> --approvers <file> --deposits <file> [--record <file>] [--deployments <file>]';
 
 /** Everything a refund reaches outside the process for. */
 export interface RefundClient {
-  withdraw: (amount: bigint) => Promise<string>;
-  burn: (amount: bigint, destinationDomain: number, recipient: string) => Promise<string>;
+  /** Calls onSigned with the transaction hash before the transaction is sent. */
+  withdraw: (amount: bigint, onSigned: (hash: string) => void) => Promise<string>;
+  burn: (amount: bigint, destinationDomain: number, recipient: string, onSigned: (hash: string) => void) => Promise<string>;
+  /** How a transaction signed earlier ended. Unknown means it may still land. */
+  settle: (hash: string) => Promise<'success' | 'failed' | 'unknown'>;
   /** Waits for Circle to attest the Stellar burn. */
   attest: (burnTx: string) => Promise<Attestation>;
   /** Completes the burn on the EVM chain and returns the receive hash. */
@@ -26,6 +30,9 @@ export interface RefundClient {
 export interface RefundRecord {
   readonly stray: string;
   readonly approval: Decision;
+  /** Signed and possibly sent, outcome not yet seen. */
+  readonly withdrawPending?: string;
+  readonly burnPending?: string;
   readonly withdrawTx?: string;
   readonly burnTx?: string;
   readonly receiveTx?: string;
@@ -35,7 +42,7 @@ function parseRefunds(source: string): RefundRecord[] {
   return list(fields(JSON.parse(source), 'The refund record')['refunds'], 'refunds').map((value) => {
     const r = fields(value, 'refund');
     const hash = (name: string): Record<string, string> => (r[name] === undefined ? {} : { [name]: text(r[name], name) });
-    return { stray: text(r['stray'], 'stray'), approval: parseDecision(r['approval']), ...hash('withdrawTx'), ...hash('burnTx'), ...hash('receiveTx') };
+    return { stray: text(r['stray'], 'stray'), approval: parseDecision(r['approval']), ...hash('withdrawPending'), ...hash('burnPending'), ...hash('withdrawTx'), ...hash('burnTx'), ...hash('receiveTx') };
   });
 }
 
@@ -55,6 +62,14 @@ export function refusalOf(decision: Decision, approvers: readonly Approver[]): s
   return undefined;
 }
 
+/** Why the approval does not describe the deposit it refunds, or undefined when it does. */
+export function depositRefusal(decision: Decision, deposits: readonly Deposit[]): string | undefined {
+  const deposit = deposits.find((d) => d.txHash === decision.txHash);
+  if (deposit === undefined) return `Stray ${decision.txHash} is not in the deposits file, so there is nothing to check the approval against.`;
+  const same = deposit.amount === decision.amount && deposit.asset === decision.asset && deposit.sourceChain === decision.sourceChain && deposit.sender.toLowerCase() === (decision.refundTo ?? '').toLowerCase();
+  return same ? undefined : 'The approval does not match the deposit: its amount, asset, source chain or refund address differs.';
+}
+
 export interface RefundIo {
   read: (path: string) => string;
   write: (path: string, text: string) => void;
@@ -62,6 +77,8 @@ export interface RefundIo {
 }
 
 const DEFAULT_RECORD = 'refunds.json';
+/** The record of the refund already run for the demo. */
+const DEMO_RECORD = 'test/fixtures/demo/refunds.json';
 
 /** The refunds in a record file, or none when the file does not exist yet. */
 export function readRefunds(read: (path: string) => string, path: string): RefundRecord[] {
@@ -75,17 +92,30 @@ export function readRefunds(read: (path: string) => string, path: string): Refun
 
 /**
  * Withdraws, burns, attests and receives, saving the record after every step.
- * Run again on a record that stopped half way, it carries on from the last saved step and never repeats one.
+ * A transaction is recorded as pending before it is sent. A rerun looks that hash up and never sends a second one while it is unknown.
  */
-async function execute(earlier: RefundRecord, client: RefundClient, save: (record: RefundRecord) => void): Promise<RefundRecord> {
-  const { amount, refundTo, sourceChain } = earlier.approval;
-  let record = earlier;
+async function execute(earlier: RefundRecord, approval: Decision, client: RefundClient, save: (record: RefundRecord) => void): Promise<RefundRecord> {
+  const { amount, refundTo, sourceChain } = approval;
+  let record: RefundRecord = { ...earlier, approval };
   const step = (next: Partial<RefundRecord>): void => {
     record = { ...record, ...next };
     save(record);
   };
-  if (record.withdrawTx === undefined) step({ withdrawTx: await client.withdraw(amount) });
-  if (record.burnTx === undefined) step({ burnTx: await client.burn(amount, Number(sourceChain), refundTo ?? '') });
+  const settled = async (pending: string | undefined): Promise<string | undefined> => {
+    if (pending === undefined) return undefined;
+    const outcome = await client.settle(pending);
+    if (outcome === 'unknown') throw new Error(`Transaction ${pending} was sent and its outcome is not known yet. Nothing is sent again until it is.`);
+    return outcome === 'success' ? pending : undefined;
+  };
+  save(record);
+  if (record.withdrawTx === undefined) {
+    const done = await settled(record.withdrawPending);
+    step({ withdrawTx: done ?? (await client.withdraw(amount, (hash) => { step({ withdrawPending: hash }); })) });
+  }
+  if (record.burnTx === undefined) {
+    const done = await settled(record.burnPending);
+    step({ burnTx: done ?? (await client.burn(amount, Number(sourceChain), refundTo ?? '', (hash) => { step({ burnPending: hash }); })) });
+  }
   const attestation = await client.attest(record.burnTx ?? '');
   step({ receiveTx: await client.receive(chainOfDomain(sourceChain) ?? 'ethereum-sepolia', attestation) });
   return record;
@@ -94,26 +124,28 @@ async function execute(earlier: RefundRecord, client: RefundClient, save: (recor
 export async function runRefund(args: string[], io: RefundIo, live: Live): Promise<CliResult> {
   let options;
   try {
-    options = parse({ args, allowPositionals: true, options: { stray: { type: 'string' }, approvers: { type: 'string' }, record: { type: 'string' } } });
+    options = parse({ args, allowPositionals: true, options: { stray: { type: 'string' }, approvers: { type: 'string' }, deposits: { type: 'string' }, record: { type: 'string' } } });
   } catch (error) {
     return usageError(error, REFUND_USAGE);
   }
   const { values, positionals } = options;
   const [path] = positionals;
-  if (path === undefined || positionals.length > 1 || values.stray === undefined || values.approvers === undefined) return { code: 2, out: `Usage: ${REFUND_USAGE}` };
+  if (path === undefined || positionals.length > 1 || values.stray === undefined || values.approvers === undefined || values.deposits === undefined) return { code: 2, out: `Usage: ${REFUND_USAGE}` };
   try {
     const decision = parseApprovals(io.read(path)).find((d) => d.txHash === values.stray);
     if (!decision) return { code: 1, out: `Refused: no approval for stray ${values.stray} in ${path}.` };
-    const refusal = refusalOf(decision, parseApprovers(io.read(values.approvers)));
+    const refusal = refusalOf(decision, parseApprovers(io.read(values.approvers))) ?? depositRefusal(decision, parseDeposits(io.read(values.deposits)));
     if (refusal !== undefined) return { code: 1, out: `Refused: ${refusal}` };
     const file = values.record ?? DEFAULT_RECORD;
-    const records = readRefunds(io.read, file);
-    const earlier = records.find((r) => r.stray === decision.txHash);
+    const files = [...new Set([file, DEFAULT_RECORD, DEMO_RECORD])];
+    const known = new Map(files.map((name) => [name, readRefunds(io.read, name)]));
+    const earlier = files.flatMap((name) => known.get(name) ?? []).find((r) => r.stray === decision.txHash);
     if (earlier?.receiveTx !== undefined) return { code: 1, out: `Refused: stray ${decision.txHash} was already refunded, receive ${earlier.receiveTx}.` };
+    if (earlier !== undefined && earlier.approval.signature !== decision.signature) return { code: 1, out: `Refused: the record holds a different approval for stray ${decision.txHash} than the one given.` };
     const save = (record: RefundRecord): void => {
-      io.write(file, json({ refunds: [...records.filter((r) => r.stray !== record.stray), record] }));
+      for (const name of new Set([file, DEFAULT_RECORD])) io.write(name, json({ refunds: [...(known.get(name) ?? []).filter((r) => r.stray !== record.stray), record] }));
     };
-    const done = await execute(earlier ?? { stray: decision.txHash, approval: decision }, live.refundClient(), save);
+    const done = await execute(earlier ?? { stray: decision.txHash, approval: decision }, decision, live.refundClient(), save);
     return { code: 0, out: summary(done, file) };
   } catch (error) {
     return { code: 1, out: `Refund failed: ${error instanceof Error ? error.message : String(error)}\nRun the same command again to carry on from the last saved step.` };
