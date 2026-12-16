@@ -51,6 +51,8 @@ enum Key {
     Issued(u64),
     Settled(u32, BytesN<32>),
     Credited(u64),
+    /// A deposit an approver has already paid out.
+    PaidOut(BytesN<32>),
     MinAttributed,
     /// The sum of recorded arrivals whose USDC has not left yet, credited strays included.
     Open,
@@ -79,6 +81,7 @@ pub enum Error {
     NotPaid = 8,
     NothingToPay = 9,
     ExceedsUnrecorded = 10,
+    AlreadyPaidOut = 11,
 }
 
 #[contractevent]
@@ -252,6 +255,7 @@ impl Treasury {
     }
 
     /// Pays out USDC that no arrival record accounts for: at most the balance minus the open total.
+    /// A deposit is paid out once, so the desk never shows one deposit as paid twice.
     pub fn release_unrecorded(
         env: Env,
         approver: Address,
@@ -263,11 +267,16 @@ impl Treasury {
         if amount <= 0 {
             panic_with_error!(&env, Error::NothingToPay);
         }
+        let paid = Key::PaidOut(deposit.clone());
+        if env.storage().persistent().has(&paid) {
+            panic_with_error!(&env, Error::AlreadyPaidOut);
+        }
         let token = token::TokenClient::new(&env, &get::<Address>(&env, &Key::Usdc));
         let me = env.current_contract_address();
         if amount > token.balance(&me) - open_total(&env) {
             panic_with_error!(&env, Error::ExceedsUnrecorded);
         }
+        env.storage().persistent().set(&paid, &true);
         token.transfer(&me, &to, &amount);
         PaidOut {
             deposit,
