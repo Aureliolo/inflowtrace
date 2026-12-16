@@ -139,7 +139,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('1. Bob GmbH (id 7), score 65');
     expect(out).toContain('Suggested decision: credit customer 7 (Bob GmbH).');
     expect(out.match(/Suggested decision: credit/g)).toHaveLength(1);
-    expect(out).toMatch(/Suggested decision: refund to GDKUEB62DF\.\.\.UNUPKW on Stellar\./);
+    expect(out).not.toMatch(/Suggested decision: refund to GDKUEB62DF/);
   });
 
   it('states the score scale and threshold once, in words', async () => {
