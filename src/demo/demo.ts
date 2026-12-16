@@ -142,6 +142,8 @@ export type DeskItem =
 
 /** Every deposit as the desk sees it: paid, or a stray with its reason, likely owners and suggested decision. */
 export function deskItems({ deposits, records, customers, treasury, approvals = [], approvers = [] }: StoryInput): DeskItem[] {
+  // One signed record approves one deposit, even when a transaction carries several.
+  const claimed = new Set<Decision>();
   const label = (id: bigint): string => customers.find((c) => c.id === id)?.label ?? 'unknown';
   return analyse(deposits, customers, treasury).map((item): DeskItem => {
     const d = item.status === 'attributed' ? item.deposit : item.exception.deposit;
@@ -150,19 +152,21 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
     const { exception: e, candidates } = item;
     const suggested = suggest(e, candidates);
     const choice: Choice = suggested.kind === 'refund' && !isValidSender(d.sourceChain, d.sender) ? { kind: 'review' } : suggested;
-    const verdictOf = (c: Choice): string =>
+    const verdictOf = (c: Choice, refundTo: string = d.sender): string =>
       c.kind === 'credit'
         ? `credit customer ${String(c.customerId)} (${label(c.customerId)})`
         : c.kind === 'refund'
-          ? `refund to ${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`
+          ? `refund to ${short(displayAddress(refundTo))} on ${chainLabel(d.sourceChain)}`
           : c.kind === 'hold'
             ? 'hold, not credited'
             : 'needs review, nothing is credited yet';
     const decision = approvals.findLast((a) => a.txHash === d.txHash);
+    const taken = decision !== undefined && claimed.has(decision);
+    if (decision && !taken) claimed.add(decision);
     let approval: Approval | null = null;
-    if (decision) {
+    if (decision && !taken) {
       const listed = approvers.find((a) => a.publicKey === decision.decidedBy);
-      const matches = decision.amount === d.amount && decision.asset === d.asset && decision.sourceChain === d.sourceChain;
+      const matches = decision.amount === d.amount && decision.asset === d.asset && decision.sourceChain === d.sourceChain && decision.reason === e.reason && decision.refundTo === (decision.kind === 'refund' ? d.sender : null);
       const approved = choiceOf(decision);
       approval = {
         by: listed ? `${listed.name} (${short(decision.decidedBy)})` : `unknown signer (${short(decision.decidedBy)})`,
@@ -170,7 +174,7 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
         signature: listed && matches && verify(decision, listed.publicKey) ? 'valid' : 'INVALID',
         decision,
         choice: approved,
-        verdict: verdictOf(approved),
+        verdict: verdictOf(approved, decision.refundTo ?? d.sender),
       };
     }
     return { ...base, status: 'stray', exception: e, candidates, choice, verdict: verdictOf(choice), approval };

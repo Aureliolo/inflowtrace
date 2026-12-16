@@ -41,6 +41,8 @@ function desk(deposits: unknown[]) {
 
 const refundCase = [deposit({ txHash: 'tx1' })];
 
+const stateOf = (r: { out: string }): string => (r.out.includes('INVALID') ? 'INVALID' : r.out.includes('Approved decision') ? 'approved' : 'none');
+
 describe('approve', () => {
   it('signs the suggested decision as the named approver and records who, when and the signature', () => {
     const { approve, records } = desk(refundCase);
@@ -199,5 +201,24 @@ describe('recover with approvals', () => {
     const rows = (files.get('out.csv') ?? '').trim().split('\n');
     expect(rows).toHaveLength(2);
     expect(rows[1]).toContain('tx1,refund');
+  });
+
+  it('marks an approval INVALID when the deposit sender no longer matches the signed refund address', () => {
+    const { approve, files } = desk(refundCase);
+    approve(['--stray', 'tx1']);
+    const other = [deposit({ txHash: 'tx1', sender: evmSender })];
+    const r = runRecover(['d', 'c', '--approvals', 'approvals.json', '--approvers', 'approvers.json'], (p) => files.get(p) ?? { d: json(other), c: json({ treasury, customers: [alice, bob] }) }[p] ?? '', () => undefined);
+    expect(stateOf(r)).toBe('INVALID');
+  });
+
+  it('lets one signed record approve only one of several deposits in the same transaction', () => {
+    const twin = (id: string) => deposit({ txHash: 'tx1', chain: { network: 'testnet', ledger: 1, eventId: id } });
+    const { approve, files } = desk([twin('1')]);
+    approve(['--stray', 'tx1']);
+    const both = [twin('1'), twin('2')];
+    const csv: string[] = [];
+    const r = runRecover(['d', 'c', '--approvals', 'approvals.json', '--approvers', 'approvers.json', '--csv', 'o.csv'], (p) => files.get(p) ?? { d: json(both), c: json({ treasury, customers: [alice, bob] }) }[p] ?? '', (_, text) => { csv.push(text); });
+    expect(r.out.match(/Approved decision/g)).toHaveLength(1);
+    expect(r.out).toContain('1 valid approvals written');
   });
 });
