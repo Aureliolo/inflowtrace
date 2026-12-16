@@ -240,7 +240,7 @@ export const HAND_WRITTEN = 'Hand-written deposit, no chain record.';
 
 const recordLines = (item: DeskItem): string[] => [
   ...(item.deployment === undefined ? [] : [`  ${item.deployment}.`]),
-  ...(item.links.length ? item.links.map((l) => `  ${l.label}: ${hash6(l.value)}${l.url === undefined ? '' : ` ${l.url}`}`) : [`  ${HAND_WRITTEN} Hash ${hash6(item.deposit.txHash)}`]),
+  ...(item.links.length ? item.links.map((l) => `  ${l.label}: ${hash6(l.value)}${l.url === undefined ? '' : ` ${l.url}`}`) : [`  ${HAND_WRITTEN} Hash ${item.deposit.txHash}`]),
 ];
 
 const SETTLED_LABEL = { refund: 'Refund burned by the treasury on Stellar', credit: 'Credit settled by the treasury on Stellar', release: 'Credited funds released by the treasury on Stellar', payout: 'Unrecorded funds paid out by the treasury on Stellar' } as const;
