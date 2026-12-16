@@ -160,6 +160,7 @@ const COMMANDS: Record<string, Command> = {
       '<approvals.json>  The approval record that approve wrote.',
       '--stray <hash>  The stray to refund. Its approval must be a refund signed by a listed approver.',
       '--approvers <file>  The public keys that may approve. Required.',
+      '--deposits <file>  The deposits file from scan. The approval must match the deposit it refunds.',
       '--record <file>  The refund record, which stops a stray being refunded twice. Defaults to refunds.json.',
       '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
       'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as burn and relay do. The signer must be the treasury admin.',

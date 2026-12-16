@@ -11,13 +11,15 @@ const i128 = (value: bigint): xdr.ScVal => nativeToScVal(value, { type: 'i128' }
 
 export interface StellarRefund {
   /** Moves the amount from the treasury to the signer's own account and returns the transaction hash. */
-  withdraw(amount: bigint): Promise<string>;
+  withdraw(amount: bigint, onSigned?: (hash: string) => void): Promise<string>;
   /** Burns the amount from the signer's account to an EVM recipient on another domain and returns the transaction hash. */
-  burn(amount: bigint, destinationDomain: number, recipient: string): Promise<string>;
+  burn(amount: bigint, destinationDomain: number, recipient: string, onSigned?: (hash: string) => void): Promise<string>;
+  /** How a transaction that was signed earlier ended. Unknown means it may still land, so it must not be sent again. */
+  settle(hash: string): Promise<'success' | 'failed' | 'unknown'>;
 }
 
 export interface StellarRefundOptions extends StellarAccess {
-  server: StellarAccess['server'] & Pick<rpc.Server, 'getLatestLedger'>;
+  server: StellarAccess['server'] & Pick<rpc.Server, 'getLatestLedger' | 'getTransaction'>;
   treasury: string;
   /** The USDC contract id. */
   usdc: string;
@@ -31,7 +33,7 @@ export function createStellarRefund(options: StellarRefundOptions): StellarRefun
   const me = signer.publicKey();
   const [code = '', issuer = ''] = asset.split(':');
   return {
-    async withdraw(amount) {
+    async withdraw(amount, onSigned) {
       // Setting an existing trustline again changes nothing, so a rerun does not need to ask whether it exists.
       const trust = new TransactionBuilder(await server.getAccount(me), { fee: '10000', networkPassphrase })
         .addOperation(Operation.changeTrust({ asset: new Asset(code, issuer) }))
@@ -42,9 +44,9 @@ export function createStellarRefund(options: StellarRefundOptions): StellarRefun
       if (sent.status === 'ERROR') throw new Error(`Stellar rejected the trustline transaction ${sent.hash}`);
       const done = await server.pollTransaction(sent.hash);
       if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`Stellar trustline transaction ${sent.hash} ended as ${done.status}`);
-      return (await invoke(options, treasury, 'withdraw', [address(usdc), address(me), i128(amount)])).hash;
+      return (await invoke(options, treasury, 'withdraw', [address(usdc), address(me), i128(amount)], onSigned)).hash;
     },
-    async burn(amount, destinationDomain, recipient) {
+    async burn(amount, destinationDomain, recipient, onSigned) {
       // The messenger pulls the USDC with transfer_from, so it needs an allowance first.
       const { sequence } = await server.getLatestLedger();
       await invoke(options, usdc, 'approve', [address(me), address(TOKEN_MESSENGER), i128(amount), nativeToScVal(sequence + ALLOWANCE_LEDGERS, { type: 'u32' })]);
@@ -58,8 +60,13 @@ export function createStellarRefund(options: StellarRefundOptions): StellarRefun
         bytes32(''),
         i128(0n),
         nativeToScVal(FINALITY_STANDARD, { type: 'u32' }),
-      ]);
+      ], onSigned);
       return burned.hash;
+    },
+    async settle(hash) {
+      const { status } = await server.getTransaction(hash);
+      if (status === rpc.Api.GetTransactionStatus.SUCCESS) return 'success';
+      return status === rpc.Api.GetTransactionStatus.FAILED ? 'failed' : 'unknown';
     },
   };
 }
