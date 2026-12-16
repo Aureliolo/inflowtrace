@@ -19,6 +19,18 @@ enum Key {
     Treasury,
     Usdc,
     Transmitter,
+    Arrival(u32, BytesN<32>),
+}
+
+/// An accepted arrival, kept on chain under its source domain and CCTP nonce.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArrivalRecord {
+    pub source_domain: u32,
+    pub amount: i128,
+    /// The messageSender of the burn, as the 32 bytes a refund burn takes for its mintRecipient.
+    pub burner: BytesN<32>,
+    pub customer_id: Option<u64>,
 }
 
 #[contracterror]
@@ -53,6 +65,7 @@ const SOURCE_DOMAIN: u32 = 4;
 const DESTINATION_DOMAIN: u32 = 8;
 const NONCE: u32 = 12;
 const MINT_RECIPIENT: u32 = 148 + 36;
+const MESSAGE_SENDER: u32 = 148 + 100;
 const HOOK_DATA: u32 = 148 + 228;
 const STELLAR_DOMAIN: u32 = 27;
 const ID_LEN: u32 = 8;
@@ -168,13 +181,35 @@ impl Receiver {
             None => usdc.transfer(&me, &treasury, &amount),
         }
 
+        let source_domain = u32::from_be_bytes(read(&message, SOURCE_DOMAIN));
+        let nonce = BytesN::from_array(&env, &read(&message, NONCE));
+        let key = Key::Arrival(source_domain, nonce.clone());
+        env.storage().persistent().set(
+            &key,
+            &ArrivalRecord {
+                source_domain,
+                amount,
+                burner: BytesN::from_array(&env, &read(&message, MESSAGE_SENDER)),
+                customer_id,
+            },
+        );
+        let ttl = env.storage().max_ttl();
+        env.storage().persistent().extend_ttl(&key, ttl, ttl);
+
         Arrival {
-            source_domain: u32::from_be_bytes(read(&message, SOURCE_DOMAIN)),
-            nonce: BytesN::from_array(&env, &read(&message, NONCE)),
+            source_domain,
+            nonce,
             customer_id,
             amount,
         }
         .publish(&env);
+    }
+
+    #[must_use]
+    pub fn arrival(env: Env, source_domain: u32, nonce: BytesN<32>) -> Option<ArrivalRecord> {
+        env.storage()
+            .persistent()
+            .get(&Key::Arrival(source_domain, nonce))
     }
 
     pub fn sweep(env: Env) {

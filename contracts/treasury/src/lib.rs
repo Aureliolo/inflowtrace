@@ -2,36 +2,271 @@
 // The contract macros take owned arguments, so the entry points cannot borrow them.
 #![allow(clippy::needless_pass_by_value)]
 
-use soroban_sdk::{Address, Env, contract, contractimpl, contracttype, token};
+use soroban_sdk::{
+    Address, BytesN, Env, contract, contractclient, contracterror, contractevent, contractimpl,
+    contracttype, panic_with_error, token,
+};
+
+/// Circle's TokenMessengerMinter.
+#[contractclient(name = "MessengerClient")]
+pub trait Messenger {
+    fn deposit_for_burn(
+        env: Env,
+        caller: Address,
+        amount: i128,
+        destination_domain: u32,
+        mint_recipient: BytesN<32>,
+        burn_token: Address,
+        destination_caller: BytesN<32>,
+        max_fee: i128,
+        min_finality_threshold: u32,
+    );
+}
+
+/// The receiver's record of an arrival. The fields match its ArrivalRecord.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArrivalRecord {
+    pub source_domain: u32,
+    pub amount: i128,
+    pub burner: BytesN<32>,
+    pub customer_id: Option<u64>,
+}
+
+#[contractclient(name = "ReceiverClient")]
+pub trait Receiver {
+    fn arrival(env: Env, source_domain: u32, nonce: BytesN<32>) -> Option<ArrivalRecord>;
+}
 
 #[contracttype]
 enum Key {
     Admin,
+    Usdc,
+    Messenger,
+    Receiver,
+    Approver(Address),
+    Issued(u64),
+    Settled(u32, BytesN<32>),
+    Credited(u64),
 }
 
-/// Demo treasury: a contract address that holds the receiver's USDC and lets one admin move it out.
-/// A real business would use a multisig or smart-account contract here.
+/// How a stray was settled.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Settlement {
+    Refunded,
+    Credited(u64),
+}
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum Error {
+    NotApprover = 1,
+    NoArrival = 2,
+    AlreadySettled = 3,
+    NotStray = 4,
+    UnknownCustomer = 5,
+    ReceiverAlreadyBound = 6,
+    ReceiverNotBound = 7,
+}
+
+#[contractevent]
+pub struct Refunded {
+    pub source_domain: u32,
+    pub nonce: BytesN<32>,
+    pub amount: i128,
+    pub burner: BytesN<32>,
+    pub approver: Address,
+}
+
+#[contractevent]
+pub struct Credited {
+    pub source_domain: u32,
+    pub nonce: BytesN<32>,
+    pub amount: i128,
+    pub customer_id: u64,
+    pub approver: Address,
+}
+
+const FINALITY_STANDARD: u32 = 2000;
+
+fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key) -> T {
+    env.storage().instance().get(key).unwrap()
+}
+
+fn require_admin(env: &Env) {
+    get::<Address>(env, &Key::Admin).require_auth();
+}
+
+/// The stray an approver may settle: an arrival that exists, is not settled and was not paid to an issued customer.
+fn open_stray(
+    env: &Env,
+    approver: &Address,
+    source_domain: u32,
+    nonce: &BytesN<32>,
+) -> ArrivalRecord {
+    approver.require_auth();
+    if !env
+        .storage()
+        .persistent()
+        .has(&Key::Approver(approver.clone()))
+    {
+        panic_with_error!(env, Error::NotApprover);
+    }
+    let receiver: Address = env
+        .storage()
+        .instance()
+        .get(&Key::Receiver)
+        .unwrap_or_else(|| panic_with_error!(env, Error::ReceiverNotBound));
+    let Some(arrival) = ReceiverClient::new(env, &receiver).arrival(&source_domain, nonce) else {
+        panic_with_error!(env, Error::NoArrival)
+    };
+    if env
+        .storage()
+        .persistent()
+        .has(&Key::Settled(source_domain, nonce.clone()))
+    {
+        panic_with_error!(env, Error::AlreadySettled);
+    }
+    if arrival
+        .customer_id
+        .is_some_and(|id| env.storage().persistent().has(&Key::Issued(id)))
+    {
+        panic_with_error!(env, Error::NotStray);
+    }
+    arrival
+}
+
+fn settle(env: &Env, source_domain: u32, nonce: &BytesN<32>, how: &Settlement) {
+    env.storage()
+        .persistent()
+        .set(&Key::Settled(source_domain, nonce.clone()), how);
+}
+
+/// Demo treasury: a contract address that holds the receiver's USDC. Funds leave only through
+/// settle_refund, which burns an unclaimed arrival back to its payer. A real business would put a
+/// multisig or smart account behind the admin.
 #[contract]
 pub struct Treasury;
 
 #[contractimpl]
 impl Treasury {
-    pub fn __constructor(env: Env, admin: Address) {
-        env.storage().instance().set(&Key::Admin, &admin);
+    pub fn __constructor(env: Env, admin: Address, usdc: Address, messenger: Address) {
+        let storage = env.storage().instance();
+        storage.set(&Key::Admin, &admin);
+        storage.set(&Key::Usdc, &usdc);
+        storage.set(&Key::Messenger, &messenger);
     }
 
-    /// Moves `amount` of `token` to `to`. Needs the admin's authorisation.
-    ///
-    /// # Panics
-    /// If the constructor has not run, which cannot happen on a deployed contract.
-    pub fn withdraw(env: Env, token: Address, to: Address, amount: i128) {
-        let admin: Address = env.storage().instance().get(&Key::Admin).unwrap();
-        admin.require_auth();
-        token::TokenClient::new(&env, &token).transfer(
-            &env.current_contract_address(),
-            &to,
-            &amount,
+    /// Names the receiver whose arrivals can be settled. It can be set once.
+    pub fn bind_receiver(env: Env, receiver: Address) {
+        require_admin(&env);
+        if env.storage().instance().has(&Key::Receiver) {
+            panic_with_error!(&env, Error::ReceiverAlreadyBound);
+        }
+        env.storage().instance().set(&Key::Receiver, &receiver);
+    }
+
+    pub fn add_approver(env: Env, approver: Address) {
+        require_admin(&env);
+        env.storage()
+            .persistent()
+            .set(&Key::Approver(approver), &true);
+    }
+
+    pub fn remove_approver(env: Env, approver: Address) {
+        require_admin(&env);
+        env.storage().persistent().remove(&Key::Approver(approver));
+    }
+
+    /// Marks a customer id as issued, so an arrival for it counts as paid and can be neither refunded nor credited.
+    pub fn issue_customer(env: Env, customer_id: u64) {
+        require_admin(&env);
+        env.storage()
+            .persistent()
+            .set(&Key::Issued(customer_id), &true);
+    }
+
+    /// Burns the arrival's amount from this contract back to its payer on the source chain.
+    pub fn settle_refund(env: Env, approver: Address, source_domain: u32, nonce: BytesN<32>) {
+        let arrival = open_stray(&env, &approver, source_domain, &nonce);
+        settle(&env, source_domain, &nonce, &Settlement::Refunded);
+        let me = env.current_contract_address();
+        let usdc: Address = get(&env, &Key::Usdc);
+        let messenger: Address = get(&env, &Key::Messenger);
+        token::TokenClient::new(&env, &usdc).approve(
+            &me,
+            &messenger,
+            &arrival.amount,
+            &env.ledger().sequence(),
         );
+        MessengerClient::new(&env, &messenger).deposit_for_burn(
+            &me,
+            &arrival.amount,
+            &source_domain,
+            &arrival.burner,
+            &usdc,
+            &BytesN::from_array(&env, &[0; 32]),
+            &0,
+            &FINALITY_STANDARD,
+        );
+        Refunded {
+            source_domain,
+            nonce,
+            amount: arrival.amount,
+            burner: arrival.burner,
+            approver,
+        }
+        .publish(&env);
+    }
+
+    /// Settles a stray as credited to an issued customer. The USDC already sits here, so only the books move.
+    pub fn settle_credit(
+        env: Env,
+        approver: Address,
+        source_domain: u32,
+        nonce: BytesN<32>,
+        customer_id: u64,
+    ) {
+        let arrival = open_stray(&env, &approver, source_domain, &nonce);
+        if !env.storage().persistent().has(&Key::Issued(customer_id)) {
+            panic_with_error!(&env, Error::UnknownCustomer);
+        }
+        settle(
+            &env,
+            source_domain,
+            &nonce,
+            &Settlement::Credited(customer_id),
+        );
+        let total = Key::Credited(customer_id);
+        let credited: i128 = env.storage().persistent().get(&total).unwrap_or(0);
+        env.storage()
+            .persistent()
+            .set(&total, &(credited + arrival.amount));
+        Credited {
+            source_domain,
+            nonce,
+            amount: arrival.amount,
+            customer_id,
+            approver,
+        }
+        .publish(&env);
+    }
+
+    #[must_use]
+    pub fn settlement(env: Env, source_domain: u32, nonce: BytesN<32>) -> Option<Settlement> {
+        env.storage()
+            .persistent()
+            .get(&Key::Settled(source_domain, nonce))
+    }
+
+    #[must_use]
+    pub fn credited(env: Env, customer_id: u64) -> i128 {
+        env.storage()
+            .persistent()
+            .get(&Key::Credited(customer_id))
+            .unwrap_or(0)
     }
 }
 
