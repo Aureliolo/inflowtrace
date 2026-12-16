@@ -6,10 +6,10 @@ import { receiveAttested } from '../live/commands.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import { POLICY_NOTE } from '../recovery/policy.ts';
-import { parseApprovers } from '../recovery/approve.ts';
+import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeployments, treasuriesOf } from '../deploy/record.ts';
 import type { Decision } from '../recovery/decide.ts';
-import { readRefunds } from '../refund/refund.ts';
+import { readRefunds, type RefundRecord } from '../refund/refund.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { CliResult } from '../result.ts';
 import { renderPage } from './page.ts';
@@ -17,12 +17,12 @@ import { demoApprovals, depositOf, deskItems, historyNote, parseArrivals, record
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${String(n)} ${n === 1 ? one : many}`;
 
-/** What ran on testnet, counted from the refund records and the settled deposits. */
-function executed(items: readonly DeskItem[], refunds: number): string {
+/** What ran on testnet, counted from the settled deposits and the refund records the scan has not yet seen as settled. */
+function executed(items: readonly DeskItem[], refunds: readonly RefundRecord[]): string {
   const settled = items.flatMap((i) => (i.deposit.chain?.settled ? [i.deposit.chain.settled.kind] : []));
   const of = (kind: string): number => settled.filter((k) => k === kind).length;
   const parts = [
-    [refunds + of('refund'), 'refund', 'refunds'],
+    [of('refund') + refunds.filter((r) => !items.some((i) => i.deposit.txHash === r.stray && i.deposit.chain?.settled?.kind === 'refund')).length, 'refund', 'refunds'],
     [of('credit'), 'credit', 'credits'],
     [of('release'), 'credit release', 'credit releases'],
     [of('payout'), 'unrecorded payout', 'unrecorded payouts'],
@@ -52,7 +52,7 @@ export interface DemoIo {
   read: (path: string) => string;
   write: (path: string, text: string) => void;
   live: () => Live;
-  /** The folder holding customers.json, arrivals.json, strays.json and the demo approver secret. */
+  /** The folder holding customers.json, arrivals.json, strays.json, approvals.json, refunds.json and the demo approver secret. */
   fixtures: string;
   /** The approvers list that an approval is checked against. */
   approvers: string;
@@ -125,10 +125,11 @@ export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
     const refunds = live ? [] : readRefunds(io.read, `${io.fixtures}/refunds.json`);
     const record = parseDeployments(io.read(io.deployments));
     const base = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, approvers, refunds, deployments: treasuriesOf(record) };
-    const approvals = [...demoApprovals(deskItems(base), customers, signer, live ? io.now() : REPLAY_APPROVED_AT), ...refunds.map((r) => r.approval)];
+    const signed = live ? [] : parseApprovals(io.read(`${io.fixtures}/approvals.json`));
+    const approvals = [...demoApprovals(deskItems(base), customers, signer, live ? io.now() : REPLAY_APPROVED_AT), ...refunds.map((r) => r.approval), ...signed];
     const input = { ...base, approvals };
     const items = deskItems(input);
-    const intro = [head, note(approvals, signer.publicKey(), executed(items, refunds.length)), ...POLICY_NOTE.split('\n')];
+    const intro = [head, note(approvals, signer.publicKey(), executed(items, refunds)), ...POLICY_NOTE.split('\n')];
     if (options.html !== undefined) io.write(options.html, renderPage(items, treasury, intro));
     return { code: 0, out: `${intro[0] ?? ''}\n\n${intro[1] ?? ''}\n\n${POLICY_NOTE}\n\n${tell(input)}\n\n${historyNote(items)}\n${summaryLine(items)}` };
   } catch (error) {
