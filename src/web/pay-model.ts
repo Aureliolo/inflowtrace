@@ -1,5 +1,6 @@
 import { CHAINS, STELLAR_EXPLORER, type ChainName } from '../burn/chains.ts';
 import { planBurn, type BurnCall } from '../burn/plan.ts';
+import { chainLabel as domainLabel } from '../recovery/format.ts';
 import { attestationUrl, type Clock, realClock } from '../relayer/attestation.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import type { WebConfig } from './config.ts';
@@ -30,7 +31,7 @@ export function planPayment({ chain, amount, customerId }: PaymentInput, { deplo
 }
 
 /** The chain's name as the desk and README write it. */
-export const chainLabel = (name: ChainName): string => (name === 'ethereum-sepolia' ? 'Ethereum Sepolia' : 'Base Sepolia');
+export const chainLabel = (name: ChainName): string => domainLabel(CHAINS[name].domain);
 
 type StepId = 'approve' | 'burn' | 'attestation' | 'arrival';
 

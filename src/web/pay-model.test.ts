@@ -49,6 +49,7 @@ describe('stepsOf', () => {
 
   it('names the chains as the desk does', () => {
     expect(chainLabel('ethereum-sepolia')).toBe('Ethereum Sepolia');
+    expect(chainLabel('base-sepolia')).toBe('Base Sepolia');
     expect(stepsOf({ chain: 'ethereum-sepolia' })[0]?.label).toBe('Approve USDC on Ethereum Sepolia');
   });
 
