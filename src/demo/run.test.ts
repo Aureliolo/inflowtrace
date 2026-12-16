@@ -5,7 +5,7 @@ import { ARRIVAL_EVENTS, fakeLive } from '../live/fake.ts';
 import { Keypair, StrKey, encodeMuxedContractAddress } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import { parseApprovers } from '../recovery/approve.ts';
-import { depositOf, parseArrivals, tell } from './demo.ts';
+import { demoApprovals, deskItems, depositOf, parseArrivals, tell } from './demo.ts';
 import { runDemo, type DemoIo } from './run.ts';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/demo', import.meta.url));
@@ -121,11 +121,19 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(first).not.toContain('Signature INVALID');
   });
 
+  it('replays the same approval time whatever the clock says', async () => {
+    const early = (await runDemo([], io({ now: () => new Date('2027-01-01T00:00:00Z') }))).out;
+    const late = (await runDemo([], io({ now: () => new Date('2030-06-06T06:06:06Z') }))).out;
+    expect(late).toBe(early);
+    expect(early).toContain('at 2026-12-15T12:00:00.000Z. Signature valid.');
+  });
+
   it('marks an approval INVALID when its key is not on the approvers list', () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
-    const story = tell({ deposits, records: [], ...customers, signer: Keypair.random(), approvers: list, now: new Date('2026-12-15T12:00:00Z') });
-    expect(story).toContain('Approved by unknown signer');
+    const approvals = demoApprovals(deskItems({ deposits, records: [], ...customers }), customers.customers, Keypair.random(), new Date('2026-12-15T12:00:00Z'));
+    const story = tell({ deposits, records: [], ...customers, approvals, approvers: list });
+    expect(story).toContain('Not approved. The record signed by unknown signer');
     expect(story).toContain('Signature INVALID');
     expect(story).not.toContain('Signature valid');
   });

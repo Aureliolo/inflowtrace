@@ -18,6 +18,15 @@ export interface Customer {
   readonly openInvoices: readonly Invoice[];
 }
 
+/** Where a scanned deposit sits on Stellar. A CCTP arrival also names its message. */
+export interface ChainRecord {
+  network: 'testnet';
+  ledger: number;
+  eventId: string;
+  /** The burn hash is not in the message. */
+  cctp?: { sourceDomain: number; nonce: string; sender: string };
+}
+
 /** Amounts are 7-decimal integer units. The asset is "CODE:ISSUER" or a contract id. */
 export interface Deposit {
   readonly txHash: string;
@@ -29,6 +38,8 @@ export interface Deposit {
   readonly destination: string;
   readonly memo: Memo | null;
   readonly hookCustomerId: bigint | null;
+  /** Only a deposit read from the chain has one. */
+  readonly chain?: ChainRecord;
 }
 
 /** Every accepted form of the one asset: "CODE:ISSUER" and its contract id. */

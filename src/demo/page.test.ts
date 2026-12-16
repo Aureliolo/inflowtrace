@@ -5,7 +5,7 @@ import { fakeLive } from '../live/fake.ts';
 import { runRecover } from '../recovery/cli.ts';
 import { formatUsdc } from '../recovery/format.ts';
 import { alice, bob, deposit, evmSender, treasury } from '../recovery/fixtures.ts';
-import { deskItems, parseArrivals } from './demo.ts';
+import { demoApprovals, deskItems, parseArrivals } from './demo.ts';
 import { Keypair } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import { escapeHtml, renderPage } from './page.ts';
@@ -39,6 +39,7 @@ async function demoPage(): Promise<string> {
 }
 
 const cards = (page: string): string[] => page.split('<article').slice(1).map((c) => c.split('</article>')[0] ?? '');
+const approvedCard = (c: string): boolean => c.includes('Signature valid.');
 
 describe('stray review page', () => {
   it('escapes a memo that holds a script tag', () => {
@@ -54,13 +55,14 @@ describe('stray review page', () => {
   it('counts paid, to credit, to refund, held and needs-review deposits in the header', async () => {
     const page = await demoPage();
     const total = (name: string): string => new RegExp(`<span>${name}</span><b>(\\d+)</b>`).exec(page)?.[1] ?? '';
-    const count = (kind: string): string => String(cards(page).filter((c) => c.includes(`class="card ${kind}"`)).length);
+    const count = (kind: string): string => String(cards(page).filter((c) => c.includes(`class="card ${kind}"`) && !approvedCard(c)).length);
     expect(total('Paid')).toBe('1');
+    expect(total('Approved')).toBe(String(cards(page).filter(approvedCard).length));
     expect(total('To credit')).toBe(count('credit'));
     expect(total('To refund')).toBe(count('refund'));
     expect(total('Held')).toBe(count('hold'));
     expect(total('Needs review')).toBe(count('review'));
-    expect(Number(count('credit')) + Number(count('refund')) + Number(count('hold')) + Number(count('review'))).toBe(cards(page).length);
+    expect(Number(count('credit')) + Number(count('refund')) + Number(count('hold')) + Number(count('review')) + Number(total('Approved'))).toBe(cards(page).length);
     expect(page).toContain('<span>Paid</span><b>1</b><span class="muted">1.00 USDC</span>');
   });
 
@@ -138,8 +140,8 @@ describe('stray review page', () => {
   it('shows an approval by a key that is not on the approvers list as invalid, never as approved', () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
-    const items = deskItems({ deposits, records: [], ...customers, signer: Keypair.random(), approvers: [], now: new Date('2026-12-15T12:00:00Z') });
-    const page = renderPage(items, customers.treasury, [], 'none');
+    const approvals = demoApprovals(deskItems({ deposits, records: [], ...customers }), customers.customers, Keypair.random(), new Date('2026-12-15T12:00:00Z'));
+    const page = renderPage(deskItems({ deposits, records: [], ...customers, approvals, approvers: [] }), customers.treasury, []);
     expect(page).toContain('<span class="bad">Signature INVALID.</span> Not approved. Signed by unknown signer');
     expect(page).not.toContain('Signature valid.');
     expect(page).not.toMatch(/Approved by/);
@@ -153,10 +155,31 @@ describe('stray review page', () => {
     expect(card).not.toContain('<b>notanaddress');
   });
 
-  it('says a recover deposit has no chain record in this run, not that it is hand-written', () => {
+  it('calls a recover deposit with no chain record hand-written', () => {
     const card = cards(recoverPage([deposit({ amount: 5n })]))[0] ?? '';
-    expect(card).toContain('No chain record in this run.');
+    expect(card).toContain('Hand-written deposit, no chain record.');
+  });
+
+  it('shows the explorer link, ledger, event and CCTP nonce of a scanned deposit, never hand-written', () => {
+    const chain = { network: 'testnet', ledger: 1234, eventId: '0005301-0000000002', cctp: { sourceDomain: 6, nonce: 'n0nce', sender: evmSender } };
+    const hash = 'ab'.repeat(32);
+    const card = cards(recoverPage([deposit({ txHash: hash, amount: 5n, chain } as never)]))[0] ?? '';
+    expect(card).toContain(`href="https://stellar.expert/explorer/testnet/tx/${hash}"`);
+    for (const value of ['1234', '0005301-0000000002', 'n0nce']) expect(card).toContain(value);
     expect(card).not.toContain('Hand-written');
+  });
+
+  it('puts the tiles and cards before any explanation, and keeps hashes whole', async () => {
+    const page = await demoPage();
+    const tiles = page.indexOf('class="totals"');
+    expect(tiles).toBeGreaterThan(0);
+    expect(tiles).toBeLessThan(page.indexOf('<article'));
+    expect(page.indexOf('The desk only suggests')).toBeGreaterThan(page.indexOf('Paid arrivals'));
+    const burn = /title="(0x[0-9a-f]{64})"/.exec(page)?.[1] ?? '';
+    expect(burn).not.toBe('');
+    expect(page).toContain(`<span class="hash" title="${burn}">${burn.slice(0, 10)}...${burn.slice(-6)}</span>`);
+    expect(page).toContain(`<code class="hash">Burn on Ethereum Sepolia: ${burn}</code>`);
+    expect(page).toMatch(/\.hash\{[^}]*white-space:nowrap/);
   });
 
   it('shows a wrong asset on its card and keeps it out of the USDC totals', () => {

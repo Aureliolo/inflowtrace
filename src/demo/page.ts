@@ -1,6 +1,6 @@
-import { formatUsdc } from '../recovery/format.ts';
+import { formatUsdc, short } from '../recovery/format.ts';
 import type { Treasury } from '../recovery/types.ts';
-import type { DeskItem } from './demo.ts';
+import { HAND_WRITTEN, type ChainLink, type DeskItem } from './demo.ts';
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 /** Deposit data is untrusted, so every value goes through this. */
@@ -19,7 +19,7 @@ p{margin:4px 0}
 .totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0}
 .total{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
 .total b{display:block;font-size:1.6rem}
-.total.credit b{color:var(--credit)}
+.total.credit b,.total.approved b{color:var(--credit)}
 .total.refund b{color:var(--refund)}
 .total.review b{color:var(--review)}
 .total.hold b{color:var(--hold)}
@@ -36,7 +36,9 @@ p{margin:4px 0}
 .review .tag{background:var(--review)}
 .hold .tag{background:var(--hold)}
 .card ol,.card ul{margin:4px 0;padding-left:22px}
-.hash{font-family:ui-monospace,Consolas,monospace;font-size:.85rem}
+.hash{font-family:ui-monospace,Consolas,monospace;font-size:.85rem;white-space:nowrap}
+.full{margin-top:6px;font-size:.8rem;color:var(--muted)}
+.full code{display:block;overflow-x:auto;white-space:nowrap;user-select:all}
 .decision{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
 .detail{color:var(--muted);font-size:.8rem}
 .bad{color:var(--review);font-weight:600}
@@ -47,13 +49,18 @@ th{background:#eaeef3;font-size:.85rem}
 @media print{body{background:#fff}.card,.total{border-color:#999}a{color:inherit}}
 `;
 
-const link = (l: { label: string; hash: string; url: string }): string =>
-  `<li>${escapeHtml(l.label)}: <a class="hash" href="${escapeHtml(l.url)}">${escapeHtml(l.hash)}</a></li>`;
+const shown = (value: string): string => (value.length > 20 ? short(value) : value);
 
-function links(item: DeskItem, noRecord: string): string {
-  return item.links.length
-    ? `<ul>${item.links.map(link).join('')}</ul>`
-    : `<p class="muted">${escapeHtml(noRecord)} Hash <span class="hash">${escapeHtml(item.deposit.txHash)}</span></p>`;
+const link = (l: ChainLink): string => {
+  const text = `<span class="hash" title="${escapeHtml(l.value)}">${escapeHtml(shown(l.value))}</span>`;
+  return `<li>${escapeHtml(l.label)}: ${l.url === undefined ? text : `<a href="${escapeHtml(l.url)}">${text}</a>`}</li>`;
+};
+
+/** The values are shortened, so the whole of each is one click to select and copy. */
+function links(item: DeskItem): string {
+  const full = item.links.length ? item.links.map((l) => [l.label, l.value] as const) : [['Deposit hash', item.deposit.txHash] as const];
+  return `${item.links.length ? `<ul>${item.links.map(link).join('')}</ul>` : `<p class="muted">${escapeHtml(HAND_WRITTEN)}</p>`}
+<details class="full"><summary>Full values</summary>${full.map(([label, value]) => `<code class="hash">${escapeHtml(label)}: ${escapeHtml(value)}</code>`).join('')}</details>`;
 }
 
 function memo(item: DeskItem): string {
@@ -62,24 +69,28 @@ function memo(item: DeskItem): string {
 }
 
 const TAGS = { credit: 'Suggested credit', refund: 'Suggested refund', hold: 'Held', review: 'Needs review' };
+const APPROVED_TAGS = { credit: 'Approved credit', refund: 'Approved refund', hold: 'Approved hold', review: 'Approved' };
+
+const isApproved = (item: DeskItem): boolean => item.status === 'stray' && item.approval?.signature === 'valid';
 const USDC_LABEL = 'USDC (Stellar testnet)';
 
 const assetLabel = (asset: string, treasury: Treasury): string => (treasury.assets.includes(asset) ? USDC_LABEL : escapeHtml(asset));
 
-function stray(item: DeskItem & { status: 'stray' }, treasury: Treasury, noRecord: string): string {
+function stray(item: DeskItem & { status: 'stray' }, treasury: Treasury): string {
   const { deposit: d, exception: e, approval } = item;
   const owners = item.candidates.length
     ? `<ol>${item.candidates.map((c) => `<li>${escapeHtml(c.label)} (id ${String(c.customerId)}), score ${String(c.score)}: ${escapeHtml(c.evidence.join(' '))}</li>`).join('')}</ol>`
     : '<p>No likely owner.</p>';
   const approved = approval
     ? approval.signature === 'valid'
-      ? `<p>Approved by ${escapeHtml(approval.by)} at ${escapeHtml(approval.at)}. Signature valid.</p>`
+      ? `<p>Approved by ${escapeHtml(approval.by)} at ${escapeHtml(approval.at)}. Signature valid.</p>\n<p>Approved decision: ${escapeHtml(approval.verdict)}.</p>`
       : `<p><span class="bad">Signature INVALID.</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
     : '<p class="muted">Not approved yet.</p>';
-  return `<article class="card ${item.choice.kind}">
-<h3>${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury)}<span class="tag">${TAGS[item.choice.kind]}</span></h3>
+  const approvedKind = approval?.signature === 'valid' ? approval.choice.kind : undefined;
+  return `<article class="card ${approvedKind ?? item.choice.kind}">
+<h3>${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury)}<span class="tag">${approvedKind === undefined ? TAGS[item.choice.kind] : APPROVED_TAGS[approvedKind]}</span></h3>
 <p>From ${escapeHtml(item.sender)}</p>
-${memo(item)}${links(item, noRecord)}
+${memo(item)}${links(item)}
 <p><b>${escapeHtml(e.reason)}</b>: ${escapeHtml(e.explanation)}</p>
 <p>Likely owners</p>
 ${owners}
@@ -88,9 +99,14 @@ ${approved}
 </article>`;
 }
 
+function chainCell(item: DeskItem): string {
+  const linked = item.links.flatMap((l) => (l.url === undefined ? [] : [`<a href="${escapeHtml(l.url)}">${escapeHtml(l.label)}</a>`]));
+  return linked.length ? linked.join('<br>') : escapeHtml(HAND_WRITTEN);
+}
+
 function paidTable(items: readonly (DeskItem & { status: 'paid' })[]): string {
   if (!items.length) return '<p class="muted">No paid arrivals.</p>';
-  const rows = items.map((i) => `<tr><td>${escapeHtml(i.sender)}</td><td>${escapeHtml(formatUsdc(i.deposit.amount))}</td><td>${escapeHtml(i.customer)} (${String(i.customerId)})</td><td>${escapeHtml(i.via)}</td><td>${i.links.length ? i.links.map((l) => `<a href="${escapeHtml(l.url)}">${escapeHtml(l.label)}</a>`).join('<br>') : 'hand-written'}</td></tr>`);
+  const rows = items.map((i) => `<tr><td>${escapeHtml(i.sender)}</td><td>${escapeHtml(formatUsdc(i.deposit.amount))}</td><td>${escapeHtml(i.customer)} (${String(i.customerId)})</td><td>${escapeHtml(i.via)}</td><td>${chainCell(i)}</td></tr>`);
   return `<div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Customer</th><th>Attributed by</th><th>Chain record</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
@@ -99,10 +115,11 @@ const sum = (items: readonly DeskItem[], treasury: Treasury): string =>
   formatUsdc(items.reduce((total, i) => (treasury.assets.includes(i.deposit.asset) ? total + i.deposit.amount : total), 0n));
 
 /** One self-contained page: inline CSS, no scripts, nothing fetched. */
-export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[], noRecord: string): string {
+export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[]): string {
   const paid = items.filter((i) => i.status === 'paid');
   const strays = items.filter((i) => i.status === 'stray');
-  const only = (kind: string): DeskItem[] => strays.filter((i) => i.choice.kind === kind);
+  const approved = strays.filter(isApproved);
+  const only = (kind: string): DeskItem[] => strays.filter((i) => !isApproved(i) && i.choice.kind === kind);
   const total = (cls: string, name: string, list: readonly DeskItem[]): string =>
     `<div class="total ${cls}"><span>${name}</span><b>${String(list.length)}</b><span class="muted">${sum(list, treasury)} USDC</span></div>`;
   return `<!doctype html>
@@ -116,14 +133,16 @@ export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro
 <body>
 <main>
 <h1>Inflowtrace stray desk</h1>
-<p class="muted">Treasury asset: ${USDC_LABEL}. Smallest amount attributed: ${formatUsdc(treasury.minAmount)} USDC.</p>
-<p class="detail">Asset ids: ${treasury.assets.map(escapeHtml).join(' / ')}</p>
-${intro.map((line) => `<p class="note">${escapeHtml(line)}</p>`).join('\n')}
-<section class="totals">${total('paid', 'Paid', paid)}${total('credit', 'To credit', only('credit'))}${total('refund', 'To refund', only('refund'))}${total('hold', 'Held', only('hold'))}${total('review', 'Needs review', only('review'))}</section>
-<h2>Strays and suggested decisions</h2>
-<section class="cards">${strays.length ? strays.map((i) => stray(i, treasury, noRecord)).join('\n') : '<p class="muted">No strays.</p>'}</section>
+<p class="muted">Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.</p>
+<section class="totals">${total('paid', 'Paid', paid)}${total('approved', 'Approved', approved)}${total('credit', 'To credit', only('credit'))}${total('refund', 'To refund', only('refund'))}${total('hold', 'Held', only('hold'))}${total('review', 'Needs review', only('review'))}</section>
+<h2>Strays</h2>
+<section class="cards">${strays.length ? strays.map((i) => stray(i, treasury)).join('\n') : '<p class="muted">No strays.</p>'}</section>
 <h2>Paid arrivals</h2>
 ${paidTable(paid)}
+<h2>About this page</h2>
+<p class="muted">Smallest amount attributed: ${formatUsdc(treasury.minAmount)} USDC.</p>
+<p class="detail">Asset ids: ${treasury.assets.map(escapeHtml).join(' / ')}</p>
+${intro.map((line) => `<p class="note">${escapeHtml(line)}</p>`).join('\n')}
 </main>
 </body>
 </html>
