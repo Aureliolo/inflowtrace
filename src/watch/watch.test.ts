@@ -161,11 +161,29 @@ describe('watch', () => {
     expect(s.lines.filter((line) => line.includes('waiting for Circle'))).toHaveLength(1);
   });
 
-  it('starts at the current head when a chain has no state and no start block', async () => {
+  it('starts a short way behind the head when a chain has no state and no start block, and says where', async () => {
     const s = setup({}, {}, { 'base-sepolia': [burn(6, 60n)] });
+    s.deps.readers['base-sepolia'] = reader(5000n, [burn(6, 4800n)]);
+    s.deps.readers['ethereum-sepolia'] = reader(5000n, []);
     await watch(s.deps, { once: true, intervalMs: 1000 });
-    expect(s.deps.readers['base-sepolia'].burns).toHaveBeenCalledWith(100n, 100n);
+    expect(s.deps.readers['base-sepolia'].burns).toHaveBeenNthCalledWith(1, 4700n, 4899n);
+    expect(s.deps.readers['ethereum-sepolia'].burns).toHaveBeenNthCalledWith(1, 4950n, 5000n);
+    expect(s.lines).toContain('base-sepolia: no saved state, starting at block 4700 (head 5000)');
+    expect(s.lines).toContain('ethereum-sepolia: no saved state, starting at block 4950 (head 5000)');
+    expect(s.lines.filter((line) => line.includes('waiting for Circle'))).toHaveLength(1);
+  });
+
+  it('starts at block 0 on a chain younger than the window', async () => {
+    const s = setup();
+    await watch(s.deps, { once: true, intervalMs: 1000 });
+    expect(s.deps.readers['base-sepolia'].burns).toHaveBeenCalledWith(0n, 100n);
+  });
+
+  it('stays silent about the start for saved state and for an explicit start block', async () => {
+    const s = setup({}, { 'base-sepolia': { next: '90', pending: [] } });
+    await watch(s.deps, { ...once, fromBlock: { 'ethereum-sepolia': 50n } });
     expect(s.lines).toEqual([]);
+    expect(s.deps.readers['ethereum-sepolia'].burns).toHaveBeenCalledWith(50n, 100n);
   });
 
   it('reads a long range in chunks the chain\'s public RPC accepts', async () => {
