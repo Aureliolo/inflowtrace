@@ -1,15 +1,15 @@
 {
   "sourceDomain": 0,
   "destinationDomain": 27,
-  "mintRecipient": "0x8fe58afff5ae61615d18c12f7ded4df5fd4bf5a8b0350217d7c1e5435b9df4cc",
-  "destinationCaller": "0x8fe58afff5ae61615d18c12f7ded4df5fd4bf5a8b0350217d7c1e5435b9df4cc",
+  "mintRecipient": "0x35ca44044812324d3649b538ede25338253e770113370e2b7e42af15bc7986a2",
+  "destinationCaller": "0x35ca44044812324d3649b538ede25338253e770113370e2b7e42af15bc7986a2",
   "amount": "25",
   "sourceDecimals": 6,
   "hookData": "0x000000000000002b",
   "network": "testnet",
   "route": {
     "kind": "inflowtrace",
-    "receiver": "CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6"
+    "receiver": "CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M"
   },
   "issuedCustomerIds": [
     "7",

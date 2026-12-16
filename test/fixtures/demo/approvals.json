@@ -2,37 +2,33 @@
   "approvals": [
     {
       "kind": "credit",
-      "txHash": "4ff5a6bfe2149e48db218183d70721779177ddd62003fdf44f2d790bf723b3b3",
+      "txHash": "82b17a8bd50912e56d6b5fa26212a1d1888bc858dc19c88b4fc6c11b398bd8e0",
       "customerId": "43",
       "refundTo": null,
       "sourceChain": 0,
       "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-      "amount": "10000200",
+      "amount": "11000220",
       "reason": "HOOK_RECIPIENT_INVALID",
       "candidates": [
-        "7",
         "43"
       ],
       "decidedBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
-      "decidedAt": "2026-12-16T09:20:37.918Z",
-      "signature": "Ynsa42G2bQwk7k5t8ALVQ+rnFsmx7+f0UoIi/A+rB7wu6H46U007ad6D5j8j8Be2Hb2y9nKFE0k0JWWMg73PDw=="
+      "decidedAt": "2026-12-16T20:22:01.475Z",
+      "signature": "96PueAgvCBYL2Fik8KFpJj2oC1wJMCzQhNa+4s3iABaVtqg8sLhrf3EZGmr7qfq53SwZFXy4a2RkYZgJyZ8kCg=="
     },
     {
       "kind": "hold",
-      "txHash": "445c2d86dff24e0b185eda270c889e7c1c1ab7d08704742e43d54952b625facc",
+      "txHash": "5951fa245f450aef13bdb2071039477b595f662ce29faa2f6677a13b5f43e939",
       "customerId": null,
       "refundTo": null,
-      "sourceChain": 0,
+      "sourceChain": "stellar",
       "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-      "amount": "5000100",
-      "reason": "AMOUNT_DUST",
-      "candidates": [
-        "7",
-        "43"
-      ],
+      "amount": "5000000",
+      "reason": "PLAIN_TREASURY_ADDRESS",
+      "candidates": [],
       "decidedBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
-      "decidedAt": "2026-12-16T09:20:48.504Z",
-      "signature": "lUlrG//1KEhrkRPHOjtlkmCyuwEsLoAAy/CgypLvA6WTBa4WkgDuGzLeBUq49c5iJLciEgQCAnpEduHWhzt/AA=="
+      "decidedAt": "2026-12-16T20:23:31.003Z",
+      "signature": "VitXvZNpOHY0+LhZsrzGAS4ED7cDjE7GMDuhXKUGxruJMwbhHc1vgLPhH9m2zxqf4fVkbBpolgZPAaX3vsa5CA=="
     }
   ]
 }
