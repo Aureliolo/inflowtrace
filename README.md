@@ -138,6 +138,17 @@ Each command, with one example:
 
 A command given an option it does not know prints the usage line and exits 2. `inflowtrace <command> --help` lists every option.
 
+### The web app
+
+Two static pages: a live desk that reads the treasury from Stellar testnet, and a pay page where a wallet burns test USDC for a customer. The built pages use module scripts, so a browser blocks them over `file://`. Build and serve them:
+
+```sh
+npm run build:web
+npx vite preview --outDir ../../dist-web
+```
+
+Then open the printed address for the desk, and `/pay.html` for the pay page. Nothing hosts them yet. The pay page runs the same guard as `burn`, signs with the payer's own wallet and follows the burn and Circle's attestation. It does not deliver the attested burn to the receiver. That still takes `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key, so the arrival step stays open until someone runs it. `npm run check:web` loads both pages in a headless browser and needs `npx playwright install chromium` once.
+
 ### The guard
 
 `examples/plan.json` is a safe burn to customer 43 through our receiver. The guard prints `Ok: the burn is safe to send.` and exits 0. `examples/plan-stranded.json` is the same plan with an all-zero `destinationCaller`. The guard prints `DESTINATION_CALLER_NOT_RECEIVER`, says why and how to fix it, and exits 1. Add `--json` for machine output.
@@ -208,7 +219,7 @@ Stubbed:
 
 Missing:
 - Mainnet.
-- A hosted service.
+- A hosted service. The web pages run locally, and the pay page cannot relay the burn itself.
 - A CLI command for the admin's release and the approver's payout.
 
 ## Compared with what exists
