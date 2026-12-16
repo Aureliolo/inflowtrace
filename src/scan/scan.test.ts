@@ -142,6 +142,18 @@ describe('scan with synthetic RPC answers', () => {
       expect(after?.chain.settled?.kind).toBe('release');
     });
 
+    it('marks a plain deposit an approver paid out, by the transaction hash the event names', async () => {
+      const paid = (deposit: Buffer) => ({ ...settleEvent(2, 'paid_out', {}), value: nativeToScVal({ amount: 9n, approver: payer, deposit }, { type: { amount: ['symbol', 'i128'], approver: ['symbol', 'address'], deposit: ['symbol', 'bytes'] } }).toXdr('base64') });
+      const plain = async (event: unknown) => {
+        const { fetchFn } = replay([health(10), eventsPage([transferEvent(1, target.treasury, amount(9n), payer), event], 1000), eventsPage([], 1000), transaction(envelope(receiveCall(message())))]);
+        return (await scan(fetchFn, target)).deposits;
+      };
+      const [done] = await plain(paid(Buffer.from('1'.padStart(64, '0'), 'hex')));
+      expect(done?.chain.settled).toEqual({ kind: 'payout', txHash: '2'.padStart(64, '0') });
+      const [other] = await plain(paid(Buffer.alloc(32, 9)));
+      expect(other?.chain.settled).toBeUndefined();
+    });
+
     it('leaves a stray unmarked when the settle names another arrival', async () => {
       const [deposit] = await scanned([settleEvent(2, 'refunded', { source_domain: 6n })]);
       expect(deposit?.chain.settled).toBeUndefined();

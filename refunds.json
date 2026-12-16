@@ -1,0 +1,29 @@
+{
+  "refunds": [
+    {
+      "stray": "67515e8b23a42ef3babc4848f1213eab27f184742c982881d919cacb74a87e13",
+      "approval": {
+        "kind": "refund",
+        "txHash": "67515e8b23a42ef3babc4848f1213eab27f184742c982881d919cacb74a87e13",
+        "customerId": null,
+        "refundTo": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
+        "sourceChain": 0,
+        "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "amount": "10000000",
+        "reason": "HOOK_RECIPIENT_INVALID",
+        "candidates": [
+          "43"
+        ],
+        "decidedBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "decidedAt": "2026-12-16T04:31:59.845Z",
+        "signature": "XuPyrdKkK228ZwZxR2jBsJk56hoFCJjIWHOAr1/RvbtYOobGLVtYJsRRCKBtF1Mum9yG6tdf2xYv8l6RAKbCCA=="
+      },
+      "settlePending": {
+        "hash": "f09da26dadc076eecbd5ec007a318d5c7af7495a1813f84d6f683ce851b6cc2b",
+        "expires": 1797395596
+      },
+      "settleTx": "f09da26dadc076eecbd5ec007a318d5c7af7495a1813f84d6f683ce851b6cc2b",
+      "receiveTx": "0xcf0196a6fbd3a157cf7c06016e764cc1f587692db9a53835e480262d6c74a002"
+    }
+  ]
+}

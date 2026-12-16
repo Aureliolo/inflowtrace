@@ -101,6 +101,8 @@ pub struct Released {
 
 #[contractevent]
 pub struct PaidOut {
+    /// The transaction hash of the deposit being paid out, so the desk can mark it done.
+    pub deposit: BytesN<32>,
     pub amount: i128,
     pub to: Address,
     pub approver: Address,
@@ -250,7 +252,13 @@ impl Treasury {
     }
 
     /// Pays out USDC that no arrival record accounts for: at most the balance minus the open total.
-    pub fn release_unrecorded(env: Env, approver: Address, amount: i128, to: Address) {
+    pub fn release_unrecorded(
+        env: Env,
+        approver: Address,
+        amount: i128,
+        to: Address,
+        deposit: BytesN<32>,
+    ) {
         require_approver(&env, &approver);
         if amount <= 0 {
             panic_with_error!(&env, Error::NothingToPay);
@@ -262,6 +270,7 @@ impl Treasury {
         }
         token.transfer(&me, &to, &amount);
         PaidOut {
+            deposit,
             amount,
             to,
             approver,
