@@ -1,6 +1,6 @@
 import type { EIP1193Provider } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { connect, useChain } from './wallet.ts';
+import { connect, isContract, useChain } from './wallet.ts';
 
 const ACCOUNT = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
 
@@ -30,6 +30,16 @@ describe('connect', () => {
 
   it('says so when the wallet gives none', async () => {
     await expect(connect(wallet({ eth_requestAccounts: () => [] }).provider)).rejects.toThrow('The wallet gave no account.');
+  });
+});
+
+describe('isContract', () => {
+  it('is true for an account with code', async () => {
+    await expect(isContract(wallet({ eth_getCode: () => '0x6080604052' }).provider, ACCOUNT)).resolves.toBe(true);
+  });
+
+  it('is false for a plain account', async () => {
+    await expect(isContract(wallet({ eth_getCode: () => '0x' }).provider, ACCOUNT)).resolves.toBe(false);
   });
 });
 
