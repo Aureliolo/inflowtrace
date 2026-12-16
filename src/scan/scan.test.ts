@@ -190,6 +190,12 @@ describe('scan with synthetic RPC answers', () => {
     expect((await scan(replay([health(500), eventsPage([], 1000)]).fetchFn, { ...target, fromLedger: 5 })).fromLedger).toBe(600);
   });
 
+  it('says which ledger was asked for when the RPC no longer holds it, and nothing when it did', async () => {
+    expect((await scan(replay([health(500), eventsPage([], 1000)]).fetchFn, { ...target, fromLedger: 5 })).movedFrom).toBe(5);
+    expect((await scan(replay([health(10), eventsPage([], 1000)]).fetchFn, { ...target, fromLedger: 400 })).movedFrom).toBeUndefined();
+    expect((await scan(replay([health(500), eventsPage([], 1000)]).fetchFn, target)).movedFrom).toBeUndefined();
+  });
+
   it('keeps following the cursor through empty pages until it reaches the latest ledger', async () => {
     const { fetchFn, calls } = replay([
       health(10),
@@ -242,6 +248,6 @@ describe('scan of recorded testnet answers', () => {
       const verdict = classify(d, customers.customers, customers.treasury);
       return verdict.status === 'exception' ? verdict.reason : 'PAID';
     });
-    expect(reasons).toEqual(expect.arrayContaining(['PAID', 'PLAIN_TREASURY_ADDRESS', 'HOOK_RECIPIENT_INVALID', 'AMOUNT_DUST']));
+    expect(reasons).toEqual(expect.arrayContaining(['PAID', 'HOOK_MALFORMED', 'HOOK_RECIPIENT_INVALID', 'AMOUNT_DUST']));
   });
 });

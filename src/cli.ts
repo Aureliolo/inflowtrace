@@ -22,9 +22,19 @@ export interface Io {
   say: (line: string) => void;
 }
 
+/** A missing or unreadable file gets a plain sentence, not Node's error with the full path. */
+function readText(path: string): string {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (error) {
+    const missing = (error as { code?: unknown }).code === 'ENOENT';
+    throw new Error(missing ? `There is no file named ${path}.` : `The file ${path} cannot be read.`, { cause: error });
+  }
+}
+
 /** The Stellar and viem SDKs take seconds to load, so each command imports only what it runs. */
 async function realIo(needsLive: boolean, env: Record<string, string | undefined> = process.env): Promise<Io> {
-  const read = (path: string): string => readFileSync(path, 'utf8');
+  const read = readText;
   const realLive = needsLive ? (await import('./live/live.ts')).realLive : undefined;
   return {
     read,
@@ -59,6 +69,17 @@ function recordExists(io: Io, path: string): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** The deployer is the treasury's admin, so its transfers are the treasury's own. A missing default record is no error, a named one is. */
+async function ownAccounts(io: Io, path: string | undefined): Promise<string[]> {
+  const { parseDeployments } = await import('./deploy/record.ts');
+  try {
+    return [parseDeployments(io.read(path ?? root(DEPLOYMENTS))).deployer];
+  } catch (error) {
+    if (path === undefined) return [];
+    throw error;
   }
 }
 
@@ -101,10 +122,13 @@ const COMMANDS: Record<string, Command> = {
   },
   recover: {
     summary: 'Explain deposits that cannot be attributed, with ranked likely owners.',
-    options: ['<deposits.json>  The deposits to classify.', '<customers.json> The treasury and the customers, with integers as strings.', '--html <out.html>  Also write a self-contained review page.', '--decisions <out.json>  Also write the suggested decisions for approve to read.', '--approvals <file>  The approval record that approve wrote. Each stray shows as approved, invalid or not approved yet. Needs --approvers.', '--approvers <file>  The public keys that may approve.', '--csv <file>  Also write the valid approvals as CSV. Needs --approvals.'],
+    options: ['<deposits.json>  The deposits to classify.', '--deployments <file>  The contract record whose deployer counts as the treasury\'s own account. Defaults to docs/deployments.json.', '<customers.json> The treasury and the customers, with integers as strings.', '--html <out.html>  Also write a self-contained review page.', '--decisions <out.json>  Also write the suggested decisions for approve to read.', '--approvals <file>  The approval record that approve wrote. Each stray shows as approved, invalid or not approved yet. Needs --approvers.', '--approvers <file>  The public keys that may approve.', '--csv <file>  Also write the valid approvals as CSV. Needs --approvals.'],
     needsLive: false,
     usage: async () => (await import('./recovery/cli.ts')).RECOVER_USAGE,
-    run: async (args, io) => (await import('./recovery/cli.ts')).runRecover(args, io.read, io.write),
+    run: async (args, io) => {
+      const { path, rest } = takeDeployments(args);
+      return (await import('./recovery/cli.ts')).runRecover(rest, io.read, io.write, await ownAccounts(io, path));
+    },
   },
   approve: {
     summary: 'Sign a suggested decision as a named approver. Reads STELLAR_APPROVER_SECRET.',

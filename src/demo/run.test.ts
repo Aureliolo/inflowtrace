@@ -126,7 +126,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(first.match(/Approved by Demo approver \(demo key, testnet only\) \(GBTBUHPSMZ\.\.\.GIVAH3\) at 2026-12-15T12:00:00.000Z\. Signature valid\./g)).toHaveLength(1);
     expect(first.match(/Approved by Demo approver/g)).toHaveLength(2);
     expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 2);
-    expect(first).not.toContain('Signature INVALID');
+    expect(first).not.toContain('does not match');
   });
 
   it('replays the same approval time whatever the clock says', async () => {
@@ -136,13 +136,13 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(early).toContain('at 2026-12-15T12:00:00.000Z. Signature valid.');
   });
 
-  it('marks an approval INVALID when its key is not on the approvers list', () => {
+  it('marks an approval unlisted when its key is not on the approvers list', () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
     const approvals = demoApprovals(deskItems({ deposits, records: [], ...customers }), customers.customers, Keypair.random(), new Date('2026-12-15T12:00:00Z'));
     const story = tell({ deposits, records: [], ...customers, approvals, approvers: list });
     expect(story).toContain('Not approved. The record signed by unknown signer');
-    expect(story).toContain('Signature INVALID');
+    expect(story).toContain('signed by a key not on the approvers list');
     expect(story).not.toContain('Signature valid');
   });
 

@@ -6,6 +6,7 @@ import { CHAINS } from '../burn/chains.ts';
 const HEADER = 148;
 const MINT_RECIPIENT_AT = HEADER + 36;
 const SENDER_AT = HEADER + 100;
+const HOOK_AT = HEADER + 228;
 
 /** Circle's testnet TokenMessengerMinter on Stellar, the recipient of every USDC burn message. */
 const STELLAR_TOKEN_MESSENGER_MINTER = StrKey.decodeContract('CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP');
@@ -16,6 +17,8 @@ export interface CctpMessage {
   nonce: string;
   /** The EVM address that burned, in checksum case. */
   sender: string;
+  /** Bytes of hookData after the burn body. */
+  hookLength: number;
 }
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
@@ -34,5 +37,6 @@ export function parseCctpMessage(message: Uint8Array, receiver: string): CctpMes
     sourceDomain,
     nonce: `0x${hex(message.subarray(12, 44))}`,
     sender: getAddress(`0x${hex(message.subarray(SENDER_AT + 12, SENDER_AT + 32))}`),
+    hookLength: Math.max(0, message.length - HOOK_AT),
   };
 }

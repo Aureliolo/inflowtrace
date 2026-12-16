@@ -23,6 +23,14 @@ describe('inflowtrace scan', () => {
     expect(result.out).toContain('--from-ledger must be a whole number');
   });
 
+  it('tells the operator when it moved the start ledger because of RPC retention', async () => {
+    const answers = [{ result: { oldestLedger: 500, latestLedger: 1000 } }, { result: { events: [], cursor: `${(1000n << 32n).toString().padStart(19, '0')}-0000000000`, latestLedger: 1000 } }];
+    const fetch: ScanIo['fetch'] = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(answers.shift()) });
+    const result = await runScan(['--out', 'd.json', '--from-ledger', '5'], io({ fetch }));
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('Ledger 5 is older than the RPC keeps, so the scan started at ledger 600 instead.');
+  });
+
   it('exits 1 and writes nothing when the RPC fails', async () => {
     const write = vi.fn();
     const result = await runScan(['--out', 'd.json'], io({ write }));

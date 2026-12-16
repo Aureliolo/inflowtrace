@@ -137,14 +137,19 @@ interface ItemBase {
 interface Approval {
   readonly by: string;
   readonly at: string;
-  readonly signature: 'valid' | 'INVALID';
+  /** unlisted: the signer is not an approver. mismatch: the signature does not fit the record or the deposit. */
+  readonly signature: 'valid' | 'unlisted' | 'mismatch';
   readonly decision: Decision;
   readonly choice: Choice;
   readonly verdict: string;
 }
 
+/** Where a stray stands: suggested by the desk, signed by an approver, or finished by a refund that ran. */
+export type DeskState = 'suggested' | 'approved' | 'done';
+
 export type DeskItem =
   | (ItemBase & { status: 'paid'; customerId: bigint; customer: string; via: string })
+  | (ItemBase & { status: 'own' })
   | (ItemBase & {
       status: 'stray';
       exception: Exception;
@@ -152,6 +157,7 @@ export type DeskItem =
       choice: Choice;
       verdict: string;
       approval: Approval | null;
+      state: DeskState;
     });
 
 /** Every deposit as the desk sees it: paid, or a stray with its reason, likely owners and suggested decision. */
@@ -160,8 +166,9 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
   const claimed = new Set<Decision>();
   const label = (id: bigint): string => customers.find((c) => c.id === id)?.label ?? 'unknown';
   return analyse(deposits, customers, treasury).map((item): DeskItem => {
-    const d = item.status === 'attributed' ? item.deposit : item.exception.deposit;
+    const d = item.status === 'exception' ? item.exception.deposit : item.deposit;
     const base = { deposit: d, sender: `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`, links: [...chainLinks(records.find((r) => r.receiveTx === d.txHash), d), ...refundLinks(refunds.find((r) => r.stray === d.txHash))] };
+    if (item.status === 'own') return { ...base, status: 'own' };
     if (item.status === 'attributed') return { ...base, status: 'paid', customerId: item.customerId, customer: label(item.customerId), via: item.via };
     const { exception: e, candidates } = item;
     const suggested = suggest(e, candidates);
@@ -185,13 +192,15 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
       approval = {
         by: listed ? `${listed.name} (${short(decision.decidedBy)})` : `unknown signer (${short(decision.decidedBy)})`,
         at: decision.decidedAt,
-        signature: listed && matches && verify(decision, listed.publicKey) ? 'valid' : 'INVALID',
+        signature: !listed ? 'unlisted' : matches && verify(decision, listed.publicKey) ? 'valid' : 'mismatch',
         decision,
         choice: approved,
         verdict: verdictOf(approved, decision.refundTo ?? d.sender),
       };
     }
-    return { ...base, status: 'stray', exception: e, candidates, choice, verdict: verdictOf(choice), approval };
+    const done = refunds.some((r) => r.stray === d.txHash && r.receiveTx !== undefined);
+    const state: DeskState = done ? 'done' : approval?.signature === 'valid' ? 'approved' : 'suggested';
+    return { ...base, status: 'stray', exception: e, candidates, choice, verdict: verdictOf(choice), approval, state };
   });
 }
 
@@ -225,16 +234,24 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
     ...(approval?.signature === 'valid'
       ? [`  Approved by ${approval.by} at ${approval.at}. Signature valid.`, `  Approved decision: ${approval.verdict}.`]
       : approval
-        ? [`  Not approved. The record signed by ${approval.by} at ${approval.at} has Signature INVALID.`]
+        ? [`  Not approved. The record signed by ${approval.by} at ${approval.at}: ${approval.signature === 'unlisted' ? 'signed by a key not on the approvers list' : 'signature does not match'}.`]
         : ['  Not approved yet.']),
+    ...(item.state === 'done' ? ['  Done: the refund has run.'] : []),
   ];
 }
+
+/** A transfer from one of the treasury's own accounts. It needs no decision. */
+export const ownLines = (item: DeskItem & { status: 'own' }): string[] => [
+  `OWN   ${item.sender} sent ${formatAmount(item.deposit.amount)} USDC. It is the treasury's own transfer, not a deposit.`,
+  ...recordLines(item),
+];
 
 /** Who paid, which customer it reached, and for each stray its reason, likely owners and suggested decision. */
 export function tell(input: StoryInput): string {
   const lines = deskItems(input).flatMap((item) => {
     if (item.status === 'stray') return strayLines(item);
     const d = item.deposit;
+    if (item.status === 'own') return ownLines(item);
     return [
       `PAID  ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
       `  It reached ${item.customer} (customer ${String(item.customerId)}) at ${d.destination}, attributed by its ${item.via}.`,

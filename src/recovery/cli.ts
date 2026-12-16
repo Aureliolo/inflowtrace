@@ -1,4 +1,4 @@
-import { deskItems, strayLines } from '../demo/demo.ts';
+import { deskItems, ownLines, strayLines } from '../demo/demo.ts';
 import { renderPage } from '../demo/page.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { CliResult } from '../result.ts';
@@ -7,7 +7,7 @@ import { exportDecisions } from './export.ts';
 import { parseCustomers, parseDeposits } from './load.ts';
 
 export const RECOVER_USAGE =
-  'inflowtrace recover <deposits.json> <customers.json> [--html <out.html>] [--decisions <out.json>] [--approvals <file> --approvers <file>] [--csv <out.csv>]';
+  'inflowtrace recover <deposits.json> <customers.json> [--html <out.html>] [--decisions <out.json>] [--approvals <file> --approvers <file>] [--csv <out.csv>] [--deployments <file>]';
 
 const INTRO = [
   'Each stray shows its reason, the likely owners and the decision the desk suggests.',
@@ -15,7 +15,7 @@ const INTRO = [
 ];
 
 /** Prints each stray as the demo does. --html adds the review page, --decisions the file that approve reads, --approvals the signed records, --csv the valid ones as a table. */
-export function runRecover(args: string[], read: (path: string) => string, write: (path: string, text: string) => void): CliResult {
+export function runRecover(args: string[], read: (path: string) => string, write: (path: string, text: string) => void, ownAccounts: readonly string[] = []): CliResult {
   let parsed;
   try {
     parsed = parse({ args, allowPositionals: true, options: { html: { type: 'string' }, decisions: { type: 'string' }, approvals: { type: 'string' }, approvers: { type: 'string' }, csv: { type: 'string' } } });
@@ -31,7 +31,7 @@ export function runRecover(args: string[], read: (path: string) => string, write
     const { customers, treasury } = parseCustomers(read(customersPath));
     const approvals = values.approvals === undefined ? [] : parseApprovals(read(values.approvals));
     const approvers = values.approvers === undefined ? [] : parseApprovers(read(values.approvers));
-    const items = deskItems({ deposits: parseDeposits(read(depositsPath)), records: [], customers, treasury, approvals, approvers });
+    const items = deskItems({ deposits: parseDeposits(read(depositsPath)), records: [], customers, treasury: { ...treasury, ownAccounts }, approvals, approvers });
     const strays = items.flatMap((item) => (item.status === 'stray' ? [item] : []));
     const written: string[] = [];
     if (values.html !== undefined) {
@@ -47,7 +47,8 @@ export function runRecover(args: string[], read: (path: string) => string, write
       write(values.csv, exportDecisions(valid));
       written.push(`${String(valid.length)} valid approvals written to ${values.csv}`);
     }
-    const report = strays.length ? strays.flatMap(strayLines).join('\n') : 'No exceptions.';
+    const shown = items.flatMap((item) => (item.status === 'stray' ? strayLines(item) : item.status === 'own' ? ownLines(item) : []));
+    const report = shown.length ? shown.join('\n') : 'No exceptions.';
     return { code: 0, out: [report, ...written].join('\n') + '\n' };
   } catch (error) {
     return { code: 2, out: `Cannot read the files: ${error instanceof Error ? error.message : String(error)}\n` };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classify } from './classify.ts';
 import { Asset, Networks } from '@stellar/stellar-sdk';
-import { account, alice, bob, contract, deposit, muxedAccount, muxedContract, treasury } from './fixtures.ts';
+import { account, alice, bob, contract, deposit, evmSender, muxedAccount, muxedContract, treasury } from './fixtures.ts';
 import type { Deposit, Reason } from './types.ts';
 
 const customers = [alice, bob];
@@ -71,6 +71,16 @@ describe('exception reasons', () => {
   });
   it('PLAIN_TREASURY_ADDRESS for the bare contract address', () => {
     expectReason({ destination: contract }, 'PLAIN_TREASURY_ADDRESS');
+  });
+  it('HOOK_MALFORMED, naming the length, for a hook that is not 8 bytes, never PLAIN_TREASURY_ADDRESS', () => {
+    const cctp = { sourceDomain: 0, nonce: '0x01', sender: evmSender, hookLength: 4 };
+    const result = run({ destination: contract, chain: { network: 'testnet', ledger: 1, eventId: 'e', cctp } });
+    expect(result.status === 'exception' && result.reason).toBe('HOOK_MALFORMED');
+    expect(result.status === 'exception' && result.explanation).toContain('It was 4 bytes, not 8.');
+  });
+  it('PLAIN_TREASURY_ADDRESS when the burn carried no hook at all', () => {
+    const cctp = { sourceDomain: 0, nonce: '0x01', sender: evmSender, hookLength: 0 };
+    expectReason({ destination: contract, chain: { network: 'testnet', ledger: 1, eventId: 'e', cctp } }, 'PLAIN_TREASURY_ADDRESS');
   });
   it('HOOK_RECIPIENT_INVALID for a hook naming nobody we issued', () => {
     expectReason({ hookCustomerId: 31337n }, 'HOOK_RECIPIENT_INVALID');

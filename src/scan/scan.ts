@@ -24,6 +24,8 @@ export type ScannedDeposit = Deposit & { readonly chain: ChainRecord };
 export interface ScanResult {
   deposits: ScannedDeposit[];
   fromLedger: number;
+  /** The start that was asked for, when the RPC no longer held it. */
+  movedFrom?: number;
   latestLedger: number;
 }
 
@@ -116,7 +118,7 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     // Without a CCTP message the payer is unknown when the funds came through our receiver or a forwarder, so no refund address exists.
     const relayed = transfer.from === '' || transfer.from === target.receiver || Object.values(FORWARDERS).includes(transfer.from);
     const chain: ChainRecord = { network: 'testnet', ledger: event.ledger, eventId: event.id };
-    if (message) chain.cctp = { sourceDomain: message.sourceDomain, nonce: message.nonce, sender: message.sender };
+    if (message) chain.cctp = { sourceDomain: message.sourceDomain, nonce: message.nonce, sender: message.sender, hookLength: message.hookLength };
     deposits.push({
       txHash: event.txHash,
       ledgerTime: Math.floor(Date.parse(event.ledgerClosedAt) / 1000),
@@ -130,7 +132,8 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
       chain,
     });
   }
-  return { deposits, fromLedger, latestLedger: health.latestLedger };
+  const movedFrom = target.fromLedger !== undefined && target.fromLedger < fromLedger ? target.fromLedger : undefined;
+  return { deposits, fromLedger, latestLedger: health.latestLedger, ...(movedFrom !== undefined && { movedFrom }) };
 }
 
 /** The deposits.json text: integers as strings, as the recover command reads them. */
