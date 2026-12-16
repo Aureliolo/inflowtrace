@@ -10,8 +10,10 @@ import { receiveOnEvm } from '../refund/evm.ts';
 import type { RefundClient } from '../refund/refund.ts';
 import type { CreditClient } from '../refund/credit.ts';
 import { createSettler } from '../refund/stellar.ts';
-import { waitForAttestation, type Attestation } from '../relayer/attestation.ts';
+import { fetchFastFeeBps } from '../burn/fee.ts';
+import { checkAttestation, waitForAttestation, type Attestation } from '../relayer/attestation.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
+import { evmReader, receiverBytes32, type ChainReader } from '../watch/reader.ts';
 import { createReceiveClient } from '../relayer/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { identitySecret, realExec, setting, type Exec } from '../stellar-cli.ts';
@@ -23,6 +25,12 @@ export interface Live {
   sender: () => string;
   sendBurn: (call: BurnCall) => Promise<Hex>;
   attest: (chain: ChainName, burnTx: string) => Promise<Attestation>;
+  /** One look at Iris, without waiting. Undefined while the burn is not attested. */
+  attestOnce: (chain: ChainName, burnTx: string) => Promise<Attestation | undefined>;
+  /** Circle's fast transfer fee in basis points from this chain to Stellar. Throws when there is none or it is too high. */
+  fastFeeBps: (chain: ChainName) => Promise<number>;
+  /** Reads the burns that name our receiver on one chain. */
+  burnReader: (chain: ChainName) => ChainReader;
   receiveClient: () => ReceiveClient;
   refundClient: () => RefundClient;
   creditClient: () => CreditClient;
@@ -49,6 +57,9 @@ export function realLive(env: Record<string, string | undefined>, readFile: (pat
     sendBurn: (call) => sendBurn(call, { env, rpcUrl: setting(env, 'EVM_RPC_URL') }),
     attest: (chain, burnTx) =>
       waitForAttestation((url) => fetch(url), CHAINS[chain].domain, burnTx, { intervalMs: POLL_MS, timeoutMs: WAIT_MS }),
+    attestOnce: (chain, burnTx) => checkAttestation((url) => fetch(url), CHAINS[chain].domain, burnTx),
+    fastFeeBps: (chain) => fetchFastFeeBps((url) => fetch(url), CHAINS[chain].domain, STELLAR_DOMAIN),
+    burnReader: (chain) => evmReader(chain, receiverBytes32(deployments().receiver.id), { rpcUrl: setting(env, 'EVM_RPC_URL') }),
     receiveClient: () => createReceiveClient({ ...stellar(), receiver: deployments().receiver.id }),
     creditClient: settler,
     preflight: ({ evm }) => {

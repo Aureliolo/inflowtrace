@@ -1,0 +1,122 @@
+import { formatUnits } from 'viem';
+import { CHAINS, USDC_DECIMALS, type ChainName } from '../burn/chains.ts';
+import { formatAmount } from '../recovery/format.ts';
+import type { Attestation } from '../relayer/attestation.ts';
+import type { DeliverResult } from '../relayer/deliver.ts';
+import type { ChainReader } from './reader.ts';
+
+/** Public RPCs refuse wide log ranges. */
+const CHUNK_BLOCKS = 2000n;
+
+interface ChainState {
+  /** The first block not yet read. */
+  next: string;
+  /** Burns found and not yet received, by transaction hash. */
+  pending: string[];
+}
+export type WatchState = Partial<Record<ChainName, ChainState>>;
+
+export interface WatchDeps {
+  readers: Record<ChainName, ChainReader>;
+  attestOnce: (chain: ChainName, burnTx: string) => Promise<Attestation | undefined>;
+  receive: (attestation: Attestation) => Promise<DeliverResult>;
+  load: () => WatchState;
+  save: (state: WatchState) => void;
+  say: (line: string) => void;
+  sleep: (ms: number) => Promise<void>;
+}
+
+export interface WatchOptions {
+  once: boolean;
+  intervalMs: number;
+  /** Where to start on a chain with no saved state. Defaults to its current head, so only new burns are taken. */
+  fromBlock?: Partial<Record<ChainName, bigint>>;
+}
+
+/** Parses the state file, so a hand-edited or damaged one gets a plain refusal. */
+export function parseState(text: string): WatchState {
+  const bad = new Error('The state file is not a watch state. Delete it to start again.');
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch (error) {
+    throw new Error(bad.message, { cause: error });
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw bad;
+  const state: WatchState = {};
+  for (const [name, value] of Object.entries(body)) {
+    const { next, pending } = (value ?? {}) as Partial<ChainState>;
+    if (!(name in CHAINS) || typeof next !== 'string' || !/^\d+$/.test(next) || !Array.isArray(pending) || !pending.every((tx) => typeof tx === 'string')) throw bad;
+    state[name as ChainName] = { next, pending };
+  }
+  return state;
+}
+
+/** Finds, attests and receives burns until stopped, or for one pass. Returns the number of problems met. */
+export async function watch(deps: WatchDeps, options: WatchOptions): Promise<number> {
+  const state = deps.load();
+  let problems = 0;
+  const problem = (line: string): void => {
+    problems += 1;
+    deps.say(line);
+  };
+
+  async function scan(chain: ChainName, saved: ChainState | undefined): Promise<ChainState> {
+    const reader = deps.readers[chain];
+    const head = await reader.head();
+    const known = new Set(saved?.pending);
+    let from = saved ? BigInt(saved.next) : (options.fromBlock?.[chain] ?? head);
+    while (from <= head) {
+      const to = from + CHUNK_BLOCKS - 1n < head ? from + CHUNK_BLOCKS - 1n : head;
+      for (const burn of await reader.burns(from, to)) {
+        if (known.has(burn.tx)) continue;
+        known.add(burn.tx);
+        const customer = burn.customerId === undefined ? 'no customer id' : `customer ${String(burn.customerId)}`;
+        deps.say(`${chain} burn ${burn.tx}: ${formatUnits(burn.amount, USDC_DECIMALS)} USDC, ${customer}, waiting for Circle`);
+      }
+      from = to + 1n;
+    }
+    return { next: String(from), pending: [...known] };
+  }
+
+  async function settle(chain: ChainName, tx: string): Promise<boolean> {
+    const attestation = await deps.attestOnce(chain, tx);
+    if (!attestation) return false;
+    const delivery = await deps.receive(attestation);
+    if (delivery.status === 'failed') {
+      problem(`${chain} burn ${tx}: delivery failed, will retry: ${delivery.error}`);
+      return false;
+    }
+    if (delivery.status === 'already-delivered') {
+      deps.say(`${chain} burn ${tx}: already received, nothing to do`);
+      return true;
+    }
+    const { arrival } = delivery;
+    const who = arrival?.toMuxedId === undefined ? '' : ` for customer ${String(arrival.toMuxedId)}`;
+    deps.say(`${chain} burn ${tx}: arrived on Stellar${arrival ? `, ${formatAmount(arrival.amount)} USDC${who}` : ''}, transaction ${delivery.hash}`);
+    return true;
+  }
+
+  for (;;) {
+    for (const chain of Object.keys(CHAINS) as ChainName[]) {
+      try {
+        const scanned = await scan(chain, state[chain]);
+        state[chain] = scanned;
+        deps.save(state);
+        for (const tx of scanned.pending) {
+          if (await settle(chain, tx).catch((error: unknown) => {
+            problem(`${chain} burn ${tx}: ${error instanceof Error ? error.message : String(error)}`);
+            return false;
+          })) {
+            scanned.pending = scanned.pending.filter((other) => other !== tx);
+            deps.save(state);
+          }
+        }
+      } catch (error) {
+        problem(`${chain}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (options.once) return problems;
+    await deps.sleep(options.intervalMs);
+  }
+}

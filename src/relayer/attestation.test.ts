@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AttestationTimeout, waitForAttestation, type Clock, type FetchResponse } from './attestation.ts';
+import { AttestationTimeout, checkAttestation, waitForAttestation, type Clock, type FetchResponse } from './attestation.ts';
 
 const reply = (status: number, body: unknown = {}): FetchResponse => ({ status, ok: status >= 200 && status < 300, json: () => Promise.resolve(body) });
 const pending = reply(200, { messages: [{ status: 'pending_confirmations', message: '0x', attestation: 'PENDING' }] });
@@ -15,6 +15,17 @@ function setup(responses: FetchResponse[]) {
   };
   return { clock, fetchFn, urls, elapsed: () => time };
 }
+
+describe('checkAttestation', () => {
+  it('looks once and says undefined while the burn is unknown or pending', async () => {
+    await expect(checkAttestation(setup([reply(404)]).fetchFn, 0, '0xtx')).resolves.toBeUndefined();
+    await expect(checkAttestation(setup([pending]).fetchFn, 0, '0xtx')).resolves.toBeUndefined();
+  });
+  it('returns the attestation once complete and fails on a server error', async () => {
+    await expect(checkAttestation(setup([complete]).fetchFn, 0, '0xtx')).resolves.toEqual({ message: '0xaa', attestation: '0xbb' });
+    await expect(checkAttestation(setup([reply(500)]).fetchFn, 0, '0xtx')).rejects.toThrow('500');
+  });
+});
 
 describe('waitForAttestation', () => {
   it('keeps polling through 404 and pending until complete', async () => {

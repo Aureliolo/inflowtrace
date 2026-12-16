@@ -1,4 +1,4 @@
-const IRIS_SANDBOX = 'https://iris-api-sandbox.circle.com';
+export const IRIS_SANDBOX = 'https://iris-api-sandbox.circle.com';
 
 export interface FetchResponse {
   status: number;
@@ -41,19 +41,21 @@ function readComplete(body: unknown): Attestation | undefined {
   return status === 'complete' && typeof message === 'string' && typeof attestation === 'string' ? { message, attestation } : undefined;
 }
 
+/** One look at Iris. Undefined means the burn is not indexed or not attested yet. */
+export async function checkAttestation(fetchFn: FetchFn, sourceDomain: number, txHash: string, baseUrl = IRIS_SANDBOX): Promise<Attestation | undefined> {
+  const response = await fetchFn(`${baseUrl}/v2/messages/${String(sourceDomain)}?transactionHash=${txHash}`);
+  if (response.ok) return readComplete(await response.json());
+  if (response.status !== 404) throw new Error(`Iris answered ${String(response.status)}`);
+  return undefined;
+}
+
 /** Polls Iris until the burn is attested. A 404 means not indexed yet, so it keeps waiting. */
 export async function waitForAttestation(fetchFn: FetchFn, sourceDomain: number, txHash: string, options: WaitOptions): Promise<Attestation> {
   const clock = options.clock ?? realClock;
-  const url = `${options.baseUrl ?? IRIS_SANDBOX}/v2/messages/${String(sourceDomain)}?transactionHash=${txHash}`;
   const deadline = clock.now() + options.timeoutMs;
   for (;;) {
-    const response = await fetchFn(url);
-    if (response.ok) {
-      const done = readComplete(await response.json());
-      if (done) return done;
-    } else if (response.status !== 404) {
-      throw new Error(`Iris answered ${String(response.status)}`);
-    }
+    const done = await checkAttestation(fetchFn, sourceDomain, txHash, options.baseUrl);
+    if (done) return done;
     if (clock.now() + options.intervalMs > deadline) {
       throw new AttestationTimeout(`No attestation for ${txHash} within ${String(options.timeoutMs)} ms`);
     }

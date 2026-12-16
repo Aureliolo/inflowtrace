@@ -39,6 +39,9 @@ export function fakeLive(overrides: Partial<Live> = {}): Live {
     receiveClient: () => ({
       receive: vi.fn(() => Promise.resolve({ hash: ARRIVAL_HASH, events: ARRIVAL_EVENTS.map((e) => xdr.ContractEvent.fromXdr(e, 'base64')) })),
     }),
+    attestOnce: vi.fn(() => Promise.resolve({ message: '0x0102', attestation: '0x03' })),
+    fastFeeBps: vi.fn(() => Promise.resolve(1.3)),
+    burnReader: () => ({ head: () => Promise.resolve(0n), burns: () => Promise.resolve([]) }),
     preflight: () => APPROVER,
     creditClient: () => ({ settleCredit: vi.fn(() => Promise.resolve('c'.repeat(64))) }),
     refundClient: () => ({
