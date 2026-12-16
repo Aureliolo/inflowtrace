@@ -88,4 +88,6 @@ export interface Exception {
   readonly deposit: Deposit;
   readonly reason: Reason;
   readonly explanation: string;
+  /** Set when the amount is under the minimum, which the reason may not show when the route is the reason. */
+  readonly belowMinimum?: boolean;
 }
