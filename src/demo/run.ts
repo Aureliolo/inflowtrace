@@ -7,7 +7,7 @@ import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import { POLICY_NOTE } from '../recovery/policy.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
-import { parseDeployments, treasuriesOf } from '../deploy/record.ts';
+import { depositFactoriesOf, parseDeployments, treasuriesOf } from '../deploy/record.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { readRefunds, type RefundRecord } from '../refund/refund.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
@@ -124,7 +124,7 @@ export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
     const approvers = parseApprovers(io.read(io.approvers));
     const refunds = live ? [] : readRefunds(io.read, `${io.fixtures}/refunds.json`);
     const record = parseDeployments(io.read(io.deployments));
-    const base = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, approvers, refunds, deployments: treasuriesOf(record) };
+    const base = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, approvers, refunds, deployments: treasuriesOf(record), depositFactories: depositFactoriesOf(record) };
     const signed = live ? [] : parseApprovals(io.read(`${io.fixtures}/approvals.json`));
     const approvals = [...demoApprovals(deskItems(base), customers, signer, live ? io.now() : REPLAY_APPROVED_AT), ...refunds.map((r) => r.approval), ...signed];
     const input = { ...base, approvals };

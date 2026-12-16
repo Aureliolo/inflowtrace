@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { writeFileAtomic } from './atomic-write.ts';
 import { fileURLToPath } from 'node:url';
-import { parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
+import { depositFactoriesOf, parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
 import type { RecoverContext } from './recovery/cli.ts';
 import { parse, usageError } from './live/args.ts';
 import type { Live } from './live/live.ts';
@@ -83,8 +83,9 @@ function earlierDeployment(io: Io, path: string): Partial<Deployments> {
 /** A transfer from a treasury contract is the treasury's own. The deployer's account is not, since it also funds and pays out. A missing default record is no error, a named one is. */
 function treasuryContext(io: Io, path: string | undefined): RecoverContext {
   try {
-    const deployments = treasuriesOf(parseDeployments(io.read(path ?? root(DEPLOYMENTS))));
-    return { ownAccounts: deployments.map((d) => d.treasury), deployments };
+    const record = parseDeployments(io.read(path ?? root(DEPLOYMENTS)));
+    const deployments = treasuriesOf(record);
+    return { ownAccounts: deployments.map((d) => d.treasury), deployments, depositFactories: depositFactoriesOf(record) };
   } catch (error) {
     if (path === undefined) return {};
     throw error;
