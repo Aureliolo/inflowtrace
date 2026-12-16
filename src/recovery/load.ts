@@ -1,6 +1,6 @@
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { isSupportedChain } from './address.ts';
-import type { ChainRecord, Customer, Deposit, Memo, SourceChain, Treasury } from './types.ts';
+import { SETTLED_KINDS, type ChainRecord, type Customer, type Deposit, type Memo, type Settled, type SourceChain, type Treasury } from './types.ts';
 
 type Fields = Record<string, unknown>;
 
@@ -53,11 +53,21 @@ function chainRecord(value: unknown): ChainRecord | undefined {
   if (c['network'] !== 'testnet') throw new Error('chain network must be "testnet".');
   const ledger = ledgerTime(c['ledger']);
   const eventId = text(c['eventId'], 'chain eventId');
-  if (c['cctp'] === undefined) return { network: 'testnet', ledger, eventId };
+  const settled = c['settled'] === undefined ? undefined : settledRecord(c['settled']);
+  const base = { network: 'testnet', ledger, eventId, ...(settled && { settled }) } as const;
+  if (c['cctp'] === undefined) return base;
   const cctp = fields(c['cctp'], 'chain cctp');
   const sourceDomain = ledgerTime(cctp['sourceDomain']);
   const hookLength = cctp['hookLength'] === undefined ? {} : { hookLength: ledgerTime(cctp['hookLength']) };
-  return { network: 'testnet', ledger, eventId, cctp: { sourceDomain, nonce: text(cctp['nonce'], 'cctp nonce'), sender: text(cctp['sender'], 'cctp sender'), ...hookLength } };
+  return { ...base, cctp: { sourceDomain, nonce: text(cctp['nonce'], 'cctp nonce'), sender: text(cctp['sender'], 'cctp sender'), ...hookLength } };
+}
+
+function settledRecord(value: unknown): Settled {
+  const s = fields(value, 'settled');
+  const kind = SETTLED_KINDS.find((k) => k === s['kind']);
+  if (kind === undefined) throw new Error('settled kind must be "refund", "credit", "release" or "payout".');
+  const customerId = s['customerId'] === undefined ? undefined : big(s['customerId'], 'settled customerId');
+  return { kind, txHash: text(s['txHash'], 'settled txHash'), ...(customerId !== undefined && { customerId: String(customerId) }) };
 }
 
 function customer(value: unknown): Customer {

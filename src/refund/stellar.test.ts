@@ -1,12 +1,10 @@
 import { Account, Address, Keypair, Networks, xdr, scValToNative, type Transaction, type rpc } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { createStellarRefund, TOKEN_MESSENGER } from './stellar.ts';
+import { createSettler } from './stellar.ts';
 
 const signer = Keypair.random();
 const TREASURY = 'CDLNHKGQTXR2P4A4GR5IG4UIXIHJ7D5U4AGEGNH3ORQ2G72PSQMD3CXF';
-const USDC = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
-const ASSET = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
-const SENDER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
+const NONCE = `0x${'12'.repeat(32)}`;
 
 function setup() {
   const sent: Transaction[] = [];
@@ -17,7 +15,7 @@ function setup() {
     sendTransaction: (tx: Transaction) => { sent.push(tx); return Promise.resolve({ status: 'PENDING', hash: `hash${String(sent.length)}` }); },
     pollTransaction: () => Promise.resolve({ status: 'SUCCESS', events: { contractEventsXdr: [[]] } }),
   } as unknown as rpc.Server;
-  const refund = createStellarRefund({ server, signer, networkPassphrase: Networks.TESTNET, treasury: TREASURY, usdc: USDC, asset: ASSET });
+  const refund = createSettler({ server, signer, networkPassphrase: Networks.TESTNET, treasury: TREASURY });
   /** The contract, method and arguments of the nth transaction, or its classic operation type. */
   const call = (n: number): { type: string; contract?: string; method?: string; args?: unknown[] } => {
     const op = sent[n]?.operations[0];
@@ -35,7 +33,7 @@ function setup() {
 
 describe('settle', () => {
   const settling = (found: object) => {
-    const refund = createStellarRefund({ server: { getTransaction: () => Promise.resolve(found) } as unknown as rpc.Server, signer, networkPassphrase: Networks.TESTNET, treasury: TREASURY, usdc: USDC, asset: ASSET });
+    const refund = createSettler({ server: { getTransaction: () => Promise.resolve(found) } as unknown as rpc.Server, signer, networkPassphrase: Networks.TESTNET, treasury: TREASURY });
     return (hash: string, expires: number) => refund.settle(hash, expires);
   };
 
@@ -61,39 +59,25 @@ describe('settle', () => {
   });
 });
 
-describe('createStellarRefund', () => {
-  it('reports the hash of the burn before it is sent', async () => {
+describe('createSettler', () => {
+  it('reports the hash of the settle before it is sent', async () => {
     const { refund } = setup();
     const hashes: string[] = [];
-    await refund.burn(1_000_000n, 0, SENDER, (h) => hashes.push(h));
+    await refund.settleRefund(0, NONCE, (h) => hashes.push(h));
     expect(hashes).toHaveLength(1);
     expect(hashes[0]).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('sets the trustline, then withdraws the amount from the treasury to the signer', async () => {
+  it('calls settle_refund on the treasury with the approver, domain and nonce', async () => {
     const { refund, call, sent } = setup();
-    await expect(refund.withdraw(1_000_000n)).resolves.toBe('hash2');
-    expect(sent.every((tx) => tx.signatures.length === 1)).toBe(true);
-    expect(call(0).type).toBe('changeTrust');
-    expect(call(1)).toEqual({ type: 'invokeHostFunction', contract: TREASURY, method: 'withdraw', args: [USDC, signer.publicKey(), 1_000_000n] });
+    await expect(refund.settleRefund(6, NONCE)).resolves.toBe('hash1');
+    expect(sent).toHaveLength(1);
+    expect(call(0)).toEqual({ type: 'invokeHostFunction', contract: TREASURY, method: 'settle_refund', args: [signer.publicKey(), 6, Uint8Array.from(Buffer.from('12'.repeat(32), 'hex'))] });
   });
 
-  it('approves the messenger, then burns to the EVM sender on the given domain with a zero destination caller', async () => {
+  it('calls settle_credit with the customer id as well', async () => {
     const { refund, call } = setup();
-    await expect(refund.burn(1_000_000n, 6, SENDER)).resolves.toBe('hash2');
-    expect(call(0)).toEqual({ type: 'invokeHostFunction', contract: USDC, method: 'approve', args: [signer.publicKey(), TOKEN_MESSENGER, 1_000_000n, 6000] });
-    const burn = call(1);
-    expect(burn.contract).toBe(TOKEN_MESSENGER);
-    expect(burn.method).toBe('deposit_for_burn');
-    expect(burn.args).toEqual([
-      signer.publicKey(),
-      1_000_000n,
-      6,
-      Uint8Array.from(Buffer.from(`${'00'.repeat(12)}${SENDER.slice(2).toLowerCase()}`, 'hex')),
-      USDC,
-      new Uint8Array(32),
-      0n,
-      2000,
-    ]);
+    await refund.settleCredit(0, NONCE, 43n);
+    expect(call(0)).toMatchObject({ method: 'settle_credit', args: [signer.publicKey(), 0, expect.any(Uint8Array), 43n] });
   });
 });

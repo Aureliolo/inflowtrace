@@ -3,6 +3,10 @@
     {
       "name": "Demo approver (demo key, testnet only)",
       "publicKey": "GBTBUHPSMZ4XN5RJDKJWFPNHS3KFEVGCG3FUOUYWTG5QVYS5Q5GIVAH3"
+    },
+    {
+      "name": "Treasury approver (testnet deployer key)",
+      "publicKey": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
     }
   ]
 }
