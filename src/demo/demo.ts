@@ -171,6 +171,8 @@ export type DeskItem =
       verdict: string;
       approval: Approval | null;
       state: DeskState;
+      /** The sender is the deposit contract of the customer id in the hook, so a refund would only loop back. */
+      viaDepositAddress: boolean;
     });
 
 const DEPOSIT_ADDRESS_STRAY = 'It came through a deposit address, so a refund would go back to the deposit contract and be swept again to the same customer id. Credit it to its owner or hold it.';
@@ -233,7 +235,7 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
     const settledOnChain = d.chain?.settled !== undefined;
     const done = settledOnChain || refunds.some((r) => r.stray === d.txHash && r.receiveTx !== undefined);
     const state: DeskState = done ? (settledOnChain || approval?.signature === 'valid' ? 'done' : 'alert') : approval?.signature === 'valid' ? 'approved' : 'suggested';
-    return { ...base, status: 'stray', exception: e, candidates, choice, verdict: verdictOf(choice), approval, state };
+    return { ...base, status: 'stray', exception: e, candidates, choice, verdict: verdictOf(choice), approval, state, viaDepositAddress: fromDepositAddress };
   });
 }
 

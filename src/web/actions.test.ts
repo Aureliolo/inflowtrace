@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { depositAddress } from '../deposit/address.ts';
 import { deskItems } from '../demo/demo.ts';
 import { deskBody, type StrayItem } from '../demo/page.ts';
 import { USDC_ASSET } from '../burn/chains.ts';
@@ -54,6 +55,31 @@ describe('actionsOf', () => {
   });
 });
 
+describe('actionsOf, from a deposit address', () => {
+  it('offers no refund for a stray sent by the deposit contract, only the credits', () => {
+    const factory = { address: '0xa8e08083d4b443aa9afa118f55bb88bf260d92c2', initCodeHash: `0x${'38'.repeat(32)}` } as const;
+    const sender = depositAddress(factory, 43n);
+    const deposit: Deposit = { ...stray().deposit, sender, hookCustomerId: 43n };
+    const [item] = deskItems({ deposits: [deposit], records: [], customers: config.customers, treasury: config.treasury, depositFactories: [factory] });
+    if (item?.status !== 'stray') throw new Error('expected a stray');
+    expect(item.viaDepositAddress).toBe(true);
+    expect(actionsOf(item).some((a) => a.kind === 'refund')).toBe(false);
+  });
+});
+
+describe('actionsOf with candidates and an approval', () => {
+  it('puts the approved credit first, once, and every candidate after it', () => {
+    const base = stray();
+    const candidates = [{ customerId: 7n, label: 'Seven' }, { customerId: 43n, label: 'Forty-three' }] as unknown as StrayItem['candidates'];
+    const item: StrayItem = { ...base, choice: { kind: 'credit', customerId: 7n }, candidates, approval: { signature: 'valid', choice: { kind: 'credit', customerId: 258n } } as unknown as StrayItem['approval'] };
+    expect(actionsOf(item)).toEqual([{ kind: 'credit', customerId: 258n }, { kind: 'credit', customerId: 7n }, { kind: 'credit', customerId: 43n }, { kind: 'refund' }]);
+    const { html, registered } = render(item, approver);
+    expect(registered).toHaveLength(4);
+    expect(html).toContain('Credit customer (id 258) (suggested)');
+    expect(html).toContain('Credit Seven (id 7)');
+  });
+});
+
 describe('actionPanel', () => {
   it('draws one button per action for a connected approver', () => {
     const item = stray();
@@ -89,9 +115,18 @@ describe('perform', () => {
   it('refunds the arrival and names the command that receives it on the source chain', async () => {
     const s = settler();
     const outcome = await perform({ kind: 'refund' }, stray(), s);
-    expect(s.settleRefund).toHaveBeenCalledExactlyOnceWith(0, NONCE);
+    expect(s.settleRefund).toHaveBeenCalledExactlyOnceWith(0, NONCE, expect.any(Function));
     expect(outcome).toMatchObject({ ok: true, next: `inflowtrace receive-refund --chain ethereum-sepolia ${'r'.repeat(64)}` });
     expect(outcomeHtml(outcome)).toContain('receive-refund --chain ethereum-sepolia');
+  });
+
+  it('says the result is unknown and names receive-refund when the refund failed after it was signed', async () => {
+    const hash = 'h'.repeat(64);
+    const outcome = await perform({ kind: 'refund' }, stray(), { settleRefund: (_d, _n, onSigned) => { onSigned?.(hash, 0); return Promise.reject(new Error(`Stellar transaction ${hash} ended as NOT_FOUND`)); }, settleCredit: vi.fn() });
+    const html = outcomeHtml(outcome);
+    expect(html).not.toContain('Nothing was sent');
+    expect(html).toContain('result is unknown');
+    expect(html).toContain(`receive-refund --chain ethereum-sepolia ${hash}`);
   });
 
   it('reports the treasury refusal in words', async () => {
