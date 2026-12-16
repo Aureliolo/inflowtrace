@@ -26,11 +26,13 @@ export interface Attestation {
   attestation: string;
 }
 
+export const attestationUrl = (sourceDomain: number, txHash: string, baseUrl: string = IRIS_SANDBOX): string => `${baseUrl}/v2/messages/${String(sourceDomain)}?transactionHash=${txHash}`;
+
 export class AttestationTimeout extends Error {
   override name = 'AttestationTimeout';
 }
 
-const realClock: Clock = {
+export const realClock: Clock = {
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
@@ -44,7 +46,7 @@ function readComplete(body: unknown): Attestation | undefined {
 }
 
 async function fetchMessages(fetchFn: FetchFn, sourceDomain: number, txHash: string, baseUrl: string): Promise<unknown> {
-  const response = await fetchFn(`${baseUrl}/v2/messages/${String(sourceDomain)}?transactionHash=${txHash}`);
+  const response = await fetchFn(attestationUrl(sourceDomain, txHash, baseUrl));
   if (response.ok) return response.json();
   if (response.status !== 404) throw new Error(`Iris answered ${String(response.status)}`);
   return undefined;

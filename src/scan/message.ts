@@ -22,7 +22,7 @@ export interface CctpMessage {
 }
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
-const same = (bytes: Uint8Array, expected: Uint8Array): boolean => Buffer.from(bytes).equals(expected);
+const same = (bytes: Uint8Array, expected: Uint8Array): boolean => hex(bytes) === hex(expected);
 
 /** Where a message goes, read from its bytes since Iris leaves Stellar addresses undecoded. Addresses are 0x hex of 32 bytes. */
 export function readRoute(message: Uint8Array): { destinationDomain: number; destinationCaller: string; mintRecipient: string } | undefined {

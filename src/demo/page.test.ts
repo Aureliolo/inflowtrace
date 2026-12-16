@@ -8,7 +8,7 @@ import { alice, bob, deposit, evmSender, treasury } from '../recovery/fixtures.t
 import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from './demo.ts';
 import { Keypair } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
-import { escapeHtml, renderPage } from './page.ts';
+import { deskBody, escapeHtml, renderPage } from './page.ts';
 import { runDemo } from './run.ts';
 import { readRefunds } from '../refund/refund.ts';
 
@@ -248,5 +248,13 @@ describe('stray review page', () => {
 
   it('exits 2 without the customers file', () => {
     expect(runRecover(['--html', 'out.html', 'd'], () => '', vi.fn()).code).toBe(2);
+  });
+
+  it('gives the same desk as a fragment, so a live page can show it without the document around it', () => {
+    const items = deskItems({ deposits: [deposit({})], records: [], customers: [alice], treasury });
+    const body = deskBody(items, treasury, ['A note.']);
+    expect(body).toContain('<h2>Strays</h2>');
+    expect(body).not.toContain('<html');
+    expect(renderPage(items, treasury, ['A note.'])).toContain(body);
   });
 });

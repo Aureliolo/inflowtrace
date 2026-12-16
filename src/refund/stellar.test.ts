@@ -1,6 +1,6 @@
 import { Account, Address, Keypair, Networks, xdr, scValToNative, type Transaction, type rpc } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { createSettler } from './stellar.ts';
+import { createSettler, plainSettleError } from './stellar.ts';
 
 const signer = Keypair.random();
 const TREASURY = 'CDLNHKGQTXR2P4A4GR5IG4UIXIHJ7D5U4AGEGNH3ORQ2G72PSQMD3CXF';
@@ -59,6 +59,16 @@ describe('settle', () => {
   });
 });
 
+describe('plainSettleError', () => {
+  it.each([
+    ['Error(Contract, #8)', 'The treasury refused: the arrival is neither a paid arrival nor a credited stray.'],
+    ['Error(Contract, #11)', 'The treasury refused: that deposit was already paid out.'],
+    ['HostError: Error(Auth, InvalidAction)', 'The treasury refused: the stellar key in use is not the one that must authorise this call.'],
+  ])('words %s as a sentence', (text, sentence) => {
+    expect(plainSettleError(new Error(text))).toBe(sentence);
+  });
+});
+
 describe('createSettler', () => {
   it('reports the hash of the settle before it is sent', async () => {
     const { refund } = setup();
@@ -79,5 +89,19 @@ describe('createSettler', () => {
     const { refund, call } = setup();
     await refund.settleCredit(0, NONCE, 43n);
     expect(call(0)).toMatchObject({ method: 'settle_credit', args: [signer.publicKey(), 0, expect.any(Uint8Array), 43n] });
+  });
+
+  it('calls release_paid with the arrival and the address to pay, and no approver', async () => {
+    const { refund, call } = setup();
+    const to = Keypair.random().publicKey();
+    await refund.releasePaid(6, NONCE, to);
+    expect(call(0)).toMatchObject({ method: 'release_paid', args: [6, Uint8Array.from(Buffer.from('12'.repeat(32), 'hex')), to] });
+  });
+
+  it('calls release_unrecorded with the approver, amount, address and deposit', async () => {
+    const { refund, call } = setup();
+    const to = Keypair.random().publicKey();
+    await refund.releaseUnrecorded(5_000_000n, to, 'ab'.repeat(32));
+    expect(call(0)).toMatchObject({ method: 'release_unrecorded', args: [signer.publicKey(), 5_000_000n, to, Uint8Array.from(Buffer.from('ab'.repeat(32), 'hex'))] });
   });
 });
