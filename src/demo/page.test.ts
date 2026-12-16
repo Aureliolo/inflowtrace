@@ -25,10 +25,10 @@ function recoverPage(deposits: unknown[]): string {
   return write.mock.calls[0]?.[1] as string;
 }
 
-async function demoPage(): Promise<string> {
+async function demoPage(read = (path: string): string => readFileSync(path, 'utf8')): Promise<string> {
   const write = vi.fn();
   const result = await runDemo(['--html', 'out.html'], {
-    read: (path) => readFileSync(path, 'utf8'),
+    read,
     write,
     live: () => fakeLive(),
     fixtures,
@@ -69,7 +69,7 @@ describe('stray review page', () => {
     expect(total('Held')).toBe(count('hold'));
     expect(total('Needs review')).toBe(count('review'));
     expect(Number(count('credit')) + Number(count('refund')) + Number(count('hold')) + Number(count('review')) + Number(total('Approved')) + Number(total('Done'))).toBe(cards(page).length);
-    expect(page).toContain('<span>Paid</span><b>2</b><span class="muted">2.00 USDC</span>');
+    expect(page).toContain('<span>Paid</span><b>2</b><span class="muted">2.00004 USDC</span>');
   });
 
   it('gives a suggested, an approved and a finished card three different looks, and says so in the tag', async () => {
@@ -94,7 +94,12 @@ describe('stray review page', () => {
     const read = (path: string): string => readFileSync(path, 'utf8');
     const { customers, treasury: desk } = parseCustomers(read(`${fixtures}/customers.json`));
     const refunds = readRefunds(read, `${fixtures}/refunds.json`);
-    const deposits = [...parseArrivals(read(`${fixtures}/arrivals.json`)).map(depositOf), ...parseDeposits(read(`${fixtures}/strays.json`))];
+    const unsettled = new Set(refunds.map((r) => r.stray));
+    const deposits = [...parseArrivals(read(`${fixtures}/arrivals.json`)).map(depositOf), ...parseDeposits(read(`${fixtures}/strays.json`))].map((d) => {
+      const { chain } = d;
+      if (!chain || !unsettled.has(d.txHash)) return d;
+      return { ...d, chain: Object.fromEntries(Object.entries(chain).filter(([key]) => key !== 'settled')) as typeof chain };
+    });
     const items = deskItems({ deposits, records: [], customers, treasury: desk, approvers: [], refunds });
     const page = renderPage(items, desk, []);
     const alert = cards(page).filter((c) => c.includes(' alert"'));
@@ -103,7 +108,7 @@ describe('stray review page', () => {
       expect(c).toContain('<span class="tag">Refunded, not approved</span>');
       expect(c).not.toContain('Done');
     }
-    expect(cards(page).filter((c) => c.includes(' done"'))).toHaveLength(items.filter((i) => i.deposit.chain?.settled).length);
+    expect(cards(page).filter((c) => c.includes(' done"'))).toHaveLength(items.filter((i) => i.status === 'stray' && i.deposit.chain?.settled).length);
     expect(items.flatMap((i) => (i.status === 'stray' && i.state === 'alert' ? strayLines(i) : [])).join('\n')).toContain('without a valid approval');
   });
 
@@ -160,12 +165,16 @@ describe('stray review page', () => {
     expect(STYLE).toContain('.decision{margin-top:auto');
   });
 
-  it('names the deployment on each card and paid row of the demo, since it spans two', async () => {
-    const page = await demoPage();
-    expect(cards(page).filter((c) => c.includes('Older deployment, treasury CDLNHK...MD3CXF'))).not.toHaveLength(0);
-    expect(cards(page).filter((c) => c.includes('Current deployment, treasury CAXA5L...TKPNP5'))).not.toHaveLength(0);
+  it('names the deployment on each card and paid row only when the deposits span two', async () => {
+    const record = JSON.parse(readFileSync(deployments, 'utf8')) as { treasury: { id: string }; history: { treasury: { id: string } }[] };
+    const older = record.history[0]?.treasury.id ?? '';
+    const strays = readFileSync(`${fixtures}/strays.json`, 'utf8');
+    const first = (JSON.parse(strays) as { destination: string }[])[0]?.destination ?? '';
+    const page = await demoPage((path) => (path.endsWith('strays.json') ? strays.replace(first, older) : readFileSync(path, 'utf8')));
+    expect(cards(page).filter((c) => c.includes(`Older deployment, treasury ${older.slice(0, 6)}...${older.slice(-6)}`))).not.toHaveLength(0);
+    expect(cards(page).filter((c) => c.includes(`Current deployment, treasury ${record.treasury.id.slice(0, 6)}...${record.treasury.id.slice(-6)}`))).not.toHaveLength(0);
     expect(page).toContain('<th>Deployment</th>');
-    expect(recoverPage([deposit()])).not.toContain('deployment, treasury');
+    for (const single of [await demoPage(), recoverPage([deposit()])]) expect(single).not.toContain('deployment, treasury');
   });
 
   it('writes amounts at two decimals unless more are needed', () => {
@@ -191,7 +200,7 @@ describe('stray review page', () => {
     expect(card).not.toContain('credit customer');
   });
 
-  it('links only deposits that have a chain record, and shows two approvals by the demo key', async () => {
+  it('links only deposits that have a chain record, and shows one approval by the demo key', async () => {
     const page = await demoPage();
     const records = parseArrivals(readFileSync(`${fixtures}/arrivals.json`, 'utf8'));
     for (const a of records) {
@@ -202,7 +211,7 @@ describe('stray review page', () => {
     expect(handWritten).toHaveLength(3);
     for (const c of handWritten) expect(c).not.toContain('href=');
     expect(page).not.toContain('does not match');
-    expect(page.match(/Approved by Demo approver \(demo key, testnet only\)/g)).toHaveLength(2);
+    expect(page.match(/Approved by Demo approver \(demo key, testnet only\)/g)).toHaveLength(1);
     expect(page.match(/Not approved yet\./g)).toHaveLength(cards(page).length - 5);
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
   });
@@ -210,7 +219,7 @@ describe('stray review page', () => {
   it('writes the approval state as its own sentence with a capital letter', async () => {
     const page = await demoPage();
     const strays = cards(page);
-    expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(3);
+    expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(2);
     for (const c of strays) {
       expect(/<p class="decision">([^<]*)<\/p>/.exec(c)?.[1]).not.toMatch(/[^.]\.\.(?!\.)|\. signature/);
       expect(c).toMatch(/<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.|Refunded on chain by the treasury\.|Credited to customer \d+ and released on chain by the treasury\.|Paid out on chain by an approver, since no arrival record held it\.)<\/p>/);
@@ -222,9 +231,9 @@ describe('stray review page', () => {
   it('shows the on-chain refund, credit release and payout as done cards with their settle links', async () => {
     const page = await demoPage();
     const done = cards(page).filter((c) => c.includes(' done"'));
-    expect(done.filter((c) => c.includes('<span class="tag">Done: credited and released</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22') && c.includes('Credited to customer 43 and released on chain by the treasury.'))).toHaveLength(1);
-    expect(done.filter((c) => c.includes('<span class="tag">Done: paid out</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/2caf58c81cd6e1c7922ce96b8c54ce52a8225d59c289258a6623bd57c53da721'))).toHaveLength(1);
-    expect(done.filter((c) => c.includes('<span class="tag">Done: refunded</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="tag">Done: credited and released</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/1f1adcf54c5512a08c5f22fea873206f3137763f9c5682668ea1021b8b303c3a') && c.includes('Credited to customer 43 and released on chain by the treasury.'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="tag">Done: paid out</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/c9e9aaa13ecab318d71cb9113f4a7988312e89147f71456cb2a46fac09826694'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="tag">Done: refunded</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/183a2ca1ee8e30dce345214e9c3e6fa1c957b94ce5e014179afb1bd719c84054'))).toHaveLength(1);
   });
 
   it('shows an approval by a key that is not on the approvers list as invalid, never as approved', () => {

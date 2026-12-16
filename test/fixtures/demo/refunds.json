@@ -1,47 +1,30 @@
 {
   "refunds": [
     {
-      "stray": "041d0664c5a9a1a3ee9d779db20e77c3ec909636a31adf4e108c4d025faf8fe7",
+      "stray": "244ad49b8e857f0b594a877c4fb3d75ba2e2df7a141e33583e6efcfe9a0c1434",
       "approval": {
         "kind": "refund",
-        "txHash": "041d0664c5a9a1a3ee9d779db20e77c3ec909636a31adf4e108c4d025faf8fe7",
+        "txHash": "244ad49b8e857f0b594a877c4fb3d75ba2e2df7a141e33583e6efcfe9a0c1434",
         "customerId": null,
         "refundTo": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
         "sourceChain": 0,
         "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-        "amount": "1000000",
-        "reason": "AMOUNT_DUST",
-        "candidates": [
-          "43"
-        ],
-        "decidedBy": "GBTBUHPSMZ4XN5RJDKJWFPNHS3KFEVGCG3FUOUYWTG5QVYS5Q5GIVAH3",
-        "decidedAt": "2026-12-15T23:34:38.198Z",
-        "signature": "F2fO53IRzXpYh0fJjfhAmeoTGFb+bJnZIZAeK5t4O+dTFLcpEpIU6BGUFHbRZkr49eve7MiQdPGEmccENeyNCw=="
-      },
-      "withdrawTx": "3c7a13352c1db374d15a7bd36a20e798c2b6605974366c6ab971621f1bc83db4",
-      "burnTx": "c39af7a6a6bcda37e4b70fdd52c78a250fb0a83de0efc24e1647bed2583c425d",
-      "receiveTx": "0xc93e67835d40de7461dfa279e56f36eedb3bb3c243f1eed387c2966b4190882e"
-    },
-    {
-      "stray": "a73201d24d566de009daa299db59d3716b116b4314a1795ce4738f16476f765f",
-      "approval": {
-        "kind": "refund",
-        "txHash": "a73201d24d566de009daa299db59d3716b116b4314a1795ce4738f16476f765f",
-        "customerId": null,
-        "refundTo": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
-        "sourceChain": 0,
-        "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-        "amount": "10000000",
+        "amount": "10000200",
         "reason": "HOOK_RECIPIENT_INVALID",
         "candidates": [
+          "7",
           "43"
         ],
         "decidedBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
-        "decidedAt": "2026-12-16T05:03:56.878Z",
-        "signature": "3w6oD1KyTxYsro3v3myhkssQqNoZrXAq6dlf68411fF5kJf9wkkPGDKH8H1EMSGZNDLAO+XwBfoq+3nIrnhqDA=="
+        "decidedAt": "2026-12-16T09:20:33.382Z",
+        "signature": "xDKajTRiKVObUiaz9H8m+7vS5ei8rbkqXeD5tpotbOzIBtSX2jpLA8nWdd49ZVRUmFSZuLUvkuYM0ly64pwYDQ=="
       },
-      "settleTx": "aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510",
-      "receiveTx": "0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f"
+      "settlePending": {
+        "hash": "183a2ca1ee8e30dce345214e9c3e6fa1c957b94ce5e014179afb1bd719c84054",
+        "expires": 1797412971
+      },
+      "settleTx": "183a2ca1ee8e30dce345214e9c3e6fa1c957b94ce5e014179afb1bd719c84054",
+      "receiveTx": "0xd9373f90580278802a1fbb38522311b6926c1fd4a5755228a510786bee46f793"
     }
   ]
 }
