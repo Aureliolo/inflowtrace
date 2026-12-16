@@ -10,6 +10,9 @@ export interface StellarAccess {
 /** Stellar refused the transaction outright, so it can never land. */
 export class RejectedError extends Error {}
 
+/** Seconds a signed transaction stays valid. */
+export const VALID_SECONDS = 60;
+
 export interface StellarOptions extends StellarAccess {
   receiver: string;
 }
@@ -20,11 +23,11 @@ export async function invoke(
   contract: string,
   method: string,
   args: xdr.ScVal[],
-  /** Called with the hash and the unix time after which the transaction can no longer land. */
+  /** Called with the hash and the unix time after which the transaction can no longer land. Zero means it never expires. */
   onSigned?: (hash: string, expires: number) => void,
 ): Promise<{ hash: string; events: xdr.ContractEvent[] }> {
   const source: Account = await server.getAccount(signer.publicKey());
-  const built = new TransactionBuilder(source, { fee: '1000000', networkPassphrase }).addOperation(new Contract(contract).call(method, ...args)).setTimeout(60).build();
+  const built = new TransactionBuilder(source, { fee: '1000000', networkPassphrase }).addOperation(new Contract(contract).call(method, ...args)).setTimeout(VALID_SECONDS).build();
   const prepared = await server.prepareTransaction(built);
   prepared.sign(signer);
   onSigned?.(Buffer.from(prepared.hash()).toString('hex'), Number(prepared.timeBounds?.maxTime ?? 0));

@@ -160,6 +160,24 @@ describe('refund safety', () => {
     expect(c.withdraw).not.toHaveBeenCalled();
   });
 
+  it('refuses a refund approval that a newer hold replaced', async () => {
+    const c = client();
+    const { run, files } = desk(approval(), c);
+    files.set('approvals.json', json({ approvals: [approval(), approval({ kind: 'hold' })] }));
+    const result = await run();
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('hold');
+    expect(c.withdraw).not.toHaveBeenCalled();
+  });
+
+  it('pays a refund approval that replaced an earlier hold', async () => {
+    const c = client();
+    const { run, files } = desk(approval(), c);
+    files.set('approvals.json', json({ approvals: [approval({ kind: 'hold' }), approval()] }));
+    expect((await run()).code).toBe(0);
+    expect(c.withdraw).toHaveBeenCalledTimes(1);
+  });
+
   it('does not refund again when another record file is given', async () => {
     const c = client();
     const first = desk(approval(), c);

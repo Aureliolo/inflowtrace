@@ -1,5 +1,6 @@
 import { type Keypair, xdr } from '@stellar/stellar-sdk';
 import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain } from '../burn/chains.ts';
+import { newestApproval } from '../recovery/approve.ts';
 import { displayAddress, isValidSender } from '../recovery/address.ts';
 import { decide, verify, type Choice, type Decision } from '../recovery/decide.ts';
 import { suggest } from '../recovery/policy.ts';
@@ -173,7 +174,7 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
           : c.kind === 'hold'
             ? 'hold, not credited'
             : 'needs review, nothing is credited yet';
-    const decision = approvals.findLast((a) => a.txHash === d.txHash);
+    const decision = newestApproval(approvals, d.txHash);
     const taken = decision !== undefined && claimed.has(decision);
     if (decision && !taken) claimed.add(decision);
     let approval: Approval | null = null;

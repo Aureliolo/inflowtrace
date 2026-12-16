@@ -40,9 +40,19 @@ describe('settle', () => {
   };
 
   it('keeps a transaction that is not found unknown until its expiry has passed, then calls it failed', async () => {
-    const settle = settling({ status: 'NOT_FOUND', latestLedgerCloseTime: 1000 });
+    const settle = settling({ status: 'NOT_FOUND', latestLedgerCloseTime: 1000, oldestLedgerCloseTime: 0 });
     await expect(settle('h', 1000)).resolves.toBe('unknown');
     await expect(settle('h', 999)).resolves.toBe('failed');
+  });
+
+  it('keeps a transaction unknown when the server may have forgotten the ledgers it could have landed in', async () => {
+    const settle = settling({ status: 'NOT_FOUND', latestLedgerCloseTime: 2000, oldestLedgerCloseTime: 941 });
+    await expect(settle('h', 1000)).resolves.toBe('unknown');
+    await expect(settling({ status: 'NOT_FOUND', latestLedgerCloseTime: 2000, oldestLedgerCloseTime: 940 })('h', 1000)).resolves.toBe('failed');
+  });
+
+  it('never calls a transaction without an expiry failed', async () => {
+    await expect(settling({ status: 'NOT_FOUND', latestLedgerCloseTime: 2000, oldestLedgerCloseTime: 0 })('h', 0)).resolves.toBe('unknown');
   });
 
   it('reads a landed transaction as success or failed', async () => {
