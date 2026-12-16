@@ -15,6 +15,7 @@ export const CHAINS = {
     tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
     messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
     explorer: 'https://sepolia.etherscan.io/tx/',
+    logRange: 1000n,
   },
   'base-sepolia': {
     viemChain: baseSepolia,
@@ -23,8 +24,10 @@ export const CHAINS = {
     tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
     messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
     explorer: 'https://sepolia.basescan.org/tx/',
+    // The public RPC refuses eth_getLogs over 200 blocks.
+    logRange: 200n,
   },
-} as const satisfies Record<string, { viemChain: object; domain: number; usdc: Hex; tokenMessenger: Hex; messageTransmitter: Hex; explorer: string }>;
+} as const satisfies Record<string, { viemChain: object; domain: number; usdc: Hex; tokenMessenger: Hex; messageTransmitter: Hex; explorer: string; logRange: bigint }>;
 
 export type ChainName = keyof typeof CHAINS;
 
