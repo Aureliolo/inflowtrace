@@ -22,8 +22,13 @@ try {
   };
 
   const desk = await open('');
+  // Picked before the first read ends, the file must still apply once it does.
+  await desk.locator('#approvals').setInputFiles('test/fixtures/demo/approvals.json');
   await desk.locator('#status', { hasText: 'Read ledgers' }).waitFor({ timeout: 120_000 });
   await desk.locator('.totals').waitFor();
+  await desk.locator('#approvals-status', { hasText: 'Read ' }).waitFor();
+  const text = await desk.locator('#desk').innerText();
+  if (text.includes('0.50001') && !text.includes('Approved by')) problems.push('desk: the approvals file picked early was not applied.');
   console.log(`desk: ${await desk.locator('#status').innerText()}`);
 
   const pay = await open('pay.html');
