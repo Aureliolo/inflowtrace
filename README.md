@@ -1,12 +1,12 @@
 # Inflowtrace
 
-Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. It refuses a cross-chain payment that would strand, delivers the safe ones to the customer's own deposit address, and gives every deposit that still goes astray a typed reason, ranked likely owners and a signed refund or credit that settles on chain.
+Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. It refuses a cross-chain payment that would strand, delivers the safe ones to the customer's own Stellar address, and gives every deposit that still goes astray a typed reason, ranked likely owners and a signed refund or credit that settles on chain.
 
 It is for a business that takes USDC from Ethereum and Base onto Stellar, such as an exchange, a payroll provider or a marketplace. Today a deposit that arrives without a customer attached sits in the treasury until someone traces the sender by hand.
 
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only.
 
-![The stray desk from the demo replay: two paid arrivals, strays marked done, approved, to refund and needs review](docs/stray-desk.png)
+![The stray desk from the demo replay: three paid arrivals, strays marked done, approved, to refund and needs review](docs/stray-desk.png)
 
 ## Try it in a few minutes
 
@@ -20,7 +20,7 @@ npm run guard -- examples/plan.json
 npm run guard -- examples/plan-stranded.json
 ```
 
-- `npm run demo` replays a recorded testnet run: 2 paid arrivals and 8 strays. Five of the strays are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each stray it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
+- `npm run demo` replays a recorded testnet run: 3 paid arrivals and 7 strays. Four of the strays are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each stray it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
 - `--html desk.html` writes the same desk as a local page you open in a browser.
 - The first guard plan is safe and exits 0. The second has an all-zero `destinationCaller`, so the guard prints `DESTINATION_CALLER_NOT_RECEIVER`, says how to fix it and exits 1.
 
@@ -43,6 +43,22 @@ burn on Ethereum or Base --(Circle attests)--> receiver --> treasury, W(treasury
                                               payout: only for USDC that has no arrival record
 ```
 
+## Deposit addresses on Ethereum Sepolia
+
+A customer can pay with a plain USDC transfer, such as an exchange withdrawal, and needs no CCTP knowledge. Each customer id has its own Ethereum Sepolia address from a deposit factory.
+
+- The address is a CREATE2 address of the customer id, known before anything is deployed. `inflowtrace deposit-address <customerId>` prints it.
+- A sweep burns the whole balance of the address through Circle's fast CCTP V2 route. The only destination is our receiver under that id, and the fee is capped at 10 basis points. Anyone may trigger a sweep, and no one can choose where the money goes (D1 to D4 in `docs/invariants.md`).
+- `inflowtrace watch` sweeps the address of each issued customer before it relays, so it needs `EVM_PRIVATE_KEY` and an Ethereum Sepolia RPC (`EVM_RPC_URL_ETHEREUM_SEPOLIA`, or the public one when empty). It then delivers the burn on Stellar.
+- Send more than the sweep minimum, 1.001002 USDC, so the arrival is not dust. A smaller balance is left in the address.
+- Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory`. The factory of this entry is in the table below.
+
+```sh
+npx inflowtrace deposit-address 43
+```
+
+The case recorded below is a plain 2 USDC transfer to that address for customer 43. It was swept and received on Stellar with no CCTP call by the payer.
+
 ## What the treasury enforces on chain
 
 The money rules are in the contract, not the CLI. The full list, with the test for each, is in `docs/invariants.md`.
@@ -64,7 +80,7 @@ From `docs/deployments.json`. Every transaction below is a real testnet transact
 | --- | --- |
 | Receiver | [`CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6`](https://stellar.expert/explorer/testnet/contract/CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6) |
 | Treasury | [`CDDVN4UJPNEA3IW55TWI5T752SOP7XXMS62DMYIE7W5XNNBDMZG72C2T`](https://stellar.expert/explorer/testnet/contract/CDDVN4UJPNEA3IW55TWI5T752SOP7XXMS62DMYIE7W5XNNBDMZG72C2T) |
-| Deposit factory (Ethereum Sepolia) | [`0xcfd45821308355f484d1e502d5577a70d535edd8`](https://sepolia.etherscan.io/address/0xcfd45821308355f484d1e502d5577a70d535edd8), deployed in [`0xe7c0ae48...`](https://sepolia.etherscan.io/tx/0xe7c0ae4887903f6c1fb39dbba7e64c72ab35754fe1d8d7b4ed354b1792e67ff9) |
+| Deposit factory (Ethereum Sepolia) | [`0xa8e08083d4b443aa9afa118f55bb88bf260d92c2`](https://sepolia.etherscan.io/address/0xa8e08083d4b443aa9afa118f55bb88bf260d92c2), deployed in [`0x1e4cae6f...`](https://sepolia.etherscan.io/tx/0x1e4cae6f321a0e02328c29857c9f173b6f6a5ccfe528b3771785058932531136) |
 | Circle MessageTransmitter | [`CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY`](https://stellar.expert/explorer/testnet/contract/CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY) |
 | USDC (Stellar Asset Contract) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
 
@@ -74,6 +90,7 @@ The cases recorded on it, from `test/fixtures/demo`. Amounts are 1 USDC unless s
 | --- | --- | --- |
 | Paid to customer 7 by its hook | [burn `0x7d687e36...fca2d4`](https://sepolia.etherscan.io/tx/0x7d687e36ec65ec3d0f3435e0547388933e6c9d0208610e12df75e8334afca2d4) | [receive `c915e7e7...fddfbc`](https://stellar.expert/explorer/testnet/tx/c915e7e79bad6969131ef6c6f168987c1dc7988fc29cac69675b7dd361fddfbc) |
 | Paid to customer 43 by its hook, then released once by the admin | [burn `0x9484b692...2d5773`](https://sepolia.etherscan.io/tx/0x9484b69218e80a231024aa2f5709795b363af5e8a1fa7c563439712d172d5773) | [receive `0144e6c1...8a2aa1`](https://stellar.expert/explorer/testnet/tx/0144e6c1ac6254ca74dc05224b63e4c9ca740b67ef03cd2e27a73030aa8a2aa1), [release `16d2c6a4...df607a`](https://stellar.expert/explorer/testnet/tx/16d2c6a447bb8936c71cae145fea12d9d6bebce2dd786ab589dacccba3df607a) |
+| Paid to customer 43 by a plain 2 USDC transfer to its deposit address, then swept by `watch` (1.9998 USDC after Circle's fast fee) | [sweep burn `0x516528c8...57e8b2`](https://sepolia.etherscan.io/tx/0x516528c805b28cbb7fd5605801ea94133406b3d50f9fd9f7be8110f90957e8b2) | [receive `2838e00f...3c268c`](https://stellar.expert/explorer/testnet/tx/2838e00faeb1d4bca5d55e1f38193ec7e850dcf724b8f2f9904100254f3c268c) |
 | Stray: hook id 999, never issued. Refunded to the burner | [burn `0x390d5e88...3eb296`](https://sepolia.etherscan.io/tx/0x390d5e88559c7aa2b45a90369c7b49af2004a27c8b0d4b1678f907a99a3eb296) | [receive `244ad49b...0c1434`](https://stellar.expert/explorer/testnet/tx/244ad49b8e857f0b594a877c4fb3d75ba2e2df7a141e33583e6efcfe9a0c1434), [refund burn `183a2ca1...c84054`](https://stellar.expert/explorer/testnet/tx/183a2ca1ee8e30dce345214e9c3e6fa1c957b94ce5e014179afb1bd719c84054), [received on Sepolia `0xd9373f90...46f793`](https://sepolia.etherscan.io/tx/0xd9373f90580278802a1fbb38522311b6926c1fd4a5755228a510786bee46f793) |
 | Stray: hook id 998, never issued. Credited to customer 43 and released | [burn `0x5d6d6df0...22d765`](https://sepolia.etherscan.io/tx/0x5d6d6df05e3ce4517cf0cc5f6c72ff75d8f773c60cd78fb74dc678085422d765) | [receive `4ff5a6bf...23b3b3`](https://stellar.expert/explorer/testnet/tx/4ff5a6bfe2149e48db218183d70721779177ddd62003fdf44f2d790bf723b3b3), [credit `6c10fedb...42bf91`](https://stellar.expert/explorer/testnet/tx/6c10fedb85a18f8f04ef88bae7f923ca3b1e54aaae8d18b3125a8cdad242bf91), [release `1f1adcf5...303c3a`](https://stellar.expert/explorer/testnet/tx/1f1adcf54c5512a08c5f22fea873206f3137763f9c5682668ea1021b8b303c3a) |
 | Stray: 0.50001 USDC for customer 43, below the 1 USDC minimum. Held on an approver's signed decision | [burn `0x67dbdf51...807b76`](https://sepolia.etherscan.io/tx/0x67dbdf51b70fa83df3fdab9af0e848c908d28c1f6b153a0e8069f153b8807b76) | [receive `445c2d86...25facc`](https://stellar.expert/explorer/testnet/tx/445c2d86dff24e0b185eda270c889e7c1c1ab7d08704742e43d54952b625facc) |
@@ -122,7 +139,7 @@ npx inflowtrace recover scan.json test/fixtures/demo/customers.json --html scan.
 
 ## The web app
 
-Two static pages. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in sessionStorage. It has an approvals file input, checked in the browser against the approvers list. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The pay page connects a browser wallet (any EIP-1193 wallet), runs the same guard as `burn`, lets the wallet sign the burn on Ethereum Sepolia or Base Sepolia and follows Circle's attestation. The page does not deliver the attested burn itself. A running `inflowtrace watch` does that.
+Two static pages. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in sessionStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The pay page connects a browser wallet (any EIP-1193 wallet), runs the same guard as `burn`, lets the wallet sign the burn on Ethereum Sepolia or Base Sepolia and follows Circle's attestation. The page does not deliver the attested burn itself. A running `inflowtrace watch` does that.
 
 ```sh
 npm run build:web
@@ -138,23 +155,9 @@ Open the printed address for the desk, and `/pay.html` for the pay page. The bui
 - The pay page does not relay. Delivery needs `inflowtrace watch` or `relay`, which need the stellar CLI and a funded Stellar key.
 - A malformed hook (not 8 bytes) is only sent by `demo --live`. `burn` refuses it.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
-- Three of the replay's eight strays are hand-written, because testnet cannot make them cheaply.
+- Three of the replay's seven strays are hand-written, because testnet cannot make them cheaply.
 - On testnet one deployer key is both admin and approver.
 - `scan` sees only about seven days of events. The demo replay keeps the recorded run.
-
-## Compared with what exists
-
-Public facts only. Landfall was read on 16 December 2026, the others on 14 December 2026.
-
-| Project | What it does | What Inflowtrace adds |
-| --- | --- | --- |
-| [Xebra](https://github.com/xebra-org/xebra) | Native USDC between Stellar, Solana, Arc and EVM chains over CCTP. Transfers can land on exchange deposit M addresses. | W addresses on a contract treasury, a guard before the burn, and a desk for deposits that still go astray. |
-| [Cross Mesh Ingress](https://github.com/lightsail-network/crossmesh-ingress-contracts) | A per-deposit address on EVM that burns USDC through CCTP to a fixed Stellar recipient. | The customer id travels in the hook data and lands on a Stellar W address. A restricted caller stops third parties delivering the message. |
-| [Parabola](https://github.com/ASCTP/parabola) | A CCTP relayer with an SDK, indexing, signed webhooks, replay and CctpForwarder handling. | A receiver contract that attributes the deposit, and the stray desk. |
-| [Circle's CctpForwarder](https://developers.circle.com/cctp/references/stellar) | Circle's route that forwards a mint to a G, M or C address given in the hook data. | It stays as a second route that the guard checks. W addresses are not in Circle's docs. |
-| [welyvra-platform](https://github.com/welyvra/welyvra-platform) | W and M addresses, a double-entry ledger and an exceptions state machine with manual attribution. | Ranked candidate owners with evidence, a refund or credit decision, signed records, and reasons specific to CCTP such as a bad hook recipient. |
-| [Landfall](https://github.com/angelraph/landfall) | An invoice on Stellar with a W address each, paid from other chains over CCTP with the invoice id in the hook data. Overpayments can be refunded, including by a burn back to the payer's chain. It also has an automatic relayer, EVM deposit contracts and a hosted site. | A guard that refuses a stranding burn before it is sent, and a desk that explains each deposit that is left unassigned with a typed reason, ranked owners and a signed decision. Its README describes neither. |
-| [muxbook](https://github.com/muxbook/muxbook-backend) | An omnibus smart account with a W address per customer, an unregistered and a suspense list, and a journal export. | Cross-chain intake through CCTP, and ranked owners with signed decisions. |
 
 ## How AI was used
 
