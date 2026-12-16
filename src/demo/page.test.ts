@@ -8,7 +8,7 @@ import { alice, bob, deposit, evmSender, treasury } from '../recovery/fixtures.t
 import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from './demo.ts';
 import { Keypair } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
-import { STYLE, deskBody, escapeHtml, renderPage } from './page.ts';
+import { DESK_TITLE, STYLE, deskBody, escapeHtml, renderPage } from './page.ts';
 import { runDemo } from './run.ts';
 import { readRefunds } from '../refund/refund.ts';
 
@@ -145,14 +145,14 @@ describe('stray review page', () => {
     expect(page).toContain('<span>To credit</span><b>1</b><span class="muted">250.00 USDC</span>');
   });
 
-  it('shows a hand-written deposit as an example and a chain deposit as USDC on Stellar testnet, with the ids in a detail line', async () => {
+  it('shows a hand-written deposit as an example and a chain deposit as plain USDC under a header that names the network, with the ids in a detail line', async () => {
     const page = recoverPage([deposit()]);
     expect(cards(page)[0]).toContain('100.00 USDC (Hand-written example)');
-    expect(cards(page)[0]).not.toContain('Stellar testnet)</span>');
+    expect(page).toContain('Treasury asset: USDC (Stellar testnet).');
     const demo = cards(await demoPage());
     expect(demo.filter((c) => c.includes('Hand-written example'))).toHaveLength(3);
     for (const c of demo) expect(c.includes('Hand-written example')).toBe(c.includes('Hand-written deposit'));
-    for (const c of demo.filter((x) => !x.includes('Hand-written deposit'))) expect(c).toContain('USDC (Stellar testnet)');
+    for (const c of demo.filter((x) => !x.includes('Hand-written deposit'))) expect(c).not.toContain('Stellar testnet)</span>');
     expect(page).toContain(`<p class="detail">Asset ids: ${treasury.assets[0] ?? ''}</p>`);
   });
 
@@ -309,6 +309,7 @@ describe('stray review page', () => {
     const body = deskBody(items, treasury, ['A note.']);
     expect(body).toContain('<h2>Strays</h2>');
     expect(body).not.toContain('<html');
-    expect(renderPage(items, treasury, ['A note.'])).toContain(body);
+    expect(body).not.toContain('<h1>');
+    expect(renderPage(items, treasury, ['A note.'])).toContain(`${DESK_TITLE}\n${body}`);
   });
 });

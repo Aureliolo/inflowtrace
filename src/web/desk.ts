@@ -2,7 +2,7 @@ import './polyfill.ts';
 import customersJson from '../../test/fixtures/demo/customers.json?raw';
 import deploymentsJson from '../../docs/deployments.json?raw';
 import approversJson from '../../docs/approvers.json?raw';
-import { deskBody, escapeHtml } from '../demo/page.ts';
+import { DESK_TITLE, deskBody, escapeHtml } from '../demo/page.ts';
 import { parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import type { Decision } from '../recovery/decide.ts';
@@ -19,6 +19,7 @@ let current: DeskView | undefined;
 let approvalsVersion = 0;
 
 byId('app').innerHTML = `${NAV}
+${DESK_TITLE}
 <p id="status" class="muted">Reading the testnet.</p>
 <p><button id="refresh" type="button">Refresh</button></p>
 <p class="muted">The signed approvals of the demo are in test/fixtures/demo/approvals.json in the repo. Load that file to see the stray it approves.</p>

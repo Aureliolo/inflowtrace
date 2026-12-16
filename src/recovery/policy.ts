@@ -14,7 +14,7 @@ export const POLICY_NOTE = [
   `Score scale: recipient id exactly an issued id ${String(SCORE.exactId)}, same sender seen before ${String(SCORE.sender)}, amount equals an open invoice ${String(SCORE.invoice)}, a usual amount ${String(SCORE.usualAmount)}, memo one edit off ${String(SCORE.nearMemo)}, recipient id one edit off ${String(SCORE.nearId)}.`,
   `A stray is credited only when the top score is at least ${String(CREDIT_AT)} and leads the second by at least ${String(LEAD_BY)}. Otherwise it needs review.`,
   'A deposit to an id we never issued needs more than the sender and a usual amount, such as an open invoice or an id one edit off. Otherwise it needs review.',
-  'An amount below the minimum or a deposit in the wrong asset is never credited, it is held. With no likely owner the sender is refunded.',
+  'An amount below the minimum or a deposit in the wrong asset is never credited, it is held. With no likely owner, a deposit burned on another chain is refunded to its burner. One sent from a Stellar account has no burner to refund, so it is held.',
 ].join('\n');
 
 export function suggest(exception: Exception, candidates: readonly Candidate[]): Choice {
