@@ -102,8 +102,8 @@ describe('exportDecisions', () => {
     expect(exportDecisions([credit, refund])).toBe(
       [
         'txHash,kind,customerId,refundTo,sourceChain,asset,amount,reason,candidates,decidedBy,decidedAt,signature',
-        `"tx,1",credit,258,,6,${asset},1000000000,NO_MEMO,258,ops@example.org,2026-12-01T10:00:00.000Z,SIG=`,
-        `"tx,1",refund,,${evmSender},6,${asset},1000000000,NO_MEMO,258,"a ""b""",2026-12-01T10:00:00.000Z,SIG2=`,
+        `"tx,1",credit,258,,Base Sepolia,${asset},100.00,NO_MEMO,258,ops@example.org,2026-12-01T10:00:00.000Z,SIG=`,
+        `"tx,1",refund,,${evmSender},Base Sepolia,${asset},100.00,NO_MEMO,258,"a ""b""",2026-12-01T10:00:00.000Z,SIG2=`,
         '',
       ].join('\n'),
     );
@@ -111,10 +111,10 @@ describe('exportDecisions', () => {
   it('keeps every signed field, so a row verifies on its own', () => {
     const { exception, context } = setup({ sender: evmSender });
     const decision = decide(exception, { kind: 'credit', customerId: 258n }, { ...context, candidates: [...context.candidates, ...context.candidates] });
-    const [txHash, kind, customerId, refundTo, sourceChain, asset, amount, reason, candidates, decidedBy, decidedAt, signature] = exportDecisions([decision]).split('\n')[1]?.split(',') ?? [];
+    const [txHash, kind, customerId, refundTo, chainName, asset, shown, reason, candidates, decidedBy, decidedAt, signature] = exportDecisions([decision]).split('\n')[1]?.split(',') ?? [];
     const parsed = {
-      txHash, kind, customerId: customerId ? BigInt(customerId) : null, refundTo: refundTo === '' ? null : refundTo, sourceChain: Number(sourceChain), asset,
-      amount: BigInt(amount ?? ''), reason, candidates: (candidates ?? '').split(';').map(BigInt), decidedBy, decidedAt, signature,
+      txHash, kind, customerId: customerId ? BigInt(customerId) : null, refundTo: refundTo === '' ? null : refundTo, sourceChain: chainName === 'Base Sepolia' ? decision.sourceChain : -1, asset,
+      amount: BigInt(Math.round(Number(shown) * 1e7)), reason, candidates: (candidates ?? '').split(';').map(BigInt), decidedBy, decidedAt, signature,
     } as Decision;
     expect(verify(parsed, signer.publicKey())).toBe(true);
   });

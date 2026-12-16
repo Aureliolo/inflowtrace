@@ -7,15 +7,35 @@ import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import { POLICY_NOTE } from '../recovery/policy.ts';
 import { parseApprovers } from '../recovery/approve.ts';
+import { parseDeployments, treasuriesOf } from '../deploy/record.ts';
+import type { Decision } from '../recovery/decide.ts';
 import { readRefunds } from '../refund/refund.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { CliResult } from '../result.ts';
 import { renderPage } from './page.ts';
-import { demoApprovals, depositOf, deskItems, parseArrivals, recording, tell, type RecordedArrival } from './demo.ts';
+import { demoApprovals, depositOf, deskItems, historyNote, parseArrivals, recording, summaryLine, tell, type DeskItem, type RecordedArrival } from './demo.ts';
+
+const plural = (n: number, one: string, many = `${one}s`): string => `${String(n)} ${n === 1 ? one : many}`;
+
+/** What ran on testnet, counted from the refund records and the settled deposits. */
+function executed(items: readonly DeskItem[], refunds: number): string {
+  const settled = items.flatMap((i) => (i.deposit.chain?.settled ? [i.deposit.chain.settled.kind] : []));
+  const of = (kind: string): number => settled.filter((k) => k === kind).length;
+  const parts = [
+    [refunds + of('refund'), 'refund', 'refunds'],
+    [of('credit'), 'credit', 'credits'],
+    [of('release'), 'credit release', 'credit releases'],
+    [of('payout'), 'unrecorded payout', 'unrecorded payouts'],
+  ] as const;
+  const named = parts.filter(([n]) => n > 0).map(([n, one, many]) => plural(n, one, many));
+  return named.length ? `${named.join(', ').replace(/, ([^,]*)$/, ' and $1')} were executed on testnet and are listed with their hashes.` : 'No refund or credit was executed on testnet.';
+}
 
 // The key is a fixed testnet demo key, so the signer is the same every run.
-const note = (approver: string, refunded: boolean): string =>
-  `The desk only suggests decisions. A named approver signs one with their own key. This run records one approval, made with the demo approver key ${approver}, a demo key for testnet only, and checks it against the committed approvers list. ${refunded ? 'Two refunds, one credit release and one unrecorded payout were executed on testnet and are listed with their hashes. The newer ones were approved by the treasury approver and settled by the treasury contract on chain.' : 'No refund or credit was executed on testnet.'}`;
+function note(approvals: readonly Decision[], demoKey: string, ran: string): string {
+  const byDemo = approvals.filter((a) => a.decidedBy === demoKey).length;
+  return `The desk only suggests decisions. A named approver signs one with their own key. This run shows ${plural(approvals.length, 'approval')}: ${String(byDemo)} made with the demo approver key ${demoKey}, a demo key for testnet only, and ${String(approvals.length - byDemo)} by other approvers. Each is checked against the committed approvers list. ${ran}`;
+}
 
 // A fixed time keeps the replay, and the signature over it, the same every run.
 const REPLAY_APPROVED_AT = new Date('2026-12-15T12:00:00Z');
@@ -36,6 +56,8 @@ export interface DemoIo {
   fixtures: string;
   /** The approvers list that an approval is checked against. */
   approvers: string;
+  /** The contract record, whose history names the older deployments. */
+  deployments: string;
   now: () => Date;
   say: (line: string) => void;
 }
@@ -101,11 +123,14 @@ export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
     const signer = Keypair.fromSecret((JSON.parse(io.read(`${io.fixtures}/demo-approver.secret.json`)) as { secret: string }).secret);
     const approvers = parseApprovers(io.read(io.approvers));
     const refunds = live ? [] : readRefunds(io.read, `${io.fixtures}/refunds.json`);
-    const base = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, approvers, refunds };
-    const input = { ...base, approvals: [...demoApprovals(deskItems(base), customers, signer, live ? io.now() : REPLAY_APPROVED_AT), ...refunds.map((r) => r.approval)] };
-    const story = tell(input);
-    if (options.html !== undefined) io.write(options.html, renderPage(deskItems(input), treasury, [head, note(signer.publicKey(), refunds.length > 0), ...POLICY_NOTE.split('\n')]));
-    return { code: 0, out: `${head}\n\n${note(signer.publicKey(), refunds.length > 0)}\n\n${POLICY_NOTE}\n\n${story}` };
+    const record = parseDeployments(io.read(io.deployments));
+    const base = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, approvers, refunds, deployments: treasuriesOf(record) };
+    const approvals = [...demoApprovals(deskItems(base), customers, signer, live ? io.now() : REPLAY_APPROVED_AT), ...refunds.map((r) => r.approval)];
+    const input = { ...base, approvals };
+    const items = deskItems(input);
+    const intro = [head, note(approvals, signer.publicKey(), executed(items, refunds.length)), ...POLICY_NOTE.split('\n')];
+    if (options.html !== undefined) io.write(options.html, renderPage(items, treasury, intro));
+    return { code: 0, out: `${intro[0] ?? ''}\n\n${intro[1] ?? ''}\n\n${POLICY_NOTE}\n\n${tell(input)}\n\n${historyNote(items)}\n${summaryLine(items)}` };
   } catch (error) {
     return { code: 1, out: `demo failed: ${error instanceof Error ? error.message : String(error)}` };
   }

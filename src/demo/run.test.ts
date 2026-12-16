@@ -17,6 +17,7 @@ function io(overrides: Partial<DemoIo> = {}): DemoIo {
     live: () => fakeLive(),
     fixtures,
     approvers,
+    deployments: deploymentsPath,
     now: () => new Date('2026-12-15T12:00:00Z'),
     say: vi.fn(),
     ...overrides,
@@ -26,6 +27,7 @@ function io(overrides: Partial<DemoIo> = {}): DemoIo {
 const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/deployments.json', import.meta.url)), 'utf8')) as { treasury: { id: string }; history: { treasury: { id: string } }[] };
 const treasuries = [deployments.treasury.id, ...deployments.history.map((h) => h.treasury.id)];
 const approvers = fileURLToPath(new URL('../../docs/approvers.json', import.meta.url));
+const deploymentsPath = fileURLToPath(new URL('../../docs/deployments.json', import.meta.url));
 const list = parseApprovers(readFileSync(approvers, 'utf8'));
 const publicKey = list[0]?.publicKey ?? '';
 const strayBlocks = (out: string): string[] => out.split('\n').reduce<string[]>((blocks, line) => (line.startsWith('STRAY') ? [...blocks, line] : blocks.length && line.startsWith(' ') ? [...blocks.slice(0, -1), `${blocks.at(-1) ?? ''}\n${line}`] : blocks), []);
@@ -66,11 +68,13 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(block).not.toContain('PLAIN_TREASURY_ADDRESS');
   });
 
-  it('prints the full burn and receive hashes with explorer links for each real arrival', async () => {
+  it('cuts each burn and receive hash to its first and last 6 characters and keeps the full explorer link', async () => {
     const { out } = await runDemo([], io());
+    const cut = (h: string): string => `${h.slice(0, 6)}...${h.slice(-6)}`;
     for (const a of parseArrivals(readFileSync(`${fixtures}/arrivals.json`, 'utf8'))) {
-      expect(out).toContain(`${a.burnTx} https://sepolia.etherscan.io/tx/${a.burnTx}`);
-      expect(out).toContain(`${a.receiveTx} https://stellar.expert/explorer/testnet/tx/${a.receiveTx}`);
+      expect(out).toContain(`${cut(a.burnTx)} https://sepolia.etherscan.io/tx/${a.burnTx}`);
+      expect(out).toContain(`${cut(a.receiveTx)} https://stellar.expert/explorer/testnet/tx/${a.receiveTx}`);
+      expect(out.split(a.receiveTx)).toHaveLength(2);
     }
   });
 
@@ -92,17 +96,17 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('shows the on-chain refund and the on-chain credit as done, each with its explorer link', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Refund burned by the treasury: aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510 https://stellar.expert/explorer/testnet/tx/aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510');
-    expect(out).toContain('Refund receive on Ethereum Sepolia: 0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f https://sepolia.etherscan.io/tx/0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f');
-    expect(out).toContain('Credited funds released by the treasury on Stellar: 02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22 https://stellar.expert/explorer/testnet/tx/02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22');
-    expect(out).toContain('Credited to customer 43 and released on chain in 02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22.');
+    expect(out).toContain('Refund burned by the treasury: aeebb9...e51510 https://stellar.expert/explorer/testnet/tx/aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510');
+    expect(out).toContain('Refund receive on Ethereum Sepolia: 0xbbaf...f5683f https://sepolia.etherscan.io/tx/0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f');
+    expect(out).toContain('Credited funds released by the treasury on Stellar: 02a6f5...b53d22 https://stellar.expert/explorer/testnet/tx/02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22');
+    expect(out).toContain('Credited to customer 43 and released on chain in 02a6f5...b53d22.');
     expect(out).toContain('Done: the refund has run.');
   });
 
   it('links the burn and the credit of the released stray', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Burn on Ethereum Sepolia: 0xf1890984c8afcf7b0a988312c6a8561034bd58b444c0848055fce77358c86812 https://sepolia.etherscan.io/tx/0xf1890984c8afcf7b0a988312c6a8561034bd58b444c0848055fce77358c86812');
-    expect(out).toContain('Credit settled by the treasury on Stellar: 2389ea4a1b99eb8384e4c9e3fca7be19cb4e6f0f51895fa885827d0fb2a5837f https://stellar.expert/explorer/testnet/tx/2389ea4a1b99eb8384e4c9e3fca7be19cb4e6f0f51895fa885827d0fb2a5837f');
+    expect(out).toContain('Burn on Ethereum Sepolia: 0xf189...c86812 https://sepolia.etherscan.io/tx/0xf1890984c8afcf7b0a988312c6a8561034bd58b444c0848055fce77358c86812');
+    expect(out).toContain('Credit settled by the treasury on Stellar: 2389ea...a5837f https://stellar.expert/explorer/testnet/tx/2389ea4a1b99eb8384e4c9e3fca7be19cb4e6f0f51895fa885827d0fb2a5837f');
   });
 
   it('says what each done card did, not always that the refund has run', async () => {
@@ -113,7 +117,8 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('holds a held-back amount when no refund was executed', async () => {
     const { out } = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : readFileSync(path, 'utf8')) }));
     expect(strayBlocks(out).find((b) => b.includes('AMOUNT_DUST'))).toContain('Suggested decision: hold, not credited.');
-    expect(out).toContain('No refund or credit was executed on testnet.');
+    expect(out).toContain('1 credit release and 1 unrecorded payout were executed on testnet');
+    expect(out).not.toContain('refunds');
   });
 
   it('sends a score below the threshold to review and shows two ranked owners', async () => {
@@ -129,7 +134,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('1. Bob GmbH (id 7), score 65');
     expect(out).toContain('Suggested decision: credit customer 7 (Bob GmbH).');
     expect(out).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
-    expect(out.match(/Suggested decision: credit/g)).toHaveLength(5);
+    expect(out.match(/Suggested decision: credit/g)).toHaveLength(2);
     expect(out).toMatch(/Suggested decision: refund to GDKUEB62DF\.\.\.UNUPKW on Stellar\./);
   });
 
@@ -142,7 +147,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('says the desk only suggests, and that executing a decision is not built', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('The desk only suggests decisions.');
-    expect(out).toContain('Two refunds, one credit release and one unrecorded payout were executed on testnet and are listed with their hashes.');
+    expect(out).toContain('2 refunds, 1 credit release and 1 unrecorded payout were executed on testnet and are listed with their hashes.');
     expect(out).not.toMatch(/signed record|Signed by|Decision:/);
   });
 
@@ -155,6 +160,53 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(first.match(/Approved by Demo approver/g)).toHaveLength(2);
     expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 5);
     expect(first).not.toContain('does not match');
+  });
+
+  it('counts the approvals in its intro from the data, not from a fixed sentence', async () => {
+    const all = (await runDemo([], io())).out;
+    expect(all).toContain(`This run shows 3 approvals: 2 made with the demo approver key ${publicKey}`);
+    expect(all).toContain('and 1 by other approvers.');
+    expect(all.match(/ Approved by /g)).toHaveLength(3);
+    const none = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : readFileSync(path, 'utf8')) }));
+    expect(none.out).toContain('This run shows 1 approval: 1 made with the demo approver key');
+    expect(none.out).toContain('and 0 by other approvers.');
+    expect(none.out.match(/ Approved by /g)).toHaveLength(1);
+  });
+
+  it('ends with one summary line that counts the deposits by state', async () => {
+    const { out } = await runDemo([], io());
+    expect(out.split('\n').at(-1)).toBe('Summary: 2 paid arrivals. 10 strays: 5 suggested, 1 approved, 4 done.');
+  });
+
+  it('says that the ranking depends on the paid arrivals it was given', async () => {
+    const { out } = await runDemo([], io());
+    expect(out).toContain('Owners are ranked using the 2 paid arrivals read here as sender history. The same stray can rank lower, and need review, when fewer paid arrivals are read.');
+  });
+
+  it('never suggests a credit for a never-issued id on the sender and a usual amount alone', async () => {
+    const { out } = await runDemo([], io());
+    for (const block of strayBlocks(out).filter((b) => b.includes('HOOK_RECIPIENT_INVALID'))) {
+      expect(block).toContain('Suggested decision: needs review');
+    }
+  });
+
+  it('names the deployment of each card only when the deposits span more than one', async () => {
+    const both = (await runDemo([], io())).out;
+    expect(both.match(/Older deployment, treasury CDLNHK\.\.\.MD3CXF, deployed 2026-12-15\./g)?.length).toBeGreaterThan(0);
+    expect(both).toContain('Current deployment, treasury CAXA5L...TKPNP5.');
+    const current = { ...(JSON.parse(readFileSync(deploymentsPath, 'utf8')) as object), history: [] };
+    const one = (await runDemo([], io({ read: (path) => (path === deploymentsPath ? JSON.stringify(current) : readFileSync(path, 'utf8')) }))).out;
+    expect(one).not.toMatch(/deployment, treasury/);
+  });
+
+  it('shows a deposit the treasury paid out as a done stray even when its sender is a treasury account', () => {
+    const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
+    const [base] = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
+    if (!base) throw new Error('no stray fixture');
+    const settled = { network: 'testnet' as const, ledger: 1, eventId: 'e', settled: { kind: 'payout' as const, txHash: 'a'.repeat(64) } };
+    const own = (chain?: typeof settled): string[] => deskItems({ deposits: [{ ...base, ...(chain && { chain }) }], records: [], ...customers, treasury: { ...customers.treasury, ownAccounts: [base.sender] } }).map((i) => (i.status === 'stray' ? i.state : i.status));
+    expect(own()).toEqual(['own']);
+    expect(own(settled)).toEqual(['done']);
   });
 
   it('replays the same approval time whatever the clock says', async () => {
@@ -170,10 +222,10 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const strays = deskItems({ deposits, records: [], ...customers }).filter((i) => i.status === 'stray').map((i) => i.deposit.txHash);
     const settledAs = (kind: 'refund' | 'credit' | 'release' | 'payout'): string =>
       tell({ deposits: deposits.map((d) => (strays.includes(d.txHash) ? { ...d, chain: { network: 'testnet' as const, ledger: 1, eventId: 'e', settled: { kind, txHash: 'f'.repeat(64), customerId: '43' } } } : d)), records: [], ...customers });
-    expect(settledAs('refund')).toContain(`Refunded on chain: the treasury burned it back to the payer in ${'f'.repeat(64)}.`);
-    expect(settledAs('credit')).toContain(`Credited on chain to customer 43 in ${'f'.repeat(64)}.`);
-    expect(settledAs('release')).toContain(`Credited to customer 43 and released on chain in ${'f'.repeat(64)}.`);
-    expect(settledAs('payout')).toContain(`Paid out on chain by an approver, since no arrival record held it, in ${'f'.repeat(64)}.`);
+    expect(settledAs('refund')).toContain(`Refunded on chain: the treasury burned it back to the payer in ffffff...ffffff.`);
+    expect(settledAs('credit')).toContain(`Credited on chain to customer 43 in ffffff...ffffff.`);
+    expect(settledAs('release')).toContain(`Credited to customer 43 and released on chain in ffffff...ffffff.`);
+    expect(settledAs('payout')).toContain(`Paid out on chain by an approver, since no arrival record held it, in ffffff...ffffff.`);
     expect(settledAs('refund')).not.toContain('Not approved yet.');
   });
 

@@ -157,14 +157,25 @@ describe('inflowtrace CLI', () => {
     }
   });
 
-  it('counts a transfer from the deployer as the treasury\'s own, never a stray', async () => {
-    const sent = (sender: string) => JSON.stringify([{ txHash: 'tx1', ledgerTime: 1, sourceChain: 'stellar', sender, amount: '10000000', asset: 'USDC:X', destination: DEPLOYMENTS.treasury.id, memo: null, hookCustomerId: null }]);
+  it('counts a transfer from a treasury contract as its own, but never one from the deployer', async () => {
+    const sent = (sender: string, extra: object = {}) => JSON.stringify([{ txHash: 'tx1', ledgerTime: 1, sourceChain: 'stellar', sender, amount: '10000000', asset: 'USDC:X', destination: DEPLOYMENTS.treasury.id, memo: null, hookCustomerId: null, ...extra }]);
     const customers = JSON.stringify({ treasury: { assets: ['USDC:X'] }, customers: [] });
-    const desk = (sender: string) => run(['recover', 'd.json', 'c.json'], io({ read: (p) => ({ 'd.json': sent(sender), 'c.json': customers })[p] ?? JSON.stringify(DEPLOYMENTS) }));
-    const own = await desk(DEPLOYMENTS.deployer);
+    const desk = (sender: string, extra?: object) => run(['recover', 'd.json', 'c.json'], io({ read: (p) => ({ 'd.json': sent(sender, extra), 'c.json': customers })[p] ?? JSON.stringify(DEPLOYMENTS) }));
+    const own = await desk(DEPLOYMENTS.treasury.id);
     expect(own.out).toContain('OWN');
     expect(own.out).not.toContain('STRAY');
+    expect((await desk(DEPLOYMENTS.deployer)).out).toContain('STRAY');
     expect((await desk('GSTRANGER')).out).toContain('STRAY');
+  });
+
+  it('shows a deposit an approver paid out as done in recover, not as an own transfer', async () => {
+    const chain = { network: 'testnet', ledger: 1, eventId: 'e', settled: { kind: 'payout', txHash: 'f'.repeat(64) } };
+    const deposit = { txHash: 'tx1', ledgerTime: 1, sourceChain: 'stellar', sender: DEPLOYMENTS.deployer, amount: '5000000', asset: 'USDC:X', destination: DEPLOYMENTS.treasury.id, memo: null, hookCustomerId: null, chain };
+    const customers = JSON.stringify({ treasury: { assets: ['USDC:X'] }, customers: [] });
+    const r = await run(['recover', 'd.json', 'c.json'], io({ read: (p) => ({ 'd.json': JSON.stringify([deposit]), 'c.json': customers })[p] ?? JSON.stringify(DEPLOYMENTS) }));
+    expect(r.out).toContain('STRAY');
+    expect(r.out).toContain('Done: paid out.');
+    expect(r.out).not.toContain('OWN');
   });
 
   it('creates the folder for demo --html when it does not exist', async () => {

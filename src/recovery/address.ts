@@ -21,6 +21,12 @@ export function parseDestination(address: string): Destination | null {
   return null;
 }
 
+/** The contract a deposit was sent to: a C address itself, or the contract inside a W address. */
+export function contractOf(address: string): string | null {
+  if (StrKey.isValidContract(address)) return address;
+  return StrKey.isValidMuxedContract(address) ? StrKey.encodeContract(Buffer.from(StrKey.decodeMuxedContract(address).subarray(0, 32))) : null;
+}
+
 /** The CCTP domains the product takes, all with EVM addresses. */
 const EVM_DOMAINS: readonly number[] = [0, 6];
 
