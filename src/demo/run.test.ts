@@ -23,7 +23,8 @@ function io(overrides: Partial<DemoIo> = {}): DemoIo {
   };
 }
 
-const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/deployments.json', import.meta.url)), 'utf8')) as { treasury: { id: string } };
+const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/deployments.json', import.meta.url)), 'utf8')) as { treasury: { id: string }; history: { treasury: { id: string } }[] };
+const treasuries = [deployments.treasury.id, ...deployments.history.map((h) => h.treasury.id)];
 const approvers = fileURLToPath(new URL('../../docs/approvers.json', import.meta.url));
 const list = parseApprovers(readFileSync(approvers, 'utf8'));
 const publicKey = list[0]?.publicKey ?? '';
@@ -39,10 +40,10 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).not.toMatch(/on stellar/);
   });
 
-  it('shows customer 43 at the one address that w 43 prints, and nothing from the old deployment', async () => {
+  it('shows each paid arrival of customer 43 at the address that w 43 prints for its own treasury, and nothing else', async () => {
     const { out } = await runDemo([], io());
-    const w43 = encodeMuxedContractAddress(deployments.treasury.id, '43');
-    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual([`(customer 43) at ${w43}`]);
+    const w43 = (treasury: string | undefined): string => encodeMuxedContractAddress(treasury ?? '', '43');
+    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual([`(customer 43) at ${w43(deployments.history[0]?.treasury.id)}`, `(customer 43) at ${w43(deployments.treasury.id)}`]);
     expect(out).not.toContain('2ad923b9');
     expect(out).not.toContain('WDHYX4EQ');
   });
@@ -54,7 +55,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(throughContracts.length).toBeGreaterThan(0);
     for (const d of throughContracts) {
       const raw = StrKey.isValidMuxedContract(d.destination) ? StrKey.encodeContract(Buffer.from(StrKey.decodeMuxedContract(d.destination).subarray(0, 32))) : d.destination;
-      expect(raw).toBe(deployments.treasury.id);
+      expect(treasuries).toContain(raw);
     }
   });
 
@@ -78,7 +79,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const strays = strayBlocks(out);
     const handWritten = strays.filter((b) => b.includes('Hand-written deposit, no chain record.'));
     expect(handWritten).toHaveLength(3);
-    expect(strays).toHaveLength(7);
+    expect(strays).toHaveLength(10);
   });
 
   it('never credits a held-back amount and holds it', async () => {
@@ -89,10 +90,24 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(dust).not.toContain('credit customer');
   });
 
+  it('shows the on-chain refund and the on-chain credit as done, each with its explorer link', async () => {
+    const { out } = await runDemo([], io());
+    expect(out).toContain('Refund burned by the treasury: aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510 https://stellar.expert/explorer/testnet/tx/aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510');
+    expect(out).toContain('Refund receive on Ethereum Sepolia: 0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f https://sepolia.etherscan.io/tx/0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f');
+    expect(out).toContain('Credited funds released by the treasury on Stellar: 02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22 https://stellar.expert/explorer/testnet/tx/02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22');
+    expect(out).toContain('Credited to customer 43 and released on chain in 02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22.');
+    expect(out).toContain('Done: the refund has run.');
+  });
+
+  it('says what each done card did, not always that the refund has run', async () => {
+    const { out } = await runDemo([], io());
+    expect(out).toContain('Done: released to the customer.');
+  });
+
   it('holds a held-back amount when no refund was executed', async () => {
     const { out } = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : readFileSync(path, 'utf8')) }));
     expect(strayBlocks(out).find((b) => b.includes('AMOUNT_DUST'))).toContain('Suggested decision: hold, not credited.');
-    expect(out).toContain('Executing the refund or credit is not built.');
+    expect(out).toContain('No refund or credit was executed on testnet.');
   });
 
   it('sends a score below the threshold to review and shows two ranked owners', async () => {
@@ -108,7 +123,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('1. Bob GmbH (id 7), score 65');
     expect(out).toContain('Suggested decision: credit customer 7 (Bob GmbH).');
     expect(out).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
-    expect(out.match(/Suggested decision: credit/g)).toHaveLength(3);
+    expect(out.match(/Suggested decision: credit/g)).toHaveLength(5);
     expect(out).toMatch(/Suggested decision: refund to GDKUEB62DF\.\.\.UNUPKW on Stellar\./);
   });
 
@@ -121,7 +136,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('says the desk only suggests, and that executing a decision is not built', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('The desk only suggests decisions.');
-    expect(out).toContain('One refund, approved with the same key, was executed on testnet and is listed with its hashes. Executing a credit is not built.');
+    expect(out).toContain('Two refunds, one credit release and one unrecorded payout were executed on testnet and are listed with their hashes.');
     expect(out).not.toMatch(/signed record|Signed by|Decision:/);
   });
 
@@ -132,7 +147,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(second).toBe(first);
     expect(first.match(/Approved by Demo approver \(demo key, testnet only\) \(GBTBUHPSMZ\.\.\.GIVAH3\) at 2026-12-15T12:00:00.000Z\. Signature valid\./g)).toHaveLength(1);
     expect(first.match(/Approved by Demo approver/g)).toHaveLength(2);
-    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 2);
+    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 5);
     expect(first).not.toContain('does not match');
   });
 
@@ -141,6 +156,24 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const late = (await runDemo([], io({ now: () => new Date('2030-06-06T06:06:06Z') }))).out;
     expect(late).toBe(early);
     expect(early).toContain('at 2026-12-15T12:00:00.000Z. Signature valid.');
+  });
+
+  it('shows a stray the treasury settled as refunded or credited on chain, with its transaction', () => {
+    const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
+    const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
+    const strays = deskItems({ deposits, records: [], ...customers }).filter((i) => i.status === 'stray').map((i) => i.deposit.txHash);
+    const settledAs = (kind: 'refund' | 'credit' | 'release' | 'payout'): string =>
+      tell({ deposits: deposits.map((d) => (strays.includes(d.txHash) ? { ...d, chain: { network: 'testnet' as const, ledger: 1, eventId: 'e', settled: { kind, txHash: 'f'.repeat(64), customerId: '43' } } } : d)), records: [], ...customers });
+    expect(settledAs('refund')).toContain(`Refunded on chain: the treasury burned it back to the payer in ${'f'.repeat(64)}.`);
+    expect(settledAs('credit')).toContain(`Credited on chain to customer 43 in ${'f'.repeat(64)}.`);
+    expect(settledAs('release')).toContain(`Credited to customer 43 and released on chain in ${'f'.repeat(64)}.`);
+    expect(settledAs('payout')).toContain(`Paid out on chain by an approver, since no arrival record held it, in ${'f'.repeat(64)}.`);
+    expect(settledAs('refund')).not.toContain('Not approved yet.');
+  });
+
+  it('records every arrival time as a number', () => {
+    const times = (JSON.parse(readFileSync(`${fixtures}/arrivals.json`, 'utf8')) as { ledgerTime: unknown }[]).map((a) => typeof a.ledgerTime);
+    expect(new Set(times)).toEqual(new Set(['number']));
   });
 
   it('marks an approval unlisted when its key is not on the approvers list', () => {

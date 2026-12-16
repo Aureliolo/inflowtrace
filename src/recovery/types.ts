@@ -18,6 +18,18 @@ export interface Customer {
   readonly openInvoices: readonly Invoice[];
 }
 
+export const SETTLED_KINDS = ['refund', 'credit', 'release', 'payout'] as const;
+type SettledKind = (typeof SETTLED_KINDS)[number];
+
+/** How the treasury settled a stray on chain. A release pays out a credited stray, a payout funds no arrival record held. */
+export interface Settled {
+  kind: SettledKind;
+  /** The settle transaction on Stellar. For a refund it holds the burn. */
+  txHash: string;
+  /** The customer a credit went to, and a release paid for. */
+  customerId?: string;
+}
+
 /** Where a scanned deposit sits on Stellar. A CCTP arrival also names its message. */
 export interface ChainRecord {
   network: 'testnet';
@@ -25,6 +37,8 @@ export interface ChainRecord {
   eventId: string;
   /** The burn hash is not in the message. */
   cctp?: { sourceDomain: number; nonce: string; sender: string; /** Bytes of hookData. Older files lack it. */ hookLength?: number };
+  /** Set once the treasury has refunded or credited the stray. */
+  settled?: Settled;
 }
 
 /** Amounts are 7-decimal integer units. The asset is "CODE:ISSUER" or a contract id. */

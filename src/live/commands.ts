@@ -1,6 +1,6 @@
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { planBurn } from '../burn/plan.ts';
-import type { CliResult } from '../result.ts';
+import { notStarted, type CliResult } from '../result.ts';
 import { parseCustomers } from '../recovery/load.ts';
 import { formatAmount } from '../recovery/format.ts';
 import type { Attestation } from '../relayer/attestation.ts';
@@ -91,6 +91,11 @@ export async function runRelay(args: string[], live: Live): Promise<CliResult> {
     chain = chainOf(values.chain);
   } catch (error) {
     return usageError(error, RELAY_USAGE);
+  }
+  try {
+    live.preflight({ evm: false });
+  } catch (error) {
+    return notStarted(error);
   }
   try {
     return describeDelivery(await receiveAttested(live.receiveClient(), await live.attest(chain, burnTx)));

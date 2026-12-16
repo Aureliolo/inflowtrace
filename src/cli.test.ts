@@ -33,7 +33,7 @@ describe('inflowtrace CLI', () => {
     const r = await run([flag], io());
     expect(r.code).toBe(0);
     const lines = r.out.split('\n').filter((line) => /^ {2}\w+ {2,}\S/.test(line));
-    expect(lines.map((line) => line.trim().split(' ')[0])).toEqual(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'refund', 'scan', 'demo', 'deploy']);
+    expect(lines.map((line) => line.trim().split(' ')[0])).toEqual(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'refund', 'credit', 'scan', 'demo', 'deploy']);
     expect(lines.every((line) => line.endsWith('.'))).toBe(true);
   });
 
@@ -203,6 +203,14 @@ describe('inflowtrace CLI', () => {
     const r = await run(['deploy', '--force'], io({ write, exec: deployExec }));
     expect(r.code).toBe(0);
     expect(write).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the record it overwrites as history', async () => {
+    const write = vi.fn();
+    const r = await run(['deploy', '--force'], io({ write, exec: deployExec, read: () => JSON.stringify(DEPLOYMENTS) }));
+    expect(r.code).toBe(0);
+    const written = JSON.parse(write.mock.calls[0]?.[1] as string) as { history: { treasury: { id: string } }[] };
+    expect(written.history).toMatchObject([{ treasury: { id: DEPLOYMENTS.treasury.id } }]);
   });
 
   it('writes to --out and checks that file for an existing record', async () => {

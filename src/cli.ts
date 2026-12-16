@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseDeployments, type Deployments } from './deploy/record.ts';
 import { parse, usageError } from './live/args.ts';
 import type { Live } from './live/live.ts';
 import type { CliResult } from './result.ts';
@@ -9,7 +10,7 @@ import { realExec, setting, type Exec } from './stellar-cli.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const DEPLOYMENTS = 'docs/deployments.json';
-const DEPLOY_USAGE = 'inflowtrace deploy [--out <file>] [--force]';
+const DEPLOY_USAGE = 'inflowtrace deploy [--out <file>] [--force] [--customers <ids>]';
 
 export interface Io {
   read: (path: string) => string;
@@ -72,9 +73,17 @@ function recordExists(io: Io, path: string): boolean {
   }
 }
 
+/** The record being overwritten, kept as history. A file that is not a deployment record is not kept. */
+function earlierDeployment(io: Io, path: string): Partial<Deployments> {
+  try {
+    return parseDeployments(io.read(path));
+  } catch {
+    return {};
+  }
+}
+
 /** The deployer is the treasury's admin, so its transfers are the treasury's own. A missing default record is no error, a named one is. */
-async function ownAccounts(io: Io, path: string | undefined): Promise<string[]> {
-  const { parseDeployments } = await import('./deploy/record.ts');
+function ownAccounts(io: Io, path: string | undefined): string[] {
   try {
     return [parseDeployments(io.read(path ?? root(DEPLOYMENTS))).deployer];
   } catch (error) {
@@ -86,7 +95,7 @@ async function ownAccounts(io: Io, path: string | undefined): Promise<string[]> 
 async function runDeploy(args: string[], io: Io): Promise<CliResult> {
   let options;
   try {
-    options = parse({ args, options: { force: { type: 'boolean' }, out: { type: 'string' } } }).values;
+    options = parse({ args, options: { force: { type: 'boolean' }, out: { type: 'string' }, customers: { type: 'string' } } }).values;
   } catch (error) {
     return usageError(error, DEPLOY_USAGE);
   }
@@ -96,7 +105,11 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
   }
   try {
     const { deploy } = await import('./deploy/deploy.ts');
-    const record = deploy(io.exec, io.env, root('contracts'), io.now);
+    const ids = options.customers === undefined ? [] : options.customers.split(',');
+    if (!ids.every((id) => /^[0-9]+$/.test(id))) throw new Error('--customers must be whole numbers separated by commas.');
+    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids);
+    const { history, ...previous } = earlierDeployment(io, target);
+    const record = 'network' in previous ? { ...fresh, history: [...(history ?? []), previous] } : fresh;
     io.write(target, JSON.stringify(record, null, 2) + '\n');
     return { code: 0, out: `receiver ${record.receiver.id}\ntreasury ${record.treasury.id}\nwritten to ${options.out ?? DEPLOYMENTS}` };
   } catch (error) {
@@ -129,7 +142,7 @@ const COMMANDS: Record<string, Command> = {
       const { runRecover, RECOVER_USAGE } = await import('./recovery/cli.ts');
       try {
         const { path, rest } = takeDeployments(args);
-        return runRecover(rest, io.read, io.write, await ownAccounts(io, path));
+        return runRecover(rest, io.read, io.write, ownAccounts(io, path));
       } catch (error) {
         return usageError(error, RECOVER_USAGE);
       }
@@ -183,7 +196,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   refund: {
-    summary: 'Run an approved refund: withdraw from the treasury, burn on Stellar, receive on the source chain.',
+    summary: 'Run an approved refund: the treasury burns the stray on Stellar, then it is received on the source chain.',
     options: [
       '<approvals.json>  The approval record that approve wrote.',
       '--stray <hash>  The stray to refund. Its approval must be a refund signed by a listed approver.',
@@ -191,7 +204,7 @@ const COMMANDS: Record<string, Command> = {
       '--deposits <file>  The deposits file from scan. The approval must match the deposit it refunds.',
       '--record <file>  The refund record, which stops a stray being refunded twice. Defaults to refunds.json.',
       '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
-      'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as burn and relay do. The signer must be the treasury admin.',
+      'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as burn and relay do. The stellar key must be the approver who signed, and an approver on the treasury.',
     ],
     needsLive: true,
     usage: async () => (await import('./refund/refund.ts')).REFUND_USAGE,
@@ -202,6 +215,28 @@ const COMMANDS: Record<string, Command> = {
         return await runRefund(rest, io, io.live(path));
       } catch (error) {
         return usageError(error, REFUND_USAGE);
+      }
+    },
+  },
+  credit: {
+    summary: 'Run an approved credit: the treasury books the stray to the customer on chain.',
+    options: [
+      '<approvals.json>  The approval record that approve wrote.',
+      '--stray <hash>  The stray to credit. Its approval must be a credit signed by a listed approver.',
+      '--approvers <file>  The public keys that may approve. Required.',
+      '--deposits <file>  The deposits file from scan. The approval must match the deposit it credits.',
+      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      'Reads STELLAR_IDENTITY and STELLAR_SECRET_KEY. The stellar key must be the approver who signed, and an approver on the treasury.',
+    ],
+    needsLive: true,
+    usage: async () => (await import('./refund/credit.ts')).CREDIT_USAGE,
+    run: async (args, io) => {
+      const { runCredit, CREDIT_USAGE } = await import('./refund/credit.ts');
+      try {
+        const { path, rest } = takeDeployments(args);
+        return await runCredit(rest, io.read, io.live(path));
+      } catch (error) {
+        return usageError(error, CREDIT_USAGE);
       }
     },
   },

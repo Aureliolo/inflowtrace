@@ -7,7 +7,7 @@ import { suggest } from '../recovery/policy.ts';
 import { analyse, candidateLine } from '../recovery/analyse.ts';
 import { formatAmount, short } from '../recovery/format.ts';
 import type { Candidate } from '../recovery/rank.ts';
-import type { Customer, Deposit, Exception, Treasury } from '../recovery/types.ts';
+import type { Customer, Deposit, Exception, Settled, Treasury } from '../recovery/types.ts';
 import { hookLengthOf } from '../scan/message.ts';
 import { decodeArrival } from '../relayer/arrival.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
@@ -93,6 +93,7 @@ function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): Cha
     { label: 'Ledger', value: String(chain.ledger) },
     { label: 'Event', value: chain.eventId },
     ...(chain.cctp ? [{ label: 'CCTP nonce', value: chain.cctp.nonce }] : []),
+    ...(chain.settled ? [{ label: SETTLED_LABEL[chain.settled.kind], value: chain.settled.txHash, url: STELLAR_EXPLORER + chain.settled.txHash }] : []),
   ];
 }
 
@@ -103,6 +104,7 @@ function refundLinks(refund: RefundRecord | undefined): ChainLink[] {
   const stellar = (label: string, value: string | undefined): ChainLink[] => (value === undefined ? [] : [{ label, value, url: STELLAR_EXPLORER + value }]);
   const { explorer, domain } = CHAINS[chain];
   return [
+    ...stellar('Refund burned by the treasury', refund.settleTx),
     ...stellar('Refund withdrawn from the treasury', refund.withdrawTx),
     ...stellar('Refund burn on Stellar', refund.burnTx),
     ...(refund.receiveTx === undefined ? [] : [{ label: `Refund receive on ${chainLabel(domain)}`, value: refund.receiveTx, url: explorer + refund.receiveTx }]),
@@ -200,8 +202,9 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
         verdict: verdictOf(approved, decision.refundTo ?? d.sender),
       };
     }
-    const done = refunds.some((r) => r.stray === d.txHash && r.receiveTx !== undefined);
-    const state: DeskState = done ? (approval?.signature === 'valid' ? 'done' : 'alert') : approval?.signature === 'valid' ? 'approved' : 'suggested';
+    const settledOnChain = d.chain?.settled !== undefined;
+    const done = settledOnChain || refunds.some((r) => r.stray === d.txHash && r.receiveTx !== undefined);
+    const state: DeskState = done ? (settledOnChain || approval?.signature === 'valid' ? 'done' : 'alert') : approval?.signature === 'valid' ? 'approved' : 'suggested';
     return { ...base, status: 'stray', exception: e, candidates, choice, verdict: verdictOf(choice), approval, state };
   });
 }
@@ -223,22 +226,42 @@ export const HAND_WRITTEN = 'Hand-written deposit, no chain record.';
 const recordLines = (item: DeskItem): string[] =>
   item.links.length ? item.links.map((l) => `  ${l.label}: ${l.value}${l.url === undefined ? '' : ` ${l.url}`}`) : [`  ${HAND_WRITTEN} Hash ${item.deposit.txHash}`];
 
+const SETTLED_LABEL = { refund: 'Refund burned by the treasury on Stellar', credit: 'Credit settled by the treasury on Stellar', release: 'Credited funds released by the treasury on Stellar', payout: 'Unrecorded funds paid out by the treasury on Stellar' } as const;
+
+const DONE = { refund: 'refunded on chain', credit: 'credited on chain', release: 'released to the customer', payout: 'paid out' } as const;
+
+const doneLine = (settled: Settled | undefined): string => (settled ? `Done: ${DONE[settled.kind]}.` : 'Done: the refund has run.');
+
+function settledLine(settled: Settled): string {
+  const customer = settled.customerId ?? '';
+  const lines = {
+    refund: `Refunded on chain: the treasury burned it back to the payer in ${settled.txHash}.`,
+    credit: `Credited on chain to customer ${customer} in ${settled.txHash}.`,
+    release: `Credited to customer ${customer} and released on chain in ${settled.txHash}.`,
+    payout: `Paid out on chain by an approver, since no arrival record held it, in ${settled.txHash}.`,
+  };
+  return `  ${lines[settled.kind]}`;
+}
+
 /** The same lines for a stray in the demo and in recover. */
 export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
   const d = item.deposit;
   const { approval } = item;
+  const settled = d.chain?.settled;
   return [
     `STRAY ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
     ...recordLines(item),
     `  Reason ${item.exception.reason}: ${item.exception.explanation}`,
     ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
     `  Suggested decision: ${item.verdict}.`,
-    ...(approval?.signature === 'valid'
+    ...(settled
+      ? [settledLine(settled)]
+      : approval?.signature === 'valid'
       ? [`  Approved by ${approval.by} at ${approval.at}. Signature valid.`, `  Approved decision: ${approval.verdict}.`]
       : approval
         ? [`  Not approved. The record signed by ${approval.by} at ${approval.at}: ${approval.signature === 'unlisted' ? 'signed by a key not on the approvers list' : 'signature does not match'}.`]
         : ['  Not approved yet.']),
-    ...(item.state === 'done' ? ['  Done: the refund has run.'] : []),
+    ...(item.state === 'done' ? [`  ${doneLine(settled)}`] : []),
     ...(item.state === 'alert' ? ['  WARNING: the refund has run without a valid approval.'] : []),
   ];
 }

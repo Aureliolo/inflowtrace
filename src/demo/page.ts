@@ -1,5 +1,5 @@
 import { formatUsdc, short } from '../recovery/format.ts';
-import type { Treasury } from '../recovery/types.ts';
+import type { Settled, Treasury } from '../recovery/types.ts';
 import { HAND_WRITTEN, type ChainLink, type DeskItem, type DeskState } from './demo.ts';
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -74,31 +74,46 @@ function memo(item: DeskItem): string {
 
 const TAGS = { credit: 'Suggested credit', refund: 'Suggested refund', hold: 'Held', review: 'Needs review' };
 const APPROVED_TAGS = { credit: 'Approved credit', refund: 'Approved refund', hold: 'Approved hold', review: 'Approved' };
-const DONE_TAGS = { credit: 'Done: credited', refund: 'Done: refunded', hold: 'Done: held', review: 'Done' };
+const DONE_TAGS = { credit: 'Done: credited', refund: 'Done: refunded', hold: 'Done: held', review: 'Done', release: 'Done: credited and released', payout: 'Done: paid out' };
 
 /** What the card shows: the signed decision once there is one, else the suggestion. */
-const shownKind = (item: DeskItem & { status: 'stray' }): keyof typeof TAGS => (item.state === 'done' || item.state === 'alert' ? 'refund' : item.approval?.signature === 'valid' ? item.approval.choice.kind : item.choice.kind);
+const shownKind = (item: DeskItem & { status: 'stray' }): keyof typeof DONE_TAGS => (item.state === 'done' ? (item.deposit.chain?.settled?.kind ?? 'refund') : item.state === 'alert' ? 'refund' : item.approval?.signature === 'valid' ? item.approval.choice.kind : item.choice.kind);
 
 const ALERT_TAGS = { credit: 'Refunded, not approved', refund: 'Refunded, not approved', hold: 'Refunded, not approved', review: 'Refunded, not approved' };
 
 const TAG_OF = { suggested: TAGS, approved: APPROVED_TAGS, done: DONE_TAGS, alert: ALERT_TAGS };
+const tagOf = (state: keyof typeof TAG_OF, kind: keyof typeof DONE_TAGS): string => (kind === 'release' || kind === 'payout' ? DONE_TAGS[kind] : TAG_OF[state][kind]);
 const USDC_LABEL = 'USDC (Stellar testnet)';
 
 const assetLabel = (asset: string, treasury: Treasury): string => (treasury.assets.includes(asset) ? USDC_LABEL : escapeHtml(asset));
+
+function settledText({ kind, customerId }: Settled): string {
+  const customer = escapeHtml(customerId ?? '');
+  const text = {
+    refund: 'Refunded on chain by the treasury.',
+    credit: `Credited on chain by the treasury to customer ${customer}.`,
+    release: `Credited to customer ${customer} and released on chain by the treasury.`,
+    payout: 'Paid out on chain by an approver, since no arrival record held it.',
+  };
+  return text[kind];
+}
 
 function stray(item: DeskItem & { status: 'stray' }, treasury: Treasury): string {
   const { deposit: d, exception: e, approval, state } = item;
   const owners = item.candidates.length
     ? `<ol>${item.candidates.map((c) => `<li>${escapeHtml(c.label)} (id ${String(c.customerId)}), score ${String(c.score)}: ${escapeHtml(c.evidence.join(' '))}</li>`).join('')}</ol>`
     : '<p>No likely owner.</p>';
-  const approved = approval
+  const settled = d.chain?.settled;
+  const approved = settled
+    ? `<p>${settledText(settled)}</p>`
+    : approval
     ? approval.signature === 'valid'
       ? `<p>Approved by ${escapeHtml(approval.by)} at ${escapeHtml(approval.at)}. Signature valid.</p>\n<p>Approved decision: ${escapeHtml(approval.verdict)}.</p>`
       : `<p><span class="bad">${approval.signature === 'unlisted' ? 'Signed by a key not on the approvers list.' : 'Signature does not match.'}</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
     : '<p class="muted">Not approved yet.</p>';
   const kind = shownKind(item);
   return `<article class="card ${kind} ${state}">
-<h3>${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury)}<span class="tag">${TAG_OF[state][kind]}</span></h3>
+<h3>${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury)}<span class="tag">${tagOf(state, kind)}</span></h3>
 <p>From ${escapeHtml(item.sender)}</p>
 ${memo(item)}${links(item)}
 <p><b>${escapeHtml(e.reason)}</b>: ${escapeHtml(e.explanation)}</p>

@@ -1,6 +1,6 @@
 extern crate std;
 
-use super::{Arrival, Error, Receiver, ReceiverClient, Swept};
+use super::{Arrival, ArrivalRecord, Error, Receiver, ReceiverClient, Swept};
 use proptest::prelude::*;
 use soroban_sdk::testutils::{ContractEvents, Events as _};
 use soroban_sdk::{
@@ -14,6 +14,7 @@ const W_42: &str = "WDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2IAAAAAAA
 const TEST_ASSET: &str = "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF";
 const INVALID_DESTINATION_CALLER: u32 = 6906;
 const NONCE_ALREADY_USED: u32 = 6908;
+const BURNER: [u8; 32] = [7; 32];
 
 #[contracterror]
 #[derive(Copy, Clone)]
@@ -27,6 +28,25 @@ enum MockError {
 enum MockKey {
     Usdc,
     Used(BytesN<32>),
+    Open,
+}
+
+// Stands in for the treasury: it keeps the total the receiver reports.
+#[contract]
+struct MockTreasury;
+
+#[contractimpl]
+impl MockTreasury {
+    pub fn record_arrival(env: Env, amount: i128) {
+        let open = Self::open(env.clone());
+        env.storage()
+            .instance()
+            .set(&MockKey::Open, &(open + amount));
+    }
+
+    pub fn open(env: Env) -> i128 {
+        env.storage().instance().get(&MockKey::Open).unwrap_or(0)
+    }
 }
 
 // Stands in for Circle's MessageTransmitter: it checks destinationCaller, spends each nonce once
@@ -107,6 +127,7 @@ struct Message {
     destination_caller: [u8; 32],
     mint_recipient: [u8; 32],
     amount: u128,
+    sender: [u8; 32],
     hook: std::vec::Vec<u8>,
 }
 
@@ -118,6 +139,7 @@ impl Message {
             destination_caller: hash(&f.receiver),
             mint_recipient: hash(&f.receiver),
             amount,
+            sender: BURNER,
             hook: hook.to_vec(),
         }
     }
@@ -138,7 +160,8 @@ impl Message {
         out.extend(self.mint_recipient);
         out.extend([0u8; 16]);
         out.extend(self.amount.to_be_bytes());
-        out.extend([0u8; 32 * 4]);
+        out.extend(self.sender);
+        out.extend([0u8; 32 * 3]);
         out.extend(self.hook.iter());
         Bytes::from_slice(env, &out)
     }
@@ -156,6 +179,7 @@ impl Fixture {
     fn new() -> Self {
         let env = Env::default();
         let treasury = Address::from_str(&env, TREASURY_STRKEY);
+        env.register_at(&treasury, MockTreasury, ());
         let transmitter = env.register(MockTransmitter, ());
         let usdc = env
             .register_stellar_asset_contract_v2(transmitter.clone())
@@ -197,6 +221,27 @@ impl Fixture {
     fn events_of(&self, contract: &Address) -> ContractEvents {
         self.env.events().all().filter_by_contract(contract)
     }
+}
+
+#[test]
+fn receive_reports_every_arrival_to_the_treasury() {
+    let f = Fixture::new();
+    f.receive(&Message::new(&f, 40, &7u64.to_be_bytes()))
+        .unwrap();
+    let mut second = Message::new(&f, 25, &[]);
+    second.nonce = 2;
+    f.receive(&second).unwrap();
+    assert_eq!(MockTreasuryClient::new(&f.env, &f.treasury).open(), 65);
+}
+
+#[test]
+fn a_refused_message_reports_nothing_to_the_treasury() {
+    let f = Fixture::new();
+    assert!(
+        f.submit(&Message::new(&f, 40, &[]).bytes(&f.env), b"")
+            .is_err()
+    );
+    assert_eq!(MockTreasuryClient::new(&f.env, &f.treasury).open(), 0);
 }
 
 #[test]
@@ -310,6 +355,56 @@ fn a_missing_hook_pays_the_plain_treasury_address() {
             .events()
             .contains(&transfer.to_xdr(&f.env, &f.usdc))
     );
+}
+
+fn nonce(f: &Fixture, last: u8) -> BytesN<32> {
+    BytesN::from_array(
+        &f.env,
+        &[&[0u8; 31][..], &[last]].concat().try_into().unwrap(),
+    )
+}
+
+#[test]
+fn receive_stores_the_arrival_under_its_domain_and_nonce() {
+    let f = Fixture::new();
+    f.receive(&Message::new(&f, 10_000_000, &42u64.to_be_bytes()))
+        .unwrap();
+    assert_eq!(
+        f.client().arrival(&6, &nonce(&f, 1)),
+        Some(ArrivalRecord {
+            source_domain: 6,
+            amount: 10_000_000,
+            burner: BytesN::from_array(&f.env, &BURNER),
+            customer_id: Some(42),
+            ledger: f.env.ledger().sequence(),
+        })
+    );
+}
+
+#[test]
+fn a_stray_is_stored_with_no_customer() {
+    let f = Fixture::new();
+    f.receive(&Message::new(&f, 5, &[1, 2, 3])).unwrap();
+    let stored = f.client().arrival(&6, &nonce(&f, 1)).unwrap();
+    assert_eq!(stored.customer_id, None);
+    assert_eq!(stored.amount, 5);
+}
+
+#[test]
+fn an_arrival_that_never_happened_is_not_stored() {
+    let f = Fixture::new();
+    f.receive(&Message::new(&f, 5, &[])).unwrap();
+    assert_eq!(f.client().arrival(&6, &nonce(&f, 2)), None);
+    assert_eq!(f.client().arrival(&7, &nonce(&f, 1)), None);
+}
+
+#[test]
+fn a_refused_message_stores_nothing() {
+    let f = Fixture::new();
+    let mut message = Message::new(&f, 5, &[]);
+    message.destination_domain = 0;
+    assert!(f.receive(&message).is_err());
+    assert_eq!(f.client().arrival(&6, &nonce(&f, 1)), None);
 }
 
 #[test]
