@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AttestationTimeout, checkAttestation, waitForAttestation, type Clock, type FetchResponse } from './attestation.ts';
+import { AttestationTimeout, checkAttestation, checkAttestationsTo, waitForAttestation, type Clock, type FetchResponse } from './attestation.ts';
 
 const reply = (status: number, body: unknown = {}): FetchResponse => ({ status, ok: status >= 200 && status < 300, json: () => Promise.resolve(body) });
 const pending = reply(200, { messages: [{ status: 'pending_confirmations', message: '0x', attestation: 'PENDING' }] });
@@ -24,6 +24,26 @@ describe('checkAttestation', () => {
   it('returns the attestation once complete and fails on a server error', async () => {
     await expect(checkAttestation(setup([complete]).fetchFn, 0, '0xtx')).resolves.toEqual({ message: '0xaa', attestation: '0xbb' });
     await expect(checkAttestation(setup([reply(500)]).fetchFn, 0, '0xtx')).rejects.toThrow('500');
+  });
+});
+
+describe('checkAttestationsTo', () => {
+  const message = (destinationDomain: string, status: string, tag: string) => ({ status, message: tag, attestation: tag + '-att', decodedMessage: { destinationDomain } });
+  const body = (...messages: unknown[]) => reply(200, { messages });
+
+  it('skips a message bound elsewhere, even when it comes first', async () => {
+    const got = await checkAttestationsTo(setup([body(message('3', 'complete', '0xaa'), message('27', 'complete', '0xbb'))]).fetchFn, 0, '0xtx', 27);
+    expect(got).toEqual([{ message: '0xbb', attestation: '0xbb-att' }]);
+  });
+  it('returns every message to the destination', async () => {
+    const got = await checkAttestationsTo(setup([body(message('27', 'complete', '0xaa'), message('27', 'complete', '0xbb'))]).fetchFn, 0, '0xtx', 27);
+    expect(got).toHaveLength(2);
+  });
+  it('waits while any message to the destination is pending, or none is found', async () => {
+    await expect(checkAttestationsTo(setup([body(message('27', 'complete', '0xaa'), message('27', 'pending_confirmations', '0xbb'))]).fetchFn, 0, '0xtx', 27)).resolves.toBeUndefined();
+    await expect(checkAttestationsTo(setup([body(message('3', 'complete', '0xaa'))]).fetchFn, 0, '0xtx', 27)).resolves.toBeUndefined();
+    await expect(checkAttestationsTo(setup([reply(404)]).fetchFn, 0, '0xtx', 27)).resolves.toBeUndefined();
+    await expect(checkAttestationsTo(setup([reply(500)]).fetchFn, 0, '0xtx', 27)).rejects.toThrow('500');
   });
 });
 

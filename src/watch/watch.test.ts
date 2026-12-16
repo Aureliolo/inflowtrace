@@ -18,7 +18,7 @@ function setup(over: Partial<WatchDeps> = {}, saved: WatchState = {}, burns: Par
   let state = saved;
   const deps: WatchDeps = {
     readers: { 'ethereum-sepolia': reader(100n, burns['ethereum-sepolia'] ?? []), 'base-sepolia': reader(100n, burns['base-sepolia'] ?? []) },
-    attestOnce: vi.fn(() => Promise.resolve(ATTESTATION)),
+    attestOnce: vi.fn(() => Promise.resolve([ATTESTATION])),
     receive: vi.fn(() => Promise.resolve(delivered)),
     load: () => state,
     save: (next) => { state = structuredClone(next); },
@@ -31,6 +31,21 @@ function setup(over: Partial<WatchDeps> = {}, saved: WatchState = {}, burns: Par
 const once = { once: true, intervalMs: 1000, fromBlock: { 'ethereum-sepolia': 50n, 'base-sepolia': 50n } };
 
 describe('watch', () => {
+  it('receives every message of a transaction that holds two burns to us', async () => {
+    const other = { message: '0x03', attestation: '0x04' };
+    const s = setup({ attestOnce: vi.fn(() => Promise.resolve([ATTESTATION, other])) }, {}, { 'base-sepolia': [burn(1, 60n), { ...burn(1, 60n), amount: 5n }] });
+    await expect(watch(s.deps, once)).resolves.toBe(0);
+    expect(vi.mocked(s.deps.receive).mock.calls.map(([a]) => a)).toEqual([ATTESTATION, other]);
+    expect(s.state()['base-sepolia']?.pending).toEqual([]);
+  });
+
+  it('keeps a transaction pending when one of its messages fails', async () => {
+    const receive = vi.fn().mockResolvedValueOnce(delivered).mockResolvedValueOnce({ status: 'failed', error: 'no' });
+    const s = setup({ receive, attestOnce: vi.fn(() => Promise.resolve([ATTESTATION, ATTESTATION])) }, {}, { 'base-sepolia': [burn(1, 60n)] });
+    await expect(watch(s.deps, once)).resolves.toBe(1);
+    expect(s.state()['base-sepolia']?.pending).toEqual([tx(1)]);
+  });
+
   it('finds a burn to the receiver, receives it and says each step in one line', async () => {
     const s = setup({}, {}, { 'base-sepolia': [burn(1, 60n)] });
     await expect(watch(s.deps, once)).resolves.toBe(0);
@@ -50,7 +65,7 @@ describe('watch', () => {
   });
 
   it('keeps a burn whose attestation is not ready and delivers it on a later pass', async () => {
-    const attestOnce = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValue(ATTESTATION);
+    const attestOnce = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValue([ATTESTATION]);
     const s = setup({ attestOnce }, {}, { 'base-sepolia': [burn(3, 60n)] });
     await watch(s.deps, once);
     expect(s.deps.receive).not.toHaveBeenCalled();

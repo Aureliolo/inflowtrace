@@ -10,11 +10,11 @@ const event = parseAbiItem(
 const DEPOSITOR = '0x9ef2513068b57e791e193d9bb176216ca7182fc6';
 const ZERO = `0x${'00'.repeat(32)}` as const;
 
-function log(n: number, mintRecipient: Hex, destinationDomain: number, hookData: Hex) {
+function log(n: number, mintRecipient: Hex, destinationDomain: number, hookData: Hex, destinationCaller: Hex = mintRecipient) {
   const topics = encodeEventTopics({ abi: [event], eventName: 'DepositForBurn', args: { burnToken: CHAINS['base-sepolia'].usdc, depositor: DEPOSITOR, minFinalityThreshold: 1000 } });
   const data = encodeAbiParameters(
     [{ type: 'uint256' }, { type: 'bytes32' }, { type: 'uint32' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }, { type: 'bytes' }],
-    [1_000_130n, mintRecipient, destinationDomain, ZERO, mintRecipient, 157n, hookData],
+    [1_000_130n, mintRecipient, destinationDomain, ZERO, destinationCaller, 157n, hookData],
   );
   const hash = `0x${String(n).repeat(64)}`;
   return { address: CHAINS['base-sepolia'].tokenMessenger, topics, data, blockNumber: toHex(n), blockHash: hash, transactionHash: hash, transactionIndex: '0x0', logIndex: '0x0', removed: false };
@@ -27,6 +27,8 @@ describe('evmReader', () => {
     log(2, ZERO, 27, '0x000000000000002b'),
     log(3, ours, 0, '0x000000000000002b'),
     log(4, ours, 27, '0xabcd'),
+    log(5, ours, 27, '0x000000000000002b', ('0x' + '11'.repeat(32)) as Hex),
+    log(6, ours, 27, '0x000000000000002b', ZERO),
   ];
   const params: unknown[] = [];
   const transport = custom({
@@ -37,12 +39,13 @@ describe('evmReader', () => {
     },
   });
 
-  it('keeps only burns to our receiver on the Stellar domain and reads the customer from the hook', async () => {
+  it('keeps only burns to our receiver on the Stellar domain that no other address must call, and reads the customer from the hook', async () => {
     const reader = evmReader('base-sepolia', ours, { transport });
     const found = await reader.burns(1n, 9n);
     expect(found.map(({ tx, block, amount, customerId }) => ({ tx, block, amount, customerId }))).toEqual([
       { tx: `0x${'1'.repeat(64)}`, block: 1n, amount: 1_000_130n, customerId: 43n },
       { tx: `0x${'4'.repeat(64)}`, block: 4n, amount: 1_000_130n, customerId: undefined },
+      { tx: `0x${'6'.repeat(64)}`, block: 6n, amount: 1_000_130n, customerId: 43n },
     ]);
     expect(params[0]).toEqual([expect.objectContaining({ address: CHAINS['base-sepolia'].tokenMessenger, fromBlock: '0x1', toBlock: '0x9' })]);
     await expect(reader.head()).resolves.toBe(100n);

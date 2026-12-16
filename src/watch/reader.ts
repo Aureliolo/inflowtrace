@@ -7,6 +7,8 @@ const DEPOSIT_FOR_BURN = parseAbiItem(
   'event DepositForBurn(address indexed burnToken, uint256 amount, address indexed depositor, bytes32 mintRecipient, uint32 destinationDomain, bytes32 destinationTokenMessenger, bytes32 destinationCaller, uint256 maxFee, uint32 indexed minFinalityThreshold, bytes hookData)',
 );
 
+const ZERO_BYTES32 = `0x${'00'.repeat(32)}`;
+
 export interface Burn {
   tx: Hex;
   block: bigint;
@@ -32,7 +34,11 @@ export function evmReader(name: ChainName, receiver: Hex, options: { rpcUrl?: st
     burns: async (fromBlock, toBlock) => {
       const logs = await client.getLogs({ address: chain.tokenMessenger, event: DEPOSIT_FOR_BURN, fromBlock, toBlock });
       return logs
-        .filter(({ args }) => args.mintRecipient?.toLowerCase() === receiver.toLowerCase() && args.destinationDomain === STELLAR_DOMAIN)
+        // Only our receiver can call the mint for a burn that names a caller, so any other caller can never be delivered.
+        .filter(({ args }) => {
+          const caller = args.destinationCaller?.toLowerCase();
+          return args.mintRecipient?.toLowerCase() === receiver.toLowerCase() && args.destinationDomain === STELLAR_DOMAIN && (caller === receiver.toLowerCase() || caller === ZERO_BYTES32);
+        })
         .map(({ args, transactionHash, blockNumber }) => {
           const customerId = parseCustomerHook(hexToBytes(args.hookData ?? '0x'));
           return { tx: transactionHash, block: blockNumber, amount: args.amount ?? 0n, ...(customerId !== undefined && { customerId }) };

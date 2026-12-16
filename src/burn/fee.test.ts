@@ -9,21 +9,21 @@ const feesOf = (body: unknown, status = 200) => {
 };
 
 describe('grossUp', () => {
-  it('grosses 1 USDC up at 1.3 basis points so exactly 1 USDC is minted', () => {
-    expect(grossUp(1_000_000n, 1.3)).toEqual({ amount: 1_000_130n, maxFee: 156n });
+  it('grosses 1 USDC up at 1.3 basis points so 1 USDC is minted even at the fee limit', () => {
+    expect(grossUp(1_000_000n, 1.3)).toEqual({ amount: 1_000_156n, maxFee: 156n });
   });
 
   it('adds nothing when Circle charges nothing', () => {
     expect(grossUp(1_000_000n, 0)).toEqual({ amount: 1_000_000n, maxFee: 0n });
   });
 
-  it.each([[1_000_000n, 1], [1_000_000n, 1.3], [7_654_321n, 1.3], [1_000_001n, 10], [123n, 2.5]])('is the smallest amount that leaves %s after a fee of %s basis points', (want, bps) => {
+  it.each([[1_000_000n, 1], [1_000_000n, 1.3], [7_654_321n, 1.3], [1_000_001n, 10], [123n, 2.5]])('is the smallest amount that leaves %s even when a fee of %s basis points is charged at the full limit', (want, bps) => {
     const { amount, maxFee } = grossUp(want, bps);
     const ppm = BigInt(Math.round(bps * 100));
-    const left = (gross: bigint) => gross - (gross * ppm) / 1_000_000n;
-    expect(left(amount)).toBeGreaterThanOrEqual(want);
-    expect(left(amount - 1n)).toBeLessThan(want);
-    expect(maxFee).toBeGreaterThanOrEqual((amount * ppm) / 1_000_000n);
+    const quote = (gross: bigint) => (gross * ppm) / 1_000_000n;
+    expect(maxFee).toBeGreaterThanOrEqual((quote(amount) * 12n) / 10n);
+    expect(amount - maxFee).toBeGreaterThanOrEqual(want);
+    expect(amount - 1n - (quote(amount - 1n) * 12n + 9n) / 10n).toBeLessThan(want);
   });
 });
 

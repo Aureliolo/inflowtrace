@@ -54,9 +54,9 @@ describe('inflowtrace burn', () => {
     const live = fakeLive();
     const result = await burn([...args, '--fast'], live);
     expect(result.code).toBe(0);
-    expect(result.out).toContain('Fast transfer: burning 1.00013 USDC with a fee limit of 0.000156 so 1 arrives.');
+    expect(result.out).toContain('Fast transfer: burning 1.000156 USDC with a fee limit of 0.000156 so at least 1 arrives.');
     expect(live.fastFeeBps).toHaveBeenCalledWith('ethereum-sepolia');
-    expect(live.sendBurn).toHaveBeenCalledWith(expect.objectContaining({ amount: 1_000_130n, maxFee: 156n, minFinalityThreshold: 1000 }));
+    expect(live.sendBurn).toHaveBeenCalledWith(expect.objectContaining({ amount: 1_000_156n, maxFee: 156n, minFinalityThreshold: 1000 }));
   });
 
   it('without --fast stays on the finalized path and never asks for a fee', async () => {
