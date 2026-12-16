@@ -1,55 +1,424 @@
-use super::{Treasury, TreasuryClient};
-use soroban_sdk::testutils::{Address as _, MockAuth, MockAuthInvoke};
-use soroban_sdk::{Address, Env, IntoVal, token};
+use super::{ArrivalRecord, Credited, Error, Refunded, Settlement, Treasury, TreasuryClient};
+use soroban_sdk::testutils::{Address as _, Events as _, MockAuth, MockAuthInvoke};
+use soroban_sdk::{
+    Address, BytesN, Env, Event, IntoVal, Vec, contract, contractimpl, contracttype, token,
+};
 
-fn setup(env: &Env) -> (TreasuryClient<'_>, Address, Address) {
-    let admin = Address::generate(env);
+type Outcome = Result<(), Result<soroban_sdk::Error, soroban_sdk::InvokeError>>;
+
+const DOMAIN: u32 = 6;
+const FINALITY_STANDARD: u32 = 2000;
+
+#[contracttype]
+enum MockKey {
+    Arrival(u32, BytesN<32>),
+    Burns,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Burn {
+    caller: Address,
+    amount: i128,
+    destination_domain: u32,
+    mint_recipient: BytesN<32>,
+    destination_caller: BytesN<32>,
+    max_fee: i128,
+    min_finality_threshold: u32,
+}
+
+// Stands in for the receiver: the test files the arrivals it wants the treasury to see.
+#[contract]
+struct MockReceiver;
+
+#[contractimpl]
+impl MockReceiver {
+    pub fn put(env: Env, nonce: BytesN<32>, arrival: ArrivalRecord) {
+        let key = MockKey::Arrival(arrival.source_domain, nonce);
+        env.storage().persistent().set(&key, &arrival);
+    }
+
+    pub fn arrival(env: Env, source_domain: u32, nonce: BytesN<32>) -> Option<ArrivalRecord> {
+        env.storage()
+            .persistent()
+            .get(&MockKey::Arrival(source_domain, nonce))
+    }
+}
+
+// Stands in for Circle's TokenMessengerMinter: it spends the allowance like the real one and
+// keeps every call it received.
+#[contract]
+struct MockMessenger;
+
+#[contractimpl]
+impl MockMessenger {
+    #[allow(clippy::too_many_arguments)]
+    pub fn deposit_for_burn(
+        env: Env,
+        caller: Address,
+        amount: i128,
+        destination_domain: u32,
+        mint_recipient: BytesN<32>,
+        burn_token: Address,
+        destination_caller: BytesN<32>,
+        max_fee: i128,
+        min_finality_threshold: u32,
+    ) {
+        caller.require_auth();
+        token::TokenClient::new(&env, &burn_token).transfer_from(
+            &env.current_contract_address(),
+            &caller,
+            &env.current_contract_address(),
+            &amount,
+        );
+        let mut burns = Self::burns(env.clone());
+        burns.push_back(Burn {
+            caller,
+            amount,
+            destination_domain,
+            mint_recipient,
+            destination_caller,
+            max_fee,
+            min_finality_threshold,
+        });
+        env.storage().instance().set(&MockKey::Burns, &burns);
+    }
+
+    pub fn burns(env: Env) -> Vec<Burn> {
+        env.storage()
+            .instance()
+            .get(&MockKey::Burns)
+            .unwrap_or_else(|| Vec::new(&env))
+    }
+}
+
+struct Fixture {
+    env: Env,
+    treasury: TreasuryClient<'static>,
+    receiver: MockReceiverClient<'static>,
+    messenger: MockMessengerClient<'static>,
+    usdc: Address,
+    admin: Address,
+    approver: Address,
+}
+
+fn nonce(env: &Env, last: u8) -> BytesN<32> {
+    let mut bytes = [0u8; 32];
+    bytes[31] = last;
+    BytesN::from_array(env, &bytes)
+}
+
+fn burner(env: &Env) -> BytesN<32> {
+    BytesN::from_array(env, &[9; 32])
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        let approver = Address::generate(&env);
+        let usdc = env
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
+        let messenger = env.register(MockMessenger, ());
+        let treasury = env.register(Treasury, (&admin, &usdc, &messenger));
+        let receiver = env.register(MockReceiver, ());
+        let treasury = TreasuryClient::new(&env, &treasury);
+        treasury.bind_receiver(&receiver);
+        treasury.add_approver(&approver);
+        treasury.issue_customer(&43);
+        token::StellarAssetClient::new(&env, &usdc).mint(&treasury.address, &1_000);
+        Self {
+            receiver: MockReceiverClient::new(&env, &receiver),
+            messenger: MockMessengerClient::new(&env, &messenger),
+            treasury,
+            usdc,
+            admin,
+            approver,
+            env,
+        }
+    }
+
+    fn arrive(&self, last: u8, amount: i128, customer_id: Option<u64>) {
+        self.receiver.put(
+            &nonce(&self.env, last),
+            &ArrivalRecord {
+                source_domain: DOMAIN,
+                amount,
+                burner: burner(&self.env),
+                customer_id,
+            },
+        );
+    }
+
+    fn refund(&self, last: u8) -> Outcome {
+        self.treasury
+            .try_settle_refund(&self.approver, &DOMAIN, &nonce(&self.env, last))
+            .map(Result::unwrap)
+    }
+
+    fn credit(&self, last: u8, customer: u64) -> Outcome {
+        self.treasury
+            .try_settle_credit(&self.approver, &DOMAIN, &nonce(&self.env, last), &customer)
+            .map(Result::unwrap)
+    }
+
+    fn balance(&self, of: &Address) -> i128 {
+        token::TokenClient::new(&self.env, &self.usdc).balance(of)
+    }
+}
+
+fn refused(error: Error) -> Outcome {
+    Err(Ok(error.into()))
+}
+
+#[test]
+fn a_refund_burns_the_arrival_amount_from_the_treasury_to_the_burner() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    f.refund(1).unwrap();
+    assert_eq!(f.balance(&f.treasury.address), 700);
+    assert_eq!(f.balance(&f.messenger.address), 300);
+    let burns = f.messenger.burns();
+    assert_eq!(burns.len(), 1);
+    assert_eq!(
+        burns.get(0).unwrap(),
+        Burn {
+            caller: f.treasury.address.clone(),
+            amount: 300,
+            destination_domain: DOMAIN,
+            mint_recipient: burner(&f.env),
+            destination_caller: BytesN::from_array(&f.env, &[0; 32]),
+            max_fee: 0,
+            min_finality_threshold: FINALITY_STANDARD,
+        }
+    );
+}
+
+#[test]
+fn a_refund_is_signed_by_the_approver_and_no_personal_account_is_paid() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    f.refund(1).unwrap();
+    assert!(f.env.auths().iter().any(|(who, _)| *who == f.approver));
+    assert_eq!(f.balance(&f.approver), 0);
+    assert_eq!(f.balance(&f.admin), 0);
+}
+
+#[test]
+fn a_refund_emits_one_event_and_marks_the_arrival_settled() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    f.refund(1).unwrap();
+    let event = Refunded {
+        source_domain: DOMAIN,
+        nonce: nonce(&f.env, 1),
+        amount: 300,
+        burner: burner(&f.env),
+        approver: f.approver.clone(),
+    };
+    assert!(
+        f.env
+            .events()
+            .all()
+            .filter_by_contract(&f.treasury.address)
+            .events()
+            .contains(&event.to_xdr(&f.env, &f.treasury.address))
+    );
+    assert_eq!(
+        f.treasury.settlement(&DOMAIN, &nonce(&f.env, 1)),
+        Some(Settlement::Refunded)
+    );
+}
+
+#[test]
+fn a_refund_of_a_plain_arrival_or_an_unissued_id_works() {
+    let f = Fixture::new();
+    f.arrive(1, 10, None);
+    f.arrive(2, 20, Some(99));
+    f.refund(1).unwrap();
+    f.refund(2).unwrap();
+    assert_eq!(f.messenger.burns().len(), 2);
+}
+
+#[test]
+fn an_arrival_is_settled_once() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    f.refund(1).unwrap();
+    assert_eq!(f.refund(1), refused(Error::AlreadySettled));
+    assert_eq!(f.credit(1, 43), refused(Error::AlreadySettled));
+    assert_eq!(f.messenger.burns().len(), 1);
+    f.arrive(2, 5, None);
+    f.credit(2, 43).unwrap();
+    assert_eq!(f.refund(2), refused(Error::AlreadySettled));
+    assert_eq!(f.credit(2, 43), refused(Error::AlreadySettled));
+}
+
+#[test]
+fn an_arrival_that_does_not_exist_is_refused() {
+    let f = Fixture::new();
+    assert_eq!(f.refund(1), refused(Error::NoArrival));
+    assert_eq!(f.credit(1, 43), refused(Error::NoArrival));
+    f.arrive(1, 5, None);
+    assert_eq!(
+        f.treasury
+            .try_settle_refund(&f.approver, &7, &nonce(&f.env, 1))
+            .map(Result::unwrap),
+        refused(Error::NoArrival)
+    );
+}
+
+#[test]
+fn an_arrival_paid_to_an_issued_customer_is_not_a_stray() {
+    let f = Fixture::new();
+    f.arrive(1, 300, Some(43));
+    assert_eq!(f.refund(1), refused(Error::NotStray));
+    assert_eq!(f.credit(1, 43), refused(Error::NotStray));
+    assert_eq!(f.balance(&f.treasury.address), 1_000);
+}
+
+#[test]
+fn only_a_listed_approver_settles() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    let other = Address::generate(&f.env);
+    let nonce = nonce(&f.env, 1);
+    assert_eq!(
+        f.treasury
+            .try_settle_refund(&other, &DOMAIN, &nonce)
+            .map(Result::unwrap),
+        refused(Error::NotApprover)
+    );
+    assert_eq!(
+        f.treasury
+            .try_settle_credit(&other, &DOMAIN, &nonce, &43)
+            .map(Result::unwrap),
+        refused(Error::NotApprover)
+    );
+    assert_eq!(
+        f.treasury
+            .try_settle_refund(&f.admin, &DOMAIN, &nonce)
+            .map(Result::unwrap),
+        refused(Error::NotApprover)
+    );
+}
+
+#[test]
+fn a_removed_approver_no_longer_settles() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    f.treasury.remove_approver(&f.approver);
+    assert_eq!(f.refund(1), refused(Error::NotApprover));
+}
+
+#[test]
+#[should_panic(expected = "Auth")]
+fn an_approver_must_authorise_the_call() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let approver = Address::generate(&env);
     let usdc = env
         .register_stellar_asset_contract_v2(admin.clone())
         .address();
-    let treasury = env.register(Treasury, (&admin,));
-    token::StellarAssetClient::new(env, &usdc).mint(&treasury, &100);
-    (TreasuryClient::new(env, &treasury), usdc, admin)
-}
-
-#[test]
-fn admin_withdraws_what_the_treasury_holds() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let (treasury, usdc, admin) = setup(&env);
-    let to = Address::generate(&env);
-    treasury.withdraw(&usdc, &to, &40);
-    let auths = env.auths();
-    assert_eq!(auths.len(), 1);
-    assert_eq!(auths[0].0, admin);
-    let usdc = token::TokenClient::new(&env, &usdc);
-    assert_eq!(usdc.balance(&to), 40);
-    assert_eq!(usdc.balance(&treasury.address), 60);
-}
-
-#[test]
-#[should_panic(expected = "Auth")]
-fn nobody_else_withdraws() {
-    let env = Env::default();
-    let (treasury, usdc, _) = setup(&env);
-    let to = Address::generate(&env);
-    treasury.withdraw(&usdc, &to, &40);
-}
-
-#[test]
-#[should_panic(expected = "Auth")]
-fn a_non_admin_authorisation_does_not_withdraw() {
-    let env = Env::default();
-    let (treasury, usdc, _) = setup(&env);
-    let to = Address::generate(&env);
+    let messenger = env.register(MockMessenger, ());
+    let id = env.register(Treasury, (&admin, &usdc, &messenger));
+    let treasury = TreasuryClient::new(&env, &id);
     env.mock_auths(&[MockAuth {
-        address: &to,
+        address: &admin,
         invoke: &MockAuthInvoke {
-            contract: &treasury.address,
-            fn_name: "withdraw",
-            args: (&usdc, &to, 40_i128).into_val(&env),
+            contract: &id,
+            fn_name: "add_approver",
+            args: (&approver,).into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    treasury.withdraw(&usdc, &to, &40);
+    treasury.add_approver(&approver);
+    treasury.settle_refund(&approver, &DOMAIN, &nonce(&env, 1));
+}
+
+#[test]
+#[should_panic(expected = "Auth")]
+fn nobody_but_the_admin_manages_the_approver_set() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let usdc = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
+    let messenger = env.register(MockMessenger, ());
+    let treasury = TreasuryClient::new(&env, &env.register(Treasury, (&admin, &usdc, &messenger)));
+    treasury.add_approver(&Address::generate(&env));
+}
+
+#[test]
+fn a_credit_marks_the_arrival_and_totals_per_customer() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    f.arrive(2, 50, Some(99));
+    f.credit(1, 43).unwrap();
+    f.credit(2, 43).unwrap();
+    let event = Credited {
+        source_domain: DOMAIN,
+        nonce: nonce(&f.env, 2),
+        amount: 50,
+        customer_id: 43,
+        approver: f.approver.clone(),
+    };
+    assert!(
+        f.env
+            .events()
+            .all()
+            .filter_by_contract(&f.treasury.address)
+            .events()
+            .contains(&event.to_xdr(&f.env, &f.treasury.address))
+    );
+    assert_eq!(f.treasury.credited(&43), 350);
+    assert_eq!(f.treasury.credited(&7), 0);
+    assert_eq!(
+        f.treasury.settlement(&DOMAIN, &nonce(&f.env, 1)),
+        Some(Settlement::Credited(43))
+    );
+    assert_eq!(f.messenger.burns().len(), 0);
+    assert_eq!(f.balance(&f.treasury.address), 1_000);
+}
+
+#[test]
+fn a_credit_names_an_issued_customer() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    assert_eq!(f.credit(1, 99), refused(Error::UnknownCustomer));
+    assert_eq!(f.treasury.settlement(&DOMAIN, &nonce(&f.env, 1)), None);
+}
+
+#[test]
+fn the_treasury_has_no_open_withdraw() {
+    let source = include_str!("lib.rs");
+    assert!(!source.contains(&["pub fn with", "draw"].concat()));
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #6)")]
+fn the_receiver_binds_once() {
+    let f = Fixture::new();
+    f.treasury.bind_receiver(&Address::generate(&f.env));
+}
+
+#[test]
+fn nothing_is_settled_before_a_receiver_is_bound() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let usdc = env
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
+    let messenger = env.register(MockMessenger, ());
+    let treasury = TreasuryClient::new(&env, &env.register(Treasury, (&admin, &usdc, &messenger)));
+    treasury.add_approver(&admin);
+    assert_eq!(
+        treasury
+            .try_settle_refund(&admin, &DOMAIN, &nonce(&env, 1))
+            .map(Result::unwrap),
+        refused(Error::ReceiverNotBound)
+    );
 }
