@@ -527,3 +527,19 @@ fn an_id_issued_after_the_arrival_does_not_release_the_stray() {
     assert_eq!(f.release(1, &to), refused(Error::NotPaid));
     assert_eq!(f.balance(&to), 0);
 }
+
+#[test]
+fn issuing_an_id_again_keeps_its_paid_arrivals_paid() {
+    let f = Fixture::new();
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + 1);
+    f.arrive(1, 300, Some(43));
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + 1);
+    f.treasury.issue_customer(&43);
+    assert_eq!(f.refund(1), refused(Error::NotStray));
+    assert_eq!(f.credit(1, 43), refused(Error::NotStray));
+    f.release(1, &Address::generate(&f.env)).unwrap();
+}
