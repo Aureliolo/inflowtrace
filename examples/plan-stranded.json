@@ -1,7 +1,7 @@
 {
   "sourceDomain": 0,
   "destinationDomain": 27,
-  "mintRecipient": "0x9681557ac88c7672454f1534e3c256c97c6d9645c9945bcc430a05aa422055ab",
+  "mintRecipient": "0x41afd8ffdac538686708b0890aebed13bf3caf947163c19147288148130c1e99",
   "destinationCaller": "0x0000000000000000000000000000000000000000000000000000000000000000",
   "amount": "25",
   "sourceDecimals": 6,
@@ -9,7 +9,7 @@
   "network": "testnet",
   "route": {
     "kind": "inflowtrace",
-    "receiver": "CCLICVL2ZCGHM4SFJ4KTJY6CK3EXY3MWIXEZIW6MIMFALKSCEBK2X2CR"
+    "receiver": "CBA27WH73LCTQ2DHBCYISCXL5UJ36PFPSRYWHQMRI4UICSATBQPJSW43"
   },
   "issuedCustomerIds": [
     "7",
