@@ -117,6 +117,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `scan --out scan.json` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. |
 | `recover <deposits.json> <customers.json>` | The stray desk. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
 | `approve <decisions.json> --stray <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
+| `receive-refund --chain <ethereum-sepolia\|base-sepolia> <refundBurnTxHash>` | Finishes a refund the stray desk started: attests the treasury's burn and receives it on the source chain. Reads the same keys as `refund`. |
 | `refund` and `credit` | `<approvals.json> --stray <hash> --approvers <file> --deposits <scan.json>`. Settle an approved decision on chain. `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. |
 | `release --stray <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or a credited stray, once. |
 | `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` | An approver pays out unrecorded funds for one deposit, once. |
@@ -142,7 +143,11 @@ npx inflowtrace recover scan.json test/fixtures/demo/customers.json --html scan.
 
 ## The web app
 
-Two static pages. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in sessionStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The pay page connects a browser wallet (any EIP-1193 wallet), runs the same guard as `burn`, lets the wallet sign the burn on Ethereum Sepolia or Base Sepolia and follows Circle's attestation. The page does not deliver the attested burn itself. A running `inflowtrace watch` does that.
+Two static pages. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in sessionStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`.
+
+The live desk can also settle strays. Press "Connect Freighter" and Freighter asks for the account. If it is listed in `docs/approvers.json` and is also an approver on the treasury, each open stray that can be settled gets buttons, the suggested decision first: "Refund to the payer" or "Credit" a likely owner. Each button sends the same `settle_refund` or `settle_credit` call that the `refund` and `credit` commands make. Freighter signs it, and the desk shows the transaction on stellar.expert and refreshes. Without Freighter, or with an account that is not listed, the desk stays read-only. The treasury checks its own approver set, which holds only the deployer. The committed demo approver is listed, so it gets the buttons, but the treasury refuses its signature. A refund is burned on Stellar by the desk. Its second leg, receiving on the source chain, is `inflowtrace receive-refund --chain <ethereum-sepolia|base-sepolia> <burnTxHash>` with `EVM_PRIVATE_KEY` set.
+
+The pay page connects a browser wallet (any EIP-1193 wallet), runs the same guard as `burn`, lets the wallet sign the burn on Ethereum Sepolia or Base Sepolia and follows Circle's attestation. The page does not deliver the attested burn itself. A running `inflowtrace watch` does that.
 
 ```sh
 npm run build:web
