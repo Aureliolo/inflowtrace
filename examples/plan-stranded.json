@@ -9,7 +9,7 @@
   "network": "testnet",
   "route": {
     "kind": "inflowtrace",
-    "receiver": "CBA27WH73LCTQ2DHBCYISCXL5UJ36PFPSRYWHQMRI4UICSATBQPJSW43"
+    "receiver": "CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6"
   },
   "issuedCustomerIds": [
     "7",
