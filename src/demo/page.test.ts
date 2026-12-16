@@ -57,7 +57,7 @@ describe('stray review page', () => {
     const page = await demoPage();
     const total = (name: string): string => new RegExp(`<span>${name}</span><b>(\\d+)</b>`).exec(page)?.[1] ?? '';
     const count = (kind: string): string => String(cards(page).filter((c) => c.includes(`class="card ${kind} suggested"`) && !approvedCard(c)).length);
-    expect(total('Paid')).toBe('1');
+    expect(total('Paid')).toBe('2');
     const inState = (state: string): number => cards(page).filter((c) => c.includes(` ${state}"`)).length;
     expect(total('Approved')).toBe(String(inState('approved')));
     expect(total('Done')).toBe(String(inState('done')));
@@ -67,7 +67,7 @@ describe('stray review page', () => {
     expect(total('Held')).toBe(count('hold'));
     expect(total('Needs review')).toBe(count('review'));
     expect(Number(count('credit')) + Number(count('refund')) + Number(count('hold')) + Number(count('review')) + Number(total('Approved')) + Number(total('Done'))).toBe(cards(page).length);
-    expect(page).toContain('<span>Paid</span><b>1</b><span class="muted">1.00 USDC</span>');
+    expect(page).toContain('<span>Paid</span><b>2</b><span class="muted">2.00 USDC</span>');
   });
 
   it('gives a suggested, an approved and a finished card three different looks, and says so in the tag', async () => {
@@ -101,7 +101,7 @@ describe('stray review page', () => {
       expect(c).toContain('<span class="tag">Refunded, not approved</span>');
       expect(c).not.toContain('Done');
     }
-    expect(cards(page).some((c) => c.includes(' done"'))).toBe(false);
+    expect(cards(page).filter((c) => c.includes(' done"'))).toHaveLength(items.filter((i) => i.deposit.chain?.settled).length);
     expect(items.flatMap((i) => (i.status === 'stray' && i.state === 'alert' ? strayLines(i) : [])).join('\n')).toContain('without a valid approval');
   });
 
@@ -169,20 +169,27 @@ describe('stray review page', () => {
     for (const c of handWritten) expect(c).not.toContain('href=');
     expect(page).not.toContain('does not match');
     expect(page.match(/Approved by Demo approver \(demo key, testnet only\)/g)).toHaveLength(2);
-    expect(page.match(/Not approved yet\./g)).toHaveLength(cards(page).length - 2);
+    expect(page.match(/Not approved yet\./g)).toHaveLength(cards(page).length - 4);
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
   });
 
   it('writes the approval state as its own sentence with a capital letter', async () => {
     const page = await demoPage();
     const strays = cards(page);
-    expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(2);
+    expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(3);
     for (const c of strays) {
       expect(/<p class="decision">([^<]*)<\/p>/.exec(c)?.[1]).not.toMatch(/[^.]\.\.(?!\.)|\. signature/);
-      expect(c).toMatch(/<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.)<\/p>/);
+      expect(c).toMatch(/<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.|Credited on chain by the treasury to customer \d+\.)<\/p>/);
     }
     expect(page).not.toContain('signature valid');
     expect(page).not.toContain('not approved yet');
+  });
+
+  it('shows the on-chain credit and refund as done cards with their settle links', async () => {
+    const page = await demoPage();
+    const done = cards(page).filter((c) => c.includes(' done"'));
+    expect(done.filter((c) => c.includes('<span class="tag">Done: credited</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/fbb91d7f9a5043d3090d5fc6f2c92c1ee0ebf96e17a9b297cad9c821533b8168') && c.includes('Credited on chain by the treasury to customer 43.'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="tag">Done: refunded</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/13ad376e3ac55c9ec66c5ba1a449ff8b1be7d33e5244d826e617432502b499d1'))).toHaveLength(1);
   });
 
   it('shows an approval by a key that is not on the approvers list as invalid, never as approved', () => {

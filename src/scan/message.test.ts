@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { parseCctpMessage } from './message.ts';
 
 const [first] = JSON.parse(readFileSync(new URL('../../test/fixtures/demo/arrivals.json', import.meta.url), 'utf8')) as { message: string; sender: string }[];
-const RECEIVER = (JSON.parse(readFileSync(new URL('../../docs/deployments.json', import.meta.url), 'utf8')) as { receiver: { id: string } }).receiver.id;
+// The recorded messages were sent to the first receiver, which the deployment record keeps under history.
+const RECEIVER = (JSON.parse(readFileSync(new URL('../../docs/deployments.json', import.meta.url), 'utf8')) as { history: { receiver: { id: string } }[] }).history[0]?.receiver.id ?? '';
 const bytes = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(hex.replace(/^0x/, ''), 'hex'));
 
 describe('parseCctpMessage', () => {

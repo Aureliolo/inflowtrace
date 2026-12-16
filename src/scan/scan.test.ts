@@ -248,7 +248,8 @@ describe('scan with synthetic RPC answers', () => {
 describe('scan of recorded testnet answers', () => {
   const recorded = JSON.parse(readFileSync(new URL('../../test/fixtures/scan/rpc.json', import.meta.url), 'utf8')) as Recorded[];
   const customers = parseCustomers(readFileSync(new URL('../../test/fixtures/demo/customers.json', import.meta.url), 'utf8'));
-  const deployments = JSON.parse(readFileSync(new URL('../../docs/deployments.json', import.meta.url), 'utf8')) as { usdc: string; treasury: { id: string }; receiver: { id: string } };
+  // The recorded answers come from the first deployment, which the record keeps under history.
+  const deployments = (JSON.parse(readFileSync(new URL('../../docs/deployments.json', import.meta.url), 'utf8')) as { history: { usdc: string; treasury: { id: string }; receiver: { id: string } }[] }).history[0] ?? { usdc: '', treasury: { id: '' }, receiver: { id: '' } };
   const real: ScanTarget = { rpcUrl: 'https://rpc.test', usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id };
 
   it('turns every recorded arrival into a deposit with its chain record and the burner address', async () => {

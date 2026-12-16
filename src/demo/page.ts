@@ -77,7 +77,7 @@ const APPROVED_TAGS = { credit: 'Approved credit', refund: 'Approved refund', ho
 const DONE_TAGS = { credit: 'Done: credited', refund: 'Done: refunded', hold: 'Done: held', review: 'Done' };
 
 /** What the card shows: the signed decision once there is one, else the suggestion. */
-const shownKind = (item: DeskItem & { status: 'stray' }): keyof typeof TAGS => (item.state === 'done' || item.state === 'alert' ? 'refund' : item.approval?.signature === 'valid' ? item.approval.choice.kind : item.choice.kind);
+const shownKind = (item: DeskItem & { status: 'stray' }): keyof typeof TAGS => (item.state === 'done' ? (item.deposit.chain?.settled?.kind ?? 'refund') : item.state === 'alert' ? 'refund' : item.approval?.signature === 'valid' ? item.approval.choice.kind : item.choice.kind);
 
 const ALERT_TAGS = { credit: 'Refunded, not approved', refund: 'Refunded, not approved', hold: 'Refunded, not approved', review: 'Refunded, not approved' };
 
@@ -91,7 +91,10 @@ function stray(item: DeskItem & { status: 'stray' }, treasury: Treasury): string
   const owners = item.candidates.length
     ? `<ol>${item.candidates.map((c) => `<li>${escapeHtml(c.label)} (id ${String(c.customerId)}), score ${String(c.score)}: ${escapeHtml(c.evidence.join(' '))}</li>`).join('')}</ol>`
     : '<p>No likely owner.</p>';
-  const approved = approval
+  const settled = d.chain?.settled;
+  const approved = settled
+    ? `<p>${settled.kind === 'refund' ? 'Refunded on chain by the treasury.' : `Credited on chain by the treasury to customer ${escapeHtml(settled.customerId ?? '')}.`}</p>`
+    : approval
     ? approval.signature === 'valid'
       ? `<p>Approved by ${escapeHtml(approval.by)} at ${escapeHtml(approval.at)}. Signature valid.</p>\n<p>Approved decision: ${escapeHtml(approval.verdict)}.</p>`
       : `<p><span class="bad">${approval.signature === 'unlisted' ? 'Signed by a key not on the approvers list.' : 'Signature does not match.'}</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
