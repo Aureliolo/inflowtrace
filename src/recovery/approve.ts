@@ -7,7 +7,7 @@ import { formatAmount } from './format.ts';
 import { big, chain, fields, list, text } from './load.ts';
 import { REASONS, type Reason } from './types.ts';
 
-export const APPROVE_USAGE = 'inflowtrace approve <decisions.json> --stray <hash> [--decision credit:<id>|refund|hold] --approvers <file> [--out <file>]';
+export const APPROVE_USAGE = 'inflowtrace approve <decisions.json> --stray <hash> [--decision credit:<id>|refund|hold] --approvers <file> [--out <file>] [--replace]';
 
 /** One stray as recover wrote it, with what the desk suggested. */
 interface Suggestion {
@@ -63,18 +63,21 @@ function parseSuggestions(source: string): { customerIds: bigint[]; strays: Sugg
   };
 }
 
-/** One signed decision as approve wrote it. The signature is not checked here. */
+const KINDS = ['credit', 'refund', 'hold', 'review'] as const;
+
 export function parseDecision(value: unknown): Decision {
   const d = fields(value, 'approval');
-  const kind = text(d['kind'], 'kind');
-  if (kind !== 'credit' && kind !== 'refund' && kind !== 'hold' && kind !== 'review') throw new Error(`Unknown decision kind "${kind}".`);
-  const reason = text(d['reason'], 'reason');
-  if (!Object.keys(REASONS).includes(reason)) throw new Error(`Unknown reason "${reason}".`);
+  const kind = text(d['kind'], 'approval kind');
+  const reason = text(d['reason'], 'approval reason');
+  if (!KINDS.some((k) => k === kind)) throw new Error(`Unknown approval kind "${kind}".`);
+  if (!(reason in REASONS)) throw new Error(`Unknown reason "${reason}".`);
+  const refundTo = d['refundTo'];
+  const customerId = d['customerId'];
   return {
-    kind,
+    kind: kind as Decision['kind'],
     txHash: text(d['txHash'], 'txHash'),
-    customerId: d['customerId'] === null ? null : big(d['customerId'], 'customerId'),
-    refundTo: d['refundTo'] === null ? null : text(d['refundTo'], 'refundTo'),
+    customerId: customerId === null ? null : big(customerId, 'customerId'),
+    refundTo: refundTo === null ? null : text(refundTo, 'refundTo'),
     sourceChain: chain(d['sourceChain']),
     asset: text(d['asset'], 'asset'),
     amount: big(d['amount'], 'amount'),
@@ -86,7 +89,7 @@ export function parseDecision(value: unknown): Decision {
   };
 }
 
-/** The approvals file that approve writes. */
+/** The approvals file that approve writes. It keeps every record, oldest first. */
 export function parseApprovals(source: string): Decision[] {
   return list(fields(JSON.parse(source), 'The approvals file')['approvals'], 'approvals').map(parseDecision);
 }
@@ -125,7 +128,7 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
     const { values, positionals } = parse({
       args,
       allowPositionals: true,
-      options: { stray: { type: 'string' }, decision: { type: 'string' }, approvers: { type: 'string' }, out: { type: 'string' } },
+      options: { stray: { type: 'string' }, decision: { type: 'string' }, approvers: { type: 'string' }, out: { type: 'string' }, replace: { type: 'boolean' } },
     });
     const [path] = positionals;
     if (path === undefined || positionals.length > 1 || values.stray === undefined || values.approvers === undefined) return { code: 2, out: `Usage: ${APPROVE_USAGE}` };
@@ -146,9 +149,14 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
     if (!found) return { code: 1, out: `No stray with hash ${values.stray} in ${path}.` };
     const decision = sign(propose(found.stray, chosen(values.decision, found.suggested), customerIds), { decidedBy: approver, decidedAt: io.now(), signer });
     const out = values.out ?? DEFAULT_OUT;
-    const earlier = existing(io.read, out).filter((d) => d.txHash !== decision.txHash);
+    const earlier = existing(io.read, out);
+    const replaced = earlier.filter((d) => d.txHash === decision.txHash).at(-1);
+    if (replaced && values.replace !== true) {
+      return { code: 1, out: `${decision.txHash} already has an approval in ${out}: ${replaced.kind} by ${replaced.decidedBy} at ${replaced.decidedAt}. Pass --replace to add a new one. The earlier record stays in the file.` };
+    }
     io.write(out, json({ approvals: [...earlier, decision] }));
-    return { code: 0, out: `Approved ${decision.kind} for ${decision.txHash} as ${approver}, who is on the approvers list.\nSigned: ${formatAmount(decision.amount)} ${decision.asset}, ${target(decision)}.\nRecord written to ${out}.` };
+    const note = replaced ? `\nReplaced the approval of ${replaced.kind} by ${replaced.decidedBy} at ${replaced.decidedAt}. It stays in the file, and the desk shows the newer record.` : '';
+    return { code: 0, out: `Approved ${decision.kind} for ${decision.txHash} as ${approver}, who is on the approvers list.\nSigned: ${formatAmount(decision.amount)} ${decision.asset}, ${target(decision)}.\nRecord written to ${out}.${note}` };
   } catch (error) {
     return error instanceof DecisionRefused ? { code: 1, out: error.message } : usageError(error, APPROVE_USAGE);
   }
@@ -161,9 +169,11 @@ function target(d: Decision): string {
 }
 
 function existing(read: (path: string) => string, path: string): Decision[] {
+  let source: string;
   try {
-    return parseApprovals(read(path));
+    source = read(path);
   } catch {
     return [];
   }
+  return parseApprovals(source);
 }

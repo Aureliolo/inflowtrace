@@ -1,4 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
+import { formatUsdc } from '../recovery/format.ts';
 import { parseCustomerHook, parseHookData } from './hook.ts';
 
 export type Network = 'testnet' | 'mainnet';
@@ -6,7 +8,8 @@ export type Network = 'testnet' | 'mainnet';
 const STELLAR_DOMAIN = 27;
 
 // Stellar USDC has 7 decimals, every other CCTP source domain has 6.
-const decimalsFor = (domain: number): number => (domain === STELLAR_DOMAIN ? 7 : 6);
+const STELLAR_DECIMALS = 7;
+const decimalsFor = (domain: number): number => (domain === STELLAR_DOMAIN ? STELLAR_DECIMALS : 6);
 
 // Circle CctpForwarder contract ids.
 export const FORWARDERS: Record<Network, string> = {
@@ -50,6 +53,7 @@ export type RefusalCode =
   | 'AMOUNT_ZERO'
   | 'AMOUNT_INVALID'
   | 'AMOUNT_PRECISION'
+  | 'AMOUNT_BELOW_MINIMUM'
   | 'UNKNOWN_CUSTOMER_ID';
 
 interface Finding<C extends string> {
@@ -142,6 +146,12 @@ function checkAmount(plan: BurnPlan): Refusal[] {
   const fraction = match[2] ?? '';
   if (/^0*$/.test((match[1] ?? '') + fraction)) {
     refusals.push({ code: 'AMOUNT_ZERO', message: 'The amount is zero.', fix: 'Burn an amount above zero.' });
+  } else if (BigInt((match[1] ?? '') + fraction.padEnd(STELLAR_DECIMALS, '0').slice(0, STELLAR_DECIMALS)) < MIN_ATTRIBUTABLE) {
+    refusals.push({
+      code: 'AMOUNT_BELOW_MINIMUM',
+      message: `The amount is below ${formatUsdc(MIN_ATTRIBUTABLE)} USDC, the smallest the recovery desk attributes, so the deposit would be held for review.`,
+      fix: `Burn at least ${formatUsdc(MIN_ATTRIBUTABLE)} USDC.`,
+    });
   }
   const decimals = decimalsFor(plan.sourceDomain);
   if (fraction.length > decimals) {

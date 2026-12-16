@@ -33,6 +33,24 @@ function setup() {
   return { refund, call, sent };
 }
 
+describe('settle', () => {
+  const settling = (found: object) => {
+    const refund = createStellarRefund({ server: { getTransaction: () => Promise.resolve(found) } as unknown as rpc.Server, signer, networkPassphrase: Networks.TESTNET, treasury: TREASURY, usdc: USDC, asset: ASSET });
+    return (hash: string, expires: number) => refund.settle(hash, expires);
+  };
+
+  it('keeps a transaction that is not found unknown until its expiry has passed, then calls it failed', async () => {
+    const settle = settling({ status: 'NOT_FOUND', latestLedgerCloseTime: 1000 });
+    await expect(settle('h', 1000)).resolves.toBe('unknown');
+    await expect(settle('h', 999)).resolves.toBe('failed');
+  });
+
+  it('reads a landed transaction as success or failed', async () => {
+    await expect(settling({ status: 'SUCCESS', latestLedgerCloseTime: 1 })('h', 0)).resolves.toBe('success');
+    await expect(settling({ status: 'FAILED', latestLedgerCloseTime: 1 })('h', 0)).resolves.toBe('failed');
+  });
+});
+
 describe('createStellarRefund', () => {
   it('reports the hash of the burn before it is sent', async () => {
     const { refund } = setup();

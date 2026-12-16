@@ -1,6 +1,6 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { APPROVE_USAGE, parseApprovals, runApprove } from './approve.ts';
+import { APPROVE_USAGE, runApprove } from './approve.ts';
 import { formatAmount } from './format.ts';
 import { runRecover } from './cli.ts';
 import { verify, type Decision } from './decide.ts';
@@ -34,10 +34,14 @@ function desk(deposits: unknown[]) {
       customerId: a['customerId'] === null ? null : BigInt(a['customerId'] as string),
       candidates: (a['candidates'] as string[]).map(BigInt),
     }) as unknown as Decision);
-  return { approve, records, files };
+  const recover = (extra: string[]) =>
+    runRecover(['d', 'c', ...extra], (p) => files.get(p) ?? input[p] ?? '', (p, text) => { files.set(p, text); });
+  return { approve, records, files, recover };
 }
 
 const refundCase = [deposit({ txHash: 'tx1' })];
+
+const stateOf = (r: { out: string }): string => (r.out.includes('INVALID') ? 'INVALID' : r.out.includes('Approved decision') ? 'approved' : 'none');
 
 describe('approve', () => {
   it('signs the suggested decision as the named approver and records who, when and the signature', () => {
@@ -54,9 +58,30 @@ describe('approve', () => {
     const { approve, records } = desk(refundCase);
     expect(approve(['--stray', 'tx1', '--decision', 'credit:258']).code).toBe(0);
     expect(records()[0]).toMatchObject({ kind: 'credit', customerId: 258n, refundTo: null });
-    expect(approve(['--stray', 'tx1', '--decision', 'hold']).code).toBe(0);
-    expect(records()).toHaveLength(1);
-    expect(records()[0]?.kind).toBe('hold');
+    expect(approve(['--stray', 'tx1', '--decision', 'hold', '--replace']).code).toBe(0);
+    expect(records().map((r) => r.kind)).toEqual(['credit', 'hold']);
+  });
+
+  it('refuses a second approval of the same stray unless --replace is given, and keeps the first', () => {
+    const { approve, records } = desk(refundCase);
+    approve(['--stray', 'tx1', '--decision', 'credit:258']);
+    const refused = approve(['--stray', 'tx1', '--decision', 'refund']);
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain('already has an approval');
+    expect(refused.out).toContain('credit by');
+    expect(refused.out).toContain('--replace');
+    expect(records().map((r) => r.kind)).toEqual(['credit']);
+    const replaced = approve(['--stray', 'tx1', '--decision', 'refund', '--replace']);
+    expect(replaced.code).toBe(0);
+    expect(replaced.out).toContain('Replaced the approval of credit by');
+    expect(records().map((r) => r.kind)).toEqual(['credit', 'refund']);
+  });
+
+  it('stops on an approvals file it cannot read instead of overwriting it', () => {
+    const { approve, files } = desk(refundCase);
+    files.set('approvals.json', 'not json');
+    expect(approve(['--stray', 'tx1']).code).toBe(2);
+    expect(files.get('approvals.json')).toBe('not json');
   });
 
   it('refuses to credit a customer that does not exist', () => {
@@ -122,7 +147,7 @@ describe('approve', () => {
     expect(out).toContain(`refund to ${deposit({}).sender}`);
     expect(out).toContain(formatAmount(deposit({}).amount));
     expect(out).toContain(deposit({}).asset);
-    expect(approve(['--stray', 'tx1', '--decision', 'credit:258']).out).toContain('credit to customer 258');
+    expect(approve(['--stray', 'tx1', '--decision', 'credit:258', '--replace']).out).toContain('credit to customer 258');
   });
 
   it('rejects an unknown --decision', () => {
@@ -130,20 +155,70 @@ describe('approve', () => {
   });
 });
 
-describe('parseApprovals', () => {
-  it('reads back exactly what approve wrote, so the signature still verifies', () => {
-    const { approve, files } = desk(refundCase);
-    approve(['--stray', 'tx1']);
-    const [read] = parseApprovals(files.get('approvals.json') ?? '');
-    expect(read?.kind).toBe('refund');
-    expect(read && verify(read, approver.publicKey())).toBe(true);
+describe('recover with approvals', () => {
+  const approvalArgs = ['--approvals', 'approvals.json', '--approvers', 'approvers.json'];
+
+  it('shows an approved stray with who, when and a valid signature, and the newest record wins', () => {
+    const { approve, recover } = desk(refundCase);
+    approve(['--stray', 'tx1', '--decision', 'credit:258']);
+    approve(['--stray', 'tx1', '--decision', 'hold', '--replace']);
+    const out = recover(approvalArgs).out;
+    expect(out).toContain('Approved by Test approver (');
+    expect(out).toContain('at 2026-12-15T12:00:00.000Z. Signature valid.');
+    expect(out).toContain('Approved decision: hold, not credited.');
+    expect(out).not.toContain('Not approved yet.');
   });
 
-  it('rejects an unknown kind and a missing field', () => {
+  it('shows a record from a key that is not listed, or altered after signing, as invalid and not approved', () => {
+    const { approve, files, recover } = desk(refundCase);
+    approve(['--stray', 'tx1']);
+    const stranger = JSON.stringify({ approvers: [{ name: 'Someone else', publicKey: Keypair.random().publicKey() }] });
+    files.set('other.json', stranger);
+    expect(recover(['--approvals', 'approvals.json', '--approvers', 'other.json']).out).toContain('Signature INVALID');
+    files.set('approvals.json', (files.get('approvals.json') ?? '').replace('"refund"', '"hold"'));
+    const out = recover(approvalArgs).out;
+    expect(out).toContain('Not approved. The record signed by');
+    expect(out).toContain('Signature INVALID');
+    expect(out).not.toContain('Signature valid');
+  });
+
+  it('shows an approval whose amount differs from the stray as invalid', () => {
     const { approve, files } = desk(refundCase);
     approve(['--stray', 'tx1']);
-    const text = files.get('approvals.json') ?? '';
-    expect(() => parseApprovals(text.replace('"refund"', '"burn"'))).toThrow('Unknown decision kind');
-    expect(() => parseApprovals(text.replace('"signature"', '"sig"'))).toThrow();
+    files.set('d2', json([deposit({ txHash: 'tx1', amount: 5_0000000n })]));
+    const out = runRecover(['d2', 'c', ...approvalArgs], (p) => files.get(p) ?? (p === 'c' ? json({ treasury, customers: [alice, bob] }) : ''), () => undefined).out;
+    expect(out).toContain('Signature INVALID');
+  });
+
+  it('puts the approved strays on the page apart from the suggested ones, and writes valid approvals to CSV', () => {
+    const { approve, files, recover } = desk([deposit({ txHash: 'tx1' }), deposit({ txHash: 'tx2' })]);
+    approve(['--stray', 'tx1']);
+    const out = recover([...approvalArgs, '--html', 'desk.html', '--csv', 'out.csv']).out;
+    expect(out).toContain('1 valid approvals written to out.csv');
+    const page = files.get('desk.html') ?? '';
+    expect(page).toContain('<span>Approved</span><b>1</b>');
+    expect(page).toContain('<span>To refund</span><b>1</b>');
+    const rows = (files.get('out.csv') ?? '').trim().split('\n');
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toContain('tx1,refund');
+  });
+
+  it('marks an approval INVALID when the deposit sender no longer matches the signed refund address', () => {
+    const { approve, files } = desk(refundCase);
+    approve(['--stray', 'tx1']);
+    const other = [deposit({ txHash: 'tx1', sender: evmSender })];
+    const r = runRecover(['d', 'c', '--approvals', 'approvals.json', '--approvers', 'approvers.json'], (p) => files.get(p) ?? { d: json(other), c: json({ treasury, customers: [alice, bob] }) }[p] ?? '', () => undefined);
+    expect(stateOf(r)).toBe('INVALID');
+  });
+
+  it('lets one signed record approve only one of several deposits in the same transaction', () => {
+    const twin = (id: string) => deposit({ txHash: 'tx1', chain: { network: 'testnet', ledger: 1, eventId: id } });
+    const { approve, files } = desk([twin('1')]);
+    approve(['--stray', 'tx1']);
+    const both = [twin('1'), twin('2')];
+    const csv: string[] = [];
+    const r = runRecover(['d', 'c', '--approvals', 'approvals.json', '--approvers', 'approvers.json', '--csv', 'o.csv'], (p) => files.get(p) ?? { d: json(both), c: json({ treasury, customers: [alice, bob] }) }[p] ?? '', (_, text) => { csv.push(text); });
+    expect(r.out.match(/Approved decision/g)).toHaveLength(1);
+    expect(r.out).toContain('1 valid approvals written');
   });
 });
