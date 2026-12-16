@@ -285,7 +285,7 @@ describe('scan of recorded testnet answers', () => {
 
   it('reproduces the committed deposits file that recover reads', async () => {
     const { deposits } = await scan(replay(recorded).fetchFn, real);
-    expect(depositsJson(deposits)).toBe(readFileSync(new URL('../../test/fixtures/demo/deposits.json', import.meta.url), 'utf8'));
+    expect(depositsJson(deposits)).toBe(readFileSync(new URL('../../test/fixtures/scan/deposits.json', import.meta.url), 'utf8'));
   });
 
   it('writes the format recover reads, and the desk gives each real stray its reason', async () => {

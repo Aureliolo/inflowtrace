@@ -11,7 +11,7 @@ import { customerOf, parse, usageError } from './args.ts';
 import type { Live } from './live.ts';
 
 const CHAIN_NAMES = Object.keys(CHAINS).join('|');
-export const BURN_USAGE = `inflowtrace burn [--deployments <file>] --chain <${CHAIN_NAMES}> --amount <usdc> --customer <id> [--customers <customers.json> | --any-customer] [--fast] [--dry-run]`;
+export const BURN_USAGE = `inflowtrace burn [--deployments <file>] --chain <${CHAIN_NAMES}> --amount <usdc> --customer <id> [--customers <customers.json> | --any-customer] [--fast] [--allow-dust] [--dry-run]`;
 export const RELAY_USAGE = `inflowtrace relay [--deployments <file>] --chain <${CHAIN_NAMES}> <burnTxHash>`;
 
 const ALIASES: Record<string, ChainName> = { 'eth-sepolia': 'ethereum-sepolia' };
@@ -39,6 +39,7 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
         'any-customer': { type: 'boolean' },
         'dry-run': { type: 'boolean' },
         fast: { type: 'boolean' },
+        'allow-dust': { type: 'boolean' },
       },
     });
     if (values.amount === undefined) throw new Error('The amount is required.');
@@ -47,7 +48,7 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
     const issuedCustomerIds = values['any-customer'] ? undefined : values.customers === undefined ? deployments.customerIds?.map(BigInt) : fromFile(values.customers);
     const chain = chainOf(values.chain);
     let fast: FastBurnAmounts | undefined;
-    const request = { chain, receiver: deployments.receiver.id, customerId: customerOf(values.customer), ...(issuedCustomerIds && { issuedCustomerIds }) };
+    const request = { chain, receiver: deployments.receiver.id, customerId: customerOf(values.customer), ...(issuedCustomerIds && { issuedCustomerIds }), ...(values['allow-dust'] && { allowDust: true }) };
     if (values.fast) {
       // Rounding to micro-USDC would hide an amount the guard refuses, so judge the amount as typed first.
       const typed = planBurn({ ...request, amount: values.amount });
@@ -69,7 +70,8 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
     const { call } = plan;
     const speed = fast ? `Fast transfer: burning ${formatUnits(call.amount, USDC_DECIMALS)} USDC with a fee limit of ${formatUnits(call.maxFee, USDC_DECIMALS)} so at least ${values.amount} arrives.\n` : '';
     const unsafe = issuedCustomerIds === undefined ? '!!! UNSAFE: --any-customer skips the issued-customer check.\n' : '';
-    const notes = speed + unsafe;
+    const dust = values['allow-dust'] ? '!!! UNSAFE: --allow-dust skips the minimum amount, so the deposit will be held for review.\n' : '';
+    const notes = speed + unsafe + dust;
     if (values['dry-run']) {
       return { code: 0, out: `${notes}Ok: the guard accepts this burn. Dry run, nothing sent.\nhookData ${call.hookData} to receiver ${call.mintRecipient}` };
     }

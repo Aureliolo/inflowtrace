@@ -6,7 +6,7 @@ It is for a business that takes USDC from Ethereum and Base onto Stellar: an exc
 
 Inflowtrace is a hackathon entry for Stellar Hacks: Full Orbit. It runs on Stellar testnet. This is version 0.1.0.
 
-![The stray desk: ten strays and two paid arrivals, with suggested, approved and done cards](docs/stray-desk.png)
+![The stray desk: seven strays and two paid arrivals, with suggested, approved and done cards](docs/stray-desk.png)
 
 ## How it works
 
@@ -73,35 +73,26 @@ Stellar testnet contracts, from `docs/deployments.json`:
 
 | Contract | Id |
 | --- | --- |
-| Receiver | [`CBA27WH73LCTQ2DHBCYISCXL5UJ36PFPSRYWHQMRI4UICSATBQPJSW43`](https://stellar.expert/explorer/testnet/contract/CBA27WH73LCTQ2DHBCYISCXL5UJ36PFPSRYWHQMRI4UICSATBQPJSW43) |
-| Treasury | [`CAXA5L4ATGHNCX5RSUW6D6TYWDGNHAFBKHH2GOVHT4DK464E2ZTKPNP5`](https://stellar.expert/explorer/testnet/contract/CAXA5L4ATGHNCX5RSUW6D6TYWDGNHAFBKHH2GOVHT4DK464E2ZTKPNP5) |
+| Receiver | [`CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6`](https://stellar.expert/explorer/testnet/contract/CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6) |
+| Treasury | [`CDDVN4UJPNEA3IW55TWI5T752SOP7XXMS62DMYIE7W5XNNBDMZG72C2T`](https://stellar.expert/explorer/testnet/contract/CDDVN4UJPNEA3IW55TWI5T752SOP7XXMS62DMYIE7W5XNNBDMZG72C2T) |
 | Circle MessageTransmitter | [`CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY`](https://stellar.expert/explorer/testnet/contract/CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY) |
 | USDC (Stellar Asset Contract) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
 
 The deployment record also holds the upload and deploy transaction hashes and the wasm hashes. It keeps the earlier deployments under `history`.
 
-The run on the current contracts. Every row is a real testnet transaction. Amounts are 1 USDC unless stated.
+The run on the current contracts. Every row is a real testnet transaction. Amounts are about 1 USDC unless stated.
 
 | What | Burn on Ethereum Sepolia | Stellar testnet | Back on Ethereum Sepolia |
 | --- | --- | --- | --- |
-| Paid arrival for customer 43 through its hook | [`0x203ac80e...f08959`](https://sepolia.etherscan.io/tx/0x203ac80e45ec15def4c7befeee227beb907fc334dd1284039b535162b2f08959) | receive [`2b043b1a...bbc17c`](https://stellar.expert/explorer/testnet/tx/2b043b1a526630d2750d5497657b51e48105ad7aee3fddcf811a89f37abbc17c) | |
-| Stray: hook id 999, never issued. Refunded on chain by an approver | [`0x8a57700e...8a0f52`](https://sepolia.etherscan.io/tx/0x8a57700e515b874140b038b709afc96b3bbcf035bb0d04c74b4ccec97f8a0f52) | receive [`a73201d2...6f765f`](https://stellar.expert/explorer/testnet/tx/a73201d24d566de009daa299db59d3716b116b4314a1795ce4738f16476f765f), refund burn by the treasury [`aeebb959...e51510`](https://stellar.expert/explorer/testnet/tx/aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510) | receive [`0xbbaf1f3a...f5683f`](https://sepolia.etherscan.io/tx/0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f) |
-| Stray: hook id 998, never issued. Credited to customer 43 and released by the admin | [`0xf1890984...c86812`](https://sepolia.etherscan.io/tx/0xf1890984c8afcf7b0a988312c6a8561034bd58b444c0848055fce77358c86812) | receive [`201c26fe...edd396`](https://stellar.expert/explorer/testnet/tx/201c26fe6a0f5ae0d465dfc1cf72ea9b4cbb628395bc879906084d41cbedd396), credit [`2389ea4a...a5837f`](https://stellar.expert/explorer/testnet/tx/2389ea4a1b99eb8384e4c9e3fca7be19cb4e6f0f51895fa885827d0fb2a5837f), release [`02a6f50f...b53d22`](https://stellar.expert/explorer/testnet/tx/02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22) | |
-| Unrecorded funds: 0.5 USDC sent straight to the treasury from a Stellar account, paid out by an approver | | receive [`724538c2...a3a783`](https://stellar.expert/explorer/testnet/tx/724538c26f42663a5bd9056c20aea1bbba07df2cfe2ffc0aa9d3ed41eea3a783), payout [`2caf58c8...3da721`](https://stellar.expert/explorer/testnet/tx/2caf58c81cd6e1c7922ce96b8c54ce52a8225d59c289258a6623bd57c53da721) | |
+| Paid arrival for customer 43 through its hook | [`0x9484b692...2d5773`](https://sepolia.etherscan.io/tx/0x9484b69218e80a231024aa2f5709795b363af5e8a1fa7c563439712d172d5773) | receive [`0144e6c1...8a2aa1`](https://stellar.expert/explorer/testnet/tx/0144e6c1ac6254ca74dc05224b63e4c9ca740b67ef03cd2e27a73030aa8a2aa1), release [`16d2c6a4...df607a`](https://stellar.expert/explorer/testnet/tx/16d2c6a447bb8936c71cae145fea12d9d6bebce2dd786ab589dacccba3df607a) | |
+| Stray: hook id 999, never issued. Refunded on chain by an approver | [`0x390d5e88...3eb296`](https://sepolia.etherscan.io/tx/0x390d5e88559c7aa2b45a90369c7b49af2004a27c8b0d4b1678f907a99a3eb296) | receive [`244ad49b...0c1434`](https://stellar.expert/explorer/testnet/tx/244ad49b8e857f0b594a877c4fb3d75ba2e2df7a141e33583e6efcfe9a0c1434), refund burn by the treasury [`183a2ca1...c84054`](https://stellar.expert/explorer/testnet/tx/183a2ca1ee8e30dce345214e9c3e6fa1c957b94ce5e014179afb1bd719c84054) | receive [`0xd9373f90...46f793`](https://sepolia.etherscan.io/tx/0xd9373f90580278802a1fbb38522311b6926c1fd4a5755228a510786bee46f793) |
+| Stray: hook id 998, never issued. Credited to customer 43 and released by the admin | [`0x5d6d6df0...22d765`](https://sepolia.etherscan.io/tx/0x5d6d6df05e3ce4517cf0cc5f6c72ff75d8f773c60cd78fb74dc678085422d765) | receive [`4ff5a6bf...23b3b3`](https://stellar.expert/explorer/testnet/tx/4ff5a6bfe2149e48db218183d70721779177ddd62003fdf44f2d790bf723b3b3), credit [`6c10fedb...42bf91`](https://stellar.expert/explorer/testnet/tx/6c10fedb85a18f8f04ef88bae7f923ca3b1e54aaae8d18b3125a8cdad242bf91), release [`1f1adcf5...303c3a`](https://stellar.expert/explorer/testnet/tx/1f1adcf54c5512a08c5f22fea873206f3137763f9c5682668ea1021b8b303c3a) | |
+| Unrecorded funds: 0.5 USDC sent straight to the treasury from a Stellar account, paid out by an approver | | receive [`2d979033...2541ff`](https://stellar.expert/explorer/testnet/tx/2d979033687e95a25cbd85171c93cbd184ad9b14c0e96343c2374fed592541ff), payout [`c9e9aaa1...826694`](https://stellar.expert/explorer/testnet/tx/c9e9aaa13ecab318d71cb9113f4a7988312e89147f71456cb2a46fac09826694) | |
+| Stray: 0.50001 USDC for customer 43, held and not settled | [`0x67dbdf51...807b76`](https://sepolia.etherscan.io/tx/0x67dbdf51b70fa83df3fdab9af0e848c908d28c1f6b153a0e8069f153b8807b76) | receive [`445c2d86...25facc`](https://stellar.expert/explorer/testnet/tx/445c2d86dff24e0b185eda270c889e7c1c1ab7d08704742e43d54952b625facc) | |
 
 The refunded stray was made on purpose, with the guard bypassed for that one step, so the desk has a real deposit to explain. The receiver cannot attribute an id that was never issued, so the funds sat in the treasury as a stray until the approver settled them.
 
-An earlier run on the first deployment, before settlement moved on chain, is also in the replay. Its treasury had an admin withdraw, which is gone. The paid arrival and four strays are real and are linked in `test/fixtures/demo/arrivals.json`. Its refund of a 0.1 USDC stray went withdraw, Stellar burn, receive, and all three steps are on chain.
-
-| What | Burn on Ethereum Sepolia | Receive on Stellar testnet |
-| --- | --- | --- |
-| Paid to customer 43 through its hook | [`0x38daca88...29ef99`](https://sepolia.etherscan.io/tx/0x38daca88d26f6a87359f1234b98790bddb2f1433bebf655326b582337829ef99) | [`04889760...ff4fdb`](https://stellar.expert/explorer/testnet/tx/04889760a98798b035dc611ca4061465c6bb61391540a70d3131029118ff4fdb) |
-| Stray: a bad 4-byte hook (`0xdeadbeef`) | [`0x6a7808e3...cddf21`](https://sepolia.etherscan.io/tx/0x6a7808e3694530536e097dafcc3ccb82a33a6fe00844128ddf80ce0b30cddf21) | [`cea5e5a2...8ddb27`](https://stellar.expert/explorer/testnet/tx/cea5e5a209571c73fe6e918023b2f3fe296c4c5ecc0f470c993e4b233b8ddb27) |
-| Stray: hook id 4040, never issued | [`0xe5704886...872e4c`](https://sepolia.etherscan.io/tx/0xe5704886a67321856be77dc4322f085522d8a5a043546c9492a8fbcaaa872e4c) | [`6d92da22...274bce`](https://stellar.expert/explorer/testnet/tx/6d92da22b979567dfab772110706e74f9ca099135cf56947f7f9e9c457274bce) |
-| Stray: 0.1 USDC for customer 43, below the 1 USDC minimum. Refunded | [`0x283972cd...13cad1`](https://sepolia.etherscan.io/tx/0x283972cd77e9ecb805d4c20eeb6e7b1b0fe9076f09d9499d6185643bb913cad1) | [`041d0664...af8fe7`](https://stellar.expert/explorer/testnet/tx/041d0664c5a9a1a3ee9d779db20e77c3ec909636a31adf4e108c4d025faf8fe7), withdraw [`3c7a1335...c83db4`](https://stellar.expert/explorer/testnet/tx/3c7a13352c1db374d15a7bd36a20e798c2b6605974366c6ab971621f1bc83db4), burn [`c39af7a6...3c425d`](https://stellar.expert/explorer/testnet/tx/c39af7a6a6bcda37e4b70fdd52c78a250fb0a83de0efc24e1647bed2583c425d), receive [`0xc93e6783...90882e`](https://sepolia.etherscan.io/tx/0xc93e67835d40de7461dfa279e56f36eedb3bb3c243f1eed387c2966b4190882e) |
-| Stray: hook id 4041, never issued, from a second sender | [`0x75f678a9...fbb60e`](https://sepolia.etherscan.io/tx/0x75f678a952d6a49ba283e82081e7be382950d652be0f821e9f78ca7a56fbb60e) | [`1b37d392...aa90be`](https://stellar.expert/explorer/testnet/tx/1b37d39211cc676f76414de9a3d94c08da845a2dd106766c90f76b26d9aa90be) |
-
-The refund records are in `test/fixtures/demo/refunds.json`.
+The refund record is in `test/fixtures/demo/refunds.json`. An earlier run on the first deployment is kept in `test/fixtures/scan/arrivals.json` for the scan tests. The replay does not show it.
 
 ## How to run
 
@@ -112,7 +103,7 @@ npm run demo
 npm run demo -- --html desk.html
 ```
 
-`npm run demo` needs no keys and no network. It replays the recorded run: two paid arrivals and ten strays. Seven of the strays are real testnet transactions and three are hand-written. For each stray it prints the reason, the ranked likely owners with the evidence, the decision the desk suggests and, where there is one, the approval and what was done on chain with its hashes. Two approvals are made with the demo approver key (a demo key, testnet only), which verifies against the committed list in `docs/approvers.json`. The others were signed by the treasury approver and settled on chain. The demo states the score scale once and says plainly which deposits are hand-written.
+`npm run demo` needs no keys and no network. It replays the recorded run: two paid arrivals and seven strays. Four of the strays are real testnet transactions and three are hand-written. For each stray it prints the reason, the ranked likely owners with the evidence, the decision the desk suggests and, where there is one, the approval and what was done on chain with its hashes. One approval is made with the demo approver key (a demo key, testnet only), which verifies against the committed list in `docs/approvers.json`. The others were signed by the treasury approver and settled on chain. The demo states the score scale once and says plainly which deposits are hand-written.
 
 `npm run demo -- --html desk.html` also writes the review page, a local file you open in a browser.
 
@@ -193,7 +184,7 @@ To see the approvals back on the desk, run `recover <deposits.json> <customers.j
 - Both act only on the newest approval of that stray, and only when it is the right kind, signed by a listed approver, and matches the deposit in `--deposits`.
 - The Stellar key in use must be the approver who signed, and that approver must be on the treasury's approver set. It is a funded identity (`STELLAR_IDENTITY` or `STELLAR_SECRET_KEY`). `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. Both check every key and the stellar CLI before any step.
 - A refund never pays twice. The contract settles an arrival once, and the refund record (`refunds.json`, or `--record <file>`) lets a run that stopped part way carry on from the last saved step.
-- `release --stray <hash> --deposits <scan.json> --to <address>` has the admin pay out one paid arrival, or one credited stray, once. The stellar key in use must be the treasury admin. `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` has an approver pay out unrecorded funds for one named deposit. The command refuses a hash that is not a plain deposit in the file, one already settled, and an amount above the deposit. The treasury source also refuses a deposit it has already paid out. The deployed treasury predates that check (its wasm hash is in docs/deployments.json), so against it the once-only rule is held by the command and the scan file alone. Both take `--deployments <file>`, check the stellar CLI and key before any step, and show a refusal of the treasury as a plain sentence. `scan` shows the result.
+- `release --stray <hash> --deposits <scan.json> --to <address>` has the admin pay out one paid arrival, or one credited stray, once. The stellar key in use must be the treasury admin. `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` has an approver pay out unrecorded funds for one named deposit. The command refuses a hash that is not a plain deposit in the file, one already settled, and an amount above the deposit. The treasury source also refuses a deposit it has already paid out. The deployed treasury enforces that check too. Both take `--deployments <file>`, check the stellar CLI and key before any step, and show a refusal of the treasury as a plain sentence. `scan` shows the result.
 
 ### The live path
 
@@ -215,8 +206,8 @@ Real:
 - The recovery desk, on recorded testnet deposits, the live treasury through `scan`, and a few hand-written ones.
 
 Stubbed:
-- The demo approver key that approves two decisions in the replay. Its secret is committed on purpose, so the replay is the same every run. A real approver uses their own key.
-- Three of the ten strays in the replay are written by hand, because testnet cannot make them cheaply. The output labels them.
+- The demo approver key that approves one decision in the replay. Its secret is committed on purpose, so the replay is the same every run. A real approver uses their own key.
+- Three of the seven strays in the replay are written by hand, because testnet cannot make them cheaply. The output labels them.
 - The admin and approver. On testnet one deployer key holds both. See who can do what above.
 
 Missing:

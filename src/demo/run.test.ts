@@ -24,7 +24,7 @@ function io(overrides: Partial<DemoIo> = {}): DemoIo {
   };
 }
 
-const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/deployments.json', import.meta.url)), 'utf8')) as { treasury: { id: string }; history: { treasury: { id: string } }[] };
+const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/deployments.json', import.meta.url)), 'utf8')) as { treasury: { id: string }; history: { deployedAt: string; treasury: { id: string } }[] };
 const treasuries = [deployments.treasury.id, ...deployments.history.map((h) => h.treasury.id)];
 const approvers = fileURLToPath(new URL('../../docs/approvers.json', import.meta.url));
 const deploymentsPath = fileURLToPath(new URL('../../docs/deployments.json', import.meta.url));
@@ -36,7 +36,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('tells who paid and which customer it reached, with the sender in checksum case', async () => {
     const { code, out } = await runDemo([], io());
     expect(code).toBe(0);
-    expect(out).toContain('PAID  0x9eF25130...182Fc6 on Ethereum Sepolia sent 1.0000000 USDC.');
+    expect(out).toContain('PAID  0x9eF25130...182Fc6 on Ethereum Sepolia sent 1.0000200 USDC.');
     expect(out).toContain('It reached Alice Ltd (customer 43)');
     expect(out).not.toMatch(/0x9ef25130/);
     expect(out).not.toMatch(/on stellar/);
@@ -45,9 +45,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('shows each paid arrival of customer 43 at the address that w 43 prints for its own treasury, and nothing else', async () => {
     const { out } = await runDemo([], io());
     const w43 = (treasury: string | undefined): string => encodeMuxedContractAddress(treasury ?? '', '43');
-    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual([`(customer 43) at ${w43(deployments.history[0]?.treasury.id)}`, `(customer 43) at ${w43(deployments.treasury.id)}`]);
-    expect(out).not.toContain('2ad923b9');
-    expect(out).not.toContain('WDHYX4EQ');
+    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual([`(customer 43) at ${w43(deployments.treasury.id)}`]);
   });
 
   it('routes every hand-written stray and recorded arrival through the declared treasury', () => {
@@ -59,13 +57,6 @@ describe('demo replay', { timeout: 30_000 }, () => {
       const raw = StrKey.isValidMuxedContract(d.destination) ? StrKey.encodeContract(Buffer.from(StrKey.decodeMuxedContract(d.destination).subarray(0, 32))) : d.destination;
       expect(treasuries).toContain(raw);
     }
-  });
-
-  it('names the malformed hook of the 4-byte demo stray, not a plain treasury address', async () => {
-    const { out } = await runDemo([], io());
-    const block = strayBlocks(out).find((b) => b.includes('cea5e5a2')) ?? '';
-    expect(block).toContain('HOOK_MALFORMED');
-    expect(block).not.toContain('PLAIN_TREASURY_ADDRESS');
   });
 
   it('cuts each burn and receive hash to its first and last 6 characters and keeps the full explorer link', async () => {
@@ -83,30 +74,30 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const strays = strayBlocks(out);
     const handWritten = strays.filter((b) => b.includes('Hand-written deposit, no chain record.'));
     expect(handWritten).toHaveLength(3);
-    expect(strays).toHaveLength(10);
+    expect(strays).toHaveLength(7);
   });
 
   it('never credits a held-back amount and holds it', async () => {
     const { out } = await runDemo([], io());
-    const dust = strayBlocks(out).find((b) => b.includes('AMOUNT_DUST')) ?? '';
-    expect(dust).toContain('Approved decision: refund to 0x9eF25130...182Fc6 on Ethereum Sepolia.');
-    expect(dust).toContain('Refund receive on Ethereum Sepolia: 0xc93e');
+    const dust = strayBlocks(out).find((b) => b.includes('0x67db...807b76')) ?? '';
+    expect(dust).toContain('reached customer 43');
+    expect(dust).toContain('Approved decision: hold, not credited.');
     expect(dust).not.toContain('credit customer');
   });
 
   it('shows the on-chain refund and the on-chain credit as done, each with its explorer link', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Refund burned by the treasury: aeebb9...e51510 https://stellar.expert/explorer/testnet/tx/aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510');
-    expect(out).toContain('Refund receive on Ethereum Sepolia: 0xbbaf...f5683f https://sepolia.etherscan.io/tx/0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f');
-    expect(out).toContain('Credited funds released by the treasury on Stellar: 02a6f5...b53d22 https://stellar.expert/explorer/testnet/tx/02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22');
-    expect(out).toContain('Credited to customer 43 and released on chain in 02a6f5...b53d22.');
-    expect(out).toContain('Done: the refund has run.');
+    expect(out).toContain('Refund burned by the treasury: 183a2c...c84054 https://stellar.expert/explorer/testnet/tx/183a2ca1ee8e30dce345214e9c3e6fa1c957b94ce5e014179afb1bd719c84054');
+    expect(out).toContain('Refund receive on Ethereum Sepolia: 0xd937...46f793 https://sepolia.etherscan.io/tx/0xd9373f90580278802a1fbb38522311b6926c1fd4a5755228a510786bee46f793');
+    expect(out).toContain('Credited funds released by the treasury on Stellar: 1f1adc...303c3a https://stellar.expert/explorer/testnet/tx/1f1adcf54c5512a08c5f22fea873206f3137763f9c5682668ea1021b8b303c3a');
+    expect(out).toContain('Credited to customer 43 and released on chain in 1f1adc...303c3a.');
+    expect(out).toContain('Done: refunded on chain.');
   });
 
   it('links the burn and the credit of the released stray', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Burn on Ethereum Sepolia: 0xf189...c86812 https://sepolia.etherscan.io/tx/0xf1890984c8afcf7b0a988312c6a8561034bd58b444c0848055fce77358c86812');
-    expect(out).toContain('Credit settled by the treasury on Stellar: 2389ea...a5837f https://stellar.expert/explorer/testnet/tx/2389ea4a1b99eb8384e4c9e3fca7be19cb4e6f0f51895fa885827d0fb2a5837f');
+    expect(out).toContain('Burn on Ethereum Sepolia: 0x5d6d...22d765 https://sepolia.etherscan.io/tx/0x5d6d6df05e3ce4517cf0cc5f6c72ff75d8f773c60cd78fb74dc678085422d765');
+    expect(out).toContain('Credit settled by the treasury on Stellar: 6c10fe...42bf91 https://stellar.expert/explorer/testnet/tx/6c10fedb85a18f8f04ef88bae7f923ca3b1e54aaae8d18b3125a8cdad242bf91');
   });
 
   it('says what each done card did, not always that the refund has run', async () => {
@@ -114,11 +105,24 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('Done: released to the customer.');
   });
 
-  it('holds a held-back amount when no refund was executed', async () => {
+  it('holds a held-back amount whether or not the refund record exists', async () => {
     const { out } = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : readFileSync(path, 'utf8')) }));
-    expect(strayBlocks(out).find((b) => b.includes('AMOUNT_DUST'))).toContain('Suggested decision: hold, not credited.');
-    expect(out).toContain('1 credit release and 1 unrecorded payout were executed on testnet');
-    expect(out).not.toContain('refunds');
+    expect(strayBlocks(out).find((b) => b.includes('0x67db...807b76'))).toContain('Suggested decision: hold, not credited.');
+    expect(out).toContain('1 refund, 2 credit releases and 1 unrecorded payout were executed on testnet');
+  });
+
+  it('counts a refund record the scan has not yet seen as settled', async () => {
+    const unsettled = (path: string): string => {
+      const text = readFileSync(path, 'utf8');
+      if (!path.endsWith('strays.json')) return text;
+      const rows = JSON.parse(text) as { txHash: string; chain?: { settled?: unknown } }[];
+      for (const row of rows) if (row.txHash.startsWith('244ad49b') && row.chain) delete row.chain.settled;
+      return JSON.stringify(rows);
+    };
+    const { out } = await runDemo([], io({ read: unsettled }));
+    expect(out).toContain('1 refund, 2 credit releases and 1 unrecorded payout were executed on testnet');
+    const none = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : unsettled(path)) }));
+    expect(none.out).toContain('2 credit releases and 1 unrecorded payout were executed on testnet');
   });
 
   it('sends a score below the threshold to review and shows two ranked owners', async () => {
@@ -126,15 +130,14 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const ranked = strayBlocks(out).find((b) => b.includes('2. Dana BV (id 258), score 30')) ?? '';
     expect(ranked).toContain('1. Bob GmbH (id 7), score 50');
     expect(ranked).toContain('Suggested decision: needs review');
-    expect(strayBlocks(out).find((b) => b.includes('0x784cAE7e'))).toContain('Suggested decision: needs review');
+    expect(strayBlocks(out).find((b) => b.includes('0x390d...3eb296'))).toContain('Suggested decision: needs review');
   });
 
   it('credits only when the top score clears the threshold and leads', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('1. Bob GmbH (id 7), score 65');
     expect(out).toContain('Suggested decision: credit customer 7 (Bob GmbH).');
-    expect(out).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
-    expect(out.match(/Suggested decision: credit/g)).toHaveLength(2);
+    expect(out.match(/Suggested decision: credit/g)).toHaveLength(1);
     expect(out).toMatch(/Suggested decision: refund to GDKUEB62DF\.\.\.UNUPKW on Stellar\./);
   });
 
@@ -147,7 +150,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('says the desk only suggests, and that executing a decision is not built', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('The desk only suggests decisions.');
-    expect(out).toContain('2 refunds, 1 credit release and 1 unrecorded payout were executed on testnet and are listed with their hashes.');
+    expect(out).toContain('1 refund, 2 credit releases and 1 unrecorded payout were executed on testnet and are listed with their hashes.');
     expect(out).not.toMatch(/signed record|Signed by|Decision:/);
   });
 
@@ -157,25 +160,25 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(first).toContain(publicKey);
     expect(second).toBe(first);
     expect(first.match(/Approved by Demo approver \(demo key, testnet only\) \(GBTBUHPSMZ\.\.\.GIVAH3\) at 2026-12-15T12:00:00.000Z\. Signature valid\./g)).toHaveLength(1);
-    expect(first.match(/Approved by Demo approver/g)).toHaveLength(2);
+    expect(first.match(/Approved by Demo approver/g)).toHaveLength(1);
     expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 5);
     expect(first).not.toContain('does not match');
   });
 
   it('counts the approvals in its intro from the data, not from a fixed sentence', async () => {
     const all = (await runDemo([], io())).out;
-    expect(all).toContain(`This run shows 3 approvals: 2 made with the demo approver key ${publicKey}`);
-    expect(all).toContain('and 1 by other approvers.');
-    expect(all.match(/ Approved by /g)).toHaveLength(3);
+    expect(all).toContain(`This run shows 4 approvals: 1 made with the demo approver key ${publicKey}`);
+    expect(all).toContain('and 3 by other approvers.');
+    expect(all.match(/ Approved by /g)).toHaveLength(2);
     const none = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : readFileSync(path, 'utf8')) }));
-    expect(none.out).toContain('This run shows 1 approval: 1 made with the demo approver key');
-    expect(none.out).toContain('and 0 by other approvers.');
-    expect(none.out.match(/ Approved by /g)).toHaveLength(1);
+    expect(none.out).toContain('This run shows 3 approvals: 1 made with the demo approver key');
+    expect(none.out).toContain('and 2 by other approvers.');
+    expect(none.out.match(/ Approved by /g)).toHaveLength(2);
   });
 
   it('ends with one summary line that counts the deposits by state', async () => {
     const { out } = await runDemo([], io());
-    expect(out.split('\n').at(-1)).toBe('Summary: 2 paid arrivals. 10 strays: 5 suggested, 1 approved, 4 done.');
+    expect(out.split('\n').at(-1)).toBe('Summary: 2 paid arrivals. 7 strays: 2 suggested, 2 approved, 3 done.');
   });
 
   it('says that the ranking depends on the paid arrivals it was given', async () => {
@@ -191,17 +194,21 @@ describe('demo replay', { timeout: 30_000 }, () => {
   });
 
   it('names the deployment of each card only when the deposits span more than one', async () => {
-    const both = (await runDemo([], io())).out;
-    expect(both.match(/Older deployment, treasury CDLNHK\.\.\.MD3CXF, deployed 2026-12-15\./g)?.length).toBeGreaterThan(0);
-    expect(both).toContain('Current deployment, treasury CAXA5L...TKPNP5.');
-    const current = { ...(JSON.parse(readFileSync(deploymentsPath, 'utf8')) as object), history: [] };
-    const one = (await runDemo([], io({ read: (path) => (path === deploymentsPath ? JSON.stringify(current) : readFileSync(path, 'utf8')) }))).out;
+    const older = deployments.history[0];
+    if (!older) throw new Error('no older deployment');
+    const short = (id: string): string => `${id.slice(0, 6)}...${id.slice(-6)}`;
+    const one = (await runDemo([], io())).out;
     expect(one).not.toMatch(/deployment, treasury/);
+    const strays = readFileSync(`${fixtures}/strays.json`, 'utf8');
+    const first = (JSON.parse(strays) as { destination: string }[]).at(-1)?.destination ?? '';
+    const both = (await runDemo([], io({ read: (path) => (path.endsWith('strays.json') ? strays.replace(first, older.treasury.id) : readFileSync(path, 'utf8')) }))).out;
+    expect(both).toContain(`Older deployment, treasury ${short(older.treasury.id)}, deployed ${older.deployedAt.slice(0, 10)}.`);
+    expect(both).toContain(`Current deployment, treasury ${short(deployments.treasury.id)}.`);
   });
 
   it('shows a deposit the treasury paid out as a done stray even when its sender is a treasury account', () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
-    const [base] = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
+    const base = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8')).at(-1);
     if (!base) throw new Error('no stray fixture');
     const settled = { network: 'testnet' as const, ledger: 1, eventId: 'e', settled: { kind: 'payout' as const, txHash: 'a'.repeat(64) } };
     const own = (chain?: typeof settled): string[] => deskItems({ deposits: [{ ...base, ...(chain && { chain }) }], records: [], ...customers, treasury: { ...customers.treasury, ownAccounts: [base.sender] } }).map((i) => (i.status === 'stray' ? i.state : i.status));
