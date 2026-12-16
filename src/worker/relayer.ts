@@ -21,6 +21,9 @@ const wireFor: Wire = (env) => {
   return watchWiring(env, () => record, stellarAccess(env, () => env.STELLAR_SECRET_KEY));
 };
 
+/** Blocks read back on each run, as a multiple of a chain's first-run window. About half an hour, so a few failed runs in a row lose no burn. */
+const LOOKBACK = 3n;
+
 /**
  * One pass of `watch --once` with no saved state. Each run reads the recent blocks of every chain, and a burn already received is
  * skipped by the receiver itself, so a burn seen twice moves nothing twice. The window is longer than the cron period.
@@ -29,8 +32,19 @@ export async function relayOnce(env: Env, wire: Wire = wireFor): Promise<void> {
   const wiring = wire(env);
   const client = wiring.receiveClient();
   const sweeps = wiring.depositSweeps();
+  const chains = Object.keys(CHAINS) as ChainName[];
+  const readers = Object.fromEntries(chains.map((chain) => [chain, wiring.burnReader(chain)])) as WatchDeps['readers'];
+  const fromBlock = Object.fromEntries(
+    await Promise.all(
+      chains.map(async (chain) => {
+        const back = CHAINS[chain].recentBlocks * LOOKBACK;
+        const head = await readers[chain].head();
+        return [chain, head > back ? head - back : 0n] as const;
+      }),
+    ),
+  );
   const deps: WatchDeps = {
-    readers: Object.fromEntries((Object.keys(CHAINS) as ChainName[]).map((chain) => [chain, wiring.burnReader(chain)])) as WatchDeps['readers'],
+    readers,
     attestOnce: wiring.attestOnce,
     receive: (attestation) => receiveAttested(client, attestation),
     load: () => ({}),
@@ -42,7 +56,7 @@ export async function relayOnce(env: Env, wire: Wire = wireFor): Promise<void> {
     sleep: () => Promise.resolve(),
     now: () => Date.now(),
   };
-  const problems = await watch(deps, { once: true, intervalMs: 0 });
+  const problems = await watch(deps, { once: true, intervalMs: 0, fromBlock });
   if (problems > 0) throw new Error(`The relayer met ${String(problems)} problem${problems === 1 ? '' : 's'}. See the log lines above.`);
 }
 

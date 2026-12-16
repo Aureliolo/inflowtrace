@@ -5,6 +5,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
-  // Each run reads about ten minutes of blocks, so five minutes between runs leaves a margin of one missed run.
+  // Each run reads about half an hour of blocks. The default Ethereum Sepolia RPC refuses Cloudflare addresses, hence the setting.
+  "vars": { "EVM_RPC_URL_ETHEREUM_SEPOLIA": "https://ethereum-sepolia-rpc.publicnode.com" },
   "triggers": { "crons": ["*/5 * * * *"] }
 }
