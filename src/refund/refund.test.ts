@@ -1,0 +1,232 @@
+import { Keypair } from '@stellar/stellar-sdk';
+import { describe, expect, it, vi } from 'vitest';
+import { USDC_ASSET } from '../burn/chains.ts';
+import { fakeLive } from '../live/fake.ts';
+import { json } from '../recovery/approve.ts';
+import { propose, sign, type Decision } from '../recovery/decide.ts';
+import { parseDeposits } from '../recovery/load.ts';
+import { REFUND_USAGE, depositRefusal, refusalOf, runRefund, type RefundClient } from './refund.ts';
+
+const approver = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 5));
+const approvers = [{ name: 'Test approver', publicKey: approver.publicKey() }];
+const SENDER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
+const STRAY = 'a'.repeat(64);
+
+function approval(overrides: { kind?: 'refund' | 'credit' | 'hold'; amount?: bigint; sourceChain?: 0 | 6 | 'stellar'; sender?: string; signer?: Keypair } = {}): Decision {
+  const { kind = 'refund', amount = 1_000_000n, sourceChain = 0, sender = SENDER, signer = approver } = overrides;
+  const stray = { txHash: STRAY, sender, sourceChain, asset: USDC_ASSET, amount, reason: 'AMOUNT_DUST' as const, candidates: [43n] };
+  const choice = kind === 'credit' ? ({ kind, customerId: 43n } as const) : ({ kind } as const);
+  return sign(propose(stray, choice, [43n]), { decidedBy: signer.publicKey(), decidedAt: new Date('2026-12-16T09:00:00Z'), signer });
+}
+
+function client(overrides: Partial<RefundClient> = {}): RefundClient {
+  return { ...fakeLive().refundClient(), ...overrides };
+}
+
+const missing = (): string => {
+  throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+};
+
+/** Runs refund over in-memory files. The record file starts empty unless given. */
+function desk(decision: Decision, refundClient: RefundClient, record?: string) {
+  const files = new Map<string, string>([
+    ['approvals.json', json({ approvals: [decision] })],
+    ['approvers.json', json({ approvers })],
+    ['deposits.json', JSON.stringify([{ txHash: STRAY, ledgerTime: 1797333998, sourceChain: decision.sourceChain, sender: decision.refundTo ?? SENDER, amount: String(decision.amount), asset: decision.asset, destination: 'D', memo: null, hookCustomerId: null }])],
+  ]);
+  if (record !== undefined) files.set('refunds.json', record);
+  const run = (args: string[] = ['approvals.json', '--stray', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json', '--record', 'refunds.json']) =>
+    runRefund(args, { read: (p) => files.get(p) ?? missing(), write: (p, text) => { files.set(p, text); }, say: vi.fn() }, fakeLive({ refundClient: () => refundClient }));
+  return { run, files };
+}
+
+describe('refusalOf', () => {
+  it('accepts a refund signed by a listed approver', () => {
+    expect(refusalOf(approval(), approvers)).toBeUndefined();
+  });
+  it('refuses a key that is not on the list', () => {
+    expect(refusalOf(approval({ signer: Keypair.random() }), approvers)).toContain('not on the approvers list');
+  });
+  it('refuses a signature that does not match the approval', () => {
+    expect(refusalOf({ ...approval(), amount: 9_000_000n }, approvers)).toContain('signature does not match');
+  });
+  it.each(['credit', 'hold'] as const)('refuses a %s', (kind) => {
+    expect(refusalOf(approval({ kind }), approvers)).toBe(`This approval is for a ${kind}, not a refund.`);
+  });
+  it('refuses another asset', () => {
+    const other = sign({ ...propose({ txHash: STRAY, sender: SENDER, sourceChain: 0, asset: 'EURC:G', amount: 10n, reason: 'WRONG_ASSET', candidates: [] }, { kind: 'refund' }, []) }, { decidedBy: approver.publicKey(), decidedAt: new Date(), signer: approver });
+    expect(refusalOf(other, approvers)).toContain('not the USDC');
+  });
+  it('refuses a deposit that came from Stellar', () => {
+    expect(refusalOf(approval({ sourceChain: 'stellar', sender: approver.publicKey() }), approvers)).toContain('CCTP can refund to');
+  });
+  it.each([[0n], [1_000_001n]])('refuses the amount %s, which the burn cannot carry whole', (amount) => {
+    expect(refusalOf(approval({ amount }), approvers)).toContain('seventh decimal');
+  });
+});
+
+describe('inflowtrace refund', () => {
+  it('withdraws, burns, attests and receives exactly the stray, then writes the record', async () => {
+    const c = client();
+    const { run, files } = desk(approval(), c);
+    const result = await run();
+    expect(result.code).toBe(0);
+    expect(c.withdraw).toHaveBeenCalledExactlyOnceWith(1_000_000n, expect.any(Function));
+    expect(c.burn).toHaveBeenCalledExactlyOnceWith(1_000_000n, 0, SENDER, expect.any(Function));
+    expect(c.attest).toHaveBeenCalledWith('b'.repeat(64));
+    expect(c.receive).toHaveBeenCalledWith('ethereum-sepolia', { message: '0x0102', attestation: '0x03' });
+    const record = JSON.parse(files.get('refunds.json') ?? '') as { refunds: { stray: string; withdrawTx: string; burnTx: string; receiveTx: string; approval: { signature: string } }[] };
+    expect(record.refunds).toHaveLength(1);
+    expect(record.refunds[0]).toMatchObject({ stray: STRAY, withdrawTx: 'w'.repeat(64), burnTx: 'b'.repeat(64), receiveTx: `0x${'e'.repeat(64)}` });
+    expect(record.refunds[0]?.approval.signature).toBe(approval().signature);
+    expect(result.out).toContain(`https://sepolia.etherscan.io/tx/0x${'e'.repeat(64)}`);
+  });
+
+  it('refunds to Base Sepolia when the deposit came from there', async () => {
+    const c = client();
+    await desk(approval({ sourceChain: 6 }), c).run();
+    expect(c.burn).toHaveBeenCalledWith(1_000_000n, 6, SENDER, expect.any(Function));
+    expect(c.receive).toHaveBeenCalledWith('base-sepolia', expect.anything());
+  });
+
+  it('refuses a stray that was already refunded and moves nothing', async () => {
+    const first = desk(approval(), client());
+    await first.run();
+    const c = client();
+    const second = desk(approval(), c, first.files.get('refunds.json'));
+    const result = await second.run();
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('already refunded');
+    expect(c.withdraw).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a credit', approval({ kind: 'credit' })],
+    ['an unknown key', approval({ signer: Keypair.random() })],
+    ['a tampered amount', { ...approval(), amount: 9_000_000n }],
+  ])('refuses %s and moves nothing', async (_, decision) => {
+    const c = client();
+    const { run, files } = desk(decision, c);
+    const result = await run();
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(/^Refused: /);
+    expect(c.withdraw).not.toHaveBeenCalled();
+    expect(files.has('refunds.json')).toBe(false);
+  });
+
+  it('refuses a stray with no approval in the file', async () => {
+    const result = await desk(approval(), client()).run(['approvals.json', '--stray', 'f'.repeat(64), '--approvers', 'approvers.json', '--deposits', 'deposits.json']);
+    expect(result).toMatchObject({ code: 1 });
+    expect(result.out).toContain('no approval for stray');
+  });
+
+  it('carries on from the saved step after a failure, so the treasury is paid out once', async () => {
+    const c = client({ burn: vi.fn().mockRejectedValueOnce(new Error('simulation failed')).mockResolvedValue('b'.repeat(64)) });
+    const { run, files } = desk(approval(), c);
+    const failed = await run();
+    expect(failed.code).toBe(1);
+    expect(failed.out).toContain('simulation failed');
+    expect(JSON.parse(files.get('refunds.json') ?? '')).toMatchObject({ refunds: [{ withdrawTx: 'w'.repeat(64) }] });
+    expect((await run()).code).toBe(0);
+    expect(c.withdraw).toHaveBeenCalledTimes(1);
+    expect(c.burn).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not burn again when only the receive failed', async () => {
+    const c = client({ receive: vi.fn().mockRejectedValueOnce(new Error('rpc down')).mockResolvedValue('0xabc') });
+    const { run } = desk(approval(), c);
+    expect((await run()).code).toBe(1);
+    expect((await run()).code).toBe(0);
+    expect(c.burn).toHaveBeenCalledTimes(1);
+    expect(c.attest).toHaveBeenCalledTimes(2);
+  });
+
+  it('exits 2 with the usage when the stray or the approvers file is missing', async () => {
+    const result = await desk(approval(), client()).run(['approvals.json']);
+    expect(result).toEqual({ code: 2, out: `Usage: ${REFUND_USAGE}` });
+  });
+});
+
+describe('refund safety', () => {
+  const args = (record = 'refunds.json'): string[] => ['approvals.json', '--stray', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json', '--record', record];
+
+  it('ignores the approval in a hand-edited record and refuses a different one', async () => {
+    const forged = { ...approval(), amount: 900_000_000n, signature: 'AAAA' };
+    const c = client();
+    const { run } = desk(approval(), c, json({ refunds: [{ stray: STRAY, approval: forged }] }));
+    const result = await run();
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('different approval');
+    expect(c.withdraw).not.toHaveBeenCalled();
+  });
+
+  it('refuses a refund approval that a newer hold replaced', async () => {
+    const c = client();
+    const { run, files } = desk(approval(), c);
+    files.set('approvals.json', json({ approvals: [approval(), approval({ kind: 'hold' })] }));
+    const result = await run();
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('hold');
+    expect(c.withdraw).not.toHaveBeenCalled();
+  });
+
+  it('pays a refund approval that replaced an earlier hold', async () => {
+    const c = client();
+    const { run, files } = desk(approval(), c);
+    files.set('approvals.json', json({ approvals: [approval({ kind: 'hold' }), approval()] }));
+    expect((await run()).code).toBe(0);
+    expect(c.withdraw).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refund again when another record file is given', async () => {
+    const c = client();
+    const first = desk(approval(), c);
+    await first.run(args('refunds.json'));
+    const files = first.files;
+    const again = await runRefund(args('other.json'), { read: (p) => files.get(p) ?? missing(), write: (p, text) => { files.set(p, text); }, say: vi.fn() }, fakeLive({ refundClient: () => c }));
+    expect(again.code).toBe(1);
+    expect(again.out).toContain('already refunded');
+    expect(c.withdraw).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an approval that differs from the deposit', async () => {
+    const c = client();
+    const { run, files } = desk(approval(), c);
+    files.set('deposits.json', files.get('deposits.json')?.replace('1000000', '2000000') ?? '');
+    const result = await run();
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('does not match the deposit');
+    expect(c.withdraw).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stray that is not a deposit', () => {
+    expect(depositRefusal(approval(), parseDeposits('[]'))).toContain('not in the deposits file');
+  });
+
+  it('does not send a burn again while an earlier one has an unknown outcome', async () => {
+    const c = client({
+      burn: vi.fn().mockImplementation((_a: bigint, _d: number, _r: string, onSigned: (h: string, e: number) => void) => { onSigned('pending-burn', 100); return Promise.reject(new Error('NOT_FOUND')); }),
+      settle: vi.fn().mockResolvedValue('unknown'),
+    });
+    const { run, files } = desk(approval(), c);
+    expect((await run()).code).toBe(1);
+    expect(JSON.parse(files.get('refunds.json') ?? '')).toMatchObject({ refunds: [{ burnPending: { hash: 'pending-burn', expires: 100 } }] });
+    const second = await run();
+    expect(second.out).toContain('not known yet');
+    expect(c.burn).toHaveBeenCalledTimes(1);
+    expect(c.withdraw).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries on with a pending burn that did succeed, and resends one that failed', async () => {
+    const settle = vi.fn().mockResolvedValueOnce('success');
+    const c = client({
+      burn: vi.fn().mockImplementationOnce((_a: bigint, _d: number, _r: string, onSigned: (h: string, e: number) => void) => { onSigned('pending-burn', 100); return Promise.reject(new Error('NOT_FOUND')); }).mockResolvedValue('b2'),
+      settle,
+    });
+    const { run } = desk(approval(), c);
+    await run();
+    expect((await run()).code).toBe(0);
+    expect(c.attest).toHaveBeenCalledWith('pending-burn');
+    expect(c.burn).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,5 +1,6 @@
 import { type Keypair, xdr } from '@stellar/stellar-sdk';
-import { CHAINS } from '../burn/chains.ts';
+import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain } from '../burn/chains.ts';
+import { newestApproval } from '../recovery/approve.ts';
 import { displayAddress, isValidSender } from '../recovery/address.ts';
 import { decide, verify, type Choice, type Decision } from '../recovery/decide.ts';
 import { suggest } from '../recovery/policy.ts';
@@ -9,6 +10,7 @@ import type { Candidate } from '../recovery/rank.ts';
 import type { Customer, Deposit, Exception, Treasury } from '../recovery/types.ts';
 import { decodeArrival } from '../relayer/arrival.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
+import type { RefundRecord } from '../refund/refund.ts';
 
 /** One relayed burn as it happened: enough to decode the arrival again without any network. */
 export interface RecordedArrival {
@@ -43,7 +45,6 @@ export function recording(inner: ReceiveClient): ReceiveClient & { last(): { has
 }
 
 // The testnet USDC issuer. The receiver only ever forwards this asset.
-const USDC_ASSET = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 
 /** Decodes the receive events into the deposit the recovery code reads. */
 export function depositOf(arrival: RecordedArrival): Deposit {
@@ -61,8 +62,6 @@ export function depositOf(arrival: RecordedArrival): Deposit {
     hookCustomerId: decoded.toMuxedId ?? null,
   };
 }
-
-const STELLAR_EXPLORER = 'https://stellar.expert/explorer/testnet/tx/';
 
 function chainLabel(domain: Deposit['sourceChain']): string {
   if (domain === 'stellar') return 'Stellar';
@@ -95,6 +94,19 @@ function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): Cha
   ];
 }
 
+/** The burn, withdrawal and receive hashes of an executed refund. */
+function refundLinks(refund: RefundRecord | undefined): ChainLink[] {
+  const chain = chainOfDomain(refund?.approval.sourceChain);
+  if (!refund || chain === undefined) return [];
+  const stellar = (label: string, value: string | undefined): ChainLink[] => (value === undefined ? [] : [{ label, value, url: STELLAR_EXPLORER + value }]);
+  const { explorer, domain } = CHAINS[chain];
+  return [
+    ...stellar('Refund withdrawn from the treasury', refund.withdrawTx),
+    ...stellar('Refund burn on Stellar', refund.burnTx),
+    ...(refund.receiveTx === undefined ? [] : [{ label: `Refund receive on ${chainLabel(domain)}`, value: refund.receiveTx, url: explorer + refund.receiveTx }]),
+  ];
+}
+
 /** A person who may approve decisions, as listed in the approvers file. */
 export interface Approver {
   readonly name: string;
@@ -111,6 +123,8 @@ export interface StoryInput {
   approvals?: readonly Decision[];
   /** The committed list of keys whose approvals count. */
   approvers?: readonly Approver[];
+  /** Refunds that ran. A stray with a record lists the hashes of the refund. */
+  refunds?: readonly RefundRecord[];
 }
 
 interface ItemBase {
@@ -141,13 +155,13 @@ export type DeskItem =
     });
 
 /** Every deposit as the desk sees it: paid, or a stray with its reason, likely owners and suggested decision. */
-export function deskItems({ deposits, records, customers, treasury, approvals = [], approvers = [] }: StoryInput): DeskItem[] {
+export function deskItems({ deposits, records, customers, treasury, approvals = [], approvers = [], refunds = [] }: StoryInput): DeskItem[] {
   // One signed record approves one deposit, even when a transaction carries several.
   const claimed = new Set<Decision>();
   const label = (id: bigint): string => customers.find((c) => c.id === id)?.label ?? 'unknown';
   return analyse(deposits, customers, treasury).map((item): DeskItem => {
     const d = item.status === 'attributed' ? item.deposit : item.exception.deposit;
-    const base = { deposit: d, sender: `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`, links: chainLinks(records.find((r) => r.receiveTx === d.txHash), d) };
+    const base = { deposit: d, sender: `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`, links: [...chainLinks(records.find((r) => r.receiveTx === d.txHash), d), ...refundLinks(refunds.find((r) => r.stray === d.txHash))] };
     if (item.status === 'attributed') return { ...base, status: 'paid', customerId: item.customerId, customer: label(item.customerId), via: item.via };
     const { exception: e, candidates } = item;
     const suggested = suggest(e, candidates);
@@ -160,7 +174,7 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
           : c.kind === 'hold'
             ? 'hold, not credited'
             : 'needs review, nothing is credited yet';
-    const decision = approvals.findLast((a) => a.txHash === d.txHash);
+    const decision = newestApproval(approvals, d.txHash);
     const taken = decision !== undefined && claimed.has(decision);
     if (decision && !taken) claimed.add(decision);
     let approval: Approval | null = null;

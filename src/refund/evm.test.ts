@@ -1,0 +1,50 @@
+import { custom, decodeFunctionData, parseAbi, type Hex } from 'viem';
+import { describe, expect, it } from 'vitest';
+import { CHAINS } from '../burn/chains.ts';
+import { receiveOnEvm } from './evm.ts';
+
+const KEY = '0x0123456789012345678901234567890123456789012345678901234567890123';
+const HASH = `0x${'cd'.repeat(32)}` as const;
+const abi = parseAbi(['function receiveMessage(bytes message, bytes attestation) returns (bool)']);
+
+const ok = `0x${'00'.repeat(31)}01`;
+const receipt = (status: string) => ({ transactionHash: HASH, status, blockNumber: '0x1', blockHash: HASH, transactionIndex: '0x0', from: '0x0', to: '0x0', cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x0', type: '0x2', contractAddress: null });
+
+function fakeChain(status = '0x1') {
+  const calls: { to: string; data: Hex }[] = [];
+  const answers: Record<string, unknown> = {
+    eth_chainId: '0xaa36a7',
+    eth_getTransactionCount: '0x0',
+    eth_estimateGas: '0x30d40',
+    eth_maxPriorityFeePerGas: '0x1',
+    eth_gasPrice: '0x3b9aca00',
+    eth_getBlockByNumber: { number: '0x1', baseFeePerGas: '0x3b9aca00', timestamp: '0x1', transactions: [] },
+    eth_sendRawTransaction: HASH,
+    eth_getTransactionReceipt: receipt(status),
+    eth_call: ok,
+  };
+  const transport = custom({
+    request({ method, params }: { method: string; params?: unknown }) {
+      if (method === 'eth_call') calls.push((params as { to: string; data: Hex }[])[0] ?? { to: '', data: '0x' });
+      return method in answers ? Promise.resolve(answers[method]) : Promise.reject(new Error(`unexpected ${method}`));
+    },
+  });
+  return { transport, calls };
+}
+
+describe('receiveOnEvm', () => {
+  it('calls receiveMessage on the chain\'s transmitter with the message and attestation and returns the hash', async () => {
+    const chain = fakeChain();
+    await expect(receiveOnEvm('ethereum-sepolia', '0x0102', '0x03', { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport })).resolves.toBe(HASH);
+    expect(chain.calls[0]?.to.toLowerCase()).toBe(CHAINS['ethereum-sepolia'].messageTransmitter.toLowerCase());
+    expect(decodeFunctionData({ abi, data: chain.calls[0]?.data ?? '0x' }).args).toEqual(['0x0102', '0x03']);
+  });
+
+  it('throws when the receive reverts', async () => {
+    await expect(receiveOnEvm('base-sepolia', '0x01', '0x02', { env: { EVM_PRIVATE_KEY: KEY }, transport: fakeChain('0x0').transport })).rejects.toThrow();
+  });
+
+  it('needs EVM_PRIVATE_KEY', async () => {
+    await expect(receiveOnEvm('base-sepolia', '0x01', '0x02', { env: {} })).rejects.toThrow('EVM_PRIVATE_KEY');
+  });
+});
