@@ -285,7 +285,7 @@ const COMMANDS: Record<string, Command> = {
   payout: {
     summary: 'Have an approver pay out USDC that no arrival record holds, for one named deposit.',
     options: [
-      '--deposit <hash>  The transaction hash of the deposit. A deposit is paid out once.',
+      '--deposit <hash>  The transaction hash of the deposit. The same tag is refused twice.',
       '--deposits <file>  The deposits file from scan. The deposit must be in it, plain (no arrival), unsettled and at least the amount.',
       '--amount <usdc>  Whole USDC, for example 0.5. At most the unrecorded funds.',
       '--to <address>  The Stellar address that is paid. Any G or C address.',

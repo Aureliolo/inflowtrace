@@ -255,7 +255,7 @@ impl Treasury {
     }
 
     /// Pays out USDC that no arrival record accounts for: at most the balance minus the open total.
-    /// A deposit is paid out once, so the desk never shows one deposit as paid twice.
+    /// The same deposit tag is refused twice. The tag is any 32 bytes the approver supplies, so nothing ties it to a transaction.
     pub fn release_unrecorded(
         env: Env,
         approver: Address,
