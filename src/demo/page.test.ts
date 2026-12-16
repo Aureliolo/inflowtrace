@@ -107,6 +107,16 @@ describe('stray review page', () => {
     expect(items.flatMap((i) => (i.status === 'stray' && i.state === 'alert' ? strayLines(i) : [])).join('\n')).toContain('without a valid approval');
   });
 
+  it('prints each stray\'s full hash, the one approve --stray needs', () => {
+    const read = (path: string): string => readFileSync(path, 'utf8');
+    const { customers, treasury: desk } = parseCustomers(read(`${fixtures}/customers.json`));
+    const deposits = parseDeposits(read(`${fixtures}/strays.json`));
+    const items = deskItems({ deposits, records: [], customers, treasury: desk, approvers: [], refunds: [] });
+    const strays = items.filter((i) => i.status === 'stray');
+    expect(strays.length).toBeGreaterThan(0);
+    for (const i of strays) expect(strayLines(i).join('\n')).toContain(i.deposit.txHash);
+  });
+
   it('lists the treasury\'s own transfers apart, not as strays', () => {
     const sender = 'GOWN';
     const items = deskItems({ deposits: [deposit({ sender, sourceChain: 'stellar' })], records: [], customers: [alice, bob], treasury: { ...treasury, ownAccounts: [sender] } });
