@@ -58,5 +58,5 @@ export function classify(deposit: Deposit, customers: readonly Customer[], treas
       : verdict === 'HOOK_MALFORMED'
         ? `${REASONS[verdict]} It was ${String(hookBytes(deposit))} bytes, not ${String(HOOK_BYTES)}.`
         : REASONS[verdict];
-  return { status: 'exception', deposit, reason: verdict, explanation };
+  return { status: 'exception', deposit, reason: verdict, explanation, ...(deposit.amount < treasury.minAmount && { belowMinimum: true }) };
 }

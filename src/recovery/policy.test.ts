@@ -37,6 +37,14 @@ describe('suggest', () => {
   it('still credits another reason on the sender and a usual amount', () => {
     expect(suggest(exception('NO_MEMO'), [candidate(1n, 65, ['sender', 'usualAmount'])])).toEqual({ kind: 'credit', customerId: 1n });
   });
+  it('holds a below-minimum deposit to the plain address even when one owner is likely', () => {
+    expect(suggest({ ...exception('PLAIN_TREASURY_ADDRESS'), belowMinimum: true }, [candidate(1n, 65)])).toEqual({ kind: 'hold' });
+  });
+  it('never refunds or credits a Stellar transfer to the plain address', () => {
+    const stray: Exception = { deposit: deposit({ sourceChain: 'stellar' }), reason: 'PLAIN_TREASURY_ADDRESS', explanation: '' };
+    expect(suggest(stray, [])).toEqual({ kind: 'hold' });
+    expect(suggest(stray, [candidate(1n, 65)])).toEqual({ kind: 'hold' });
+  });
   it('refunds when nobody is a likely owner', () => {
     expect(suggest(exception('NO_MEMO'), [])).toEqual({ kind: 'refund' });
   });

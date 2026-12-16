@@ -18,7 +18,9 @@ export const POLICY_NOTE = [
 ].join('\n');
 
 export function suggest(exception: Exception, candidates: readonly Candidate[]): Choice {
-  if (exception.reason === 'AMOUNT_DUST' || exception.reason === 'WRONG_ASSET') return { kind: 'hold' };
+  if (exception.reason === 'AMOUNT_DUST' || exception.reason === 'WRONG_ASSET' || exception.belowMinimum) return { kind: 'hold' };
+  // A Stellar transfer has no recorded arrival to refund or credit, only payout moves it.
+  if (exception.reason === 'PLAIN_TREASURY_ADDRESS' && exception.deposit.sourceChain === 'stellar') return { kind: 'hold' };
   const [top, second] = candidates;
   if (!top) return { kind: 'refund' };
   const evidenced = !NEVER_ISSUED.includes(exception.reason) || top.kinds.some((k) => !SENDER_ONLY.includes(k));
