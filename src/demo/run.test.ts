@@ -36,16 +36,18 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('tells who paid and which customer it reached, with the sender in checksum case', async () => {
     const { code, out } = await runDemo([], io());
     expect(code).toBe(0);
-    expect(out).toContain('PAID  0x9eF25130...182Fc6 on Ethereum Sepolia sent 1.0000200 USDC.');
+    expect(out).toContain('PAID  0x9a1462A5...dbEAa3 on Ethereum Sepolia sent 1.0000200 USDC.');
+    expect(out).toContain('PAID  0x22791e2f...a7f57f on Ethereum Sepolia sent 1.0000200 USDC.');
+    expect(out).toContain('It reached Bob GmbH (customer 7)');
     expect(out).toContain('It reached Alice Ltd (customer 43)');
-    expect(out).not.toMatch(/0x9ef25130/);
+    expect(out).not.toMatch(/0x9a1462a5/);
     expect(out).not.toMatch(/on stellar/);
   });
 
   it('shows each paid arrival of customer 43 at the address that w 43 prints for its own treasury, and nothing else', async () => {
     const { out } = await runDemo([], io());
     const w43 = (treasury: string | undefined): string => encodeMuxedContractAddress(treasury ?? '', '43');
-    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual(Array(2).fill(`(customer 43) at ${w43(deployments.treasury.id)}`));
+    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual(Array(3).fill(`(customer 43) at ${w43(deployments.treasury.id)}`));
   });
 
   it('routes every hand-written stray and recorded arrival through the declared treasury', () => {
@@ -74,7 +76,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const strays = strayBlocks(out);
     const handWritten = strays.filter((b) => b.includes('Hand-written deposit, no chain record.'));
     expect(handWritten).toHaveLength(3);
-    expect(strays).toHaveLength(7);
+    expect(strays).toHaveLength(8);
   });
 
   it('shows the real deposit address arrival as a paid arrival for customer 43 with both hashes linked', async () => {
@@ -83,32 +85,32 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(via).toHaveLength(1);
     expect(via[0]).toMatch(/^PAID /);
     expect(via[0]).toContain('customer 43');
-    expect(via[0]).toContain('https://sepolia.etherscan.io/tx/0x516528c805b28cbb7fd5605801ea94133406b3d50f9fd9f7be8110f90957e8b2');
-    expect(via[0]).toContain('https://stellar.expert/explorer/testnet/tx/2838e00faeb1d4bca5d55e1f38193ec7e850dcf724b8f2f9904100254f3c268c');
+    expect(via[0]).toContain('https://sepolia.etherscan.io/tx/0x60ee0b29da1beaa101ea44bad92b0a4a22b5aadbe5187bc95317b3950ba89a9f');
+    expect(via[0]).toContain('https://stellar.expert/explorer/testnet/tx/8f7c3ea0e77328300ebce510bb52cc28de43b50d32f5a2e52ca01385a447a480');
   });
 
-  it('never credits a held-back amount and holds it', async () => {
+  it('never credits a plain Stellar transfer, it holds it and shows the payout', async () => {
     const { out } = await runDemo([], io());
-    const dust = strayBlocks(out).find((b) => b.includes('0x67db...807b76')) ?? '';
-    expect(dust).toContain('reached customer 43');
-    expect(dust).toContain('Approved decision: hold, not credited.');
-    expect(dust).not.toContain('credit customer');
+    const plain = strayBlocks(out).find((b) => b.includes('GBP5TNABPM...D4ACPY')) ?? '';
+    expect(plain).toContain('Suggested decision: hold, not credited.');
+    expect(plain).toContain('Done: paid out.');
+    expect(plain).not.toContain('credit customer');
   });
 
   it('shows the on-chain refund and the on-chain credit as done, each with its explorer link', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Refund burned by the treasury on Stellar: 183a2c...c84054 https://stellar.expert/explorer/testnet/tx/183a2ca1ee8e30dce345214e9c3e6fa1c957b94ce5e014179afb1bd719c84054');
-    expect(out.match(/Refund burned by the treasury/g)).toHaveLength(1);
-    expect(out).toContain('Refund receive on Ethereum Sepolia: 0xd937...46f793 https://sepolia.etherscan.io/tx/0xd9373f90580278802a1fbb38522311b6926c1fd4a5755228a510786bee46f793');
-    expect(out).toContain('Credited funds released by the treasury on Stellar: 1f1adc...303c3a https://stellar.expert/explorer/testnet/tx/1f1adcf54c5512a08c5f22fea873206f3137763f9c5682668ea1021b8b303c3a');
-    expect(out).toContain('Credited to customer 43 and released on chain in 1f1adc...303c3a.');
+    expect(out).toContain('Refund burned by the treasury on Stellar: 38b332...f1c171 https://stellar.expert/explorer/testnet/tx/38b3326095f44207eb6d29832b945bba24b8cb38e982a078d0a55c7bf2f1c171');
+    expect(out.match(/Refund burned by the treasury/g)).toHaveLength(3);
+    expect(out).toContain('Refund receive on Ethereum Sepolia: 0xf434...fdd0c9 https://sepolia.etherscan.io/tx/0xf434049e4c350f4647d35483a5393230e2732e4c25a78c07225fb31c1dfdd0c9');
+    expect(out).toContain('Credited funds released by the treasury on Stellar: 07b580...4ae9ea https://stellar.expert/explorer/testnet/tx/07b5805c64c0de46b7eadd7e44e82bd48b797f60479774d07a63d642a74ae9ea');
+    expect(out).toContain('Credited to customer 43 and released on chain in 07b580...4ae9ea.');
     expect(out).toContain('Done: refunded on chain.');
   });
 
   it('links the burn and the credit of the released stray', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Burn on Ethereum Sepolia: 0x5d6d...22d765 https://sepolia.etherscan.io/tx/0x5d6d6df05e3ce4517cf0cc5f6c72ff75d8f773c60cd78fb74dc678085422d765');
-    expect(out).toContain('Credit settled by the treasury on Stellar: 6c10fe...42bf91 https://stellar.expert/explorer/testnet/tx/6c10fedb85a18f8f04ef88bae7f923ca3b1e54aaae8d18b3125a8cdad242bf91');
+    expect(out).toContain('Burn on Ethereum Sepolia: 0xedf6...fb7a97 https://sepolia.etherscan.io/tx/0xedf6875c037832fe0f535acb47f6bdb2e6f7280a573ef99aa6c6eb8d5dfb7a97');
+    expect(out).toContain('Credit settled by the treasury on Stellar: 4d0422...9cac75 https://stellar.expert/explorer/testnet/tx/4d0422292ad2041b6c32664688a3dedf1f9393163fdcedd544868c90729cac75');
   });
 
   it('says what each done card did, not always that the refund has run', async () => {
@@ -116,10 +118,10 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('Done: released to the customer.');
   });
 
-  it('holds a held-back amount whether or not the refund record exists', async () => {
+  it('holds a plain Stellar transfer whether or not the refund record exists', async () => {
     const { out } = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : readFileSync(path, 'utf8')) }));
-    expect(strayBlocks(out).find((b) => b.includes('0x67db...807b76'))).toContain('Suggested decision: hold, not credited.');
-    expect(out).toContain('1 refund, 2 credit releases and 1 unrecorded payout were executed on testnet');
+    expect(strayBlocks(out).find((b) => b.includes('GBP5TNABPM...D4ACPY'))).toContain('Suggested decision: hold, not credited.');
+    expect(out).toContain('3 refunds, 1 credit release and 1 unrecorded payout were executed on testnet');
   });
 
   it('counts a refund record the scan has not yet seen as settled', async () => {
@@ -127,13 +129,13 @@ describe('demo replay', { timeout: 30_000 }, () => {
       const text = readFileSync(path, 'utf8');
       if (!path.endsWith('strays.json')) return text;
       const rows = JSON.parse(text) as { txHash: string; chain?: { settled?: unknown } }[];
-      for (const row of rows) if (row.txHash.startsWith('244ad49b') && row.chain) delete row.chain.settled;
+      for (const row of rows) if (row.txHash.startsWith('9d453868') && row.chain) delete row.chain.settled;
       return JSON.stringify(rows);
     };
     const { out } = await runDemo([], io({ read: unsettled }));
-    expect(out).toContain('1 refund, 2 credit releases and 1 unrecorded payout were executed on testnet');
+    expect(out).toContain('3 refunds, 1 credit release and 1 unrecorded payout were executed on testnet');
     const none = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : unsettled(path)) }));
-    expect(none.out).toContain('2 credit releases and 1 unrecorded payout were executed on testnet');
+    expect(none.out).toContain('2 refunds, 1 credit release and 1 unrecorded payout were executed on testnet');
   });
 
   it('sends a score below the threshold to review and shows two ranked owners', async () => {
@@ -141,14 +143,34 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const ranked = strayBlocks(out).find((b) => b.includes('2. Dana BV (id 258), score 30')) ?? '';
     expect(ranked).toContain('1. Bob GmbH (id 7), score 50');
     expect(ranked).toContain('Suggested decision: needs review');
-    expect(strayBlocks(out).find((b) => b.includes('0x390d...3eb296'))).toContain('Suggested decision: needs review');
+    });
+
+  it('ranks a sender alone to its customer at 50 and leaves it for review, since 60 is needed', async () => {
+    const { out } = await runDemo([], io());
+    const alone = strayBlocks(out).find((b) => b.includes('0xa88a...0a28fa')) ?? '';
+    expect(alone).toContain('1. Alice Ltd (id 43), score 50: The same sender address was seen before for this customer.');
+    expect(alone).toContain('Suggested decision: needs review');
+  });
+
+  it('credits a stray from a known sender to the customer it paid before when an open invoice also matches', async () => {
+    const { out } = await runDemo([], io());
+    const block = strayBlocks(out).find((b) => b.includes('0xedf6...fb7a97')) ?? '';
+    expect(block).toContain('1. Alice Ltd (id 43), score 80: The same sender address was seen before for this customer. The amount 1.1000220 equals open invoice INV-4301.');
+    expect(block).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
+  });
+
+  it('refunds a stray from a never-seen sender with no owner candidate to its burner', async () => {
+    const { out } = await runDemo([], io());
+    const block = strayBlocks(out).find((b) => b.includes('0x8193...d2de45')) ?? '';
+    expect(block).toContain('No likely owner.');
+    expect(block).toContain('Suggested decision: refund to 0x9eF25130...182Fc6 on Ethereum Sepolia.');
   });
 
   it('credits only when the top score clears the threshold and leads', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('1. Bob GmbH (id 7), score 65');
     expect(out).toContain('Suggested decision: credit customer 7 (Bob GmbH).');
-    expect(out.match(/Suggested decision: credit/g)).toHaveLength(1);
+    expect(out.match(/Suggested decision: credit/g)).toHaveLength(2);
     expect(out).not.toMatch(/Suggested decision: refund to GDKUEB62DF/);
   });
 
@@ -161,7 +183,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('says the desk only suggests, and that executing a decision is not built', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('The desk only suggests decisions.');
-    expect(out).toContain('1 refund, 2 credit releases and 1 unrecorded payout were executed on testnet and are listed with their hashes.');
+    expect(out).toContain('3 refunds, 1 credit release and 1 unrecorded payout were executed on testnet and are listed with their hashes.');
     expect(out).not.toMatch(/signed record|Signed by|Decision:/);
   });
 
@@ -172,35 +194,35 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(second).toBe(first);
     expect(first.match(/Approved by Demo approver \(demo key, testnet only\) \(GBTBUHPSMZ\.\.\.GIVAH3\) at 2026-12-15T12:00:00.000Z\. Signature valid\./g)).toHaveLength(1);
     expect(first.match(/Approved by Demo approver/g)).toHaveLength(1);
-    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 5);
+    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 6);
     expect(first).not.toContain('does not match');
   });
 
   it('counts the approvals in its intro from the data, not from a fixed sentence', async () => {
     const all = (await runDemo([], io())).out;
-    expect(all).toContain(`This run shows 4 approvals: 1 made with the demo approver key ${publicKey}`);
-    expect(all).toContain('and 3 by other approvers.');
-    expect(all.match(/ Approved by /g)).toHaveLength(2);
+    expect(all).toContain(`This run shows 6 approvals: 1 made with the demo approver key ${publicKey}`);
+    expect(all).toContain('and 5 by other approvers.');
+    expect(all.match(/ Approved by /g)).toHaveLength(1);
     const none = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : readFileSync(path, 'utf8')) }));
     expect(none.out).toContain('This run shows 3 approvals: 1 made with the demo approver key');
     expect(none.out).toContain('and 2 by other approvers.');
-    expect(none.out.match(/ Approved by /g)).toHaveLength(2);
+    expect(none.out.match(/ Approved by /g)).toHaveLength(1);
   });
 
   it('ends with one summary line that counts the deposits by state', async () => {
     const { out } = await runDemo([], io());
-    expect(out.split('\n').at(-1)).toBe('Summary: 3 paid arrivals. 7 strays: 2 suggested, 2 approved, 3 done.');
+    expect(out.split('\n').at(-1)).toBe('Summary: 5 paid arrivals. 8 strays: 2 suggested, 1 approved, 5 done.');
   });
 
   it('says that the ranking depends on the paid arrivals it was given', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Owners are ranked using the 3 paid arrivals read here as sender history. The same stray can rank lower, and need review, when fewer paid arrivals are read.');
+    expect(out).toContain('Owners are ranked using the 5 paid arrivals read here as sender history. The same stray can rank lower, and need review, when fewer paid arrivals are read.');
   });
 
-  it('never suggests a credit for a never-issued id on the sender and a usual amount alone', async () => {
+  it('never suggests a credit for a never-issued id on the sender alone', async () => {
     const { out } = await runDemo([], io());
-    for (const block of strayBlocks(out).filter((b) => b.includes('HOOK_RECIPIENT_INVALID'))) {
-      expect(block).toContain('Suggested decision: needs review');
+    for (const block of strayBlocks(out).filter((b) => b.includes('HOOK_RECIPIENT_INVALID') && !b.includes('open invoice'))) {
+      expect(block).not.toContain('Suggested decision: credit');
     }
   });
 

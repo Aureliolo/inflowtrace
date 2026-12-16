@@ -1,24 +1,19 @@
 {
   "network": "testnet",
-  "deployedAt": "2026-12-16T09:09:08.522Z",
+  "deployedAt": "2026-12-16T20:02:19.554Z",
   "deployer": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
   "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
   "transmitter": "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY",
   "treasury": {
-    "id": "CDDVN4UJPNEA3IW55TWI5T752SOP7XXMS62DMYIE7W5XNNBDMZG72C2T",
-    "wasmHash": "edcbe1e740d02afaafb65b3835570de5e923945171772a4ec989c8a31e20b839",
-    "deployTx": "42b0ff97e2a57ff1c39f51d06790ae50c11b6ae97655321a54371de28aebb3e7",
-    "uploadTx": "69f1005abf0042ddbb4063d2015c746f9f23cee6d78d0c398d4625ae3cd7d9b5"
+    "id": "CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X",
+    "wasmHash": "685824ee176c178c9d71ee238158e4613e219107eb91a48a381e65971b806b84",
+    "deployTx": "2faad7d0df9e36e5b828e33a269dc3dc98026530f0877965f0237c28b59aa4fc",
+    "uploadTx": "e2c896e05345b8d0db6627caedd54178f05764274dcc2f4debfd3e70c7704144"
   },
   "receiver": {
-    "id": "CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6",
+    "id": "CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M",
     "wasmHash": "24483aaa8a8a8f7157a50b59431e63129335b96d3ca5f9a85940d49817f7e1c3",
-    "deployTx": "1132232306e10e3b5d5db1cdef4393d70d8f9ac27030164b712c51b40e23b414"
-  },
-  "depositFactory": {
-    "address": "0xa8e08083d4b443aa9afa118f55bb88bf260d92c2",
-    "initCodeHash": "0x385a44adad4ff52f30dffc9155fcbf05dd1dbd6c4a4bdfa0fbaefbd9742356c4",
-    "deployTx": "0x1e4cae6f321a0e02328c29857c9f173b6f6a5ccfe528b3771785058932531136"
+    "deployTx": "623a1ce2609825e9fd15478b28292380ed77bb1a3caf79987b3bf2e1e886a7b2"
   },
   "customerIds": [
     "7",
@@ -140,6 +135,39 @@
         "initCodeHash": "0x385a44adad4ff52f30dffc9155fcbf05dd1dbd6c4a4bdfa0fbaefbd9742356c4",
         "deployTx": "0xe7c0ae4887903f6c1fb39dbba7e64c72ab35754fe1d8d7b4ed354b1792e67ff9"
       }
+    },
+    {
+      "network": "testnet",
+      "deployedAt": "2026-12-16T09:09:08.522Z",
+      "deployer": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+      "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "transmitter": "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY",
+      "treasury": {
+        "id": "CDDVN4UJPNEA3IW55TWI5T752SOP7XXMS62DMYIE7W5XNNBDMZG72C2T",
+        "wasmHash": "edcbe1e740d02afaafb65b3835570de5e923945171772a4ec989c8a31e20b839",
+        "deployTx": "42b0ff97e2a57ff1c39f51d06790ae50c11b6ae97655321a54371de28aebb3e7",
+        "uploadTx": "69f1005abf0042ddbb4063d2015c746f9f23cee6d78d0c398d4625ae3cd7d9b5"
+      },
+      "receiver": {
+        "id": "CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6",
+        "wasmHash": "24483aaa8a8a8f7157a50b59431e63129335b96d3ca5f9a85940d49817f7e1c3",
+        "deployTx": "1132232306e10e3b5d5db1cdef4393d70d8f9ac27030164b712c51b40e23b414"
+      },
+      "depositFactory": {
+        "address": "0xa8e08083d4b443aa9afa118f55bb88bf260d92c2",
+        "initCodeHash": "0x385a44adad4ff52f30dffc9155fcbf05dd1dbd6c4a4bdfa0fbaefbd9742356c4",
+        "deployTx": "0x1e4cae6f321a0e02328c29857c9f173b6f6a5ccfe528b3771785058932531136"
+      },
+      "customerIds": [
+        "7",
+        "43",
+        "258"
+      ]
     }
-  ]
+  ],
+  "depositFactory": {
+    "address": "0xb827ed88b4503fb73ac11d17b6cd099cf7a9d1d0",
+    "initCodeHash": "0x385a44adad4ff52f30dffc9155fcbf05dd1dbd6c4a4bdfa0fbaefbd9742356c4",
+    "deployTx": "0xc44242cb703235fd28ed6c40c977caefb45ac62be3d11176e9e2769c2479bbbe"
+  }
 }
