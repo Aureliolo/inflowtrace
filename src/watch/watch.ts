@@ -35,7 +35,7 @@ export const GIVE_UP_MS = 24 * 60 * 60 * 1000;
 export interface WatchOptions {
   once: boolean;
   intervalMs: number;
-  /** Where to start on a chain with no saved state. Defaults to its current head, so only new burns are taken. */
+  /** Where to start on a chain with no saved state. Defaults to a few minutes behind its head, so a fresh run takes only recent burns. */
   fromBlock?: Partial<Record<ChainName, bigint>>;
 }
 
@@ -75,7 +75,9 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
     const since: Record<string, number> = {};
     for (const tx of known) since[tx] = saved?.since?.[tx] ?? deps.now();
     const snapshot = (next: bigint): ChainState => ({ next: String(next), pending: [...known], ...(known.size > 0 && { since: { ...since } }) });
-    let from = saved ? BigInt(saved.next) : (options.fromBlock?.[chain] ?? head);
+    const explicit = options.fromBlock?.[chain];
+    let from = saved ? BigInt(saved.next) : (explicit ?? (head > CHAINS[chain].recentBlocks ? head - CHAINS[chain].recentBlocks : 0n));
+    if (!saved && explicit === undefined) deps.say(`${chain}: no saved state, starting at block ${String(from)} (head ${String(head)})`);
     const span = CHAINS[chain].logRange;
     while (from <= head) {
       const to = from + span - 1n < head ? from + span - 1n : head;
