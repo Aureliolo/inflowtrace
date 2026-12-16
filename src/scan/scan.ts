@@ -1,6 +1,6 @@
 import { Address, FeeBumpTransaction, encodeMuxedContractAddress, Networks, TransactionBuilder, nativeToScVal, scValToNative, xdr, type Transaction } from '@stellar/stellar-sdk';
 import { FORWARDERS } from '../guard/check.ts';
-import type { ChainRecord, Deposit, Memo } from '../recovery/types.ts';
+import type { ChainRecord, Deposit, Memo, Settled } from '../recovery/types.ts';
 import { mintFrom, transferFrom } from '../relayer/arrival.ts';
 import { parseCctpMessage, type CctpMessage } from './message.ts';
 import { rpcCall, type RpcFetch } from './rpc.ts';
@@ -29,6 +29,7 @@ export interface ScanResult {
 
 interface RawEvent {
   id: string;
+  contractId: string;
   ledger: number;
   ledgerClosedAt: string;
   txHash: string;
@@ -52,6 +53,8 @@ function filters({ usdc, treasury, receiver }: ScanTarget): object[] {
     { type: 'contract', contractIds: [usdc], topics: [[symbol, address(receiver), '*', '*']] },
     // A CCTP mint straight to the treasury emits only a mint event, never a transfer.
     { type: 'contract', contractIds: [usdc], topics: [[mint, address(treasury), '*']] },
+    // The treasury's own events are its settlements.
+    { type: 'contract', contractIds: [treasury] },
   ];
 }
 
@@ -97,14 +100,29 @@ async function txFacts(fetchFn: RpcFetch, target: ScanTarget, hash: string): Pro
   return { memo: memoOf(tx), message: message && parseCctpMessage(message, target.receiver) };
 }
 
-/** Reads every USDC transfer into the treasury, and every arrival from the receiver, from the RPC's retained ledgers. */
+/** What a treasury refunded or credited event says, keyed by the arrival it settles. */
+function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settled: Settled } | undefined {
+  const name: unknown = topics[0] && scValToNative(topics[0]);
+  if (name !== 'refunded' && name !== 'credited') return undefined;
+  const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint };
+  const settled: Settled = name === 'refunded' ? { kind: 'refund', txHash: event.txHash } : { kind: 'credit', txHash: event.txHash, customerId: String(data.customer_id) };
+  return { key: `${String(data.source_domain)}:0x${Buffer.from(data.nonce).toString('hex')}`, settled };
+}
+
+/** Reads every USDC transfer into the treasury, every arrival from the receiver, and every settlement of one, from the RPC's retained ledgers. */
 export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanResult> {
   const health = (await rpcCall(fetchFn, target.rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
   const fromLedger = Math.max(target.fromLedger ?? 0, health.oldestLedger + RETENTION_MARGIN);
   const facts = new Map<string, Promise<TxFacts>>();
   const deposits: ScannedDeposit[] = [];
+  const settlements = new Map<string, Settled>();
   for (const event of await fetchEvents(fetchFn, target, fromLedger)) {
     const topics = event.topic.map(scVal);
+    if (event.contractId === target.treasury) {
+      const found = settlement(event, topics);
+      if (found) settlements.set(found.key, found.settled);
+      continue;
+    }
     const transfer = transferFrom(topics, scVal(event.value)) ?? mintFrom(topics, scVal(event.value));
     if (!transfer) continue;
     const known = facts.get(event.txHash) ?? txFacts(fetchFn, target, event.txHash);
@@ -129,6 +147,10 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
       hookCustomerId: transfer.toMuxedId ?? null,
       chain,
     });
+  }
+  for (const { chain } of deposits) {
+    const settled = chain.cctp && settlements.get(`${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce}`);
+    if (settled) chain.settled = settled;
   }
   return { deposits, fromLedger, latestLedger: health.latestLedger };
 }

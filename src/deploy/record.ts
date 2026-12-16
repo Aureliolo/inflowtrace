@@ -17,6 +17,8 @@ export interface Deployments {
   receiver: DeployedContract;
   /** The customer ids issued on this deployment. burn checks against them when no customers file is given. */
   customerIds?: string[];
+  /** The earlier deployments this one replaced, oldest first. */
+  history?: Omit<Deployments, 'history'>[];
 }
 
 function contract(value: unknown, what: string): DeployedContract {
@@ -39,5 +41,12 @@ export function parseDeployments(json: string): Deployments {
   if (customerIds !== undefined && (!Array.isArray(customerIds) || !customerIds.every((id) => typeof id === 'string' && /^[0-9]+$/.test(id)))) {
     throw new Error('customerIds must be a list of whole-number strings.');
   }
-  return { network, deployedAt, deployer, usdc, transmitter, treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(customerIds && { customerIds: customerIds as string[] }) };
+  const { history } = raw;
+  if (history !== undefined && !Array.isArray(history)) throw new Error('history must be a list of earlier deployments.');
+  const earlier = (history as unknown[] | undefined)?.map((old) => {
+    const parsed = parseDeployments(JSON.stringify(old));
+    delete parsed.history;
+    return parsed;
+  });
+  return { network, deployedAt, deployer, usdc, transmitter, treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }) };
 }

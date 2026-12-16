@@ -136,6 +136,17 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(early).toContain('at 2026-12-15T12:00:00.000Z. Signature valid.');
   });
 
+  it('shows a stray the treasury settled as refunded or credited on chain, with its transaction', () => {
+    const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
+    const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
+    const strays = deskItems({ deposits, records: [], ...customers }).filter((i) => i.status === 'stray').map((i) => i.deposit.txHash);
+    const settledAs = (kind: 'refund' | 'credit'): string =>
+      tell({ deposits: deposits.map((d) => (strays.includes(d.txHash) ? { ...d, chain: { network: 'testnet' as const, ledger: 1, eventId: 'e', settled: { kind, txHash: 'f'.repeat(64), customerId: '43' } } } : d)), records: [], ...customers });
+    expect(settledAs('refund')).toContain(`Refunded on chain: the treasury burned it back to the payer in ${'f'.repeat(64)}.`);
+    expect(settledAs('credit')).toContain(`Credited on chain to customer 43 in ${'f'.repeat(64)}.`);
+    expect(settledAs('refund')).not.toContain('Not approved yet.');
+  });
+
   it('marks an approval INVALID when its key is not on the approvers list', () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));

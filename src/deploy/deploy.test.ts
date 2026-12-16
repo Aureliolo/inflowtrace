@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { identitySecret, stellarBin, type Exec } from '../stellar-cli.ts';
-import { TESTNET_TRANSMITTER, TESTNET_USDC, deploy } from './deploy.ts';
+import { TESTNET_MESSENGER, TESTNET_TRANSMITTER, TESTNET_USDC, deploy } from './deploy.ts';
 import { parseDeployments } from './record.ts';
 
 const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
@@ -51,10 +51,15 @@ describe('deploy', () => {
       'stellar-x contract deploy',
       'stellar-x contract upload',
       'stellar-x contract deploy',
+      'stellar-x contract invoke',
+      'stellar-x contract invoke',
     ]);
+    expect(calls[7]?.join(' ')).toContain(`--id ${TREASURY}`);
+    expect(calls[7]?.join(' ')).toContain(`bind_receiver --receiver ${RECEIVER}`);
+    expect(calls[8]?.join(' ')).toContain(`add_approver --approver ${DEPLOYER}`);
     const receiverDeploy = calls[6]?.join(' ') ?? '';
     expect(receiverDeploy).toContain(`--treasury ${TREASURY} --usdc ${TESTNET_USDC} --transmitter ${TESTNET_TRANSMITTER}`);
-    expect(calls[4]?.join(' ')).toContain(`--admin ${DEPLOYER}`);
+    expect(calls[4]?.join(' ')).toContain(`--admin ${DEPLOYER} --usdc ${TESTNET_USDC} --messenger ${TESTNET_MESSENGER}`);
     expect(record).toEqual({
       network: 'testnet',
       deployedAt: '2026-12-15T10:00:00.000Z',
@@ -65,6 +70,13 @@ describe('deploy', () => {
       receiver: { id: RECEIVER, wasmHash: '0'.repeat(63) + '2', uploadTx: '2'.repeat(64), deployTx: '4'.repeat(64) },
     });
     expect(parseDeployments(JSON.stringify(record))).toEqual(record);
+  });
+
+  it('issues each customer id on the treasury and records them', () => {
+    const { exec, calls } = fakeStellar({ identityExists: true });
+    const record = deploy(exec, {}, '/contracts', () => new Date(), ['7', '43']);
+    expect(calls.filter((c) => c.includes('issue_customer')).map((c) => c.slice(-2).join(' '))).toEqual(['--customer_id 7', '--customer_id 43']);
+    expect(record.customerIds).toEqual(['7', '43']);
   });
 
   it('creates and funds the identity when the CLI has none, and runs from PATH when STELLAR_BIN is unset', () => {
