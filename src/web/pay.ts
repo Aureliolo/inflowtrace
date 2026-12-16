@@ -32,7 +32,7 @@ byId('app').innerHTML = `${NAV}
 </form>
 <h2>Progress</h2>
 <ol id="steps" class="steps"><li class="muted">Nothing sent yet.</li></ol>
-<p class="note">Get test USDC from Circle's faucet. An arrival needs someone to deliver the attested burn to the receiver on Stellar. The progress list shows the command.</p>`;
+<p class="note">Get test USDC from Circle's faucet. This page does not deliver the attested burn to the receiver on Stellar. Someone must run the relay command shown in the progress list, which needs the stellar CLI and a funded Stellar key. Until then the arrival step stays open, and the burn is not lost.</p>`;
 
 const NO_WALLET = 'No wallet found. Install a browser wallet that supports EIP-1193, then reload.';
 function field(id: string): string {
@@ -100,7 +100,7 @@ async function pay(): Promise<void> {
       { intervalMs: 10_000, timeoutMs: 60 * 60_000 },
     ).then((found) => {
       if (found) tracking.arrivalTx = found.txHash;
-      else tracking.failed = { step: 'arrival', message: 'No arrival was seen within an hour.' };
+      else tracking.undelivered = true;
     });
     await Promise.all([attested.then(show), arrived.then(show)]);
   } catch (error) {

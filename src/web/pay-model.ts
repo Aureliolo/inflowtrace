@@ -40,6 +40,8 @@ export interface Tracking {
   /** Why the attestation step cannot be shown, for example when Circle's service does not answer the browser. */
   attestationNote?: string;
   arrivalTx?: string;
+  /** The hour ended with no arrival: nothing relays from the page, so someone still has to deliver the burn. */
+  undelivered?: boolean;
   failed?: { step: StepId; message: string };
 }
 
@@ -70,9 +72,9 @@ export function stepsOf(t: Tracking): StepView[] {
     {
       id: 'arrival',
       label: 'Arrival on Stellar',
-      state: t.arrivalTx ? 'done' : 'waiting',
+      state: t.arrivalTx ? 'done' : t.undelivered ? 'skipped' : 'waiting',
       ...(t.arrivalTx && { url: STELLAR_EXPLORER + t.arrivalTx }),
-      ...(!t.arrivalTx && t.burnTx && { detail: `Waiting for the receiver. Anyone can deliver the attested burn with: inflowtrace relay --chain ${t.chain} ${t.burnTx}` }),
+      ...(!t.arrivalTx && t.burnTx && { detail: `${t.undelivered ? 'Not delivered yet. The burn is safe on its own and can be delivered at any time.' : 'Waiting for the receiver.'} This page does not deliver it. Anyone can, with: inflowtrace relay --chain ${t.chain} ${t.burnTx}` }),
     },
   ];
   let active = !t.failed;

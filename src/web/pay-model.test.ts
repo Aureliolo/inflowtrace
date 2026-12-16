@@ -82,6 +82,16 @@ describe('stepsOf', () => {
 const payer = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
 const want: ExpectedArrival = { sourceDomain: 6, payer, amount: 1_000_000n, customerId: 7n };
 const bare: ChainRecord = { network: 'testnet', ledger: 1, eventId: 'e' };
+describe('an undelivered burn', () => {
+  it('marks the arrival skipped, not failed, and says the page does not relay', () => {
+    const steps = stepsOf({ ...base, approveTx: '0xaa', burnTx: '0xbb', attested: true, undelivered: true });
+    const last = steps[3];
+    expect(last?.state).toBe('skipped');
+    expect(last?.detail).toMatch(/does not deliver it/);
+    expect(steps.some((s) => s.state === 'failed')).toBe(false);
+  });
+});
+
 const arrival = (over: Partial<ScannedDeposit> = {}, sender = payer): ScannedDeposit => ({
   txHash: 'ff',
   ledgerTime: 1,
