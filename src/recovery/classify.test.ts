@@ -88,6 +88,9 @@ describe('exception reasons', () => {
   it('AMOUNT_DUST below the minimum', () => {
     expectReason({ amount: treasury.minAmount - 1n, memo: { type: 'id', value: '258' } }, 'AMOUNT_DUST');
   });
+  it('PLAIN_TREASURY_ADDRESS for a dust amount to the bare contract address, since the route wins', () => {
+    expectReason({ destination: contract, amount: treasury.minAmount - 1n }, 'PLAIN_TREASURY_ADDRESS');
+  });
   it('says a dust deposit reached the customer, instead of claiming it was held back', () => {
     const result = run({ amount: treasury.minAmount - 1n, destination: muxedContract(258n) });
     expect(result.status === 'exception' && result.explanation).toBe(
@@ -95,7 +98,7 @@ describe('exception reasons', () => {
     );
   });
   it('keeps the plain dust wording when the dust reached no customer', () => {
-    const result = run({ amount: treasury.minAmount - 1n, destination: contract });
+    const result = run({ amount: treasury.minAmount - 1n });
     expect(result.status === 'exception' && result.explanation).toBe('The amount is below the minimum we attribute, so it is held for review.');
   });
   it('accepts an amount exactly at the minimum', () => {

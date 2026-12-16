@@ -11,8 +11,14 @@ export function formatUsdc(units: bigint): string {
 /** A long hash or address cut to its ends. */
 export const short = (text: string): string => `${text.slice(0, 10)}...${text.slice(-6)}`;
 
+/** An event id is two numbers padded with zeros, so only the zeros are dropped and the digits that differ stay. */
+export const compactId = (text: string): string => (/^\d+-\d+$/.test(text) ? text.replace(/(^|-)0+(?=\d)/g, '$1') : text);
+
 /** A long hash cut to its first and last 6 characters. Short values stay whole. */
-export const hash6 = (text: string): string => (text.length > 20 ? `${text.slice(0, 6)}...${text.slice(-6)}` : text);
+export const hash6 = (text: string): string => {
+  const id = compactId(text);
+  return id.length > 20 ? `${id.slice(0, 6)}...${id.slice(-6)}` : id;
+};
 
 export function chainLabel(domain: SourceChain): string {
   if (domain === 'stellar') return 'Stellar';

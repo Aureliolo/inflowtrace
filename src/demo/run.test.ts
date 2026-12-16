@@ -87,7 +87,8 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('shows the on-chain refund and the on-chain credit as done, each with its explorer link', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Refund burned by the treasury: 183a2c...c84054 https://stellar.expert/explorer/testnet/tx/183a2ca1ee8e30dce345214e9c3e6fa1c957b94ce5e014179afb1bd719c84054');
+    expect(out).toContain('Refund burned by the treasury on Stellar: 183a2c...c84054 https://stellar.expert/explorer/testnet/tx/183a2ca1ee8e30dce345214e9c3e6fa1c957b94ce5e014179afb1bd719c84054');
+    expect(out.match(/Refund burned by the treasury/g)).toHaveLength(1);
     expect(out).toContain('Refund receive on Ethereum Sepolia: 0xd937...46f793 https://sepolia.etherscan.io/tx/0xd9373f90580278802a1fbb38522311b6926c1fd4a5755228a510786bee46f793');
     expect(out).toContain('Credited funds released by the treasury on Stellar: 1f1adc...303c3a https://stellar.expert/explorer/testnet/tx/1f1adcf54c5512a08c5f22fea873206f3137763f9c5682668ea1021b8b303c3a');
     expect(out).toContain('Credited to customer 43 and released on chain in 1f1adc...303c3a.');

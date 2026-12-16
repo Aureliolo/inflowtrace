@@ -28,7 +28,7 @@ describe('runRecover', () => {
     const chain = { network: 'testnet', ledger: 77, eventId: '0000077-0000000001', cctp: { sourceDomain: 6, nonce: 'abc123', sender: evmSender } };
     const { out } = recover([deposit({ txHash: 'tx5', chain } as never)]);
     expect(out).toContain('Receive on Stellar: tx5 https://stellar.expert/explorer/testnet/tx/tx5');
-    for (const line of ['Ledger: 77', 'Event: 0000077-0000000001', 'CCTP nonce: abc123']) expect(out).toContain(line);
+    for (const line of ['Ledger: 77', 'Event: 77-1', 'CCTP nonce: abc123']) expect(out).toContain(line);
     expect(out).not.toMatch(/hand-written/i);
   });
   it('refuses a malformed chain record', () => {
@@ -44,7 +44,7 @@ describe('runRecover', () => {
     const { out } = runRecover(['d', 'c'], (p) => files[p] ?? '', vi.fn());
     const owners = out.split('\n').filter((line) => /^ {2}\d\. /.test(line));
     expect(owners).toHaveLength(3);
-    expect(owners[0]).toBe('  1. Alice Ltd (id 258), score 50: The same sender address was seen before for this customer.');
+    expect(owners[0]).toBe('  1. Alice Ltd (id 258), score 50: The same sender address was seen before for 5 customers, so it does not say whose this is.');
   });
   it('uses attributed deposits in the same file as history', () => {
     const paid = deposit({ txHash: 'tx0', sender: '0x' + '99'.repeat(20), memo: { type: 'id', value: '777' } });
