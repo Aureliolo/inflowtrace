@@ -1,7 +1,6 @@
 import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain, type ChainName } from '../burn/chains.ts';
-import { isValidSender } from '../recovery/address.ts';
 import { json, newestApproval, parseApprovals, parseApprovers, parseDecision } from '../recovery/approve.ts';
-import { verify, type Decision } from '../recovery/decide.ts';
+import { refundRefusal, verify, type Decision } from '../recovery/decide.ts';
 import { fields, list, parseDeposits, text } from '../recovery/load.ts';
 import { formatAmount } from '../recovery/format.ts';
 import { RejectedError } from '../relayer/stellar.ts';
@@ -57,9 +56,6 @@ function parseRefunds(source: string): RefundRecord[] {
   });
 }
 
-/** Stellar USDC has more decimals than the burn keeps, so only multiples of this step go out whole. */
-const CCTP_STEP = 10n;
-
 /** Why this approval may not run as a `kind`, or undefined when it is one signed by a listed approver. */
 export function refusalOf(decision: Decision, approvers: readonly Approver[], kind: 'refund' | 'credit' = 'refund'): string | undefined {
   if (!approvers.some((a) => a.publicKey === decision.decidedBy)) return `${decision.decidedBy} is not on the approvers list, so its approval does not count.`;
@@ -67,11 +63,7 @@ export function refusalOf(decision: Decision, approvers: readonly Approver[], ki
   if (decision.kind !== kind) return `This approval is for a ${decision.kind}, not a ${kind}.`;
   if (decision.asset !== USDC_ASSET) return `The asset ${decision.asset} is not the USDC the treasury holds.`;
   if (kind === 'credit') return decision.customerId === null ? 'The credit names no customer.' : undefined;
-  if (chainOfDomain(decision.sourceChain) === undefined || decision.refundTo === null || !isValidSender(decision.sourceChain, decision.refundTo)) {
-    return 'The deposit did not come from a chain CCTP can refund to, or the refund address is not valid there.';
-  }
-  if (decision.amount <= 0n || decision.amount % CCTP_STEP !== 0n) return 'The amount is zero or has a seventh decimal that CCTP cannot carry.';
-  return undefined;
+  return refundRefusal(decision.sourceChain, decision.refundTo, decision.amount);
 }
 
 /** Why the approval does not describe the deposit it settles, or undefined when it does. The deposit must also name the CCTP arrival the treasury holds. */
