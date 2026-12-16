@@ -265,6 +265,7 @@ const COMMANDS: Record<string, Command> = {
     summary: 'Have an approver pay out USDC that no arrival record holds, for one named deposit.',
     options: [
       '--deposit <hash>  The transaction hash of the deposit. A deposit is paid out once.',
+      '--deposits <file>  The deposits file from scan. The deposit must be in it, plain (no arrival), unsettled and at least the amount.',
       '--amount <usdc>  Whole USDC, for example 0.5. At most the unrecorded funds.',
       '--to <address>  The Stellar address that is paid. Any G or C address.',
       '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
@@ -276,7 +277,7 @@ const COMMANDS: Record<string, Command> = {
       const { runPayout, PAYOUT_USAGE } = await import('./refund/release.ts');
       try {
         const { path, rest } = takeDeployments(args);
-        return await runPayout(rest, io.live(path));
+        return await runPayout(rest, io.read, io.live(path));
       } catch (error) {
         return usageError(error, PAYOUT_USAGE);
       }
