@@ -366,6 +366,92 @@ fn a_paid_out_deposit_and_an_approver_survive_the_default_ttl() {
     );
 }
 
+// Less than the TTL the fixture leaves, so nothing is archived and a full TTL proves a check extended the entry.
+const PART_WAY: u32 = 50_000;
+
+fn assert_full(f: &Fixture, key: &Key) {
+    let ttl = f.env.as_contract(&f.treasury.address, || {
+        f.env.storage().persistent().get_ttl(key)
+    });
+    assert_eq!(ttl, f.env.storage().max_ttl(), "entry was not extended");
+}
+
+fn assert_instance_full(f: &Fixture) {
+    let ttl = f
+        .env
+        .as_contract(&f.treasury.address, || f.env.storage().instance().get_ttl());
+    assert_eq!(ttl, f.env.storage().max_ttl(), "instance was not extended");
+}
+
+fn age_part_way(f: &Fixture) {
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + PART_WAY);
+}
+
+#[test]
+fn recording_an_arrival_extends_the_instance() {
+    let f = Fixture::new();
+    age_part_way(&f);
+    f.treasury.record_arrival(&1);
+    assert_instance_full(&f);
+}
+
+#[test]
+fn an_admin_check_extends_the_instance() {
+    let f = Fixture::new();
+    age_part_way(&f);
+    f.treasury.remove_approver(&Address::generate(&f.env));
+    assert_instance_full(&f);
+}
+
+#[test]
+fn an_approver_check_extends_the_approver_and_the_instance() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    age_part_way(&f);
+    f.refund(1).unwrap();
+    assert_full(&f, &Key::Approver(f.approver.clone()));
+    assert_instance_full(&f);
+}
+
+#[test]
+fn issuing_an_id_again_extends_it() {
+    let f = Fixture::new();
+    age_part_way(&f);
+    f.treasury.issue_customer(&43);
+    assert_full(&f, &Key::Issued(43));
+}
+
+#[test]
+fn paying_an_arrival_checks_and_extends_its_issued_id() {
+    let f = Fixture::new();
+    age_part_way(&f);
+    f.arrive(1, 300, Some(43));
+    f.release(1, &Address::generate(&f.env)).unwrap();
+    assert_full(&f, &Key::Issued(43));
+}
+
+#[test]
+fn crediting_extends_the_issued_id_and_the_credited_total() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    age_part_way(&f);
+    f.credit(1, 43).unwrap();
+    assert_full(&f, &Key::Issued(43));
+    assert_full(&f, &Key::Credited(43));
+}
+
+#[test]
+fn releasing_a_credited_arrival_extends_the_credited_total() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    f.credit(1, 43).unwrap();
+    age_part_way(&f);
+    f.release(1, &Address::generate(&f.env)).unwrap();
+    assert_full(&f, &Key::Credited(43));
+}
+
 #[test]
 fn an_arrival_that_does_not_exist_is_refused() {
     let f = Fixture::new();
