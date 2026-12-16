@@ -24,6 +24,9 @@ export interface CctpMessage {
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 const same = (bytes: Uint8Array, expected: Uint8Array): boolean => Buffer.from(bytes).equals(expected);
 
+/** Bytes of hookData after the burn body. */
+export const hookLengthOf = (message: Uint8Array): number => Math.max(0, message.length - HOOK_AT);
+
 /** Reads a USDC burn message from a source chain's TokenMessenger to Stellar's TokenMessengerMinter that mints to the receiver. Any other message gives nothing. */
 export function parseCctpMessage(message: Uint8Array, receiver: string): CctpMessage | undefined {
   if (message.length < SENDER_AT + 32) return undefined;
@@ -37,6 +40,6 @@ export function parseCctpMessage(message: Uint8Array, receiver: string): CctpMes
     sourceDomain,
     nonce: `0x${hex(message.subarray(12, 44))}`,
     sender: getAddress(`0x${hex(message.subarray(SENDER_AT + 12, SENDER_AT + 32))}`),
-    hookLength: Math.max(0, message.length - HOOK_AT),
+    hookLength: hookLengthOf(message),
   };
 }

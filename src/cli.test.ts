@@ -147,6 +147,16 @@ describe('inflowtrace CLI', () => {
     }
   });
 
+  it('says a bad --deployments in a plain sentence for recover too', async () => {
+    const read = (path: string): string => { if (path === 'nope.json') throw new Error('There is no file named nope.json.', { cause: missingError() }); return ''; };
+    for (const args of [['recover', 'd.json', 'c.json', '--deployments', 'nope.json'], ['recover', 'd.json', 'c.json', '--deployments']]) {
+      const r = await run(args, io({ read }));
+      expect(r.code).toBeGreaterThan(0);
+      expect(r.out).toMatch(/There is no file named nope.json|--deployments needs a file name/);
+      expect(r.out).not.toMatch(/ENOENT|no such file|\n\s+at /);
+    }
+  });
+
   it('counts a transfer from the deployer as the treasury\'s own, never a stray', async () => {
     const sent = (sender: string) => JSON.stringify([{ txHash: 'tx1', ledgerTime: 1, sourceChain: 'stellar', sender, amount: '10000000', asset: 'USDC:X', destination: DEPLOYMENTS.treasury.id, memo: null, hookCustomerId: null }]);
     const customers = JSON.stringify({ treasury: { assets: ['USDC:X'] }, customers: [] });

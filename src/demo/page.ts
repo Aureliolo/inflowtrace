@@ -32,6 +32,8 @@ p{margin:4px 0}
 .card.refund{--c:var(--refund)}
 .card.hold{--c:var(--hold)}
 .card.approved{border-style:solid;box-shadow:inset 0 0 0 1px var(--c)}
+.card.alert{border:2px solid var(--review);border-left-width:6px;background:#fef3f2}
+.alert .tag{color:#fff;background:var(--review);border-color:var(--review)}
 .card.done{border:1px solid var(--line);border-left:6px solid var(--c);background:#e9edf1;color:var(--muted)}
 .card h3{margin:0 0 6px;font-size:1.1rem}
 .tag{display:inline-block;margin-left:6px;padding:1px 8px;border:1px solid var(--c);border-radius:999px;font-size:.75rem;font-weight:600;color:var(--c);background:transparent;vertical-align:middle}
@@ -75,9 +77,11 @@ const APPROVED_TAGS = { credit: 'Approved credit', refund: 'Approved refund', ho
 const DONE_TAGS = { credit: 'Done: credited', refund: 'Done: refunded', hold: 'Done: held', review: 'Done' };
 
 /** What the card shows: the signed decision once there is one, else the suggestion. */
-const shownKind = (item: DeskItem & { status: 'stray' }): keyof typeof TAGS => (item.approval?.signature === 'valid' ? item.approval.choice.kind : item.choice.kind);
+const shownKind = (item: DeskItem & { status: 'stray' }): keyof typeof TAGS => (item.state === 'done' || item.state === 'alert' ? 'refund' : item.approval?.signature === 'valid' ? item.approval.choice.kind : item.choice.kind);
 
-const TAG_OF = { suggested: TAGS, approved: APPROVED_TAGS, done: DONE_TAGS };
+const ALERT_TAGS = { credit: 'Refunded, not approved', refund: 'Refunded, not approved', hold: 'Refunded, not approved', review: 'Refunded, not approved' };
+
+const TAG_OF = { suggested: TAGS, approved: APPROVED_TAGS, done: DONE_TAGS, alert: ALERT_TAGS };
 const USDC_LABEL = 'USDC (Stellar testnet)';
 
 const assetLabel = (asset: string, treasury: Treasury): string => (treasury.assets.includes(asset) ? USDC_LABEL : escapeHtml(asset));
@@ -149,7 +153,7 @@ export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro
 <main>
 <h1>Inflowtrace stray desk</h1>
 <p class="muted">Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.</p>
-<section class="totals">${total('paid', 'Paid', paid)}${total('credit', 'To credit', only('credit'))}${total('refund', 'To refund', only('refund'))}${total('hold', 'Held', only('hold'))}${total('review', 'Needs review', only('review'))}${total('approved', 'Approved', inState('approved'))}${total('done', 'Done', inState('done'))}</section>
+<section class="totals">${total('paid', 'Paid', paid)}${total('credit', 'To credit', only('credit'))}${total('refund', 'To refund', only('refund'))}${total('hold', 'Held', only('hold'))}${total('review', 'Needs review', only('review'))}${total('approved', 'Approved', inState('approved'))}${total('done', 'Done', inState('done'))}${inState('alert').length ? total('review', 'Refunded, not approved', inState('alert')) : ''}</section>
 <h2>Strays</h2>
 <section class="cards">${strays.length ? strays.map((i) => stray(i, treasury)).join('\n') : '<p class="muted">No strays.</p>'}</section>
 <h2>Paid arrivals</h2>

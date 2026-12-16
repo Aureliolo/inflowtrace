@@ -126,8 +126,13 @@ const COMMANDS: Record<string, Command> = {
     needsLive: false,
     usage: async () => (await import('./recovery/cli.ts')).RECOVER_USAGE,
     run: async (args, io) => {
-      const { path, rest } = takeDeployments(args);
-      return (await import('./recovery/cli.ts')).runRecover(rest, io.read, io.write, await ownAccounts(io, path));
+      const { runRecover, RECOVER_USAGE } = await import('./recovery/cli.ts');
+      try {
+        const { path, rest } = takeDeployments(args);
+        return runRecover(rest, io.read, io.write, await ownAccounts(io, path));
+      } catch (error) {
+        return usageError(error, RECOVER_USAGE);
+      }
     },
   },
   approve: {

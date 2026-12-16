@@ -58,6 +58,13 @@ describe('demo replay', { timeout: 30_000 }, () => {
     }
   });
 
+  it('names the malformed hook of the 4-byte demo stray, not a plain treasury address', async () => {
+    const { out } = await runDemo([], io());
+    const block = strayBlocks(out).find((b) => b.includes('cea5e5a2')) ?? '';
+    expect(block).toContain('HOOK_MALFORMED');
+    expect(block).not.toContain('PLAIN_TREASURY_ADDRESS');
+  });
+
   it('prints the full burn and receive hashes with explorer links for each real arrival', async () => {
     const { out } = await runDemo([], io());
     for (const a of parseArrivals(readFileSync(`${fixtures}/arrivals.json`, 'utf8'))) {
