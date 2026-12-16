@@ -30,6 +30,8 @@ export interface BurnRequest {
   maxFee?: bigint;
   /** Mint at Circle's fast finality instead of waiting for the finalized one. */
   fast?: boolean;
+  /** Skip the minimum-amount refusal, to make a deliberate dust stray. */
+  allowDust?: boolean;
 }
 
 export type BurnPlanResult = { ok: true; call: BurnCall } | { ok: false; result: CheckResult };
@@ -53,7 +55,8 @@ export function planBurn(request: BurnRequest): BurnPlanResult {
     network: 'testnet',
     ...(request.issuedCustomerIds && { issuedCustomerIds: request.issuedCustomerIds }),
   }, { kind: 'inflowtrace', receiver: request.receiver });
-  if (!result.ok) return { ok: false, result };
+  const refusals = request.allowDust ? result.refusals.filter((r) => r.code !== 'AMOUNT_BELOW_MINIMUM') : result.refusals;
+  if (refusals.length > 0) return { ok: false, result: { ...result, ok: false, refusals } };
   return {
     ok: true,
     call: {
