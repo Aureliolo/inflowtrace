@@ -49,9 +49,10 @@ p{margin:4px 0}
 .detail{color:var(--muted);font-size:.8rem}
 .bad{color:var(--review);font-weight:600}
 .table-wrap{overflow-x:auto}
-table{width:100%;min-width:560px;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
 th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:break-word}
 th{background:#eaeef3;font-size:.85rem;white-space:nowrap}
+@media(max-width:600px){thead{position:absolute;left:-9999px}tr,td{display:block}tr{border-bottom:2px solid var(--line)}td::before{content:attr(data-label) ": ";font-weight:600}}
 @media print{body{background:#fff}.card,.total{border-color:#999}a{color:inherit}}
 `;
 
@@ -91,10 +92,11 @@ const ALERT_TAGS = { credit: 'Refunded, not approved', refund: 'Refunded, not ap
 const TAG_OF = { suggested: TAGS, approved: APPROVED_TAGS, done: DONE_TAGS, alert: ALERT_TAGS };
 const tagOf = (state: keyof typeof TAG_OF, kind: keyof typeof DONE_TAGS): string => (kind === 'release' || kind === 'payout' ? DONE_TAGS[kind] : TAG_OF[state][kind]);
 const USDC_LABEL = 'USDC (Stellar testnet)';
+export const DESK_TITLE = '<h1>Inflowtrace stray desk</h1>';
 
 /** A deposit with no chain record is a made-up example, so it never claims to be on testnet. */
 const assetLabel = (asset: string, treasury: Treasury, handWritten: boolean): string =>
-  treasury.assets.includes(asset) ? (handWritten ? 'USDC (Hand-written example)' : USDC_LABEL) : escapeHtml(asset);
+  treasury.assets.includes(asset) ? (handWritten ? 'USDC (Hand-written example)' : 'USDC') : escapeHtml(asset);
 
 function settledText({ kind, customerId }: Settled): string {
   const customer = escapeHtml(customerId ?? '');
@@ -141,13 +143,13 @@ function chainCell(item: DeskItem): string {
 function paidTable(items: readonly (DeskItem & { status: 'paid' })[]): string {
   if (!items.length) return '<p class="muted">No paid arrivals.</p>';
   const named = items.some((i) => i.deployment !== undefined);
-  const rows = items.map((i) => `<tr><td>${escapeHtml(i.sender)}</td><td>${escapeHtml(formatUsdc(i.deposit.amount))}</td><td>${escapeHtml(i.customer)} (${String(i.customerId)})</td><td>${escapeHtml(i.via)}</td><td>${chainCell(i)}</td>${named ? `<td>${escapeHtml(i.deployment ?? '')}</td>` : ''}</tr>`);
+  const rows = items.map((i) => `<tr><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="USDC">${escapeHtml(formatUsdc(i.deposit.amount))}</td><td data-label="Customer">${escapeHtml(i.customer)} (${String(i.customerId)})</td><td data-label="Attributed by">${escapeHtml(i.via)}</td><td data-label="Chain record">${chainCell(i)}</td>${named ? `<td data-label="Deployment">${escapeHtml(i.deployment ?? '')}</td>` : ''}</tr>`);
   return `<div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Customer</th><th>Attributed by</th><th>Chain record</th>${named ? '<th>Deployment</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
 function ownTable(items: readonly (DeskItem & { status: 'own' })[]): string {
   if (!items.length) return '';
-  const rows = items.map((i) => `<tr><td>${escapeHtml(i.sender)}</td><td>${escapeHtml(formatUsdc(i.deposit.amount))}</td><td>${chainCell(i)}</td></tr>`);
+  const rows = items.map((i) => `<tr><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="USDC">${escapeHtml(formatUsdc(i.deposit.amount))}</td><td data-label="Chain record">${chainCell(i)}</td></tr>`);
   return `<h2>Treasury's own transfers</h2>
 <p class="muted">Moves between the treasury's own accounts. They are not deposits and need no decision.</p>
 <div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Chain record</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
@@ -157,7 +159,7 @@ function ownTable(items: readonly (DeskItem & { status: 'own' })[]): string {
 const sum = (items: readonly DeskItem[], treasury: Treasury): string =>
   formatUsdc(items.reduce((total, i) => (treasury.assets.includes(i.deposit.asset) ? total + i.deposit.amount : total), 0n));
 
-/** The desk itself, from its heading to its notes, for a page that is not the whole document. */
+/** The desk itself, from its first note to its last, without the title, for a page that is not the whole document. */
 export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[]): string {
   const paid = items.filter((i) => i.status === 'paid');
   const strays = items.filter((i) => i.status === 'stray');
@@ -176,8 +178,7 @@ export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: 
     total('done', 'Done', inState('done')),
     ...(inState('alert').length ? [total('review', 'Refunded, not approved', inState('alert'))] : []),
   ].filter((tile) => !tile.includes('<b>0</b>'));
-  return `<h1>Inflowtrace stray desk</h1>
-<p class="muted">Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.</p>
+  return `<p class="muted">Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.</p>
 <section class="totals" style="--n:${String(tiles.length)};--half:${String(Math.ceil(tiles.length / 2))}">${tiles.join('')}</section>
 <h2>Strays</h2>
 <section class="cards">${strays.length ? strays.map((i) => stray(i, treasury)).join('\n') : '<p class="muted">No strays.</p>'}</section>
@@ -202,6 +203,7 @@ export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro
 </head>
 <body>
 <main>
+${DESK_TITLE}
 ${deskBody(items, treasury, intro)}
 </main>
 </body>

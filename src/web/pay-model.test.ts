@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
 import type { ChainRecord } from '../recovery/types.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { chainLabel, findArrival, planPayment, stepsOf, waitForArrival, type ExpectedArrival, type Tracking } from './pay-model.ts';
+import { chainLabel, findArrival, issuedIds, planPayment, stepsOf, waitForArrival, type ExpectedArrival, type Tracking } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -18,6 +18,12 @@ describe('planPayment', () => {
     const plan = planPayment({ ...input, customerId: '999999' }, config);
     expect(plan).toMatchObject({ ok: false });
     expect(!plan.ok && plan.reasons.join(' ')).toMatch(/issued|customer/i);
+  });
+
+  it('says which ids exist when it refuses an id that was never issued', () => {
+    const plan = planPayment({ ...input, customerId: '999999' }, config);
+    expect(!plan.ok && plan.reasons.at(-1)).toBe(`Issued ids: ${issuedIds(config.deployments).join(', ')}.`);
+    expect(issuedIds(config.deployments).length).toBeGreaterThan(0);
   });
 
   it('refuses an amount below the minimum', () => {

@@ -1,6 +1,6 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { APPROVE_USAGE, runApprove } from './approve.ts';
+import { APPROVE_USAGE, runApprove } from './approve-cli.ts';
 import { formatAmount } from './format.ts';
 import { runRecover } from './cli.ts';
 import { verify, type Decision } from './decide.ts';

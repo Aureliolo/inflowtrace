@@ -15,6 +15,9 @@ export type PaymentPlan = { ok: true; call: BurnCall } | { ok: false; reasons: s
 
 const U64_MAX = 2n ** 64n - 1n;
 
+/** The customer ids the treasury issued, as the pay page lists them. */
+export const issuedIds = ({ customerIds = [] }: WebConfig['deployments']): string[] => customerIds;
+
 /** The same burn and the same guard as the burn command. A refused plan carries every reason, and nothing is sent. */
 export function planPayment({ chain, amount, customerId }: PaymentInput, { deployments }: WebConfig): PaymentPlan {
   const refused = (...reasons: string[]): PaymentPlan => ({ ok: false, reasons });
@@ -27,7 +30,9 @@ export function planPayment({ chain, amount, customerId }: PaymentInput, { deplo
     customerId: BigInt(customerId),
     issuedCustomerIds: deployments.customerIds?.map(BigInt) ?? [],
   });
-  return plan.ok ? plan : refused(...plan.result.refusals.map((r) => `${r.message} ${r.fix}`));
+  if (plan.ok) return plan;
+  const unissued = plan.result.refusals.some((r) => r.code === 'UNKNOWN_CUSTOMER_ID');
+  return refused(...plan.result.refusals.map((r) => `${r.message} ${r.fix}`), ...(unissued ? [`Issued ids: ${issuedIds(deployments).join(', ')}.`] : []));
 }
 
 /** The chain's name as the desk and README write it. */
