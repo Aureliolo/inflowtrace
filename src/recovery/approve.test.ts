@@ -1,6 +1,6 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { APPROVE_USAGE, runApprove } from './approve.ts';
+import { APPROVE_USAGE, parseApprovals, runApprove } from './approve.ts';
 import { formatAmount } from './format.ts';
 import { runRecover } from './cli.ts';
 import { verify, type Decision } from './decide.ts';
@@ -127,5 +127,23 @@ describe('approve', () => {
 
   it('rejects an unknown --decision', () => {
     expect(desk(refundCase).approve(['--stray', 'tx1', '--decision', 'burn']).code).toBe(2);
+  });
+});
+
+describe('parseApprovals', () => {
+  it('reads back exactly what approve wrote, so the signature still verifies', () => {
+    const { approve, files } = desk(refundCase);
+    approve(['--stray', 'tx1']);
+    const [read] = parseApprovals(files.get('approvals.json') ?? '');
+    expect(read?.kind).toBe('refund');
+    expect(read && verify(read, approver.publicKey())).toBe(true);
+  });
+
+  it('rejects an unknown kind and a missing field', () => {
+    const { approve, files } = desk(refundCase);
+    approve(['--stray', 'tx1']);
+    const text = files.get('approvals.json') ?? '';
+    expect(() => parseApprovals(text.replace('"refund"', '"burn"'))).toThrow('Unknown decision kind');
+    expect(() => parseApprovals(text.replace('"signature"', '"sig"'))).toThrow();
   });
 });

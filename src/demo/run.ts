@@ -7,14 +7,15 @@ import { receiveAttested } from '../live/commands.ts';
 import type { Live } from '../live/live.ts';
 import { POLICY_NOTE } from '../recovery/policy.ts';
 import { parseApprovers } from '../recovery/approve.ts';
+import { readRefunds } from '../refund/refund.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { CliResult } from '../result.ts';
 import { renderPage } from './page.ts';
 import { HAND_WRITTEN, depositOf, deskItems, parseArrivals, recording, tell, type RecordedArrival } from './demo.ts';
 
 // The key is a fixed testnet demo key, so the signer is the same every run.
-const note = (approver: string): string =>
-  `The desk only suggests decisions. A named approver signs one with their own key. This run records one approval, made with the demo approver key ${approver}, a demo key for testnet only, and checks it against the committed approvers list. Executing the refund or credit is not built.`;
+const note = (approver: string, refunded: boolean): string =>
+  `The desk only suggests decisions. A named approver signs one with their own key. This run records one approval, made with the demo approver key ${approver}, a demo key for testnet only, and checks it against the committed approvers list. ${refunded ? 'One refund, approved with the same key, was executed on testnet and is listed with its hashes. Executing a credit is not built.' : 'Executing the refund or credit is not built.'}`;
 
 export const DEMO_USAGE = 'inflowtrace demo [--live] [--record <arrivals.json>] [--html <out.html>]';
 
@@ -96,10 +97,11 @@ export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
     const head = live ? 'Live testnet run.' : 'Replay of a recorded testnet run. The arrivals with a burn and receive hash are real testnet transactions, the deposits marked hand-written are not.';
     const signer = Keypair.fromSecret((JSON.parse(io.read(`${io.fixtures}/demo-approver.secret.json`)) as { secret: string }).secret);
     const approvers = parseApprovers(io.read(io.approvers));
-    const input = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, signer, approvers, now: io.now() };
+    const refunds = live ? [] : readRefunds(io.read, `${io.fixtures}/refunds.json`);
+    const input = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, signer, approvers, refunds, now: io.now() };
     const story = tell(input);
-    if (options.html !== undefined) io.write(options.html, renderPage(deskItems(input), treasury, [head, note(signer.publicKey()), ...POLICY_NOTE.split('\n')], HAND_WRITTEN));
-    return { code: 0, out: `${head}\n\n${note(signer.publicKey())}\n\n${POLICY_NOTE}\n\n${story}` };
+    if (options.html !== undefined) io.write(options.html, renderPage(deskItems(input), treasury, [head, note(signer.publicKey(), refunds.length > 0), ...POLICY_NOTE.split('\n')], HAND_WRITTEN));
+    return { code: 0, out: `${head}\n\n${note(signer.publicKey(), refunds.length > 0)}\n\n${POLICY_NOTE}\n\n${story}` };
   } catch (error) {
     return { code: 1, out: `demo failed: ${error instanceof Error ? error.message : String(error)}` };
   }
