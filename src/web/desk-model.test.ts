@@ -1,10 +1,12 @@
 import { Account, Address, Keypair, Networks, Operation, Asset, TransactionBuilder, nativeToScVal } from '@stellar/stellar-sdk';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { deskBody } from '../demo/page.ts';
 import { decide } from '../recovery/decide.ts';
 import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
+import { parseDeposits } from '../recovery/load.ts';
 import { arrange, loadDesk, mergeDeposits, snapshotDesk, statusLine } from './desk-model.ts';
 import { config } from './testing.ts';
 
@@ -47,6 +49,11 @@ function testnet(): { fetchFn: RpcFetch; urls: string[] } {
 const recorded = (eventId: string) => ({ ...deposit({ txHash: eventId.padEnd(64, '0') }), chain: { network: 'testnet' as const, ledger: 50, eventId } });
 
 describe('the recorded snapshot', () => {
+  it('holds the open strays of the recorded run, so the settle action outlives the RPC window', () => {
+    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    expect(held.filter((d) => d.chain?.settled === undefined).length).toBeGreaterThanOrEqual(2);
+  });
+
   it('shows at once, before the RPC answers', async () => {
     const view = await snapshotDesk([recorded('old')], config);
     expect(view.items).toHaveLength(1);
