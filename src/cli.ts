@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { writeFileAtomic } from './atomic-write.ts';
 import { fileURLToPath } from 'node:url';
 import { parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
 import type { RecoverContext } from './recovery/cli.ts';
@@ -40,10 +40,7 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
   const realLive = needsLive ? (await import('./live/live.ts')).realLive : undefined;
   return {
     read,
-    write: (path, text) => {
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, text);
-    },
+    write: writeFileAtomic,
     env,
     exec: realExec,
     fetch: (url, init) => fetch(url, init),
@@ -169,7 +166,7 @@ const COMMANDS: Record<string, Command> = {
   },
   burn: {
     summary: 'Run the guard on a burn, then send it from the EVM chain.',
-    options: ['--chain <name>     The source chain.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '--amount <usdc>    Whole USDC, for example 12.5.', '--customer <id>    The customer who is paid.', '--customers <file>  The customers file. The guard refuses an id it does not list.', '--any-customer    Send for any id, with no issued-customer check. Unsafe.', '--dry-run         Run the guard only and send nothing.'],
+    options: ['--chain <name>     The source chain.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '--amount <usdc>    Whole USDC, for example 12.5.', '--customer <id>    The customer who is paid.', '--customers <file>  The customers file. The guard refuses an id it does not list.', '--any-customer    Send for any id, with no issued-customer check. Unsafe.', '--fast            Mint at Circle\'s fast finality. The amount is grossed up by Circle\'s fee so the customer receives at least what you asked.', '--dry-run         Run the guard only and send nothing.'],
     needsLive: true,
     usage: async () => (await import('./live/commands.ts')).BURN_USAGE,
     run: async (args, io) => {
@@ -194,6 +191,28 @@ const COMMANDS: Record<string, Command> = {
         return await runRelay(rest, io.live(path));
       } catch (error) {
         return usageError(error, RELAY_USAGE);
+      }
+    },
+  },
+  watch: {
+    summary: 'Find every burn to our receiver on Ethereum Sepolia and Base Sepolia, and deliver each once Circle attests it.',
+    options: [
+      '--once  Run one pass and exit. Without it the command keeps polling until stopped.',
+      '--interval <seconds>  The wait between passes. Defaults to 30, at least 5.',
+      '--state <file>  Where the next block to read and the burns still waiting are kept. Defaults to watch-state.json.',
+      '--from-block <chain>:<block>  Where to start a chain that has no state yet. Without it a chain starts at its current block. Repeat for the other chain.',
+      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      'Reads STELLAR_IDENTITY, STELLAR_SECRET_KEY, EVM_RPC_URL_ETHEREUM_SEPOLIA and EVM_RPC_URL_BASE_SEPOLIA. A burn that another relayer received first is skipped.',
+    ],
+    needsLive: true,
+    usage: async () => (await import('./watch/cli.ts')).WATCH_USAGE,
+    run: async (args, io) => {
+      const { runWatch, WATCH_USAGE } = await import('./watch/cli.ts');
+      try {
+        const { path, rest } = takeDeployments(args);
+        return await runWatch(rest, { ...io, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }, io.live(path));
+      } catch (error) {
+        return usageError(error, WATCH_USAGE);
       }
     },
   },
