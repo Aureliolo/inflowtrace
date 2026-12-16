@@ -24,6 +24,9 @@ function chainOf(name: string | undefined): ChainName {
 
 const UNKNOWN_CUSTOMERS = 'Refused: the guard cannot tell whether this customer id was issued. Pass --customers <customers.json>, record customerIds in the deployment record, or pass --any-customer to send for any id (unsafe: the deposit may arrive unattributed).';
 
+const refusedText = (refusals: { code: string; message: string; fix: string }[]): string =>
+  ['Refused: do not send this burn.', ...refusals.map((r) => `- ${r.code}: ${r.message} Fix: ${r.fix}`)].join('\n');
+
 export async function runBurn(args: string[], live: Live, readFile: (path: string) => string): Promise<CliResult> {
   try {
     const { values } = parse({
@@ -44,25 +47,24 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
     const issuedCustomerIds = values['any-customer'] ? undefined : values.customers === undefined ? deployments.customerIds?.map(BigInt) : fromFile(values.customers);
     const chain = chainOf(values.chain);
     let fast: FastBurnAmounts | undefined;
+    const request = { chain, receiver: deployments.receiver.id, customerId: customerOf(values.customer), ...(issuedCustomerIds && { issuedCustomerIds }) };
     if (values.fast) {
+      // Rounding to micro-USDC would hide an amount the guard refuses, so judge the amount as typed first.
+      const typed = planBurn({ ...request, amount: values.amount });
+      if (!typed.ok) return { code: 1, out: refusedText(typed.result.refusals) };
       try {
-        fast = grossUp(parseUnits(values.amount, USDC_DECIMALS), await live.fastFeeBps(chain));
+        const want = parseUnits(values.amount, USDC_DECIMALS);
+        fast = grossUp(want, await live.fastFeeBps(chain));
       } catch (error) {
         return { code: 1, out: error instanceof Error ? error.message : String(error) };
       }
     }
     const plan = planBurn({
-      chain,
+      ...request,
       amount: fast ? formatUnits(fast.amount, USDC_DECIMALS) : values.amount,
       ...(fast && { fast: true, maxFee: fast.maxFee }),
-      receiver: deployments.receiver.id,
-      customerId: customerOf(values.customer),
-      ...(issuedCustomerIds && { issuedCustomerIds }),
     });
-    if (!plan.ok) {
-      const refusals = plan.result.refusals.map((r) => `- ${r.code}: ${r.message} Fix: ${r.fix}`);
-      return { code: 1, out: ['Refused: do not send this burn.', ...refusals].join('\n') };
-    }
+    if (!plan.ok) return { code: 1, out: refusedText(plan.result.refusals) };
     if (issuedCustomerIds === undefined && !values['any-customer']) return { code: 1, out: UNKNOWN_CUSTOMERS };
     const { call } = plan;
     const speed = fast ? `Fast transfer: burning ${formatUnits(call.amount, USDC_DECIMALS)} USDC with a fee limit of ${formatUnits(call.maxFee, USDC_DECIMALS)} so at least ${values.amount} arrives.\n` : '';

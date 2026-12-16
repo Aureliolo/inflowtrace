@@ -21,9 +21,20 @@ describe('grossUp', () => {
     const { amount, maxFee } = grossUp(want, bps);
     const ppm = BigInt(Math.round(bps * 100));
     const quote = (gross: bigint) => (gross * ppm) / 1_000_000n;
-    expect(maxFee).toBeGreaterThanOrEqual((quote(amount) * 12n) / 10n);
+    const limit = (gross: bigint) => {
+      const buffered = (quote(gross) * 12n + 9n) / 10n;
+      const ceiling = (gross * 1000n) / 1_000_000n;
+      return buffered < ceiling ? buffered : ceiling;
+    };
+    expect(maxFee).toBe(limit(amount));
     expect(amount - maxFee).toBeGreaterThanOrEqual(want);
-    expect(amount - 1n - (quote(amount - 1n) * 12n + 9n) / 10n).toBeLessThan(want);
+    expect(amount - 1n - limit(amount - 1n)).toBeLessThan(want);
+  });
+
+  it('never lets the fee limit pass the 10 basis points the refusal names', () => {
+    const { amount, maxFee } = grossUp(1_000_000n, 10);
+    expect(maxFee * 10_000n).toBeLessThanOrEqual(amount * 10n);
+    expect(maxFee).toBeGreaterThanOrEqual((amount * 10n) / 10_000n);
   });
 });
 

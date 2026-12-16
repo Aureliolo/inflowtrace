@@ -4,13 +4,15 @@ import { parse, usageError } from '../live/args.ts';
 import { receiveAttested } from '../live/commands.ts';
 import type { Live } from '../live/live.ts';
 import { notStarted, type CliResult } from '../result.ts';
-import { parseState, watch, type WatchOptions } from './watch.ts';
+import { parseState, watch, type WatchOptions, type WatchState } from './watch.ts';
 
 const CHAIN_NAMES = Object.keys(CHAINS).join('|');
 export const WATCH_USAGE = `inflowtrace watch [--deployments <file>] [--once] [--interval <seconds>] [--state <file>] [--from-block <${CHAIN_NAMES}>:<block>]...`;
 const DEFAULT_STATE = 'watch-state.json';
 const DEFAULT_INTERVAL_S = 30;
 const MIN_INTERVAL_S = 5;
+// A day, far below the 2^31 ms a timer can wait.
+const MAX_INTERVAL_S = 86_400;
 
 export interface WatchIo {
   read: (path: string) => string;
@@ -40,7 +42,9 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
       options: { once: { type: 'boolean' }, interval: { type: 'string' }, state: { type: 'string' }, 'from-block': { type: 'string', multiple: true } },
     });
     const seconds = values.interval === undefined ? DEFAULT_INTERVAL_S : Number(values.interval);
-    if (!Number.isInteger(seconds) || seconds < MIN_INTERVAL_S) throw new Error(`--interval must be a whole number of seconds, ${String(MIN_INTERVAL_S)} or more.`);
+    if (!Number.isInteger(seconds) || seconds < MIN_INTERVAL_S || seconds > MAX_INTERVAL_S) {
+      throw new Error(`--interval must be a whole number of seconds from ${String(MIN_INTERVAL_S)} to ${String(MAX_INTERVAL_S)}.`);
+    }
     options = { once: values.once === true, intervalMs: seconds * 1000, fromBlock: fromBlocks(values['from-block']) };
     statePath = values.state ?? DEFAULT_STATE;
   } catch (error) {
@@ -52,6 +56,7 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
     return notStarted(error);
   }
   const lines: string[] = [];
+  let latest: WatchState = {};
   const say = (line: string): void => {
     if (options.once) lines.push(line);
     else io.say(line);
@@ -64,13 +69,18 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
         attestOnce: live.attestOnce,
         receive: (attestation) => receiveAttested(client, attestation),
         load: () => (existsSync(statePath) ? parseState(io.read(statePath)) : {}),
-        save: (state) => { io.write(statePath, JSON.stringify(state, null, 2) + '\n'); },
+        save: (state) => {
+          latest = state;
+          io.write(statePath, JSON.stringify(state, null, 2) + '\n');
+        },
         say,
         sleep: io.sleep,
+        now: () => Date.now(),
       },
       options,
     );
-    const done = lines.length === 0 ? ['No burns to our receiver are waiting.'] : lines;
+    const waiting = Object.entries(latest).flatMap(([chain, saved]) => saved.pending.map((tx) => `${chain} burn ${tx}: still waiting for Circle`));
+    const done = lines.length > 0 ? lines : waiting.length > 0 ? waiting : ['No burns to our receiver are waiting.'];
     return { code: problems === 0 ? 0 : 1, out: done.join('\n') };
   } catch (error) {
     return { code: 1, out: error instanceof Error ? error.message : String(error) };

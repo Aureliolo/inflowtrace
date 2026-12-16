@@ -37,15 +37,22 @@ export function readRoute(message: Uint8Array): { destinationDomain: number; des
 /** Bytes of hookData after the burn body. */
 export const hookLengthOf = (message: Uint8Array): number => Math.max(0, message.length - HOOK_AT);
 
-/** Reads a USDC burn message from a source chain's TokenMessenger to Stellar's TokenMessengerMinter that mints to the receiver. Any other message gives nothing. */
-export function parseCctpMessage(message: Uint8Array, receiver: string): CctpMessage | undefined {
+/** The source domain of a message that comes from a source chain's TokenMessenger and goes to Stellar's TokenMessengerMinter, which is how every USDC burn looks. Any other message gives nothing. */
+function burnSourceDomain(message: Uint8Array): number | undefined {
   if (message.length < SENDER_AT + 32) return undefined;
   const sourceDomain = new DataView(message.buffer, message.byteOffset, message.byteLength).getUint32(4);
   const source = Object.values(CHAINS).find((chain) => chain.domain === sourceDomain);
   if (!source) return undefined;
   const tokenMessenger = Buffer.concat([Buffer.alloc(12), Buffer.from(source.tokenMessenger.slice(2), 'hex')]);
-  const pinned = same(message.subarray(44, 76), tokenMessenger) && same(message.subarray(76, 108), STELLAR_TOKEN_MESSENGER_MINTER) && same(message.subarray(MINT_RECIPIENT_AT, MINT_RECIPIENT_AT + 32), StrKey.decodeContract(receiver));
-  if (!pinned) return undefined;
+  return same(message.subarray(44, 76), tokenMessenger) && same(message.subarray(76, 108), STELLAR_TOKEN_MESSENGER_MINTER) ? sourceDomain : undefined;
+}
+
+export const isUsdcBurn = (message: Uint8Array): boolean => burnSourceDomain(message) !== undefined;
+
+/** Reads a USDC burn message from a source chain's TokenMessenger to Stellar's TokenMessengerMinter that mints to the receiver. Any other message gives nothing. */
+export function parseCctpMessage(message: Uint8Array, receiver: string): CctpMessage | undefined {
+  const sourceDomain = burnSourceDomain(message);
+  if (sourceDomain === undefined || !same(message.subarray(MINT_RECIPIENT_AT, MINT_RECIPIENT_AT + 32), StrKey.decodeContract(receiver))) return undefined;
   return {
     sourceDomain,
     nonce: `0x${hex(message.subarray(12, 44))}`,
