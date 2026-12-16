@@ -12,6 +12,8 @@ export interface Candidate {
   readonly label: string;
   readonly score: number;
   readonly evidence: readonly string[];
+  /** Which kinds of evidence gave the score. */
+  readonly kinds: readonly (keyof typeof SCORE)[];
 }
 
 export const SCORE = { sender: 50, invoice: 30, usualAmount: 15, nearMemo: 20, nearId: 20 } as const;
@@ -30,34 +32,34 @@ export function nearMiss(a: string, b: string): boolean {
   return diff.length === 2 && i !== undefined && j !== undefined && j === i + 1 && a[i] === b[j] && a[j] === b[i];
 }
 
-function evidenceFor(exception: Exception, customer: Customer, history: readonly PastDeposit[]): { score: number; evidence: string[] } {
+function evidenceFor(exception: Exception, customer: Customer, history: readonly PastDeposit[]): { score: number; evidence: string[]; kinds: (keyof typeof SCORE)[] } {
   const { deposit } = exception;
-  const found: { score: number; text: string }[] = [];
+  const found: { kind: keyof typeof SCORE; score: number; text: string }[] = [];
   const seen =
     customer.knownSenders.some((s) => sameAddress(s, deposit.sender)) ||
     history.some((h) => h.customerId === customer.id && sameAddress(h.sender, deposit.sender));
-  if (seen) found.push({ score: SCORE.sender, text: 'The same sender address was seen before for this customer.' });
+  if (seen) found.push({ kind: 'sender', score: SCORE.sender, text: 'The same sender address was seen before for this customer.' });
 
   const invoice = customer.openInvoices.find((i) => i.amount === deposit.amount);
   if (invoice) {
-    found.push({ score: SCORE.invoice, text: `The amount ${formatAmount(deposit.amount)} equals open invoice ${invoice.reference}.` });
+    found.push({ kind: 'invoice', score: SCORE.invoice, text: `The amount ${formatAmount(deposit.amount)} equals open invoice ${invoice.reference}.` });
   } else if (customer.usualAmounts.includes(deposit.amount)) {
-    found.push({ score: SCORE.usualAmount, text: `The amount ${formatAmount(deposit.amount)} is one this customer usually pays.` });
+    found.push({ kind: 'usualAmount', score: SCORE.usualAmount, text: `The amount ${formatAmount(deposit.amount)} is one this customer usually pays.` });
   }
 
   const issued = [String(customer.id), ...customer.openInvoices.map((i) => i.reference)];
   const memo = deposit.memo?.value;
   const closeMemo = memo === undefined ? undefined : issued.find((m) => nearMiss(memo, m));
   if (closeMemo !== undefined) {
-    found.push({ score: SCORE.nearMemo, text: `The memo "${memo ?? ''}" is one edit from the issued "${closeMemo}".` });
+    found.push({ kind: 'nearMemo', score: SCORE.nearMemo, text: `The memo "${memo ?? ''}" is one edit from the issued "${closeMemo}".` });
   }
 
   const destination = parseDestination(deposit.destination);
   const recipient = destination && 'id' in destination ? destination.id : deposit.hookCustomerId;
   if (recipient !== null && nearMiss(String(recipient), String(customer.id))) {
-    found.push({ score: SCORE.nearId, text: `The recipient id ${String(recipient)} is one edit from the issued id ${String(customer.id)}.` });
+    found.push({ kind: 'nearId', score: SCORE.nearId, text: `The recipient id ${String(recipient)} is one edit from the issued id ${String(customer.id)}.` });
   }
-  return { score: found.reduce((sum, f) => sum + f.score, 0), evidence: found.map((f) => f.text) };
+  return { score: found.reduce((sum, f) => sum + f.score, 0), evidence: found.map((f) => f.text), kinds: found.map((f) => f.kind) };
 }
 
 /** Best first. Ties go to the lower customer id. Customers without evidence are left out. */

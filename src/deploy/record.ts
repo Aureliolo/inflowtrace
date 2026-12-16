@@ -34,6 +34,10 @@ function contract(value: unknown, what: string): DeployedContract {
   return { id, wasmHash, deployTx, ...(uploadTx !== undefined && { uploadTx }) };
 }
 
+/** Every treasury deployed, newest first. */
+export const treasuriesOf = (record: Deployments): { treasury: string; deployedAt: string }[] =>
+  [record, ...(record.history ?? []).toReversed()].map((x) => ({ treasury: x.treasury.id, deployedAt: x.deployedAt }));
+
 export function parseDeployments(json: string): Deployments {
   const raw = JSON.parse(json) as Record<string, unknown>;
   const { network, deployedAt, deployer, usdc, transmitter } = raw;

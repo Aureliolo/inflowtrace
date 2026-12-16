@@ -19,7 +19,9 @@ export interface Customer {
 }
 
 export const SETTLED_KINDS = ['refund', 'credit', 'release', 'payout'] as const;
-type SettledKind = (typeof SETTLED_KINDS)[number];
+export type SettledKind = (typeof SETTLED_KINDS)[number];
+
+export const SETTLED_DONE = { refund: 'refunded on chain', credit: 'credited on chain', release: 'released to the customer', payout: 'paid out' } as const;
 
 /** How the treasury settled a stray on chain. A release pays out a credited stray, a payout funds no arrival record held. */
 export interface Settled {

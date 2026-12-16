@@ -16,7 +16,9 @@ h2{margin:32px 0 12px;font-size:1.15rem}
 p{margin:4px 0}
 .muted{color:var(--muted)}
 .note{color:var(--muted);font-size:.9rem}
-.totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0}
+.totals{display:grid;grid-template-columns:repeat(var(--half),1fr);gap:12px;margin:20px 0}
+@media(min-width:1000px){.totals{grid-template-columns:repeat(var(--n),1fr)}}
+@media(max-width:560px){.totals{grid-template-columns:repeat(2,1fr)}}
 .total{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
 .total b{display:block;font-size:1.6rem}
 .total.credit b{color:var(--credit)}
@@ -26,7 +28,7 @@ p{margin:4px 0}
 .total.review b{color:var(--review)}
 .total.hold b{color:var(--hold)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,480px),1fr));gap:16px}
-.card{--c:var(--muted);background:var(--card);border:1px dashed var(--c);border-left:6px dashed var(--c);border-radius:8px;padding:14px 16px;break-inside:avoid;overflow-wrap:anywhere}
+.card{--c:var(--muted);background:var(--card);border:1px dashed var(--c);border-left:6px dashed var(--c);border-radius:8px;padding:14px 16px;break-inside:avoid;overflow-wrap:anywhere;display:flex;flex-direction:column}
 .card.review{--c:var(--review)}
 .card.credit{--c:var(--credit)}
 .card.refund{--c:var(--refund)}
@@ -43,7 +45,7 @@ p{margin:4px 0}
 .hash{font-family:ui-monospace,Consolas,monospace;font-size:.85rem;white-space:nowrap}
 .full{margin-top:6px;font-size:.8rem;color:var(--muted)}
 .full code{display:block;white-space:normal;overflow-wrap:anywhere;word-break:break-all}
-.decision{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+.decision{margin-top:auto;padding-top:8px;border-top:1px solid var(--line)}
 .detail{color:var(--muted);font-size:.8rem}
 .bad{color:var(--review);font-weight:600}
 .table-wrap{overflow-x:auto}
@@ -67,6 +69,8 @@ function links(item: DeskItem): string {
 <details class="full"><summary>Full values</summary>${full.map(([label, value]) => `<code class="hash">${escapeHtml(label)}: ${escapeHtml(value)}</code>`).join('')}</details>`;
 }
 
+const deployment = (item: DeskItem): string => (item.deployment === undefined ? '' : `<p class="muted">${escapeHtml(item.deployment)}</p>`);
+
 function memo(item: DeskItem): string {
   const { memo: m } = item.deposit;
   return m ? `<p>Memo (${escapeHtml(m.type)}): ${escapeHtml(m.value)}</p>` : '';
@@ -85,7 +89,9 @@ const TAG_OF = { suggested: TAGS, approved: APPROVED_TAGS, done: DONE_TAGS, aler
 const tagOf = (state: keyof typeof TAG_OF, kind: keyof typeof DONE_TAGS): string => (kind === 'release' || kind === 'payout' ? DONE_TAGS[kind] : TAG_OF[state][kind]);
 const USDC_LABEL = 'USDC (Stellar testnet)';
 
-const assetLabel = (asset: string, treasury: Treasury): string => (treasury.assets.includes(asset) ? USDC_LABEL : escapeHtml(asset));
+/** A deposit with no chain record is a made-up example, so it never claims to be on testnet. */
+const assetLabel = (asset: string, treasury: Treasury, handWritten: boolean): string =>
+  treasury.assets.includes(asset) ? (handWritten ? 'USDC (Hand-written example)' : USDC_LABEL) : escapeHtml(asset);
 
 function settledText({ kind, customerId }: Settled): string {
   const customer = escapeHtml(customerId ?? '');
@@ -113,9 +119,9 @@ function stray(item: DeskItem & { status: 'stray' }, treasury: Treasury): string
     : '<p class="muted">Not approved yet.</p>';
   const kind = shownKind(item);
   return `<article class="card ${kind} ${state}">
-<h3>${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury)}<span class="tag">${tagOf(state, kind)}</span></h3>
+<h3>${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury, item.links.length === 0)}<span class="tag">${tagOf(state, kind)}</span></h3>
 <p>From ${escapeHtml(item.sender)}</p>
-${memo(item)}${links(item)}
+${deployment(item)}${memo(item)}${links(item)}
 <p><b>${escapeHtml(e.reason)}</b>: ${escapeHtml(e.explanation)}</p>
 <p>Likely owners</p>
 ${owners}
@@ -131,8 +137,9 @@ function chainCell(item: DeskItem): string {
 
 function paidTable(items: readonly (DeskItem & { status: 'paid' })[]): string {
   if (!items.length) return '<p class="muted">No paid arrivals.</p>';
-  const rows = items.map((i) => `<tr><td>${escapeHtml(i.sender)}</td><td>${escapeHtml(formatUsdc(i.deposit.amount))}</td><td>${escapeHtml(i.customer)} (${String(i.customerId)})</td><td>${escapeHtml(i.via)}</td><td>${chainCell(i)}</td></tr>`);
-  return `<div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Customer</th><th>Attributed by</th><th>Chain record</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  const named = items.some((i) => i.deployment !== undefined);
+  const rows = items.map((i) => `<tr><td>${escapeHtml(i.sender)}</td><td>${escapeHtml(formatUsdc(i.deposit.amount))}</td><td>${escapeHtml(i.customer)} (${String(i.customerId)})</td><td>${escapeHtml(i.via)}</td><td>${chainCell(i)}</td>${named ? `<td>${escapeHtml(i.deployment ?? '')}</td>` : ''}</tr>`);
+  return `<div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Customer</th><th>Attributed by</th><th>Chain record</th>${named ? '<th>Deployment</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
 function ownTable(items: readonly (DeskItem & { status: 'own' })[]): string {
@@ -156,9 +163,19 @@ export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: 
   const only = (kind: string): DeskItem[] => inState('suggested').filter((i) => i.status === 'stray' && i.choice.kind === kind);
   const total = (cls: string, name: string, list: readonly DeskItem[]): string =>
     `<div class="total ${cls}"><span>${name}</span><b>${String(list.length)}</b><span class="muted">${sum(list, treasury)} USDC</span></div>`;
+  const tiles = [
+    total('paid', 'Paid', paid),
+    total('credit', 'To credit', only('credit')),
+    total('refund', 'To refund', only('refund')),
+    total('hold', 'Held', only('hold')),
+    total('review', 'Needs review', only('review')),
+    total('approved', 'Approved', inState('approved')),
+    total('done', 'Done', inState('done')),
+    ...(inState('alert').length ? [total('review', 'Refunded, not approved', inState('alert'))] : []),
+  ];
   return `<h1>Inflowtrace stray desk</h1>
 <p class="muted">Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.</p>
-<section class="totals">${total('paid', 'Paid', paid)}${total('credit', 'To credit', only('credit'))}${total('refund', 'To refund', only('refund'))}${total('hold', 'Held', only('hold'))}${total('review', 'Needs review', only('review'))}${total('approved', 'Approved', inState('approved'))}${total('done', 'Done', inState('done'))}${inState('alert').length ? total('review', 'Refunded, not approved', inState('alert')) : ''}</section>
+<section class="totals" style="--n:${String(tiles.length)};--half:${String(Math.ceil(tiles.length / 2))}">${tiles.join('')}</section>
 <h2>Strays</h2>
 <section class="cards">${strays.length ? strays.map((i) => stray(i, treasury)).join('\n') : '<p class="muted">No strays.</p>'}</section>
 <h2>Paid arrivals</h2>

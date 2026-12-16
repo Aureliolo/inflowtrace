@@ -8,12 +8,13 @@ import { alice, bob, deposit, evmSender, treasury } from '../recovery/fixtures.t
 import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from './demo.ts';
 import { Keypair } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
-import { deskBody, escapeHtml, renderPage } from './page.ts';
+import { STYLE, deskBody, escapeHtml, renderPage } from './page.ts';
 import { runDemo } from './run.ts';
 import { readRefunds } from '../refund/refund.ts';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/demo', import.meta.url));
 const approvers = fileURLToPath(new URL('../../docs/approvers.json', import.meta.url));
+const deployments = fileURLToPath(new URL('../../docs/deployments.json', import.meta.url));
 const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
 
 function recoverPage(deposits: unknown[]): string {
@@ -32,6 +33,7 @@ async function demoPage(): Promise<string> {
     live: () => fakeLive(),
     fixtures,
     approvers,
+    deployments,
     now: () => new Date('2026-12-15T12:00:00Z'),
     say: vi.fn(),
   });
@@ -128,10 +130,32 @@ describe('stray review page', () => {
     expect(page).toContain('<span>To credit</span><b>1</b><span class="muted">250.00 USDC</span>');
   });
 
-  it('shows the asset as USDC on Stellar testnet with the ids in a detail line', () => {
+  it('shows a hand-written deposit as an example and a chain deposit as USDC on Stellar testnet, with the ids in a detail line', async () => {
     const page = recoverPage([deposit()]);
-    expect(cards(page)[0]).toContain('100.00 USDC (Stellar testnet)');
+    expect(cards(page)[0]).toContain('100.00 USDC (Hand-written example)');
+    expect(cards(page)[0]).not.toContain('Stellar testnet)</span>');
+    const demo = cards(await demoPage());
+    expect(demo.filter((c) => c.includes('Hand-written example'))).toHaveLength(3);
+    for (const c of demo) expect(c.includes('Hand-written example')).toBe(c.includes('Hand-written deposit'));
+    for (const c of demo.filter((x) => !x.includes('Hand-written deposit'))) expect(c).toContain('USDC (Stellar testnet)');
     expect(page).toContain(`<p class="detail">Asset ids: ${treasury.assets[0] ?? ''}</p>`);
+  });
+
+  it('sizes the tile row to its tiles, so no tile sits alone on a row', async () => {
+    for (const page of [await demoPage(), recoverPage([deposit()])]) {
+      const tiles = page.match(/<div class="total /g)?.length ?? 0;
+      expect(page).toContain(`<section class="totals" style="--n:${String(tiles)};--half:${String(Math.ceil(tiles / 2))}">`);
+    }
+    expect(STYLE).toContain('repeat(var(--half),1fr)');
+    expect(STYLE).toContain('.decision{margin-top:auto');
+  });
+
+  it('names the deployment on each card and paid row of the demo, since it spans two', async () => {
+    const page = await demoPage();
+    expect(cards(page).filter((c) => c.includes('Older deployment, treasury CDLNHK...MD3CXF'))).not.toHaveLength(0);
+    expect(cards(page).filter((c) => c.includes('Current deployment, treasury CAXA5L...TKPNP5'))).not.toHaveLength(0);
+    expect(page).toContain('<th>Deployment</th>');
+    expect(recoverPage([deposit()])).not.toContain('deployment, treasury');
   });
 
   it('writes amounts at two decimals unless more are needed', () => {

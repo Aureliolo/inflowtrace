@@ -5,7 +5,7 @@ import type { Exception } from './types.ts';
 import { deposit } from './fixtures.ts';
 
 const exception = (reason: Exception['reason']): Exception => ({ deposit: deposit(), reason, explanation: '' });
-const candidate = (customerId: bigint, score: number): Candidate => ({ customerId, label: 'c', score, evidence: ['e'] });
+const candidate = (customerId: bigint, score: number, kinds: Candidate['kinds'] = ['invoice']): Candidate => ({ customerId, label: 'c', score, evidence: ['e'], kinds });
 
 describe('suggest', () => {
   it('holds a dust amount even when one owner is certain', () => {
@@ -25,6 +25,17 @@ describe('suggest', () => {
   });
   it('credits at exactly the threshold and margin', () => {
     expect(suggest(exception('NO_MEMO'), [candidate(1n, 60), candidate(2n, 40)])).toEqual({ kind: 'credit', customerId: 1n });
+  });
+  it('sends a never-issued id to review when only the sender and a usual amount match', () => {
+    for (const reason of ['HOOK_RECIPIENT_INVALID', 'UNKNOWN_MUXED_ID'] as const) {
+      expect(suggest(exception(reason), [candidate(1n, 65, ['sender', 'usualAmount'])])).toEqual({ kind: 'review' });
+    }
+  });
+  it('credits a never-issued id when an open invoice backs the sender', () => {
+    expect(suggest(exception('HOOK_RECIPIENT_INVALID'), [candidate(1n, 80, ['sender', 'invoice'])])).toEqual({ kind: 'credit', customerId: 1n });
+  });
+  it('still credits another reason on the sender and a usual amount', () => {
+    expect(suggest(exception('NO_MEMO'), [candidate(1n, 65, ['sender', 'usualAmount'])])).toEqual({ kind: 'credit', customerId: 1n });
   });
   it('refunds when nobody is a likely owner', () => {
     expect(suggest(exception('NO_MEMO'), [])).toEqual({ kind: 'refund' });

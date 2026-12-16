@@ -1,13 +1,13 @@
 import { type Keypair, xdr } from '@stellar/stellar-sdk';
 import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain } from '../burn/chains.ts';
 import { newestApproval } from '../recovery/approve.ts';
-import { displayAddress, isValidSender } from '../recovery/address.ts';
+import { contractOf, displayAddress, isValidSender } from '../recovery/address.ts';
 import { decide, verify, type Choice, type Decision } from '../recovery/decide.ts';
 import { suggest } from '../recovery/policy.ts';
 import { analyse, candidateLine } from '../recovery/analyse.ts';
-import { formatAmount, short } from '../recovery/format.ts';
+import { chainLabel, formatAmount, hash6, short } from '../recovery/format.ts';
 import type { Candidate } from '../recovery/rank.ts';
-import type { Customer, Deposit, Exception, Settled, Treasury } from '../recovery/types.ts';
+import { SETTLED_DONE, type Customer, type Deposit, type Exception, type Settled, type Treasury } from '../recovery/types.ts';
 import { hookLengthOf } from '../scan/message.ts';
 import { decodeArrival } from '../relayer/arrival.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
@@ -63,12 +63,6 @@ export function depositOf(arrival: RecordedArrival): Deposit {
     hookCustomerId: decoded.toMuxedId ?? null,
     hookLength: hookLengthOf(Uint8Array.from(Buffer.from(arrival.message.replace(/^0x/, ''), 'hex'))),
   };
-}
-
-function chainLabel(domain: Deposit['sourceChain']): string {
-  if (domain === 'stellar') return 'Stellar';
-  const name = Object.entries(CHAINS).find(([, chain]) => chain.domain === domain)?.[0];
-  return name === undefined ? String(domain) : name.replace(/(^|-)(\w)/g, (_, gap: string, letter: string) => `${gap && ' '}${letter.toUpperCase()}`);
 }
 
 export interface ChainLink {
@@ -133,6 +127,13 @@ export interface StoryInput {
   approvers?: readonly Approver[];
   /** Refunds that ran. A stray with a record lists the hashes of the refund. */
   refunds?: readonly RefundRecord[];
+  /** Every treasury deployment, newest first. Cards name their deployment only when the deposits span more than one. */
+  deployments?: readonly DeploymentRef[];
+}
+
+export interface DeploymentRef {
+  readonly treasury: string;
+  readonly deployedAt: string;
 }
 
 interface ItemBase {
@@ -140,6 +141,7 @@ interface ItemBase {
   /** Shortened sender with its chain. */
   readonly sender: string;
   readonly links: readonly ChainLink[];
+  readonly deployment?: string;
 }
 
 interface Approval {
@@ -169,13 +171,22 @@ export type DeskItem =
     });
 
 /** Every deposit as the desk sees it: paid, or a stray with its reason, likely owners and suggested decision. */
-export function deskItems({ deposits, records, customers, treasury, approvals = [], approvers = [], refunds = [] }: StoryInput): DeskItem[] {
+export function deskItems({ deposits, records, customers, treasury, approvals = [], approvers = [], refunds = [], deployments = [] }: StoryInput): DeskItem[] {
   // One signed record approves one deposit, even when a transaction carries several.
   const claimed = new Set<Decision>();
   const label = (id: bigint): string => customers.find((c) => c.id === id)?.label ?? 'unknown';
+  const treasuryOf = (d: Deposit): number => deployments.findIndex((x) => x.treasury === contractOf(d.destination));
+  const several = new Set(deposits.map(treasuryOf).filter((i) => i >= 0)).size > 1;
+  const deploymentOf = (d: Deposit): string | undefined => {
+    const at = treasuryOf(d);
+    const found = deployments[at];
+    if (!several || !found) return undefined;
+    return at === 0 ? `Current deployment, treasury ${hash6(found.treasury)}` : `Older deployment, treasury ${hash6(found.treasury)}, deployed ${found.deployedAt.slice(0, 10)}`;
+  };
   return analyse(deposits, customers, treasury).map((item): DeskItem => {
     const d = item.status === 'exception' ? item.exception.deposit : item.deposit;
-    const base = { deposit: d, sender: `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`, links: [...chainLinks(records.find((r) => r.receiveTx === d.txHash), d), ...refundLinks(refunds.find((r) => r.stray === d.txHash))] };
+    const deployment = deploymentOf(d);
+    const base = { deposit: d, ...(deployment !== undefined && { deployment }), sender: `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`, links: [...chainLinks(records.find((r) => r.receiveTx === d.txHash), d), ...refundLinks(refunds.find((r) => r.stray === d.txHash))] };
     if (item.status === 'own') return { ...base, status: 'own' };
     if (item.status === 'attributed') return { ...base, status: 'paid', customerId: item.customerId, customer: label(item.customerId), via: item.via };
     const { exception: e, candidates } = item;
@@ -227,22 +238,23 @@ export function demoApprovals(items: readonly DeskItem[], customers: readonly Cu
 
 export const HAND_WRITTEN = 'Hand-written deposit, no chain record.';
 
-const recordLines = (item: DeskItem): string[] =>
-  item.links.length ? item.links.map((l) => `  ${l.label}: ${l.value}${l.url === undefined ? '' : ` ${l.url}`}`) : [`  ${HAND_WRITTEN} Hash ${item.deposit.txHash}`];
+const recordLines = (item: DeskItem): string[] => [
+  ...(item.deployment === undefined ? [] : [`  ${item.deployment}.`]),
+  ...(item.links.length ? item.links.map((l) => `  ${l.label}: ${hash6(l.value)}${l.url === undefined ? '' : ` ${l.url}`}`) : [`  ${HAND_WRITTEN} Hash ${hash6(item.deposit.txHash)}`]),
+];
 
 const SETTLED_LABEL = { refund: 'Refund burned by the treasury on Stellar', credit: 'Credit settled by the treasury on Stellar', release: 'Credited funds released by the treasury on Stellar', payout: 'Unrecorded funds paid out by the treasury on Stellar' } as const;
 
-const DONE = { refund: 'refunded on chain', credit: 'credited on chain', release: 'released to the customer', payout: 'paid out' } as const;
-
-const doneLine = (settled: Settled | undefined): string => (settled ? `Done: ${DONE[settled.kind]}.` : 'Done: the refund has run.');
+const doneLine = (settled: Settled | undefined): string => (settled ? `Done: ${SETTLED_DONE[settled.kind]}.` : 'Done: the refund has run.');
 
 function settledLine(settled: Settled): string {
   const customer = settled.customerId ?? '';
+  const tx = hash6(settled.txHash);
   const lines = {
-    refund: `Refunded on chain: the treasury burned it back to the payer in ${settled.txHash}.`,
-    credit: `Credited on chain to customer ${customer} in ${settled.txHash}.`,
-    release: `Credited to customer ${customer} and released on chain in ${settled.txHash}.`,
-    payout: `Paid out on chain by an approver, since no arrival record held it, in ${settled.txHash}.`,
+    refund: `Refunded on chain: the treasury burned it back to the payer in ${tx}.`,
+    credit: `Credited on chain to customer ${customer} in ${tx}.`,
+    release: `Credited to customer ${customer} and released on chain in ${tx}.`,
+    payout: `Paid out on chain by an approver, since no arrival record held it, in ${tx}.`,
   };
   return `  ${lines[settled.kind]}`;
 }
@@ -275,6 +287,21 @@ export const ownLines = (item: DeskItem & { status: 'own' }): string[] => [
   `OWN   ${item.sender} sent ${formatAmount(item.deposit.amount)} USDC. It is the treasury's own transfer, not a deposit.`,
   ...recordLines(item),
 ];
+
+/** One line counting the paid arrivals and the strays by state. */
+export function summaryLine(items: readonly DeskItem[]): string {
+  const strays = items.flatMap((i) => (i.status === 'stray' ? [i] : []));
+  const count = (state: DeskState): number => strays.filter((i) => i.state === state).length;
+  const alert = count('alert');
+  return `Summary: ${String(items.filter((i) => i.status === 'paid').length)} paid arrivals. ${String(strays.length)} strays: ${String(count('suggested'))} suggested, ${String(count('approved'))} approved, ${String(count('done'))} done${alert ? `, ${String(alert)} refunded without a valid approval` : ''}.`;
+}
+
+/** Owners are ranked from the paid arrivals the file holds, so a file with fewer of them can rank the same stray lower. Empty when there is no stray. */
+export function historyNote(items: readonly DeskItem[]): string {
+  if (!items.some((i) => i.status === 'stray')) return '';
+  const paid = items.filter((i) => i.status === 'paid').length;
+  return `Owners are ranked using the ${String(paid)} paid arrivals read here as sender history. The same stray can rank lower, and need review, when fewer paid arrivals are read.`;
+}
 
 /** Who paid, which customer it reached, and for each stray its reason, likely owners and suggested decision. */
 export function tell(input: StoryInput): string {

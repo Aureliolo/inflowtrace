@@ -5,7 +5,7 @@ import type { CliResult } from '../result.ts';
 import { propose, sign, DecisionRefused, type Choice, type Decision, type Stray } from './decide.ts';
 import { formatAmount } from './format.ts';
 import { big, chain, fields, list, text } from './load.ts';
-import { REASONS, type Reason } from './types.ts';
+import { REASONS, SETTLED_DONE, SETTLED_KINDS, type Reason, type SettledKind } from './types.ts';
 
 export const APPROVE_USAGE = 'inflowtrace approve <decisions.json> --stray <hash> [--decision credit:<id>|refund|hold] --approvers <file> [--out <file>] [--replace]';
 
@@ -19,8 +19,9 @@ export const json = (value: unknown): string => JSON.stringify(value, (_, v: unk
 
 /** The suggestions file, which recover writes and approve reads. Nothing in it is signed. */
 export function suggestionsJson(items: readonly DeskItem[], customerIds: readonly bigint[]): string {
+  const settled = items.flatMap((item) => (item.status === 'stray' && (item.state === 'done' || item.state === 'alert') ? [{ txHash: item.deposit.txHash, kind: item.deposit.chain?.settled?.kind ?? 'refund' }] : []));
   const strays = items.flatMap((item) =>
-    item.status === 'stray'
+    item.status === 'stray' && item.state !== 'done' && item.state !== 'alert'
       ? [{
           txHash: item.deposit.txHash,
           sender: item.deposit.sender,
@@ -33,14 +34,20 @@ export function suggestionsJson(items: readonly DeskItem[], customerIds: readonl
         }]
       : [],
   );
-  return json({ customerIds, strays });
+  return json({ customerIds, strays, settled });
 }
 
-function parseSuggestions(source: string): { customerIds: bigint[]; strays: Suggestion[] } {
+function parseSuggestions(source: string): { customerIds: bigint[]; strays: Suggestion[]; settled: { txHash: string; kind: SettledKind }[] } {
   const file = fields(JSON.parse(source), 'The decisions file');
   const reasons = Object.keys(REASONS);
   return {
     customerIds: list(file['customerIds'], 'customerIds').map((id) => big(id, 'customer id')),
+    settled: list(file['settled'] ?? [], 'settled').map((value) => {
+      const s = fields(value, 'settled stray');
+      const kind = SETTLED_KINDS.find((k) => k === s['kind']);
+      if (kind === undefined) throw new Error('A settled stray names an unknown kind.');
+      return { txHash: text(s['txHash'], 'txHash'), kind };
+    }),
     strays: list(file['strays'], 'strays').map((value) => {
       const s = fields(value, 'stray');
       const reason = text(s['reason'], 'reason');
@@ -149,7 +156,9 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
     if (!parseApprovers(io.read(values.approvers)).some((a) => a.publicKey === approver)) {
       return { code: 1, out: `${approver} is not on the approvers list, so its approval would not count.` };
     }
-    const { customerIds, strays } = parseSuggestions(io.read(path));
+    const { customerIds, strays, settled } = parseSuggestions(io.read(path));
+    const done = settled.find((s) => s.txHash === values.stray);
+    if (done) return { code: 1, out: `Stray ${values.stray} is already ${SETTLED_DONE[done.kind]}, so there is nothing to approve.` };
     const found = strays.find((s) => s.stray.txHash === values.stray);
     if (!found) return { code: 1, out: `No stray with hash ${values.stray} in ${path}.` };
     const decision = sign(propose(found.stray, chosen(values.decision, found.suggested), customerIds), { decidedBy: approver, decidedAt: io.now(), signer });

@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseDeployments, type Deployments } from './deploy/record.ts';
+import { parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
+import type { RecoverContext } from './recovery/cli.ts';
 import { parse, usageError } from './live/args.ts';
 import type { Live } from './live/live.ts';
 import type { CliResult } from './result.ts';
@@ -82,12 +83,13 @@ function earlierDeployment(io: Io, path: string): Partial<Deployments> {
   }
 }
 
-/** The deployer is the treasury's admin, so its transfers are the treasury's own. A missing default record is no error, a named one is. */
-function ownAccounts(io: Io, path: string | undefined): string[] {
+/** A transfer from a treasury contract is the treasury's own. The deployer's account is not, since it also funds and pays out. A missing default record is no error, a named one is. */
+function treasuryContext(io: Io, path: string | undefined): RecoverContext {
   try {
-    return [parseDeployments(io.read(path ?? root(DEPLOYMENTS))).deployer];
+    const deployments = treasuriesOf(parseDeployments(io.read(path ?? root(DEPLOYMENTS))));
+    return { ownAccounts: deployments.map((d) => d.treasury), deployments };
   } catch (error) {
-    if (path === undefined) return [];
+    if (path === undefined) return {};
     throw error;
   }
 }
@@ -135,14 +137,14 @@ const COMMANDS: Record<string, Command> = {
   },
   recover: {
     summary: 'Explain deposits that cannot be attributed, with ranked likely owners.',
-    options: ['<deposits.json>  The deposits to classify.', '--deployments <file>  The contract record whose deployer counts as the treasury\'s own account. Defaults to docs/deployments.json.', '<customers.json> The treasury and the customers, with integers as strings.', '--html <out.html>  Also write a self-contained review page.', '--decisions <out.json>  Also write the suggested decisions for approve to read.', '--approvals <file>  The approval record that approve wrote. Each stray shows as approved, invalid or not approved yet. Needs --approvers.', '--approvers <file>  The public keys that may approve.', '--csv <file>  Also write the valid approvals as CSV. Needs --approvals.'],
+    options: ['<deposits.json>  The deposits to classify.', '--deployments <file>  The contract record whose treasury contracts count as the treasury\'s own accounts, and whose history names older deployments. Defaults to docs/deployments.json.', '<customers.json> The treasury and the customers, with integers as strings.', '--html <out.html>  Also write a self-contained review page.', '--decisions <out.json>  Also write the suggested decisions for approve to read.', '--approvals <file>  The approval record that approve wrote. Each stray shows as approved, invalid or not approved yet. Needs --approvers.', '--approvers <file>  The public keys that may approve.', '--csv <file>  Also write the valid approvals as CSV. Needs --approvals.'],
     needsLive: false,
     usage: async () => (await import('./recovery/cli.ts')).RECOVER_USAGE,
     run: async (args, io) => {
       const { runRecover, RECOVER_USAGE } = await import('./recovery/cli.ts');
       try {
         const { path, rest } = takeDeployments(args);
-        return runRecover(rest, io.read, io.write, ownAccounts(io, path));
+        return runRecover(rest, io.read, io.write, treasuryContext(io, path));
       } catch (error) {
         return usageError(error, RECOVER_USAGE);
       }
@@ -316,7 +318,7 @@ const COMMANDS: Record<string, Command> = {
     options: ['--live            Burn on Ethereum Sepolia for real. Needs keys and about 15 minutes.', '--record <file>  Save the live arrivals to a file.', '--html <out.html>  Also write the stray review page.'],
     needsLive: true,
     usage: async () => (await import('./demo/run.ts')).DEMO_USAGE,
-    run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), approvers: root('docs/approvers.json') }),
+    run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), approvers: root('docs/approvers.json'), deployments: root(DEPLOYMENTS) }),
   },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',
