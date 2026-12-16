@@ -77,8 +77,15 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('never credits a held-back amount and holds it', async () => {
     const { out } = await runDemo([], io());
     const dust = strayBlocks(out).find((b) => b.includes('AMOUNT_DUST')) ?? '';
-    expect(dust).toContain('Suggested decision: hold, not credited.');
+    expect(dust).toContain('Approved decision: refund to 0x9eF25130...182Fc6 on Ethereum Sepolia.');
+    expect(dust).toContain('Refund receive on Ethereum Sepolia: 0xc93e');
     expect(dust).not.toContain('credit customer');
+  });
+
+  it('holds a held-back amount when no refund was executed', async () => {
+    const { out } = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : readFileSync(path, 'utf8')) }));
+    expect(strayBlocks(out).find((b) => b.includes('AMOUNT_DUST'))).toContain('Suggested decision: hold, not credited.');
+    expect(out).toContain('Executing the refund or credit is not built.');
   });
 
   it('sends a score below the threshold to review and shows two ranked owners', async () => {
@@ -107,7 +114,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('says the desk only suggests, and that executing a decision is not built', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('The desk only suggests decisions.');
-    expect(out).toContain('Executing the refund or credit is not built.');
+    expect(out).toContain('One refund, approved with the same key, was executed on testnet and is listed with its hashes. Executing a credit is not built.');
     expect(out).not.toMatch(/signed record|Signed by|Decision:/);
   });
 
@@ -117,7 +124,8 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(first).toContain(publicKey);
     expect(second).toBe(first);
     expect(first.match(/Approved by Demo approver \(demo key, testnet only\) \(GBTBUHPSMZ\.\.\.GIVAH3\) at 2026-12-15T12:00:00.000Z\. Signature valid\./g)).toHaveLength(1);
-    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 1);
+    expect(first.match(/Approved by Demo approver/g)).toHaveLength(2);
+    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 2);
     expect(first).not.toContain('Signature INVALID');
   });
 

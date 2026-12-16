@@ -15,7 +15,7 @@ interface Suggestion {
   readonly suggested: Choice;
 }
 
-const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n';
+export const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n';
 
 /** The suggestions file, which recover writes and approve reads. Nothing in it is signed. */
 export function suggestionsJson(items: readonly DeskItem[], customerIds: readonly bigint[]): string {
@@ -65,7 +65,7 @@ function parseSuggestions(source: string): { customerIds: bigint[]; strays: Sugg
 
 const KINDS = ['credit', 'refund', 'hold', 'review'] as const;
 
-function parseDecision(value: unknown): Decision {
+export function parseDecision(value: unknown): Decision {
   const d = fields(value, 'approval');
   const kind = text(d['kind'], 'approval kind');
   const reason = text(d['reason'], 'approval reason');
@@ -87,6 +87,11 @@ function parseDecision(value: unknown): Decision {
     decidedAt: text(d['decidedAt'], 'decidedAt'),
     signature: text(d['signature'], 'signature'),
   };
+}
+
+/** The newest approval for a stray. It is the one that counts, since approve adds a replacement after the one it replaces. */
+export function newestApproval(approvals: readonly Decision[], txHash: string): Decision | undefined {
+  return approvals.findLast((a) => a.txHash === txHash);
 }
 
 /** The approvals file that approve writes. It keeps every record, oldest first. */

@@ -153,6 +153,29 @@ const COMMANDS: Record<string, Command> = {
       }
     },
   },
+  refund: {
+    summary: 'Run an approved refund: withdraw from the treasury, burn on Stellar, receive on the source chain.',
+    options: [
+      '<approvals.json>  The approval record that approve wrote.',
+      '--stray <hash>  The stray to refund. Its approval must be a refund signed by a listed approver.',
+      '--approvers <file>  The public keys that may approve. Required.',
+      '--deposits <file>  The deposits file from scan. The approval must match the deposit it refunds.',
+      '--record <file>  The refund record, which stops a stray being refunded twice. Defaults to refunds.json.',
+      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as burn and relay do. The signer must be the treasury admin.',
+    ],
+    needsLive: true,
+    usage: async () => (await import('./refund/refund.ts')).REFUND_USAGE,
+    run: async (args, io) => {
+      const { runRefund, REFUND_USAGE } = await import('./refund/refund.ts');
+      try {
+        const { path, rest } = takeDeployments(args);
+        return await runRefund(rest, io, io.live(path));
+      } catch (error) {
+        return usageError(error, REFUND_USAGE);
+      }
+    },
+  },
   scan: {
     summary: 'Read the treasury deposits from Stellar testnet into a deposits file.',
     options: [
