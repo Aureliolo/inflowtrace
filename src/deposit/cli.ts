@@ -5,7 +5,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { http } from 'viem';
 import { evmKey } from '../burn/send.ts';
 import { setting } from '../stellar-cli.ts';
-import { watchRpcName } from '../live/live.ts';
+import { watchRpcName } from '../watch/wiring.ts';
 import { parseDeployments } from '../deploy/record.ts';
 import { depositAddress } from './address.ts';
 import { deployFactory, parseArtifact } from './deploy.ts';

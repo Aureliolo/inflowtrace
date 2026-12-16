@@ -1,0 +1,10 @@
+{
+  "name": "inflowtrace-relayer",
+  "main": "src/worker/relayer.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Each run reads about ten minutes of blocks, so five minutes between runs leaves a margin of one missed run.
+  "triggers": { "crons": ["*/5 * * * *"] }
+}

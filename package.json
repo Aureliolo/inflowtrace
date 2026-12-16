@@ -12,7 +12,7 @@
     "gate:rust": "cargo fmt --all --manifest-path contracts/Cargo.toml --check && cargo clippy -j 4 --manifest-path contracts/Cargo.toml --all-targets -- -D warnings -W clippy::pedantic && cargo test -j 4 --manifest-path contracts/Cargo.toml && cargo shear contracts",
     "build:contract": "cd contracts && stellar contract build",
     "build:evm": "hardhat build",
-    "gate:ts": "tsc --noEmit && eslint src bin contracts/evm/test eslint.config.js hardhat.config.ts && vitest run --dir src && knip",
+    "gate:ts": "tsc --noEmit && eslint src bin contracts/evm/test eslint.config.js hardhat.config.ts && vitest run --dir src && knip && npm run check:relayer",
     "gate:clones": "jscpd --baseline-from-ref main --fail-on-new-clones",
     "gate:evm": "solhint --config solhint.config.cjs --max-warnings 0 \"contracts/evm/**/*.sol\" && hardhat test nodejs",
     "postinstall": "patch-package",
@@ -22,6 +22,8 @@
     "deploy:testnet": "node bin/inflowtrace.js deploy",
     "demo": "node bin/inflowtrace.js demo",
     "build:web": "vite build",
+    "check:relayer": "wrangler deploy --dry-run --outdir node_modules/.cache/relayer",
+    "deploy:relayer": "wrangler deploy",
     "check:web": "npm run build:web && node src/web/headless.ts"
   },
   "dependencies": {
@@ -46,7 +48,8 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
     "vite": "8.4.4",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "4.175.0"
   },
   "overrides": {
     "zod": "4.6.7",
