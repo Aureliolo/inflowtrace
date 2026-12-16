@@ -24,7 +24,12 @@
       "usualAmounts": [
         "10000000"
       ],
-      "openInvoices": []
+      "openInvoices": [
+        {
+          "amount": "11000220",
+          "reference": "INV-4301"
+        }
+      ]
     },
     {
       "id": "258",
