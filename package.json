@@ -14,6 +14,7 @@
     "gate:ts": "tsc --noEmit && eslint src bin contracts/evm/test eslint.config.js hardhat.config.ts && vitest run --dir src && knip",
     "gate:clones": "jscpd --baseline-from-ref main --fail-on-new-clones",
     "gate:evm": "solhint --config solhint.config.cjs --max-warnings 0 \"contracts/evm/**/*.sol\" && hardhat test nodejs",
+    "postinstall": "patch-package",
     "gate": "npm run gate:rust && npm run gate:evm && npm run gate:ts && npm run gate:clones",
     "guard": "node bin/inflowtrace.js guard check",
     "recover": "node bin/inflowtrace.js recover",
@@ -37,12 +38,18 @@
     "hardhat": "3.25.0",
     "jscpd": "5.4.3",
     "knip": "6.56.0",
+    "patch-package": "8.0.1",
     "playwright": "1.66.0",
     "solhint": "6.2.5",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
     "vite": "8.4.4",
     "vitest": "5.1.2"
+  },
+  "overrides": {
+    "zod": "4.6.7",
+    "glob": "15.0.5",
+    "minimatch": "11.0.13"
   },
   "bin": {
     "inflowtrace": "bin/inflowtrace.js"
