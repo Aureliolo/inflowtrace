@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { writeFileAtomic } from './atomic-write.ts';
 import { fileURLToPath } from 'node:url';
 import { parseDeployments, type Deployments } from './deploy/record.ts';
 import { parse, usageError } from './live/args.ts';
@@ -39,10 +39,7 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
   const realLive = needsLive ? (await import('./live/live.ts')).realLive : undefined;
   return {
     read,
-    write: (path, text) => {
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, text);
-    },
+    write: writeFileAtomic,
     env,
     exec: realExec,
     fetch: (url, init) => fetch(url, init),

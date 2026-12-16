@@ -1,7 +1,7 @@
 import { formatUnits } from 'viem';
 import { CHAINS, USDC_DECIMALS, type ChainName } from '../burn/chains.ts';
 import { formatAmount } from '../recovery/format.ts';
-import type { Attestation } from '../relayer/attestation.ts';
+import type { Attestation, Attested } from '../relayer/attestation.ts';
 import type { DeliverResult } from '../relayer/deliver.ts';
 import type { ChainReader } from './reader.ts';
 
@@ -10,18 +10,24 @@ interface ChainState {
   next: string;
   /** Burns found and not yet received, by transaction hash. */
   pending: string[];
+  /** When each waiting burn was first seen, in milliseconds. Present while any burn waits. */
+  since?: Record<string, number>;
 }
 export type WatchState = Partial<Record<ChainName, ChainState>>;
 
 export interface WatchDeps {
   readers: Record<ChainName, ChainReader>;
-  attestOnce: (chain: ChainName, burnTx: string) => Promise<Attestation[] | undefined>;
+  attestOnce: (chain: ChainName, burnTx: string) => Promise<Attested | undefined>;
   receive: (attestation: Attestation) => Promise<DeliverResult>;
   load: () => WatchState;
   save: (state: WatchState) => void;
   say: (line: string) => void;
   sleep: (ms: number) => Promise<void>;
+  now: () => number;
 }
+
+/** A burn that Circle or the receiver has not settled after this long is given up, so the list cannot grow for ever. */
+export const GIVE_UP_MS = 24 * 60 * 60 * 1000;
 
 export interface WatchOptions {
   once: boolean;
@@ -42,9 +48,10 @@ export function parseState(text: string): WatchState {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw bad;
   const state: WatchState = {};
   for (const [name, value] of Object.entries(body)) {
-    const { next, pending } = (value ?? {}) as Partial<ChainState>;
+    const { next, pending, since } = (value ?? {}) as { next?: unknown; pending?: unknown; since?: unknown };
     if (!(name in CHAINS) || typeof next !== 'string' || !/^\d+$/.test(next) || !Array.isArray(pending) || !pending.every((tx) => typeof tx === 'string')) throw bad;
-    state[name as ChainName] = { next, pending };
+    if (since !== undefined && (typeof since !== 'object' || since === null || Array.isArray(since) || !Object.values(since).every((time) => typeof time === 'number' && Number.isFinite(time)))) throw bad;
+    state[name as ChainName] = { next, pending: pending, ...(since !== undefined && { since: since as Record<string, number> }) };
   }
   return state;
 }
@@ -62,6 +69,9 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
     const reader = deps.readers[chain];
     const head = await reader.head();
     const known = new Set(saved?.pending);
+    const since: Record<string, number> = {};
+    for (const tx of known) since[tx] = saved?.since?.[tx] ?? deps.now();
+    const snapshot = (next: bigint): ChainState => ({ next: String(next), pending: [...known], ...(known.size > 0 && { since: { ...since } }) });
     let from = saved ? BigInt(saved.next) : (options.fromBlock?.[chain] ?? head);
     const span = CHAINS[chain].logRange;
     while (from <= head) {
@@ -69,17 +79,22 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
       for (const burn of await reader.burns(from, to)) {
         if (known.has(burn.tx)) continue;
         known.add(burn.tx);
+        since[burn.tx] = deps.now();
         const customer = burn.customerId === undefined ? 'no customer id' : `customer ${String(burn.customerId)}`;
         deps.say(`${chain} burn ${burn.tx}: ${formatUnits(burn.amount, USDC_DECIMALS)} USDC, ${customer}, waiting for Circle`);
       }
       from = to + 1n;
+      state[chain] = snapshot(from);
+      deps.save(state);
     }
-    return { next: String(from), pending: [...known] };
+    return snapshot(from);
   }
 
   async function settle(chain: ChainName, tx: string): Promise<boolean> {
-    const attestations = await deps.attestOnce(chain, tx);
-    if (!attestations) return false;
+    const attested = await deps.attestOnce(chain, tx);
+    if (!attested) return false;
+    const { attestations, refused } = attested;
+    if (refused > 0) deps.say(`${chain} burn ${tx}: ${String(refused)} message${refused === 1 ? '' : 's'} naming our receiver ${refused === 1 ? 'is' : 'are'} not a USDC burn, ignored`);
     let all = true;
     for (const attestation of attestations) {
       const delivery = await deps.receive(attestation);
@@ -104,11 +119,19 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
         state[chain] = scanned;
         deps.save(state);
         for (const tx of scanned.pending) {
-          if (await settle(chain, tx).catch((error: unknown) => {
+          const settled = await settle(chain, tx).catch((error: unknown) => {
             problem(`${chain} burn ${tx}: ${error instanceof Error ? error.message : String(error)}`);
             return false;
-          })) {
+          });
+          const expired = !settled && deps.now() - (scanned.since?.[tx] ?? deps.now()) > GIVE_UP_MS;
+          if (expired) problem(`${chain} burn ${tx}: not received after 24 hours, giving up. Try \`relay\` by hand.`);
+          if (settled || expired) {
             scanned.pending = scanned.pending.filter((other) => other !== tx);
+            if (scanned.since) {
+              const kept = Object.entries(scanned.since).filter(([other]) => other !== tx);
+              if (kept.length > 0) scanned.since = Object.fromEntries(kept);
+              else delete scanned.since;
+            }
             deps.save(state);
           }
         }

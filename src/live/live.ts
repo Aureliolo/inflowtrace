@@ -12,7 +12,7 @@ import type { CreditClient } from '../refund/credit.ts';
 import type { ReleaseClient } from '../refund/release.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { fetchFastFeeBps } from '../burn/fee.ts';
-import { checkAttestationsTo, waitForAttestation, type Attestation } from '../relayer/attestation.ts';
+import { checkAttestationsTo, waitForAttestation, type Attestation, type Attested } from '../relayer/attestation.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
 import { evmReader, receiverBytes32, type ChainReader } from '../watch/reader.ts';
 import { createReceiveClient } from '../relayer/stellar.ts';
@@ -27,7 +27,7 @@ export interface Live {
   sendBurn: (call: BurnCall) => Promise<Hex>;
   attest: (chain: ChainName, burnTx: string) => Promise<Attestation>;
   /** One look at Iris, without waiting: every message of the transaction bound for Stellar. Undefined while any is not attested. */
-  attestOnce: (chain: ChainName, burnTx: string) => Promise<Attestation[] | undefined>;
+  attestOnce: (chain: ChainName, burnTx: string) => Promise<Attested | undefined>;
   /** Circle's fast transfer fee in basis points from this chain to Stellar. Throws when there is none or it is too high. */
   fastFeeBps: (chain: ChainName) => Promise<number>;
   /** Reads the burns that name our receiver on one chain. */

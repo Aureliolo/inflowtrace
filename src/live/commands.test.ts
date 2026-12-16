@@ -59,6 +59,16 @@ describe('inflowtrace burn', () => {
     expect(live.sendBurn).toHaveBeenCalledWith(expect.objectContaining({ amount: 1_000_156n, maxFee: 156n, minFinalityThreshold: 1000 }));
   });
 
+  it('refuses a sub-unit amount with --fast just as without it', async () => {
+    const live = fakeLive();
+    const typed = ['--chain', 'eth-sepolia', '--amount', '1.0000004', '--customer', '43', '--any-customer', '--dry-run'];
+    const plain = await burn(typed, live);
+    const fast = await burn([...typed, '--fast'], live);
+    expect(plain.code).toBe(1);
+    expect(fast).toEqual(plain);
+    expect(live.fastFeeBps).not.toHaveBeenCalled();
+  });
+
   it('without --fast stays on the finalized path and never asks for a fee', async () => {
     const live = fakeLive();
     await burn(args, live);

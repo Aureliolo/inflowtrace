@@ -37,6 +37,14 @@ describe('inflowtrace watch --once', () => {
     expect(result).toEqual({ code: 0, out: 'No burns to our receiver are waiting.' });
   });
 
+  it('names the burns still waiting for Circle instead of saying nothing waits', async () => {
+    const { statePath, io } = fresh();
+    writeFileSync(statePath, JSON.stringify({ 'base-sepolia': { next: '101', pending: [TX] } }));
+    const waiting = fakeLive({ attestOnce: () => Promise.resolve(undefined) });
+    const result = await runWatch(['--once', '--state', statePath], io, waiting);
+    expect(result).toEqual({ code: 0, out: `base-sepolia burn ${TX}: still waiting for Circle` });
+  });
+
   it('refuses a state file that is not ours', async () => {
     const { statePath, io } = fresh();
     writeFileSync(statePath, '[]');
@@ -45,7 +53,7 @@ describe('inflowtrace watch --once', () => {
     expect(result.out).toContain('The state file is not a watch state.');
   });
 
-  it.each([['--interval', '1'], ['--interval', 'soon'], ['--from-block', 'mars:1'], ['--from-block', 'base-sepolia:x'], ['--chain', 'base-sepolia']])('rejects %s %s with the usage', async (...args) => {
+  it.each([['--interval', '1'], ['--interval', '3000000'], ['--interval', 'soon'], ['--from-block', 'mars:1'], ['--from-block', 'base-sepolia:x'], ['--chain', 'base-sepolia']])('rejects %s %s with the usage', async (...args) => {
     const result = await runWatch(args, fresh().io, fakeLive());
     expect(result.code).toBe(2);
     expect(result.out).toContain('Usage: inflowtrace watch');

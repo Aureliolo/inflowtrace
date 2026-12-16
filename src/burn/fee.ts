@@ -5,6 +5,7 @@ export const FAST_FINALITY = 1000;
 // Circle charges 1 to 1.3 basis points on these routes. A fee far above that is a fault in the answer, not a price to pay.
 const MAX_FAST_BPS = 10;
 const PPM = 1_000_000n;
+const MAX_FEE_PPM = BigInt(MAX_FAST_BPS * 100);
 // Circle advises 10 to 20 percent over the fee, and refunds what the mint does not use.
 const BUFFER_PERCENT = 120n;
 
@@ -31,9 +32,15 @@ export async function fetchFastFeeBps(fetchFn: FetchFn, sourceDomain: number, de
 /** The smallest burn whose mint is at least `want` even when Circle takes the whole fee limit. The fee is taken from the minted amount. */
 export function grossUp(want: bigint, feeBps: number): FastBurnAmounts {
   const ppm = BigInt(Math.round(feeBps * 100));
-  const limitOf = (amount: bigint): bigint => (((amount * ppm) / PPM) * BUFFER_PERCENT + 99n) / 100n;
+  // The buffer never takes the limit above the ceiling the refusal names.
+  const limitOf = (amount: bigint): bigint => {
+    const buffered = (((amount * ppm) / PPM) * BUFFER_PERCENT + 99n) / 100n;
+    const ceiling = (amount * MAX_FEE_PPM) / PPM;
+    return buffered < ceiling ? buffered : ceiling;
+  };
   // Rounding can make one unit less enough, so start just below the exact answer and step up.
-  let amount = (((want > 0n ? want : 1n) - 1n) * PPM * 100n) / (PPM * 100n - ppm * BUFFER_PERCENT);
+  const worstPpm100 = ppm * BUFFER_PERCENT < MAX_FEE_PPM * 100n ? ppm * BUFFER_PERCENT : MAX_FEE_PPM * 100n;
+  let amount = (((want > 0n ? want : 1n) - 1n) * PPM * 100n) / (PPM * 100n - worstPpm100);
   while (amount - limitOf(amount) < want) amount += 1n;
   return { amount, maxFee: limitOf(amount) };
 }
