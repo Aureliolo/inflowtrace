@@ -126,7 +126,26 @@ fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key) 
     env.storage().instance().get(key).unwrap()
 }
 
+/// Stores a persistent entry and keeps it alive as long as the ledger allows, as the receiver does for its arrivals.
+/// An archived once-only marker would read as absent and let a second settlement through.
+fn put<V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key, value: &V) {
+    env.storage().persistent().set(key, value);
+    keep(env, key);
+}
+
+/// Extends an existing persistent entry that a check just read.
+fn keep(env: &Env, key: &Key) {
+    let ttl = env.storage().max_ttl();
+    env.storage().persistent().extend_ttl(key, ttl, ttl);
+}
+
+fn keep_instance(env: &Env) {
+    let ttl = env.storage().max_ttl();
+    env.storage().instance().extend_ttl(ttl, ttl);
+}
+
 fn require_admin(env: &Env) {
+    keep_instance(env);
     get::<Address>(env, &Key::Admin).require_auth();
 }
 
@@ -154,11 +173,9 @@ fn recorded_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> Arriva
 /// An arrival that exists and is not settled yet.
 fn open_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRecord {
     let arrival = recorded_arrival(env, source_domain, nonce);
-    if env
-        .storage()
-        .persistent()
-        .has(&Key::Settled(source_domain, nonce.clone()))
-    {
+    let settled = Key::Settled(source_domain, nonce.clone());
+    if env.storage().persistent().has(&settled) {
+        keep(env, &settled);
         panic_with_error!(env, Error::AlreadySettled);
     }
     arrival
@@ -170,24 +187,23 @@ fn open_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRec
 fn paid_customer(env: &Env, arrival: &ArrivalRecord) -> Option<u64> {
     let minimum: i128 = get(env, &Key::MinAttributed);
     arrival.customer_id.filter(|id| {
-        arrival.amount >= minimum
-            && env
-                .storage()
-                .persistent()
-                .get::<_, u32>(&Key::Issued(*id))
-                .is_some_and(|issued| issued < arrival.ledger)
+        let key = Key::Issued(*id);
+        let issued = env.storage().persistent().get::<_, u32>(&key);
+        if issued.is_some() {
+            keep(env, &key);
+        }
+        arrival.amount >= minimum && issued.is_some_and(|issued| issued < arrival.ledger)
     })
 }
 
 fn require_approver(env: &Env, approver: &Address) {
     approver.require_auth();
-    if !env
-        .storage()
-        .persistent()
-        .has(&Key::Approver(approver.clone()))
-    {
+    keep_instance(env);
+    let key = Key::Approver(approver.clone());
+    if !env.storage().persistent().has(&key) {
         panic_with_error!(env, Error::NotApprover);
     }
+    keep(env, &key);
 }
 
 /// The stray an approver may settle: an open arrival that was not paid to an issued customer.
@@ -206,9 +222,7 @@ fn open_stray(
 }
 
 fn settle(env: &Env, source_domain: u32, nonce: &BytesN<32>, how: &Settlement) {
-    env.storage()
-        .persistent()
-        .set(&Key::Settled(source_domain, nonce.clone()), how);
+    put(env, &Key::Settled(source_domain, nonce.clone()), how);
 }
 
 /// Demo treasury: a contract address that holds the receiver's USDC. Funds leave only through
@@ -251,6 +265,7 @@ impl Treasury {
             .get(&Key::Receiver)
             .unwrap_or_else(|| panic_with_error!(&env, Error::ReceiverNotBound));
         receiver.require_auth();
+        keep_instance(&env);
         set_open_total(&env, open_total(&env) + amount);
     }
 
@@ -269,6 +284,7 @@ impl Treasury {
         }
         let paid = Key::PaidOut(deposit.clone());
         if env.storage().persistent().has(&paid) {
+            keep(&env, &paid);
             panic_with_error!(&env, Error::AlreadyPaidOut);
         }
         let token = token::TokenClient::new(&env, &get::<Address>(&env, &Key::Usdc));
@@ -276,7 +292,7 @@ impl Treasury {
         if amount > token.balance(&me) - open_total(&env) {
             panic_with_error!(&env, Error::ExceedsUnrecorded);
         }
-        env.storage().persistent().set(&paid, &true);
+        put(&env, &paid, &true);
         token.transfer(&me, &to, &amount);
         PaidOut {
             deposit,
@@ -289,9 +305,7 @@ impl Treasury {
 
     pub fn add_approver(env: Env, approver: Address) {
         require_admin(&env);
-        env.storage()
-            .persistent()
-            .set(&Key::Approver(approver), &true);
+        put(&env, &Key::Approver(approver), &true);
     }
 
     pub fn remove_approver(env: Env, approver: Address) {
@@ -303,10 +317,11 @@ impl Treasury {
     /// The first ledger an id was issued in is kept: issuing again must not turn earlier paid arrivals into strays.
     pub fn issue_customer(env: Env, customer_id: u64) {
         require_admin(&env);
-        let storage = env.storage().persistent();
         let key = Key::Issued(customer_id);
-        if !storage.has(&key) {
-            storage.set(&key, &env.ledger().sequence());
+        if env.storage().persistent().has(&key) {
+            keep(&env, &key);
+        } else {
+            put(&env, &key, &env.ledger().sequence());
         }
     }
 
@@ -321,9 +336,7 @@ impl Treasury {
             Some(Settlement::Credited(id)) => {
                 let total = Key::Credited(id);
                 let credited: i128 = env.storage().persistent().get(&total).unwrap_or(0);
-                env.storage()
-                    .persistent()
-                    .set(&total, &(credited - arrival.amount));
+                put(&env, &total, &(credited - arrival.amount));
                 id
             }
             Some(_) => panic_with_error!(&env, Error::AlreadySettled),
@@ -388,9 +401,11 @@ impl Treasury {
         customer_id: u64,
     ) {
         let arrival = open_stray(&env, &approver, source_domain, &nonce);
-        if !env.storage().persistent().has(&Key::Issued(customer_id)) {
+        let issued = Key::Issued(customer_id);
+        if !env.storage().persistent().has(&issued) {
             panic_with_error!(&env, Error::UnknownCustomer);
         }
+        keep(&env, &issued);
         settle(
             &env,
             source_domain,
@@ -399,9 +414,7 @@ impl Treasury {
         );
         let total = Key::Credited(customer_id);
         let credited: i128 = env.storage().persistent().get(&total).unwrap_or(0);
-        env.storage()
-            .persistent()
-            .set(&total, &(credited + arrival.amount));
+        put(&env, &total, &(credited + arrival.amount));
         Credited {
             source_domain,
             nonce,
