@@ -203,7 +203,7 @@ const COMMANDS: Record<string, Command> = {
       '--state <file>  Where the next block to read and the burns still waiting are kept. Defaults to watch-state.json.',
       '--from-block <chain>:<block>  Where to start a chain that has no state yet. Without it a chain starts at its current block. Repeat for the other chain.',
       '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
-      'Reads STELLAR_IDENTITY, STELLAR_SECRET_KEY and EVM_RPC_URL. A burn that another relayer received first is skipped.',
+      'Reads STELLAR_IDENTITY, STELLAR_SECRET_KEY, EVM_RPC_URL_ETHEREUM_SEPOLIA and EVM_RPC_URL_BASE_SEPOLIA. A burn that another relayer received first is skipped.',
     ],
     needsLive: true,
     usage: async () => (await import('./watch/cli.ts')).WATCH_USAGE,

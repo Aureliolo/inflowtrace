@@ -1,3 +1,5 @@
+import { readRoute } from '../scan/message.ts';
+
 export const IRIS_SANDBOX = 'https://iris-api-sandbox.circle.com';
 
 export interface FetchResponse {
@@ -56,12 +58,6 @@ export async function checkAttestation(fetchFn: FetchFn, sourceDomain: number, t
 
 const ZERO_BYTES32 = `0x${'00'.repeat(32)}`;
 
-interface DecodedMessage {
-  destinationDomain?: unknown;
-  destinationCaller?: unknown;
-  decodedMessageBody?: { mintRecipient?: unknown };
-}
-
 /**
  * Every message of the transaction that our receiver can deliver on one destination domain, since a transaction may hold burns to other places or other recipients.
  * Undefined while there is none or any of them is not attested yet.
@@ -70,12 +66,12 @@ export async function checkAttestationsTo(fetchFn: FetchFn, sourceDomain: number
   const messages = ((await fetchMessages(fetchFn, sourceDomain, txHash, baseUrl)) as { messages?: unknown } | null | undefined)?.messages;
   const mine = receiver.toLowerCase();
   const ours = (Array.isArray(messages) ? messages : []).filter((item) => {
-    const decoded = (item as { decodedMessage?: DecodedMessage } | null)?.decodedMessage;
-    const caller = String(decoded?.destinationCaller).toLowerCase();
+    const raw = (item as { message?: unknown } | null)?.message;
+    const route = typeof raw === 'string' && /^0x([0-9a-f]{2})+$/i.test(raw) ? readRoute(Buffer.from(raw.slice(2), 'hex')) : undefined;
     return (
-      String(decoded?.destinationDomain) === String(destinationDomain) &&
-      String(decoded?.decodedMessageBody?.mintRecipient).toLowerCase() === mine &&
-      (caller === mine || caller === ZERO_BYTES32)
+      route?.destinationDomain === destinationDomain &&
+      route.mintRecipient === mine &&
+      (route.destinationCaller === mine || route.destinationCaller === ZERO_BYTES32)
     );
   });
   const done = ours.flatMap((item) => readComplete({ messages: [item] }) ?? []);

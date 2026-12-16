@@ -24,6 +24,16 @@ export interface CctpMessage {
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 const same = (bytes: Uint8Array, expected: Uint8Array): boolean => Buffer.from(bytes).equals(expected);
 
+/** Where a message goes, read from its bytes since Iris leaves Stellar addresses undecoded. Addresses are 0x hex of 32 bytes. */
+export function readRoute(message: Uint8Array): { destinationDomain: number; destinationCaller: string; mintRecipient: string } | undefined {
+  if (message.length < MINT_RECIPIENT_AT + 32) return undefined;
+  return {
+    destinationDomain: new DataView(message.buffer, message.byteOffset, message.byteLength).getUint32(8),
+    destinationCaller: `0x${hex(message.subarray(108, 140))}`,
+    mintRecipient: `0x${hex(message.subarray(MINT_RECIPIENT_AT, MINT_RECIPIENT_AT + 32))}`,
+  };
+}
+
 /** Bytes of hookData after the burn body. */
 export const hookLengthOf = (message: Uint8Array): number => Math.max(0, message.length - HOOK_AT);
 

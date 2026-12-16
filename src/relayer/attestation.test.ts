@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AttestationTimeout, checkAttestation, checkAttestationsTo, waitForAttestation, type Clock, type FetchResponse } from './attestation.ts';
 
@@ -29,17 +30,24 @@ describe('checkAttestation', () => {
 
 describe('checkAttestationsTo', () => {
   const RECEIVER = `0x${'ab'.repeat(32)}`;
+  const raw = (domain: number, caller: string, recipient: string): string => {
+    const bytes = Buffer.alloc(300);
+    bytes.writeUInt32BE(domain, 8);
+    Buffer.from(caller.slice(2), 'hex').copy(bytes, 108);
+    Buffer.from(recipient.slice(2), 'hex').copy(bytes, 184);
+    return `0x${bytes.toString('hex')}`;
+  };
   const message = (destinationDomain: string, status: string, tag: string, mintRecipient = RECEIVER, destinationCaller = RECEIVER) => ({
     status,
-    message: tag,
-    attestation: tag + '-att',
-    decodedMessage: { destinationDomain, destinationCaller, decodedMessageBody: { mintRecipient } },
+    message: raw(Number(destinationDomain), destinationCaller, mintRecipient),
+    attestation: tag,
+    decodedMessage: { destinationDomain, destinationCaller: null, decodedMessageBody: { mintRecipient: null } },
   });
   const body = (...messages: unknown[]) => reply(200, { messages });
 
   it('skips a message bound elsewhere, even when it comes first', async () => {
     const got = await checkAttestationsTo(setup([body(message('3', 'complete', '0xaa'), message('27', 'complete', '0xbb'))]).fetchFn, 0, '0xtx', 27, RECEIVER);
-    expect(got).toEqual([{ message: '0xbb', attestation: '0xbb-att' }]);
+    expect(got?.map((item) => item.attestation)).toEqual(['0xbb']);
   });
   it('ignores a message to another recipient or caller, so a mixed transaction still settles', async () => {
     const other = `0x${'cd'.repeat(32)}`;
@@ -48,7 +56,14 @@ describe('checkAttestationsTo', () => {
       setup([body(message('27', 'complete', '0xaa'), message('27', 'complete', '0xbb', other), message('27', 'complete', '0xcc', RECEIVER, other), message('27', 'complete', '0xdd', RECEIVER, zero))]).fetchFn,
       0, '0xtx', 27, RECEIVER.toUpperCase().replace('0X', '0x'),
     );
-    expect(got?.map((item) => item.message)).toEqual(['0xaa', '0xdd']);
+    expect(got?.map((item) => item.attestation)).toEqual(['0xaa', '0xdd']);
+  });
+  it('takes the real Iris answer for a Stellar burn, where every decoded address is null', async () => {
+    const answer = JSON.parse(readFileSync(new URL('../../test/fixtures/iris-stellar-burn.json', import.meta.url), 'utf8')) as unknown;
+    const receiver = `0x${'41afd8ffdac538686708b0890aebed13bf3caf947163c19147288148130c1e99'}`;
+    const got = await checkAttestationsTo(setup([reply(200, answer)]).fetchFn, 0, '0xtx', 27, receiver);
+    expect(got).toHaveLength(1);
+    await expect(checkAttestationsTo(setup([reply(200, answer)]).fetchFn, 0, '0xtx', 27, RECEIVER)).resolves.toBeUndefined();
   });
   it('returns every message to the destination', async () => {
     const got = await checkAttestationsTo(setup([body(message('27', 'complete', '0xaa'), message('27', 'complete', '0xbb'))]).fetchFn, 0, '0xtx', 27, RECEIVER);
