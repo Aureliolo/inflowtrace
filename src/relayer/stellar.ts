@@ -1,9 +1,15 @@
-import { Account, Contract, Keypair, TransactionBuilder, nativeToScVal, rpc, type xdr } from '@stellar/stellar-sdk';
+import { Account, Contract, Keypair, TransactionBuilder, nativeToScVal, rpc, type Transaction, type xdr } from '@stellar/stellar-sdk';
 import type { ReceiveClient } from './deliver.ts';
+
+/** A signer whose key is held elsewhere, such as a wallet extension. */
+export interface RemoteSigner {
+  publicKey(): string;
+  signTransaction(tx: Transaction): Promise<Transaction>;
+}
 
 export interface StellarAccess {
   server: Pick<rpc.Server, 'getAccount' | 'prepareTransaction' | 'sendTransaction' | 'pollTransaction'>;
-  signer: Keypair;
+  signer: Keypair | RemoteSigner;
   networkPassphrase: string;
 }
 
@@ -29,9 +35,9 @@ export async function invoke(
   const source: Account = await server.getAccount(signer.publicKey());
   const built = new TransactionBuilder(source, { fee: '1000000', networkPassphrase }).addOperation(new Contract(contract).call(method, ...args)).setTimeout(VALID_SECONDS).build();
   const prepared = await server.prepareTransaction(built);
-  prepared.sign(signer);
-  onSigned?.(Buffer.from(prepared.hash()).toString('hex'), Number(prepared.timeBounds?.maxTime ?? 0));
-  const sent = await server.sendTransaction(prepared);
+  const signed = signer instanceof Keypair ? (prepared.sign(signer), prepared) : await signer.signTransaction(prepared);
+  onSigned?.(Buffer.from(signed.hash()).toString('hex'), Number(signed.timeBounds?.maxTime ?? 0));
+  const sent = await server.sendTransaction(signed);
   if (sent.status === 'ERROR') throw new RejectedError(`Stellar rejected the transaction ${sent.hash}`);
   const done = await server.pollTransaction(sent.hash);
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`Stellar transaction ${sent.hash} ended as ${done.status}`);

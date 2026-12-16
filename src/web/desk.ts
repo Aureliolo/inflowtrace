@@ -1,4 +1,6 @@
 import './polyfill.ts';
+import * as freighter from '@stellar/freighter-api';
+import { rpc } from '@stellar/stellar-sdk';
 import customersJson from '../../test/fixtures/demo/customers.json?raw';
 import deploymentsJson from '../../docs/deployments.json?raw';
 import approversJson from '../../docs/approvers.json?raw';
@@ -6,8 +8,13 @@ import { DESK_TITLE, deskBody, escapeHtml } from '../demo/page.ts';
 import { parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import type { Decision } from '../recovery/decide.ts';
+import { actionPanel, outcomeHtml, perform, type StrayAction } from './actions.ts';
 import { arrange, loadDesk, statusLine, type DeskView } from './desk-model.ts';
+import { connectApprover, walletLine, type Wallet } from './freighter.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
+import { TESTNET_RPC } from '../scan/rpc.ts';
+import { createSettler } from '../refund/stellar.ts';
+import type { StrayItem } from '../demo/page.ts';
 import { NAV, browserFetch, byId, control, mountStyle } from './shared.ts';
 
 mountStyle();
@@ -17,10 +24,18 @@ const approvers = parseApprovers(approversJson);
 let approvals: Decision[] = [];
 let current: DeskView | undefined;
 let approvalsVersion = 0;
+let wallet: Wallet | undefined;
+let acting = false;
+const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
+/** The buttons drawn now, by the id each carries. */
+const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 
 byId('app').innerHTML = `${NAV}
 ${DESK_TITLE}
 <p id="status" class="muted">Reading the testnet.</p>
+<p><button id="connect" type="button">Connect Freighter</button></p>
+<p id="wallet-status" class="muted" aria-live="polite"></p>
+<p id="action-result" aria-live="polite"></p>
 <p><button id="refresh" type="button">Refresh</button></p>
 <p class="muted">The signed approvals of the demo are in test/fixtures/demo/approvals.json in the repo. Load that file to see the stray it approves.</p>
 <p><label>Approvals file (read here, never uploaded)<input id="approvals" type="file" accept="application/json,.json"></label></p>
@@ -29,7 +44,38 @@ ${DESK_TITLE}
 
 function show(view: DeskView): void {
   byId('status').textContent = statusLine(view);
-  byId('desk').innerHTML = deskBody(view.items, view.treasury, view.intro);
+  actions.clear();
+  byId('desk').innerHTML = deskBody(view.items, view.treasury, view.intro, (item) => actionPanel(item, wallet, (action) => {
+    const id = String(actions.size);
+    actions.set(id, { action, item });
+    return id;
+  }));
+}
+
+function showWallet(): void {
+  byId('wallet-status').textContent = walletLine(wallet);
+}
+
+async function connect(): Promise<void> {
+  const button = control('connect', HTMLButtonElement);
+  button.disabled = true;
+  wallet = await connectApprover(freighter, approvers, TESTNET_PASSPHRASE);
+  showWallet();
+  if (current) show(current);
+  button.disabled = false;
+}
+
+async function settle({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
+  if (wallet?.status !== 'approver' || acting) return;
+  acting = true;
+  const result = byId('action-result');
+  result.textContent = 'Waiting for Freighter. Check its window and sign the transaction.';
+  for (const button of document.querySelectorAll('#desk button')) if (button instanceof HTMLButtonElement) button.disabled = true;
+  const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer: wallet.signer, networkPassphrase: TESTNET_PASSPHRASE, treasury: config.deployments.treasury.id });
+  const outcome = await perform(action, item, settler);
+  result.innerHTML = outcomeHtml(outcome);
+  acting = false;
+  await refresh();
 }
 
 async function refresh(): Promise<void> {
@@ -66,4 +112,10 @@ async function loadApprovals(): Promise<void> {
 
 byId('approvals').addEventListener('change', () => void loadApprovals());
 byId('refresh').addEventListener('click', () => void refresh());
+byId('connect').addEventListener('click', () => void connect());
+byId('desk').addEventListener('click', ({ target }) => {
+  const entry = target instanceof HTMLButtonElement ? actions.get(target.dataset['action'] ?? '') : undefined;
+  if (entry) void settle(entry);
+});
+showWallet();
 void refresh();

@@ -1,0 +1,94 @@
+import { Account, Address, Keypair, Networks, TransactionBuilder, scValToNative, type Transaction, type xdr, type rpc } from '@stellar/stellar-sdk';
+import { describe, expect, it, vi } from 'vitest';
+import { createSettler } from '../refund/stellar.ts';
+import { connectApprover, walletLine, type Freighter } from './freighter.ts';
+
+const approverKey = Keypair.random();
+const outsiderKey = Keypair.random();
+const approvers = [{ name: 'Test approver', publicKey: approverKey.publicKey() }];
+const TREASURY = 'CDLNHKGQTXR2P4A4GR5IG4UIXIHJ7D5U4AGEGNH3ORQ2G72PSQMD3CXF';
+const NONCE = `0x${'12'.repeat(32)}`;
+
+const signing = (account: Keypair) =>
+  vi.fn<Freighter['signTransaction']>((xdr) => {
+    const tx = TransactionBuilder.fromXdr(xdr, Networks.TESTNET) as Transaction;
+    tx.sign(account);
+    return Promise.resolve({ signedTxXdr: tx.toXdr() });
+  });
+
+/** A Freighter that signs with the key of the account it holds. */
+function fake(account: Keypair, overrides: Partial<Freighter> = {}, signTransaction = signing(account)): Freighter {
+  return {
+    isConnected: () => Promise.resolve({ isConnected: true }),
+    requestAccess: () => Promise.resolve({ address: account.publicKey() }),
+    signTransaction,
+    ...overrides,
+  };
+}
+
+describe('connectApprover', () => {
+  it('names a connected approver and gives a signer for its account', async () => {
+    const wallet = await connectApprover(fake(approverKey), approvers, Networks.TESTNET);
+    expect(wallet).toMatchObject({ status: 'approver', address: approverKey.publicKey(), name: 'Test approver' });
+    expect(walletLine(wallet)).toContain('Connected as Test approver');
+  });
+
+  it('keeps an account that is not a listed approver read-only', async () => {
+    const wallet = await connectApprover(fake(outsiderKey), approvers, Networks.TESTNET);
+    expect(wallet).toEqual({ status: 'outsider', address: outsiderKey.publicKey() });
+    expect(walletLine(wallet)).toContain('is not a listed approver. This desk only reads.');
+  });
+
+  it('says so when there is no Freighter, whether it reports so or throws', async () => {
+    const absent = fake(approverKey, { isConnected: () => Promise.resolve({ isConnected: false }) });
+    const broken = fake(approverKey, { isConnected: () => Promise.reject(new Error('no extension')) });
+    for (const freighter of [absent, broken]) {
+      const wallet = await connectApprover(freighter, approvers, Networks.TESTNET);
+      expect(wallet).toEqual({ status: 'missing' });
+      expect(walletLine(wallet)).toContain('Freighter was not found in this browser. This desk only reads.');
+    }
+  });
+
+  it('keeps the desk read-only when the user refuses access', async () => {
+    const refusing = fake(approverKey, { requestAccess: () => Promise.resolve({ address: '', error: { message: 'The user rejected this request.' } }) });
+    const wallet = await connectApprover(refusing, approvers, Networks.TESTNET);
+    expect(wallet).toEqual({ status: 'refused', reason: 'The user rejected this request.' });
+  });
+});
+
+describe('the Freighter signer', () => {
+  function settler(freighter: Freighter) {
+    const sent: Transaction[] = [];
+    const server = {
+      getAccount: () => Promise.resolve(new Account(approverKey.publicKey(), '1')),
+      prepareTransaction: (tx: unknown) => Promise.resolve(tx),
+      sendTransaction: (tx: Transaction) => { sent.push(tx); return Promise.resolve({ status: 'PENDING', hash: 'h'.repeat(64) }); },
+      pollTransaction: () => Promise.resolve({ status: 'SUCCESS', events: { contractEventsXdr: [[]] } }),
+    } as unknown as rpc.Server;
+    return connectApprover(freighter, approvers, Networks.TESTNET).then((wallet) => {
+      if (wallet.status !== 'approver') throw new Error('expected an approver');
+      return { sent, settle: createSettler({ server, signer: wallet.signer, networkPassphrase: Networks.TESTNET, treasury: TREASURY }) };
+    });
+  }
+
+  it('sends the same settle_credit call the command line makes, signed by Freighter', async () => {
+    const sign = signing(approverKey);
+    const { sent, settle } = await settler(fake(approverKey, {}, sign));
+    await expect(settle.settleCredit(0, NONCE, 43n)).resolves.toBe('h'.repeat(64));
+    const op = sent[0]?.operations[0];
+    if (op?.type !== 'invokeHostFunction') throw new Error('expected a contract call');
+    const call = op.func.value as xdr.InvokeContractArgs;
+    expect(Address.fromScAddress(call.contractAddress).toString()).toBe(TREASURY);
+    expect(call.functionName.toString()).toBe('settle_credit');
+    expect(call.args.map((a) => scValToNative(a) as unknown)).toEqual([approverKey.publicKey(), 0, new Uint8Array(32).fill(0x12), 43n]);
+    expect(sent[0]?.signatures).toHaveLength(1);
+    expect(sign).toHaveBeenCalledExactlyOnceWith(expect.any(String), { networkPassphrase: Networks.TESTNET, address: approverKey.publicKey() });
+  });
+
+  it('sends nothing when the user declines to sign', async () => {
+    const declining = fake(approverKey, { signTransaction: () => Promise.resolve({ signedTxXdr: '', error: { message: 'The user declined to sign.' } }) });
+    const { sent, settle } = await settler(declining);
+    await expect(settle.settleRefund(0, NONCE)).rejects.toThrow('The user declined to sign.');
+    expect(sent).toHaveLength(0);
+  });
+});

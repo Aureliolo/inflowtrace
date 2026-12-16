@@ -44,7 +44,7 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
     intro: [
       `Read live from the Stellar testnet. Receiver ${deployments.receiver.id}. Treasury ${deployments.treasury.id}.`,
       'The RPC keeps about seven days of events, so older deposits are not shown.',
-      'This page only reads. It asks the Circle Iris sandbox for the source burns and keeps its answers in this browser tab. A decision is signed by a listed approver with the command line tool.',
+      'It asks the Circle Iris sandbox for the source burns and keeps its answers in this browser tab. A listed approver can settle a stray here through Freighter. Otherwise the page only reads, and the command line tool does the same.',
     ],
   };
 }
