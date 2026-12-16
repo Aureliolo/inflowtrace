@@ -50,12 +50,14 @@
         "sourceDomain": 0,
         "nonce": "0xfdcb3842aa9aa52c749396a0d3dbd46c7c617b600c5789fe59e7ea0fd166a545",
         "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
-        "hookLength": 8
+        "hookLength": 8,
+        "burnTx": "0xf1890984c8afcf7b0a988312c6a8561034bd58b444c0848055fce77358c86812"
       },
       "settled": {
         "kind": "release",
         "txHash": "02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22",
-        "customerId": "43"
+        "customerId": "43",
+        "creditTx": "2389ea4a1b99eb8384e4c9e3fca7be19cb4e6f0f51895fa885827d0fb2a5837f"
       }
     }
   },

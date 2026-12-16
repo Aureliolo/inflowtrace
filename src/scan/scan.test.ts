@@ -139,7 +139,7 @@ describe('scan with synthetic RPC answers', () => {
       const [released] = await scanned([settleEvent(4, 'released', { customer_id: 43n })]);
       expect(released?.chain.settled).toEqual({ kind: 'release', txHash: '4'.padStart(64, '0'), customerId: '43' });
       const [after] = await scanned([settleEvent(3, 'credited', { customer_id: 43n }), settleEvent(4, 'released', { customer_id: 43n })]);
-      expect(after?.chain.settled?.kind).toBe('release');
+      expect(after?.chain.settled).toEqual({ kind: 'release', txHash: '4'.padStart(64, '0'), customerId: '43', creditTx: '3'.padStart(64, '0') });
     });
 
     it('marks a plain deposit an approver paid out, by the transaction hash the event names', async () => {
