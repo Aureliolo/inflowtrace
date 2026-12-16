@@ -60,7 +60,7 @@ describe('checkAttestationsTo', () => {
   });
   it('takes the real Iris answer for a Stellar burn, where every decoded address is null', async () => {
     const answer = JSON.parse(readFileSync(new URL('../../test/fixtures/iris-stellar-burn.json', import.meta.url), 'utf8')) as unknown;
-    const receiver = `0x${'41afd8ffdac538686708b0890aebed13bf3caf947163c19147288148130c1e99'}`;
+    const receiver = '0x41afd8ffdac538686708b0890aebed13bf3caf947163c19147288148130c1e99';
     const got = await checkAttestationsTo(setup([reply(200, answer)]).fetchFn, 0, '0xtx', 27, receiver);
     expect(got).toHaveLength(1);
     await expect(checkAttestationsTo(setup([reply(200, answer)]).fetchFn, 0, '0xtx', 27, RECEIVER)).resolves.toBeUndefined();
