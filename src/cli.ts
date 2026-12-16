@@ -250,6 +250,21 @@ const COMMANDS: Record<string, Command> = {
       }
     },
   },
+  'receive-refund': {
+    summary: 'Finish a refund that the stray desk started: attest the treasury\'s burn and receive it on the source chain.',
+    options: ['--chain <name>  The stray\'s source chain.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '<refundBurnTxHash>  The Stellar transaction the desk showed.', 'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as refund does.'],
+    needsLive: true,
+    usage: async () => (await import('./refund/receive.ts')).RECEIVE_REFUND_USAGE,
+    run: async (args, io) => {
+      const { runReceiveRefund, RECEIVE_REFUND_USAGE } = await import('./refund/receive.ts');
+      try {
+        const { path, rest } = takeDeployments(args);
+        return await runReceiveRefund(rest, io.live(path));
+      } catch (error) {
+        return usageError(error, RECEIVE_REFUND_USAGE);
+      }
+    },
+  },
   credit: {
     summary: 'Run an approved credit: the treasury books the stray to the customer on chain.',
     options: [
