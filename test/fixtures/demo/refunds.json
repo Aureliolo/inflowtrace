@@ -1,30 +1,77 @@
 {
   "refunds": [
     {
-      "stray": "244ad49b8e857f0b594a877c4fb3d75ba2e2df7a141e33583e6efcfe9a0c1434",
+      "stray": "37de9c741e05c7fd2862214ab6b49760d4d0b7ede32435bb4d2345dc87c1f96c",
       "approval": {
         "kind": "refund",
-        "txHash": "244ad49b8e857f0b594a877c4fb3d75ba2e2df7a141e33583e6efcfe9a0c1434",
+        "txHash": "37de9c741e05c7fd2862214ab6b49760d4d0b7ede32435bb4d2345dc87c1f96c",
         "customerId": null,
         "refundTo": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
         "sourceChain": 0,
         "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
         "amount": "10000200",
         "reason": "HOOK_RECIPIENT_INVALID",
+        "candidates": [],
+        "decidedBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "decidedAt": "2026-12-16T20:17:06.826Z",
+        "signature": "S5t8lv8m7JglMutjlT/T9RiRVO7pVUkTohEkfT+zz75l3ew7+yg7cHwLm6HL0A33CKLK3EGCrHyW9TjX9B1BDA=="
+      },
+      "settlePending": {
+        "hash": "38b3326095f44207eb6d29832b945bba24b8cb38e982a078d0a55c7bf2f1c171",
+        "expires": 1797452292
+      },
+      "settleTx": "38b3326095f44207eb6d29832b945bba24b8cb38e982a078d0a55c7bf2f1c171",
+      "receiveTx": "0xf434049e4c350f4647d35483a5393230e2732e4c25a78c07225fb31c1dfdd0c9"
+    },
+    {
+      "stray": "9d4538689a5ecde462ee7c4766471442b9768525611e352168aa6803a6915d58",
+      "approval": {
+        "kind": "refund",
+        "txHash": "9d4538689a5ecde462ee7c4766471442b9768525611e352168aa6803a6915d58",
+        "customerId": null,
+        "refundTo": "0x22791e2f7230459970DA8c9b8a027c5A52a7f57f",
+        "sourceChain": 0,
+        "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "amount": "10000200",
+        "reason": "HOOK_RECIPIENT_INVALID",
         "candidates": [
-          "7",
           "43"
         ],
         "decidedBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
-        "decidedAt": "2026-12-16T09:20:33.382Z",
-        "signature": "xDKajTRiKVObUiaz9H8m+7vS5ei8rbkqXeD5tpotbOzIBtSX2jpLA8nWdd49ZVRUmFSZuLUvkuYM0ly64pwYDQ=="
+        "decidedAt": "2026-12-16T20:17:03.670Z",
+        "signature": "VcI9UM6IEhSAFF5UElbO6IGbQwaYrDgGhMa8a5fHQUwEBrQsAL91WZbLEZRt1MN0YJCSjHTQJMgfvY7RAmaDCg=="
       },
       "settlePending": {
-        "hash": "183a2ca1ee8e30dce345214e9c3e6fa1c957b94ce5e014179afb1bd719c84054",
-        "expires": 1797412971
+        "hash": "267a80b4ce4ffeeef6fb363d9187295992bb8da8043ca898d9f8e87785cc6132",
+        "expires": 1797452335
       },
-      "settleTx": "183a2ca1ee8e30dce345214e9c3e6fa1c957b94ce5e014179afb1bd719c84054",
-      "receiveTx": "0xd9373f90580278802a1fbb38522311b6926c1fd4a5755228a510786bee46f793"
+      "settleTx": "267a80b4ce4ffeeef6fb363d9187295992bb8da8043ca898d9f8e87785cc6132",
+      "receiveTx": "0x0292a454a80f362fa4fa122a486d3d2a2b665626cda2e46d20ac71d9920597de"
+    },
+    {
+      "stray": "e3b7268a2a03adc5e7e26cedfc1cdc7bd1d6af40627b2c8af26570edbe8cfc3a",
+      "approval": {
+        "kind": "refund",
+        "txHash": "e3b7268a2a03adc5e7e26cedfc1cdc7bd1d6af40627b2c8af26570edbe8cfc3a",
+        "customerId": null,
+        "refundTo": "0x22791e2f7230459970DA8c9b8a027c5A52a7f57f",
+        "sourceChain": 0,
+        "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+        "amount": "10000200",
+        "reason": "HOOK_RECIPIENT_INVALID",
+        "candidates": [
+          "43"
+        ],
+        "decidedBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "decidedAt": "2026-12-16T20:19:57.070Z",
+        "signature": "IS7BMzTmszIdXRF9r00+D4LXFpJgv3YI6yCt+C4JW+qPzcpsSc8FGKQ49H9m22pl761y2jlIs+mqAGTSzZzNAQ=="
+      },
+      "settlePending": {
+        "hash": "71f98b108bb717b6058b06af526c3ddfdf7d6ede6d66e5c051961d56af083072",
+        "expires": 1797452460
+      },
+      "settleTx": "71f98b108bb717b6058b06af526c3ddfdf7d6ede6d66e5c051961d56af083072",
+      "receiveTx": "0xe6840bb82277f54429ee3978f43dcd81f3dd6b99f68db1cc26d02dca2b1e356b"
     }
   ]
 }
