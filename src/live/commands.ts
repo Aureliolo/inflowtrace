@@ -16,7 +16,7 @@ export const RELAY_USAGE = `inflowtrace relay [--deployments <file>] --chain <${
 
 const ALIASES: Record<string, ChainName> = { 'eth-sepolia': 'ethereum-sepolia' };
 
-function chainOf(name: string | undefined): ChainName {
+export function chainOf(name: string | undefined): ChainName {
   const resolved = ALIASES[name ?? ''] ?? name;
   if (resolved !== undefined && resolved in CHAINS) return resolved as ChainName;
   throw new Error(`The chain must be one of ${CHAIN_NAMES}.`);

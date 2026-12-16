@@ -33,6 +33,10 @@ try {
   if (!title || !refresh || title.y >= refresh.y) problems.push('desk: the title does not come before the controls.');
   await desk.setViewportSize({ width: 390, height: 844 });
   if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || [...document.querySelectorAll('.table-wrap')].some((w) => w.scrollWidth > w.clientWidth))) problems.push('desk: the page scrolls sideways at 390 px wide.');
+  // No extension is installed here, so the desk must say so and offer no settle button.
+  await desk.locator('#connect').click();
+  await desk.locator('#wallet-status', { hasText: 'Freighter was not found' }).waitFor({ timeout: 30_000 });
+  if ((await desk.locator('#desk .actions').count()) > 0) problems.push('desk: settle buttons are shown without a wallet.');
   console.log(`desk: ${await desk.locator('#status').innerText()}`);
 
   const pay = await open('pay.html');

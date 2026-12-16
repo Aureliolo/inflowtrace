@@ -85,7 +85,7 @@ const APPROVED_TAGS = { credit: 'Approved credit', refund: 'Approved refund', ho
 const DONE_TAGS = { credit: 'Done: credited', refund: 'Done: refunded', hold: 'Done: held', review: 'Done', release: 'Done: credited and released', payout: 'Done: paid out' };
 
 /** What the card shows: the signed decision once there is one, else the suggestion. */
-const shownKind = (item: DeskItem & { status: 'stray' }): keyof typeof DONE_TAGS => (item.state === 'done' ? (item.deposit.chain?.settled?.kind ?? 'refund') : item.state === 'alert' ? 'refund' : item.approval?.signature === 'valid' ? item.approval.choice.kind : item.choice.kind);
+const shownKind = (item: StrayItem): keyof typeof DONE_TAGS => (item.state === 'done' ? (item.deposit.chain?.settled?.kind ?? 'refund') : item.state === 'alert' ? 'refund' : item.approval?.signature === 'valid' ? item.approval.choice.kind : item.choice.kind);
 
 const ALERT_TAGS = { credit: 'Refunded, not approved', refund: 'Refunded, not approved', hold: 'Refunded, not approved', review: 'Refunded, not approved' };
 
@@ -109,7 +109,9 @@ function settledText({ kind, customerId }: Settled): string {
   return text[kind];
 }
 
-function stray(item: DeskItem & { status: 'stray' }, treasury: Treasury): string {
+export type StrayItem = DeskItem & { status: 'stray' };
+
+function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => string): string {
   const { deposit: d, exception: e, approval, state } = item;
   const owners = item.candidates.length
     ? `<ol>${item.candidates.map((c) => `<li>${escapeHtml(c.label)} (id ${String(c.customerId)}), score ${String(c.score)}: ${escapeHtml(c.evidence.join(' '))}</li>`).join('')}</ol>`
@@ -132,7 +134,7 @@ ${deployment(item)}${memo(item)}${links(item)}
 ${owners}
 <p class="decision">Suggested decision: ${escapeHtml(item.verdict)}.</p>
 ${approved}
-</article>`;
+${extra(item)}</article>`;
 }
 
 function chainCell(item: DeskItem): string {
@@ -160,7 +162,7 @@ const sum = (items: readonly DeskItem[], treasury: Treasury): string =>
   formatUsdc(items.reduce((total, i) => (treasury.assets.includes(i.deposit.asset) ? total + i.deposit.amount : total), 0n));
 
 /** The desk itself, from its first note to its last, without the title, for a page that is not the whole document. */
-export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[]): string {
+export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[], extra: (item: StrayItem) => string = () => ''): string {
   const paid = items.filter((i) => i.status === 'paid');
   const strays = items.filter((i) => i.status === 'stray');
   const own = items.filter((i) => i.status === 'own');
@@ -181,7 +183,7 @@ export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: 
   return `<p class="muted">Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.</p>
 <section class="totals" style="--n:${String(tiles.length)};--half:${String(Math.ceil(tiles.length / 2))}">${tiles.join('')}</section>
 <h2>Strays</h2>
-<section class="cards">${strays.length ? strays.map((i) => stray(i, treasury)).join('\n') : '<p class="muted">No strays.</p>'}</section>
+<section class="cards">${strays.length ? strays.map((i) => stray(i, treasury, extra)).join('\n') : '<p class="muted">No strays.</p>'}</section>
 <h2>Paid arrivals</h2>
 ${paidTable(paid)}
 ${ownTable(own)}
