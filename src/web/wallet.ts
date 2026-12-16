@@ -10,6 +10,12 @@ export async function connect(provider: EIP1193Provider): Promise<Address> {
   return account;
 }
 
+/** True when the account has contract code, so a refund burned back to it lands at a contract. */
+export async function isContract(provider: EIP1193Provider, account: Address): Promise<boolean> {
+  const code = await provider.request({ method: 'eth_getCode', params: [account, 'latest'] });
+  return typeof code === 'string' && code !== '0x';
+}
+
 /** Moves the wallet to the chain, adding it first when the wallet does not know it. */
 export async function useChain(provider: EIP1193Provider, name: ChainName): Promise<void> {
   const { viemChain } = CHAINS[name];

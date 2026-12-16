@@ -51,7 +51,7 @@ The money rules are in the contract, not the CLI. The full list, with the test f
 - A refund needs a listed approver, goes only to the original burner on the source chain, and happens once. The treasury itself burns the USDC through Circle, so no personal account signs the burn.
 - A credit books a stray to an issued customer, once. A paid arrival is never refunded or credited.
 - Release: the admin pays out one paid arrival, or one credited stray, once, to an address the admin names. A stray nobody credited can never be released.
-- Payout: an approver may pay out USDC that has no arrival record (for example a plain Stellar transfer), up to the token balance minus the open total, and once per deposit.
+- Payout: an approver may pay out funds above the open total (for example a plain Stellar transfer), up to the token balance minus the open total. The deposit tag is any 32 bytes the approver supplies and nothing on chain ties it to a transaction, so "once per deposit" only stops the same tag being used twice. One approver controls all of the unrecorded balance. The `payout` command checks the tag against the scan file off chain, and the contract does not.
 - Nobody can withdraw a chosen amount from recorded funds. The receiver has no admin and no upgrade path.
 
 An approver who credits a stray and the admin who releases it can together send that stray anywhere. On testnet one deployer key is both. A real business would put the admin behind a multisig.
@@ -131,6 +131,7 @@ Open the printed address for the desk, and `/pay.html` for the pay page. The bui
 ## What is not covered
 
 - Testnet only. There is no mainnet deployment and no hosted service. The web pages run locally.
+- A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck. The pay page warns about this after connecting.
 - The pay page does not relay. Delivery needs `inflowtrace watch` or `relay`, which need the stellar CLI and a funded Stellar key.
 - A malformed hook (not 8 bytes) is only sent by `demo --live`. `burn` refuses it.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
