@@ -99,7 +99,7 @@ describe('an undelivered burn', () => {
     const steps = stepsOf({ ...base, approveTx: '0xaa', burnTx: '0xbb', attested: true, undelivered: true });
     const last = steps[3];
     expect(last?.state).toBe('skipped');
-    expect(last?.detail).toMatch(/does not deliver it/);
+    expect(last?.detail).toMatch(/running inflowtrace watch delivers it/);
     expect(steps.some((s) => s.state === 'failed')).toBe(false);
   });
 });

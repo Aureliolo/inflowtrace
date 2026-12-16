@@ -4,12 +4,14 @@ import { rpc } from '@stellar/stellar-sdk';
 import customersJson from '../../test/fixtures/demo/customers.json?raw';
 import deploymentsJson from '../../docs/deployments.json?raw';
 import approversJson from '../../docs/approvers.json?raw';
+import snapshotJson from '../../docs/desk-snapshot.json?raw';
 import { DESK_TITLE, deskBody, escapeHtml } from '../demo/page.ts';
 import { parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
+import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { actionPanel, outcomeHtml, perform, type StrayAction } from './actions.ts';
-import { arrange, loadDesk, statusLine, type DeskView } from './desk-model.ts';
+import { arrange, loadDesk, snapshotDesk, statusLine, type DeskView } from './desk-model.ts';
 import { connectApprover, walletLine, type Wallet } from './freighter.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
@@ -21,6 +23,7 @@ mountStyle();
 const config = parseConfig(deploymentsJson, customersJson);
 const lookup = cachedLookup(irisLookup((url) => fetch(url)), sessionStorage);
 const approvers = parseApprovers(approversJson);
+const snapshot = parseDeposits(snapshotJson);
 let approvals: Decision[] = [];
 let current: DeskView | undefined;
 let approvalsVersion = 0;
@@ -32,13 +35,12 @@ const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 
 byId('app').innerHTML = `${NAV}
 ${DESK_TITLE}
-<p id="status" class="muted">Reading the testnet.</p>
+<p id="status" class="muted">Loading the recorded run.</p>
 <p><button id="connect" type="button">Connect Freighter</button></p>
 <p id="wallet-status" class="muted" aria-live="polite"></p>
 <p id="action-result" aria-live="polite"></p>
 <p><button id="refresh" type="button">Refresh</button></p>
-<p class="muted">The signed approvals of the demo are in test/fixtures/demo/approvals.json in the repo. Load that file to see the stray it approves.</p>
-<p><label>Approvals file (read here, never uploaded)<input id="approvals" type="file" accept="application/json,.json"></label></p>
+<p><label>Approvals file written by the approve command for a stray shown here (read here, never uploaded)<input id="approvals" type="file" accept="application/json,.json"></label></p>
 <p id="approvals-status" class="muted"></p>
 <div id="desk"></div>`;
 
@@ -84,11 +86,15 @@ async function refresh(): Promise<void> {
   byId('status').textContent = 'Reading the testnet.';
   try {
     const version = approvalsVersion;
-    const view = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup });
+    if (!current) {
+      current = await snapshotDesk(snapshot, config, { approvals, approvers, lookup });
+      show(current);
+    }
+    const view = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot);
     current = version === approvalsVersion ? view : { ...view, items: await arrange(view.deposits, config, { approvals, approvers, lookup }) };
     show(current);
   } catch (error) {
-    byId('status').innerHTML = `<span class="bad">The desk could not read the testnet: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
+    byId('status').innerHTML = `<span class="bad">The desk could not read the testnet: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>${current ? ' The recorded run is shown.' : ''}`;
   }
   button.disabled = false;
 }
