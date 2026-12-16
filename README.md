@@ -1,12 +1,12 @@
 # Inflowtrace
 
-Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. It refuses a cross-chain payment that would strand, delivers the safe ones to the customer's own Stellar address, and gives every deposit that still goes astray a typed reason, ranked likely owners and a signed refund or credit that settles on chain.
+Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. It refuses a cross-chain payment that would strand, pays the safe ones into the treasury under the customer's own sub-account, and gives every deposit that still goes astray a typed reason, ranked likely owners and a signed refund or credit that settles on chain.
 
 It is for a business that takes USDC from Ethereum and Base onto Stellar, such as an exchange, a payroll provider or a marketplace. Today a deposit that arrives without a customer attached sits in the treasury until someone traces the sender by hand.
 
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only.
 
-![The stray desk from the demo replay: five paid arrivals, with strays marked held, needs review, approved and done](docs/stray-desk.png)
+![The live stray desk scrolled to its two open strays: 1.50 USDC with a suggested refund and 1.100022 USDC with a suggested credit to customer 43, beside a finished payout](docs/stray-desk.png)
 
 ## Try it in a few minutes
 
@@ -30,7 +30,7 @@ npm run guard -- examples/plan-stranded.json
 Three parts.
 
 - **Guard.** `inflowtrace guard check` and `inflowtrace burn` read a burn plan before anything is sent and refuse one that would strand the money. That covers a recipient or `destinationCaller` that is not our receiver, hook data that is malformed or names a customer id never issued, a wrong destination domain and a bad amount. `burn` refuses less than 1 USDC.
-- **Arrival.** The burn on Ethereum Sepolia or Base Sepolia goes through Circle CCTP V2 with our receiver contract as `mintRecipient` and as the only allowed `destinationCaller`, and the 8-byte customer id as hook data. The receiver reads the id from the attested message, pays the treasury at the customer's W address (a contract address with a number attached, CAP-84) and stores the arrival in the treasury under its source domain and CCTP nonce. Hook data of any other length sends the money to the treasury's plain address, where it becomes a stray. Circle's own CctpForwarder stays a second route that the guard checks.
+- **Arrival.** The burn on Ethereum Sepolia or Base Sepolia goes through Circle CCTP V2 with our receiver contract as `mintRecipient` and as the only allowed `destinationCaller`, and the 8-byte customer id as hook data. The receiver reads the id from the attested message, pays the treasury at the customer's W address. That is `W(treasury, id)`, a muxed sub-account (CAP-84) that the treasury holds, so the customer never holds the funds itself and stores the arrival in the treasury under its source domain and CCTP nonce. Hook data of any other length sends the money to the treasury's plain address, where it becomes a stray. Circle's own CctpForwarder stays a second route that the guard checks.
 - **Recovery.** The stray desk gives each stray a typed reason (for example `PLAIN_TREASURY_ADDRESS`, `HOOK_RECIPIENT_INVALID`, `HOOK_MALFORMED`, `AMOUNT_DUST`), a ranked list of likely owners with the evidence, and a suggested decision. A listed approver signs one decision with their own Stellar key (`approve`). Then `refund`, `credit`, `release` and `payout` settle it on chain.
 
 ```text
@@ -59,7 +59,7 @@ A customer can pay with a plain USDC transfer, such as an exchange withdrawal, a
 npx inflowtrace deposit-address 43
 ```
 
-The case recorded below is a plain 2 USDC transfer to that address for customer 43. It was swept and received on Stellar with no CCTP call by the payer.
+The case recorded below is a plain 2 USDC transfer to that address for customer 43 ([transfer `0x983aac54...b962a2`](https://sepolia.etherscan.io/tx/0x983aac54532926791bc0bb4ddcce20c2748381989f205cc8d4913e994962b9a2)), followed by the sweep. It was swept and received on Stellar with no CCTP call by the payer.
 
 ## What the treasury enforces on chain
 
@@ -99,7 +99,16 @@ The cases recorded on it, from `test/fixtures/demo`. Amounts are 1 USDC unless s
 | Stray from sender B: hook id 777, never issued, 1.100022 USDC, the amount of customer 43's open invoice INV-4301. Same sender (50) plus the invoice (30) is score 80, so the desk suggests crediting customer 43. Credited and released | [burn `0xedf6875c...fb7a97`](https://sepolia.etherscan.io/tx/0xedf6875c037832fe0f535acb47f6bdb2e6f7280a573ef99aa6c6eb8d5dfb7a97) | [receive `82b17a8b...8bd8e0`](https://stellar.expert/explorer/testnet/tx/82b17a8bd50912e56d6b5fa26212a1d1888bc858dc19c88b4fc6c11b398bd8e0), [credit `4d042229...9cac75`](https://stellar.expert/explorer/testnet/tx/4d0422292ad2041b6c32664688a3dedf1f9393163fdcedd544868c90729cac75), [release `07b5805c...4ae9ea`](https://stellar.expert/explorer/testnet/tx/07b5805c64c0de46b7eadd7e44e82bd48b797f60479774d07a63d642a74ae9ea) |
 | Stray: 0.5 USDC sent straight to the treasury from a Stellar account. Held, then paid out by an approver |  | [receive `5951fa24...43e939`](https://stellar.expert/explorer/testnet/tx/5951fa245f450aef13bdb2071039477b595f662ce29faa2f6677a13b5f43e939), [payout `a860ba08...a85401`](https://stellar.expert/explorer/testnet/tx/a860ba088459eb2dddea673d5a7455a58b1d8554773831973e10382647a85401) |
 
-The last five rows are the five real strays of the replay. Senders A and B are two separate wallets, so the sender signal now tells owners apart: a stray from B ranks to customer 43, and one from a sender never seen ranks nobody. Sender alone is worth 50 and a credit needs 60, so B's two 50-point strays needed review and were refunded, and the third reached 80 with the invoice. For a deposit-address stray the desk never suggests a refund, because the burn sender is the deposit contract and not the payer. The three hand-written strays have no chain record: 800 USDC from a Stellar account (held, since a Stellar transfer has no burner to refund), 1200 USDC from Base Sepolia (needs review) and 250 USDC from Base Sepolia (credit, approved with the demo key). The demo approver key is committed on purpose so the replay is the same every run, and it is for testnet only. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `docs/approvers.json`.
+Two more real strays are left open on purpose, so a judge sees the desk's central action on the live desk. They are not in the offline replay.
+
+| What | Burn on Ethereum Sepolia | Stellar testnet |
+| --- | --- | --- |
+| Open stray from sender B: hook id 888, never issued, 1.100022 USDC, the amount of INV-4301. The desk ranks customer 43 at score 80 and suggests a credit | [burn `0x879cf3a6...853583`](https://sepolia.etherscan.io/tx/0x879cf3a6caaadc43c94810fd73d0311b4a53fed7b3bd2461782df36d7d853583) | [receive `7801c936...96711a`](https://stellar.expert/explorer/testnet/tx/7801c93689f2789fd193940101db9cc6fce6a7a1f5bb5f564103383c8c96711a) |
+| Open stray from a fresh third wallet: hook id 999, never issued, 1.5 USDC. No likely owner, so the desk suggests a refund to the burner | [burn `0x751289a9...c703cb`](https://sepolia.etherscan.io/tx/0x751289a991af3faf0a46bd109352e97d4c28da69312eb1d9f156b75c2cc703cb) | [receive `346d1216...f15158`](https://stellar.expert/explorer/testnet/tx/346d1216d6cbd25d0675bf88e8ec3fa40a637245ecfa9b12df7b35a3ddf15158) |
+
+They stay open because settling needs the treasury's approver, which is the deployer key. The live desk shows them with their suggested decision and no approval.
+
+The five rows before those two are the five real strays of the replay. Senders A and B are two separate wallets, so the sender signal now tells owners apart: a stray from B ranks to customer 43, and one from a sender never seen ranks nobody. Sender alone is worth 50 and a credit needs 60, so B's two 50-point strays needed review and were refunded, and the third reached 80 with the invoice. For a deposit-address stray the desk never suggests a refund, because the burn sender is the deposit contract and not the payer. The three hand-written strays have no chain record: 800 USDC from a Stellar account (held, since a Stellar transfer has no burner to refund), 1200 USDC from Base Sepolia (needs review) and 250 USDC from Base Sepolia (credit, approved with the demo key). The demo approver key is committed on purpose so the replay is the same every run, and it is for testnet only. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `docs/approvers.json`.
 
 ## Commands
 
@@ -162,9 +171,9 @@ The buyer is a business that takes USDC into Stellar from other chains: an excha
 
 Pricing is a proposal, not a quote: 200 USD per month for the desk, plus 0.05 USD per attributed arrival and 5 USD per settled stray, since a settled stray is the work that saves a manual trace.
 
-A plain per-invoice W address attributes the money that arrives with its address. It says nothing about the money that does not. Inflowtrace adds three things on top:
+The buyer is the finance or operations lead of such a business, who today pays someone to trace each deposit that arrives without a customer. A plain per-invoice W address attributes the money that arrives with its address. It says nothing about the money that does not, whichever chain it came from. Inflowtrace fills that gap with three things:
 
-- The stray desk gives each stray a typed reason, ranked likely owners and a suggested decision.
+- The stray desk gives each stray from any chain a typed reason, ranked likely owners and a suggested decision, and nothing moves until a listed approver signs.
 - The guard refuses a cross-chain burn that would strand before it is sent.
 - Refunds, credits, releases and payouts are signed by a listed approver and settle on chain. Refunds, credits and releases settle once.
 
