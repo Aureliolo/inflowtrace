@@ -169,7 +169,7 @@ describe('stray review page', () => {
     const record = JSON.parse(readFileSync(deployments, 'utf8')) as { treasury: { id: string }; history: { treasury: { id: string } }[] };
     const older = record.history[0]?.treasury.id ?? '';
     const strays = readFileSync(`${fixtures}/strays.json`, 'utf8');
-    const first = (JSON.parse(strays) as { destination: string }[])[0]?.destination ?? '';
+    const first = (JSON.parse(strays) as { destination: string }[]).at(-1)?.destination ?? '';
     const page = await demoPage((path) => (path.endsWith('strays.json') ? strays.replace(first, older) : readFileSync(path, 'utf8')));
     expect(cards(page).filter((c) => c.includes(`Older deployment, treasury ${older.slice(0, 6)}...${older.slice(-6)}`))).not.toHaveLength(0);
     expect(cards(page).filter((c) => c.includes(`Current deployment, treasury ${record.treasury.id.slice(0, 6)}...${record.treasury.id.slice(-6)}`))).not.toHaveLength(0);

@@ -186,7 +186,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const one = (await runDemo([], io())).out;
     expect(one).not.toMatch(/deployment, treasury/);
     const strays = readFileSync(`${fixtures}/strays.json`, 'utf8');
-    const first = (JSON.parse(strays) as { destination: string }[])[0]?.destination ?? '';
+    const first = (JSON.parse(strays) as { destination: string }[]).at(-1)?.destination ?? '';
     const both = (await runDemo([], io({ read: (path) => (path.endsWith('strays.json') ? strays.replace(first, older.treasury.id) : readFileSync(path, 'utf8')) }))).out;
     expect(both).toContain(`Older deployment, treasury ${short(older.treasury.id)}, deployed ${older.deployedAt.slice(0, 10)}.`);
     expect(both).toContain(`Current deployment, treasury ${short(deployments.treasury.id)}.`);
@@ -194,7 +194,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('shows a deposit the treasury paid out as a done stray even when its sender is a treasury account', () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
-    const [base] = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
+    const base = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8')).at(-1);
     if (!base) throw new Error('no stray fixture');
     const settled = { network: 'testnet' as const, ledger: 1, eventId: 'e', settled: { kind: 'payout' as const, txHash: 'a'.repeat(64) } };
     const own = (chain?: typeof settled): string[] => deskItems({ deposits: [{ ...base, ...(chain && { chain }) }], records: [], ...customers, treasury: { ...customers.treasury, ownAccounts: [base.sender] } }).map((i) => (i.status === 'stray' ? i.state : i.status));
