@@ -129,6 +129,23 @@ describe('inflowtrace burn', () => {
     expect(live.sendBurn).not.toHaveBeenCalled();
   });
 
+  it('sends a dust burn only with --allow-dust and says it is unsafe', async () => {
+    const live = fakeLive();
+    const result = await burn(['--chain', 'eth-sepolia', '--amount', '0.5', '--customer', '43', '--allow-dust', '--fast'], live);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('--allow-dust');
+    expect(live.sendBurn).toHaveBeenCalledWith(expect.objectContaining({ amount: 500_078n }));
+  });
+
+  it('keeps every other refusal when --allow-dust is given', async () => {
+    const live = fakeLive();
+    const result = await burn(['--chain', 'eth-sepolia', '--amount', '0.5', '--customer', '44', '--allow-dust'], live);
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('UNKNOWN_CUSTOMER_ID');
+    expect(result.out).not.toContain('AMOUNT_BELOW_MINIMUM');
+    expect(live.sendBurn).not.toHaveBeenCalled();
+  });
+
   it('sends for an unissued id with --any-customer and says it is unsafe', async () => {
     const live = fakeLive();
     const result = await burn(['--chain', 'eth-sepolia', '--amount', '1', '--customer', '44', '--any-customer'], live);
