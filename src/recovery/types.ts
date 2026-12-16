@@ -28,6 +28,8 @@ export interface Settled {
   txHash: string;
   /** The customer a credit went to, and a release paid for. */
   customerId?: string;
+  /** The settle_credit transaction of a release, which the release replaces in the record. */
+  creditTx?: string;
 }
 
 /** Where a scanned deposit sits on Stellar. A CCTP arrival also names its message. */
@@ -35,8 +37,8 @@ export interface ChainRecord {
   network: 'testnet';
   ledger: number;
   eventId: string;
-  /** The burn hash is not in the message. */
-  cctp?: { sourceDomain: number; nonce: string; sender: string; /** Bytes of hookData. Older files lack it. */ hookLength?: number };
+  /** The burn hash is not in the message, so a file may add it from the source chain. */
+  cctp?: { sourceDomain: number; nonce: string; sender: string; /** Bytes of hookData. Older files lack it. */ hookLength?: number; burnTx?: string };
   /** Set once the treasury has refunded or credited the stray. */
   settled?: Settled;
 }

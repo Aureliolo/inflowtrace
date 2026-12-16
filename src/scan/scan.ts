@@ -126,7 +126,10 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     const topics = event.topic.map(scVal);
     if (event.contractId === target.treasury) {
       const found = settlement(event, topics);
-      if (found) settlements.set(found.key, found.settled);
+      if (found) {
+        const credit = settlements.get(found.key);
+        settlements.set(found.key, credit?.kind === 'credit' && found.settled.kind === 'release' ? { ...found.settled, creditTx: credit.txHash } : found.settled);
+      }
       continue;
     }
     const transfer = transferFrom(topics, scVal(event.value)) ?? mintFrom(topics, scVal(event.value));
