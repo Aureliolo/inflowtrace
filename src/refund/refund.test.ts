@@ -187,12 +187,12 @@ describe('refund safety', () => {
 
   it('does not send a burn again while an earlier one has an unknown outcome', async () => {
     const c = client({
-      burn: vi.fn().mockImplementation((_a: bigint, _d: number, _r: string, onSigned: (h: string) => void) => { onSigned('pending-burn'); return Promise.reject(new Error('NOT_FOUND')); }),
+      burn: vi.fn().mockImplementation((_a: bigint, _d: number, _r: string, onSigned: (h: string, e: number) => void) => { onSigned('pending-burn', 100); return Promise.reject(new Error('NOT_FOUND')); }),
       settle: vi.fn().mockResolvedValue('unknown'),
     });
     const { run, files } = desk(approval(), c);
     expect((await run()).code).toBe(1);
-    expect(JSON.parse(files.get('refunds.json') ?? '')).toMatchObject({ refunds: [{ burnPending: 'pending-burn' }] });
+    expect(JSON.parse(files.get('refunds.json') ?? '')).toMatchObject({ refunds: [{ burnPending: { hash: 'pending-burn', expires: 100 } }] });
     const second = await run();
     expect(second.out).toContain('not known yet');
     expect(c.burn).toHaveBeenCalledTimes(1);
@@ -202,7 +202,7 @@ describe('refund safety', () => {
   it('carries on with a pending burn that did succeed, and resends one that failed', async () => {
     const settle = vi.fn().mockResolvedValueOnce('success');
     const c = client({
-      burn: vi.fn().mockImplementationOnce((_a: bigint, _d: number, _r: string, onSigned: (h: string) => void) => { onSigned('pending-burn'); return Promise.reject(new Error('NOT_FOUND')); }).mockResolvedValue('b2'),
+      burn: vi.fn().mockImplementationOnce((_a: bigint, _d: number, _r: string, onSigned: (h: string, e: number) => void) => { onSigned('pending-burn', 100); return Promise.reject(new Error('NOT_FOUND')); }).mockResolvedValue('b2'),
       settle,
     });
     const { run } = desk(approval(), c);

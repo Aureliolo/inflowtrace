@@ -1,5 +1,6 @@
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { isSupportedChain } from './address.ts';
-import type { Customer, Deposit, Memo, SourceChain, Treasury } from './types.ts';
+import type { ChainRecord, Customer, Deposit, Memo, SourceChain, Treasury } from './types.ts';
 
 type Fields = Record<string, unknown>;
 
@@ -46,6 +47,18 @@ function memo(value: unknown): Memo | null {
   return { type, value: text(m['value'], 'memo value') };
 }
 
+function chainRecord(value: unknown): ChainRecord | undefined {
+  if (value === undefined) return undefined;
+  const c = fields(value, 'chain');
+  if (c['network'] !== 'testnet') throw new Error('chain network must be "testnet".');
+  const ledger = ledgerTime(c['ledger']);
+  const eventId = text(c['eventId'], 'chain eventId');
+  if (c['cctp'] === undefined) return { network: 'testnet', ledger, eventId };
+  const cctp = fields(c['cctp'], 'chain cctp');
+  const sourceDomain = ledgerTime(cctp['sourceDomain']);
+  return { network: 'testnet', ledger, eventId, cctp: { sourceDomain, nonce: text(cctp['nonce'], 'cctp nonce'), sender: text(cctp['sender'], 'cctp sender') } };
+}
+
 function customer(value: unknown): Customer {
   const c = fields(value, 'customer');
   return {
@@ -63,6 +76,7 @@ function customer(value: unknown): Customer {
 function deposit(value: unknown): Deposit {
   const d = fields(value, 'deposit');
   const hook = d['hookCustomerId'];
+  const record = chainRecord(d['chain']);
   return {
     txHash: text(d['txHash'], 'txHash'),
     ledgerTime: ledgerTime(d['ledgerTime']),
@@ -73,6 +87,7 @@ function deposit(value: unknown): Deposit {
     destination: text(d['destination'], 'destination'),
     memo: memo(d['memo']),
     hookCustomerId: hook === null || hook === undefined ? null : big(hook, 'hookCustomerId'),
+    ...(record && { chain: record }),
   };
 }
 
@@ -84,8 +99,11 @@ export function parseDeposits(json: string): Deposit[] {
 export function parseCustomers(json: string): { customers: Customer[]; treasury: Treasury } {
   const file = fields(JSON.parse(json), 'The customers file');
   const treasury = fields(file['treasury'], 'treasury');
+  if (treasury['minAmount'] !== undefined && big(treasury['minAmount'], 'treasury minAmount') !== MIN_ATTRIBUTABLE) {
+    throw new Error(`treasury minAmount is fixed at ${MIN_ATTRIBUTABLE.toString()}, the same minimum the burn guard enforces. Remove it from the customers file.`);
+  }
   return {
     customers: list(file['customers'], 'customers').map(customer),
-    treasury: { assets: list(treasury['assets'], 'treasury assets').map((a) => text(a, 'treasury asset')), minAmount: big(treasury['minAmount'], 'treasury minAmount') },
+    treasury: { assets: list(treasury['assets'], 'treasury assets').map((a) => text(a, 'treasury asset')), minAmount: MIN_ATTRIBUTABLE },
   };
 }

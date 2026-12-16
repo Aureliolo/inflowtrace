@@ -1,9 +1,9 @@
-import { parseArgs } from 'node:util';
 import { Keypair } from '@stellar/stellar-sdk';
 import { CHAINS } from '../burn/chains.ts';
 import { planBurn } from '../burn/plan.ts';
 import { checkBurn } from '../guard/check.ts';
 import { receiveAttested } from '../live/commands.ts';
+import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import { POLICY_NOTE } from '../recovery/policy.ts';
 import { parseApprovers } from '../recovery/approve.ts';
@@ -11,11 +11,14 @@ import { readRefunds } from '../refund/refund.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { CliResult } from '../result.ts';
 import { renderPage } from './page.ts';
-import { HAND_WRITTEN, depositOf, deskItems, parseArrivals, recording, tell, type RecordedArrival } from './demo.ts';
+import { demoApprovals, depositOf, deskItems, parseArrivals, recording, tell, type RecordedArrival } from './demo.ts';
 
 // The key is a fixed testnet demo key, so the signer is the same every run.
 const note = (approver: string, refunded: boolean): string =>
   `The desk only suggests decisions. A named approver signs one with their own key. This run records one approval, made with the demo approver key ${approver}, a demo key for testnet only, and checks it against the committed approvers list. ${refunded ? 'One refund, approved with the same key, was executed on testnet and is listed with its hashes. Executing a credit is not built.' : 'Executing the refund or credit is not built.'}`;
+
+// A fixed time keeps the replay, and the signature over it, the same every run.
+const REPLAY_APPROVED_AT = new Date('2026-12-15T12:00:00Z');
 
 export const DEMO_USAGE = 'inflowtrace demo [--live] [--record <arrivals.json>] [--html <out.html>]';
 
@@ -84,9 +87,9 @@ async function liveArrivals(live: Live, say: (line: string) => void, now: Date):
 export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
   let options: { live?: boolean; record?: string; html?: string };
   try {
-    options = parseArgs({ args, options: { live: { type: 'boolean' }, record: { type: 'string' }, html: { type: 'string' } } }).values;
+    options = parse({ args, options: { live: { type: 'boolean' }, record: { type: 'string' }, html: { type: 'string' } } }).values;
   } catch (error) {
-    return { code: 2, out: `${error instanceof Error ? error.message : String(error)}\nusage: ${DEMO_USAGE}` };
+    return usageError(error, DEMO_USAGE);
   }
   try {
     const { customers, treasury } = parseCustomers(io.read(`${io.fixtures}/customers.json`));
@@ -98,9 +101,10 @@ export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
     const signer = Keypair.fromSecret((JSON.parse(io.read(`${io.fixtures}/demo-approver.secret.json`)) as { secret: string }).secret);
     const approvers = parseApprovers(io.read(io.approvers));
     const refunds = live ? [] : readRefunds(io.read, `${io.fixtures}/refunds.json`);
-    const input = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, signer, approvers, refunds, now: io.now() };
+    const base = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, approvers, refunds };
+    const input = { ...base, approvals: [...demoApprovals(deskItems(base), customers, signer, live ? io.now() : REPLAY_APPROVED_AT), ...refunds.map((r) => r.approval)] };
     const story = tell(input);
-    if (options.html !== undefined) io.write(options.html, renderPage(deskItems(input), treasury, [head, note(signer.publicKey(), refunds.length > 0), ...POLICY_NOTE.split('\n')], HAND_WRITTEN));
+    if (options.html !== undefined) io.write(options.html, renderPage(deskItems(input), treasury, [head, note(signer.publicKey(), refunds.length > 0), ...POLICY_NOTE.split('\n')]));
     return { code: 0, out: `${head}\n\n${note(signer.publicKey(), refunds.length > 0)}\n\n${POLICY_NOTE}\n\n${story}` };
   } catch (error) {
     return { code: 1, out: `demo failed: ${error instanceof Error ? error.message : String(error)}` };

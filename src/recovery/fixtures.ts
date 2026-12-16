@@ -1,11 +1,12 @@
 import { Keypair, StrKey, encodeMuxedAccount, encodeMuxedAccountToAddress, encodeMuxedContractAddress } from '@stellar/stellar-sdk';
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import type { Customer, Deposit, Treasury } from './types.ts';
 
 const issuer = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 1)).publicKey();
 export const account = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 2)).publicKey();
 export const contract = StrKey.encodeContract(new Uint8Array(32).fill(7));
 export const evmSender = '0x' + 'ab'.repeat(20);
-export const treasury: Treasury = { assets: [`USDC:${issuer}`], minAmount: 10_000_000n };
+export const treasury: Treasury = { assets: [`USDC:${issuer}`], minAmount: MIN_ATTRIBUTABLE };
 
 export const alice: Customer = {
   id: 258n,

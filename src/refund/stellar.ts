@@ -11,11 +11,11 @@ const i128 = (value: bigint): xdr.ScVal => nativeToScVal(value, { type: 'i128' }
 
 export interface StellarRefund {
   /** Moves the amount from the treasury to the signer's own account and returns the transaction hash. */
-  withdraw(amount: bigint, onSigned?: (hash: string) => void): Promise<string>;
+  withdraw(amount: bigint, onSigned?: (hash: string, expires: number) => void): Promise<string>;
   /** Burns the amount from the signer's account to an EVM recipient on another domain and returns the transaction hash. */
-  burn(amount: bigint, destinationDomain: number, recipient: string, onSigned?: (hash: string) => void): Promise<string>;
-  /** How a transaction that was signed earlier ended. Unknown means it may still land, so it must not be sent again. */
-  settle(hash: string): Promise<'success' | 'failed' | 'unknown'>;
+  burn(amount: bigint, destinationDomain: number, recipient: string, onSigned?: (hash: string, expires: number) => void): Promise<string>;
+  /** How a transaction that was signed earlier ended. Unknown means it may still land, so it must not be sent again. One not found after its expiry can never land, so it failed. */
+  settle(hash: string, expires: number): Promise<'success' | 'failed' | 'unknown'>;
 }
 
 export interface StellarRefundOptions extends StellarAccess {
@@ -63,10 +63,11 @@ export function createStellarRefund(options: StellarRefundOptions): StellarRefun
       ], onSigned);
       return burned.hash;
     },
-    async settle(hash) {
-      const { status } = await server.getTransaction(hash);
-      if (status === rpc.Api.GetTransactionStatus.SUCCESS) return 'success';
-      return status === rpc.Api.GetTransactionStatus.FAILED ? 'failed' : 'unknown';
+    async settle(hash, expires) {
+      const found = await server.getTransaction(hash);
+      if (found.status === rpc.Api.GetTransactionStatus.SUCCESS) return 'success';
+      if (found.status === rpc.Api.GetTransactionStatus.FAILED) return 'failed';
+      return found.latestLedgerCloseTime > expires ? 'failed' : 'unknown';
     },
   };
 }

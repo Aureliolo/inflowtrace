@@ -9,8 +9,8 @@ import { customerOf, parse, usageError } from './args.ts';
 import type { Live } from './live.ts';
 
 const CHAIN_NAMES = Object.keys(CHAINS).join('|');
-export const BURN_USAGE = `inflowtrace burn --chain <${CHAIN_NAMES}> --amount <usdc> --customer <id> (--customers <customers.json> | --any-customer) [--dry-run]`;
-export const RELAY_USAGE = `inflowtrace relay --chain <${CHAIN_NAMES}> <burnTxHash>`;
+export const BURN_USAGE = `inflowtrace burn [--deployments <file>] --chain <${CHAIN_NAMES}> --amount <usdc> --customer <id> [--customers <customers.json> | --any-customer] [--dry-run]`;
+export const RELAY_USAGE = `inflowtrace relay [--deployments <file>] --chain <${CHAIN_NAMES}> <burnTxHash>`;
 
 const ALIASES: Record<string, ChainName> = { 'eth-sepolia': 'ethereum-sepolia' };
 
@@ -20,7 +20,7 @@ function chainOf(name: string | undefined): ChainName {
   throw new Error(`The chain must be one of ${CHAIN_NAMES}.`);
 }
 
-const UNKNOWN_CUSTOMERS = 'Refused: the guard cannot tell whether this customer id was issued. Pass --customers <customers.json>, or --any-customer to send for any id (unsafe: the deposit may arrive unattributed).';
+const UNKNOWN_CUSTOMERS = 'Refused: the guard cannot tell whether this customer id was issued. Pass --customers <customers.json>, record customerIds in the deployment record, or pass --any-customer to send for any id (unsafe: the deposit may arrive unattributed).';
 
 export async function runBurn(args: string[], live: Live, readFile: (path: string) => string): Promise<CliResult> {
   try {
@@ -36,12 +36,13 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
       },
     });
     if (values.amount === undefined) throw new Error('The amount is required.');
-    if (values.customers === undefined && !values['any-customer']) return { code: 1, out: UNKNOWN_CUSTOMERS };
-    const issuedCustomerIds = values.customers === undefined ? undefined : parseCustomers(readFile(values.customers)).customers.map((c) => c.id);
+    const deployments = live.deployments();
+    const fromFile = (path: string): bigint[] => parseCustomers(readFile(path)).customers.map((c) => c.id);
+    const issuedCustomerIds = values['any-customer'] ? undefined : values.customers === undefined ? deployments.customerIds?.map(BigInt) : fromFile(values.customers);
     const plan = planBurn({
       chain: chainOf(values.chain),
       amount: values.amount,
-      receiver: live.deployments().receiver.id,
+      receiver: deployments.receiver.id,
       customerId: customerOf(values.customer),
       ...(issuedCustomerIds && { issuedCustomerIds }),
     });
@@ -49,6 +50,7 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
       const refusals = plan.result.refusals.map((r) => `- ${r.code}: ${r.message} Fix: ${r.fix}`);
       return { code: 1, out: ['Refused: do not send this burn.', ...refusals].join('\n') };
     }
+    if (issuedCustomerIds === undefined && !values['any-customer']) return { code: 1, out: UNKNOWN_CUSTOMERS };
     const { call } = plan;
     const unsafe = issuedCustomerIds === undefined ? '!!! UNSAFE: --any-customer skips the issued-customer check.\n' : '';
     if (values['dry-run']) {

@@ -4,6 +4,7 @@ import { json, parseApprovals, parseApprovers, parseDecision } from '../recovery
 import { verify, type Decision } from '../recovery/decide.ts';
 import { fields, list, parseDeposits, text } from '../recovery/load.ts';
 import { formatAmount } from '../recovery/format.ts';
+import { RejectedError } from '../relayer/stellar.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import type { Attestation } from '../relayer/attestation.ts';
@@ -16,14 +17,20 @@ export const REFUND_USAGE = 'inflowtrace refund <approvals.json> --stray <hash> 
 /** Everything a refund reaches outside the process for. */
 export interface RefundClient {
   /** Calls onSigned with the transaction hash before the transaction is sent. */
-  withdraw: (amount: bigint, onSigned: (hash: string) => void) => Promise<string>;
-  burn: (amount: bigint, destinationDomain: number, recipient: string, onSigned: (hash: string) => void) => Promise<string>;
-  /** How a transaction signed earlier ended. Unknown means it may still land. */
-  settle: (hash: string) => Promise<'success' | 'failed' | 'unknown'>;
+  withdraw: (amount: bigint, onSigned: (hash: string, expires: number) => void) => Promise<string>;
+  burn: (amount: bigint, destinationDomain: number, recipient: string, onSigned: (hash: string, expires: number) => void) => Promise<string>;
+  /** How a transaction signed earlier ended. Unknown means it may still land, which it cannot once its expiry has passed. */
+  settle: (hash: string, expires: number) => Promise<'success' | 'failed' | 'unknown'>;
   /** Waits for Circle to attest the Stellar burn. */
   attest: (burnTx: string) => Promise<Attestation>;
   /** Completes the burn on the EVM chain and returns the receive hash. */
   receive: (chain: ChainName, attestation: Attestation) => Promise<string>;
+}
+
+/** A transaction signed and possibly sent, with the unix time after which it can no longer land. */
+interface Pending {
+  readonly hash: string;
+  readonly expires: number;
 }
 
 /** What a refund has done so far. A record without a receive hash is a refund still under way. */
@@ -31,8 +38,8 @@ export interface RefundRecord {
   readonly stray: string;
   readonly approval: Decision;
   /** Signed and possibly sent, outcome not yet seen. */
-  readonly withdrawPending?: string;
-  readonly burnPending?: string;
+  readonly withdrawPending?: Pending;
+  readonly burnPending?: Pending;
   readonly withdrawTx?: string;
   readonly burnTx?: string;
   readonly receiveTx?: string;
@@ -42,7 +49,13 @@ function parseRefunds(source: string): RefundRecord[] {
   return list(fields(JSON.parse(source), 'The refund record')['refunds'], 'refunds').map((value) => {
     const r = fields(value, 'refund');
     const hash = (name: string): Record<string, string> => (r[name] === undefined ? {} : { [name]: text(r[name], name) });
-    return { stray: text(r['stray'], 'stray'), approval: parseDecision(r['approval']), ...hash('withdrawPending'), ...hash('burnPending'), ...hash('withdrawTx'), ...hash('burnTx'), ...hash('receiveTx') };
+    const pending = (name: string): Record<string, Pending> => {
+      const fail = (what: string): never => { throw new Error(`${what} needs a numeric expires.`); };
+      if (r[name] === undefined) return {};
+      const p = fields(r[name], name);
+      return { [name]: { hash: text(p['hash'], name), expires: Number.isFinite(p['expires']) ? Number(p['expires']) : fail(name) } };
+    };
+    return { stray: text(r['stray'], 'stray'), approval: parseDecision(r['approval']), ...pending('withdrawPending'), ...pending('burnPending'), ...hash('withdrawTx'), ...hash('burnTx'), ...hash('receiveTx') };
   });
 }
 
@@ -101,20 +114,32 @@ async function execute(earlier: RefundRecord, approval: Decision, client: Refund
     record = { ...record, ...next };
     save(record);
   };
-  const settled = async (pending: string | undefined): Promise<string | undefined> => {
+  const settled = async (pending: Pending | undefined): Promise<string | undefined> => {
     if (pending === undefined) return undefined;
-    const outcome = await client.settle(pending);
-    if (outcome === 'unknown') throw new Error(`Transaction ${pending} was sent and its outcome is not known yet. Nothing is sent again until it is.`);
-    return outcome === 'success' ? pending : undefined;
+    const outcome = await client.settle(pending.hash, pending.expires);
+    if (outcome === 'unknown') throw new Error(`Transaction ${pending.hash} was sent and its outcome is not known yet. Nothing is sent again until it is.`);
+    return outcome === 'success' ? pending.hash : undefined;
+  };
+  // A send Stellar rejected never lands, so its pending mark is dropped and a rerun sends that step again.
+  const sent = async (name: 'withdrawPending' | 'burnPending', send: (onSigned: (hash: string, expires: number) => void) => Promise<string>): Promise<string> => {
+    try {
+      return await send((hash, expires) => { step({ [name]: { hash, expires } }); });
+    } catch (error) {
+      if (error instanceof RejectedError) {
+        record = Object.fromEntries(Object.entries(record).filter(([key]) => key !== name)) as unknown as RefundRecord;
+        save(record);
+      }
+      throw error;
+    }
   };
   save(record);
   if (record.withdrawTx === undefined) {
     const done = await settled(record.withdrawPending);
-    step({ withdrawTx: done ?? (await client.withdraw(amount, (hash) => { step({ withdrawPending: hash }); })) });
+    step({ withdrawTx: done ?? (await sent('withdrawPending', (onSigned) => client.withdraw(amount, onSigned))) });
   }
   if (record.burnTx === undefined) {
     const done = await settled(record.burnPending);
-    step({ burnTx: done ?? (await client.burn(amount, Number(sourceChain), refundTo ?? '', (hash) => { step({ burnPending: hash }); })) });
+    step({ burnTx: done ?? (await sent('burnPending', (onSigned) => client.burn(amount, Number(sourceChain), refundTo ?? '', onSigned))) });
   }
   const attestation = await client.attest(record.burnTx ?? '');
   step({ receiveTx: await client.receive(chainOfDomain(sourceChain) ?? 'ethereum-sepolia', attestation) });
