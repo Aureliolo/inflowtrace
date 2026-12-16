@@ -1,7 +1,9 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { USDC_ASSET } from '../burn/chains.ts';
-import { fakeLive } from '../live/fake.ts';
+import { DEPLOYMENTS, fakeLive } from '../live/fake.ts';
+import type { Live } from '../live/live.ts';
+import { depositAddress } from '../deposit/address.ts';
 import { json } from '../recovery/approve.ts';
 import { propose, sign, type Decision } from '../recovery/decide.ts';
 import { parseDeposits } from '../recovery/load.ts';
@@ -29,7 +31,7 @@ const missing = (): string => {
 };
 
 /** Runs refund over in-memory files. The record file starts empty unless given. */
-function desk(decision: Decision, refundClient: RefundClient, record?: string) {
+function desk(decision: Decision, refundClient: RefundClient, record?: string, live: Partial<Live> = {}) {
   const files = new Map<string, string>([
     ['approvals.json', json({ approvals: [decision] })],
     ['approvers.json', json({ approvers })],
@@ -37,7 +39,7 @@ function desk(decision: Decision, refundClient: RefundClient, record?: string) {
   ]);
   if (record !== undefined) files.set('refunds.json', record);
   const run = (args: string[] = ['approvals.json', '--stray', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json', '--record', 'refunds.json']) =>
-    runRefund(args, { read: (p) => files.get(p) ?? missing(), write: (p, text) => { files.set(p, text); }, say: vi.fn() }, fakeLive({ refundClient: () => refundClient, preflight: () => approver.publicKey() }));
+    runRefund(args, { read: (p) => files.get(p) ?? missing(), write: (p, text) => { files.set(p, text); }, say: vi.fn() }, fakeLive({ refundClient: () => refundClient, preflight: () => approver.publicKey(), ...live }));
   return { run, files };
 }
 
@@ -121,6 +123,19 @@ describe('inflowtrace refund', () => {
     const result = await run();
     expect(result.code).toBe(1);
     expect(result.out).toMatch(/^Refused: /);
+    expect(c.settleRefund).not.toHaveBeenCalled();
+    expect(files.has('refunds.json')).toBe(false);
+  });
+
+  it('refuses to refund a deposit-address stray, since the burn would loop back', async () => {
+    const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const;
+    const sender = depositAddress(factory, 999n);
+    const c = client();
+    const { run, files } = desk(approval({ sender }), c, undefined, { deployments: () => ({ ...DEPLOYMENTS, depositFactory: factory }) });
+    files.set('deposits.json', (files.get('deposits.json') ?? '').replace('"hookCustomerId":null', '"hookCustomerId":"999"'));
+    const result = await run();
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('Refused: The deposit came through a deposit address');
     expect(c.settleRefund).not.toHaveBeenCalled();
     expect(files.has('refunds.json')).toBe(false);
   });
