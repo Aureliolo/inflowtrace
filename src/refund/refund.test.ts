@@ -5,7 +5,7 @@ import { fakeLive } from '../live/fake.ts';
 import { json } from '../recovery/approve.ts';
 import { propose, sign, type Decision } from '../recovery/decide.ts';
 import { parseDeposits } from '../recovery/load.ts';
-import { REFUND_USAGE, approverRefusal, depositRefusal, refusalOf, runRefund, type RefundClient } from './refund.ts';
+import { REFUND_USAGE, approverRefusal, depositRefusal, readRefunds, refusalOf, runRefund, type RefundClient } from './refund.ts';
 
 const approver = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 5));
 const approvers = [{ name: 'Test approver', publicKey: approver.publicKey() }];
@@ -264,5 +264,14 @@ describe('refund safety', () => {
     expect((await run()).code).toBe(0);
     expect(c.attest).toHaveBeenCalledWith('pending-settle');
     expect(c.settleRefund).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('readRefunds', () => {
+  it('reads a missing record file as no refunds, also when the reader wraps the error in a plain sentence', () => {
+    const wrapped = (): string => {
+      throw new Error('There is no file named refunds.json.', { cause: Object.assign(new Error('ENOENT'), { code: 'ENOENT' }) });
+    };
+    expect(readRefunds(wrapped, 'refunds.json')).toEqual([]);
   });
 });
