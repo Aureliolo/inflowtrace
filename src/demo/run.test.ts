@@ -105,10 +105,24 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('Done: released to the customer.');
   });
 
-  it('holds a held-back amount when no refund was executed', async () => {
+  it('holds a held-back amount whether or not the refund record exists', async () => {
     const { out } = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : readFileSync(path, 'utf8')) }));
     expect(strayBlocks(out).find((b) => b.includes('0x67db...807b76'))).toContain('Suggested decision: hold, not credited.');
     expect(out).toContain('1 refund, 2 credit releases and 1 unrecorded payout were executed on testnet');
+  });
+
+  it('counts a refund record the scan has not yet seen as settled', async () => {
+    const unsettled = (path: string): string => {
+      const text = readFileSync(path, 'utf8');
+      if (!path.endsWith('strays.json')) return text;
+      const rows = JSON.parse(text) as { txHash: string; chain?: { settled?: unknown } }[];
+      for (const row of rows) if (row.txHash.startsWith('244ad49b') && row.chain) delete row.chain.settled;
+      return JSON.stringify(rows);
+    };
+    const { out } = await runDemo([], io({ read: unsettled }));
+    expect(out).toContain('1 refund, 2 credit releases and 1 unrecorded payout were executed on testnet');
+    const none = await runDemo([], io({ read: (path) => (path.endsWith('refunds.json') ? '{"refunds":[]}' : unsettled(path)) }));
+    expect(none.out).toContain('2 credit releases and 1 unrecorded payout were executed on testnet');
   });
 
   it('sends a score below the threshold to review and shows two ranked owners', async () => {
