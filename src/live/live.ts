@@ -1,5 +1,6 @@
 import { Keypair, rpc } from '@stellar/stellar-sdk';
 import type { Hex } from 'viem';
+import { http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import type { ChainName } from '../burn/chains.ts';
 import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
@@ -14,6 +15,7 @@ import { createSettler } from '../refund/stellar.ts';
 import { fetchFastFeeBps } from '../burn/fee.ts';
 import { checkAttestationsTo, waitForAttestation, type Attestation, type Attested } from '../relayer/attestation.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
+import { evmSweeps, type DepositSweeps } from '../deposit/sweep.ts';
 import { evmReader, receiverBytes32, type ChainReader } from '../watch/reader.ts';
 import { createReceiveClient } from '../relayer/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
@@ -32,6 +34,8 @@ export interface Live {
   fastFeeBps: (chain: ChainName) => Promise<number>;
   /** Reads the burns that name our receiver on one chain. */
   burnReader: (chain: ChainName) => ChainReader;
+  /** The deposit addresses to sweep, or undefined when no factory is recorded. Needs the EVM key. */
+  depositSweeps: () => DepositSweeps | undefined;
   receiveClient: () => ReceiveClient;
   refundClient: () => RefundClient;
   creditClient: () => CreditClient;
@@ -65,6 +69,17 @@ export function realLive(env: Record<string, string | undefined>, readFile: (pat
     attestOnce: (chain, burnTx) => checkAttestationsTo((url) => fetch(url), CHAINS[chain].domain, burnTx, STELLAR_DOMAIN, receiverBytes32(deployments().receiver.id)),
     fastFeeBps: (chain) => fetchFastFeeBps((url) => fetch(url), CHAINS[chain].domain, STELLAR_DOMAIN),
     burnReader: (chain) => evmReader(chain, receiverBytes32(deployments().receiver.id), { rpcUrl: setting(env, watchRpcName(chain)) }),
+    depositSweeps: () => {
+      const { depositFactory: factory, customerIds } = deployments();
+      if (!factory) return undefined;
+      return evmSweeps({
+        chain: 'ethereum-sepolia',
+        factory,
+        customerIds: (customerIds ?? []).map(BigInt),
+        account: privateKeyToAccount(evmKey(env)),
+        transport: http(setting(env, watchRpcName('ethereum-sepolia'))),
+      });
+    },
     receiveClient: () => createReceiveClient({ ...stellar(), receiver: deployments().receiver.id }),
     creditClient: settler,
     releaseClient: settler,

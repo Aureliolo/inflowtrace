@@ -164,6 +164,16 @@ const COMMANDS: Record<string, Command> = {
       return (await import('./live/w.ts')).runW(args, () => parseDeployments(io.read(root(DEPLOYMENTS))));
     },
   },
+  'deposit-address': {
+    summary: 'Print the Ethereum Sepolia deposit address of an issued customer. A plain USDC transfer to it is swept to the treasury by watch.',
+    options: ['<customerId>  An id issued on the treasury.'],
+    needsLive: false,
+    usage: async () => (await import('./deposit/cli.ts')).DEPOSIT_ADDRESS_USAGE,
+    run: async (args, io) => {
+      const { parseDeployments } = await import('./deploy/record.ts');
+      return (await import('./deposit/cli.ts')).runDepositAddress(args, () => parseDeployments(io.read(root(DEPLOYMENTS))));
+    },
+  },
   burn: {
     summary: 'Run the guard on a burn, then send it from the EVM chain.',
     options: ['--chain <name>     The source chain.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '--amount <usdc>    Whole USDC, for example 12.5.', '--customer <id>    The customer who is paid.', '--customers <file>  The customers file. The guard refuses an id it does not list.', '--any-customer    Send for any id, with no issued-customer check. Unsafe.', '--allow-dust      Send below the 1 USDC minimum, to make a deliberate dust stray. Unsafe.', '--fast            Mint at Circle\'s fast finality. The amount is grossed up by Circle\'s fee so the customer receives at least what you asked.', '--dry-run         Run the guard only and send nothing.'],
