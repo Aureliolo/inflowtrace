@@ -98,8 +98,8 @@ Each command, with one example:
 | `recover` | `npx inflowtrace recover test/fixtures/demo/strays.json test/fixtures/demo/customers.json` |
 | `recover --html` | `npx inflowtrace recover --html strays.html test/fixtures/demo/strays.json test/fixtures/demo/customers.json` |
 | `recover --decisions` | `npx inflowtrace recover --decisions decisions.json test/fixtures/demo/strays.json test/fixtures/demo/customers.json` writes the suggestions for `approve` |
-| `recover --approvals` | `npx inflowtrace recover --approvals approvals.json --approvers docs/approvers.json --csv approved.csv scan.json test/fixtures/demo/customers.json` shows each stray as approved, invalid or not approved yet, and writes the valid approvals as CSV. Run `approve` first, because the approvals file must exist |
-| `approve` | `npx inflowtrace approve decisions.json --stray <hash> --approvers docs/approvers.json --decision refund` |
+| `approve` | `STELLAR_APPROVER_SECRET=<secret> npx inflowtrace approve decisions.json --stray <hash> --approvers docs/approvers.json --decision refund` signs one stray from the `decisions.json` above. The demo key's secret is in `test/fixtures/demo/demo-approver.secret.json`. Use the hash of a stray in `strays.json`, for example `5555555555555555555555555555555555555555555555555555555555555555` |
+| `recover --approvals` | `npx inflowtrace recover --approvals approvals.json --approvers docs/approvers.json --csv approved.csv test/fixtures/demo/strays.json test/fixtures/demo/customers.json` shows each stray as approved, invalid or not approved yet, and writes the valid approvals as CSV. Run `approve` first, because the approvals file must exist. Use the same deposits file as for `recover --decisions` |
 | `scan` | `npx inflowtrace scan --out scan.json` reads the treasury deposits from Stellar testnet, with no key |
 | `refund` | `npx inflowtrace refund approvals.json --stray <hash> --approvers docs/approvers.json --deposits scan.json` |
 | `w` | `npx inflowtrace w 43` prints customer 43's W address on the treasury |
