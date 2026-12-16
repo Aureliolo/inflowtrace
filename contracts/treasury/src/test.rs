@@ -1,7 +1,7 @@
 use super::{
     ArrivalRecord, Credited, Error, Refunded, Released, Settlement, Treasury, TreasuryClient,
 };
-use soroban_sdk::testutils::{Address as _, Events as _, MockAuth, MockAuthInvoke};
+use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::{
     Address, BytesN, Env, Event, IntoVal, Vec, contract, contractimpl, contracttype, token,
 };
@@ -131,6 +131,8 @@ impl Fixture {
         treasury.bind_receiver(&receiver);
         treasury.add_approver(&approver);
         treasury.issue_customer(&43);
+        env.ledger()
+            .set_sequence_number(env.ledger().sequence() + 1);
         token::StellarAssetClient::new(&env, &usdc).mint(&treasury.address, &1_000);
         Self {
             receiver: MockReceiverClient::new(&env, &receiver),
@@ -151,6 +153,7 @@ impl Fixture {
                 amount,
                 burner: burner(&self.env),
                 customer_id,
+                ledger: self.env.ledger().sequence(),
             },
         );
     }
@@ -510,4 +513,17 @@ fn nothing_is_settled_before_a_receiver_is_bound() {
             .map(Result::unwrap),
         refused(Error::ReceiverNotBound)
     );
+}
+
+#[test]
+fn an_id_issued_after_the_arrival_does_not_release_the_stray() {
+    let f = Fixture::new();
+    let to = Address::generate(&f.env);
+    f.arrive(1, 300, Some(99));
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + 1);
+    f.treasury.issue_customer(&99);
+    assert_eq!(f.release(1, &to), refused(Error::NotPaid));
+    assert_eq!(f.balance(&to), 0);
 }

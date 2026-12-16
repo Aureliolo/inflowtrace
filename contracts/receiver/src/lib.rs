@@ -31,6 +31,8 @@ pub struct ArrivalRecord {
     /// The messageSender of the burn, as the 32 bytes a refund burn takes for its mintRecipient.
     pub burner: BytesN<32>,
     pub customer_id: Option<u64>,
+    /// The ledger the arrival was accepted in.
+    pub ledger: u32,
 }
 
 #[contracterror]
@@ -191,6 +193,7 @@ impl Receiver {
                 amount,
                 burner: BytesN::from_array(&env, &read(&message, MESSAGE_SENDER)),
                 customer_id,
+                ledger: env.ledger().sequence(),
             },
         );
         let ttl = env.storage().max_ttl();
