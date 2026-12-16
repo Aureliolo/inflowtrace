@@ -99,6 +99,12 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('Done: the refund has run.');
   });
 
+  it('links the burn and the credit of the released stray', async () => {
+    const { out } = await runDemo([], io());
+    expect(out).toContain('Burn on Ethereum Sepolia: 0xf1890984c8afcf7b0a988312c6a8561034bd58b444c0848055fce77358c86812 https://sepolia.etherscan.io/tx/0xf1890984c8afcf7b0a988312c6a8561034bd58b444c0848055fce77358c86812');
+    expect(out).toContain('Credit settled by the treasury on Stellar: 2389ea4a1b99eb8384e4c9e3fca7be19cb4e6f0f51895fa885827d0fb2a5837f https://stellar.expert/explorer/testnet/tx/2389ea4a1b99eb8384e4c9e3fca7be19cb4e6f0f51895fa885827d0fb2a5837f');
+  });
+
   it('says what each done card did, not always that the refund has run', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('Done: released to the customer.');

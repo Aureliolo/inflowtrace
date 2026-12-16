@@ -59,7 +59,8 @@ function chainRecord(value: unknown): ChainRecord | undefined {
   const cctp = fields(c['cctp'], 'chain cctp');
   const sourceDomain = ledgerTime(cctp['sourceDomain']);
   const hookLength = cctp['hookLength'] === undefined ? {} : { hookLength: ledgerTime(cctp['hookLength']) };
-  return { ...base, cctp: { sourceDomain, nonce: text(cctp['nonce'], 'cctp nonce'), sender: text(cctp['sender'], 'cctp sender'), ...hookLength } };
+  const burnTx = cctp['burnTx'] === undefined ? {} : { burnTx: text(cctp['burnTx'], 'cctp burnTx') };
+  return { ...base, cctp: { sourceDomain, nonce: text(cctp['nonce'], 'cctp nonce'), sender: text(cctp['sender'], 'cctp sender'), ...hookLength, ...burnTx } };
 }
 
 function settledRecord(value: unknown): Settled {
@@ -67,7 +68,8 @@ function settledRecord(value: unknown): Settled {
   const kind = SETTLED_KINDS.find((k) => k === s['kind']);
   if (kind === undefined) throw new Error('settled kind must be "refund", "credit", "release" or "payout".');
   const customerId = s['customerId'] === undefined ? undefined : big(s['customerId'], 'settled customerId');
-  return { kind, txHash: text(s['txHash'], 'settled txHash'), ...(customerId !== undefined && { customerId: String(customerId) }) };
+  const creditTx = s['creditTx'] === undefined ? undefined : text(s['creditTx'], 'settled creditTx');
+  return { kind, txHash: text(s['txHash'], 'settled txHash'), ...(customerId !== undefined && { customerId: String(customerId) }), ...(creditTx !== undefined && { creditTx }) };
 }
 
 function customer(value: unknown): Customer {

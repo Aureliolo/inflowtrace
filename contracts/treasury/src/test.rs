@@ -179,8 +179,18 @@ impl Fixture {
     }
 
     fn pay_out(&self, approver: &Address, amount: i128, to: &Address) -> Outcome {
+        self.pay_out_deposit(approver, amount, to, 77)
+    }
+
+    fn pay_out_deposit(
+        &self,
+        approver: &Address,
+        amount: i128,
+        to: &Address,
+        deposit: u8,
+    ) -> Outcome {
         self.treasury
-            .try_release_unrecorded(approver, &amount, to, &nonce(&self.env, 77))
+            .try_release_unrecorded(approver, &amount, to, &nonce(&self.env, deposit))
             .map(Result::unwrap)
     }
 
@@ -430,11 +440,25 @@ fn unrecorded_funds_are_paid_out_up_to_the_balance_minus_the_open_total() {
     }));
     assert_eq!(f.balance(&to), 400);
     assert_eq!(
-        f.pay_out(&f.approver, 101, &to),
+        f.pay_out_deposit(&f.approver, 101, &to, 78),
         refused(Error::ExceedsUnrecorded)
     );
-    f.pay_out(&f.approver, 100, &to).unwrap();
+    f.pay_out_deposit(&f.approver, 100, &to, 78).unwrap();
     assert_eq!(f.balance(&f.treasury.address), 500);
+}
+
+#[test]
+fn a_deposit_is_paid_out_once() {
+    let f = Fixture::new();
+    let to = Address::generate(&f.env);
+    f.pay_out(&f.approver, 400, &to).unwrap();
+    assert_eq!(
+        f.pay_out(&f.approver, 100, &to),
+        refused(Error::AlreadyPaidOut)
+    );
+    assert_eq!(f.balance(&to), 400);
+    f.pay_out_deposit(&f.approver, 100, &to, 78).unwrap();
+    assert_eq!(f.balance(&to), 500);
 }
 
 #[test]

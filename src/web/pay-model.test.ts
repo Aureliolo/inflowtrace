@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest';
+import { CHAINS } from '../burn/chains.ts';
+import type { ChainRecord } from '../recovery/types.ts';
+import type { ScannedDeposit } from '../scan/scan.ts';
+import { findArrival, planPayment, stepsOf, waitForArrival, type ExpectedArrival, type Tracking } from './pay-model.ts';
+import { config } from './testing.ts';
+
+const issued = config.deployments.customerIds?.[0] ?? '';
+const input = { chain: 'ethereum-sepolia', amount: '1', customerId: issued };
+
+describe('planPayment', () => {
+  it('builds the burn the burn command builds for an issued customer', () => {
+    const plan = planPayment(input, config);
+    expect(plan.ok && plan.call).toMatchObject({ chain: 'ethereum-sepolia', amount: 1_000_000n, destinationDomain: 27, minFinalityThreshold: 2000 });
+  });
+
+  it('refuses a customer id that was never issued, naming the reason', () => {
+    const plan = planPayment({ ...input, customerId: '999999' }, config);
+    expect(plan).toMatchObject({ ok: false });
+    expect(!plan.ok && plan.reasons.join(' ')).toMatch(/issued|customer/i);
+  });
+
+  it('refuses an amount below the minimum', () => {
+    expect(planPayment({ ...input, amount: '0.5' }, config).ok).toBe(false);
+  });
+
+  it.each(['', 'abc', '1.1234567', '-1'])('refuses the amount "%s"', (amount) => {
+    expect(planPayment({ ...input, amount }, config).ok).toBe(false);
+  });
+
+  it.each(['', '-1', '1.5', 'seven', '18446744073709551616'])('refuses the customer id "%s" before it can reach the hook', (customerId) => {
+    const plan = planPayment({ ...input, customerId }, config);
+    expect(plan).toMatchObject({ ok: false });
+    expect(!plan.ok && plan.reasons).toHaveLength(1);
+  });
+
+  it('refuses a chain the product does not take', () => {
+    expect(planPayment({ ...input, chain: 'solana' }, config)).toEqual({ ok: false, reasons: ['Pick Ethereum Sepolia or Base Sepolia.'] });
+  });
+});
+
+const states = (t: Tracking): string[] => stepsOf(t).map((s) => `${s.id}:${s.state}`);
+const base: Tracking = { chain: 'base-sepolia' };
+
+describe('stepsOf', () => {
+  it('starts with the approval active', () => {
+    expect(states(base)).toEqual(['approve:active', 'burn:waiting', 'attestation:waiting', 'arrival:waiting']);
+  });
+
+  it('moves on to the burn once the approval is sent, and links it on the chain explorer', () => {
+    const steps = stepsOf({ ...base, approveTx: '0xaa' });
+    expect(steps.map((s) => s.state)).toEqual(['done', 'active', 'waiting', 'waiting']);
+    expect(steps[0]?.url).toBe(`${CHAINS['base-sepolia'].explorer}0xaa`);
+  });
+
+  it('skips the approval when the allowance already covered the burn', () => {
+    const steps = stepsOf({ ...base, burnTx: '0xbb' });
+    expect(steps.map((s) => s.state)).toEqual(['skipped', 'done', 'active', 'waiting']);
+    expect(steps[2]?.url).toContain('iris-api-sandbox.circle.com/v2/messages/6?transactionHash=0xbb');
+  });
+
+  it('keeps watching Stellar, with the relay command, when Circle cannot be read from the browser', () => {
+    const steps = stepsOf({ ...base, approveTx: '0xaa', burnTx: '0xbb', attestationNote: 'blocked' });
+    expect(steps.map((s) => s.state)).toEqual(['done', 'done', 'failed', 'active']);
+    expect(steps[2]?.detail).toBe('blocked');
+    expect(steps[3]?.detail).toContain('inflowtrace relay --chain base-sepolia 0xbb');
+  });
+
+  it('shows every step done, with the Stellar link, once the arrival is seen', () => {
+    const steps = stepsOf({ ...base, approveTx: '0xaa', burnTx: '0xbb', attestationNote: 'blocked', arrivalTx: 'cc' });
+    expect(steps.map((s) => s.state)).toEqual(['done', 'done', 'done', 'done']);
+    expect(steps[3]?.url).toBe('https://stellar.expert/explorer/testnet/tx/cc');
+  });
+
+  it('marks the failed step with its message and activates nothing after it', () => {
+    const steps = stepsOf({ ...base, failed: { step: 'approve', message: 'User rejected the request.' } });
+    expect(steps.map((s) => s.state)).toEqual(['failed', 'waiting', 'waiting', 'waiting']);
+    expect(steps[0]?.detail).toBe('User rejected the request.');
+  });
+});
+
+const payer = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
+const want: ExpectedArrival = { sourceDomain: 6, payer, amount: 1_000_000n, customerId: 7n };
+const bare: ChainRecord = { network: 'testnet', ledger: 1, eventId: 'e' };
+describe('an undelivered burn', () => {
+  it('marks the arrival skipped, not failed, and says the page does not relay', () => {
+    const steps = stepsOf({ ...base, approveTx: '0xaa', burnTx: '0xbb', attested: true, undelivered: true });
+    const last = steps[3];
+    expect(last?.state).toBe('skipped');
+    expect(last?.detail).toMatch(/does not deliver it/);
+    expect(steps.some((s) => s.state === 'failed')).toBe(false);
+  });
+});
+
+const arrival = (over: Partial<ScannedDeposit> = {}, sender = payer): ScannedDeposit => ({
+  txHash: 'ff',
+  ledgerTime: 1,
+  sourceChain: 6,
+  sender,
+  amount: 10_000_000n,
+  asset: 'USDC',
+  destination: 'W',
+  memo: null,
+  hookCustomerId: 7n,
+  chain: { ...bare, cctp: { sourceDomain: 6, nonce: '0x1', sender } },
+  ...over,
+});
+
+describe('findArrival', () => {
+  it('finds the arrival of the burn, ignoring the case of the payer address', () => {
+    expect(findArrival([arrival({}, payer.toLowerCase())], want)?.txHash).toBe('ff');
+  });
+
+  it('accepts less than the burn, since a fee may be taken, but never more', () => {
+    expect(findArrival([arrival({ amount: 9_000_000n })], want)).toBeDefined();
+    expect(findArrival([arrival({ amount: 10_000_001n })], want)).toBeUndefined();
+  });
+
+  it('ignores another customer, another chain, another payer and a deposit with no CCTP record', () => {
+    const other = '0x0000000000000000000000000000000000000001';
+    expect(findArrival([arrival({ hookCustomerId: 43n }), arrival({}, other), arrival({ chain: { ...arrival().chain, cctp: { sourceDomain: 0, nonce: '0x1', sender: payer } } }), arrival({ chain: bare })], want)).toBeUndefined();
+  });
+});
+
+const clock = () => {
+  let now = 0;
+  return { now: () => now, sleep: (ms: number) => {
+      now += ms;
+      return Promise.resolve();
+    },
+  };
+};
+
+describe('waitForArrival', () => {
+  it('tries again after a failed read and returns the arrival once it shows', async () => {
+    const reads = [() => Promise.reject(new Error('rpc down')), () => Promise.resolve([]), () => Promise.resolve([arrival()])];
+    const found = await waitForArrival(() => reads.shift()?.() ?? Promise.resolve([]), want, { intervalMs: 10, timeoutMs: 1000, clock: clock() });
+    expect(found?.txHash).toBe('ff');
+    expect(reads).toHaveLength(0);
+  });
+
+  it('gives up at the timeout', async () => {
+    await expect(waitForArrival(() => Promise.resolve([]), want, { intervalMs: 10, timeoutMs: 25, clock: clock() })).resolves.toBeUndefined();
+  });
+});

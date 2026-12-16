@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { Buffer as BrowserBuffer } from 'buffer/';
+import { describe, expect, it, vi } from 'vitest';
 import { parseCctpMessage } from './message.ts';
 
 const [first] = JSON.parse(readFileSync(new URL('../../test/fixtures/demo/arrivals.json', import.meta.url), 'utf8')) as { message: string; sender: string }[];
@@ -15,6 +16,15 @@ describe('parseCctpMessage', () => {
       sender: first?.sender,
       hookLength: 8,
     });
+  });
+
+  it('reads the same message with the browser\'s Buffer, whose equals accepts only a Buffer', () => {
+    vi.stubGlobal('Buffer', BrowserBuffer);
+    try {
+      expect(parseCctpMessage(bytes(first?.message ?? ''), RECEIVER)?.nonce).toBe('0xb77bc876471afea317b525c149697f4738e0f55d3de75a4fa58f93ab5cfd11a2');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('returns nothing for a message too short to hold a burn body', () => {

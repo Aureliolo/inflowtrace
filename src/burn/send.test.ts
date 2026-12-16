@@ -2,7 +2,7 @@ import { custom, decodeFunctionData, parseAbi, parseTransaction, toHex, type Hex
 import { CHAINS } from './chains.ts';
 import { describe, expect, it } from 'vitest';
 import { planBurn } from './plan.ts';
-import { sendBurn } from './send.ts';
+import { sendBurn, submitBurn } from './send.ts';
 
 const KEY = '0x0123456789012345678901234567890123456789012345678901234567890123';
 const HASH = `0x${'ab'.repeat(32)}` as const;
@@ -45,6 +45,7 @@ function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, stat
         case 'eth_gasPrice': return Promise.resolve('0x3b9aca00');
         case 'eth_getBlockByNumber': return Promise.resolve({ number: '0x1', baseFeePerGas: '0x3b9aca00', timestamp: '0x1', transactions: [] });
         case 'eth_sendRawTransaction': sent.push(p[0] as Hex); return Promise.resolve(HASH);
+        case 'eth_sendTransaction': sent.push('0x'); return Promise.resolve(HASH);
         case 'eth_getTransactionReceipt': return Promise.resolve({ transactionHash: HASH, status, blockNumber: '0x1', blockHash: HASH, transactionIndex: '0x0', from: '0x0', to: '0x0', cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x0', type: '0x2', contractAddress: null });
         default: return Promise.reject(new Error(`unexpected ${method}`));
       }
@@ -91,6 +92,14 @@ describe('sendBurn', () => {
     const deposit = decodeFunctionData({ abi: messenger, data: burnTx?.data ?? '0x' });
     expect(deposit.functionName).toBe('depositForBurnWithHook');
     expect(deposit.args).toEqual([burn.amount, 27, burn.mintRecipient, burn.burnToken, burn.destinationCaller, 5n, 2000, burn.hookData]);
+  });
+
+  it('reports each hash as it is sent, for a wallet account that holds no key', async () => {
+    const chain = fakeChain(0n);
+    const steps: [string, Hex][] = [];
+    await submitBurn(call, '0x9eF2513068b57e791e193D9bB176216cA7182Fc6', { transport: chain.transport, onStep: (step, hash) => steps.push([step, hash]) });
+    expect(steps).toEqual([['approve', HASH], ['burn', HASH]]);
+    expect(chain.methods).toContain('eth_sendTransaction');
   });
 
   it('skips the approval when the allowance covers the burn', async () => {

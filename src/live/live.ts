@@ -9,6 +9,7 @@ import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import { receiveOnEvm } from '../refund/evm.ts';
 import type { RefundClient } from '../refund/refund.ts';
 import type { CreditClient } from '../refund/credit.ts';
+import type { ReleaseClient } from '../refund/release.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { fetchFastFeeBps } from '../burn/fee.ts';
 import { checkAttestationsTo, waitForAttestation, type Attestation } from '../relayer/attestation.ts';
@@ -34,6 +35,7 @@ export interface Live {
   receiveClient: () => ReceiveClient;
   refundClient: () => RefundClient;
   creditClient: () => CreditClient;
+  releaseClient: () => ReleaseClient;
   /** Checks the stellar CLI and every key the command needs, before anything is sent. Returns the Stellar address that signs, and throws a plain message when something is missing. */
   preflight: (needs: { evm: boolean }) => string;
 }
@@ -65,6 +67,7 @@ export function realLive(env: Record<string, string | undefined>, readFile: (pat
     burnReader: (chain) => evmReader(chain, receiverBytes32(deployments().receiver.id), { rpcUrl: setting(env, watchRpcName(chain)) }),
     receiveClient: () => createReceiveClient({ ...stellar(), receiver: deployments().receiver.id }),
     creditClient: settler,
+    releaseClient: settler,
     preflight: ({ evm }) => {
       if (evm) evmKey(env);
       return stellar().signer.publicKey();

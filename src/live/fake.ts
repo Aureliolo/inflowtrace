@@ -44,6 +44,7 @@ export function fakeLive(overrides: Partial<Live> = {}): Live {
     burnReader: () => ({ head: () => Promise.resolve(0n), burns: () => Promise.resolve([]) }),
     preflight: () => APPROVER,
     creditClient: () => ({ settleCredit: vi.fn(() => Promise.resolve('c'.repeat(64))) }),
+    releaseClient: () => ({ releasePaid: vi.fn(() => Promise.resolve('d'.repeat(64))), releaseUnrecorded: vi.fn(() => Promise.resolve('e'.repeat(64))) }),
     refundClient: () => ({
       settle: vi.fn(() => Promise.resolve('success' as const)),
       settleRefund: vi.fn(() => Promise.resolve('b'.repeat(64))),

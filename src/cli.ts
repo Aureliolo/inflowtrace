@@ -262,6 +262,49 @@ const COMMANDS: Record<string, Command> = {
       }
     },
   },
+  release: {
+    summary: 'Have the admin release one paid arrival or credited stray to an address.',
+    options: [
+      '--stray <hash>  The deposit to release, as the receive transaction hash.',
+      '--deposits <file>  The deposits file from scan. The deposit must have an arrival.',
+      '--to <address>  The Stellar address that is paid. Any G or C address.',
+      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      'Reads STELLAR_IDENTITY and STELLAR_SECRET_KEY. The stellar key must be the treasury admin.',
+    ],
+    needsLive: true,
+    usage: async () => (await import('./refund/release.ts')).RELEASE_USAGE,
+    run: async (args, io) => {
+      const { runRelease, RELEASE_USAGE } = await import('./refund/release.ts');
+      try {
+        const { path, rest } = takeDeployments(args);
+        return await runRelease(rest, io.read, io.live(path));
+      } catch (error) {
+        return usageError(error, RELEASE_USAGE);
+      }
+    },
+  },
+  payout: {
+    summary: 'Have an approver pay out USDC that no arrival record holds, for one named deposit.',
+    options: [
+      '--deposit <hash>  The transaction hash of the deposit. A deposit is paid out once.',
+      '--deposits <file>  The deposits file from scan. The deposit must be in it, plain (no arrival), unsettled and at least the amount.',
+      '--amount <usdc>  Whole USDC, for example 0.5. At most the unrecorded funds.',
+      '--to <address>  The Stellar address that is paid. Any G or C address.',
+      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      'Reads STELLAR_IDENTITY and STELLAR_SECRET_KEY. The stellar key must be an approver on the treasury.',
+    ],
+    needsLive: true,
+    usage: async () => (await import('./refund/release.ts')).PAYOUT_USAGE,
+    run: async (args, io) => {
+      const { runPayout, PAYOUT_USAGE } = await import('./refund/release.ts');
+      try {
+        const { path, rest } = takeDeployments(args);
+        return await runPayout(rest, io.read, io.live(path));
+      } catch (error) {
+        return usageError(error, PAYOUT_USAGE);
+      }
+    },
+  },
   scan: {
     summary: 'Read the treasury deposits from Stellar testnet into a deposits file.',
     options: [

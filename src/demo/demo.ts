@@ -88,11 +88,15 @@ function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): Cha
   }
   const { chain } = deposit;
   if (!chain) return [];
+  const source = chainOfDomain(chain.cctp?.sourceDomain);
+  const burnTx = chain.cctp?.burnTx;
   return [
+    ...(source === undefined || burnTx === undefined ? [] : [{ label: `Burn on ${chainLabel(CHAINS[source].domain)}`, value: burnTx, url: CHAINS[source].explorer + burnTx }]),
     { label: 'Receive on Stellar', value: deposit.txHash, url: STELLAR_EXPLORER + deposit.txHash },
     { label: 'Ledger', value: String(chain.ledger) },
     { label: 'Event', value: chain.eventId },
     ...(chain.cctp ? [{ label: 'CCTP nonce', value: chain.cctp.nonce }] : []),
+    ...(chain.settled?.creditTx ? [{ label: SETTLED_LABEL.credit, value: chain.settled.creditTx, url: STELLAR_EXPLORER + chain.settled.creditTx }] : []),
     ...(chain.settled ? [{ label: SETTLED_LABEL[chain.settled.kind], value: chain.settled.txHash, url: STELLAR_EXPLORER + chain.settled.txHash }] : []),
   ];
 }

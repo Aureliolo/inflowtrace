@@ -62,8 +62,8 @@ The desk shows each stray as suggested, approved or done, and a done card says w
 
 The receiver has no admin and no upgrade path. Nobody can change its treasury, token or transmitter. The treasury has no upgrade path either. It has two kinds of power holder, and you should trust them as follows.
 
-- **The admin** issues customer ids, adds and removes approvers, and binds the receiver once. The admin releases one paid arrival, or one credited stray, once, to any address the admin names. The admin cannot refund, credit or pay out anything, and cannot release a stray nobody credited. Alone, the admin can move only funds that are already a customer's.
-- **An approver** (a key on the treasury's approver set) can refund a stray, but only to the original burner on the source chain. An approver can credit a stray to any issued customer. An approver can pay out USDC that reached the treasury without an arrival record, to any address, up to the token balance minus the recorded funds. An approver cannot touch a paid arrival or any recorded stray, except to refund or credit it once.
+- **The admin** issues customer ids, adds and removes approvers, and binds the receiver once. The admin releases one paid arrival, or one credited stray, once, to any address the admin names (`inflowtrace release`). The admin cannot refund, credit or pay out anything, and cannot release a stray nobody credited. Alone, the admin can move only funds that are already a customer's.
+- **An approver** (a key on the treasury's approver set) can refund a stray, but only to the original burner on the source chain. An approver can credit a stray to any issued customer. An approver can pay out USDC that reached the treasury without an arrival record, to any address, up to the token balance minus the recorded funds (`inflowtrace payout`). Each deposit is paid out once. An approver cannot touch a paid arrival or any recorded stray, except to refund or credit it once.
 - **Together.** An approver who credits a stray and an admin who releases it can send that stray to any address. The admin and an approver acting together are therefore trusted with every stray. On testnet one deployer key is both. A real business would put the admin behind a multisig and keep the approver set to its finance team.
 - **Nobody** can withdraw a chosen amount from recorded funds. The old admin withdraw is gone.
 
@@ -86,7 +86,7 @@ The run on the current contracts. Every row is a real testnet transaction. Amoun
 | --- | --- | --- | --- |
 | Paid arrival for customer 43 through its hook | [`0x203ac80e...f08959`](https://sepolia.etherscan.io/tx/0x203ac80e45ec15def4c7befeee227beb907fc334dd1284039b535162b2f08959) | receive [`2b043b1a...bbc17c`](https://stellar.expert/explorer/testnet/tx/2b043b1a526630d2750d5497657b51e48105ad7aee3fddcf811a89f37abbc17c) | |
 | Stray: hook id 999, never issued. Refunded on chain by an approver | [`0x8a57700e...8a0f52`](https://sepolia.etherscan.io/tx/0x8a57700e515b874140b038b709afc96b3bbcf035bb0d04c74b4ccec97f8a0f52) | receive [`a73201d2...6f765f`](https://stellar.expert/explorer/testnet/tx/a73201d24d566de009daa299db59d3716b116b4314a1795ce4738f16476f765f), refund burn by the treasury [`aeebb959...e51510`](https://stellar.expert/explorer/testnet/tx/aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510) | receive [`0xbbaf1f3a...f5683f`](https://sepolia.etherscan.io/tx/0xbbaf1f3a2b081e2a8b9a8ae5e32530178be879aa59675ca79b6e80207ef5683f) |
-| Stray: hook id 998, never issued. Credited to customer 43 and released by the admin | not in the fixtures | receive [`201c26fe...edd396`](https://stellar.expert/explorer/testnet/tx/201c26fe6a0f5ae0d465dfc1cf72ea9b4cbb628395bc879906084d41cbedd396), release [`02a6f50f...b53d22`](https://stellar.expert/explorer/testnet/tx/02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22) | |
+| Stray: hook id 998, never issued. Credited to customer 43 and released by the admin | [`0xf1890984...c86812`](https://sepolia.etherscan.io/tx/0xf1890984c8afcf7b0a988312c6a8561034bd58b444c0848055fce77358c86812) | receive [`201c26fe...edd396`](https://stellar.expert/explorer/testnet/tx/201c26fe6a0f5ae0d465dfc1cf72ea9b4cbb628395bc879906084d41cbedd396), credit [`2389ea4a...a5837f`](https://stellar.expert/explorer/testnet/tx/2389ea4a1b99eb8384e4c9e3fca7be19cb4e6f0f51895fa885827d0fb2a5837f), release [`02a6f50f...b53d22`](https://stellar.expert/explorer/testnet/tx/02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22) | |
 | Unrecorded funds: 0.5 USDC sent straight to the treasury from a Stellar account, paid out by an approver | | receive [`724538c2...a3a783`](https://stellar.expert/explorer/testnet/tx/724538c26f42663a5bd9056c20aea1bbba07df2cfe2ffc0aa9d3ed41eea3a783), payout [`2caf58c8...3da721`](https://stellar.expert/explorer/testnet/tx/2caf58c81cd6e1c7922ce96b8c54ce52a8225d59c289258a6623bd57c53da721) | |
 
 The refunded stray was made on purpose, with the guard bypassed for that one step, so the desk has a real deposit to explain. The receiver cannot attribute an id that was never issued, so the funds sat in the treasury as a stray until the approver settled them.
@@ -129,6 +129,8 @@ Each command, with one example:
 | `scan` | `npx inflowtrace scan --out scan.json` reads the treasury deposits from Stellar testnet, with no key |
 | `refund` | `npx inflowtrace refund approvals.json --stray <hash> --approvers docs/approvers.json --deposits scan.json` |
 | `credit` | `npx inflowtrace credit approvals.json --stray <hash> --approvers docs/approvers.json --deposits scan.json` |
+| `release` | `npx inflowtrace release --stray <hash> --deposits scan.json --to <address>` has the admin release a paid arrival or credited stray once |
+| `payout` | `npx inflowtrace payout --deposit <hash> --deposits <scan.json> --amount 0.5 --to <address>` has an approver pay out unrecorded funds for one plain deposit in the scan file, once, and never more than that deposit |
 | `w` | `npx inflowtrace w 43` prints customer 43's W address on the treasury |
 | `burn` | `npx inflowtrace burn --chain ethereum-sepolia --amount 1 --customer 43 --dry-run` runs the guard and sends nothing |
 | `relay` | `npx inflowtrace relay --chain ethereum-sepolia <burnTxHash>` |
@@ -137,6 +139,17 @@ Each command, with one example:
 | `--version` | `npx inflowtrace --version` prints `0.1.0` |
 
 A command given an option it does not know prints the usage line and exits 2. `inflowtrace <command> --help` lists every option.
+
+### The web app
+
+Two static pages: a live desk that reads the treasury from Stellar testnet, and a pay page where a wallet burns test USDC for a customer. The built pages use module scripts, so a browser blocks them over `file://`. Build and serve them:
+
+```sh
+npm run build:web
+npx vite preview --outDir ../../dist-web
+```
+
+Then open the printed address for the desk, and `/pay.html` for the pay page. Nothing hosts them yet. The pay page runs the same guard as `burn`, signs with the payer's own wallet and follows the burn and Circle's attestation. It does not deliver the attested burn to the receiver. That still takes `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key, so the arrival step stays open until someone runs it. `npm run check:web` loads both pages in a headless browser and needs `npx playwright install chromium` once.
 
 ### The guard
 
@@ -180,7 +193,7 @@ To see the approvals back on the desk, run `recover <deposits.json> <customers.j
 - Both act only on the newest approval of that stray, and only when it is the right kind, signed by a listed approver, and matches the deposit in `--deposits`.
 - The Stellar key in use must be the approver who signed, and that approver must be on the treasury's approver set. It is a funded identity (`STELLAR_IDENTITY` or `STELLAR_SECRET_KEY`). `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. Both check every key and the stellar CLI before any step.
 - A refund never pays twice. The contract settles an arrival once, and the refund record (`refunds.json`, or `--record <file>`) lets a run that stopped part way carry on from the last saved step.
-- The CLI has no command for the admin's release or the approver's payout of unrecorded funds. The contract functions `release_paid` and `release_unrecorded` do them, and `scan` shows the result.
+- `release --stray <hash> --deposits <scan.json> --to <address>` has the admin pay out one paid arrival, or one credited stray, once. The stellar key in use must be the treasury admin. `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` has an approver pay out unrecorded funds for one named deposit. The command refuses a hash that is not a plain deposit in the file, one already settled, and an amount above the deposit. The treasury source also refuses a deposit it has already paid out. The deployed treasury predates that check (its wasm hash is in docs/deployments.json), so against it the once-only rule is held by the command and the scan file alone. Both take `--deployments <file>`, check the stellar CLI and key before any step, and show a refusal of the treasury as a plain sentence. `scan` shows the result.
 
 ### The live path
 
@@ -208,8 +221,7 @@ Stubbed:
 
 Missing:
 - Mainnet.
-- A hosted service.
-- A CLI command for the admin's release and the approver's payout.
+- A hosted service. The web pages run locally, and the pay page cannot relay the burn itself.
 
 ## Compared with what exists
 
