@@ -56,7 +56,8 @@ function chainRecord(value: unknown): ChainRecord | undefined {
   if (c['cctp'] === undefined) return { network: 'testnet', ledger, eventId };
   const cctp = fields(c['cctp'], 'chain cctp');
   const sourceDomain = ledgerTime(cctp['sourceDomain']);
-  return { network: 'testnet', ledger, eventId, cctp: { sourceDomain, nonce: text(cctp['nonce'], 'cctp nonce'), sender: text(cctp['sender'], 'cctp sender') } };
+  const hookLength = cctp['hookLength'] === undefined ? {} : { hookLength: ledgerTime(cctp['hookLength']) };
+  return { network: 'testnet', ledger, eventId, cctp: { sourceDomain, nonce: text(cctp['nonce'], 'cctp nonce'), sender: text(cctp['sender'], 'cctp sender'), ...hookLength } };
 }
 
 function customer(value: unknown): Customer {

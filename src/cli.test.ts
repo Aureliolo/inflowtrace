@@ -21,6 +21,7 @@ function io(overrides: Partial<Io> = {}): Io {
   };
 }
 
+const BURN_TX = `0x${'ab'.repeat(32)}`;
 const missingError = (): Error => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
 const missing = (): string => { throw missingError(); };
 const deployExec = vi.fn((_: string, args: string[]) =>
@@ -94,7 +95,7 @@ describe('inflowtrace CLI', () => {
     [['approve', 'd.json', '--verbose'], 'inflowtrace approve'],
     [['w', '1', '--verbose'], 'inflowtrace w'],
     [['burn', '--verbose'], 'inflowtrace burn'],
-    [['relay', '--verbose', '0xabc'], 'inflowtrace relay'],
+    [['relay', '--verbose', BURN_TX], 'inflowtrace relay'],
     [['scan', '--verbose'], 'inflowtrace scan'],
     [['demo', '--verbose'], 'inflowtrace demo'],
     [['deploy', '--verbose'], 'inflowtrace deploy'],
@@ -128,13 +129,42 @@ describe('inflowtrace CLI', () => {
     const noLive = io({ read: () => JSON.stringify(DEPLOYMENTS), live: () => { throw new Error('w needs no live access'); } });
     expect((await run(['w', '43'], noLive)).out).toMatch(/^W/);
     expect((await run(['burn', '--chain', 'base-sepolia', '--amount', '1', '--customer', '43', '--any-customer', '--dry-run'], io())).out).toContain('Dry run');
-    expect((await run(['relay', '--chain', 'base-sepolia', '0xabc'], io())).out).toContain('Arrived');
+    expect((await run(['relay', '--chain', 'base-sepolia', BURN_TX], io())).out).toContain('Arrived');
   });
 
   it('runs the replay demo from the recorded fixtures', async () => {
     const r = await run(['demo'], io({ read: (path) => readFileSync(path, 'utf8') }));
     expect(r.code).toBe(0);
     expect(r.out).toContain('STRAY');
+  });
+
+  it('says a missing input file in a plain sentence, with no raw Node error', async () => {
+    for (const args of [['guard', 'check', 'nope.json'], ['recover', 'nope.json', 'nope2.json']]) {
+      const r = await run(args);
+      expect(r.code).toBeGreaterThan(0);
+      expect(r.out).toContain('There is no file named nope');
+      expect(r.out).not.toMatch(/ENOENT|no such file/);
+    }
+  });
+
+  it('says a bad --deployments in a plain sentence for recover too', async () => {
+    const read = (path: string): string => { if (path === 'nope.json') throw new Error('There is no file named nope.json.', { cause: missingError() }); return ''; };
+    for (const args of [['recover', 'd.json', 'c.json', '--deployments', 'nope.json'], ['recover', 'd.json', 'c.json', '--deployments']]) {
+      const r = await run(args, io({ read }));
+      expect(r.code).toBeGreaterThan(0);
+      expect(r.out).toMatch(/There is no file named nope.json|--deployments needs a file name/);
+      expect(r.out).not.toMatch(/ENOENT|no such file|\n\s+at /);
+    }
+  });
+
+  it('counts a transfer from the deployer as the treasury\'s own, never a stray', async () => {
+    const sent = (sender: string) => JSON.stringify([{ txHash: 'tx1', ledgerTime: 1, sourceChain: 'stellar', sender, amount: '10000000', asset: 'USDC:X', destination: DEPLOYMENTS.treasury.id, memo: null, hookCustomerId: null }]);
+    const customers = JSON.stringify({ treasury: { assets: ['USDC:X'] }, customers: [] });
+    const desk = (sender: string) => run(['recover', 'd.json', 'c.json'], io({ read: (p) => ({ 'd.json': sent(sender), 'c.json': customers })[p] ?? JSON.stringify(DEPLOYMENTS) }));
+    const own = await desk(DEPLOYMENTS.deployer);
+    expect(own.out).toContain('OWN');
+    expect(own.out).not.toContain('STRAY');
+    expect((await desk('GSTRANGER')).out).toContain('STRAY');
   });
 
   it('creates the folder for demo --html when it does not exist', async () => {
@@ -192,7 +222,7 @@ describe('inflowtrace CLI', () => {
   it('reads the record named by --deployments for burn and relay', async () => {
     const live = vi.fn(() => fakeLive());
     await run(['burn', '--deployments', 'mine.json', '--chain', 'base-sepolia', '--amount', '1', '--customer', '43', '--dry-run'], io({ live }));
-    await run(['relay', '--chain', 'base-sepolia', '0xabc', '--deployments', 'mine.json'], io({ live }));
+    await run(['relay', '--chain', 'base-sepolia', BURN_TX, '--deployments', 'mine.json'], io({ live }));
     await run(['burn', '--chain', 'base-sepolia', '--amount', '1', '--customer', '43', '--dry-run'], io({ live }));
     expect(live.mock.calls).toEqual([['mine.json'], ['mine.json'], [undefined]]);
   });
@@ -200,7 +230,7 @@ describe('inflowtrace CLI', () => {
   it('rejects --deployments without a file, never reading a record', async () => {
     const live = vi.fn(() => fakeLive());
     const burn = ['burn', '--chain', 'base-sepolia', '--amount', '1', '--customer', '43', '--dry-run'];
-    for (const args of [[...burn, '--deployments'], ['--deployments', ...burn], [...burn, '--deployments', '--dry-run'], ['relay', '--chain', 'base-sepolia', '0xabc', '--deployments']]) {
+    for (const args of [[...burn, '--deployments'], ['--deployments', ...burn], [...burn, '--deployments', '--dry-run'], ['relay', '--chain', 'base-sepolia', BURN_TX, '--deployments']]) {
       const r = await run(args, io({ live }));
       expect(r.code).toBe(2);
     }

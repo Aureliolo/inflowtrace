@@ -30,6 +30,7 @@ describe('inflowtrace w', () => {
   });
 });
 
+const BURN_TX = `0x${'ab'.repeat(32)}`;
 const issued = JSON.stringify({
   treasury: { assets: [] },
   customers: [{ id: '43', label: 'Alice Ltd', knownSenders: [], usualAmounts: [], openInvoices: [] }],
@@ -153,8 +154,8 @@ describe('inflowtrace burn', () => {
 describe('inflowtrace relay', () => {
   it('waits for the attestation, delivers once and prints the arrival', async () => {
     const live = fakeLive();
-    const result = await runRelay(['--chain', 'base-sepolia', '0xabc'], live);
-    expect(live.attest).toHaveBeenCalledWith('base-sepolia', '0xabc');
+    const result = await runRelay(['--chain', 'base-sepolia', BURN_TX], live);
+    expect(live.attest).toHaveBeenCalledWith('base-sepolia', BURN_TX);
     expect(result.code).toBe(0);
     expect(result.out).toContain('Arrived: 1.0000000 USDC to W');
     expect(result.out).toContain('(customer 43)');
@@ -163,20 +164,28 @@ describe('inflowtrace relay', () => {
 
   it('says so when the burn was delivered before', async () => {
     const live = fakeLive({ receiveClient: () => ({ receive: () => Promise.reject(new Error('Error(Contract, #6908)')) }) });
-    const result = await runRelay(['--chain', 'base-sepolia', '0xabc'], live);
+    const result = await runRelay(['--chain', 'base-sepolia', BURN_TX], live);
     expect(result).toMatchObject({ code: 0 });
     expect(result.out).toContain('Already delivered');
   });
 
   it('exits 1 when delivery fails or the attestation never comes', async () => {
     const failing = fakeLive({ receiveClient: () => ({ receive: () => Promise.reject(new Error('boom')) }) });
-    expect(await runRelay(['--chain', 'base-sepolia', '0xabc'], failing)).toEqual({ code: 1, out: 'Delivery failed: boom' });
+    expect(await runRelay(['--chain', 'base-sepolia', BURN_TX], failing)).toEqual({ code: 1, out: 'Delivery failed: boom' });
     const late = fakeLive({ attest: () => Promise.reject(new Error('No attestation')) });
-    expect(await runRelay(['--chain', 'base-sepolia', '0xabc'], late)).toEqual({ code: 1, out: 'No attestation' });
+    expect(await runRelay(['--chain', 'base-sepolia', BURN_TX], late)).toEqual({ code: 1, out: 'No attestation' });
+  });
+
+  it('refuses a burn hash that is not 0x and 64 hex digits, before any lookup', async () => {
+    const live = fakeLive();
+    const result = await runRelay(['--chain', 'base-sepolia', '0xdead'], live);
+    expect(result.code).toBe(2);
+    expect(result.out).toContain('0x followed by 64 hex digits');
+    expect(live.attest).not.toHaveBeenCalled();
   });
 
   it('exits 2 without a hash or chain', async () => {
     expect((await runRelay(['--chain', 'base-sepolia'], fakeLive())).code).toBe(2);
-    expect((await runRelay(['0xabc'], fakeLive())).code).toBe(2);
+    expect((await runRelay([BURN_TX], fakeLive())).code).toBe(2);
   });
 });

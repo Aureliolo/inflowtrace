@@ -3,6 +3,8 @@ import { formatUsdc } from './format.ts';
 import { REASONS } from './types.ts';
 import type { Customer, Deposit, Exception, Memo, Reason, Treasury } from './types.ts';
 
+const HOOK_BYTES = 8;
+
 export type Classification =
   | { status: 'attributed'; customerId: bigint; via: 'hook' | 'muxed' | 'memo' }
   | ({ status: 'exception' } & Exception);
@@ -28,8 +30,12 @@ function route(deposit: Deposit, customers: readonly Customer[]): Classification
   const destination = parseDestination(deposit.destination);
   if (destination && 'id' in destination) return attribute(known(destination.id), 'muxed', 'UNKNOWN_MUXED_ID');
   if (deposit.memo) return fromMemo(deposit.memo, customers);
+  const hookLength = hookBytes(deposit);
+  if (hookLength > 0 && hookLength !== HOOK_BYTES) return 'HOOK_MALFORMED';
   return destination?.kind === 'C' ? 'PLAIN_TREASURY_ADDRESS' : 'NO_MEMO';
 }
+
+const hookBytes = (deposit: Deposit): number => deposit.hookLength ?? deposit.chain?.cctp?.hookLength ?? 0;
 
 /** A dust deposit may still have reached a customer, and the desk says so instead of claiming it was held back. */
 function dustExplanation(deposit: Deposit, customers: readonly Customer[], treasury: Treasury): string {
@@ -46,6 +52,11 @@ export function classify(deposit: Deposit, customers: readonly Customer[], treas
         ? 'AMOUNT_DUST'
         : route(deposit, customers);
   if (typeof verdict === 'object') return verdict;
-  const explanation = verdict === 'AMOUNT_DUST' ? dustExplanation(deposit, customers, treasury) : REASONS[verdict];
+  const explanation =
+    verdict === 'AMOUNT_DUST'
+      ? dustExplanation(deposit, customers, treasury)
+      : verdict === 'HOOK_MALFORMED'
+        ? `${REASONS[verdict]} It was ${String(hookBytes(deposit))} bytes, not ${String(HOOK_BYTES)}.`
+        : REASONS[verdict];
   return { status: 'exception', deposit, reason: verdict, explanation };
 }
