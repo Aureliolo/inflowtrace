@@ -98,7 +98,7 @@ The cases recorded on it, from `test/fixtures/demo`. Amounts are 1 USDC unless s
 | Stray: 0.50001 USDC for customer 43, below the 1 USDC minimum. Held on an approver's signed decision | [burn `0x67dbdf51...807b76`](https://sepolia.etherscan.io/tx/0x67dbdf51b70fa83df3fdab9af0e848c908d28c1f6b153a0e8069f153b8807b76) | [receive `445c2d86...25facc`](https://stellar.expert/explorer/testnet/tx/445c2d86dff24e0b185eda270c889e7c1c1ab7d08704742e43d54952b625facc) |
 | Stray: 0.5 USDC sent straight to the treasury from a Stellar account. Paid out by an approver |  | [receive `2d979033...2541ff`](https://stellar.expert/explorer/testnet/tx/2d979033687e95a25cbd85171c93cbd184ad9b14c0e96343c2374fed592541ff), [payout `c9e9aaa1...826694`](https://stellar.expert/explorer/testnet/tx/c9e9aaa13ecab318d71cb9113f4a7988312e89147f71456cb2a46fac09826694) |
 
-The four real strays of the replay are the last four rows above. A fifth real stray is not in the replay and shows on the live desk: 0.9999 USDC from the deposit address of customer 43 on an earlier factory, received in [Stellar transaction `73414d42...ebb952`](https://stellar.expert/explorer/testnet/tx/73414d42172ecd399302b16d5548c17ca7a7021a569ebae2a6a6e93777ebb952). Its reason is `AMOUNT_DUST` and it is held. A deposit-address stray can be credited or held but never refunded, because the burn sender is the deposit contract, so a refund would go back to that contract and not to the payer. The current factory cannot make this case, since it leaves any balance below its 1.001002 USDC sweep minimum in the address. That makes five real strays in all. The three hand-written strays have no chain record: 800 USDC from a Stellar account (held, since a Stellar transfer has no burner to refund), 1200 USDC from Base Sepolia (needs review) and 250 USDC from Base Sepolia (credit, approved with the demo key). The demo approver key is committed on purpose so the replay is the same every run, and it is for testnet only. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `docs/approvers.json`.
+The four real strays of the replay are the last four rows above. A fifth real stray is not in the replay and shows on the live desk: 0.9999 USDC from the deposit address of customer 43 on an earlier factory, received in [Stellar transaction `73414d42...ebb952`](https://stellar.expert/explorer/testnet/tx/73414d42172ecd399302b16d5548c17ca7a7021a569ebae2a6a6e93777ebb952). Its reason is `AMOUNT_DUST` and it is held. For a deposit-address stray the desk never suggests a refund, because the burn sender is the deposit contract, so a refund would go to that contract and not to the payer. An approver can still sign one, so review it before approving. The current factory cannot make this case, since it leaves any balance below its 1.001002 USDC sweep minimum in the address. That makes five real strays in all. The three hand-written strays have no chain record: 800 USDC from a Stellar account (held, since a Stellar transfer has no burner to refund), 1200 USDC from Base Sepolia (needs review) and 250 USDC from Base Sepolia (credit, approved with the demo key). The demo approver key is committed on purpose so the replay is the same every run, and it is for testnet only. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `docs/approvers.json`.
 
 ## Commands
 
@@ -154,13 +154,13 @@ Open the printed address for the desk, and `/pay.html` for the pay page. The bui
 
 The buyer is a business that takes USDC into Stellar from other chains: an exchange, a payroll provider or a marketplace. It pays because an unattributed deposit costs it support time and unhappy customers today.
 
-Pricing is a proposal, not a quote. A monthly fee for the desk, plus a small fee per attributed arrival and a larger one per settled stray, since a settled stray is the work that saves a manual trace.
+Pricing is a proposal, not a quote: 200 USD per month for the desk, plus 0.05 USD per attributed arrival and 5 USD per settled stray, since a settled stray is the work that saves a manual trace.
 
 A plain per-invoice W address attributes the money that arrives with its address. It says nothing about the money that does not. Inflowtrace adds three things on top:
 
 - The stray desk gives each stray a typed reason, ranked likely owners and a suggested decision.
 - The guard refuses a cross-chain burn that would strand before it is sent.
-- Refunds, credits, releases and payouts are signed by a listed approver and settle once, on chain.
+- Refunds, credits, releases and payouts are signed by a listed approver and settle on chain. Refunds, credits and releases settle once.
 
 ## What is not covered
 

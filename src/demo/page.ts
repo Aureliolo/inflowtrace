@@ -49,9 +49,10 @@ p{margin:4px 0}
 .detail{color:var(--muted);font-size:.8rem}
 .bad{color:var(--review);font-weight:600}
 .table-wrap{overflow-x:auto}
-table{width:100%;min-width:560px;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
 th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:break-word}
 th{background:#eaeef3;font-size:.85rem;white-space:nowrap}
+@media(max-width:600px){thead{position:absolute;left:-9999px}tr,td{display:block}tr{border-bottom:2px solid var(--line)}td::before{content:attr(data-label) ": ";font-weight:600}}
 @media print{body{background:#fff}.card,.total{border-color:#999}a{color:inherit}}
 `;
 
@@ -142,13 +143,13 @@ function chainCell(item: DeskItem): string {
 function paidTable(items: readonly (DeskItem & { status: 'paid' })[]): string {
   if (!items.length) return '<p class="muted">No paid arrivals.</p>';
   const named = items.some((i) => i.deployment !== undefined);
-  const rows = items.map((i) => `<tr><td>${escapeHtml(i.sender)}</td><td>${escapeHtml(formatUsdc(i.deposit.amount))}</td><td>${escapeHtml(i.customer)} (${String(i.customerId)})</td><td>${escapeHtml(i.via)}</td><td>${chainCell(i)}</td>${named ? `<td>${escapeHtml(i.deployment ?? '')}</td>` : ''}</tr>`);
+  const rows = items.map((i) => `<tr><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="USDC">${escapeHtml(formatUsdc(i.deposit.amount))}</td><td data-label="Customer">${escapeHtml(i.customer)} (${String(i.customerId)})</td><td data-label="Attributed by">${escapeHtml(i.via)}</td><td data-label="Chain record">${chainCell(i)}</td>${named ? `<td data-label="Deployment">${escapeHtml(i.deployment ?? '')}</td>` : ''}</tr>`);
   return `<div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Customer</th><th>Attributed by</th><th>Chain record</th>${named ? '<th>Deployment</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
 function ownTable(items: readonly (DeskItem & { status: 'own' })[]): string {
   if (!items.length) return '';
-  const rows = items.map((i) => `<tr><td>${escapeHtml(i.sender)}</td><td>${escapeHtml(formatUsdc(i.deposit.amount))}</td><td>${chainCell(i)}</td></tr>`);
+  const rows = items.map((i) => `<tr><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="USDC">${escapeHtml(formatUsdc(i.deposit.amount))}</td><td data-label="Chain record">${chainCell(i)}</td></tr>`);
   return `<h2>Treasury's own transfers</h2>
 <p class="muted">Moves between the treasury's own accounts. They are not deposits and need no decision.</p>
 <div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Chain record</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;

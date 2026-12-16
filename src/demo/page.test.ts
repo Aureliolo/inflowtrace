@@ -152,8 +152,14 @@ describe('stray review page', () => {
     const demo = cards(await demoPage());
     expect(demo.filter((c) => c.includes('Hand-written example'))).toHaveLength(3);
     for (const c of demo) expect(c.includes('Hand-written example')).toBe(c.includes('Hand-written deposit'));
-    for (const c of demo.filter((x) => !x.includes('Hand-written deposit'))) expect(c).not.toContain('Stellar testnet)</span>');
+    for (const c of demo.filter((x) => !x.includes('Hand-written deposit'))) expect(c).not.toMatch(/<h3>[^<]*Stellar testnet\)/);
     expect(page).toContain(`<p class="detail">Asset ids: ${treasury.assets[0] ?? ''}</p>`);
+  });
+
+  it('labels every table cell so a narrow screen can stack the rows instead of scrolling', async () => {
+    const page = await demoPage();
+    expect(page).toContain('<td data-label="Chain record">');
+    expect(page).not.toContain('min-width:560px');
   });
 
   it('shows no tile for a state with no deposits', async () => {
