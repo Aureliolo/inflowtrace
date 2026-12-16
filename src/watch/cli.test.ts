@@ -60,6 +60,7 @@ describe('inflowtrace watch --once', () => {
     const { statePath, io } = fresh();
     const result = await runWatch(['--once', '--state', statePath], io, fakeLive());
     expect(result.out).toContain('ethereum-sepolia: no saved state, starting at block');
+    expect(result.out).toContain('No burns to our receiver are waiting.');
     expect(result.out).not.toContain('burn 0x');
     expect(result.code).toBe(0);
   });
@@ -70,6 +71,14 @@ describe('inflowtrace watch --once', () => {
     const waiting = fakeLive({ attestOnce: () => Promise.resolve(undefined) });
     const result = await runWatch(['--once', '--state', statePath], io, waiting);
     expect(result).toEqual({ code: 0, out: `base-sepolia burn ${TX}: still waiting for Circle` });
+  });
+
+  it('names a waiting burn even when another chain prints its start line', async () => {
+    const { statePath, io } = fresh();
+    writeFileSync(statePath, JSON.stringify({ 'base-sepolia': { next: '101', pending: [TX] } }));
+    const result = await runWatch(['--once', '--state', statePath], io, fakeLive({ attestOnce: () => Promise.resolve(undefined) }));
+    expect(result.out).toContain('ethereum-sepolia: no saved state, starting at block');
+    expect(result.out).toContain(`base-sepolia burn ${TX}: still waiting for Circle`);
   });
 
   it('refuses a state file that is not ours', async () => {

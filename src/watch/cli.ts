@@ -8,6 +8,7 @@ import { parseState, watch, type WatchOptions, type WatchState } from './watch.t
 
 const CHAIN_NAMES = Object.keys(CHAINS).join('|');
 export const WATCH_USAGE = `inflowtrace watch [--deployments <file>] [--once] [--interval <seconds>] [--state <file>] [--from-block <${CHAIN_NAMES}>:<block>]...`;
+const START_MARKER = ': no saved state, starting at block';
 const DEFAULT_STATE = 'watch-state.json';
 const DEFAULT_INTERVAL_S = 30;
 const MIN_INTERVAL_S = 5;
@@ -83,8 +84,9 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
       options,
     );
     const waiting = Object.entries(latest).flatMap(([chain, saved]) => saved.pending.map((tx) => `${chain} burn ${tx}: still waiting for Circle`));
-    const done = lines.length > 0 ? lines : waiting.length > 0 ? waiting : ['No burns to our receiver are waiting.'];
-    return { code: problems === 0 ? 0 : 1, out: done.join('\n') };
+    const unreported = waiting.filter((line) => !lines.some((seen) => seen.includes(line.split(' ')[2] ?? line)));
+    const summary = unreported.length === 0 && lines.every((line) => line.includes(START_MARKER)) ? ['No burns to our receiver are waiting.'] : unreported;
+    return { code: problems === 0 ? 0 : 1, out: [...lines, ...summary].join('\n') };
   } catch (error) {
     return { code: 1, out: error instanceof Error ? error.message : String(error) };
   }
