@@ -20,7 +20,7 @@ npm run guard -- examples/plan.json
 npm run guard -- examples/plan-stranded.json
 ```
 
-- `npm run demo` replays a recorded testnet run: 2 paid arrivals and 7 strays. Four of the strays are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each stray it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
+- `npm run demo` replays a recorded testnet run: 2 paid arrivals and 8 strays. Five of the strays are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each stray it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
 - `--html desk.html` writes the same desk as a local page you open in a browser.
 - The first guard plan is safe and exits 0. The second has an all-zero `destinationCaller`, so the guard prints `DESTINATION_CALLER_NOT_RECEIVER`, says how to fix it and exits 1.
 
@@ -64,6 +64,7 @@ From `docs/deployments.json`. Every transaction below is a real testnet transact
 | --- | --- |
 | Receiver | [`CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6`](https://stellar.expert/explorer/testnet/contract/CCH6LCX76WXGCYK5DDAS67PNJX272S7VVCYDKAQX27A6KQ23TX2MYZT6) |
 | Treasury | [`CDDVN4UJPNEA3IW55TWI5T752SOP7XXMS62DMYIE7W5XNNBDMZG72C2T`](https://stellar.expert/explorer/testnet/contract/CDDVN4UJPNEA3IW55TWI5T752SOP7XXMS62DMYIE7W5XNNBDMZG72C2T) |
+| Deposit factory (Ethereum Sepolia) | [`0xcfd45821308355f484d1e502d5577a70d535edd8`](https://sepolia.etherscan.io/address/0xcfd45821308355f484d1e502d5577a70d535edd8), deployed in [`0xe7c0ae48...`](https://sepolia.etherscan.io/tx/0xe7c0ae4887903f6c1fb39dbba7e64c72ab35754fe1d8d7b4ed354b1792e67ff9) |
 | Circle MessageTransmitter | [`CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY`](https://stellar.expert/explorer/testnet/contract/CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY) |
 | USDC (Stellar Asset Contract) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
 
@@ -91,7 +92,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `burn --chain <ethereum-sepolia\|base-sepolia> --amount <usdc> --customer <id>` | Runs the guard, then sends the burn. `--dry-run` sends nothing. |
 | `burn ... --fast` | Uses Circle's fast finality, so the USDC arrives about 30 seconds after the burn when `watch` is running. The amount is grossed up by Circle's fee so the customer gets at least what you asked, and the fee is capped at 10 basis points. Above the cap the burn is refused. |
 | `burn ... --allow-dust` | Sends below 1 USDC. Only for a deliberate test stray. |
-| `watch` | The automatic relayer. It polls both chains for burns to our receiver and delivers each one once Circle attests it. `--once` runs one pass. `--interval <seconds>` (default 30), `--state <file>` and `--from-block <chain>:<block>` are the other options. A burn another relayer received first is skipped. |
+| `watch` | The automatic relayer. When a deposit factory is recorded it needs `EVM_PRIVATE_KEY` and first sweeps the deposit address of each issued customer. It polls both chains for burns to our receiver and delivers each one once Circle attests it. `--once` runs one pass. `--interval <seconds>` (default 30), `--state <file>` and `--from-block <chain>:<block>` are the other options. A burn another relayer received first is skipped. |
 | `relay --chain <...> <burnTxHash>` | Delivers one burn by hand. |
 | `scan --out scan.json` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. |
 | `recover <deposits.json> <customers.json>` | The stray desk. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
@@ -99,6 +100,8 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `refund` and `credit` | `<approvals.json> --stray <hash> --approvers <file> --deposits <scan.json>`. Settle an approved decision on chain. `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. |
 | `release --stray <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or a credited stray, once. |
 | `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` | An approver pays out unrecorded funds for one deposit, once. |
+| `deposit-address <customerId>` | Prints the customer's Ethereum Sepolia deposit address from the recorded factory. USDC sent there is burned to our receiver under that id when `watch` sweeps it. Anyone may trigger the sweep. |
+| `deploy-factory [--replace]` | Deploys the deposit factory on Ethereum Sepolia with `EVM_PRIVATE_KEY`. `--replace` keeps the old factory in the history. Build it first with `npm run build:evm`. |
 | `deploy` | Deploys your own treasury and receiver. It refuses to overwrite `docs/deployments.json` without `--force`, and `--out <file>` writes elsewhere. |
 | `demo` | The replay. `--live` does it for real, see below. |
 
@@ -135,7 +138,7 @@ Open the printed address for the desk, and `/pay.html` for the pay page. The bui
 - The pay page does not relay. Delivery needs `inflowtrace watch` or `relay`, which need the stellar CLI and a funded Stellar key.
 - A malformed hook (not 8 bytes) is only sent by `demo --live`. `burn` refuses it.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
-- Three of the replay's seven strays are hand-written, because testnet cannot make them cheaply.
+- Three of the replay's eight strays are hand-written, because testnet cannot make them cheaply.
 - On testnet one deployer key is both admin and approver.
 - `scan` sees only about seven days of events. The demo replay keeps the recorded run.
 

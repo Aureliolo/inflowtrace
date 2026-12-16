@@ -1,0 +1,71 @@
+import { custom, decodeAbiParameters, getAddress, parseTransaction, type Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { describe, expect, it } from 'vitest';
+import { depositFactoriesOf } from '../deploy/record.ts';
+import { DEPLOYMENTS } from '../live/fake.ts';
+import { receiverBytes32 } from '../watch/reader.ts';
+import { NODE_STUBS, receiptOf } from './rpc-stubs.ts';
+import { MIN_SWEEP } from './sweep.ts';
+import { deployFactory, parseArtifact } from './deploy.ts';
+
+const HASH = `0x${'ab'.repeat(32)}` as const;
+const INIT = `0x${'cd'.repeat(32)}` as const;
+const FACTORY = getAddress(`0x${'12'.repeat(20)}`);
+const account = privateKeyToAccount('0x0123456789012345678901234567890123456789012345678901234567890123');
+const ctor = [
+  { name: 'usdc', type: 'address' }, { name: 'messenger', type: 'address' }, { name: 'domain', type: 'uint32' },
+  { name: 'receiver', type: 'bytes32' }, { name: 'bps', type: 'uint256' }, { name: 'min', type: 'uint256' },
+] as const;
+const artifact = { abi: [{ type: 'constructor', inputs: ctor, stateMutability: 'nonpayable' }] as const, bytecode: '0x6000' as Hex };
+
+function chain(status = '0x1') {
+  const sent: Hex[] = [];
+  const transport = custom({
+    request({ method, params }: { method: string; params?: unknown }) {
+      if (method === 'eth_sendRawTransaction') sent.push((params as Hex[])[0] ?? '0x');
+      const answers: Record<string, unknown> = {
+        ...NODE_STUBS,
+        eth_sendRawTransaction: HASH,
+        eth_call: INIT,
+        eth_getTransactionReceipt: receiptOf(HASH, status, FACTORY),
+      };
+      return method in answers ? Promise.resolve(answers[method]) : Promise.reject(new Error(`unexpected ${method}`));
+    },
+  });
+  return { transport, sent };
+}
+
+describe('deployFactory', () => {
+  it('deploys with the Sepolia USDC and messenger, domain 27, our receiver, 10 bps and the 1 USDC minimum, and records it', async () => {
+    const { transport, sent } = chain();
+    const record = await deployFactory(DEPLOYMENTS, artifact, account, transport);
+    expect(record.depositFactory).toEqual({ address: FACTORY, initCodeHash: INIT, deployTx: HASH });
+    const data = parseTransaction(sent[0] ?? '0x').data ?? '0x';
+    const args = decodeAbiParameters(ctor, `0x${data.slice(6)}`);
+    expect(args).toEqual([getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'), getAddress('0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'), 27, receiverBytes32(DEPLOYMENTS.receiver.id), 10n, MIN_SWEEP]);
+  });
+
+  it('refuses to deploy a second factory over a recorded one', async () => {
+    const recorded = { ...DEPLOYMENTS, depositFactory: { address: FACTORY, initCodeHash: INIT, deployTx: HASH } };
+    await expect(deployFactory(recorded, artifact, account, chain().transport)).rejects.toThrow('already recorded');
+  });
+
+  it('replaces a recorded factory on request and keeps the old one in the history', async () => {
+    const old = { address: getAddress(`0x${'34'.repeat(20)}`), initCodeHash: INIT, deployTx: HASH };
+    const recorded = { ...DEPLOYMENTS, depositFactory: old };
+    const record = await deployFactory(recorded, artifact, account, chain().transport, true);
+    expect(record.depositFactory?.address).toBe(FACTORY);
+    expect(depositFactoriesOf(record).map((x) => x.address)).toEqual([FACTORY, old.address]);
+  });
+
+  it('throws when the deploy is mined as a failure', async () => {
+    await expect(deployFactory(DEPLOYMENTS, artifact, account, chain('0x0').transport)).rejects.toThrow('did not succeed');
+  });
+});
+
+describe('parseArtifact', () => {
+  it('reads the abi and bytecode and refuses anything else', () => {
+    expect(parseArtifact(JSON.stringify(artifact))).toEqual(artifact);
+    expect(() => parseArtifact('{}')).toThrow('build:evm');
+  });
+});

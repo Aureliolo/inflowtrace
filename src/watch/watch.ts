@@ -3,6 +3,7 @@ import { CHAINS, USDC_DECIMALS, type ChainName } from '../burn/chains.ts';
 import { formatAmount } from '../recovery/format.ts';
 import type { Attestation, Attested } from '../relayer/attestation.ts';
 import type { DeliverResult } from '../relayer/deliver.ts';
+import { MIN_SWEEP, type DepositSweeps } from '../deposit/sweep.ts';
 import type { ChainReader } from './reader.ts';
 
 interface ChainState {
@@ -22,6 +23,8 @@ export interface WatchDeps {
   load: () => WatchState;
   save: (state: WatchState) => void;
   say: (line: string) => void;
+  /** Deposit addresses to sweep into burns before each scan of their chain. */
+  deposits?: DepositSweeps;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
 }
@@ -90,6 +93,19 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
     return snapshot(from);
   }
 
+  async function sweepDeposits(deposits: DepositSweeps): Promise<void> {
+    for (const id of deposits.customerIds) {
+      try {
+        const balance = await deposits.balance(id);
+        if (balance < MIN_SWEEP) continue;
+        const hash = await deposits.sweep(id);
+        deps.say(`${deposits.chain} deposit address of customer ${String(id)}: swept ${formatUnits(balance, USDC_DECIMALS)} USDC, transaction ${hash}`);
+      } catch (error) {
+        problem(`${deposits.chain} deposit address of customer ${String(id)}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+
   async function settle(chain: ChainName, tx: string): Promise<boolean> {
     const attested = await deps.attestOnce(chain, tx);
     if (!attested) return false;
@@ -114,6 +130,7 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
 
   for (;;) {
     for (const chain of Object.keys(CHAINS) as ChainName[]) {
+      if (deps.deposits?.chain === chain) await sweepDeposits(deps.deposits);
       try {
         const scanned = await scan(chain, state[chain]);
         state[chain] = scanned;

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { writeFileAtomic } from './atomic-write.ts';
 import { fileURLToPath } from 'node:url';
-import { parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
+import { depositFactoriesOf, parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
 import type { RecoverContext } from './recovery/cli.ts';
 import { parse, usageError } from './live/args.ts';
 import type { Live } from './live/live.ts';
@@ -83,8 +83,9 @@ function earlierDeployment(io: Io, path: string): Partial<Deployments> {
 /** A transfer from a treasury contract is the treasury's own. The deployer's account is not, since it also funds and pays out. A missing default record is no error, a named one is. */
 function treasuryContext(io: Io, path: string | undefined): RecoverContext {
   try {
-    const deployments = treasuriesOf(parseDeployments(io.read(path ?? root(DEPLOYMENTS))));
-    return { ownAccounts: deployments.map((d) => d.treasury), deployments };
+    const record = parseDeployments(io.read(path ?? root(DEPLOYMENTS)));
+    const deployments = treasuriesOf(record);
+    return { ownAccounts: deployments.map((d) => d.treasury), deployments, depositFactories: depositFactoriesOf(record) };
   } catch (error) {
     if (path === undefined) return {};
     throw error;
@@ -162,6 +163,16 @@ const COMMANDS: Record<string, Command> = {
     run: async (args, io) => {
       const { parseDeployments } = await import('./deploy/record.ts');
       return (await import('./live/w.ts')).runW(args, () => parseDeployments(io.read(root(DEPLOYMENTS))));
+    },
+  },
+  'deposit-address': {
+    summary: 'Print the Ethereum Sepolia deposit address of an issued customer. A plain USDC transfer to it is swept to the treasury by watch.',
+    options: ['<customerId>  An id issued on the treasury.'],
+    needsLive: false,
+    usage: async () => (await import('./deposit/cli.ts')).DEPOSIT_ADDRESS_USAGE,
+    run: async (args, io) => {
+      const { parseDeployments } = await import('./deploy/record.ts');
+      return (await import('./deposit/cli.ts')).runDepositAddress(args, () => parseDeployments(io.read(root(DEPLOYMENTS))));
     },
   },
   burn: {
@@ -338,6 +349,14 @@ const COMMANDS: Record<string, Command> = {
     needsLive: true,
     usage: async () => (await import('./demo/run.ts')).DEMO_USAGE,
     run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), approvers: root('docs/approvers.json'), deployments: root(DEPLOYMENTS) }),
+  },
+  'deploy-factory': {
+    summary: 'Deploy the Ethereum Sepolia deposit factory for the recorded receiver and record it in docs/deployments.json.',
+    options: ['Needs npm run build:evm first. Reads EVM_PRIVATE_KEY and EVM_RPC_URL_ETHEREUM_SEPOLIA.'],
+    needsLive: false,
+    usage: async () => (await import('./deposit/cli.ts')).DEPLOY_FACTORY_USAGE,
+    run: async (args, io) =>
+      (await import('./deposit/cli.ts')).runDeployFactory(args, io, { deployments: root(DEPLOYMENTS), artifact: root('contracts/evm/artifacts/contracts/evm/src/DepositFactory.sol/DepositFactory.json') }),
   },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',

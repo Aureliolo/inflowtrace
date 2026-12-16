@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { identitySecret, stellarBin, type Exec } from '../stellar-cli.ts';
 import { TESTNET_MESSENGER, TESTNET_TRANSMITTER, TESTNET_USDC, deploy } from './deploy.ts';
-import { parseDeployments } from './record.ts';
+import { depositFactoriesOf, parseDeployments } from './record.ts';
 
 const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
 const RECEIVER = 'CC2C5QDACCF6QQE5NFFUHTPU4HSG4ELXEAXKQXHILY55BIPJ5OPCTDVW';
@@ -128,6 +128,18 @@ describe('parseDeployments', () => {
     expect(parseDeployments(JSON.stringify(base)).customerIds).toBeUndefined();
     expect(() => parseDeployments(JSON.stringify({ ...base, customerIds: ['-1'] }))).toThrow(/customerIds/);
     expect(parseDeployments(JSON.stringify({ ...base, note: 'Replaced.' })).note).toBe('Replaced.');
+  });
+
+  it('keeps a deposit factory, lists every factory newest first and rejects a malformed one', () => {
+    const factory = { address: '0xabababababababababababababababababababab', initCodeHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', deployTx: '0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef' };
+    const older = { ...factory, address: '0x1212121212121212121212121212121212121212' };
+    const base = { network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: contractOf(TREASURY), receiver: contractOf(RECEIVER) };
+    const record = parseDeployments(JSON.stringify({ ...base, depositFactory: factory, history: [{ ...base, depositFactory: older }, base] }));
+    expect(record.depositFactory).toEqual(factory);
+    expect(depositFactoriesOf(record)).toEqual([factory, older]);
+    expect(parseDeployments(JSON.stringify(base)).depositFactory).toBeUndefined();
+    expect(() => parseDeployments(JSON.stringify({ ...base, depositFactory: { ...factory, initCodeHash: '0x12' } }))).toThrow(/depositFactory/);
+    expect(() => parseDeployments(JSON.stringify({ ...base, depositFactory: null }))).toThrow(/depositFactory/);
   });
 
   it('rejects a record whose contract id is not a contract address', () => {
