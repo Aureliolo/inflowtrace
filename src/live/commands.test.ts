@@ -31,7 +31,7 @@ describe('inflowtrace w', () => {
 });
 
 const issued = JSON.stringify({
-  treasury: { assets: [], minAmount: '0' },
+  treasury: { assets: [] },
   customers: [{ id: '43', label: 'Alice Ltd', knownSenders: [], usualAmounts: [], openInvoices: [] }],
 });
 const burn = (args: string[], live: Live) => run(args.includes('--any-customer') ? args : [...args, '--customers', 'customers.json'], live, () => issued);
