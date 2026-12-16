@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
-import { ARRIVAL_HASH, fakeLive } from './fake.ts';
+import { ARRIVAL_HASH, DEPLOYMENTS, fakeLive } from './fake.ts';
 import { runBurn as run, runRelay } from './commands.ts';
 import type { Live } from './live.ts';
 import { runW } from './w.ts';
@@ -11,6 +11,10 @@ describe('inflowtrace w', () => {
       code: 0,
       out: 'WDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2IAAAAAAAAAAAFNY2O',
     });
+  });
+  it('rejects a flag and extra arguments', () => {
+    expect(runW(['43', '--x'], fakeLive().deployments).out).toBe('--x is not an option of this command.\nUsage: inflowtrace w <customerId>');
+    expect(runW(['43', '44'], fakeLive().deployments).code).toBe(2);
   });
   it('exits 2 on a missing or non-numeric customer id', () => {
     expect(runW([], fakeLive().deployments).code).toBe(2);
@@ -27,7 +31,7 @@ describe('inflowtrace w', () => {
 });
 
 const issued = JSON.stringify({
-  treasury: { assets: [], minAmount: '0' },
+  treasury: { assets: [] },
   customers: [{ id: '43', label: 'Alice Ltd', knownSenders: [], usualAmounts: [], openInvoices: [] }],
 });
 const burn = (args: string[], live: Live) => run(args.includes('--any-customer') ? args : [...args, '--customers', 'customers.json'], live, () => issued);
@@ -59,6 +63,35 @@ describe('inflowtrace burn', () => {
     expect(result.code).toBe(1);
     expect(result.out).toContain('--customers');
     expect(result.out).toContain('--any-customer');
+    expect(live.sendBurn).not.toHaveBeenCalled();
+  });
+
+  it('uses the customers recorded with the deployment when no file is given', async () => {
+    const recorded = (): Live => fakeLive({ deployments: () => ({ ...DEPLOYMENTS, customerIds: ['43'] }) });
+    const dry = await run([...args, '--dry-run'], recorded(), () => '');
+    expect(dry).toMatchObject({ code: 0 });
+    expect(dry.out).not.toContain('UNSAFE');
+    const unissued = await run(['--chain', 'eth-sepolia', '--amount', '1', '--customer', '44', '--dry-run'], recorded(), () => '');
+    expect(unissued.out).toContain('UNKNOWN_CUSTOMER_ID');
+    const any = await run(['--chain', 'eth-sepolia', '--amount', '1', '--customer', '44', '--any-customer', '--dry-run'], recorded(), () => '');
+    expect(any.code).toBe(0);
+  });
+
+  it('reports a bad chain, amount or customer for what it is, before the customer-list refusal', async () => {
+    const bare = (rest: string[]) => run(rest, fakeLive(), () => issued);
+    expect((await bare(['--chain', 'solana', '--amount', '1', '--customer', '43'])).out).toMatch(/^The chain must be one of/);
+    expect((await bare(['--chain', 'base-sepolia', '--customer', '43'])).out).toMatch(/^The amount is required/);
+    expect((await bare(['--chain', 'base-sepolia', '--amount', '1', '--customer', 'x'])).out).toMatch(/^The customer id must be/);
+    const zero = await bare(['--chain', 'base-sepolia', '--amount', '0', '--customer', '43']);
+    expect(zero.out).toContain('AMOUNT_ZERO');
+    expect(zero.out).not.toContain('cannot tell');
+  });
+
+  it('refuses a burn below the minimum the desk attributes', async () => {
+    const live = fakeLive();
+    const result = await burn(['--chain', 'base-sepolia', '--amount', '0.1', '--customer', '43'], live);
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('AMOUNT_BELOW_MINIMUM');
     expect(live.sendBurn).not.toHaveBeenCalled();
   });
 
@@ -96,8 +129,10 @@ describe('inflowtrace burn', () => {
     const base = ['--chain', 'base-sepolia'];
     const unknown = await burn([...base, '--amount', '1', '--customer', '43', '--nope'], fakeLive());
     expect(unknown).toMatchObject({ code: 2 });
-    expect(unknown.out).toMatch(/^The options are not valid/);
-    expect(unknown.out).not.toMatch(/ERR_|ambiguous|Unknown option/);
+    expect(unknown.out).toMatch(/^--nope is not an option of this command\.\nUsage: inflowtrace burn/);
+    expect(unknown.out).not.toMatch(/ERR_|ambiguous/);
+    const noValue = await burn(['--chain'], fakeLive());
+    expect(noValue.out).toMatch(/^--chain needs a value\.\nUsage: inflowtrace burn/);
     const customer = await burn([...base, '--amount', '1', '--customer', '-1'], fakeLive());
     expect(customer.code).toBe(2);
     expect(customer.out).toMatch(/^The customer id must be a whole number/);

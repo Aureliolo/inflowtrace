@@ -61,8 +61,8 @@ describe('inflowtrace CLI', () => {
     ['recover', 'inflowtrace recover <deposits.json> <customers.json> [--html <out.html>] [--decisions <out.json>]', '--decisions <out.json>'],
     ['approve', 'inflowtrace approve <decisions.json> --stray <hash>', '--approvers <file>'],
     ['w', 'inflowtrace w <customerId>', '<customerId>'],
-    ['burn', 'inflowtrace burn --chain <ethereum-sepolia|base-sepolia>', '--dry-run'],
-    ['relay', 'inflowtrace relay --chain <ethereum-sepolia|base-sepolia> <burnTxHash>', '<burnTxHash>'],
+    ['burn', 'inflowtrace burn [--deployments <file>] --chain <ethereum-sepolia|base-sepolia>', '--dry-run'],
+    ['relay', 'inflowtrace relay [--deployments <file>] --chain <ethereum-sepolia|base-sepolia> <burnTxHash>', '<burnTxHash>'],
     ['scan', 'inflowtrace scan [--deployments <file>] [--from-ledger <n>] --out <deposits.json>', 'seven days'],
     ['demo', 'inflowtrace demo [--live]', '--record <file>'],
     ['deploy', 'inflowtrace deploy', '--force'],
@@ -75,6 +75,43 @@ describe('inflowtrace CLI', () => {
       expect(r.out).toContain(option);
     }
   }, 30_000);
+
+  it.each(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'scan', 'demo', 'deploy'])('lists every option of %s in its usage line', async (command) => {
+    const { out } = await run([command, '--help'], io());
+    const [usage = '', ...rest] = out.split('\n');
+    const options = rest.flatMap((line) => /^ {2}(--[a-z-]+)/.exec(line)?.slice(1) ?? []);
+    for (const option of options) expect(usage).toContain(option);
+  }, 30_000);
+
+  it('prints the package version for --version', async () => {
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    expect(await run(['--version'], io())).toEqual({ code: 0, out: version });
+  });
+
+  it.each([
+    [['guard', 'check', 'p.json', '--verbose'], 'inflowtrace guard check'],
+    [['recover', 'a.json', 'b.json', '--verbose'], 'inflowtrace recover'],
+    [['approve', 'd.json', '--verbose'], 'inflowtrace approve'],
+    [['w', '1', '--verbose'], 'inflowtrace w'],
+    [['burn', '--verbose'], 'inflowtrace burn'],
+    [['relay', '--verbose', '0xabc'], 'inflowtrace relay'],
+    [['scan', '--verbose'], 'inflowtrace scan'],
+    [['demo', '--verbose'], 'inflowtrace demo'],
+    [['deploy', '--verbose'], 'inflowtrace deploy'],
+  ])('rejects an unknown flag for %j with the usage line', async (args, usage) => {
+    const r = await run(args, io());
+    expect(r.code).toBe(2);
+    expect(r.out).toContain('--verbose is not an option of this command.');
+    expect(r.out).toContain(`Usage: ${usage}`);
+  });
+
+  it.each([['recover', '--html'], ['demo', '--html'], ['scan', '--out'], ['deploy', '--out'], ['approve', '--stray']])('words a missing value for %s %s itself', async (command, option) => {
+    const r = await run([command, option], io());
+    expect(r.code).toBe(2);
+    expect(r.out).toContain(`${option} needs a value.`);
+    expect(r.out).toContain(`Usage: inflowtrace ${command}`);
+    expect(r.out).not.toMatch(/Option '|argument missing|usage:/);
+  });
 
   it('still exits 2 when a command lacks its arguments', async () => {
     expect((await run(['guard'], io())).code).toBe(2);
