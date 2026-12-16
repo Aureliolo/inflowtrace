@@ -1,5 +1,6 @@
 use super::{
-    ArrivalRecord, Credited, Error, Refunded, Released, Settlement, Treasury, TreasuryClient,
+    ArrivalRecord, Credited, Error, PaidOut, Refunded, Released, Settlement, Treasury,
+    TreasuryClient,
 };
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::{
@@ -146,6 +147,7 @@ impl Fixture {
     }
 
     fn arrive(&self, last: u8, amount: i128, customer_id: Option<u64>) {
+        self.treasury.record_arrival(&amount);
         self.receiver.put(
             &nonce(&self.env, last),
             &ArrivalRecord {
@@ -174,6 +176,21 @@ impl Fixture {
         self.treasury
             .try_release_paid(&DOMAIN, &nonce(&self.env, last), to)
             .map(Result::unwrap)
+    }
+
+    fn pay_out(&self, approver: &Address, amount: i128, to: &Address) -> Outcome {
+        self.treasury
+            .try_release_unrecorded(approver, &amount, to)
+            .map(Result::unwrap)
+    }
+
+    fn emitted(&self, event: &impl Event) -> bool {
+        self.env
+            .events()
+            .all()
+            .filter_by_contract(&self.treasury.address)
+            .events()
+            .contains(&event.to_xdr(&self.env, &self.treasury.address))
     }
 
     fn balance(&self, of: &Address) -> i128 {
@@ -342,13 +359,148 @@ fn only_a_paid_arrival_is_released_to_the_address_the_admin_names() {
 }
 
 #[test]
-fn a_settled_stray_and_a_missing_arrival_cannot_be_released() {
+fn a_refunded_stray_a_stray_and_a_missing_arrival_cannot_be_released() {
     let f = Fixture::new();
     let to = Address::generate(&f.env);
     assert_eq!(f.release(1, &to), refused(Error::NoArrival));
     f.arrive(1, 300, None);
-    f.credit(1, 43).unwrap();
+    assert_eq!(f.release(1, &to), refused(Error::NotPaid));
+    f.refund(1).unwrap();
     assert_eq!(f.release(1, &to), refused(Error::AlreadySettled));
+}
+
+#[test]
+fn a_credited_stray_is_released_once_to_the_address_the_admin_names() {
+    let f = Fixture::new();
+    let to = Address::generate(&f.env);
+    f.arrive(1, 300, None);
+    f.arrive(2, 50, None);
+    f.credit(1, 43).unwrap();
+    f.credit(2, 43).unwrap();
+    f.release(1, &to).unwrap();
+    assert!(f.emitted(&Released {
+        source_domain: DOMAIN,
+        nonce: nonce(&f.env, 1),
+        amount: 300,
+        customer_id: 43,
+        to: to.clone(),
+    }));
+    assert_eq!(f.balance(&to), 300);
+    assert_eq!(f.treasury.credited(&43), 50);
+    assert_eq!(
+        f.treasury.settlement(&DOMAIN, &nonce(&f.env, 1)),
+        Some(Settlement::Released)
+    );
+    assert_eq!(f.release(1, &to), refused(Error::AlreadySettled));
+    assert_eq!(f.refund(1), refused(Error::AlreadySettled));
+    assert_eq!(f.balance(&to), 300);
+}
+
+#[test]
+fn only_the_admin_releases_a_credited_stray() {
+    let f = Fixture::new();
+    let to = Address::generate(&f.env);
+    f.arrive(1, 300, None);
+    f.credit(1, 43).unwrap();
+    f.env.set_auths(&[]);
+    assert!(
+        f.treasury
+            .try_release_paid(&DOMAIN, &nonce(&f.env, 1), &to)
+            .is_err()
+    );
+    assert_eq!(f.balance(&to), 0);
+}
+
+#[test]
+fn unrecorded_funds_are_paid_out_up_to_the_balance_minus_the_open_total() {
+    let f = Fixture::new();
+    let to = Address::generate(&f.env);
+    f.arrive(1, 300, None);
+    f.arrive(2, 200, Some(43));
+    assert_eq!(
+        f.pay_out(&f.approver, 501, &to),
+        refused(Error::ExceedsUnrecorded)
+    );
+    f.pay_out(&f.approver, 400, &to).unwrap();
+    assert!(f.emitted(&PaidOut {
+        amount: 400,
+        to: to.clone(),
+        approver: f.approver.clone(),
+    }));
+    assert_eq!(f.balance(&to), 400);
+    assert_eq!(
+        f.pay_out(&f.approver, 101, &to),
+        refused(Error::ExceedsUnrecorded)
+    );
+    f.pay_out(&f.approver, 100, &to).unwrap();
+    assert_eq!(f.balance(&f.treasury.address), 500);
+}
+
+#[test]
+fn a_payout_leaves_recorded_strays_and_paid_arrivals_whole() {
+    let f = Fixture::new();
+    let (to, other) = (Address::generate(&f.env), Address::generate(&f.env));
+    f.arrive(1, 300, None);
+    f.arrive(2, 200, Some(43));
+    f.pay_out(&f.approver, 500, &to).unwrap();
+    f.refund(1).unwrap();
+    f.release(2, &other).unwrap();
+    assert_eq!(f.balance(&other), 200);
+    assert_eq!(f.balance(&f.treasury.address), 0);
+}
+
+#[test]
+fn a_credited_stray_stays_out_of_the_unrecorded_payout_until_released() {
+    let f = Fixture::new();
+    let to = Address::generate(&f.env);
+    f.arrive(1, 300, None);
+    f.credit(1, 43).unwrap();
+    assert_eq!(
+        f.pay_out(&f.approver, 701, &to),
+        refused(Error::ExceedsUnrecorded)
+    );
+    f.release(1, &to).unwrap();
+    f.pay_out(&f.approver, 700, &to).unwrap();
+    assert_eq!(f.balance(&f.treasury.address), 0);
+}
+
+#[test]
+fn only_a_listed_approver_pays_out_a_positive_amount() {
+    let f = Fixture::new();
+    let to = Address::generate(&f.env);
+    assert_eq!(f.pay_out(&f.admin, 10, &to), refused(Error::NotApprover));
+    assert_eq!(f.pay_out(&f.approver, 0, &to), refused(Error::NothingToPay));
+    assert_eq!(
+        f.pay_out(&f.approver, -5, &to),
+        refused(Error::NothingToPay)
+    );
+    f.env.set_auths(&[]);
+    assert!(
+        f.treasury
+            .try_release_unrecorded(&f.approver, &10, &to)
+            .is_err()
+    );
+    assert_eq!(f.balance(&to), 0);
+}
+
+#[test]
+fn only_the_bound_receiver_records_an_arrival() {
+    let f = Fixture::new();
+    f.env.set_auths(&[]);
+    assert!(f.treasury.try_record_arrival(&5).is_err());
+}
+
+#[test]
+fn a_non_admin_cannot_issue_remove_or_bind() {
+    let f = Fixture::new();
+    f.env.set_auths(&[]);
+    assert!(f.treasury.try_issue_customer(&500).is_err());
+    assert!(f.treasury.try_remove_approver(&f.approver).is_err());
+    assert!(
+        f.treasury
+            .try_bind_receiver(&Address::generate(&f.env))
+            .is_err()
+    );
 }
 
 #[test]

@@ -157,11 +157,18 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
     const strays = deskItems({ deposits, records: [], ...customers }).filter((i) => i.status === 'stray').map((i) => i.deposit.txHash);
-    const settledAs = (kind: 'refund' | 'credit'): string =>
+    const settledAs = (kind: 'refund' | 'credit' | 'release' | 'payout'): string =>
       tell({ deposits: deposits.map((d) => (strays.includes(d.txHash) ? { ...d, chain: { network: 'testnet' as const, ledger: 1, eventId: 'e', settled: { kind, txHash: 'f'.repeat(64), customerId: '43' } } } : d)), records: [], ...customers });
     expect(settledAs('refund')).toContain(`Refunded on chain: the treasury burned it back to the payer in ${'f'.repeat(64)}.`);
     expect(settledAs('credit')).toContain(`Credited on chain to customer 43 in ${'f'.repeat(64)}.`);
+    expect(settledAs('release')).toContain(`Credited to customer 43 and released on chain in ${'f'.repeat(64)}.`);
+    expect(settledAs('payout')).toContain(`Paid out on chain by an approver, since no arrival record held it, in ${'f'.repeat(64)}.`);
     expect(settledAs('refund')).not.toContain('Not approved yet.');
+  });
+
+  it('records every arrival time as a number', () => {
+    const times = (JSON.parse(readFileSync(`${fixtures}/arrivals.json`, 'utf8')) as { ledgerTime: unknown }[]).map((a) => typeof a.ledgerTime);
+    expect(new Set(times)).toEqual(new Set(['number']));
   });
 
   it('marks an approval unlisted when its key is not on the approvers list', () => {

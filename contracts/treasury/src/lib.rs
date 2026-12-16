@@ -52,6 +52,8 @@ enum Key {
     Settled(u32, BytesN<32>),
     Credited(u64),
     MinAttributed,
+    /// The sum of recorded arrivals whose USDC has not left yet, credited strays included.
+    Open,
 }
 
 /// How a stray was settled.
@@ -75,6 +77,8 @@ pub enum Error {
     ReceiverAlreadyBound = 6,
     ReceiverNotBound = 7,
     NotPaid = 8,
+    NothingToPay = 9,
+    ExceedsUnrecorded = 10,
 }
 
 #[contractevent]
@@ -96,6 +100,13 @@ pub struct Released {
 }
 
 #[contractevent]
+pub struct PaidOut {
+    pub amount: i128,
+    pub to: Address,
+    pub approver: Address,
+}
+
+#[contractevent]
 pub struct Credited {
     pub source_domain: u32,
     pub nonce: BytesN<32>,
@@ -114,8 +125,16 @@ fn require_admin(env: &Env) {
     get::<Address>(env, &Key::Admin).require_auth();
 }
 
-/// An arrival that exists and is not settled yet.
-fn open_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRecord {
+fn open_total(env: &Env) -> i128 {
+    env.storage().instance().get(&Key::Open).unwrap_or(0)
+}
+
+fn set_open_total(env: &Env, total: i128) {
+    env.storage().instance().set(&Key::Open, &total);
+}
+
+/// An arrival the bound receiver recorded, settled or not.
+fn recorded_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRecord {
     let receiver: Address = env
         .storage()
         .instance()
@@ -124,6 +143,12 @@ fn open_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRec
     let Some(arrival) = ReceiverClient::new(env, &receiver).arrival(&source_domain, nonce) else {
         panic_with_error!(env, Error::NoArrival)
     };
+    arrival
+}
+
+/// An arrival that exists and is not settled yet.
+fn open_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRecord {
+    let arrival = recorded_arrival(env, source_domain, nonce);
     if env
         .storage()
         .persistent()
@@ -149,13 +174,7 @@ fn paid_customer(env: &Env, arrival: &ArrivalRecord) -> Option<u64> {
     })
 }
 
-/// The stray an approver may settle: an open arrival that was not paid to an issued customer.
-fn open_stray(
-    env: &Env,
-    approver: &Address,
-    source_domain: u32,
-    nonce: &BytesN<32>,
-) -> ArrivalRecord {
+fn require_approver(env: &Env, approver: &Address) {
     approver.require_auth();
     if !env
         .storage()
@@ -164,6 +183,16 @@ fn open_stray(
     {
         panic_with_error!(env, Error::NotApprover);
     }
+}
+
+/// The stray an approver may settle: an open arrival that was not paid to an issued customer.
+fn open_stray(
+    env: &Env,
+    approver: &Address,
+    source_domain: u32,
+    nonce: &BytesN<32>,
+) -> ArrivalRecord {
+    require_approver(env, approver);
     let arrival = open_arrival(env, source_domain, nonce);
     if paid_customer(env, &arrival).is_some() {
         panic_with_error!(env, Error::NotStray);
@@ -178,8 +207,9 @@ fn settle(env: &Env, source_domain: u32, nonce: &BytesN<32>, how: &Settlement) {
 }
 
 /// Demo treasury: a contract address that holds the receiver's USDC. Funds leave only through
-/// `settle_refund`, which burns a stray back to its payer, and `release_paid`, which pays the admin's
-/// chosen address exactly one paid arrival. A real business would put a multisig or smart account behind the admin.
+/// `settle_refund`, which burns a stray back to its payer, `release_paid`, which pays the admin's
+/// chosen address exactly one paid or credited arrival, and `release_unrecorded`, which pays an approver's chosen
+/// address funds no arrival record accounts for. A real business would put a multisig or smart account behind the admin.
 #[contract]
 pub struct Treasury;
 
@@ -208,6 +238,37 @@ impl Treasury {
         env.storage().instance().set(&Key::Receiver, &receiver);
     }
 
+    /// The bound receiver tells the treasury about each arrival it records, so the open total stays exact.
+    pub fn record_arrival(env: Env, amount: i128) {
+        let receiver: Address = env
+            .storage()
+            .instance()
+            .get(&Key::Receiver)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::ReceiverNotBound));
+        receiver.require_auth();
+        set_open_total(&env, open_total(&env) + amount);
+    }
+
+    /// Pays out USDC that no arrival record accounts for: at most the balance minus the open total.
+    pub fn release_unrecorded(env: Env, approver: Address, amount: i128, to: Address) {
+        require_approver(&env, &approver);
+        if amount <= 0 {
+            panic_with_error!(&env, Error::NothingToPay);
+        }
+        let token = token::TokenClient::new(&env, &get::<Address>(&env, &Key::Usdc));
+        let me = env.current_contract_address();
+        if amount > token.balance(&me) - open_total(&env) {
+            panic_with_error!(&env, Error::ExceedsUnrecorded);
+        }
+        token.transfer(&me, &to, &amount);
+        PaidOut {
+            amount,
+            to,
+            approver,
+        }
+        .publish(&env);
+    }
+
     pub fn add_approver(env: Env, approver: Address) {
         require_admin(&env);
         env.storage()
@@ -231,13 +292,25 @@ impl Treasury {
         }
     }
 
-    /// Pays one paid arrival's exact amount out to `to`. A stray can never leave this way, and an arrival leaves once.
+    /// Pays one paid or credited arrival's exact amount out to `to`. A stray nobody credited can never leave this way,
+    /// and an arrival leaves once.
     pub fn release_paid(env: Env, source_domain: u32, nonce: BytesN<32>, to: Address) {
         require_admin(&env);
-        let arrival = open_arrival(&env, source_domain, &nonce);
-        let Some(customer_id) = paid_customer(&env, &arrival) else {
-            panic_with_error!(&env, Error::NotPaid)
+        let arrival = recorded_arrival(&env, source_domain, &nonce);
+        let customer_id = match Self::settlement(env.clone(), source_domain, nonce.clone()) {
+            None => paid_customer(&env, &arrival)
+                .unwrap_or_else(|| panic_with_error!(&env, Error::NotPaid)),
+            Some(Settlement::Credited(id)) => {
+                let total = Key::Credited(id);
+                let credited: i128 = env.storage().persistent().get(&total).unwrap_or(0);
+                env.storage()
+                    .persistent()
+                    .set(&total, &(credited - arrival.amount));
+                id
+            }
+            Some(_) => panic_with_error!(&env, Error::AlreadySettled),
         };
+        set_open_total(&env, open_total(&env) - arrival.amount);
         settle(&env, source_domain, &nonce, &Settlement::Released);
         token::TokenClient::new(&env, &get::<Address>(&env, &Key::Usdc)).transfer(
             &env.current_contract_address(),
@@ -258,6 +331,7 @@ impl Treasury {
     pub fn settle_refund(env: Env, approver: Address, source_domain: u32, nonce: BytesN<32>) {
         let arrival = open_stray(&env, &approver, source_domain, &nonce);
         settle(&env, source_domain, &nonce, &Settlement::Refunded);
+        set_open_total(&env, open_total(&env) - arrival.amount);
         let me = env.current_contract_address();
         let usdc: Address = get(&env, &Key::Usdc);
         let messenger: Address = get(&env, &Key::Messenger);

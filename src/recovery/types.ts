@@ -18,12 +18,15 @@ export interface Customer {
   readonly openInvoices: readonly Invoice[];
 }
 
-/** How the treasury settled a stray on chain. */
+export const SETTLED_KINDS = ['refund', 'credit', 'release', 'payout'] as const;
+type SettledKind = (typeof SETTLED_KINDS)[number];
+
+/** How the treasury settled a stray on chain. A release pays out a credited stray, a payout funds no arrival record held. */
 export interface Settled {
-  kind: 'refund' | 'credit';
+  kind: SettledKind;
   /** The settle transaction on Stellar. For a refund it holds the burn. */
   txHash: string;
-  /** The customer a credit went to. */
+  /** The customer a credit went to, and a release paid for. */
   customerId?: string;
 }
 

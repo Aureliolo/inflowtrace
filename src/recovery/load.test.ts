@@ -26,10 +26,12 @@ describe('parseDeposits settled', () => {
   it('reads how the treasury settled a stray', () => {
     const settled = { kind: 'credit', txHash: 'h', customerId: '43' };
     expect(parseDeposits(file({ chain: { ...chain, settled } }))[0]?.chain?.settled).toEqual(settled);
-    expect(parseDeposits(file({ chain: { ...chain, settled: { kind: 'refund', txHash: 'h' } } }))[0]?.chain?.settled).toEqual({ kind: 'refund', txHash: 'h' });
+    for (const kind of ['refund', 'release', 'payout']) {
+      expect(parseDeposits(file({ chain: { ...chain, settled: { kind, txHash: 'h' } } }))[0]?.chain?.settled).toEqual({ kind, txHash: 'h' });
+    }
   });
   it('refuses a settled kind that is neither', () => {
-    expect(() => parseDeposits(file({ chain: { ...chain, settled: { kind: 'hold', txHash: 'h' } } }))).toThrow(/refund. or .credit/);
+    expect(() => parseDeposits(file({ chain: { ...chain, settled: { kind: 'hold', txHash: 'h' } } }))).toThrow(/"refund", "credit", "release" or "payout"/);
   });
 });
 
