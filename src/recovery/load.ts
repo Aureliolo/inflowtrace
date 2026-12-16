@@ -85,8 +85,11 @@ export function parseDeposits(json: string): Deposit[] {
 export function parseCustomers(json: string): { customers: Customer[]; treasury: Treasury } {
   const file = fields(JSON.parse(json), 'The customers file');
   const treasury = fields(file['treasury'], 'treasury');
+  if (treasury['minAmount'] !== undefined && big(treasury['minAmount'], 'treasury minAmount') !== MIN_ATTRIBUTABLE) {
+    throw new Error(`treasury minAmount is fixed at ${MIN_ATTRIBUTABLE.toString()}, the same minimum the burn guard enforces. Remove it from the customers file.`);
+  }
   return {
     customers: list(file['customers'], 'customers').map(customer),
-    treasury: { assets: list(treasury['assets'], 'treasury assets').map((a) => text(a, 'treasury asset')), minAmount: treasury['minAmount'] === undefined ? MIN_ATTRIBUTABLE : big(treasury['minAmount'], 'treasury minAmount') },
+    treasury: { assets: list(treasury['assets'], 'treasury assets').map((a) => text(a, 'treasury asset')), minAmount: MIN_ATTRIBUTABLE },
   };
 }
