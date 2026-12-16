@@ -32,7 +32,7 @@ try {
   const [title, refresh] = await Promise.all([desk.locator('h1').boundingBox(), desk.locator('#refresh').boundingBox()]);
   if (!title || !refresh || title.y >= refresh.y) problems.push('desk: the title does not come before the controls.');
   await desk.setViewportSize({ width: 390, height: 844 });
-  if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('desk: the page scrolls sideways at 390 px wide.');
+  if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || [...document.querySelectorAll('.table-wrap')].some((w) => w.scrollWidth > w.clientWidth))) problems.push('desk: the page scrolls sideways at 390 px wide.');
   console.log(`desk: ${await desk.locator('#status').innerText()}`);
 
   const pay = await open('pay.html');
