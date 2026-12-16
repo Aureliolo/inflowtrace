@@ -152,8 +152,8 @@ const COMMANDS: Record<string, Command> = {
     summary: 'Sign a suggested decision as a named approver. Reads STELLAR_APPROVER_SECRET.',
     options: ['<decisions.json>  The suggestions that recover --decisions wrote.', '--stray <hash>  The deposit to approve.', '--decision <choice>  credit:<id>, refund or hold. Defaults to the suggestion.', '--approvers <file>  The public keys that may approve. Required. The tool ships no default list.', '--out <file>  Where the approval record goes. Defaults to approvals.json.', '--replace  Add a new approval for a stray that already has one. The earlier record stays in the file.'],
     needsLive: false,
-    usage: async () => (await import('./recovery/approve.ts')).APPROVE_USAGE,
-    run: async (args, io) => (await import('./recovery/approve.ts')).runApprove(args, io),
+    usage: async () => (await import('./recovery/approve-cli.ts')).APPROVE_USAGE,
+    run: async (args, io) => (await import('./recovery/approve-cli.ts')).runApprove(args, io),
   },
   w: {
     summary: 'Print the deposit address (W address) of a customer on the treasury.',

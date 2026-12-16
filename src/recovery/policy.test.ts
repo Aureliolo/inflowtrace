@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Candidate } from './rank.ts';
-import { suggest } from './policy.ts';
+import { POLICY_NOTE, suggest } from './policy.ts';
 import type { Exception } from './types.ts';
 import { deposit } from './fixtures.ts';
 
@@ -47,5 +47,9 @@ describe('suggest', () => {
   });
   it('refunds when nobody is a likely owner', () => {
     expect(suggest(exception('NO_MEMO'), [])).toEqual({ kind: 'refund' });
+  });
+  it('says in its note that an unowned Stellar deposit is held and only a cross-chain one is refunded', () => {
+    expect(POLICY_NOTE).toContain('burned on another chain is refunded');
+    expect(POLICY_NOTE).toContain('Stellar account has no burner to refund, so it is held');
   });
 });

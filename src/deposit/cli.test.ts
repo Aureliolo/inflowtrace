@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { DEPLOYMENTS } from '../live/fake.ts';
 import { depositAddress } from './address.ts';
-import { runDepositAddress } from './cli.ts';
+import { WRONG_NETWORK_WARNING, runDepositAddress } from './cli.ts';
 
 const depositFactory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const;
 const recorded = { ...DEPLOYMENTS, depositFactory, customerIds: ['7', '43'] };
 
 describe('inflowtrace deposit-address', () => {
   it('prints the CREATE2 address of an issued customer', () => {
-    expect(runDepositAddress(['43'], () => recorded)).toEqual({ code: 0, out: depositAddress(depositFactory, 43n) });
+    expect(runDepositAddress(['43'], () => recorded)).toEqual({ code: 0, out: `${depositAddress(depositFactory, 43n)}\n${WRONG_NETWORK_WARNING}` });
+  });
+
+  it('warns on the output that the address exists on Ethereum Sepolia only', () => {
+    expect(runDepositAddress(['43'], () => recorded).out).toMatch(/only on Ethereum Sepolia.*any other network is not swept/);
   });
 
   it('refuses an id the treasury has not issued', () => {
