@@ -335,6 +335,7 @@ fn receive_stores_the_arrival_under_its_domain_and_nonce() {
             amount: 10_000_000,
             burner: BytesN::from_array(&f.env, &BURNER),
             customer_id: Some(42),
+            ledger: f.env.ledger().sequence(),
         })
     );
 }

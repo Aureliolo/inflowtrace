@@ -33,6 +33,7 @@ pub struct ArrivalRecord {
     pub amount: i128,
     pub burner: BytesN<32>,
     pub customer_id: Option<u64>,
+    pub ledger: u32,
 }
 
 #[contractclient(name = "ReceiverClient")]
@@ -133,13 +134,19 @@ fn open_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRec
     arrival
 }
 
-/// The customer an arrival was paid to: an issued id with an amount at or above the minimum the desk attributes.
+/// The customer an arrival was paid to: an id issued in an earlier ledger than the arrival, with an amount at or above
+/// the minimum the desk attributes. An id issued later cannot turn a stray into a paid arrival.
 /// Anything else is a stray, which matches the desk's `AMOUNT_DUST` rule.
 fn paid_customer(env: &Env, arrival: &ArrivalRecord) -> Option<u64> {
     let minimum: i128 = get(env, &Key::MinAttributed);
-    arrival
-        .customer_id
-        .filter(|id| arrival.amount >= minimum && env.storage().persistent().has(&Key::Issued(*id)))
+    arrival.customer_id.filter(|id| {
+        arrival.amount >= minimum
+            && env
+                .storage()
+                .persistent()
+                .get::<_, u32>(&Key::Issued(*id))
+                .is_some_and(|issued| issued < arrival.ledger)
+    })
 }
 
 /// The stray an approver may settle: an open arrival that was not paid to an issued customer.
@@ -218,7 +225,7 @@ impl Treasury {
         require_admin(&env);
         env.storage()
             .persistent()
-            .set(&Key::Issued(customer_id), &true);
+            .set(&Key::Issued(customer_id), &env.ledger().sequence());
     }
 
     /// Pays one paid arrival's exact amount out to `to`. A stray can never leave this way, and an arrival leaves once.
