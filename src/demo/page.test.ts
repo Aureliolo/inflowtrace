@@ -169,7 +169,7 @@ describe('stray review page', () => {
     for (const c of handWritten) expect(c).not.toContain('href=');
     expect(page).not.toContain('does not match');
     expect(page.match(/Approved by Demo approver \(demo key, testnet only\)/g)).toHaveLength(2);
-    expect(page.match(/Not approved yet\./g)).toHaveLength(cards(page).length - 4);
+    expect(page.match(/Not approved yet\./g)).toHaveLength(cards(page).length - 5);
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
   });
 
@@ -179,17 +179,18 @@ describe('stray review page', () => {
     expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(3);
     for (const c of strays) {
       expect(/<p class="decision">([^<]*)<\/p>/.exec(c)?.[1]).not.toMatch(/[^.]\.\.(?!\.)|\. signature/);
-      expect(c).toMatch(/<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.|Credited on chain by the treasury to customer \d+\.)<\/p>/);
+      expect(c).toMatch(/<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.|Refunded on chain by the treasury\.|Credited to customer \d+ and released on chain by the treasury\.|Paid out on chain by an approver, since no arrival record held it\.)<\/p>/);
     }
     expect(page).not.toContain('signature valid');
     expect(page).not.toContain('not approved yet');
   });
 
-  it('shows the on-chain credit and refund as done cards with their settle links', async () => {
+  it('shows the on-chain refund, credit release and payout as done cards with their settle links', async () => {
     const page = await demoPage();
     const done = cards(page).filter((c) => c.includes(' done"'));
-    expect(done.filter((c) => c.includes('<span class="tag">Done: credited</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/fbb91d7f9a5043d3090d5fc6f2c92c1ee0ebf96e17a9b297cad9c821533b8168') && c.includes('Credited on chain by the treasury to customer 43.'))).toHaveLength(1);
-    expect(done.filter((c) => c.includes('<span class="tag">Done: refunded</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/13ad376e3ac55c9ec66c5ba1a449ff8b1be7d33e5244d826e617432502b499d1'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="tag">Done: credited and released</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/02a6f50fed06e4d3b490a1f69b77ab7b4feede633911f05dbc5dc36c12b53d22') && c.includes('Credited to customer 43 and released on chain by the treasury.'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="tag">Done: paid out</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/2caf58c81cd6e1c7922ce96b8c54ce52a8225d59c289258a6623bd57c53da721'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="tag">Done: refunded</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/aeebb959187d160bb9e97d919e577e113f80d9b5b11c3fe7e3cf7cf365e51510'))).toHaveLength(1);
   });
 
   it('shows an approval by a key that is not on the approvers list as invalid, never as approved', () => {
