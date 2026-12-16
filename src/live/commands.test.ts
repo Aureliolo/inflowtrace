@@ -50,6 +50,29 @@ describe('inflowtrace burn', () => {
     );
   });
 
+  it('with --fast grosses the amount up, caps the fee and mints at the fast threshold', async () => {
+    const live = fakeLive();
+    const result = await burn([...args, '--fast'], live);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('Fast transfer: burning 1.00013 USDC with a fee limit of 0.000156 so 1 arrives.');
+    expect(live.fastFeeBps).toHaveBeenCalledWith('ethereum-sepolia');
+    expect(live.sendBurn).toHaveBeenCalledWith(expect.objectContaining({ amount: 1_000_130n, maxFee: 156n, minFinalityThreshold: 1000 }));
+  });
+
+  it('without --fast stays on the finalized path and never asks for a fee', async () => {
+    const live = fakeLive();
+    await burn(args, live);
+    expect(live.fastFeeBps).not.toHaveBeenCalled();
+    expect(live.sendBurn).toHaveBeenCalledWith(expect.objectContaining({ amount: 1_000_000n, maxFee: 0n, minFinalityThreshold: 2000 }));
+  });
+
+  it('sends nothing when Circle\'s fee is refused', async () => {
+    const live = fakeLive({ fastFeeBps: () => Promise.reject(new Error('Refused: Circle asks 50 basis points.')) });
+    const result = await burn([...args, '--fast'], live);
+    expect(result).toEqual({ code: 1, out: 'Refused: Circle asks 50 basis points.' });
+    expect(live.sendBurn).not.toHaveBeenCalled();
+  });
+
   it('refuses a customer id that was never issued, and sends nothing', async () => {
     const live = fakeLive();
     const result = await burn(['--chain', 'eth-sepolia', '--amount', '1', '--customer', '44'], live);

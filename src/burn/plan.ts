@@ -2,6 +2,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { bytesToHex, parseUnits, type Hex } from 'viem';
 import { checkBurn, type CheckResult } from '../guard/check.ts';
 import { buildCustomerHook } from '../guard/hook.ts';
+import { FAST_FINALITY } from './fee.ts';
 import { CHAINS, STELLAR_DOMAIN, USDC_DECIMALS, type ChainName } from './chains.ts';
 
 export interface BurnCall {
@@ -27,6 +28,8 @@ export interface BurnRequest {
   issuedCustomerIds?: readonly bigint[];
   /** Zero unless Circle's fee endpoint asks for more. */
   maxFee?: bigint;
+  /** Mint at Circle's fast finality instead of waiting for the finalized one. */
+  fast?: boolean;
 }
 
 export type BurnPlanResult = { ok: true; call: BurnCall } | { ok: false; result: CheckResult };
@@ -61,7 +64,7 @@ export function planBurn(request: BurnRequest): BurnPlanResult {
       burnToken: chain.usdc,
       destinationCaller: receiver,
       maxFee: request.maxFee ?? 0n,
-      minFinalityThreshold: FINALIZED,
+      minFinalityThreshold: request.fast ? FAST_FINALITY : FINALIZED,
       hookData: bytesToHex(hookData),
     },
   };
