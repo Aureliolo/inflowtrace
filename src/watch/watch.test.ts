@@ -78,11 +78,11 @@ describe('watch', () => {
     expect(s.lines).toEqual([]);
   });
 
-  it('reads a long range in chunks', async () => {
+  it('reads a long range in chunks the chain\'s public RPC accepts', async () => {
     const s = setup({}, { 'base-sepolia': { next: '0', pending: [] } });
-    s.deps.readers['base-sepolia'] = reader(4500n, []);
+    s.deps.readers['base-sepolia'] = reader(799n, []);
     await watch(s.deps, once);
-    expect(vi.mocked(s.deps.readers['base-sepolia'].burns).mock.calls).toEqual([[0n, 1999n], [2000n, 3999n], [4000n, 4500n]]);
+    expect(vi.mocked(s.deps.readers['base-sepolia'].burns).mock.calls).toEqual([[0n, 199n], [200n, 399n], [400n, 599n], [600n, 799n]]);
   });
 
   it('keeps a failed delivery to retry, counts it, and carries on with the other chain', async () => {

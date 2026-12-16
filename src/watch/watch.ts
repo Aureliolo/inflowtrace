@@ -5,9 +5,6 @@ import type { Attestation } from '../relayer/attestation.ts';
 import type { DeliverResult } from '../relayer/deliver.ts';
 import type { ChainReader } from './reader.ts';
 
-/** Public RPCs refuse wide log ranges. */
-const CHUNK_BLOCKS = 2000n;
-
 interface ChainState {
   /** The first block not yet read. */
   next: string;
@@ -66,8 +63,9 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
     const head = await reader.head();
     const known = new Set(saved?.pending);
     let from = saved ? BigInt(saved.next) : (options.fromBlock?.[chain] ?? head);
+    const span = CHAINS[chain].logRange;
     while (from <= head) {
-      const to = from + CHUNK_BLOCKS - 1n < head ? from + CHUNK_BLOCKS - 1n : head;
+      const to = from + span - 1n < head ? from + span - 1n : head;
       for (const burn of await reader.burns(from, to)) {
         if (known.has(burn.tx)) continue;
         known.add(burn.tx);
