@@ -3,7 +3,8 @@ import { isValidContract } from '../strkey.ts';
 export interface DeployedContract {
   id: string;
   wasmHash: string;
-  uploadTx: string;
+  /** Absent when the wasm was already installed, so the upload sent no transaction. */
+  uploadTx?: string;
   deployTx: string;
 }
 
@@ -17,6 +18,8 @@ export interface Deployments {
   receiver: DeployedContract;
   /** The customer ids issued on this deployment. burn checks against them when no customers file is given. */
   customerIds?: string[];
+  /** Why this record matters, for a deployment that was replaced. */
+  note?: string;
   /** The earlier deployments this one replaced, oldest first. */
   history?: Omit<Deployments, 'history'>[];
 }
@@ -25,10 +28,10 @@ function contract(value: unknown, what: string): DeployedContract {
   const c = value as Record<string, unknown> | null;
   const { id, wasmHash, uploadTx, deployTx } = c ?? {};
   if (typeof id !== 'string' || !isValidContract(id)) throw new Error(`${what}.id must be a contract address.`);
-  if (typeof wasmHash !== 'string' || typeof uploadTx !== 'string' || typeof deployTx !== 'string') {
-    throw new Error(`${what} needs wasmHash, uploadTx and deployTx.`);
+  if (typeof wasmHash !== 'string' || typeof deployTx !== 'string' || (uploadTx !== undefined && typeof uploadTx !== 'string')) {
+    throw new Error(`${what} needs wasmHash and deployTx, and uploadTx must be a string when present.`);
   }
-  return { id, wasmHash, uploadTx, deployTx };
+  return { id, wasmHash, deployTx, ...(uploadTx !== undefined && { uploadTx }) };
 }
 
 export function parseDeployments(json: string): Deployments {
@@ -48,5 +51,7 @@ export function parseDeployments(json: string): Deployments {
     delete parsed.history;
     return parsed;
   });
-  return { network, deployedAt, deployer, usdc, transmitter, treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }) };
+  const { note } = raw;
+  if (note !== undefined && typeof note !== 'string') throw new Error('note must be a string.');
+  return { network, deployedAt, deployer, usdc, transmitter, ...(note !== undefined && { note }), treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }) };
 }

@@ -228,6 +228,10 @@ const recordLines = (item: DeskItem): string[] =>
 
 const SETTLED_LABEL = { refund: 'Refund burned by the treasury on Stellar', credit: 'Credit settled by the treasury on Stellar', release: 'Credited funds released by the treasury on Stellar', payout: 'Unrecorded funds paid out by the treasury on Stellar' } as const;
 
+const DONE = { refund: 'refunded on chain', credit: 'credited on chain', release: 'released to the customer', payout: 'paid out' } as const;
+
+const doneLine = (settled: Settled | undefined): string => (settled ? `Done: ${DONE[settled.kind]}.` : 'Done: the refund has run.');
+
 function settledLine(settled: Settled): string {
   const customer = settled.customerId ?? '';
   const lines = {
@@ -257,7 +261,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
       : approval
         ? [`  Not approved. The record signed by ${approval.by} at ${approval.at}: ${approval.signature === 'unlisted' ? 'signed by a key not on the approvers list' : 'signature does not match'}.`]
         : ['  Not approved yet.']),
-    ...(item.state === 'done' ? ['  Done: the refund has run.'] : []),
+    ...(item.state === 'done' ? [`  ${doneLine(settled)}`] : []),
     ...(item.state === 'alert' ? ['  WARNING: the refund has run without a valid approval.'] : []),
   ];
 }
