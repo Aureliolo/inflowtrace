@@ -1,6 +1,6 @@
 import { formatUsdc, short } from '../recovery/format.ts';
 import type { Treasury } from '../recovery/types.ts';
-import { HAND_WRITTEN, type ChainLink, type DeskItem } from './demo.ts';
+import { HAND_WRITTEN, type ChainLink, type DeskItem, type DeskState } from './demo.ts';
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 /** Deposit data is untrusted, so every value goes through this. */
@@ -19,26 +19,30 @@ p{margin:4px 0}
 .totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0}
 .total{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
 .total b{display:block;font-size:1.6rem}
-.total.credit b,.total.approved b{color:var(--credit)}
+.total.credit b{color:var(--credit)}
+.total.approved b{color:var(--ink)}
+.total.done b{color:var(--muted)}
 .total.refund b{color:var(--refund)}
 .total.review b{color:var(--review)}
 .total.hold b{color:var(--hold)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,480px),1fr));gap:16px}
-.card{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--line);border-radius:8px;padding:14px 16px;break-inside:avoid;overflow-wrap:anywhere}
-.card.review{border-color:var(--review);border-left-color:var(--review);background:#fff6f5}
-.card.credit{border-left-color:var(--credit)}
-.card.refund{border-color:var(--refund);border-left-color:var(--refund);background:#f3f7ff}
-.card.hold{border-color:var(--hold);border-left-color:var(--hold);background:#fffaf0}
+.card{--c:var(--muted);background:var(--card);border:1px dashed var(--c);border-left:6px dashed var(--c);border-radius:8px;padding:14px 16px;break-inside:avoid;overflow-wrap:anywhere}
+.card.review{--c:var(--review)}
+.card.credit{--c:var(--credit)}
+.card.refund{--c:var(--refund)}
+.card.hold{--c:var(--hold)}
+.card.approved{border-style:solid;box-shadow:inset 0 0 0 1px var(--c)}
+.card.alert{border:2px solid var(--review);border-left-width:6px;background:#fef3f2}
+.alert .tag{color:#fff;background:var(--review);border-color:var(--review)}
+.card.done{border:1px solid var(--line);border-left:6px solid var(--c);background:#e9edf1;color:var(--muted)}
 .card h3{margin:0 0 6px;font-size:1.1rem}
-.tag{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:.75rem;font-weight:600;color:#fff;background:var(--muted);vertical-align:middle}
-.credit .tag{background:var(--credit)}
-.refund .tag{background:var(--refund)}
-.review .tag{background:var(--review)}
-.hold .tag{background:var(--hold)}
+.tag{display:inline-block;margin-left:6px;padding:1px 8px;border:1px solid var(--c);border-radius:999px;font-size:.75rem;font-weight:600;color:var(--c);background:transparent;vertical-align:middle}
+.approved .tag{color:#fff;background:var(--c)}
+.done .tag{color:#fff;background:var(--muted);border-color:var(--muted)}
 .card ol,.card ul{margin:4px 0;padding-left:22px}
 .hash{font-family:ui-monospace,Consolas,monospace;font-size:.85rem;white-space:nowrap}
 .full{margin-top:6px;font-size:.8rem;color:var(--muted)}
-.full code{display:block;overflow-x:auto;white-space:nowrap;user-select:all}
+.full code{display:block;white-space:normal;overflow-wrap:anywhere;word-break:break-all}
 .decision{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
 .detail{color:var(--muted);font-size:.8rem}
 .bad{color:var(--review);font-weight:600}
@@ -70,25 +74,31 @@ function memo(item: DeskItem): string {
 
 const TAGS = { credit: 'Suggested credit', refund: 'Suggested refund', hold: 'Held', review: 'Needs review' };
 const APPROVED_TAGS = { credit: 'Approved credit', refund: 'Approved refund', hold: 'Approved hold', review: 'Approved' };
+const DONE_TAGS = { credit: 'Done: credited', refund: 'Done: refunded', hold: 'Done: held', review: 'Done' };
 
-const isApproved = (item: DeskItem): boolean => item.status === 'stray' && item.approval?.signature === 'valid';
+/** What the card shows: the signed decision once there is one, else the suggestion. */
+const shownKind = (item: DeskItem & { status: 'stray' }): keyof typeof TAGS => (item.state === 'done' || item.state === 'alert' ? 'refund' : item.approval?.signature === 'valid' ? item.approval.choice.kind : item.choice.kind);
+
+const ALERT_TAGS = { credit: 'Refunded, not approved', refund: 'Refunded, not approved', hold: 'Refunded, not approved', review: 'Refunded, not approved' };
+
+const TAG_OF = { suggested: TAGS, approved: APPROVED_TAGS, done: DONE_TAGS, alert: ALERT_TAGS };
 const USDC_LABEL = 'USDC (Stellar testnet)';
 
 const assetLabel = (asset: string, treasury: Treasury): string => (treasury.assets.includes(asset) ? USDC_LABEL : escapeHtml(asset));
 
 function stray(item: DeskItem & { status: 'stray' }, treasury: Treasury): string {
-  const { deposit: d, exception: e, approval } = item;
+  const { deposit: d, exception: e, approval, state } = item;
   const owners = item.candidates.length
     ? `<ol>${item.candidates.map((c) => `<li>${escapeHtml(c.label)} (id ${String(c.customerId)}), score ${String(c.score)}: ${escapeHtml(c.evidence.join(' '))}</li>`).join('')}</ol>`
     : '<p>No likely owner.</p>';
   const approved = approval
     ? approval.signature === 'valid'
       ? `<p>Approved by ${escapeHtml(approval.by)} at ${escapeHtml(approval.at)}. Signature valid.</p>\n<p>Approved decision: ${escapeHtml(approval.verdict)}.</p>`
-      : `<p><span class="bad">Signature INVALID.</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
+      : `<p><span class="bad">${approval.signature === 'unlisted' ? 'Signed by a key not on the approvers list.' : 'Signature does not match.'}</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
     : '<p class="muted">Not approved yet.</p>';
-  const approvedKind = approval?.signature === 'valid' ? approval.choice.kind : undefined;
-  return `<article class="card ${approvedKind ?? item.choice.kind}">
-<h3>${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury)}<span class="tag">${approvedKind === undefined ? TAGS[item.choice.kind] : APPROVED_TAGS[approvedKind]}</span></h3>
+  const kind = shownKind(item);
+  return `<article class="card ${kind} ${state}">
+<h3>${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury)}<span class="tag">${TAG_OF[state][kind]}</span></h3>
 <p>From ${escapeHtml(item.sender)}</p>
 ${memo(item)}${links(item)}
 <p><b>${escapeHtml(e.reason)}</b>: ${escapeHtml(e.explanation)}</p>
@@ -110,6 +120,14 @@ function paidTable(items: readonly (DeskItem & { status: 'paid' })[]): string {
   return `<div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Customer</th><th>Attributed by</th><th>Chain record</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
+function ownTable(items: readonly (DeskItem & { status: 'own' })[]): string {
+  if (!items.length) return '';
+  const rows = items.map((i) => `<tr><td>${escapeHtml(i.sender)}</td><td>${escapeHtml(formatUsdc(i.deposit.amount))}</td><td>${chainCell(i)}</td></tr>`);
+  return `<h2>Treasury's own transfers</h2>
+<p class="muted">Moves between the treasury's own accounts. They are not deposits and need no decision.</p>
+<div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Chain record</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+}
+
 /** Only deposits in a treasury asset add up, since a stray token's amount says nothing about USDC. */
 const sum = (items: readonly DeskItem[], treasury: Treasury): string =>
   formatUsdc(items.reduce((total, i) => (treasury.assets.includes(i.deposit.asset) ? total + i.deposit.amount : total), 0n));
@@ -118,8 +136,9 @@ const sum = (items: readonly DeskItem[], treasury: Treasury): string =>
 export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[]): string {
   const paid = items.filter((i) => i.status === 'paid');
   const strays = items.filter((i) => i.status === 'stray');
-  const approved = strays.filter(isApproved);
-  const only = (kind: string): DeskItem[] => strays.filter((i) => !isApproved(i) && i.choice.kind === kind);
+  const own = items.filter((i) => i.status === 'own');
+  const inState = (state: DeskState): DeskItem[] => strays.filter((i) => i.state === state);
+  const only = (kind: string): DeskItem[] => inState('suggested').filter((i) => i.status === 'stray' && i.choice.kind === kind);
   const total = (cls: string, name: string, list: readonly DeskItem[]): string =>
     `<div class="total ${cls}"><span>${name}</span><b>${String(list.length)}</b><span class="muted">${sum(list, treasury)} USDC</span></div>`;
   return `<!doctype html>
@@ -134,11 +153,12 @@ export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro
 <main>
 <h1>Inflowtrace stray desk</h1>
 <p class="muted">Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.</p>
-<section class="totals">${total('paid', 'Paid', paid)}${total('approved', 'Approved', approved)}${total('credit', 'To credit', only('credit'))}${total('refund', 'To refund', only('refund'))}${total('hold', 'Held', only('hold'))}${total('review', 'Needs review', only('review'))}</section>
+<section class="totals">${total('paid', 'Paid', paid)}${total('credit', 'To credit', only('credit'))}${total('refund', 'To refund', only('refund'))}${total('hold', 'Held', only('hold'))}${total('review', 'Needs review', only('review'))}${total('approved', 'Approved', inState('approved'))}${total('done', 'Done', inState('done'))}${inState('alert').length ? total('review', 'Refunded, not approved', inState('alert')) : ''}</section>
 <h2>Strays</h2>
 <section class="cards">${strays.length ? strays.map((i) => stray(i, treasury)).join('\n') : '<p class="muted">No strays.</p>'}</section>
 <h2>Paid arrivals</h2>
 ${paidTable(paid)}
+${ownTable(own)}
 <h2>About this page</h2>
 <p class="muted">Smallest amount attributed: ${formatUsdc(treasury.minAmount)} USDC.</p>
 <p class="detail">Asset ids: ${treasury.assets.map(escapeHtml).join(' / ')}</p>

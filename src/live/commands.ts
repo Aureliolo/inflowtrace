@@ -86,6 +86,7 @@ export async function runRelay(args: string[], live: Live): Promise<CliResult> {
   try {
     const { values, positionals } = parse({ args, options: { chain: { type: 'string' } }, allowPositionals: true });
     if (positionals[0] === undefined) throw new Error('The burn transaction hash is required.');
+    if (!/^0x[0-9a-fA-F]{64}$/.test(positionals[0])) throw new Error('The burn transaction hash must be 0x followed by 64 hex digits.');
     burnTx = positionals[0];
     chain = chainOf(values.chain);
   } catch (error) {

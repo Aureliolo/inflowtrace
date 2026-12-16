@@ -16,7 +16,8 @@
       "cctp": {
         "sourceDomain": 0,
         "nonce": "0xb77bc876471afea317b525c149697f4738e0f55d3de75a4fa58f93ab5cfd11a2",
-        "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6"
+        "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
+        "hookLength": 8
       }
     }
   },
@@ -37,7 +38,8 @@
       "cctp": {
         "sourceDomain": 0,
         "nonce": "0x46f32beea2c8bb43c7a3e6e90f190426c22536a61e308bc82403114ee34ac720",
-        "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6"
+        "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
+        "hookLength": 4
       }
     }
   },
@@ -58,7 +60,8 @@
       "cctp": {
         "sourceDomain": 0,
         "nonce": "0x2315e563dd6e8b4341059226967aa6808a395924a4f0bedb48dfdb8d2dab01bd",
-        "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6"
+        "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
+        "hookLength": 8
       }
     }
   },
@@ -79,7 +82,8 @@
       "cctp": {
         "sourceDomain": 0,
         "nonce": "0x352c1650902d882aed6bb0fce46a6d32b237bc3365fec0136fccf743a6dde468",
-        "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6"
+        "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
+        "hookLength": 8
       }
     }
   },
@@ -100,7 +104,8 @@
       "cctp": {
         "sourceDomain": 0,
         "nonce": "0x91c162d4d26b9b970436c72a261faf2e94fa32dec99f6f90664baa53fcd0b36b",
-        "sender": "0x784cAE7e9749ec8ba6B5fd6365766c8945C46627"
+        "sender": "0x784cAE7e9749ec8ba6B5fd6365766c8945C46627",
+        "hookLength": 8
       }
     }
   }

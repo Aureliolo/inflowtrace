@@ -5,11 +5,12 @@ import { fakeLive } from '../live/fake.ts';
 import { runRecover } from '../recovery/cli.ts';
 import { formatUsdc } from '../recovery/format.ts';
 import { alice, bob, deposit, evmSender, treasury } from '../recovery/fixtures.ts';
-import { demoApprovals, deskItems, parseArrivals } from './demo.ts';
+import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from './demo.ts';
 import { Keypair } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import { escapeHtml, renderPage } from './page.ts';
 import { runDemo } from './run.ts';
+import { readRefunds } from '../refund/refund.ts';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/demo', import.meta.url));
 const approvers = fileURLToPath(new URL('../../docs/approvers.json', import.meta.url));
@@ -55,15 +56,62 @@ describe('stray review page', () => {
   it('counts paid, to credit, to refund, held and needs-review deposits in the header', async () => {
     const page = await demoPage();
     const total = (name: string): string => new RegExp(`<span>${name}</span><b>(\\d+)</b>`).exec(page)?.[1] ?? '';
-    const count = (kind: string): string => String(cards(page).filter((c) => c.includes(`class="card ${kind}"`) && !approvedCard(c)).length);
+    const count = (kind: string): string => String(cards(page).filter((c) => c.includes(`class="card ${kind} suggested"`) && !approvedCard(c)).length);
     expect(total('Paid')).toBe('1');
-    expect(total('Approved')).toBe(String(cards(page).filter(approvedCard).length));
+    const inState = (state: string): number => cards(page).filter((c) => c.includes(` ${state}"`)).length;
+    expect(total('Approved')).toBe(String(inState('approved')));
+    expect(total('Done')).toBe(String(inState('done')));
+    expect(inState('done')).toBeGreaterThan(0);
     expect(total('To credit')).toBe(count('credit'));
     expect(total('To refund')).toBe(count('refund'));
     expect(total('Held')).toBe(count('hold'));
     expect(total('Needs review')).toBe(count('review'));
-    expect(Number(count('credit')) + Number(count('refund')) + Number(count('hold')) + Number(count('review')) + Number(total('Approved'))).toBe(cards(page).length);
+    expect(Number(count('credit')) + Number(count('refund')) + Number(count('hold')) + Number(count('review')) + Number(total('Approved')) + Number(total('Done'))).toBe(cards(page).length);
     expect(page).toContain('<span>Paid</span><b>1</b><span class="muted">1.00 USDC</span>');
+  });
+
+  it('gives a suggested, an approved and a finished card three different looks, and says so in the tag', async () => {
+    const page = await demoPage();
+    const state = (s: string): string => cards(page).find((c) => c.includes(` ${s}"`)) ?? '';
+    expect(state('suggested')).toMatch(/<span class="tag">(Suggested|Held|Needs review)/);
+    expect(state('approved')).toContain('<span class="tag">Approved ');
+    expect(state('done')).toContain('<span class="tag">Done: refunded</span>');
+    expect(page).toMatch(/\.card\.approved\{border-style:solid/);
+    expect(page).toMatch(/\.card\.done\{/);
+    expect(page).toContain('border:1px dashed');
+  });
+
+  it('wraps the full hash values so they read whole, with no sideways scroll', async () => {
+    const page = await demoPage();
+    const rule = /\.full code\{([^}]*)\}/.exec(page)?.[1] ?? '';
+    expect(rule).toContain('overflow-wrap:anywhere');
+    expect(rule).not.toMatch(/nowrap|overflow-x/);
+  });
+
+  it('flags a refund that ran without a valid approval, never as calmly done', () => {
+    const read = (path: string): string => readFileSync(path, 'utf8');
+    const { customers, treasury: desk } = parseCustomers(read(`${fixtures}/customers.json`));
+    const refunds = readRefunds(read, `${fixtures}/refunds.json`);
+    const deposits = [...parseArrivals(read(`${fixtures}/arrivals.json`)).map(depositOf), ...parseDeposits(read(`${fixtures}/strays.json`))];
+    const items = deskItems({ deposits, records: [], customers, treasury: desk, approvers: [], refunds });
+    const page = renderPage(items, desk, []);
+    const alert = cards(page).filter((c) => c.includes(' alert"'));
+    expect(alert.length).toBeGreaterThan(0);
+    for (const c of alert) {
+      expect(c).toContain('<span class="tag">Refunded, not approved</span>');
+      expect(c).not.toContain('Done');
+    }
+    expect(cards(page).some((c) => c.includes(' done"'))).toBe(false);
+    expect(items.flatMap((i) => (i.status === 'stray' && i.state === 'alert' ? strayLines(i) : [])).join('\n')).toContain('without a valid approval');
+  });
+
+  it('lists the treasury\'s own transfers apart, not as strays', () => {
+    const sender = 'GOWN';
+    const items = deskItems({ deposits: [deposit({ sender, sourceChain: 'stellar' })], records: [], customers: [alice, bob], treasury: { ...treasury, ownAccounts: [sender] } });
+    const page = renderPage(items, treasury, []);
+    expect(items.map((i) => i.status)).toEqual(['own']);
+    expect(page).toContain("Treasury's own transfers");
+    expect(cards(page)).toHaveLength(0);
   });
 
   it('styles a refund card apart from a credit card, and sums each', () => {
@@ -72,9 +120,9 @@ describe('stray review page', () => {
       deposit({ txHash: 'credit1', sender: evmSender, amount: 250_0000000n }),
     ]);
     const [refund = '', credit = ''] = cards(page);
-    expect(refund).toContain('class="card refund"');
+    expect(refund).toContain('class="card refund suggested"');
     expect(refund).toContain('Suggested refund');
-    expect(credit).toContain('class="card credit"');
+    expect(credit).toContain('class="card credit suggested"');
     expect(credit).toContain('Suggested credit');
     expect(page).toContain('<span>To refund</span><b>1</b><span class="muted">12.345 USDC</span>');
     expect(page).toContain('<span>To credit</span><b>1</b><span class="muted">250.00 USDC</span>');
@@ -93,7 +141,7 @@ describe('stray review page', () => {
   it('marks a needs-review card, with ranked owners, and says nothing is approved', () => {
     const page = recoverPage([deposit({ sender: evmSender, memo: { type: 'text', value: 'zzz' } })]);
     const [card = ''] = cards(page);
-    expect(card).toContain('class="card review"');
+    expect(card).toContain('class="card review suggested"');
     expect(card).toContain('Needs review');
     expect(card).toContain('Alice Ltd (id 258), score 50');
     expect(card).toContain('Suggested decision:');
@@ -104,7 +152,7 @@ describe('stray review page', () => {
   it('marks a held card and never credits it', () => {
     const page = recoverPage([deposit({ amount: 5n })]);
     const [card = ''] = cards(page);
-    expect(card).toContain('class="card hold"');
+    expect(card).toContain('class="card hold suggested"');
     expect(card).toContain('hold, not credited');
     expect(card).not.toContain('credit customer');
   });
@@ -119,7 +167,7 @@ describe('stray review page', () => {
     const handWritten = cards(page).filter((c) => c.includes('Hand-written deposit'));
     expect(handWritten).toHaveLength(3);
     for (const c of handWritten) expect(c).not.toContain('href=');
-    expect(page).not.toContain('Signature INVALID');
+    expect(page).not.toContain('does not match');
     expect(page.match(/Approved by Demo approver \(demo key, testnet only\)/g)).toHaveLength(2);
     expect(page.match(/Not approved yet\./g)).toHaveLength(cards(page).length - 2);
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
@@ -142,7 +190,7 @@ describe('stray review page', () => {
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
     const approvals = demoApprovals(deskItems({ deposits, records: [], ...customers }), customers.customers, Keypair.random(), new Date('2026-12-15T12:00:00Z'));
     const page = renderPage(deskItems({ deposits, records: [], ...customers, approvals, approvers: [] }), customers.treasury, []);
-    expect(page).toContain('<span class="bad">Signature INVALID.</span> Not approved. Signed by unknown signer');
+    expect(page).toContain('<span class="bad">Signed by a key not on the approvers list.</span> Not approved. Signed by unknown signer');
     expect(page).not.toContain('Signature valid.');
     expect(page).not.toMatch(/Approved by/);
   });
