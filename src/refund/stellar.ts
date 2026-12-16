@@ -1,5 +1,5 @@
 import { Address, Asset, Operation, TransactionBuilder, nativeToScVal, rpc, type xdr } from '@stellar/stellar-sdk';
-import { invoke, type StellarAccess } from '../relayer/stellar.ts';
+import { VALID_SECONDS, invoke, type StellarAccess } from '../relayer/stellar.ts';
 
 /** Circle's TokenMessengerMinter on Stellar testnet, CCTP domain 27. */
 export const TOKEN_MESSENGER = 'CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP';
@@ -14,7 +14,7 @@ export interface StellarRefund {
   withdraw(amount: bigint, onSigned?: (hash: string, expires: number) => void): Promise<string>;
   /** Burns the amount from the signer's account to an EVM recipient on another domain and returns the transaction hash. */
   burn(amount: bigint, destinationDomain: number, recipient: string, onSigned?: (hash: string, expires: number) => void): Promise<string>;
-  /** How a transaction that was signed earlier ended. Unknown means it may still land, so it must not be sent again. One not found after its expiry can never land, so it failed. */
+  /** How a transaction that was signed earlier ended. Unknown means it may still land, so it must not be sent again. One not found after its expiry failed, but only if the server still keeps every ledger since it was signed. Zero expiry never expires. */
   settle(hash: string, expires: number): Promise<'success' | 'failed' | 'unknown'>;
 }
 
@@ -67,7 +67,8 @@ export function createStellarRefund(options: StellarRefundOptions): StellarRefun
       const found = await server.getTransaction(hash);
       if (found.status === rpc.Api.GetTransactionStatus.SUCCESS) return 'success';
       if (found.status === rpc.Api.GetTransactionStatus.FAILED) return 'failed';
-      return found.latestLedgerCloseTime > expires ? 'failed' : 'unknown';
+      const expired = expires > 0 && found.latestLedgerCloseTime > expires;
+      return expired && found.oldestLedgerCloseTime <= expires - VALID_SECONDS ? 'failed' : 'unknown';
     },
   };
 }

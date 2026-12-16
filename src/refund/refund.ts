@@ -1,6 +1,6 @@
 import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain, type ChainName } from '../burn/chains.ts';
 import { isValidSender } from '../recovery/address.ts';
-import { json, parseApprovals, parseApprovers, parseDecision } from '../recovery/approve.ts';
+import { json, newestApproval, parseApprovals, parseApprovers, parseDecision } from '../recovery/approve.ts';
 import { verify, type Decision } from '../recovery/decide.ts';
 import { fields, list, parseDeposits, text } from '../recovery/load.ts';
 import { formatAmount } from '../recovery/format.ts';
@@ -157,7 +157,7 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
   const [path] = positionals;
   if (path === undefined || positionals.length > 1 || values.stray === undefined || values.approvers === undefined || values.deposits === undefined) return { code: 2, out: `Usage: ${REFUND_USAGE}` };
   try {
-    const decision = parseApprovals(io.read(path)).find((d) => d.txHash === values.stray);
+    const decision = newestApproval(parseApprovals(io.read(path)), values.stray);
     if (!decision) return { code: 1, out: `Refused: no approval for stray ${values.stray} in ${path}.` };
     const refusal = refusalOf(decision, parseApprovers(io.read(values.approvers))) ?? depositRefusal(decision, parseDeposits(io.read(values.deposits)));
     if (refusal !== undefined) return { code: 1, out: `Refused: ${refusal}` };

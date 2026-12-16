@@ -89,6 +89,11 @@ export function parseDecision(value: unknown): Decision {
   };
 }
 
+/** The newest approval for a stray. It is the one that counts, since approve adds a replacement after the one it replaces. */
+export function newestApproval(approvals: readonly Decision[], txHash: string): Decision | undefined {
+  return approvals.findLast((a) => a.txHash === txHash);
+}
+
 /** The approvals file that approve writes. It keeps every record, oldest first. */
 export function parseApprovals(source: string): Decision[] {
   return list(fields(JSON.parse(source), 'The approvals file')['approvals'], 'approvals').map(parseDecision);
