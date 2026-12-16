@@ -198,7 +198,7 @@ export function deskItems({ deposits, records, customers, treasury, approvals = 
     const d = item.status === 'exception' ? item.exception.deposit : item.deposit;
     const deployment = deploymentOf(d);
     const fromDepositAddress = viaDepositAddress(d, depositFactories);
-    const base = { deposit: d, ...(deployment !== undefined && { deployment }), sender: `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`, links: [...chainLinks(records.find((r) => r.receiveTx === d.txHash), d), ...refundLinks(refunds.find((r) => r.stray === d.txHash))] };
+    const base = { deposit: d, ...(deployment !== undefined && { deployment }), sender: `${short(displayAddress(d.sender))} on ${chainLabel(d.sourceChain)}`, links: [...chainLinks(records.find((r) => r.receiveTx === d.txHash), d), ...refundLinks(refunds.find((r) => r.stray === d.txHash))].filter((l, i, all) => all.findIndex((o) => o.value === l.value) === i) };
     if (item.status === 'own') return { ...base, status: 'own' };
     if (item.status === 'attributed') return { ...base, status: 'paid', customerId: item.customerId, customer: label(item.customerId), via: fromDepositAddress ? `${item.via}, via deposit address` : item.via };
     const { candidates } = item;

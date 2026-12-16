@@ -38,25 +38,25 @@ function route(deposit: Deposit, customers: readonly Customer[]): Classification
 const hookBytes = (deposit: Deposit): number => deposit.hookLength ?? deposit.chain?.cctp?.hookLength ?? 0;
 
 /** A dust deposit may still have reached a customer, and the desk says so instead of claiming it was held back. */
-function dustExplanation(deposit: Deposit, customers: readonly Customer[], treasury: Treasury): string {
-  const routed = route(deposit, customers);
+function dustExplanation(routed: Classification | Reason, deposit: Deposit, treasury: Treasury): string {
   if (typeof routed !== 'object' || routed.status !== 'attributed') return REASONS.AMOUNT_DUST;
   return `The deposit reached customer ${String(routed.customerId)}, but ${formatUsdc(deposit.amount)} USDC is below the ${formatUsdc(treasury.minAmount)} USDC minimum we attribute, so it is held for review.`;
 }
 
 export function classify(deposit: Deposit, customers: readonly Customer[], treasury: Treasury): Classification {
+  const routed = route(deposit, customers);
   const verdict =
     !treasury.assets.includes(deposit.asset)
       ? 'WRONG_ASSET'
-      : deposit.amount < treasury.minAmount
+      : deposit.amount < treasury.minAmount && routed !== 'PLAIN_TREASURY_ADDRESS'
         ? 'AMOUNT_DUST'
-        : route(deposit, customers);
+        : routed;
   if (typeof verdict === 'object') return verdict;
   const explanation =
     verdict === 'AMOUNT_DUST'
-      ? dustExplanation(deposit, customers, treasury)
+      ? dustExplanation(routed, deposit, treasury)
       : verdict === 'HOOK_MALFORMED'
         ? `${REASONS[verdict]} It was ${String(hookBytes(deposit))} bytes, not ${String(HOOK_BYTES)}.`
         : REASONS[verdict];
-  return { status: 'exception', deposit, reason: verdict, explanation };
+  return { status: 'exception', deposit, reason: verdict, explanation, ...(deposit.amount < treasury.minAmount && { belowMinimum: true }) };
 }

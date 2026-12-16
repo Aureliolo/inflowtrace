@@ -57,7 +57,7 @@ describe('stray review page', () => {
 
   it('counts paid, to credit, to refund, held and needs-review deposits in the header', async () => {
     const page = await demoPage();
-    const total = (name: string): string => new RegExp(`<span>${name}</span><b>(\\d+)</b>`).exec(page)?.[1] ?? '';
+    const total = (name: string): string => new RegExp(`<span>${name}</span><b>(\\d+)</b>`).exec(page)?.[1] ?? '0';
     const count = (kind: string): string => String(cards(page).filter((c) => c.includes(`class="card ${kind} suggested"`) && !approvedCard(c)).length);
     expect(total('Paid')).toBe('2');
     const inState = (state: string): number => cards(page).filter((c) => c.includes(` ${state}"`)).length;
@@ -154,6 +154,17 @@ describe('stray review page', () => {
     for (const c of demo) expect(c.includes('Hand-written example')).toBe(c.includes('Hand-written deposit'));
     for (const c of demo.filter((x) => !x.includes('Hand-written deposit'))) expect(c).toContain('USDC (Stellar testnet)');
     expect(page).toContain(`<p class="detail">Asset ids: ${treasury.assets[0] ?? ''}</p>`);
+  });
+
+  it('shows no tile for a state with no deposits', async () => {
+    const page = await demoPage();
+    expect(page).not.toContain('<b>0</b>');
+  });
+
+  it('cuts an event id to its digits that differ, and keeps the table headings whole', async () => {
+    const page = await demoPage();
+    expect(page).toContain('title="0026962855496605696-0000000007">26962855496605696-7<');
+    expect(STYLE).toMatch(/th\{[^}]*white-space:nowrap/);
   });
 
   it('sizes the tile row to its tiles, so no tile sits alone on a row', async () => {

@@ -1,7 +1,10 @@
 import { Account, Address, Keypair, Networks, Operation, Asset, TransactionBuilder, nativeToScVal } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
-import { loadDesk, statusLine } from './desk-model.ts';
+import { deskBody } from '../demo/page.ts';
+import { decide } from '../recovery/decide.ts';
+import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
+import { arrange, loadDesk, statusLine } from './desk-model.ts';
 import { config } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -57,5 +60,21 @@ describe('loadDesk', () => {
   it('fails with the RPC error when the testnet cannot be read', async () => {
     const down: RpcFetch = () => Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({}) });
     await expect(loadDesk(down, config)).rejects.toThrow('The RPC answered 503');
+  });
+
+  it('shows the signed approval of a loaded file as valid, as the replay desk does', async () => {
+    const view = await loadDesk(testnet().fetchFn, config);
+    const stray = view.items[0];
+    if (stray?.status !== 'stray') throw new Error('expected a stray');
+    const signer = Keypair.random();
+    const decision = decide(stray.exception, { kind: 'hold' }, { customers: config.customers, candidates: stray.candidates, decidedBy: signer.publicKey(), decidedAt: new Date('2026-12-16T09:00:00Z'), signer });
+    const file = parseApprovals(json({ approvals: [decision] }));
+    const approvers = parseApprovers(JSON.stringify({ approvers: [{ name: 'Tester', publicKey: signer.publicKey() }] }));
+    const shown = async (list = approvers, approvals = file): Promise<string> => deskBody(await arrange(view.deposits, config, { approvals, approvers: list }), config.treasury, []);
+    expect(await shown()).toMatch(/Approved by Tester \(.*\) at 2026-12-16T09:00:00.000Z. Signature valid./);
+    expect(await shown([])).toContain('Signed by a key not on the approvers list.');
+    const forged = file.map((d) => ({ ...d, signature: Buffer.alloc(64, 1).toString('base64') }));
+    expect(await shown(approvers, forged)).toContain('Signature does not match.');
+    expect(await shown(approvers, [])).toContain('Not approved yet.');
   });
 });

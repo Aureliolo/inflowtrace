@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
 import type { ChainRecord } from '../recovery/types.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { findArrival, planPayment, stepsOf, waitForArrival, type ExpectedArrival, type Tracking } from './pay-model.ts';
+import { chainLabel, findArrival, planPayment, stepsOf, waitForArrival, type ExpectedArrival, type Tracking } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -45,6 +45,12 @@ const base: Tracking = { chain: 'base-sepolia' };
 describe('stepsOf', () => {
   it('starts with the approval active', () => {
     expect(states(base)).toEqual(['approve:active', 'burn:waiting', 'attestation:waiting', 'arrival:waiting']);
+  });
+
+  it('names the chains as the desk does', () => {
+    expect(chainLabel('ethereum-sepolia')).toBe('Ethereum Sepolia');
+    expect(chainLabel('base-sepolia')).toBe('Base Sepolia');
+    expect(stepsOf({ chain: 'ethereum-sepolia' })[0]?.label).toBe('Approve USDC on Ethereum Sepolia');
   });
 
   it('moves on to the burn once the approval is sent, and links it on the chain explorer', () => {

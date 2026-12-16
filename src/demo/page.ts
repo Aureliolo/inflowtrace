@@ -1,4 +1,4 @@
-import { formatUsdc, short } from '../recovery/format.ts';
+import { compactId, formatUsdc, short } from '../recovery/format.ts';
 import type { Settled, Treasury } from '../recovery/types.ts';
 import { HAND_WRITTEN, type ChainLink, type DeskItem, type DeskState } from './demo.ts';
 
@@ -50,12 +50,15 @@ p{margin:4px 0}
 .bad{color:var(--review);font-weight:600}
 .table-wrap{overflow-x:auto}
 table{width:100%;min-width:560px;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
-th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}
-th{background:#eaeef3;font-size:.85rem}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:break-word}
+th{background:#eaeef3;font-size:.85rem;white-space:nowrap}
 @media print{body{background:#fff}.card,.total{border-color:#999}a{color:inherit}}
 `;
 
-const shown = (value: string): string => (value.length > 20 ? short(value) : value);
+const shown = (value: string): string => {
+  const id = compactId(value);
+  return id.length > 20 ? short(id) : id;
+};
 
 const link = (l: ChainLink): string => {
   const text = `<span class="hash" title="${escapeHtml(l.value)}">${escapeHtml(shown(l.value))}</span>`;
@@ -172,7 +175,7 @@ export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: 
     total('approved', 'Approved', inState('approved')),
     total('done', 'Done', inState('done')),
     ...(inState('alert').length ? [total('review', 'Refunded, not approved', inState('alert'))] : []),
-  ];
+  ].filter((tile) => !tile.includes('<b>0</b>'));
   return `<h1>Inflowtrace stray desk</h1>
 <p class="muted">Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.</p>
 <section class="totals" style="--n:${String(tiles.length)};--half:${String(Math.ceil(tiles.length / 2))}">${tiles.join('')}</section>
