@@ -1,10 +1,13 @@
 import { Account, Address, Keypair, Networks, Operation, Asset, TransactionBuilder, nativeToScVal } from '@stellar/stellar-sdk';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { deskBody } from '../demo/page.ts';
 import { decide } from '../recovery/decide.ts';
 import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
-import { arrange, loadDesk, statusLine } from './desk-model.ts';
+import { deposit } from '../recovery/fixtures.ts';
+import { parseDeposits } from '../recovery/load.ts';
+import { arrange, loadDesk, mergeDeposits, snapshotDesk, statusLine } from './desk-model.ts';
 import { config } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -42,6 +45,38 @@ function testnet(): { fetchFn: RpcFetch; urls: string[] } {
   };
   return { fetchFn, urls };
 }
+
+const recorded = (eventId: string) => ({ ...deposit({ txHash: eventId.padEnd(64, '0') }), chain: { network: 'testnet' as const, ledger: 50, eventId } });
+
+describe('the recorded snapshot', () => {
+  it('holds the open strays of the recorded run, so the settle action outlives the RPC window', () => {
+    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    expect(held.filter((d) => d.chain?.settled === undefined).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('shows at once, before the RPC answers', async () => {
+    const view = await snapshotDesk([recorded('old')], config);
+    expect(view.items).toHaveLength(1);
+    expect(statusLine(view)).toBe('Showing the recorded run while the testnet is read.');
+  });
+
+  it('keeps a recorded deposit the RPC no longer holds and lets the live copy replace one both hold', () => {
+    const live = { ...recorded('same'), amount: 7n };
+    const merged = mergeDeposits([recorded('old'), recorded('same')], [live]);
+    expect(merged.map((d) => d.chain?.eventId)).toEqual(['old', 'same']);
+    expect(merged[1]?.amount).toBe(7n);
+  });
+
+  it('shows the snapshot beside an empty RPC answer', async () => {
+    const empty: RpcFetch = (_url, init) => {
+      const { method } = JSON.parse(init.body) as { method: string };
+      const result = method === 'getHealth' ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor, latestLedger: 1000 };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+    };
+    const view = await loadDesk(empty, config, undefined, undefined, [recorded('old')]);
+    expect(view.items).toHaveLength(1);
+  });
+});
 
 describe('loadDesk', () => {
   it('reads the testnet and sorts a deposit with no memo and no customer id into a stray with a reason', async () => {
