@@ -1,13 +1,21 @@
 import type { DeskItem } from '../demo/demo.ts';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
-import { actionsOf, type StrayAction } from './actions.ts';
+import { actionsOf, type Outcome, type StrayAction } from './actions.ts';
 import type { WebConfig } from './config.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 
 const FALLBACK_CUSTOMER = 43n;
 
 export const EMPTY_SANDBOX = 'No open sandbox stray right now. A new one arrives within about an hour.';
+
+export const SANDBOX_DISABLED = 'The public sandbox key was disabled or ran out of test XLM. It is restored within a day.';
+
+const DISABLED_KEY = /Account not found|not the one that must authori[sz]e|not an approver|Error\(Auth|insufficient|bad_auth|underfunded/i;
+
+export function sandboxOutcome(outcome: Outcome): Outcome {
+  return !outcome.ok && outcome.signed === undefined && DISABLED_KEY.test(outcome.message) ? { ok: false, message: SANDBOX_DISABLED } : outcome;
+}
 
 export function sandboxConfig({ deployments, customers, treasury }: WebConfig): WebConfig | undefined {
   const { sandbox } = deployments;

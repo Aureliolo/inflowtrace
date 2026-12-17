@@ -1,12 +1,12 @@
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
-import secretJson from '../../test/fixtures/demo/demo-approver.secret.json?raw';
+import secretJson from '../../docs/sandbox-approver.json?raw';
 import { escapeHtml, strayCards, type StrayItem } from '../demo/page.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { outcomeHtml, perform, type StrayAction } from './actions.ts';
 import type { WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, openSandboxStrays, sandboxPanel } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, openSandboxStrays, sandboxOutcome, sandboxPanel } from './sandbox-model.ts';
 import { browserFetch, byId } from './shared.ts';
 
 const INTRO = [
@@ -56,7 +56,7 @@ ${INTRO.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n')}
     result.textContent = 'Signing and sending. This takes a few seconds.';
     for (const button of desk.querySelectorAll('button')) button.disabled = true;
     const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer, networkPassphrase: Networks.TESTNET, treasury: shown.deployments.treasury.id });
-    result.innerHTML = outcomeHtml(await perform(action, item, settler));
+    result.innerHTML = outcomeHtml(sandboxOutcome(await perform(action, item, settler)));
     acting = false;
     await refresh();
   }

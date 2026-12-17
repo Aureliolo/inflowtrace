@@ -142,7 +142,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` | An approver pays out unrecorded funds for one deposit, once. |
 | `deposit-address <customerId>` | Prints the customer's Ethereum Sepolia deposit address from the recorded factory. USDC sent there is burned to our receiver under that id when `watch` sweeps it. Anyone may trigger the sweep. |
 | `deploy-factory [--replace]` | Deploys the deposit factory on Ethereum Sepolia with `EVM_PRIVATE_KEY`. `--replace` keeps the old factory in the history. Build it first with `npm run build:evm`. |
-| `deploy` | Deploys your own treasury and receiver. It refuses to overwrite `docs/deployments.json` without `--force`, and `--out <file>` writes elsewhere. `--sandbox` adds the sandbox pair to the existing record. |
+| `deploy` | Deploys your own treasury and receiver. It refuses to overwrite `docs/deployments.json` without `--force`, and `--out <file>` writes elsewhere. `--sandbox` adds the sandbox pair to the existing record, with a fresh approver key (`--approver-secret-file <file>` names one instead), and `--sandbox --rotate-approver` replaces that key. |
 | `demo` | The replay. `--live` does it for real, see below. |
 
 Burn, relay, watch, scan, release and payout read `docs/deployments.json`, or the file given by `--deployments <file>`.
@@ -183,7 +183,7 @@ Open the printed address for the desk, and `/pay.html` for the pay page. The bui
 
 ## Settle a stray yourself
 
-The desk has a section called "Sandbox: settle a stray yourself". The sandbox is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `docs/deployments.json`. Its only approver is the committed demo approver. That key is public on purpose and works on testnet only, so anyone can settle there. The main treasury, its history and the proof tables above are not touched.
+The desk has a section called "Sandbox: settle a stray yourself". The sandbox is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `docs/deployments.json`. Its only approver is a testnet key kept in `docs/sandbox-approver.json`, secret included. That key is public on purpose and works on testnet only, so anyone can settle there. If someone disables it, `inflowtrace deploy --sandbox --rotate-approver` makes and funds a new one, swaps it in on the sandbox treasury and rewrites the file, and `npm run deploy:web` publishes it. Until then the sandbox section says the key was disabled. The main treasury, its history and the proof tables above are not touched.
 
 A visitor sees the sandbox's open strays with the same cards, reasons and likely owners as the main desk. Each has "Settle for real: refund" and "Settle for real: credit" buttons. The browser signs `settle_refund` or `settle_credit` with the demo key, sends it, waits and shows the transaction on stellar.expert. A refund burns the USDC back through Circle CCTP. When fewer than two strays are open, the scheduled Worker burns 1 USDC on Ethereum Sepolia to the sandbox receiver under an unissued customer id, at most once an hour and never from a key holding under 1 USDC. Create the pair with `inflowtrace deploy --sandbox`.
 

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { strayCards } from '../demo/page.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
-import { EMPTY_SANDBOX, isOpenStray, openSandboxStrays, sandboxChoices, sandboxConfig, sandboxPanel } from './sandbox-model.ts';
+import { plainSettleError } from '../refund/stellar.ts';
+import { EMPTY_SANDBOX, SANDBOX_DISABLED, isOpenStray, openSandboxStrays, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel } from './sandbox-model.ts';
 import { config, stray } from './testing.ts';
 
 const pair = { ...config.deployments };
@@ -59,5 +60,21 @@ describe('the sandbox desk', () => {
     const html = strayCards([stray()], config.treasury, (item) => sandboxPanel(item, sandboxed, () => '7'), EMPTY_SANDBOX);
     expect(html).toContain('data-sandbox="7"');
     expect(html).toContain('Settle for real: refund');
+  });
+
+  it.each([
+    ['a missing or merged account', 'Account not found: GABC'],
+    ['a re-keyed account', 'Error(Auth, InvalidAction)'],
+    ['an approver the treasury no longer lists', 'Error(Contract, #1)'],
+    ['an account out of XLM', 'transaction failed: tx_insufficient_balance'],
+  ])('says the key was disabled for %s', (_name, raw) => {
+    expect(sandboxOutcome({ ok: false, message: plainSettleError(new Error(raw)) })).toEqual({ ok: false, message: SANDBOX_DISABLED });
+  });
+
+  it('leaves other failures, signed results and successes alone', () => {
+    const other = { ok: false, message: 'The treasury refused: the arrival was already settled.' } as const;
+    const signed = { ok: false, message: 'Account not found', signed: { hash: 'a', url: 'u' } } as const;
+    const done = { ok: true, hash: 'a', url: 'u' } as const;
+    expect([sandboxOutcome(other), sandboxOutcome(signed), sandboxOutcome(done)]).toEqual([other, signed, done]);
   });
 });
