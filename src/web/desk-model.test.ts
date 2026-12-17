@@ -155,6 +155,12 @@ describe('approvalsNote', () => {
     expect(approvalsNote('a.json', records, [done], [done])).toContain('Every record is for a stray already settled, so nothing changed.');
   });
 
+  it('does not count a settled stray that merely gained an approval card', () => {
+    const done = { ...open, state: 'done' as const };
+    const withCard = { ...done, approval: { signature: 'sig', verdict: 'valid' } } as unknown as typeof done;
+    expect(approvalsNote('a.json', records, [done], [withCard])).toContain('Every record is for a stray already settled, so nothing changed.');
+  });
+
   it('says plainly when no record touches a stray on the desk', () => {
     expect(approvalsNote('a.json', [{ txHash: 'unknown' }], [open], [open])).toContain('None of them changes a stray on this desk.');
   });
