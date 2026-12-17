@@ -1,99 +1,95 @@
 1
-00:00:00,000 --> 00:00:05,634
-USDC sent to Stellar from another chain can
-arrive with no customer attached.
+00:00:00,000 --> 00:00:06,034
+A stray is USDC that reaches Stellar with no
+valid customer. This is the live desk.
 
 2
-00:00:05,634 --> 00:00:11,134
-This is the live stray desk: one stray to
-refund and one that needs review.
+00:00:06,034 --> 00:00:13,734
+The sandbox desk holds a real open stray on Stellar
+testnet, with its reason, a likely owner and a decision.
 
 3
-00:00:15,641 --> 00:00:22,208
-The 1.100022 USDC stray names no valid customer.
-Customer 43 is ranked as its likely owner.
+00:00:13,734 --> 00:00:20,834
+Its buttons settle it for real. The sandbox key is
+public on purpose, so any visitor can press one.
 
 4
-00:00:22,208 --> 00:00:26,909
-Try this settlement credits it to
-customer 43, as a simulation.
+00:00:20,834 --> 00:00:27,935
+Pressing credit signs with the public demo key and
+sends a real transaction to the Stellar testnet.
 
 5
-00:00:31,972 --> 00:00:39,673
-The treasury contract checked it live on testnet and would
-accept it: 1.100022 USDC credited to customer 43.
+00:00:28,435 --> 00:00:33,536
+Settled on chain. The result links the
+transaction on stellar.expert.
 
 6
-00:00:39,673 --> 00:00:46,506
-No wallet was used and nothing was sent. A real
-settlement needs a listed approver's signature.
+00:00:33,536 --> 00:00:39,902
+Every stray gets a typed reason. This one named
+customer id 888, which was never issued.
 
 7
-00:00:46,506 --> 00:00:52,607
-A done stray shows its settlements on chain:
-credited to customer 43, then released.
+00:00:39,902 --> 00:00:46,269
+Alice Ltd (id 43) ranks first as likely owner.
+Try this settlement simulates the credit.
 
 8
-00:00:52,607 --> 00:00:56,574
+00:00:46,269 --> 00:00:53,106
+The treasury contract checked it live on testnet: it
+would credit 1.100022 USDC to customer 43.
+
+9
+00:00:53,106 --> 00:00:57,073
 The guard reads a burn plan
 before anything is sent.
 
-9
-00:00:56,574 --> 00:01:03,075
+10
+00:00:57,073 --> 00:01:03,575
 It refuses a plan whose destination caller is all
 zeros, because the deposit would strand.
 
-10
-00:01:03,075 --> 00:01:05,575
+11
+00:01:03,575 --> 00:01:06,075
 The safe plan passes.
 
-11
-00:01:05,575 --> 00:01:08,609
+12
+00:01:06,075 --> 00:01:09,109
 This is the pay page, live on testnet.
 
-12
-00:01:08,609 --> 00:01:11,309
+13
+00:01:09,109 --> 00:01:11,809
 A customer is given their own id.
 
-13
-00:01:11,309 --> 00:01:15,143
+14
+00:01:11,809 --> 00:01:15,643
 The page checks the burn plan with the same guard.
 
-14
-00:01:15,143 --> 00:01:19,978
+15
+00:01:15,643 --> 00:01:20,477
 An id that was never issued is
 refused before anything is signed.
 
-15
-00:01:19,978 --> 00:01:24,545
+16
+00:01:20,477 --> 00:01:25,043
 An issued id is accepted, and the
 wallet would sign the burn.
 
-16
-00:01:24,545 --> 00:01:31,312
+17
+00:01:25,043 --> 00:01:31,810
 Ethereum Sepolia burn 0xb8240fba...359476 for
 customer 7 reached Stellar as c29bd498...6198a5.
 
-17
-00:01:31,312 --> 00:01:37,079
+18
+00:01:31,810 --> 00:01:37,578
 The delivering account is the relayer, not
 the deployer. Nobody relays by hand.
 
-18
-00:01:37,079 --> 00:01:42,446
-A plain USDC transfer goes to a per-
-customer address on Ethereum Sepolia.
-
 19
-00:01:42,446 --> 00:01:46,080
-It is swept into Stellar under the customer id.
+00:01:37,578 --> 00:01:46,278
+A plain USDC transfer goes to a per-customer address on Ethereum
+Sepolia, then is swept into Stellar under the customer id.
 
 20
-00:01:46,080 --> 00:01:50,714
-Inflowtrace is live at
-inflowtrace.pages.dev, on testnet
-only.
-
-21
-00:01:50,714 --> 00:01:54,147
-The source is open at Aureliolo/inflowtrace.
+00:01:46,278 --> 00:01:54,411
+Inflowtrace is live at inflowtrace.pages.dev, on testnet
+only. The source is open at Aureliolo/inflowtrace.
