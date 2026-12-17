@@ -187,6 +187,23 @@ The desk has a section called "Sandbox: settle a stray yourself". The sandbox is
 
 A visitor sees the sandbox's open strays with the same cards, reasons and likely owners as the main desk. Each has "Settle for real: refund" and "Settle for real: credit" buttons. The browser signs `settle_refund` or `settle_credit` with the demo key, sends it, waits and shows the transaction on stellar.expert. A refund burns the USDC back through Circle CCTP. When fewer than two strays are open, the scheduled Worker burns 1 USDC on Ethereum Sepolia to the sandbox receiver under an unissued customer id, at most once an hour and never from a key holding under 1 USDC. Create the pair with `inflowtrace deploy --sandbox`.
 
+## Verify the contract wasm
+
+The treasury and receiver are built from `contracts/` with the pinned stellar CLI 30.0.1 and the Rust `wasm32v1-none` target. You can rebuild them and compare the hash with the deployed contract. No key is needed.
+
+```sh
+npm run build:contract
+sha256sum contracts/target/wasm32v1-none/release/treasury.wasm contracts/target/wasm32v1-none/release/receiver.wasm
+stellar contract fetch --id CC4I4KCO6GUIDGXPY6X7ZXDID7DZJBLC3SN4PZUPHNPMWSZJEPRTYVLW --network testnet --out-file sandbox-treasury.wasm
+stellar contract fetch --id CAVUFZE365S7CCM4EMFFZZESFF6SFBQ4FR2XJPPUPV6XG6YWCTJQ2QNX --network testnet --out-file sandbox-receiver.wasm
+sha256sum sandbox-treasury.wasm sandbox-receiver.wasm
+```
+
+- The build prints a `Wasm Hash` for each contract. It is the same SHA-256 that `sha256sum` gives and that the network stores.
+- The sandbox pair is built from the current source. Its treasury hash is `5a87e991...b2f4eb` and its receiver hash is `63657ab9...e2e699`. Both match the rebuild and the fetched wasm.
+- The main pair was deployed earlier from older source, so a rebuild of the current source gives different hashes. Its recorded hashes are `685824ee...806b84` for the treasury and `24483aaa...e7e1c3` for the receiver. Fetch them the same way with the ids in the deployment table to check the record in `docs/deployments.json`.
+- `docs/deployments.json` holds each id, wasm hash and the upload and deploy transactions, which you can open on stellar.expert.
+
 ## Who pays
 
 The buyer is the finance or operations lead of a business that takes USDC into Stellar from other chains, such as an exchange, a payroll provider or a marketplace. Today that person pays someone to trace each deposit that arrives without a customer, and each one costs support time and unhappy customers.
@@ -196,8 +213,12 @@ Pricing is a proposal, not a quote: 200 USD per month for the desk, plus 0.05 US
 What the public sources say about the problem today:
 
 - Stellar's own memo standard says that "users frequently forget to fill in a memo in their deposit transactions" and that this "may result in lost funds and requires manual actions from the custodial support staff" ([SEP-29](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0029.md)).
+- Circle's Stellar CCTP page warns that if `mintRecipient` is a user account or a muxed address, the USDC does not reach the forwarder and "funds become permanently stuck and **cannot be recovered**" ([Circle docs](https://developers.circle.com/cctp/references/stellar)).
+- Issue 35 of circlefin/stellar-cctp, opened on 3 October 2026, asks Circle for help with 20 USDC burnt on Base that is stranded at an uninstantiated Stellar contract address after a recipient encoding error ([issue](https://github.com/circlefin/stellar-cctp/issues/35)).
 - Binance.US charges a 5% fee to recover a deposit sent without a memo, and says the case "typically takes a few business days" ([Binance.US support](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool)).
 - Binance's self-service recovery lists a deposit without or with a wrong memo at the network withdrawal fee and 7 working days, and a deposit on an unsupported EVM network at 20 USDT and 30 working days. Recovery is not guaranteed ([Binance support](https://www.binance.com/en/support/faq/how-to-retrieve-a-deposit-that-hasn-t-arrived-with-self-service-recovery-4d1347b4d6d44564ba44ea785703a4fd)).
+- Kraken's deposit recovery page lists 200 EUR for an unsupported token on a supported network and 500 USD for an unlisted asset on an unsupported network, and says it tells you the fee before it starts ([Kraken support](https://support.kraken.com/articles/crypto-assets-deposit-recovery)).
+- An older Binance guide lists 200 BUSD for unlisted tokens on unsupported EVM networks and 500 BUSD for a cross-address deposit. It says fees are subject to change and that recovery is not guaranteed ([Binance Square](https://www.binance.com/en/square/post/1399469)).
 - Stellar's developer guide says muxed accounts are better in the long term than memos, but "aren't yet supported by all wallets, exchanges, and anchors" ([Stellar docs](https://developers.stellar.org/docs/build/guides/transactions/pooled-accounts-muxed-accounts-memos)).
 - CAP-84 says there is "no protocol-level way to attach a multiplexing identifier to a contract address", and that the only workaround is to "deploy a distinct contract for each balance". Inflowtrace uses the W address it adds ([CAP-84](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0084.md)).
 - Circle reports that CCTP had processed over 110 billion USD and more than 5.3 million cross-chain transfers by 14 November 2025 ([Circle](https://www.circle.com/blog/cctp-version-updates)).
