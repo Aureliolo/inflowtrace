@@ -1,33 +1,10 @@
 import { Account, Networks, nativeToScVal, type rpc, type Transaction } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { deskItems } from '../demo/demo.ts';
-import type { StrayItem } from '../demo/page.ts';
-import { USDC_ASSET } from '../burn/chains.ts';
-import type { Deposit } from '../recovery/types.ts';
 import { simulationHtml, trialPanel, trySettlement } from './simulate.ts';
-import { config } from './testing.ts';
+import { config, stray } from './testing.ts';
 
-const SENDER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
 const SOURCE = config.deployments.deployer;
 const TREASURY = config.deployments.treasury.id;
-
-function stray(settled = false): StrayItem {
-  const deposit: Deposit = {
-    txHash: 'a'.repeat(64),
-    ledgerTime: 1797333998,
-    sourceChain: 0,
-    sender: SENDER,
-    amount: 1_000_000n,
-    asset: USDC_ASSET,
-    destination: TREASURY,
-    memo: null,
-    hookCustomerId: null,
-    chain: { network: 'testnet', ledger: 1, eventId: 'e', cctp: { sourceDomain: 0, nonce: `0x${'12'.repeat(32)}`, sender: SENDER }, ...(settled ? { settled: { kind: 'refund' as const, txHash: 'b'.repeat(64) } } : {}) },
-  };
-  const [item] = deskItems({ deposits: [deposit], records: [], customers: config.customers, treasury: config.treasury });
-  if (item?.status !== 'stray') throw new Error('expected a stray');
-  return item;
-}
 
 const event = (name: string, data: Record<string, bigint>) => ({ event: { body: { v0: { topics: [nativeToScVal(name, { type: 'symbol' })], data: nativeToScVal(data) } } } });
 
@@ -88,6 +65,6 @@ describe('trialPanel', () => {
   });
 
   it('draws nothing for a settled stray', () => {
-    expect(trialPanel(stray(true), () => '0')).toBe('');
+    expect(trialPanel(stray({}, { kind: 'refund', txHash: 'b'.repeat(64) }), () => '0')).toBe('');
   });
 });

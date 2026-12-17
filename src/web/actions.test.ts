@@ -2,33 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
 import { deskItems } from '../demo/demo.ts';
 import { deskBody, type StrayItem } from '../demo/page.ts';
-import { USDC_ASSET } from '../burn/chains.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { actionPanel, actionsOf, outcomeHtml, perform, type StrayAction } from './actions.ts';
 import type { Wallet } from './freighter.ts';
-import { config } from './testing.ts';
-
-const SENDER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
-const NONCE = `0x${'12'.repeat(32)}`;
-
-function stray(overrides: Partial<Deposit> = {}, settled?: NonNullable<Deposit['chain']>['settled']): StrayItem {
-  const deposit: Deposit = {
-    txHash: 'a'.repeat(64),
-    ledgerTime: 1797333998,
-    sourceChain: 0,
-    sender: SENDER,
-    amount: 1_000_000n,
-    asset: USDC_ASSET,
-    destination: config.deployments.treasury.id,
-    memo: null,
-    hookCustomerId: null,
-    chain: { network: 'testnet', ledger: 1, eventId: 'e', cctp: { sourceDomain: 0, nonce: NONCE, sender: SENDER }, ...(settled ? { settled } : {}) },
-    ...overrides,
-  };
-  const [item] = deskItems({ deposits: [deposit], records: [], customers: config.customers, treasury: config.treasury });
-  if (item?.status !== 'stray') throw new Error('expected a stray');
-  return item;
-}
+import { NONCE, config, stray } from './testing.ts';
 
 const approver: Wallet = { status: 'approver', address: 'G', name: 'Test', signer: { publicKey: () => 'G', signTransaction: () => Promise.reject(new Error('unused')) } };
 const render = (item: StrayItem, wallet: Wallet | undefined): { html: string; registered: StrayAction[] } => {
