@@ -10,6 +10,13 @@ const WASM_DIR = 'target/wasm32v1-none/release';
 
 const txOf = (stderr: string): string | undefined => /\/tx\/([0-9a-f]{64})/.exec(stderr)?.[1];
 
+export function rotateApprover(exec: Exec, env: Record<string, string | undefined>, contractsDir: string, treasuryId: string, add: string, remove: string): void {
+  const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
+  for (const [fn, approver] of [['add_approver', add], ['remove_approver', remove]] as const) {
+    exec(stellarBin(env), ['contract', 'invoke', '--id', treasuryId, '--source', identity, '--network', 'testnet', '--', fn, '--approver', approver], contractsDir);
+  }
+}
+
 export function deploy(exec: Exec, env: Record<string, string | undefined>, contractsDir: string, now: () => Date, customerIds: readonly string[] = [], approver?: string): Deployments {
   const stellar = stellarBin(env);
   const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;

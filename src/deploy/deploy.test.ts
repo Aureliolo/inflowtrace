@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { identitySecret, stellarBin, type Exec } from '../stellar-cli.ts';
-import { TESTNET_MESSENGER, TESTNET_TRANSMITTER, TESTNET_USDC, deploy } from './deploy.ts';
+import { TESTNET_MESSENGER, TESTNET_TRANSMITTER, TESTNET_USDC, deploy, rotateApprover } from './deploy.ts';
 import { depositFactoriesOf, parseDeployments } from './record.ts';
 
 const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
@@ -84,6 +84,15 @@ describe('deploy', () => {
     deploy(exec, {}, '/contracts', () => new Date(), [], 'GAPPROVER');
     const added = calls.filter((c) => c.includes('add_approver')).map((c) => c.slice(-2).join(' '));
     expect(added).toEqual(['--approver GAPPROVER']);
+  });
+
+  it('adds the new approver and then removes the old one on the given treasury', () => {
+    const { exec, calls } = fakeStellar({ identityExists: true });
+    rotateApprover(exec, {}, '/contracts', TREASURY, 'GNEW', 'GOLD');
+    expect(calls.map((c) => c.join(' '))).toEqual([
+      `stellar contract invoke --id ${TREASURY} --source inflowtrace-testnet --network testnet -- add_approver --approver GNEW`,
+      `stellar contract invoke --id ${TREASURY} --source inflowtrace-testnet --network testnet -- remove_approver --approver GOLD`,
+    ]);
   });
 
   it('creates and funds the identity when the CLI has none, and runs from PATH when STELLAR_BIN is unset', () => {
