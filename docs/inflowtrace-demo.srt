@@ -4,96 +4,96 @@ USDC sent to Stellar from another chain can
 arrive with no customer attached.
 
 2
-00:00:05,634 --> 00:00:11,135
+00:00:05,634 --> 00:00:11,134
 This is the live stray desk: one stray to
 refund and one that needs review.
 
 3
-00:00:15,637 --> 00:00:22,205
+00:00:15,641 --> 00:00:22,208
 The 1.100022 USDC stray names no valid customer.
 Customer 43 is ranked as its likely owner.
 
 4
-00:00:22,205 --> 00:00:26,905
+00:00:22,208 --> 00:00:26,909
 Try this settlement credits it to
 customer 43, as a simulation.
 
 5
-00:00:26,905 --> 00:00:34,606
+00:00:31,972 --> 00:00:39,673
 The treasury contract checked it live on testnet and would
 accept it: 1.100022 USDC credited to customer 43.
 
 6
-00:00:34,606 --> 00:00:41,440
+00:00:39,673 --> 00:00:46,506
 No wallet was used and nothing was sent. A real
 settlement needs a listed approver's signature.
 
 7
-00:00:41,440 --> 00:00:47,540
+00:00:46,506 --> 00:00:52,607
 A done stray shows its settlements on chain:
 credited to customer 43, then released.
 
 8
-00:00:47,540 --> 00:00:51,508
+00:00:52,607 --> 00:00:56,574
 The guard reads a burn plan
 before anything is sent.
 
 9
-00:00:51,508 --> 00:00:58,008
+00:00:56,574 --> 00:01:03,075
 It refuses a plan whose destination caller is all
 zeros, because the deposit would strand.
 
 10
-00:00:58,008 --> 00:01:00,508
+00:01:03,075 --> 00:01:05,575
 The safe plan passes.
 
 11
-00:01:00,508 --> 00:01:03,542
+00:01:05,575 --> 00:01:08,609
 This is the pay page, live on testnet.
 
 12
-00:01:03,542 --> 00:01:06,242
+00:01:08,609 --> 00:01:11,309
 A customer is given their own id.
 
 13
-00:01:06,242 --> 00:01:10,076
+00:01:11,309 --> 00:01:15,143
 The page checks the burn plan with the same guard.
 
 14
-00:01:10,076 --> 00:01:14,910
+00:01:15,143 --> 00:01:19,978
 An id that was never issued is
 refused before anything is signed.
 
 15
-00:01:14,910 --> 00:01:19,477
+00:01:19,978 --> 00:01:24,545
 An issued id is accepted, and the
 wallet would sign the burn.
 
 16
-00:01:19,477 --> 00:01:26,244
+00:01:24,545 --> 00:01:31,312
 Ethereum Sepolia burn 0xb8240fba...359476 for
 customer 7 reached Stellar as c29bd498...6198a5.
 
 17
-00:01:26,244 --> 00:01:32,011
+00:01:31,312 --> 00:01:37,079
 The delivering account is the relayer, not
 the deployer. Nobody relays by hand.
 
 18
-00:01:32,011 --> 00:01:37,378
+00:01:37,079 --> 00:01:42,446
 A plain USDC transfer goes to a per-
 customer address on Ethereum Sepolia.
 
 19
-00:01:37,378 --> 00:01:41,012
+00:01:42,446 --> 00:01:46,080
 It is swept into Stellar under the customer id.
 
 20
-00:01:41,012 --> 00:01:45,646
+00:01:46,080 --> 00:01:50,714
 Inflowtrace is live at
 inflowtrace.pages.dev, on testnet
 only.
 
 21
-00:01:45,646 --> 00:01:49,079
+00:01:50,714 --> 00:01:54,147
 The source is open at Aureliolo/inflowtrace.
