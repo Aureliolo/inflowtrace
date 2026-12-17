@@ -11,7 +11,7 @@ import { realExec, setting, type Exec } from './stellar-cli.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const DEPLOYMENTS = 'docs/deployments.json';
-const DEPLOY_USAGE = 'inflowtrace deploy [--out <file>] [--force] [--customers <ids>]';
+const DEPLOY_USAGE = 'inflowtrace deploy [--out <file>] [--force] [--customers <ids>] [--sandbox]';
 
 export interface Io {
   read: (path: string) => string;
@@ -90,11 +90,12 @@ function treasuryContext(io: Io, path: string | undefined): RecoverContext {
 async function runDeploy(args: string[], io: Io): Promise<CliResult> {
   let options;
   try {
-    options = parse({ args, options: { force: { type: 'boolean' }, out: { type: 'string' }, customers: { type: 'string' } } }).values;
+    options = parse({ args, options: { force: { type: 'boolean' }, out: { type: 'string' }, customers: { type: 'string' }, sandbox: { type: 'boolean' } } }).values;
   } catch (error) {
     return usageError(error, DEPLOY_USAGE);
   }
   const target = options.out ?? root(DEPLOYMENTS);
+  if (options.sandbox) return deploySandbox(io, target, options.out ?? DEPLOYMENTS, options.force === true);
   if (!options.force && recordExists(io, target)) {
     return { code: 1, out: `${options.out ?? DEPLOYMENTS} already exists. Pass --force to overwrite it or --out <file> to write elsewhere.` };
   }
@@ -107,6 +108,23 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     const record = 'network' in previous ? { ...fresh, history: [...(history ?? []), previous] } : fresh;
     io.write(target, JSON.stringify(record, null, 2) + '\n');
     return { code: 0, out: `receiver ${record.receiver.id}\ntreasury ${record.treasury.id}\nwritten to ${options.out ?? DEPLOYMENTS}` };
+  } catch (error) {
+    return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+const SANDBOX_CUSTOMERS = ['7', '43'];
+
+async function deploySandbox(io: Io, target: string, shown: string, force: boolean): Promise<CliResult> {
+  try {
+    const raw = JSON.parse(io.read(target)) as Record<string, unknown>;
+    if (raw['sandbox'] !== undefined && !force) return { code: 1, out: `${shown} already has a sandbox pair. Pass --force to replace it.` };
+    parseDeployments(JSON.stringify(raw));
+    const { publicKey } = JSON.parse(io.read(root('test/fixtures/demo/demo-approver.public.json'))) as { publicKey: string };
+    const { deploy } = await import('./deploy/deploy.ts');
+    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, SANDBOX_CUSTOMERS, publicKey);
+    io.write(target, JSON.stringify({ ...raw, sandbox: fresh }, null, 2) + '\n');
+    return { code: 0, out: `sandbox receiver ${fresh.receiver.id}\nsandbox treasury ${fresh.treasury.id}\nwritten to ${shown}` };
   } catch (error) {
     return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
   }
@@ -372,7 +390,7 @@ const COMMANDS: Record<string, Command> = {
   },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',
-    options: ['--out <file>  Write the record there instead of docs/deployments.json.', '--force       Overwrite an existing record.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],
+    options: ['--out <file>  Write the record there instead of docs/deployments.json.', '--force       Overwrite an existing record.', '--sandbox     Add a second receiver and treasury, whose only approver is the public demo key, to the existing record.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],
     needsLive: false,
     usage: () => Promise.resolve(DEPLOY_USAGE),
     run: (args, io) => runDeploy(args, io),
