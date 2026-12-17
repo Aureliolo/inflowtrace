@@ -30,7 +30,6 @@ contract MockTokenMessenger {
         bytes calldata hookData
     ) external {
         if (maxFee >= amount) revert FeeTooHigh();
-        // The burn takes the tokens from the caller, as the real one does.
         MockUsdc(burnToken).transferFrom(msg.sender, address(this), amount);
         emit Burn(amount, msg.sender, destinationDomain, mintRecipient, burnToken, destinationCaller, maxFee, minFinalityThreshold, hookData);
     }

@@ -5,7 +5,6 @@ import { isValidContract } from '../strkey.ts';
 export interface DeployedContract {
   id: string;
   wasmHash: string;
-  /** Absent when the wasm was already installed, so the upload sent no transaction. */
   uploadTx?: string;
   deployTx: string;
 }
@@ -18,13 +17,9 @@ export interface Deployments {
   transmitter: string;
   treasury: DeployedContract;
   receiver: DeployedContract;
-  /** The customer ids issued on this deployment. burn checks against them when no customers file is given. */
   customerIds?: string[];
-  /** The Ethereum Sepolia factory whose deposit addresses burn to this receiver. Absent until one is deployed. */
   depositFactory?: DepositFactory;
-  /** Why this record matters, for a deployment that was replaced. */
   note?: string;
-  /** The earlier deployments this one replaced, oldest first. */
   history?: Omit<Deployments, 'history'>[];
 }
 
@@ -38,11 +33,9 @@ function contract(value: unknown, what: string): DeployedContract {
   return { id, wasmHash, deployTx, ...(uploadTx !== undefined && { uploadTx }) };
 }
 
-/** Every treasury deployed, newest first. */
 export const treasuriesOf = (record: Deployments): { treasury: string; deployedAt: string }[] =>
   [record, ...(record.history ?? []).toReversed()].map((x) => ({ treasury: x.treasury.id, deployedAt: x.deployedAt })).filter((x, i, all) => all.findIndex((y) => y.treasury === x.treasury) === i);
 
-/** Every deposit factory deployed, newest first. A deposit from any of them is a deposit address arrival. */
 export const depositFactoriesOf = (record: Deployments): DepositFactory[] => [record, ...(record.history ?? []).toReversed()].flatMap((x) => x.depositFactory ?? []);
 
 function factory(value: unknown): DepositFactory | undefined {

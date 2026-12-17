@@ -14,7 +14,6 @@ pub trait Transmitter {
     fn receive_message(env: Env, caller: Address, message: Bytes, attestation: Bytes) -> bool;
 }
 
-/// The treasury's side of an arrival: it keeps the open total its unrecorded payout is capped by.
 #[contractclient(name = "TreasuryClient")]
 pub trait Treasury {
     fn record_arrival(env: Env, amount: i128);
@@ -28,16 +27,13 @@ enum Key {
     Arrival(u32, BytesN<32>),
 }
 
-/// An accepted arrival, kept on chain under its source domain and CCTP nonce.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ArrivalRecord {
     pub source_domain: u32,
     pub amount: i128,
-    /// The messageSender of the burn, as the 32 bytes a refund burn takes for its mintRecipient.
     pub burner: BytesN<32>,
     pub customer_id: Option<u64>,
-    /// The ledger the arrival was accepted in.
     pub ledger: u32,
 }
 
@@ -66,8 +62,7 @@ pub struct Swept {
     pub amount: i128,
 }
 
-// Offsets follow the CCTP V2 message and burn body layout in
-// https://github.com/circlefin/stellar-cctp (packages/cctp-utils): a 148-byte header,
+// Offsets follow the CCTP V2 layout (circlefin/stellar-cctp, cctp-utils): a 148-byte header,
 // then a burn body whose hookData starts 228 bytes in.
 const SOURCE_DOMAIN: u32 = 4;
 const DESTINATION_DOMAIN: u32 = 8;
@@ -124,7 +119,6 @@ fn w_address(env: &Env, treasury: &Address, id: u64) -> MuxedAddress {
             bits -= 5;
         }
     }
-    // 43 bytes leave 4 bits over, which pad to one last character.
     text[len] = BASE32[((acc << 1) & 31) as usize];
     MuxedAddress::from_string_bytes(&Bytes::from_array(env, &text))
 }

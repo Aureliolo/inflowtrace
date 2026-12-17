@@ -8,7 +8,6 @@ import {IUsdc} from "./IUsdc.sol";
 /// @author Inflowtrace
 /// @notice One customer's deposit address. It can only burn, and only when its factory says so.
 contract Deposit {
-    /// @dev Circle's finality threshold for a fast transfer.
     uint32 private constant _FAST_FINALITY = 1000;
 
     address private immutable _FACTORY;
