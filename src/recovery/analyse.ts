@@ -13,6 +13,23 @@ export type Analysed =
   | { status: 'own'; deposit: Deposit }
   | { status: 'exception'; exception: Exception; candidates: Candidate[] };
 
+/** An invoice a settled credit or release already paid is closed, so a later stray of the same amount is not matched to it. */
+function withoutPaidInvoices(customers: readonly Customer[], deposits: readonly Deposit[], except: Deposit): Customer[] {
+  const paid = deposits.flatMap((d) => {
+    const s = d.chain?.settled;
+    if (d === except) return [];
+    return (s?.kind === 'credit' || s?.kind === 'release') && s.customerId !== undefined ? [{ customerId: s.customerId, amount: d.amount }] : [];
+  });
+  return customers.map((c) => {
+    const left = [...c.openInvoices];
+    for (const p of paid.filter((x) => x.customerId === String(c.id))) {
+      const at = left.findIndex((i) => i.amount === p.amount);
+      if (at >= 0) left.splice(at, 1);
+    }
+    return { ...c, openInvoices: left };
+  });
+}
+
 /** Classifies each deposit, and ranks owners for the exceptions using the attributed ones as history. A deposit the treasury settled on chain is never its own transfer. */
 export function analyse(deposits: readonly Deposit[], customers: readonly Customer[], treasury: Treasury): Analysed[] {
   const own = new Set(treasury.ownAccounts);
@@ -25,6 +42,6 @@ export function analyse(deposits: readonly Deposit[], customers: readonly Custom
       ? { status: 'own', deposit }
       : result.status === 'attributed'
         ? { status: 'attributed', deposit, customerId: result.customerId, via: result.via }
-        : { status: 'exception', exception: result, candidates: rankCandidates(result, customers, history).slice(0, TOP) },
+        : { status: 'exception', exception: result, candidates: rankCandidates(result, withoutPaidInvoices(customers, deposits, deposit), history).slice(0, TOP) },
   );
 }
