@@ -10,7 +10,6 @@ const DEPLOYER = 'GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY';
 const contractOf = (id: string) => ({ id, wasmHash: 'aa', uploadTx: 'bb', deployTx: 'cc' });
 const link = (hash: string): string => `https://stellar.expert/explorer/testnet/tx/${hash}`;
 
-/** A stellar CLI that has no identity until one is generated. */
 function fakeStellar(options: { identityExists: boolean; link?: boolean }) {
   const calls: string[][] = [];
   let known = options.identityExists;

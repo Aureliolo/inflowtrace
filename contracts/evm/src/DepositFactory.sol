@@ -19,7 +19,6 @@ contract DepositFactory {
     IUsdc private immutable _USDC;
     ITokenMessengerV2 private immutable _MESSENGER;
     uint32 private immutable _DESTINATION_DOMAIN;
-    /// @dev The receiver contract on Stellar, as both mintRecipient and destinationCaller.
     bytes32 private immutable _RECEIVER;
     uint256 private immutable _MAX_FEE_BPS;
     uint256 private immutable _MIN_AMOUNT;
@@ -63,7 +62,6 @@ contract DepositFactory {
         if (deposit.code.length == 0) new Deposit{salt: bytes32(uint256(customerId))}();
         amount = _USDC.balanceOf(deposit);
         if (amount < _MIN_AMOUNT) revert BelowMinimum(amount);
-        // The 8-byte big-endian id is the hook data the receiver reads.
         Deposit(deposit).burn({
             usdc: _USDC,
             messenger: _MESSENGER,

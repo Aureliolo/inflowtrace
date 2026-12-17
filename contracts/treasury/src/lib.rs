@@ -9,7 +9,6 @@ use soroban_sdk::{
     contracttype, panic_with_error, token,
 };
 
-/// Circle's `TokenMessengerMinter`.
 #[contractclient(name = "MessengerClient")]
 pub trait Messenger {
     fn deposit_for_burn(
@@ -25,7 +24,6 @@ pub trait Messenger {
     );
 }
 
-/// The receiver's record of an arrival. The fields match its `ArrivalRecord`.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ArrivalRecord {
@@ -51,14 +49,11 @@ enum Key {
     Issued(u64),
     Settled(u32, BytesN<32>),
     Credited(u64),
-    /// A deposit an approver has already paid out.
     PaidOut(BytesN<32>),
     MinAttributed,
-    /// The sum of recorded arrivals whose USDC has not left yet, credited strays included.
     Open,
 }
 
-/// How a stray was settled.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Settlement {
@@ -104,7 +99,6 @@ pub struct Released {
 
 #[contractevent]
 pub struct PaidOut {
-    /// The transaction hash of the deposit being paid out, so the desk can mark it done.
     pub deposit: BytesN<32>,
     pub amount: i128,
     pub to: Address,
@@ -133,7 +127,6 @@ fn put<V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key, val
     keep(env, key);
 }
 
-/// Extends an existing persistent entry that a check just read.
 fn keep(env: &Env, key: &Key) {
     let ttl = env.storage().max_ttl();
     env.storage().persistent().extend_ttl(key, ttl, ttl);
@@ -157,7 +150,6 @@ fn set_open_total(env: &Env, total: i128) {
     env.storage().instance().set(&Key::Open, &total);
 }
 
-/// An arrival the bound receiver recorded, settled or not.
 fn recorded_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRecord {
     let receiver: Address = env
         .storage()
@@ -170,7 +162,6 @@ fn recorded_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> Arriva
     arrival
 }
 
-/// An arrival that exists and is not settled yet.
 fn open_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRecord {
     let arrival = recorded_arrival(env, source_domain, nonce);
     let settled = Key::Settled(source_domain, nonce.clone());
@@ -181,9 +172,6 @@ fn open_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRec
     arrival
 }
 
-/// The customer an arrival was paid to: an id issued in an earlier ledger than the arrival, with an amount at or above
-/// the minimum the desk attributes. An id issued later cannot turn a stray into a paid arrival.
-/// Anything else is a stray, which matches the desk's `AMOUNT_DUST` rule.
 fn paid_customer(env: &Env, arrival: &ArrivalRecord) -> Option<u64> {
     let minimum: i128 = get(env, &Key::MinAttributed);
     arrival.customer_id.filter(|id| {
@@ -206,7 +194,6 @@ fn require_approver(env: &Env, approver: &Address) {
     keep(env, &key);
 }
 
-/// The stray an approver may settle: an open arrival that was not paid to an issued customer.
 fn open_stray(
     env: &Env,
     approver: &Address,
@@ -225,10 +212,6 @@ fn settle(env: &Env, source_domain: u32, nonce: &BytesN<32>, how: &Settlement) {
     put(env, &Key::Settled(source_domain, nonce.clone()), how);
 }
 
-/// Demo treasury: a contract address that holds the receiver's USDC. Funds leave only through
-/// `settle_refund`, which burns a stray back to its payer, `release_paid`, which pays the admin's
-/// chosen address exactly one paid or credited arrival, and `release_unrecorded`, which pays an approver's chosen
-/// address funds no arrival record accounts for. A real business would put a multisig or smart account behind the admin.
 #[contract]
 pub struct Treasury;
 
@@ -248,7 +231,6 @@ impl Treasury {
         storage.set(&Key::MinAttributed, &min_attributed);
     }
 
-    /// Names the receiver whose arrivals can be settled. It can be set once.
     pub fn bind_receiver(env: Env, receiver: Address) {
         require_admin(&env);
         if env.storage().instance().has(&Key::Receiver) {
@@ -257,7 +239,6 @@ impl Treasury {
         env.storage().instance().set(&Key::Receiver, &receiver);
     }
 
-    /// The bound receiver tells the treasury about each arrival it records, so the open total stays exact.
     pub fn record_arrival(env: Env, amount: i128) {
         let receiver: Address = env
             .storage()
@@ -269,8 +250,6 @@ impl Treasury {
         set_open_total(&env, open_total(&env) + amount);
     }
 
-    /// Pays out USDC that no arrival record accounts for: at most the balance minus the open total.
-    /// The same deposit tag is refused twice. The tag is any 32 bytes the approver supplies, so nothing ties it to a transaction.
     pub fn release_unrecorded(
         env: Env,
         approver: Address,
@@ -313,8 +292,6 @@ impl Treasury {
         env.storage().persistent().remove(&Key::Approver(approver));
     }
 
-    /// Marks a customer id as issued, so an arrival for it counts as paid and can be neither refunded nor credited.
-    /// The first ledger an id was issued in is kept: issuing again must not turn earlier paid arrivals into strays.
     pub fn issue_customer(env: Env, customer_id: u64) {
         require_admin(&env);
         let key = Key::Issued(customer_id);
@@ -325,8 +302,6 @@ impl Treasury {
         }
     }
 
-    /// Pays one paid or credited arrival's exact amount out to `to`. A stray nobody credited can never leave this way,
-    /// and an arrival leaves once.
     pub fn release_paid(env: Env, source_domain: u32, nonce: BytesN<32>, to: Address) {
         require_admin(&env);
         let arrival = recorded_arrival(&env, source_domain, &nonce);
@@ -358,7 +333,6 @@ impl Treasury {
         .publish(&env);
     }
 
-    /// Burns the arrival's amount from this contract back to its payer on the source chain.
     pub fn settle_refund(env: Env, approver: Address, source_domain: u32, nonce: BytesN<32>) {
         let arrival = open_stray(&env, &approver, source_domain, &nonce);
         settle(&env, source_domain, &nonce, &Settlement::Refunded);
@@ -392,7 +366,6 @@ impl Treasury {
         .publish(&env);
     }
 
-    /// Settles a stray as credited to an issued customer. The USDC already sits here, so only the books move.
     pub fn settle_credit(
         env: Env,
         approver: Address,
