@@ -19,24 +19,17 @@ export interface BurnCall {
 
 export interface BurnRequest {
   chain: ChainName;
-  /** Decimal string in whole USDC, for example "12.5". */
   amount: string;
-  /** The receiver contract id (C address). */
   receiver: string;
   customerId: bigint;
-  /** The ids that were issued. A burn for any other id is refused. */
   issuedCustomerIds?: readonly bigint[];
-  /** Zero unless Circle's fee endpoint asks for more. */
   maxFee?: bigint;
-  /** Mint at Circle's fast finality instead of waiting for the finalized one. */
   fast?: boolean;
-  /** Skip the minimum-amount refusal, to make a deliberate dust stray. */
   allowDust?: boolean;
 }
 
 export type BurnPlanResult = { ok: true; call: BurnCall } | { ok: false; result: CheckResult };
 
-// 2000 is the finalized threshold, so the mint takes the standard path.
 const FINALIZED = 2000;
 
 export function planBurn(request: BurnRequest): BurnPlanResult {

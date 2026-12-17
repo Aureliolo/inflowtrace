@@ -20,7 +20,6 @@ const messenger = parseAbi([
   'function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)',
 ]);
 
-/** After the approval is sent, the allowance reads as zero for staleReads more reads, then covers the burn. */
 function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, status = '0x1') {
   let stale = staleReads;
   const methods: string[] = [];

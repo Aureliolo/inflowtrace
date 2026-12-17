@@ -8,7 +8,6 @@ import { MIN_SWEEP } from './sweep.ts';
 const CHAIN = CHAINS['ethereum-sepolia'];
 const initCodeHash = parseAbi(['function DEPOSIT_INIT_CODE_HASH() view returns (bytes32)']);
 
-/** The part of Hardhat's artifact the deploy needs. */
 export interface FactoryArtifact {
   abi: Abi;
   bytecode: Hex;
@@ -22,7 +21,6 @@ export function parseArtifact(text: string): FactoryArtifact {
   return { abi, bytecode: bytecode };
 }
 
-/** Deploys the factory on Ethereum Sepolia, set to burn to this record's receiver, and returns the record with it added. */
 export async function deployFactory(record: Deployments, artifact: FactoryArtifact, account: Account, transport: Transport, replace = false): Promise<Deployments> {
   if (record.depositFactory && !replace) throw new Error(`A deposit factory is already recorded at ${record.depositFactory.address}. Pass --replace to deploy a new one and keep the old one in the history.`);
   const client = createPublicClient({ chain: CHAIN.viemChain, transport });

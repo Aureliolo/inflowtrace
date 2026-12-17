@@ -3,7 +3,6 @@ import { baseSepolia, sepolia } from 'viem/chains';
 
 export const STELLAR_DOMAIN = 27;
 
-/** The testnet USDC asset, which is the only one the receiver and treasury handle. */
 export const USDC_ASSET = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
 export const STELLAR_EXPLORER = 'https://stellar.expert/explorer/testnet/tx/';
 
@@ -17,7 +16,6 @@ export const CHAINS = {
     explorer: 'https://sepolia.etherscan.io/tx/',
 
     logRange: 1000n,
-    // Where a first run starts, head minus this: about ten minutes of blocks, enough for a burn still waiting on its attestation.
     recentBlocks: 50n,
   },
   'base-sepolia': {
@@ -35,7 +33,6 @@ export const CHAINS = {
 
 export type ChainName = keyof typeof CHAINS;
 
-/** The EVM chain a CCTP domain number stands for, if the product takes it. */
 export function chainOfDomain(domain: unknown): ChainName | undefined {
   return (Object.keys(CHAINS) as ChainName[]).find((name) => CHAINS[name].domain === domain);
 }
