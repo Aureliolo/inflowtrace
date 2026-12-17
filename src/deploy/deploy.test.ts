@@ -79,6 +79,13 @@ describe('deploy', () => {
     expect(record.customerIds).toEqual(['7', '43']);
   });
 
+  it('lists only the given approver, and not the deployer, when one is named', () => {
+    const { exec, calls } = fakeStellar({ identityExists: true });
+    deploy(exec, {}, '/contracts', () => new Date(), [], 'GAPPROVER');
+    const added = calls.filter((c) => c.includes('add_approver')).map((c) => c.slice(-2).join(' '));
+    expect(added).toEqual(['--approver GAPPROVER']);
+  });
+
   it('creates and funds the identity when the CLI has none, and runs from PATH when STELLAR_BIN is unset', () => {
     const { exec, calls } = fakeStellar({ identityExists: false });
     deploy(exec, {}, '/contracts', () => new Date());
@@ -139,6 +146,17 @@ describe('parseDeployments', () => {
     expect(parseDeployments(JSON.stringify(base)).depositFactory).toBeUndefined();
     expect(() => parseDeployments(JSON.stringify({ ...base, depositFactory: { ...factory, initCodeHash: '0x12' } }))).toThrow(/depositFactory/);
     expect(() => parseDeployments(JSON.stringify({ ...base, depositFactory: null }))).toThrow(/depositFactory/);
+  });
+
+  it('keeps a sandbox pair without its own history or sandbox, and none when absent', () => {
+    const base = { network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: contractOf(TREASURY), receiver: contractOf(RECEIVER) };
+    const pair = { ...base, treasury: contractOf(RECEIVER), receiver: contractOf(TREASURY), customerIds: ['7', '43'], sandbox: base, history: [base] };
+    const record = parseDeployments(JSON.stringify({ ...base, sandbox: pair }));
+    expect(record.sandbox).toMatchObject({ treasury: { id: RECEIVER }, customerIds: ['7', '43'] });
+    expect(record.sandbox).not.toHaveProperty('sandbox');
+    expect(record.sandbox).not.toHaveProperty('history');
+    expect(parseDeployments(JSON.stringify(base)).sandbox).toBeUndefined();
+    expect(() => parseDeployments(JSON.stringify({ ...base, sandbox: { ...base, treasury: { id: 'nope' } } }))).toThrow(/treasury.id/);
   });
 
   it('rejects a record whose contract id is not a contract address', () => {

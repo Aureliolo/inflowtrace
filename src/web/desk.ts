@@ -18,6 +18,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { simulationHtml, trialPanel, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
+import { mountSandbox } from './sandbox.ts';
 import { NAV, browserFetch, byId, control, mountStyle } from './shared.ts';
 
 mountStyle();
@@ -144,3 +145,4 @@ byId('desk').addEventListener('click', ({ target }) => {
 });
 showWallet();
 void refresh();
+mountSandbox(byId('app'), config, lookup);

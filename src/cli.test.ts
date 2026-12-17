@@ -224,6 +224,32 @@ describe('inflowtrace CLI', () => {
     expect(written.history).toMatchObject([{ treasury: { id: DEPLOYMENTS.treasury.id } }]);
   });
 
+  it('adds a sandbox pair approved only by the public demo key and leaves the main record as it was', async () => {
+    const write = vi.fn();
+    const exec = vi.fn((command: string, args: string[]) => deployExec(command, args));
+    const main = JSON.stringify(DEPLOYMENTS);
+    const r = await run(['deploy', '--sandbox'], io({ write, exec, read: (path) => (path.endsWith('deployments.json') ? main : readFileSync(path, 'utf8')) }));
+    expect(r.code).toBe(0);
+    const written = JSON.parse(write.mock.calls[0]?.[1] as string) as { treasury: unknown; history?: unknown; sandbox: { customerIds: string[] } };
+    expect(written.treasury).toEqual(DEPLOYMENTS.treasury);
+    expect(written.history).toBeUndefined();
+    expect(written.sandbox.customerIds).toEqual(['7', '43']);
+    const approvers = exec.mock.calls.filter(([, args]) => args.includes('add_approver')).map(([, args]) => args.at(-1));
+    expect(approvers).toEqual(['GBTBUHPSMZ4XN5RJDKJWFPNHS3KFEVGCG3FUOUYWTG5QVYS5Q5GIVAH3']);
+  });
+
+  it('refuses a second sandbox without --force and a sandbox with no main record', async () => {
+    const write = vi.fn();
+    const exec = vi.fn();
+    const withSandbox = JSON.stringify({ ...DEPLOYMENTS, sandbox: DEPLOYMENTS });
+    const twice = await run(['deploy', '--sandbox'], io({ write, exec, read: () => withSandbox }));
+    expect(twice.code).toBe(1);
+    expect(twice.out).toContain('--force');
+    expect((await run(['deploy', '--sandbox'], io({ write, exec, read: missing }))).code).toBe(1);
+    expect(exec).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it('writes to --out and checks that file for an existing record', async () => {
     const write = vi.fn();
     const read = vi.fn((path: string) => { if (path === 'mine.json') throw missingError(); return ''; });

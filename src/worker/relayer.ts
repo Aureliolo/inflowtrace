@@ -1,5 +1,8 @@
 import deployments from '../../docs/deployments.json' with { type: 'json' };
-import { parseDeployments } from '../deploy/record.ts';
+import customersJson from '../../test/fixtures/demo/customers.json' with { type: 'json' };
+import { parseDeployments, type Deployments } from '../deploy/record.ts';
+import { parseConfig } from '../web/config.ts';
+import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { watch, type WatchDeps } from '../watch/watch.ts';
 import { receiveAttested } from '../live/commands.ts';
 import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts';
@@ -13,17 +16,21 @@ export interface Env extends Record<string, string | undefined> {
   EVM_RPC_URL_BASE_SEPOLIA?: string;
 }
 
-type Wire = (env: Env) => WatchWiring;
+type Wire = (env: Env, target: Deployments) => WatchWiring;
 
-const wireFor: Wire = (env) => {
-  const record = parseDeployments(JSON.stringify(deployments));
-  return watchWiring(env, () => record, stellarAccess(env, () => env.STELLAR_SECRET_KEY));
-};
+const recorded = (): Deployments => parseDeployments(JSON.stringify(deployments));
+
+const wireFor: Wire = (env, target) => watchWiring(env, () => target, stellarAccess(env, () => env.STELLAR_SECRET_KEY));
 
 const LOOKBACK = 3n;
 
-export async function relayOnce(env: Env, wire: Wire = wireFor): Promise<void> {
-  const wiring = wire(env);
+export async function relayOnce(env: Env, wire: Wire = wireFor, record: Deployments = recorded()): Promise<void> {
+  let problems = 0;
+  for (const target of [record, ...(record.sandbox ? [record.sandbox] : [])]) problems += await relayTarget(wire(env, target));
+  if (problems > 0) throw new Error(`The relayer met ${String(problems)} problem${problems === 1 ? '' : 's'}. See the log lines above.`);
+}
+
+async function relayTarget(wiring: WatchWiring): Promise<number> {
   const client = wiring.receiveClient();
   const sweeps = wiring.depositSweeps();
   const chains = Object.keys(CHAINS) as ChainName[];
@@ -50,10 +57,34 @@ export async function relayOnce(env: Env, wire: Wire = wireFor): Promise<void> {
     sleep: () => Promise.resolve(),
     now: () => Date.now(),
   };
-  const problems = await watch(deps, { once: true, intervalMs: 0, fromBlock });
-  if (problems > 0) throw new Error(`The relayer met ${String(problems)} problem${problems === 1 ? '' : 's'}. See the log lines above.`);
+  return watch(deps, { once: true, intervalMs: 0, fromBlock });
+}
+
+export async function runScheduled(
+  env: Env,
+  scheduledTime: number,
+  record: Deployments = recorded(),
+  relay: (env: Env) => Promise<void> = (e) => relayOnce(e, wireFor, record),
+  refill: (env: Env) => RefillDeps = (e) => liveRefill(e, parseConfig(JSON.stringify(record), JSON.stringify(customersJson))),
+): Promise<void> {
+  const failures: Error[] = [];
+  const steps = [
+    () => relay(env),
+    async () => {
+      const { sandbox } = record;
+      if (sandbox) console.log(await refillSandbox(refill(env), sandbox.receiver.id, scheduledTime));
+    },
+  ];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      failures.push(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+  if (failures[0]) throw failures[0];
 }
 
 export default {
-  scheduled: (_controller: unknown, env: Env): Promise<void> => relayOnce(env),
+  scheduled: (controller: { scheduledTime: number }, env: Env): Promise<void> => runScheduled(env, controller.scheduledTime),
 };
