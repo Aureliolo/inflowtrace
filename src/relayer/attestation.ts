@@ -52,7 +52,6 @@ async function fetchMessages(fetchFn: FetchFn, sourceDomain: number, txHash: str
   return undefined;
 }
 
-/** One look at Iris. Undefined means the burn is not indexed or not attested yet. */
 export async function checkAttestation(fetchFn: FetchFn, sourceDomain: number, txHash: string, baseUrl = IRIS_SANDBOX): Promise<Attestation | undefined> {
   const body = await fetchMessages(fetchFn, sourceDomain, txHash, baseUrl);
   return body === undefined ? undefined : readComplete(body);
@@ -61,16 +60,10 @@ export async function checkAttestation(fetchFn: FetchFn, sourceDomain: number, t
 const ZERO_BYTES32 = `0x${'00'.repeat(32)}`;
 
 export interface Attested {
-  /** Every USDC burn message of the transaction that our receiver can deliver. */
   attestations: Attestation[];
-  /** Messages that name our receiver as the only caller but are not a USDC burn, so nothing can be received from them. */
   refused: number;
 }
 
-/**
- * Every message of the transaction that our receiver can deliver on one destination domain, since a transaction may hold burns to other places or other recipients.
- * Undefined while there is none, or while any message of the transaction is not attested yet. Iris sends such a message with no bytes, so its destination is unknown.
- */
 export async function checkAttestationsTo(fetchFn: FetchFn, sourceDomain: number, txHash: string, destinationDomain: number, receiver: string, baseUrl = IRIS_SANDBOX): Promise<Attested | undefined> {
   const messages = ((await fetchMessages(fetchFn, sourceDomain, txHash, baseUrl)) as { messages?: unknown } | null | undefined)?.messages;
   const mine = receiver.toLowerCase();
@@ -97,7 +90,6 @@ export async function checkAttestationsTo(fetchFn: FetchFn, sourceDomain: number
   return { attestations: done, refused };
 }
 
-/** Polls Iris until the burn is attested. A 404 means not indexed yet, so it keeps waiting. */
 export async function waitForAttestation(fetchFn: FetchFn, sourceDomain: number, txHash: string, options: WaitOptions): Promise<Attestation> {
   const clock = options.clock ?? realClock;
   const deadline = clock.now() + options.timeoutMs;

@@ -31,7 +31,6 @@ let approvalsVersion = 0;
 let wallet: Wallet | undefined;
 let acting = false;
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
-/** The buttons drawn now, by the id each carries. */
 const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 
 byId('app').innerHTML = `${NAV}

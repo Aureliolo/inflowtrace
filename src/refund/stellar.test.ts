@@ -16,7 +16,6 @@ function setup() {
     pollTransaction: () => Promise.resolve({ status: 'SUCCESS', events: { contractEventsXdr: [[]] } }),
   } as unknown as rpc.Server;
   const refund = createSettler({ server, signer, networkPassphrase: Networks.TESTNET, treasury: TREASURY });
-  /** The contract, method and arguments of the nth transaction, or its classic operation type. */
   const call = (n: number): { type: string; contract?: string; method?: string; args?: unknown[] } => {
     const op = sent[n]?.operations[0];
     if (op?.type !== 'invokeHostFunction') return { type: op?.type ?? 'none' };

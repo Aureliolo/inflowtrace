@@ -7,7 +7,6 @@ interface RpcResponse {
 }
 export type RpcFetch = (url: string, init: { method: 'POST'; headers: Record<string, string>; body: string }) => Promise<RpcResponse>;
 
-/** One JSON-RPC call. The raw result is returned so recorded responses can stand in for the network. */
 export async function rpcCall(fetchFn: RpcFetch, url: string, method: string, params?: object): Promise<unknown> {
   const response = await fetchFn(url, {
     method: 'POST',

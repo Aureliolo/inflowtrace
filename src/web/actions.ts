@@ -6,7 +6,6 @@ import type { Wallet } from './freighter.ts';
 
 export type StrayAction = { kind: 'refund' } | { kind: 'credit'; customerId: bigint };
 
-/** What an approver can settle on chain for one open stray, the decision the desk suggests (or the approval names) first. */
 export function actionsOf(item: StrayItem): StrayAction[] {
   const { deposit } = item;
   if ((item.state !== 'suggested' && item.state !== 'approved') || deposit.chain?.cctp === undefined || deposit.chain.settled !== undefined) return [];
@@ -17,7 +16,6 @@ export function actionsOf(item: StrayItem): StrayAction[] {
   return all.filter((a, i) => all.findIndex((b) => b.kind === a.kind && (a.kind !== 'credit' || (b.kind === 'credit' && b.customerId === a.customerId))) === i);
 }
 
-/** Whether the desk advises its first button. A review or hold decision advises none. */
 export function suggestsFirst(item: StrayItem): boolean {
   const { kind } = item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
   return kind !== 'hold' && kind !== 'review';
@@ -28,7 +26,6 @@ export function labelOf(action: StrayAction, item: StrayItem, suggested: boolean
   return suggested ? `${text} (suggested)` : text;
 }
 
-/** The buttons of one stray, or nothing when the connected account is not an approver or there is nothing to settle. */
 export function actionPanel(item: StrayItem, wallet: Wallet | undefined, register: (action: StrayAction) => string): string {
   if (wallet?.status !== 'approver') return '';
   const actions = actionsOf(item);
@@ -44,7 +41,6 @@ interface Signed {
 
 export type Outcome = ({ ok: true } & Signed) | { ok: false; message: string; signed?: Signed };
 
-/** Sends the settle call for one stray through the wallet's signer. A refund is only half done, since the burn is still to be received on the source chain. */
 export async function perform(action: StrayAction, item: StrayItem, settler: Pick<Settler, 'settleRefund' | 'settleCredit'>): Promise<Outcome> {
   const arrival = item.deposit.chain?.cctp;
   if (arrival === undefined) return { ok: false, message: 'The deposit has no arrival on chain.' };

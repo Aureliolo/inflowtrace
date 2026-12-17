@@ -2,15 +2,10 @@ import { nativeToScVal, rpc, type xdr } from '@stellar/stellar-sdk';
 import { VALID_SECONDS, invoke, type StellarAccess } from '../relayer/stellar.ts';
 
 export interface Settler {
-  /** Has the treasury burn the stray's USDC back to its payer, and returns the hash of that one transaction. */
   settleRefund(domain: number, nonce: string, onSigned?: (hash: string, expires: number) => void): Promise<string>;
-  /** Has the treasury book the stray as credited to the customer, and returns the transaction hash. */
   settleCredit(domain: number, nonce: string, customerId: bigint): Promise<string>;
-  /** Has the admin pay the one paid or credited arrival out to an address, and returns the transaction hash. */
   releasePaid(domain: number, nonce: string, to: string): Promise<string>;
-  /** Has the approver pay out unrecorded funds for one deposit, and returns the transaction hash. */
   releaseUnrecorded(amount: bigint, to: string, deposit: string): Promise<string>;
-  /** How a transaction that was signed earlier ended. Unknown means it may still land, so it must not be sent again. One not found after its expiry failed, but only if the server still keeps every ledger since it was signed. Zero expiry never expires. */
   settle(hash: string, expires: number): Promise<'success' | 'failed' | 'unknown'>;
 }
 
@@ -19,7 +14,6 @@ export interface SettlerOptions extends StellarAccess {
   treasury: string;
 }
 
-/** The signer is the approver, who must be on the treasury's approver set. */
 export function createSettler(options: SettlerOptions): Settler {
   const { server, signer, treasury } = options;
   const approver = (): xdr.ScVal => nativeToScVal(signer.publicKey(), { type: 'address' });
@@ -54,7 +48,6 @@ const CONTRACT_REFUSALS: Record<string, string> = {
   '11': 'that deposit was already paid out',
 };
 
-/** The treasury's own refusal in words, or the error text when it is anything else. */
 export function plainSettleError(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   const code = /Error\(Contract, #(\d+)\)/.exec(text)?.[1];

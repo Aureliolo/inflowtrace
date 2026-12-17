@@ -7,11 +7,8 @@ import { MIN_SWEEP, type DepositSweeps } from '../deposit/sweep.ts';
 import type { ChainReader } from './reader.ts';
 
 interface ChainState {
-  /** The first block not yet read. */
   next: string;
-  /** Burns found and not yet received, by transaction hash. */
   pending: string[];
-  /** When each waiting burn was first seen, in milliseconds. Present while any burn waits. */
   since?: Record<string, number>;
 }
 export type WatchState = Partial<Record<ChainName, ChainState>>;
@@ -23,23 +20,19 @@ export interface WatchDeps {
   load: () => WatchState;
   save: (state: WatchState) => void;
   say: (line: string) => void;
-  /** Deposit addresses to sweep into burns before each scan of their chain. */
   deposits?: DepositSweeps;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
 }
 
-/** A burn that Circle or the receiver has not settled after this long is given up, so the list cannot grow for ever. */
 export const GIVE_UP_MS = 24 * 60 * 60 * 1000;
 
 export interface WatchOptions {
   once: boolean;
   intervalMs: number;
-  /** Where to start on a chain with no saved state. Defaults to a few minutes behind its head, so a fresh run takes only recent burns. */
   fromBlock?: Partial<Record<ChainName, bigint>>;
 }
 
-/** Parses the state file, so a hand-edited or damaged one gets a plain refusal. */
 export function parseState(text: string): WatchState {
   const bad = new Error('The state file is not a watch state. Delete it to start again.');
   let body: unknown;
@@ -59,7 +52,6 @@ export function parseState(text: string): WatchState {
   return state;
 }
 
-/** Finds, attests and receives burns until stopped, or for one pass. Returns the number of problems met. */
 export async function watch(deps: WatchDeps, options: WatchOptions): Promise<number> {
   const state = deps.load();
   let problems = 0;

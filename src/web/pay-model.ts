@@ -15,10 +15,8 @@ export type PaymentPlan = { ok: true; call: BurnCall } | { ok: false; reasons: s
 
 const U64_MAX = 2n ** 64n - 1n;
 
-/** The customer ids the treasury issued, as the pay page lists them. */
 export const issuedIds = ({ customerIds = [] }: WebConfig['deployments']): string[] => customerIds;
 
-/** The same burn and the same guard as the burn command. A refused plan carries every reason, and nothing is sent. */
 export function planPayment({ chain, amount, customerId }: PaymentInput, { deployments }: WebConfig): PaymentPlan {
   const refused = (...reasons: string[]): PaymentPlan => ({ ok: false, reasons });
   const hinted = (hint: string, ...reasons: string[]): PaymentPlan => ({ ok: false, reasons, hint });
@@ -37,7 +35,6 @@ export function planPayment({ chain, amount, customerId }: PaymentInput, { deplo
   return unissued ? hinted(`Issued ids: ${issuedIds(deployments).join(', ')}.`, ...reasons) : refused(...reasons);
 }
 
-/** The chain's name as the desk and README write it. */
 export const chainLabel = (name: ChainName): string => domainLabel(CHAINS[name].domain);
 
 type StepId = 'network' | 'approve' | 'burn' | 'attestation' | 'arrival';
@@ -49,7 +46,6 @@ export const PAY_NOTE = `<p class="note">Get test USDC from <a href="https://fau
 
 const asRecord = (value: unknown): { code?: unknown; name?: unknown; cause?: unknown } => (typeof value === 'object' && value !== null ? value : {});
 
-/** The wallet's refusal or fault as one short sentence, followed by the button that tries again. */
 export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet'): string {
   const seen = new Set<unknown>();
   for (let e: unknown = error; typeof e === 'object' && e !== null && !seen.has(e); e = asRecord(e).cause) {
@@ -62,28 +58,22 @@ export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet'): s
   return `${first || 'The wallet reported an error'}. Press ${retry} to try again.`;
 }
 
-/** The advice for a failed payment. Once the burn is sent, pressing Pay again would burn twice. */
 export function payAdvice(error: unknown, t: Tracking): string {
   if (!t.burnTx) return walletAdvice(error, 'Pay');
   const first = walletAdvice(error, 'Pay').replace(/ Press Pay to try again\.$/, '');
   return `${first} The burn was already sent and may still confirm, so do not press Pay again. Open the burn link and watch the arrival step.`;
 }
 
-/** The step a failure belongs to: the network switch before it succeeds, then the approval until a transaction went out. */
 export const failureStep = (t: Tracking): StepId => (!t.networkReady ? 'network' : t.approveTx || t.burnTx ? 'burn' : 'approve');
 
-/** What the page has seen of one payment so far. */
 export interface Tracking {
   chain: ChainName;
-  /** The wallet is on the source chain. */
   networkReady?: true;
   approveTx?: string;
   burnTx?: string;
   attested?: boolean;
-  /** Why the attestation step cannot be shown, for example when Circle's service does not answer the browser. */
   attestationNote?: string;
   arrivalTx?: string;
-  /** The hour ended with no arrival: the page does not relay, so the hosted relayer or a relay command must deliver the burn. */
   undelivered?: boolean;
   failed?: { step: StepId; message: string };
 }
@@ -98,7 +88,6 @@ export interface StepView {
   url?: string;
 }
 
-/** The four steps in order. The first one not yet finished is the active one, unless a step failed. */
 export function stepsOf(t: Tracking): StepView[] {
   const { explorer, domain } = CHAINS[t.chain];
   const chainName = chainLabel(t.chain);
@@ -134,17 +123,13 @@ export function stepsOf(t: Tracking): StepView[] {
 
 export interface ExpectedArrival {
   sourceDomain: number;
-  /** The EVM account that burned. */
   payer: string;
-  /** In the burn's own 6 decimals. */
   amount: bigint;
   customerId: bigint;
 }
 
-// USDC has 6 decimals on the EVM chains and 7 on Stellar.
 const STELLAR_SCALE = 10n;
 
-/** The arrival of this burn: same chain, payer and customer, and no more than the amount burned, since a fee may be taken. */
 export function findArrival(deposits: readonly ScannedDeposit[], want: ExpectedArrival): ScannedDeposit | undefined {
   return deposits.find(
     (d) => d.chain.cctp?.sourceDomain === want.sourceDomain && d.chain.cctp.sender.toLowerCase() === want.payer.toLowerCase() && d.hookCustomerId === want.customerId && d.amount > 0n && d.amount <= want.amount * STELLAR_SCALE,
@@ -157,7 +142,6 @@ export interface PollOptions {
   clock?: Clock;
 }
 
-/** Reads until the burn's arrival shows, or gives up at the timeout. A failed read is tried again. */
 export async function waitForArrival(read: () => Promise<readonly ScannedDeposit[]>, want: ExpectedArrival, options: PollOptions): Promise<ScannedDeposit | undefined> {
   const clock = options.clock ?? realClock;
   const deadline = clock.now() + options.timeoutMs;
