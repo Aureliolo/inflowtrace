@@ -1,14 +1,17 @@
 import type { Deployments } from '../deploy/record.ts';
 import { parse, usageError } from '../live/args.ts';
+import { mergeDeposits, parseDeposits } from '../recovery/load.ts';
 import type { CliResult } from '../result.ts';
 import { TESTNET_RPC, type RpcFetch } from './rpc.ts';
 import { depositsJson, scan } from './scan.ts';
 
-export const SCAN_USAGE = 'inflowtrace scan [--deployments <file>] [--from-ledger <n>] --out <deposits.json>';
+export const SCAN_USAGE = 'inflowtrace scan [--deployments <file>] [--from-ledger <n>] [--merge] --out <deposits.json>';
 
 export interface ScanIo {
   deployments: () => Deployments;
   fetch: RpcFetch;
+  /** Returns undefined when the file does not exist. */
+  read: (path: string) => string | undefined;
   write: (path: string, text: string) => void;
   rpcUrl: string | undefined;
 }
@@ -16,10 +19,12 @@ export interface ScanIo {
 export async function runScan(args: string[], io: ScanIo): Promise<CliResult> {
   let out: string;
   let fromLedger: number | undefined;
+  let merge: boolean;
   try {
-    const { values } = parse({ args, options: { 'from-ledger': { type: 'string' }, out: { type: 'string' } } });
+    const { values } = parse({ args, options: { 'from-ledger': { type: 'string' }, merge: { type: 'boolean' }, out: { type: 'string' } } });
     if (values.out === undefined) throw new Error('--out <deposits.json> is required.');
     out = values.out;
+    merge = values.merge === true;
     const text = values['from-ledger'];
     if (text !== undefined && !/^[0-9]+$/.test(text)) throw new Error('--from-ledger must be a whole number.');
     fromLedger = text === undefined ? undefined : Number(text);
@@ -29,9 +34,11 @@ export async function runScan(args: string[], io: ScanIo): Promise<CliResult> {
   try {
     const { treasury, receiver, usdc } = io.deployments();
     const result = await scan(io.fetch, { rpcUrl: io.rpcUrl ?? TESTNET_RPC, usdc, treasury: treasury.id, receiver: receiver.id, fromLedger });
-    io.write(out, depositsJson(result.deposits));
+    const recorded = merge ? io.read(out) : undefined;
+    const deposits = recorded === undefined ? result.deposits : mergeDeposits(parseDeposits(recorded), result.deposits);
+    io.write(out, depositsJson(deposits));
     const moved = result.movedFrom === undefined ? '' : `Ledger ${String(result.movedFrom)} is older than the RPC keeps, so the scan started at ledger ${String(result.fromLedger)} instead.\n`;
-    return { code: 0, out: `${moved}Scanned ledgers ${String(result.fromLedger)} to ${String(result.latestLedger)}: ${String(result.deposits.length)} deposits written to ${out}.` };
+    return { code: 0, out: `${moved}Scanned ledgers ${String(result.fromLedger)} to ${String(result.latestLedger)}: ${String(deposits.length)} deposits written to ${out}.` };
   } catch (error) {
     return { code: 1, out: `Scan failed: ${error instanceof Error ? error.message : String(error)}` };
   }

@@ -104,6 +104,14 @@ function deposit(value: unknown): Deposit {
   };
 }
 
+const keyOf = (d: Deposit): string => d.chain?.eventId ?? `${d.txHash}:${d.destination}:${d.amount.toString()}`;
+
+/** The live read wins over the recorded deposits for one both hold, since it may carry a newer settlement. */
+export function mergeDeposits(recorded: readonly Deposit[], live: readonly Deposit[]): Deposit[] {
+  const seen = new Set(live.map(keyOf));
+  return [...recorded.filter((d) => !seen.has(keyOf(d))), ...live];
+}
+
 export function parseDeposits(json: string): Deposit[] {
   return list(JSON.parse(json), 'The deposits file').map(deposit);
 }
