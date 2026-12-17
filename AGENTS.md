@@ -1,6 +1,6 @@
 # Inflowtrace
 
-USDC burned on Base or Ethereum through Circle CCTP V2 arrives on Stellar in our receiver contract (mintRecipient and destinationCaller both the receiver, hookData the 8-byte customer id), which forwards it to the customer's W address. Circle's CctpForwarder stays a second guarded route. A recovery desk explains unattributed deposits.
+USDC burned on Base or Ethereum through Circle CCTP V2 arrives on Stellar in our receiver contract (mintRecipient and destinationCaller both the receiver, hookData the 8-byte customer id), which pays it to W(treasury, id), the customer's muxed sub-account inside the treasury. Circle's CctpForwarder stays a second guarded route. A recovery desk explains unattributed deposits.
 
 ## Where things are
 - `contracts/receiver`: Rust Soroban contract (workspace in `contracts/`). `contracts/treasury`: the demo treasury it pays.
