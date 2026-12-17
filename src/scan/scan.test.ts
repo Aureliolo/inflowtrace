@@ -3,8 +3,9 @@ import { Account, Address, Contract, Keypair, Memo, Networks, StrKey, Transactio
 import { describe, expect, it } from 'vitest';
 import { isValidSender } from '../recovery/address.ts';
 import { classify } from '../recovery/classify.ts';
-import { parseCustomers, parseDeposits } from '../recovery/load.ts';
+import { mergeDeposits, parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { RpcFetch } from './rpc.ts';
+import { deposit } from '../recovery/fixtures.ts';
 import { depositsJson, scan, type ScanTarget } from './scan.ts';
 
 const contractId = (byte: number): string => StrKey.encodeContract(Buffer.alloc(32, byte));
@@ -297,5 +298,16 @@ describe('scan of recorded testnet answers', () => {
       return verdict.status === 'exception' ? verdict.reason : 'PAID';
     });
     expect(reasons).toEqual(expect.arrayContaining(['PAID', 'HOOK_MALFORMED', 'HOOK_RECIPIENT_INVALID', 'AMOUNT_DUST']));
+  });
+});
+
+describe('mergeDeposits', () => {
+  const recorded = (eventId: string) => ({ ...deposit({ txHash: eventId.padEnd(64, '0') }), chain: { network: 'testnet' as const, ledger: 50, eventId } });
+
+  it('keeps a recorded deposit the RPC no longer holds and lets the live copy replace one both hold', () => {
+    const live = { ...recorded('same'), amount: 7n };
+    const merged = mergeDeposits([recorded('old'), recorded('same')], [live]);
+    expect(merged.map((d) => d.chain?.eventId)).toEqual(['old', 'same']);
+    expect(merged[1]?.amount).toBe(7n);
   });
 });

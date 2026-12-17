@@ -49,7 +49,7 @@ export interface Tracking {
   /** Why the attestation step cannot be shown, for example when Circle's service does not answer the browser. */
   attestationNote?: string;
   arrivalTx?: string;
-  /** The hour ended with no arrival: the page does not relay, so a running watch or a relay command must deliver the burn. */
+  /** The hour ended with no arrival: the page does not relay, so the hosted relayer or a relay command must deliver the burn. */
   undelivered?: boolean;
   failed?: { step: StepId; message: string };
 }
@@ -83,7 +83,7 @@ export function stepsOf(t: Tracking): StepView[] {
       label: 'Arrival on Stellar',
       state: t.arrivalTx ? 'done' : t.undelivered ? 'skipped' : 'waiting',
       ...(t.arrivalTx && { url: STELLAR_EXPLORER + t.arrivalTx }),
-      ...(!t.arrivalTx && t.burnTx && { detail: `${t.undelivered ? 'Not delivered yet. The burn is safe on its own and can be delivered at any time.' : 'Waiting for the receiver.'} A running inflowtrace watch delivers it. Otherwise run: inflowtrace relay --chain ${t.chain} ${t.burnTx}` }),
+      ...(!t.arrivalTx && t.burnTx && { detail: `${t.undelivered ? 'Not delivered yet. The burn is safe on its own and can be delivered at any time.' : 'Waiting for the receiver.'} The hosted relayer delivers it within about 5 minutes on testnet. To deliver an older one by hand, run: inflowtrace relay --chain ${t.chain} ${t.burnTx}` }),
     },
   ];
   let active = !t.failed;
