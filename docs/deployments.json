@@ -169,5 +169,28 @@
     "address": "0xb827ed88b4503fb73ac11d17b6cd099cf7a9d1d0",
     "initCodeHash": "0x385a44adad4ff52f30dffc9155fcbf05dd1dbd6c4a4bdfa0fbaefbd9742356c4",
     "deployTx": "0xc44242cb703235fd28ed6c40c977caefb45ac62be3d11176e9e2769c2479bbbe"
+  },
+  "sandbox": {
+    "network": "testnet",
+    "deployedAt": "2026-12-17T15:46:04.077Z",
+    "deployer": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+    "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "transmitter": "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY",
+    "treasury": {
+      "id": "CC4I4KCO6GUIDGXPY6X7ZXDID7DZJBLC3SN4PZUPHNPMWSZJEPRTYVLW",
+      "wasmHash": "5a87e99105609a4452f325e7afe84820a2fcbb9bc61e053b00b992ad71b2f4eb",
+      "uploadTx": "8bf220a2ca318c4173fc0438a2ee5635e9abfce20962dd6c2bd6cab6e8f8bb4c",
+      "deployTx": "ff6e186826578a3e1a6043642c863668c4d27a6a45b58ffc9d9fa6af679c352e"
+    },
+    "receiver": {
+      "id": "CAVUFZE365S7CCM4EMFFZZESFF6SFBQ4FR2XJPPUPV6XG6YWCTJQ2QNX",
+      "wasmHash": "63657ab9905756a7eab2f1e416bc950cc82f17744c03486ce5434d59bae2e699",
+      "uploadTx": "93f192375c1bb8ebee41d64cfc830201a9198a3dd40b8fb9d88583a3a304da70",
+      "deployTx": "bd322fd78d3704306e0d985ad526ac9283929753150c400d329c6c7bb46e45be"
+    },
+    "customerIds": [
+      "7",
+      "43"
+    ]
   }
 }
