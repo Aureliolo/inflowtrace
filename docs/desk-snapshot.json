@@ -278,5 +278,27 @@
         "hookLength": 8
       }
     }
+  },
+  {
+    "txHash": "c29bd4989bdc6b6699f017115b882e96119a0c76352bd7d7e9abdbc9a46198a5",
+    "ledgerTime": 1797464424,
+    "sourceChain": 0,
+    "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
+    "amount": "12000240",
+    "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "destination": "WBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIEAAAAAAAAAAAA7OSW",
+    "memo": null,
+    "hookCustomerId": "7",
+    "chain": {
+      "network": "testnet",
+      "ledger": 6288154,
+      "eventId": "0027007415782256640-0000000007",
+      "cctp": {
+        "sourceDomain": 0,
+        "nonce": "0x3db7c415a5196fa1ffeda6fc43d49a03afb5eadce915872c97fbff1c78c4c269",
+        "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
+        "hookLength": 8
+      }
+    }
   }
 ]

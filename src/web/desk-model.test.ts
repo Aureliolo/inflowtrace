@@ -46,12 +46,42 @@ function testnet(): { fetchFn: RpcFetch; urls: string[] } {
   return { fetchFn, urls };
 }
 
+/** A testnet whose RPC holds no events. */
+const empty: RpcFetch = (_url, init) => {
+  const { method } = JSON.parse(init.body) as { method: string };
+  const result = method === 'getHealth' ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor, latestLedger: 1000 };
+  return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+};
+
 const recorded = (eventId: string) => ({ ...deposit({ txHash: eventId.padEnd(64, '0') }), chain: { network: 'testnet' as const, ledger: 50, eventId } });
 
 describe('the recorded snapshot', () => {
   it('holds the open strays of the recorded run, so the settle action outlives the RPC window', () => {
     const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
     expect(held.filter((d) => d.chain?.settled === undefined).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('holds every open stray the README lists, and the credited one that keeps 888 from ranking a credit', () => {
+    const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+    const open = (readme.split('left open')[1] ?? '').split('They stay open')[0] ?? '';
+    const listed = [...open.matchAll(/stellar\.expert\/explorer\/testnet\/tx\/([0-9a-f]{64})/g)].map((m) => m[1]);
+    expect(listed).toHaveLength(2);
+    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8')).map((d) => d.txHash);
+    for (const hash of listed) expect(held).toContain(hash);
+    expect(held.some((hash) => hash.startsWith('82b17a8b'))).toBe(true);
+  });
+
+  it('shows the open strays with their suggestions, then the done ones, when the RPC returns nothing', async () => {
+    const snapshot = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const { items } = await loadDesk(empty, config, undefined, undefined, snapshot);
+    const strays = items.filter((i) => i.status === 'stray');
+    const suggestion = (prefix: string): string | undefined => strays.find((i) => i.deposit.txHash.startsWith(prefix))?.choice.kind;
+    expect(suggestion('7801c936')).toBe('review');
+    expect(suggestion('346d1216')).toBe('refund');
+    expect(strays.find((i) => i.deposit.txHash.startsWith('82b17a8b'))?.state).toBe('done');
+    const page = deskBody(items, config.treasury, []);
+    expect(page.indexOf('7801c936')).toBeLessThan(page.indexOf('82b17a8b'));
+    expect(page.indexOf('346d1216')).toBeLessThan(page.indexOf('82b17a8b'));
   });
 
   it('shows at once, before the RPC answers', async () => {
@@ -68,11 +98,6 @@ describe('the recorded snapshot', () => {
   });
 
   it('shows the snapshot beside an empty RPC answer', async () => {
-    const empty: RpcFetch = (_url, init) => {
-      const { method } = JSON.parse(init.body) as { method: string };
-      const result = method === 'getHealth' ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor, latestLedger: 1000 };
-      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
-    };
     const view = await loadDesk(empty, config, undefined, undefined, [recorded('old')]);
     expect(view.items).toHaveLength(1);
   });
