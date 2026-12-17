@@ -67,6 +67,8 @@ export interface ChainLink {
   readonly url?: string;
 }
 
+export const SCANNED_LABELS: ReadonlySet<string> = new Set(['Ledger', 'Event', 'CCTP nonce']);
+
 function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): ChainLink[] {
   if (arrival) {
     const { domain, explorer } = CHAINS[arrival.chain];
@@ -294,8 +296,7 @@ export function historyNote(items: readonly DeskItem[]): string {
 
 export function tell(input: StoryInput): string {
   const order = (i: DeskItem): number => (i.status === 'stray' ? (i.deposit.chain ? 0 : 1) : i.status === 'paid' ? 2 : 3);
-  const scanned = new Set(['Ledger', 'Event', 'CCTP nonce']);
-  const items = deskItems(input).map((item) => ({ ...item, links: item.links.filter((l) => !scanned.has(l.label)) }));
+  const items = deskItems(input).map((item) => ({ ...item, links: item.links.filter((l) => !SCANNED_LABELS.has(l.label)) }));
   const lines = items.toSorted((a, b) => order(a) - order(b)).flatMap((item) => {
     if (item.status === 'stray') return strayLines(item);
     const d = item.deposit;
