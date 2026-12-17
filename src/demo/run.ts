@@ -87,7 +87,7 @@ async function liveArrivals(live: Live, say: (line: string) => void, now: Date):
     { kind: 'inflowtrace', receiver: receiver.id },
   );
   say(`!!! GUARD BYPASSED FOR THIS DEMO STEP ONLY. The guard says: ${refused.refusals.map((r) => r.code).join(', ') || 'nothing'}.`);
-  say('!!! This burn is a deliberate stray, made so the recovery desk has a real one to explain.');
+  say('!!! This burn is a deliberate stray, made so the stray desk has a real one to explain.');
   const strayTx = await live.sendBurn(stray);
   say(`Stray burn sent on ${CHAIN}: ${strayTx}`);
 

@@ -36,7 +36,7 @@ describe('rankCandidates', () => {
   });
   it('scores an amount that equals an open invoice', () => {
     const [top] = rankCandidates(exceptionOf({ amount: 1200_0000000n }), [alice, bob], []);
-    expect(top?.evidence).toEqual(['The amount 1200.0000000 equals open invoice INV-1042.']);
+    expect(top?.evidence).toEqual(['The amount 1200.00 equals open invoice INV-1042.']);
   });
   it('scores a usual amount lower than an invoice', () => {
     const [top] = rankCandidates(exceptionOf({ amount: 250_0000000n }), [alice], []);

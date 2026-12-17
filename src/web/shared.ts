@@ -7,6 +7,7 @@ form{display:grid;gap:12px;max-width:520px;background:var(--card);border:1px sol
 label{display:grid;gap:4px;font-size:.9rem}
 input,select,button{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px}
 button{background:var(--ink);color:#fff;cursor:pointer}
+button.secondary{background:var(--card);color:var(--ink)}
 button:disabled{opacity:.5;cursor:not-allowed}
 .refused{color:var(--review);font-weight:600}
 .accepted{color:var(--credit);font-weight:600}

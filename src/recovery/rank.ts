@@ -1,6 +1,6 @@
 import { parseDestination, sameAddress } from './address.ts';
 import type { Customer, Exception } from './types.ts';
-import { formatAmount } from './format.ts';
+import { formatUsdc } from './format.ts';
 
 export interface PastDeposit {
   readonly sender: string;
@@ -42,9 +42,9 @@ function evidenceFor(exception: Exception, customer: Customer, history: readonly
 
   const invoice = customer.openInvoices.find((i) => i.amount === deposit.amount);
   if (invoice) {
-    found.push({ kind: 'invoice', score: SCORE.invoice, text: `The amount ${formatAmount(deposit.amount)} equals open invoice ${invoice.reference}.` });
+    found.push({ kind: 'invoice', score: SCORE.invoice, text: `The amount ${formatUsdc(deposit.amount)} equals open invoice ${invoice.reference}.` });
   } else if (customer.usualAmounts.includes(deposit.amount)) {
-    found.push({ kind: 'usualAmount', score: SCORE.usualAmount, text: `The amount ${formatAmount(deposit.amount)} is one this customer usually pays.` });
+    found.push({ kind: 'usualAmount', score: SCORE.usualAmount, text: `The amount ${formatUsdc(deposit.amount)} is one this customer usually pays.` });
   }
 
   const issued = [String(customer.id), ...customer.openInvoices.map((i) => i.reference)];

@@ -11,7 +11,7 @@ export interface PaymentInput {
   customerId: string;
 }
 
-export type PaymentPlan = { ok: true; call: BurnCall } | { ok: false; reasons: string[] };
+export type PaymentPlan = { ok: true; call: BurnCall } | { ok: false; reasons: string[]; hint?: string };
 
 const U64_MAX = 2n ** 64n - 1n;
 
@@ -21,6 +21,7 @@ export const issuedIds = ({ customerIds = [] }: WebConfig['deployments']): strin
 /** The same burn and the same guard as the burn command. A refused plan carries every reason, and nothing is sent. */
 export function planPayment({ chain, amount, customerId }: PaymentInput, { deployments }: WebConfig): PaymentPlan {
   const refused = (...reasons: string[]): PaymentPlan => ({ ok: false, reasons });
+  const hinted = (hint: string, ...reasons: string[]): PaymentPlan => ({ ok: false, reasons, hint });
   if (!(chain in CHAINS)) return refused('Pick Ethereum Sepolia or Base Sepolia.');
   if (!/^[0-9]{1,20}$/.test(customerId) || BigInt(customerId) > U64_MAX) return refused('The customer id must be a whole number that fits in 64 bits.');
   const plan = planBurn({
@@ -32,17 +33,43 @@ export function planPayment({ chain, amount, customerId }: PaymentInput, { deplo
   });
   if (plan.ok) return plan;
   const unissued = plan.result.refusals.some((r) => r.code === 'UNKNOWN_CUSTOMER_ID');
-  return refused(...plan.result.refusals.map((r) => `${r.message} ${r.fix}`), ...(unissued ? [`Issued ids: ${issuedIds(deployments).join(', ')}.`] : []));
+  const reasons = plan.result.refusals.map((r) => `${r.message} ${r.fix}`);
+  return unissued ? hinted(`Issued ids: ${issuedIds(deployments).join(', ')}.`, ...reasons) : refused(...reasons);
 }
 
 /** The chain's name as the desk and README write it. */
 export const chainLabel = (name: ChainName): string => domainLabel(CHAINS[name].domain);
 
-type StepId = 'approve' | 'burn' | 'attestation' | 'arrival';
+type StepId = 'network' | 'approve' | 'burn' | 'attestation' | 'arrival';
+
+export const NO_WALLET = "No wallet found. Install a browser wallet such as MetaMask or Rabby (any EIP-1193 wallet), then reload. On a phone, open this page in a wallet app's built-in browser.";
+
+export const PAY_NOTE = `<p class="note">Get test USDC from <a href="https://faucet.circle.com" target="_blank" rel="noreferrer">Circle's faucet</a>. This page does not deliver the attested burn itself. The hosted relayer does, within about 5 minutes on testnet. The progress list shows each step. The burn is not lost.</p>
+<p class="note muted">From a terminal, <code>inflowtrace relay</code> delivers an older burn by hand.</p>`;
+
+const asRecord = (value: unknown): { code?: unknown; name?: unknown; cause?: unknown } => (typeof value === 'object' && value !== null ? value : {});
+
+/** The wallet's refusal or fault as one short sentence, followed by the button that tries again. */
+export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet'): string {
+  const seen = new Set<unknown>();
+  for (let e: unknown = error; typeof e === 'object' && e !== null && !seen.has(e); e = asRecord(e).cause) {
+    seen.add(e);
+    if (asRecord(e).code === 4001 || asRecord(e).name === 'UserRejectedRequestError') return `The wallet refused the request. Press ${retry} to try again.`;
+  }
+  const { shortMessage } = error as { shortMessage?: unknown };
+  const text = typeof shortMessage === 'string' ? shortMessage : error instanceof Error ? error.message : String(error);
+  const first = (text.split('\n')[0] ?? '').trim().replace(/\.+$/, '');
+  return `${first || 'The wallet reported an error'}. Press ${retry} to try again.`;
+}
+
+/** The step a failure belongs to: the network switch before it succeeds, then the approval until a transaction went out. */
+export const failureStep = (t: Tracking): StepId => (!t.networkReady ? 'network' : t.approveTx || t.burnTx ? 'burn' : 'approve');
 
 /** What the page has seen of one payment so far. */
 export interface Tracking {
   chain: ChainName;
+  /** The wallet is on the source chain. */
+  networkReady?: true;
   approveTx?: string;
   burnTx?: string;
   attested?: boolean;
@@ -69,6 +96,7 @@ export function stepsOf(t: Tracking): StepView[] {
   const { explorer, domain } = CHAINS[t.chain];
   const chainName = chainLabel(t.chain);
   const steps: StepView[] = [
+    ...(t.failed?.step === 'network' ? [{ id: 'network' as const, label: `Switch the wallet to ${chainName}`, state: 'waiting' as const }] : []),
     { id: 'approve', label: `Approve USDC on ${chainName}`, state: t.approveTx ? 'done' : t.burnTx ? 'skipped' : 'waiting', ...(t.approveTx && { url: explorer + t.approveTx }), ...(!t.approveTx && t.burnTx && { detail: 'The allowance already covered this payment.' }) },
     { id: 'burn', label: `Burn on ${chainName}`, state: t.burnTx ? 'done' : 'waiting', ...(t.burnTx && { url: explorer + t.burnTx }) },
     {

@@ -11,7 +11,7 @@ import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { actionPanel, outcomeHtml, perform, type StrayAction } from './actions.ts';
-import { arrange, loadDesk, snapshotDesk, statusLine, type DeskView } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, snapshotDesk, statusLine, type DeskView } from './desk-model.ts';
 import { connectApprover, walletLine, type Wallet } from './freighter.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
@@ -43,9 +43,9 @@ ${DESK_TITLE}
 <p>Approver? <button id="connect" type="button">Connect Freighter</button> <span id="wallet-status" class="muted" aria-live="polite"></span></p>
 <p id="action-result" aria-live="polite"></p>
 <p><button id="refresh" type="button">Refresh</button></p>
+<div id="desk"></div>
 <p><label>Approvals file written by the approve command for a stray shown here (read here, never uploaded)<input id="approvals" type="file" accept="application/json,.json"></label></p>
-<p id="approvals-status" class="muted"></p>
-<div id="desk"></div>`;
+<p id="approvals-status" class="muted"></p>`;
 
 const register = (item: StrayItem) => (action: StrayAction): string => {
   const id = String(actions.size);
@@ -108,8 +108,8 @@ async function refresh(): Promise<void> {
     const view = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot);
     current = version === approvalsVersion ? view : { ...view, items: await arrange(view.deposits, config, { approvals, approvers, lookup }) };
     show(current);
-  } catch (error) {
-    byId('status').innerHTML = `<span class="bad">The desk could not read the testnet: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>${current ? ' The recorded run is shown.' : ''}`;
+  } catch {
+    byId('status').innerHTML = `<span class="bad">${failureLine(current !== undefined)}</span>`;
   }
   button.disabled = false;
 }
@@ -121,11 +121,12 @@ async function loadApprovals(): Promise<void> {
   try {
     approvals = parseApprovals(await file.text());
     approvalsVersion += 1;
+    const before = current?.items ?? [];
     if (current) {
       current = { ...current, items: await arrange(current.deposits, config, { approvals, approvers, lookup }) };
       show(current);
     }
-    note.textContent = `Read ${String(approvals.length)} approval records from ${file.name}. Each signature is checked here against the approvers list.`;
+    note.textContent = approvalsNote(file.name, approvals, before, current?.items ?? []);
   } catch (error) {
     note.innerHTML = `<span class="bad">That is not an approvals file: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
   }
