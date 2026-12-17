@@ -21,7 +21,6 @@ export function text(value: unknown, what: string): string {
 
 const U64_MAX = 2n ** 64n - 1n;
 
-/** Integers arrive as strings, since a JSON number above 2^53 silently rounds to another id. */
 export function big(value: unknown, what: string): bigint {
   if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) throw new Error(`${what} must be an integer string.`);
   const n = BigInt(value);
@@ -106,7 +105,6 @@ function deposit(value: unknown): Deposit {
 
 const keyOf = (d: Deposit): string => d.chain?.eventId ?? `${d.txHash}:${d.destination}:${d.amount.toString()}`;
 
-/** The live read wins over the recorded deposits for one both hold, since it may carry a newer settlement. */
 export function mergeDeposits(recorded: readonly Deposit[], live: readonly Deposit[]): Deposit[] {
   const seen = new Set(live.map(keyOf));
   return [...recorded.filter((d) => !seen.has(keyOf(d))), ...live];
@@ -116,7 +114,6 @@ export function parseDeposits(json: string): Deposit[] {
   return list(JSON.parse(json), 'The deposits file').map(deposit);
 }
 
-/** The customers file holds the issued customers and the treasury settings. */
 export function parseCustomers(json: string): { customers: Customer[]; treasury: Treasury } {
   const file = fields(JSON.parse(json), 'The customers file');
   const treasury = fields(file['treasury'], 'treasury');

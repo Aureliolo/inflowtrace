@@ -7,7 +7,6 @@ const hex = (value: unknown, field: string): Uint8Array => {
   return Uint8Array.from(Buffer.from(value.replace(/^0x/i, ''), 'hex'));
 };
 
-/** Reads the plan file shape. Bytes are hex strings and customer ids are decimal strings. */
 function parseRoute(value: unknown): Route {
   const route = value as { kind?: unknown; receiver?: unknown } | null;
   if (route?.kind === 'forwarder') return { kind: 'forwarder' };

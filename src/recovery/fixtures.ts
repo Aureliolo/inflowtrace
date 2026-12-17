@@ -25,7 +25,6 @@ export function muxedContract(id: bigint): string {
   return encodeMuxedContractAddress(contract, String(id));
 }
 
-/** A deposit that classifies as NO_MEMO until a test changes it. */
 export function deposit(changes: Partial<Deposit> = {}): Deposit {
   return {
     txHash: 'tx1',

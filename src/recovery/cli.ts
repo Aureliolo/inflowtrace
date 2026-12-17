@@ -15,15 +15,12 @@ const INTRO = [
   'These are suggestions until a named approver signs one with "inflowtrace approve". An approval counts only when its signature checks against the approvers list.',
 ];
 
-/** What the deployment record tells recover: accounts that are the treasury's own, and every deployment, newest first. */
 export interface RecoverContext {
   ownAccounts?: readonly string[];
   deployments?: readonly DeploymentRef[];
-  /** Every deposit factory, newest first. */
   depositFactories?: readonly DepositFactory[];
 }
 
-/** Prints each stray as the demo does. --html adds the review page, --decisions the file that approve reads, --approvals the signed records, --csv the valid ones as a table. */
 export function runRecover(args: string[], read: (path: string) => string, write: (path: string, text: string) => void, { ownAccounts = [], deployments = [], depositFactories = [] }: RecoverContext = {}): CliResult {
   let parsed;
   try {

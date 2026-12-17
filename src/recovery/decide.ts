@@ -4,10 +4,8 @@ import { isValidSender } from './address.ts';
 import type { Candidate } from './rank.ts';
 import type { Customer, Exception, Reason, SourceChain } from './types.ts';
 
-/** Hold keeps the deposit where it is. Review leaves the choice to a person. */
 export type Choice = { kind: 'credit'; customerId: bigint } | { kind: 'refund' } | { kind: 'hold' } | { kind: 'review' };
 
-/** Its fields are exactly the exported CSV columns, so a row can be checked against its signature. */
 export interface Decision {
   readonly kind: Choice['kind'];
   readonly txHash: string;
@@ -33,7 +31,6 @@ export interface DecideContext {
 
 export class DecisionRefused extends Error {}
 
-/** What a decision says about one stray, before anyone has put their name and signature to it. */
 export type Payload = Omit<Decision, 'decidedBy' | 'decidedAt' | 'signature'>;
 
 export interface Stray {
@@ -46,7 +43,6 @@ export interface Stray {
   readonly candidates: readonly bigint[];
 }
 
-/** Sorted keys and bigints as strings, so the same decision always signs the same bytes. */
 function canonical(value: unknown): string {
   if (typeof value === 'bigint') return JSON.stringify(value.toString());
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -57,10 +53,8 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Stellar USDC has more decimals than the burn keeps, so only multiples of this step go out whole. */
 const CCTP_STEP = 10n;
 
-/** Why a deposit of this amount from this chain and sender cannot be refunded through CCTP, or undefined when it can. */
 export function refundRefusal(sourceChain: SourceChain, refundTo: string | null, amount: bigint): string | undefined {
   if (chainOfDomain(sourceChain) === undefined || refundTo === null || !isValidSender(sourceChain, refundTo)) {
     return 'The deposit did not come from a chain CCTP can refund to, or the refund address is not valid there.';

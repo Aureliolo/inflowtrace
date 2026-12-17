@@ -11,7 +11,6 @@ const approver = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 5));
 const approversFile = json({ approvers: [{ name: 'Test approver', publicKey: approver.publicKey() }] });
 const NOW = new Date('2026-12-15T12:00:00Z');
 
-/** Runs recover for the given deposits, then approve over its decisions file. */
 function desk(deposits: unknown[]) {
   const files = new Map<string, string>([['approvers.json', approversFile]]);
   const input: Record<string, string> = { d: json(deposits), c: json({ treasury, customers: [alice, bob] }) };

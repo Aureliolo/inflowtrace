@@ -5,11 +5,9 @@ import type { Exception, Reason } from './types.ts';
 
 const CREDIT_AT = 60;
 const LEAD_BY = 20;
-/** The id was never issued, so the sender and a usual amount alone say nothing about whose it is. */
 const NEVER_ISSUED: readonly Reason[] = ['HOOK_RECIPIENT_INVALID', 'UNKNOWN_MUXED_ID'];
 const SENDER_ONLY: readonly (keyof typeof SCORE)[] = ['sender', 'usualAmount'];
 
-/** The demo desk's rules in plain words, printed once. */
 export const POLICY_NOTE = [
   `Score scale: recipient id exactly an issued id ${String(SCORE.exactId)}, same sender seen before ${String(SCORE.sender)}, amount equals an open invoice ${String(SCORE.invoice)}, a usual amount ${String(SCORE.usualAmount)}, memo one edit off ${String(SCORE.nearMemo)}, recipient id one edit off ${String(SCORE.nearId)}.`,
   `A stray is credited only when the top score is at least ${String(CREDIT_AT)} and leads the second by at least ${String(LEAD_BY)}. Otherwise it needs review.`,
@@ -19,7 +17,6 @@ export const POLICY_NOTE = [
 
 export function suggest(exception: Exception, candidates: readonly Candidate[]): Choice {
   if (exception.reason === 'AMOUNT_DUST' || exception.reason === 'WRONG_ASSET' || exception.belowMinimum) return { kind: 'hold' };
-  // A Stellar transfer has no recorded arrival to refund or credit, only payout moves it.
   if (exception.reason === 'PLAIN_TREASURY_ADDRESS' && exception.deposit.sourceChain === 'stellar') return { kind: 'hold' };
   const [top, second] = candidates;
   if (!top) return { kind: 'refund' };
