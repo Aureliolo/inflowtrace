@@ -154,11 +154,12 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(ranked).toContain('Suggested decision: needs review');
     });
 
-  it('ranks a sender alone to its customer at 50 and leaves it for review, since 60 is needed', async () => {
+  it('ranks a known sender whose hook id is one edit off at 70 and suggests the credit, since 60 is needed', async () => {
     const { out } = await runDemo([], io());
-    const alone = strayBlocks(out).find((b) => b.includes('0xa88a...0a28fa')) ?? '';
-    expect(alone).toContain('1. Alice Ltd (id 43), score 50: The same sender address was seen before for this customer.');
-    expect(alone).toContain('Suggested decision: needs review');
+    const near = strayBlocks(out).find((b) => b.includes('0xa88a...0a28fa')) ?? '';
+    expect(near).toContain('The cross-chain hook named customer id 443, which was never issued.');
+    expect(near).toContain('1. Alice Ltd (id 43), score 70: The same sender address was seen before for this customer. The recipient id 443 is one edit from the issued id 43.');
+    expect(near).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
   });
 
   it('credits a stray from a known sender to the customer it paid before when an open invoice also matches', async () => {
@@ -179,7 +180,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('1. Bob GmbH (id 7), score 65');
     expect(out).toContain('Suggested decision: credit customer 7 (Bob GmbH).');
-    expect(out.match(/Suggested decision: credit/g)).toHaveLength(2);
+    expect(out.match(/Suggested decision: credit/g)).toHaveLength(3);
     expect(out).not.toMatch(/Suggested decision: refund to GDKUEB62DF/);
   });
 
@@ -237,7 +238,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('never suggests a credit for a never-issued id on the sender alone', async () => {
     const { out } = await runDemo([], io());
-    for (const block of strayBlocks(out).filter((b) => b.includes('HOOK_RECIPIENT_INVALID') && !b.includes('open invoice'))) {
+    for (const block of strayBlocks(out).filter((b) => b.includes('HOOK_RECIPIENT_INVALID') && !b.includes('open invoice') && !b.includes('one edit'))) {
       expect(block).not.toContain('Suggested decision: credit');
     }
   });

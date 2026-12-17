@@ -1,6 +1,6 @@
 import { compactId, formatUsdc, short } from '../recovery/format.ts';
 import type { Settled, Treasury } from '../recovery/types.ts';
-import { HAND_WRITTEN, type ChainLink, type DeskItem, type DeskState } from './demo.ts';
+import { HAND_WRITTEN, SCANNED_LABELS, type ChainLink, type DeskItem, type DeskState } from './demo.ts';
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
@@ -26,7 +26,7 @@ p{margin:4px 0}
 .total.refund b{color:var(--refund)}
 .total.review b{color:var(--review)}
 .total.hold b{color:var(--hold)}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,480px),1fr));gap:16px}
+.cards{display:grid;align-items:start;grid-template-columns:repeat(auto-fill,minmax(min(100%,480px),1fr));gap:16px}
 .card{--c:var(--muted);background:var(--card);border:1px dashed var(--c);border-left:6px dashed var(--c);border-radius:8px;padding:14px 16px;break-inside:avoid;overflow-wrap:anywhere;display:flex;flex-direction:column}
 .card.review{--c:var(--review)}
 .card.credit{--c:var(--credit)}
@@ -67,7 +67,8 @@ const link = (l: ChainLink): string => {
 
 function links(item: DeskItem): string {
   const full = item.links.length ? item.links.map((l) => [l.label, l.value] as const) : [['Deposit hash', item.deposit.txHash] as const];
-  return `${item.links.length ? `<ul>${item.links.map(link).join('')}</ul>` : `<p class="muted">${escapeHtml(HAND_WRITTEN)}</p>`}
+  const shownLinks = item.links.filter((l) => !SCANNED_LABELS.has(l.label));
+  return `${item.links.length ? (shownLinks.length ? `<ul>${shownLinks.map(link).join('')}</ul>` : '') : `<p class="muted">${escapeHtml(HAND_WRITTEN)}</p>`}
 <details class="full"><summary>Full values</summary>${full.map(([label, value]) => `<code class="hash">${escapeHtml(label)}: ${escapeHtml(value)}</code>`).join('')}</details>`;
 }
 
@@ -124,10 +125,11 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
   return `<article class="card ${kind} ${state}">
 <h3>${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury, item.links.length === 0)}<span class="tag">${tagOf(state, kind)}</span></h3>
 <p>From ${escapeHtml(item.sender)}</p>
-${deployment(item)}${memo(item)}${links(item)}
+${deployment(item)}${memo(item)}
 <p><b>${escapeHtml(e.reason)}</b>: ${escapeHtml(e.explanation)}</p>
 <p>Likely owners</p>
 ${owners}
+${links(item)}
 <p class="decision">Suggested decision: ${escapeHtml(item.verdict)}.</p>
 ${approved}
 ${extra(item)}</article>`;

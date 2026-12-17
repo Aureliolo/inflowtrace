@@ -167,9 +167,9 @@ describe('stray review page', () => {
     expect(page).not.toContain('<b>0</b>');
   });
 
-  it('cuts an event id to its digits that differ, and keeps the table headings whole', async () => {
+  it('keeps an event id whole under full values, and keeps the table headings whole', async () => {
     const page = await demoPage();
-    expect(page).toContain('title="0026996601054621696-0000000007">26996601054621696-7<');
+    expect(page).toContain('<code class="hash">Event: 0026996601054621696-0000000007</code>');
     expect(STYLE).toMatch(/th\{[^}]*white-space:nowrap/);
   });
 
@@ -283,6 +283,16 @@ describe('stray review page', () => {
     expect(card).toContain(`href="https://stellar.expert/explorer/testnet/tx/${hash}"`);
     for (const value of ['1234', '0005301-0000000002', 'n0nce']) expect(card).toContain(value);
     expect(card).not.toContain('Hand-written');
+  });
+
+  it('puts the reason and owners before the links, keeps ledger values under full values and aligns cards to the start', async () => {
+    const page = await demoPage();
+    const card = cards(page).find((c) => c.includes('Ledger:')) ?? '';
+    expect(card.indexOf('Likely owners')).toBeLessThan(card.indexOf('<ul><li>'));
+    expect(card.indexOf('<b>')).toBeLessThan(card.indexOf('<ul><li>'));
+    expect(card.indexOf('Ledger:')).toBeGreaterThan(card.indexOf('<details class="full">'));
+    expect(card).not.toMatch(/<li>(Ledger|Event|CCTP nonce)/);
+    expect(page).toMatch(/\.cards\{[^}]*align-items:start/);
   });
 
   it('puts the tiles and cards before any explanation, and keeps hashes whole', async () => {
