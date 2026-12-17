@@ -14,10 +14,9 @@ export type Analysed =
   | { status: 'exception'; exception: Exception; candidates: Candidate[] };
 
 /** An invoice a settled credit or release already paid is closed, so a later stray of the same amount is not matched to it. */
-function withoutPaidInvoices(customers: readonly Customer[], deposits: readonly Deposit[], except: Deposit): Customer[] {
-  const paid = deposits.flatMap((d) => {
+function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly Deposit[]): Customer[] {
+  const paid = earlier.flatMap((d) => {
     const s = d.chain?.settled;
-    if (d === except) return [];
     return (s?.kind === 'credit' || s?.kind === 'release') && s.customerId !== undefined ? [{ customerId: s.customerId, amount: d.amount }] : [];
   });
   return customers.map((c) => {
@@ -30,18 +29,31 @@ function withoutPaidInvoices(customers: readonly Customer[], deposits: readonly 
   });
 }
 
+/** The deposits that arrived before the one at `at`: a lower ledger when both have one, otherwise an earlier place in the input. */
+function arrivedBefore(deposits: readonly Deposit[], at: number): Set<number> {
+  const stray = deposits[at]?.chain?.ledger;
+  return new Set(
+    deposits.flatMap((d, i) => {
+      const ledger = d.chain?.ledger;
+      const before = ledger !== undefined && stray !== undefined && ledger !== stray ? ledger < stray : i < at;
+      return before ? [i] : [];
+    }),
+  );
+}
+
 /** Classifies each deposit, and ranks owners for the exceptions using the attributed ones as history. A deposit the treasury settled on chain is never its own transfer. */
 export function analyse(deposits: readonly Deposit[], customers: readonly Customer[], treasury: Treasury): Analysed[] {
   const own = new Set(treasury.ownAccounts);
   const results = deposits.map((deposit) => ({ deposit, result: own.has(deposit.sender) && !deposit.chain?.settled ? ({ status: 'own' } as const) : classify(deposit, customers, treasury) }));
-  const history: PastDeposit[] = results.flatMap(({ deposit, result }) =>
-    result.status === 'attributed' ? [{ sender: deposit.sender, customerId: result.customerId }] : [],
-  );
-  return results.map(({ deposit, result }): Analysed =>
+  const history = (at: number): PastDeposit[] => {
+    const before = arrivedBefore(deposits, at);
+    return results.flatMap(({ deposit, result }, i) => (before.has(i) && result.status === 'attributed' ? [{ sender: deposit.sender, customerId: result.customerId }] : []));
+  };
+  return results.map(({ deposit, result }, at): Analysed =>
     result.status === 'own'
       ? { status: 'own', deposit }
       : result.status === 'attributed'
         ? { status: 'attributed', deposit, customerId: result.customerId, via: result.via }
-        : { status: 'exception', exception: result, candidates: rankCandidates(result, withoutPaidInvoices(customers, deposits, deposit), history).slice(0, TOP) },
+        : { status: 'exception', exception: result, candidates: rankCandidates(result, withoutPaidInvoices(customers, deposits.filter((_, i) => arrivedBefore(deposits, at).has(i))), history(at)).slice(0, TOP) },
   );
 }

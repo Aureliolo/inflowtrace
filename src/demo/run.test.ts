@@ -71,6 +71,15 @@ describe('demo replay', { timeout: 30_000 }, () => {
     }
   });
 
+  it('prints the real strays before the hand-written examples', async () => {
+    const { out } = await runDemo([], io());
+    const strays = strayBlocks(out);
+    const firstExample = strays.findIndex((b) => b.includes('Hand-written deposit, no chain record.'));
+    expect(firstExample).toBeGreaterThan(0);
+    expect(strays.slice(0, firstExample).some((b) => b.includes('Hand-written'))).toBe(false);
+    expect(strays.slice(firstExample).every((b) => b.includes('Hand-written'))).toBe(true);
+  });
+
   it('labels every deposit without a chain record as hand-written', async () => {
     const { out } = await runDemo([], io());
     const strays = strayBlocks(out);
