@@ -85,6 +85,28 @@ describe('exception reasons', () => {
   it('HOOK_RECIPIENT_INVALID for a hook naming nobody we issued', () => {
     expectReason({ hookCustomerId: 31337n }, 'HOOK_RECIPIENT_INVALID');
   });
+  it('names the id a hook asked for in the reason text', () => {
+    const result = run({ hookCustomerId: 443n });
+    expect(result.status === 'exception' && result.explanation).toBe('The cross-chain hook named customer id 443, which was never issued.');
+  });
+  it('names the id a muxed address carried in the reason text', () => {
+    const result = run({ destination: muxedAccount(999n) });
+    expect(result.status === 'exception' && result.explanation).toBe('The deposit went to a muxed address carrying customer id 999, which was never issued.');
+  });
+  it('names the id an id memo asked for in the reason text', () => {
+    const result = run({ memo: { type: 'id', value: '259' } });
+    expect(result.status === 'exception' && result.explanation).toBe('The memo named customer id 259, which was never issued.');
+  });
+  it('keeps the named id when the amount is dust', () => {
+    const result = run({ hookCustomerId: 443n, amount: treasury.minAmount - 1n });
+    expect(result.status === 'exception' && result.reason).toBe('AMOUNT_DUST');
+    expect(result.status === 'exception' && result.explanation).toContain('customer id 443');
+  });
+  it('keeps the named id when the asset is wrong', () => {
+    const result = run({ hookCustomerId: 443n, asset: 'XLM' });
+    expect(result.status === 'exception' && result.reason).toBe('WRONG_ASSET');
+    expect(result.status === 'exception' && result.explanation).toContain('customer id 443');
+  });
   it('AMOUNT_DUST below the minimum', () => {
     expectReason({ amount: treasury.minAmount - 1n, memo: { type: 'id', value: '258' } }, 'AMOUNT_DUST');
   });

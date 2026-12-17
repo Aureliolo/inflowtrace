@@ -84,6 +84,11 @@ describe('inflowtrace CLI', () => {
     for (const option of options) expect(usage).toContain(option);
   }, 30_000);
 
+  it('lists the positionals of recover before its options', async () => {
+    const { out } = await run(['recover', '--help'], io());
+    expect(out.indexOf('<customers.json>')).toBeLessThan(out.indexOf('--deployments'));
+  });
+
   it('prints the package version for --version', async () => {
     const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
     expect(await run(['--version'], io())).toEqual({ code: 0, out: version });

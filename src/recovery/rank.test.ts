@@ -18,7 +18,10 @@ describe('nearMiss', () => {
     ['INV-1042', 'INV-104', true],
     ['INV-1042', 'INV-1042', false],
     ['INV-1042', 'INV-2401', false],
-    ['12', '13', false],
+    ['443', '43', true],
+    ['12', '13', true],
+    ['7', '17', false],
+    ['999', '43', false],
   ])('%s against %s is %s', (a, b, expected) => {
     expect(nearMiss(a, b)).toBe(expected);
   });

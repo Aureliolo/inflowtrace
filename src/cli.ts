@@ -180,7 +180,7 @@ const COMMANDS: Record<string, Command> = {
   },
   recover: {
     summary: 'Explain deposits that cannot be attributed, with ranked likely owners.',
-    options: ['<deposits.json>  The deposits to classify.', '--deployments <file>  The contract record whose treasury contracts count as the treasury\'s own accounts, and whose history names older deployments. Defaults to docs/deployments.json.', '<customers.json> The treasury and the customers, with integers as strings.', '--html <out.html>  Also write a self-contained review page.', '--decisions <out.json>  Also write the suggested decisions for approve to read.', '--approvals <file>  The approval record that approve wrote. Each stray shows as approved, invalid or not approved yet. Needs --approvers.', '--approvers <file>  The public keys that may approve.', '--csv <file>  Also write the valid approvals as CSV. Needs --approvals.'],
+    options: ['<deposits.json>  The deposits to classify.', '<customers.json> The treasury and the customers, with integers as strings.', '--deployments <file>  The contract record whose treasury contracts count as the treasury\'s own accounts, and whose history names older deployments. Defaults to docs/deployments.json.', '--html <out.html>  Also write a self-contained review page.', '--decisions <out.json>  Also write the suggested decisions for approve to read.', '--approvals <file>  The approval record that approve wrote. Each stray shows as approved, invalid or not approved yet. Needs --approvers.', '--approvers <file>  The public keys that may approve.', '--csv <file>  Also write the valid approvals as CSV. Needs --approvals.'],
     needsLive: false,
     usage: async () => (await import('./recovery/cli.ts')).RECOVER_USAGE,
     run: async (args, io) => {
