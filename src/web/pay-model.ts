@@ -83,7 +83,7 @@ export function stepsOf(t: Tracking): StepView[] {
       label: 'Arrival on Stellar',
       state: t.arrivalTx ? 'done' : t.undelivered ? 'skipped' : 'waiting',
       ...(t.arrivalTx && { url: STELLAR_EXPLORER + t.arrivalTx }),
-      ...(!t.arrivalTx && t.burnTx && { detail: `${t.undelivered ? 'Not delivered yet. The burn is safe on its own and can be delivered at any time.' : 'Waiting for the receiver.'} The hosted relayer delivers it within about 5 minutes on testnet. To deliver an older one by hand, run: inflowtrace relay --chain ${t.chain} ${t.burnTx}` }),
+      ...(!t.arrivalTx && t.burnTx && { detail: t.undelivered ? `Not delivered yet. The burn is safe on its own, but it is now too old for the hosted relayer. Deliver it by hand: inflowtrace relay --chain ${t.chain} ${t.burnTx}` : `Waiting for the receiver. The hosted relayer delivers it within about 5 minutes on testnet. To deliver an older one by hand, run: inflowtrace relay --chain ${t.chain} ${t.burnTx}` }),
     },
   ];
   let active = !t.failed;
