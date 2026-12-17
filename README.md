@@ -172,6 +172,7 @@ A plain per-invoice W address attributes the money that arrives with its address
 
 - Testnet only. There is no mainnet deployment and no hosted service. The web pages run locally.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck. The pay page warns about this after connecting.
+- The hosted relayer (a scheduled Cloudflare Worker) reads only the last half hour of blocks on each run. A burn older than that, such as one whose attestation took longer or one made during an outage, is not picked up. Deliver it with `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
 - The pay page does not relay. Delivery needs `inflowtrace watch` or `relay`, which need the stellar CLI and a funded Stellar key.
 - A malformed hook (not 8 bytes) is only sent by `demo --live`. `burn` refuses it.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
