@@ -156,7 +156,7 @@ const COMMANDS: Record<string, Command> = {
     run: async (args, io) => (await import('./recovery/approve-cli.ts')).runApprove(args, io),
   },
   w: {
-    summary: 'Print the deposit address (W address) of a customer on the treasury.',
+    summary: 'Print the Stellar W address of a customer on the treasury.',
     options: ['<customerId>  A whole number from 0 to 18446744073709551615.'],
     needsLive: false,
     usage: async () => (await import('./live/w.ts')).W_USAGE,

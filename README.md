@@ -107,7 +107,7 @@ The hosted relayer delivered one more burn on its own. It is on the live desk an
 
 | What | Burn on Ethereum Sepolia | Stellar testnet |
 | --- | --- | --- |
-| Customer 7 pays 1.200144 USDC. The scheduled Worker found the burn and delivered it, signed by the relayer account `GB6RFYBG...DTFH7UVN` and not the deployer | [burn `0xb8240fba...359476`](https://sepolia.etherscan.io/tx/0xb8240fba7dd21f90af2c89d8aa1cb67dac80030b99470c89f12fea6d87359476) | [receive `c29bd498...c46198a5`](https://stellar.expert/explorer/testnet/tx/c29bd4989bdc6b6699f017115b882e96119a0c76352bd7d7e9abdbc9a46198a5) |
+| Customer 7 burns 1.200144 USDC and 1.200024 arrives after Circle's fast fee. The scheduled Worker found the burn and delivered it, signed by the relayer account `GB6RFYBG...DTFH7UVN` and not the deployer | [burn `0xb8240fba...359476`](https://sepolia.etherscan.io/tx/0xb8240fba7dd21f90af2c89d8aa1cb67dac80030b99470c89f12fea6d87359476) | [receive `c29bd498...c46198a5`](https://stellar.expert/explorer/testnet/tx/c29bd4989bdc6b6699f017115b882e96119a0c76352bd7d7e9abdbc9a46198a5) |
 
 Two more real strays are left open on purpose. They are not in the offline replay.
 

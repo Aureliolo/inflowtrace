@@ -164,7 +164,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('credits a stray from a known sender to the customer it paid before when an open invoice also matches', async () => {
     const { out } = await runDemo([], io());
     const block = strayBlocks(out).find((b) => b.includes('0xedf6...fb7a97')) ?? '';
-    expect(block).toContain('1. Alice Ltd (id 43), score 80: The same sender address was seen before for this customer. The amount 1.1000220 equals open invoice INV-4301.');
+    expect(block).toContain('1. Alice Ltd (id 43), score 80: The same sender address was seen before for this customer. The amount 1.100022 equals open invoice INV-4301.');
     expect(block).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
   });
 

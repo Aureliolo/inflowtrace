@@ -9,7 +9,7 @@ import { waitForAttestation } from '../relayer/attestation.ts';
 import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
 import { parseConfig } from './config.ts';
-import { chainLabel, issuedIds, planPayment, stepsOf, waitForArrival, type StepView, type Tracking } from './pay-model.ts';
+import { NO_WALLET, PAY_NOTE, chainLabel, failureStep, issuedIds, planPayment, stepsOf, waitForArrival, walletAdvice, type StepView, type Tracking } from './pay-model.ts';
 import { NAV, browserFetch, byId, control, mountStyle } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
@@ -34,9 +34,8 @@ byId('app').innerHTML = `${NAV}
 </form>
 <h2>Progress</h2>
 <ol id="steps" class="steps"><li class="muted">Nothing sent yet.</li></ol>
-<p class="note">Get test USDC from Circle's faucet. This page does not deliver the attested burn itself. The hosted relayer does, within about 5 minutes on testnet. If the arrival step stays open, \`inflowtrace relay\` (shown in the progress list) delivers an older burn by hand. The burn is not lost.</p>`;
+${PAY_NOTE}`;
 
-const NO_WALLET = 'No wallet found. Install a browser wallet such as MetaMask or Rabby (any EIP-1193 wallet), then reload.';
 function field(id: string): string {
   const element = byId(id);
   if (!(element instanceof HTMLInputElement || element instanceof HTMLSelectElement)) throw new Error(`#${id} is not a field.`);
@@ -51,7 +50,7 @@ function refreshForm(): void {
   const checked = plan();
   byId('guard').innerHTML = checked.ok
     ? '<span class="accepted">The guard accepts this payment.</span>'
-    : checked.reasons.map((reason) => `<span class="refused">Refused: ${escapeHtml(reason)}</span>`).join('<br>');
+    : [...checked.reasons.map((reason) => `<span class="refused">Refused: ${escapeHtml(reason)}</span>`), ...(checked.hint ? [`<span class="muted">${escapeHtml(checked.hint)}</span>`] : [])].join('<br>');
   control('submit', HTMLButtonElement).disabled = !checked.ok || account === undefined || paying;
 }
 
@@ -61,7 +60,6 @@ function showSteps(steps: readonly StepView[]): void {
     .join('');
 }
 
-const FAILURE_STEP = (t: Tracking): 'approve' | 'burn' => (t.approveTx || t.burnTx ? 'burn' : 'approve');
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 async function pay(): Promise<void> {
@@ -79,6 +77,7 @@ async function pay(): Promise<void> {
   show();
   try {
     await useChain(ethereum, call.chain);
+    tracking.networkReady = true;
     const { sequence } = (await rpcCall(browserFetch, TESTNET_RPC, 'getLatestLedger')) as { sequence: number };
     const sourceDomain = CHAINS[call.chain].domain;
     const burnTx = await submitBurn(call, account, {
@@ -106,7 +105,7 @@ async function pay(): Promise<void> {
     });
     await Promise.all([attested.then(show), arrived.then(show)]);
   } catch (error) {
-    tracking.failed = { step: FAILURE_STEP(tracking), message: message(error) };
+    tracking.failed = { step: failureStep(tracking), message: walletAdvice(error, 'Pay') };
   }
   show();
   paying = false;
@@ -128,6 +127,9 @@ byId('connect').addEventListener('click', () => {
     async (address) => {
       account = address;
       byId('wallet').textContent = `Connected: ${address}`;
+      const button = control('connect', HTMLButtonElement);
+      button.textContent = 'Wallet connected';
+      button.classList.add('secondary');
       const warning = byId('contract-warning');
       warning.textContent = '';
       refreshForm();
@@ -136,7 +138,7 @@ byId('connect').addEventListener('click', () => {
       }
     },
     (error: unknown) => {
-      byId('wallet').textContent = `The wallet did not connect: ${message(error)}`;
+      byId('wallet').textContent = walletAdvice(error, 'Connect wallet');
     },
   );
 });

@@ -3,7 +3,7 @@ import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { formatUsdc } from '../recovery/format.ts';
 import { plainSettleError, createSettler } from '../refund/stellar.ts';
 import type { RemoteSigner } from '../relayer/stellar.ts';
-import { actionsOf, labelOf, perform, type StrayAction } from './actions.ts';
+import { actionsOf, labelOf, perform, suggestsFirst, type StrayAction } from './actions.ts';
 
 export type Simulation = { ok: true; events: string[]; fee: string } | { ok: false; message: string; unavailable?: true };
 
@@ -27,12 +27,12 @@ function eventText(event: xdr.DiagnosticEvent): string | undefined {
 /** Runs the settle call for one stray as a simulation only, from a public account that signs nothing. The call is the one the Freighter path builds. */
 export async function trySettlement(action: StrayAction, item: StrayItem, server: Server, treasury: string, source: string, networkPassphrase: string): Promise<Simulation> {
   let simulated: rpc.Api.SimulateTransactionResponse | undefined;
-  let unreachable: Error | undefined;
+  let unreachable: true | undefined;
   const track = async <T>(call: () => Promise<T>): Promise<T> => {
     try {
       return await call();
     } catch (e) {
-      unreachable = e instanceof Error ? e : new Error(String(e));
+      unreachable = true;
       throw e;
     }
   };
@@ -54,7 +54,7 @@ export async function trySettlement(action: StrayAction, item: StrayItem, server
     treasury,
   });
   const outcome = await perform(action, item, settler);
-  if (unreachable) return { ok: false, unavailable: true, message: unreachable.message };
+  if (unreachable) return { ok: false, unavailable: true, message: 'The testnet could not be reached.' };
   if (simulated === undefined) return { ok: false, message: outcome.ok ? 'The simulation did not run.' : outcome.message };
   if (rpc.Api.isSimulationError(simulated)) return { ok: false, message: plainSettleError(simulated.error) };
   const events = simulated.events.flatMap((e) => eventText(e) ?? []);
@@ -64,7 +64,7 @@ export async function trySettlement(action: StrayAction, item: StrayItem, server
 
 export function simulationHtml(result: Simulation): string {
   const note = 'This was a simulation on the live testnet contract. Nothing was sent and nothing changed.';
-  if (!result.ok && result.unavailable) return `<span class="bad">The simulation could not run: ${escapeHtml(result.message)}</span> Nothing was sent and nothing changed.`;
+  if (!result.ok && result.unavailable) return `<span class="bad">The simulation could not run. ${escapeHtml(result.message)}</span> Nothing was sent and nothing changed.`;
   if (!result.ok) return `<span class="bad">The treasury would refuse: ${escapeHtml(result.message)}</span> ${note}`;
   const events = result.events.length ? `<ul>${result.events.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>` : '';
   return `The treasury would accept this settlement once a listed approver signs it. The simulation runs as the treasury's approver and checks no signature. Estimated network fee ${escapeHtml(result.fee)} XLM.${events}${note}`;
@@ -74,7 +74,7 @@ export function simulationHtml(result: Simulation): string {
 export function trialPanel(item: StrayItem, register: (action: StrayAction) => string): string {
   const buttons = actionsOf(item).map((a, i) => {
     const id = register(a);
-    return `<button type="button" data-try="${id}">Try this settlement: ${escapeHtml(labelOf(a, item, i === 0))}</button>`;
+    return `<button type="button" data-try="${id}">Try this settlement: ${escapeHtml(labelOf(a, item, i === 0 && suggestsFirst(item)))}</button>`;
   });
   return buttons.length ? `<p class="actions">${buttons.join(' ')}</p><p class="trial" aria-live="polite"></p>` : '';
 }
