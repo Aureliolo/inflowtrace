@@ -11,6 +11,7 @@ import { config, stray } from './testing.ts';
 const pair = { ...config.deployments };
 delete pair.history;
 delete pair.sandbox;
+const unsandboxed: WebConfig = { ...config, deployments: pair };
 const sandboxed: WebConfig = { ...config, deployments: { ...config.deployments, sandbox: { ...pair, customerIds: ['7', '43'] } } };
 const noEvents: RpcFetch = (_url, init) => {
   const { method } = JSON.parse(init.body) as { method: string };
@@ -20,8 +21,8 @@ const noEvents: RpcFetch = (_url, init) => {
 
 describe('the sandbox desk', () => {
   it('has no sandbox when none is recorded, and reads nothing', async () => {
-    expect(sandboxConfig(config)).toBeUndefined();
-    await expect(openSandboxStrays(() => Promise.reject(new Error('no read')), config)).resolves.toBeUndefined();
+    expect(sandboxConfig(unsandboxed)).toBeUndefined();
+    await expect(openSandboxStrays(() => Promise.reject(new Error('no read')), unsandboxed)).resolves.toBeUndefined();
   });
 
   it('reads the sandbox treasury with only the issued customers as owners', async () => {
