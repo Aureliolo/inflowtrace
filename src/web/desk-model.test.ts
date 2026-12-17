@@ -7,7 +7,7 @@ import { decide } from '../recovery/decide.ts';
 import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
-import { arrange, loadDesk, mergeDeposits, snapshotDesk, statusLine } from './desk-model.ts';
+import { arrange, loadDesk, snapshotDesk, statusLine } from './desk-model.ts';
 import { config } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -88,13 +88,6 @@ describe('the recorded snapshot', () => {
     const view = await snapshotDesk([recorded('old')], config);
     expect(view.items).toHaveLength(1);
     expect(statusLine(view)).toBe('Showing the recorded run while the testnet is read.');
-  });
-
-  it('keeps a recorded deposit the RPC no longer holds and lets the live copy replace one both hold', () => {
-    const live = { ...recorded('same'), amount: 7n };
-    const merged = mergeDeposits([recorded('old'), recorded('same')], [live]);
-    expect(merged.map((d) => d.chain?.eventId)).toEqual(['old', 'same']);
-    expect(merged[1]?.amount).toBe(7n);
   });
 
   it('shows the snapshot beside an empty RPC answer', async () => {

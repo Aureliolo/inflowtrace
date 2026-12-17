@@ -107,7 +107,7 @@ Two more real strays are left open on purpose. They are not in the offline repla
 | What | Burn on Ethereum Sepolia | Stellar testnet |
 | --- | --- | --- |
 | Open stray from sender B: hook id 888, never issued, 1.100022 USDC, the amount of INV-4301, which the credited stray above already paid. The desk treats a paid invoice as closed, so it ranks customer 43 on the sender alone (score 50) and says needs review | [burn `0x879cf3a6...853583`](https://sepolia.etherscan.io/tx/0x879cf3a6caaadc43c94810fd73d0311b4a53fed7b3bd2461782df36d7d853583) | [receive `7801c936...96711a`](https://stellar.expert/explorer/testnet/tx/7801c93689f2789fd193940101db9cc6fce6a7a1f5bb5f564103383c8c96711a) |
-| Open stray from the fourth wallet: hook id 999, never issued, 1.5 USDC. It is a new burn and not the refunded stray above that also used id 999. No likely owner, so the desk suggests a refund to the burner | [burn `0x751289a9...c703cb`](https://sepolia.etherscan.io/tx/0x751289a991af3faf0a46bd109352e97d4c28da69312eb1d9f156b75c2cc703cb) | [receive `346d1216...f15158`](https://stellar.expert/explorer/testnet/tx/346d1216d6cbd25d0675bf88e8ec3fa40a637245ecfa9b12df7b35a3ddf15158) |
+| Open stray from a fourth wallet, new to the desk: hook id 999, never issued, 1.5 USDC. It is a new burn and not the refunded stray above that also used id 999. No likely owner, so the desk suggests a refund to the burner | [burn `0x751289a9...c703cb`](https://sepolia.etherscan.io/tx/0x751289a991af3faf0a46bd109352e97d4c28da69312eb1d9f156b75c2cc703cb) | [receive `346d1216...f15158`](https://stellar.expert/explorer/testnet/tx/346d1216d6cbd25d0675bf88e8ec3fa40a637245ecfa9b12df7b35a3ddf15158) |
 
 They stay open because settling needs the treasury's approver, which is the deployer key. The live desk shows them with their suggested decision and no approval.
 
@@ -126,7 +126,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `burn ... --allow-dust` | Sends below 1 USDC. Only for a deliberate test stray. |
 | `watch` | The automatic relayer. When a deposit factory is recorded it needs `EVM_PRIVATE_KEY` and first sweeps the deposit address of each issued customer. It polls both chains for burns to our receiver and delivers each one once Circle attests it. `--once` runs one pass. `--interval <seconds>` (default 30), `--state <file>` and `--from-block <chain>:<block>` are the other options. A burn another relayer received first is skipped. |
 | `relay --chain <...> <burnTxHash>` | Delivers one burn by hand. |
-| `scan --out scan.json` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. |
+| `scan --out scan.json [--merge]` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. `--merge` keeps what the file already holds. |
 | `recover <deposits.json> <customers.json>` | The stray desk. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
 | `approve <decisions.json> --stray <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
 | `receive-refund --chain <ethereum-sepolia\|base-sepolia> <refundBurnTxHash>` | Finishes a refund the stray desk started: attests the treasury's burn and receives it on the source chain. Reads the same keys as `refund`. |
@@ -151,7 +151,7 @@ npx inflowtrace scan --out scan.json
 npx inflowtrace recover scan.json test/fixtures/demo/customers.json --html scan.html
 ```
 
-A scheduled Cloudflare Worker, `inflowtrace-relayer`, runs every 5 minutes and does what `inflowtrace watch --once` does. It relays new burns from Ethereum Sepolia and Base Sepolia that name our receiver into Stellar, and it sweeps the deposit addresses of the issued customers. It keeps no state. Each run reads the last half hour of blocks, and the receiver skips what it already holds. It uses its own testnet keys, held as Worker secrets, and has no admin rights. Deploy it with `npm run deploy:relayer`. A burn older than half an hour is relayed by hand with `inflowtrace relay`.
+A scheduled Cloudflare Worker, `inflowtrace-relayer`, runs every 5 minutes and does what `inflowtrace watch --once` does. It finds new burns on Ethereum Sepolia and Base Sepolia that name our receiver, delivers them to Stellar, and sweeps the deposit addresses of the issued customers. It keeps no state. Each run reads the last half hour of blocks, and the receiver skips what it already holds. It uses its own testnet keys, held as Worker secrets, and has no admin rights. Deploy it with `npm run deploy:relayer`. A burn older than half an hour is relayed by hand with `inflowtrace relay`.
 
 `npm run demo -- --live` burns on Ethereum Sepolia, relays it and makes one deliberate stray. It spends 2 testnet USDC and waits about 15 minutes for Circle, since it does not use `--fast`.
 
@@ -161,7 +161,7 @@ Two static pages. The live desk reads the treasury from Stellar testnet and asks
 
 The live desk can also settle strays. Press "Connect Freighter" and Freighter asks for the account. If it is listed in `docs/approvers.json` and is also an approver on the treasury, each open stray that can be settled gets buttons, the suggested decision first: "Refund to the payer" or "Credit" a likely owner. Each button sends the same `settle_refund` or `settle_credit` call that the `refund` and `credit` commands make. Freighter signs it, and the desk shows the transaction on stellar.expert and refreshes. Without Freighter, or with an account that is not listed, the desk stays read-only. The treasury checks its own approver set, which holds only the deployer. The committed demo approver is listed, so it gets the buttons, but the treasury refuses its signature. A refund is burned on Stellar by the desk. Its second leg, receiving on the source chain, is `inflowtrace receive-refund --chain <ethereum-sepolia|base-sepolia> <burnTxHash>` with `EVM_PRIVATE_KEY` set.
 
-The pay page connects a browser wallet (any EIP-1193 wallet), runs the same guard as `burn`, lets the wallet sign the burn on Ethereum Sepolia or Base Sepolia and follows Circle's attestation. The page does not deliver the attested burn itself. A running `inflowtrace watch` does that.
+The pay page connects a browser wallet (any EIP-1193 wallet), runs the same guard as `burn`, lets the wallet sign the burn on Ethereum Sepolia or Base Sepolia and follows Circle's attestation. The page does not deliver the attested burn itself. The hosted relayer does, within about 5 minutes on testnet, and `inflowtrace relay` delivers an older burn by hand.
 
 The pages are hosted on Cloudflare Pages at https://inflowtrace.pages.dev, deployed with `npm run deploy:web`. The desk embeds the snapshot, so it shows the open strays after the RPC window has passed. To run them locally:
 
@@ -189,7 +189,7 @@ A plain per-invoice W address attributes the money that arrives with its address
 - Testnet only. There is no mainnet deployment. The hosted desk and pay page read the testnet only.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck. The pay page warns about this after connecting.
 - The hosted relayer (a scheduled Cloudflare Worker) reads only the last half hour of blocks on each run. A burn older than that, such as one whose attestation took longer or one made during an outage, is not picked up. Deliver it with `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
-- The pay page does not relay. Delivery needs `inflowtrace watch` or `relay`, which need the stellar CLI and a funded Stellar key.
+- The pay page does not relay. The hosted relayer delivers within about 5 minutes on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.
 - A malformed hook (not 8 bytes) is only sent by `demo --live`. `burn` refuses it.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
 - Three of the replay's eight strays are hand-written, because testnet cannot make them cheaply.
