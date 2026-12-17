@@ -23,6 +23,7 @@ const recorded = (): Deployments => parseDeployments(JSON.stringify(deployments)
 const wireFor: Wire = (env, target) => watchWiring(env, () => target, stellarAccess(env, () => env.STELLAR_SECRET_KEY));
 
 const LOOKBACK = 3n;
+const LOG_RANGE = { 'base-sepolia': 2000n } as const;
 
 export async function relayOnce(env: Env, wire: Wire = wireFor, record: Deployments = recorded()): Promise<void> {
   let problems = 0;
@@ -57,7 +58,7 @@ async function relayTarget(wiring: WatchWiring): Promise<number> {
     sleep: () => Promise.resolve(),
     now: () => Date.now(),
   };
-  return watch(deps, { once: true, intervalMs: 0, fromBlock });
+  return watch(deps, { once: true, intervalMs: 0, fromBlock, logRange: LOG_RANGE });
 }
 
 export async function runScheduled(
