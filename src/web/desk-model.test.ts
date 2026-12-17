@@ -29,7 +29,6 @@ const envelopeXdr = new TransactionBuilder(new Account(payer, '1'), { fee: '100'
   .toEnvelope()
   .toXdr('base64');
 
-/** A testnet that holds one direct deposit into the treasury with no memo. */
 function testnet(): { fetchFn: RpcFetch; urls: string[] } {
   const urls: string[] = [];
   let pages = 0;
@@ -46,7 +45,6 @@ function testnet(): { fetchFn: RpcFetch; urls: string[] } {
   return { fetchFn, urls };
 }
 
-/** A testnet whose RPC holds no events. */
 const empty: RpcFetch = (_url, init) => {
   const { method } = JSON.parse(init.body) as { method: string };
   const result = method === 'getHealth' ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor, latestLedger: 1000 };

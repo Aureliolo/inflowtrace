@@ -16,29 +16,21 @@ import { plainSettleError, type Settler } from './stellar.ts';
 
 export const REFUND_USAGE = 'inflowtrace refund <approvals.json> --stray <hash> --approvers <file> --deposits <file> [--record <file>] [--deployments <file>]';
 
-/** Everything a refund reaches outside the process for. */
 export interface RefundClient extends Pick<Settler, 'settleRefund' | 'settle'> {
-  /** Waits for Circle to attest the Stellar burn. */
   attest: (burnTx: string) => Promise<Attestation>;
-  /** Completes the burn on the EVM chain and returns the receive hash. */
   receive: (chain: ChainName, attestation: Attestation) => Promise<string>;
 }
 
-/** A transaction signed and possibly sent, with the unix time after which it can no longer land. */
 interface Pending {
   readonly hash: string;
   readonly expires: number;
 }
 
-/** What a refund has done so far. A record without a receive hash is a refund still under way. */
 export interface RefundRecord {
   readonly stray: string;
   readonly approval: Decision;
-  /** Signed and possibly sent, outcome not yet seen. */
   readonly settlePending?: Pending;
-  /** The treasury's settle_refund, which holds the burn. */
   readonly settleTx?: string;
-  /** Hashes of a refund made before the treasury burned by itself: a withdraw to the admin, then the admin's burn. */
   readonly withdrawTx?: string;
   readonly burnTx?: string;
   readonly receiveTx?: string;
@@ -58,7 +50,6 @@ function parseRefunds(source: string): RefundRecord[] {
   });
 }
 
-/** Why this approval may not run as a `kind`, or undefined when it is one signed by a listed approver. */
 export function refusalOf(decision: Decision, approvers: readonly Approver[], kind: 'refund' | 'credit' = 'refund'): string | undefined {
   if (!approvers.some((a) => a.publicKey === decision.decidedBy)) return `${decision.decidedBy} is not on the approvers list, so its approval does not count.`;
   if (!verify(decision, decision.decidedBy)) return 'The signature does not match the approval, so it is not trusted.';
@@ -68,7 +59,6 @@ export function refusalOf(decision: Decision, approvers: readonly Approver[], ki
   return refundRefusal(decision.sourceChain, decision.refundTo, decision.amount);
 }
 
-/** Why the approval does not describe the deposit it settles, or undefined when it does. The deposit must also name the CCTP arrival the treasury holds. */
 export function depositRefusal(decision: Decision, deposits: readonly Deposit[]): string | undefined {
   const deposit = deposits.find((d) => d.txHash === decision.txHash);
   if (deposit === undefined) return `Stray ${decision.txHash} is not in the deposits file, so there is nothing to check the approval against.`;
@@ -79,13 +69,11 @@ export function depositRefusal(decision: Decision, deposits: readonly Deposit[])
   return deposit.chain?.cctp === undefined ? 'The deposit carries no CCTP message from the chain, so the treasury holds no arrival to settle. Read it with scan.' : undefined;
 }
 
-/** What a settling command works on: a signed approval, the deposit it describes and the arrival that deposit names on chain. */
 export interface Approved {
   readonly decision: Decision;
   readonly arrival: { readonly sourceDomain: number; readonly nonce: string };
 }
 
-/** Reads and checks the approval of one stray. A refusal comes back as the result to print. */
 export function loadApproved(path: string, values: { stray: string; approvers: string; deposits: string }, read: (path: string) => string, kind: 'refund' | 'credit', factories: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[] = []): Approved | CliResult {
   const decision = newestApproval(parseApprovals(read(path)), values.stray);
   if (!decision) return { code: 1, out: `Refused: no approval for stray ${values.stray} in ${path}.` };
@@ -97,7 +85,6 @@ export function loadApproved(path: string, values: { stray: string; approvers: s
   return refusal === undefined && cctp !== undefined ? { decision, arrival: { sourceDomain: cctp.sourceDomain, nonce: cctp.nonce } } : { code: 1, out: `Refused: ${refusal ?? 'the deposit has no arrival.'}` };
 }
 
-/** Why this machine's stellar key cannot carry the approval out, or undefined when it is the approver's own. */
 export function approverRefusal(decision: Decision, approver: string): string | undefined {
   return decision.decidedBy === approver ? undefined : `The approval was signed by ${decision.decidedBy}, but the stellar key in use is ${approver}. The treasury needs the approver itself to authorise the call, so run this with that key (STELLAR_IDENTITY).`;
 }
@@ -109,10 +96,8 @@ export interface RefundIo {
 }
 
 const DEFAULT_RECORD = 'refunds.json';
-/** The record of the refund already run for the demo. */
 const DEMO_RECORD = 'test/fixtures/demo/refunds.json';
 
-/** The refunds in a record file, or none when the file does not exist yet. */
 export function readRefunds(read: (path: string) => string, path: string): RefundRecord[] {
   try {
     return parseRefunds(read(path));
@@ -123,10 +108,6 @@ export function readRefunds(read: (path: string) => string, path: string): Refun
   }
 }
 
-/**
- * Has the treasury burn the stray, then attests and receives, saving the record after every step.
- * The settle transaction is recorded as pending before it is sent. A rerun looks that hash up and never sends a second one while it is unknown.
- */
 async function execute(earlier: RefundRecord, { decision, arrival }: Approved, client: RefundClient, save: (record: RefundRecord) => void): Promise<RefundRecord> {
   const { sourceChain } = decision;
   let record: RefundRecord = { ...earlier, approval: decision };
@@ -137,7 +118,6 @@ async function execute(earlier: RefundRecord, { decision, arrival }: Approved, c
   const pending = record.settlePending;
   const settledTx = (): string | undefined => record.settleTx;
   if (record.settleTx === undefined) {
-    // A send Stellar rejected never lands, so its pending mark is dropped and a rerun sends that step again.
     const done = pending === undefined ? undefined : await client.settle(pending.hash, pending.expires);
     if (done === 'unknown') throw new Error(`Transaction ${pending?.hash ?? ''} was sent and its outcome is not known yet. Nothing is sent again until it is.`);
     if (done === 'success' && pending !== undefined) step({ settleTx: pending.hash });

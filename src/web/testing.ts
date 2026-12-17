@@ -7,7 +7,6 @@ import { parseConfig } from './config.ts';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-/** The build's own inputs: the committed deployment record and the demo customers. */
 export const config = parseConfig(read('../../docs/deployments.json'), read('../../test/fixtures/demo/customers.json'));
 
 const SENDER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';

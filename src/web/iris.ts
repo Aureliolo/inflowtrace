@@ -15,11 +15,7 @@ export type IrisLookup = (domain: number, query: IrisQuery) => Promise<IrisHit |
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' && value !== '0x' ? value : undefined);
 
-/**
- * Circle CCTP V2, "Get messages": GET /v2/messages/{sourceDomainId} with either transactionHash or nonce.
- * The body holds a top-level sourceTxHash and messages[] with destinationMintTxHash and decodedMessage.destinationDomain.
- * Iris sends CORS headers, so the page calls it directly. Any failure reads as "not found yet".
- */
+// Circle CCTP V2 "Get messages": GET /v2/messages/{sourceDomainId} by transactionHash or nonce. Iris sends CORS headers.
 export function irisLookup(fetchFn: FetchFn, baseUrl: string = IRIS_SANDBOX): IrisLookup {
   return async (domain, query) => {
     try {
@@ -47,7 +43,6 @@ export interface KeyValueStore {
   setItem(key: string, value: string): void;
 }
 
-/** Remembers answers that cannot change, so a refresh asks Iris only about what it has not seen. A burn is final once found. A refund waits for its mint. */
 export function cachedLookup(inner: IrisLookup, store: KeyValueStore): IrisLookup {
   return async (domain, query) => {
     const key = `iris:${String(domain)}:${JSON.stringify(query)}`;
@@ -61,7 +56,6 @@ export function cachedLookup(inner: IrisLookup, store: KeyValueStore): IrisLooku
 
 const NOT_FOUND = 'not found yet';
 
-/** Adds the source burn of each arrival and the receive of each refund on the source chain, as far as Iris knows them. */
 export async function addSourceLinks(items: readonly DeskItem[], lookup: IrisLookup): Promise<DeskItem[]> {
   return Promise.all(
     items.map(async (item): Promise<DeskItem> => {

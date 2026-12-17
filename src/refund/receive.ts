@@ -7,7 +7,6 @@ import { plainSettleError } from './stellar.ts';
 
 export const RECEIVE_REFUND_USAGE = `inflowtrace receive-refund [--deployments <file>] --chain <${Object.keys(CHAINS).join('|')}> <refundBurnTxHash>`;
 
-/** The second leg of a refund the stray desk started in the browser: the treasury's burn is attested, then received on the source chain. */
 export async function runReceiveRefund(args: string[], live: Live): Promise<CliResult> {
   let chain;
   let burnTx;

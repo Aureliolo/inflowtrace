@@ -13,17 +13,14 @@ export interface Burn {
   tx: Hex;
   block: bigint;
   amount: bigint;
-  /** Absent when the hook data is not our 8-byte customer id. */
   customerId?: bigint;
 }
 
 export interface ChainReader {
   head: () => Promise<bigint>;
-  /** The burns to our receiver in the blocks from..to, both included. */
   burns: (from: bigint, to: bigint) => Promise<Burn[]>;
 }
 
-/** The receiver contract id as the bytes32 that CCTP names as mintRecipient. */
 export const receiverBytes32 = (receiver: string): Hex => bytesToHex(StrKey.decodeContract(receiver));
 
 export function evmReader(name: ChainName, receiver: Hex, options: { rpcUrl?: string | undefined; transport?: Transport } = {}): ChainReader {

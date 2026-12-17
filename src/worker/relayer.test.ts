@@ -32,7 +32,7 @@ describe('the scheduled relayer', () => {
     let calls = 0;
     const { wire } = wiring([burn(1)], () => (calls += 1, arrival()));
     await relayOnce(env, wire);
-    expect(calls).toBe(2); // the fake serves the same burn on both chains
+    expect(calls).toBe(2);
     expect(log.mock.calls.flat().join('\n')).toContain(`arrived on Stellar`);
     log.mockRestore();
   });

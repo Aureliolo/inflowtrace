@@ -6,14 +6,12 @@ interface Reply {
   error?: { message?: string };
 }
 
-/** The part of @stellar/freighter-api that the desk uses. */
 export interface Freighter {
   isConnected(): Promise<Reply & { isConnected: boolean }>;
   requestAccess(): Promise<Reply & { address: string }>;
   signTransaction(xdr: string, options: { networkPassphrase: string; address: string }): Promise<Reply & { signedTxXdr: string }>;
 }
 
-/** Who the desk is talking to. Only an approver may settle a stray. */
 export type Wallet =
   | { status: 'missing' }
   | { status: 'refused'; reason: string }
@@ -22,7 +20,6 @@ export type Wallet =
 
 const failure = (reply: Reply, fallback: string): string => reply.error?.message ?? fallback;
 
-/** Has Freighter sign each transaction for one address. A refusal in the wallet throws with its own words. */
 function signerOf(freighter: Freighter, address: string, networkPassphrase: string): RemoteSigner {
   return {
     publicKey: () => address,
@@ -34,7 +31,6 @@ function signerOf(freighter: Freighter, address: string, networkPassphrase: stri
   };
 }
 
-/** Asks Freighter for its account, which shows its own prompt, and checks it against the approvers list. */
 export async function connectApprover(freighter: Freighter, approvers: readonly Approver[], networkPassphrase: string): Promise<Wallet> {
   try {
     if (!(await freighter.isConnected()).isConnected) return { status: 'missing' };
@@ -47,7 +43,6 @@ export async function connectApprover(freighter: Freighter, approvers: readonly 
   }
 }
 
-/** What the desk says about the wallet above its strays. */
 export function walletLine(wallet: Wallet | undefined): string {
   if (wallet === undefined) return 'Connect Freighter to settle strays here. Without it, or with an account that is not a listed approver, this desk only reads.';
   switch (wallet.status) {

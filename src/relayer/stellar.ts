@@ -1,7 +1,6 @@
 import { Account, Contract, Keypair, TransactionBuilder, nativeToScVal, rpc, type Transaction, type xdr } from '@stellar/stellar-sdk';
 import type { ReceiveClient } from './deliver.ts';
 
-/** A signer whose key is held elsewhere, such as a wallet extension. */
 export interface RemoteSigner {
   publicKey(): string;
   signTransaction(tx: Transaction): Promise<Transaction>;
@@ -13,23 +12,19 @@ export interface StellarAccess {
   networkPassphrase: string;
 }
 
-/** Stellar refused the transaction outright, so it can never land. */
 export class RejectedError extends Error {}
 
-/** Seconds a signed transaction stays valid. */
 export const VALID_SECONDS = 60;
 
 export interface StellarOptions extends StellarAccess {
   receiver: string;
 }
 
-/** Builds, simulates, signs and submits one contract call. Simulation errors surface as thrown errors with the contract error text. */
 export async function invoke(
   { server, signer, networkPassphrase }: StellarAccess,
   contract: string,
   method: string,
   args: xdr.ScVal[],
-  /** Called with the hash and the unix time after which the transaction can no longer land. Zero means it never expires. */
   onSigned?: (hash: string, expires: number) => void,
 ): Promise<{ hash: string; events: xdr.ContractEvent[] }> {
   const source: Account = await server.getAccount(signer.publicKey());
