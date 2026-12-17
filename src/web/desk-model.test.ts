@@ -7,8 +7,8 @@ import { decide } from '../recovery/decide.ts';
 import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
-import { arrange, loadDesk, snapshotDesk, statusLine } from './desk-model.ts';
-import { config } from './testing.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, snapshotDesk, statusLine } from './desk-model.ts';
+import { config, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
 const asset = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
@@ -132,5 +132,36 @@ describe('loadDesk', () => {
     const forged = file.map((d) => ({ ...d, signature: Buffer.alloc(64, 1).toString('base64') }));
     expect(await shown(approvers, forged)).toContain('Signature does not match.');
     expect(await shown(approvers, [])).toContain('Not approved yet.');
+  });
+});
+
+describe('failureLine', () => {
+  it('says in the desk\'s own words that the testnet could not be reached', () => {
+    expect(failureLine(true)).toBe('The testnet could not be reached, so the desk shows the recorded run.');
+    expect(failureLine(false)).toMatch(/^The testnet could not be reached and .*\.$/);
+  });
+});
+
+describe('approvalsNote', () => {
+  const open = stray();
+  const records = [{ txHash: open.deposit.txHash }];
+
+  it('says how many strays now show an approval', () => {
+    expect(approvalsNote('a.json', records, [open], [{ ...open, state: 'approved' }])).toBe('Read 1 approval records from a.json. Each signature is checked here against the approvers list. 1 stray now shows an approval.');
+  });
+
+  it('says every record is for a stray already settled', () => {
+    const done = { ...open, state: 'done' as const };
+    expect(approvalsNote('a.json', records, [done], [done])).toContain('Every record is for a stray already settled, so nothing changed.');
+  });
+
+  it('does not count a settled stray that merely gained an approval card', () => {
+    const done = { ...open, state: 'done' as const };
+    const withCard = { ...done, approval: { signature: 'sig', verdict: 'valid' } } as unknown as typeof done;
+    expect(approvalsNote('a.json', records, [done], [withCard])).toContain('Every record is for a stray already settled, so nothing changed.');
+  });
+
+  it('says plainly when no record touches a stray on the desk', () => {
+    expect(approvalsNote('a.json', [{ txHash: 'unknown' }], [open], [open])).toContain('None of them changes a stray on this desk.');
   });
 });

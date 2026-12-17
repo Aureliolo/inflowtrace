@@ -62,4 +62,18 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
   };
 }
 
+/** The status when the testnet read failed: the recorded run is all the desk has. */
+export const failureLine = (recordedShown: boolean): string => (recordedShown ? 'The testnet could not be reached, so the desk shows the recorded run.' : 'The testnet could not be reached and the desk has no recorded run to show.');
+
+/** What loading an approvals file did to the strays on the desk. */
+export function approvalsNote(name: string, records: readonly Pick<Decision, 'txHash'>[], before: readonly DeskItem[], after: readonly DeskItem[]): string {
+  const head = `Read ${String(records.length)} approval records from ${name}. Each signature is checked here against the approvers list.`;
+  const look = (item: DeskItem): string => (item.status === 'stray' && item.state !== 'done' ? `${item.state}${item.approval?.signature ?? ''}${item.approval?.verdict ?? ''}` : '');
+  const changed = after.filter((item) => item.status === 'stray' && look(item) !== look(before.find((b) => b.deposit.txHash === item.deposit.txHash) ?? item)).length;
+  if (changed > 0) return `${head} ${String(changed)} ${changed === 1 ? 'stray now shows an approval' : 'strays now show approvals'}.`;
+  const settled = new Set(after.flatMap((item) => (item.status === 'stray' && item.state === 'done' ? [item.deposit.txHash] : [])));
+  if (records.length > 0 && records.every((r) => settled.has(r.txHash))) return `${head} Every record is for a stray already settled, so nothing changed.`;
+  return `${head} None of them changes a stray on this desk.`;
+}
+
 export const statusLine = (view: DeskView): string => view.recordedOnly ? 'Showing the recorded run while the testnet is read.' : `Read ledgers ${String(view.fromLedger)} to ${String(view.latestLedger)} of the Stellar testnet.`;
