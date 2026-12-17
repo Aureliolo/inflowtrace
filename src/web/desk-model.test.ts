@@ -77,6 +77,9 @@ describe('the recorded snapshot', () => {
     const strays = items.filter((i) => i.status === 'stray');
     const suggestion = (prefix: string): string | undefined => strays.find((i) => i.deposit.txHash.startsWith(prefix))?.choice.kind;
     expect(suggestion('7801c936')).toBe('review');
+    const hook999 = strays.find((i) => i.deposit.txHash.startsWith('37de9c74'));
+    expect(hook999?.candidates).toHaveLength(0);
+    expect(hook999?.choice.kind).toBe('refund');
     expect(suggestion('346d1216')).toBe('refund');
     expect(strays.find((i) => i.deposit.txHash.startsWith('82b17a8b'))?.state).toBe('done');
     const page = deskBody(items, config.treasury, []);
