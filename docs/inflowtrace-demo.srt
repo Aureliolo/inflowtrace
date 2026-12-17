@@ -1,0 +1,100 @@
+1
+00:00:00,000 --> 00:00:05,835
+USDC sent to Stellar from Ethereum or Base
+can arrive with no customer attached.
+
+2
+00:00:05,835 --> 00:00:10,402
+It then sits in the treasury until
+someone traces it by hand.
+
+3
+00:00:13,407 --> 00:00:17,374
+The guard reads a burn plan
+before anything is sent.
+
+4
+00:00:17,374 --> 00:00:23,875
+It refuses a plan whose destination caller is all
+zeros, because the deposit would strand.
+
+5
+00:00:23,875 --> 00:00:26,375
+The safe plan passes.
+
+6
+00:00:32,382 --> 00:00:35,416
+This is the pay page, live on testnet.
+
+7
+00:00:35,416 --> 00:00:38,117
+A customer is given their own id.
+
+8
+00:00:38,117 --> 00:00:41,950
+The page checks the burn plan with the same guard.
+
+9
+00:00:41,950 --> 00:00:46,784
+An id that was never issued is
+refused before anything is signed.
+
+10
+00:00:46,784 --> 00:00:51,352
+An issued id is accepted, and the
+wallet would sign the burn.
+
+11
+00:00:55,369 --> 00:01:01,603
+A 1.2 USDC burn on Ethereum Sepolia for
+customer 7 is delivered by a scheduled Worker.
+
+12
+00:01:01,603 --> 00:01:04,103
+Nobody relays it by hand.
+
+13
+00:01:08,108 --> 00:01:10,608
+This is the live stray desk.
+
+14
+00:01:10,608 --> 00:01:13,640
+Two strays are open at the top.
+
+15
+00:01:13,640 --> 00:01:18,873
+The 1.50 USDC stray has no likely owner,
+so the desk suggests a refund.
+
+16
+00:01:18,873 --> 00:01:24,707
+The 1.100022 USDC stray needs review, with
+customer 43 ranked from the evidence.
+
+17
+00:01:33,725 --> 00:01:38,692
+Below them are the done strays, each
+with its settlements on chain.
+
+18
+00:01:38,692 --> 00:01:42,526
+This one was credited to customer 43 and released.
+
+19
+00:01:51,534 --> 00:01:56,901
+A plain USDC transfer goes to a per-
+customer address on Ethereum Sepolia.
+
+20
+00:01:56,901 --> 00:02:00,538
+It is swept into Stellar under the customer id.
+
+21
+00:02:04,558 --> 00:02:09,198
+Inflowtrace is live at
+inflowtrace.pages.dev, on testnet
+only.
+
+22
+00:02:09,198 --> 00:02:12,633
+The source is open at Aureliolo/inflowtrace.
