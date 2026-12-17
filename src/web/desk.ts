@@ -16,6 +16,7 @@ import { connectApprover, walletLine, type Wallet } from './freighter.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
+import { simulationHtml, trialPanel, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
 import { NAV, browserFetch, byId, control, mountStyle } from './shared.ts';
 
@@ -35,23 +36,27 @@ const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 
 byId('app').innerHTML = `${NAV}
 ${DESK_TITLE}
+<p>Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer.</p>
+<p>A stray is a deposit that names no customer or the wrong one. The desk gives each stray a reason, likely owners and a refund or credit.</p>
+<p>Press "Try this settlement" on an open stray to run the real treasury contract in a simulation, with no wallet. Or <a href="pay.html">pay from the pay page</a>.</p>
 <p id="status" class="muted">Loading the recorded run.</p>
-<p><button id="connect" type="button">Connect Freighter</button></p>
-<p id="wallet-status" class="muted" aria-live="polite"></p>
+<p>Approver? <button id="connect" type="button">Connect Freighter</button> <span id="wallet-status" class="muted" aria-live="polite"></span></p>
 <p id="action-result" aria-live="polite"></p>
 <p><button id="refresh" type="button">Refresh</button></p>
 <p><label>Approvals file written by the approve command for a stray shown here (read here, never uploaded)<input id="approvals" type="file" accept="application/json,.json"></label></p>
 <p id="approvals-status" class="muted"></p>
 <div id="desk"></div>`;
 
+const register = (item: StrayItem) => (action: StrayAction): string => {
+  const id = String(actions.size);
+  actions.set(id, { action, item });
+  return id;
+};
+
 function show(view: DeskView): void {
   byId('status').textContent = statusLine(view);
   actions.clear();
-  byId('desk').innerHTML = deskBody(view.items, view.treasury, view.intro, (item) => actionPanel(item, wallet, (action) => {
-    const id = String(actions.size);
-    actions.set(id, { action, item });
-    return id;
-  }));
+  byId('desk').innerHTML = deskBody(view.items, view.treasury, view.intro, (item) => trialPanel(item, register(item)) + actionPanel(item, wallet, register(item)));
 }
 
 function showWallet(): void {
@@ -78,6 +83,16 @@ async function settle({ action, item }: { action: StrayAction; item: StrayItem }
   result.innerHTML = outcomeHtml(outcome);
   acting = false;
   await refresh();
+}
+
+async function tryIt({ action, item }: { action: StrayAction; item: StrayItem }, result: HTMLElement): Promise<void> {
+  result.textContent = 'Simulating on the testnet. Nothing is sent.';
+  const treasury = config.deployments.treasury.id;
+  try {
+    result.innerHTML = simulationHtml(await trySettlement(action, item, new rpc.Server(TESTNET_RPC), treasury, config.deployments.deployer, TESTNET_PASSPHRASE));
+  } catch (error) {
+    result.innerHTML = `<span class="bad">The simulation could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
+  }
 }
 
 async function refresh(): Promise<void> {
@@ -120,7 +135,11 @@ byId('approvals').addEventListener('change', () => void loadApprovals());
 byId('refresh').addEventListener('click', () => void refresh());
 byId('connect').addEventListener('click', () => void connect());
 byId('desk').addEventListener('click', ({ target }) => {
-  const entry = target instanceof HTMLButtonElement ? actions.get(target.dataset['action'] ?? '') : undefined;
+  if (!(target instanceof HTMLButtonElement)) return;
+  const trial = actions.get(target.dataset['try'] ?? '');
+  const result = target.closest('article')?.querySelector<HTMLElement>('.trial');
+  if (trial && result) void tryIt(trial, result);
+  const entry = actions.get(target.dataset['action'] ?? '');
   if (entry) void settle(entry);
 });
 showWallet();
