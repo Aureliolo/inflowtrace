@@ -1,7 +1,33 @@
 import { readFileSync } from 'node:fs';
+import { USDC_ASSET } from '../burn/chains.ts';
+import { deskItems } from '../demo/demo.ts';
+import type { StrayItem } from '../demo/page.ts';
+import type { Deposit } from '../recovery/types.ts';
 import { parseConfig } from './config.ts';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 /** The build's own inputs: the committed deployment record and the demo customers. */
 export const config = parseConfig(read('../../docs/deployments.json'), read('../../test/fixtures/demo/customers.json'));
+
+const SENDER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
+export const NONCE = `0x${'12'.repeat(32)}`;
+
+export function stray(overrides: Partial<Deposit> = {}, settled?: NonNullable<Deposit['chain']>['settled']): StrayItem {
+  const deposit: Deposit = {
+    txHash: 'a'.repeat(64),
+    ledgerTime: 1797333998,
+    sourceChain: 0,
+    sender: SENDER,
+    amount: 1_000_000n,
+    asset: USDC_ASSET,
+    destination: config.deployments.treasury.id,
+    memo: null,
+    hookCustomerId: null,
+    chain: { network: 'testnet', ledger: 1, eventId: 'e', cctp: { sourceDomain: 0, nonce: NONCE, sender: SENDER }, ...(settled ? { settled } : {}) },
+    ...overrides,
+  };
+  const [item] = deskItems({ deposits: [deposit], records: [], customers: config.customers, treasury: config.treasury });
+  if (item?.status !== 'stray') throw new Error('expected a stray');
+  return item;
+}
