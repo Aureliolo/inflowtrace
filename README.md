@@ -189,7 +189,7 @@ A visitor sees the sandbox's open strays with the same cards, reasons and likely
 
 ## Verify the contract wasm
 
-The treasury and receiver are built from `contracts/` with the pinned stellar CLI 30.0.1 and the Rust `wasm32v1-none` target. You can rebuild them and compare the hash with the deployed contract. No key is needed.
+The treasury and receiver are built from `contracts/` with exactly stellar CLI 30.0.1, Rust 1.99.1 and the `wasm32v1-none` target. Both versions are recorded in the wasm, so another one gives a different hash. You can rebuild them and compare the hash with the deployed contract. No key is needed.
 
 ```sh
 npm run build:contract
