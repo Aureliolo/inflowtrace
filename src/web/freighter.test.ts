@@ -16,7 +16,6 @@ const signing = (account: Keypair) =>
     return Promise.resolve({ signedTxXdr: tx.toXdr() });
   });
 
-/** A Freighter that signs with the key of the account it holds. */
 function fake(account: Keypair, overrides: Partial<Freighter> = {}, signTransaction = signing(account)): Freighter {
   return {
     isConnected: () => Promise.resolve({ isConnected: true }),

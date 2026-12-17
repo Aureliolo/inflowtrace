@@ -8,14 +8,12 @@ const SENDER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
 export const STRAY = 'a'.repeat(64);
 export const NONCE = `0x${'12'.repeat(32)}`;
 
-/** An approval of a 1 USDC stray from Ethereum Sepolia, signed by the test approver. */
 export function signedApproval(kind: 'credit' | 'refund'): Decision {
   const stray = { txHash: STRAY, sender: SENDER, sourceChain: 0 as const, asset: USDC_ASSET, amount: 1_000_000n, reason: 'AMOUNT_DUST' as const, candidates: [43n] };
   const choice = kind === 'credit' ? ({ kind, customerId: 43n } as const) : ({ kind } as const);
   return sign(propose(stray, choice, [43n]), { decidedBy: approver.publicKey(), decidedAt: new Date('2026-12-16T09:00:00Z'), signer: approver });
 }
 
-/** The in-memory files a settling command reads: one approval, the approver list, and the deposit with its on-chain arrival. */
 export function deskFiles(decision: Decision): Map<string, string> {
   return new Map([
     ['approvals.json', json({ approvals: [decision] })],

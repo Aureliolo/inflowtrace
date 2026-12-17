@@ -1,7 +1,6 @@
 import type { xdr } from '@stellar/stellar-sdk';
 import { decodeArrival, type Arrival } from './arrival.ts';
 
-/** Submits receive(message, attestation) on the receiver and returns the transaction hash and its contract events. */
 export interface ReceiveClient {
   receive(message: Uint8Array, attestation: Uint8Array): Promise<{ hash: string; events: xdr.ContractEvent[] }>;
 }
@@ -14,7 +13,6 @@ export type DeliverResult =
 // NonceAlreadyUsed in Circle's message transmitter.
 const NONCE_ALREADY_USED = 'Error(Contract, #6908)';
 
-/** Safe to run twice on the same burn: the second run reports already-delivered and moves nothing. */
 export async function deliver(client: ReceiveClient, message: Uint8Array, attestation: Uint8Array): Promise<DeliverResult> {
   try {
     const { hash, events } = await client.receive(message, attestation);

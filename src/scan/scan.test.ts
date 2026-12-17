@@ -15,7 +15,6 @@ const payer = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
 
 interface Recorded { method: string; params?: Record<string, unknown>; result: unknown }
 
-/** Answers each call from the next recorded response, and fails if the scan asks for something else. */
 function replay(recorded: readonly Recorded[]): { fetchFn: RpcFetch; calls: { method: string; params: Record<string, unknown> | undefined }[] } {
   const calls: { method: string; params: Record<string, unknown> | undefined }[] = [];
   const fetchFn: RpcFetch = (_url, init) => {
@@ -61,7 +60,6 @@ const BURNER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
 const TOKEN_MESSENGER = Buffer.from('0000000000000000000000008fe6b999dc680ccfdd5bf7eb0974218be2542daa', 'hex');
 const MINTER = Buffer.from(StrKey.decodeContract('CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP'));
 
-/** A genuine-looking CCTP V2 burn message from Ethereum Sepolia to our receiver, which a test can then spoil. */
 function burnMessage(spoil: (message: Buffer) => unknown = () => undefined): Buffer {
   const message = Buffer.alloc(148 + 228);
   TOKEN_MESSENGER.copy(message, 44);
@@ -268,7 +266,6 @@ describe('scan with synthetic RPC answers', () => {
 describe('scan of recorded testnet answers', () => {
   const recorded = JSON.parse(readFileSync(new URL('../../test/fixtures/scan/rpc.json', import.meta.url), 'utf8')) as Recorded[];
   const customers = parseCustomers(readFileSync(new URL('../../test/fixtures/demo/customers.json', import.meta.url), 'utf8'));
-  // The recorded answers come from the first deployment, which the record keeps under history.
   const deployments = (JSON.parse(readFileSync(new URL('../../docs/deployments.json', import.meta.url), 'utf8')) as { history: { usdc: string; treasury: { id: string }; receiver: { id: string } }[] }).history[0] ?? { usdc: '', treasury: { id: '' }, receiver: { id: '' } };
   const real: ScanTarget = { rpcUrl: 'https://rpc.test', usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id };
 

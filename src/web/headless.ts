@@ -1,7 +1,6 @@
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 
-/** Loads both built pages in headless Chromium and fails on any console error. Run it after build:web. */
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
 const base = server.resolvedUrls?.local[0];
 const browser = await chromium.launch({ headless: true });
@@ -22,11 +21,9 @@ try {
   };
 
   const desk = await open('');
-  // Picked before the first read ends, the file must still apply once it does.
   await desk.locator('#approvals').setInputFiles('test/fixtures/demo/approvals.json');
   await desk.locator('#status', { hasText: 'Read ledgers' }).waitFor({ timeout: 120_000 });
   await desk.locator('.totals').waitFor();
-  // The demo approvals sign strays that are not on the live desk, so the file is read and approves nothing here.
   await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
   const text = await desk.locator('#desk').innerText();
   if (text.includes('Approved by')) problems.push('desk: an approval was shown for a stray the file does not sign.');
@@ -35,7 +32,6 @@ try {
   if (!title || !refresh || title.y >= refresh.y) problems.push('desk: the title does not come before the controls.');
   await desk.setViewportSize({ width: 390, height: 844 });
   if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || [...document.querySelectorAll('.table-wrap')].some((w) => w.scrollWidth > w.clientWidth))) problems.push('desk: the page scrolls sideways at 390 px wide.');
-  // No extension is installed here, so the desk must say so and offer no settle button.
   await desk.locator('#connect').click();
   await desk.locator('#wallet-status', { hasText: 'Freighter was not found' }).waitFor({ timeout: 30_000 });
   if ((await desk.locator('#desk .actions').count()) > 0) problems.push('desk: settle buttons are shown without a wallet.');

@@ -30,7 +30,6 @@ const missing = (): string => {
   throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
 };
 
-/** Runs refund over in-memory files. The record file starts empty unless given. */
 function desk(decision: Decision, refundClient: RefundClient, record?: string, live: Partial<Live> = {}) {
   const files = new Map<string, string>([
     ['approvals.json', json({ approvals: [decision] })],

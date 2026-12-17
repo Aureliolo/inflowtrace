@@ -15,10 +15,8 @@ import type { Live } from '../live/live.ts';
 
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 
-/** The setting that names the RPC watch reads one chain through. Never shared, since one endpoint serves one chain. */
 export const watchRpcName = (chain: ChainName): string => `EVM_RPC_URL_${chain.toUpperCase().replaceAll('-', '_')}`;
 
-/** The Stellar side of a run. The secret is read on first use and kept. */
 export function stellarAccess(env: Record<string, string | undefined>, secret: () => string): () => StellarAccess & { server: rpc.Server } {
   let signer: Keypair | undefined;
   return () => ({
@@ -30,7 +28,6 @@ export function stellarAccess(env: Record<string, string | undefined>, secret: (
 
 export type WatchWiring = Pick<Live, 'attestOnce' | 'burnReader' | 'depositSweeps' | 'receiveClient'>;
 
-/** What `watch` needs from the outside, free of the file system and the stellar CLI, so the command and the hosted relayer share it. */
 export function watchWiring(env: Record<string, string | undefined>, deployments: () => Deployments, stellar: () => StellarAccess): WatchWiring {
   return {
     attestOnce: (chain, burnTx) => checkAttestationsTo((url) => fetch(url), CHAINS[chain].domain, burnTx, STELLAR_DOMAIN, receiverBytes32(deployments().receiver.id)),
