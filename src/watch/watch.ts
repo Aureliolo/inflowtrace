@@ -31,6 +31,7 @@ export interface WatchOptions {
   once: boolean;
   intervalMs: number;
   fromBlock?: Partial<Record<ChainName, bigint>>;
+  logRange?: Partial<Record<ChainName, bigint>>;
 }
 
 export function parseState(text: string): WatchState {
@@ -70,7 +71,7 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
     const explicit = options.fromBlock?.[chain];
     let from = saved ? BigInt(saved.next) : (explicit ?? (head > CHAINS[chain].recentBlocks ? head - CHAINS[chain].recentBlocks : 0n));
     if (!saved && explicit === undefined) deps.say(`${chain}: no saved state, starting at block ${String(from)} (head ${String(head)})`);
-    const span = CHAINS[chain].logRange;
+    const span = options.logRange?.[chain] ?? CHAINS[chain].logRange;
     while (from <= head) {
       const to = from + span - 1n < head ? from + span - 1n : head;
       for (const burn of await reader.burns(from, to)) {

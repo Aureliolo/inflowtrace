@@ -27,7 +27,7 @@ export const CHAINS = {
     explorer: 'https://sepolia.basescan.org/tx/',
     // The public RPC refuses eth_getLogs over 200 blocks.
     logRange: 200n,
-    recentBlocks: 300n,
+    recentBlocks: 3000n,
   },
 } as const satisfies Record<string, { viemChain: object; domain: number; usdc: Hex; tokenMessenger: Hex; messageTransmitter: Hex; explorer: string; logRange: bigint; recentBlocks: bigint }>;
 
