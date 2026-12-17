@@ -167,9 +167,9 @@ describe('stray review page', () => {
     expect(page).not.toContain('<b>0</b>');
   });
 
-  it('cuts an event id to its digits that differ, and keeps the table headings whole', async () => {
+  it('keeps an event id whole under full values, and keeps the table headings whole', async () => {
     const page = await demoPage();
-    expect(page).toContain('title="0026996601054621696-0000000007">26996601054621696-7<');
+    expect(page).toContain('<code class="hash">Event: 0026996601054621696-0000000007</code>');
     expect(STYLE).toMatch(/th\{[^}]*white-space:nowrap/);
   });
 
