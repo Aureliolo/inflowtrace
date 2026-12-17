@@ -34,11 +34,28 @@ function route(deposit: Deposit, customers: readonly Customer[]): Classification
   return destination?.kind === 'C' ? 'PLAIN_TREASURY_ADDRESS' : 'NO_MEMO';
 }
 
+const NAMED_ID_TEXT: Partial<Record<Reason, (id: bigint) => string>> = {
+  HOOK_RECIPIENT_INVALID: (id) => `The cross-chain hook named customer id ${String(id)}, which was never issued.`,
+  UNKNOWN_MUXED_ID: (id) => `The deposit went to a muxed address carrying customer id ${String(id)}, which was never issued.`,
+};
+
+function namedId(deposit: Deposit): bigint | null {
+  if (deposit.hookCustomerId !== null) return deposit.hookCustomerId;
+  const destination = parseDestination(deposit.destination);
+  return destination && 'id' in destination ? destination.id : null;
+}
+
 const hookBytes = (deposit: Deposit): number => deposit.hookLength ?? deposit.chain?.cctp?.hookLength ?? 0;
 
 function dustExplanation(routed: Classification | Reason, deposit: Deposit, treasury: Treasury): string {
   if (typeof routed !== 'object' || routed.status !== 'attributed') return REASONS.AMOUNT_DUST;
   return `The deposit reached customer ${String(routed.customerId)}, but ${formatUsdc(deposit.amount)} USDC is below the ${formatUsdc(treasury.minAmount)} USDC minimum we attribute, so it is held for review.`;
+}
+
+function withNamedId(reason: Reason, deposit: Deposit): string {
+  const id = namedId(deposit);
+  const text = id === null ? undefined : NAMED_ID_TEXT[reason]?.(id);
+  return text ?? REASONS[reason];
 }
 
 export function classify(deposit: Deposit, customers: readonly Customer[], treasury: Treasury): Classification {
@@ -55,6 +72,6 @@ export function classify(deposit: Deposit, customers: readonly Customer[], treas
       ? dustExplanation(routed, deposit, treasury)
       : verdict === 'HOOK_MALFORMED'
         ? `${REASONS[verdict]} It was ${String(hookBytes(deposit))} bytes, not ${String(HOOK_BYTES)}.`
-        : REASONS[verdict];
+        : withNamedId(verdict, deposit);
   return { status: 'exception', deposit, reason: verdict, explanation, ...(deposit.amount < treasury.minAmount && { belowMinimum: true }) };
 }
