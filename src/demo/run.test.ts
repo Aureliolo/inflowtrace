@@ -214,6 +214,13 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out.split('\n').at(-1)).toBe('Summary: 5 paid arrivals. 8 strays: 2 suggested, 1 approved, 5 done.');
   });
 
+  it('prints the strays first, then the paid arrivals, and the same lines for every paid row', async () => {
+    const { out } = await runDemo([], io());
+    const rows = out.split('\n').filter((l) => /^(PAID|STRAY) /.test(l)).map((l) => l.split(' ')[0]);
+    expect(rows.join(' ')).toMatch(/^(STRAY )+(PAID ?)+$/);
+    expect(out).not.toMatch(/^ {2}(Ledger|Event|CCTP nonce):/m);
+  });
+
   it('says that the ranking depends on the paid arrivals it was given', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain('Owners are ranked using the 5 paid arrivals read here as sender history. The same stray can rank lower, and need review, when fewer paid arrivals are read.');

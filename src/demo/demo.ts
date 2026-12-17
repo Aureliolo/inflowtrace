@@ -178,7 +178,7 @@ export type DeskItem =
 const DEPOSIT_ADDRESS_STRAY = 'It came through a deposit address, so a refund would go back to the deposit contract and be swept again to the same customer id. Credit it to its owner or hold it.';
 
 /** True when the sender is the deposit contract of the customer id in the hook, under any known factory. */
-function viaDepositAddress(d: Deposit, factories: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[]): boolean {
+export function viaDepositAddress(d: Deposit, factories: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[]): boolean {
   const id = d.hookCustomerId;
   return id !== null && typeof d.sourceChain === 'number' && factories.some((f) => sameAddress(depositAddress(f, id), d.sender));
 }
@@ -320,7 +320,11 @@ export function historyNote(items: readonly DeskItem[]): string {
 
 /** Who paid, which customer it reached, and for each stray its reason, likely owners and suggested decision. */
 export function tell(input: StoryInput): string {
-  const lines = deskItems(input).flatMap((item) => {
+  const order = { stray: 0, paid: 1, own: 2 } as const;
+  // Only scanned deposits carry these, so a terminal story drops them for every row to keep the rows alike.
+  const scanned = new Set(['Ledger', 'Event', 'CCTP nonce']);
+  const items = deskItems(input).map((item) => ({ ...item, links: item.links.filter((l) => !scanned.has(l.label)) }));
+  const lines = items.toSorted((a, b) => order[a.status] - order[b.status]).flatMap((item) => {
     if (item.status === 'stray') return strayLines(item);
     const d = item.deposit;
     if (item.status === 'own') return ownLines(item);

@@ -9,7 +9,9 @@ import type { Live } from '../live/live.ts';
 import type { Attestation } from '../relayer/attestation.ts';
 import { notStarted, type CliResult } from '../result.ts';
 import type { Deposit } from '../recovery/types.ts';
-import type { Approver } from '../demo/demo.ts';
+import { viaDepositAddress, type Approver } from '../demo/demo.ts';
+import type { DepositFactory } from '../deposit/address.ts';
+import { depositFactoriesOf } from '../deploy/record.ts';
 import { plainSettleError, type Settler } from './stellar.ts';
 
 export const REFUND_USAGE = 'inflowtrace refund <approvals.json> --stray <hash> --approvers <file> --deposits <file> [--record <file>] [--deployments <file>]';
@@ -84,12 +86,14 @@ export interface Approved {
 }
 
 /** Reads and checks the approval of one stray. A refusal comes back as the result to print. */
-export function loadApproved(path: string, values: { stray: string; approvers: string; deposits: string }, read: (path: string) => string, kind: 'refund' | 'credit'): Approved | CliResult {
+export function loadApproved(path: string, values: { stray: string; approvers: string; deposits: string }, read: (path: string) => string, kind: 'refund' | 'credit', factories: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[] = []): Approved | CliResult {
   const decision = newestApproval(parseApprovals(read(path)), values.stray);
   if (!decision) return { code: 1, out: `Refused: no approval for stray ${values.stray} in ${path}.` };
   const deposits = parseDeposits(read(values.deposits));
-  const refusal = refusalOf(decision, parseApprovers(read(values.approvers)), kind) ?? depositRefusal(decision, deposits);
-  const cctp = deposits.find((d) => d.txHash === decision.txHash)?.chain?.cctp;
+  const deposit = deposits.find((d) => d.txHash === decision.txHash);
+  const loop = kind === 'refund' && deposit !== undefined && viaDepositAddress(deposit, factories) ? 'The deposit came through a deposit address, so a refund would go back to the deposit contract and be swept again to the same customer id. Credit it to its owner or hold it.' : undefined;
+  const refusal = refusalOf(decision, parseApprovers(read(values.approvers)), kind) ?? depositRefusal(decision, deposits) ?? loop;
+  const cctp = deposit?.chain?.cctp;
   return refusal === undefined && cctp !== undefined ? { decision, arrival: { sourceDomain: cctp.sourceDomain, nonce: cctp.nonce } } : { code: 1, out: `Refused: ${refusal ?? 'the deposit has no arrival.'}` };
 }
 
@@ -166,7 +170,7 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
   if (path === undefined || positionals.length > 1 || values.stray === undefined || values.approvers === undefined || values.deposits === undefined) return { code: 2, out: `Usage: ${REFUND_USAGE}` };
   const state = { started: false };
   try {
-    const approved = loadApproved(path, { stray: values.stray, approvers: values.approvers, deposits: values.deposits }, io.read, 'refund');
+    const approved = loadApproved(path, { stray: values.stray, approvers: values.approvers, deposits: values.deposits }, io.read, 'refund', depositFactoriesOf(live.deployments()));
     if ('code' in approved) return approved;
     const { decision } = approved;
     let approver: string;
