@@ -127,6 +127,11 @@ async function fundApprover(io: Io, publicKey: string): Promise<void> {
 
 const secretOf = (io: Io, file: string | undefined): string | undefined => (file === undefined ? undefined : io.read(file));
 
+function refusePublicKey(io: Io, publicKey: string, record: Record<string, unknown>): void {
+  const listed = (JSON.parse(io.read(root('docs/approvers.json'))) as { approvers: { publicKey: string }[] }).approvers.map((a) => a.publicKey);
+  if ([record['deployer'], ...listed].includes(publicKey)) throw new Error('--approver-secret-file names a key that is public in docs/approvers.json or the main treasury. Use a key that is only for the sandbox.');
+}
+
 async function rotateSandbox(io: Io, target: string, secretFile: string | undefined): Promise<CliResult> {
   try {
     const { sandbox } = parseDeployments(io.read(target));
@@ -151,6 +156,7 @@ async function deploySandbox(io: Io, target: string, shown: string, force: boole
     parseDeployments(JSON.stringify(raw));
     const { newSandboxKey, SANDBOX_KEY_FILE } = await import('./deploy/sandbox-key.ts');
     const key = newSandboxKey(secretOf(io, secretFile));
+    if (secretFile !== undefined) refusePublicKey(io, key.publicKey, raw);
     const { deploy } = await import('./deploy/deploy.ts');
     const fresh = deploy(io.exec, io.env, root('contracts'), io.now, SANDBOX_CUSTOMERS, key.publicKey);
     await fundApprover(io, key.publicKey);
