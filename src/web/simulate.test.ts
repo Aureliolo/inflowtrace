@@ -39,6 +39,15 @@ describe('trySettlement', () => {
     expect(result).toEqual({ ok: false, message: 'The treasury refused: the arrival was already settled.' });
   });
 
+  it('reports a network fault as no result, not as a refusal', async () => {
+    const { server } = fake({});
+    server.simulateTransaction.mockRejectedValueOnce(new Error('fetch failed'));
+    const result = await run({ kind: 'refund' }, server);
+    expect(result).toEqual({ ok: false, unavailable: true, message: 'fetch failed' });
+    expect(simulationHtml(result)).toMatch(/could not run: fetch failed/);
+    expect(simulationHtml(result)).not.toMatch(/would refuse/);
+  });
+
   it('simulates nothing for a stray with no arrival on chain', async () => {
     const item = stray();
     const { server, simulateTransaction } = fake({});
@@ -50,7 +59,7 @@ describe('trySettlement', () => {
 
 describe('simulationHtml', () => {
   it('says plainly that nothing was sent, for success and for a refusal', () => {
-    expect(simulationHtml({ ok: true, events: ['Refunded: 1.00 USDC.'], fee: '0.1' })).toMatch(/would accept.*0\.1 XLM.*Refunded: 1\.00 USDC.*simulation on the live testnet contract\. Nothing was sent/s);
+    expect(simulationHtml({ ok: true, events: ['Refunded: 1.00 USDC.'], fee: '0.1' })).toMatch(/would accept.*approver signs.*0\.1 XLM.*Refunded: 1\.00 USDC.*simulation on the live testnet contract\. Nothing was sent/s);
     expect(simulationHtml({ ok: false, message: 'The treasury refused: x.' })).toMatch(/would refuse: The treasury refused: x\..*Nothing was sent/s);
   });
 });
