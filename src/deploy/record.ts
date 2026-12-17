@@ -20,7 +20,8 @@ export interface Deployments {
   customerIds?: string[];
   depositFactory?: DepositFactory;
   note?: string;
-  history?: Omit<Deployments, 'history'>[];
+  history?: Omit<Deployments, 'history' | 'sandbox'>[];
+  sandbox?: Omit<Deployments, 'history' | 'sandbox'>;
 }
 
 function contract(value: unknown, what: string): DeployedContract {
@@ -62,10 +63,16 @@ export function parseDeployments(json: string): Deployments {
   const earlier = (history as unknown[] | undefined)?.map((old) => {
     const parsed = parseDeployments(JSON.stringify(old));
     delete parsed.history;
+    delete parsed.sandbox;
     return parsed;
   });
+  const sandbox = raw['sandbox'] === undefined ? undefined : parseDeployments(JSON.stringify(raw['sandbox']));
+  if (sandbox) {
+    delete sandbox.history;
+    delete sandbox.sandbox;
+  }
   const depositFactory = factory(raw['depositFactory']);
   const { note } = raw;
   if (note !== undefined && typeof note !== 'string') throw new Error('note must be a string.');
-  return { network, deployedAt, deployer, usdc, transmitter, ...(note !== undefined && { note }), treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(depositFactory && { depositFactory }), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }) };
+  return { network, deployedAt, deployer, usdc, transmitter, ...(note !== undefined && { note }), treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(depositFactory && { depositFactory }), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }), ...(sandbox && { sandbox }) };
 }

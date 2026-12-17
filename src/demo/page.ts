@@ -158,6 +158,9 @@ function ownTable(items: readonly (DeskItem & { status: 'own' })[]): string {
 const sum = (items: readonly DeskItem[], treasury: Treasury): string =>
   formatUsdc(items.reduce((total, i) => (treasury.assets.includes(i.deposit.asset) ? total + i.deposit.amount : total), 0n));
 
+export const strayCards = (strays: readonly StrayItem[], treasury: Treasury, extra: (item: StrayItem) => string, none: string): string =>
+  `<section class="cards">${strays.length ? strays.map((i) => stray(i, treasury, extra)).join('\n') : `<p class="muted">${none}</p>`}</section>`;
+
 export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[], extra: (item: StrayItem) => string = () => ''): string {
   const paid = items.filter((i) => i.status === 'paid');
   const strays = items.filter((i) => i.status === 'stray').sort((a, b) => Number(a.state === 'done') - Number(b.state === 'done'));
@@ -179,7 +182,7 @@ export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: 
   return `<p class="muted">Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.</p>
 <section class="totals" style="--n:${String(tiles.length)};--half:${String(Math.ceil(tiles.length / 2))}">${tiles.join('')}</section>
 <h2>Strays</h2>
-<section class="cards">${strays.length ? strays.map((i) => stray(i, treasury, extra)).join('\n') : '<p class="muted">No strays.</p>'}</section>
+${strayCards(strays, treasury, extra, 'No strays.')}
 <h2>Paid arrivals</h2>
 ${paidTable(paid)}
 ${ownTable(own)}

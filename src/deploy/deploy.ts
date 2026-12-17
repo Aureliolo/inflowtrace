@@ -10,7 +10,14 @@ const WASM_DIR = 'target/wasm32v1-none/release';
 
 const txOf = (stderr: string): string | undefined => /\/tx\/([0-9a-f]{64})/.exec(stderr)?.[1];
 
-export function deploy(exec: Exec, env: Record<string, string | undefined>, contractsDir: string, now: () => Date, customerIds: readonly string[] = []): Deployments {
+export function rotateApprover(exec: Exec, env: Record<string, string | undefined>, contractsDir: string, treasuryId: string, add: string, remove: string): void {
+  const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
+  for (const [fn, approver] of [['add_approver', add], ['remove_approver', remove]] as const) {
+    exec(stellarBin(env), ['contract', 'invoke', '--id', treasuryId, '--source', identity, '--network', 'testnet', '--', fn, '--approver', approver], contractsDir);
+  }
+}
+
+export function deploy(exec: Exec, env: Record<string, string | undefined>, contractsDir: string, now: () => Date, customerIds: readonly string[] = [], approver?: string): Deployments {
   const stellar = stellarBin(env);
   const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
   const stellarCmd = (...args: string[]) => exec(stellar, args, contractsDir);
@@ -37,7 +44,7 @@ export function deploy(exec: Exec, env: Record<string, string | undefined>, cont
   const receiver = publish('receiver', ['--treasury', treasury.id, '--usdc', TESTNET_USDC, '--transmitter', TESTNET_TRANSMITTER]);
   const call = (...args: string[]) => stellarCmd('contract', 'invoke', '--id', treasury.id, ...source, '--', ...args);
   call('bind_receiver', '--receiver', receiver.id);
-  call('add_approver', '--approver', deployer);
+  call('add_approver', '--approver', approver ?? deployer);
   for (const id of customerIds) call('issue_customer', '--customer_id', id);
   return {
     network: 'testnet',
