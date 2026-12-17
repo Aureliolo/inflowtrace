@@ -320,11 +320,12 @@ export function historyNote(items: readonly DeskItem[]): string {
 
 /** Who paid, which customer it reached, and for each stray its reason, likely owners and suggested decision. */
 export function tell(input: StoryInput): string {
-  const order = { stray: 0, paid: 1, own: 2 } as const;
+  // Real strays come first, then the hand-written examples.
+  const order = (i: DeskItem): number => (i.status === 'stray' ? (i.deposit.chain ? 0 : 1) : i.status === 'paid' ? 2 : 3);
   // Only scanned deposits carry these, so a terminal story drops them for every row to keep the rows alike.
   const scanned = new Set(['Ledger', 'Event', 'CCTP nonce']);
   const items = deskItems(input).map((item) => ({ ...item, links: item.links.filter((l) => !scanned.has(l.label)) }));
-  const lines = items.toSorted((a, b) => order[a.status] - order[b.status]).flatMap((item) => {
+  const lines = items.toSorted((a, b) => order(a) - order(b)).flatMap((item) => {
     if (item.status === 'stray') return strayLines(item);
     const d = item.deposit;
     if (item.status === 'own') return ownLines(item);
