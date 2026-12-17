@@ -8,6 +8,7 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 
 - Live desk: https://inflowtrace.pages.dev (testnet)
 - Pay page: https://inflowtrace.pages.dev/pay.html (testnet)
+- Demo video: [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)
 
 ![The live stray desk at inflowtrace.pages.dev scrolled to its first strays: two open cards, 1.50 USDC with a suggested refund and 1.100022 USDC that needs review, above two finished refunds of 1.00002 USDC](docs/stray-desk.png)
 
@@ -24,7 +25,7 @@ npm run guard -- examples/plan-stranded.json
 ```
 
 - `npm test` runs the vitest suite alone, with no Rust needed. `npm run gate` runs every check.
-- `npm run demo` replays a recorded testnet run: 5 paid arrivals and 8 strays. Five of the strays are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each stray it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
+- `npm run demo` replays a recorded testnet run: 5 paid arrivals and 8 strays. The live desk reads the testnet and shows 6 paid arrivals, because it also holds the hosted relayer delivery below, which the replay does not. Five of the strays are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each stray it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
 - `--html desk.html` writes the same desk as a local page you open in a browser.
 - The first guard plan is safe and exits 0. The second has an all-zero `destinationCaller`, so the guard prints `DESTINATION_CALLER_NOT_RECEIVER`, says how to fix it and exits 1.
 
@@ -102,6 +103,12 @@ The cases recorded on it, from `test/fixtures/demo`. Amounts are 1 USDC unless s
 | Stray from sender B: hook id 777, never issued, 1.100022 USDC, the amount of customer 43's open invoice INV-4301. Same sender (50) plus the invoice (30) is score 80, so the desk suggests crediting customer 43. Credited and released | [burn `0xedf6875c...fb7a97`](https://sepolia.etherscan.io/tx/0xedf6875c037832fe0f535acb47f6bdb2e6f7280a573ef99aa6c6eb8d5dfb7a97) | [receive `82b17a8b...8bd8e0`](https://stellar.expert/explorer/testnet/tx/82b17a8bd50912e56d6b5fa26212a1d1888bc858dc19c88b4fc6c11b398bd8e0), [credit `4d042229...9cac75`](https://stellar.expert/explorer/testnet/tx/4d0422292ad2041b6c32664688a3dedf1f9393163fdcedd544868c90729cac75), [release `07b5805c...4ae9ea`](https://stellar.expert/explorer/testnet/tx/07b5805c64c0de46b7eadd7e44e82bd48b797f60479774d07a63d642a74ae9ea) |
 | Stray: 0.5 USDC sent straight to the treasury from a Stellar account. Held, then paid out by an approver |  | [receive `5951fa24...43e939`](https://stellar.expert/explorer/testnet/tx/5951fa245f450aef13bdb2071039477b595f662ce29faa2f6677a13b5f43e939), [payout `a860ba08...a85401`](https://stellar.expert/explorer/testnet/tx/a860ba088459eb2dddea673d5a7455a58b1d8554773831973e10382647a85401) |
 
+The hosted relayer delivered one more burn on its own. It is on the live desk and not in the offline replay.
+
+| What | Burn on Ethereum Sepolia | Stellar testnet |
+| --- | --- | --- |
+| Customer 7 pays 1.200144 USDC. The scheduled Worker found the burn and delivered it, signed by the relayer account `GB6RFYBG...DTFH7UVN` and not the deployer | [burn `0xb8240fba...359476`](https://sepolia.etherscan.io/tx/0xb8240fba7dd21f90af2c89d8aa1cb67dac80030b99470c89f12fea6d87359476) | [receive `c29bd498...c46198a5`](https://stellar.expert/explorer/testnet/tx/c29bd4989bdc6b6699f017115b882e96119a0c76352bd7d7e9abdbc9a46198a5) |
+
 Two more real strays are left open on purpose. They are not in the offline replay.
 
 | What | Burn on Ethereum Sepolia | Stellar testnet |
@@ -177,6 +184,17 @@ Open the printed address for the desk, and `/pay.html` for the pay page. The bui
 The buyer is the finance or operations lead of a business that takes USDC into Stellar from other chains, such as an exchange, a payroll provider or a marketplace. Today that person pays someone to trace each deposit that arrives without a customer, and each one costs support time and unhappy customers.
 
 Pricing is a proposal, not a quote: 200 USD per month for the desk, plus 0.05 USD per attributed arrival and 5 USD per settled stray, since a settled stray is the work that saves a manual trace.
+
+What the public sources say about the problem today:
+
+- Stellar's own memo standard says that "users frequently forget to fill in a memo in their deposit transactions" and that this "may result in lost funds and requires manual actions from the custodial support staff" ([SEP-29](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0029.md)).
+- Binance.US charges a 5% fee to recover a deposit sent without a memo, and says the case "typically takes a few business days" ([Binance.US support](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool)).
+- Binance's self-service recovery lists a deposit without or with a wrong memo at the network withdrawal fee and 7 working days, and a deposit on an unsupported EVM network at 20 USDT and 30 working days. Recovery is not guaranteed ([Binance support](https://www.binance.com/en/support/faq/how-to-retrieve-a-deposit-that-hasn-t-arrived-with-self-service-recovery-4d1347b4d6d44564ba44ea785703a4fd)).
+- Stellar's developer guide says muxed accounts are better in the long term than memos, but "aren't yet supported by all wallets, exchanges, and anchors" ([Stellar docs](https://developers.stellar.org/docs/build/guides/transactions/pooled-accounts-muxed-accounts-memos)).
+- CAP-84 says there is "no protocol-level way to attach a multiplexing identifier to a contract address", and that the only workaround is to "deploy a distinct contract for each balance". Inflowtrace uses the W address it adds ([CAP-84](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0084.md)).
+- Circle reports that CCTP had processed over 110 billion USD and more than 5.3 million cross-chain transfers by 14 November 2025 ([Circle](https://www.circle.com/blog/cctp-version-updates)).
+
+On cost, a 1,000 USDC deposit recovered at Binance.US's 5% costs 50 USD and a few business days. Settling the same stray here is 5 USD under the proposed price. The first is a fee charged to the depositor, and no source gives the staff cost of a manual trace, so the comparison is of price and not of effort. No source gives how common such tickets are.
 
 A plain per-invoice W address attributes the money that arrives with its address. It says nothing about the money that does not, whichever chain it came from. Inflowtrace fills that gap with three things:
 
