@@ -228,14 +228,25 @@ describe('inflowtrace CLI', () => {
     const write = vi.fn();
     const exec = vi.fn((command: string, args: string[]) => deployExec(command, args));
     const main = JSON.stringify(DEPLOYMENTS);
-    const r = await run(['deploy', '--sandbox'], io({ write, exec, read: (path) => (path.endsWith('deployments.json') ? main : readFileSync(path, 'utf8')) }));
+    const fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }));
+    const r = await run(['deploy', '--sandbox'], io({ write, exec, fetch, read: (path) => (path.endsWith('deployments.json') ? main : readFileSync(path, 'utf8')) }));
     expect(r.code).toBe(0);
+    expect(fetch).toHaveBeenCalledWith('https://friendbot.stellar.org/?addr=GBTBUHPSMZ4XN5RJDKJWFPNHS3KFEVGCG3FUOUYWTG5QVYS5Q5GIVAH3', expect.objectContaining({ method: 'POST' }));
     const written = JSON.parse(write.mock.calls[0]?.[1] as string) as { treasury: unknown; history?: unknown; sandbox: { customerIds: string[] } };
     expect(written.treasury).toEqual(DEPLOYMENTS.treasury);
     expect(written.history).toBeUndefined();
     expect(written.sandbox.customerIds).toEqual(['7', '43']);
     const approvers = exec.mock.calls.filter(([, args]) => args.includes('add_approver')).map(([, args]) => args.at(-1));
     expect(approvers).toEqual(['GBTBUHPSMZ4XN5RJDKJWFPNHS3KFEVGCG3FUOUYWTG5QVYS5Q5GIVAH3']);
+  });
+
+  it('writes nothing when friendbot cannot fund the sandbox approver', async () => {
+    const write = vi.fn();
+    const fetch = vi.fn(() => Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({}) }));
+    const r = await run(['deploy', '--sandbox'], io({ write, exec: deployExec, fetch, read: (path) => (path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : readFileSync(path, 'utf8')) }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('Friendbot');
+    expect(write).not.toHaveBeenCalled();
   });
 
   it('refuses a second sandbox without --force and a sandbox with no main record', async () => {

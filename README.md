@@ -185,7 +185,7 @@ Open the printed address for the desk, and `/pay.html` for the pay page. The bui
 
 The desk has a section called "Sandbox: settle a stray yourself". The sandbox is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `docs/deployments.json`. Its only approver is the committed demo approver. That key is public on purpose and works on testnet only, so anyone can settle there. The main treasury, its history and the proof tables above are not touched.
 
-A visitor sees the sandbox's open strays with the same cards, reasons and likely owners as the main desk. Each has "Settle for real: refund" and "Settle for real: credit" buttons. The browser signs `settle_refund` or `settle_credit` with the demo key, sends it, waits and shows the transaction on stellar.expert. A refund burns the USDC back through Circle CCTP. When fewer than two strays are open, the scheduled Worker burns 0.2 USDC on Ethereum Sepolia to the sandbox receiver under an unissued customer id, at most once an hour and never from a key holding under 1 USDC. Create the pair with `inflowtrace deploy --sandbox`.
+A visitor sees the sandbox's open strays with the same cards, reasons and likely owners as the main desk. Each has "Settle for real: refund" and "Settle for real: credit" buttons. The browser signs `settle_refund` or `settle_credit` with the demo key, sends it, waits and shows the transaction on stellar.expert. A refund burns the USDC back through Circle CCTP. When fewer than two strays are open, the scheduled Worker burns 1 USDC on Ethereum Sepolia to the sandbox receiver under an unissued customer id, at most once an hour and never from a key holding under 1 USDC. Create the pair with `inflowtrace deploy --sandbox`.
 
 ## Who pays
 

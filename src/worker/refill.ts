@@ -8,7 +8,7 @@ import { watchRpcName } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { openSandboxStrays } from '../web/sandbox-model.ts';
 
-const REFILL_AMOUNT = '0.2';
+const REFILL_AMOUNT = '1';
 const MIN_OPEN_STRAYS = 2;
 const MIN_BALANCE = 1_000_000n;
 const HOUR_MS = 3_600_000;
@@ -28,7 +28,7 @@ export async function refillSandbox(deps: RefillDeps, receiver: string, schedule
   if (open >= MIN_OPEN_STRAYS) return `Sandbox refill: ${String(open)} open strays, nothing to send.`;
   if ((await deps.balance()) < MIN_BALANCE) return 'Sandbox refill: the key holds under 1 USDC, nothing sent.';
   const customerId = STRAY_IDS[Math.floor(scheduledTime / HOUR_MS) % STRAY_IDS.length] ?? 0n;
-  const plan = planBurn({ chain: 'ethereum-sepolia', amount: REFILL_AMOUNT, receiver, customerId, allowDust: true });
+  const plan = planBurn({ chain: 'ethereum-sepolia', amount: REFILL_AMOUNT, receiver, customerId });
   if (!plan.ok) throw new Error('The guard refused the sandbox refill burn.');
   return `Sandbox refill: burned ${REFILL_AMOUNT} USDC for hook id ${String(customerId)} in ${await deps.send(plan.call)}.`;
 }
