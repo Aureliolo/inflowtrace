@@ -17,7 +17,7 @@ export function actionsOf(item: StrayItem): StrayAction[] {
   return all.filter((a, i) => all.findIndex((b) => b.kind === a.kind && (a.kind !== 'credit' || (b.kind === 'credit' && b.customerId === a.customerId))) === i);
 }
 
-function labelOf(action: StrayAction, item: StrayItem, suggested: boolean): string {
+export function labelOf(action: StrayAction, item: StrayItem, suggested: boolean): string {
   const text = action.kind === 'refund' ? 'Refund to the payer' : `Credit ${item.candidates.find((c) => c.customerId === action.customerId)?.label ?? 'customer'} (id ${String(action.customerId)})`;
   return suggested ? `${text} (suggested)` : text;
 }
