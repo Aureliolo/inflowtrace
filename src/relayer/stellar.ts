@@ -12,7 +12,20 @@ export interface StellarAccess {
   networkPassphrase: string;
 }
 
-export class RejectedError extends Error {}
+export class RejectedError extends Error {
+  readonly code: string | undefined;
+
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function rejectionCode(sent: rpc.Api.SendTransactionResponse): string | undefined {
+  const result = sent.errorResult?.result;
+  if (!result) return undefined;
+  return result.type === 'txFailed' ? (result.results[0]?.type ?? result.type) : result.type;
+}
 
 export const VALID_SECONDS = 60;
 
@@ -33,7 +46,10 @@ export async function invoke(
   const signed = signer instanceof Keypair ? (prepared.sign(signer), prepared) : await signer.signTransaction(prepared);
   onSigned?.(Buffer.from(signed.hash()).toString('hex'), Number(signed.timeBounds?.maxTime ?? 0));
   const sent = await server.sendTransaction(signed);
-  if (sent.status === 'ERROR') throw new RejectedError(`Stellar rejected the transaction ${sent.hash}`);
+  if (sent.status === 'ERROR') {
+    const code = rejectionCode(sent);
+    throw new RejectedError(`Stellar rejected the transaction ${sent.hash}${code === undefined ? '' : ` (${code})`}`, code);
+  }
   const done = await server.pollTransaction(sent.hash);
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`Stellar transaction ${sent.hash} ended as ${done.status}`);
   return { hash: sent.hash, events: done.events.contractEventsXdr.flat() };

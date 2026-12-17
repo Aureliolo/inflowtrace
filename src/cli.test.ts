@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { run, type Io } from './cli.ts';
 import { DEPLOYMENTS, fakeLive } from './live/fake.ts';
@@ -267,12 +268,27 @@ describe('inflowtrace CLI', () => {
   it('uses the key from --approver-secret-file for the sandbox approver', async () => {
     const write = vi.fn();
     const fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }));
-    const { secret } = JSON.parse(readFileSync(fileURLToPath(new URL('../test/fixtures/demo/demo-approver.secret.json', import.meta.url)), 'utf8')) as { secret: string };
+    const pair = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9));
+    const secret = pair.secret();
     const read = (path: string): string => (path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : path === 'k.txt' ? `${secret}\n` : readFileSync(path, 'utf8'));
     const r = await run(['deploy', '--sandbox', '--approver-secret-file', 'k.txt'], io({ write, exec: deployExec, fetch, read }));
     expect(r.code).toBe(0);
     const key = JSON.parse(write.mock.calls.find(([path]) => String(path).endsWith('sandbox-approver.json'))?.[1] as string) as { publicKey: string; secret: string };
-    expect(key).toMatchObject({ secret, publicKey: 'GBTBUHPSMZ4XN5RJDKJWFPNHS3KFEVGCG3FUOUYWTG5QVYS5Q5GIVAH3' });
+    expect(key).toMatchObject({ secret, publicKey: pair.publicKey() });
+  });
+
+  it.each([
+    ['a key listed in docs/approvers.json', (): string => (JSON.parse(readFileSync(fileURLToPath(new URL('../test/fixtures/demo/demo-approver.secret.json', import.meta.url)), 'utf8')) as { secret: string }).secret, DEPLOYMENTS],
+    ['the deployer', (): string => Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8)).secret(), { ...DEPLOYMENTS, deployer: Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8)).publicKey() }],
+  ])('refuses --approver-secret-file naming %s', async (_name, secretOf, record) => {
+    const write = vi.fn();
+    const exec = vi.fn();
+    const read = (path: string): string => (path.endsWith('deployments.json') ? JSON.stringify(record) : path === 'k.txt' ? secretOf() : readFileSync(path, 'utf8'));
+    const r = await run(['deploy', '--sandbox', '--approver-secret-file', 'k.txt'], io({ write, exec, read }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('public');
+    expect(exec).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
   });
 
   it('refuses to rotate when the record has no sandbox pair', async () => {
