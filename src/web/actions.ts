@@ -17,6 +17,12 @@ export function actionsOf(item: StrayItem): StrayAction[] {
   return all.filter((a, i) => all.findIndex((b) => b.kind === a.kind && (a.kind !== 'credit' || (b.kind === 'credit' && b.customerId === a.customerId))) === i);
 }
 
+/** Whether the desk advises its first button. A review or hold decision advises none. */
+export function suggestsFirst(item: StrayItem): boolean {
+  const { kind } = item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
+  return kind !== 'hold' && kind !== 'review';
+}
+
 export function labelOf(action: StrayAction, item: StrayItem, suggested: boolean): string {
   const text = action.kind === 'refund' ? 'Refund to the payer' : `Credit ${item.candidates.find((c) => c.customerId === action.customerId)?.label ?? 'customer'} (id ${String(action.customerId)})`;
   return suggested ? `${text} (suggested)` : text;
@@ -26,8 +32,7 @@ export function labelOf(action: StrayAction, item: StrayItem, suggested: boolean
 export function actionPanel(item: StrayItem, wallet: Wallet | undefined, register: (action: StrayAction) => string): string {
   if (wallet?.status !== 'approver') return '';
   const actions = actionsOf(item);
-  const first = item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
-  const buttons = actions.map((a, i) => `<button type="button" data-action="${register(a)}">${escapeHtml(labelOf(a, item, i === 0 && first.kind !== 'hold' && first.kind !== 'review'))}</button>`);
+  const buttons = actions.map((a, i) => `<button type="button" data-action="${register(a)}">${escapeHtml(labelOf(a, item, i === 0 && suggestsFirst(item)))}</button>`);
   return buttons.length ? `<p class="actions">${buttons.join(' ')}</p>` : '';
 }
 

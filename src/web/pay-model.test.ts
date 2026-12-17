@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
 import type { ChainRecord } from '../recovery/types.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { chainLabel, findArrival, issuedIds, planPayment, stepsOf, waitForArrival, type ExpectedArrival, type Tracking } from './pay-model.ts';
+import { NO_WALLET, PAY_NOTE, chainLabel, failureStep, findArrival, issuedIds, planPayment, stepsOf, waitForArrival, walletAdvice, payAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -22,7 +22,8 @@ describe('planPayment', () => {
 
   it('says which ids exist when it refuses an id that was never issued', () => {
     const plan = planPayment({ ...input, customerId: '999999' }, config);
-    expect(!plan.ok && plan.reasons.at(-1)).toBe(`Issued ids: ${issuedIds(config.deployments).join(', ')}.`);
+    expect(!plan.ok && plan.hint).toBe(`Issued ids: ${issuedIds(config.deployments).join(', ')}.`);
+    expect(!plan.ok && plan.reasons.join(' ')).not.toContain('Issued ids');
     expect(issuedIds(config.deployments).length).toBeGreaterThan(0);
   });
 
@@ -162,5 +163,58 @@ describe('waitForArrival', () => {
 
   it('gives up at the timeout', async () => {
     await expect(waitForArrival(() => Promise.resolve([]), want, { intervalMs: 10, timeoutMs: 25, clock: clock() })).resolves.toBeUndefined();
+  });
+});
+
+describe('payAdvice', () => {
+  it('offers Pay again before the burn is sent', () => {
+    expect(payAdvice(new Error('Failed to fetch'), { chain: 'ethereum-sepolia', networkReady: true })).toBe('Failed to fetch. Press Pay to try again.');
+  });
+
+  it('warns against a second burn once the burn is sent', () => {
+    const text = payAdvice(new Error('Timed out while waiting'), { chain: 'ethereum-sepolia', networkReady: true, burnTx: '0x1' });
+    expect(text).not.toContain('to try again');
+    expect(text).toContain('do not press Pay again');
+  });
+});
+
+describe('walletAdvice', () => {
+  it('turns a refusal, even one wrapped by viem, into one sentence with the next step', () => {
+    const wrapped = Object.assign(new Error('Contract Call: ... Docs: https://viem.sh Version: viem@2'), { cause: Object.assign(new Error('User rejected the request.'), { code: 4001 }) });
+    expect(walletAdvice(wrapped, 'Pay')).toBe('The wallet refused the request. Press Pay to try again.');
+    expect(walletAdvice(Object.assign(new Error('x'), { name: 'UserRejectedRequestError' }), 'Connect wallet')).toBe('The wallet refused the request. Press Connect wallet to try again.');
+  });
+
+  it('keeps only the short message of any other error', () => {
+    const error = Object.assign(new Error('The contract function "burn" reverted.\n\nContract Call:\n  from: 0x1\nVersion: viem@2.58.13'), { shortMessage: 'The contract function "burn" reverted.' });
+    expect(walletAdvice(error, 'Pay')).toBe('The contract function "burn" reverted. Press Pay to try again.');
+    expect(walletAdvice(new Error('Line one.\nDetails: more'), 'Pay')).toBe('Line one. Press Pay to try again.');
+  });
+});
+
+describe('failureStep', () => {
+  it('blames the network switch until the wallet is on the chain, then the approval, then the burn', () => {
+    const base: Tracking = { chain: 'ethereum-sepolia' };
+    expect(failureStep(base)).toBe('network');
+    expect(failureStep({ ...base, networkReady: true })).toBe('approve');
+    expect(failureStep({ ...base, networkReady: true, approveTx: '0x1' })).toBe('burn');
+  });
+
+  it('shows a refused switch as its own failed step, before the approval', () => {
+    const steps = stepsOf({ chain: 'ethereum-sepolia', failed: { step: 'network', message: 'x' } });
+    expect(steps.map((s) => [s.id, s.state])).toEqual([['network', 'failed'], ['approve', 'waiting'], ['burn', 'waiting'], ['attestation', 'waiting'], ['arrival', 'waiting']]);
+    expect(stepsOf({ chain: 'ethereum-sepolia' }).some((s) => s.id === 'network')).toBe(false);
+  });
+});
+
+describe('the pay page texts', () => {
+  it('links Circle\'s faucet, shows no markdown backticks and names the hosted relayer first', () => {
+    expect(PAY_NOTE).toContain('<a href="https://faucet.circle.com"');
+    expect(PAY_NOTE).not.toContain('`');
+    expect(PAY_NOTE.indexOf('hosted relayer')).toBeLessThan(PAY_NOTE.indexOf('inflowtrace relay'));
+  });
+
+  it('points a phone visitor to a wallet app\'s own browser', () => {
+    expect(NO_WALLET).toContain("wallet app's built-in browser");
   });
 });
