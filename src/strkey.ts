@@ -47,7 +47,6 @@ function decode(address: string): Uint8Array | undefined {
   return Uint8Array.from(bytes);
 }
 
-/** The contract id as 32 bytes, or undefined when it is not a valid C address. */
 function decodeContract(address: string): Uint8Array | undefined {
   const bytes = decode(address);
   if (bytes?.length !== 35 || bytes[0] !== CONTRACT_VERSION) return undefined;
@@ -59,7 +58,6 @@ function decodeContract(address: string): Uint8Array | undefined {
 
 export const isValidContract = (address: string): boolean => decodeContract(address) !== undefined;
 
-/** The W address of a customer id on a contract. The SDK's own encoder takes seconds to load. */
 export function muxedContractAddress(contract: string, id: bigint): string {
   const raw = decodeContract(contract);
   if (raw === undefined) throw new Error('The treasury is not a contract address.');

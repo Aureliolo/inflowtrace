@@ -13,30 +13,25 @@ const tokenMessenger = parseAbi([
 
 export interface SendOptions {
   env?: Record<string, string | undefined>;
-  /** Defaults to the chain's public RPC. */
   rpcUrl?: string | undefined;
   transport?: Transport;
-  /** Wait between allowance reads after approving. */
   pollMs?: number;
 }
 
 export interface SubmitOptions {
   transport: Transport;
   pollMs?: number | undefined;
-  /** Called with each transaction hash as soon as it is sent, before it is mined. */
   onStep?: ((step: 'approve' | 'burn', hash: Hex) => void) | undefined;
 }
 
 const ALLOWANCE_READS = 20;
 
-/** The signing key from EVM_PRIVATE_KEY, checked for shape. */
 export function evmKey(env: Record<string, string | undefined>): Hex {
   const key = env['EVM_PRIVATE_KEY'];
   if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('EVM_PRIVATE_KEY must be set to a 0x-prefixed 32-byte hex key');
   return key as Hex;
 }
 
-/** Approves if needed, simulates, then burns. Returns the burn transaction hash. The account is a local key or a wallet's address. */
 export async function submitBurn(call: BurnCall, account: Account | Address, options: SubmitOptions): Promise<Hex> {
   const owner = typeof account === 'string' ? account : account.address;
   const chain = CHAINS[call.chain];
@@ -70,13 +65,11 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
   });
   const hash = await wallet.writeContract(request);
   options.onStep?.('burn', hash);
-  // Waiting here keeps a following burn from reading an allowance this one has not yet spent.
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== 'success') throw new Error(`The burn transaction ${hash} reverted.`);
   return hash;
 }
 
-/** Burns with the key in EVM_PRIVATE_KEY. */
 export async function sendBurn(call: BurnCall, options: SendOptions = {}): Promise<Hex> {
   const account = privateKeyToAccount(evmKey(options.env ?? process.env));
   return submitBurn(call, account, { transport: options.transport ?? http(options.rpcUrl), pollMs: options.pollMs });

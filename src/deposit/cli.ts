@@ -10,14 +10,12 @@ import { parseDeployments } from '../deploy/record.ts';
 import { depositAddress } from './address.ts';
 import { deployFactory, parseArtifact } from './deploy.ts';
 
-/** The factory is on Ethereum Sepolia only, so the same address on another network holds no contract. */
 export const WRONG_NETWORK_WARNING = 'This address exists only on Ethereum Sepolia. USDC sent to it on any other network is not swept.';
 
 export const DEPOSIT_ADDRESS_USAGE = 'inflowtrace deposit-address <customerId>';
 
 export const DEPLOY_FACTORY_USAGE = 'inflowtrace deploy-factory [--replace]';
 
-/** Deploys the factory with EVM_PRIVATE_KEY and records it in the deployments file. The RPC comes from EVM_RPC_URL_ETHEREUM_SEPOLIA. */
 export async function runDeployFactory(
   args: string[],
   io: { read: (path: string) => string; write: (path: string, text: string) => void; env: Record<string, string | undefined> },

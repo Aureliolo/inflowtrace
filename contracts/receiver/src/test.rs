@@ -31,7 +31,6 @@ enum MockKey {
     Open,
 }
 
-// Stands in for the treasury: it keeps the total the receiver reports.
 #[contract]
 struct MockTreasury;
 
@@ -49,8 +48,6 @@ impl MockTreasury {
     }
 }
 
-// Stands in for Circle's MessageTransmitter: it checks destinationCaller, spends each nonce once
-// and mints the message amount to the caller. An empty attestation makes it return false.
 #[contract]
 struct MockTransmitter;
 

@@ -24,7 +24,6 @@ export interface Io {
   say: (line: string) => void;
 }
 
-/** A missing or unreadable file gets a plain sentence, not Node's error with the full path. */
 function readText(path: string): string {
   try {
     return readFileSync(path, 'utf8');
@@ -34,7 +33,6 @@ function readText(path: string): string {
   }
 }
 
-/** The Stellar and viem SDKs take seconds to load, so each command imports only what it runs. */
 async function realIo(needsLive: boolean, env: Record<string, string | undefined> = process.env): Promise<Io> {
   const read = readText;
   const realLive = needsLive ? (await import('./live/live.ts')).realLive : undefined;
@@ -53,7 +51,6 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
   };
 }
 
-/** Splits `--deployments <file>` off the arguments, so the command parsers never see it. */
 function takeDeployments(args: string[]): { path: string | undefined; rest: string[] } {
   const at = args.indexOf('--deployments');
   if (at < 0) return { path: undefined, rest: args };
@@ -71,7 +68,6 @@ function recordExists(io: Io, path: string): boolean {
   }
 }
 
-/** The record being overwritten, kept as history. A file that is not a deployment record is not kept. */
 function earlierDeployment(io: Io, path: string): Partial<Deployments> {
   try {
     return parseDeployments(io.read(path));
@@ -80,7 +76,6 @@ function earlierDeployment(io: Io, path: string): Partial<Deployments> {
   }
 }
 
-/** A transfer from a treasury contract is the treasury's own. The deployer's account is not, since it also funds and pays out. A missing default record is no error, a named one is. */
 function treasuryContext(io: Io, path: string | undefined): RecoverContext {
   try {
     const record = parseDeployments(io.read(path ?? root(DEPLOYMENTS)));

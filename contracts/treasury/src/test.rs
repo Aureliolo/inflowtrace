@@ -32,7 +32,6 @@ struct Burn {
     min_finality_threshold: u32,
 }
 
-// Stands in for the receiver: the test files the arrivals it wants the treasury to see.
 #[contract]
 struct MockReceiver;
 
@@ -52,8 +51,6 @@ impl MockReceiver {
     }
 }
 
-// Stands in for Circle's TokenMessengerMinter: it spends the allowance like the real one and
-// keeps every call it received.
 #[contract]
 struct MockMessenger;
 
@@ -298,7 +295,6 @@ fn an_arrival_is_settled_once() {
     assert_eq!(f.credit(2, 43), refused(Error::AlreadySettled));
 }
 
-// Well past the default persistent TTL of the test environment.
 const PAST_DEFAULT_TTL: u32 = 100_000;
 
 fn assert_kept(f: &Fixture, key: &Key) {
@@ -366,7 +362,6 @@ fn a_paid_out_deposit_and_an_approver_survive_the_default_ttl() {
     );
 }
 
-// Less than the TTL the fixture leaves, so nothing is archived and a full TTL proves a check extended the entry.
 const PART_WAY: u32 = 50_000;
 
 fn assert_full(f: &Fixture, key: &Key) {
