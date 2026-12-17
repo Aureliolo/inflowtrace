@@ -166,7 +166,7 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
 }
 
 /** The deposits.json text: integers as strings, as the recover command reads them. */
-export function depositsJson(deposits: readonly ScannedDeposit[]): string {
+export function depositsJson(deposits: readonly Deposit[]): string {
   const text = (_key: string, value: unknown): unknown => (typeof value === 'bigint' ? value.toString() : value);
   return JSON.stringify(deposits, text, 2) + '\n';
 }

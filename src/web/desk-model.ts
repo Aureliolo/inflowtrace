@@ -4,6 +4,7 @@ import type { Approver } from '../demo/demo.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
+import { mergeDeposits } from '../recovery/load.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
 import type { WebConfig } from './config.ts';
 import { addSourceLinks, type IrisLookup } from './iris.ts';
@@ -34,14 +35,6 @@ export async function arrange(deposits: Deposit[], { customers, treasury, deploy
 }
 
 const SNAPSHOT_NOTE = 'The RPC keeps about seven days of events, so older deposits come from a snapshot of the recorded run that the build embeds.';
-
-const keyOf = (d: Deposit): string => d.chain?.eventId ?? `${d.txHash}:${d.destination}:${d.amount.toString()}`;
-
-/** The live read wins over the snapshot for a deposit both hold, since it may carry a newer settlement. */
-export function mergeDeposits(snapshot: readonly Deposit[], live: readonly Deposit[]): Deposit[] {
-  const seen = new Set(live.map(keyOf));
-  return [...snapshot.filter((d) => !seen.has(keyOf(d))), ...live];
-}
 
 /** What the desk shows before the RPC answers: the recorded deposits alone. */
 export async function snapshotDesk(snapshot: readonly Deposit[], config: WebConfig, signed?: Signed): Promise<DeskView> {

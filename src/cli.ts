@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { writeFileAtomic } from './atomic-write.ts';
 import { fileURLToPath } from 'node:url';
 import { depositFactoriesOf, parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
@@ -335,6 +335,7 @@ const COMMANDS: Record<string, Command> = {
     options: [
       '--out <deposits.json>  Where to write the deposits, in the format recover reads.',
       '--from-ledger <n>  Start at this ledger. Defaults to the oldest one the RPC holds.',
+      '--merge  Keep the deposits already in the --out file that the RPC no longer holds.',
       '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
       'The testnet RPC keeps about seven days of events, so keep the output file as your record.',
       'Reads STELLAR_RPC_URL.',
@@ -353,6 +354,7 @@ const COMMANDS: Record<string, Command> = {
       return runScan(taken.rest, {
         deployments: () => parseDeployments(io.read(taken.path ?? root(DEPLOYMENTS))),
         fetch: io.fetch,
+        read: (path) => (existsSync(path) ? io.read(path) : undefined),
         write: io.write,
         rpcUrl: setting(io.env, 'STELLAR_RPC_URL'),
       });

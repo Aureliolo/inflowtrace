@@ -64,7 +64,7 @@ describe('inflowtrace CLI', () => {
     ['w', 'inflowtrace w <customerId>', '<customerId>'],
     ['burn', 'inflowtrace burn [--deployments <file>] --chain <ethereum-sepolia|base-sepolia>', '--dry-run'],
     ['relay', 'inflowtrace relay [--deployments <file>] --chain <ethereum-sepolia|base-sepolia> <burnTxHash>', '<burnTxHash>'],
-    ['scan', 'inflowtrace scan [--deployments <file>] [--from-ledger <n>] --out <deposits.json>', 'seven days'],
+    ['scan', 'inflowtrace scan [--deployments <file>] [--from-ledger <n>] [--merge] --out <deposits.json>', 'seven days'],
     ['demo', 'inflowtrace demo [--live]', '--record <file>'],
     ['deploy', 'inflowtrace deploy', '--force'],
   ])('prints the usage and options of %s for --help', async (command, usage, option) => {

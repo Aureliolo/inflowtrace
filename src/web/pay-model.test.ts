@@ -95,11 +95,11 @@ const payer = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
 const want: ExpectedArrival = { sourceDomain: 6, payer, amount: 1_000_000n, customerId: 7n };
 const bare: ChainRecord = { network: 'testnet', ledger: 1, eventId: 'e' };
 describe('an undelivered burn', () => {
-  it('marks the arrival skipped, not failed, and says the page does not relay', () => {
+  it('marks the arrival skipped, not failed, and points to the hosted relayer', () => {
     const steps = stepsOf({ ...base, approveTx: '0xaa', burnTx: '0xbb', attested: true, undelivered: true });
     const last = steps[3];
     expect(last?.state).toBe('skipped');
-    expect(last?.detail).toMatch(/running inflowtrace watch delivers it/);
+    expect(last?.detail).toMatch(/hosted relayer delivers it within about 5 minutes/);
     expect(steps.some((s) => s.state === 'failed')).toBe(false);
   });
 });
