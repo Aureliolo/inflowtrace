@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { identitySecret, stellarBin, type Exec } from '../stellar-cli.ts';
-import { TESTNET_MESSENGER, TESTNET_TRANSMITTER, TESTNET_USDC, deploy } from './deploy.ts';
+import { TESTNET_MESSENGER, TESTNET_TRANSMITTER, TESTNET_USDC, deploy, rotateApprover } from './deploy.ts';
 import { depositFactoriesOf, parseDeployments } from './record.ts';
 
 const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
@@ -79,6 +79,22 @@ describe('deploy', () => {
     expect(record.customerIds).toEqual(['7', '43']);
   });
 
+  it('lists only the given approver, and not the deployer, when one is named', () => {
+    const { exec, calls } = fakeStellar({ identityExists: true });
+    deploy(exec, {}, '/contracts', () => new Date(), [], 'GAPPROVER');
+    const added = calls.filter((c) => c.includes('add_approver')).map((c) => c.slice(-2).join(' '));
+    expect(added).toEqual(['--approver GAPPROVER']);
+  });
+
+  it('adds the new approver and then removes the old one on the given treasury', () => {
+    const { exec, calls } = fakeStellar({ identityExists: true });
+    rotateApprover(exec, {}, '/contracts', TREASURY, 'GNEW', 'GOLD');
+    expect(calls.map((c) => c.join(' '))).toEqual([
+      `stellar contract invoke --id ${TREASURY} --source inflowtrace-testnet --network testnet -- add_approver --approver GNEW`,
+      `stellar contract invoke --id ${TREASURY} --source inflowtrace-testnet --network testnet -- remove_approver --approver GOLD`,
+    ]);
+  });
+
   it('creates and funds the identity when the CLI has none, and runs from PATH when STELLAR_BIN is unset', () => {
     const { exec, calls } = fakeStellar({ identityExists: false });
     deploy(exec, {}, '/contracts', () => new Date());
@@ -139,6 +155,17 @@ describe('parseDeployments', () => {
     expect(parseDeployments(JSON.stringify(base)).depositFactory).toBeUndefined();
     expect(() => parseDeployments(JSON.stringify({ ...base, depositFactory: { ...factory, initCodeHash: '0x12' } }))).toThrow(/depositFactory/);
     expect(() => parseDeployments(JSON.stringify({ ...base, depositFactory: null }))).toThrow(/depositFactory/);
+  });
+
+  it('keeps a sandbox pair without its own history or sandbox, and none when absent', () => {
+    const base = { network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: contractOf(TREASURY), receiver: contractOf(RECEIVER) };
+    const pair = { ...base, treasury: contractOf(RECEIVER), receiver: contractOf(TREASURY), customerIds: ['7', '43'], sandbox: base, history: [base] };
+    const record = parseDeployments(JSON.stringify({ ...base, sandbox: pair }));
+    expect(record.sandbox).toMatchObject({ treasury: { id: RECEIVER }, customerIds: ['7', '43'] });
+    expect(record.sandbox).not.toHaveProperty('sandbox');
+    expect(record.sandbox).not.toHaveProperty('history');
+    expect(parseDeployments(JSON.stringify(base)).sandbox).toBeUndefined();
+    expect(() => parseDeployments(JSON.stringify({ ...base, sandbox: { ...base, treasury: { id: 'nope' } } }))).toThrow(/treasury.id/);
   });
 
   it('rejects a record whose contract id is not a contract address', () => {

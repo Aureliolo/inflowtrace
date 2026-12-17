@@ -1,0 +1,51 @@
+import { describe, expect, it, vi } from 'vitest';
+import { StrKey } from '@stellar/stellar-sdk/base';
+import { bytesToHex, hexToBytes, type Hex } from 'viem';
+import { parseCustomerHook } from '../guard/hook.ts';
+import type { BurnCall } from '../burn/plan.ts';
+import { refillSandbox, type RefillDeps } from './refill.ts';
+
+const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
+const HOUR = 3_600_000;
+const FIRST_RUN = 40 * HOUR;
+const idOf = ({ hookData }: { hookData: Hex }): bigint | undefined => parseCustomerHook(hexToBytes(hookData));
+
+function deps(open: number, balance: bigint): RefillDeps & { send: ReturnType<typeof vi.fn> } {
+  return { openStrays: () => Promise.resolve(open), balance: () => Promise.resolve(balance), send: vi.fn(() => Promise.resolve(`0x${'ab'.repeat(32)}` as const)) };
+}
+
+describe('the sandbox refill', () => {
+  it('burns 1 USDC to the sandbox receiver with an unissued hook id when fewer than two strays are open', async () => {
+    const d = deps(1, 5_000_000n);
+    await refillSandbox(d, RECEIVER, FIRST_RUN);
+    expect(d.send).toHaveBeenCalledOnce();
+    const [call] = d.send.mock.calls[0] as [BurnCall];
+    expect(call).toMatchObject({ amount: 1_000_000n, chain: 'ethereum-sepolia', mintRecipient: bytesToHex(StrKey.decodeContract(RECEIVER)) });
+    expect([443n, 888n, 999n]).toContain(idOf(call));
+  });
+
+  it('sends nothing when two strays are already open', async () => {
+    const d = deps(2, 5_000_000n);
+    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('2 open strays');
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the key holds under 1 USDC', async () => {
+    const d = deps(0, 999_999n);
+    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('under 1 USDC');
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it('burns at most once in any hour of five-minute runs', async () => {
+    const d = deps(0, 5_000_000n);
+    for (let run = 0; run < 12; run += 1) await refillSandbox(d, RECEIVER, FIRST_RUN + run * 300_000);
+    expect(d.send).toHaveBeenCalledOnce();
+  });
+
+  it('cycles the hook id from hour to hour', async () => {
+    const d = deps(0, 5_000_000n);
+    for (let hour = 0; hour < 3; hour += 1) await refillSandbox(d, RECEIVER, FIRST_RUN + hour * HOUR);
+    const ids = d.send.mock.calls.map(([call]) => idOf(call as BurnCall));
+    expect(new Set(ids)).toEqual(new Set([443n, 888n, 999n]));
+  });
+});
