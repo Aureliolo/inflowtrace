@@ -16,7 +16,7 @@ export interface Candidate {
 }
 
 export const SCORE = { exactId: 80, sender: 50, invoice: 30, usualAmount: 15, nearMemo: 20, nearId: 20 } as const;
-const MIN_NEAR_LENGTH = 3;
+const MIN_NEAR_LENGTH = 2;
 
 export function nearMiss(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < MIN_NEAR_LENGTH) return false;

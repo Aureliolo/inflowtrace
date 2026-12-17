@@ -85,6 +85,14 @@ describe('exception reasons', () => {
   it('HOOK_RECIPIENT_INVALID for a hook naming nobody we issued', () => {
     expectReason({ hookCustomerId: 31337n }, 'HOOK_RECIPIENT_INVALID');
   });
+  it('names the id a hook asked for in the reason text', () => {
+    const result = run({ hookCustomerId: 443n });
+    expect(result.status === 'exception' && result.explanation).toBe('The cross-chain hook named customer id 443, which was never issued.');
+  });
+  it('names the id a muxed address carried in the reason text', () => {
+    const result = run({ destination: muxedAccount(999n) });
+    expect(result.status === 'exception' && result.explanation).toBe('The deposit went to a muxed address carrying customer id 999, which was never issued.');
+  });
   it('AMOUNT_DUST below the minimum', () => {
     expectReason({ amount: treasury.minAmount - 1n, memo: { type: 'id', value: '258' } }, 'AMOUNT_DUST');
   });

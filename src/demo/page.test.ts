@@ -285,6 +285,16 @@ describe('stray review page', () => {
     expect(card).not.toContain('Hand-written');
   });
 
+  it('puts the reason and owners before the links, keeps ledger values under full values and aligns cards to the start', async () => {
+    const page = await demoPage();
+    const card = cards(page).find((c) => c.includes('Ledger:')) ?? '';
+    expect(card.indexOf('Likely owners')).toBeLessThan(card.indexOf('<ul><li>'));
+    expect(card.indexOf('<b>')).toBeLessThan(card.indexOf('<ul><li>'));
+    expect(card.indexOf('Ledger:')).toBeGreaterThan(card.indexOf('<details class="full">'));
+    expect(card).not.toMatch(/<li>(Ledger|Event|CCTP nonce)/);
+    expect(page).toMatch(/\.cards\{[^}]*align-items:start/);
+  });
+
   it('puts the tiles and cards before any explanation, and keeps hashes whole', async () => {
     const page = await demoPage();
     const tiles = page.indexOf('class="totals"');
