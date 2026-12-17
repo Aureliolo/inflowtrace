@@ -14,7 +14,6 @@ import { decodeArrival } from '../relayer/arrival.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
 import type { RefundRecord } from '../refund/refund.ts';
 
-/** One relayed burn as it happened: enough to decode the arrival again without any network. */
 export interface RecordedArrival {
   chain: keyof typeof CHAINS;
   sender: string;
@@ -23,7 +22,6 @@ export interface RecordedArrival {
   attestation: string;
   receiveTx: string;
   ledgerTime: number;
-  /** Base64 contract event XDR of the receive transaction. */
   events: string[];
 }
 
@@ -33,7 +31,6 @@ export function parseArrivals(json: string): RecordedArrival[] {
   return list;
 }
 
-/** Remembers what the real receive call returned, so a live run can be saved and replayed. */
 export function recording(inner: ReceiveClient): ReceiveClient & { last(): { hash: string; events: string[] } | undefined } {
   let last: { hash: string; events: string[] } | undefined;
   return {
@@ -46,9 +43,7 @@ export function recording(inner: ReceiveClient): ReceiveClient & { last(): { has
   };
 }
 
-// The testnet USDC issuer. The receiver only ever forwards this asset.
 
-/** Decodes the receive events into the deposit the recovery code reads. */
 export function depositOf(arrival: RecordedArrival): Deposit {
   const decoded = decodeArrival(arrival.events.map((e) => xdr.ContractEvent.fromXdr(e, 'base64')));
   if (!decoded) throw new Error(`No USDC transfer in the receive events of ${arrival.receiveTx}.`);
@@ -72,7 +67,6 @@ export interface ChainLink {
   readonly url?: string;
 }
 
-/** A recorded arrival gives its burn and receive hashes. A scanned deposit gives its receive hash, ledger, event and CCTP nonce. Empty for a hand-written deposit. */
 function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): ChainLink[] {
   if (arrival) {
     const { domain, explorer } = CHAINS[arrival.chain];
@@ -96,7 +90,6 @@ function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): Cha
   ];
 }
 
-/** The burn, withdrawal and receive hashes of an executed refund. */
 function refundLinks(refund: RefundRecord | undefined): ChainLink[] {
   const chain = chainOfDomain(refund?.approval.sourceChain);
   if (!refund || chain === undefined) return [];
@@ -110,7 +103,6 @@ function refundLinks(refund: RefundRecord | undefined): ChainLink[] {
   ];
 }
 
-/** A person who may approve decisions, as listed in the approvers file. */
 export interface Approver {
   readonly name: string;
   readonly publicKey: string;
@@ -118,19 +110,13 @@ export interface Approver {
 
 export interface StoryInput {
   deposits: readonly Deposit[];
-  /** The recorded arrivals the deposits came from. A deposit with no record is hand-written. */
   records: readonly RecordedArrival[];
   customers: readonly Customer[];
   treasury: Treasury;
-  /** The approval records, oldest first. The newest for a stray is the one shown. */
   approvals?: readonly Decision[];
-  /** The committed list of keys whose approvals count. */
   approvers?: readonly Approver[];
-  /** Refunds that ran. A stray with a record lists the hashes of the refund. */
   refunds?: readonly RefundRecord[];
-  /** Every treasury deployment, newest first. Cards name their deployment only when the deposits span more than one. */
   deployments?: readonly DeploymentRef[];
-  /** Every deposit factory, so a deposit from one of its addresses is known as such. */
   depositFactories?: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[];
 }
 
@@ -141,7 +127,6 @@ export interface DeploymentRef {
 
 interface ItemBase {
   readonly deposit: Deposit;
-  /** Shortened sender with its chain. */
   readonly sender: string;
   readonly links: readonly ChainLink[];
   readonly deployment?: string;
@@ -150,14 +135,12 @@ interface ItemBase {
 interface Approval {
   readonly by: string;
   readonly at: string;
-  /** unlisted: the signer is not an approver. mismatch: the signature does not fit the record or the deposit. */
   readonly signature: 'valid' | 'unlisted' | 'mismatch';
   readonly decision: Decision;
   readonly choice: Choice;
   readonly verdict: string;
 }
 
-/** Where a stray stands: suggested by the desk, signed by an approver, or finished by a refund that ran. An alert is a refund that ran with no valid approval. */
 export type DeskState = 'suggested' | 'approved' | 'done' | 'alert';
 
 export type DeskItem =
@@ -171,21 +154,17 @@ export type DeskItem =
       verdict: string;
       approval: Approval | null;
       state: DeskState;
-      /** The sender is the deposit contract of the customer id in the hook, so a refund would only loop back. */
       viaDepositAddress: boolean;
     });
 
 const DEPOSIT_ADDRESS_STRAY = 'It came through a deposit address, so a refund would go back to the deposit contract and be swept again to the same customer id. Credit it to its owner or hold it.';
 
-/** True when the sender is the deposit contract of the customer id in the hook, under any known factory. */
 export function viaDepositAddress(d: Deposit, factories: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[]): boolean {
   const id = d.hookCustomerId;
   return id !== null && typeof d.sourceChain === 'number' && factories.some((f) => sameAddress(depositAddress(f, id), d.sender));
 }
 
-/** Every deposit as the desk sees it: paid, or a stray with its reason, likely owners and suggested decision. */
 export function deskItems({ deposits, records, customers, treasury, approvals = [], approvers = [], refunds = [], deployments = [], depositFactories = [] }: StoryInput): DeskItem[] {
-  // One signed record approves one deposit, even when a transaction carries several.
   const claimed = new Set<Decision>();
   const label = (id: bigint): string => customers.find((c) => c.id === id)?.label ?? 'unknown';
   const treasuryOf = (d: Deposit): number => deployments.findIndex((x) => x.treasury === contractOf(d.destination));
@@ -244,7 +223,6 @@ function choiceOf(d: Decision): Choice {
   return d.kind === 'refund' || d.kind === 'hold' ? { kind: d.kind } : { kind: 'review' };
 }
 
-/** The demo approver signs the first suggested credit. */
 export function demoApprovals(items: readonly DeskItem[], customers: readonly Customer[], signer: Keypair, at: Date): Decision[] {
   const first = items.find((i) => i.status === 'stray' && i.choice.kind === 'credit');
   if (first?.status !== 'stray') return [];
@@ -274,7 +252,6 @@ function settledLine(settled: Settled): string {
   return `  ${lines[settled.kind]}`;
 }
 
-/** The same lines for a stray in the demo and in recover. */
 export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
   const d = item.deposit;
   const { approval } = item;
@@ -297,13 +274,11 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
   ];
 }
 
-/** A transfer from one of the treasury's own accounts. It needs no decision. */
 export const ownLines = (item: DeskItem & { status: 'own' }): string[] => [
   `OWN   ${item.sender} sent ${formatAmount(item.deposit.amount)} USDC. It is the treasury's own transfer, not a deposit.`,
   ...recordLines(item),
 ];
 
-/** One line counting the paid arrivals and the strays by state. */
 export function summaryLine(items: readonly DeskItem[]): string {
   const strays = items.flatMap((i) => (i.status === 'stray' ? [i] : []));
   const count = (state: DeskState): number => strays.filter((i) => i.state === state).length;
@@ -311,18 +286,14 @@ export function summaryLine(items: readonly DeskItem[]): string {
   return `Summary: ${String(items.filter((i) => i.status === 'paid').length)} paid arrivals. ${String(strays.length)} strays: ${String(count('suggested'))} suggested, ${String(count('approved'))} approved, ${String(count('done'))} done${alert ? `, ${String(alert)} refunded without a valid approval` : ''}.`;
 }
 
-/** Owners are ranked from the paid arrivals the file holds, so a file with fewer of them can rank the same stray lower. Empty when there is no stray. */
 export function historyNote(items: readonly DeskItem[]): string {
   if (!items.some((i) => i.status === 'stray')) return '';
   const paid = items.filter((i) => i.status === 'paid').length;
   return `Owners are ranked using the ${String(paid)} paid arrivals read here as sender history. The same stray can rank lower, and need review, when fewer paid arrivals are read.`;
 }
 
-/** Who paid, which customer it reached, and for each stray its reason, likely owners and suggested decision. */
 export function tell(input: StoryInput): string {
-  // Real strays come first, then the hand-written examples.
   const order = (i: DeskItem): number => (i.status === 'stray' ? (i.deposit.chain ? 0 : 1) : i.status === 'paid' ? 2 : 3);
-  // Only scanned deposits carry these, so a terminal story drops them for every row to keep the rows alike.
   const scanned = new Set(['Ledger', 'Event', 'CCTP nonce']);
   const items = deskItems(input).map((item) => ({ ...item, links: item.links.filter((l) => !scanned.has(l.label)) }));
   const lines = items.toSorted((a, b) => order(a) - order(b)).flatMap((item) => {

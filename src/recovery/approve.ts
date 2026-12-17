@@ -3,7 +3,6 @@ import type { Choice, Decision, Stray } from './decide.ts';
 import { big, chain, fields, list, text } from './load.ts';
 import { REASONS, SETTLED_KINDS, type Reason, type SettledKind } from './types.ts';
 
-/** One stray as recover wrote it, with what the desk suggested. */
 interface Suggestion {
   readonly stray: Stray;
   readonly suggested: Choice;
@@ -11,7 +10,6 @@ interface Suggestion {
 
 export const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n';
 
-/** The suggestions file, which recover writes and approve reads. Nothing in it is signed. */
 export function suggestionsJson(items: readonly DeskItem[], customerIds: readonly bigint[]): string {
   const settled = items.flatMap((item) => (item.status === 'stray' && (item.state === 'done' || item.state === 'alert') ? [{ txHash: item.deposit.txHash, kind: item.deposit.chain?.settled?.kind ?? 'refund' }] : []));
   const strays = items.flatMap((item) =>
@@ -90,17 +88,14 @@ export function parseDecision(value: unknown): Decision {
   };
 }
 
-/** The newest approval for a stray. It is the one that counts, since approve adds a replacement after the one it replaces. */
 export function newestApproval(approvals: readonly Decision[], txHash: string): Decision | undefined {
   return approvals.findLast((a) => a.txHash === txHash);
 }
 
-/** The approvals file that approve writes. It keeps every record, oldest first. */
 export function parseApprovals(source: string): Decision[] {
   return list(fields(JSON.parse(source), 'The approvals file')['approvals'], 'approvals').map(parseDecision);
 }
 
-/** The approvers file lists names and public keys only. */
 export function parseApprovers(source: string): Approver[] {
   return list(fields(JSON.parse(source), 'The approvers file')['approvers'], 'approvers').map((value) => {
     const a = fields(value, 'approver');

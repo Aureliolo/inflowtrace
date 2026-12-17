@@ -50,7 +50,6 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
     let fast: FastBurnAmounts | undefined;
     const request = { chain, receiver: deployments.receiver.id, customerId: customerOf(values.customer), ...(issuedCustomerIds && { issuedCustomerIds }), ...(values['allow-dust'] && { allowDust: true }) };
     if (values.fast) {
-      // Rounding to micro-USDC would hide an amount the guard refuses, so judge the amount as typed first.
       const typed = planBurn({ ...request, amount: values.amount });
       if (!typed.ok) return { code: 1, out: refusedText(typed.result.refusals) };
       try {
@@ -86,7 +85,6 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
 
 const bytes = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(hex.replace(/^0x/, ''), 'hex'));
 
-/** Delivering twice reports already-delivered and moves nothing. */
 export function receiveAttested(client: ReceiveClient, attestation: Attestation): Promise<DeliverResult> {
   return deliver(client, bytes(attestation.message), bytes(attestation.attestation));
 }

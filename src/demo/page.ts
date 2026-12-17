@@ -3,7 +3,6 @@ import type { Settled, Treasury } from '../recovery/types.ts';
 import { HAND_WRITTEN, type ChainLink, type DeskItem, type DeskState } from './demo.ts';
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-/** Deposit data is untrusted, so every value goes through this. */
 export const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
 
 export const STYLE = `
@@ -66,7 +65,6 @@ const link = (l: ChainLink): string => {
   return `<li>${escapeHtml(l.label)}: ${l.url === undefined ? text : `<a href="${escapeHtml(l.url)}">${text}</a>`}</li>`;
 };
 
-/** The values are shortened, so the whole of each is one click to select and copy. */
 function links(item: DeskItem): string {
   const full = item.links.length ? item.links.map((l) => [l.label, l.value] as const) : [['Deposit hash', item.deposit.txHash] as const];
   return `${item.links.length ? `<ul>${item.links.map(link).join('')}</ul>` : `<p class="muted">${escapeHtml(HAND_WRITTEN)}</p>`}
@@ -84,7 +82,6 @@ const TAGS = { credit: 'Suggested credit', refund: 'Suggested refund', hold: 'He
 const APPROVED_TAGS = { credit: 'Approved credit', refund: 'Approved refund', hold: 'Approved hold', review: 'Approved' };
 const DONE_TAGS = { credit: 'Done: credited', refund: 'Done: refunded', hold: 'Done: held', review: 'Done', release: 'Done: credited and released', payout: 'Done: paid out' };
 
-/** What the card shows: the signed decision once there is one, else the suggestion. */
 const shownKind = (item: StrayItem): keyof typeof DONE_TAGS => (item.state === 'done' ? (item.deposit.chain?.settled?.kind ?? 'refund') : item.state === 'alert' ? 'refund' : item.approval?.signature === 'valid' ? item.approval.choice.kind : item.choice.kind);
 
 const ALERT_TAGS = { credit: 'Refunded, not approved', refund: 'Refunded, not approved', hold: 'Refunded, not approved', review: 'Refunded, not approved' };
@@ -94,7 +91,6 @@ const tagOf = (state: keyof typeof TAG_OF, kind: keyof typeof DONE_TAGS): string
 const USDC_LABEL = 'USDC (Stellar testnet)';
 export const DESK_TITLE = '<h1>Inflowtrace stray desk</h1>';
 
-/** A deposit with no chain record is a made-up example, so it never claims to be on testnet. */
 const assetLabel = (asset: string, treasury: Treasury, handWritten: boolean): string =>
   treasury.assets.includes(asset) ? (handWritten ? 'USDC (Hand-written example)' : 'USDC') : escapeHtml(asset);
 
@@ -157,11 +153,9 @@ function ownTable(items: readonly (DeskItem & { status: 'own' })[]): string {
 <div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Chain record</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
-/** Only deposits in a treasury asset add up, since a stray token's amount says nothing about USDC. */
 const sum = (items: readonly DeskItem[], treasury: Treasury): string =>
   formatUsdc(items.reduce((total, i) => (treasury.assets.includes(i.deposit.asset) ? total + i.deposit.amount : total), 0n));
 
-/** The desk itself, from its first note to its last, without the title, for a page that is not the whole document. */
 export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[], extra: (item: StrayItem) => string = () => ''): string {
   const paid = items.filter((i) => i.status === 'paid');
   const strays = items.filter((i) => i.status === 'stray').sort((a, b) => Number(a.state === 'done') - Number(b.state === 'done'));
@@ -193,7 +187,6 @@ ${ownTable(own)}
 ${intro.map((line) => `<p class="note">${escapeHtml(line)}</p>`).join('\n')}`;
 }
 
-/** One self-contained page: inline CSS, no scripts, nothing fetched. */
 export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[]): string {
   return `<!doctype html>
 <html lang="en">
