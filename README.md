@@ -63,7 +63,7 @@ A customer can pay with a plain USDC transfer, such as an exchange withdrawal, a
 npx inflowtrace deposit-address 43
 ```
 
-The case recorded below is a plain 2 USDC transfer to that address for customer 43 ([transfer `0x983aac54...b962a2`](https://sepolia.etherscan.io/tx/0x983aac54532926791bc0bb4ddcce20c2748381989f205cc8d4913e994962b9a2)), followed by the sweep. It was swept and received on Stellar with no CCTP call by the payer.
+The case recorded below is a plain 2 USDC transfer to that address for customer 43 ([transfer `0x983aac54...62b9a2`](https://sepolia.etherscan.io/tx/0x983aac54532926791bc0bb4ddcce20c2748381989f205cc8d4913e994962b9a2)), followed by the sweep. It was swept and received on Stellar with no CCTP call by the payer.
 
 ## What the treasury enforces on chain
 
@@ -107,14 +107,14 @@ The hosted relayer delivered one more burn on its own. It is on the live desk an
 
 | What | Burn on Ethereum Sepolia | Stellar testnet |
 | --- | --- | --- |
-| Customer 7 burns 1.200144 USDC and 1.200024 arrives after Circle's fast fee. The scheduled Worker found the burn and delivered it, signed by the relayer account `GB6RFYBG...DTFH7UVN` and not the deployer | [burn `0xb8240fba...359476`](https://sepolia.etherscan.io/tx/0xb8240fba7dd21f90af2c89d8aa1cb67dac80030b99470c89f12fea6d87359476) | [receive `c29bd498...c46198a5`](https://stellar.expert/explorer/testnet/tx/c29bd4989bdc6b6699f017115b882e96119a0c76352bd7d7e9abdbc9a46198a5) |
+| Customer 7 burns 1.200144 USDC and 1.200024 arrives after Circle's fast fee. The scheduled Worker found the burn and delivered it, signed by the relayer account `GB6RFYBG...DTFH7UVN` and not the deployer | [burn `0xb8240fba...359476`](https://sepolia.etherscan.io/tx/0xb8240fba7dd21f90af2c89d8aa1cb67dac80030b99470c89f12fea6d87359476) | [receive `c29bd498...a46198a5`](https://stellar.expert/explorer/testnet/tx/c29bd4989bdc6b6699f017115b882e96119a0c76352bd7d7e9abdbc9a46198a5) |
 
-The same Worker path is proven from Base Sepolia too. Customer 7 burned 1.000156 USDC with a fast burn, and the Worker delivered it on its own. 1.0000260 USDC reached customer 7's W address. One earlier Base burn was delivered by hand with `inflowtrace relay`, before the Worker handled Base.
+The same Worker path is proven from Base Sepolia too. Customer 7 burned 1.000156 USDC with a fast burn, and the Worker delivered it on its own. 1.000026 USDC reached customer 7's W address. One earlier Base burn was delivered by hand with `inflowtrace relay`, before the Worker handled Base.
 
 | What | Burn on Base Sepolia | Stellar testnet |
 | --- | --- | --- |
-| Customer 7 burns 1.000156 USDC from `0x9eF25130...A7182Fc6`, delivered by the Worker | [burn `0x7a98c722...a91235e`](https://sepolia.basescan.org/tx/0x7a98c7223cad1cae5b87d39b45ba676e4df040b5af301ae3bb6534ea5a91235e) | [receive `b38f1472...d0f97d0e`](https://stellar.expert/explorer/testnet/tx/b38f147281793bb1abb5278d104e55649213d0d51c980e9652d5efe2d0f97d0e) |
-| Customer 7, delivered by hand with `inflowtrace relay` | [burn `0x995dcef7...3f95e0`](https://sepolia.basescan.org/tx/0x995dcef722b9297f3f1d77dbae2a1abfa3af435bc2d4fbb1da524753401f95e0) | [receive `d99411fd...5045932c`](https://stellar.expert/explorer/testnet/tx/d99411fd6c082ce97295ffa183d12075a18f18e091419cb4587af2f5d045932c) |
+| Customer 7 burns 1.000156 USDC from `0x9eF25130...A7182Fc6`, delivered by the Worker | [burn `0x7a98c722...91235e`](https://sepolia.basescan.org/tx/0x7a98c7223cad1cae5b87d39b45ba676e4df040b5af301ae3bb6534ea5a91235e) | [receive `b38f1472...d0f97d0e`](https://stellar.expert/explorer/testnet/tx/b38f147281793bb1abb5278d104e55649213d0d51c980e9652d5efe2d0f97d0e) |
+| Customer 7 burns 2.000312 USDC and 2.000052 arrives, delivered by hand with `inflowtrace relay` | [burn `0x995dcef7...1f95e0`](https://sepolia.basescan.org/tx/0x995dcef722b9297f3f1d77dbae2a1abfa3af435bc2d4fbb1da524753401f95e0) | [receive `d99411fd...d045932c`](https://stellar.expert/explorer/testnet/tx/d99411fd6c082ce97295ffa183d12075a18f18e091419cb4587af2f5d045932c) |
 
 Two more real strays are left open on purpose. They are not in the offline replay.
 
