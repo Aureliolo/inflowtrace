@@ -114,6 +114,13 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
 }
 
 const SANDBOX_CUSTOMERS = ['7', '43'];
+const FRIENDBOT = 'https://friendbot.stellar.org/';
+const ALREADY_FUNDED = 400;
+
+async function fundApprover(io: Io, publicKey: string): Promise<void> {
+  const response = await io.fetch(`${FRIENDBOT}?addr=${encodeURIComponent(publicKey)}`, { method: 'POST', headers: {}, body: '' });
+  if (!response.ok && response.status !== ALREADY_FUNDED) throw new Error(`Friendbot could not fund the sandbox approver (HTTP ${String(response.status)}).`);
+}
 
 async function deploySandbox(io: Io, target: string, shown: string, force: boolean): Promise<CliResult> {
   try {
@@ -123,6 +130,7 @@ async function deploySandbox(io: Io, target: string, shown: string, force: boole
     const { publicKey } = JSON.parse(io.read(root('test/fixtures/demo/demo-approver.public.json'))) as { publicKey: string };
     const { deploy } = await import('./deploy/deploy.ts');
     const fresh = deploy(io.exec, io.env, root('contracts'), io.now, SANDBOX_CUSTOMERS, publicKey);
+    await fundApprover(io, publicKey);
     io.write(target, JSON.stringify({ ...raw, sandbox: fresh }, null, 2) + '\n');
     return { code: 0, out: `sandbox receiver ${fresh.receiver.id}\nsandbox treasury ${fresh.treasury.id}\nwritten to ${shown}` };
   } catch (error) {

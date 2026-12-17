@@ -42,4 +42,4 @@ All USDC of every arrival, paid or stray, sits in the treasury. The money rules 
 ## Sandbox pair
 
 - S1 Nothing shared: the sandbox receiver and treasury are their own contracts. Their only approver is the public demo approver. The deployer is their admin and nothing else is shared with the main pair. Tests: `adds a sandbox pair approved only by the public demo key and leaves the main record as it was`, `lists only the given approver, and not the deployer, when one is named`.
-- S2 Bounded refill: the Worker sends at most one 0.2 USDC burn per hour to the sandbox receiver. It sends none while two strays are open or while its key holds under 1 USDC. Tests: `burns at most once in any hour of five-minute runs`, `sends nothing when two strays are already open`, `sends nothing when the key holds under 1 USDC`.
+- S2 Bounded refill: the Worker sends at most one 1 USDC burn per hour to the sandbox receiver. It sends none while two strays are open or while its key holds under 1 USDC. Tests: `burns at most once in any hour of five-minute runs`, `sends nothing when two strays are already open`, `sends nothing when the key holds under 1 USDC`.
