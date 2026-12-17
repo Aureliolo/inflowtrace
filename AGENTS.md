@@ -18,6 +18,7 @@ USDC burned on Base or Ethereum through Circle CCTP V2 arrives on Stellar in our
 - Demo: `npm run demo` replays `test/fixtures/demo` with no keys. `npm run demo -- --live [--record <file>]` burns on Ethereum Sepolia and needs `EVM_PRIVATE_KEY` plus a funded stellar identity. It waits about 15 minutes for Circle.
 
 - Hosted relayer: `npm run deploy:relayer` deploys the Cloudflare Worker `inflowtrace-relayer` (`wrangler.jsonc`, `src/worker/relayer.ts`), which runs `watch --once` every five minutes with no saved state. It reads only the last half hour of blocks, so a burn older than that (a slow attestation, an outage) is never seen again and nothing reports it. Recover it by hand with `inflowtrace relay --chain <chain> <burnTx>` or `inflowtrace watch --once --from-block <chain>:<block>`. Its keys are secrets set with `wrangler secret put EVM_PRIVATE_KEY` and `STELLAR_SECRET_KEY`. `npm run check:relayer` bundles it without deploying.
+- Hosted web: `npm run deploy:web` builds `dist-web` and deploys it to the Cloudflare Pages project `inflowtrace` (classic Pages project, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment). `npm run record:desk` rewrites `docs/desk-snapshot.json` from the testnet. Run it before the RPC window drops the open strays, and keep the strays listed in the README in it.
 
 ## Hard rules
 - Never commit secrets. Use `.env.example` for placeholders.
