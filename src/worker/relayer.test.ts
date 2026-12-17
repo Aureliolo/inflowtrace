@@ -13,7 +13,7 @@ const env: Env = { EVM_PRIVATE_KEY: '0x01', STELLAR_SECRET_KEY: 'S' };
 const tx = (n: number) => `0x${String(n).repeat(64)}` as const;
 const burn = (n: number): Burn => ({ tx: tx(n), block: 90n, amount: 1_000_000n, customerId: 7n });
 const ATTESTED = { attestations: [{ message: '0x0102', attestation: '0x03' }], refused: 0 };
-const HEAD = 1000n;
+const HEAD = 20_000n;
 const main = (): Deployments => {
   const record = parseDeployments(JSON.stringify(deployments));
   delete record.sandbox;
@@ -55,7 +55,17 @@ describe('the scheduled relayer', () => {
     const { wire } = wiring([], arrival, undefined, (f) => from.push(f));
     await relayOnce(env, wire, main());
     expect(from[0]).toBe(HEAD - 150n);
-    expect(from).toContain(HEAD - 900n);
+    expect(from).toContain(HEAD - 9000n);
+    log.mockRestore();
+  });
+
+  it('reads Base Sepolia in wide ranges, so half an hour of its fast blocks stays within a few requests', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const spans: bigint[] = [];
+    const reader: ChainReader = { head: () => Promise.resolve(10_000n), burns: (from, to) => (spans.push(to - from + 1n), Promise.resolve([])) };
+    const { wire } = wiring([], arrival);
+    await relayOnce(env, () => ({ ...wire(), burnReader: () => reader }), main());
+    expect(spans.reduce((a, b) => (b > a ? b : a))).toBe(2000n);
     log.mockRestore();
   });
 
