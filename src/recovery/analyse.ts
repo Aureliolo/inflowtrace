@@ -13,7 +13,6 @@ export type Analysed =
   | { status: 'own'; deposit: Deposit }
   | { status: 'exception'; exception: Exception; candidates: Candidate[] };
 
-/** An invoice a settled credit or release already paid is closed, so a later stray of the same amount is not matched to it. */
 function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly Deposit[]): Customer[] {
   const paid = earlier.flatMap((d) => {
     const s = d.chain?.settled;
@@ -29,7 +28,6 @@ function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly D
   });
 }
 
-/** The deposits that arrived before the one at `at`: a lower ledger when both have one, otherwise an earlier place in the input. */
 function arrivedBefore(deposits: readonly Deposit[], at: number): Set<number> {
   const stray = deposits[at]?.chain?.ledger;
   return new Set(
@@ -41,7 +39,6 @@ function arrivedBefore(deposits: readonly Deposit[], at: number): Set<number> {
   );
 }
 
-/** Classifies each deposit, and ranks owners for the exceptions using the attributed ones as history. A deposit the treasury settled on chain is never its own transfer. */
 export function analyse(deposits: readonly Deposit[], customers: readonly Customer[], treasury: Treasury): Analysed[] {
   const own = new Set(treasury.ownAccounts);
   const results = deposits.map((deposit) => ({ deposit, result: own.has(deposit.sender) && !deposit.chain?.settled ? ({ status: 'own' } as const) : classify(deposit, customers, treasury) }));

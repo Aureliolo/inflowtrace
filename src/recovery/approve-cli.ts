@@ -28,7 +28,6 @@ export interface ApproveIo {
 
 const DEFAULT_OUT = 'approvals.json';
 
-/** A named approver signs one decision with their own key. The key stays in memory. */
 export function runApprove(args: string[], io: ApproveIo): CliResult {
   try {
     const { values, positionals } = parse({

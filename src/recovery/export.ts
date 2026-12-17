@@ -7,7 +7,6 @@ function cell(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
-/** The amount is in whole units of the asset and the source chain is named, for a reader who knows neither Stellar's 7 decimals nor CCTP domain ids. Candidates are customer ids joined by semicolons. */
 export function exportDecisions(decisions: readonly Decision[]): string {
   const rows = decisions.map((d) => [
     d.txHash,

@@ -17,7 +17,6 @@ import { demoApprovals, depositOf, deskItems, historyNote, parseArrivals, record
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${String(n)} ${n === 1 ? one : many}`;
 
-/** What ran on testnet, counted from the settled deposits and the refund records the scan has not yet seen as settled. */
 function executed(items: readonly DeskItem[], refunds: readonly RefundRecord[]): string {
   const settled = items.flatMap((i) => (i.deposit.chain?.settled ? [i.deposit.chain.settled.kind] : []));
   const of = (kind: string): number => settled.filter((k) => k === kind).length;
@@ -31,20 +30,17 @@ function executed(items: readonly DeskItem[], refunds: readonly RefundRecord[]):
   return named.length ? `${named.join(', ').replace(/, ([^,]*)$/, ' and $1')} were executed on testnet and are listed with their hashes.` : 'No refund or credit was executed on testnet.';
 }
 
-// The key is a fixed testnet demo key, so the signer is the same every run.
 function note(approvals: readonly Decision[], demoKey: string, ran: string): string {
   const byDemo = approvals.filter((a) => a.decidedBy === demoKey).length;
   return `The desk only suggests decisions. A named approver signs one with their own key. This run shows ${plural(approvals.length, 'approval')}: ${String(byDemo)} made with the demo approver key ${demoKey}, a demo key for testnet only, and ${String(approvals.length - byDemo)} by other approvers. Each is checked against the committed approvers list. ${ran}`;
 }
 
-// A fixed time keeps the replay, and the signature over it, the same every run.
 const REPLAY_APPROVED_AT = new Date('2026-12-15T12:00:00Z');
 
 export const DEMO_USAGE = 'inflowtrace demo [--live] [--record <arrivals.json>] [--html <out.html>]';
 
 const DEMO_CUSTOMER = 43n;
 const CHAIN = 'ethereum-sepolia';
-// Four bytes, not the 8-byte customer id the receiver reads, so it sweeps to the plain treasury.
 const STRAY_HOOK = '0xdeadbeef';
 const bytes = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(hex.replace(/^0x/, ''), 'hex'));
 
@@ -52,17 +48,13 @@ export interface DemoIo {
   read: (path: string) => string;
   write: (path: string, text: string) => void;
   live: () => Live;
-  /** The folder holding customers.json, arrivals.json, strays.json, approvals.json, refunds.json and the demo approver secret. */
   fixtures: string;
-  /** The approvers list that an approval is checked against. */
   approvers: string;
-  /** The contract record, whose history names the older deployments. */
   deployments: string;
   now: () => Date;
   say: (line: string) => void;
 }
 
-/** Burns twice on Ethereum Sepolia, one guarded for a customer and one with the guard bypassed, then relays both. */
 async function liveArrivals(live: Live, say: (line: string) => void, now: Date): Promise<RecordedArrival[]> {
   const sender = live.sender();
   const { receiver } = live.deployments();

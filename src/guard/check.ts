@@ -7,11 +7,10 @@ export type Network = 'testnet' | 'mainnet';
 
 const STELLAR_DOMAIN = 27;
 
-// Stellar USDC has 7 decimals, every other CCTP source domain has 6.
+// Circle: Stellar USDC has 7 decimals, other CCTP domains 6.
 const STELLAR_DECIMALS = 7;
 const decimalsFor = (domain: number): number => (domain === STELLAR_DOMAIN ? STELLAR_DECIMALS : 6);
 
-// Circle CctpForwarder contract ids.
 export const FORWARDERS: Record<Network, string> = {
   testnet: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
   mainnet: 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T',
@@ -22,18 +21,14 @@ export interface BurnPlan {
   destinationDomain: number;
   mintRecipient: Uint8Array;
   destinationCaller: Uint8Array;
-  /** Decimal string in whole USDC, for example "12.5". */
   amount: string;
-  /** Decimals of the source chain token: 6 on EVM, 7 on Stellar. */
   sourceDecimals: number;
   hookData: Uint8Array;
   network: Network;
   issuedCustomerIds?: readonly bigint[];
-  /** Trustline answer for a G recipient, supplied by the caller. */
   hasTrustline?: boolean;
 }
 
-/** The inflowtrace route mints into our receiver. The forwarder route is Circle's documented one. */
 export type Route = { kind: 'inflowtrace'; receiver: string } | { kind: 'forwarder' };
 
 export type RefusalCode =

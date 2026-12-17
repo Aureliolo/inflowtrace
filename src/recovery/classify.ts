@@ -13,7 +13,6 @@ function attribute(customerId: bigint | undefined, via: 'hook' | 'muxed' | 'memo
   return customerId === undefined ? otherwise : { status: 'attributed', customerId, via };
 }
 
-/** Text memos carry invoice references. An issued id inside a text memo is the wrong memo type. */
 function fromMemo(memo: Memo, customers: readonly Customer[]): Classification | Reason {
   if (memo.type === 'id') {
     return attribute(customers.find((c) => String(c.id) === memo.value)?.id, 'memo', 'UNKNOWN_MEMO');
@@ -37,7 +36,6 @@ function route(deposit: Deposit, customers: readonly Customer[]): Classification
 
 const hookBytes = (deposit: Deposit): number => deposit.hookLength ?? deposit.chain?.cctp?.hookLength ?? 0;
 
-/** A dust deposit may still have reached a customer, and the desk says so instead of claiming it was held back. */
 function dustExplanation(routed: Classification | Reason, deposit: Deposit, treasury: Treasury): string {
   if (typeof routed !== 'object' || routed.status !== 'attributed') return REASONS.AMOUNT_DUST;
   return `The deposit reached customer ${String(routed.customerId)}, but ${formatUsdc(deposit.amount)} USDC is below the ${formatUsdc(treasury.minAmount)} USDC minimum we attribute, so it is held for review.`;

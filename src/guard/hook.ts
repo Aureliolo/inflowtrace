@@ -1,7 +1,4 @@
-// Layout: https://developers.circle.com/cctp/references/stellar (Hook format) and
-// https://github.com/circlefin/stellar-cctp, contracts/cctp-forwarder.
-// 24 zero bytes, u32 BE version 0, u32 BE length L, L bytes of UTF-8 strkey,
-// then an optional integrator payload. Ours is an 8-byte big-endian customer id.
+// Circle's hook format: 24 zero bytes, u32 BE version 0, u32 BE length L, L bytes of strkey, then the payload.
 const HEADER = 32;
 const MAGIC = 24;
 const ID_BYTES = 8;
@@ -18,7 +15,6 @@ function assertU64(id: bigint): void {
   if (id < 0n || id > MAX_U64) throw new RangeError('customerId must fit in an unsigned 64-bit integer');
 }
 
-/** Our own route: the hook data is exactly the 8-byte big-endian customer id. */
 export function buildCustomerHook(id: bigint): Uint8Array {
   assertU64(id);
   const out = new Uint8Array(ID_BYTES);

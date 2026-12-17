@@ -12,14 +12,12 @@ export interface Candidate {
   readonly label: string;
   readonly score: number;
   readonly evidence: readonly string[];
-  /** Which kinds of evidence gave the score. */
   readonly kinds: readonly (keyof typeof SCORE)[];
 }
 
 export const SCORE = { exactId: 80, sender: 50, invoice: 30, usualAmount: 15, nearMemo: 20, nearId: 20 } as const;
 const MIN_NEAR_LENGTH = 3;
 
-/** One edit away: a single wrong, missing or extra character, or two neighbours swapped. */
 export function nearMiss(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < MIN_NEAR_LENGTH) return false;
   if (a.length !== b.length) {
@@ -67,7 +65,6 @@ function evidenceFor(exception: Exception, customer: Customer, history: readonly
 
 const senderOnly = (c: Candidate): boolean => c.kinds.length === 1 && c.kinds[0] === 'sender';
 
-/** Best first. Ties go to the lower customer id, but customers tied on a shared sender alone say so. Customers without evidence are left out. */
 export function rankCandidates(exception: Exception, customers: readonly Customer[], history: readonly PastDeposit[]): Candidate[] {
   const ranked = customers
     .map((c) => ({ customerId: c.id, label: c.label, ...evidenceFor(exception, c, history) }))
