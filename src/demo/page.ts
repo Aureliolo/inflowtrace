@@ -164,7 +164,8 @@ const sum = (items: readonly DeskItem[], treasury: Treasury): string =>
 /** The desk itself, from its first note to its last, without the title, for a page that is not the whole document. */
 export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: readonly string[], extra: (item: StrayItem) => string = () => ''): string {
   const paid = items.filter((i) => i.status === 'paid');
-  const strays = items.filter((i) => i.status === 'stray');
+  // Open strays come first, then the finished ones, and the paid arrivals follow below.
+  const strays = items.filter((i) => i.status === 'stray').sort((a, b) => Number(a.state === 'done') - Number(b.state === 'done'));
   const own = items.filter((i) => i.status === 'own');
   const inState = (state: DeskState): DeskItem[] => strays.filter((i) => i.state === state);
   const only = (kind: string): DeskItem[] => inState('suggested').filter((i) => i.status === 'stray' && i.choice.kind === kind);

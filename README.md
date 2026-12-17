@@ -6,7 +6,10 @@ It is for a business that takes USDC from Ethereum and Base onto Stellar, such a
 
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only.
 
-![The live stray desk scrolled to its two open strays: 1.50 USDC with a suggested refund and 1.100022 USDC that needs review, beside a finished payout](docs/stray-desk.png)
+- Live desk: https://inflowtrace.pages.dev (testnet)
+- Pay page: https://inflowtrace.pages.dev/pay.html (testnet)
+
+![The live stray desk at inflowtrace.pages.dev scrolled to its first strays: two open cards, 1.50 USDC with a suggested refund and 1.100022 USDC that needs review, above two finished refunds of 1.00002 USDC](docs/stray-desk.png)
 
 ## Try it in a few minutes
 
@@ -30,7 +33,7 @@ npm run guard -- examples/plan-stranded.json
 Three parts.
 
 - **Guard.** `inflowtrace guard check` and `inflowtrace burn` read a burn plan before anything is sent and refuse one that would strand the money. That covers a recipient or `destinationCaller` that is not our receiver, hook data that is malformed or names a customer id never issued, a wrong destination domain and a bad amount. `burn` refuses less than 1 USDC.
-- **Arrival.** The burn on Ethereum Sepolia or Base Sepolia goes through Circle CCTP V2 with our receiver contract as `mintRecipient` and as the only allowed `destinationCaller`, and the 8-byte customer id as hook data. The receiver reads the id from the attested message, pays the treasury at the customer's W address. That is `W(treasury, id)`, a muxed sub-account (CAP-84) that the treasury holds, so the customer never holds the funds itself and stores the arrival in the treasury under its source domain and CCTP nonce. Hook data of any other length sends the money to the treasury's plain address, where it becomes a stray. Circle's own CctpForwarder stays a second route that the guard checks.
+- **Arrival.** The burn on Ethereum Sepolia or Base Sepolia goes through Circle CCTP V2 with our receiver contract as `mintRecipient` and as the only allowed `destinationCaller`, and the 8-byte customer id as hook data. The receiver reads the id from the attested message and pays the treasury at the customer's W address. That is `W(treasury, id)`, a muxed sub-account (CAP-84) that the treasury holds, so the customer never holds the funds itself. The receiver stores the arrival in the treasury under its source domain and CCTP nonce. Hook data of any other length sends the money to the treasury's plain address, where it becomes a stray. Circle's own CctpForwarder stays a second route that the guard checks.
 - **Recovery.** The stray desk gives each stray a typed reason (for example `PLAIN_TREASURY_ADDRESS`, `HOOK_RECIPIENT_INVALID`, `HOOK_MALFORMED`, `AMOUNT_DUST`), a ranked list of likely owners with the evidence, and a suggested decision. A listed approver signs one decision with their own Stellar key (`approve`). Then `refund`, `credit`, `release` and `payout` settle it on chain.
 
 ```text
@@ -99,16 +102,16 @@ The cases recorded on it, from `test/fixtures/demo`. Amounts are 1 USDC unless s
 | Stray from sender B: hook id 777, never issued, 1.100022 USDC, the amount of customer 43's open invoice INV-4301. Same sender (50) plus the invoice (30) is score 80, so the desk suggests crediting customer 43. Credited and released | [burn `0xedf6875c...fb7a97`](https://sepolia.etherscan.io/tx/0xedf6875c037832fe0f535acb47f6bdb2e6f7280a573ef99aa6c6eb8d5dfb7a97) | [receive `82b17a8b...8bd8e0`](https://stellar.expert/explorer/testnet/tx/82b17a8bd50912e56d6b5fa26212a1d1888bc858dc19c88b4fc6c11b398bd8e0), [credit `4d042229...9cac75`](https://stellar.expert/explorer/testnet/tx/4d0422292ad2041b6c32664688a3dedf1f9393163fdcedd544868c90729cac75), [release `07b5805c...4ae9ea`](https://stellar.expert/explorer/testnet/tx/07b5805c64c0de46b7eadd7e44e82bd48b797f60479774d07a63d642a74ae9ea) |
 | Stray: 0.5 USDC sent straight to the treasury from a Stellar account. Held, then paid out by an approver |  | [receive `5951fa24...43e939`](https://stellar.expert/explorer/testnet/tx/5951fa245f450aef13bdb2071039477b595f662ce29faa2f6677a13b5f43e939), [payout `a860ba08...a85401`](https://stellar.expert/explorer/testnet/tx/a860ba088459eb2dddea673d5a7455a58b1d8554773831973e10382647a85401) |
 
-Two more real strays are left open on purpose, so a judge sees the desk's central action on the live desk. They are not in the offline replay.
+Two more real strays are left open on purpose. They are not in the offline replay.
 
 | What | Burn on Ethereum Sepolia | Stellar testnet |
 | --- | --- | --- |
 | Open stray from sender B: hook id 888, never issued, 1.100022 USDC, the amount of INV-4301, which the credited stray above already paid. The desk treats a paid invoice as closed, so it ranks customer 43 on the sender alone (score 50) and says needs review | [burn `0x879cf3a6...853583`](https://sepolia.etherscan.io/tx/0x879cf3a6caaadc43c94810fd73d0311b4a53fed7b3bd2461782df36d7d853583) | [receive `7801c936...96711a`](https://stellar.expert/explorer/testnet/tx/7801c93689f2789fd193940101db9cc6fce6a7a1f5bb5f564103383c8c96711a) |
-| Open stray from a fresh third wallet: hook id 999, never issued, 1.5 USDC. No likely owner, so the desk suggests a refund to the burner | [burn `0x751289a9...c703cb`](https://sepolia.etherscan.io/tx/0x751289a991af3faf0a46bd109352e97d4c28da69312eb1d9f156b75c2cc703cb) | [receive `346d1216...f15158`](https://stellar.expert/explorer/testnet/tx/346d1216d6cbd25d0675bf88e8ec3fa40a637245ecfa9b12df7b35a3ddf15158) |
+| Open stray from the fourth wallet: hook id 999, never issued, 1.5 USDC. It is a new burn and not the refunded stray above that also used id 999. No likely owner, so the desk suggests a refund to the burner | [burn `0x751289a9...c703cb`](https://sepolia.etherscan.io/tx/0x751289a991af3faf0a46bd109352e97d4c28da69312eb1d9f156b75c2cc703cb) | [receive `346d1216...f15158`](https://stellar.expert/explorer/testnet/tx/346d1216d6cbd25d0675bf88e8ec3fa40a637245ecfa9b12df7b35a3ddf15158) |
 
 They stay open because settling needs the treasury's approver, which is the deployer key. The live desk shows them with their suggested decision and no approval.
 
-The five rows before those two are the five real strays of the replay. Senders A and B are two separate wallets, so the sender signal now tells owners apart: a stray from B ranks to customer 43, and one from a sender never seen ranks nobody. Sender alone is worth 50 and a credit needs 60, so B's two 50-point strays needed review and were refunded, and the third reached 80 with the invoice. For a deposit-address stray the desk never suggests a refund, because the burn sender is the deposit contract and not the payer. The three hand-written strays have no chain record: 800 USDC from a Stellar account (held, since a Stellar transfer has no burner to refund), 1200 USDC from Base Sepolia (needs review) and 250 USDC from Base Sepolia (credit, approved with the demo key). The demo approver key is committed on purpose so the replay is the same every run, and it is for testnet only. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `docs/approvers.json`.
+The five real strays of the replay are the strays with hook ids 443, 777, 999 and 777 again, all burned on Ethereum Sepolia, and the 0.5 USDC Stellar transfer. Senders A and B are two separate wallets, so the sender signal now tells owners apart: a stray from B ranks to customer 43, and one from a sender never seen ranks nobody. Sender alone is worth 50 and a credit needs 60, so B's two 50-point strays needed review and were refunded, and the third reached 80 with the invoice. For a deposit-address stray the desk never suggests a refund, because the burn sender is the deposit contract and not the payer. The three hand-written strays have no chain record: 800 USDC from a Stellar account (held, since a Stellar transfer has no burner to refund), 1200 USDC from Base Sepolia (needs review) and 250 USDC from Base Sepolia (credit, approved with the demo key). The demo approver key is committed on purpose so the replay is the same every run, and it is for testnet only. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `docs/approvers.json`.
 
 ## Commands
 
@@ -148,15 +151,19 @@ npx inflowtrace scan --out scan.json
 npx inflowtrace recover scan.json test/fixtures/demo/customers.json --html scan.html
 ```
 
+A scheduled Cloudflare Worker, `inflowtrace-relayer`, runs every 5 minutes and does what `inflowtrace watch --once` does. It relays new burns from Ethereum Sepolia and Base Sepolia that name our receiver into Stellar, and it sweeps the deposit addresses of the issued customers. It keeps no state. Each run reads the last half hour of blocks, and the receiver skips what it already holds. It uses its own testnet keys, held as Worker secrets, and has no admin rights. Deploy it with `npm run deploy:relayer`. A burn older than half an hour is relayed by hand with `inflowtrace relay`.
+
 `npm run demo -- --live` burns on Ethereum Sepolia, relays it and makes one deliberate stray. It spends 2 testnet USDC and waits about 15 minutes for Circle, since it does not use `--fast`.
 
 ## The web app
 
-Two static pages. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in sessionStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The embedded snapshot is made with `inflowtrace scan --out docs/desk-snapshot.json`, run again after each new run on chain.
+Two static pages. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in sessionStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The embedded snapshot is made with `npm run record:desk`, run again after each new run on chain.
 
 The live desk can also settle strays. Press "Connect Freighter" and Freighter asks for the account. If it is listed in `docs/approvers.json` and is also an approver on the treasury, each open stray that can be settled gets buttons, the suggested decision first: "Refund to the payer" or "Credit" a likely owner. Each button sends the same `settle_refund` or `settle_credit` call that the `refund` and `credit` commands make. Freighter signs it, and the desk shows the transaction on stellar.expert and refreshes. Without Freighter, or with an account that is not listed, the desk stays read-only. The treasury checks its own approver set, which holds only the deployer. The committed demo approver is listed, so it gets the buttons, but the treasury refuses its signature. A refund is burned on Stellar by the desk. Its second leg, receiving on the source chain, is `inflowtrace receive-refund --chain <ethereum-sepolia|base-sepolia> <burnTxHash>` with `EVM_PRIVATE_KEY` set.
 
 The pay page connects a browser wallet (any EIP-1193 wallet), runs the same guard as `burn`, lets the wallet sign the burn on Ethereum Sepolia or Base Sepolia and follows Circle's attestation. The page does not deliver the attested burn itself. A running `inflowtrace watch` does that.
+
+The pages are hosted on Cloudflare Pages at https://inflowtrace.pages.dev, deployed with `npm run deploy:web`. The desk embeds the snapshot, so it shows the open strays after the RPC window has passed. To run them locally:
 
 ```sh
 npm run build:web
@@ -167,19 +174,19 @@ Open the printed address for the desk, and `/pay.html` for the pay page. The bui
 
 ## Who pays
 
-The buyer is a business that takes USDC into Stellar from other chains: an exchange, a payroll provider or a marketplace. It pays because an unattributed deposit costs it support time and unhappy customers today.
+The buyer is the finance or operations lead of a business that takes USDC into Stellar from other chains, such as an exchange, a payroll provider or a marketplace. Today that person pays someone to trace each deposit that arrives without a customer, and each one costs support time and unhappy customers.
 
 Pricing is a proposal, not a quote: 200 USD per month for the desk, plus 0.05 USD per attributed arrival and 5 USD per settled stray, since a settled stray is the work that saves a manual trace.
 
-The buyer is the finance or operations lead of such a business, who today pays someone to trace each deposit that arrives without a customer. A plain per-invoice W address attributes the money that arrives with its address. It says nothing about the money that does not, whichever chain it came from. Inflowtrace fills that gap with three things:
+A plain per-invoice W address attributes the money that arrives with its address. It says nothing about the money that does not, whichever chain it came from. Inflowtrace fills that gap with three things:
 
-- The stray desk gives each stray from any chain a typed reason, ranked likely owners and a suggested decision, and nothing moves until a listed approver signs.
+- The stray desk gives each stray from Ethereum, Base or Stellar a typed reason, ranked likely owners and a suggested decision, and nothing moves until a listed approver signs.
 - The guard refuses a cross-chain burn that would strand before it is sent.
 - Refunds, credits, releases and payouts are signed by a listed approver and settle on chain. Refunds, credits and releases settle once.
 
 ## What is not covered
 
-- Testnet only. There is no mainnet deployment and no hosted service. The web pages run locally.
+- Testnet only. There is no mainnet deployment. The hosted desk and pay page read the testnet only.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck. The pay page warns about this after connecting.
 - The hosted relayer (a scheduled Cloudflare Worker) reads only the last half hour of blocks on each run. A burn older than that, such as one whose attestation took longer or one made during an outage, is not picked up. Deliver it with `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
 - The pay page does not relay. Delivery needs `inflowtrace watch` or `relay`, which need the stellar CLI and a funded Stellar key.

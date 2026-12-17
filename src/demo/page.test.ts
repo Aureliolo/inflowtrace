@@ -298,6 +298,15 @@ describe('stray review page', () => {
     expect(page).toMatch(/\.hash\{[^}]*white-space:nowrap/);
   });
 
+  it('lists the open strays before the done ones, and both before the paid arrivals', async () => {
+    const page = await demoPage();
+    const done = cards(page).map((c) => c.includes(' done"'));
+    expect(done).toContain(true);
+    expect(done).toContain(false);
+    expect(done.lastIndexOf(false)).toBeLessThan(done.indexOf(true));
+    expect(page.lastIndexOf('</article>')).toBeLessThan(page.indexOf('<h2>Paid arrivals</h2>'));
+  });
+
   it('shows a wrong asset on its card and keeps it out of the USDC totals', () => {
     const page = recoverPage([deposit({ asset: 'EVIL:<i>x</i>', amount: 90000000n, memo: { type: 'id', value: '258' } })]);
     const [card = ''] = cards(page);
