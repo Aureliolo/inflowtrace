@@ -13,7 +13,6 @@ export const PAYOUT_USAGE = 'inflowtrace payout --deposit <hash> --deposits <fil
 
 export type ReleaseClient = Pick<Settler, 'releasePaid' | 'releaseUnrecorded'>;
 
-/** The treasury has seven decimals. */
 const STELLAR_DECIMALS = 7;
 
 const isAddress = (text: string): boolean => StrKey.isValidEd25519PublicKey(text) || StrKey.isValidContract(text);
@@ -21,7 +20,6 @@ const isHash = (text: string): boolean => /^[0-9a-f]{64}$/i.test(text);
 
 const hashLine = (label: string, hash: string): string => `  ${label}: ${hash} ${STELLAR_EXPLORER}${hash}`;
 
-/** The treasury refuses a second release of an arrival, so a rerun cannot pay twice. */
 export async function runRelease(args: string[], read: (path: string) => string, live: Live): Promise<CliResult> {
   let options;
   try {
@@ -48,7 +46,6 @@ export async function runRelease(args: string[], read: (path: string) => string,
   }
 }
 
-/** The treasury refuses a deposit it has already paid out, so a rerun cannot pay twice. */
 export async function runPayout(args: string[], read: (path: string) => string, live: Live): Promise<CliResult> {
   let options;
   try {

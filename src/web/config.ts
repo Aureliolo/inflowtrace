@@ -8,7 +8,6 @@ export interface WebConfig {
   treasury: Treasury;
 }
 
-/** The deployment record and the customers file, as the build embeds them. */
 export function parseConfig(deploymentsJson: string, customersJson: string): WebConfig {
   return { deployments: parseDeployments(deploymentsJson), ...parseCustomers(customersJson) };
 }

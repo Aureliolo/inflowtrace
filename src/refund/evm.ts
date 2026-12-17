@@ -7,12 +7,10 @@ const transmitter = parseAbi(['function receiveMessage(bytes message, bytes atte
 
 export interface ReceiveOptions {
   env?: Record<string, string | undefined>;
-  /** Defaults to the chain's public RPC. */
   rpcUrl?: string | undefined;
   transport?: Transport;
 }
 
-/** Completes a burn on its destination chain, paying the gas from EVM_PRIVATE_KEY. Returns the receive transaction hash. */
 export async function receiveOnEvm(chainName: ChainName, message: Hex, attestation: Hex, options: ReceiveOptions = {}): Promise<Hex> {
   const account = privateKeyToAccount(evmKey(options.env ?? process.env));
   const chain = CHAINS[chainName];

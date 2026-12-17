@@ -11,11 +11,9 @@ const RETENTION_MARGIN = 100;
 
 export interface ScanTarget {
   rpcUrl: string;
-  /** The USDC token contract. */
   usdc: string;
   treasury: string;
   receiver: string;
-  /** Defaults to the oldest ledger the RPC still holds. */
   fromLedger?: number | undefined;
 }
 
@@ -24,7 +22,6 @@ export type ScannedDeposit = Deposit & { readonly chain: ChainRecord };
 export interface ScanResult {
   deposits: ScannedDeposit[];
   fromLedger: number;
-  /** The start that was asked for, when the RPC no longer held it. */
   movedFrom?: number;
   latestLedger: number;
 }
@@ -55,7 +52,6 @@ function filters({ usdc, treasury, receiver }: ScanTarget): object[] {
     { type: 'contract', contractIds: [usdc], topics: [[symbol, address(receiver), '*', '*']] },
     // A CCTP mint straight to the treasury emits only a mint event, never a transfer.
     { type: 'contract', contractIds: [usdc], topics: [[mint, address(treasury), '*']] },
-    // The treasury's own events are its settlements.
     { type: 'contract', contractIds: [treasury] },
   ];
 }
@@ -82,7 +78,6 @@ function memoOf(tx: Transaction): Memo | null {
   return { type, value: Buffer.from(value ?? []).toString(type === 'text' ? 'utf8' : 'hex') };
 }
 
-/** The message of a top-level call to our receiver's receive. A call to any other contract proves nothing, and an argument that is not bytes is no message. */
 function receivedMessage(tx: Transaction, receiver: string): Uint8Array | undefined {
   for (const op of tx.operations) {
     if (op.type !== 'invokeHostFunction' || op.func.type !== 'hostFunctionTypeInvokeContract') continue;
@@ -102,7 +97,6 @@ async function txFacts(fetchFn: RpcFetch, target: ScanTarget, hash: string): Pro
   return { memo: memoOf(tx), message: message && parseCctpMessage(message, target.receiver) };
 }
 
-/** What a treasury refunded, credited or released event says, keyed by the arrival it settles. */
 function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settled: Settled } | undefined {
   const name: unknown = topics[0] && scValToNative(topics[0]);
   if (name === 'paid_out') {
@@ -115,7 +109,6 @@ function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settle
   return { key: `${String(data.source_domain)}:0x${Buffer.from(data.nonce).toString('hex')}`, settled };
 }
 
-/** Reads every USDC transfer into the treasury, every arrival from the receiver, and every settlement of one, from the RPC's retained ledgers. */
 export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanResult> {
   const health = (await rpcCall(fetchFn, target.rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
   const fromLedger = Math.max(target.fromLedger ?? 0, health.oldestLedger + RETENTION_MARGIN);
@@ -140,7 +133,6 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     // The message belongs only to the transfer the receiver's receive made into the treasury. A sweep or any other transfer in the transaction never carries it.
     const toTreasury = transfer.to === target.treasury || (transfer.toMuxedId !== undefined && transfer.to === encodeMuxedContractAddress(target.treasury, String(transfer.toMuxedId)));
     const message = transfer.from === target.receiver && toTreasury ? received : undefined;
-    // Without a CCTP message the payer is unknown when the funds came through our receiver or a forwarder, so no refund address exists.
     const relayed = transfer.from === '' || transfer.from === target.receiver || Object.values(FORWARDERS).includes(transfer.from);
     const chain: ChainRecord = { network: 'testnet', ledger: event.ledger, eventId: event.id };
     if (message) chain.cctp = { sourceDomain: message.sourceDomain, nonce: message.nonce, sender: message.sender, hookLength: message.hookLength };
@@ -165,7 +157,6 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
   return { deposits, fromLedger, latestLedger: health.latestLedger, ...(movedFrom !== undefined && { movedFrom }) };
 }
 
-/** The deposits.json text: integers as strings, as the recover command reads them. */
 export function depositsJson(deposits: readonly Deposit[]): string {
   const text = (_key: string, value: unknown): unknown => (typeof value === 'bigint' ? value.toString() : value);
   return JSON.stringify(deposits, text, 2) + '\n';

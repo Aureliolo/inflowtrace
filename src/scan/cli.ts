@@ -10,7 +10,6 @@ export const SCAN_USAGE = 'inflowtrace scan [--deployments <file>] [--from-ledge
 export interface ScanIo {
   deployments: () => Deployments;
   fetch: RpcFetch;
-  /** Returns undefined when the file does not exist. */
   read: (path: string) => string | undefined;
   write: (path: string, text: string) => void;
   rpcUrl: string | undefined;

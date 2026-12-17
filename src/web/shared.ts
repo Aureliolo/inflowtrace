@@ -33,7 +33,6 @@ export const byId = (id: string): HTMLElement => {
   return element;
 };
 
-/** An element that must be of one kind, such as an input or a button. */
 export function control<T extends HTMLElement>(id: string, kind: new () => T): T {
   const element = byId(id);
   if (!(element instanceof kind)) throw new Error(`#${id} is not a ${kind.name}.`);

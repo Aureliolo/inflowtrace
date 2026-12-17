@@ -10,7 +10,6 @@ export const CREDIT_USAGE = 'inflowtrace credit <approvals.json> --stray <hash> 
 
 export type CreditClient = Pick<Settler, 'settleCredit'>;
 
-/** The treasury refuses an arrival it has already settled, so a rerun cannot credit twice. */
 export async function runCredit(args: string[], read: (path: string) => string, live: Live): Promise<CliResult> {
   let options;
   try {
