@@ -26,9 +26,11 @@ try {
   await desk.locator('#approvals').setInputFiles('test/fixtures/demo/approvals.json');
   await desk.locator('#status', { hasText: 'Read ledgers' }).waitFor({ timeout: 120_000 });
   await desk.locator('.totals').waitFor();
-  await desk.locator('#approvals-status', { hasText: 'Read ' }).waitFor();
+  // The demo approvals sign strays that are not on the live desk, so the file is read and approves nothing here.
+  await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
   const text = await desk.locator('#desk').innerText();
-  if (text.includes('0.50001') && !text.includes('Approved by')) problems.push('desk: the approvals file picked early was not applied.');
+  if (text.includes('Approved by')) problems.push('desk: an approval was shown for a stray the file does not sign.');
+  if (text.includes('No paid arrivals.') && text.includes('No strays.')) problems.push('desk: the recorded run is not shown.');
   const [title, refresh] = await Promise.all([desk.locator('h1').boundingBox(), desk.locator('#refresh').boundingBox()]);
   if (!title || !refresh || title.y >= refresh.y) problems.push('desk: the title does not come before the controls.');
   await desk.setViewportSize({ width: 390, height: 844 });

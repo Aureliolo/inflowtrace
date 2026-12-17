@@ -16,6 +16,8 @@ export interface DeskView {
   latestLedger: number;
   /** The notes at the foot of the desk. */
   intro: string[];
+  /** Set while only the recorded snapshot is shown and the RPC has not answered. */
+  recordedOnly?: true;
 }
 
 /** The signed approvals loaded from the business's file, the list of keys that count, and Iris. */
@@ -31,22 +33,40 @@ export async function arrange(deposits: Deposit[], { customers, treasury, deploy
   return lookup ? addSourceLinks(items, lookup) : items;
 }
 
-/** Reads the testnet now and sorts every deposit into paid or stray, as the scan and recover commands do. */
-export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: string = TESTNET_RPC, signed?: Signed): Promise<DeskView> {
+const SNAPSHOT_NOTE = 'The RPC keeps about seven days of events, so older deposits come from a snapshot of the recorded run that the build embeds.';
+
+const keyOf = (d: Deposit): string => d.chain?.eventId ?? `${d.txHash}:${d.destination}:${d.amount.toString()}`;
+
+/** The live read wins over the snapshot for a deposit both hold, since it may carry a newer settlement. */
+export function mergeDeposits(snapshot: readonly Deposit[], live: readonly Deposit[]): Deposit[] {
+  const seen = new Set(live.map(keyOf));
+  return [...snapshot.filter((d) => !seen.has(keyOf(d))), ...live];
+}
+
+/** What the desk shows before the RPC answers: the recorded deposits alone. */
+export async function snapshotDesk(snapshot: readonly Deposit[], config: WebConfig, signed?: Signed): Promise<DeskView> {
+  const ledgers = snapshot.map((d) => d.chain?.ledger ?? 0);
+  const deposits = [...snapshot];
+  return { items: await arrange(deposits, config, signed), treasury: config.treasury, deposits, fromLedger: Math.min(...ledgers), latestLedger: Math.max(...ledgers), intro: [SNAPSHOT_NOTE], recordedOnly: true };
+}
+
+/** Reads the testnet now, adds the recorded snapshot, and sorts every deposit into paid or stray, as the scan and recover commands do. */
+export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: string = TESTNET_RPC, signed?: Signed, snapshot: readonly Deposit[] = []): Promise<DeskView> {
   const { deployments, treasury } = config;
-  const { deposits, fromLedger, latestLedger } = await scan(fetchFn, { rpcUrl, usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id });
+  const read = await scan(fetchFn, { rpcUrl, usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id });
+  const deposits = mergeDeposits(snapshot, read.deposits);
   return {
     items: await arrange(deposits, config, signed),
     treasury,
     deposits,
-    fromLedger,
-    latestLedger,
+    fromLedger: read.fromLedger,
+    latestLedger: read.latestLedger,
     intro: [
       `Read live from the Stellar testnet. Receiver ${deployments.receiver.id}. Treasury ${deployments.treasury.id}.`,
-      'The RPC keeps about seven days of events, so older deposits are not shown.',
+      SNAPSHOT_NOTE,
       'It asks the Circle Iris sandbox for the source burns and keeps its answers in this browser tab. A listed approver can settle a stray here through Freighter. Otherwise the page only reads, and the command line tool does the same.',
     ],
   };
 }
 
-export const statusLine = (view: DeskView): string => `Read ledgers ${String(view.fromLedger)} to ${String(view.latestLedger)} of the Stellar testnet.`;
+export const statusLine = (view: DeskView): string => view.recordedOnly ? 'Showing the recorded run while the testnet is read.' : `Read ledgers ${String(view.fromLedger)} to ${String(view.latestLedger)} of the Stellar testnet.`;
