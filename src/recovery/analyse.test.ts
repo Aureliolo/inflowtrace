@@ -40,6 +40,13 @@ describe('analyse', () => {
     expect(kindsOfStray([stray, credited('credit')])).toContain('invoice');
   });
 
+  it('stays fast with many strays', () => {
+    const many = Array.from({ length: 1500 }, (_, i) => deposit({ txHash: `s${String(i)}`, sender: evmSender, amount: BigInt(i + 1), chain: { network: 'testnet', ledger: i + 1, eventId: `e${String(i)}` } }));
+    const start = performance.now();
+    analyse(many, [alice], treasury);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
   it('matches a stray to an invoice that is still open', () => {
     expect(kindsOfStray([stray])).toContain('invoice');
   });
