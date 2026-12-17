@@ -14,7 +14,6 @@ const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
 export const ARRIVAL_HASH = fixture.hash;
 export const ARRIVAL_EVENTS = fixture.contractEventsXdr.flat();
 
-/** The Stellar address the fake signer holds. */
 const APPROVER = 'GBTBUHPSMZ4XN5RJDKJWFPNHS3KFEVGCG3FUOUYWTG5QVYS5Q5GIVAH3';
 
 const contract = (id: string) => ({ id, wasmHash: 'aa', uploadTx: 'bb', deployTx: 'cc' });
@@ -28,7 +27,6 @@ export const DEPLOYMENTS: Deployments = {
   receiver: contract(RECEIVER),
 };
 
-/** A Live whose burns, attestations and receive calls all succeed with the recorded spike arrival. */
 export function fakeLive(overrides: Partial<Live> = {}): Live {
   let burns = 0;
   return {
