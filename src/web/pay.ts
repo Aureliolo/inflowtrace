@@ -9,7 +9,7 @@ import { waitForAttestation } from '../relayer/attestation.ts';
 import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
 import { parseConfig } from './config.ts';
-import { NO_WALLET, PAY_NOTE, chainLabel, failureStep, issuedIds, planPayment, stepsOf, waitForArrival, walletAdvice, type StepView, type Tracking } from './pay-model.ts';
+import { NO_WALLET, PAY_NOTE, chainLabel, failureStep, issuedIds, planPayment, payAdvice, stepsOf, waitForArrival, walletAdvice, type StepView, type Tracking } from './pay-model.ts';
 import { NAV, browserFetch, byId, control, mountStyle } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
@@ -105,7 +105,7 @@ async function pay(): Promise<void> {
     });
     await Promise.all([attested.then(show), arrived.then(show)]);
   } catch (error) {
-    tracking.failed = { step: failureStep(tracking), message: walletAdvice(error, 'Pay') };
+    tracking.failed = { step: failureStep(tracking), message: payAdvice(error, tracking) };
   }
   show();
   paying = false;

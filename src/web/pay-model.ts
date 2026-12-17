@@ -62,6 +62,13 @@ export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet'): s
   return `${first || 'The wallet reported an error'}. Press ${retry} to try again.`;
 }
 
+/** The advice for a failed payment. Once the burn is sent, pressing Pay again would burn twice. */
+export function payAdvice(error: unknown, t: Tracking): string {
+  if (!t.burnTx) return walletAdvice(error, 'Pay');
+  const first = walletAdvice(error, 'Pay').replace(/ Press Pay to try again\.$/, '');
+  return `${first} The burn was already sent and may still confirm, so do not press Pay again. Open the burn link and watch the arrival step.`;
+}
+
 /** The step a failure belongs to: the network switch before it succeeds, then the approval until a transaction went out. */
 export const failureStep = (t: Tracking): StepId => (!t.networkReady ? 'network' : t.approveTx || t.burnTx ? 'burn' : 'approve');
 

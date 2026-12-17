@@ -68,7 +68,7 @@ export const failureLine = (recordedShown: boolean): string => (recordedShown ? 
 /** What loading an approvals file did to the strays on the desk. */
 export function approvalsNote(name: string, records: readonly Pick<Decision, 'txHash'>[], before: readonly DeskItem[], after: readonly DeskItem[]): string {
   const head = `Read ${String(records.length)} approval records from ${name}. Each signature is checked here against the approvers list.`;
-  const look = (item: DeskItem): string => (item.status === 'stray' ? `${item.state}${item.approval?.signature ?? ''}${item.approval?.verdict ?? ''}` : '');
+  const look = (item: DeskItem): string => (item.status === 'stray' && item.state !== 'done' ? `${item.state}${item.approval?.signature ?? ''}${item.approval?.verdict ?? ''}` : '');
   const changed = after.filter((item) => item.status === 'stray' && look(item) !== look(before.find((b) => b.deposit.txHash === item.deposit.txHash) ?? item)).length;
   if (changed > 0) return `${head} ${String(changed)} ${changed === 1 ? 'stray now shows an approval' : 'strays now show approvals'}.`;
   const settled = new Set(after.flatMap((item) => (item.status === 'stray' && item.state === 'done' ? [item.deposit.txHash] : [])));

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
 import type { ChainRecord } from '../recovery/types.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { NO_WALLET, PAY_NOTE, chainLabel, failureStep, findArrival, issuedIds, planPayment, stepsOf, waitForArrival, walletAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
+import { NO_WALLET, PAY_NOTE, chainLabel, failureStep, findArrival, issuedIds, planPayment, stepsOf, waitForArrival, walletAdvice, payAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -163,6 +163,18 @@ describe('waitForArrival', () => {
 
   it('gives up at the timeout', async () => {
     await expect(waitForArrival(() => Promise.resolve([]), want, { intervalMs: 10, timeoutMs: 25, clock: clock() })).resolves.toBeUndefined();
+  });
+});
+
+describe('payAdvice', () => {
+  it('offers Pay again before the burn is sent', () => {
+    expect(payAdvice(new Error('Failed to fetch'), { chain: 'ethereum-sepolia', networkReady: true })).toBe('Failed to fetch. Press Pay to try again.');
+  });
+
+  it('warns against a second burn once the burn is sent', () => {
+    const text = payAdvice(new Error('Timed out while waiting'), { chain: 'ethereum-sepolia', networkReady: true, burnTx: '0x1' });
+    expect(text).not.toContain('to try again');
+    expect(text).toContain('do not press Pay again');
   });
 });
 
