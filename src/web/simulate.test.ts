@@ -43,9 +43,15 @@ describe('trySettlement', () => {
     const { server } = fake({});
     server.simulateTransaction.mockRejectedValueOnce(new Error('fetch failed'));
     const result = await run({ kind: 'refund' }, server);
-    expect(result).toEqual({ ok: false, unavailable: true, message: 'fetch failed' });
-    expect(simulationHtml(result)).toMatch(/could not run: fetch failed/);
+    expect(result).toEqual({ ok: false, unavailable: true, message: 'The testnet could not be reached.' });
+    expect(simulationHtml(result)).toMatch(/could not run\. The testnet could not be reached\./);
     expect(simulationHtml(result)).not.toMatch(/would refuse/);
+  });
+
+  it('blames the testnet, not the account, when the account read fails', async () => {
+    const { server } = fake({});
+    server.getAccount.mockRejectedValueOnce(new Error('Account not found: GBP5'));
+    expect(await run({ kind: 'refund' }, server)).toEqual({ ok: false, unavailable: true, message: 'The testnet could not be reached.' });
   });
 
   it('simulates nothing for a stray with no arrival on chain', async () => {
@@ -71,6 +77,18 @@ describe('trialPanel', () => {
     expect(registered.length).toBeGreaterThan(0);
     expect(html.match(/data-try=/g)).toHaveLength(registered.length);
     expect(html).toContain('class="trial"');
+  });
+
+  it('does not call the first button suggested when the decision is review or hold', () => {
+    for (const kind of ['review', 'hold'] as const) {
+      const html = trialPanel({ ...stray(), choice: { kind } }, () => '0');
+      expect(html).toContain('data-try=');
+      expect(html).not.toContain('(suggested)');
+    }
+  });
+
+  it('calls the first button suggested when the decision is a refund', () => {
+    expect(trialPanel({ ...stray(), choice: { kind: 'refund' } }, () => '0')).toContain('Refund to the payer (suggested)');
   });
 
   it('draws nothing for a settled stray', () => {

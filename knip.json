@@ -1,6 +1,5 @@
 {
   "entry": [
-    "src/index.ts",
     "src/main.ts",
     "src/web/desk.ts",
     "src/web/pay.ts"  ],
