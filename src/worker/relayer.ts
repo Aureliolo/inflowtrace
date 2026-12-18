@@ -7,7 +7,7 @@ import { watch, type WatchDeps } from '../watch/watch.ts';
 import { receiveAttested } from '../live/commands.ts';
 import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
-import { handleTestPayment, liveTestPayment, TEST_PATH } from './test-payment.ts';
+import { handleTestPayment, liveTestPayment, TEST_PATH, type TestPaymentDeps } from './test-payment.ts';
 
 export interface Env extends Record<string, string | undefined> {
   EVM_PRIVATE_KEY: string;
@@ -90,8 +90,8 @@ export async function runScheduled(
 export function fetchTestPayment(request: Request, env: Env, record: Deployments = recorded()): Promise<Response> {
   const { sandbox } = record;
   if (!sandbox || new URL(request.url).pathname !== TEST_PATH) return Promise.resolve(new Response('Not found.', { status: 404 }));
-  const config = parseConfig(JSON.stringify(record), JSON.stringify(customersJson));
-  return handleTestPayment(request, liveTestPayment(env, config), { receiver: sandbox.receiver.id, issued: (sandbox.customerIds ?? []).map(BigInt) });
+  const live = (): TestPaymentDeps => liveTestPayment(env, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)));
+  return handleTestPayment(request, live, { receiver: sandbox.receiver.id, issued: (sandbox.customerIds ?? []).map(BigInt) });
 }
 
 export default {

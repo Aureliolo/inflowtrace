@@ -101,6 +101,22 @@ describe('the public test payment route', () => {
     expect(d.send).not.toHaveBeenCalled();
   });
 
+  it('rejects a body whose content-length is over 200 without reading it', async () => {
+    const d = deps();
+    const body = new ReadableStream();
+    const request = new Request(`https://relayer.example${TEST_PATH}`, { method: 'POST', body, headers: { 'content-length': '5000000' }, duplex: 'half' } as RequestInit);
+    expect((await handleTestPayment(request, d, config)).status).toBe(413);
+    expect(body.locked).toBe(false);
+  });
+
+  it('stops reading a body with no length once it passes 200 bytes', async () => {
+    const d = deps();
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => { controller.enqueue(new Uint8Array(100)); });
+    const request = new Request(`https://relayer.example${TEST_PATH}`, { method: 'POST', body: new ReadableStream({ pull }), duplex: 'half' } as RequestInit);
+    expect((await handleTestPayment(request, d, config)).status).toBe(413);
+    expect(pull.mock.calls.length).toBeLessThan(10);
+  });
+
   it('refuses a second burn within 10 minutes with 429 and counts only the wallet fast burns it is given', async () => {
     const d = deps({ visitorBurns: () => Promise.resolve([HEAD - 49n]) });
     const response = await ask(d);
@@ -152,6 +168,29 @@ describe('the public test payment route', () => {
     release(HASH);
     expect((await first).status).toBe(200);
     expect((await ask(deps())).status).toBe(200);
+  });
+
+  it('treats a send that started over 2 minutes ago as finished', async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = deps({ send: vi.fn(() => new Promise<typeof HASH>(() => undefined)) });
+      void ask(stuck);
+      await vi.waitFor(() => { expect(stuck.send).toHaveBeenCalled(); });
+      expect((await ask(deps())).status).toBe(429);
+      vi.advanceTimersByTime(121_000);
+      expect((await ask(deps())).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers a plain 503 and logs no stack when the deps cannot be built', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const response = await handleTestPayment(post('{}'), () => { throw new Error('bad key 0xSECRET'); }, config);
+    expect(response.status).toBe(503);
+    expect(await error(response)).not.toContain('SECRET');
+    expect(log.mock.calls.flat().join(' ')).not.toContain('SECRET');
+    log.mockRestore();
   });
 
   it('answers 502 with a fixed text and logs no secret when the chain fails', async () => {
