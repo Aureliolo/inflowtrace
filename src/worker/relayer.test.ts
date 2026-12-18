@@ -155,14 +155,20 @@ describe('the scheduled relayer', () => {
     log.mockRestore();
   });
 
-  it('throws only the error name when a head read rejects with a URL, even through the scheduled entry', async () => {
-    const reader: ChainReader = { head: () => Promise.reject(new TypeError('https://rpc.example/key123')), burns: () => Promise.resolve([]) };
-    const base = wiring([], arrival).wire();
-    const error = await runScheduled(env, 0, main(), (e) => relayOnce(e, () => ({ ...base, burnReader: () => reader }), main())).catch((e: unknown) => e as Error);
+  it('keeps relaying the other chain and the sandbox when one head read rejects, and fails the run by name', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const bad: ChainReader = { head: () => Promise.reject(new TypeError('https://rpc.example/key123')), burns: () => Promise.resolve([]) };
+    const { wire } = wiring([burn(1)], arrival);
+    const targets: string[] = [];
+    const record = withSandbox();
+    const error = await relayOnce(env, (_env, target) => (targets.push(target.receiver.id), { ...wire(), burnReader: (chain) => (chain === 'ethereum-sepolia' ? bad : wire().burnReader(chain)) }), record).catch((e: unknown) => e as Error);
     if (!(error instanceof Error)) throw new Error('expected a rejection');
-    expect(error.message).toBe('Reading the ethereum-sepolia head failed: TypeError');
-    expect(error.cause).toBeUndefined();
-    expect(JSON.stringify(error)).not.toContain('key123');
+    expect(targets).toEqual([record.receiver.id, record.sandbox?.receiver.id]);
+    expect(error.message).toBe('The relayer met 2 problems. See the log lines above.');
+    const lines = log.mock.calls.flat().join('\n');
+    expect(lines).toContain('ethereum-sepolia: TypeError');
+    expect(lines).not.toContain('key123');
+    log.mockRestore();
   });
 
   it('logs only the error name of a failure', async () => {

@@ -3,7 +3,7 @@ import customersJson from '../../test/fixtures/demo/customers.json' with { type:
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parseConfig } from '../web/config.ts';
 import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
-import { watch, type WatchDeps } from '../watch/watch.ts';
+import { watch, type WatchDeps, type WatchOptions } from '../watch/watch.ts';
 import { receiveAttested } from '../live/commands.ts';
 import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
@@ -52,13 +52,11 @@ async function relayTarget(wiring: WatchWiring): Promise<number> {
     await Promise.all(
       chains.map(async (chain) => {
         const back = LOOKBACK[chain];
-        const head = await readers[chain].head().catch((error: unknown) => {
-          throw new Error(`Reading the ${chain} head failed: ${error instanceof Error ? error.name : 'Error'}`);
-        });
-        return [chain, head > back ? head - back : 0n] as const;
+        const head = await readers[chain].head().catch(() => undefined);
+        return [chain, head === undefined ? undefined : head > back ? head - back : 0n] as const;
       }),
     ),
-  );
+  ) as NonNullable<WatchOptions['fromBlock']>;
   const deps: WatchDeps = {
     readers,
     attestOnce: wiring.attestOnce,

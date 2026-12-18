@@ -45,8 +45,9 @@ try {
   await go('sandbox');
   if (!(await desk.locator('#test-payment-slot button', { hasText: 'Send test payment' }).isVisible())) problems.push('desk: the test payment button is not shown.');
   await go('payments');
-  const card = await desk.locator('#payments tbody tr').first().boundingBox();
-  if (!card || card.height > 130) problems.push('desk: a payment is not a compact card at 390 px wide.');
+  const heights = await desk.locator('#payments tbody tr').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  if (heights.length === 0 || heights.some((height) => height > 140)) problems.push('desk: a payment is not a compact card at 390 px wide.');
+  if (await desk.locator('#payments tbody tr .badge, #payments tbody tr td[data-label=Status] *').evaluateAll((els) => els.some((el) => el.getBoundingClientRect().height > 30))) problems.push('desk: a status badge wraps at 390 px wide.');
   await desk.setViewportSize({ width: 1440, height: 900 });
   await go('treasury');
   const treasury = (await desk.locator('[data-view="treasury"]').innerText());
