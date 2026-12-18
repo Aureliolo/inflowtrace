@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { requestTestPayment } from './test-payment.ts';
+import { TEST_CHOICES, requestTestPayment, sendTestPayment, testPaymentForm } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -23,5 +23,36 @@ describe('requestTestPayment', () => {
   it('survives an answer that is not JSON', async () => {
     const fetchFn = vi.fn(() => Promise.resolve({ ok: false, status: 502, json: () => Promise.reject(new Error('no')) }));
     await expect(requestTestPayment(fetchFn, 'https://relayer.example/test-payment')).resolves.toMatchObject({ ok: false, status: 502 });
+  });
+});
+
+describe('sendTestPayment', () => {
+  const endpoint = 'https://relayer.example/test-payment';
+
+  it('names customer 7 and links the burn on the Ethereum Sepolia explorer', async () => {
+    const fetchFn = answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid' });
+    const html = await sendTestPayment(fetchFn, endpoint, 0);
+    expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{"customerId":"7"}' }));
+    expect(html).toContain('href="https://sepolia.etherscan.io/tx/0xab"');
+    expect(html).toContain('arrives in about 5 minutes');
+    expect(html).toContain('lands paid for customer 7');
+  });
+
+  it('sends no id for an unknown customer and says it lands as a stray', async () => {
+    const fetchFn = answer(200, { txHash: '0xcd', customerId: '443', outcome: 'stray' });
+    const html = await sendTestPayment(fetchFn, endpoint, 1);
+    expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{}' }));
+    expect(html).toContain('stray');
+  });
+
+  it('shows the refusal text as it is, escaped', async () => {
+    expect(await sendTestPayment(answer(429, { error: 'Slow down <now>.' }), endpoint, 0)).toBe('<span class="bad">Slow down &lt;now&gt;.</span>');
+  });
+
+  it('offers both choices in the form', () => {
+    const form = testPaymentForm();
+    for (const choice of TEST_CHOICES) expect(form).toContain(choice.label);
+    expect(form).toContain('id="test-payment-send"');
+    expect(form).toContain('aria-live="polite"');
   });
 });

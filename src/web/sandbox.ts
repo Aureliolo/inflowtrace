@@ -4,10 +4,11 @@ import { escapeHtml, strayCards, type StrayItem } from '../demo/page.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { outcomeHtml, perform, type StrayAction } from './actions.ts';
-import type { WebConfig } from './config.ts';
+import { TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
 import { EMPTY_SANDBOX, SANDBOX_SLOT, openSandboxStrays, sandboxOutcome, sandboxPanel } from './sandbox-model.ts';
-import { browserFetch, byId } from './shared.ts';
+import { browserFetch, byId, control } from './shared.ts';
+import { sendTestPayment, testPaymentForm } from './test-payment.ts';
 
 const INTRO = [
   'This is a testnet sandbox. It has its own receiver and treasury, and its approver key is public on purpose, so anyone can press the buttons. It holds test USDC only.',
@@ -25,6 +26,7 @@ ${INTRO.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n')}
 ${SANDBOX_SLOT}
 <div id="sandbox-desk"></div>`;
   app.append(section);
+  byId('test-payment-slot').innerHTML = testPaymentForm();
   const status = byId('sandbox-status');
   const result = byId('sandbox-result');
   const desk = byId('sandbox-desk');
@@ -61,6 +63,18 @@ ${SANDBOX_SLOT}
     acting = false;
     await refresh();
   }
+
+  byId('test-payment-send').addEventListener('click', () => {
+    const send = control('test-payment-send', HTMLButtonElement);
+    const picked = document.querySelector<HTMLInputElement>('input[name="test-payment"]:checked');
+    const answer = byId('test-payment-result');
+    send.disabled = true;
+    answer.textContent = 'Sending. This takes up to a minute.';
+    sendTestPayment((url, init) => fetch(url, init), TEST_PAYMENT_ENDPOINT, Number(picked?.value ?? 0))
+      .then((html) => { answer.innerHTML = html; })
+      .catch(() => { answer.innerHTML = '<span class="bad">The test payment service could not be reached.</span>'; })
+      .finally(() => { send.disabled = false; });
+  });
 
   desk.addEventListener('click', ({ target }) => {
     if (!(target instanceof HTMLButtonElement)) return;
