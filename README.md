@@ -26,6 +26,7 @@ npm run guard -- examples/plan-stranded.json
 ```
 
 - `npm test` runs the vitest suite alone, with no Rust needed. `npm run gate` runs every check.
+- The treasury has a seeded sequence test (`random_sequences_keep_the_treasury_invariants`). It runs 2,000 random steps over five seeds, including calls that must fail, and checks the money invariants after every step. A failure prints the seed and step.
 - `npm run demo` replays a recorded testnet run: 5 paid arrivals and 8 strays. The live desk reads the testnet and shows 6 paid arrivals, because it also holds the hosted relayer delivery below, which the replay does not. Five of the strays are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each stray it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
 - `--html desk.html` writes the same desk as a local page you open in a browser.
 - The first guard plan is safe and exits 0. The second has an all-zero `destinationCaller`, so the guard prints `DESTINATION_CALLER_NOT_RECEIVER`, says how to fix it and exits 1.

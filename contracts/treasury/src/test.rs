@@ -208,6 +208,8 @@ impl Fixture {
     }
 }
 
+mod sequence;
+
 fn refused(error: Error) -> Outcome {
     Err(Ok(error.into()))
 }
