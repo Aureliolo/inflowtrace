@@ -173,14 +173,18 @@ fn open_arrival(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRec
 }
 
 fn paid_customer(env: &Env, arrival: &ArrivalRecord) -> Option<u64> {
+    paid(env, arrival.customer_id, arrival.amount, arrival.ledger)
+}
+
+fn paid(env: &Env, customer_id: Option<u64>, amount: i128, ledger: u32) -> Option<u64> {
     let minimum: i128 = get(env, &Key::MinAttributed);
-    arrival.customer_id.filter(|id| {
+    customer_id.filter(|id| {
         let key = Key::Issued(*id);
         let issued = env.storage().persistent().get::<_, u32>(&key);
         if issued.is_some() {
             keep(env, &key);
         }
-        arrival.amount >= minimum && issued.is_some_and(|issued| issued < arrival.ledger)
+        amount >= minimum && issued.is_some_and(|issued| issued < ledger)
     })
 }
 
@@ -248,6 +252,11 @@ impl Treasury {
         receiver.require_auth();
         keep_instance(&env);
         set_open_total(&env, open_total(&env) + amount);
+    }
+
+    #[must_use]
+    pub fn bookable(env: Env, customer_id: u64, amount: i128) -> bool {
+        paid(&env, Some(customer_id), amount, env.ledger().sequence()).is_some()
     }
 
     pub fn release_unrecorded(

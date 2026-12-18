@@ -1,4 +1,5 @@
 import { Address, FeeBumpTransaction, encodeMuxedContractAddress, Networks, TransactionBuilder, nativeToScVal, scValToNative, xdr, type Transaction } from '@stellar/stellar-sdk';
+import { STELLAR_DOMAIN } from '../burn/chains.ts';
 import { FORWARDERS } from '../guard/check.ts';
 import type { ChainRecord, Deposit, Memo, Settled } from '../recovery/types.ts';
 import { mintFrom, transferFrom } from '../relayer/arrival.ts';
@@ -36,6 +37,13 @@ interface RawEvent {
   value: string;
 }
 
+interface Booked {
+  nonce: string;
+  customerId: bigint;
+  amount: bigint;
+  used: boolean;
+}
+
 interface TxFacts {
   memo: Memo | null;
   message: CctpMessage | undefined;
@@ -54,6 +62,7 @@ function filters({ usdc, treasury, receiver }: ScanTarget): object[] {
     // A CCTP mint straight to the treasury emits only a mint event, never a transfer.
     { type: 'contract', contractIds: [usdc], topics: [[mint, address(treasury), '*']] },
     { type: 'contract', contractIds: [treasury] },
+    { type: 'contract', contractIds: [receiver], topics: [[nativeToScVal('arrival', { type: 'symbol' }).toXdr('base64')]] },
   ];
 }
 
@@ -98,6 +107,17 @@ async function txFacts(fetchFn: RpcFetch, target: ScanTarget, hash: string): Pro
   return { memo: memoOf(tx), message: message && parseCctpMessage(message, target.receiver), source: tx.source };
 }
 
+function bookedPayments(events: readonly RawEvent[], receiver: string): Map<string, Booked[]> {
+  const booked = new Map<string, Booked[]>();
+  for (const event of events) {
+    if (event.contractId !== receiver) continue;
+    const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint; amount: bigint };
+    if (data.source_domain !== STELLAR_DOMAIN || data.customer_id === undefined) continue;
+    booked.set(event.txHash, [...(booked.get(event.txHash) ?? []), { nonce: `0x${Buffer.from(data.nonce).toString('hex')}`, customerId: data.customer_id, amount: data.amount, used: false }]);
+  }
+  return booked;
+}
+
 function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settled: Settled } | undefined {
   const name: unknown = topics[0] && scValToNative(topics[0]);
   if (name === 'paid_out') {
@@ -116,7 +136,10 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
   const facts = new Map<string, Promise<TxFacts>>();
   const deposits: ScannedDeposit[] = [];
   const settlements = new Map<string, Settled>();
-  for (const event of await fetchEvents(fetchFn, target, fromLedger)) {
+  const events = await fetchEvents(fetchFn, target, fromLedger);
+  const booked = bookedPayments(events, target.receiver);
+  for (const event of events) {
+    if (event.contractId === target.receiver) continue;
     const topics = event.topic.map(scVal);
     if (event.contractId === target.treasury) {
       const found = settlement(event, topics);
@@ -136,6 +159,11 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     const message = transfer.from === target.receiver && toTreasury ? received : undefined;
     const relayed = transfer.from === '' || transfer.from === target.receiver || Object.values(FORWARDERS).includes(transfer.from);
     const chain: ChainRecord = { network: 'testnet', ledger: event.ledger, eventId: event.id };
+    const payment = booked.get(event.txHash)?.find((b) => !b.used && b.customerId === transfer.toMuxedId && b.amount === transfer.amount);
+    if (payment) {
+      payment.used = true;
+      chain.cctp = { sourceDomain: STELLAR_DOMAIN, nonce: payment.nonce, sender: transfer.from };
+    }
     if (message) chain.cctp = { sourceDomain: message.sourceDomain, nonce: message.nonce, sender: message.sender, hookLength: message.hookLength, deliveredBy: source };
     deposits.push({
       txHash: event.txHash,

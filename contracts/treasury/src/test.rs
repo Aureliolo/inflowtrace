@@ -874,3 +874,43 @@ fn issuing_an_id_again_keeps_its_paid_arrivals_paid() {
     assert_eq!(f.credit(1, 43), refused(Error::NotStray));
     f.release(1, &Address::generate(&f.env)).unwrap();
 }
+
+#[test]
+fn bookable_needs_an_id_issued_in_an_earlier_ledger_and_the_minimum() {
+    let f = Fixture::new();
+    assert!(f.treasury.bookable(&43, &MINIMUM));
+    assert!(!f.treasury.bookable(&43, &(MINIMUM - 1)));
+    assert!(!f.treasury.bookable(&99, &MINIMUM));
+    f.treasury.issue_customer(&99);
+    assert!(!f.treasury.bookable(&99, &MINIMUM));
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + 1);
+    assert!(f.treasury.bookable(&99, &MINIMUM));
+}
+
+#[test]
+fn a_booked_stellar_payment_is_released_like_a_paid_arrival() {
+    let f = Fixture::new();
+    let to = Address::generate(&f.env);
+    let key = nonce(&f.env, 0);
+    f.treasury.record_arrival(&300);
+    f.receiver.put(
+        &key,
+        &ArrivalRecord {
+            source_domain: 27,
+            amount: 300,
+            burner: burner(&f.env),
+            customer_id: Some(43),
+            ledger: f.env.ledger().sequence(),
+        },
+    );
+    assert!(
+        f.treasury
+            .try_settle_refund(&f.approver, &27, &key)
+            .is_err()
+    );
+    f.treasury.release_paid(&27, &key, &to);
+    assert_eq!(f.balance(&to), 300);
+    assert_eq!(f.treasury.settlement(&27, &key), Some(Settlement::Released));
+}

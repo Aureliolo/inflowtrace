@@ -2,7 +2,7 @@ extern crate std;
 
 use super::{Arrival, ArrivalRecord, Error, Receiver, ReceiverClient, Swept};
 use proptest::prelude::*;
-use soroban_sdk::testutils::{ContractEvents, Events as _};
+use soroban_sdk::testutils::{Address as _, ContractEvents, Events as _};
 use soroban_sdk::{
     Address, Bytes, BytesN, Env, Event, InvokeError, address_payload::AddressPayload, contract,
     contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
@@ -15,6 +15,8 @@ const TEST_ASSET: &str = "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 const INVALID_DESTINATION_CALLER: u32 = 6906;
 const NONCE_ALREADY_USED: u32 = 6908;
 const BURNER: [u8; 32] = [7; 32];
+const ISSUED: u64 = 43;
+const MINIMUM: i128 = 100;
 
 #[contracterror]
 #[derive(Copy, Clone)]
@@ -41,6 +43,10 @@ impl MockTreasury {
         env.storage()
             .instance()
             .set(&MockKey::Open, &(open + amount));
+    }
+
+    pub fn bookable(_env: Env, customer_id: u64, amount: i128) -> bool {
+        customer_id == ISSUED && amount >= MINIMUM
     }
 
     pub fn open(env: Env) -> i128 {
@@ -201,7 +207,11 @@ impl Fixture {
     }
 
     fn fund(&self, amount: i128) {
-        MockTransmitterClient::new(&self.env, &self.transmitter).mint(&self.receiver, &amount);
+        self.fund_to(&self.receiver, amount);
+    }
+
+    fn fund_to(&self, to: &Address, amount: i128) {
+        MockTransmitterClient::new(&self.env, &self.transmitter).mint(to, &amount);
     }
 
     fn submit(&self, message: &Bytes, attestation: &[u8]) -> Outcome {
@@ -507,4 +517,159 @@ fn the_treasury_must_be_a_contract() {
 fn the_contract_has_no_upgrade_path() {
     let source = include_str!("lib.rs");
     assert!(!source.contains(&["update_current_", "contract_wasm"].concat()));
+}
+
+fn paying(f: &Fixture, amount: i128) -> Address {
+    f.env.mock_all_auths();
+    let payer = Address::generate(&f.env);
+    f.fund_to(&payer, amount);
+    payer
+}
+
+fn counter_nonce(f: &Fixture, counter: u8) -> BytesN<32> {
+    let mut bytes = [0u8; 32];
+    bytes[31] = counter;
+    BytesN::from_array(&f.env, &bytes)
+}
+
+fn refused(error: Error) -> Outcome {
+    Err(Ok(error.into()))
+}
+
+#[test]
+fn pay_moves_the_amount_from_the_payer_to_the_customers_w_address() {
+    let f = Fixture::new();
+    let payer = paying(&f, 500);
+    f.client().pay(&payer, &ISSUED, &300);
+    let usdc_events = f.events_of(&f.usdc);
+    assert_eq!(f.balance(&payer), 200);
+    assert_eq!(f.balance(&f.treasury), 300);
+    assert_eq!(f.balance(&f.receiver), 0);
+    let transfer = Transfer {
+        from: payer,
+        to: f.treasury.clone(),
+        asset: soroban_sdk::String::from_str(&f.env, TEST_ASSET),
+        to_muxed_id: Some(ISSUED),
+        amount: 300,
+    };
+    assert!(
+        usdc_events
+            .events()
+            .contains(&transfer.to_xdr(&f.env, &f.usdc))
+    );
+}
+
+#[test]
+fn pay_needs_the_payers_authorisation() {
+    let f = Fixture::new();
+    let payer = Address::generate(&f.env);
+    f.fund_to(&payer, 500);
+    assert!(f.client().try_pay(&payer, &ISSUED, &300).is_err());
+    assert_eq!(f.balance(&payer), 500);
+    assert_eq!(f.client().arrival(&27, &counter_nonce(&f, 0)), None);
+
+    f.env.mock_all_auths();
+    f.client().pay(&payer, &ISSUED, &300);
+    assert!(f.env.auths().iter().any(|(who, _)| *who == payer));
+}
+
+#[test]
+fn pay_refuses_an_amount_of_zero_or_less() {
+    let f = Fixture::new();
+    let payer = paying(&f, 500);
+    for amount in [0, -5] {
+        assert_eq!(
+            f.client()
+                .try_pay(&payer, &ISSUED, &amount)
+                .map(Result::unwrap),
+            refused(Error::NothingToPay)
+        );
+    }
+    assert_eq!(f.balance(&payer), 500);
+    assert_eq!(f.client().arrival(&27, &counter_nonce(&f, 0)), None);
+}
+
+#[test]
+fn pay_refuses_an_amount_below_the_minimum() {
+    let f = Fixture::new();
+    let payer = paying(&f, 500);
+    assert_eq!(
+        f.client()
+            .try_pay(&payer, &ISSUED, &(MINIMUM - 1))
+            .map(Result::unwrap),
+        refused(Error::NotBookable)
+    );
+    assert_eq!(f.balance(&payer), 500);
+    assert_eq!(MockTreasuryClient::new(&f.env, &f.treasury).open(), 0);
+}
+
+#[test]
+fn pay_refuses_a_customer_the_treasury_did_not_issue() {
+    let f = Fixture::new();
+    let payer = paying(&f, 500);
+    assert_eq!(
+        f.client()
+            .try_pay(&payer, &(ISSUED + 1), &300)
+            .map(Result::unwrap),
+        refused(Error::NotBookable)
+    );
+    assert_eq!(f.balance(&payer), 500);
+    assert_eq!(f.balance(&f.treasury), 0);
+    assert_eq!(f.client().arrival(&27, &counter_nonce(&f, 0)), None);
+}
+
+#[test]
+fn pay_stores_the_payment_under_domain_27_and_reports_it_to_the_treasury() {
+    let f = Fixture::new();
+    let payer = paying(&f, 500);
+    f.client().pay(&payer, &ISSUED, &300);
+    let receiver_events = f.events_of(&f.receiver);
+    let stored = f.client().arrival(&27, &counter_nonce(&f, 0)).unwrap();
+    assert_eq!(
+        stored,
+        ArrivalRecord {
+            source_domain: 27,
+            amount: 300,
+            burner: BytesN::from_array(&f.env, &hash(&payer)),
+            customer_id: Some(ISSUED),
+            ledger: f.env.ledger().sequence(),
+        }
+    );
+    assert_eq!(MockTreasuryClient::new(&f.env, &f.treasury).open(), 300);
+    let arrival = Arrival {
+        source_domain: 27,
+        nonce: counter_nonce(&f, 0),
+        customer_id: Some(ISSUED),
+        amount: 300,
+    };
+    assert_eq!(receiver_events, [arrival.to_xdr(&f.env, &f.receiver)]);
+}
+
+#[test]
+fn pay_nonces_never_repeat() {
+    let f = Fixture::new();
+    let payer = paying(&f, 500);
+    for _ in 0..3 {
+        f.client().pay(&payer, &ISSUED, &100);
+    }
+    for counter in 0..3 {
+        assert_eq!(
+            f.client()
+                .arrival(&27, &counter_nonce(&f, counter))
+                .unwrap()
+                .amount,
+            100
+        );
+    }
+    assert_eq!(f.client().arrival(&27, &counter_nonce(&f, 3)), None);
+    assert_eq!(MockTreasuryClient::new(&f.env, &f.treasury).open(), 300);
+}
+
+#[test]
+fn a_refused_payment_does_not_advance_the_counter() {
+    let f = Fixture::new();
+    let payer = paying(&f, 500);
+    assert!(f.client().try_pay(&payer, &(ISSUED + 1), &300).is_err());
+    f.client().pay(&payer, &ISSUED, &300);
+    assert!(f.client().arrival(&27, &counter_nonce(&f, 0)).is_some());
 }
