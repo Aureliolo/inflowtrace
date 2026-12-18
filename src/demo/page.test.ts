@@ -63,13 +63,13 @@ describe('stray review page', () => {
     expect(total('Paid')).toBe('5');
     const inState = (state: string): number => cards(page).filter((c) => c.includes(` ${state}"`)).length;
     expect(total('Approved')).toBe(String(inState('approved')));
-    expect(total('Done')).toBe(String(inState('done')));
+    expect(total('Settled')).toBe(String(inState('done')));
     expect(inState('done')).toBeGreaterThan(0);
     expect(total('To credit')).toBe(count('credit'));
     expect(total('To refund')).toBe(count('refund'));
     expect(total('Held')).toBe(count('hold'));
     expect(total('Needs review')).toBe(count('review'));
-    expect(Number(count('credit')) + Number(count('refund')) + Number(count('hold')) + Number(count('review')) + Number(total('Approved')) + Number(total('Done'))).toBe(cards(page).length);
+    expect(Number(count('credit')) + Number(count('refund')) + Number(count('hold')) + Number(count('review')) + Number(total('Approved')) + Number(total('Settled'))).toBe(cards(page).length);
     expect(page).toContain('<span>Paid</span><b>5</b><span class="muted" title="5.99988 USDC">6.00 USDC</span>');
   });
 
@@ -78,9 +78,9 @@ describe('stray review page', () => {
     const state = (s: string): string => cards(page).find((c) => c.includes(` ${s}"`)) ?? '';
     expect(state('suggested')).toMatch(/<span class="badge (info|warn|ok)">(Suggested|Held|Needs review)/);
     expect(state('approved')).toMatch(/<span class="badge ok">Approved /);
-    expect(state('done')).toContain('<span class="badge info">Done: refunded</span>');
+    expect(state('done')).toContain('<span class="badge info">Settled: refunded</span>');
     expect(STYLE).toMatch(/\.cards \.stray\.approved\{border-color:var\(--ok\)/);
-    expect(STYLE).toMatch(/\.stray\.done \.amt\{/);
+    expect(STYLE).not.toMatch(/\.stray\.done \.amt\{/);
   });
 
   it('wraps the full hash values so they read whole, with no sideways scroll', () => {
@@ -105,7 +105,7 @@ describe('stray review page', () => {
     expect(alert.length).toBeGreaterThan(0);
     for (const c of alert) {
       expect(c).toContain('<span class="badge bad">Refunded, not approved</span>');
-      expect(c).not.toContain('Done');
+      expect(c).not.toContain('Settled');
     }
     expect(cards(page).filter((c) => c.includes(' done"'))).toHaveLength(items.filter((i) => i.status === 'stray' && i.deposit.chain?.settled).length);
     expect(items.flatMap((i) => (i.status === 'stray' && i.state === 'alert' ? strayLines(i) : [])).join('\n')).toContain('without a valid approval');
@@ -146,7 +146,7 @@ describe('stray review page', () => {
 
   it('shows a hand-written deposit as an example and a chain deposit as plain USDC under a header that names the network, with the ids in a detail line', async () => {
     const page = recoverPage([deposit()]);
-    expect(cards(page)[0]).toContain('100.00 USDC (Hand-written example)');
+    expect(cards(page)[0]).toContain('<span title="100.00">100.00</span> USDC (Hand-written example)');
     expect(page).toContain('Treasury asset: USDC (Stellar testnet).');
     const demo = cards(await demoPage());
     expect(demo.filter((c) => c.includes('Hand-written example'))).toHaveLength(3);
@@ -202,7 +202,8 @@ describe('stray review page', () => {
     const [card = ''] = cards(page);
     expect(card).toContain('class="stray review suggested"');
     expect(card).toContain('Needs review');
-    expect(card).toContain('Alice Ltd (id 258), score 50');
+    expect(card).toContain('<b>Alice Ltd</b> (id 258) <span class="badge">Possible match</span>');
+    expect(card).not.toContain('score 50');
     expect(card).toContain('Suggested decision:');
     expect(card).toContain('Not approved yet.');
     expect(card).not.toMatch(/signed by|Signature/i);
@@ -238,7 +239,7 @@ describe('stray review page', () => {
     expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(1);
     for (const c of strays) {
       expect(/<p class="decision">([^<]*)<\/p>/.exec(c)?.[1]).not.toMatch(/[^.]\.\.(?!\.)|\. signature/);
-      expect(c).toMatch(/<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.|Refunded on chain by the treasury\.|Credited to customer \d+ and released on chain by the treasury\.|Paid out on chain by an approver, since no arrival record held it\.)<\/p>/);
+      expect(c).toMatch(/<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.|Refunded on chain by the treasury\.|Credited to customer \d+ on chain by the treasury\.|Paid out on chain by an approver, since no arrival record held it\.)<\/p>/);
     }
     expect(page).not.toContain('signature valid');
     expect(page).not.toContain('not approved yet');
@@ -247,9 +248,9 @@ describe('stray review page', () => {
   it('shows the on-chain refund, credit release and payout as done cards with their settle links', async () => {
     const page = await demoPage();
     const done = cards(page).filter((c) => c.includes(' done"'));
-    expect(done.filter((c) => c.includes('<span class="badge ok">Done: credited and released</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/07b5805c64c0de46b7eadd7e44e82bd48b797f60479774d07a63d642a74ae9ea') && c.includes('Credited to customer 43 and released on chain by the treasury.'))).toHaveLength(1);
-    expect(done.filter((c) => c.includes('<span class="badge">Done: paid out</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/a860ba088459eb2dddea673d5a7455a58b1d8554773831973e10382647a85401'))).toHaveLength(1);
-    expect(done.filter((c) => c.includes('<span class="badge info">Done: refunded</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/38b3326095f44207eb6d29832b945bba24b8cb38e982a078d0a55c7bf2f1c171'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="badge ok">Settled: credited</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/07b5805c64c0de46b7eadd7e44e82bd48b797f60479774d07a63d642a74ae9ea') && c.includes('Credited to customer 43 on chain by the treasury.'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="badge">Settled: paid out</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/a860ba088459eb2dddea673d5a7455a58b1d8554773831973e10382647a85401'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="badge info">Settled: refunded</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/38b3326095f44207eb6d29832b945bba24b8cb38e982a078d0a55c7bf2f1c171'))).toHaveLength(1);
   });
 
   it('shows an approval by a key that is not on the approvers list as invalid, never as approved', () => {
@@ -289,7 +290,7 @@ describe('stray review page', () => {
     const card = cards(page).find((c) => c.includes('Ledger:')) ?? '';
     expect(card.indexOf('Likely owners')).toBeLessThan(card.indexOf('<ul><li>'));
     expect(card.indexOf('class="lead"')).toBeLessThan(card.indexOf('<ul><li>'));
-    expect(card.indexOf('class="lead"')).toBeLessThan(card.indexOf('Reason: '));
+    expect(card).not.toContain('Reason: ');
     expect(card.indexOf('Ledger:')).toBeGreaterThan(card.indexOf('<details class="full">'));
     expect(card).not.toMatch(/<li>(Ledger|Event|CCTP nonce)/);
     expect(STYLE).toMatch(/\.cards\{[^}]*align-items:start/);
@@ -330,7 +331,7 @@ describe('stray review page', () => {
     const strays = items.filter((i): i is StrayItem => i.status === 'stray');
     const html = straySplit(strays, treasury, () => '', 'None.');
     expect(html).toContain('<div class="split" data-m="list">');
-    expect(html.match(/<button class="row" type="button" data-p="\d">/g)).toHaveLength(2);
+    expect(html.match(/<button class="row" type="button" data-kind="\w+" data-p="\d">/g)).toHaveLength(2);
     expect(html.match(/<article class="stray /g)).toHaveLength(2);
     expect(html).toContain('data-tx="one"');
     expect(html.match(/data-back/g)).toHaveLength(2);
