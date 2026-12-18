@@ -11,7 +11,7 @@ import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { actionPanel, outcomeHtml, perform, type StrayAction } from './actions.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, snapshotDesk, statusLine, type DeskView } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { connectApprover, walletLine, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
@@ -137,10 +137,9 @@ function paint(): void {
   byId('menu').setAttribute('aria-expanded', 'false');
 }
 function go(next: string): void {
-  if (!VIEWS.some(([id]) => id === next)) return;
-  view = next;
+  view = viewOf(next, VIEWS.map(([id]) => id));
   paint();
-  if (location.hash !== `#${next}`) history.replaceState(null, '', `#${next}`);
+  if (location.hash !== `#${view}`) history.replaceState(null, '', `#${view}`);
 }
 
 function pick(split: Element, index: number, detail: boolean): void {
