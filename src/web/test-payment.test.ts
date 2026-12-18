@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { TEST_CHOICES, requestTestPayment, sendTestPayment, testPaymentForm } from './test-payment.ts';
+import { SANDBOX_FULL } from './sandbox-model.ts';
+import { TEST_CHOICES, requestTestPayment, sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -23,6 +24,19 @@ describe('requestTestPayment', () => {
   it('survives an answer that is not JSON', async () => {
     const fetchFn = vi.fn(() => Promise.resolve({ ok: false, status: 502, json: () => Promise.reject(new Error('no')) }));
     await expect(requestTestPayment(fetchFn, 'https://relayer.example/test-payment')).resolves.toMatchObject({ ok: false, status: 502 });
+  });
+});
+
+describe('testPaymentBlock', () => {
+  it('refuses a stray-making payment while two strays are open, and says why', () => {
+    expect(testPaymentBlock(2, 1)).toBe(SANDBOX_FULL);
+    expect(testPaymentBlock(3, 1)).toBe(SANDBOX_FULL);
+  });
+
+  it('allows a payment for an issued customer at the cap, and any payment below it or before the read', () => {
+    expect(testPaymentBlock(2, 0)).toBeUndefined();
+    expect(testPaymentBlock(1, 1)).toBeUndefined();
+    expect(testPaymentBlock(undefined, 1)).toBeUndefined();
   });
 });
 

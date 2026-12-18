@@ -22,7 +22,11 @@ try {
 
   const desk = await open('');
   const go = (view: string): Promise<void> => desk.evaluate((v) => document.querySelector<HTMLElement>(`nav [data-go="${v}"]`)?.click(), view);
+  if ((await desk.locator('main').count()) !== 1) problems.push('desk: the page has more or fewer than one main landmark.');
   await go('strays');
+  await go('payments');
+  await desk.goBack();
+  if (!desk.url().endsWith('#strays')) problems.push('desk: Back does not return to the previous view.');
   await desk.locator('#approvals').setInputFiles('test/fixtures/demo/approvals.json');
   await desk.locator('#status', { hasText: 'Read ledgers' }).waitFor({ timeout: 120_000 });
   await desk.locator('#home .totals').waitFor({ state: 'attached' });

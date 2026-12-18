@@ -33,6 +33,12 @@ it('offers a light, dark and system theme switch', () => {
   expect(THEME_SWITCH.match(/data-theme="(light|dark|system)"/g)).toHaveLength(3);
 });
 
+it('has one main landmark on the desk and on the pay page', () => {
+  for (const page of ['./index.html', './pay.html']) expect(read(page)).not.toContain('<main');
+  expect(read('./desk.ts').match(/<main\b/g)).toHaveLength(1);
+  expect(read('./pay.ts').match(/<main\b/g)).toHaveLength(1);
+});
+
 it('titles the desk page as the stray desk', () => {
   expect(read('./index.html')).toContain('<title>Inflowtrace stray desk</title>');
 });

@@ -108,7 +108,7 @@ describe('scan with synthetic RPC answers', () => {
       const { fetchFn } = replay([health(10), eventsPage([transferEvent(1, target.treasury, data, target.receiver)], 1000), eventsPage([], 1000), transaction(envelope(receiveCall(burnMessage())))]);
       const { deposits } = await scan(fetchFn, target);
       expect(deposits).toEqual([expect.objectContaining({ sourceChain: 0, sender: BURNER, amount: 9n })]);
-      expect(deposits[0]?.chain.cctp).toMatchObject({ sourceDomain: 0, sender: BURNER });
+      expect(deposits[0]?.chain.cctp).toMatchObject({ sourceDomain: 0, sender: BURNER, deliveredBy: payer });
     }
   });
 
