@@ -11,4 +11,5 @@ export const KIND_CHIPS = [
   ['credit', 'Credit'],
   ['review', 'Needs review'],
   ['hold', 'Held'],
+  ['payout', 'Paid out'],
 ] as const;

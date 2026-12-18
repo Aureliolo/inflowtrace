@@ -12,12 +12,12 @@ import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { actionPanel, outcomeHtml, perform, type StrayAction } from './actions.ts';
 import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
-import { connectApprover, walletLine, type Wallet } from './freighter.ts';
+import { connectApprover, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
-import { simulationHtml, trialPanel, trySettlement } from './simulate.ts';
+import { forgetChanged, simulationHtml, trialPanel, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { homeStats } from './home.ts';
@@ -40,6 +40,8 @@ const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 const picked = new Map<string, { tx: string; detail: boolean }>();
 const trials = new Map<string, string>();
+const trialStates = new Map<string, string>();
+const phone = window.matchMedia('(max-width: 860px)');
 const sandboxed = config.deployments.sandbox !== undefined;
 const filter: StrayFilter & { kinds: Set<string> } = { query: '', kinds: new Set() };
 
@@ -58,6 +60,7 @@ byId('app').innerHTML = `${ICONS}
 <div class="tb" role="region" aria-label="Test mode">${icon('flask')}Testnet. Test USDC only.</div>
 <div class="app">
 <aside class="side" id="side" aria-label="Sidebar"><div class="side-in">
+<button class="btn icb sclose" type="button" id="menu-close" aria-label="Close menu">${icon('x')}</button>
 <div class="acct"><span class="logo">${icon('down')}</span><span>Inflowtrace<small>Treasury</small></span></div>
 <nav class="menu" aria-label="Main">
 ${VIEWS.map(([id, label, glyph]) => `<button type="button" data-go="${id}">${icon(glyph)}${label}${counted(id)}</button>`).join('\n')}
@@ -71,6 +74,7 @@ ${THEME_SWITCH}
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Menu">${icon('menu')}</button>
 <span class="net" role="status"><span class="dot warn" id="net-dot"></span><span id="relayer">Loading live data from the testnet.</span></span>
 <span class="sp"></span>
+<span class="note wmsg" id="wallet-status" role="status"></span>
 <button class="btn primary" type="button" id="connect" title="Connect Freighter to settle strays as a listed approver. Nothing is sent without your signature.">${icon('wallet')}Connect Freighter</button>
 </header>
 <main class="page" id="main">
@@ -83,21 +87,20 @@ ${THEME_SWITCH}
 
 <div data-view="strays">
 <div class="titlerow"><h1>Strays</h1><div class="acts"><span class="upd" id="status" role="status">Loading the recorded run.</span>
-<button class="btn" type="button" id="refresh">${icon('refresh')}Refresh</button>
-<label class="btn file" title="Import an approvals file written by the approve command. It is read here and never uploaded.">${icon('up')}Import approvals<input id="approvals" type="file" accept="application/json,.json" aria-label="Approvals file written by the approve command for a stray shown here (read here, never uploaded)"></label></div></div>
-<details class="more"><summary>Suggestions only until a listed approver signs.</summary><p class="note">Treasury asset: USDC (Stellar testnet). Import an approvals file written by the approve command. It is read here and never uploaded. Connect Freighter to settle a stray as a listed approver.</p></details>
-<p class="note" id="wallet-status" aria-live="polite"></p>
+<button class="btn" type="button" id="refresh">${icon('refresh')}Refresh</button></div></div>
+<details class="more"><summary>Suggestions only until a listed approver signs.</summary>${sandboxed ? '<p class="note">To settle a stray with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.</p>' : ''}<p class="note">Treasury asset: USDC (Stellar testnet). Connect Freighter to settle a stray as a listed approver. An approver can also import an approvals file written by the approve command. It is read here and never uploaded.</p>
+<label class="btn file" title="Import an approvals file written by the approve command. It is read here and never uploaded.">${icon('up')}Import approvals<input id="approvals" type="file" accept="application/json,.json" aria-label="Approvals file written by the approve command for a stray shown here (read here, never uploaded)"></label></details>
 <p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
 <div class="tools">
 <label class="search"><span class="sr">Search customer or hash</span>${icon('search')}<input id="search" type="search" placeholder="Search customer or hash" autocomplete="off"></label>
 <div class="chips" role="group" aria-label="Filter by suggestion">${KIND_CHIPS.map(([kind, label]) => `<button class="fchip" type="button" data-chip="${kind}" aria-pressed="false">${label}</button>`).join('')}</div>
 </div>
-<p class="muted" id="strays-nomatch" hidden>No stray matches.</p>
 <div class="tabs" role="tablist" aria-label="Strays">
 <button type="button" role="tab" aria-selected="true" data-t="open">Open<span class="n" id="count-open">0</span></button>
 <button type="button" role="tab" aria-selected="false" data-t="done">Settled<span class="n" id="count-done">0</span></button>
 </div>
+<p class="muted" id="strays-nomatch" hidden>No stray matches.</p>
 <div id="desk">
 <div data-tab="open" id="strays-open"><div class="skel"></div></div>
 <div data-tab="done" id="strays-done" hidden></div>
@@ -129,8 +132,11 @@ let view = 'home';
 function paint(): void {
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]')) section.hidden = section.dataset['view'] !== view;
   for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]')) button.toggleAttribute('aria-current', button.dataset['go'] === view);
-  byId('side').classList.remove('open');
-  byId('menu').setAttribute('aria-expanded', 'false');
+  setMenu(false);
+}
+function setMenu(open: boolean): void {
+  byId('side').classList.toggle('open', open);
+  byId('menu').setAttribute('aria-expanded', String(open));
 }
 function go(next: string, push = false): void {
   view = viewOf(next, VIEWS.map(([id]) => id));
@@ -154,32 +160,41 @@ function arrangeSplits(): void {
   }
 }
 
+function showList(split: Element): void {
+  const id = split.parentElement?.id ?? '';
+  pick(split, [...split.querySelectorAll('.row')].findIndex((r) => r.hasAttribute('aria-current')), false);
+  picked.set(id, { tx: picked.get(id)?.tx ?? '', detail: false });
+  split.querySelector<HTMLElement>('.row[aria-current]')?.focus();
+}
+
+const inDetail = (): boolean => (history.state as { stray?: boolean } | null)?.stray === true;
+
 function applyFilter(): void {
-  let shown = 0;
-  let total = 0;
-  for (const split of document.querySelectorAll<HTMLElement>('#desk .split')) {
-    const rows = [...split.querySelectorAll<HTMLElement>('.row')];
-    const articles = [...split.querySelectorAll<HTMLElement>('.det-wrap > article')];
-    rows.forEach((row, i) => { row.hidden = !strayMatches(`${row.textContent} ${articles[i]?.textContent ?? ''}`, row.dataset['kind'] ?? '', filter); });
+  let empty = false;
+  for (const pane of document.querySelectorAll<HTMLElement>('#desk [data-tab]')) {
+    const split = pane.querySelector<HTMLElement>('.split');
+    const rows = split ? [...split.querySelectorAll<HTMLElement>('.row')] : [];
+    for (const row of rows) row.hidden = !strayMatches(row.dataset['search'] ?? '', row.dataset['kind'] ?? '', filter);
     const visible = rows.filter((row) => !row.hidden);
-    split.hidden = visible.length === 0;
-    if (!split.hidden && split.closest('[data-tab]:not([hidden])')) shown += visible.length;
-    if (split.closest('[data-tab]:not([hidden])')) total += rows.length;
-    if (visible.length > 0 && !visible.some((row) => row.hasAttribute('aria-current'))) pick(split, rows.findIndex((row) => !row.hidden), false);
+    if (split) {
+      split.hidden = rows.length > 0 && visible.length === 0;
+      if (visible.length > 0 && !visible.some((row) => row.hasAttribute('aria-current'))) pick(split, rows.findIndex((row) => !row.hidden), false);
+    }
+    byId(`count-${pane.dataset['tab'] ?? ''}`).textContent = String(visible.length);
+    if (!pane.hidden && rows.length > 0 && visible.length === 0) empty = true;
   }
-  byId('strays-nomatch').hidden = total === 0 || shown > 0;
+  byId('strays-nomatch').hidden = !empty;
 }
 
 function show(next: DeskView): void {
   const { paid, own, open, done } = groupDesk(next.items);
   actions.clear();
-  const panel = (item: StrayItem): string => trialPanel(item, register(item), trials, sandboxed) + actionPanel(item, wallet, register(item));
+  forgetChanged(trials, trialStates, next.items.filter((i): i is StrayItem => i.status === 'stray'));
+  const panel = (item: StrayItem): string => actionPanel(item, wallet, register(item), sandboxed) + trialPanel(item, register(item), trials);
   byId('strays-open').innerHTML = straySplit(open, next.treasury, panel, 'No open strays.');
   byId('strays-done').innerHTML = straySplit(done, next.treasury, panel, 'No settled strays.');
   arrangeSplits();
   applyFilter();
-  byId('count-open').textContent = String(open.length);
-  byId('count-done').textContent = String(done.length);
   byId('count-strays').textContent = String(open.length);
   byId('count-payments').textContent = String(paid.length);
   byId('payments').innerHTML = `${paidTable(paid)}\n${ownTable(own)}`;
@@ -199,7 +214,7 @@ function setNet(state: 'ok' | 'warn' | 'bad', text: string): void {
 }
 
 function showWallet(): void {
-  byId('wallet-status').textContent = walletLine(wallet);
+  byId('wallet-status').innerHTML = wallet ? walletHtml(wallet, sandboxed) : '';
   byId('connect').innerHTML = wallet?.status === 'approver' ? `${icon('wallet')}<span class="wtxt">${escapeHtml(wallet.name)}</span>` : `${icon('wallet')}Connect Freighter`;
 }
 
@@ -246,6 +261,8 @@ async function refresh(): Promise<void> {
   const button = control('refresh', HTMLButtonElement);
   button.disabled = true;
   byId('status').textContent = 'Reading the testnet.';
+  trials.clear();
+  for (const element of document.querySelectorAll('.trial')) element.innerHTML = '';
   try {
     const version = approvalsVersion;
     if (!current) {
@@ -296,10 +313,18 @@ for (const chip of document.querySelectorAll<HTMLElement>('[data-chip]')) {
   });
 }
 byId('connect').addEventListener('click', () => void connect());
-byId('menu').addEventListener('click', () => {
-  const open = !byId('side').classList.contains('open');
-  byId('side').classList.toggle('open', open);
-  byId('menu').setAttribute('aria-expanded', String(open));
+byId('menu').addEventListener('click', () => { setMenu(!byId('side').classList.contains('open')); });
+byId('menu-close').addEventListener('click', () => {
+  setMenu(false);
+  byId('menu').focus();
+});
+document.addEventListener('keydown', ({ key }) => {
+  if (key !== 'Escape' || !byId('side').classList.contains('open')) return;
+  setMenu(false);
+  byId('menu').focus();
+});
+window.addEventListener('popstate', () => {
+  if (!inDetail()) for (const split of document.querySelectorAll('#desk .split')) showList(split);
 });
 byId('desk').addEventListener('click', ({ target }) => {
   if (!(target instanceof HTMLElement)) return;
@@ -308,14 +333,13 @@ byId('desk').addEventListener('click', ({ target }) => {
   if (split && row) {
     const index = Number(row.dataset['p']);
     pick(split, index, true);
+    if (phone.matches) history.pushState({ stray: true }, '');
     picked.set(split.parentElement?.id ?? '', { tx: split.querySelectorAll<HTMLElement>('.det-wrap > article')[index]?.dataset['tx'] ?? '', detail: true });
     return;
   }
   if (split && target.closest('[data-back]')) {
-    const id = split.parentElement?.id ?? '';
-    pick(split, [...split.querySelectorAll('.row')].findIndex((r) => r.hasAttribute('aria-current')), false);
-    picked.set(id, { tx: picked.get(id)?.tx ?? '', detail: false });
-    split.querySelector<HTMLElement>('.row[aria-current]')?.focus();
+    if (inDetail()) history.back();
+    else showList(split);
     return;
   }
   if (!(target instanceof HTMLButtonElement)) return;

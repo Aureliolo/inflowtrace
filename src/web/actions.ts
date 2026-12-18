@@ -3,6 +3,7 @@ import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { plainSettleError, type Settler } from '../refund/stellar.ts';
 import type { Wallet } from './freighter.ts';
+import { icon } from './icons.ts';
 
 export type StrayAction = { kind: 'refund' } | { kind: 'credit'; customerId: bigint };
 
@@ -26,9 +27,10 @@ export function labelOf(action: StrayAction, item: StrayItem, suggested: boolean
   return suggested ? `${text} (suggested)` : text;
 }
 
-export function actionPanel(item: StrayItem, wallet: Wallet | undefined, register: (action: StrayAction) => string): string {
-  if (wallet?.status !== 'approver') return '';
+export function actionPanel(item: StrayItem, wallet: Wallet | undefined, register: (action: StrayAction) => string, sandboxed = false): string {
   const actions = actionsOf(item);
+  if (actions.length === 0) return '';
+  if (wallet?.status !== 'approver') return `<div class="res warn why">${icon('lock')}<span>Connect Freighter to settle.${sandboxed ? ' To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.' : ''}</span></div>`;
   const buttons = actions.map((a, i) => `<button type="button" class="btn primary" data-action="${register(a)}">${escapeHtml(labelOf(a, item, i === 0 && suggestsFirst(item)))}</button>`);
   return buttons.length ? `<p class="actions">${buttons.join(' ')}</p>` : '';
 }
