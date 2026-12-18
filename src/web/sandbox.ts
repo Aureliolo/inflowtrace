@@ -13,7 +13,7 @@ import { sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payme
 
 const INTRO = [
   'This is a testnet sandbox. It has its own receiver and treasury, and its approver key is public on purpose, so anyone can press the buttons. It holds test USDC only.',
-  'The main treasury above is untouched. A refund burns the USDC back through Circle CCTP, and a credit books it to the customer on the sandbox treasury.',
+  'The main treasury is untouched. A refund burns the USDC back through Circle CCTP, and a credit books it to the customer on the sandbox treasury.',
 ];
 
 export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, onRead: (deposits: readonly Deposit[]) => void = () => undefined): void {
@@ -23,6 +23,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   section.innerHTML = `<h2>Settle a stray yourself</h2>
 ${INTRO.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n')}
 <p id="sandbox-status" class="muted">Reading the sandbox treasury.</p>
+<p id="sandbox-treasury" class="note"></p>
 ${SANDBOX_SLOT}
 <div id="sandbox-desk"></div>`;
   app.append(section);
@@ -76,7 +77,8 @@ ${SANDBOX_SLOT}
       treasury = read.view.treasury;
       onRead(read.view.deposits);
       render();
-      status.textContent = `Read ledgers ${String(read.view.fromLedger)} to ${String(read.view.latestLedger)} of the Stellar testnet. Sandbox treasury ${shown.deployments.treasury.id}.`;
+      status.textContent = `Read ledgers ${String(read.view.fromLedger)} to ${String(read.view.latestLedger)} of the Stellar testnet.`;
+      byId('sandbox-treasury').innerHTML = `Sandbox treasury <code>${escapeHtml(shown.deployments.treasury.id)}</code>`;
     } catch {
       status.innerHTML = '<span class="bad">The testnet could not be reached.</span>';
     }
