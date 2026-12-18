@@ -25,13 +25,13 @@ byId('app').innerHTML = `${ICONS}
 <section class="left" aria-label="Summary"><div class="lin">
 <div class="bar-top"><a class="backb" href="./" aria-label="Back to the stray desk">${icon('back')}</a><span class="logo">${icon('down')}</span><span class="bn">Inflowtrace</span><span class="badge warn tm">${icon('flask')}Testnet</span></div>
 <div><h1 class="label">Pay with Inflowtrace</h1><div class="big"><span id="big">1</span><small>USDC</small></div></div>
-<details class="sum" open><summary>${icon('chev')}Details</summary><div class="lines">
+<details class="sum" id="sum"><summary>${icon('chev')}Details</summary><div class="lines">
 <div class="line"><span>Top-up for</span><span id="for">Customer 7</span></div>
 <div class="line"><span>Network</span><span>Stellar testnet</span></div>
 <div class="line"><span>Arrives in</span><span>About 5 minutes</span></div>
 <div class="line"><span>Issued customer ids</span><span>${issuedIds(config.deployments).join(', ')}</span></div>
-</div></details>
-<div class="lfoot"><span>Send test USDC from Ethereum Sepolia or Base Sepolia to a customer on Stellar. Your wallet signs. Nothing leaves this page except calls to the wallet, the public test networks and Circle's test attestation service.</span></div>
+</div>
+<div class="lfoot"><span>Send test USDC from Ethereum Sepolia or Base Sepolia to a customer on Stellar. Your wallet signs. Nothing leaves this page except calls to the wallet, the public test networks and Circle's test attestation service.</span></div></details>
 </div></section>
 <main class="right" id="main" aria-label="Payment"><div class="rin">
 <form id="pay" style="display:grid;gap:var(--s4)">
@@ -53,6 +53,7 @@ ${PAY_NOTE}
 </div></main>
 </div>`;
 initTheme();
+control('sum', HTMLDetailsElement).open = matchMedia('(min-width: 901px)').matches;
 
 function field(id: string): string {
   if (id === 'chain') return document.querySelector<HTMLInputElement>('input[name="chain"]:checked')?.value ?? '';
