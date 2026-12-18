@@ -66,6 +66,7 @@ export function relayerLine(deposits: readonly Deposit[], nowMs: number, sandbox
   return `Relayer: last delivery ${ago}`;
 }
 
+export const viewOf = (hash: string, views: readonly string[]): string => (views.includes(hash) ? hash : 'home');
 export const failureLine = (recordedShown: boolean): string => (recordedShown ? 'The testnet could not be reached, so the desk shows the recorded run.' : 'The testnet could not be reached and the desk has no recorded run to show.');
 
 export function approvalsNote(name: string, records: readonly Pick<Decision, 'txHash'>[], before: readonly DeskItem[], after: readonly DeskItem[]): string {

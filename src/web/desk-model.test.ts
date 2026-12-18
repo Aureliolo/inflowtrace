@@ -7,7 +7,7 @@ import { decide } from '../recovery/decide.ts';
 import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, snapshotDesk, statusLine } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, snapshotDesk, statusLine, viewOf } from './desk-model.ts';
 import { config, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -130,6 +130,14 @@ describe('loadDesk', () => {
     const forged = file.map((d) => ({ ...d, signature: Buffer.alloc(64, 1).toString('base64') }));
     expect(await shown(approvers, forged)).toContain('Signature does not match.');
     expect(await shown(approvers, [])).toContain('Not approved yet.');
+  });
+});
+
+describe('viewOf', () => {
+  it('keeps a known view and falls back to home for any other fragment', () => {
+    expect(viewOf('strays', ['home', 'strays'])).toBe('strays');
+    expect(viewOf('main', ['home', 'strays'])).toBe('home');
+    expect(viewOf('', ['home', 'strays'])).toBe('home');
   });
 });
 
