@@ -56,8 +56,8 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
   };
 }
 
-export function relayerLine(deposits: readonly Deposit[], nowMs: number): string {
-  const delivered = deposits.filter((d) => d.chain?.cctp !== undefined).map((d) => d.ledgerTime);
+export function relayerLine(deposits: readonly Deposit[], nowMs: number, sandbox: readonly Deposit[] = []): string {
+  const delivered = [...deposits, ...sandbox].filter((d) => d.chain?.cctp !== undefined).map((d) => d.ledgerTime);
   if (delivered.length === 0) return 'Relayer: no delivery recorded yet';
   const minutes = Math.max(0, Math.floor((nowMs / 1000 - Math.max(...delivered)) / 60));
   const hours = Math.floor(minutes / 60);

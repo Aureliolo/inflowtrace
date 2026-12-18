@@ -143,6 +143,10 @@ describe('relayerLine', () => {
     expect(relayerLine([at(60 * 24 * 3)], now)).toBe('Relayer: last delivery 3 days ago');
   });
 
+  it('counts a later delivery to the sandbox treasury', () => {
+    expect(relayerLine([at(13 * 60)], now, [at(5)])).toBe('Relayer: last delivery 5 min ago');
+  });
+
   it('says so when no cross-chain delivery is recorded', () => {
     expect(relayerLine([at(5, false)], now)).toBe('Relayer: no delivery recorded yet');
     expect(relayerLine([], now)).toBe('Relayer: no delivery recorded yet');

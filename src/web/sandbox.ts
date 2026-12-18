@@ -1,3 +1,4 @@
+import type { Deposit } from '../recovery/types.ts';
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import secretJson from '../../docs/sandbox-approver.json?raw';
 import { escapeHtml, strayCards, type StrayItem } from '../demo/page.ts';
@@ -15,7 +16,7 @@ const INTRO = [
   'The main treasury above is untouched. A refund burns the USDC back through Circle CCTP, and a credit books it to the customer on the sandbox treasury.',
 ];
 
-export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup): void {
+export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, onRead: (deposits: readonly Deposit[]) => void = () => undefined): void {
   if (!config.deployments.sandbox) return;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
   const section = document.createElement('section');
@@ -45,6 +46,7 @@ ${SANDBOX_SLOT}
       const read = await openSandboxStrays(browserFetch, config, lookup && { lookup });
       if (!read) return;
       shown = read.config;
+      onRead(read.view.deposits);
       actions.clear();
       desk.innerHTML = strayCards(read.strays, read.view.treasury, (item) => sandboxPanel(item, shown, register(item)), EMPTY_SANDBOX);
       status.textContent = `Read ledgers ${String(read.view.fromLedger)} to ${String(read.view.latestLedger)} of the Stellar testnet. Sandbox treasury ${shown.deployments.treasury.id}.`;

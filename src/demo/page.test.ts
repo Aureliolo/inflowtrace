@@ -70,7 +70,7 @@ describe('stray review page', () => {
     expect(total('Held')).toBe(count('hold'));
     expect(total('Needs review')).toBe(count('review'));
     expect(Number(count('credit')) + Number(count('refund')) + Number(count('hold')) + Number(count('review')) + Number(total('Approved')) + Number(total('Done'))).toBe(cards(page).length);
-    expect(page).toContain('<span>Paid</span><b>5</b><span class="muted">5.99988 USDC</span>');
+    expect(page).toContain('<span>Paid</span><b>5</b><span class="muted" title="5.99988 USDC">6.00 USDC</span>');
   });
 
   it('gives a suggested, an approved and a finished card three different looks, and says so in the tag', async () => {
@@ -140,8 +140,8 @@ describe('stray review page', () => {
     expect(refund).toContain('Suggested refund');
     expect(credit).toContain('class="stray credit suggested"');
     expect(credit).toContain('Suggested credit');
-    expect(page).toContain('<span>To refund</span><b>1</b><span class="muted">12.345 USDC</span>');
-    expect(page).toContain('<span>To credit</span><b>1</b><span class="muted">250.00 USDC</span>');
+    expect(page).toContain('<span>To refund</span><b>1</b><span class="muted" title="12.345 USDC">12.35 USDC</span>');
+    expect(page).toContain('<span>To credit</span><b>1</b><span class="muted" title="250.00 USDC">250.00 USDC</span>');
   });
 
   it('shows a hand-written deposit as an example and a chain deposit as plain USDC under a header that names the network, with the ids in a detail line', async () => {
@@ -322,7 +322,7 @@ describe('stray review page', () => {
     const [card = ''] = cards(page);
     expect(card).toContain('EVIL:&lt;i&gt;x&lt;/i&gt;');
     expect(card).not.toContain('9.00 USDC');
-    expect(page).toContain('<span>Held</span><b>1</b><span class="muted">0.00 USDC</span>');
+    expect(page).toContain('<span>Held</span><b>1</b><span class="muted" title="0.00 USDC">0.00 USDC</span>');
   });
 
   it('shows strays as a list of rows beside one detail each, with the first detail open', () => {
