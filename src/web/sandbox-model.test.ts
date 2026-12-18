@@ -99,7 +99,7 @@ describe('the sandbox desk', () => {
     expect(sandboxOutcome({ ok: false, message })).toEqual({ ok: false, message: SANDBOX_DISABLED });
   });
 
-  it('leaves an empty slot for a later test payment button, hidden by the stylesheet while empty', () => {
+  it('names the slot the sandbox fills with the test payment form, hidden by the stylesheet while empty', () => {
     expect(SANDBOX_SLOT).toBe('<div id="test-payment-slot"></div>');
     expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain('#test-payment-slot:empty{display:none}');
   });

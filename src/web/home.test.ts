@@ -39,7 +39,11 @@ describe('homeStats', () => {
     expect(homeStats(items, config.treasury)).toContain('2 settled strays');
   });
 
-  it('shows nothing when no entry has a time', () => {
+  it('shows nothing when there are no entries', () => {
     expect(homeStats([], config.treasury)).toBe('');
+  });
+
+  it('leaves out hand-written entries that have no ledger time', () => {
+    expect(homeStats([stray({ ledgerTime: 0 }, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury)).toBe('');
   });
 });
