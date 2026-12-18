@@ -6,6 +6,8 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 
 it('has a 404 page that links back to the desk and the pay page from any path depth', () => {
   const page = read('./404.html');
+  expect(page.indexOf('<base href="/">')).toBeGreaterThan(-1);
+  expect(page.indexOf('<base href="/">')).toBeLessThan(page.indexOf('<link'));
   expect(page).toContain('<title>Page not found');
   expect(page).toContain('href="/"');
   expect(page).toContain('href="/pay.html"');
@@ -31,6 +33,13 @@ it('offers a light, dark and system theme switch', () => {
   expect(THEME_SWITCH.match(/data-theme="(light|dark|system)"/g)).toHaveLength(3);
 });
 
-it('names the page the way the desk heading does', () => {
+it('titles the desk page as the stray desk', () => {
   expect(read('./index.html')).toContain('<title>Inflowtrace stray desk</title>');
+});
+
+it('keeps the pay page free of inline styles and hard-coded colours', () => {
+  const pay = read('./pay.ts');
+  expect(pay).not.toContain('style=');
+  expect(pay).not.toMatch(/#[0-9a-f]{3,6}\b/i);
+  expect(pay).toContain('<details class="sum" id="sum" open>');
 });
