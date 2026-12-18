@@ -11,7 +11,7 @@ import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { actionPanel, outcomeHtml, perform, type StrayAction } from './actions.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { connectApprover, walletLine, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
@@ -41,7 +41,6 @@ const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 const picked = new Map<string, { tx: string; detail: boolean }>();
 const trials = new Map<string, string>();
 const sandboxed = config.deployments.sandbox !== undefined;
-const relayers = [config.deployments.deployer, ...(config.deployments.sandbox ? [config.deployments.sandbox.deployer] : [])];
 const filter: StrayFilter & { kinds: Set<string> } = { query: '', kinds: new Set() };
 
 const VIEWS: readonly (readonly [string, string, IconName])[] = [
@@ -191,7 +190,7 @@ function show(next: DeskView): void {
 }
 
 function showRelayer(view: DeskView): void {
-  setNet(view.recordedOnly ? 'warn' : 'ok', view.recordedOnly ? 'Loading live data. The recorded run is shown meanwhile.' : `Testnet live. ${relayerLine(view.deposits, Date.now(), relayers, sandboxDeposits)}`);
+  setNet(view.recordedOnly ? 'warn' : 'ok', view.recordedOnly ? 'Loading live data. The recorded run is shown meanwhile.' : `Testnet live. ${relayerLine(view.deposits, Date.now(), [HOSTED_RELAYER], sandboxDeposits)}`);
 }
 
 function setNet(state: 'ok' | 'warn' | 'bad', text: string): void {

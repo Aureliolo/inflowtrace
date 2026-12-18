@@ -8,7 +8,7 @@ import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Deposit } from '../recovery/types.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, snapshotDesk, statusLine, viewOf } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf } from './desk-model.ts';
 import { config, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -161,6 +161,14 @@ describe('relayerLine', () => {
   it('says so when no cross-chain delivery is recorded', () => {
     expect(line([at(5, false)])).toBe('Relayer: no delivery recorded yet');
     expect(line([])).toBe('Relayer: no delivery recorded yet');
+  });
+
+  it('counts the hosted relayer\'s recorded delivery and not a deployer hand delivery', () => {
+    const snap = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const hosted = snap.filter((d) => d.chain?.cctp?.deliveredBy === HOSTED_RELAYER);
+    expect(hosted.length).toBeGreaterThan(0);
+    const t = Math.max(...hosted.map((d) => d.ledgerTime));
+    expect(relayerLine(snap, (t + 120) * 1000, [HOSTED_RELAYER])).toBe('Relayer: last delivery 2 min ago');
   });
 
   it('ignores a delivery made by an account other than the relayer', () => {
