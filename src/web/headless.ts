@@ -53,6 +53,14 @@ try {
   await pay.locator('#amount').fill('0.5');
   await pay.locator('#guard .refused').waitFor();
   console.log(`pay: ${await pay.locator('#guard').innerText()}`);
+  const linked = await open('pay.html?id=7&amount=2.5');
+  if ((await linked.locator('#big').innerText()) !== '2.50' || (await linked.locator('#customer').inputValue()) !== '7') problems.push('pay: the link did not fill the form.');
+  const unknown = await open('pay.html?id=999');
+  if (!(await unknown.locator('#link-refused', { hasText: 'This link cannot take payments' }).isVisible())) problems.push('pay: an unknown customer link is not refused.');
+  if (!(await unknown.locator('#wallet.bad, #wallet.res.bad').isVisible())) problems.push('pay: the no-wallet error box is not shown.');
+  if (!(await unknown.locator('#submit').isDisabled()) || !(await unknown.locator('#why').innerText())) problems.push('pay: Pay does not say why it is disabled.');
+  const panel = await unknown.locator('#main').boundingBox();
+  if (!panel || panel.y + panel.height < (unknown.viewportSize()?.height ?? 0)) problems.push('pay: the payment panel stops short of the window bottom.');
   await pay.setViewportSize({ width: 390, height: 844 });
   const button = await pay.locator('#submit').boundingBox();
   if (!(await pay.locator('#sum').evaluate((d) => (d as HTMLDetailsElement).open))) problems.push('pay: the summary is collapsed at 390 x 844.');
