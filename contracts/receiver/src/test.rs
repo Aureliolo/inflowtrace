@@ -4,8 +4,8 @@ use super::{Arrival, ArrivalRecord, Error, Receiver, ReceiverClient, Swept};
 use proptest::prelude::*;
 use soroban_sdk::testutils::{Address as _, ContractEvents, Events as _};
 use soroban_sdk::{
-    Address, Bytes, BytesN, Env, Event, InvokeError, address_payload::AddressPayload, contract,
-    contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
+    Address, Bytes, BytesN, Env, Event, InvokeError, MuxedAddress, address_payload::AddressPayload,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
 };
 use std::string::ToString as _;
 
@@ -519,6 +519,17 @@ fn the_contract_has_no_upgrade_path() {
     assert!(!source.contains(&["update_current_", "contract_wasm"].concat()));
 }
 
+#[contract]
+struct MockUsdc;
+
+#[contractimpl]
+impl MockUsdc {
+    pub fn transfer(env: Env, from: Address, to: MuxedAddress, amount: i128) {
+        from.require_auth();
+        let _ = (env, to, amount);
+    }
+}
+
 fn paying(f: &Fixture, amount: i128) -> Address {
     f.env.mock_all_auths();
     let payer = Address::generate(&f.env);
@@ -643,6 +654,27 @@ fn pay_stores_the_payment_under_domain_27_and_reports_it_to_the_treasury() {
         amount: 300,
     };
     assert_eq!(receiver_events, [arrival.to_xdr(&f.env, &f.receiver)]);
+}
+
+#[test]
+fn pay_from_an_account_address_stores_its_ed25519_key_as_the_burner() {
+    let f = Fixture::new();
+    f.env.mock_all_auths();
+    let payer = Address::from_str(
+        &f.env,
+        "GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI",
+    );
+    let usdc = f.env.register(MockUsdc, ());
+    let receiver = f
+        .env
+        .register(Receiver, (&f.treasury, &usdc, &f.transmitter));
+    let client = ReceiverClient::new(&f.env, &receiver);
+    client.pay(&payer, &ISSUED, &300);
+    let Some(AddressPayload::AccountIdPublicKeyEd25519(key)) = payer.to_payload() else {
+        panic!("not an account address");
+    };
+    let stored = client.arrival(&27, &counter_nonce(&f, 0)).unwrap();
+    assert_eq!(stored.burner, key);
 }
 
 #[test]
