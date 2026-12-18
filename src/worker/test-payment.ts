@@ -42,6 +42,7 @@ export interface TestPaymentConfig {
   issued: readonly bigint[];
   gate: SendGate;
   allow: (visitor: string) => Promise<boolean>;
+  keepAlive?: (work: Promise<unknown>) => void;
 }
 
 let limited: { until: number; error: string; retryAfter: string; status: number; strayOnly: boolean } | undefined;
@@ -96,7 +97,7 @@ async function readId(request: Request): Promise<bigint | undefined | 'bad' | 'b
   return 'bad';
 }
 
-export async function handleTestPayment(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued, gate, allow }: TestPaymentConfig): Promise<Response> {
+export async function handleTestPayment(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued, gate, allow, keepAlive }: TestPaymentConfig): Promise<Response> {
   if (new URL(request.url).pathname !== TEST_PATH) return refuse(404, 'Not found.');
   const origin = request.headers.get('origin');
   if (origin !== null && origin !== ALLOWED_ORIGIN) return refuse(403, 'This origin may not ask for a test payment.');
@@ -115,17 +116,17 @@ export async function handleTestPayment(request: Request, makeDeps: TestPaymentD
     console.error('Test payment is not configured.');
     return refuse(503, 'Test payments are unavailable.');
   }
-  if (!(await gate.claim())) return refuse(429, 'A test payment is already being sent. Try again in a minute.', { 'retry-after': '60' });
-  let sent = false;
+  const work = attempt(deps, receiver, issued, customerId, gate);
+  keepAlive?.(work);
+  return work;
+}
+
+async function attempt(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate): Promise<Response> {
   try {
-    const response = await send(deps, receiver, issued, customerId);
-    sent = response.status === 200;
-    return response;
+    return await send(deps, receiver, issued, customerId, gate);
   } catch (error) {
     console.error(`Test payment failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
     return refuse(502, 'The test payment could not be sent right now. Try again later.');
-  } finally {
-    await gate.release(sent).catch(() => undefined);
   }
 }
 
@@ -136,7 +137,7 @@ function remember(status: number, error: string, retryAfter: string, strayOnly =
 
 const limit = (error: string, retryAfter: string): Response => remember(429, error, retryAfter);
 
-async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint): Promise<Response> {
+async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate): Promise<Response> {
   const head = await deps.head();
   const blocks = await deps.visitorBurns(head > DAY_BLOCKS ? head - DAY_BLOCKS : 0n, head);
   if (blocks.length >= DAY_LIMIT) return limit('The daily limit of test payments is used up. Try again later.', '3600');
@@ -146,7 +147,13 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   const { maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: AMOUNT, receiver, customerId, fast: true, maxFee });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
-  const txHash = await deps.send(plan.call);
+  if (!(await gate.claim())) return refuse(429, 'A test payment is already being sent. Try again in a minute.', { 'retry-after': '60' });
+  let txHash: string;
+  try {
+    txHash = await deps.send(plan.call);
+  } finally {
+    await gate.release(true).catch(() => undefined);
+  }
   const body: TestPayment = { txHash, customerId: String(customerId), outcome: issued.includes(customerId) ? 'paid' : 'stray' };
   return reply(200, body);
 }

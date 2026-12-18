@@ -134,6 +134,27 @@ describe('the scheduled relayer', () => {
     log.mockRestore();
   });
 
+  it('skips a transaction that carries several messages', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const receive = vi.fn(arrival);
+    const wired = wiring([burn(1)], receive);
+    const many = { attestations: Array.from({ length: 300 }, () => ATTESTED.attestations[0]), refused: 0 };
+    vi.mocked(wired.wire().attestOnce).mockResolvedValue(many as never);
+    await relayOnce(env, wired.wire, main());
+    expect(receive).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join('\n')).toContain('300 messages in one transaction, skipped');
+    log.mockRestore();
+  });
+
+  it('logs only the error name of a head failure', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const reader: ChainReader = { head: () => Promise.reject(new TypeError('https://rpc.example/key123')), burns: () => Promise.resolve([]) };
+    const base = wiring([], arrival).wire();
+    const error = await relayOnce(env, () => ({ ...base, burnReader: () => reader }), main()).catch((e: unknown) => e as Error);
+    expect(String(error)).not.toContain('key123');
+    log.mockRestore();
+  });
+
   it('logs only the error name of a failure', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const wired = wiring([burn(1)], () => Promise.reject(new TypeError('https://rpc.example/key123')));

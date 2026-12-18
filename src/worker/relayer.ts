@@ -52,7 +52,9 @@ async function relayTarget(wiring: WatchWiring): Promise<number> {
     await Promise.all(
       chains.map(async (chain) => {
         const back = LOOKBACK[chain];
-        const head = await readers[chain].head();
+        const head = await readers[chain].head().catch((error: unknown) => {
+          throw new Error(`Reading the ${chain} head failed: ${error instanceof Error ? error.name : 'Error'}`);
+        });
         return [chain, head > back ? head - back : 0n] as const;
       }),
     ),
@@ -103,7 +105,7 @@ export async function runScheduled(
   if (failures[0]) throw failures[0];
 }
 
-export function fetchTestPayment(request: Request, env: Env, bindings: Bindings, record: Deployments = recorded()): Promise<Response> {
+export function fetchTestPayment(request: Request, env: Env, bindings: Bindings, record: Deployments = recorded(), keepAlive?: (work: Promise<unknown>) => void): Promise<Response> {
   const { sandbox } = record;
   if (!sandbox || new URL(request.url).pathname !== TEST_PATH) return Promise.resolve(new Response('Not found.', { status: 404 }));
   const live = (): TestPaymentDeps => liveTestPayment(env, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)));
@@ -112,10 +114,13 @@ export function fetchTestPayment(request: Request, env: Env, bindings: Bindings,
     issued: (sandbox.customerIds ?? []).map(BigInt),
     gate: namespaceGate(bindings.SEND_GATE),
     allow: async (key) => (await bindings.TEST_PAYMENT_LIMIT.limit({ key })).success,
+    ...(keepAlive && { keepAlive }),
   });
 }
 
 export default {
-  fetch: (request: Request, env: Env & Bindings): Promise<Response> => fetchTestPayment(request, env, env),
+  fetch: (request: Request, env: Env & Bindings, ctx?: { waitUntil: (work: Promise<unknown>) => void }): Promise<Response> => fetchTestPayment(request, env, env, recorded(), ctx && ((work) => {
+      ctx.waitUntil(work);
+    })),
   scheduled: (controller: { scheduledTime: number }, env: Env): Promise<void> => runScheduled(env, controller.scheduledTime),
 };
