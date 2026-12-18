@@ -148,12 +148,8 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: AMOUNT, receiver, customerId, fast: true, maxFee });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
   if (!(await gate.claim())) return refuse(429, 'A test payment is already being sent. Try again in a minute.', { 'retry-after': '60' });
-  let txHash: string;
-  try {
-    txHash = await deps.send(plan.call);
-  } finally {
-    await gate.release(true).catch(() => undefined);
-  }
+  const txHash = await deps.send(plan.call);
+  await gate.release(true).catch(() => undefined);
   const body: TestPayment = { txHash, customerId: String(customerId), outcome: issued.includes(customerId) ? 'paid' : 'stray' };
   return reply(200, body);
 }

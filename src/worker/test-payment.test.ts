@@ -206,17 +206,21 @@ describe('the public test payment route', () => {
     forgetLimit();
     await handleTestPayment(post('{}'), deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) }), { ...config, gate });
     log.mockRestore();
-    expect(released).toEqual([true]);
+    expect(released).toEqual([]);
   });
 
-  it('refuses a second request after a receipt timeout, with a real lock', async () => {
+  it('refuses a second request, even 61 s later, after a receipt timeout, with a real lock', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let t = 1_000_000;
     const store = new Map<string, unknown>();
-    const gate = new SendLock({ get: (k) => Promise.resolve(store.get(k)), put: (k, v) => (store.set(k, v), Promise.resolve()) });
+    const gate = new SendLock({ get: (k) => Promise.resolve(store.get(k)), put: (k, v) => (store.set(k, v), Promise.resolve()) }, () => t);
     const timeout = Object.assign(new Error('late'), { name: 'WaitForTransactionReceiptTimeoutError' });
     const first = deps({ send: vi.fn(() => Promise.reject(timeout)) });
     expect((await handleTestPayment(post('{}'), first, { ...config, gate })).status).toBe(502);
     const second = deps();
+    expect((await handleTestPayment(post('{}'), second, { ...config, gate })).status).toBe(429);
+    t += 61_000;
+    forgetLimit();
     expect((await handleTestPayment(post('{}'), second, { ...config, gate })).status).toBe(429);
     expect(second.send).not.toHaveBeenCalled();
     log.mockRestore();
