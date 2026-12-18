@@ -3,6 +3,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { bytesToHex, hexToBytes, LimitExceededRpcError } from 'viem';
 import type { BurnCall } from '../burn/plan.ts';
 import { parseCustomerHook } from '../guard/hook.ts';
+import { SendLock } from './send-lock.ts';
 import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, readSpans, TEST_PATH, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
@@ -177,35 +178,54 @@ describe('the public test payment route', () => {
     expect(full.send).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses with 429 and reads no chain when another send holds the gate', async () => {
-    const head = vi.fn(() => Promise.resolve(HEAD));
-    const d = deps({ head });
+  it('refuses with 429 and sends nothing when another send holds the gate', async () => {
+    const d = deps();
     const held = { claim: vi.fn(() => Promise.resolve(false)), release: vi.fn(() => Promise.resolve()) };
     const response = await handleTestPayment(post('{}'), d, { ...config, gate: held });
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('60');
-    expect(head).not.toHaveBeenCalled();
     expect(d.send).not.toHaveBeenCalled();
     expect(held.release).not.toHaveBeenCalled();
   });
 
-  it('claims the gate before any chain read and releases it as sent after the burn', async () => {
+  it('claims the gate after the chain reads and just before the send, and releases it as sent', async () => {
     const order: string[] = [];
     const gate = { claim: () => (order.push('claim'), Promise.resolve(true)), release: (sent: boolean) => (order.push(`release ${String(sent)}`), Promise.resolve()) };
     const d = deps({ head: () => (order.push('head'), Promise.resolve(HEAD)), send: vi.fn(() => (order.push('send'), Promise.resolve(HASH))) });
     expect((await handleTestPayment(post('{}'), d, { ...config, gate })).status).toBe(200);
-    expect(order).toEqual(['claim', 'head', 'send', 'release true']);
+    expect(order).toEqual(['head', 'claim', 'send', 'release true']);
   });
 
-  it('releases the gate as not sent when a limit refuses or the burn fails', async () => {
+  it('never claims the gate when a limit refuses, and keeps it held when the send fails', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const released: boolean[] = [];
-    const gate = { claim: () => Promise.resolve(true), release: (sent: boolean) => (released.push(sent), Promise.resolve()) };
+    const claim = vi.fn(() => Promise.resolve(true));
+    const gate = { claim, release: (sent: boolean) => (released.push(sent), Promise.resolve()) };
     await handleTestPayment(post('{}'), deps({ visitorBurns: () => Promise.resolve([HEAD - 20n]) }), { ...config, gate });
+    expect(claim).not.toHaveBeenCalled();
     forgetLimit();
     await handleTestPayment(post('{}'), deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) }), { ...config, gate });
     log.mockRestore();
-    expect(released).toEqual([false, false]);
+    expect(released).toEqual([true]);
+  });
+
+  it('refuses a second request after a receipt timeout, with a real lock', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const store = new Map<string, unknown>();
+    const gate = new SendLock({ get: (k) => Promise.resolve(store.get(k)), put: (k, v) => (store.set(k, v), Promise.resolve()) });
+    const timeout = Object.assign(new Error('late'), { name: 'WaitForTransactionReceiptTimeoutError' });
+    const first = deps({ send: vi.fn(() => Promise.reject(timeout)) });
+    expect((await handleTestPayment(post('{}'), first, { ...config, gate })).status).toBe(502);
+    const second = deps();
+    expect((await handleTestPayment(post('{}'), second, { ...config, gate })).status).toBe(429);
+    expect(second.send).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it('runs the work under keepAlive so a disconnect cannot strand the gate', async () => {
+    const keepAlive = vi.fn();
+    await handleTestPayment(post('{}'), deps(), { ...config, keepAlive });
+    expect(keepAlive).toHaveBeenCalledTimes(1);
   });
 
   it('answers 429 before any chain read when the visitor is over the rate limit, keyed on the connecting address', async () => {

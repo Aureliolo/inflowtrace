@@ -123,6 +123,10 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
     const attested = await deps.attestOnce(chain, tx);
     if (!attested) return false;
     const { attestations, refused } = attested;
+    if (options.maxBurns !== undefined && attestations.length > 1) {
+      deps.say(`${chain} burn ${tx}: ${String(attestations.length)} messages in one transaction, skipped`);
+      return true;
+    }
     if (refused > 0) deps.say(`${chain} burn ${tx}: ${String(refused)} message${refused === 1 ? '' : 's'} naming our receiver ${refused === 1 ? 'is' : 'are'} not a USDC burn, ignored`);
     let all = true;
     for (const attestation of attestations) {
