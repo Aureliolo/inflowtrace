@@ -19,6 +19,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { simulationHtml, trialPanel, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
+import { homeStats } from './home.ts';
 import { mountSandbox } from './sandbox.ts';
 import { THEME_SWITCH, browserFetch, byId, control, initTheme } from './shared.ts';
 
@@ -70,12 +71,12 @@ ${THEME_SWITCH}
 
 <div data-view="home">
 <div class="titlerow"><h1>Home</h1></div>
+<div id="home"></div>
 <div class="intro">
 <p>Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer.</p>
 <p>A stray is a deposit that names no customer or the wrong one. The desk gives each stray a reason, likely owners and a refund or credit.</p>
 <p>Press "Try this settlement" on an open stray to run the real treasury contract in a simulation, with no wallet. Or <a href="pay.html">pay from the pay page</a>.</p>
 </div>
-<div id="home"></div>
 </div>
 
 <div data-view="strays">
@@ -125,7 +126,7 @@ const register = (item: StrayItem) => (action: StrayAction): string => {
   return id;
 };
 
-let view = 'strays';
+let view = 'home';
 function paint(): void {
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]')) section.hidden = section.dataset['view'] !== view;
   for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]')) button.toggleAttribute('aria-current', button.dataset['go'] === view);
@@ -167,8 +168,9 @@ function show(next: DeskView): void {
   byId('count-strays').textContent = String(open.length);
   byId('count-payments').textContent = String(paid.length);
   byId('payments').innerHTML = `${paidTable(paid)}\n${ownTable(own)}`;
-  byId('home').innerHTML = `${totalsHtml(next.items, next.treasury)}
-<div class="todo">${open.length ? `${icon('alert')}<span><b>${String(open.length)} open ${open.length === 1 ? 'stray needs' : 'strays need'} review</b></span><button class="btn" type="button" data-go="strays">Review strays</button>` : `${icon('check')}<span><b>No open strays</b></span>`}</div>`;
+  byId('home').innerHTML = `${homeStats(next.items, next.treasury)}
+<div class="todo">${open.length ? `${icon('alert')}<span><b>${String(open.length)} ${open.length === 1 ? 'stray needs' : 'strays need'} review</b></span><button class="btn" type="button" data-go="strays">Review strays</button>` : `${icon('check')}<span><b>No open strays</b></span>`}</div>
+${totalsHtml(next.items, next.treasury)}`;
   byId('treasury-about').innerHTML = aboutHtml(next.treasury, next.intro);
   byId('status').textContent = statusLine(next);
   setNet(next.recordedOnly ? 'warn' : 'ok', `${next.recordedOnly ? 'Recorded run' : 'Testnet live'}. ${relayerLine(next.deposits, Date.now())}`);
@@ -301,7 +303,7 @@ document.addEventListener('click', ({ target }) => {
 window.addEventListener('hashchange', () => {
   go(location.hash.slice(1));
 });
-go(location.hash.slice(1) || 'strays');
+go(location.hash.slice(1) || 'home');
 showWallet();
 void refresh();
 if (sandboxed) mountSandbox(byId('sandbox'), config, lookup);
