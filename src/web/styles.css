@@ -298,16 +298,16 @@ thead{position:absolute;left:-9999px}
 tr,td{display:block}
 tr{border-bottom:2px solid var(--border)}
 td::before{content:attr(data-label) ": ";font-weight:600;color:var(--muted)}
-.ledger tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"a s d" "c c v" "f f r";gap:var(--s1) var(--s3);align-items:baseline;padding:var(--s3) var(--s2)}
+.ledger tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"a s d" "c c c" "v v v" "f f f" "r r r";gap:var(--s1) var(--s3);align-items:baseline;padding:var(--s3) var(--s2)}
 .ledger td{padding:0;border:0}
 .ledger td::before{content:none}
 .ledger td[data-label=Amount]{grid-area:a;font-weight:600;color:var(--head)}
-.ledger td[data-label=Status]{grid-area:s}
+.ledger td[data-label=Status]{grid-area:s;white-space:nowrap}
 .ledger td[data-label=Date]{grid-area:d;color:var(--muted)}
 .ledger td[data-label=Customer]{grid-area:c}
-.ledger td[data-label="Attributed by"]{grid-area:v;color:var(--muted);text-align:right}
+.ledger td[data-label="Attributed by"]{grid-area:v;color:var(--muted)}
 .ledger td[data-label=From]{grid-area:f;color:var(--muted)}
-.ledger td[data-label="Chain record"]{grid-area:r;text-align:right}
+.ledger td[data-label="Chain record"]{grid-area:r}
 .ledger td[data-label="Chain record"] br{display:none}
 .ledger td[data-label="Chain record"] br+a{margin-left:var(--s2)}
 .ledger td[data-label=Deployment]{grid-column:1/-1;color:var(--muted)}
