@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { bytesToHex, hexToBytes } from 'viem';
 import type { BurnCall } from '../burn/plan.ts';
 import { parseCustomerHook } from '../guard/hook.ts';
-import { ALLOWED_ORIGIN, handleTestPayment, TEST_PATH, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
+import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, TEST_PATH, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const HEAD = 10_000n;
@@ -27,6 +27,15 @@ const ask = (d: Deps, body: string | undefined = '{}', init?: RequestInit) => ha
 const error = async (response: Response): Promise<string> => ((await response.json()) as { error: string }).error;
 
 describe('the public test payment route', () => {
+  beforeEach(forgetLimit);
+
+  it('reads no chain logs for repeat requests while a limit holds', async () => {
+    const head = vi.fn(() => Promise.resolve(HEAD));
+    const d = deps({ head, visitorBurns: () => Promise.resolve([HEAD - 20n]) });
+    for (let i = 0; i < 5; i++) expect((await ask(d)).status).toBe(429);
+    expect(head).toHaveBeenCalledTimes(1);
+  });
+
   it('burns 1 USDC fast to the sandbox receiver under the named id and says it lands paid', async () => {
     const d = deps();
     const response = await ask(d, '{"customerId":7}');
@@ -98,6 +107,7 @@ describe('the public test payment route', () => {
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('600');
     expect(d.send).not.toHaveBeenCalled();
+    forgetLimit();
     const spent = deps({ visitorBurns: () => Promise.resolve([HEAD - 50n]) });
     expect((await ask(spent)).status).toBe(200);
   });

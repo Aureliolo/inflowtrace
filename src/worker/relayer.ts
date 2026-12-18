@@ -95,6 +95,6 @@ export function fetchTestPayment(request: Request, env: Env, record: Deployments
 }
 
 export default {
-  fetch: fetchTestPayment,
+  fetch: (request: Request, env: Env): Promise<Response> => fetchTestPayment(request, env),
   scheduled: (controller: { scheduledTime: number }, env: Env): Promise<void> => runScheduled(env, controller.scheduledTime),
 };

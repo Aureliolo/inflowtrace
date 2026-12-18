@@ -25,6 +25,14 @@ const withSandbox = (): Deployments => {
   return { ...main(), sandbox: { ...pair, receiver: { ...pair.receiver, id: 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X' } } };
 };
 describe('the worker fetch route', () => {
+  it('answers a preflight when the runtime passes a context as the third argument', async () => {
+    const preflight = new Request('https://relayer.example/test-payment', { method: 'OPTIONS', headers: { origin: 'https://inflowtrace.pages.dev' } });
+    const key = `0x${'11'.repeat(32)}`;
+    const ctx = { waitUntil: () => undefined };
+    const call = relayer.fetch as unknown as (r: Request, e: Env, c: unknown) => Promise<Response>;
+    expect((await call(preflight, { EVM_PRIVATE_KEY: key, STELLAR_SECRET_KEY: 'S' }, ctx)).status).toBe(204);
+  });
+
   it('answers 404 with no sandbox recorded and for any other path', async () => {
     const post = (path: string) => new Request(`https://relayer.example${path}`, { method: 'POST', body: '{}' });
     expect((await fetchTestPayment(post('/test-payment'), env, main())).status).toBe(404);
