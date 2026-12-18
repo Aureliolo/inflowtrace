@@ -42,6 +42,12 @@ export interface TestPaymentConfig {
 }
 
 let busy = false;
+let limited: { until: number; error: string; retryAfter: string; status: number } | undefined;
+const LIMIT_CACHE_MS = 60_000;
+
+export function forgetLimit(): void {
+  limited = undefined;
+}
 
 const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type', vary: 'Origin' };
 
@@ -80,6 +86,7 @@ export async function handleTestPayment(request: Request, deps: TestPaymentDeps,
   const parsed = await readId(request);
   if (parsed === 'big') return refuse(413, 'The request body is too large.');
   if (parsed === 'bad') return refuse(400, 'Send {} or {"customerId": <whole number below 2^64>} and nothing else.');
+  if (limited && Date.now() < limited.until) return refuse(limited.status, limited.error, { 'retry-after': limited.retryAfter });
   if (busy) return refuse(429, 'A test payment is already being sent. Try again in a minute.', { 'retry-after': '60' });
   busy = true;
   try {
@@ -92,11 +99,16 @@ export async function handleTestPayment(request: Request, deps: TestPaymentDeps,
   }
 }
 
+function limit(error: string, retryAfter: string): Response {
+  limited = { until: Date.now() + LIMIT_CACHE_MS, error, retryAfter, status: 429 };
+  return refuse(429, error, { 'retry-after': retryAfter });
+}
+
 async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint): Promise<Response> {
   const head = await deps.head();
   const blocks = await deps.visitorBurns(head > DAY_BLOCKS ? head - DAY_BLOCKS : 0n, head);
-  if (blocks.length >= DAY_LIMIT) return refuse(429, 'The daily limit of test payments is used up. Try again later.', { 'retry-after': '3600' });
-  if (blocks.some((block) => block + GAP_BLOCKS > head)) return refuse(429, 'One test payment every 10 minutes. Try again shortly.', { 'retry-after': '600' });
+  if (blocks.length >= DAY_LIMIT) return limit('The daily limit of test payments is used up. Try again later.', '3600');
+  if (blocks.some((block) => block + GAP_BLOCKS > head)) return limit('One test payment every 10 minutes. Try again shortly.', '600');
   if ((await deps.balance()) < MIN_BALANCE) return refuse(503, 'The sandbox wallet is low on test USDC, so test payments are paused.');
   if ((await deps.openStrays()) >= MIN_OPEN_STRAYS) return refuse(409, 'Two strays are already open in the sandbox. Settle one first.');
   const { maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
