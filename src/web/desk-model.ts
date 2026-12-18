@@ -56,6 +56,8 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
   };
 }
 
+export const HOSTED_RELAYER = 'GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN';
+
 export function relayerLine(deposits: readonly Deposit[], nowMs: number, relayers: readonly string[], sandbox: readonly Deposit[] = []): string {
   const delivered = [...deposits, ...sandbox].filter((d) => relayers.includes(d.chain?.cctp?.deliveredBy ?? '')).map((d) => d.ledgerTime);
   if (delivered.length === 0) return 'Relayer: no delivery recorded yet';
