@@ -8,6 +8,7 @@ import { setting } from '../stellar-cli.ts';
 import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
 import { watchRpcName } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
+import { MAX_OPEN_STRAYS } from '../web/sandbox-model.ts';
 import { liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
 import { RECEIPT_TIMEOUT_MS, type SendGate } from './send-lock.ts';
 
@@ -17,7 +18,6 @@ export const TEST_PATH = '/test-payment';
 const AMOUNT = '1';
 const AMOUNT_UNITS = 1_000_000n;
 const MIN_BALANCE = 3_000_000n;
-const MIN_OPEN_STRAYS = 2;
 const GAP_BLOCKS = 50n;
 const DAY_BLOCKS = 7200n;
 const DAY_LIMIT = 10;
@@ -143,7 +143,7 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   if (blocks.length >= DAY_LIMIT) return limit('The daily limit of test payments is used up. Try again later.', '3600');
   if (blocks.some((block) => block + GAP_BLOCKS > head)) return limit('One test payment every 10 minutes. Try again shortly.', '600');
   if ((await deps.balance()) < MIN_BALANCE) return remember(503, 'The sandbox wallet is low on test USDC, so test payments are paused.', '60');
-  if (!issued.includes(customerId) && (await deps.openStrays()) >= MIN_OPEN_STRAYS) return remember(409, 'Two strays are already open in the sandbox. Settle one first.', '60', true);
+  if (!issued.includes(customerId) && (await deps.openStrays()) >= MAX_OPEN_STRAYS) return remember(409, 'Two strays are already open in the sandbox. Settle one first.', '60', true);
   const { maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: AMOUNT, receiver, customerId, fast: true, maxFee });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');

@@ -71,6 +71,18 @@ describe('simulationHtml', () => {
 });
 
 describe('trialPanel', () => {
+  it('keeps a stored result in the panel, so a re-render does not drop it', () => {
+    const item = stray();
+    const html = trialPanel(item, () => '0', new Map([[item.deposit.txHash, 'The treasury would accept this settlement.']]));
+    expect(html).toContain(`data-tx="${item.deposit.txHash}" aria-live="polite">The treasury would accept this settlement.</p>`);
+    expect(trialPanel(item, () => '0')).toContain('aria-live="polite"></p>');
+  });
+
+  it('points to the sandbox for a real settlement only when there is one', () => {
+    expect(trialPanel(stray(), () => '0', new Map(), true)).toContain('<a href="#sandbox" data-go="sandbox">Sandbox</a>');
+    expect(trialPanel(stray(), () => '0')).not.toContain('Sandbox');
+  });
+
   it('draws a try button for each settlement of an open stray, with no wallet', () => {
     const registered: unknown[] = [];
     const html = trialPanel(stray(), (a) => String(registered.push(a) - 1));

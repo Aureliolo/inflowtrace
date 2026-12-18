@@ -3,7 +3,7 @@ import type { Candidate } from './rank.ts';
 import { SCORE } from './rank.ts';
 import type { Exception, Reason } from './types.ts';
 
-const CREDIT_AT = 60;
+export const CREDIT_AT = 60;
 const LEAD_BY = 20;
 const NEVER_ISSUED: readonly Reason[] = ['HOOK_RECIPIENT_INVALID', 'UNKNOWN_MUXED_ID'];
 const SENDER_ONLY: readonly (keyof typeof SCORE)[] = ['sender', 'usualAmount'];

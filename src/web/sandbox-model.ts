@@ -7,6 +7,10 @@ import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 
 const FALLBACK_CUSTOMER = 43n;
 
+export const MAX_OPEN_STRAYS = 2;
+
+export const SANDBOX_FULL = 'The sandbox already has two open strays, so it cannot take another. Settle one of them first.';
+
 export const SANDBOX_SLOT = '<div id="test-payment-slot"></div>';
 
 export const EMPTY_SANDBOX = 'No open sandbox stray right now. A new one arrives within about an hour.';
@@ -48,7 +52,9 @@ export function sandboxChoices(item: StrayItem, { customers }: WebConfig): { act
   return [...refund, { action: credit, label: `Settle for real: credit ${who} (id ${String(credit.customerId)})` }];
 }
 
-export function sandboxPanel(item: StrayItem, config: WebConfig, register: (action: StrayAction) => string): string {
-  const buttons = sandboxChoices(item, config).map(({ action, label }) => `<button type="button" class="btn primary" data-sandbox="${register(action)}">${escapeHtml(label)}</button>`);
-  return buttons.length ? `<p class="actions">${buttons.join(' ')}</p>` : '';
+export function sandboxPanel(item: StrayItem, config: WebConfig, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false): string {
+  const buttons = (settled ? [] : sandboxChoices(item, config)).map(({ action, label }) => `<button type="button" class="btn primary" data-sandbox="${register(action)}">${escapeHtml(label)}</button>`);
+  const result = results.get(item.deposit.txHash);
+  if (!buttons.length && result === undefined) return '';
+  return `${buttons.length ? `<p class="actions">${buttons.join(' ')}</p>` : ''}<p class="res" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${result ?? ''}</p>`;
 }

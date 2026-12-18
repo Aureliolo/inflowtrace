@@ -34,7 +34,7 @@ export interface ChainRecord {
   network: 'testnet';
   ledger: number;
   eventId: string;
-  cctp?: { sourceDomain: number; nonce: string; sender: string; hookLength?: number; burnTx?: string };
+  cctp?: { sourceDomain: number; nonce: string; sender: string; hookLength?: number; burnTx?: string; deliveredBy?: string };
   settled?: Settled;
 }
 
