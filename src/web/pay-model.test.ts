@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
 import type { ChainRecord } from '../recovery/types.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { NO_WALLET, PAY_NOTE, amountView, chainLabel, failureStep, findArrival, linkIsFixed, linkIsValid, parsePayLink, payBlock, planPayment, shortAddress, stepsOf, waitForArrival, walletAdvice, payAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
+import { NO_WALLET, PAY_NOTE, amountView, chainLabel, failureStep, findArrival, linkFixes, linkIsValid, parsePayLink, payBlock, planPayment, shortAddress, stepsOf, waitForArrival, walletAdvice, payAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -232,13 +232,18 @@ describe('linkIsValid', () => {
     expect(linkIsValid({ customerId: issued, amount: '2.5' }, config)).toBe(true);
     for (const amount of ['-5', '0', 'abc']) expect(linkIsValid({ customerId: issued, amount }, config)).toBe(false);
   });
+
+  it('refuses a fixed link the guard would refuse on every chain', () => {
+    expect(linkIsValid({ customerId: issued, amount: '0.5' }, config)).toBe(false);
+  });
 });
 
-describe('linkIsFixed', () => {
-  it('is true only when the link carries both the customer and the amount', () => {
-    expect(linkIsFixed({ customerId: '7', amount: '1' })).toBe(true);
-    expect(linkIsFixed({ customerId: '7' })).toBe(false);
-    expect(linkIsFixed({})).toBe(false);
+describe('linkFixes', () => {
+  it('fixes each field the link carries', () => {
+    expect(linkFixes({ customerId: '7', amount: '1' })).toEqual({ customer: true, amount: true });
+    expect(linkFixes({ customerId: '7' })).toEqual({ customer: true, amount: false });
+    expect(linkFixes({ amount: '1' })).toEqual({ customer: false, amount: true });
+    expect(linkFixes({})).toEqual({ customer: false, amount: false });
   });
 });
 
