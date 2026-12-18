@@ -182,7 +182,7 @@ npx inflowtrace scan --out scan.json
 npx inflowtrace recover scan.json test/fixtures/demo/customers.json --html scan.html
 ```
 
-A scheduled Cloudflare Worker, `inflowtrace-relayer`, runs every 5 minutes and does what `inflowtrace watch --once` does. It finds new burns on Ethereum Sepolia and Base Sepolia that name our receiver, delivers them to Stellar, and sweeps the deposit addresses of the issued customers. It keeps no state. Each run reads the last half hour of blocks, and the receiver skips what it already holds. It uses its own testnet keys, held as Worker secrets, and has no admin rights. Deploy it with `npm run deploy:relayer`. A burn older than half an hour is relayed by hand with `inflowtrace relay`. It serves the sandbox pair too and keeps it stocked, as the next section says.
+A scheduled Cloudflare Worker, `inflowtrace-relayer`, runs every 5 minutes and does what `inflowtrace watch --once` does. It finds new burns on Ethereum Sepolia and Base Sepolia that name our receiver, delivers them to Stellar, and sweeps the deposit addresses of the issued customers. It keeps no state. Each run reads the last half hour of blocks on each chain, takes at most the 10 newest burns of at least 1 USDC per chain, and the receiver skips what it already holds. It skips the deposit sweeps while its key holds under 0.005 ETH. It uses its own testnet keys, held as Worker secrets, and has no admin rights. Deploy it with `npm run deploy:relayer`. A burn older than half an hour, or under 1 USDC, is relayed by hand with `inflowtrace relay`. It serves the sandbox pair too and keeps it stocked, as the next section says.
 
 `npm run demo -- --live` burns on Ethereum Sepolia, relays it and makes one deliberate stray. It spends 2 testnet USDC and waits about 15 minutes for Circle, since it does not use `--fast`.
 
@@ -259,7 +259,7 @@ A plain per-invoice W address attributes the money that arrives with its address
 
 - Testnet only. There is no mainnet deployment. The hosted desk and pay page read the testnet only.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck. The pay page warns about this after connecting.
-- The hosted relayer (a scheduled Cloudflare Worker) reads only the last half hour of blocks on each run. A burn older than that, such as one whose attestation took longer or one made during an outage, is not picked up. Deliver it with `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
+- The hosted relayer (a scheduled Cloudflare Worker) reads only the last half hour of blocks on each run, and only the 10 newest burns of at least 1 USDC per chain. A burn older than that, or smaller, such as one whose attestation took longer or one made during an outage, is not picked up. Deliver it with `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
 - The pay page does not relay. The hosted relayer delivers within about 5 minutes on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.
 - A malformed hook (not 8 bytes) is only sent by `demo --live`. `burn` refuses it.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.

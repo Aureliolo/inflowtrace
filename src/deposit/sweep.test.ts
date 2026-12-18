@@ -3,14 +3,14 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it } from 'vitest';
 import { depositAddress } from './address.ts';
 import { NODE_STUBS, receiptOf } from './rpc-stubs.ts';
-import { evmSweeps, MIN_SWEEP } from './sweep.ts';
+import { evmSweeps, MIN_SWEEP, MIN_SWEEP_GAS } from './sweep.ts';
 
 const HASH = `0x${'ab'.repeat(32)}` as const;
 const factory = { address: getAddress('0xabababababababababababababababababababab'), initCodeHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd' } as const;
 const account = privateKeyToAccount('0x0123456789012345678901234567890123456789012345678901234567890123');
 const factoryAbi = parseAbi(['function sweep(uint64 customerId) returns (uint256 amount)']);
 
-function fakeChain(balance: bigint, status = '0x1') {
+function fakeChain(balance: bigint, status = '0x1', eth = 10n ** 18n) {
   const calls: { to: string; data: Hex }[] = [];
   const sent: Hex[] = [];
   const transport = custom({
@@ -21,6 +21,7 @@ function fakeChain(balance: bigint, status = '0x1') {
       const answers: Record<string, unknown> = {
         ...NODE_STUBS,
         eth_call: toHex(balance, { size: 32 }),
+        eth_getBalance: toHex(eth),
         eth_sendRawTransaction: HASH,
         eth_getTransactionReceipt: receiptOf(HASH, status),
       };
@@ -55,6 +56,11 @@ describe('evmSweeps', () => {
     const tx = parseTransaction(raw ?? '0x');
     expect(tx.to?.toLowerCase()).toBe(factory.address.toLowerCase());
     expect(decodeFunctionData({ abi: factoryAbi, data: tx.data ?? '0x' })).toEqual({ functionName: 'sweep', args: [43n] });
+  });
+
+  it('reports enough gas at the floor and not one wei under it', async () => {
+    await expect(sweeps(fakeChain(0n, '0x1', MIN_SWEEP_GAS)).enoughGas?.()).resolves.toBe(true);
+    await expect(sweeps(fakeChain(0n, '0x1', MIN_SWEEP_GAS - 1n)).enoughGas?.()).resolves.toBe(false);
   });
 
   it('throws when the sweep is mined as a failure', async () => {

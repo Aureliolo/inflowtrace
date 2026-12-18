@@ -11,11 +11,14 @@ const BPS = 10_000n;
 
 export const MIN_SWEEP = ((MIN_ATTRIBUTABLE / 10n) * BPS + (BPS - BigInt(MAX_FAST_BPS)) - 1n) / (BPS - BigInt(MAX_FAST_BPS));
 
+export const MIN_SWEEP_GAS = 5_000_000_000_000_000n;
+
 export interface DepositSweeps {
   chain: ChainName;
   customerIds: readonly bigint[];
   balance: (customerId: bigint) => Promise<bigint>;
   sweep: (customerId: bigint) => Promise<Hex>;
+  enoughGas?: () => Promise<boolean>;
 }
 
 export interface SweepOptions {
@@ -34,6 +37,7 @@ export function evmSweeps({ chain: name, factory, customerIds, account, transpor
     chain: name,
     customerIds,
     balance: (customerId) => client.readContract({ address: chain.usdc, abi: erc20, functionName: 'balanceOf', args: [depositAddress(factory, customerId)] }),
+    enoughGas: async () => (await client.getBalance({ address: account.address })) >= MIN_SWEEP_GAS,
     sweep: async (customerId) => {
       const { request } = await client.simulateContract({ account, address: factory.address, abi: factoryAbi, functionName: 'sweep', args: [customerId] });
       const hash = await wallet.writeContract(request);
