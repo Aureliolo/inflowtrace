@@ -6,7 +6,7 @@ import type { Burn, ChainReader } from '../watch/reader.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import deployments from '../../docs/deployments.json' with { type: 'json' };
-import relayer, { relayOnce, runScheduled, type Env } from './relayer.ts';
+import relayer, { fetchTestPayment, relayOnce, runScheduled, type Env } from './relayer.ts';
 import { xdr } from '@stellar/stellar-sdk';
 
 const env: Env = { EVM_PRIVATE_KEY: '0x01', STELLAR_SECRET_KEY: 'S' };
@@ -24,6 +24,14 @@ const withSandbox = (): Deployments => {
   delete pair.history;
   return { ...main(), sandbox: { ...pair, receiver: { ...pair.receiver, id: 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X' } } };
 };
+describe('the worker fetch route', () => {
+  it('answers 404 with no sandbox recorded and for any other path', async () => {
+    const post = (path: string) => new Request(`https://relayer.example${path}`, { method: 'POST', body: '{}' });
+    expect((await fetchTestPayment(post('/test-payment'), env, main())).status).toBe(404);
+    expect((await fetchTestPayment(post('/'), env, withSandbox())).status).toBe(404);
+  });
+});
+
 const ALREADY = new Error('HostError: Error(Contract, #6908)');
 
 function wiring(burns: Burn[], receive: () => Promise<{ hash: string; events: xdr.ContractEvent[] }>, deposits?: DepositSweeps, onRead: (from: bigint) => void = () => undefined) {

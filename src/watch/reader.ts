@@ -3,7 +3,7 @@ import { bytesToHex, createPublicClient, hexToBytes, http, parseAbiItem, type He
 import { CHAINS, STELLAR_DOMAIN, type ChainName } from '../burn/chains.ts';
 import { parseCustomerHook } from '../guard/hook.ts';
 
-const DEPOSIT_FOR_BURN = parseAbiItem(
+export const DEPOSIT_FOR_BURN = parseAbiItem(
   'event DepositForBurn(address indexed burnToken, uint256 amount, address indexed depositor, bytes32 mintRecipient, uint32 destinationDomain, bytes32 destinationTokenMessenger, bytes32 destinationCaller, uint256 maxFee, uint32 indexed minFinalityThreshold, bytes hookData)',
 );
 

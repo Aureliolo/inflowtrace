@@ -1,0 +1,128 @@
+import { createPublicClient, http } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
+import { FAST_FINALITY, fetchFastFeeBps, grossUp } from '../burn/fee.ts';
+import { planBurn } from '../burn/plan.ts';
+import { evmKey } from '../burn/send.ts';
+import { setting } from '../stellar-cli.ts';
+import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
+import { watchRpcName } from '../watch/wiring.ts';
+import type { WebConfig } from '../web/config.ts';
+import { liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
+
+export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
+export const TEST_PATH = '/test-payment';
+
+const AMOUNT = '1';
+const AMOUNT_UNITS = 1_000_000n;
+const MIN_BALANCE = 3_000_000n;
+const MIN_OPEN_STRAYS = 2;
+const GAP_BLOCKS = 50n;
+const DAY_BLOCKS = 7200n;
+const DAY_LIMIT = 20;
+const MAX_BODY = 200;
+const MAX_U64 = (1n << 64n) - 1n;
+const DECIMAL = /^\d{1,20}$/;
+
+export interface TestPayment {
+  txHash: string;
+  customerId: string;
+  outcome: 'paid' | 'stray';
+}
+
+export interface TestPaymentDeps extends RefillDeps {
+  head: () => Promise<bigint>;
+  visitorBurns: (from: bigint, to: bigint) => Promise<bigint[]>;
+  feeBps: () => Promise<number>;
+}
+
+export interface TestPaymentConfig {
+  receiver: string;
+  issued: readonly bigint[];
+}
+
+let busy = false;
+
+const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type', vary: 'Origin' };
+
+function reply(status: number, body: object | undefined, extra: Record<string, string> = {}): Response {
+  return new Response(body && JSON.stringify(body), { status, headers: { ...headers, ...(body && { 'content-type': 'application/json' }), ...extra } });
+}
+
+const refuse = (status: number, error: string, extra?: Record<string, string>): Response => reply(status, { error }, extra);
+
+async function readId(request: Request): Promise<bigint | undefined | 'bad' | 'big'> {
+  const text = await request.text();
+  if (text.length > MAX_BODY) return 'big';
+  if (text === '') return undefined;
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return 'bad';
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return 'bad';
+  const keys = Object.keys(body);
+  if (keys.length === 0) return undefined;
+  const id = (body as Record<string, unknown>)['customerId'];
+  if (keys.length !== 1 || keys[0] !== 'customerId') return 'bad';
+  if (typeof id === 'number' && Number.isSafeInteger(id) && id >= 0) return BigInt(id);
+  if (typeof id === 'string' && DECIMAL.test(id) && BigInt(id) <= MAX_U64) return BigInt(id);
+  return 'bad';
+}
+
+export async function handleTestPayment(request: Request, deps: TestPaymentDeps, { receiver, issued }: TestPaymentConfig): Promise<Response> {
+  if (new URL(request.url).pathname !== TEST_PATH) return refuse(404, 'Not found.');
+  const origin = request.headers.get('origin');
+  if (origin !== null && origin !== ALLOWED_ORIGIN) return refuse(403, 'This origin may not ask for a test payment.');
+  if (request.method === 'OPTIONS') return reply(204, undefined);
+  if (request.method !== 'POST') return refuse(405, 'Use POST.', { allow: 'POST, OPTIONS' });
+  const parsed = await readId(request);
+  if (parsed === 'big') return refuse(413, 'The request body is too large.');
+  if (parsed === 'bad') return refuse(400, 'Send {} or {"customerId": <whole number below 2^64>} and nothing else.');
+  if (busy) return refuse(429, 'A test payment is already being sent. Try again in a minute.', { 'retry-after': '60' });
+  busy = true;
+  try {
+    return await send(deps, receiver, issued, parsed ?? STRAY_IDS[0] ?? 0n);
+  } catch (error) {
+    console.error(`Test payment failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
+    return refuse(502, 'The test payment could not be sent right now. Try again later.');
+  } finally {
+    busy = false;
+  }
+}
+
+async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint): Promise<Response> {
+  const head = await deps.head();
+  const blocks = await deps.visitorBurns(head > DAY_BLOCKS ? head - DAY_BLOCKS : 0n, head);
+  if (blocks.length >= DAY_LIMIT) return refuse(429, 'The daily limit of test payments is used up. Try again later.', { 'retry-after': '3600' });
+  if (blocks.some((block) => block + GAP_BLOCKS > head)) return refuse(429, 'One test payment every 10 minutes. Try again shortly.', { 'retry-after': '600' });
+  if ((await deps.balance()) < MIN_BALANCE) return refuse(503, 'The sandbox wallet is low on test USDC, so test payments are paused.');
+  if ((await deps.openStrays()) >= MIN_OPEN_STRAYS) return refuse(409, 'Two strays are already open in the sandbox. Settle one first.');
+  const { maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
+  const plan = planBurn({ chain: 'ethereum-sepolia', amount: AMOUNT, receiver, customerId, fast: true, maxFee });
+  if (!plan.ok) return refuse(422, 'The guard refused this burn.');
+  const txHash = await deps.send(plan.call);
+  const body: TestPayment = { txHash, customerId: String(customerId), outcome: issued.includes(customerId) ? 'paid' : 'stray' };
+  return reply(200, body);
+}
+
+export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
+  const refill = liveRefill(env, config);
+  const { viemChain, tokenMessenger, logRange } = CHAINS['ethereum-sepolia'];
+  const client = createPublicClient({ chain: viemChain, transport: http(setting(env, watchRpcName('ethereum-sepolia'))) });
+  const depositor = privateKeyToAccount(evmKey(env)).address;
+  return {
+    ...refill,
+    head: () => client.getBlockNumber(),
+    feeBps: () => fetchFastFeeBps((url) => fetch(url), CHAINS['ethereum-sepolia'].domain, STELLAR_DOMAIN),
+    visitorBurns: async (from, to) => {
+      const spans: [bigint, bigint][] = [];
+      for (let start = from; start <= to; start += logRange) spans.push([start, start + logRange - 1n < to ? start + logRange - 1n : to]);
+      const logs = await Promise.all(
+        spans.map(([fromBlock, toBlock]) => client.getLogs({ address: tokenMessenger, event: DEPOSIT_FOR_BURN, args: { depositor, minFinalityThreshold: FAST_FINALITY }, fromBlock, toBlock })),
+      );
+      return logs.flat().map((log) => log.blockNumber);
+    },
+  };
+}
