@@ -9,7 +9,7 @@ import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from '
 import { Keypair } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import { renderPage, STYLE } from './document.ts';
-import { DESK_TITLE, deskBody, escapeHtml, straySplit, type StrayItem } from './page.ts';
+import { DESK_TITLE, deskBody, escapeHtml, strayCards, straySplit, type StrayItem } from './page.ts';
 import { runDemo } from './run.ts';
 import { readRefunds } from '../refund/refund.ts';
 
@@ -333,6 +333,8 @@ describe('stray review page', () => {
     expect(html.match(/<button class="row" type="button" data-p="\d">/g)).toHaveLength(2);
     expect(html.match(/<article class="stray /g)).toHaveLength(2);
     expect(html).toContain('data-tx="one"');
+    expect(html.match(/data-back/g)).toHaveLength(2);
+    expect(strayCards(strays, treasury, () => '', 'None.')).not.toContain('Back to the list');
     expect(straySplit([], treasury, () => '', 'None.')).toBe('<p class="muted">None.</p>');
   });
 
