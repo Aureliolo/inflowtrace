@@ -8,7 +8,7 @@ import { setting } from '../stellar-cli.ts';
 import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
 import { watchRpcName } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
-import { MAX_OPEN_STRAYS } from '../web/sandbox-model.ts';
+import { MAX_OPEN_STRAYS, SANDBOX_FULL } from '../web/sandbox-model.ts';
 import { liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
 import { RECEIPT_TIMEOUT_MS, type SendGate } from './send-lock.ts';
 
@@ -58,7 +58,7 @@ function reply(status: number, body: object | undefined, extra: Record<string, s
   return new Response(body && JSON.stringify(body), { status, headers: { ...headers, ...(body && { 'content-type': 'application/json' }), ...extra } });
 }
 
-const refuse = (status: number, error: string, extra?: Record<string, string>): Response => reply(status, { error }, extra);
+const refuse = (status: number, error: string, extra?: Record<string, string>): Response => reply(status, { error, ...(extra?.['retry-after'] && { retryAfter: Number(extra['retry-after']) }) }, extra);
 
 async function readCapped(request: Request): Promise<string | undefined> {
   if (Number(request.headers.get('content-length')) > MAX_BODY) return undefined;
@@ -103,7 +103,7 @@ export async function handleTestPayment(request: Request, makeDeps: TestPaymentD
   if (origin !== null && origin !== ALLOWED_ORIGIN) return refuse(403, 'This origin may not ask for a test payment.');
   if (request.method === 'OPTIONS') return reply(204, undefined);
   if (request.method !== 'POST') return refuse(405, 'Use POST.', { allow: 'POST, OPTIONS' });
-  if (!(await allow(request.headers.get('cf-connecting-ip') ?? 'unknown'))) return refuse(429, 'Too many requests. Try again in a minute.', { 'retry-after': '60' });
+  if (!(await allow(request.headers.get('cf-connecting-ip') ?? 'unknown'))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
   const parsed = await readId(request);
   if (parsed === 'big') return refuse(413, 'The request body is too large.');
   if (parsed === 'bad') return refuse(400, 'Send {} or {"customerId": <whole number below 2^64>} and nothing else.');
@@ -140,14 +140,14 @@ const limit = (error: string, retryAfter: string): Response => remember(429, err
 async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate): Promise<Response> {
   const head = await deps.head();
   const blocks = await deps.visitorBurns(head > DAY_BLOCKS ? head - DAY_BLOCKS : 0n, head);
-  if (blocks.length >= DAY_LIMIT) return limit('The daily limit of test payments is used up. Try again later.', '3600');
-  if (blocks.some((block) => block + GAP_BLOCKS > head)) return limit('One test payment every 10 minutes. Try again shortly.', '600');
+  if (blocks.length >= DAY_LIMIT) return limit('The daily limit of test payments is used up.', '3600');
+  if (blocks.some((block) => block + GAP_BLOCKS > head)) return limit('One test payment every 10 minutes.', '600');
   if ((await deps.balance()) < MIN_BALANCE) return remember(503, 'The sandbox wallet is low on test USDC, so test payments are paused.', '60');
-  if (!issued.includes(customerId) && (await deps.openStrays()) >= MAX_OPEN_STRAYS) return remember(409, 'Two strays are already open in the sandbox. Settle one first.', '60', true);
+  if (!issued.includes(customerId) && (await deps.openStrays()) >= MAX_OPEN_STRAYS) return remember(409, SANDBOX_FULL, '60', true);
   const { maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: AMOUNT, receiver, customerId, fast: true, maxFee });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
-  if (!(await gate.claim())) return refuse(429, 'A test payment is already being sent. Try again in a minute.', { 'retry-after': '60' });
+  if (!(await gate.claim())) return refuse(429, 'A test payment is already being sent.', { 'retry-after': '60' });
   const txHash = await deps.send(plan.call);
   await gate.release(true).catch(() => undefined);
   const body: TestPayment = { txHash, customerId: String(customerId), outcome: issued.includes(customerId) ? 'paid' : 'stray' };

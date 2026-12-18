@@ -3,6 +3,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { bytesToHex, hexToBytes, LimitExceededRpcError } from 'viem';
 import type { BurnCall } from '../burn/plan.ts';
 import { parseCustomerHook } from '../guard/hook.ts';
+import { SANDBOX_FULL } from '../web/sandbox-model.ts';
 import { SendLock } from './send-lock.ts';
 import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, readSpans, TEST_PATH, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
 
@@ -131,6 +132,7 @@ describe('the public test payment route', () => {
     const response = await ask(d);
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('600');
+    expect(await response.json()).toEqual({ error: 'One test payment every 10 minutes.', retryAfter: 600 });
     expect(d.send).not.toHaveBeenCalled();
     forgetLimit();
     const spent = deps({ visitorBurns: () => Promise.resolve([HEAD - 50n]) });
@@ -164,7 +166,9 @@ describe('the public test payment route', () => {
 
   it('refuses with 409 when two strays are already open', async () => {
     const full = deps({ openStrays: () => Promise.resolve(2) });
-    expect((await ask(full)).status).toBe(409);
+    const refused = await ask(full);
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: string }).error).toBe(SANDBOX_FULL);
     expect(full.send).not.toHaveBeenCalled();
     forgetLimit();
     expect((await ask(deps({ openStrays: () => Promise.resolve(1) }))).status).toBe(200);

@@ -1,7 +1,8 @@
 import type { DeskItem } from '../demo/demo.ts';
-import { escapeHtml, type StrayItem } from '../demo/page.ts';
+import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
+import { short } from '../recovery/format.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
-import { actionsOf, type Outcome, type StrayAction } from './actions.ts';
+import { actionsOf, outcomeHtml, type Outcome, type StrayAction } from './actions.ts';
 import type { WebConfig } from './config.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 
@@ -43,6 +44,21 @@ export async function openSandboxStrays(fetchFn: RpcFetch, config: WebConfig, si
   return { view, strays: view.items.filter(isOpenStray), config: sandbox };
 }
 
+export function sandboxCards(previous: readonly StrayItem[], items: readonly DeskItem[], pinned: ReadonlySet<string>): StrayItem[] {
+  const read = new Map(items.filter((i): i is StrayItem => i.status === 'stray').map((i) => [i.deposit.txHash, i]));
+  const kept = previous.flatMap((old) => {
+    const fresh = read.get(old.deposit.txHash);
+    return pinned.has(old.deposit.txHash) || (fresh && isOpenStray(fresh)) ? [fresh ?? old] : [];
+  });
+  const known = new Set(kept.map((i) => i.deposit.txHash));
+  return [...kept, ...[...read.values()].filter((i) => isOpenStray(i) && !known.has(i.deposit.txHash))];
+}
+
+export function sandboxResult(action: StrayAction, outcome: Outcome, { customers }: WebConfig): string {
+  const who = action.kind === 'credit' ? `${customers.find((c) => c.id === action.customerId)?.label ?? 'customer'} (id ${String(action.customerId)})` : '';
+  return outcomeHtml(outcome, action.kind === 'refund' ? 'Refunded to the payer.' : `Credited to ${who}.`);
+}
+
 export function sandboxChoices(item: StrayItem, { customers }: WebConfig): { action: StrayAction; label: string }[] {
   const actions = actionsOf(item);
   if (actions.length === 0) return [];
@@ -56,5 +72,6 @@ export function sandboxPanel(item: StrayItem, config: WebConfig, register: (acti
   const buttons = (settled ? [] : sandboxChoices(item, config)).map(({ action, label }) => `<button type="button" class="btn primary" data-sandbox="${register(action)}">${escapeHtml(label)}</button>`);
   const result = results.get(item.deposit.txHash);
   if (!buttons.length && result === undefined) return '';
-  return `${buttons.length ? `<p class="actions">${buttons.join(' ')}</p>` : ''}<p class="res" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${result ?? ''}</p>`;
+  const arrived = when(item.deposit);
+  return `<p class="note">Arrived ${arrived ? `${arrived} UTC. ` : ''}Deposit <span class="hash" title="${escapeHtml(item.deposit.txHash)}">${escapeHtml(short(item.deposit.txHash))}</span></p>${buttons.length ? `<p class="actions">${buttons.join(' ')}</p>` : ''}<p class="res" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${result ?? ''}</p>`;
 }
