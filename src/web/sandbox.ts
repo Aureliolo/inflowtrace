@@ -6,7 +6,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { outcomeHtml, perform, type StrayAction } from './actions.ts';
 import type { WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, openSandboxStrays, sandboxOutcome, sandboxPanel } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, SANDBOX_SLOT, openSandboxStrays, sandboxOutcome, sandboxPanel } from './sandbox-model.ts';
 import { browserFetch, byId } from './shared.ts';
 
 const INTRO = [
@@ -18,10 +18,11 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   if (!config.deployments.sandbox) return;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
   const section = document.createElement('section');
-  section.innerHTML = `<h2>Sandbox: settle a stray yourself</h2>
+  section.innerHTML = `<h2>Settle a stray yourself</h2>
 ${INTRO.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n')}
 <p id="sandbox-status" class="muted">Reading the sandbox treasury.</p>
-<p id="sandbox-result" aria-live="polite"></p>
+<p id="sandbox-result" class="res" aria-live="polite"></p>
+${SANDBOX_SLOT}
 <div id="sandbox-desk"></div>`;
   app.append(section);
   const status = byId('sandbox-status');

@@ -7,6 +7,8 @@ import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 
 const FALLBACK_CUSTOMER = 43n;
 
+export const SANDBOX_SLOT = '<div id="test-payment-slot"></div>';
+
 export const EMPTY_SANDBOX = 'No open sandbox stray right now. A new one arrives within about an hour.';
 
 export const SANDBOX_DISABLED = 'The public sandbox key was disabled or ran out of test XLM. It is restored within a day.';
@@ -47,6 +49,6 @@ export function sandboxChoices(item: StrayItem, { customers }: WebConfig): { act
 }
 
 export function sandboxPanel(item: StrayItem, config: WebConfig, register: (action: StrayAction) => string): string {
-  const buttons = sandboxChoices(item, config).map(({ action, label }) => `<button type="button" data-sandbox="${register(action)}">${escapeHtml(label)}</button>`);
+  const buttons = sandboxChoices(item, config).map(({ action, label }) => `<button type="button" class="btn primary" data-sandbox="${register(action)}">${escapeHtml(label)}</button>`);
   return buttons.length ? `<p class="actions">${buttons.join(' ')}</p>` : '';
 }

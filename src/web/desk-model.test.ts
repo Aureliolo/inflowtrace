@@ -7,7 +7,7 @@ import { decide } from '../recovery/decide.ts';
 import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, snapshotDesk, statusLine } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, snapshotDesk, statusLine } from './desk-model.ts';
 import { config, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -130,6 +130,22 @@ describe('loadDesk', () => {
     const forged = file.map((d) => ({ ...d, signature: Buffer.alloc(64, 1).toString('base64') }));
     expect(await shown(approvers, forged)).toContain('Signature does not match.');
     expect(await shown(approvers, [])).toContain('Not approved yet.');
+  });
+});
+
+describe('relayerLine', () => {
+  const at = (minutes: number, cctp = true) => ({ ...deposit(), ledgerTime: 1_000_000 - minutes * 60, ...(cctp && { chain: { network: 'testnet' as const, ledger: 1, eventId: 'e', cctp: { sourceDomain: 6, nonce: 'n', sender: '0x1' } } }) });
+  const now = 1_000_000_000;
+
+  it('says how long ago the latest cross-chain delivery landed', () => {
+    expect(relayerLine([at(4), at(90)], now + 0)).toBe('Relayer: last delivery 4 min ago');
+    expect(relayerLine([at(90)], now)).toBe('Relayer: last delivery 1 h ago');
+    expect(relayerLine([at(60 * 24 * 3)], now)).toBe('Relayer: last delivery 3 days ago');
+  });
+
+  it('says so when no cross-chain delivery is recorded', () => {
+    expect(relayerLine([at(5, false)], now)).toBe('Relayer: no delivery recorded yet');
+    expect(relayerLine([], now)).toBe('Relayer: no delivery recorded yet');
   });
 });
 

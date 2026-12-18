@@ -10,36 +10,53 @@ import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
 import { parseConfig } from './config.ts';
 import { NO_WALLET, PAY_NOTE, chainLabel, failureStep, issuedIds, planPayment, payAdvice, stepsOf, waitForArrival, walletAdvice, type StepView, type Tracking } from './pay-model.ts';
-import { NAV, browserFetch, byId, control, mountStyle } from './shared.ts';
+import { ICONS, icon } from './icons.ts';
+import { browserFetch, byId, control, initTheme } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
-mountStyle();
 const config = parseConfig(deploymentsJson, customersJson);
-const chains = (Object.keys(CHAINS) as ChainName[]).map((name) => `<option value="${name}">${chainLabel(name)}</option>`).join('');
+const MARKS: Record<string, string> = { e: '<svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="#627eea"/><path d="M10 3.5 6 10.2l4 2.3 4-2.3z" fill="#fff"/><path d="m6 11.2 4 5.3 4-5.3-4 2.3z" fill="#fff" opacity=".8"/></svg>', b: '<svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="#0052ff"/><path d="M10 15.5a5.5 5.5 0 1 1 5.4-6.5H8.2v1.9h7.2a5.5 5.5 0 0 1-5.4 4.6z" fill="#fff"/></svg>' };
+const names = Object.keys(CHAINS) as ChainName[];
+const chains = names.map((name, i) => `<label><input type="radio" name="chain" value="${name}"${i === 0 ? ' checked' : ''}>${MARKS[name.startsWith('base') ? 'b' : 'e'] ?? ''}${chainLabel(name)}</label>`).join('');
 const customers = config.customers.map((c) => `<option value="${String(c.id)}">${escapeHtml(c.label)}</option>`).join('');
 
-byId('app').innerHTML = `${NAV}
-<h1>Pay with Inflowtrace</h1>
-<p class="muted">Send test USDC from Ethereum Sepolia or Base Sepolia to a customer on Stellar. Your wallet signs. Nothing leaves this page except calls to the wallet, the public test networks and Circle's test attestation service.</p>
-<p class="muted">Issued customer ids: ${issuedIds(config.deployments).join(', ')}.</p>
-<form id="pay">
-<label>Customer id<input id="customer" list="customers" value="7" inputmode="numeric" autocomplete="off"><datalist id="customers">${customers}</datalist></label>
-<label>Amount in USDC<input id="amount" value="1" inputmode="decimal" autocomplete="off"></label>
-<label>Pay from<select id="chain">${chains}</select></label>
-<p id="guard" aria-live="polite"></p>
-<p id="wallet" class="muted"></p>
+byId('app').innerHTML = `${ICONS}
+<div class="co">
+<section class="left" aria-label="Summary"><div class="lin">
+<div class="bar-top"><a class="backb" href="./" aria-label="Back to the stray desk">${icon('back')}</a><span class="logo">${icon('down')}</span><span class="bn">Inflowtrace</span><span class="badge warn tm">${icon('flask')}Testnet</span></div>
+<div><h1 class="label">Pay with Inflowtrace</h1><div class="big"><span id="big">1</span><small>USDC</small></div></div>
+<details class="sum" open><summary>${icon('chev')}Details</summary><div class="lines">
+<div class="line"><span>Top-up for</span><span id="for">Customer 7</span></div>
+<div class="line"><span>Network</span><span>Stellar testnet</span></div>
+<div class="line"><span>Arrives in</span><span>About 5 minutes</span></div>
+<div class="line"><span>Issued customer ids</span><span>${issuedIds(config.deployments).join(', ')}</span></div>
+</div></details>
+<div class="lfoot"><span>Send test USDC from Ethereum Sepolia or Base Sepolia to a customer on Stellar. Your wallet signs. Nothing leaves this page except calls to the wallet, the public test networks and Circle's test attestation service.</span></div>
+</div></section>
+<main class="right" id="main" aria-label="Payment"><div class="rin">
+<form id="pay" style="display:grid;gap:var(--s4)">
+<button id="connect" class="wbtn" type="button">${icon('wallet')}Connect wallet</button>
+<p id="wallet" class="hint"></p>
 <p id="contract-warning" class="refused" aria-live="polite"></p>
-<button id="connect" type="button">Connect wallet</button>
-<button id="submit" type="submit" disabled>Pay</button>
+<div class="div">Payment details</div>
+<div class="fields">
+<div class="fld"><label for="customer">Customer id</label><input id="customer" type="text" list="customers" value="7" inputmode="numeric" autocomplete="off"><datalist id="customers">${customers}</datalist></div>
+<div class="fld"><label for="amount">Amount in USDC</label><input id="amount" type="text" value="1" inputmode="decimal" autocomplete="off"></div>
+</div>
+<fieldset class="fld" id="chain"><legend>Pay from</legend><div class="chain">${chains}</div></fieldset>
+<p id="guard" class="guard" aria-live="polite"></p>
+<button id="submit" class="pay" type="submit" disabled>Pay</button>
 </form>
-<h2>Progress</h2>
-<ol id="steps" class="steps"><li class="muted">Nothing sent yet.</li></ol>
-${PAY_NOTE}`;
+<div class="rec"><h2>Progress</h2>
+<ol id="steps" class="steps"><li class="hint">Nothing sent yet.</li></ol></div>
+${PAY_NOTE}
+</div></main>
+</div>`;
+initTheme();
 
 function field(id: string): string {
-  const element = byId(id);
-  if (!(element instanceof HTMLInputElement || element instanceof HTMLSelectElement)) throw new Error(`#${id} is not a field.`);
-  return element.value;
+  if (id === 'chain') return document.querySelector<HTMLInputElement>('input[name="chain"]:checked')?.value ?? '';
+  return control(id, HTMLInputElement).value;
 }
 let account: Address | undefined;
 let paying = false;
@@ -47,6 +64,8 @@ let paying = false;
 const plan = () => planPayment({ chain: field('chain'), amount: field('amount'), customerId: field('customer') }, config);
 
 function refreshForm(): void {
+  byId('big').textContent = field('amount').trim() || '0';
+  byId('for').textContent = `Customer ${field('customer').trim() || 'unknown'}`;
   const checked = plan();
   byId('guard').innerHTML = checked.ok
     ? '<span class="accepted">The guard accepts this payment.</span>'
@@ -56,7 +75,7 @@ function refreshForm(): void {
 
 function showSteps(steps: readonly StepView[]): void {
   byId('steps').innerHTML = steps
-    .map((s) => `<li class="step ${s.state}"><b>${escapeHtml(s.label)}</b> <span class="tag">${s.state}</span>${s.detail ? `<p>${escapeHtml(s.detail)}</p>` : ''}${s.url ? `<p><a href="${escapeHtml(s.url)}" target="_blank" rel="noreferrer">Open in the explorer</a></p>` : ''}</li>`)
+    .map((s) => `<li class="step ${s.state}"><span class="sd">${s.state === 'done' ? icon('check') : s.state === 'failed' ? icon('x') : ''}</span><span class="st"><b>${escapeHtml(s.label)}</b><span>${s.state}</span>${s.detail ? `<span>${escapeHtml(s.detail)}</span>` : ''}${s.url ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noreferrer">Open in the explorer</a>` : ''}</span></li>`)
     .join('');
 }
 
@@ -127,9 +146,7 @@ byId('connect').addEventListener('click', () => {
     async (address) => {
       account = address;
       byId('wallet').textContent = `Connected: ${address}`;
-      const button = control('connect', HTMLButtonElement);
-      button.textContent = 'Wallet connected';
-      button.classList.add('secondary');
+      byId('connect').outerHTML = `<div id="connect" class="wok">${icon('check')}Connected</div>`;
       const warning = byId('contract-warning');
       warning.textContent = '';
       refreshForm();

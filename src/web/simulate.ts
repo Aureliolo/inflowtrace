@@ -71,7 +71,7 @@ export function simulationHtml(result: Simulation): string {
 export function trialPanel(item: StrayItem, register: (action: StrayAction) => string): string {
   const buttons = actionsOf(item).map((a, i) => {
     const id = register(a);
-    return `<button type="button" data-try="${id}">Try this settlement: ${escapeHtml(labelOf(a, item, i === 0 && suggestsFirst(item)))}</button>`;
+    return `<button type="button" class="btn" data-try="${id}">Try this settlement: ${escapeHtml(labelOf(a, item, i === 0 && suggestsFirst(item)))}</button>`;
   });
   return buttons.length ? `<p class="actions">${buttons.join(' ')}</p><p class="trial" aria-live="polite"></p>` : '';
 }

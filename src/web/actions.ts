@@ -29,7 +29,7 @@ export function labelOf(action: StrayAction, item: StrayItem, suggested: boolean
 export function actionPanel(item: StrayItem, wallet: Wallet | undefined, register: (action: StrayAction) => string): string {
   if (wallet?.status !== 'approver') return '';
   const actions = actionsOf(item);
-  const buttons = actions.map((a, i) => `<button type="button" data-action="${register(a)}">${escapeHtml(labelOf(a, item, i === 0 && suggestsFirst(item)))}</button>`);
+  const buttons = actions.map((a, i) => `<button type="button" class="btn primary" data-action="${register(a)}">${escapeHtml(labelOf(a, item, i === 0 && suggestsFirst(item)))}</button>`);
   return buttons.length ? `<p class="actions">${buttons.join(' ')}</p>` : '';
 }
 

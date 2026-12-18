@@ -8,7 +8,8 @@ import { alice, bob, deposit, evmSender, treasury } from '../recovery/fixtures.t
 import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from './demo.ts';
 import { Keypair } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
-import { DESK_TITLE, STYLE, deskBody, escapeHtml, renderPage } from './page.ts';
+import { renderPage, STYLE } from './document.ts';
+import { DESK_TITLE, deskBody, escapeHtml, straySplit, type StrayItem } from './page.ts';
 import { runDemo } from './run.ts';
 import { readRefunds } from '../refund/refund.ts';
 
@@ -58,7 +59,7 @@ describe('stray review page', () => {
   it('counts paid, to credit, to refund, held and needs-review deposits in the header', async () => {
     const page = await demoPage();
     const total = (name: string): string => new RegExp(`<span>${name}</span><b>(\\d+)</b>`).exec(page)?.[1] ?? '0';
-    const count = (kind: string): string => String(cards(page).filter((c) => c.includes(`class="card ${kind} suggested"`) && !approvedCard(c)).length);
+    const count = (kind: string): string => String(cards(page).filter((c) => c.includes(`class="stray ${kind} suggested"`) && !approvedCard(c)).length);
     expect(total('Paid')).toBe('5');
     const inState = (state: string): number => cards(page).filter((c) => c.includes(` ${state}"`)).length;
     expect(total('Approved')).toBe(String(inState('approved')));
@@ -75,17 +76,15 @@ describe('stray review page', () => {
   it('gives a suggested, an approved and a finished card three different looks, and says so in the tag', async () => {
     const page = await demoPage();
     const state = (s: string): string => cards(page).find((c) => c.includes(` ${s}"`)) ?? '';
-    expect(state('suggested')).toMatch(/<span class="tag">(Suggested|Held|Needs review)/);
-    expect(state('approved')).toContain('<span class="tag">Approved ');
-    expect(state('done')).toContain('<span class="tag">Done: refunded</span>');
-    expect(page).toMatch(/\.card\.approved\{border-style:solid/);
-    expect(page).toMatch(/\.card\.done\{/);
-    expect(page).toContain('border:1px dashed');
+    expect(state('suggested')).toMatch(/<span class="badge (info|warn|ok)">(Suggested|Held|Needs review)/);
+    expect(state('approved')).toMatch(/<span class="badge ok">Approved /);
+    expect(state('done')).toContain('<span class="badge info">Done: refunded</span>');
+    expect(STYLE).toMatch(/\.cards \.stray\.approved\{border-color:var\(--ok\)/);
+    expect(STYLE).toMatch(/\.stray\.done \.amt\{/);
   });
 
-  it('wraps the full hash values so they read whole, with no sideways scroll', async () => {
-    const page = await demoPage();
-    const rule = /\.full code\{([^}]*)\}/.exec(page)?.[1] ?? '';
+  it('wraps the full hash values so they read whole, with no sideways scroll', () => {
+    const rule = /\.full code\{([^}]*)\}/.exec(STYLE)?.[1] ?? '';
     expect(rule).toContain('overflow-wrap:anywhere');
     expect(rule).not.toMatch(/nowrap|overflow-x/);
   });
@@ -105,7 +104,7 @@ describe('stray review page', () => {
     const alert = cards(page).filter((c) => c.includes(' alert"'));
     expect(alert.length).toBeGreaterThan(0);
     for (const c of alert) {
-      expect(c).toContain('<span class="tag">Refunded, not approved</span>');
+      expect(c).toContain('<span class="badge bad">Refunded, not approved</span>');
       expect(c).not.toContain('Done');
     }
     expect(cards(page).filter((c) => c.includes(' done"'))).toHaveLength(items.filter((i) => i.status === 'stray' && i.deposit.chain?.settled).length);
@@ -137,9 +136,9 @@ describe('stray review page', () => {
       deposit({ txHash: 'credit1', sender: evmSender, amount: 250_0000000n }),
     ]);
     const [refund = '', credit = ''] = cards(page);
-    expect(refund).toContain('class="card refund suggested"');
+    expect(refund).toContain('class="stray refund suggested"');
     expect(refund).toContain('Suggested refund');
-    expect(credit).toContain('class="card credit suggested"');
+    expect(credit).toContain('class="stray credit suggested"');
     expect(credit).toContain('Suggested credit');
     expect(page).toContain('<span>To refund</span><b>1</b><span class="muted">12.345 USDC</span>');
     expect(page).toContain('<span>To credit</span><b>1</b><span class="muted">250.00 USDC</span>');
@@ -152,14 +151,14 @@ describe('stray review page', () => {
     const demo = cards(await demoPage());
     expect(demo.filter((c) => c.includes('Hand-written example'))).toHaveLength(3);
     for (const c of demo) expect(c.includes('Hand-written example')).toBe(c.includes('Hand-written deposit'));
-    for (const c of demo.filter((x) => !x.includes('Hand-written deposit'))) expect(c).not.toMatch(/<h3>[^<]*Stellar testnet\)/);
+    for (const c of demo.filter((x) => !x.includes('Hand-written deposit'))) expect(c).not.toMatch(/<h3 class="amt">[^<]*Stellar testnet\)/);
     expect(page).toContain(`<p class="detail">Asset ids: ${treasury.assets[0] ?? ''}</p>`);
   });
 
   it('labels every table cell so a narrow screen can stack the rows instead of scrolling', async () => {
     const page = await demoPage();
     expect(page).toContain('<td data-label="Chain record">');
-    expect(page).not.toContain('min-width:560px');
+    expect(STYLE).not.toContain('min-width:560px');
   });
 
   it('shows no tile for a state with no deposits', async () => {
@@ -201,7 +200,7 @@ describe('stray review page', () => {
   it('marks a needs-review card, with ranked owners, and says nothing is approved', () => {
     const page = recoverPage([deposit({ sender: evmSender, memo: { type: 'text', value: 'zzz' } })]);
     const [card = ''] = cards(page);
-    expect(card).toContain('class="card review suggested"');
+    expect(card).toContain('class="stray review suggested"');
     expect(card).toContain('Needs review');
     expect(card).toContain('Alice Ltd (id 258), score 50');
     expect(card).toContain('Suggested decision:');
@@ -212,7 +211,7 @@ describe('stray review page', () => {
   it('marks a held card and never credits it', () => {
     const page = recoverPage([deposit({ amount: 5n })]);
     const [card = ''] = cards(page);
-    expect(card).toContain('class="card hold suggested"');
+    expect(card).toContain('class="stray hold suggested"');
     expect(card).toContain('hold, not credited');
     expect(card).not.toContain('credit customer');
   });
@@ -248,9 +247,9 @@ describe('stray review page', () => {
   it('shows the on-chain refund, credit release and payout as done cards with their settle links', async () => {
     const page = await demoPage();
     const done = cards(page).filter((c) => c.includes(' done"'));
-    expect(done.filter((c) => c.includes('<span class="tag">Done: credited and released</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/07b5805c64c0de46b7eadd7e44e82bd48b797f60479774d07a63d642a74ae9ea') && c.includes('Credited to customer 43 and released on chain by the treasury.'))).toHaveLength(1);
-    expect(done.filter((c) => c.includes('<span class="tag">Done: paid out</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/a860ba088459eb2dddea673d5a7455a58b1d8554773831973e10382647a85401'))).toHaveLength(1);
-    expect(done.filter((c) => c.includes('<span class="tag">Done: refunded</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/38b3326095f44207eb6d29832b945bba24b8cb38e982a078d0a55c7bf2f1c171'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="badge ok">Done: credited and released</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/07b5805c64c0de46b7eadd7e44e82bd48b797f60479774d07a63d642a74ae9ea') && c.includes('Credited to customer 43 and released on chain by the treasury.'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="badge">Done: paid out</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/a860ba088459eb2dddea673d5a7455a58b1d8554773831973e10382647a85401'))).toHaveLength(1);
+    expect(done.filter((c) => c.includes('<span class="badge info">Done: refunded</span>') && c.includes('https://stellar.expert/explorer/testnet/tx/38b3326095f44207eb6d29832b945bba24b8cb38e982a078d0a55c7bf2f1c171'))).toHaveLength(1);
   });
 
   it('shows an approval by a key that is not on the approvers list as invalid, never as approved', () => {
@@ -292,7 +291,7 @@ describe('stray review page', () => {
     expect(card.indexOf('<b>')).toBeLessThan(card.indexOf('<ul><li>'));
     expect(card.indexOf('Ledger:')).toBeGreaterThan(card.indexOf('<details class="full">'));
     expect(card).not.toMatch(/<li>(Ledger|Event|CCTP nonce)/);
-    expect(page).toMatch(/\.cards\{[^}]*align-items:start/);
+    expect(STYLE).toMatch(/\.cards\{[^}]*align-items:start/);
   });
 
   it('puts the tiles and cards before any explanation, and keeps hashes whole', async () => {
@@ -305,7 +304,7 @@ describe('stray review page', () => {
     expect(burn).not.toBe('');
     expect(page).toContain(`<span class="hash" title="${burn}">${burn.slice(0, 10)}...${burn.slice(-6)}</span>`);
     expect(page).toContain(`<code class="hash">Burn on Ethereum Sepolia: ${burn}</code>`);
-    expect(page).toMatch(/\.hash\{[^}]*white-space:nowrap/);
+    expect(STYLE).toMatch(/\.hash\{[^}]*white-space:nowrap/);
   });
 
   it('lists the open strays before the done ones, and both before the paid arrivals', async () => {
@@ -323,6 +322,17 @@ describe('stray review page', () => {
     expect(card).toContain('EVIL:&lt;i&gt;x&lt;/i&gt;');
     expect(card).not.toContain('9.00 USDC');
     expect(page).toContain('<span>Held</span><b>1</b><span class="muted">0.00 USDC</span>');
+  });
+
+  it('shows strays as a list of rows beside one detail each, with the first detail open', () => {
+    const items = deskItems({ deposits: [deposit({ txHash: 'one' }), deposit({ txHash: 'two', sender: evmSender })], records: [], customers: [alice, bob], treasury });
+    const strays = items.filter((i): i is StrayItem => i.status === 'stray');
+    const html = straySplit(strays, treasury, () => '', 'None.');
+    expect(html).toContain('<div class="split" data-m="list">');
+    expect(html.match(/<button class="row" type="button" data-p="\d">/g)).toHaveLength(2);
+    expect(html.match(/<article class="stray /g)).toHaveLength(2);
+    expect(html).toContain('data-tx="one"');
+    expect(straySplit([], treasury, () => '', 'None.')).toBe('<p class="muted">None.</p>');
   });
 
   it('exits 2 without the customers file', () => {

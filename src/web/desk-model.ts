@@ -56,6 +56,16 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
   };
 }
 
+export function relayerLine(deposits: readonly Deposit[], nowMs: number): string {
+  const delivered = deposits.filter((d) => d.chain?.cctp !== undefined).map((d) => d.ledgerTime);
+  if (delivered.length === 0) return 'Relayer: no delivery recorded yet';
+  const minutes = Math.max(0, Math.floor((nowMs / 1000 - Math.max(...delivered)) / 60));
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  const ago = minutes < 1 ? 'just now' : minutes < 60 ? `${String(minutes)} min ago` : hours < 24 ? `${String(hours)} h ago` : `${String(days)} ${days === 1 ? 'day' : 'days'} ago`;
+  return `Relayer: last delivery ${ago}`;
+}
+
 export const failureLine = (recordedShown: boolean): string => (recordedShown ? 'The testnet could not be reached, so the desk shows the recorded run.' : 'The testnet could not be reached and the desk has no recorded run to show.');
 
 export function approvalsNote(name: string, records: readonly Pick<Decision, 'txHash'>[], before: readonly DeskItem[], after: readonly DeskItem[]): string {
