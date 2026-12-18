@@ -41,7 +41,8 @@ export interface TestPaymentConfig {
   issued: readonly bigint[];
 }
 
-let busy = false;
+const BUSY_MS = 120_000;
+let busySince: number | undefined;
 let limited: { until: number; error: string; retryAfter: string; status: number } | undefined;
 const LIMIT_CACHE_MS = 60_000;
 
@@ -57,9 +58,26 @@ function reply(status: number, body: object | undefined, extra: Record<string, s
 
 const refuse = (status: number, error: string, extra?: Record<string, string>): Response => reply(status, { error }, extra);
 
+async function readCapped(request: Request): Promise<string | undefined> {
+  if (Number(request.headers.get('content-length')) > MAX_BODY) return undefined;
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    size += part.value.length;
+    if (size > MAX_BODY) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(part.value);
+  }
+  return chunks.map((chunk) => new TextDecoder().decode(chunk, { stream: true })).join('');
+}
+
 async function readId(request: Request): Promise<bigint | undefined | 'bad' | 'big'> {
-  const text = await request.text();
-  if (text.length > MAX_BODY) return 'big';
+  const text = await readCapped(request);
+  if (text === undefined) return 'big';
   if (text === '') return undefined;
   let body: unknown;
   try {
@@ -77,7 +95,7 @@ async function readId(request: Request): Promise<bigint | undefined | 'bad' | 'b
   return 'bad';
 }
 
-export async function handleTestPayment(request: Request, deps: TestPaymentDeps, { receiver, issued }: TestPaymentConfig): Promise<Response> {
+export async function handleTestPayment(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued }: TestPaymentConfig): Promise<Response> {
   if (new URL(request.url).pathname !== TEST_PATH) return refuse(404, 'Not found.');
   const origin = request.headers.get('origin');
   if (origin !== null && origin !== ALLOWED_ORIGIN) return refuse(403, 'This origin may not ask for a test payment.');
@@ -87,15 +105,23 @@ export async function handleTestPayment(request: Request, deps: TestPaymentDeps,
   if (parsed === 'big') return refuse(413, 'The request body is too large.');
   if (parsed === 'bad') return refuse(400, 'Send {} or {"customerId": <whole number below 2^64>} and nothing else.');
   if (limited && Date.now() < limited.until) return refuse(limited.status, limited.error, { 'retry-after': limited.retryAfter });
-  if (busy) return refuse(429, 'A test payment is already being sent. Try again in a minute.', { 'retry-after': '60' });
-  busy = true;
+  if (busySince !== undefined && Date.now() - busySince < BUSY_MS) return refuse(429, 'A test payment is already being sent. Try again in a minute.', { 'retry-after': '60' });
+  let deps: TestPaymentDeps;
+  try {
+    deps = typeof makeDeps === 'function' ? makeDeps() : makeDeps;
+  } catch {
+    console.error('Test payment is not configured.');
+    return refuse(503, 'Test payments are unavailable.');
+  }
+  const started = Date.now();
+  busySince = started;
   try {
     return await send(deps, receiver, issued, parsed ?? STRAY_IDS[0] ?? 0n);
   } catch (error) {
     console.error(`Test payment failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
     return refuse(502, 'The test payment could not be sent right now. Try again later.');
   } finally {
-    busy = false;
+    if (busySince === started) busySince = undefined;
   }
 }
 
