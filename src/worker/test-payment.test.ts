@@ -1,0 +1,252 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { StrKey } from '@stellar/stellar-sdk/base';
+import { bytesToHex, hexToBytes, LimitExceededRpcError } from 'viem';
+import type { BurnCall } from '../burn/plan.ts';
+import { parseCustomerHook } from '../guard/hook.ts';
+import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, readSpans, TEST_PATH, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
+
+const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
+const HEAD = 10_000n;
+const HASH = `0x${'ab'.repeat(32)}` as const;
+const config = { receiver: RECEIVER, issued: [7n, 43n] };
+
+type Deps = TestPaymentDeps & { send: ReturnType<typeof vi.fn> };
+function deps(over: Partial<TestPaymentDeps> = {}): Deps {
+  return {
+    head: () => Promise.resolve(HEAD),
+    visitorBurns: () => Promise.resolve([]),
+    feeBps: () => Promise.resolve(1.3),
+    balance: () => Promise.resolve(5_000_000n),
+    openStrays: () => Promise.resolve(0),
+    send: vi.fn(() => Promise.resolve(HASH)),
+    ...over,
+  } as Deps;
+}
+const post = (body: string | undefined, init: RequestInit = {}) => new Request(`https://relayer.example${TEST_PATH}`, { method: 'POST', ...(body !== undefined && { body }), ...init });
+const ask = (d: Deps, body: string | undefined = '{}', init?: RequestInit) => handleTestPayment(post(body, init), d, config);
+const error = async (response: Response): Promise<string> => ((await response.json()) as { error: string }).error;
+
+describe('the public test payment route', () => {
+  beforeEach(forgetLimit);
+
+  it('reads no chain logs for repeat requests while a limit holds', async () => {
+    const head = vi.fn(() => Promise.resolve(HEAD));
+    const d = deps({ head, visitorBurns: () => Promise.resolve([HEAD - 20n]) });
+    for (let i = 0; i < 5; i++) expect((await ask(d)).status).toBe(429);
+    expect(head).toHaveBeenCalledTimes(1);
+  });
+
+  it('burns 1 USDC fast to the sandbox receiver under the named id and says it lands paid', async () => {
+    const d = deps();
+    const response = await ask(d, '{"customerId":7}');
+    expect(response.status).toBe(200);
+    expect((await response.json()) as TestPayment).toEqual({ txHash: HASH, customerId: '7', outcome: 'paid' });
+    const [call] = d.send.mock.calls[0] as [BurnCall];
+    expect(call).toMatchObject({ amount: 1_000_000n, chain: 'ethereum-sepolia', minFinalityThreshold: 1000, mintRecipient: bytesToHex(StrKey.decodeContract(RECEIVER)) });
+    expect(call.maxFee).toBeGreaterThan(0n);
+    expect(parseCustomerHook(hexToBytes(call.hookData))).toBe(7n);
+  });
+
+  it('says a stray when the id is not issued, and uses an unissued id when none is named', async () => {
+    const named = await (await ask(deps(), '{"customerId":"18446744073709551615"}')).json() as TestPayment;
+    expect(named).toMatchObject({ customerId: '18446744073709551615', outcome: 'stray' });
+    for (const body of [undefined, '', '{}']) {
+      const none = await (await ask(deps(), body)).json() as TestPayment;
+      expect(none.outcome).toBe('stray');
+    }
+  });
+
+  it('answers the preflight and adds CORS for the Pages origin only', async () => {
+    const d = deps();
+    const preflight = await handleTestPayment(post(undefined, { method: 'OPTIONS', headers: { origin: ALLOWED_ORIGIN } }), d, config);
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
+    expect(d.send).not.toHaveBeenCalled();
+    const other = await ask(d, '{}', { headers: { origin: 'https://evil.example' } });
+    expect(other.status).toBe(403);
+    expect(other.headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
+    expect(d.send).not.toHaveBeenCalled();
+    expect((await ask(deps())).headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
+  });
+
+  it('refuses other methods and other paths', async () => {
+    const d = deps();
+    expect((await handleTestPayment(new Request(`https://relayer.example${TEST_PATH}`), d, config)).status).toBe(405);
+    expect((await handleTestPayment(new Request('https://relayer.example/other', { method: 'POST', body: '{}' }), d, config)).status).toBe(404);
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not JSON', 'nope'],
+    ['an array', '[]'],
+    ['null', 'null'],
+    ['an extra key', '{"customerId":7,"amount":9}'],
+    ['another key only', '{"amount":9}'],
+    ['a negative id', '{"customerId":-1}'],
+    ['a fraction', '{"customerId":1.5}'],
+    ['an unsafe integer', '{"customerId":18446744073709551615}'],
+    ['a boolean', '{"customerId":true}'],
+    ['a hex string', '{"customerId":"0x7"}'],
+    ['an id of 2^64', '{"customerId":"18446744073709551616"}'],
+    ['a padded string', '{"customerId":" 7"}'],
+  ])('rejects %s with 400', async (_name, body) => {
+    const d = deps();
+    expect((await ask(d, body)).status).toBe(400);
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it('rejects a body over 200 characters with 413', async () => {
+    const d = deps();
+    expect((await ask(d, `{"customerId":"7"${' '.repeat(300)}}`)).status).toBe(413);
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it('rejects a body whose content-length is over 200 without reading it', async () => {
+    const d = deps();
+    const body = new ReadableStream();
+    const request = new Request(`https://relayer.example${TEST_PATH}`, { method: 'POST', body, headers: { 'content-length': '5000000' }, duplex: 'half' } as RequestInit);
+    expect((await handleTestPayment(request, d, config)).status).toBe(413);
+    expect(body.locked).toBe(false);
+  });
+
+  it('stops reading a body with no length once it passes 200 bytes', async () => {
+    const d = deps();
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => { controller.enqueue(new Uint8Array(100)); });
+    const request = new Request(`https://relayer.example${TEST_PATH}`, { method: 'POST', body: new ReadableStream({ pull }), duplex: 'half' } as RequestInit);
+    expect((await handleTestPayment(request, d, config)).status).toBe(413);
+    expect(pull.mock.calls.length).toBeLessThan(10);
+  });
+
+  it('refuses a second burn within 10 minutes with 429 and counts only the wallet fast burns it is given', async () => {
+    const d = deps({ visitorBurns: () => Promise.resolve([HEAD - 49n]) });
+    const response = await ask(d);
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('600');
+    expect(d.send).not.toHaveBeenCalled();
+    forgetLimit();
+    const spent = deps({ visitorBurns: () => Promise.resolve([HEAD - 50n]) });
+    expect((await ask(spent)).status).toBe(200);
+  });
+
+  it('refuses the 21st burn in a rolling 24 hours with 429', async () => {
+    const calls: [bigint, bigint][] = [];
+    const nineteen = Array.from({ length: 19 }, (_, i) => HEAD - 100n - BigInt(i));
+    const ok = deps({ visitorBurns: (from, to) => {
+        calls.push([from, to]);
+        return Promise.resolve(nineteen);
+      },
+    });
+    expect((await ask(ok)).status).toBe(200);
+    expect(calls[0]).toEqual([HEAD - 7200n, HEAD]);
+    const full = deps({ visitorBurns: () => Promise.resolve([...nineteen, HEAD - 200n]) });
+    const response = await ask(full);
+    expect(response.status).toBe(429);
+    expect(await error(response)).toContain('daily');
+    expect(full.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses with 503 when the wallet holds under 3 USDC', async () => {
+    const low = deps({ balance: () => Promise.resolve(2_999_999n) });
+    expect((await ask(low)).status).toBe(503);
+    expect(low.send).not.toHaveBeenCalled();
+    expect((await ask(deps({ balance: () => Promise.resolve(3_000_000n) }))).status).toBe(200);
+  });
+
+  it('refuses with 409 when two strays are already open', async () => {
+    const full = deps({ openStrays: () => Promise.resolve(2) });
+    expect((await ask(full)).status).toBe(409);
+    expect(full.send).not.toHaveBeenCalled();
+    expect((await ask(deps({ openStrays: () => Promise.resolve(1) }))).status).toBe(200);
+  });
+
+  it('refuses a second request while one is being sent', async () => {
+    let release: (hash: typeof HASH) => void = () => undefined;
+    const slow = deps({ send: vi.fn(() => new Promise<typeof HASH>((resolve) => (release = resolve))) });
+    const first = ask(slow);
+    await vi.waitFor(() => { expect(slow.send).toHaveBeenCalled(); });
+    expect((await ask(slow)).status).toBe(429);
+    release(HASH);
+    expect((await first).status).toBe(200);
+    expect((await ask(deps())).status).toBe(200);
+  });
+
+  it('treats a send that started over 2 minutes ago as finished', async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = deps({ send: vi.fn(() => new Promise<typeof HASH>(() => undefined)) });
+      void ask(stuck);
+      await vi.waitFor(() => { expect(stuck.send).toHaveBeenCalled(); });
+      expect((await ask(deps())).status).toBe(429);
+      vi.advanceTimersByTime(121_000);
+      expect((await ask(deps())).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers a plain 503 and logs no stack when the deps cannot be built', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const response = await handleTestPayment(post('{}'), () => { throw new Error('bad key 0xSECRET'); }, config);
+    expect(response.status).toBe(503);
+    expect(await error(response)).not.toContain('SECRET');
+    expect(log.mock.calls.flat().join(' ')).not.toContain('SECRET');
+    log.mockRestore();
+  });
+
+  it('answers 502 with a fixed text and logs no secret when the chain fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const secret = 'https://rpc.example/v3/KEY123';
+    const response = await ask(deps({ head: () => Promise.reject(new Error(`request to ${secret} failed`)) }));
+    expect(response.status).toBe(502);
+    const text = await response.text();
+    expect(text).not.toContain('KEY123');
+    expect(JSON.stringify(log.mock.calls)).not.toContain('KEY123');
+    log.mockRestore();
+    expect((await ask(deps())).status).toBe(200);
+  });
+
+  it('answers 502 when the burn itself fails and frees the lock', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const broken = deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) });
+    expect((await ask(broken)).status).toBe(502);
+    log.mockRestore();
+    expect((await ask(deps())).status).toBe(200);
+  });
+});
+
+describe('reading the visitor burn spans', () => {
+  const limited = (): LimitExceededRpcError => new LimitExceededRpcError(new Error('busy'));
+
+  it('reads one span at a time and joins them in order', async () => {
+    let open = 0;
+    const read = vi.fn(async (from: bigint) => {
+      open += 1;
+      await Promise.resolve();
+      expect(open).toBe(1);
+      open -= 1;
+      return [from];
+    });
+    expect(await readSpans(0n, 25n, 10n, read)).toEqual([0n, 10n, 20n]);
+    expect(read.mock.calls).toEqual([[0n, 9n], [10n, 19n], [20n, 25n]]);
+  });
+
+  it('retries a span once after a rate limit', async () => {
+    vi.useFakeTimers();
+    const read = vi.fn().mockRejectedValueOnce(limited()).mockResolvedValue([5n]);
+    const result = readSpans(0n, 9n, 10n, read);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await result).toEqual([5n]);
+    expect(read).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
+  it('gives up when the retry is limited too, and passes other errors on', async () => {
+    vi.useFakeTimers();
+    const twice = readSpans(0n, 9n, 10n, vi.fn().mockRejectedValue(limited()));
+    const caught = expect(twice).rejects.toBeInstanceOf(LimitExceededRpcError);
+    await vi.advanceTimersByTimeAsync(1000);
+    await caught;
+    vi.useRealTimers();
+    await expect(readSpans(0n, 9n, 10n, vi.fn().mockRejectedValue(new Error('x')))).rejects.toThrow('x');
+  });
+});

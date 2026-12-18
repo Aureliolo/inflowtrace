@@ -13,7 +13,7 @@ const MIN_OPEN_STRAYS = 2;
 const MIN_BALANCE = 1_000_000n;
 const HOUR_MS = 3_600_000;
 const CRON_MS = 300_000;
-const STRAY_IDS = [443n, 888n, 999n];
+export const STRAY_IDS = [443n, 888n, 999n];
 const erc20 = parseAbi(['function balanceOf(address account) view returns (uint256)']);
 
 export interface RefillDeps {
