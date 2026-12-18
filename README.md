@@ -48,6 +48,21 @@ burn on Ethereum or Base --(Circle attests)--> receiver --> treasury, W(treasury
                                               payout: only for USDC that has no arrival record
 ```
 
+## How it compares
+
+| | Inflowtrace | Landfall | Wharf | MuxLedger |
+| --- | --- | --- | --- | --- |
+| Cross-chain USDC in over CCTP | Yes | Yes | No | No |
+| Per-customer W addresses | Yes | Yes, per invoice | Yes | Yes |
+| Guard before the burn | Yes | No | No | No |
+| Hosted automatic relayer | Yes | No, run by hand | No CCTP. An hourly keeper credits W transfers | No |
+| Unmatched money: reason, likely owner, signed refund or credit | Yes | No, an operator assigns it to an invoice | Refund to sender only | Listed only |
+| Payer-named refund address | No, refunds go to the burner | Yes, optional in the hook | No | No |
+| Stellar-native W payments booked on chain | No, attributed off chain | Yes | Yes | No, off-chain ledger |
+| Public sandbox | Yes | No | Yes | No, console needs a login |
+
+Landfall and Wharf are ahead of us on booking W payments on chain, and Landfall is ahead on payer-named refunds. Wharf's browser demo needs no wallet of the visitor's own. Checked against the code at angelraph/landfall 68d8cfe, gillardlogan/wharf-stellar ad59dc5 and 0xuser64bit/MuxLedger e624c62.
+
 ## Deposit addresses on Ethereum Sepolia
 
 A customer can pay with a plain USDC transfer, such as an exchange withdrawal, and needs no CCTP knowledge. Each customer id has its own Ethereum Sepolia address from a deposit factory.
