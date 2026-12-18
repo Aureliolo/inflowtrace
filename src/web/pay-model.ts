@@ -27,15 +27,30 @@ export function parsePayLink(search: string): PayLink {
   return { ...(customerId && { customerId }), ...(amount && { amount }) };
 }
 
-export const linkIsIssued = ({ customerId }: PayLink, { deployments }: WebConfig): boolean => customerId === undefined || (deployments.customerIds ?? []).includes(customerId);
+const AMOUNT = /^[0-9]+(\.[0-9]{1,6})?$/;
+const WHOLE_ID = /^[0-9]{1,20}$/;
 
-export function displayAmount(raw: string): string {
-  const text = raw.trim();
-  if (!/^[0-9]+(\.[0-9]{1,6})?$/.test(text)) return '—';
-  const [whole = '0', fraction = ''] = text.split('.');
-  const kept = fraction.replace(/0+$/, '').padEnd(2, '0');
-  return `${BigInt(whole).toLocaleString('en-US')}.${kept}`;
+export const linkIsValid = ({ customerId, amount }: PayLink, { deployments }: WebConfig): boolean =>
+  (customerId === undefined || (WHOLE_ID.test(customerId) && (deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId)))) && (amount === undefined || (AMOUNT.test(amount) && Number(amount) > 0));
+
+export const linkIsFixed = ({ customerId, amount }: PayLink): boolean => customerId !== undefined && amount !== undefined;
+
+export interface AmountView {
+  text: string;
+  valid: boolean;
+  exact?: string;
 }
+
+export function amountView(raw: string): AmountView {
+  const text = raw.trim();
+  if (text.startsWith('-') || (AMOUNT.test(text) && Number(text) === 0)) return { text: 'Amount must be above zero', valid: false };
+  if (!AMOUNT.test(text)) return { text: 'Enter an amount', valid: false };
+  const [whole = '0', fraction = ''] = text.split('.');
+  const cents = (BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, '0')) + 5000n) / 10_000n;
+  return { text: `${(cents / 100n).toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`, valid: true, exact: `${BigInt(whole).toLocaleString('en-US')}${fraction ? `.${fraction}` : ''}` };
+}
+
+export const shortAddress = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
 
 export type WalletState = 'missing' | 'unconnected' | 'connected';
 
@@ -49,7 +64,7 @@ export function payBlock(plan: PaymentPlan, wallet: WalletState, paying: boolean
 export function planPayment({ chain, amount, customerId }: PaymentInput, { deployments }: WebConfig): PaymentPlan {
   const refused = (...reasons: string[]): PaymentPlan => ({ ok: false, reasons });
   if (!(chain in CHAINS)) return refused('Pick Ethereum Sepolia or Base Sepolia.');
-  if (!/^[0-9]{1,20}$/.test(customerId) || BigInt(customerId) > U64_MAX) return refused('The customer id must be a whole number that fits in 64 bits.');
+  if (!WHOLE_ID.test(customerId) || BigInt(customerId) > U64_MAX) return refused('The customer id must be a whole number that fits in 64 bits.');
   const plan = planBurn({
     chain: chain as ChainName,
     amount,
@@ -68,6 +83,7 @@ type StepId = 'network' | 'approve' | 'burn' | 'attestation' | 'arrival';
 export const NO_WALLET = "No wallet found. Install a browser wallet such as MetaMask or Rabby, then reload. On a phone, open this page in a wallet app's built-in browser.";
 
 export const PAY_NOTE = `<details class="dev"><summary>For developers</summary>
+<p id="verdict" class="note" aria-live="polite"></p>
 <p class="note">Get test USDC from <a href="https://faucet.circle.com" target="_blank" rel="noreferrer">Circle's faucet</a>. This page does not deliver the attested burn itself. The hosted relayer does, within about 5 minutes on testnet. The progress list shows each step. The burn is not lost.</p>
 <p class="note muted">From a terminal, <code>inflowtrace relay</code> delivers an older burn by hand. Any EIP-1193 wallet works.</p></details>`;
 

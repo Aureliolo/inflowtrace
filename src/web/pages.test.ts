@@ -54,4 +54,6 @@ it('keeps the pay page free of inline styles and hard-coded colours', () => {
   expect(pay).not.toContain('style=');
   expect(pay).not.toMatch(/#[0-9a-f]{3,6}\b/i);
   expect(pay).toContain('<details class="sum" id="sum" open>');
+  expect(pay).not.toContain('class="backb"');
+  expect(pay).toContain('Connected ${shortAddress(address)}');
 });
