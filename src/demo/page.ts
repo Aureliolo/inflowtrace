@@ -81,7 +81,8 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
   return `<article class="stray ${kind} ${state}" data-tx="${escapeHtml(d.txHash)}">
 <button class="btn back" type="button" data-back>Back to the list</button>
 <div class="det-h"><h3 class="amt">${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury, item.links.length === 0)}</h3>${badge(item)}</div>
-<p><b>${escapeHtml(e.reason)}</b>: ${escapeHtml(e.explanation)}</p>
+<p class="lead">${escapeHtml(e.explanation)}</p>
+<p class="detail">Reason: ${escapeHtml(e.reason)}</p>
 <dl class="kv sec"><dt>From</dt><dd>${escapeHtml(item.sender)}</dd>${deployment(item)}${memo(item)}</dl>
 <h4>Likely owners</h4>
 ${owners}
@@ -95,7 +96,7 @@ const when = ({ ledgerTime }: { ledgerTime: number }): string => (ledgerTime > 1
 
 function strayRow(item: StrayItem, index: number, treasury: Treasury): string {
   const { deposit: d } = item;
-  return `<button class="row" type="button" data-p="${String(index)}"><span class="amt">${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury, item.links.length === 0)}</span>${badge(item)}<span class="sub"><span>${escapeHtml(item.exception.reason)}</span><span>${when(d)}</span></span></button>`;
+  return `<button class="row" type="button" data-p="${String(index)}"><span class="amt">${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury, item.links.length === 0)}</span>${badge(item)}<span class="sub"><span>${escapeHtml(item.exception.explanation)}</span><span>${when(d)}</span></span></button>`;
 }
 
 export const straySplit = (strays: readonly StrayItem[], treasury: Treasury, extra: (item: StrayItem) => string, none: string): string =>
