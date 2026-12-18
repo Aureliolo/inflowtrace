@@ -8,7 +8,12 @@ import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, readSpans, TEST_PATH, t
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const HEAD = 10_000n;
 const HASH = `0x${'ab'.repeat(32)}` as const;
-const config = { receiver: RECEIVER, issued: [7n, 43n] };
+const config = {
+  receiver: RECEIVER,
+  issued: [7n, 43n],
+  gate: { claim: vi.fn(() => Promise.resolve(true)), release: vi.fn(() => Promise.resolve()) },
+  allow: () => Promise.resolve(true),
+};
 
 type Deps = TestPaymentDeps & { send: ReturnType<typeof vi.fn> };
 function deps(over: Partial<TestPaymentDeps> = {}): Deps {
@@ -27,7 +32,10 @@ const ask = (d: Deps, body: string | undefined = '{}', init?: RequestInit) => ha
 const error = async (response: Response): Promise<string> => ((await response.json()) as { error: string }).error;
 
 describe('the public test payment route', () => {
-  beforeEach(forgetLimit);
+  beforeEach(() => {
+    forgetLimit();
+    config.gate.claim.mockClear();
+  });
 
   it('reads no chain logs for repeat requests while a limit holds', async () => {
     const head = vi.fn(() => Promise.resolve(HEAD));
@@ -128,9 +136,9 @@ describe('the public test payment route', () => {
     expect((await ask(spent)).status).toBe(200);
   });
 
-  it('refuses the 21st burn in a rolling 24 hours with 429', async () => {
+  it('refuses the 11th burn in a rolling 24 hours with 429', async () => {
     const calls: [bigint, bigint][] = [];
-    const nineteen = Array.from({ length: 19 }, (_, i) => HEAD - 100n - BigInt(i));
+    const nineteen = Array.from({ length: 9 }, (_, i) => HEAD - 100n - BigInt(i));
     const ok = deps({ visitorBurns: (from, to) => {
         calls.push([from, to]);
         return Promise.resolve(nineteen);
@@ -149,6 +157,7 @@ describe('the public test payment route', () => {
     const low = deps({ balance: () => Promise.resolve(2_999_999n) });
     expect((await ask(low)).status).toBe(503);
     expect(low.send).not.toHaveBeenCalled();
+    forgetLimit();
     expect((await ask(deps({ balance: () => Promise.resolve(3_000_000n) }))).status).toBe(200);
   });
 
@@ -156,6 +165,7 @@ describe('the public test payment route', () => {
     const full = deps({ openStrays: () => Promise.resolve(2) });
     expect((await ask(full)).status).toBe(409);
     expect(full.send).not.toHaveBeenCalled();
+    forgetLimit();
     expect((await ask(deps({ openStrays: () => Promise.resolve(1) }))).status).toBe(200);
   });
 
@@ -167,29 +177,64 @@ describe('the public test payment route', () => {
     expect(full.send).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a second request while one is being sent', async () => {
-    let release: (hash: typeof HASH) => void = () => undefined;
-    const slow = deps({ send: vi.fn(() => new Promise<typeof HASH>((resolve) => (release = resolve))) });
-    const first = ask(slow);
-    await vi.waitFor(() => { expect(slow.send).toHaveBeenCalled(); });
-    expect((await ask(slow)).status).toBe(429);
-    release(HASH);
-    expect((await first).status).toBe(200);
-    expect((await ask(deps())).status).toBe(200);
+  it('refuses with 429 and reads no chain when another send holds the gate', async () => {
+    const head = vi.fn(() => Promise.resolve(HEAD));
+    const d = deps({ head });
+    const held = { claim: vi.fn(() => Promise.resolve(false)), release: vi.fn(() => Promise.resolve()) };
+    const response = await handleTestPayment(post('{}'), d, { ...config, gate: held });
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('60');
+    expect(head).not.toHaveBeenCalled();
+    expect(d.send).not.toHaveBeenCalled();
+    expect(held.release).not.toHaveBeenCalled();
   });
 
-  it('treats a send that started over 2 minutes ago as finished', async () => {
-    vi.useFakeTimers();
-    try {
-      const stuck = deps({ send: vi.fn(() => new Promise<typeof HASH>(() => undefined)) });
-      void ask(stuck);
-      await vi.waitFor(() => { expect(stuck.send).toHaveBeenCalled(); });
-      expect((await ask(deps())).status).toBe(429);
-      vi.advanceTimersByTime(121_000);
-      expect((await ask(deps())).status).toBe(200);
-    } finally {
-      vi.useRealTimers();
-    }
+  it('claims the gate before any chain read and releases it as sent after the burn', async () => {
+    const order: string[] = [];
+    const gate = { claim: () => (order.push('claim'), Promise.resolve(true)), release: (sent: boolean) => (order.push(`release ${String(sent)}`), Promise.resolve()) };
+    const d = deps({ head: () => (order.push('head'), Promise.resolve(HEAD)), send: vi.fn(() => (order.push('send'), Promise.resolve(HASH))) });
+    expect((await handleTestPayment(post('{}'), d, { ...config, gate })).status).toBe(200);
+    expect(order).toEqual(['claim', 'head', 'send', 'release true']);
+  });
+
+  it('releases the gate as not sent when a limit refuses or the burn fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const released: boolean[] = [];
+    const gate = { claim: () => Promise.resolve(true), release: (sent: boolean) => (released.push(sent), Promise.resolve()) };
+    await handleTestPayment(post('{}'), deps({ visitorBurns: () => Promise.resolve([HEAD - 20n]) }), { ...config, gate });
+    forgetLimit();
+    await handleTestPayment(post('{}'), deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) }), { ...config, gate });
+    log.mockRestore();
+    expect(released).toEqual([false, false]);
+  });
+
+  it('answers 429 before any chain read when the visitor is over the rate limit, keyed on the connecting address', async () => {
+    const head = vi.fn(() => Promise.resolve(HEAD));
+    const d = deps({ head });
+    const allow = vi.fn(() => Promise.resolve(false));
+    const response = await handleTestPayment(post('{}', { headers: { 'cf-connecting-ip': '203.0.113.9' } }), d, { ...config, allow });
+    expect(response.status).toBe(429);
+    expect(allow).toHaveBeenCalledWith('203.0.113.9');
+    expect(head).not.toHaveBeenCalled();
+    expect(config.gate.claim).not.toHaveBeenCalled();
+  });
+
+  it('remembers a 409 and a 503 for a minute like a 429', async () => {
+    const strays = vi.fn(() => Promise.resolve(2));
+    const full = deps({ openStrays: strays });
+    for (let i = 0; i < 4; i++) expect((await ask(full)).status).toBe(409);
+    expect(strays).toHaveBeenCalledTimes(1);
+    forgetLimit();
+    const balance = vi.fn(() => Promise.resolve(0n));
+    const low = deps({ balance });
+    for (let i = 0; i < 4; i++) expect((await ask(low)).status).toBe(503);
+    expect(balance).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let a remembered 409 refuse a payment to an issued customer', async () => {
+    const full = deps({ openStrays: () => Promise.resolve(2) });
+    expect((await ask(full)).status).toBe(409);
+    expect((await ask(full, '{"customerId":7}')).status).toBe(200);
   });
 
   it('answers a plain 503 and logs no stack when the deps cannot be built', async () => {

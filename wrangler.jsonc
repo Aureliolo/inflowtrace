@@ -11,5 +11,9 @@
     "EVM_RPC_URL_ETHEREUM_SEPOLIA": "https://ethereum-sepolia-rpc.publicnode.com",
     "EVM_RPC_URL_BASE_SEPOLIA": "https://base-sepolia-rpc.publicnode.com"
   },
+  "durable_objects": { "bindings": [{ "name": "SEND_GATE", "class_name": "SendGateObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SendGateObject"] }],
+  // Three test-payment requests a minute from one address, checked before any chain read.
+  "ratelimits": [{ "name": "TEST_PAYMENT_LIMIT", "namespace_id": "1001", "simple": { "limit": 3, "period": 60 } }],
   "triggers": { "crons": ["*/5 * * * *"] }
 }

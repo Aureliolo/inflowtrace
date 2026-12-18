@@ -21,6 +21,7 @@ export interface SendOptions {
 export interface SubmitOptions {
   transport: Transport;
   pollMs?: number | undefined;
+  receiptTimeoutMs?: number | undefined;
   onStep?: ((step: 'approve' | 'burn', hash: Hex) => void) | undefined;
 }
 
@@ -49,7 +50,7 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
       args: [chain.tokenMessenger, call.amount],
     });
     options.onStep?.('approve', approval);
-    await publicClient.waitForTransactionReceipt({ hash: approval });
+    await publicClient.waitForTransactionReceipt({ hash: approval, timeout: options.receiptTimeoutMs });
     // A load-balanced RPC can answer the next simulation from a node that has not seen the approval yet.
     for (let read = 0; (await readAllowance()) < call.amount; read += 1) {
       if (read === ALLOWANCE_READS) throw new Error('The approval was mined but the RPC still shows no allowance.');
@@ -65,7 +66,7 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
   });
   const hash = await wallet.writeContract(request);
   options.onStep?.('burn', hash);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: options.receiptTimeoutMs });
   if (receipt.status !== 'success') throw new Error(`The burn transaction ${hash} reverted.`);
   return hash;
 }

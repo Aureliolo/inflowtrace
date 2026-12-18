@@ -1,3 +1,4 @@
+import { privateKeyToAccount } from 'viem/accounts';
 import { custom, decodeFunctionData, parseAbi, parseTransaction, toHex, type Hex } from 'viem';
 import { CHAINS } from './chains.ts';
 import { describe, expect, it } from 'vitest';
@@ -20,7 +21,7 @@ const messenger = parseAbi([
   'function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)',
 ]);
 
-function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, status = '0x1') {
+function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, status = '0x1', mined = true) {
   let stale = staleReads;
   const methods: string[] = [];
   const sent: Hex[] = [];
@@ -45,7 +46,7 @@ function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, stat
         case 'eth_getBlockByNumber': return Promise.resolve({ number: '0x1', baseFeePerGas: '0x3b9aca00', timestamp: '0x1', transactions: [] });
         case 'eth_sendRawTransaction': sent.push(p[0] as Hex); return Promise.resolve(HASH);
         case 'eth_sendTransaction': sent.push('0x'); return Promise.resolve(HASH);
-        case 'eth_getTransactionReceipt': return Promise.resolve({ transactionHash: HASH, status, blockNumber: '0x1', blockHash: HASH, transactionIndex: '0x0', from: '0x0', to: '0x0', cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x0', type: '0x2', contractAddress: null });
+        case 'eth_getTransactionReceipt': return Promise.resolve(!mined ? null : { transactionHash: HASH, status, blockNumber: '0x1', blockHash: HASH, transactionIndex: '0x0', from: '0x0', to: '0x0', cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x0', type: '0x2', contractAddress: null });
         default: return Promise.reject(new Error(`unexpected ${method}`));
       }
     },
@@ -113,6 +114,11 @@ describe('sendBurn', () => {
     await expect(attempt).rejects.toThrow(/EVM_PRIVATE_KEY/);
     await attempt.catch((e: unknown) => { expect(String(e)).not.toContain('not-a-key'); });
     expect(chain.methods).toEqual([]);
+  });
+
+  it('stops waiting for a receipt that never comes once the timeout passes', async () => {
+    const chain = fakeChain(call.amount, '0xaa36a7', 0, '0x1', false);
+    await expect(submitBurn(call, privateKeyToAccount(KEY), { transport: chain.transport, receiptTimeoutMs: 50 })).rejects.toThrow('Timed out');
   });
 
   it('fails when the burn is mined but reverts', async () => {

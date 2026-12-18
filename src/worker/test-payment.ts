@@ -9,6 +9,7 @@ import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
 import { watchRpcName } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
+import { RECEIPT_TIMEOUT_MS, type SendGate } from './send-lock.ts';
 
 export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
 export const TEST_PATH = '/test-payment';
@@ -19,7 +20,7 @@ const MIN_BALANCE = 3_000_000n;
 const MIN_OPEN_STRAYS = 2;
 const GAP_BLOCKS = 50n;
 const DAY_BLOCKS = 7200n;
-const DAY_LIMIT = 20;
+const DAY_LIMIT = 10;
 const MAX_BODY = 200;
 const MAX_U64 = (1n << 64n) - 1n;
 const DECIMAL = /^\d{1,20}$/;
@@ -39,11 +40,11 @@ export interface TestPaymentDeps extends RefillDeps {
 export interface TestPaymentConfig {
   receiver: string;
   issued: readonly bigint[];
+  gate: SendGate;
+  allow: (visitor: string) => Promise<boolean>;
 }
 
-const BUSY_MS = 120_000;
-let busySince: number | undefined;
-let limited: { until: number; error: string; retryAfter: string; status: number } | undefined;
+let limited: { until: number; error: string; retryAfter: string; status: number; strayOnly: boolean } | undefined;
 const LIMIT_CACHE_MS = 60_000;
 
 export function forgetLimit(): void {
@@ -95,17 +96,18 @@ async function readId(request: Request): Promise<bigint | undefined | 'bad' | 'b
   return 'bad';
 }
 
-export async function handleTestPayment(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued }: TestPaymentConfig): Promise<Response> {
+export async function handleTestPayment(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued, gate, allow }: TestPaymentConfig): Promise<Response> {
   if (new URL(request.url).pathname !== TEST_PATH) return refuse(404, 'Not found.');
   const origin = request.headers.get('origin');
   if (origin !== null && origin !== ALLOWED_ORIGIN) return refuse(403, 'This origin may not ask for a test payment.');
   if (request.method === 'OPTIONS') return reply(204, undefined);
   if (request.method !== 'POST') return refuse(405, 'Use POST.', { allow: 'POST, OPTIONS' });
+  if (!(await allow(request.headers.get('cf-connecting-ip') ?? 'unknown'))) return refuse(429, 'Too many requests. Try again in a minute.', { 'retry-after': '60' });
   const parsed = await readId(request);
   if (parsed === 'big') return refuse(413, 'The request body is too large.');
   if (parsed === 'bad') return refuse(400, 'Send {} or {"customerId": <whole number below 2^64>} and nothing else.');
-  if (limited && Date.now() < limited.until) return refuse(limited.status, limited.error, { 'retry-after': limited.retryAfter });
-  if (busySince !== undefined && Date.now() - busySince < BUSY_MS) return refuse(429, 'A test payment is already being sent. Try again in a minute.', { 'retry-after': '60' });
+  const customerId = parsed ?? STRAY_IDS[0] ?? 0n;
+  if (limited && Date.now() < limited.until && !(limited.strayOnly && issued.includes(customerId))) return refuse(limited.status, limited.error, { 'retry-after': limited.retryAfter });
   let deps: TestPaymentDeps;
   try {
     deps = typeof makeDeps === 'function' ? makeDeps() : makeDeps;
@@ -113,30 +115,34 @@ export async function handleTestPayment(request: Request, makeDeps: TestPaymentD
     console.error('Test payment is not configured.');
     return refuse(503, 'Test payments are unavailable.');
   }
-  const started = Date.now();
-  busySince = started;
+  if (!(await gate.claim())) return refuse(429, 'A test payment is already being sent. Try again in a minute.', { 'retry-after': '60' });
+  let sent = false;
   try {
-    return await send(deps, receiver, issued, parsed ?? STRAY_IDS[0] ?? 0n);
+    const response = await send(deps, receiver, issued, customerId);
+    sent = response.status === 200;
+    return response;
   } catch (error) {
     console.error(`Test payment failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
     return refuse(502, 'The test payment could not be sent right now. Try again later.');
   } finally {
-    if (busySince === started) busySince = undefined;
+    await gate.release(sent).catch(() => undefined);
   }
 }
 
-function limit(error: string, retryAfter: string): Response {
-  limited = { until: Date.now() + LIMIT_CACHE_MS, error, retryAfter, status: 429 };
-  return refuse(429, error, { 'retry-after': retryAfter });
+function remember(status: number, error: string, retryAfter: string, strayOnly = false): Response {
+  limited = { until: Date.now() + LIMIT_CACHE_MS, error, retryAfter, status, strayOnly };
+  return refuse(status, error, { 'retry-after': retryAfter });
 }
+
+const limit = (error: string, retryAfter: string): Response => remember(429, error, retryAfter);
 
 async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint): Promise<Response> {
   const head = await deps.head();
   const blocks = await deps.visitorBurns(head > DAY_BLOCKS ? head - DAY_BLOCKS : 0n, head);
   if (blocks.length >= DAY_LIMIT) return limit('The daily limit of test payments is used up. Try again later.', '3600');
   if (blocks.some((block) => block + GAP_BLOCKS > head)) return limit('One test payment every 10 minutes. Try again shortly.', '600');
-  if ((await deps.balance()) < MIN_BALANCE) return refuse(503, 'The sandbox wallet is low on test USDC, so test payments are paused.');
-  if (!issued.includes(customerId) && (await deps.openStrays()) >= MIN_OPEN_STRAYS) return refuse(409, 'Two strays are already open in the sandbox. Settle one first.');
+  if ((await deps.balance()) < MIN_BALANCE) return remember(503, 'The sandbox wallet is low on test USDC, so test payments are paused.', '60');
+  if (!issued.includes(customerId) && (await deps.openStrays()) >= MIN_OPEN_STRAYS) return remember(409, 'Two strays are already open in the sandbox. Settle one first.', '60', true);
   const { maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: AMOUNT, receiver, customerId, fast: true, maxFee });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
@@ -163,7 +169,7 @@ export async function readSpans(from: bigint, to: bigint, range: bigint, read: (
 }
 
 export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
-  const refill = liveRefill(env, config);
+  const refill = liveRefill(env, config, RECEIPT_TIMEOUT_MS);
   const { viemChain, tokenMessenger, logRange } = CHAINS['ethereum-sepolia'];
   const client = createPublicClient({ chain: viemChain, transport: http(setting(env, watchRpcName('ethereum-sepolia'))) });
   const depositor = privateKeyToAccount(evmKey(env)).address;

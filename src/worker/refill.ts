@@ -33,14 +33,14 @@ export async function refillSandbox(deps: RefillDeps, receiver: string, schedule
   return `Sandbox refill: burned ${REFILL_AMOUNT} USDC for hook id ${String(customerId)} in ${await deps.send(plan.call)}.`;
 }
 
-export function liveRefill(env: Record<string, string | undefined>, config: WebConfig): RefillDeps {
+export function liveRefill(env: Record<string, string | undefined>, config: WebConfig, receiptTimeoutMs?: number): RefillDeps {
   const account = privateKeyToAccount(evmKey(env));
   const transport = http(setting(env, watchRpcName('ethereum-sepolia')));
   const { viemChain, usdc } = CHAINS['ethereum-sepolia'];
   return {
     openStrays: async () => (await openSandboxStrays((url, init) => fetch(url, init), config))?.strays.length ?? 0,
     balance: () => createPublicClient({ chain: viemChain, transport }).readContract({ address: usdc, abi: erc20, functionName: 'balanceOf', args: [account.address] }),
-    send: (call) => submitBurn(call, account, { transport }),
+    send: (call) => submitBurn(call, account, { transport, receiptTimeoutMs }),
   };
 }
 
