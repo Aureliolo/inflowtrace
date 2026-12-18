@@ -117,6 +117,7 @@ nav.menu{display:flex;flex-direction:column;gap:2px}
 .sandbox-intro{display:grid;gap:var(--s2);max-width:720px}
 #test-payment-slot:empty{display:none}
 #test-payment-slot{border:1px solid var(--border);border-radius:8px;background:var(--surface);box-shadow:var(--shadow);padding:var(--s5);display:flex;flex-direction:column;gap:var(--s3)}
+#test-payment-slot{margin-block:var(--s4)}
 #test-payment-slot h3{margin:0}
 #test-payment-slot p{margin:0}
 .choose{border:0;margin:0;padding:0;display:flex;gap:var(--s5);flex-wrap:wrap}
