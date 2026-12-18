@@ -30,7 +30,7 @@ export const testPaymentForm = (): string => `<h3>Send a test payment</h3>
 <p class="actions"><button type="button" class="btn primary" id="test-payment-send">Send test payment</button></p>
 <p class="res" id="test-payment-result" role="status" aria-live="polite"></p>`;
 
-export function testPaymentHtml(result: TestPaymentResult): string {
+function testPaymentHtml(result: TestPaymentResult): string {
   if (!result.ok) return `<span class="bad">${escapeHtml(result.message)}</span>`;
   const lands = result.outcome === 'paid' ? `It lands paid for customer ${escapeHtml(result.customerId)}.` : 'It lands on the desk as a stray.';
   return `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" rel="noreferrer">Burn on Ethereum Sepolia</a>. It arrives in about 5 minutes. ${lands}`;

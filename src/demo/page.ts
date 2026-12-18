@@ -159,7 +159,7 @@ export function totalsHtml(items: readonly DeskItem[], treasury: Treasury): stri
   return `<section class="totals" style="--n:${String(tiles.length)};--half:${String(Math.ceil(tiles.length / 2))}">${tiles.join('')}</section>`;
 }
 
-export const SUGGESTIONS = `Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.`;
+const SUGGESTIONS = `Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.`;
 
 export const aboutHtml = (treasury: Treasury, intro: readonly string[]): string => `<p class="muted">Smallest amount attributed: ${formatUsdc(treasury.minAmount)} USDC.</p>
 <p class="detail">Asset ids: ${treasury.assets.map(escapeHtml).join(' / ')}</p>
