@@ -198,6 +198,7 @@ async function connect(): Promise<void> {
   button.disabled = true;
   wallet = await connectApprover(freighter, approvers, TESTNET_PASSPHRASE);
   showWallet();
+  go('strays');
   if (current) show(current);
   button.disabled = false;
 }

@@ -21,6 +21,8 @@ try {
   };
 
   const desk = await open('');
+  const go = (view: string): Promise<void> => desk.evaluate((v) => document.querySelector<HTMLElement>(`nav [data-go="${v}"]`)?.click(), view);
+  await go('strays');
   await desk.locator('#approvals').setInputFiles('test/fixtures/demo/approvals.json');
   await desk.locator('#status', { hasText: 'Read ledgers' }).waitFor({ timeout: 120_000 });
   await desk.locator('#home .totals').waitFor({ state: 'attached' });
@@ -31,16 +33,15 @@ try {
   const [title, refresh] = await Promise.all([desk.locator('[data-view="strays"] h1').boundingBox(), desk.locator('#refresh').boundingBox()]);
   if (!title || !refresh || title.y >= refresh.y) problems.push('desk: the title does not come before the controls.');
   await desk.setViewportSize({ width: 390, height: 844 });
-  const go = (view: string): Promise<void> => desk.evaluate((v) => document.querySelector<HTMLElement>(`nav [data-go="${v}"]`)?.click(), view);
   for (const view of ['strays', 'payments']) {
     await go(view);
     if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || [...document.querySelectorAll('.table-wrap')].some((w) => w.scrollWidth > w.clientWidth))) problems.push(`desk: the ${view} view scrolls sideways at 390 px wide.`);
   }
   await go('sandbox');
-  if (await desk.locator('#test-payment-slot').isVisible()) problems.push('desk: the empty test payment slot is shown.');
-  await go('strays');
+  if (!(await desk.locator('#test-payment-slot button', { hasText: 'Send test payment' }).isVisible())) problems.push('desk: the test payment button is not shown.');
+  await go('home');
   await desk.locator('#connect').click();
-  await desk.locator('#wallet-status', { hasText: 'Freighter was not found' }).waitFor({ timeout: 30_000 });
+  await desk.locator('#wallet-status', { hasText: 'Freighter was not found' }).waitFor({ state: 'visible', timeout: 30_000 });
   if ((await desk.locator('#desk [data-action]').count()) > 0) problems.push('desk: settle buttons are shown without a wallet.');
   console.log(`desk: ${await desk.locator('#status').innerText()} ${await desk.locator('#relayer').innerText()}`);
 
