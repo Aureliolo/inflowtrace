@@ -95,7 +95,7 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
       const newest = added.sort((a, b) => (a.block < b.block ? 1 : a.block > b.block ? -1 : 0));
       for (const dropped of newest.slice(options.maxBurns)) {
         known.delete(dropped.tx);
-        delete since[dropped.tx];
+        Reflect.deleteProperty(since, dropped.tx);
       }
       if (newest.length > options.maxBurns) deps.say(`${chain}: ${String(newest.length)} new burns, handling the newest ${String(options.maxBurns)}`);
     }
