@@ -67,10 +67,15 @@ function settledText({ kind, customerId }: Settled): string {
 
 export type StrayItem = DeskItem & { status: 'stray' };
 
+const VIA_WORDS: Record<string, string> = { hook: 'Customer id in the transfer', muxed: 'Customer id in the address', memo: 'Memo on the transfer', 'hook, via deposit address': 'Deposit address' };
+const viaWords = (via: string): string => VIA_WORDS[via] ?? via;
+
 export function amountHtml(units: bigint): string {
   const rounded = formatRounded(units);
   return `<span title="${formatUsdc(units)}">${rounded === '0.00' && units > 0n ? formatUsdc(units) : rounded}</span>`;
 }
+
+const strayAmount = ({ deposit, exception }: StrayItem): string => (exception.belowMinimum ? `<span>${formatUsdc(deposit.amount)}</span>` : amountHtml(deposit.amount));
 
 const owner = (c: StrayItem['candidates'][number]): string =>
   `<li><b>${escapeHtml(c.label)}</b> (id ${String(c.customerId)}) <span class="badge${c.score >= CREDIT_AT ? ' ok' : ''}">${c.score >= CREDIT_AT ? 'Strong' : 'Possible'} match</span> ${escapeHtml(c.evidence.join(' '))}</li>`;
@@ -90,7 +95,7 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
     : '<p class="muted">Not approved yet.</p>';
   const kind = shownKind(item);
   return `<article class="stray ${kind} ${state}" data-kind="${filterKind(item)}" data-tx="${escapeHtml(d.txHash)}">
-${back ? '<button class="btn back" type="button" data-back>Back to the list</button>\n' : ''}<div class="det-h"><h3 class="amt">${amountHtml(d.amount)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</h3>${badge(item)}</div>
+${back ? '<button class="btn back" type="button" data-back>Back to the list</button>\n' : ''}<div class="det-h"><h3 class="amt">${strayAmount(item)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</h3>${badge(item)}</div>
 <p class="lead">${escapeHtml(e.explanation)}</p>
 <dl class="kv sec"><dt>From</dt><dd>${escapeHtml(item.sender)}</dd>${deployment(item)}${memo(item)}</dl>
 <h4>Likely owners</h4>
@@ -101,11 +106,11 @@ ${approved}
 ${extra(item)}</article>`;
 }
 
-const when = ({ ledgerTime }: { ledgerTime: number }): string => (ledgerTime > 1e9 ? new Date(ledgerTime * 1000).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+export const when = ({ ledgerTime }: { ledgerTime: number }): string => (ledgerTime > 1e9 ? new Date(ledgerTime * 1000).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
 function strayRow(item: StrayItem, index: number, treasury: Treasury): string {
   const { deposit: d } = item;
-  return `<button class="row" type="button" data-kind="${filterKind(item)}" data-p="${String(index)}"><span class="amt">${amountHtml(d.amount)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</span>${badge(item)}<span class="sub"><span>${escapeHtml(item.exception.explanation)}</span><span class="when">${when(d)}</span></span></button>`;
+  return `<button class="row" type="button" data-kind="${filterKind(item)}" data-p="${String(index)}"><span class="amt">${strayAmount(item)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</span>${badge(item)}<span class="sub"><span>${escapeHtml(item.exception.explanation)}</span><span class="when">${when(d)}</span></span></button>`;
 }
 
 export const straySplit = (strays: readonly StrayItem[], treasury: Treasury, extra: (item: StrayItem) => string, none: string): string =>
@@ -121,8 +126,8 @@ function chainCell(item: DeskItem): string {
 export function paidTable(items: readonly (DeskItem & { status: 'paid' })[]): string {
   if (!items.length) return '<p class="muted">No paid arrivals.</p>';
   const named = items.some((i) => i.deployment !== undefined);
-  const rows = items.map((i) => `<tr><td class="when" data-label="Date">${when(i.deposit)}</td><td data-label="Amount">${amountHtml(i.deposit.amount)}</td><td data-label="Status"><span class="badge ok">Paid</span></td><td data-label="Customer">${escapeHtml(i.customer)} (${String(i.customerId)})</td><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="Attributed by">${escapeHtml(i.via)}</td><td data-label="Chain record">${chainCell(i)}</td>${named ? `<td data-label="Deployment">${escapeHtml(i.deployment ?? '')}</td>` : ''}</tr>`);
-  return `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Amount (USDC)</th><th>Status</th><th>Customer</th><th>From</th><th>Attributed by</th><th>Chain record</th>${named ? '<th>Deployment</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  const rows = [...items].sort((a, b) => b.deposit.ledgerTime - a.deposit.ledgerTime).map((i) => `<tr><td class="when" data-label="Date">${when(i.deposit)}</td><td data-label="Amount">${amountHtml(i.deposit.amount)}</td><td data-label="Status"><span class="badge ok">Paid</span></td><td data-label="Customer">${escapeHtml(i.customer)} (${String(i.customerId)})</td><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="Attributed by">${escapeHtml(viaWords(i.via))}</td><td data-label="Chain record">${chainCell(i)}</td>${named ? `<td data-label="Deployment">${escapeHtml(i.deployment ?? '')}</td>` : ''}</tr>`);
+  return `<div class="table-wrap"><table class="ledger"><thead><tr><th>Date</th><th>Amount (USDC)</th><th>Status</th><th>Customer</th><th>From</th><th>Attributed by</th><th>Chain record</th>${named ? '<th>Deployment</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
 export function ownTable(items: readonly (DeskItem & { status: 'own' })[]): string {

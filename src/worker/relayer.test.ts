@@ -155,6 +155,16 @@ describe('the scheduled relayer', () => {
     log.mockRestore();
   });
 
+  it('throws only the error name when a head read rejects with a URL, even through the scheduled entry', async () => {
+    const reader: ChainReader = { head: () => Promise.reject(new TypeError('https://rpc.example/key123')), burns: () => Promise.resolve([]) };
+    const base = wiring([], arrival).wire();
+    const error = await runScheduled(env, 0, main(), (e) => relayOnce(e, () => ({ ...base, burnReader: () => reader }), main())).catch((e: unknown) => e as Error);
+    if (!(error instanceof Error)) throw new Error('expected a rejection');
+    expect(error.message).toBe('Reading the ethereum-sepolia head failed: TypeError');
+    expect(error.cause).toBeUndefined();
+    expect(JSON.stringify(error)).not.toContain('key123');
+  });
+
   it('logs only the error name of a failure', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const wired = wiring([burn(1)], () => Promise.reject(new TypeError('https://rpc.example/key123')));

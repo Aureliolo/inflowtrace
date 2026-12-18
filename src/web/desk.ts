@@ -24,7 +24,7 @@ import { homeStats } from './home.ts';
 import { mountSandbox } from './sandbox.ts';
 import { KIND_CHIPS, strayMatches, type StrayFilter } from './stray-filter.ts';
 import { treasuryList } from './treasury.ts';
-import { THEME_SWITCH, browserFetch, byId, control, initTheme } from './shared.ts';
+import { THEME_SWITCH, browserFetch, byId, control, initCopy, initTheme } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const lookup = cachedLookup(irisLookup((url) => fetch(url)), sessionStorage);
@@ -113,11 +113,12 @@ ${sandboxed ? '<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1><s
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
-<div class="panel">${treasuryList(deployments, config.treasury, TESTNET_PASSPHRASE)}</div>
+<div class="panel">${treasuryList(deployments, config.treasury, config.customers, new URL('pay.html', location.href).href)}</div>
 </div>
 
 </main></div></div>`;
 initTheme();
+initCopy();
 
 const register = (item: StrayItem) => (action: StrayAction): string => {
   const id = String(actions.size);
