@@ -10,6 +10,7 @@ import relayer, { fetchTestPayment, relayOnce, runScheduled, type Env } from './
 import { xdr } from '@stellar/stellar-sdk';
 
 const env: Env = { EVM_PRIVATE_KEY: '0x01', STELLAR_SECRET_KEY: 'S' };
+const bindings = { SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
 const tx = (n: number) => `0x${String(n).repeat(64)}` as const;
 const burn = (n: number): Burn => ({ tx: tx(n), block: 90n, amount: 1_000_000n, customerId: 7n });
 const ATTESTED = { attestations: [{ message: '0x0102', attestation: '0x03' }], refused: 0 };
@@ -35,20 +36,20 @@ describe('the worker fetch route', () => {
 
   it('builds nothing for a preflight even with no secrets set', async () => {
     const preflight = new Request('https://relayer.example/test-payment', { method: 'OPTIONS', headers: { origin: 'https://inflowtrace.pages.dev' } });
-    expect((await fetchTestPayment(preflight, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, withSandbox())).status).toBe(204);
+    expect((await fetchTestPayment(preflight, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(204);
   });
 
   it('answers a plain 503 for a POST when the key is missing', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const request = new Request('https://relayer.example/test-payment', { method: 'POST', body: '{}', headers: { origin: 'https://inflowtrace.pages.dev' } });
-    expect((await fetchTestPayment(request, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, withSandbox())).status).toBe(503);
+    expect((await fetchTestPayment(request, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(503);
     log.mockRestore();
   });
 
   it('answers 404 with no sandbox recorded and for any other path', async () => {
     const post = (path: string) => new Request(`https://relayer.example${path}`, { method: 'POST', body: '{}' });
-    expect((await fetchTestPayment(post('/test-payment'), env, main())).status).toBe(404);
-    expect((await fetchTestPayment(post('/'), env, withSandbox())).status).toBe(404);
+    expect((await fetchTestPayment(post('/test-payment'), env, bindings, main())).status).toBe(404);
+    expect((await fetchTestPayment(post('/'), env, bindings, withSandbox())).status).toBe(404);
   });
 });
 
