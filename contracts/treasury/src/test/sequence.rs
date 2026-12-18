@@ -120,6 +120,17 @@ impl Run {
         self.rng.index(self.actors.len())
     }
 
+    fn approved_actor(&mut self) -> usize {
+        let approved: Vec<usize> = (0..self.actors.len())
+            .filter(|i| self.approved[*i])
+            .collect();
+        if approved.is_empty() || self.rng.below(4) == 0 {
+            self.who()
+        } else {
+            approved[self.rng.index(approved.len())]
+        }
+    }
+
     fn expect(&self, what: &str, predicted: bool, outcome: bool) {
         assert_eq!(outcome, predicted, "{}", self.at(what));
     }
@@ -223,10 +234,18 @@ impl Run {
     }
 
     fn pay_out(&mut self) {
-        let who = self.who();
+        let who = self.approved_actor();
         let spare = self.balance - self.open_total();
-        let amount = i128::from(self.rng.below(u64::try_from(spare).unwrap() + 6)) - 3;
-        let tag = u8::try_from(self.rng.below(6)).unwrap() + 100;
+        let amount = match self.rng.below(4) {
+            0 => i128::from(self.rng.below(3)) + spare + 1,
+            1 => -i128::from(self.rng.below(3)),
+            _ => i128::from(self.rng.below(u64::try_from(spare).unwrap().max(1))) + 1,
+        };
+        let tag = if !self.tags.is_empty() && self.rng.below(5) == 0 {
+            self.tags[self.rng.index(self.tags.len())]
+        } else {
+            (100..=u8::MAX).find(|t| !self.tags.contains(t)).unwrap()
+        };
         let predicted =
             self.approved[who] && amount > 0 && amount <= spare && !self.tags.contains(&tag);
         let to = Address::generate(&self.f.env);
