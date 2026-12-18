@@ -55,7 +55,7 @@ burn on Ethereum or Base --(Circle attests)--> receiver --> treasury, W(treasury
 | Cross-chain USDC in over CCTP | Yes | Yes | No | No |
 | Per-customer W addresses | Yes | Yes, per invoice | Yes | Yes |
 | Guard before the burn | Yes | No | No | No |
-| Hosted automatic relayer | Yes | No, run by hand | No CCTP. An hourly keeper credits W transfers | No |
+| Hosted automatic relayer | Yes | No hosting in the repo. An automatic loop you run yourself | No CCTP. An hourly keeper credits W transfers | No |
 | Unmatched money: reason, likely owner, signed refund or credit | Yes | No, an operator assigns it to an invoice | Refund to sender only | Listed only |
 | Payer-named refund address | No, refunds go to the burner | Yes, optional in the hook | No | No |
 | Stellar-native W payments booked on chain | No, attributed off chain | Yes | Yes | No, off-chain ledger |
