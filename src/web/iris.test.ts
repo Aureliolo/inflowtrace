@@ -15,6 +15,16 @@ function items(settled?: Settled): DeskItem[] {
 }
 const labels = (list: DeskItem[]): string[] => (list[0]?.links ?? []).map((l) => l.label);
 
+describe('addSourceLinks for a booked Stellar payment', () => {
+  it('asks Iris for no source burn, since a Stellar payment has none', async () => {
+    const chain = { network: 'testnet' as const, ledger: 1, eventId: '1-0', cctp: { sourceDomain: 27, nonce: '0xabc', sender: 's' } };
+    const list = deskItems({ deposits: [deposit({ sourceChain: 'stellar', chain })], records: [], customers: [alice, bob], treasury });
+    const lookup = vi.fn<IrisLookup>(() => Promise.resolve(undefined));
+    expect(await addSourceLinks(list, lookup)).toEqual(list);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});
+
 describe('irisLookup', () => {
   it('asks Iris for a nonce on the source domain and reads the source burn', async () => {
     const fetchFn = answer({ sourceTxHash: burn, messages: [{ eventNonce: '1', decodedMessage: { destinationDomain: 27 } }] });

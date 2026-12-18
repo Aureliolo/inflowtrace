@@ -61,7 +61,7 @@ export async function addSourceLinks(items: readonly DeskItem[], lookup: IrisLoo
     items.map(async (item): Promise<DeskItem> => {
       const { chain } = item.deposit;
       const cctp = chain?.cctp;
-      if (!cctp || item.links.length === 0) return item;
+      if (!cctp || cctp.sourceDomain === STELLAR_DOMAIN || item.links.length === 0) return item;
       const front: ChainLink[] = [];
       const back: ChainLink[] = [];
       if (cctp.burnTx === undefined) {

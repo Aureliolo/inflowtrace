@@ -13,6 +13,7 @@ import { createSettler } from '../refund/stellar.ts';
 import { fetchFastFeeBps } from '../burn/fee.ts';
 import { waitForAttestation, type Attestation, type Attested } from '../relayer/attestation.ts';
 import type { ReceiveClient } from '../relayer/deliver.ts';
+import { createPayClient, type PayClient } from '../relayer/stellar.ts';
 import type { DepositSweeps } from '../deposit/sweep.ts';
 import type { ChainReader } from '../watch/reader.ts';
 import { stellarAccess, watchWiring } from '../watch/wiring.ts';
@@ -31,6 +32,7 @@ export interface Live {
   refundClient: () => RefundClient;
   creditClient: () => CreditClient;
   releaseClient: () => ReleaseClient;
+  payClient: () => PayClient;
   preflight: (needs: { evm: boolean }) => string;
 }
 
@@ -51,6 +53,7 @@ export function realLive(env: Record<string, string | undefined>, readFile: (pat
     fastFeeBps: (chain) => fetchFastFeeBps((url) => fetch(url), CHAINS[chain].domain, STELLAR_DOMAIN),
     creditClient: settler,
     releaseClient: settler,
+    payClient: () => createPayClient({ ...stellar(), receiver: deployments().receiver.id }),
     preflight: ({ evm }) => {
       if (evm) evmKey(env);
       return stellar().signer.publicKey();

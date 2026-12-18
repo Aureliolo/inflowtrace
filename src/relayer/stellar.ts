@@ -55,6 +55,17 @@ export async function invoke(
   return { hash: sent.hash, events: done.events.contractEventsXdr.flat() };
 }
 
+export interface PayClient {
+  pay(customerId: bigint, amount: bigint): Promise<string>;
+}
+
+export function createPayClient({ receiver, ...access }: StellarOptions): PayClient {
+  return {
+    pay: async (customerId, amount) =>
+      (await invoke(access, receiver, 'pay', [nativeToScVal(access.signer.publicKey(), { type: 'address' }), nativeToScVal(customerId, { type: 'u64' }), nativeToScVal(amount, { type: 'i128' })])).hash,
+  };
+}
+
 export function createReceiveClient({ receiver, ...access }: StellarOptions): ReceiveClient {
   return {
     receive: (message, attestation) => invoke(access, receiver, 'receive', [nativeToScVal(message, { type: 'bytes' }), nativeToScVal(attestation, { type: 'bytes' })]),

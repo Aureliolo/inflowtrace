@@ -17,6 +17,7 @@ pub trait Transmitter {
 #[contractclient(name = "TreasuryClient")]
 pub trait Treasury {
     fn record_arrival(env: Env, amount: i128);
+    fn bookable(env: Env, customer_id: u64, amount: i128) -> bool;
 }
 
 #[contracttype]
@@ -25,6 +26,7 @@ enum Key {
     Usdc,
     Transmitter,
     Arrival(u32, BytesN<32>),
+    Paid,
 }
 
 #[contracttype]
@@ -47,6 +49,8 @@ pub enum Error {
     MalformedMessage = 4,
     WrongDomain = 5,
     WrongRecipient = 6,
+    NothingToPay = 7,
+    NotBookable = 8,
 }
 
 #[contractevent]
@@ -92,6 +96,15 @@ fn crc16_xmodem(data: &[u8]) -> u16 {
     crc
 }
 
+fn payer_key(env: &Env, address: &Address) -> [u8; 32] {
+    match address.to_payload() {
+        Some(
+            AddressPayload::ContractIdHash(key) | AddressPayload::AccountIdPublicKeyEd25519(key),
+        ) => key.to_array(),
+        _ => panic_with_error!(env, Error::NotBookable),
+    }
+}
+
 fn contract_hash(env: &Env, address: &Address) -> [u8; 32] {
     match address.to_payload() {
         Some(AddressPayload::ContractIdHash(hash)) => hash.to_array(),
@@ -133,6 +146,20 @@ fn read<const N: usize>(message: &Bytes, at: u32) -> [u8; N] {
 
 fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key) -> T {
     env.storage().instance().get(key).unwrap()
+}
+
+fn store_arrival(env: &Env, nonce: BytesN<32>, record: ArrivalRecord) {
+    let key = Key::Arrival(record.source_domain, nonce.clone());
+    env.storage().persistent().set(&key, &record);
+    let ttl = env.storage().max_ttl();
+    env.storage().persistent().extend_ttl(&key, ttl, ttl);
+    Arrival {
+        source_domain: record.source_domain,
+        nonce,
+        customer_id: record.customer_id,
+        amount: record.amount,
+    }
+    .publish(env);
 }
 
 #[cfg(test)]
@@ -187,10 +214,10 @@ impl Receiver {
 
         let source_domain = u32::from_be_bytes(read(&message, SOURCE_DOMAIN));
         let nonce = BytesN::from_array(&env, &read(&message, NONCE));
-        let key = Key::Arrival(source_domain, nonce.clone());
-        env.storage().persistent().set(
-            &key,
-            &ArrivalRecord {
+        store_arrival(
+            &env,
+            nonce,
+            ArrivalRecord {
                 source_domain,
                 amount,
                 burner: BytesN::from_array(&env, &read(&message, MESSAGE_SENDER)),
@@ -198,16 +225,40 @@ impl Receiver {
                 ledger: env.ledger().sequence(),
             },
         );
-        let ttl = env.storage().max_ttl();
-        env.storage().persistent().extend_ttl(&key, ttl, ttl);
+    }
 
-        Arrival {
-            source_domain,
-            nonce,
-            customer_id,
-            amount,
+    pub fn pay(env: Env, payer: Address, customer_id: u64, amount: i128) {
+        payer.require_auth();
+        let treasury: Address = get(&env, &Key::Treasury);
+        let books = TreasuryClient::new(&env, &treasury);
+        if amount <= 0 {
+            panic_with_error!(&env, Error::NothingToPay);
         }
-        .publish(&env);
+        if !books.bookable(&customer_id, &amount) {
+            panic_with_error!(&env, Error::NotBookable);
+        }
+        let usdc = token::TokenClient::new(&env, &get::<Address>(&env, &Key::Usdc));
+        usdc.transfer(&payer, w_address(&env, &treasury, customer_id), &amount);
+        books.record_arrival(&amount);
+
+        let storage = env.storage().instance();
+        let counter: u64 = storage.get(&Key::Paid).unwrap_or(0);
+        storage.set(&Key::Paid, &(counter + 1));
+        let ttl = env.storage().max_ttl();
+        storage.extend_ttl(ttl, ttl);
+        let mut nonce = [0u8; 32];
+        nonce[24..].copy_from_slice(&counter.to_be_bytes());
+        store_arrival(
+            &env,
+            BytesN::from_array(&env, &nonce),
+            ArrivalRecord {
+                source_domain: STELLAR_DOMAIN,
+                amount,
+                burner: BytesN::from_array(&env, &payer_key(&env, &payer)),
+                customer_id: Some(customer_id),
+                ledger: env.ledger().sequence(),
+            },
+        );
     }
 
     #[must_use]

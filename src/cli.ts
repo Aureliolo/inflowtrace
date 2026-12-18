@@ -381,6 +381,26 @@ const COMMANDS: Record<string, Command> = {
       }
     },
   },
+  pay: {
+    summary: 'Pay USDC to a customer from your Stellar account and book it on chain as a paid arrival.',
+    options: [
+      '--customer <id>  The issued customer who is paid.',
+      '--amount <usdc>  Whole USDC, for example 2.5. At least the treasury minimum.',
+      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      'Reads STELLAR_IDENTITY and STELLAR_SECRET_KEY. The stellar key pays and must hold the USDC.',
+    ],
+    needsLive: true,
+    usage: async () => (await import('./live/pay.ts')).PAY_USAGE,
+    run: async (args, io) => {
+      const { runPay, PAY_USAGE } = await import('./live/pay.ts');
+      try {
+        const { path, rest } = takeDeployments(args);
+        return await runPay(rest, io.live(path));
+      } catch (error) {
+        return usageError(error, PAY_USAGE);
+      }
+    },
+  },
   scan: {
     summary: 'Read the treasury deposits from Stellar testnet into a deposits file.',
     options: [

@@ -159,6 +159,47 @@ describe('scan with synthetic RPC answers', () => {
     });
   });
 
+  describe('payments booked through pay', () => {
+    const NONCE = Buffer.alloc(32, 0);
+    NONCE[31] = 4;
+    const NONCE_HEX = `0x${NONCE.toString('hex')}`;
+    const muxed = nativeToScVal({ amount: 9n, to_muxed_id: 43n }, { type: { amount: ['symbol', 'i128'], to_muxed_id: ['symbol', 'u64'] } });
+    const arrivalEvent = (index: number, fields: { source_domain: number; customer_id: bigint; amount: bigint }) => ({
+      ...transferEvent(index, target.treasury, amount(0n)),
+      contractId: target.receiver,
+      txHash: '1'.padStart(64, '0'),
+      topic: [nativeToScVal('arrival', { type: 'symbol' }).toXdr('base64')],
+      value: nativeToScVal({ ...fields, nonce: NONCE }, { type: { source_domain: ['symbol', 'u32'], nonce: ['symbol', 'bytes'], customer_id: ['symbol', 'u64'], amount: ['symbol', 'i128'] } }).toXdr('base64'),
+    });
+    const scanned = async (events: unknown[], transfers = 1) => {
+      const { fetchFn } = replay([health(10), eventsPage(events, 1000), eventsPage([], 1000), ...Array.from({ length: transfers }, () => transaction(envelope(plainCall)))]);
+      return (await scan(fetchFn, target)).deposits;
+    };
+    const paid = { source_domain: 27, customer_id: 43n, amount: 9n };
+
+    it('lists the payment as a Stellar deposit from the payer, with the arrival it was booked under', async () => {
+      const [deposit] = await scanned([transferEvent(1, target.treasury, muxed, payer), arrivalEvent(2, paid)]);
+      expect(deposit).toMatchObject({ sourceChain: 'stellar', sender: payer, amount: 9n, hookCustomerId: 43n });
+      expect(deposit?.chain.cctp).toEqual({ sourceDomain: 27, nonce: NONCE_HEX, sender: payer });
+    });
+
+    it('marks a booked payment the admin released, under its domain and nonce', async () => {
+      const released = { ...arrivalEvent(3, paid), contractId: target.treasury, txHash: '3'.padStart(64, '0'), topic: [nativeToScVal('released', { type: 'symbol' }).toXdr('base64')], value: nativeToScVal({ amount: 9n, customer_id: 43n, nonce: NONCE, source_domain: 27 }, { type: { amount: ['symbol', 'i128'], customer_id: ['symbol', 'u64'], nonce: ['symbol', 'bytes'], source_domain: ['symbol', 'u32'] } }).toXdr('base64') };
+      const [deposit] = await scanned([transferEvent(1, target.treasury, muxed, payer), arrivalEvent(2, paid), released]);
+      expect(deposit?.chain.settled).toEqual({ kind: 'release', txHash: '3'.padStart(64, '0'), customerId: '43' });
+    });
+
+    it('books a plain transfer of the same size with no arrival event as an ordinary Stellar deposit', async () => {
+      const [deposit] = await scanned([transferEvent(1, target.treasury, muxed, payer)]);
+      expect(deposit?.chain.cctp).toBeUndefined();
+    });
+
+    it('ignores an arrival event of a CCTP domain', async () => {
+      const [deposit] = await scanned([transferEvent(1, target.treasury, muxed, payer), arrivalEvent(2, { ...paid, source_domain: 6 })]);
+      expect(deposit?.chain.cctp).toBeUndefined();
+    });
+  });
+
   it('gives no metadata to a message that is not a USDC burn from a TokenMessenger to our receiver', async () => {
     const forged: Record<string, Buffer> = {
       'a header sender that is not the TokenMessenger': burnMessage((m) => m.fill(0xa7, 44, 76)),
@@ -226,7 +267,7 @@ describe('scan with synthetic RPC answers', () => {
     expect(result.fromLedger).toBe(600);
     const params = calls[1]?.params as { startLedger: number; filters: { contractIds: string[]; topics: string[][] }[] };
     expect(params.startLedger).toBe(600);
-    expect(params.filters.map((f) => f.contractIds)).toEqual([[target.usdc], [target.usdc], [target.usdc], [target.treasury]]);
+    expect(params.filters.map((f) => f.contractIds)).toEqual([[target.usdc], [target.usdc], [target.usdc], [target.treasury], [target.receiver]]);
     expect(params.filters[0]?.topics[0]?.[2]).toBe(new Address(target.treasury).toScVal().toXdr('base64'));
     expect(params.filters[1]?.topics[0]?.[1]).toBe(new Address(target.receiver).toScVal().toXdr('base64'));
   });
