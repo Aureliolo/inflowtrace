@@ -9,7 +9,7 @@ import { waitForAttestation } from '../relayer/attestation.ts';
 import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
 import { parseConfig } from './config.ts';
-import { NO_WALLET, PAY_NOTE, chainLabel, amountView, failureStep, linkIsFixed, linkIsValid, parsePayLink, payBlock, planPayment, payAdvice, shortAddress, stepsOf, waitForArrival, walletAdvice, type StepView, type Tracking, type WalletState } from './pay-model.ts';
+import { NO_WALLET, PAY_NOTE, chainLabel, amountView, failureStep, linkFixes, linkIsValid, parsePayLink, payBlock, planPayment, payAdvice, shortAddress, stepsOf, waitForArrival, walletAdvice, type StepView, type Tracking, type WalletState } from './pay-model.ts';
 import { ICONS, icon } from './icons.ts';
 import { browserFetch, byId, control, initTheme } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
@@ -24,12 +24,12 @@ const names = Object.keys(CHAINS) as ChainName[];
 const chains = names.map((name, i) => `<label><input type="radio" name="chain" value="${name}"${i === 0 ? ' checked' : ''}>${MARKS[name.startsWith('base') ? 'b' : 'e'] ?? ''}${chainLabel(name)}</label>`).join('');
 const link = parsePayLink(location.search);
 const linkRefused = !linkIsValid(link, config);
-const fixed = linkIsFixed(link);
+const fixes = linkFixes(link);
+const hidden = (id: string, value: string | undefined): string => `<input id="${id}" type="hidden" value="${escapeHtml(value ?? '')}">`;
 const FIELDS = `<div class="fields">
-<div class="fld"><label for="customer">Customer id</label><input id="customer" type="text" value="${escapeHtml(link.customerId ?? '7')}" inputmode="numeric" autocomplete="off"></div>
-<div class="fld"><label for="amount">Amount in USDC</label><input id="amount" type="text" value="${escapeHtml(link.amount ?? '1')}" inputmode="decimal" autocomplete="off"></div>
+${fixes.customer ? hidden('customer', link.customerId) : `<div class="fld"><label for="customer">Customer id</label><input id="customer" type="text" value="7" inputmode="numeric" autocomplete="off"></div>`}
+${fixes.amount ? hidden('amount', link.amount) : `<div class="fld"><label for="amount">Amount in USDC</label><input id="amount" type="text" value="1" inputmode="decimal" autocomplete="off"></div>`}
 </div>`;
-const FIXED = `<input id="customer" type="hidden" value="${escapeHtml(link.customerId ?? '')}"><input id="amount" type="hidden" value="${escapeHtml(link.amount ?? '')}">`;
 
 byId('app').innerHTML = `${ICONS}
 <div class="co">
@@ -51,7 +51,7 @@ byId('app').innerHTML = `${ICONS}
 <p id="wallet" class="res" aria-live="polite"></p>
 <p id="contract-warning" class="refused" aria-live="polite"></p>
 <div class="div">Payment details</div>
-${fixed ? FIXED : FIELDS}
+${FIELDS}
 <fieldset class="fld" id="chain"><legend>Pay from</legend><div class="chain">${chains}</div></fieldset>
 <p id="guard" class="guard" aria-live="polite"></p>
 <button id="submit" class="pay" type="submit" disabled>Pay</button>

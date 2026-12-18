@@ -30,10 +30,16 @@ export function parsePayLink(search: string): PayLink {
 const AMOUNT = /^[0-9]+(\.[0-9]{1,6})?$/;
 const WHOLE_ID = /^[0-9]{1,20}$/;
 
-export const linkIsValid = ({ customerId, amount }: PayLink, { deployments }: WebConfig): boolean =>
-  (customerId === undefined || (WHOLE_ID.test(customerId) && (deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId)))) && (amount === undefined || (AMOUNT.test(amount) && Number(amount) > 0));
+export const linkIsValid = (link: PayLink, config: WebConfig): boolean => {
+  const { customerId, amount } = link;
+  const idOk = customerId === undefined || (WHOLE_ID.test(customerId) && (config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId)));
+  const amountOk = amount === undefined || (AMOUNT.test(amount) && Number(amount) > 0);
+  if (!idOk || !amountOk) return false;
+  if (customerId === undefined || amount === undefined) return true;
+  return (Object.keys(CHAINS) as ChainName[]).some((chain) => planPayment({ chain, amount, customerId }, config).ok);
+};
 
-export const linkIsFixed = ({ customerId, amount }: PayLink): boolean => customerId !== undefined && amount !== undefined;
+export const linkFixes = ({ customerId, amount }: PayLink): { customer: boolean; amount: boolean } => ({ customer: customerId !== undefined, amount: amount !== undefined });
 
 export interface AmountView {
   text: string;

@@ -67,6 +67,10 @@ try {
   if ((await linked.locator('#big').innerText()) !== '2.35' || (await linked.locator('#big').getAttribute('title')) !== '2.345') problems.push('pay: the link amount is not shown to two decimals with the exact value.');
   if ((await linked.locator('input[type=text]').count()) > 0 || (await linked.locator('#customer').inputValue()) !== '7') problems.push('pay: a link with a customer and an amount still shows fields.');
   if ((await linked.locator('a[href="./"]').count()) > 0) problems.push('pay: the pay page links back to the desk.');
+  const idOnly = await open('pay.html?id=7');
+  if ((await idOnly.locator('#customer').getAttribute('type')) !== 'hidden' || (await idOnly.locator('#amount').getAttribute('type')) !== 'text') problems.push('pay: a link with only an id leaves the customer editable.');
+  const below = await open('pay.html?id=7&amount=0.5');
+  if (!(await below.locator('#link-refused').isVisible()) || (await below.locator('#guard').isVisible())) problems.push('pay: a link the guard refuses is not shown as refused alone.');
   const padded = await open('pay.html?id=07&amount=1');
   if (await padded.locator('#link-refused').isVisible()) problems.push('pay: id=07 is refused though id=7 is not.');
   const unknown = await open('pay.html?id=999&amount=1');
