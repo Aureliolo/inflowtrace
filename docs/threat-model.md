@@ -49,10 +49,10 @@ Any address in the treasury's approver set. Today that is the deployer. `docs/ap
 
 ## The hosted Worker's secrets
 
-`inflowtrace-relayer` has the two secrets above and the RPC URLs in `wrangler.jsonc`, which are public and carry no key. It exports only a `scheduled` handler and has no `fetch` handler. `workers_dev` and `preview_urls` are off, so it has no URL to call and a stranger cannot reach it. It keeps no state.
+`inflowtrace-relayer` has the two secrets above and the RPC URLs in `wrangler.jsonc`, which are public and carry no key. It has a `scheduled` handler and a `fetch` handler. `workers_dev` is on, so its address is public, and `preview_urls` is off. The only route that does anything is `POST /test-payment`, described below. Every other path gets 404. It keeps no state.
 
-- Can: read the last half hour of blocks on two chains, relay and sweep every 5 minutes, and run the sandbox refill.
-- Cannot: be triggered by a request. The refill burns only on a run scheduled in the first five minutes of an hour (`burns at most once in any hour of five-minute runs`). The Worker keeps no state, so a repeated run in that window, such as a platform retry, could burn a second 1 USDC.
+- Can: read the last half hour of blocks on two chains, relay and sweep every 5 minutes, run the sandbox refill, and sign the test payment burn with the relayer EVM key.
+- Cannot: be made to do anything else by a request. Each run of the schedule takes at most 10 burns of at least the 1 USDC minimum per chain, newest first, so a flood of dust burns cannot stall it. It runs the refill first. It skips the deposit sweeps while the relayer key holds under 0.005 ETH. Its log lines carry error names only, never an RPC URL or request body. The refill burns only on a run scheduled in the first five minutes of an hour (`burns at most once in any hour of five-minute runs`). The Worker keeps no state, so a repeated run in that window, such as a platform retry, could burn a second 1 USDC.
 - If it leaks: secrets are write-only in Cloudflare, but anyone who can deploy a Worker to the account can read them by deploying code. That is the two keys above. Rotate both.
 - Mainnet: use a separate Cloudflare account and an alert on the schedule failing.
 

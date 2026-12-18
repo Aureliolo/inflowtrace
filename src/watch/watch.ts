@@ -4,7 +4,7 @@ import { formatAmount } from '../recovery/format.ts';
 import type { Attestation, Attested } from '../relayer/attestation.ts';
 import type { DeliverResult } from '../relayer/deliver.ts';
 import { MIN_SWEEP, type DepositSweeps } from '../deposit/sweep.ts';
-import type { ChainReader } from './reader.ts';
+import type { Burn, ChainReader } from './reader.ts';
 
 interface ChainState {
   next: string;
@@ -32,6 +32,9 @@ export interface WatchOptions {
   intervalMs: number;
   fromBlock?: Partial<Record<ChainName, bigint>>;
   logRange?: Partial<Record<ChainName, bigint>>;
+  minAmount?: bigint;
+  maxBurns?: number;
+  errorNamesOnly?: boolean;
 }
 
 export function parseState(text: string): WatchState {
@@ -56,6 +59,7 @@ export function parseState(text: string): WatchState {
 export async function watch(deps: WatchDeps, options: WatchOptions): Promise<number> {
   const state = deps.load();
   let problems = 0;
+  const why = (error: unknown): string => (options.errorNamesOnly ? (error instanceof Error ? error.name : 'Error') : error instanceof Error ? error.message : String(error));
   const problem = (line: string): void => {
     problems += 1;
     deps.say(line);
@@ -72,11 +76,13 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
     let from = saved ? BigInt(saved.next) : (explicit ?? (head > CHAINS[chain].recentBlocks ? head - CHAINS[chain].recentBlocks : 0n));
     if (!saved && explicit === undefined) deps.say(`${chain}: no saved state, starting at block ${String(from)} (head ${String(head)})`);
     const span = options.logRange?.[chain] ?? CHAINS[chain].logRange;
+    const added: Burn[] = [];
     while (from <= head) {
       const to = from + span - 1n < head ? from + span - 1n : head;
       for (const burn of await reader.burns(from, to)) {
-        if (known.has(burn.tx)) continue;
+        if (known.has(burn.tx) || burn.amount < (options.minAmount ?? 0n)) continue;
         known.add(burn.tx);
+        added.push(burn);
         since[burn.tx] = deps.now();
         const customer = burn.customerId === undefined ? 'no customer id' : `customer ${String(burn.customerId)}`;
         deps.say(`${chain} burn ${burn.tx}: ${formatUnits(burn.amount, USDC_DECIMALS)} USDC, ${customer}, waiting for Circle`);
@@ -85,10 +91,22 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
       state[chain] = snapshot(from);
       deps.save(state);
     }
+    if (options.maxBurns !== undefined) {
+      const newest = added.sort((a, b) => (a.block < b.block ? 1 : a.block > b.block ? -1 : 0));
+      for (const dropped of newest.slice(options.maxBurns)) {
+        known.delete(dropped.tx);
+        delete since[dropped.tx];
+      }
+      if (newest.length > options.maxBurns) deps.say(`${chain}: ${String(newest.length)} new burns, handling the newest ${String(options.maxBurns)}`);
+    }
     return snapshot(from);
   }
 
   async function sweepDeposits(deposits: DepositSweeps): Promise<void> {
+    if (deposits.enoughGas && !(await deposits.enoughGas().catch(() => false))) {
+      deps.say(`${deposits.chain} deposit addresses: the relayer key is low on gas, sweeps skipped`);
+      return;
+    }
     for (const id of deposits.customerIds) {
       try {
         const balance = await deposits.balance(id);
@@ -96,7 +114,7 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
         const hash = await deposits.sweep(id);
         deps.say(`${deposits.chain} deposit address of customer ${String(id)}: swept ${formatUnits(balance, USDC_DECIMALS)} USDC, transaction ${hash}`);
       } catch (error) {
-        problem(`${deposits.chain} deposit address of customer ${String(id)}: ${error instanceof Error ? error.message : String(error)}`);
+        problem(`${deposits.chain} deposit address of customer ${String(id)}: ${why(error)}`);
       }
     }
   }
@@ -110,7 +128,7 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
     for (const attestation of attestations) {
       const delivery = await deps.receive(attestation);
       if (delivery.status === 'failed') {
-        problem(`${chain} burn ${tx}: delivery failed, will retry: ${delivery.error}`);
+        problem(`${chain} burn ${tx}: delivery failed, will retry${options.errorNamesOnly ? '' : `: ${delivery.error}`}`);
         all = false;
       } else if (delivery.status === 'already-delivered') {
         deps.say(`${chain} burn ${tx}: already received, nothing to do`);
@@ -132,7 +150,7 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
         deps.save(state);
         for (const tx of scanned.pending) {
           const settled = await settle(chain, tx).catch((error: unknown) => {
-            problem(`${chain} burn ${tx}: ${error instanceof Error ? error.message : String(error)}`);
+            problem(`${chain} burn ${tx}: ${why(error)}`);
             return false;
           });
           const expired = !settled && deps.now() - (scanned.since?.[tx] ?? deps.now()) > GIVE_UP_MS;
@@ -148,7 +166,7 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
           }
         }
       } catch (error) {
-        problem(`${chain}: ${error instanceof Error ? error.message : String(error)}`);
+        problem(`${chain}: ${why(error)}`);
       }
     }
     if (options.once) return problems;

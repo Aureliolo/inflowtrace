@@ -73,6 +73,48 @@ describe('watch deposit addresses', () => {
   });
 });
 
+describe('watch limits for the cron', () => {
+  it('skips a burn below the minimum and handles one at the minimum', async () => {
+    const s = setup({}, {}, { 'ethereum-sepolia': [{ ...burn(1, 60n), amount: 99n }, { ...burn(2, 61n), amount: 100n }] });
+    await watch(s.deps, { ...once, minAmount: 100n });
+    expect(s.deps.attestOnce).toHaveBeenCalledExactlyOnceWith('ethereum-sepolia', tx(2));
+  });
+
+  it('handles only the newest burns of a chain when over the cap, and says so', async () => {
+    const s = setup({}, {}, { 'ethereum-sepolia': [burn(1, 60n), burn(2, 80n), burn(3, 70n)] });
+    await watch(s.deps, { ...once, maxBurns: 2 });
+    const handled = vi.mocked(s.deps.attestOnce).mock.calls.map(([, hash]) => hash);
+    expect(handled).toEqual([tx(2), tx(3)].sort((a, b) => handled.indexOf(a) - handled.indexOf(b)));
+    expect(handled).not.toContain(tx(1));
+    expect(s.lines.join('\n')).toContain('ethereum-sepolia: 3 new burns, handling the newest 2');
+  });
+
+  it('logs only the error name when asked', async () => {
+    const s = setup({ attestOnce: () => Promise.reject(new TypeError('https://rpc.example/key123 failed')) }, {}, { 'ethereum-sepolia': [burn(1, 60n)] });
+    await watch(s.deps, { ...once, errorNamesOnly: true });
+    expect(s.lines.join('\n')).toContain(`burn ${tx(1)}: TypeError`);
+    expect(s.lines.join('\n')).not.toContain('key123');
+  });
+
+  it('keeps a failed delivery text out of the log when asked', async () => {
+    const s = setup({ receive: () => Promise.resolve({ status: 'failed', error: 'https://rpc.example/key123' }) }, {}, { 'ethereum-sepolia': [burn(1, 60n)] });
+    await watch(s.deps, { ...once, errorNamesOnly: true });
+    expect(s.lines.join('\n')).toContain('delivery failed, will retry');
+    expect(s.lines.join('\n')).not.toContain('key123');
+  });
+
+  it('skips every sweep while the key is low on gas, and sweeps once it is not', async () => {
+    const sweep = vi.fn(() => Promise.resolve(tx(3)));
+    const make = (enough: boolean): DepositSweeps => ({ chain: 'ethereum-sepolia', customerIds: [7n], balance: () => Promise.resolve(MIN_SWEEP), sweep, enoughGas: () => Promise.resolve(enough) });
+    const low = setup({ deposits: make(false) });
+    await watch(low.deps, once);
+    expect(sweep).not.toHaveBeenCalled();
+    expect(low.lines.join('\n')).toContain('low on gas, sweeps skipped');
+    await watch(setup({ deposits: make(true) }).deps, once);
+    expect(sweep).toHaveBeenCalledOnce();
+  });
+});
+
 describe('watch', () => {
   it('gives up on a burn that stays unsettled for a day, says so once and drops it', async () => {
     const attestOnce = vi.fn(() => Promise.resolve(undefined));
