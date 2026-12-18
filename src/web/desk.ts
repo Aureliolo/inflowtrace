@@ -5,7 +5,7 @@ import customersJson from '../../test/fixtures/demo/customers.json?raw';
 import deploymentsJson from '../../docs/deployments.json?raw';
 import approversJson from '../../docs/approvers.json?raw';
 import snapshotJson from '../../docs/desk-snapshot.json?raw';
-import { SUGGESTIONS, aboutHtml, escapeHtml, groupDesk, ownTable, paidTable, straySplit, totalsHtml } from '../demo/page.ts';
+import { aboutHtml, escapeHtml, groupDesk, ownTable, paidTable, straySplit, totalsHtml } from '../demo/page.ts';
 import { parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
@@ -65,7 +65,7 @@ ${THEME_SWITCH}
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Menu">${icon('menu')}</button>
 <span class="net" role="status"><span class="dot warn" id="net-dot"></span><span id="relayer">Reading the testnet.</span></span>
 <span class="sp"></span>
-<button class="btn primary" type="button" id="connect">${icon('wallet')}Connect Freighter</button>
+<button class="btn primary" type="button" id="connect" title="Connect Freighter to settle strays as a listed approver. Nothing is sent without your signature.">${icon('wallet')}Connect Freighter</button>
 </header>
 <main class="page" id="main">
 
@@ -75,15 +75,16 @@ ${THEME_SWITCH}
 <div class="intro">
 <p>Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer.</p>
 <p>A stray is a deposit that names no customer or the wrong one. The desk gives each stray a reason, likely owners and a refund or credit.</p>
-<p>Press "Try this settlement" on an open stray to run the real treasury contract in a simulation, with no wallet. Or <a href="pay.html">pay from the pay page</a>.</p>
+<p>Press "Try this settlement" on an open stray to run the real treasury contract in a simulation, with no wallet.</p>
+<p><a href="pay.html">Pay from the pay page</a></p>
 </div>
 </div>
 
 <div data-view="strays">
 <div class="titlerow"><h1>Strays</h1><div class="acts"><span class="upd" id="status" role="status">Loading the recorded run.</span>
 <button class="btn" type="button" id="refresh">${icon('refresh')}Refresh</button>
-<label class="btn file">${icon('up')}Import approvals<input id="approvals" type="file" accept="application/json,.json" aria-label="Approvals file written by the approve command for a stray shown here (read here, never uploaded)"></label></div></div>
-<p class="note">${SUGGESTIONS} Import an approvals file written by the approve command. It is read here and never uploaded.</p>
+<label class="btn file" title="Import an approvals file written by the approve command. It is read here and never uploaded.">${icon('up')}Import approvals<input id="approvals" type="file" accept="application/json,.json" aria-label="Approvals file written by the approve command for a stray shown here (read here, never uploaded)"></label></div></div>
+<details class="more"><summary>Suggestions only until a listed approver signs.</summary><p class="note">Treasury asset: USDC (Stellar testnet). Import an approvals file written by the approve command. It is read here and never uploaded. Connect Freighter to settle a stray as a listed approver.</p></details>
 <p class="note" id="wallet-status" aria-live="polite"></p>
 <p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
