@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DepositSweeps } from '../deposit/sweep.ts';
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
 import { ARRIVAL_EVENTS, ARRIVAL_HASH } from '../live/fake.ts';
 import type { Burn, ChainReader } from '../watch/reader.ts';
@@ -12,7 +13,7 @@ import { xdr } from '@stellar/stellar-sdk';
 const env: Env = { EVM_PRIVATE_KEY: '0x01', STELLAR_SECRET_KEY: 'S' };
 const bindings = { SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
 const tx = (n: number) => `0x${String(n).repeat(64)}` as const;
-const burn = (n: number): Burn => ({ tx: tx(n), block: 90n, amount: 1_000_000n, customerId: 7n });
+const burn = (n: number): Burn => ({ tx: tx(n), block: 90n, amount: MIN_ATTRIBUTABLE / 10n, customerId: 7n });
 const ATTESTED = { attestations: [{ message: '0x0102', attestation: '0x03' }], refused: 0 };
 const HEAD = 20_000n;
 const main = (): Deployments => {
@@ -84,17 +85,17 @@ describe('the scheduled relayer', () => {
     const { wire } = wiring([], arrival, undefined, (f) => from.push(f));
     await relayOnce(env, wire, main());
     expect(from[0]).toBe(HEAD - 150n);
-    expect(from).toContain(HEAD - 9000n);
+    expect(from).toContain(HEAD - 900n);
     log.mockRestore();
   });
 
-  it('reads Base Sepolia in wide ranges, so half an hour of its fast blocks stays within a few requests', async () => {
+  it('reads Base Sepolia in wide ranges, so half an hour of its fast blocks is one request', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const spans: bigint[] = [];
     const reader: ChainReader = { head: () => Promise.resolve(10_000n), burns: (from, to) => (spans.push(to - from + 1n), Promise.resolve([])) };
     const { wire } = wiring([], arrival);
     await relayOnce(env, () => ({ ...wire(), burnReader: () => reader }), main());
-    expect(spans.reduce((a, b) => (b > a ? b : a))).toBe(2000n);
+    expect(spans.reduce((a, b) => (b > a ? b : a))).toBe(901n);
     log.mockRestore();
   });
 
@@ -113,6 +114,31 @@ describe('the scheduled relayer', () => {
     const { wire } = wiring([], arrival, deposits);
     await relayOnce(env, wire, main());
     expect(sweep).toHaveBeenCalledExactlyOnceWith(7n);
+    log.mockRestore();
+  });
+
+  it('leaves a dust burn alone', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const receive = vi.fn(arrival);
+    const { wire } = wiring([{ ...burn(1), amount: MIN_ATTRIBUTABLE / 10n - 1n }], receive);
+    await relayOnce(env, wire, main());
+    expect(receive).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it('handles at most ten burns of a chain in one run', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const wired = wiring(Array.from({ length: 15 }, (_, n) => ({ ...burn(n + 1), block: BigInt(100 + n) })), arrival);
+    await relayOnce(env, wired.wire, main());
+    expect(vi.mocked(wired.wire().attestOnce)).toHaveBeenCalledTimes(20);
+    log.mockRestore();
+  });
+
+  it('logs only the error name of a failure', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const wired = wiring([burn(1)], () => Promise.reject(new TypeError('https://rpc.example/key123')));
+    await expect(relayOnce(env, wired.wire, main())).rejects.toThrow();
+    expect(log.mock.calls.flat().join('\n')).not.toContain('key123');
     log.mockRestore();
   });
 
@@ -149,6 +175,21 @@ describe('the scheduled relayer', () => {
     await expect(runScheduled(env, 0, withSandbox(), () => Promise.reject(new Error('rpc down')), refill)).rejects.toThrow('rpc down');
     expect(send).toHaveBeenCalledOnce();
     log.mockRestore();
+  });
+
+  it('refills before it relays, so a stuck relay cannot starve the refill', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const order: string[] = [];
+    const send = vi.fn(() => (order.push('refill'), Promise.resolve(tx(9))));
+    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(5_000_000n), send });
+    await runScheduled(env, 0, withSandbox(), () => (order.push('relay'), Promise.resolve()), refill);
+    expect(order).toEqual(['refill', 'relay']);
+    log.mockRestore();
+  });
+
+  it('names only the error when the refill fails', async () => {
+    const refill = () => ({ openStrays: () => Promise.reject(new TypeError('https://rpc.example/key123')), balance: () => Promise.resolve(0n), send: vi.fn() });
+    await expect(runScheduled(env, 0, withSandbox(), () => Promise.resolve(), refill)).rejects.toThrow(/^The sandbox refill failed: TypeError$/);
   });
 
   it('does not refill when no sandbox is recorded', async () => {

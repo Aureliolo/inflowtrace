@@ -6,6 +6,7 @@ import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { watch, type WatchDeps } from '../watch/watch.ts';
 import { receiveAttested } from '../live/commands.ts';
 import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts';
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { namespaceGate, SendGateObject, type GateNamespace } from './send-lock.ts';
 import { handleTestPayment, liveTestPayment, TEST_PATH, type TestPaymentDeps } from './test-payment.ts';
@@ -31,7 +32,9 @@ const recorded = (): Deployments => parseDeployments(JSON.stringify(deployments)
 
 const wireFor: Wire = (env, target) => watchWiring(env, () => target, stellarAccess(env, () => env.STELLAR_SECRET_KEY));
 
-const LOOKBACK = 3n;
+const MAX_BURNS = 10;
+const MIN_BURN = MIN_ATTRIBUTABLE / 10n;
+const LOOKBACK: Record<ChainName, bigint> = { 'ethereum-sepolia': 150n, 'base-sepolia': 900n };
 const LOG_RANGE = { 'base-sepolia': 2000n } as const;
 
 export async function relayOnce(env: Env, wire: Wire = wireFor, record: Deployments = recorded()): Promise<void> {
@@ -48,7 +51,7 @@ async function relayTarget(wiring: WatchWiring): Promise<number> {
   const fromBlock = Object.fromEntries(
     await Promise.all(
       chains.map(async (chain) => {
-        const back = CHAINS[chain].recentBlocks * LOOKBACK;
+        const back = LOOKBACK[chain];
         const head = await readers[chain].head();
         return [chain, head > back ? head - back : 0n] as const;
       }),
@@ -67,7 +70,7 @@ async function relayTarget(wiring: WatchWiring): Promise<number> {
     sleep: () => Promise.resolve(),
     now: () => Date.now(),
   };
-  return watch(deps, { once: true, intervalMs: 0, fromBlock, logRange: LOG_RANGE });
+  return watch(deps, { once: true, intervalMs: 0, fromBlock, logRange: LOG_RANGE, minAmount: MIN_BURN, maxBurns: MAX_BURNS, errorNamesOnly: true });
 }
 
 export async function runScheduled(
@@ -79,11 +82,16 @@ export async function runScheduled(
 ): Promise<void> {
   const failures: Error[] = [];
   const steps = [
-    () => relay(env),
     async () => {
       const { sandbox } = record;
-      if (sandbox) console.log(await refillSandbox(refill(env), sandbox.receiver.id, scheduledTime));
+      if (!sandbox) return;
+      try {
+        console.log(await refillSandbox(refill(env), sandbox.receiver.id, scheduledTime));
+      } catch (error) {
+        throw new Error(`The sandbox refill failed: ${error instanceof Error ? error.name : 'Error'}`, { cause: error });
+      }
     },
+    () => relay(env),
   ];
   for (const step of steps) {
     try {
