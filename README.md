@@ -8,6 +8,7 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 
 - Live desk: https://inflowtrace.pages.dev (testnet)
 - Pay page: https://inflowtrace.pages.dev/pay.html (testnet)
+- Threat model: [docs/threat-model.md](docs/threat-model.md)
 - Demo video: [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)
 
 ![The live stray desk at inflowtrace.pages.dev scrolled to its first strays: two open cards, 1.50 USDC with a suggested refund and 1.100022 USDC that needs review, above two finished refunds of 1.00002 USDC](docs/stray-desk.png)
