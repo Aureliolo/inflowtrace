@@ -288,7 +288,8 @@ describe('stray review page', () => {
     const page = await demoPage();
     const card = cards(page).find((c) => c.includes('Ledger:')) ?? '';
     expect(card.indexOf('Likely owners')).toBeLessThan(card.indexOf('<ul><li>'));
-    expect(card.indexOf('<b>')).toBeLessThan(card.indexOf('<ul><li>'));
+    expect(card.indexOf('class="lead"')).toBeLessThan(card.indexOf('<ul><li>'));
+    expect(card.indexOf('class="lead"')).toBeLessThan(card.indexOf('Reason: '));
     expect(card.indexOf('Ledger:')).toBeGreaterThan(card.indexOf('<details class="full">'));
     expect(card).not.toMatch(/<li>(Ledger|Event|CCTP nonce)/);
     expect(STYLE).toMatch(/\.cards\{[^}]*align-items:start/);
