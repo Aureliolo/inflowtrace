@@ -186,7 +186,7 @@ byId('connect').addEventListener('click', () => {
 });
 if (!window.ethereum) showWallet(NO_WALLET);
 if (linkRefused) {
-  byId('link-refused').innerHTML = '<b>This link cannot take payments.</b> Ask the merchant for a new one.';
+  byId('link-refused').innerHTML = '<span><b>This link cannot take payments.</b> Ask the merchant for a new one.</span>';
   byId('pay').hidden = true;
   byId('progress').hidden = true;
 }
