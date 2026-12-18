@@ -56,11 +56,11 @@ burn on Ethereum or Base --(Circle attests)--> receiver --> treasury, W(treasury
 | Cross-chain USDC in over CCTP | Yes | Yes | No | No |
 | Per-customer W addresses | Yes | Yes, per invoice | Yes | Yes |
 | Guard before the burn | Yes | No | No | No |
-| Hosted automatic relayer | Yes | No hosting in the repo. An automatic loop you run yourself | No CCTP. An hourly keeper credits W transfers | No |
-| Unmatched money: reason, likely owner, signed refund or credit | Yes | No, an operator assigns it to an invoice | Refund to sender only | Listed only |
+| Hosted automatic relayer | Yes | No hosting in the repo. An automatic loop you run yourself | No CCTP. An hourly keeper credits W transfers | No CCTP. A hosted worker records W payments off chain |
+| Unmatched money: reason, likely owner, signed refund or credit | Yes | No, an operator assigns it to an invoice | Operator refund or credit, no reason or owner ranking | Listed only |
 | Payer-named refund address | No, refunds go to the burner | Yes, optional in the hook | No | No |
 | Stellar-native W payments booked on chain | No, attributed off chain | Yes | Yes | No, off-chain ledger |
-| Public sandbox | Yes | No | Yes | No, console needs a login |
+| Public sandbox | Yes, settle a stray with no wallet | A testnet pay page, needs Freighter | Yes, pay with no wallet | No, console needs a login |
 
 Landfall and Wharf are ahead of us on booking W payments on chain, and Landfall is ahead on payer-named refunds. Wharf's browser demo needs no wallet of the visitor's own. Checked against the code at angelraph/landfall 68d8cfe, gillardlogan/wharf-stellar ad59dc5 and 0xuser64bit/MuxLedger e624c62.
 

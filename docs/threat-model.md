@@ -7,7 +7,7 @@ Testnet only today. Each section says what a key can do, what it cannot, and wha
 One Stellar key, recorded as `deployer` in `docs/deployments.json`. It is the admin of the main and the sandbox treasury. On the main treasury it is also the only approver.
 
 - Can: add and remove approvers, issue customer ids and bind the receiver once (`add_approver`, `remove_approver`, `issue_customer`, `bind_receiver`, all behind `require_admin`). Release one paid or credited arrival once to an address it names (`release_paid`). As the listed approver it can also refund and credit strays and pay out unrecorded funds (`require_approver`).
-- Cannot: upgrade or replace either contract, since neither calls `update_current_contract_wasm`. Change the receiver, the USDC token or the CCTP messenger once set (`ReceiverAlreadyBound`, constructor only). Release a stray that was not credited, a refunded arrival or a dust arrival (`NotPaid`, `AlreadySettled`). Settle one arrival twice (`AlreadySettled`). Change the receiver contract, which has no admin at all.
+- Cannot: upgrade or replace either contract, since neither calls `update_current_contract_wasm`. Change the receiver, the USDC token or the CCTP messenger once set (`ReceiverAlreadyBound`, constructor only). Release a stray that was not credited or a refunded arrival (`NotPaid`, `AlreadySettled`). Settle one arrival twice (`AlreadySettled`). Change the receiver contract, which has no admin at all.
 - If it leaks: the holder can release every paid and credited arrival not yet released to an address they name (`release_paid`), which is the customers' money and the bulk of the treasury. They can also add themselves as approver (`add_approver`) and pay out all unrecorded funds (`release_unrecorded` up to balance minus the open total). Funds already refunded or released are gone and cannot be touched. Removing an approver does not help, since the admin can list any address again and the admin cannot be changed. Recovery is to deploy a new pair and move customers to it.
 - Mainnet: make the admin a multisig account, keep it out of the approver set (the contract does not require them to be the same) and rotate approvers with `remove_approver`.
 
@@ -33,7 +33,7 @@ Any address in the treasury's approver set. Today that is the deployer. `docs/ap
 
 `EVM_PRIVATE_KEY`, a Worker secret (`src/worker/relayer.ts`).
 
-- Can: pay gas for `sweep` on the deposit factory, which anyone may call and which takes no destination (D3). Burn USDC it holds from Ethereum Sepolia to the sandbox receiver, at most 1 USDC an hour, never while two strays are open and never when its balance is under 1 USDC (`refillSandbox`, S2).
+- Can: pay gas for `sweep` on the deposit factory, which anyone may call and which takes no destination (D3). Burn USDC it holds from Ethereum Sepolia to the sandbox receiver, 1 USDC on the first run of each hour, never while two strays are open and never when its balance is under 1 USDC (`refillSandbox`, S2).
 - Cannot: change where a sweep goes, since the factory's settings are immutable and the deposit contract obeys only its factory (`NotFactory`, D2). Hold any role on a treasury or receiver.
 - If it leaks: the holder owns whatever USDC and ETH the address holds, and nothing else. The Worker's own limits do not bind a thief. Keep a small float. Recovery is a new key and `wrangler secret put`.
 - Mainnet: the key would hold real gas money. Keep the USDC refill out of it, since the sandbox does not exist there.
@@ -43,7 +43,7 @@ Any address in the treasury's approver set. Today that is the deployer. `docs/ap
 `STELLAR_SECRET_KEY`, a Worker secret. It signs `receive` and pays its fee.
 
 - Can: submit attested CCTP messages to the receiver. That call is open to anyone (`receive`, I7), so this account has no extra right.
-- Cannot: choose the amount, the customer id or the destination. They come from the attested message and the minted balance (I3, I7, I9). Replay a message (I4). Act on either treasury, because it is not an admin or approver, and it should not be the deployer key.
+- Cannot: choose the amount, the customer id or the destination. They come from the attested message and the minted balance (I3, I7, I9). Replay a message (I4). Act on either treasury, because it is not an admin or approver. The CLI settles with the same variable name, so the Worker's secret must be its own account, never the deployer or an approver.
 - If it leaks: the holder can spend its XLM and nothing else. Recovery is a new funded account.
 - Mainnet: same, with a small XLM balance.
 
@@ -52,7 +52,7 @@ Any address in the treasury's approver set. Today that is the deployer. `docs/ap
 `inflowtrace-relayer` has the two secrets above and the RPC URLs in `wrangler.jsonc`, which are public and carry no key. It exports only a `scheduled` handler and has no `fetch` handler. `workers_dev` and `preview_urls` are off, so it has no URL to call and a stranger cannot reach it. It keeps no state.
 
 - Can: read the last half hour of blocks on two chains, relay and sweep every 5 minutes, and run the sandbox refill.
-- Cannot: be triggered by a request, or exceed the refill limit by being called more often, since the hour test is on the schedule time (`burns at most once in any hour of five-minute runs`).
+- Cannot: be triggered by a request. The refill burns only on a run scheduled in the first five minutes of an hour (`burns at most once in any hour of five-minute runs`). The Worker keeps no state, so a repeated run in that window, such as a platform retry, could burn a second 1 USDC.
 - If it leaks: secrets are write-only in Cloudflare, but anyone who can deploy a Worker to the account can read them by deploying code. That is the two keys above. Rotate both.
 - Mainnet: use a separate Cloudflare account and an alert on the schedule failing.
 
@@ -74,6 +74,6 @@ A stranger can:
 - Load the desk and the pay page. They call Stellar testnet RPC and Circle's Iris sandbox from the browser, and a heavy visitor is limited by those services' own rate limits. Iris answers are cached in sessionStorage.
 - Press "Try this settlement". It is a simulation and sends nothing (`simulate.ts`).
 - Settle sandbox strays with the public key, as above. They spend a few testnet USDC at most, and the refill adds one 1 USDC burn an hour only while fewer than two strays are open.
-- On chain: call `receive` with a real attested message. It moves the minted USDC to the treasury under the id in the message, and only that (I2, I7). Call the receiver's `sweep`, which pays the treasury (I2). Call the factory's `sweep`, which burns to our receiver, fees capped at 10 basis points, under the minimum refused (D2, D4). Burn USDC to our receiver with any id or none: that makes a stray, which the desk shows and an approver settles. Strays are the abuse case. A flood of dust costs the sender USDC and gas, and a dust arrival is never released (T1, T6).
+- On chain: call `receive` with a real attested message. It moves the minted USDC to the treasury under the id in the message, and only that (I2, I7). Call the receiver's `sweep`, which pays the treasury (I2). Call the factory's `sweep`, which burns to our receiver, fees capped at 10 basis points, under the minimum refused (D2, D4). Burn USDC to our receiver under an unissued id, no id or under the minimum: that makes a stray, which the desk shows and an approver settles. Strays are the abuse case. A flood of dust costs the sender USDC and gas, and a dust stray leaves only by refund, or by an approver's credit and the admin's release (T1, T6).
 
 A stranger cannot move treasury funds, change an approver, issue an id, choose a refund destination or change any setting.
