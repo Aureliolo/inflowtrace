@@ -1,4 +1,4 @@
-import { createPublicClient, http } from 'viem';
+import { createPublicClient, http, LimitExceededRpcError } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
 import { FAST_FINALITY, fetchFastFeeBps, grossUp } from '../burn/fee.ts';
@@ -145,6 +145,23 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   return reply(200, body);
 }
 
+const RETRY_MS = 1000;
+
+export async function readSpans(from: bigint, to: bigint, range: bigint, read: (fromBlock: bigint, toBlock: bigint) => Promise<bigint[]>): Promise<bigint[]> {
+  const blocks: bigint[] = [];
+  for (let start = from; start <= to; start += range) {
+    const end = start + range - 1n < to ? start + range - 1n : to;
+    try {
+      blocks.push(...(await read(start, end)));
+    } catch (error) {
+      if (!(error instanceof LimitExceededRpcError)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      blocks.push(...(await read(start, end)));
+    }
+  }
+  return blocks;
+}
+
 export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
   const refill = liveRefill(env, config);
   const { viemChain, tokenMessenger, logRange } = CHAINS['ethereum-sepolia'];
@@ -154,13 +171,9 @@ export function liveTestPayment(env: Record<string, string | undefined>, config:
     ...refill,
     head: () => client.getBlockNumber(),
     feeBps: () => fetchFastFeeBps((url) => fetch(url), CHAINS['ethereum-sepolia'].domain, STELLAR_DOMAIN),
-    visitorBurns: async (from, to) => {
-      const spans: [bigint, bigint][] = [];
-      for (let start = from; start <= to; start += logRange) spans.push([start, start + logRange - 1n < to ? start + logRange - 1n : to]);
-      const logs = await Promise.all(
-        spans.map(([fromBlock, toBlock]) => client.getLogs({ address: tokenMessenger, event: DEPOSIT_FOR_BURN, args: { depositor, minFinalityThreshold: FAST_FINALITY }, fromBlock, toBlock })),
-      );
-      return logs.flat().map((log) => log.blockNumber);
-    },
+    visitorBurns: (from, to) =>
+      readSpans(from, to, logRange, async (fromBlock, toBlock) =>
+        (await client.getLogs({ address: tokenMessenger, event: DEPOSIT_FOR_BURN, args: { depositor, minFinalityThreshold: FAST_FINALITY }, fromBlock, toBlock })).map((log) => log.blockNumber),
+      ),
   };
 }

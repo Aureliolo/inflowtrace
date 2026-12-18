@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrKey } from '@stellar/stellar-sdk/base';
-import { bytesToHex, hexToBytes } from 'viem';
+import { bytesToHex, hexToBytes, LimitExceededRpcError } from 'viem';
 import type { BurnCall } from '../burn/plan.ts';
 import { parseCustomerHook } from '../guard/hook.ts';
-import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, TEST_PATH, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
+import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, readSpans, TEST_PATH, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const HEAD = 10_000n;
@@ -211,5 +211,42 @@ describe('the public test payment route', () => {
     expect((await ask(broken)).status).toBe(502);
     log.mockRestore();
     expect((await ask(deps())).status).toBe(200);
+  });
+});
+
+describe('reading the visitor burn spans', () => {
+  const limited = (): LimitExceededRpcError => new LimitExceededRpcError(new Error('busy'));
+
+  it('reads one span at a time and joins them in order', async () => {
+    let open = 0;
+    const read = vi.fn(async (from: bigint) => {
+      open += 1;
+      await Promise.resolve();
+      expect(open).toBe(1);
+      open -= 1;
+      return [from];
+    });
+    expect(await readSpans(0n, 25n, 10n, read)).toEqual([0n, 10n, 20n]);
+    expect(read.mock.calls).toEqual([[0n, 9n], [10n, 19n], [20n, 25n]]);
+  });
+
+  it('retries a span once after a rate limit', async () => {
+    vi.useFakeTimers();
+    const read = vi.fn().mockRejectedValueOnce(limited()).mockResolvedValue([5n]);
+    const result = readSpans(0n, 9n, 10n, read);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await result).toEqual([5n]);
+    expect(read).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
+  it('gives up when the retry is limited too, and passes other errors on', async () => {
+    vi.useFakeTimers();
+    const twice = readSpans(0n, 9n, 10n, vi.fn().mockRejectedValue(limited()));
+    const caught = expect(twice).rejects.toBeInstanceOf(LimitExceededRpcError);
+    await vi.advanceTimersByTimeAsync(1000);
+    await caught;
+    vi.useRealTimers();
+    await expect(readSpans(0n, 9n, 10n, vi.fn().mockRejectedValue(new Error('x')))).rejects.toThrow('x');
   });
 });
