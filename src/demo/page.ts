@@ -1,4 +1,5 @@
 import { compactId, formatRounded, formatUsdc, short } from '../recovery/format.ts';
+import { CREDIT_AT } from '../recovery/policy.ts';
 import type { Settled, Treasury } from '../recovery/types.ts';
 import { HAND_WRITTEN, SCANNED_LABELS, type ChainLink, type DeskItem, type DeskState } from './demo.ts';
 
@@ -31,9 +32,11 @@ function memo(item: DeskItem): string {
 
 const TAGS = { credit: 'Suggested credit', refund: 'Suggested refund', hold: 'Held', review: 'Needs review' };
 const APPROVED_TAGS = { credit: 'Approved credit', refund: 'Approved refund', hold: 'Approved hold', review: 'Approved' };
-const DONE_TAGS = { credit: 'Done: credited', refund: 'Done: refunded', hold: 'Done: held', review: 'Done', release: 'Done: credited and released', payout: 'Done: paid out' };
+const DONE_TAGS = { credit: 'Settled: credited', refund: 'Settled: refunded', hold: 'Settled: held', review: 'Settled', release: 'Settled: credited', payout: 'Settled: paid out' };
 
 const shownKind = (item: StrayItem): keyof typeof DONE_TAGS => (item.state === 'done' ? (item.deposit.chain?.settled?.kind ?? 'refund') : item.state === 'alert' ? 'refund' : item.approval?.signature === 'valid' ? item.approval.choice.kind : item.choice.kind);
+
+const filterKind = (item: StrayItem): string => (shownKind(item) === 'release' ? 'credit' : shownKind(item));
 
 const ALERT_TAGS = { credit: 'Refunded, not approved', refund: 'Refunded, not approved', hold: 'Refunded, not approved', review: 'Refunded, not approved' };
 
@@ -56,7 +59,7 @@ function settledText({ kind, customerId }: Settled): string {
   const text = {
     refund: 'Refunded on chain by the treasury.',
     credit: `Credited on chain by the treasury to customer ${customer}.`,
-    release: `Credited to customer ${customer} and released on chain by the treasury.`,
+    release: `Credited to customer ${customer} on chain by the treasury.`,
     payout: 'Paid out on chain by an approver, since no arrival record held it.',
   };
   return text[kind];
@@ -64,10 +67,18 @@ function settledText({ kind, customerId }: Settled): string {
 
 export type StrayItem = DeskItem & { status: 'stray' };
 
+export function amountHtml(units: bigint): string {
+  const rounded = formatRounded(units);
+  return `<span title="${formatUsdc(units)}">${rounded === '0.00' && units > 0n ? formatUsdc(units) : rounded}</span>`;
+}
+
+const owner = (c: StrayItem['candidates'][number]): string =>
+  `<li><b>${escapeHtml(c.label)}</b> (id ${String(c.customerId)}) <span class="badge${c.score >= CREDIT_AT ? ' ok' : ''}">${c.score >= CREDIT_AT ? 'Strong' : 'Possible'} match</span> ${escapeHtml(c.evidence.join(' '))}</li>`;
+
 function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => string, back = false): string {
   const { deposit: d, exception: e, approval, state } = item;
   const owners = item.candidates.length
-    ? `<ol class="owners">${item.candidates.map((c) => `<li>${escapeHtml(c.label)} (id ${String(c.customerId)}), score ${String(c.score)}: ${escapeHtml(c.evidence.join(' '))}</li>`).join('')}</ol>`
+    ? `<ol class="owners">${item.candidates.map(owner).join('')}</ol>`
     : '<p>No likely owner.</p>';
   const settled = d.chain?.settled;
   const approved = settled
@@ -78,10 +89,9 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
       : `<p><span class="bad">${approval.signature === 'unlisted' ? 'Signed by a key not on the approvers list.' : 'Signature does not match.'}</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
     : '<p class="muted">Not approved yet.</p>';
   const kind = shownKind(item);
-  return `<article class="stray ${kind} ${state}" data-tx="${escapeHtml(d.txHash)}">
-${back ? '<button class="btn back" type="button" data-back>Back to the list</button>\n' : ''}<div class="det-h"><h3 class="amt">${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury, item.links.length === 0)}</h3>${badge(item)}</div>
+  return `<article class="stray ${kind} ${state}" data-kind="${filterKind(item)}" data-tx="${escapeHtml(d.txHash)}">
+${back ? '<button class="btn back" type="button" data-back>Back to the list</button>\n' : ''}<div class="det-h"><h3 class="amt">${amountHtml(d.amount)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</h3>${badge(item)}</div>
 <p class="lead">${escapeHtml(e.explanation)}</p>
-<p class="detail">Reason: ${escapeHtml(e.reason)}</p>
 <dl class="kv sec"><dt>From</dt><dd>${escapeHtml(item.sender)}</dd>${deployment(item)}${memo(item)}</dl>
 <h4>Likely owners</h4>
 ${owners}
@@ -95,7 +105,7 @@ const when = ({ ledgerTime }: { ledgerTime: number }): string => (ledgerTime > 1
 
 function strayRow(item: StrayItem, index: number, treasury: Treasury): string {
   const { deposit: d } = item;
-  return `<button class="row" type="button" data-p="${String(index)}"><span class="amt">${escapeHtml(formatUsdc(d.amount))} ${assetLabel(d.asset, treasury, item.links.length === 0)}</span>${badge(item)}<span class="sub"><span>${escapeHtml(item.exception.explanation)}</span><span>${when(d)}</span></span></button>`;
+  return `<button class="row" type="button" data-kind="${filterKind(item)}" data-p="${String(index)}"><span class="amt">${amountHtml(d.amount)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</span>${badge(item)}<span class="sub"><span>${escapeHtml(item.exception.explanation)}</span><span class="when">${when(d)}</span></span></button>`;
 }
 
 export const straySplit = (strays: readonly StrayItem[], treasury: Treasury, extra: (item: StrayItem) => string, none: string): string =>
@@ -111,16 +121,16 @@ function chainCell(item: DeskItem): string {
 export function paidTable(items: readonly (DeskItem & { status: 'paid' })[]): string {
   if (!items.length) return '<p class="muted">No paid arrivals.</p>';
   const named = items.some((i) => i.deployment !== undefined);
-  const rows = items.map((i) => `<tr><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="USDC">${escapeHtml(formatUsdc(i.deposit.amount))}</td><td data-label="Customer">${escapeHtml(i.customer)} (${String(i.customerId)})</td><td data-label="Attributed by">${escapeHtml(i.via)}</td><td data-label="Chain record">${chainCell(i)}</td>${named ? `<td data-label="Deployment">${escapeHtml(i.deployment ?? '')}</td>` : ''}</tr>`);
-  return `<div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Customer</th><th>Attributed by</th><th>Chain record</th>${named ? '<th>Deployment</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  const rows = items.map((i) => `<tr><td class="when" data-label="Date">${when(i.deposit)}</td><td data-label="Amount">${amountHtml(i.deposit.amount)}</td><td data-label="Status"><span class="badge ok">Paid</span></td><td data-label="Customer">${escapeHtml(i.customer)} (${String(i.customerId)})</td><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="Attributed by">${escapeHtml(i.via)}</td><td data-label="Chain record">${chainCell(i)}</td>${named ? `<td data-label="Deployment">${escapeHtml(i.deployment ?? '')}</td>` : ''}</tr>`);
+  return `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Amount (USDC)</th><th>Status</th><th>Customer</th><th>From</th><th>Attributed by</th><th>Chain record</th>${named ? '<th>Deployment</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
 export function ownTable(items: readonly (DeskItem & { status: 'own' })[]): string {
   if (!items.length) return '';
-  const rows = items.map((i) => `<tr><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="USDC">${escapeHtml(formatUsdc(i.deposit.amount))}</td><td data-label="Chain record">${chainCell(i)}</td></tr>`);
+  const rows = items.map((i) => `<tr><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="Amount">${amountHtml(i.deposit.amount)}</td><td data-label="Chain record">${chainCell(i)}</td></tr>`);
   return `<h2>Treasury's own transfers</h2>
 <p class="muted">Moves between the treasury's own accounts. They are not deposits and need no decision.</p>
-<div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Chain record</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+<div class="table-wrap"><table><thead><tr><th>From</th><th>Amount (USDC)</th><th>Chain record</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
 const sum = (items: readonly DeskItem[], treasury: Treasury): bigint => items.reduce((total, i) => (treasury.assets.includes(i.deposit.asset) ? total + i.deposit.amount : total), 0n);
@@ -138,7 +148,7 @@ export function groupDesk(items: readonly DeskItem[]): { paid: (DeskItem & { sta
   };
 }
 
-export function totalsHtml(items: readonly DeskItem[], treasury: Treasury): string {
+function totalsHtml(items: readonly DeskItem[], treasury: Treasury): string {
   const { paid, open, done } = groupDesk(items);
   const inState = (state: DeskState): StrayItem[] => open.filter((i) => i.state === state);
   const only = (kind: string): StrayItem[] => inState('suggested').filter((i) => i.choice.kind === kind);
@@ -151,7 +161,7 @@ export function totalsHtml(items: readonly DeskItem[], treasury: Treasury): stri
     total('hold', 'Held', only('hold')),
     total('review', 'Needs review', only('review')),
     total('approved', 'Approved', inState('approved')),
-    total('done', 'Done', done),
+    total('done', 'Settled', done),
     ...(inState('alert').length ? [total('review', 'Refunded, not approved', inState('alert'))] : []),
   ].filter((tile) => !tile.includes('<b>0</b>'));
   return `<section class="totals" style="--n:${String(tiles.length)};--half:${String(Math.ceil(tiles.length / 2))}">${tiles.join('')}</section>`;
@@ -159,7 +169,7 @@ export function totalsHtml(items: readonly DeskItem[], treasury: Treasury): stri
 
 const SUGGESTIONS = `Suggestions only until a listed approver signs. Treasury asset: ${USDC_LABEL}.`;
 
-export const aboutHtml = (treasury: Treasury, intro: readonly string[]): string => `<p class="muted">Smallest amount attributed: ${formatUsdc(treasury.minAmount)} USDC.</p>
+const aboutHtml = (treasury: Treasury, intro: readonly string[]): string => `<p class="muted">Smallest amount attributed: ${formatUsdc(treasury.minAmount)} USDC.</p>
 <p class="detail">Asset ids: ${treasury.assets.map(escapeHtml).join(' / ')}</p>
 ${intro.map((line) => `<p class="note">${escapeHtml(line)}</p>`).join('\n')}`;
 

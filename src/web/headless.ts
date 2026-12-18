@@ -25,7 +25,7 @@ try {
   await go('strays');
   await desk.locator('#approvals').setInputFiles('test/fixtures/demo/approvals.json');
   await desk.locator('#status', { hasText: 'Read ledgers' }).waitFor({ timeout: 120_000 });
-  await desk.locator('#home .totals').waitFor({ state: 'attached' });
+  await desk.locator('#home .todo').waitFor({ state: 'attached' });
   await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
   const text = (await desk.locator('#app').textContent()) ?? '';
   if (text.includes('Approved by')) problems.push('desk: an approval was shown for a stray the file does not sign.');
