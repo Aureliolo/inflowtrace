@@ -1,30 +1,25 @@
-import { STYLE } from '../demo/page.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 
-const EXTRA = `
-nav{display:flex;gap:16px;margin-bottom:16px;font-weight:600}
-form{display:grid;gap:12px;max-width:520px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px}
-label{display:grid;gap:4px;font-size:.9rem}
-input,select,button{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px}
-button{background:var(--ink);color:#fff;cursor:pointer}
-button.secondary{background:var(--card);color:var(--ink)}
-button:disabled{opacity:.5;cursor:not-allowed}
-.refused{color:var(--review);font-weight:600}
-.accepted{color:var(--credit);font-weight:600}
-.steps{list-style:none;padding:0;margin:12px 0;display:grid;gap:8px}
-.step{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--line);border-radius:8px;padding:10px 14px}
-.step.done{border-left-color:var(--credit)}
-.step.active{border-left-color:var(--refund)}
-.step.failed{border-left-color:var(--review)}
-.step.skipped{color:var(--muted)}
-`;
+const THEMES = ['light', 'dark', 'system'] as const;
+type Theme = (typeof THEMES)[number];
 
-export const NAV = '<nav><a href="./">Desk</a><a href="pay.html">Pay</a></nav>';
+export const THEME_SWITCH = `<div class="themes"><span>Theme</span><div class="seg" id="theme" role="group" aria-label="Theme">${THEMES.map((t) => `<button type="button" data-theme="${t}" aria-pressed="false">${t[0]?.toUpperCase() ?? ''}${t.slice(1)}</button>`).join('')}</div></div>`;
 
-export function mountStyle(): void {
-  const style = document.createElement('style');
-  style.textContent = STYLE + EXTRA;
-  document.head.append(style);
+const isTheme = (value: string | null): value is Theme => THEMES.some((t) => t === value);
+
+export function initTheme(): void {
+  const apply = (theme: Theme): void => {
+    document.documentElement.dataset['theme'] = theme;
+    for (const button of document.querySelectorAll<HTMLElement>('#theme button')) button.setAttribute('aria-pressed', String(button.dataset['theme'] === theme));
+  };
+  const saved = localStorage.getItem('theme');
+  apply(isTheme(saved) ? saved : 'system');
+  document.getElementById('theme')?.addEventListener('click', ({ target }) => {
+    const theme = target instanceof HTMLElement ? (target.dataset['theme'] ?? null) : null;
+    if (!isTheme(theme)) return;
+    localStorage.setItem('theme', theme);
+    apply(theme);
+  });
 }
 
 export const byId = (id: string): HTMLElement => {

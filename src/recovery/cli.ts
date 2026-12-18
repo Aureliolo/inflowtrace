@@ -1,5 +1,5 @@
 import { deskItems, historyNote, ownLines, strayLines, type DeploymentRef } from '../demo/demo.ts';
-import { renderPage } from '../demo/page.ts';
+import { renderPage } from '../demo/document.ts';
 import type { DepositFactory } from '../deposit/address.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { CliResult } from '../result.ts';

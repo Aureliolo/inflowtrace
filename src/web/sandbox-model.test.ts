@@ -1,11 +1,12 @@
 import { Account, Keypair, Networks, xdr, type rpc } from '@stellar/stellar-sdk';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSettler } from '../refund/stellar.ts';
 import { strayCards } from '../demo/page.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, SANDBOX_DISABLED, isOpenStray, openSandboxStrays, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, SANDBOX_DISABLED, SANDBOX_SLOT, isOpenStray, openSandboxStrays, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel } from './sandbox-model.ts';
 import { config, stray } from './testing.ts';
 
 const pair = { ...config.deployments };
@@ -96,6 +97,11 @@ describe('the sandbox desk', () => {
     const message = await rejected(result());
     expect(sandboxOutcome({ ok: false, message, signed: { hash: 'abc', url: 'u' } })).toEqual({ ok: false, message: SANDBOX_DISABLED });
     expect(sandboxOutcome({ ok: false, message })).toEqual({ ok: false, message: SANDBOX_DISABLED });
+  });
+
+  it('leaves an empty slot for a later test payment button, hidden by the stylesheet while empty', () => {
+    expect(SANDBOX_SLOT).toBe('<div id="test-payment-slot"></div>');
+    expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain('#test-payment-slot:empty{display:none}');
   });
 
   it('keeps the text of another rejection', async () => {

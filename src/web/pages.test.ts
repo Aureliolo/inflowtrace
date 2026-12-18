@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { THEME_SWITCH } from './shared.ts';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -17,6 +18,17 @@ it('loads the design tokens in every page and defines light, dark and system the
   expect(tokens).toContain('@media (prefers-color-scheme: dark)');
   expect(tokens).toContain(":root:not([data-theme='light'])");
   expect(tokens).toContain(":root[data-theme='dark']");
+});
+
+it('styles every page from the one component stylesheet, with no inline style block', () => {
+  for (const page of ['./index.html', './pay.html', './404.html']) {
+    expect(read(page)).toContain('<link rel="stylesheet" href="./styles.css">');
+    expect(read(page)).not.toContain('<style');
+  }
+});
+
+it('offers a light, dark and system theme switch', () => {
+  expect(THEME_SWITCH.match(/data-theme="(light|dark|system)"/g)).toHaveLength(3);
 });
 
 it('names the page the way the desk heading does', () => {
