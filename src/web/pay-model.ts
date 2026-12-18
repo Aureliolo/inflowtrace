@@ -11,15 +11,43 @@ export interface PaymentInput {
   customerId: string;
 }
 
-export type PaymentPlan = { ok: true; call: BurnCall } | { ok: false; reasons: string[]; hint?: string };
+export type PaymentPlan = { ok: true; call: BurnCall } | { ok: false; reasons: string[] };
 
 const U64_MAX = 2n ** 64n - 1n;
 
-export const issuedIds = ({ customerIds = [] }: WebConfig['deployments']): string[] => customerIds;
+export interface PayLink {
+  customerId?: string;
+  amount?: string;
+}
+
+export function parsePayLink(search: string): PayLink {
+  const params = new URLSearchParams(search);
+  const customerId = params.get('id')?.trim();
+  const amount = params.get('amount')?.trim();
+  return { ...(customerId && { customerId }), ...(amount && { amount }) };
+}
+
+export const linkIsIssued = ({ customerId }: PayLink, { deployments }: WebConfig): boolean => customerId === undefined || (deployments.customerIds ?? []).includes(customerId);
+
+export function displayAmount(raw: string): string {
+  const text = raw.trim();
+  if (!/^[0-9]+(\.[0-9]{1,6})?$/.test(text)) return '—';
+  const [whole = '0', fraction = ''] = text.split('.');
+  const kept = fraction.replace(/0+$/, '').padEnd(2, '0');
+  return `${BigInt(whole).toLocaleString('en-US')}.${kept}`;
+}
+
+export type WalletState = 'missing' | 'unconnected' | 'connected';
+
+export function payBlock(plan: PaymentPlan, wallet: WalletState, paying: boolean): string | undefined {
+  if (paying) return 'Payment in progress.';
+  if (wallet === 'missing') return 'Install a wallet to pay.';
+  if (wallet === 'unconnected') return 'Connect a wallet to pay.';
+  return plan.ok ? undefined : 'Fix the payment details to pay.';
+}
 
 export function planPayment({ chain, amount, customerId }: PaymentInput, { deployments }: WebConfig): PaymentPlan {
   const refused = (...reasons: string[]): PaymentPlan => ({ ok: false, reasons });
-  const hinted = (hint: string, ...reasons: string[]): PaymentPlan => ({ ok: false, reasons, hint });
   if (!(chain in CHAINS)) return refused('Pick Ethereum Sepolia or Base Sepolia.');
   if (!/^[0-9]{1,20}$/.test(customerId) || BigInt(customerId) > U64_MAX) return refused('The customer id must be a whole number that fits in 64 bits.');
   const plan = planBurn({
@@ -30,19 +58,18 @@ export function planPayment({ chain, amount, customerId }: PaymentInput, { deplo
     issuedCustomerIds: deployments.customerIds?.map(BigInt) ?? [],
   });
   if (plan.ok) return plan;
-  const unissued = plan.result.refusals.some((r) => r.code === 'UNKNOWN_CUSTOMER_ID');
-  const reasons = plan.result.refusals.map((r) => `${r.message} ${r.fix}`);
-  return unissued ? hinted(`Issued ids: ${issuedIds(deployments).join(', ')}.`, ...reasons) : refused(...reasons);
+  return refused(...plan.result.refusals.map((r) => `${r.message} ${r.fix}`));
 }
 
 export const chainLabel = (name: ChainName): string => domainLabel(CHAINS[name].domain);
 
 type StepId = 'network' | 'approve' | 'burn' | 'attestation' | 'arrival';
 
-export const NO_WALLET = "No wallet found. Install a browser wallet such as MetaMask or Rabby (any EIP-1193 wallet), then reload. On a phone, open this page in a wallet app's built-in browser.";
+export const NO_WALLET = "No wallet found. Install a browser wallet such as MetaMask or Rabby, then reload. On a phone, open this page in a wallet app's built-in browser.";
 
-export const PAY_NOTE = `<p class="note">Get test USDC from <a href="https://faucet.circle.com" target="_blank" rel="noreferrer">Circle's faucet</a>. This page does not deliver the attested burn itself. The hosted relayer does, within about 5 minutes on testnet. The progress list shows each step. The burn is not lost.</p>
-<p class="note muted">From a terminal, <code>inflowtrace relay</code> delivers an older burn by hand.</p>`;
+export const PAY_NOTE = `<details class="dev"><summary>For developers</summary>
+<p class="note">Get test USDC from <a href="https://faucet.circle.com" target="_blank" rel="noreferrer">Circle's faucet</a>. This page does not deliver the attested burn itself. The hosted relayer does, within about 5 minutes on testnet. The progress list shows each step. The burn is not lost.</p>
+<p class="note muted">From a terminal, <code>inflowtrace relay</code> delivers an older burn by hand. Any EIP-1193 wallet works.</p></details>`;
 
 const asRecord = (value: unknown): { code?: unknown; name?: unknown; cause?: unknown } => (typeof value === 'object' && value !== null ? value : {});
 

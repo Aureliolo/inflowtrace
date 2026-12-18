@@ -43,6 +43,12 @@ it('titles the desk page as the stray desk', () => {
   expect(read('./index.html')).toContain('<title>Inflowtrace stray desk</title>');
 });
 
+it('sends framing and base-uri protection headers with every page', () => {
+  const headers = read('./public/_headers');
+  expect(headers).toMatch(/^\/\*\n/);
+  for (const line of ["frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'", 'X-Frame-Options: DENY']) expect(headers).toContain(line);
+});
+
 it('keeps the pay page free of inline styles and hard-coded colours', () => {
   const pay = read('./pay.ts');
   expect(pay).not.toContain('style=');
