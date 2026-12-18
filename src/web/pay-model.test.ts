@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
 import type { ChainRecord } from '../recovery/types.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { NO_WALLET, PAY_NOTE, chainLabel, failureStep, findArrival, issuedIds, planPayment, stepsOf, waitForArrival, walletAdvice, payAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
+import { NO_WALLET, PAY_NOTE, chainLabel, displayAmount, failureStep, findArrival, linkIsIssued, parsePayLink, payBlock, planPayment, stepsOf, waitForArrival, walletAdvice, payAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -20,11 +20,9 @@ describe('planPayment', () => {
     expect(!plan.ok && plan.reasons.join(' ')).toMatch(/issued|customer/i);
   });
 
-  it('says which ids exist when it refuses an id that was never issued', () => {
+  it('does not list the issued ids to the payer', () => {
     const plan = planPayment({ ...input, customerId: '999999' }, config);
-    expect(!plan.ok && plan.hint).toBe(`Issued ids: ${issuedIds(config.deployments).join(', ')}.`);
-    expect(!plan.ok && plan.reasons.join(' ')).not.toContain('Issued ids');
-    expect(issuedIds(config.deployments).length).toBeGreaterThan(0);
+    expect(JSON.stringify(plan)).not.toContain(issued);
   });
 
   it('refuses an amount below the minimum', () => {
@@ -207,7 +205,56 @@ describe('failureStep', () => {
   });
 });
 
+describe('parsePayLink', () => {
+  it('reads the customer id and the amount from the query', () => {
+    expect(parsePayLink('?id=43&amount=2.5')).toEqual({ customerId: '43', amount: '2.5' });
+  });
+
+  it('leaves out what the link does not carry', () => {
+    expect(parsePayLink('')).toEqual({});
+    expect(parsePayLink('?id=&amount=')).toEqual({});
+  });
+});
+
+describe('linkIsIssued', () => {
+  it('accepts a link with no customer or an issued customer and refuses an unknown one', () => {
+    expect(linkIsIssued({}, config)).toBe(true);
+    expect(linkIsIssued({ customerId: issued }, config)).toBe(true);
+    expect(linkIsIssued({ customerId: '999999' }, config)).toBe(false);
+  });
+});
+
+describe('displayAmount', () => {
+  it.each([['1', '1.00'], ['2.5', '2.50'], ['0.05', '0.05'], ['1.100022', '1.100022'], ['1.500000', '1.50'], ['1234', '1,234.00']])('shows "%s" as %s', (raw, shown) => {
+    expect(displayAmount(raw)).toBe(shown);
+  });
+
+  it.each(['', '-5', 'abc', '1.1234567', '1e3'])('shows no number for the invalid amount "%s"', (raw) => {
+    expect(displayAmount(raw)).toBe('—');
+  });
+});
+
+describe('payBlock', () => {
+  const ok = planPayment(input, config);
+  const bad = planPayment({ ...input, amount: '0.5' }, config);
+
+  it('says why Pay is disabled, wallet first', () => {
+    expect(payBlock(ok, 'missing', false)).toBe('Install a wallet to pay.');
+    expect(payBlock(ok, 'unconnected', false)).toBe('Connect a wallet to pay.');
+    expect(payBlock(bad, 'connected', false)).toBe('Fix the payment details to pay.');
+    expect(payBlock(ok, 'connected', true)).toBe('Payment in progress.');
+  });
+
+  it('gives no reason when Pay is ready', () => {
+    expect(payBlock(ok, 'connected', false)).toBeUndefined();
+  });
+});
+
 describe('the pay page texts', () => {
+  it('keeps the developer notes behind a disclosure and names the hosted relayer first', () => {
+    expect(PAY_NOTE).toMatch(/^<details class="dev"><summary>For developers<\/summary>/);
+  });
+
   it('links Circle\'s faucet, shows no markdown backticks and names the hosted relayer first', () => {
     expect(PAY_NOTE).toContain('<a href="https://faucet.circle.com"');
     expect(PAY_NOTE).not.toContain('`');
