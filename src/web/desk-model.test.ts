@@ -7,7 +7,8 @@ import { decide } from '../recovery/decide.ts';
 import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, snapshotDesk, statusLine, viewOf } from './desk-model.ts';
+import type { Deposit } from '../recovery/types.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf } from './desk-model.ts';
 import { config, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -88,7 +89,7 @@ describe('the recorded snapshot', () => {
   it('shows at once, before the RPC answers', async () => {
     const view = await snapshotDesk([recorded('old')], config);
     expect(view.items).toHaveLength(1);
-    expect(statusLine(view)).toBe('Showing the recorded run while the testnet is read.');
+    expect(statusLine(view)).toBe('Showing the recorded run. Live testnet data is loading, so the numbers will change.');
   });
 
   it('shows the snapshot beside an empty RPC answer', async () => {
@@ -142,22 +143,37 @@ describe('viewOf', () => {
 });
 
 describe('relayerLine', () => {
-  const at = (minutes: number, cctp = true) => ({ ...deposit(), ledgerTime: 1_000_000 - minutes * 60, ...(cctp && { chain: { network: 'testnet' as const, ledger: 1, eventId: 'e', cctp: { sourceDomain: 6, nonce: 'n', sender: '0x1' } } }) });
+  const RELAYER = 'GRELAYER';
+  const at = (minutes: number, cctp = true, deliveredBy = RELAYER) => ({ ...deposit(), ledgerTime: 1_000_000 - minutes * 60, ...(cctp && { chain: { network: 'testnet' as const, ledger: 1, eventId: 'e', cctp: { sourceDomain: 6, nonce: 'n', sender: '0x1', deliveredBy } } }) });
   const now = 1_000_000_000;
+  const line = (deposits: Deposit[], sandbox: Deposit[] = []) => relayerLine(deposits, now, [RELAYER], sandbox);
 
   it('says how long ago the latest cross-chain delivery landed', () => {
-    expect(relayerLine([at(4), at(90)], now + 0)).toBe('Relayer: last delivery 4 min ago');
-    expect(relayerLine([at(90)], now)).toBe('Relayer: last delivery 1 h ago');
-    expect(relayerLine([at(60 * 24 * 3)], now)).toBe('Relayer: last delivery 3 days ago');
+    expect(line([at(4), at(90)])).toBe('Relayer: last delivery 4 min ago');
+    expect(line([at(90)])).toBe('Relayer: last delivery 1 h ago');
+    expect(line([at(60 * 24 * 3)])).toBe('Relayer: last delivery 3 days ago');
   });
 
   it('counts a later delivery to the sandbox treasury', () => {
-    expect(relayerLine([at(13 * 60)], now, [at(5)])).toBe('Relayer: last delivery 5 min ago');
+    expect(line([at(13 * 60)], [at(5)])).toBe('Relayer: last delivery 5 min ago');
   });
 
   it('says so when no cross-chain delivery is recorded', () => {
-    expect(relayerLine([at(5, false)], now)).toBe('Relayer: no delivery recorded yet');
-    expect(relayerLine([], now)).toBe('Relayer: no delivery recorded yet');
+    expect(line([at(5, false)])).toBe('Relayer: no delivery recorded yet');
+    expect(line([])).toBe('Relayer: no delivery recorded yet');
+  });
+
+  it('counts the hosted relayer\'s recorded delivery and not a deployer hand delivery', () => {
+    const snap = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const hosted = snap.filter((d) => d.chain?.cctp?.deliveredBy === HOSTED_RELAYER);
+    expect(hosted.length).toBeGreaterThan(0);
+    const t = Math.max(...hosted.map((d) => d.ledgerTime));
+    expect(relayerLine(snap, (t + 120) * 1000, [HOSTED_RELAYER])).toBe('Relayer: last delivery 2 min ago');
+  });
+
+  it('ignores a delivery made by an account other than the relayer', () => {
+    expect(line([at(4, true, 'GSTRANGER'), at(90)])).toBe('Relayer: last delivery 1 h ago');
+    expect(line([at(4, true, 'GSTRANGER')])).toBe('Relayer: no delivery recorded yet');
   });
 });
 

@@ -60,6 +60,18 @@ describe('the sandbox desk', () => {
     expect(strayCards([], config.treasury, () => '', EMPTY_SANDBOX)).toContain('No open sandbox stray right now. A new one arrives within about an hour.');
   });
 
+  it('shows a stored result beside the buttons, and keeps it with no buttons once settled', () => {
+    const item = stray();
+    const results = new Map([[item.deposit.txHash, 'Settled on chain.']]);
+    const open = sandboxPanel(item, sandboxed, () => '7', results);
+    expect(open).toContain('data-sandbox="7"');
+    expect(open).toContain(`data-tx="${item.deposit.txHash}" aria-live="polite">Settled on chain.</p>`);
+    const done = sandboxPanel(item, sandboxed, () => '7', results, true);
+    expect(done).not.toContain('data-sandbox');
+    expect(done).toContain('Settled on chain.');
+    expect(sandboxPanel(item, sandboxed, () => '7', new Map(), true)).toBe('');
+  });
+
   it('puts a button on each choice of the shared card', () => {
     const html = strayCards([stray()], config.treasury, (item) => sandboxPanel(item, sandboxed, () => '7'), EMPTY_SANDBOX);
     expect(html).toContain('data-sandbox="7"');

@@ -68,10 +68,12 @@ export function simulationHtml(result: Simulation): string {
   return `The treasury would accept this settlement once a listed approver signs it. The simulation runs as the treasury's approver and checks no signature. Estimated network fee ${escapeHtml(result.fee)} XLM.${events}${note}`;
 }
 
-export function trialPanel(item: StrayItem, register: (action: StrayAction) => string): string {
+const SANDBOX_POINTER = '<p class="note">A simulation sends nothing. To settle a stray for real without a wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.</p>';
+
+export function trialPanel(item: StrayItem, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), sandboxed = false): string {
   const buttons = actionsOf(item).map((a, i) => {
     const id = register(a);
     return `<button type="button" class="btn" data-try="${id}">Try this settlement: ${escapeHtml(labelOf(a, item, i === 0 && suggestsFirst(item)))}</button>`;
   });
-  return buttons.length ? `<p class="actions">${buttons.join(' ')}</p><p class="trial" aria-live="polite"></p>` : '';
+  return buttons.length ? `<p class="actions">${buttons.join(' ')}</p><p class="trial" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${results.get(item.deposit.txHash) ?? ''}</p>${sandboxed ? SANDBOX_POINTER : ''}` : '';
 }

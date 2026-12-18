@@ -56,8 +56,10 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
   };
 }
 
-export function relayerLine(deposits: readonly Deposit[], nowMs: number, sandbox: readonly Deposit[] = []): string {
-  const delivered = [...deposits, ...sandbox].filter((d) => d.chain?.cctp !== undefined).map((d) => d.ledgerTime);
+export const HOSTED_RELAYER = 'GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN';
+
+export function relayerLine(deposits: readonly Deposit[], nowMs: number, relayers: readonly string[], sandbox: readonly Deposit[] = []): string {
+  const delivered = [...deposits, ...sandbox].filter((d) => relayers.includes(d.chain?.cctp?.deliveredBy ?? '')).map((d) => d.ledgerTime);
   if (delivered.length === 0) return 'Relayer: no delivery recorded yet';
   const minutes = Math.max(0, Math.floor((nowMs / 1000 - Math.max(...delivered)) / 60));
   const hours = Math.floor(minutes / 60);
@@ -79,4 +81,4 @@ export function approvalsNote(name: string, records: readonly Pick<Decision, 'tx
   return `${head} None of them changes a stray on this desk.`;
 }
 
-export const statusLine = (view: DeskView): string => view.recordedOnly ? 'Showing the recorded run while the testnet is read.' : `Read ledgers ${String(view.fromLedger)} to ${String(view.latestLedger)} of the Stellar testnet.`;
+export const statusLine = (view: DeskView): string => view.recordedOnly ? 'Showing the recorded run. Live testnet data is loading, so the numbers will change.' : `Read ledgers ${String(view.fromLedger)} to ${String(view.latestLedger)} of the Stellar testnet.`;
