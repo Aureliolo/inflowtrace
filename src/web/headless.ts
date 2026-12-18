@@ -41,11 +41,32 @@ try {
     await go(view);
     if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || [...document.querySelectorAll('.table-wrap')].some((w) => w.scrollWidth > w.clientWidth))) problems.push(`desk: the ${view} view scrolls sideways at 390 px wide.`);
   }
+  await go('strays');
+  const row = desk.locator('#strays-open .row').first();
+  await row.click();
+  if (!(await desk.locator('#strays-open .why', { hasText: 'Connect Freighter to settle.' }).first().isVisible())) problems.push('desk: an open stray shows no Connect Freighter banner at 390 px wide.');
+  await desk.goBack();
+  if ((await desk.locator('#strays-open .split').getAttribute('data-m')) !== 'list' || !desk.url().endsWith('#strays')) problems.push('desk: Back from an open stray does not return to the list.');
+  await desk.locator('#menu').click();
+  const side = await desk.locator('#side').boundingBox();
+  if (!side || side.y > 0 || side.height < 844) problems.push('desk: the phone menu does not cover the page.');
+  await desk.keyboard.press('Escape');
+  if ((await desk.locator('#menu').getAttribute('aria-expanded')) !== 'false') problems.push('desk: Escape does not close the phone menu.');
   await go('sandbox');
   if (!(await desk.locator('#test-payment-slot button', { hasText: 'Send test payment' }).isVisible())) problems.push('desk: the test payment button is not shown.');
   await go('home');
   await desk.locator('#connect').click();
-  await desk.locator('#wallet-status', { hasText: 'Freighter was not found' }).waitFor({ state: 'visible', timeout: 30_000 });
+  await desk.locator('.top #wallet-status', { hasText: 'Freighter was not found' }).waitFor({ state: 'visible', timeout: 30_000 });
+  if ((await desk.locator('.top #wallet-status a[data-go="sandbox"]').count()) !== 1 || (await desk.locator('#wallet-status').innerText()).includes('command line')) problems.push('desk: the no-Freighter answer does not end with the Sandbox link.');
+  await go('strays');
+  await desk.setViewportSize({ width: 1440, height: 900 });
+  if ((await desk.locator('.acts #approvals').count()) !== 0 || (await desk.locator('details.more #approvals').count()) !== 1 || (await desk.locator('details.more a[data-go="sandbox"]').count()) !== 1) problems.push('desk: Import approvals is not inside the suggestions disclosure with the Sandbox link.');
+  await desk.locator('#search').fill('zzzz-no-match');
+  const [tabs, none] = await Promise.all([desk.locator('.tabs').boundingBox(), desk.locator('#strays-nomatch').boundingBox()]);
+  if (!tabs || !none || none.y < tabs.y + tabs.height) problems.push('desk: the empty search message is not under the tabs.');
+  if ((await desk.locator('#count-open').innerText()) !== '0') problems.push('desk: the tab count ignores the search.');
+  await desk.locator('#search').fill('');
+  await go('home');
   if ((await desk.locator('#desk [data-action]').count()) > 0) problems.push('desk: settle buttons are shown without a wallet.');
   console.log(`desk: ${await desk.locator('#status').innerText()} ${await desk.locator('#relayer').innerText()}`);
 

@@ -1,6 +1,6 @@
 import { Account, Networks, nativeToScVal, type rpc, type Transaction } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { simulationHtml, trialPanel, trySettlement } from './simulate.ts';
+import { forgetChanged, simulationHtml, trialPanel, trySettlement } from './simulate.ts';
 import { config, stray } from './testing.ts';
 
 const SOURCE = config.deployments.deployer;
@@ -20,7 +20,7 @@ describe('trySettlement', () => {
   it('simulates settle_credit from the public account and reads the events and fee', async () => {
     const { server, simulateTransaction, getAccount } = fake({ transactionData: {}, minResourceFee: '3910208', events: [event('fn_call', {}), event('credited', { amount: 1_100_022n, customer_id: 43n })] });
     const result = await run({ kind: 'credit', customerId: 43n }, server);
-    expect(result).toEqual({ ok: true, events: ['Credited: 0.1100022 USDC would be booked to customer 43.'], fee: '0.3910208' });
+    expect(result).toEqual({ ok: true, events: ['Credited: <span title="0.1100022">0.11</span> USDC would be booked to customer 43.'], fee: '0.3910208' });
     expect(getAccount).toHaveBeenCalledExactlyOnceWith(SOURCE);
     expect(simulateTransaction).toHaveBeenCalledOnce();
     const sent = simulateTransaction.mock.calls[0]?.[0];
@@ -30,7 +30,7 @@ describe('trySettlement', () => {
   it('simulates settle_refund and says the payer gets the burn', async () => {
     const { server, simulateTransaction } = fake({ transactionData: {}, minResourceFee: '100', events: [event('refunded', { amount: 15_000_000n })] });
     const result = await run({ kind: 'refund' }, server);
-    expect(result).toEqual({ ok: true, events: ['Refunded: 1.50 USDC would be burned back to the payer.'], fee: '0.0000100' });
+    expect(result).toEqual({ ok: true, events: ['Refunded: <span title="1.50">1.50</span> USDC would be burned back to the payer.'], fee: '0.0000100' });
     expect(atob(simulateTransaction.mock.calls[0]?.[0].toXdr() ?? '')).toContain('settle_refund');
   });
 
@@ -65,8 +65,36 @@ describe('trySettlement', () => {
 
 describe('simulationHtml', () => {
   it('says plainly that nothing was sent, for success and for a refusal', () => {
-    expect(simulationHtml({ ok: true, events: ['Refunded: 1.00 USDC.'], fee: '0.1' })).toMatch(/would accept.*approver signs.*0\.1 XLM.*Refunded: 1\.00 USDC.*simulation on the live testnet contract\. Nothing was sent/s);
+    expect(simulationHtml({ ok: true, events: ['Refunded: 1.00 USDC.'], fee: '0.1' })).toMatch(/would accept.*approver signs.*<span title="0\.1">0\.1<\/span> XLM.*Refunded: 1\.00 USDC.*simulation on the live testnet contract\. Nothing was sent/s);
     expect(simulationHtml({ ok: false, message: 'The treasury refused: x.' })).toMatch(/would refuse: The treasury refused: x\..*Nothing was sent/s);
+  });
+});
+
+describe('simulation figures', () => {
+  const fee = (value: string): string => simulationHtml({ ok: true, events: [], fee: value });
+
+  it('shows the fee with up to four decimals and the exact fee in a title', () => {
+    expect(fee('1.1442693')).toContain('<span title="1.1442693">1.1443</span> XLM');
+    expect(fee('0.3910208')).toContain('<span title="0.3910208">0.391</span> XLM');
+    expect(fee('2.0000000')).toContain('<span title="2.0000000">2.0</span> XLM');
+  });
+
+  it('shows the exact fee when four decimals would round it to nothing', () => {
+    expect(fee('0.0000100')).toContain('<span title="0.0000100">0.0000100</span> XLM');
+  });
+});
+
+describe('forgetChanged', () => {
+  it('drops a stored result when the stray changes state and keeps it otherwise', () => {
+    const open = stray();
+    const settled = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
+    const results = new Map([[open.deposit.txHash, 'result']]);
+    const seen = new Map<string, string>();
+    forgetChanged(results, seen, [open]);
+    forgetChanged(results, seen, [open]);
+    expect(results.get(open.deposit.txHash)).toBe('result');
+    forgetChanged(results, seen, [settled]);
+    expect(results.has(open.deposit.txHash)).toBe(false);
   });
 });
 
@@ -74,13 +102,16 @@ describe('trialPanel', () => {
   it('keeps a stored result in the panel, so a re-render does not drop it', () => {
     const item = stray();
     const html = trialPanel(item, () => '0', new Map([[item.deposit.txHash, 'The treasury would accept this settlement.']]));
-    expect(html).toContain(`data-tx="${item.deposit.txHash}" aria-live="polite">The treasury would accept this settlement.</p>`);
-    expect(trialPanel(item, () => '0')).toContain('aria-live="polite"></p>');
+    expect(html).toContain(`data-tx="${item.deposit.txHash}" aria-live="polite">The treasury would accept this settlement.</div>`);
+    expect(trialPanel(item, () => '0')).toContain('aria-live="polite"></div>');
   });
 
-  it('points to the sandbox for a real settlement only when there is one', () => {
-    expect(trialPanel(stray(), () => '0', new Map(), true)).toContain('<a href="#sandbox" data-go="sandbox">Sandbox</a>');
-    expect(trialPanel(stray(), () => '0')).not.toContain('Sandbox');
+  it('keeps the whole result, lists included, in one box that a paragraph cannot close', () => {
+    const item = stray();
+    const result = simulationHtml({ ok: true, events: ['Refunded: 1.50 USDC would be burned.'], fee: '0.1' });
+    const html = trialPanel(item, () => '0', new Map([[item.deposit.txHash, result]]));
+    expect(html).not.toContain('<p class="trial"');
+    expect(html).toMatch(/<div class="trial"[^>]*>[^]*<ul>[^]*<\/ul>[^]*<\/div>$/);
   });
 
   it('draws a try button for each settlement of an open stray, with no wallet', () => {
