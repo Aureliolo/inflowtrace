@@ -136,7 +136,7 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   if (blocks.length >= DAY_LIMIT) return limit('The daily limit of test payments is used up. Try again later.', '3600');
   if (blocks.some((block) => block + GAP_BLOCKS > head)) return limit('One test payment every 10 minutes. Try again shortly.', '600');
   if ((await deps.balance()) < MIN_BALANCE) return refuse(503, 'The sandbox wallet is low on test USDC, so test payments are paused.');
-  if ((await deps.openStrays()) >= MIN_OPEN_STRAYS) return refuse(409, 'Two strays are already open in the sandbox. Settle one first.');
+  if (!issued.includes(customerId) && (await deps.openStrays()) >= MIN_OPEN_STRAYS) return refuse(409, 'Two strays are already open in the sandbox. Settle one first.');
   const { maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: AMOUNT, receiver, customerId, fast: true, maxFee });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');

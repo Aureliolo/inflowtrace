@@ -159,6 +159,14 @@ describe('the public test payment route', () => {
     expect((await ask(deps({ openStrays: () => Promise.resolve(1) }))).status).toBe(200);
   });
 
+  it('sends a payment to an issued customer even while two strays are open', async () => {
+    const full = deps({ openStrays: () => Promise.resolve(2) });
+    const response = await ask(full, '{"customerId":7}');
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as TestPayment).outcome).toBe('paid');
+    expect(full.send).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a second request while one is being sent', async () => {
     let release: (hash: typeof HASH) => void = () => undefined;
     const slow = deps({ send: vi.fn(() => new Promise<typeof HASH>((resolve) => (release = resolve))) });
