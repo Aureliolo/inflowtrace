@@ -276,7 +276,7 @@ tr:last-child td{border-bottom:0}
 .top{padding:var(--s2) var(--s3);flex-wrap:wrap}
 .mbtn{order:0}
 .sp{order:1}
-#connect{order:2}
+.top #connect{order:2}
 .net{order:3;flex:1 0 100%}
 .page{padding:var(--s4) var(--s3)}
 h1{font-size:24px}

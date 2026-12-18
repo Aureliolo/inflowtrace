@@ -78,6 +78,8 @@ try {
   const [big, sum, connect] = await Promise.all(['#big', '#sum', '#connect'].map((id) => linked.locator(id).boundingBox()));
   if (!(await linked.locator('#sum').evaluate((d) => (d as HTMLDetailsElement).open))) problems.push('pay: the summary is collapsed at 390 x 844.');
   if (!big || !sum || !connect || !(big.y < sum.y && sum.y < connect.y)) problems.push('pay: at 390 x 844 the summary is not between the amount and the wallet step.');
+  const chain = await linked.locator('#chain').boundingBox();
+  if (!connect || !chain || connect.y > chain.y) problems.push('pay: at 390 x 844 the wallet step comes after the payment details.');
   if (!connect || connect.y + connect.height > 844) problems.push('pay: the wallet step is below the fold at 390 x 844.');
 } catch (error) {
   problems.push(error instanceof Error ? error.message : String(error));
