@@ -1,0 +1,166 @@
+import { describe, expect, it, vi } from 'vitest';
+import { StrKey } from '@stellar/stellar-sdk/base';
+import { bytesToHex, hexToBytes } from 'viem';
+import type { BurnCall } from '../burn/plan.ts';
+import { parseCustomerHook } from '../guard/hook.ts';
+import { ALLOWED_ORIGIN, handleTestPayment, TEST_PATH, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
+
+const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
+const HEAD = 10_000n;
+const HASH = `0x${'ab'.repeat(32)}` as const;
+const config = { receiver: RECEIVER, issued: [7n, 43n] };
+
+type Deps = TestPaymentDeps & { send: ReturnType<typeof vi.fn> };
+function deps(over: Partial<TestPaymentDeps> = {}): Deps {
+  return {
+    head: () => Promise.resolve(HEAD),
+    visitorBurns: () => Promise.resolve([]),
+    feeBps: () => Promise.resolve(1.3),
+    balance: () => Promise.resolve(5_000_000n),
+    openStrays: () => Promise.resolve(0),
+    send: vi.fn(() => Promise.resolve(HASH)),
+    ...over,
+  } as Deps;
+}
+const post = (body: string | undefined, init: RequestInit = {}) => new Request(`https://relayer.example${TEST_PATH}`, { method: 'POST', ...(body !== undefined && { body }), ...init });
+const ask = (d: Deps, body: string | undefined = '{}', init?: RequestInit) => handleTestPayment(post(body, init), d, config);
+const error = async (response: Response): Promise<string> => ((await response.json()) as { error: string }).error;
+
+describe('the public test payment route', () => {
+  it('burns 1 USDC fast to the sandbox receiver under the named id and says it lands paid', async () => {
+    const d = deps();
+    const response = await ask(d, '{"customerId":7}');
+    expect(response.status).toBe(200);
+    expect((await response.json()) as TestPayment).toEqual({ txHash: HASH, customerId: '7', outcome: 'paid' });
+    const [call] = d.send.mock.calls[0] as [BurnCall];
+    expect(call).toMatchObject({ amount: 1_000_000n, chain: 'ethereum-sepolia', minFinalityThreshold: 1000, mintRecipient: bytesToHex(StrKey.decodeContract(RECEIVER)) });
+    expect(call.maxFee).toBeGreaterThan(0n);
+    expect(parseCustomerHook(hexToBytes(call.hookData))).toBe(7n);
+  });
+
+  it('says a stray when the id is not issued, and uses an unissued id when none is named', async () => {
+    const named = await (await ask(deps(), '{"customerId":"18446744073709551615"}')).json() as TestPayment;
+    expect(named).toMatchObject({ customerId: '18446744073709551615', outcome: 'stray' });
+    for (const body of [undefined, '', '{}']) {
+      const none = await (await ask(deps(), body)).json() as TestPayment;
+      expect(none.outcome).toBe('stray');
+    }
+  });
+
+  it('answers the preflight and adds CORS for the Pages origin only', async () => {
+    const d = deps();
+    const preflight = await handleTestPayment(post(undefined, { method: 'OPTIONS', headers: { origin: ALLOWED_ORIGIN } }), d, config);
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
+    expect(d.send).not.toHaveBeenCalled();
+    const other = await ask(d, '{}', { headers: { origin: 'https://evil.example' } });
+    expect(other.status).toBe(403);
+    expect(other.headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
+    expect(d.send).not.toHaveBeenCalled();
+    expect((await ask(deps())).headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
+  });
+
+  it('refuses other methods and other paths', async () => {
+    const d = deps();
+    expect((await handleTestPayment(new Request(`https://relayer.example${TEST_PATH}`), d, config)).status).toBe(405);
+    expect((await handleTestPayment(new Request('https://relayer.example/other', { method: 'POST', body: '{}' }), d, config)).status).toBe(404);
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not JSON', 'nope'],
+    ['an array', '[]'],
+    ['null', 'null'],
+    ['an extra key', '{"customerId":7,"amount":9}'],
+    ['another key only', '{"amount":9}'],
+    ['a negative id', '{"customerId":-1}'],
+    ['a fraction', '{"customerId":1.5}'],
+    ['an unsafe integer', '{"customerId":18446744073709551615}'],
+    ['a boolean', '{"customerId":true}'],
+    ['a hex string', '{"customerId":"0x7"}'],
+    ['an id of 2^64', '{"customerId":"18446744073709551616"}'],
+    ['a padded string', '{"customerId":" 7"}'],
+  ])('rejects %s with 400', async (_name, body) => {
+    const d = deps();
+    expect((await ask(d, body)).status).toBe(400);
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it('rejects a body over 200 characters with 413', async () => {
+    const d = deps();
+    expect((await ask(d, `{"customerId":"7"${' '.repeat(300)}}`)).status).toBe(413);
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses a second burn within 10 minutes with 429 and counts only the wallet fast burns it is given', async () => {
+    const d = deps({ visitorBurns: () => Promise.resolve([HEAD - 49n]) });
+    const response = await ask(d);
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('600');
+    expect(d.send).not.toHaveBeenCalled();
+    const spent = deps({ visitorBurns: () => Promise.resolve([HEAD - 50n]) });
+    expect((await ask(spent)).status).toBe(200);
+  });
+
+  it('refuses the 21st burn in a rolling 24 hours with 429', async () => {
+    const calls: [bigint, bigint][] = [];
+    const nineteen = Array.from({ length: 19 }, (_, i) => HEAD - 100n - BigInt(i));
+    const ok = deps({ visitorBurns: (from, to) => {
+        calls.push([from, to]);
+        return Promise.resolve(nineteen);
+      },
+    });
+    expect((await ask(ok)).status).toBe(200);
+    expect(calls[0]).toEqual([HEAD - 7200n, HEAD]);
+    const full = deps({ visitorBurns: () => Promise.resolve([...nineteen, HEAD - 200n]) });
+    const response = await ask(full);
+    expect(response.status).toBe(429);
+    expect(await error(response)).toContain('daily');
+    expect(full.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses with 503 when the wallet holds under 3 USDC', async () => {
+    const low = deps({ balance: () => Promise.resolve(2_999_999n) });
+    expect((await ask(low)).status).toBe(503);
+    expect(low.send).not.toHaveBeenCalled();
+    expect((await ask(deps({ balance: () => Promise.resolve(3_000_000n) }))).status).toBe(200);
+  });
+
+  it('refuses with 409 when two strays are already open', async () => {
+    const full = deps({ openStrays: () => Promise.resolve(2) });
+    expect((await ask(full)).status).toBe(409);
+    expect(full.send).not.toHaveBeenCalled();
+    expect((await ask(deps({ openStrays: () => Promise.resolve(1) }))).status).toBe(200);
+  });
+
+  it('refuses a second request while one is being sent', async () => {
+    let release: (hash: typeof HASH) => void = () => undefined;
+    const slow = deps({ send: vi.fn(() => new Promise<typeof HASH>((resolve) => (release = resolve))) });
+    const first = ask(slow);
+    await vi.waitFor(() => { expect(slow.send).toHaveBeenCalled(); });
+    expect((await ask(slow)).status).toBe(429);
+    release(HASH);
+    expect((await first).status).toBe(200);
+    expect((await ask(deps())).status).toBe(200);
+  });
+
+  it('answers 502 with a fixed text and logs no secret when the chain fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const secret = 'https://rpc.example/v3/KEY123';
+    const response = await ask(deps({ head: () => Promise.reject(new Error(`request to ${secret} failed`)) }));
+    expect(response.status).toBe(502);
+    const text = await response.text();
+    expect(text).not.toContain('KEY123');
+    expect(JSON.stringify(log.mock.calls)).not.toContain('KEY123');
+    log.mockRestore();
+    expect((await ask(deps())).status).toBe(200);
+  });
+
+  it('answers 502 when the burn itself fails and frees the lock', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const broken = deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) });
+    expect((await ask(broken)).status).toBe(502);
+    log.mockRestore();
+    expect((await ask(deps())).status).toBe(200);
+  });
+});

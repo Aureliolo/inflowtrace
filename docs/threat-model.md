@@ -33,7 +33,7 @@ Any address in the treasury's approver set. Today that is the deployer. `docs/ap
 
 `EVM_PRIVATE_KEY`, a Worker secret (`src/worker/relayer.ts`).
 
-- Can: pay gas for `sweep` on the deposit factory, which anyone may call and which takes no destination (D3). Burn USDC it holds from Ethereum Sepolia to the sandbox receiver, 1 USDC on the first run of each hour, never while two strays are open and never when its balance is under 1 USDC (`refillSandbox`, S2).
+- Can: pay gas for `sweep` on the deposit factory, which anyone may call and which takes no destination (D3). Burn USDC it holds from Ethereum Sepolia to the sandbox receiver, 1 USDC on the first run of each hour, never while two strays are open and never when its balance is under 1 USDC (`refillSandbox`, S2). Also burn 1 USDC fast from Ethereum Sepolia to the sandbox receiver when a visitor posts to the Worker's `/test-payment` route, within the limits below (`handleTestPayment`). It spends that USDC and the gas, and nothing else.
 - Cannot: change where a sweep goes, since the factory's settings are immutable and the deposit contract obeys only its factory (`NotFactory`, D2). Hold any role on a treasury or receiver.
 - If it leaks: the holder owns whatever USDC and ETH the address holds, and nothing else. The Worker's own limits do not bind a thief. Keep a small float. Recovery is a new key and `wrangler secret put`.
 - Mainnet: the key would hold real gas money. Keep the USDC refill out of it, since the sandbox does not exist there.
@@ -67,7 +67,7 @@ A Cloudflare API token on the machine that runs `npm run deploy:web`. It is not 
 
 ## Public routes and abuse
 
-The site is static pages. There is no server code of ours, no database and no login, and no secret in the bundle except the public sandbox key. The Worker has no route.
+The site is static pages. There is no server code of ours, no database and no login, and no secret in the bundle except the public sandbox key. The Worker has one public route, `POST /test-payment` on its workers.dev address, and no other. It is described below.
 
 A stranger can:
 
@@ -75,5 +75,11 @@ A stranger can:
 - Press "Try this settlement". It is a simulation and sends nothing (`simulate.ts`).
 - Settle sandbox strays with the public key, as above. They spend a few testnet USDC at most, and the refill adds one 1 USDC burn an hour only while fewer than two strays are open.
 - On chain: call `receive` with a real attested message. It moves the minted USDC to the treasury under the id in the message, and only that (I2, I7). Call the receiver's `sweep`, which pays the treasury (I2). Call the factory's `sweep`, which burns to our receiver, fees capped at 10 basis points, under the minimum refused (D2, D4). Burn USDC to our receiver under an unissued id, no id or under the minimum: that makes a stray, which the desk shows and an approver settles. Strays are the abuse case. A flood of dust costs the sender USDC and gas, and a dust stray leaves only by refund, or by an approver's credit and the admin's release (T1, T6).
+
+- Ask the Worker for a test payment (`src/worker/test-payment.ts`). It signs a fast burn of exactly 1 USDC to the sandbox receiver with the relayer EVM key, under the id the visitor names or an unissued one, and answers with the burn hash and whether it will land paid or as a stray. The key stays in the one Worker, so there is no second copy. The route answers CORS for `https://inflowtrace.pages.dev` only and refuses any other Origin. A script that sends no Origin is still limited, since every limit is checked on the server:
+  - At most one burn per 10 minutes and 20 per rolling 24 hours, across all visitors. The Worker counts the key's own fast burns (finality threshold 1000) in the last 50 and 7,200 Ethereum Sepolia blocks, read from the token messenger's logs. The hourly refill burns are not fast, so they are not counted. A restart or a second instance cannot reset the count. The block counts assume 12-second blocks. A faster chain lets a few more through, and a slower one fewer.
+  - Refused with 503 when the key holds under 3 USDC, so the refill keeps working, and with 409 while two sandbox strays are open.
+  - The body is empty, `{}` or `{"customerId": n}` with a whole number or decimal string up to 2^64 - 1, at most 200 characters. Anything else gets 400 or 413. Other methods get 405, other paths 404, other origins 403, and a failure of the chain or the RPC gets a fixed 502 text. Nothing from the error goes into a response or a log line, so an RPC URL with a key cannot leak.
+  - The race left: the limits read the chain, and a burn shows there only once mined. One instance refuses a second request while one is being sent. Two instances that start inside the same half minute can both pass, and each spends 1 USDC of testnet money. The wallet then holds less, and the 3 USDC floor stops the next request. The worst cost is a few test USDC and a nonce clash that fails one of them. The issued ids are the recorded list in `docs/deployments.json`, so an id issued later by hand shows as a stray until the record is updated.
 
 A stranger cannot move treasury funds, change an approver, issue an id, choose a refund destination or change any setting.
