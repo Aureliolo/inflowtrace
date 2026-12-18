@@ -11,6 +11,14 @@ it('has a 404 page that links back to the desk and the pay page from any path de
   expect(read('../../vite.config.ts')).toContain('src/web/404.html');
 });
 
+it('loads the design tokens in every page and defines light, dark and system themes', () => {
+  for (const page of ['./index.html', './pay.html', './404.html']) expect(read(page)).toContain('<link rel="stylesheet" href="./tokens.css">');
+  const tokens = read('./tokens.css');
+  expect(tokens).toContain('@media (prefers-color-scheme: dark)');
+  expect(tokens).toContain(":root:not([data-theme='light'])");
+  expect(tokens).toContain(":root[data-theme='dark']");
+});
+
 it('names the page the way the desk heading does', () => {
   expect(read('./index.html')).toContain('<title>Inflowtrace stray desk</title>');
 });
