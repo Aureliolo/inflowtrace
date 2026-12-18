@@ -1,4 +1,3 @@
-/* Component styles. Colours, type, spacing, radii and shadows come from tokens.css. */
 *{box-sizing:border-box}
 html,body{margin:0}
 body{font:var(--t-md)/1.45 var(--f);color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased}
@@ -202,6 +201,10 @@ tr:last-child td{border-bottom:0}
 .chain label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 .chain input{accent-color:var(--accent);margin:0}
 .mark{width:20px;height:20px;flex:none}
+.mark .fg{fill:var(--on-accent)}
+.mark.eth .bg{fill:var(--eth)}
+.mark.base .bg{fill:var(--base)}
+#pay{display:grid;gap:var(--s4)}
 .pay{width:100%;min-height:44px;border-radius:var(--r);border:0;background:var(--accent);color:var(--on-accent);font:600 var(--t-lg) var(--f);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:var(--s2)}
 .pay:hover{background:var(--accent-h)}
 .pay:disabled{opacity:.45;cursor:not-allowed}
@@ -235,10 +238,10 @@ tr:last-child td{border-bottom:0}
 
 @media (max-width:1100px){.split{grid-template-columns:minmax(240px,320px) minmax(0,1fr)}}
 @media (max-width:900px){
-.co{grid-template-columns:1fr;min-height:0}
-.left,.right{padding:var(--s4);justify-content:stretch}
-.left{border-right:0;border-bottom:1px solid var(--border)}
-.lin{max-width:none;gap:var(--s3)}
+.co{grid-template-columns:1fr;min-height:0;padding:var(--s4);gap:var(--s3);align-content:start}
+.left,.lin{display:contents}
+.right{order:1;padding:0;background:none}
+.sum{order:2;border-top:1px solid var(--border);padding-top:var(--s3)}
 .rin{padding-top:0;max-width:none;gap:var(--s3)}
 .big{font-size:28px;margin-top:2px}
 .lfoot{margin-top:0}

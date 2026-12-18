@@ -45,6 +45,9 @@ try {
   if ((await desk.locator('#desk [data-action]').count()) > 0) problems.push('desk: settle buttons are shown without a wallet.');
   console.log(`desk: ${await desk.locator('#status').innerText()} ${await desk.locator('#relayer').innerText()}`);
 
+  const skipped = await open('#main');
+  if ((await skipped.locator('[data-view]:not([hidden])').count()) !== 1) problems.push('desk: an unknown fragment does not show exactly the home view.');
+
   const pay = await open('pay.html');
   await pay.locator('#guard .accepted').waitFor();
   await pay.locator('#amount').fill('0.5');
@@ -52,6 +55,7 @@ try {
   console.log(`pay: ${await pay.locator('#guard').innerText()}`);
   await pay.setViewportSize({ width: 390, height: 844 });
   const button = await pay.locator('#submit').boundingBox();
+  if (!(await pay.locator('#sum').evaluate((d) => (d as HTMLDetailsElement).open))) problems.push('pay: the summary is collapsed at 390 x 844.');
   if (!button || button.y + button.height > 844) problems.push('pay: the Pay button is below the fold at 390 x 844.');
 } catch (error) {
   problems.push(error instanceof Error ? error.message : String(error));

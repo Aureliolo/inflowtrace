@@ -15,7 +15,11 @@ import { browserFetch, byId, control, initTheme } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
-const MARKS: Record<string, string> = { e: '<svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="#627eea"/><path d="M10 3.5 6 10.2l4 2.3 4-2.3z" fill="#fff"/><path d="m6 11.2 4 5.3 4-5.3-4 2.3z" fill="#fff" opacity=".8"/></svg>', b: '<svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="#0052ff"/><path d="M10 15.5a5.5 5.5 0 1 1 5.4-6.5H8.2v1.9h7.2a5.5 5.5 0 0 1-5.4 4.6z" fill="#fff"/></svg>' };
+const MARK = (chain: string, shape: string): string => `<svg class="mark ${chain}" viewBox="0 0 20 20" aria-hidden="true"><circle class="bg" cx="10" cy="10" r="10"/>${shape}</svg>`;
+const MARKS: Record<string, string> = {
+  e: MARK('eth', '<path class="fg" d="M10 3.5 6 10.2l4 2.3 4-2.3z"/><path class="fg" d="m6 11.2 4 5.3 4-5.3-4 2.3z" opacity=".8"/>'),
+  b: MARK('base', '<path class="fg" d="M10 15.5a5.5 5.5 0 1 1 5.4-6.5H8.2v1.9h7.2a5.5 5.5 0 0 1-5.4 4.6z"/>'),
+};
 const names = Object.keys(CHAINS) as ChainName[];
 const chains = names.map((name, i) => `<label><input type="radio" name="chain" value="${name}"${i === 0 ? ' checked' : ''}>${MARKS[name.startsWith('base') ? 'b' : 'e'] ?? ''}${chainLabel(name)}</label>`).join('');
 const customers = config.customers.map((c) => `<option value="${String(c.id)}">${escapeHtml(c.label)}</option>`).join('');
@@ -25,7 +29,7 @@ byId('app').innerHTML = `${ICONS}
 <section class="left" aria-label="Summary"><div class="lin">
 <div class="bar-top"><a class="backb" href="./" aria-label="Back to the stray desk">${icon('back')}</a><span class="logo">${icon('down')}</span><span class="bn">Inflowtrace</span><span class="badge warn tm">${icon('flask')}Testnet</span></div>
 <div><h1 class="label">Pay with Inflowtrace</h1><div class="big"><span id="big">1</span><small>USDC</small></div></div>
-<details class="sum" id="sum"><summary>${icon('chev')}Details</summary><div class="lines">
+<details class="sum" id="sum" open><summary>${icon('chev')}Details</summary><div class="lines">
 <div class="line"><span>Top-up for</span><span id="for">Customer 7</span></div>
 <div class="line"><span>Network</span><span>Stellar testnet</span></div>
 <div class="line"><span>Arrives in</span><span>About 5 minutes</span></div>
@@ -34,7 +38,7 @@ byId('app').innerHTML = `${ICONS}
 <div class="lfoot"><span>Send test USDC from Ethereum Sepolia or Base Sepolia to a customer on Stellar. Your wallet signs. Nothing leaves this page except calls to the wallet, the public test networks and Circle's test attestation service.</span></div></details>
 </div></section>
 <main class="right" id="main" aria-label="Payment"><div class="rin">
-<form id="pay" style="display:grid;gap:var(--s4)">
+<form id="pay">
 <button id="connect" class="wbtn" type="button">${icon('wallet')}Connect wallet</button>
 <p id="wallet" class="hint"></p>
 <p id="contract-warning" class="refused" aria-live="polite"></p>
@@ -53,7 +57,6 @@ ${PAY_NOTE}
 </div></main>
 </div>`;
 initTheme();
-control('sum', HTMLDetailsElement).open = matchMedia('(min-width: 901px)').matches;
 
 function field(id: string): string {
   if (id === 'chain') return document.querySelector<HTMLInputElement>('input[name="chain"]:checked')?.value ?? '';
