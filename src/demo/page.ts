@@ -1,4 +1,4 @@
-import { compactId, formatUsdc, short } from '../recovery/format.ts';
+import { compactId, formatRounded, formatUsdc, short } from '../recovery/format.ts';
 import type { Settled, Treasury } from '../recovery/types.ts';
 import { HAND_WRITTEN, SCANNED_LABELS, type ChainLink, type DeskItem, type DeskState } from './demo.ts';
 
@@ -124,8 +124,7 @@ export function ownTable(items: readonly (DeskItem & { status: 'own' })[]): stri
 <div class="table-wrap"><table><thead><tr><th>From</th><th>USDC</th><th>Chain record</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
-const sum = (items: readonly DeskItem[], treasury: Treasury): string =>
-  formatUsdc(items.reduce((total, i) => (treasury.assets.includes(i.deposit.asset) ? total + i.deposit.amount : total), 0n));
+const sum = (items: readonly DeskItem[], treasury: Treasury): bigint => items.reduce((total, i) => (treasury.assets.includes(i.deposit.asset) ? total + i.deposit.amount : total), 0n);
 
 export const strayCards = (strays: readonly StrayItem[], treasury: Treasury, extra: (item: StrayItem) => string, none: string): string =>
   `<section class="cards">${strays.length ? strays.map((i) => stray(i, treasury, extra)).join('\n') : `<p class="muted">${none}</p>`}</section>`;
@@ -145,7 +144,7 @@ export function totalsHtml(items: readonly DeskItem[], treasury: Treasury): stri
   const inState = (state: DeskState): StrayItem[] => open.filter((i) => i.state === state);
   const only = (kind: string): StrayItem[] => inState('suggested').filter((i) => i.choice.kind === kind);
   const total = (cls: string, name: string, list: readonly DeskItem[]): string =>
-    `<div class="total ${cls}"><span>${name}</span><b>${String(list.length)}</b><span class="muted">${sum(list, treasury)} USDC</span></div>`;
+    `<div class="total ${cls}"><span>${name}</span><b>${String(list.length)}</b><span class="muted" title="${formatUsdc(sum(list, treasury))} USDC">${formatRounded(sum(list, treasury))} USDC</span></div>`;
   const tiles = [
     total('paid', 'Paid', paid),
     total('credit', 'To credit', only('credit')),

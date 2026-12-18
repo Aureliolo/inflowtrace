@@ -19,6 +19,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { simulationHtml, trialPanel, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
+import type { Deposit } from '../recovery/types.ts';
 import { homeStats } from './home.ts';
 import { mountSandbox } from './sandbox.ts';
 import { THEME_SWITCH, browserFetch, byId, control, initTheme } from './shared.ts';
@@ -32,6 +33,7 @@ let current: DeskView | undefined;
 let approvalsVersion = 0;
 let wallet: Wallet | undefined;
 let acting = false;
+let sandboxDeposits: readonly Deposit[] = [];
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 const picked = new Map<string, { tx: string; detail: boolean }>();
@@ -174,7 +176,11 @@ function show(next: DeskView): void {
 ${totalsHtml(next.items, next.treasury)}`;
   byId('treasury-about').innerHTML = aboutHtml(next.treasury, next.intro);
   byId('status').textContent = statusLine(next);
-  setNet(next.recordedOnly ? 'warn' : 'ok', `${next.recordedOnly ? 'Recorded run' : 'Testnet live'}. ${relayerLine(next.deposits, Date.now())}`);
+  showRelayer(next);
+}
+
+function showRelayer(view: DeskView): void {
+  setNet(view.recordedOnly ? 'warn' : 'ok', `${view.recordedOnly ? 'Recorded run' : 'Testnet live'}. ${relayerLine(view.deposits, Date.now(), sandboxDeposits)}`);
 }
 
 function setNet(state: 'ok' | 'warn' | 'bad', text: string): void {
@@ -307,4 +313,7 @@ window.addEventListener('hashchange', () => {
 go(location.hash.slice(1) || 'home');
 showWallet();
 void refresh();
-if (sandboxed) mountSandbox(byId('sandbox'), config, lookup);
+if (sandboxed) mountSandbox(byId('sandbox'), config, lookup, (deposits) => {
+  sandboxDeposits = deposits;
+  if (current) showRelayer(current);
+});

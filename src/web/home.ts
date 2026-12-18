@@ -1,6 +1,6 @@
 import type { DeskItem } from '../demo/demo.ts';
 import { groupDesk } from '../demo/page.ts';
-import { formatUsdc } from '../recovery/format.ts';
+import { formatRounded, formatUsdc } from '../recovery/format.ts';
 import type { Treasury } from '../recovery/types.ts';
 
 const DAY = 86_400;
@@ -43,7 +43,7 @@ function stat(name: string, noun: string, trend: Trend): string {
   const change = trend.change === undefined ? '' : `, ${trend.change < 0 ? 'down' : 'up'} ${String(Math.abs(trend.change))}% on the week before`;
   const plural = trend.count === 1 ? noun : `${noun}s`;
   const days = [0, 3, 6].map((i) => `<span>${dayLabel(trend.firstDay + i)}</span>`).join('');
-  return `<div class="stat"><span class="lbl">${name}</span><div class="big"><b>${formatUsdc(trend.total)}</b> <span>USDC</span></div><p class="muted">${String(trend.count)} ${plural}${change}</p>${chart(trend)}<div class="axis">${days}</div></div>`;
+  return `<div class="stat"><span class="lbl">${name}</span><div class="big"><b title="${formatUsdc(trend.total)} USDC">${formatRounded(trend.total)}</b> <span>USDC</span></div><p class="muted">${String(trend.count)} ${plural}${change}</p>${chart(trend)}<div class="axis">${days}</div></div>`;
 }
 
 export function homeStats(items: readonly DeskItem[], treasury: Treasury): string {
@@ -54,5 +54,5 @@ export function homeStats(items: readonly DeskItem[], treasury: Treasury): strin
   const latest = Math.max(0, ...paidEntries.concat(doneEntries).map((e) => e.time));
   if (latest === 0) return '';
   const lastDay = dayOf(latest);
-  return `<section class="stats">${stat('Paid volume', 'payment', trendOf(paidEntries, lastDay))}${stat('Settled strays', 'settled', trendOf(doneEntries, lastDay))}</section>`;
+  return `<section class="stats">${stat('Paid volume', 'payment', trendOf(paidEntries, lastDay))}${stat('Settled strays', 'settled stray', trendOf(doneEntries, lastDay))}</section>`;
 }

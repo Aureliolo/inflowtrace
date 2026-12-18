@@ -24,9 +24,19 @@ describe('homeStats', () => {
   it('shows the paid and settled figures with a chart', () => {
     const html = homeStats([stray({ ledgerTime: day(20000) }, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury);
     expect(html).toContain('Settled strays');
-    expect(html).toContain('1 settled');
+    expect(html).toContain('1 settled stray');
     expect(html).toContain('<svg class="spark"');
     expect(html).toContain('0 payments');
+  });
+
+  it('shows two decimals with the exact amount in a title', () => {
+    const html = homeStats([stray({ ledgerTime: day(20000), amount: 122_000_340n }, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury);
+    expect(html).toContain('<b title="12.200034 USDC">12.20</b>');
+  });
+
+  it('uses plural English for counts above one', () => {
+    const items = [1, 2].map((n) => stray({ ledgerTime: day(20000), txHash: String(n).repeat(64) }, { kind: 'refund', txHash: String(n + 2).repeat(64) }));
+    expect(homeStats(items, config.treasury)).toContain('2 settled strays');
   });
 
   it('shows nothing when no entry has a time', () => {
