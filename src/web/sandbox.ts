@@ -1,4 +1,4 @@
-import type { Deposit } from '../recovery/types.ts';
+import type { Deposit, Treasury } from '../recovery/types.ts';
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import secretJson from '../../docs/sandbox-approver.json?raw';
 import { escapeHtml, strayCards, type StrayItem } from '../demo/page.ts';
@@ -9,7 +9,7 @@ import { TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
 import { EMPTY_SANDBOX, SANDBOX_SLOT, openSandboxStrays, sandboxOutcome, sandboxPanel } from './sandbox-model.ts';
 import { browserFetch, byId, control } from './shared.ts';
-import { sendTestPayment, testPaymentForm } from './test-payment.ts';
+import { sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
 
 const INTRO = [
   'This is a testnet sandbox. It has its own receiver and treasury, and its approver key is public on purpose, so anyone can press the buttons. It holds test USDC only.',
@@ -23,17 +23,22 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   section.innerHTML = `<h2>Settle a stray yourself</h2>
 ${INTRO.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n')}
 <p id="sandbox-status" class="muted">Reading the sandbox treasury.</p>
-<p id="sandbox-result" class="res" aria-live="polite"></p>
 ${SANDBOX_SLOT}
 <div id="sandbox-desk"></div>`;
   app.append(section);
   byId('test-payment-slot').innerHTML = testPaymentForm();
   const status = byId('sandbox-status');
-  const result = byId('sandbox-result');
   const desk = byId('sandbox-desk');
+  const send = control('test-payment-send', HTMLButtonElement);
+  const block = byId('test-payment-block');
   const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
+  const results = new Map<string, string>();
+  const settledItems = new Map<string, StrayItem>();
+  let strays: StrayItem[] | undefined;
   let acting = false;
+  let sending = false;
   let shown: WebConfig = config;
+  let treasury: Treasury | undefined;
 
   const register = (item: StrayItem) => (action: StrayAction): string => {
     const id = String(actions.size);
@@ -41,14 +46,36 @@ ${SANDBOX_SLOT}
     return id;
   };
 
+  const choice = (): number => Number(document.querySelector<HTMLInputElement>('input[name="test-payment"]:checked')?.value ?? 0);
+
+  function updateSend(): void {
+    const reason = testPaymentBlock(strays?.filter((s) => !settledItems.has(s.deposit.txHash)).length, choice());
+    block.textContent = reason ?? '';
+    send.disabled = sending || reason !== undefined;
+  }
+
+  function render(): void {
+    if (!strays || !treasury) return;
+    actions.clear();
+    const cards = [...strays.filter((s) => !settledItems.has(s.deposit.txHash)), ...settledItems.values()];
+    desk.innerHTML = strayCards(cards, treasury, (item) => sandboxPanel(item, shown, register(item), results, settledItems.has(item.deposit.txHash)), EMPTY_SANDBOX);
+    updateSend();
+  }
+
+  function say(tx: string, html: string): void {
+    results.set(tx, html);
+    for (const element of desk.querySelectorAll('.res[data-tx]')) if (element instanceof HTMLElement && element.dataset['tx'] === tx) element.innerHTML = html;
+  }
+
   async function refresh(): Promise<void> {
     try {
       const read = await openSandboxStrays(browserFetch, config, lookup && { lookup });
       if (!read) return;
       shown = read.config;
+      strays = read.strays;
+      treasury = read.view.treasury;
       onRead(read.view.deposits);
-      actions.clear();
-      desk.innerHTML = strayCards(read.strays, read.view.treasury, (item) => sandboxPanel(item, shown, register(item)), EMPTY_SANDBOX);
+      render();
       status.textContent = `Read ledgers ${String(read.view.fromLedger)} to ${String(read.view.latestLedger)} of the Stellar testnet. Sandbox treasury ${shown.deployments.treasury.id}.`;
     } catch {
       status.innerHTML = '<span class="bad">The testnet could not be reached.</span>';
@@ -58,25 +85,29 @@ ${SANDBOX_SLOT}
   async function settle({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
     if (acting) return;
     acting = true;
-    result.textContent = 'Signing and sending. This takes a few seconds.';
+    const tx = item.deposit.txHash;
+    say(tx, 'Signing and sending. This takes a few seconds.');
     for (const button of desk.querySelectorAll('button')) button.disabled = true;
     const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer, networkPassphrase: Networks.TESTNET, treasury: shown.deployments.treasury.id });
-    result.innerHTML = outcomeHtml(sandboxOutcome(await perform(action, item, settler)));
+    const outcome = sandboxOutcome(await perform(action, item, settler));
+    results.set(tx, outcomeHtml(outcome));
+    if (outcome.ok) settledItems.set(tx, item);
     acting = false;
+    render();
     await refresh();
   }
 
-  byId('test-payment-send').addEventListener('click', () => {
-    const send = control('test-payment-send', HTMLButtonElement);
-    const picked = document.querySelector<HTMLInputElement>('input[name="test-payment"]:checked');
+  send.addEventListener('click', () => {
     const answer = byId('test-payment-result');
-    send.disabled = true;
+    sending = true;
+    updateSend();
     answer.textContent = 'Sending. This takes up to a minute.';
-    sendTestPayment((url, init) => fetch(url, init), TEST_PAYMENT_ENDPOINT, Number(picked?.value ?? 0))
+    sendTestPayment((url, init) => fetch(url, init), TEST_PAYMENT_ENDPOINT, choice())
       .then((html) => { answer.innerHTML = html; })
       .catch(() => { answer.innerHTML = '<span class="bad">The test payment service could not be reached.</span>'; })
-      .finally(() => { send.disabled = false; });
+      .finally(() => { sending = false; updateSend(); });
   });
+  for (const radio of document.querySelectorAll('input[name="test-payment"]')) radio.addEventListener('change', updateSend);
 
   desk.addEventListener('click', ({ target }) => {
     if (!(target instanceof HTMLButtonElement)) return;

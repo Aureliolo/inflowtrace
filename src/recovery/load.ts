@@ -59,7 +59,8 @@ function chainRecord(value: unknown): ChainRecord | undefined {
   const sourceDomain = ledgerTime(cctp['sourceDomain']);
   const hookLength = cctp['hookLength'] === undefined ? {} : { hookLength: ledgerTime(cctp['hookLength']) };
   const burnTx = cctp['burnTx'] === undefined ? {} : { burnTx: text(cctp['burnTx'], 'cctp burnTx') };
-  return { ...base, cctp: { sourceDomain, nonce: text(cctp['nonce'], 'cctp nonce'), sender: text(cctp['sender'], 'cctp sender'), ...hookLength, ...burnTx } };
+  const deliveredBy = cctp['deliveredBy'] === undefined ? {} : { deliveredBy: text(cctp['deliveredBy'], 'cctp deliveredBy') };
+  return { ...base, cctp: { sourceDomain, nonce: text(cctp['nonce'], 'cctp nonce'), sender: text(cctp['sender'], 'cctp sender'), ...hookLength, ...burnTx, ...deliveredBy } };
 }
 
 function settledRecord(value: unknown): Settled {

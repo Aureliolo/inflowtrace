@@ -37,7 +37,9 @@ let sandboxDeposits: readonly Deposit[] = [];
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 const picked = new Map<string, { tx: string; detail: boolean }>();
+const trials = new Map<string, string>();
 const sandboxed = config.deployments.sandbox !== undefined;
+const relayers = [config.deployments.deployer, ...(config.deployments.sandbox ? [config.deployments.sandbox.deployer] : [])];
 
 const VIEWS: readonly (readonly [string, string, IconName])[] = [
   ['home', 'Home', 'home'],
@@ -65,7 +67,7 @@ ${THEME_SWITCH}
 <div class="main">
 <header class="top">
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Menu">${icon('menu')}</button>
-<span class="net" role="status"><span class="dot warn" id="net-dot"></span><span id="relayer">Reading the testnet.</span></span>
+<span class="net" role="status"><span class="dot warn" id="net-dot"></span><span id="relayer">Loading live data from the testnet.</span></span>
 <span class="sp"></span>
 <button class="btn primary" type="button" id="connect" title="Connect Freighter to settle strays as a listed approver. Nothing is sent without your signature.">${icon('wallet')}Connect Freighter</button>
 </header>
@@ -136,10 +138,10 @@ function paint(): void {
   byId('side').classList.remove('open');
   byId('menu').setAttribute('aria-expanded', 'false');
 }
-function go(next: string): void {
+function go(next: string, push = false): void {
   view = viewOf(next, VIEWS.map(([id]) => id));
   paint();
-  if (location.hash !== `#${view}`) history.replaceState(null, '', `#${view}`);
+  if (location.hash !== `#${view}`) history[push ? 'pushState' : 'replaceState'](null, '', `#${view}`);
 }
 
 function pick(split: Element, index: number, detail: boolean): void {
@@ -161,7 +163,7 @@ function arrangeSplits(): void {
 function show(next: DeskView): void {
   const { paid, own, open, done } = groupDesk(next.items);
   actions.clear();
-  const panel = (item: StrayItem): string => trialPanel(item, register(item)) + actionPanel(item, wallet, register(item));
+  const panel = (item: StrayItem): string => trialPanel(item, register(item), trials, sandboxed) + actionPanel(item, wallet, register(item));
   byId('strays-open').innerHTML = straySplit(open, next.treasury, panel, 'No open strays.');
   byId('strays-done').innerHTML = straySplit(done, next.treasury, panel, 'No settled strays.');
   arrangeSplits();
@@ -179,7 +181,7 @@ ${totalsHtml(next.items, next.treasury)}`;
 }
 
 function showRelayer(view: DeskView): void {
-  setNet(view.recordedOnly ? 'warn' : 'ok', `${view.recordedOnly ? 'Recorded run' : 'Testnet live'}. ${relayerLine(view.deposits, Date.now(), sandboxDeposits)}`);
+  setNet(view.recordedOnly ? 'warn' : 'ok', view.recordedOnly ? 'Loading live data. The recorded run is shown meanwhile.' : `Testnet live. ${relayerLine(view.deposits, Date.now(), relayers, sandboxDeposits)}`);
 }
 
 function setNet(state: 'ok' | 'warn' | 'bad', text: string): void {
@@ -197,7 +199,7 @@ async function connect(): Promise<void> {
   button.disabled = true;
   wallet = await connectApprover(freighter, approvers, TESTNET_PASSPHRASE);
   showWallet();
-  go('strays');
+  go('strays', true);
   if (current) show(current);
   button.disabled = false;
 }
@@ -215,13 +217,19 @@ async function settle({ action, item }: { action: StrayAction; item: StrayItem }
   await refresh();
 }
 
-async function tryIt({ action, item }: { action: StrayAction; item: StrayItem }, result: HTMLElement): Promise<void> {
-  result.textContent = 'Simulating on the testnet. Nothing is sent.';
+function showTrial(tx: string, html: string): void {
+  trials.set(tx, html);
+  for (const element of document.querySelectorAll<HTMLElement>('.trial')) if (element.dataset['tx'] === tx) element.innerHTML = html;
+}
+
+async function tryIt({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
+  const tx = item.deposit.txHash;
+  showTrial(tx, 'Simulating on the testnet. Nothing is sent.');
   const treasury = config.deployments.treasury.id;
   try {
-    result.innerHTML = simulationHtml(await trySettlement(action, item, new rpc.Server(TESTNET_RPC), treasury, config.deployments.deployer, TESTNET_PASSPHRASE));
+    showTrial(tx, simulationHtml(await trySettlement(action, item, new rpc.Server(TESTNET_RPC), treasury, config.deployments.deployer, TESTNET_PASSPHRASE)));
   } catch (error) {
-    result.innerHTML = `<span class="bad">The simulation could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
+    showTrial(tx, `<span class="bad">The simulation could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`);
   }
 }
 
@@ -290,8 +298,7 @@ byId('desk').addEventListener('click', ({ target }) => {
   }
   if (!(target instanceof HTMLButtonElement)) return;
   const trial = actions.get(target.dataset['try'] ?? '');
-  const result = target.closest('article')?.querySelector<HTMLElement>('.trial');
-  if (trial && result) void tryIt(trial, result);
+  if (trial) void tryIt(trial);
   const entry = actions.get(target.dataset['action'] ?? '');
   if (entry) void settle(entry);
 });
@@ -301,10 +308,12 @@ for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
     for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]')) panel.hidden = panel.dataset['tab'] !== tab.dataset['t'];
   });
 }
-document.addEventListener('click', ({ target }) => {
+document.addEventListener('click', (event) => {
+  const { target } = event;
   const go_ = target instanceof Element ? target.closest<HTMLElement>('[data-go]') : null;
   if (go_?.dataset['go']) {
-    go(go_.dataset['go']);
+    event.preventDefault();
+    go(go_.dataset['go'], true);
   }
 });
 window.addEventListener('hashchange', () => {

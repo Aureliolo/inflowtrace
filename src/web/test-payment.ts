@@ -1,6 +1,7 @@
 import { CHAINS } from '../burn/chains.ts';
 import { escapeHtml } from '../demo/page.ts';
 import type { TestPayment } from '../worker/test-payment.ts';
+import { MAX_OPEN_STRAYS, SANDBOX_FULL } from './sandbox-model.ts';
 
 interface FetchResponse {
   ok: boolean;
@@ -24,10 +25,13 @@ export const TEST_CHOICES: readonly { label: string; customerId: bigint | undefi
   { label: 'Unknown customer', customerId: undefined },
 ];
 
+export const testPaymentBlock = (open: number | undefined, choice: number): string | undefined => (open !== undefined && open >= MAX_OPEN_STRAYS && TEST_CHOICES[choice]?.customerId === undefined ? SANDBOX_FULL : undefined);
+
 export const testPaymentForm = (): string => `<h3>Send a test payment</h3>
 <p class="muted">Burns test USDC on Ethereum Sepolia and sends it to the receiver. The relayer then delivers it to Stellar.</p>
 <fieldset class="choose"><legend>Who is it for?</legend>${TEST_CHOICES.map((c, i) => `<label><input type="radio" name="test-payment" value="${String(i)}"${i === 0 ? ' checked' : ''}>${escapeHtml(c.label)}</label>`).join('')}</fieldset>
 <p class="actions"><button type="button" class="btn primary" id="test-payment-send">Send test payment</button></p>
+<p class="muted" id="test-payment-block" role="status"></p>
 <p class="res" id="test-payment-result" role="status" aria-live="polite"></p>`;
 
 function testPaymentHtml(result: TestPaymentResult): string {

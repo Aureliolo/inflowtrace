@@ -39,6 +39,7 @@ interface RawEvent {
 interface TxFacts {
   memo: Memo | null;
   message: CctpMessage | undefined;
+  source: string;
 }
 
 const scVal = (b64: string): xdr.ScVal => xdr.ScVal.fromXdr(b64, 'base64');
@@ -94,7 +95,7 @@ async function txFacts(fetchFn: RpcFetch, target: ScanTarget, hash: string): Pro
   const built = TransactionBuilder.fromXdr(envelopeXdr, Networks.TESTNET);
   const tx = built instanceof FeeBumpTransaction ? built.innerTransaction : built;
   const message = receivedMessage(tx, target.receiver);
-  return { memo: memoOf(tx), message: message && parseCctpMessage(message, target.receiver) };
+  return { memo: memoOf(tx), message: message && parseCctpMessage(message, target.receiver), source: tx.source };
 }
 
 function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settled: Settled } | undefined {
@@ -129,13 +130,13 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     if (!transfer) continue;
     const known = facts.get(event.txHash) ?? txFacts(fetchFn, target, event.txHash);
     facts.set(event.txHash, known);
-    const { memo, message: received } = await known;
+    const { memo, message: received, source } = await known;
     // The message belongs only to the transfer the receiver's receive made into the treasury. A sweep or any other transfer in the transaction never carries it.
     const toTreasury = transfer.to === target.treasury || (transfer.toMuxedId !== undefined && transfer.to === encodeMuxedContractAddress(target.treasury, String(transfer.toMuxedId)));
     const message = transfer.from === target.receiver && toTreasury ? received : undefined;
     const relayed = transfer.from === '' || transfer.from === target.receiver || Object.values(FORWARDERS).includes(transfer.from);
     const chain: ChainRecord = { network: 'testnet', ledger: event.ledger, eventId: event.id };
-    if (message) chain.cctp = { sourceDomain: message.sourceDomain, nonce: message.nonce, sender: message.sender, hookLength: message.hookLength };
+    if (message) chain.cctp = { sourceDomain: message.sourceDomain, nonce: message.nonce, sender: message.sender, hookLength: message.hookLength, deliveredBy: source };
     deposits.push({
       txHash: event.txHash,
       ledgerTime: Math.floor(Date.parse(event.ledgerClosedAt) / 1000),
