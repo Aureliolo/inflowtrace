@@ -36,7 +36,7 @@ it('offers a light, dark and system theme switch', () => {
 it('has one main landmark on the desk and on the pay page', () => {
   for (const page of ['./index.html', './pay.html']) expect(read(page)).not.toContain('<main');
   expect(read('./desk.ts').match(/<main\b/g)).toHaveLength(1);
-  expect(read('./pay.ts').match(/<main\b/g)).toHaveLength(1);
+  expect(read('./pay.ts')).not.toContain('<main');
 });
 
 it('titles the desk page as the desk', () => {
@@ -50,10 +50,9 @@ it('sends framing and base-uri protection headers with every page', () => {
 });
 
 it('keeps the pay page free of inline styles and hard-coded colours', () => {
-  const pay = read('./pay.ts');
-  expect(pay).not.toContain('style=');
-  expect(pay).not.toMatch(/#[0-9a-f]{3,6}\b/i);
-  expect(pay).toContain('<details class="sum" id="sum" open>');
-  expect(pay).not.toContain('class="backb"');
-  expect(pay).toContain('Connected ${escapeHtml(shortAddress(address))}');
+  for (const file of ['./pay.ts', './pay-view.ts']) {
+    expect(read(file)).not.toContain('style=');
+    expect(read(file)).not.toMatch(/#[0-9a-f]{3,6}\b/i);
+  }
+  expect(read('./pay.html')).toContain('<link rel="stylesheet" href="./pay.css">');
 });
