@@ -56,12 +56,12 @@ describe('the worker fetch route', () => {
 
 const ALREADY = new Error('HostError: Error(Contract, #6908)');
 
-function wiring(burns: Burn[], receive: () => Promise<{ hash: string; events: xdr.ContractEvent[] }>, deposits?: DepositSweeps, onRead: (from: bigint) => void = () => undefined) {
+function wiring(burns: Burn[], receive: () => Promise<{ hash: string; events: xdr.ContractEvent[] }>, deposits?: DepositSweeps | DepositSweeps[], onRead: (from: bigint) => void = () => undefined) {
   const reader: ChainReader = { head: () => Promise.resolve(HEAD), burns: (from) => (onRead(from), Promise.resolve(burns)) };
   const wire: WatchWiring = {
     attestOnce: vi.fn(() => Promise.resolve(ATTESTED)),
     burnReader: () => reader,
-    depositSweeps: () => deposits,
+    depositSweeps: (chain) => [deposits ?? []].flat().find((d) => d.chain === chain),
     receiveClient: () => ({ receive: vi.fn(receive) }),
   };
   return { wire: () => wire };
@@ -114,6 +114,21 @@ describe('the scheduled relayer', () => {
     const { wire } = wiring([], arrival, deposits);
     await relayOnce(env, wire, main());
     expect(sweep).toHaveBeenCalledExactlyOnceWith(7n);
+    log.mockRestore();
+  });
+
+  it('sweeps a funded deposit address on Base Sepolia as well as on Ethereum Sepolia', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const sweepEth = vi.fn(() => Promise.resolve(tx(5)));
+    const sweepBase = vi.fn(() => Promise.resolve(tx(6)));
+    const funded = () => Promise.resolve(MIN_SWEEP);
+    const { wire } = wiring([], arrival, [
+      { chain: 'ethereum-sepolia', customerIds: [7n], balance: funded, sweep: sweepEth },
+      { chain: 'base-sepolia', customerIds: [7n], balance: funded, sweep: sweepBase },
+    ]);
+    await relayOnce(env, wire, main());
+    expect(sweepEth).toHaveBeenCalledExactlyOnceWith(7n);
+    expect(sweepBase).toHaveBeenCalledExactlyOnceWith(7n);
     log.mockRestore();
   });
 

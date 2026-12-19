@@ -1,4 +1,5 @@
 import { isAddress, isHash } from 'viem';
+import type { ChainName } from '../burn/chains.ts';
 import type { DepositFactory } from '../deposit/address.ts';
 import { isValidContract } from '../strkey.ts';
 
@@ -19,6 +20,7 @@ export interface Deployments {
   receiver: DeployedContract;
   customerIds?: string[];
   depositFactory?: DepositFactory;
+  baseDepositFactory?: DepositFactory;
   note?: string;
   history?: Omit<Deployments, 'history' | 'sandbox'>[];
   sandbox?: Omit<Deployments, 'history' | 'sandbox'>;
@@ -37,13 +39,18 @@ function contract(value: unknown, what: string): DeployedContract {
 export const treasuriesOf = (record: Deployments): { treasury: string; deployedAt: string }[] =>
   [record, ...(record.history ?? []).toReversed()].map((x) => ({ treasury: x.treasury.id, deployedAt: x.deployedAt })).filter((x, i, all) => all.findIndex((y) => y.treasury === x.treasury) === i);
 
-export const depositFactoriesOf = (record: Deployments): DepositFactory[] => [record, ...(record.history ?? []).toReversed()].flatMap((x) => x.depositFactory ?? []);
+export const FACTORY_FIELD = { 'ethereum-sepolia': 'depositFactory', 'base-sepolia': 'baseDepositFactory' } as const satisfies Record<ChainName, 'depositFactory' | 'baseDepositFactory'>;
 
-function factory(value: unknown): DepositFactory | undefined {
+export const depositFactoryOn = (record: Deployments, chain: ChainName): DepositFactory | undefined => record[FACTORY_FIELD[chain]];
+
+export const depositFactoriesOf = (record: Deployments): DepositFactory[] =>
+  [record, ...(record.history ?? []).toReversed()].flatMap((x) => [x.depositFactory, x.baseDepositFactory].flatMap((f) => f ?? []));
+
+function factory(value: unknown, field: string): DepositFactory | undefined {
   if (value === undefined) return undefined;
   const { address, initCodeHash, deployTx } = (value ?? {}) as Record<string, unknown>;
   if (typeof address !== 'string' || !isAddress(address, { strict: false }) || typeof initCodeHash !== 'string' || !isHash(initCodeHash) || typeof deployTx !== 'string' || !isHash(deployTx)) {
-    throw new Error('depositFactory needs an address, an initCodeHash and a deployTx.');
+    throw new Error(`${field} needs an address, an initCodeHash and a deployTx.`);
   }
   return { address, initCodeHash, deployTx };
 }
@@ -71,8 +78,9 @@ export function parseDeployments(json: string): Deployments {
     delete sandbox.history;
     delete sandbox.sandbox;
   }
-  const depositFactory = factory(raw['depositFactory']);
+  const depositFactory = factory(raw['depositFactory'], 'depositFactory');
+  const baseDepositFactory = factory(raw['baseDepositFactory'], 'baseDepositFactory');
   const { note } = raw;
   if (note !== undefined && typeof note !== 'string') throw new Error('note must be a string.');
-  return { network, deployedAt, deployer, usdc, transmitter, ...(note !== undefined && { note }), treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(depositFactory && { depositFactory }), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }), ...(sandbox && { sandbox }) };
+  return { network, deployedAt, deployer, usdc, transmitter, ...(note !== undefined && { note }), treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(depositFactory && { depositFactory }), ...(baseDepositFactory && { baseDepositFactory }), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }), ...(sandbox && { sandbox }) };
 }

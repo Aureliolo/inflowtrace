@@ -43,7 +43,7 @@ describe('watch deposit addresses', () => {
   it('sweeps an issued id at or above the minimum before it scans, so the burn is taken in the same pass', async () => {
     const { deposits, sweep } = sweeps({ '43': MIN_SWEEP });
     const order: string[] = [];
-    const s = setup({ deposits: { ...deposits, sweep: (id) => { order.push('sweep'); return sweep(id); } } });
+    const s = setup({ deposits: [{ ...deposits, sweep: (id) => { order.push('sweep'); return sweep(id); } }] });
     s.deps.readers['ethereum-sepolia'] = { head: () => { order.push('scan'); return Promise.resolve(100n); }, burns: () => Promise.resolve([]) };
     await expect(watch(s.deps, once)).resolves.toBe(0);
     expect(order.slice(0, 2)).toEqual(['sweep', 'scan']);
@@ -51,22 +51,35 @@ describe('watch deposit addresses', () => {
     expect(s.lines).toEqual([`ethereum-sepolia deposit address of customer 43: swept 1.001002 USDC, transaction ${tx(3)}`]);
   });
 
+  it('sweeps the deposit addresses of each network in its own pass, with the same minimum', async () => {
+    const eth = sweeps({ '7': MIN_SWEEP });
+    const base = sweeps({ '43': MIN_SWEEP, '7': MIN_SWEEP - 1n }, { chain: 'base-sepolia' });
+    const s = setup({ deposits: [eth.deposits, base.deposits] });
+    await expect(watch(s.deps, once)).resolves.toBe(0);
+    expect(eth.sweep).toHaveBeenCalledExactlyOnceWith(7n);
+    expect(base.sweep).toHaveBeenCalledExactlyOnceWith(43n);
+    expect(s.lines).toEqual([
+      `ethereum-sepolia deposit address of customer 7: swept 1.001002 USDC, transaction ${tx(7)}`,
+      `base-sepolia deposit address of customer 43: swept 1.001002 USDC, transaction ${tx(3)}`,
+    ]);
+  });
+
   it('leaves a balance below the minimum alone', async () => {
     const { deposits, sweep } = sweeps({ '7': MIN_SWEEP - 1n });
-    await watch(setup({ deposits }).deps, once);
+    await watch(setup({ deposits: [deposits] }).deps, once);
     expect(sweep).not.toHaveBeenCalled();
   });
 
   it('never sweeps an id that is not issued, however much it holds', async () => {
     const { deposits, sweep } = sweeps({ '999': 50_000_000n, '43': 2_000_000n });
-    await watch(setup({ deposits }).deps, once);
+    await watch(setup({ deposits: [deposits] }).deps, once);
     expect(sweep).toHaveBeenCalledExactlyOnceWith(43n);
   });
 
   it('counts a failed sweep as a problem and still sweeps the next id', async () => {
     const sweep = vi.fn((id: bigint) => (id === 7n ? Promise.reject(new Error('out of gas')) : Promise.resolve(tx(3))));
     const { deposits } = sweeps({ '7': MIN_SWEEP, '43': MIN_SWEEP }, { sweep });
-    const s = setup({ deposits });
+    const s = setup({ deposits: [deposits] });
     await expect(watch(s.deps, once)).resolves.toBe(1);
     expect(s.lines[0]).toBe('ethereum-sepolia deposit address of customer 7: out of gas');
     expect(sweep).toHaveBeenCalledTimes(2);
@@ -106,11 +119,11 @@ describe('watch limits for the cron', () => {
   it('skips every sweep while the key is low on gas, and sweeps once it is not', async () => {
     const sweep = vi.fn(() => Promise.resolve(tx(3)));
     const make = (enough: boolean): DepositSweeps => ({ chain: 'ethereum-sepolia', customerIds: [7n], balance: () => Promise.resolve(MIN_SWEEP), sweep, enoughGas: () => Promise.resolve(enough) });
-    const low = setup({ deposits: make(false) });
+    const low = setup({ deposits: [make(false)] });
     await watch(low.deps, once);
     expect(sweep).not.toHaveBeenCalled();
     expect(low.lines.join('\n')).toContain('low on gas, sweeps skipped');
-    await watch(setup({ deposits: make(true) }).deps, once);
+    await watch(setup({ deposits: [make(true)] }).deps, once);
     expect(sweep).toHaveBeenCalledOnce();
   });
 });
