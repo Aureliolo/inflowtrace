@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
 import type { ChainRecord } from '../recovery/types.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { NO_WALLET, PAY_NOTE, chainLabel, displayAmount, failureStep, findArrival, linkIsIssued, parsePayLink, payBlock, planPayment, stepsOf, waitForArrival, walletAdvice, payAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
+import { NO_WALLET, PAY_NOTE, amountView, chainLabel, failureStep, findArrival, linkFixes, linkIsValid, parsePayLink, payBlock, planPayment, shortAddress, stepsOf, waitForArrival, walletAdvice, payAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -216,21 +216,59 @@ describe('parsePayLink', () => {
   });
 });
 
-describe('linkIsIssued', () => {
+describe('linkIsValid', () => {
   it('accepts a link with no customer or an issued customer and refuses an unknown one', () => {
-    expect(linkIsIssued({}, config)).toBe(true);
-    expect(linkIsIssued({ customerId: issued }, config)).toBe(true);
-    expect(linkIsIssued({ customerId: '999999' }, config)).toBe(false);
+    expect(linkIsValid({}, config)).toBe(true);
+    expect(linkIsValid({ customerId: issued }, config)).toBe(true);
+    expect(linkIsValid({ customerId: '999999' }, config)).toBe(false);
+  });
+
+  it('compares the customer id by value, as the guard does', () => {
+    expect(linkIsValid({ customerId: `0${issued}` }, config)).toBe(true);
+    expect(linkIsValid({ customerId: `${issued}x` }, config)).toBe(false);
+  });
+
+  it('refuses a link whose amount is not a positive decimal', () => {
+    expect(linkIsValid({ customerId: issued, amount: '2.5' }, config)).toBe(true);
+    for (const amount of ['-5', '0', 'abc']) expect(linkIsValid({ customerId: issued, amount }, config)).toBe(false);
+  });
+
+  it('refuses a fixed link the guard would refuse on every chain', () => {
+    expect(linkIsValid({ customerId: issued, amount: '0.5' }, config)).toBe(false);
   });
 });
 
-describe('displayAmount', () => {
-  it.each([['1', '1.00'], ['2.5', '2.50'], ['0.05', '0.05'], ['1.100022', '1.100022'], ['1.500000', '1.50'], ['1234', '1,234.00']])('shows "%s" as %s', (raw, shown) => {
-    expect(displayAmount(raw)).toBe(shown);
+describe('linkFixes', () => {
+  it('fixes each field the link carries', () => {
+    expect(linkFixes({ customerId: '7', amount: '1' })).toEqual({ customer: true, amount: true });
+    expect(linkFixes({ customerId: '7' })).toEqual({ customer: true, amount: false });
+    expect(linkFixes({ amount: '1' })).toEqual({ customer: false, amount: true });
+    expect(linkFixes({})).toEqual({ customer: false, amount: false });
+  });
+});
+
+describe('amountView', () => {
+  it.each([['1', '1.00'], ['2.5', '2.50'], ['0.05', '0.05'], ['2.345', '2.35'], ['1.100022', '1.10'], ['1.999', '2.00'], ['1234', '1,234.00']])('shows "%s" as %s', (raw, shown) => {
+    expect(amountView(raw)).toMatchObject({ text: shown, valid: true });
   });
 
-  it.each(['', '-5', 'abc', '1.1234567', '1e3'])('shows no number for the invalid amount "%s"', (raw) => {
-    expect(displayAmount(raw)).toBe('—');
+  it('keeps the exact value for the tooltip', () => {
+    expect(amountView('1.100022').exact).toBe('1.100022');
+    expect(amountView('1234').exact).toBe('1,234');
+  });
+
+  it.each(['-5', '-0.5', '0', '0.000'])('says "%s" must be above zero', (raw) => {
+    expect(amountView(raw)).toEqual({ text: 'Amount must be above zero', valid: false });
+  });
+
+  it.each(['', 'abc', '1.1234567', '1e3'])('asks for an amount instead of "%s"', (raw) => {
+    expect(amountView(raw)).toEqual({ text: 'Enter an amount', valid: false });
+  });
+});
+
+describe('shortAddress', () => {
+  it('keeps the first six and last four characters', () => {
+    expect(shortAddress('0x9eF2aBcDeF0123456789aBcDeF01234567892Fc6')).toBe('0x9eF2…2Fc6');
   });
 });
 
