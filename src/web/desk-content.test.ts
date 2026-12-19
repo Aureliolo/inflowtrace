@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { amountHtml, paidTable, straySplit, ownTable } from '../demo/page.ts';
 import { deskItems } from '../demo/demo.ts';
@@ -16,6 +17,51 @@ describe('amounts', () => {
   it('keeps the exact amount when rounding would hide a non-zero one', () => {
     expect(amountHtml(100n)).toBe('<span title="0.00001">0.00001</span>');
     expect(amountHtml(0n)).toBe('<span title="0.00">0.00</span>');
+  });
+});
+
+describe('pay links', () => {
+  it('gives every customer a copy button holding the link to the pay page with the id and an empty amount', () => {
+    const html = treasuryList(config.deployments, config.treasury, config.customers, 'https://desk.example/pay.html');
+    for (const { id, label } of config.customers) {
+      expect(html).toContain(`data-copy="https://desk.example/pay.html?id=${String(id)}&amp;amount="`);
+      expect(html).toContain(`aria-label="Copy the pay link for ${label}"`);
+    }
+    expect(html.match(/>Copy pay link</g)).toHaveLength(config.customers.length);
+  });
+});
+
+describe('payments', () => {
+  const paid = (ledgerTime: number, via: string) => ({ ...stray({ ledgerTime, amount: BigInt(ledgerTime % 1000) * 10_000_000n }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via }) as unknown as Parameters<typeof paidTable>[0][number];
+
+  it('lists the newest payment first', () => {
+    const html = paidTable([paid(1_797_000_001, 'hook'), paid(1_797_000_003, 'hook'), paid(1_797_000_002, 'hook')]);
+    expect([...html.matchAll(/data-label="Amount"><span title="([^"]+)"/g)].map((m) => Number(m[1]))).toEqual([3, 2, 1]);
+  });
+
+  it('says how a payment was attributed in plain words', () => {
+    const html = paidTable([paid(1_797_000_000, 'hook'), paid(1_797_000_001, 'hook, via deposit address'), paid(1_797_000_002, 'memo'), paid(1_797_000_003, 'muxed')]);
+    expect(html).toContain('Customer id in the transfer');
+    expect(html).toContain('>Deposit address<');
+    expect(html).toContain('Memo on the transfer');
+    expect(html).toContain('Customer id in the address');
+    expect(html).not.toMatch(/data-label="Attributed by">hook/);
+  });
+
+  it('marks the table so the phone shows each payment as a compact card', () => {
+    expect(paidTable([paid(1_797_000_000, 'hook')])).toContain('<table class="ledger">');
+    expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain('.ledger tr{display:grid');
+  });
+});
+
+describe('a stray held for its amount', () => {
+  it('shows the exact amount in the header and the row, not a rounded one', () => {
+    const item = stray({ amount: 9_999_000n, hookCustomerId: 7n });
+    expect(item.exception.belowMinimum).toBe(true);
+    const html = straySplit([item], config.treasury, () => '', 'none');
+    expect(html).toContain('<h3 class="amt"><span>0.9999</span> USDC');
+    expect(html).toContain('<span class="amt"><span>0.9999</span> USDC');
+    expect(html).not.toContain('1.00</span>');
   });
 });
 
@@ -123,11 +169,12 @@ describe('stray filter', () => {
 
 describe('treasury list', () => {
   it('lists the ids, the deploy date, the smallest amount and the network as key and value', () => {
-    const html = treasuryList(config.deployments, config.treasury, 'Test SDF Network ; September 2015');
+    const html = treasuryList(config.deployments, config.treasury, config.customers, 'https://desk.example/pay.html');
     expect(html).toContain(`<dt>Treasury</dt><dd class="mono">${config.deployments.treasury.id}</dd>`);
     expect(html).toContain('<dt>Deployed</dt><dd>16 Dec 2026, 20:02 UTC</dd>');
     expect(html).toContain('<dt>Smallest amount</dt>');
-    expect(html).toContain('<dt>Network</dt><dd>Test SDF Network ; September 2015</dd>');
+    expect(html).toContain('<dt>Network</dt><dd>Stellar testnet</dd>');
+    expect(html).not.toContain('Test SDF');
     expect(html).not.toContain('RPC');
   });
 });

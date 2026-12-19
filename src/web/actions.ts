@@ -60,13 +60,13 @@ export async function perform(action: StrayAction, item: StrayItem, settler: Pic
   }
 }
 
-export function outcomeHtml(outcome: Outcome): string {
-  const next = outcome.ok && outcome.next ? ` The refund is burned on Stellar. To receive it on the source chain, run <code>${escapeHtml(outcome.next)}</code> with EVM_PRIVATE_KEY set.` : '';
+export function outcomeHtml(outcome: Outcome, headline = 'Settled on chain.'): string {
   if (!outcome.ok) {
     if (outcome.signed === undefined) return `<span class="bad">Nothing was sent: ${escapeHtml(outcome.message)}</span>`;
     const { url, next: command } = outcome.signed;
-    const later = command ? ` If it lands, the refund is burned on Stellar: run <code>${escapeHtml(command)}</code> with EVM_PRIVATE_KEY set to receive it.` : '';
-    return `<span class="bad">The transaction was signed and may have been sent, so its result is unknown: ${escapeHtml(outcome.message)}</span> <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">Check it on stellar.expert</a> before trying again.${later}`;
+    const later = command ? `<br>If it lands, the refund is burned on Stellar: run <code>${escapeHtml(command)}</code> with EVM_PRIVATE_KEY set to receive it.` : '';
+    return `<span><span class="bad">The transaction was signed and may have been sent, so its result is unknown: ${escapeHtml(outcome.message)}</span> <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">Check it on stellar.expert</a> before trying again.${later}</span>`;
   }
-  return `Settled on chain. <a href="${escapeHtml(outcome.url)}" target="_blank" rel="noreferrer">Open the transaction on stellar.expert</a>.${next}`;
+  const next = outcome.next ? `<br>The refund is burned on Stellar. To receive it on the source chain, run <code>${escapeHtml(outcome.next)}</code> with EVM_PRIVATE_KEY set.` : '';
+  return `<span>${escapeHtml(headline)} <a href="${escapeHtml(outcome.url)}" target="_blank" rel="noreferrer">Open the transaction on stellar.expert</a>${next}</span>`;
 }

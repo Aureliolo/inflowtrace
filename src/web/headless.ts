@@ -8,6 +8,7 @@ const problems: string[] = [];
 try {
   if (!base) throw new Error('The preview server gave no address.');
   const context = await browser.newContext();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   // Headless Chromium on Windows clips the real cursor when a page takes pointer lock.
   await context.addInitScript(() => {
     Element.prototype.requestPointerLock = () => Promise.resolve();
@@ -54,6 +55,18 @@ try {
   if ((await desk.locator('#menu').getAttribute('aria-expanded')) !== 'false') problems.push('desk: Escape does not close the phone menu.');
   await go('sandbox');
   if (!(await desk.locator('#test-payment-slot button', { hasText: 'Send test payment' }).isVisible())) problems.push('desk: the test payment button is not shown.');
+  await go('payments');
+  const heights = await desk.locator('#payments tbody tr').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  if (heights.length === 0 || heights.some((height) => height > 140)) problems.push('desk: a payment is not a compact card at 390 px wide.');
+  if (await desk.locator('#payments tbody tr .badge, #payments tbody tr td[data-label=Status] *').evaluateAll((els) => els.some((el) => el.getBoundingClientRect().height > 30))) problems.push('desk: a status badge wraps at 390 px wide.');
+  await desk.setViewportSize({ width: 1440, height: 900 });
+  await go('treasury');
+  const treasury = (await desk.locator('[data-view="treasury"]').innerText());
+  if (!treasury.includes('Stellar testnet') || treasury.includes('Test SDF')) problems.push('desk: the treasury does not say Stellar testnet.');
+  await desk.locator('[data-copy]', { hasText: 'Copy pay link' }).first().click();
+  await desk.locator('[data-copy]', { hasText: 'Copied' }).waitFor({ timeout: 5000 });
+  const copied = await desk.evaluate(() => navigator.clipboard.readText());
+  if (!/pay\.html\?id=\d+&amount=$/.test(copied)) problems.push(`desk: the pay link copied is "${copied}".`);
   await go('home');
   await desk.locator('#connect').click();
   await desk.locator('.top #wallet-status', { hasText: 'Freighter was not found' }).waitFor({ state: 'visible', timeout: 30_000 });

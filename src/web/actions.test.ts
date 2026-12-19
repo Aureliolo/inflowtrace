@@ -99,6 +99,12 @@ describe('perform', () => {
     expect(outcomeHtml(outcome)).toContain('stellar.expert');
   });
 
+  it('keeps the result in one element and puts no full stop after the link', () => {
+    const html = outcomeHtml({ ok: true, hash: 'c', url: 'https://x.example/c' }, 'Credited to Bob GmbH (id 7).');
+    expect(html).toMatch(/^<span>Credited to Bob GmbH \(id 7\)\. <a [^>]*>[^<]*<\/a><\/span>$/);
+    expect(outcomeHtml({ ok: false, message: 'm', signed: { hash: 'h', url: 'https://x.example/h' } })).toMatch(/^<span>.*<\/span>$/);
+  });
+
   it('refunds the arrival and names the command that receives it on the source chain', async () => {
     const s = settler();
     const outcome = await perform({ kind: 'refund' }, stray(), s);

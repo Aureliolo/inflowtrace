@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { TEST_CHOICES, requestTestPayment, sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
+import { NOT_SENT, TEST_CHOICES, requestTestPayment, sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -61,6 +61,24 @@ describe('sendTestPayment', () => {
 
   it('shows the refusal text as it is, escaped', async () => {
     expect(await sendTestPayment(answer(429, { error: 'Slow down <now>.' }), endpoint, 0)).toBe('<span class="bad">Slow down &lt;now&gt;.</span>');
+  });
+
+  it('says nothing was sent when the service cannot be reached', async () => {
+    const html = await sendTestPayment(() => Promise.reject(new Error('dns')), endpoint, 0);
+    expect(html).toBe(`<span class="bad">${NOT_SENT}</span>`);
+    expect(NOT_SENT).toBe('Nothing was sent. Try again in a moment.');
+  });
+
+  it.each([
+    [60, 'Try again in 1 minute.'],
+    [600, 'Try again in 10 minutes.'],
+    [3600, 'Try again in 1 hour.'],
+  ])('names when to try again for a 429 with a wait of %i seconds', async (retryAfter, text) => {
+    expect(await sendTestPayment(answer(429, { error: 'One test payment every 10 minutes.', retryAfter }), endpoint, 0)).toBe(`<span class="bad">One test payment every 10 minutes. ${text}</span>`);
+  });
+
+  it('adds no wait to a refusal that is not a 429', async () => {
+    expect(await sendTestPayment(answer(409, { error: SANDBOX_FULL, retryAfter: 60 }), endpoint, 1)).toBe(`<span class="bad">${SANDBOX_FULL}</span>`);
   });
 
   it('offers both choices in the form', () => {
