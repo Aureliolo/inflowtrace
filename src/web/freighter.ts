@@ -53,5 +53,6 @@ export function walletLine(wallet: Wallet): string {
   }
 }
 
-export const walletHtml = (wallet: Wallet, sandboxed: boolean): string =>
-  escapeHtml(walletLine(wallet)) + (wallet.status === 'missing' && sandboxed ? ' To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.' : '');
+export const SANDBOX_HINT = 'To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.';
+
+export const walletHtml = (wallet: Wallet, sandboxed: boolean): string => escapeHtml(walletLine(wallet)) + (wallet.status === 'missing' && sandboxed ? ` ${SANDBOX_HINT}` : '');

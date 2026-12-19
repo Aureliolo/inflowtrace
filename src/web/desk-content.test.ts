@@ -91,6 +91,32 @@ describe('stray owners', () => {
   });
 });
 
+describe('stray banner and approver', () => {
+  const open = stray({ hookCustomerId: 43n });
+  it('puts the banner under the header, before the lead text', () => {
+    const html = straySplit([open], config.treasury, () => 'FOOT', 'none', () => '<div class="why">BANNER</div>');
+    expect(html.indexOf('</h3>')).toBeLessThan(html.indexOf('BANNER'));
+    expect(html.indexOf('BANNER')).toBeLessThan(html.indexOf('class="lead"'));
+    expect(html.indexOf('BANNER')).toBeLessThan(html.indexOf('FOOT'));
+  });
+
+  it('names the approver on a settled stray when a valid approval record exists', () => {
+    const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
+    const approval = { signature: 'valid' as const, by: 'Ada', at: '2026-12-01', verdict: 'refund', choice: { kind: 'refund' as const } };
+    expect(straySplit([{ ...done, approval } as typeof done], config.treasury, () => '', 'none')).toContain('Refunded on chain by the treasury. Approved by Ada.');
+    expect(straySplit([done], config.treasury, () => '', 'none')).not.toContain('Approved by');
+  });
+
+  it('does not name the approver when the signed choice differs from the settlement', () => {
+    const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
+    const approval = { signature: 'valid' as const, by: 'Ada', at: '2026-12-01', verdict: 'credit 99', choice: { kind: 'credit' as const, customerId: 99n } };
+    expect(straySplit([{ ...done, approval } as typeof done], config.treasury, () => '', 'none')).not.toContain('Approved by Ada');
+    const hold = { ...approval, verdict: 'hold', choice: { kind: 'hold' as const } };
+    const paid = stray({}, { kind: 'payout', txHash: 'c'.repeat(64) });
+    expect(straySplit([{ ...paid, approval: hold } as typeof paid], config.treasury, () => '', 'none')).not.toContain('Approved by Ada');
+  });
+});
+
 describe('settled stray', () => {
   const html = straySplit([stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, () => '', 'none');
   const detail = html.slice(html.indexOf('<article'));

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
 import type { ChainRecord } from '../recovery/types.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { NO_WALLET, PAY_NOTE, amountView, chainLabel, failureStep, findArrival, linkFixes, linkIsValid, parsePayLink, payBlock, planPayment, shortAddress, stepsOf, waitForArrival, walletAdvice, payAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
+import { NO_WALLET, PAY_NOTE, amountView, chainLabel, customerLabel, failureStep, findArrival, linkFixes, linkIsValid, parsePayLink, payBlock, planPayment, shortAddress, stepsOf, waitForArrival, walletAdvice, payAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -261,8 +261,18 @@ describe('amountView', () => {
     expect(amountView(raw)).toEqual({ text: 'Amount must be above zero', valid: false });
   });
 
-  it.each(['', 'abc', '1.1234567', '1e3'])('asks for an amount instead of "%s"', (raw) => {
+  it.each(['', 'abc', '-abc', '--1', '1.1234567', '1e3'])('asks for an amount instead of "%s"', (raw) => {
     expect(amountView(raw)).toEqual({ text: 'Enter an amount', valid: false });
+  });
+});
+
+it.each([['0.001', '0.001'], ['0.004999', '0.004999']])('does not round the valid amount "%s" to 0.00', (raw, shown) => {
+  expect(amountView(raw)).toMatchObject({ text: shown, valid: true });
+});
+
+describe('customerLabel', () => {
+  it.each([['07', 'Customer 7'], [' 7 ', 'Customer 7'], ['', 'Customer unknown'], ['x', 'Customer x']])('shows "%s" as %s', (raw, shown) => {
+    expect(customerLabel(raw)).toBe(shown);
   });
 });
 

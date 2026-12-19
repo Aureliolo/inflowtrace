@@ -56,7 +56,7 @@ export const DESK_TITLE = '<h1>Inflowtrace stray desk</h1>';
 const assetLabel = (asset: string, treasury: Treasury, handWritten: boolean): string =>
   treasury.assets.includes(asset) ? (handWritten ? 'USDC (Hand-written example)' : 'USDC') : escapeHtml(asset);
 
-function settledText({ kind, customerId }: Settled): string {
+function settledText({ kind, customerId }: Settled, approval: StrayItem['approval']): string {
   const customer = escapeHtml(customerId ?? '');
   const text = {
     refund: 'Refunded on chain by the treasury.',
@@ -64,7 +64,9 @@ function settledText({ kind, customerId }: Settled): string {
     release: `Credited to customer ${customer} on chain by the treasury.`,
     payout: 'Paid out on chain by an approver, since no arrival record held it.',
   };
-  return text[kind];
+  const signed = approval?.signature === 'valid' ? approval.choice : undefined;
+  const matches = signed && (kind === 'refund' ? signed.kind === 'refund' : (kind === 'credit' || kind === 'release') && signed.kind === 'credit' && String(signed.customerId) === customerId);
+  return approval && matches ? `${text[kind]} Approved by ${escapeHtml(approval.by)}.` : text[kind];
 }
 
 export type StrayItem = DeskItem & { status: 'stray' };
@@ -87,7 +89,7 @@ const owner = (c: StrayItem['candidates'][number], named: bigint | undefined): s
 const searchText = ({ deposit: d, sender, exception, candidates }: StrayItem): string =>
   [d.txHash, sender, formatUsdc(d.amount), exception.explanation, d.memo?.value ?? '', ...candidates.flatMap((c) => [c.label, String(c.customerId)])].join(' ');
 
-function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => string, back = false): string {
+function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => string, back = false, banner: (item: StrayItem) => string = () => ''): string {
   const { deposit: d, exception: e, approval, state } = item;
   const choice = decided(item);
   const named = choice.kind === 'credit' ? choice.customerId : undefined;
@@ -105,7 +107,7 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
   const kind = shownKind(item);
   return `<article class="stray ${kind} ${state}" data-kind="${filterKind(item)}" data-tx="${escapeHtml(d.txHash)}">
 ${back ? '<button class="btn back" type="button" data-back>Back to the list</button>\n' : ''}<div class="det-h"><h3 class="amt">${strayAmount(item)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</h3>${badge(item)}</div>
-${settled ? `<p>${settledText(settled)}</p>\n` : ''}<p class="lead">${escapeHtml(e.explanation)}</p>
+${banner(item)}${settled ? `<p>${settledText(settled, approval)}</p>\n` : ''}<p class="lead">${escapeHtml(e.explanation)}</p>
 <dl class="kv sec"><dt>From</dt><dd>${escapeHtml(item.sender)}</dd>${deployment(item)}${memo(item)}</dl>
 <h4>Likely owners</h4>
 ${owners}
@@ -122,9 +124,9 @@ function strayRow(item: StrayItem, index: number, treasury: Treasury): string {
   return `<button class="row" type="button" data-kind="${filterKind(item)}" data-search="${escapeHtml(searchText(item))}" data-p="${String(index)}"><span class="amt">${strayAmount(item)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</span>${badge(item)}<span class="sub"><span>${escapeHtml(item.exception.explanation)}</span><span class="when">${when(d)}</span></span></button>`;
 }
 
-export const straySplit = (strays: readonly StrayItem[], treasury: Treasury, extra: (item: StrayItem) => string, none: string): string =>
+export const straySplit = (strays: readonly StrayItem[], treasury: Treasury, extra: (item: StrayItem) => string, none: string, banner?: (item: StrayItem) => string): string =>
   strays.length
-    ? `<div class="split" data-m="list"><div class="list">${strays.map((i, n) => strayRow(i, n, treasury)).join('')}</div><div class="det-wrap">${strays.map((i) => stray(i, treasury, extra, true)).join('\n')}</div></div>`
+    ? `<div class="split" data-m="list"><div class="list">${strays.map((i, n) => strayRow(i, n, treasury)).join('')}</div><div class="det-wrap">${strays.map((i) => stray(i, treasury, extra, true, banner)).join('\n')}</div></div>`
     : `<p class="muted">${none}</p>`;
 
 function chainCell(item: DeskItem): string {

@@ -33,7 +33,7 @@ try {
   await desk.locator('#home .todo').waitFor({ state: 'attached' });
   await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
   const text = (await desk.locator('#app').textContent()) ?? '';
-  if (text.includes('Approved by')) problems.push('desk: an approval was shown for a stray the file does not sign.');
+  if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by')) problems.push('desk: an approval was shown for a stray the file does not sign.');
   if (text.includes('No paid arrivals.') && text.includes('No strays.')) problems.push('desk: the recorded run is not shown.');
   const [title, refresh] = await Promise.all([desk.locator('[data-view="strays"] h1').boundingBox(), desk.locator('#refresh').boundingBox()]);
   if (!title || !refresh || title.y >= refresh.y) problems.push('desk: the title does not come before the controls.');
@@ -48,7 +48,21 @@ try {
   if (!(await desk.locator('#strays-open .why', { hasText: 'Connect Freighter to settle.' }).first().isVisible())) problems.push('desk: an open stray shows no Connect Freighter banner at 390 px wide.');
   await desk.goBack();
   if ((await desk.locator('#strays-open .split').getAttribute('data-m')) !== 'list' || !desk.url().endsWith('#strays')) problems.push('desk: Back from an open stray does not return to the list.');
+  await desk.locator('#strays-open .row').first().click();
+  await desk.locator('[data-t="done"]').click();
+  await desk.locator('#strays-done .row').first().click();
+  await desk.locator('#strays-done article:not([hidden]) [data-back]').click();
+  await desk.waitForFunction(() => document.querySelector('#strays-done .split')?.getAttribute('data-m') === 'list', undefined, { timeout: 5000 }).catch(() => { problems.push('desk: Back to the list does not return to the list at 390 px wide.'); });
+  await desk.locator('[data-t="open"]').click();
+  await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren(`The Freighter account ${'GB6RFYBG'.repeat(7)} is not a listed approver. This desk only reads.`); });
+  if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('desk: a long wallet message scrolls the page sideways at 390 px wide.');
+  await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren(); });
   await desk.locator('#menu').click();
+  if ((await desk.evaluate(() => document.activeElement?.id)) !== 'menu-close') problems.push('desk: the phone menu does not move focus to its close button.');
+  for (let i = 0; i < 12; i += 1) {
+    await desk.keyboard.press('Tab');
+    if (!(await desk.evaluate(() => document.getElementById('side')?.contains(document.activeElement)))) problems.push('desk: Tab leaves the phone menu.');
+  }
   const side = await desk.locator('#side').boundingBox();
   if (!side || side.y > 0 || side.height < 844) problems.push('desk: the phone menu does not cover the page.');
   await desk.keyboard.press('Escape');
@@ -73,6 +87,10 @@ try {
   if ((await desk.locator('.top #wallet-status a[data-go="sandbox"]').count()) !== 1 || (await desk.locator('#wallet-status').innerText()).includes('command line')) problems.push('desk: the no-Freighter answer does not end with the Sandbox link.');
   await go('strays');
   await desk.setViewportSize({ width: 1440, height: 900 });
+  const banner = desk.locator('#strays-open article:not([hidden]) .why').first();
+  const [head, why, lead] = await Promise.all([desk.locator('#strays-open article:not([hidden]) .det-h').first().boundingBox(), banner.boundingBox(), desk.locator('#strays-open article:not([hidden]) .lead').first().boundingBox()]);
+  if (!head || !why || !lead || why.y < head.y + head.height || why.y > lead.y) problems.push('desk: the settle banner is not directly under the stray header.');
+  if (!(await banner.innerText()).startsWith('Install Freighter to settle.') || (await banner.locator('a[data-go="sandbox"]').count()) !== 1) problems.push('desk: with no wallet the banner does not say Install Freighter and link the Sandbox.');
   if ((await desk.locator('.acts #approvals').count()) !== 0 || (await desk.locator('details.more #approvals').count()) !== 1 || (await desk.locator('details.more a[data-go="sandbox"]').count()) !== 1) problems.push('desk: Import approvals is not inside the suggestions disclosure with the Sandbox link.');
   await desk.locator('#search').fill('zzzz-no-match');
   const [tabs, none] = await Promise.all([desk.locator('.tabs').boundingBox(), desk.locator('#strays-nomatch').boundingBox()]);
@@ -105,8 +123,10 @@ try {
   if ((await idOnly.locator('#customer').getAttribute('type')) !== 'hidden' || (await idOnly.locator('#amount').getAttribute('type')) !== 'text') problems.push('pay: a link with only an id leaves the customer editable.');
   const below = await open('pay.html?id=7&amount=0.5');
   if (!(await below.locator('#link-refused').isVisible()) || (await below.locator('#guard').isVisible())) problems.push('pay: a link the guard refuses is not shown as refused alone.');
+  if ((await below.locator('#big').isVisible()) || (await below.locator('#sum').isVisible())) problems.push('pay: a refused link still shows the summary.');
   const padded = await open('pay.html?id=07&amount=1');
   if (await padded.locator('#link-refused').isVisible()) problems.push('pay: id=07 is refused though id=7 is not.');
+  if ((await padded.locator('#for').innerText()) !== 'Customer 7') problems.push('pay: id=07 is not shown as Customer 7.');
   const unknown = await open('pay.html?id=999&amount=1');
   if (!(await unknown.locator('#link-refused', { hasText: 'This link cannot take payments. Ask the merchant for a new one.' }).isVisible())) problems.push('pay: an unknown customer link is not refused.');
   if ((await unknown.locator('#pay').isVisible()) || (await unknown.locator('#guard').isVisible())) problems.push('pay: a bad link shows more than the refusal.');
