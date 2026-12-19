@@ -127,12 +127,25 @@ describe('the public test payment route', () => {
     expect(pull.mock.calls.length).toBeLessThan(10);
   });
 
+  it('tells a visitor the true wait from the last burn for the 10 minute gap', async () => {
+    const response = await ask(deps({ visitorBurns: () => Promise.resolve([HEAD - 100n, HEAD - 20n]) }));
+    expect(response.headers.get('retry-after')).toBe(String(30 * 12));
+  });
+
+  it('tells a visitor the true wait from the oldest burn for the daily limit', async () => {
+    const burns = Array.from({ length: 10 }, (_, i) => HEAD - 7000n + BigInt(i) * 60n);
+    const response = await ask(deps({ visitorBurns: () => Promise.resolve(burns) }));
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe(String(201 * 12));
+    expect(await error(response)).toBe('The daily limit of test payments is used up.');
+  });
+
   it('refuses a second burn within 10 minutes with 429 and counts only the wallet fast burns it is given', async () => {
     const d = deps({ visitorBurns: () => Promise.resolve([HEAD - 49n]) });
     const response = await ask(d);
     expect(response.status).toBe(429);
-    expect(response.headers.get('retry-after')).toBe('600');
-    expect(await response.json()).toEqual({ error: 'One test payment every 10 minutes.', retryAfter: 600 });
+    expect(response.headers.get('retry-after')).toBe('12');
+    expect(await response.json()).toEqual({ error: 'One test payment every 10 minutes.', retryAfter: 12 });
     expect(d.send).not.toHaveBeenCalled();
     forgetLimit();
     const spent = deps({ visitorBurns: () => Promise.resolve([HEAD - 50n]) });
