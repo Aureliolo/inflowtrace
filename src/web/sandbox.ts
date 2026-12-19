@@ -10,7 +10,7 @@ import { TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
 import { EMPTY_SANDBOX, balanceHtml, openSandboxStrays, sandboxBalance, pinAfterSettle, readCards, sandboxOutcome, sandboxPanel, sandboxResult, type Pins } from './sandbox-model.ts';
 import { browserFetch, byId, control } from './shared.ts';
-import { NO_ANSWER, sendTestPayment, testChoice, testPaymentBlock, testPaymentDialog } from './test-payment.ts';
+import { NO_ANSWER, sendTestPayment, testCustomer, testPaymentBlock, testPaymentDialog } from './test-payment.ts';
 
 export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, onRead: (deposits: readonly Deposit[]) => void = () => undefined): void {
   if (!config.deployments.sandbox) return;
@@ -38,12 +38,12 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     return id;
   };
 
-  const choice = (): number => testChoice(customer.value);
+  const choice = (): bigint | undefined => testCustomer(customer.value, config.deployments.sandbox?.customerIds ?? []);
 
   function updateSend(): void {
     const reason = testPaymentBlock(cards?.filter((s) => !pinned.has(s.deposit.txHash)).length, choice());
     block.textContent = reason ?? '';
-    byId('test-payment-hint').hidden = choice() === 0;
+    byId('test-payment-hint').hidden = choice() !== undefined;
     send.disabled = sending || reason !== undefined;
   }
 

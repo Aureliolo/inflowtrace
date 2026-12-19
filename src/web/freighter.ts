@@ -1,6 +1,7 @@
 import { TransactionBuilder, type Transaction } from '@stellar/stellar-sdk';
 import type { Approver } from '../demo/demo.ts';
 import { escapeHtml } from '../demo/page.ts';
+import { icon } from './icons.ts';
 import type { RemoteSigner } from '../relayer/stellar.ts';
 
 interface Reply {
@@ -54,5 +55,8 @@ export function walletLine(wallet: Wallet): string {
 }
 
 const SANDBOX_HINT = 'To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.';
+
+export const connectButton = (wallet: Wallet | undefined): string =>
+  wallet?.status === 'approver' ? `${icon('wallet')}<span class="wtxt">Can approve</span><span class="mono" title="${escapeHtml(wallet.address)}">${escapeHtml(`${wallet.address.slice(0, 4)}…${wallet.address.slice(-4)}`)}</span>` : `${icon('wallet')}Connect Freighter`;
 
 export const walletHtml = (wallet: Wallet, sandboxed: boolean): string => escapeHtml(walletLine(wallet)) + (wallet.status === 'missing' && sandboxed ? ` ${SANDBOX_HINT}` : '');

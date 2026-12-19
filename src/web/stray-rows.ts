@@ -78,9 +78,13 @@ function refundBlock(item: StrayItem): string | undefined {
 }
 
 function selectedOf(item: StrayItem, chosen: ReadonlyMap<string, string>, refused: ReadonlySet<string> = new Set()): StrayAction | undefined {
-  const actions = actionsOf(item).filter((a) => !refused.has(refusedKey(item, keyOf(a))));
+  const all = actionsOf(item);
+  const actions = all.filter((a) => !refused.has(refusedKey(item, keyOf(a))));
   const wanted = chosen.get(item.deposit.txHash);
-  return actions.find((a) => keyOf(a) === wanted) ?? (suggestsFirst(item) ? actions[0] : undefined);
+  const picked = actions.find((a) => keyOf(a) === wanted);
+  if (picked !== undefined || !suggestsFirst(item)) return picked;
+  const top = all[0];
+  return top !== undefined && refused.has(refusedKey(item, keyOf(top))) ? actions.find((a) => a.kind === 'refund') : actions[0];
 }
 
 const nameOf = (item: StrayItem, id: bigint): string => item.candidates.find((c) => c.customerId === id)?.label ?? `Customer ${String(id)}`;
@@ -158,7 +162,6 @@ function details(item: StrayItem): string {
   const { deposit } = item;
   const rows: [string, string][] = [
     ['Transaction', `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(deposit.txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(hash6(deposit.txHash))}</a>`],
-    ['Reason code', `<span class="mono">${escapeHtml(item.exception.reason)}</span>`],
     ['Treasury', `<span class="mono" title="${escapeHtml(deposit.destination)}">${escapeHtml(hash6(deposit.destination))}</span>`],
     ...(item.deployment === undefined ? [] : [['Deployment', escapeHtml(item.deployment)] as [string, string]]),
     ...(deposit.chain?.cctp?.burnTx === undefined ? [] : [['Burn transaction', `<span class="mono" title="${escapeHtml(deposit.chain.cctp.burnTx)}">${escapeHtml(short(deposit.chain.cctp.burnTx))}</span>`] as [string, string]]),
@@ -203,7 +206,8 @@ export function approvedWhen(at: string): string {
   return Number.isNaN(date.getTime()) ? at : date.toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-const approvalOf = (item: StrayItem): { by: string; at: string } | undefined => (item.approval?.signature === 'valid' ? { by: item.approval.by, at: approvedWhen(item.approval.at) } : undefined);
+const approvalOf = (item: StrayItem): { by: string; key: string; at: string } | undefined =>
+  item.approval?.signature === 'valid' ? { by: item.approval.by, key: item.approval.decision.decidedBy, at: approvedWhen(item.approval.at) } : undefined;
 
 const NONE = 'None';
 
@@ -214,8 +218,8 @@ export function resolvedTable(items: readonly StrayItem[]): string {
     const tx = item.deposit.chain?.settled?.txHash;
     const memo = memoCustomer(item.deposit);
     const link = tx === undefined ? NONE : `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(hash6(tx))}</a>`;
-    const summary = `Memo ${memo}${approval ? `, approved ${escapeHtml(approval.at)} by ${escapeHtml(hash6(approval.by))}` : ''}`;
-    return `<tr><td data-label="Amount"><b>${escapeHtml(money(item.deposit.amount))} USDC</b><span class="show-sm muted">${summary}</span></td><td data-label="Resolution">${resolution(item)}</td><td class="hide-sm" data-label="Memo customer">${escapeHtml(memo)}</td><td class="hide-sm" data-label="Approved by">${approval ? `<span class="mono" title="${escapeHtml(approval.by)}">${escapeHtml(hash6(approval.by))}</span>` : NONE}</td><td class="hide-sm" data-label="Approved at (UTC)">${approval ? escapeHtml(approval.at) : NONE}</td><td data-label="Payout tx">${link}</td></tr>`;
+    const summary = `Memo ${memo}${approval ? `, approved ${escapeHtml(approval.at)} by ${escapeHtml(hash6(approval.key))}` : ''}`;
+    return `<tr><td data-label="Amount"><b>${escapeHtml(money(item.deposit.amount))} USDC</b><span class="show-sm muted">${summary}</span></td><td data-label="Resolution">${resolution(item)}</td><td class="hide-sm" data-label="Memo customer">${escapeHtml(memo)}</td><td class="hide-sm" data-label="Approved by">${approval ? `<span class="mono" title="${escapeHtml(approval.by)}">${escapeHtml(hash6(approval.key))}</span>` : NONE}</td><td class="hide-sm" data-label="Approved at (UTC)">${approval ? escapeHtml(approval.at) : NONE}</td><td data-label="Payout tx">${link}</td></tr>`;
   });
   return `<div class="tbl"><div class="table-wrap"><table class="resolved"><thead><tr><th>Amount</th><th>Resolution</th><th class="hide-sm">Memo customer</th><th class="hide-sm">Approved by</th><th class="hide-sm">Approved at (UTC)</th><th>Payout tx</th></tr></thead><tbody>${rows.join('')}</tbody></table></div><div class="pg">Showing 1-${String(items.length)} of ${String(items.length)}</div></div>`;
 }

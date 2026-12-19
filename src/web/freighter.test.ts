@@ -1,7 +1,7 @@
 import { Account, Address, Keypair, Networks, TransactionBuilder, scValToNative, type Transaction, type xdr, type rpc } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { createSettler } from '../refund/stellar.ts';
-import { connectApprover, walletHtml, walletLine, type Freighter } from './freighter.ts';
+import { connectApprover, connectButton, walletHtml, walletLine, type Freighter } from './freighter.ts';
 
 const approverKey = Keypair.random();
 const outsiderKey = Keypair.random();
@@ -24,6 +24,16 @@ function fake(account: Keypair, overrides: Partial<Freighter> = {}, signTransact
     ...overrides,
   };
 }
+
+describe('connectButton', () => {
+  it('says Can approve with the short address for an approver, and offers to connect otherwise', () => {
+    const address = `G${'A'.repeat(51)}WXYZ`;
+    const html = connectButton({ status: 'approver', address, name: 'T', signer: { publicKey: () => address, signTransaction: () => Promise.reject(new Error('unused')) } });
+    expect(html).toContain('Can approve');
+    expect(html).toContain('GAAA…WXYZ');
+    expect(connectButton(undefined)).toContain('Connect Freighter');
+  });
+});
 
 describe('connectApprover', () => {
   it('names a connected approver and gives a signer for its account', async () => {

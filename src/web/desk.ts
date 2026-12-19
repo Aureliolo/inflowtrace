@@ -12,7 +12,7 @@ import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { outcomeHtml, perform, type StrayAction } from './actions.ts';
 import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
-import { connectApprover, walletHtml, type Wallet } from './freighter.ts';
+import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
@@ -198,7 +198,7 @@ function setNet(state: 'ok' | 'warn' | 'bad', text: string): void {
 
 function showWallet(): void {
   byId('wallet-status').innerHTML = wallet ? walletHtml(wallet, sandboxed) : '';
-  byId('connect').innerHTML = wallet?.status === 'approver' ? `${icon('wallet')}<span class="wtxt">${escapeHtml(wallet.name)}</span>` : `${icon('wallet')}Connect Freighter`;
+  byId('connect').innerHTML = connectButton(wallet);
 }
 
 async function connect(): Promise<void> {
