@@ -85,17 +85,17 @@ describe('the scheduled relayer', () => {
     const { wire } = wiring([], arrival, undefined, (f) => from.push(f));
     await relayOnce(env, wire, main());
     expect(from[0]).toBe(HEAD - 150n);
-    expect(from).toContain(HEAD - 900n);
+    expect(from).toContain(HEAD - 9000n);
     log.mockRestore();
   });
 
   it('reads Base Sepolia in wide ranges, so half an hour of its fast blocks is one request', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const spans: bigint[] = [];
-    const reader: ChainReader = { head: () => Promise.resolve(10_000n), burns: (from, to) => (spans.push(to - from + 1n), Promise.resolve([])) };
+    const reader: ChainReader = { head: () => Promise.resolve(20_000n), burns: (from, to) => (spans.push(to - from + 1n), Promise.resolve([])) };
     const { wire } = wiring([], arrival);
     await relayOnce(env, () => ({ ...wire(), burnReader: () => reader }), main());
-    expect(spans.reduce((a, b) => (b > a ? b : a))).toBe(901n);
+    expect(spans.reduce((a, b) => (b > a ? b : a))).toBe(9001n);
     log.mockRestore();
   });
 
