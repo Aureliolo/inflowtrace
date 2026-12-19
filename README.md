@@ -133,13 +133,18 @@ The same Worker path is proven from Base Sepolia too. Customer 7 burned 1.000156
 | Customer 7 burns 1.000156 USDC from `0x9eF25130...A7182Fc6`, delivered by the Worker | [burn `0x7a98c722...91235e`](https://sepolia.basescan.org/tx/0x7a98c7223cad1cae5b87d39b45ba676e4df040b5af301ae3bb6534ea5a91235e) | [receive `b38f1472...d0f97d0e`](https://stellar.expert/explorer/testnet/tx/b38f147281793bb1abb5278d104e55649213d0d51c980e9652d5efe2d0f97d0e) |
 | Customer 7 burns 2.000312 USDC and 2.000052 arrives, delivered by hand with `inflowtrace relay` | [burn `0x995dcef7...1f95e0`](https://sepolia.basescan.org/tx/0x995dcef722b9297f3f1d77dbae2a1abfa3af435bc2d4fbb1da524753401f95e0) | [receive `d99411fd...d045932c`](https://stellar.expert/explorer/testnet/tx/d99411fd6c082ce97295ffa183d12075a18f18e091419cb4587af2f5d045932c) |
 
+The sandbox treasury also books a plain Stellar payment on chain.
+
+| What | Burn | Stellar testnet |
+| --- | --- | --- |
+| Plain Stellar payment: 1 USDC from a Stellar account to customer 7 of the sandbox treasury, booked on chain as a paid arrival through the receiver's `pay`. A payment to the never-issued id 999 was refused and nothing was sent |  | [pay `0c8c3d6f...24592d`](https://stellar.expert/explorer/testnet/tx/0c8c3d6f9bf4396af4ed4d56222faaec303b230db6e7256b9186715dd824592d) |
+
 Two more real strays are left open on purpose. They are not in the offline replay.
 
 | What | Burn on Ethereum Sepolia | Stellar testnet |
 | --- | --- | --- |
 | Open stray from sender B: hook id 888, never issued, 1.100022 USDC, the amount of INV-4301, which the credited stray above already paid. The desk treats a paid invoice as closed, so it ranks customer 43 on the sender alone (score 50) and says needs review | [burn `0x879cf3a6...853583`](https://sepolia.etherscan.io/tx/0x879cf3a6caaadc43c94810fd73d0311b4a53fed7b3bd2461782df36d7d853583) | [receive `7801c936...96711a`](https://stellar.expert/explorer/testnet/tx/7801c93689f2789fd193940101db9cc6fce6a7a1f5bb5f564103383c8c96711a) |
 | Open stray from a fourth wallet, new to the desk: hook id 999, never issued, 1.5 USDC. It is a new burn and not the refunded stray above that also used id 999. No likely owner, so the desk suggests a refund to the burner | [burn `0x751289a9...c703cb`](https://sepolia.etherscan.io/tx/0x751289a991af3faf0a46bd109352e97d4c28da69312eb1d9f156b75c2cc703cb) | [receive `346d1216...f15158`](https://stellar.expert/explorer/testnet/tx/346d1216d6cbd25d0675bf88e8ec3fa40a637245ecfa9b12df7b35a3ddf15158) |
-| Plain Stellar payment: 1 USDC from a Stellar account to customer 7 of the sandbox treasury, booked on chain as a paid arrival through the receiver's `pay`. A payment to the never-issued id 999 was refused and nothing was sent |  | [pay `0c8c3d6f...24592d`](https://stellar.expert/explorer/testnet/tx/0c8c3d6f9bf4396af4ed4d56222faaec303b230db6e7256b9186715dd824592d) |
 
 They stay open because settling needs the treasury's approver, which is the deployer key. The live desk shows them with their suggested decision and no approval.
 
