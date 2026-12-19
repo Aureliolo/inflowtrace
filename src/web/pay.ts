@@ -9,7 +9,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { MERCHANT_NAME, parseConfig } from './config.ts';
 import { ICONS } from './icons.ts';
 import { pollOnce, readsOf, type Want } from './pay-follow.ts';
-import { burnFailureShown, linkIsValid, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Session } from './pay-model.ts';
+import { burnFailureShown, fromStellarUnits, restToPay, linkIsValid, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Session } from './pay-model.ts';
 import { connectFreighter, sendUsdc, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
 import { invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
 import { byId, initTheme } from './shared.ts';
@@ -35,6 +35,7 @@ function start(customerId: string, amount: string): void {
   let wallet: WalletView = { done: 0, busy: false, connected: false, missing: false };
   let progress: Progress = { stage: 'waiting' };
   let burn: bigint | undefined;
+  let paying = requested;
   let sourceTx: string | undefined;
   let evmAccount: Address | undefined;
   let stellarAccount: string | undefined;
@@ -51,6 +52,8 @@ function start(customerId: string, amount: string): void {
     app.innerHTML = `${ICONS}<div class="co">${html}</div>`;
     if (focus) document.querySelector<HTMLElement>(`[data-net="${focus}"],[data-method="${focus}"]`)?.focus();
   };
+
+  const payUnits = (): bigint => (progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount) : requested);
 
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
@@ -73,7 +76,8 @@ function start(customerId: string, amount: string): void {
   const payEvm = async (): Promise<void> => {
     const { ethereum } = window;
     if (!ethereum || !evmAccount || network === 'stellar') return;
-    const plan = planPayment({ chain: network, amount, customerId }, config);
+    paying = payUnits();
+    const plan = planPayment({ chain: network, amount: fromStellarUnits(paying), customerId }, config);
     if (!plan.ok) {
       wallet = { ...wallet, error: plan.reasons.join(' ') };
       render();
@@ -91,7 +95,7 @@ function start(customerId: string, amount: string): void {
           render();
         },
       });
-      burn = requested;
+      burn = paying;
       void poll();
     } catch (error) {
       if (burnFailureShown(error, sourceTx !== undefined)) {
@@ -112,7 +116,7 @@ function start(customerId: string, amount: string): void {
     }
     if (outcome === 'success') {
       wallet = { ...wallet, busy: false, warning: '', done: 2 };
-      burn = requested;
+      burn = paying;
       void poll();
     } else {
       sourceTx = undefined;
@@ -122,14 +126,15 @@ function start(customerId: string, amount: string): void {
   };
 
   const payStellar = async (): Promise<void> => {
-    const target = scanTarget('stellar', customerId, requested, config);
+    paying = payUnits();
+    const target = scanTarget('stellar', customerId, paying, config);
     if (!stellarAccount || target.kind !== 'stellar') return;
     wallet = { ...wallet, busy: true };
     render();
     try {
-      sourceTx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: requested, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET });
+      sourceTx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET });
       wallet = { ...wallet, done: 2 };
-      burn = requested;
+      burn = paying;
       void poll();
       render();
     } catch (error) {

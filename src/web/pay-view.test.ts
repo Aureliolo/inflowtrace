@@ -147,6 +147,35 @@ describe('following the money', () => {
     expect(html).not.toContain('<h2>Credited</h2>');
   });
 
+  it('offers a working way to pay a rest that a deposit address cannot take', () => {
+    const html = payHtml(view({ progress: { stage: 'underpaid', received: toStellarUnits('1.5'), remaining: toStellarUnits('0.5') } }));
+    expect(html).not.toContain('to the same address');
+    expect(html).toContain('Use Connect wallet.');
+    expect(html).toContain('data-act="connect"');
+    expect(html).toContain('Connect wallet');
+  });
+
+  it('shows a deposit address for a rest that one can take', () => {
+    const html = payHtml(view({ progress: { stage: 'underpaid', received: toStellarUnits('0.75'), remaining: toStellarUnits('1.25') } }));
+    expect(html).toContain('Deposit address');
+  });
+
+  it('tells the payer about an earlier payment that is not counted for this link', () => {
+    const html = payHtml(view({ progress: { stage: 'waiting', earlier: toStellarUnits('4.995') } }));
+    expect(html).toContain('A payment of 4.995 USDC for this customer arrived.');
+    expect(html).toContain('Waiting for payment');
+  });
+
+  it('never says credited for a plain Stellar transfer', () => {
+    const over = payHtml(view({ network: 'stellar', progress: { stage: 'overpaid', received: toStellarUnits('3'), credited: toStellarUnits('3'), at: 1, txHash: 'x' } }));
+    expect(over).toContain('The whole amount is attributed.');
+    expect(over).toContain('Attributed at');
+    expect(over).not.toMatch(/credited/i);
+    const late = payHtml(view({ network: 'stellar', progress: { stage: 'delayed', received: toStellarUnits('2') } }));
+    expect(late).toContain('automatically once');
+    expect(late).not.toMatch(/credited/i);
+  });
+
   it('words a plain Stellar payment as attributed, not credited on chain', () => {
     const html = payHtml(view({ network: 'stellar', progress: credited() }));
     expect(html).toContain('<h2>Attributed</h2>');
