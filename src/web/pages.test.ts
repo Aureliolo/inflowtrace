@@ -39,8 +39,8 @@ it('has one main landmark on the desk and on the pay page', () => {
   expect(read('./pay.ts').match(/<main\b/g)).toHaveLength(1);
 });
 
-it('titles the desk page as the stray desk', () => {
-  expect(read('./index.html')).toContain('<title>Inflowtrace stray desk</title>');
+it('titles the desk page as the desk', () => {
+  expect(read('./index.html')).toContain('<title>Inflowtrace desk</title>');
 });
 
 it('sends framing and base-uri protection headers with every page', () => {
