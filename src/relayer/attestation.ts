@@ -32,7 +32,7 @@ export class AttestationTimeout extends Error {
   override name = 'AttestationTimeout';
 }
 
-export const realClock: Clock = {
+const realClock: Clock = {
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };

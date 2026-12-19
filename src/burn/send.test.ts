@@ -3,7 +3,7 @@ import { custom, decodeFunctionData, parseAbi, parseTransaction, toHex, type Hex
 import { CHAINS } from './chains.ts';
 import { describe, expect, it } from 'vitest';
 import { planBurn } from './plan.ts';
-import { sendBurn, submitBurn } from './send.ts';
+import { BurnRevertedError, sendBurn, submitBurn } from './send.ts';
 
 const KEY = '0x0123456789012345678901234567890123456789012345678901234567890123';
 const HASH = `0x${'ab'.repeat(32)}` as const;
@@ -123,6 +123,6 @@ describe('sendBurn', () => {
 
   it('fails when the burn is mined but reverts', async () => {
     const chain = fakeChain(call.amount, '0xaa36a7', 0, '0x0');
-    await expect(sendBurn(call, { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport })).rejects.toThrow('reverted');
+    await expect(sendBurn(call, { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport })).rejects.toBeInstanceOf(BurnRevertedError);
   });
 });

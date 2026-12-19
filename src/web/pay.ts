@@ -1,196 +1,226 @@
 import './polyfill.ts';
+import * as freighter from '@stellar/freighter-api';
+import { Networks, rpc } from '@stellar/stellar-sdk';
 import { custom, type Address } from 'viem';
 import customersJson from '../../test/fixtures/demo/customers.json?raw';
 import deploymentsJson from '../../docs/deployments.json?raw';
-import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { submitBurn } from '../burn/send.ts';
-import { escapeHtml } from '../demo/page.ts';
-import { waitForAttestation } from '../relayer/attestation.ts';
-import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
-import { scan } from '../scan/scan.ts';
-import { parseConfig } from './config.ts';
-import { NO_WALLET, PAY_NOTE, chainLabel, customerLabel, amountView, failureStep, linkFixes, linkIsValid, parsePayLink, payBlock, planPayment, payAdvice, shortAddress, stepsOf, waitForArrival, walletAdvice, type StepView, type Tracking, type WalletState } from './pay-model.ts';
-import { ICONS, icon } from './icons.ts';
-import { browserFetch, byId, control, initTheme } from './shared.ts';
+import { TESTNET_RPC } from '../scan/rpc.ts';
+import { MERCHANT_NAME, parseConfig } from './config.ts';
+import { ICONS } from './icons.ts';
+import { pollOnce, readsOf, type Want } from './pay-follow.ts';
+import { burnFailureShown, fromStellarUnits, restToPay, linkIsValid, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Session } from './pay-model.ts';
+import { connectFreighter, sendUsdc, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
+import { invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
+import { byId, initTheme } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
+const POLL_MS = 10_000;
+const CONFIRM_MS = 5000;
+const COPIED_MS = 1500;
 const config = parseConfig(deploymentsJson, customersJson);
-const MARK = (chain: string, shape: string): string => `<svg class="mark ${chain}" viewBox="0 0 20 20" aria-hidden="true"><circle class="bg" cx="10" cy="10" r="10"/>${shape}</svg>`;
-const MARKS: Record<string, string> = {
-  e: MARK('eth', '<path class="fg" d="M10 3.5 6 10.2l4 2.3 4-2.3z"/><path class="fg" d="m6 11.2 4 5.3 4-5.3-4 2.3z" opacity=".8"/>'),
-  b: MARK('base', '<path class="fg" d="M10 15.5a5.5 5.5 0 1 1 5.4-6.5H8.2v1.9h7.2a5.5 5.5 0 0 1-5.4 4.6z"/>'),
-};
-const names = Object.keys(CHAINS) as ChainName[];
-const chains = names.map((name, i) => `<label><input type="radio" name="chain" value="${name}"${i === 0 ? ' checked' : ''}>${MARKS[name.startsWith('base') ? 'b' : 'e'] ?? ''}${chainLabel(name)}</label>`).join('');
 const link = parsePayLink(location.search);
-const linkRefused = !linkIsValid(link, config);
-const fixes = linkFixes(link);
-const hidden = (id: string, value: string | undefined): string => `<input id="${id}" type="hidden" value="${escapeHtml(value ?? '')}">`;
-const FIELDS = `<div class="fields">
-${fixes.customer ? hidden('customer', link.customerId) : `<div class="fld"><label for="customer">Customer id</label><input id="customer" type="text" value="7" inputmode="numeric" autocomplete="off"></div>`}
-${fixes.amount ? hidden('amount', link.amount) : `<div class="fld"><label for="amount">Amount in USDC</label><input id="amount" type="text" value="1" inputmode="decimal" autocomplete="off"></div>`}
-</div>`;
+const phoneQuery = matchMedia('(max-width: 900px)');
+const app = byId('app');
 
-byId('app').innerHTML = `${ICONS}
-<div class="co">
-<section class="left" aria-label="Summary"><div class="lin">
-<div class="bar-top"><span class="logo">${icon('down')}</span><span class="bn">Inflowtrace</span><span class="badge warn tm">${icon('flask')}Testnet</span></div>
-<div><h1 class="label">Pay with Inflowtrace</h1><div class="big" id="headline"><span id="big">1.00</span><small id="unit">USDC</small></div></div>
-<details class="sum" id="sum" open><summary>${icon('chev')}Details</summary><div class="lines">
-<div class="line"><span>Top-up for</span><span id="for">Customer 7</span></div>
-<div class="line"><span>Network</span><span>Stellar testnet</span></div>
-<div class="line"><span>Arrives in</span><span>About 5 minutes</span></div>
-</div>
-</details>
-<div class="lfoot"><span>Powered by Circle</span><a href="https://faucet.circle.com" target="_blank" rel="noreferrer">Get test USDC</a></div>
-</div></section>
-<main class="right" id="main" aria-label="Payment"><div class="rin">
-<p id="link-refused" class="res bad" role="alert"></p>
-<form id="pay">
-<button id="connect" class="wbtn" type="button">${icon('wallet')}Connect wallet</button>
-<p id="wallet" class="res" aria-live="polite"></p>
-<p id="contract-warning" class="refused" aria-live="polite"></p>
-<div class="div">Payment details</div>
-${FIELDS}
-<fieldset class="fld" id="chain"><legend>Pay from</legend><div class="chain">${chains}</div></fieldset>
-<p id="guard" class="guard" aria-live="polite"></p>
-<button id="submit" class="pay" type="submit" disabled>Pay</button>
-<p id="why" class="hint" aria-live="polite"></p>
-<p class="hint">Your wallet signs. Nothing leaves this page except calls to the wallet, the public test networks and Circle's test attestation service.</p>
-</form>
-<div class="rec" id="progress"><h2>Progress</h2>
-<ol id="steps" class="steps"><li class="hint">Nothing sent yet.</li></ol></div>
-${PAY_NOTE}
-</div></main>
-</div>`;
+document.title = `Pay ${MERCHANT_NAME}`;
 initTheme();
 
-function field(id: string): string {
-  if (id === 'chain') return document.querySelector<HTMLInputElement>('input[name="chain"]:checked')?.value ?? '';
-  return control(id, HTMLInputElement).value;
-}
-let account: Address | undefined;
-const walletState = (): WalletState => (account ? 'connected' : window.ethereum ? 'unconnected' : 'missing');
-let paying = false;
+function start(customerId: string, amount: string): void {
+  const requested = toStellarUnits(amount);
+  const key = sessionKey(config.deployments.treasury.id, customerId, amount);
+  let session: Session | undefined = loadSession(localStorage, key, Date.now());
+  let network: NetworkId = session?.network ?? 'ethereum-sepolia';
+  let method: Method = 'scan';
+  let wallet: WalletView = { done: 0, busy: false, connected: false, missing: false };
+  let progress: Progress = { stage: 'waiting' };
+  let burn: bigint | undefined;
+  let paying = requested;
+  let sourceTx: string | undefined;
+  let evmAccount: Address | undefined;
+  let stellarAccount: string | undefined;
+  let shown = '';
+  let timer: number | undefined;
+  const reads = readsOf(config, BigInt(customerId));
+  const stellarServer = new rpc.Server(TESTNET_RPC);
 
-function showWallet(text: string): void {
-  byId('wallet').className = 'res bad';
-  byId('wallet').textContent = text;
-}
-
-const plan = () => planPayment({ chain: field('chain'), amount: field('amount'), customerId: field('customer') }, config);
-
-function refreshForm(): void {
-  const amount = amountView(field('amount'));
-  byId('big').textContent = amount.text;
-  byId('big').title = amount.exact ?? '';
-  byId('unit').hidden = !amount.valid;
-  byId('for').textContent = customerLabel(field('customer'));
-  const checked = plan();
-  const refusals = checked.ok ? '' : checked.reasons.map((reason) => `<span class="refused">${escapeHtml(reason)}</span>`).join('<br>');
-  byId('guard').innerHTML = refusals;
-  byId('verdict').innerHTML = checked.ok ? '<span class="accepted">The guard accepts this payment.</span>' : refusals;
-  control('submit', HTMLButtonElement).hidden = walletState() !== 'connected';
-  const block = payBlock(checked, walletState(), paying);
-  control('submit', HTMLButtonElement).disabled = block !== undefined;
-  byId('why').textContent = block ?? '';
-}
-
-function showSteps(steps: readonly StepView[]): void {
-  byId('steps').innerHTML = steps
-    .map((s) => `<li class="step ${s.state}"><span class="sd">${s.state === 'done' ? icon('check') : s.state === 'failed' ? icon('x') : ''}</span><span class="st"><b>${escapeHtml(s.label)}</b><span>${s.state}</span>${s.detail ? `<span>${escapeHtml(s.detail)}</span>` : ''}${s.url ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noreferrer">Open in the explorer</a>` : ''}</span></li>`)
-    .join('');
-}
-
-const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-async function pay(): Promise<void> {
-  const checked = plan();
-  const { ethereum } = window;
-  if (!checked.ok || !account || !ethereum) return;
-  const { call } = checked;
-  const customerId = BigInt(field('customer'));
-  const tracking: Tracking = { chain: call.chain };
-  const show = (): void => {
-    showSteps(stepsOf(tracking));
+  const render = (): void => {
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sourceTx && { sourceTx }) });
+    if (html === shown) return;
+    shown = html;
+    const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
+    app.innerHTML = `${ICONS}<div class="co">${html}</div>`;
+    if (focus) document.querySelector<HTMLElement>(`[data-net="${focus}"],[data-method="${focus}"]`)?.focus();
   };
-  paying = true;
-  refreshForm();
-  show();
-  try {
-    await useChain(ethereum, call.chain);
-    tracking.networkReady = true;
-    const { sequence } = (await rpcCall(browserFetch, TESTNET_RPC, 'getLatestLedger')) as { sequence: number };
-    const sourceDomain = CHAINS[call.chain].domain;
-    const burnTx = await submitBurn(call, account, {
-      transport: custom(ethereum),
-      onStep: (step, hash) => {
-        tracking[step === 'approve' ? 'approveTx' : 'burnTx'] = hash;
-        show();
-      },
+
+  const payUnits = (): bigint => (progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount) : requested);
+
+  const poll = async (): Promise<void> => {
+    window.clearTimeout(timer);
+    const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? network, ...(burn !== undefined && { burn }) };
+    const polled = await pollOnce(reads, want, session, Date.now());
+    if (polled) {
+      session = polled.session;
+      saveSession(localStorage, key, session);
+      if (polled.progress) progress = polled.progress;
+    }
+    render();
+    if (progress.stage !== 'credited' && progress.stage !== 'overpaid') timer = window.setTimeout(() => void poll(), POLL_MS);
+  };
+
+  const fail = (error: unknown, retry: 'Pay' | 'Connect wallet'): void => {
+    wallet = { ...wallet, busy: false, error: walletAdvice(error, retry) };
+    render();
+  };
+
+  const payEvm = async (): Promise<void> => {
+    const { ethereum } = window;
+    if (!ethereum || !evmAccount || network === 'stellar') return;
+    paying = payUnits();
+    const plan = planPayment({ chain: network, amount: fromStellarUnits(paying), customerId }, config);
+    if (!plan.ok) {
+      wallet = { ...wallet, error: plan.reasons.join(' ') };
+      render();
+      return;
+    }
+    wallet = { ...wallet, busy: true };
+    render();
+    try {
+      await useChain(ethereum, network);
+      await submitBurn(plan.call, evmAccount, {
+        transport: custom(ethereum),
+        onStep: (step, hash) => {
+          wallet = { ...wallet, done: step === 'approve' ? 2 : 3 };
+          if (step === 'burn') sourceTx = hash;
+          render();
+        },
+      });
+      burn = paying;
+      void poll();
+    } catch (error) {
+      if (burnFailureShown(error, sourceTx !== undefined)) {
+        sourceTx = undefined;
+        fail(error, 'Pay');
+      }
+    }
+  };
+
+  const confirmStellar = async (signed: Signed): Promise<void> => {
+    sourceTx = signed.hash;
+    wallet = { ...wallet, busy: true, error: '', warning: 'Your payment was sent but is not confirmed yet. Do not pay again. This page is checking it.' };
+    render();
+    const outcome = await sentOutcome(stellarServer, signed, Date.now() / 1000).catch(() => 'pending' as const);
+    if (outcome === 'pending') {
+      window.setTimeout(() => void confirmStellar(signed), CONFIRM_MS);
+      return;
+    }
+    if (outcome === 'success') {
+      wallet = { ...wallet, busy: false, warning: '', done: 2 };
+      burn = paying;
+      void poll();
+    } else {
+      sourceTx = undefined;
+      wallet = { ...wallet, busy: false, warning: '', error: `The payment ${outcome === 'failed' ? 'failed' : 'expired'} and no money moved. Press Pay to try again.` };
+    }
+    render();
+  };
+
+  const payStellar = async (): Promise<void> => {
+    paying = payUnits();
+    const target = scanTarget('stellar', customerId, paying, config);
+    if (!stellarAccount || target.kind !== 'stellar') return;
+    wallet = { ...wallet, busy: true };
+    render();
+    try {
+      sourceTx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET });
+      wallet = { ...wallet, done: 2 };
+      burn = paying;
+      void poll();
+      render();
+    } catch (error) {
+      if (error instanceof UnconfirmedError) void confirmStellar(error.signed);
+      else fail(error, 'Pay');
+    }
+  };
+
+  const connectWallet = async (): Promise<void> => {
+    wallet = { ...wallet, busy: true, error: '' };
+    if (network === 'stellar') {
+      try {
+        stellarAccount = await connectFreighter(freighter);
+        wallet = { ...wallet, busy: false, connected: true, done: 1 };
+      } catch (error) {
+        fail(error, 'Connect wallet');
+        return;
+      }
+      render();
+      return;
+    }
+    const { ethereum } = window;
+    if (!ethereum) {
+      wallet = { ...wallet, busy: false, missing: true };
+      render();
+      return;
+    }
+    try {
+      evmAccount = await connect(ethereum);
+      const contract = await isContract(ethereum, evmAccount).catch(() => false);
+      wallet = { done: 1, busy: false, connected: true, missing: false, ...(contract && { warning: `${evmAccount} is a contract. A refund is burned back to the paying address, so it would land at this contract and may be stuck.` }) };
+    } catch (error) {
+      fail(error, 'Connect wallet');
+      return;
+    }
+    render();
+  };
+
+  const select = (next: NetworkId): void => {
+    if (next === network) return;
+    network = next;
+    wallet = { done: 0, busy: false, connected: false, missing: false };
+    evmAccount = undefined;
+    stellarAccount = undefined;
+    void poll();
+    render();
+  };
+
+  const copy = (button: HTMLElement): void => {
+    const label = button.querySelector('span');
+    void navigator.clipboard.writeText(button.dataset['copy'] ?? '').then(() => {
+      if (!label) return;
+      const before = label.textContent;
+      label.textContent = 'Copied';
+      window.setTimeout(() => {
+        label.textContent = before;
+      }, COPIED_MS);
     });
-    const attested = waitForAttestation((url) => fetch(url), sourceDomain, burnTx, { intervalMs: 5000, timeoutMs: 30 * 60_000 }).then(
-      () => {
-        tracking.attested = true;
-      },
-      (error: unknown) => {
-        tracking.attestationNote = error instanceof TypeError ? "Circle's attestation service did not answer this browser, so this step cannot be shown. Open the burn in the explorer. The arrival step still watches Stellar." : message(error);
-      },
-    );
-    const arrived = waitForArrival(
-      async () => (await scan(browserFetch, { rpcUrl: TESTNET_RPC, usdc: config.deployments.usdc, treasury: config.deployments.treasury.id, receiver: config.deployments.receiver.id, fromLedger: sequence })).deposits,
-      { sourceDomain, payer: account, amount: call.amount, customerId },
-      { intervalMs: 10_000, timeoutMs: 60 * 60_000 },
-    ).then((found) => {
-      if (found) tracking.arrivalTx = found.txHash;
-      else tracking.undelivered = true;
-    });
-    await Promise.all([attested.then(show), arrived.then(show)]);
-  } catch (error) {
-    tracking.failed = { step: failureStep(tracking), message: payAdvice(error, tracking) };
-  }
-  show();
-  paying = false;
-  refreshForm();
+  };
+
+  app.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : undefined;
+    const net = target?.closest<HTMLElement>('[data-net]')?.dataset['net'];
+    const picked = target?.closest<HTMLElement>('[data-method]');
+    const act = target?.closest<HTMLElement>('[data-act]')?.dataset['act'];
+    const copying = target?.closest<HTMLElement>('[data-copy]');
+    if (net) select(net as NetworkId);
+    else if (picked) {
+      event.preventDefault();
+      method = picked.dataset['method'] === 'wallet' ? 'wallet' : 'scan';
+      if (method === 'scan') wallet = { ...wallet, missing: false };
+      render();
+    } else if (act === 'connect') void connectWallet();
+    else if (act === 'pay') void (network === 'stellar' ? payStellar() : payEvm());
+    else if (copying) copy(copying);
+  });
+  app.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'tab') return;
+    method = method === 'scan' ? 'wallet' : 'scan';
+    render();
+  });
+  phoneQuery.addEventListener('change', render);
+  render();
+  void poll();
 }
 
-byId('pay').addEventListener('input', refreshForm);
-byId('pay').addEventListener('submit', (event) => {
-  event.preventDefault();
-  void pay();
-});
-byId('connect').addEventListener('click', () => {
-  const { ethereum } = window;
-  if (!ethereum) {
-    showWallet(NO_WALLET);
-    return;
-  }
-  connect(ethereum).then(
-    async (address) => {
-      account = address;
-      byId('wallet').className = 'res';
-      byId('wallet').textContent = '';
-      byId('connect').outerHTML = `<div id="connect" class="wok">${icon('check')}Connected ${escapeHtml(shortAddress(address))}</div>`;
-      byId('connect').title = address;
-      const warning = byId('contract-warning');
-      warning.textContent = '';
-      refreshForm();
-      if (await isContract(ethereum, address).catch(() => false)) {
-        warning.textContent = `Warning: ${address} is a contract. A refund is burned back to the paying address, so it would land at this contract and may be stuck. Pay from a plain account unless this contract can receive and move USDC.`;
-      }
-    },
-    (error: unknown) => {
-      showWallet(walletAdvice(error, 'Connect wallet'));
-    },
-  );
-});
-if (!window.ethereum) showWallet(NO_WALLET);
-if (linkRefused) {
-  byId('link-refused').innerHTML = '<span><b>This link cannot take payments.</b> Ask the merchant for a new one.</span>';
-  byId('pay').hidden = true;
-  byId('headline').hidden = true;
-  byId('sum').hidden = true;
-  byId('progress').hidden = true;
-}
-control('connect', HTMLButtonElement).disabled = !window.ethereum;
-refreshForm();
+if (linkIsValid(link, config) && link.customerId && link.amount) start(link.customerId, link.amount);
+else app.innerHTML = `${ICONS}<div class="co inv">${invalidHtml()}</div>`;
