@@ -42,7 +42,7 @@ try {
     if (target) new MutationObserver((list) => { seen.count += list.length; }).observe(target, { childList: true, subtree: true });
     Object.assign(window, { openRedraws: seen });
   });
-  await desk.locator('#home .kpi-c', { hasNotText: 'Reading source networks' }).first().waitFor({ timeout: 120_000 });
+  await desk.waitForFunction(() => !(document.querySelector('#home')?.textContent ?? '').includes('Reading source networks'), undefined, { timeout: 120_000 });
   if ((await desk.evaluate(() => (window as unknown as { openRedraws: { count: number } }).openRedraws.count)) > 0) problems.push('desk: the open Unmatched list is redrawn when the transit read finishes.');
   const text = (await desk.locator('#app').textContent()) ?? '';
   const signedTxs = (JSON.parse(readFileSync('test/fixtures/demo/approvals.json', 'utf8')) as { approvals: { txHash: string }[] }).approvals.map((a) => a.txHash);
