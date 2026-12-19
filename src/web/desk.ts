@@ -198,14 +198,18 @@ function show(next: DeskView): void {
   byId('count-open').textContent = String(open.length);
   byId('count-done').textContent = String(done.length);
   byId('count-unmatched').textContent = String(open.length);
+  showRows(next);
+  byId('status').textContent = statusLine(next);
+  showRelayer(next);
+}
+
+function showRows(next: DeskView): void {
   shownAt = Math.floor(Date.now() / 1000);
   rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
   showPayments();
   byId('customers').innerHTML = customersHtml(deployments, config.customers, rows);
   showHome();
   applySearch();
-  byId('status').textContent = statusLine(next);
-  showRelayer(next);
 }
 
 function showPayments(): void {
@@ -231,7 +235,7 @@ function applySearch(): void {
 async function readSources(view: DeskView): Promise<void> {
   const known = new Set(view.deposits.flatMap((d) => d.chain?.cctp?.burnTx?.toLowerCase() ?? []));
   transit = await readTransit(readers, async (domain, tx) => known.has(tx.toLowerCase()) || (await lookup(domain, { transactionHash: tx }))?.destinationMintTxHash !== undefined);
-  if (current) show(current);
+  if (current) showRows(current);
 }
 
 function showRelayer(view: DeskView): void {

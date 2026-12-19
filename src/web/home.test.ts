@@ -55,6 +55,13 @@ describe('route health', () => {
     expect(late[0]?.text).toMatch(/^Delayed 1 h 9 min\. Usually clears in 30 min\. /);
   });
 
+  it('says that only the last 40 minutes on Base are read, and says it for no other route', () => {
+    const base = routes(rows, { burns: [], failed: [] }, NOW);
+    expect(base[1]?.text).toContain('Only the last 40 minutes are read');
+    expect(base[0]?.text).not.toContain('Only the last');
+    expect(base[2]?.text).not.toContain('Only the last');
+  });
+
   it('has no data for the networks while the source chains are unread', () => {
     expect(routes(rows, undefined, NOW).filter((r) => r.state === 'none')).toHaveLength(3);
   });
