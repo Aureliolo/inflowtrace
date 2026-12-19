@@ -1,8 +1,12 @@
-import { CHAINS, STELLAR_EXPLORER, type ChainName } from '../burn/chains.ts';
+import { Networks } from '@stellar/stellar-sdk';
+import { formatUnits, parseUnits, type Address } from 'viem';
+import { CHAINS, USDC_ASSET, type ChainName } from '../burn/chains.ts';
 import { planBurn, type BurnCall } from '../burn/plan.ts';
-import { chainLabel as domainLabel } from '../recovery/format.ts';
-import { attestationUrl, type Clock, realClock } from '../relayer/attestation.ts';
+import { depositAddress, type DepositFactory } from '../deposit/address.ts';
+import type { Deployments } from '../deploy/record.ts';
+import { chainLabel as domainLabel, formatRounded, formatUsdc } from '../recovery/format.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
+import { muxedContractAddress } from '../strkey.ts';
 import type { WebConfig } from './config.ts';
 
 export interface PaymentInput {
@@ -30,16 +34,12 @@ export function parsePayLink(search: string): PayLink {
 const AMOUNT = /^[0-9]+(\.[0-9]{1,6})?$/;
 const WHOLE_ID = /^[0-9]{1,20}$/;
 
-export const linkIsValid = (link: PayLink, config: WebConfig): boolean => {
-  const { customerId, amount } = link;
-  const idOk = customerId === undefined || (WHOLE_ID.test(customerId) && (config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId)));
-  const amountOk = amount === undefined || (AMOUNT.test(amount) && Number(amount) > 0);
-  if (!idOk || !amountOk) return false;
-  if (customerId === undefined || amount === undefined) return true;
+export const linkIsValid = ({ customerId, amount }: PayLink, config: WebConfig): boolean => {
+  if (customerId === undefined || amount === undefined) return false;
+  const idOk = WHOLE_ID.test(customerId) && (config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId));
+  if (!idOk || !AMOUNT.test(amount) || Number(amount) <= 0) return false;
   return (Object.keys(CHAINS) as ChainName[]).some((chain) => planPayment({ chain, amount, customerId }, config).ok);
 };
-
-export const linkFixes = ({ customerId, amount }: PayLink): { customer: boolean; amount: boolean } => ({ customer: customerId !== undefined, amount: amount !== undefined });
 
 export interface AmountView {
   text: string;
@@ -63,17 +63,6 @@ export const customerLabel = (raw: string): string => {
   return `Customer ${WHOLE_ID.test(id) ? BigInt(id).toString() : id || 'unknown'}`;
 };
 
-export const shortAddress = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
-
-export type WalletState = 'missing' | 'unconnected' | 'connected';
-
-export function payBlock(plan: PaymentPlan, wallet: WalletState, paying: boolean): string | undefined {
-  if (paying) return 'Payment in progress.';
-  if (wallet === 'missing') return 'Install a wallet to pay.';
-  if (wallet === 'unconnected') return 'Connect a wallet to pay.';
-  return plan.ok ? undefined : 'Fix the payment details to pay.';
-}
-
 export function planPayment({ chain, amount, customerId }: PaymentInput, { deployments }: WebConfig): PaymentPlan {
   const refused = (...reasons: string[]): PaymentPlan => ({ ok: false, reasons });
   if (!(chain in CHAINS)) return refused('Pick Ethereum Sepolia or Base Sepolia.');
@@ -89,16 +78,153 @@ export function planPayment({ chain, amount, customerId }: PaymentInput, { deplo
   return refused(...plan.result.refusals.map((r) => `${r.message} ${r.fix}`));
 }
 
-export const chainLabel = (name: ChainName): string => domainLabel(CHAINS[name].domain);
+const chainLabel = (name: ChainName): string => domainLabel(CHAINS[name].domain);
 
-type StepId = 'network' | 'approve' | 'burn' | 'attestation' | 'arrival';
+export type NetworkId = ChainName | 'stellar';
 
-export const NO_WALLET = "No wallet found. Install a browser wallet such as MetaMask or Rabby, then reload. On a phone, open this page in a wallet app's built-in browser.";
+export const NETWORKS: readonly NetworkId[] = [...(Object.keys(CHAINS) as ChainName[]), 'stellar'];
 
-export const PAY_NOTE = `<details class="dev"><summary>For developers</summary>
-<p id="verdict" class="note" aria-live="polite"></p>
-<p class="note">Get test USDC from <a href="https://faucet.circle.com" target="_blank" rel="noreferrer">Circle's faucet</a>. This page does not deliver the attested burn itself. The hosted relayer does, within about 5 minutes on testnet. The progress list shows each step. The burn is not lost.</p>
-<p class="note muted">From a terminal, <code>inflowtrace relay</code> delivers an older burn by hand. Any EIP-1193 wallet works.</p></details>`;
+export const networkLabel = (network: NetworkId): string => (network === 'stellar' ? 'Stellar' : chainLabel(network));
+
+const STELLAR_SCALE = 10n;
+const USDC_DECIMALS = 6;
+
+export const toStellarUnits = (amount: string): bigint => parseUnits(amount, USDC_DECIMALS) * STELLAR_SCALE;
+
+const fromStellarUnits = (units: bigint): string => formatUnits(units / STELLAR_SCALE, USDC_DECIMALS);
+
+export const STELLAR_ISSUER = USDC_ASSET.split(':')[1] ?? '';
+
+export type ScanTarget =
+  | { kind: 'evm'; chain: ChainName; address: Address; amount: string; uri: string; usdc: Address; chainId: number }
+  | { kind: 'stellar'; address: string; amount: string; uri: string }
+  | { kind: 'unavailable'; reason: string };
+
+const factoryOf = (deployments: Deployments, chain: ChainName): DepositFactory | undefined => (chain === 'base-sepolia' ? deployments.baseDepositFactory : deployments.depositFactory);
+
+export function depositAddressOf(deployments: Deployments, chain: ChainName, customerId: bigint): Address | undefined {
+  const factory = factoryOf(deployments, chain);
+  return factory && depositAddress(factory, customerId);
+}
+
+export function scanTarget(network: NetworkId, customerId: string, units: bigint, { deployments }: WebConfig): ScanTarget {
+  const amount = fromStellarUnits(units);
+  const id = BigInt(customerId);
+  if (network === 'stellar') {
+    const address = muxedContractAddress(deployments.treasury.id, id);
+    const query = new URLSearchParams({ destination: address, amount, asset_code: 'USDC', asset_issuer: STELLAR_ISSUER, network_passphrase: Networks.TESTNET });
+    return { kind: 'stellar', address, amount, uri: `web+stellar:pay?${query.toString().replaceAll('+', '%20')}` };
+  }
+  const address = depositAddressOf(deployments, network, id);
+  if (!address) return { kind: 'unavailable', reason: `${chainLabel(network)} has no deposit address yet. Use Connect wallet.` };
+  const { usdc, viemChain } = CHAINS[network];
+  return { kind: 'evm', chain: network, address, amount, usdc, chainId: viemChain.id, uri: `ethereum:${usdc}@${String(viemChain.id)}/transfer?address=${address}&uint256=${String(units / STELLAR_SCALE)}` };
+}
+
+const DELAYED_AFTER_MS = 15 * 60_000;
+
+export interface Arrival {
+  amount: bigint;
+  txHash: string;
+  at: number;
+}
+
+export interface Observed {
+  held: bigint;
+  burn?: bigint;
+  arrivals: readonly Arrival[];
+  receivedAt?: number;
+  now: number;
+}
+
+export type Progress =
+  | { stage: 'waiting' }
+  | { stage: 'received' | 'delayed'; received: bigint }
+  | { stage: 'underpaid'; received: bigint; remaining: bigint }
+  | { stage: 'credited' | 'overpaid'; received: bigint; credited: bigint; at: number; txHash: string };
+
+const total = (amounts: readonly bigint[]): bigint => amounts.reduce((sum, amount) => sum + amount, 0n);
+
+export function follow(requested: bigint, minimum: bigint, seen: Observed): Progress {
+  const credited = seen.arrivals.filter((a) => a.amount >= minimum);
+  const received = [seen.held, seen.burn ?? 0n, total(seen.arrivals.map((a) => a.amount))].reduce((a, b) => (b > a ? b : a));
+  const last = credited.at(-1);
+  if (last) return { stage: received > requested ? 'overpaid' : 'credited', received, credited: total(credited.map((a) => a.amount)), at: last.at, txHash: last.txHash };
+  if (received === 0n) return { stage: 'waiting' };
+  if (received < minimum) return { stage: 'underpaid', received, remaining: requested - received };
+  return { stage: seen.receivedAt !== undefined && seen.now - seen.receivedAt > DELAYED_AFTER_MS ? 'delayed' : 'received', received };
+}
+
+export interface Session {
+  ledger: number;
+  openedAt: number;
+  receivedAt?: number;
+  network?: NetworkId;
+  held: bigint;
+}
+
+export const sessionKey = (treasury: string, customerId: string, amount: string): string => `inflowtrace-pay:${treasury}:${customerId}:${amount}`;
+
+export function loadSession(store: Pick<Storage, 'getItem'>, key: string): Session | undefined {
+  try {
+    const raw = JSON.parse(store.getItem(key) ?? 'null') as { ledger?: unknown; openedAt?: unknown; receivedAt?: unknown; network?: unknown; held?: unknown } | null;
+    if (!raw || typeof raw.ledger !== 'number' || typeof raw.openedAt !== 'number' || typeof raw.held !== 'string' || !/^[0-9]+$/.test(raw.held)) return undefined;
+    return { ledger: raw.ledger, openedAt: raw.openedAt, held: BigInt(raw.held), ...(typeof raw.receivedAt === 'number' && { receivedAt: raw.receivedAt }), ...(typeof raw.network === 'string' && (NETWORKS as readonly string[]).includes(raw.network) && { network: raw.network as NetworkId }) };
+  } catch {
+    return undefined;
+  }
+}
+
+export const saveSession = (store: Pick<Storage, 'setItem'>, key: string, session: Session): void => {
+  store.setItem(key, JSON.stringify({ ...session, held: session.held.toString() }));
+};
+
+export const arrivalsOf = (deposits: readonly ScannedDeposit[], customerId: bigint): Arrival[] =>
+  deposits.filter((d) => d.hookCustomerId === customerId).map((d) => ({ amount: d.amount, txHash: d.txHash, at: d.ledgerTime * 1000 }));
+
+export interface Headline {
+  tone: 'ok' | 'warn';
+  icon: 'check' | 'alert' | 'clock';
+  title: string;
+  sub: string;
+}
+
+export const clockTime = (at: number): string => new Date(at).toLocaleTimeString('en-GB', { hour12: false });
+
+export function headline(progress: Progress, requested: bigint, network: NetworkId, receivedAt?: number): Headline | undefined {
+  switch (progress.stage) {
+    case 'waiting': return undefined;
+    case 'received': return { tone: 'ok', icon: 'check', title: 'Payment received', sub: `${formatRounded(progress.received)} USDC arrived on ${networkLabel(network)}. It is being moved to your account.` };
+    case 'underpaid': return { tone: 'warn', icon: 'alert', title: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC received`, sub: `Send ${formatRounded(progress.remaining)} USDC more to the same address.` };
+    case 'delayed': return { tone: 'warn', icon: 'clock', title: 'Delayed', sub: receivedAt === undefined ? 'Received, not yet credited.' : `Received at ${clockTime(receivedAt)}, not yet credited.` };
+    case 'credited':
+    case 'overpaid': return { tone: 'ok', icon: 'check', title: progress.stage === 'overpaid' ? 'Credited, more than requested' : 'Credited', sub: `Your account was credited ${formatUsdc(progress.credited)} USDC.` };
+  }
+}
+
+export interface StepView {
+  state: 'done' | 'active' | 'warn' | 'todo';
+  label: string;
+  detail?: string;
+  at?: number;
+}
+
+export function timeline(progress: Progress, network: NetworkId, openedAt: number, receivedAt?: number): StepView[] {
+  const stage = progress.stage;
+  const arrived = stage === 'credited' || stage === 'overpaid';
+  const received = stage !== 'waiting';
+  const detail = progress.stage === 'underpaid' ? `${formatRounded(progress.received)} USDC, not yet credited` : progress.stage === 'overpaid' ? `${formatRounded(progress.received)} USDC on ${networkLabel(network)}` : networkLabel(network);
+  const processing: StepView[] =
+    network === 'stellar' || stage === 'underpaid'
+      ? []
+      : [{ state: arrived ? 'done' : stage === 'delayed' ? 'warn' : received ? 'active' : 'todo', label: 'Processing', detail: arrived ? 'Transfer completed' : stage === 'delayed' ? 'Transfer in progress' : 'Sending to Stellar, usually under 5 minutes' }];
+  return [
+    { state: 'done', label: 'Link opened', at: openedAt },
+    { state: stage === 'underpaid' ? 'warn' : received ? 'done' : 'todo', label: 'Payment received', ...(received && { detail }), ...(receivedAt !== undefined && received && { at: receivedAt }) },
+    ...processing,
+    { state: arrived ? 'done' : 'todo', label: 'Credited', ...(progress.stage === 'credited' || progress.stage === 'overpaid' ? { at: progress.at } : {}) },
+  ];
+}
 
 const asRecord = (value: unknown): { code?: unknown; name?: unknown; cause?: unknown } => (typeof value === 'object' && value !== null ? value : {});
 
@@ -112,102 +238,4 @@ export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet'): s
   const text = typeof shortMessage === 'string' ? shortMessage : error instanceof Error ? error.message : String(error);
   const first = (text.split('\n')[0] ?? '').trim().replace(/\.+$/, '');
   return `${first || 'The wallet reported an error'}. Press ${retry} to try again.`;
-}
-
-export function payAdvice(error: unknown, t: Tracking): string {
-  if (!t.burnTx) return walletAdvice(error, 'Pay');
-  const first = walletAdvice(error, 'Pay').replace(/ Press Pay to try again\.$/, '');
-  return `${first} The burn was already sent and may still confirm, so do not press Pay again. Open the burn link and watch the arrival step.`;
-}
-
-export const failureStep = (t: Tracking): StepId => (!t.networkReady ? 'network' : t.approveTx || t.burnTx ? 'burn' : 'approve');
-
-export interface Tracking {
-  chain: ChainName;
-  networkReady?: true;
-  approveTx?: string;
-  burnTx?: string;
-  attested?: boolean;
-  attestationNote?: string;
-  arrivalTx?: string;
-  undelivered?: boolean;
-  failed?: { step: StepId; message: string };
-}
-
-type StepState = 'waiting' | 'active' | 'done' | 'skipped' | 'failed';
-
-export interface StepView {
-  id: StepId;
-  label: string;
-  state: StepState;
-  detail?: string;
-  url?: string;
-}
-
-export function stepsOf(t: Tracking): StepView[] {
-  const { explorer, domain } = CHAINS[t.chain];
-  const chainName = chainLabel(t.chain);
-  const steps: StepView[] = [
-    ...(t.failed?.step === 'network' ? [{ id: 'network' as const, label: `Switch the wallet to ${chainName}`, state: 'waiting' as const }] : []),
-    { id: 'approve', label: `Approve USDC on ${chainName}`, state: t.approveTx ? 'done' : t.burnTx ? 'skipped' : 'waiting', ...(t.approveTx && { url: explorer + t.approveTx }), ...(!t.approveTx && t.burnTx && { detail: 'The allowance already covered this payment.' }) },
-    { id: 'burn', label: `Burn on ${chainName}`, state: t.burnTx ? 'done' : 'waiting', ...(t.burnTx && { url: explorer + t.burnTx }) },
-    {
-      id: 'attestation',
-      label: 'Circle attests the burn',
-      state: t.attested || t.arrivalTx ? 'done' : t.attestationNote ? 'failed' : 'waiting',
-      ...(t.attestationNote && !t.arrivalTx && { detail: t.attestationNote }),
-      ...(t.burnTx && { url: attestationUrl(domain, t.burnTx) }),
-    },
-    {
-      id: 'arrival',
-      label: 'Arrival on Stellar',
-      state: t.arrivalTx ? 'done' : t.undelivered ? 'skipped' : 'waiting',
-      ...(t.arrivalTx && { url: STELLAR_EXPLORER + t.arrivalTx }),
-      ...(!t.arrivalTx && t.burnTx && { detail: t.undelivered ? `Not delivered yet. The burn is safe on its own, but it is now too old for the hosted relayer. Deliver it by hand: inflowtrace relay --chain ${t.chain} ${t.burnTx}` : `Waiting for the receiver. The hosted relayer delivers it within about 5 minutes on testnet. To deliver an older one by hand, run: inflowtrace relay --chain ${t.chain} ${t.burnTx}` }),
-    },
-  ];
-  let active = !t.failed;
-  return steps.map((step) => {
-    if (t.failed?.step === step.id) return { ...step, state: 'failed', detail: t.failed.message };
-    if (active && step.state === 'waiting') {
-      active = false;
-      return { ...step, state: 'active' };
-    }
-    return step;
-  });
-}
-
-export interface ExpectedArrival {
-  sourceDomain: number;
-  payer: string;
-  amount: bigint;
-  customerId: bigint;
-}
-
-const STELLAR_SCALE = 10n;
-
-export function findArrival(deposits: readonly ScannedDeposit[], want: ExpectedArrival): ScannedDeposit | undefined {
-  return deposits.find(
-    (d) => d.chain.cctp?.sourceDomain === want.sourceDomain && d.chain.cctp.sender.toLowerCase() === want.payer.toLowerCase() && d.hookCustomerId === want.customerId && d.amount > 0n && d.amount <= want.amount * STELLAR_SCALE,
-  );
-}
-
-export interface PollOptions {
-  intervalMs: number;
-  timeoutMs: number;
-  clock?: Clock;
-}
-
-export async function waitForArrival(read: () => Promise<readonly ScannedDeposit[]>, want: ExpectedArrival, options: PollOptions): Promise<ScannedDeposit | undefined> {
-  const clock = options.clock ?? realClock;
-  const deadline = clock.now() + options.timeoutMs;
-  for (;;) {
-    const found = await read().then(
-      (deposits) => findArrival(deposits, want),
-      () => undefined,
-    );
-    if (found) return found;
-    if (clock.now() + options.intervalMs > deadline) return undefined;
-    await clock.sleep(options.intervalMs);
-  }
 }
