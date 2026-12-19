@@ -4,6 +4,7 @@ import { amountHtml, escapeHtml, when } from '../demo/page.ts';
 import { chainLabel, formatUsdc } from '../recovery/format.ts';
 import type { Customer, SourceChain, Treasury } from '../recovery/types.ts';
 import { icon } from './icons.ts';
+import { reasonOf } from './stray-rows.ts';
 import { isDelayed, type Transit } from './transit.ts';
 
 export type PaymentStatus = 'Credited' | 'Unmatched' | 'Refunded' | 'In transit' | 'Delayed';
@@ -42,19 +43,19 @@ function who(id: bigint | string | null | undefined, customers: readonly Custome
   return known ? { customer: `Customer ${String(id)}`, customerId: known.id } : { customer: `Unknown ID ${String(id)}` };
 }
 
-function arrived(item: DeskItem, customers: readonly Customer[]): PaymentRow | undefined {
+function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treasury): PaymentRow | undefined {
   if (item.status === 'own') return undefined;
   const { deposit } = item;
   const base = { amount: deposit.amount, sender: item.sender, domain: deposit.sourceChain, time: deposit.ledgerTime, stellarTx: deposit.txHash };
   if (item.status === 'paid') return { ...base, status: 'Credited', ...who(item.customerId, customers) };
   const settled = deposit.chain?.settled;
-  if (settled === undefined) return { ...base, status: 'Unmatched', ...who(deposit.hookCustomerId, customers), reason: item.exception.explanation };
+  if (settled === undefined) return { ...base, status: 'Unmatched', ...who(deposit.hookCustomerId, customers), reason: reasonOf(item, treasury) };
   const credited = settled.kind === 'credit' || settled.kind === 'release';
   return { ...base, status: credited ? 'Credited' : 'Refunded', ...who(settled.customerId ?? deposit.hookCustomerId, customers), ...(!credited && { refundTx: settled.txHash }) };
 }
 
 export function paymentRows(items: readonly DeskItem[], treasury: Treasury, customers: readonly Customer[], transit: Transit | undefined, now: number): PaymentRow[] {
-  const landed = items.filter((item) => treasury.assets.includes(item.deposit.asset)).flatMap((item) => arrived(item, customers) ?? []);
+  const landed = items.filter((item) => treasury.assets.includes(item.deposit.asset)).flatMap((item) => arrived(item, customers, treasury) ?? []);
   const waiting = (transit?.burns ?? []).map((burn): PaymentRow => ({ status: isDelayed(burn, now) ? 'Delayed' : 'In transit', amount: burn.amount * BURN_TO_STELLAR, domain: burn.domain, time: burn.time, ...who(burn.customerId, customers) }));
   return [...landed, ...waiting].sort((a, b) => b.time - a.time);
 }

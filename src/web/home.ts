@@ -65,8 +65,9 @@ export function ageText(seconds: number): string {
 
 export interface Route {
   name: string;
-  state: 'ok' | 'warn' | 'none';
+  state: 'ok' | 'idle' | 'warn' | 'none';
   text: string;
+  note?: string;
 }
 
 const DOMAINS: readonly SourceChain[] = [...Object.values(CHAINS).map((chain) => chain.domain), 'stellar'];
@@ -75,18 +76,18 @@ export function routes(rows: readonly PaymentRow[], transit: Transit | undefined
   const landed = arrivedRows(rows);
   return DOMAINS.map((domain) => {
     const last = Math.max(0, ...landed.filter((row) => row.domain === domain).map((row) => row.time));
-    const lastText = last > 0 ? `Last delivery ${dateOf(last)} UTC` : 'No deliveries yet';
+    const lastText = last > 0 ? `Last delivery ${dateOf(last)} UTC.` : 'No deliveries yet.';
     const late = (transit?.burns ?? []).filter((burn) => burn.domain === domain && isDelayed(burn, now));
     const unread = typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain));
     const name = chainLabel(domain);
-    const note = domain === CHAINS['base-sepolia'].domain ? ` ${BASE_READ}` : '';
+    const note = domain === CHAINS['base-sepolia'].domain ? { note: BASE_READ } : {};
     if (unread) return { name, state: 'none', text: lastText };
-    if (late.length > 0) return { name, state: 'warn', text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${CLEARS} ${lastText}${note}` };
-    return { name, state: last > 0 ? 'ok' : 'none', text: `${lastText}${note}` };
+    if (late.length > 0) return { name, state: 'warn', text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${CLEARS} ${lastText}`, ...note };
+    return { name, state: last === 0 ? 'none' : now - last < HOUR ? 'ok' : 'idle', text: lastText, ...note };
   });
 }
 
-const BADGE = { ok: `<span class="badge ok">${icon('check')}Operational</span>`, warn: `<span class="badge warn">${icon('alert')}Delayed</span>`, none: '<span class="badge">No data</span>' };
+const BADGE = { ok: `<span class="badge ok">${icon('check')}Operational</span>`, warn: `<span class="badge warn">${icon('alert')}Delayed</span>`, idle: '<span class="badge">No recent delivery</span>', none: '<span class="badge">No data</span>' };
 
 const niceMax = (value: number): number => {
   if (value <= 0) return 1;
@@ -98,7 +99,7 @@ function inflowPanel(all: readonly PaymentRow[], now: number, period: Period): s
   const flow = inflow(all, now, period);
   const peak = niceMax(Number(flow.bars.reduce((a, b) => (b > a ? b : a), 0n)) / UNIT);
   const name = PERIODS.find(([id]) => id === period)?.[1] ?? '';
-  const change = flow.change === undefined ? '' : `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%`;
+  const change = flow.change !== undefined ? `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%` : flow.total > 0n ? `, up from ${formatRounded(flow.previous)} USDC` : '';
   const bars = flow.bars.map((v) => `<div class="bar" title="${formatRounded(v)} USDC" style="height:${String((Number(v) / UNIT / peak) * 100)}%"></div>`).join('');
   const half = String(Number((peak / 2).toFixed(2)));
   return `<section class="panel" aria-label="Inflow"><div class="ph"><h2>Inflow</h2><div class="seg" id="period" role="group" aria-label="Period">${PERIODS.map(([id, label]) => `<button type="button" data-per="${id}" aria-pressed="${String(id === period)}">${label}</button>`).join('')}</div></div>
@@ -133,6 +134,20 @@ export function updatedText(now: number): string {
   return `Updated ${dateOf(now)} UTC`;
 }
 
+export const recordedText = (time: number): string => `Recorded run, last deposit ${dateOf(time)} UTC`;
+
+export const pitchHtml = (sandboxed: boolean): string =>
+  `<section class="pitch" aria-label="What Inflowtrace does"><p><b>Inflowtrace gets USDC sent to Stellar from another chain to the right customer.</b> Every deposit that cannot be matched gets a reason, a likely owner and a refund or credit.</p>${sandboxed ? `<button class="btn primary" type="button" data-go="sandbox">${icon('flask')}Settle a payment in the Sandbox</button>` : ''}<button class="btn icb" type="button" data-pitch-close aria-label="Dismiss">${icon('x')}</button></section>`;
+
+const bone = (width: string, height: number, top = 0): string => `<div class="skel" style="width:${width};height:${String(height)}px;margin-top:${String(top)}px"></div>`;
+const skeletonPanel = (name: string, body: string): string => `<section class="panel" aria-label="${name}"><div class="ph"><h2>${name}</h2></div>${body}</section>`;
+
+export function homeLoadingHtml(): string {
+  const strip = `<div class="strip" aria-label="Treasury summary"><section class="cell"><div class="kpi-h">Treasury balance</div>${bone('45%', 28, 6)}${bone('100%', 6, 16)}${bone('70%', 14, 12)}</section><section class="cell"><div class="kpi-h">In transit</div>${bone('45%', 28, 6)}${bone('70%', 14, 12)}</section></div>`;
+  const lines = [100, 80, 60, 90].map((width) => bone(`${String(width)}%`, 14, 12)).join('');
+  return `<div class="sr" role="status">Loading live data from the testnet.</div>${strip}<div class="hgrid"><div class="lcol">${skeletonPanel('Inflow', bone('100%', 160))}${skeletonPanel('Recent payments', lines)}</div><div class="rcol">${skeletonPanel('Route health', lines)}</div></div>`;
+}
+
 export function homeHtml(rows: readonly PaymentRow[], transit: Transit | undefined, now: number, period: Period): string {
   const t = totals(rows);
   const share = t.credited + t.unmatched > 0n ? Number((t.credited * 1000n) / (t.credited + t.unmatched)) / 10 : 0;
@@ -141,7 +156,7 @@ export function homeHtml(rows: readonly PaymentRow[], transit: Transit | undefin
   const caption = transit === undefined ? 'Reading source networks' : allFailed ? 'No data' : t.waiting > 0 ? `${String(t.waiting)} ${t.waiting === 1 ? 'payment' : 'payments'} from other networks${t.delayed > 0 ? `, ${String(t.delayed)} delayed` : ''}` : 'No payments in transit';
   const empty = rows.length === 0;
   const strip = `<div class="strip" aria-label="Treasury summary"><section class="cell" aria-label="Treasury balance"><div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.credited + t.unmatched)}<small>USDC</small></div><div class="split-bar" role="img" aria-label="Credited and unmatched"><i style="width:${String(share)}%"></i><i style="width:${String(100 - share)}%"></i></div><div class="legend"><span>Credited <b>${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span></div></section><section class="cell" aria-label="In transit"><div class="kpi-h">In transit</div><div class="kpi-v">${reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`}</div><div class="kpi-c">${caption}</div></section></div>`;
-  const health = `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div><ul class="routes">${routes(rows, transit, now).map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="sub">${r.text}</span></li>`).join('')}</ul></section>`;
+  const health = `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div><ul class="routes">${routes(rows, transit, now).map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="sub">${r.text}</span>${r.note === undefined ? '' : `<span class="sub">${r.note}</span>`}</li>`).join('')}</ul></section>`;
   const fresh = `<div class="res info fault" role="status">${icon('down')}<span><b>No deposits yet.</b> Share the pay page to receive the first one. <a href="pay.html">Open pay page</a></span></div>`;
   const grid = empty
     ? `<div class="hgrid solo"><div class="rcol">${health}</div></div>`
