@@ -106,6 +106,15 @@ describe('stray banner and approver', () => {
     expect(straySplit([{ ...done, approval } as typeof done], config.treasury, () => '', 'none')).toContain('Refunded on chain by the treasury. Approved by Ada.');
     expect(straySplit([done], config.treasury, () => '', 'none')).not.toContain('Approved by');
   });
+
+  it('does not name the approver when the signed choice differs from the settlement', () => {
+    const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
+    const approval = { signature: 'valid' as const, by: 'Ada', at: '2026-12-01', verdict: 'credit 99', choice: { kind: 'credit' as const, customerId: 99n } };
+    expect(straySplit([{ ...done, approval } as typeof done], config.treasury, () => '', 'none')).not.toContain('Approved by Ada');
+    const hold = { ...approval, verdict: 'hold', choice: { kind: 'hold' as const } };
+    const paid = stray({}, { kind: 'payout', txHash: 'c'.repeat(64) });
+    expect(straySplit([{ ...paid, approval: hold } as typeof paid], config.treasury, () => '', 'none')).not.toContain('Approved by Ada');
+  });
 });
 
 describe('settled stray', () => {

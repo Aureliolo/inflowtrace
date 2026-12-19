@@ -64,7 +64,9 @@ function settledText({ kind, customerId }: Settled, approval: StrayItem['approva
     release: `Credited to customer ${customer} on chain by the treasury.`,
     payout: 'Paid out on chain by an approver, since no arrival record held it.',
   };
-  return approval?.signature === 'valid' ? `${text[kind]} Approved by ${escapeHtml(approval.by)}.` : text[kind];
+  const signed = approval?.signature === 'valid' ? approval.choice : undefined;
+  const matches = signed && (kind === 'refund' ? signed.kind === 'refund' : (kind === 'credit' || kind === 'release') && signed.kind === 'credit' && String(signed.customerId) === customerId);
+  return approval && matches ? `${text[kind]} Approved by ${escapeHtml(approval.by)}.` : text[kind];
 }
 
 export type StrayItem = DeskItem & { status: 'stray' };
