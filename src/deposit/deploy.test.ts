@@ -40,6 +40,7 @@ describe('deployFactory', () => {
     const { transport, sent } = chain();
     const record = await deployFactory(DEPLOYMENTS, artifact, account, transport);
     expect(record.depositFactory).toEqual({ address: FACTORY, initCodeHash: INIT, deployTx: HASH });
+    expect(parseTransaction(sent[0] ?? '0x').chainId).toBe(11155111);
     const data = parseTransaction(sent[0] ?? '0x').data ?? '0x';
     const args = decodeAbiParameters(ctor, `0x${data.slice(6)}`);
     expect(args).toEqual([getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'), getAddress('0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'), 27, receiverBytes32(DEPLOYMENTS.receiver.id), 10n, MIN_SWEEP]);
@@ -51,6 +52,7 @@ describe('deployFactory', () => {
     const record = await deployFactory({ ...DEPLOYMENTS, depositFactory: old }, artifact, account, transport, false, 'base-sepolia');
     expect(record.depositFactory).toEqual(old);
     expect(record.baseDepositFactory).toEqual({ address: FACTORY, initCodeHash: INIT, deployTx: HASH });
+    expect(parseTransaction(sent[0] ?? '0x').chainId).toBe(84532);
     const data = parseTransaction(sent[0] ?? '0x').data ?? '0x';
     const args = decodeAbiParameters(ctor, `0x${data.slice(6)}`);
     expect(args).toEqual([getAddress('0x036CbD53842c5426634e7929541eC2318f3dCF7e'), getAddress('0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'), 27, receiverBytes32(DEPLOYMENTS.receiver.id), 10n, MIN_SWEEP]);
