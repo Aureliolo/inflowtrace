@@ -183,6 +183,16 @@ describe('scan with synthetic RPC answers', () => {
       expect(deposit?.chain.cctp).toEqual({ sourceDomain: 27, nonce: NONCE_HEX, sender: payer });
     });
 
+    it('pairs the arrival with the transfer of the pay, not an earlier plain transfer of the same size in the same transaction', async () => {
+      const other = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8)).publicKey();
+      const sameTx = (event: ReturnType<typeof transferEvent>) => ({ ...event, txHash: '1'.padStart(64, '0') });
+      const [plain, pay] = await scanned([sameTx(transferEvent(1, target.treasury, muxed, other)), sameTx(transferEvent(2, target.treasury, muxed, payer)), arrivalEvent(3, paid)]);
+      expect(plain?.sender).toBe(other);
+      expect(plain?.chain.cctp).toBeUndefined();
+      expect(pay?.sender).toBe(payer);
+      expect(pay?.chain.cctp).toEqual({ sourceDomain: 27, nonce: NONCE_HEX, sender: payer });
+    });
+
     it('marks a booked payment the admin released, under its domain and nonce', async () => {
       const released = { ...arrivalEvent(3, paid), contractId: target.treasury, txHash: '3'.padStart(64, '0'), topic: [nativeToScVal('released', { type: 'symbol' }).toXdr('base64')], value: nativeToScVal({ amount: 9n, customer_id: 43n, nonce: NONCE, source_domain: 27 }, { type: { amount: ['symbol', 'i128'], customer_id: ['symbol', 'u64'], nonce: ['symbol', 'bytes'], source_domain: ['symbol', 'u32'] } }).toXdr('base64') };
       const [deposit] = await scanned([transferEvent(1, target.treasury, muxed, payer), arrivalEvent(2, paid), released]);
