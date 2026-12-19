@@ -42,7 +42,7 @@ describe('readTransit', () => {
 });
 
 describe('readTransit load', () => {
-  it('never has more than three log reads open at once on a chain', async () => {
+  it('never has more than two log reads open at once on a chain', async () => {
     let open = 0;
     let peak = 0;
     const base: TimedReader = {
@@ -57,7 +57,7 @@ describe('readTransit load', () => {
       time: () => Promise.resolve(0),
     };
     await readTransit({ 'ethereum-sepolia': reader([]), 'base-sepolia': base }, () => Promise.resolve(false));
-    expect(peak).toBe(3);
+    expect(peak).toBe(2);
   });
 
   it('retries a rate-limited log read once and keeps the chain visible', async () => {

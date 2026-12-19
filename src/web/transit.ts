@@ -17,7 +17,7 @@ export interface Transit {
 
 export const DELAYED_AFTER = 30 * 60;
 const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 3600n, 'base-sepolia': 12_000n };
-const PARALLEL_READS = 3;
+const PARALLEL_READS = 2;
 const RETRY_WAIT_MS = 400;
 
 export const isDelayed = (burn: TransitBurn, now: number): boolean => now - burn.time > DELAYED_AFTER;
