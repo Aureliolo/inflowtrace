@@ -8,8 +8,9 @@ import { receiveAttested } from '../live/commands.ts';
 import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
-import { namespaceGate, SendGateObject, type GateNamespace } from './send-lock.ts';
-import { handleTestPayment, liveTestPayment, TEST_PATH, type TestPaymentDeps } from './test-payment.ts';
+import { completeRefunds, liveRefundLegs, type RefundLegDeps } from './refund-leg.ts';
+import { guarded, namespaceGate, SendBusy, SendGateObject, type Gate, type GateNamespace, type SendGate } from './send-lock.ts';
+import { ALLOWED_ORIGIN, handleTestPayment, liveTestPayment, TEST_PATH, visitorKey, type TestPaymentDeps } from './test-payment.ts';
 
 export { SendGateObject };
 
@@ -37,16 +38,26 @@ const MIN_BURN = MIN_ATTRIBUTABLE / 10n;
 const LOOKBACK: Record<ChainName, bigint> = { 'ethereum-sepolia': 150n, 'base-sepolia': 9000n };
 const LOG_RANGE = { 'base-sepolia': 10_000n } as const;
 
-export async function relayOnce(env: Env, wire: Wire = wireFor, record: Deployments = recorded()): Promise<void> {
+const LEG_PATH = '/refund-leg';
+
+export async function relayOnce(env: Env, gate: Gate, wire: Wire = wireFor, record: Deployments = recorded(), legs: (target: Deployments) => RefundLegDeps = (target) => liveRefundLegs(env, target.treasury.id)): Promise<void> {
   let problems = 0;
-  for (const target of [record, ...(record.sandbox ? [record.sandbox] : [])]) problems += await relayTarget(wire(env, target));
+  for (const target of [record, ...(record.sandbox ? [record.sandbox] : [])]) {
+    problems += await relayTarget(wire(env, target), gate);
+    problems += await completeRefunds(legs(target), gate, (line) => {
+      console.log(line);
+    }).catch((error: unknown) => {
+      console.log(`refund legs: ${error instanceof Error ? error.name : 'Error'}`);
+      return 1;
+    });
+  }
   if (problems > 0) throw new Error(`The relayer met ${String(problems)} problem${problems === 1 ? '' : 's'}. See the log lines above.`);
 }
 
-async function relayTarget(wiring: WatchWiring): Promise<number> {
+async function relayTarget(wiring: WatchWiring, gate: SendGate): Promise<number> {
   const client = wiring.receiveClient();
   const chains = Object.keys(CHAINS) as ChainName[];
-  const sweeps = chains.flatMap((chain) => wiring.depositSweeps(chain) ?? []);
+  const sweeps = chains.flatMap((chain) => wiring.depositSweeps(chain) ?? []).map((sweeps) => ({ ...sweeps, sweep: (id: bigint) => guarded(gate, () => sweeps.sweep(id)) }));
   const readers = Object.fromEntries(chains.map((chain) => [chain, wiring.burnReader(chain)])) as WatchDeps['readers'];
   const fromBlock = Object.fromEntries(
     await Promise.all(
@@ -74,20 +85,26 @@ async function relayTarget(wiring: WatchWiring): Promise<number> {
 }
 
 export async function runScheduled(
-  env: Env,
+  env: Env & Pick<Bindings, 'SEND_GATE'>,
   scheduledTime: number,
   record: Deployments = recorded(),
-  relay: (env: Env) => Promise<void> = (e) => relayOnce(e, wireFor, record),
+  relay: (env: Env) => Promise<void> = (e) => relayOnce(e, namespaceGate(env.SEND_GATE), wireFor, record),
   refill: (env: Env) => RefillDeps = (e) => liveRefill(e, parseConfig(JSON.stringify(record), JSON.stringify(customersJson))),
 ): Promise<void> {
   const failures: Error[] = [];
+  const gate = namespaceGate(env.SEND_GATE);
   const steps = [
     async () => {
       const { sandbox } = record;
       if (!sandbox) return;
+      const deps = refill(env);
       try {
-        console.log(await refillSandbox(refill(env), sandbox.receiver.id, scheduledTime));
+        console.log(await refillSandbox({ ...deps, send: (call) => guarded(gate, () => deps.send(call)) }, sandbox.receiver.id, scheduledTime));
       } catch (error) {
+        if (error instanceof SendBusy) {
+          console.log('Sandbox refill: another send holds the relayer key, skipped.');
+          return;
+        }
         throw new Error(`The sandbox refill failed: ${error instanceof Error ? error.name : 'Error'}`, { cause: error });
       }
     },
@@ -103,8 +120,19 @@ export async function runScheduled(
   if (failures[0]) throw failures[0];
 }
 
+async function fetchRefundLeg(request: Request, bindings: Bindings): Promise<Response> {
+  const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, vary: 'Origin' };
+  const tx = new URL(request.url).searchParams.get('tx')?.toLowerCase() ?? '';
+  if (request.method !== 'GET' || !/^[0-9a-f]{64}$/.test(tx)) return new Response('Not found.', { status: 404, headers });
+  if (!(await bindings.TEST_PAYMENT_LIMIT.limit({ key: `leg:${visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')}` })).success) return new Response('Too many requests.', { status: 429, headers });
+  const [chain, receiveTx] = (await namespaceGate(bindings.SEND_GATE).find(tx))?.split(' ') ?? [];
+  if (!chain || !(chain in CHAINS)) return new Response('Not found.', { status: 404, headers });
+  return Response.json({ chain, ...(receiveTx && { receiveTx, url: CHAINS[chain as ChainName].explorer + receiveTx }) }, { headers });
+}
+
 export function fetchTestPayment(request: Request, env: Env, bindings: Bindings, record: Deployments = recorded(), keepAlive?: (work: Promise<unknown>) => void): Promise<Response> {
   const { sandbox } = record;
+  if (sandbox && new URL(request.url).pathname === LEG_PATH) return fetchRefundLeg(request, bindings);
   if (!sandbox || new URL(request.url).pathname !== TEST_PATH) return Promise.resolve(new Response('Not found.', { status: 404 }));
   const live = (): TestPaymentDeps => liveTestPayment(env, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)));
   return handleTestPayment(request, live, {
@@ -120,5 +148,5 @@ export default {
   fetch: (request: Request, env: Env & Bindings, ctx?: { waitUntil: (work: Promise<unknown>) => void }): Promise<Response> => fetchTestPayment(request, env, env, recorded(), ctx && ((work) => {
       ctx.waitUntil(work);
     })),
-  scheduled: (controller: { scheduledTime: number }, env: Env): Promise<void> => runScheduled(env, controller.scheduledTime),
+  scheduled: (controller: { scheduledTime: number }, env: Env & Bindings): Promise<void> => runScheduled(env, controller.scheduledTime),
 };
