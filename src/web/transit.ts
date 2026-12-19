@@ -1,0 +1,41 @@
+import type { Hex } from 'viem';
+import { CHAINS, type ChainName } from '../burn/chains.ts';
+import type { TimedReader } from '../watch/reader.ts';
+
+export interface TransitBurn {
+  tx: Hex;
+  domain: number;
+  amount: bigint;
+  customerId?: bigint;
+  time: number;
+}
+
+export interface Transit {
+  burns: readonly TransitBurn[];
+  failed: readonly number[];
+}
+
+export const DELAYED_AFTER = 30 * 60;
+const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 600n, 'base-sepolia': 3600n };
+
+export const isDelayed = (burn: TransitBurn, now: number): boolean => now - burn.time > DELAYED_AFTER;
+
+async function unarrived(name: ChainName, reader: TimedReader, arrived: (domain: number, tx: Hex) => Promise<boolean>): Promise<TransitBurn[]> {
+  const { domain, logRange } = CHAINS[name];
+  const head = await reader.head();
+  const start = head > WINDOW[name] ? head - WINDOW[name] : 0n;
+  const ranges: [bigint, bigint][] = [];
+  for (let from = start; from <= head; from += logRange) ranges.push([from, from + logRange - 1n < head ? from + logRange - 1n : head]);
+  const burns = (await Promise.all(ranges.map(([from, to]) => reader.burns(from, to)))).flat();
+  const waiting = (await Promise.all(burns.map(async (burn) => ((await arrived(domain, burn.tx)) ? undefined : burn)))).filter((burn) => burn !== undefined);
+  return Promise.all(waiting.map(async ({ tx, amount, block, customerId }) => ({ tx, domain, amount, time: await reader.time(block), ...(customerId !== undefined && { customerId }) })));
+}
+
+export async function readTransit(readers: Record<ChainName, TimedReader>, arrived: (domain: number, tx: Hex) => Promise<boolean>): Promise<Transit> {
+  const names = Object.keys(readers) as ChainName[];
+  const results = await Promise.allSettled(names.map((name) => unarrived(name, readers[name], arrived)));
+  return {
+    burns: results.flatMap((result) => (result.status === 'fulfilled' ? result.value : [])),
+    failed: results.flatMap((result, i) => (result.status === 'rejected' ? [CHAINS[names[i] ?? 'ethereum-sepolia'].domain] : [])),
+  };
+}

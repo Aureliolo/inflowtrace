@@ -1,18 +1,15 @@
+import { CHAINS } from '../burn/chains.ts';
 import type { Deployments } from '../deploy/record.ts';
 import { amountHtml, escapeHtml } from '../demo/page.ts';
-import type { Customer, Treasury } from '../recovery/types.ts';
-import { copyButton } from './shared.ts';
+import { chainLabel } from '../recovery/format.ts';
+import type { Treasury } from '../recovery/types.ts';
+import { icon } from './icons.ts';
+import { dateOf } from './payments.ts';
 
-const deployed = (iso: string): string =>
-  `${new Date(iso).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} UTC`;
+const ACCEPTS = [...Object.values(CHAINS).map((chain) => chainLabel(chain.domain)), 'Stellar'].join(', ');
 
-const payLink = (payPage: string, customerId: bigint): string => `${payPage}?id=${String(customerId)}&amount=`;
-
-export function treasuryList({ receiver, treasury: deployedTreasury, usdc, deployedAt }: Deployments, { minAmount }: Treasury, customers: readonly Customer[], payPage: string): string {
-  const mono = (value: string): string => `<dd class="mono">${escapeHtml(value)}</dd>`;
-  const links = customers.map((c) => `<li><span>${escapeHtml(c.label)} (id ${String(c.id)})</span>${copyButton(payLink(payPage, c.id), 'Copy pay link', `Copy the pay link for ${c.label}`)}</li>`);
-  return `<dl class="kv"><dt>Receiver</dt>${mono(receiver.id)}<dt>Treasury</dt>${mono(deployedTreasury.id)}<dt>USDC</dt>${mono(usdc)}<dt>Deployed</dt><dd>${deployed(deployedAt)}</dd><dt>Smallest amount</dt><dd>${amountHtml(minAmount)} USDC</dd><dt>Network</dt><dd>Stellar testnet</dd></dl>
-<h2>Pay links</h2>
-<p class="muted">Send a customer their link. The payer fills in the amount.</p>
-<ul class="paylinks">${links.join('')}</ul>`;
+export function treasuryList({ treasury: deployedTreasury, usdc, deployedAt }: Deployments, { minAmount }: Treasury): string {
+  const mono = (value: string): string => `<dd><span class="mono">${escapeHtml(value)}</span></dd>`;
+  return `<div class="card"><div class="det"><dl class="kv cols"><dt>Network</dt><dd>Stellar testnet</dd><dt>Accepts</dt><dd>${ACCEPTS}</dd><dt>Minimum deposit</dt><dd>${amountHtml(minAmount)} USDC</dd><dt>Deployed (UTC)</dt><dd>${dateOf(Date.parse(deployedAt) / 1000)}</dd></dl>
+<details class="dt dis"><summary>${icon('chev')}Details</summary><dl class="kv"><dt>Treasury address</dt>${mono(deployedTreasury.id)}<dt>USDC token</dt>${mono(usdc)}</dl></details></div></div>`;
 }
