@@ -112,8 +112,8 @@ function recentPanel(rows: readonly PaymentRow[]): string {
 function unmatchedPanel(rows: readonly PaymentRow[], now: number): string {
   const open = rows.filter((row) => row.status === 'Unmatched').toSorted((a, b) => a.time - b.time).slice(0, 3);
   if (open.length === 0) return '';
-  const list = open.map((row) => `<div class="ur"><div class="um"><b>${usdc(row.amount)}</b><span class="muted"> · ${ageText(now - row.time)}</span><div class="muted">${escapeHtml(row.reason ?? '')}</div></div><button class="btn" type="button" data-go="strays">Review</button></div>`).join('');
-  return `<section class="panel pu" aria-label="Oldest unmatched"><div class="ph"><h2>Oldest unmatched</h2><a href="#strays" data-go="strays">View all</a></div>${list}</section>`;
+  const list = open.map((row) => `<div class="ur"><div class="um"><b>${usdc(row.amount)}</b><span class="muted"> · ${ageText(now - row.time)}</span><div class="muted">${escapeHtml(row.reason ?? '')}</div></div><button class="btn" type="button" data-go="unmatched">Review</button></div>`).join('');
+  return `<section class="panel pu" aria-label="Oldest unmatched"><div class="ph"><h2>Oldest unmatched</h2><a href="#unmatched" data-go="unmatched">View all</a></div>${list}</section>`;
 }
 
 function delayedBanner(rows: readonly PaymentRow[], now: number): string {

@@ -16,9 +16,29 @@ export interface Transit {
 }
 
 export const DELAYED_AFTER = 30 * 60;
-const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 3600n, 'base-sepolia': 21_600n };
+const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 3600n, 'base-sepolia': 3600n };
+const PARALLEL_READS = 3;
+const RETRY_WAIT_MS = 400;
 
 export const isDelayed = (burn: TransitBurn, now: number): boolean => now - burn.time > DELAYED_AFTER;
+
+const rateLimited = (error: unknown): boolean => error instanceof Error && /429|rate limit/i.test(error.message);
+
+async function retryOnce<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!rateLimited(error)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, RETRY_WAIT_MS));
+    return read();
+  }
+}
+
+async function inBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += PARALLEL_READS) out.push(...(await Promise.all(items.slice(i, i + PARALLEL_READS).map(run))));
+  return out;
+}
 
 async function unarrived(name: ChainName, reader: TimedReader, arrived: (domain: number, tx: Hex) => Promise<boolean>): Promise<TransitBurn[]> {
   const { domain, logRange } = CHAINS[name];
@@ -26,7 +46,7 @@ async function unarrived(name: ChainName, reader: TimedReader, arrived: (domain:
   const start = head > WINDOW[name] ? head - WINDOW[name] : 0n;
   const ranges: [bigint, bigint][] = [];
   for (let from = start; from <= head; from += logRange) ranges.push([from, from + logRange - 1n < head ? from + logRange - 1n : head]);
-  const burns = (await Promise.all(ranges.map(([from, to]) => reader.burns(from, to)))).flat();
+  const burns = (await inBatches(ranges, ([from, to]) => retryOnce(() => reader.burns(from, to)))).flat();
   const waiting = (await Promise.all(burns.map(async (burn) => ((await arrived(domain, burn.tx)) ? undefined : burn)))).filter((burn) => burn !== undefined);
   return Promise.all(waiting.map(async ({ tx, amount, block, customerId }) => ({ tx, domain, amount, time: await reader.time(block), ...(customerId !== undefined && { customerId }) })));
 }

@@ -37,7 +37,6 @@ export function control<T extends HTMLElement>(id: string, kind: new () => T): T
 
 export const browserFetch: RpcFetch = (url, init) => fetch(url, init);
 
-export const copyButton = (value: string, label: string, what: string): string => `<button type="button" class="btn copy" data-copy="${escapeHtml(value)}" aria-label="${escapeHtml(what)}">${escapeHtml(label)}</button>`;
 
 export function initExpand(): void {
   document.addEventListener('click', ({ target }) => {

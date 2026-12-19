@@ -1,6 +1,7 @@
 import { TransactionBuilder, type Transaction } from '@stellar/stellar-sdk';
 import type { Approver } from '../demo/demo.ts';
 import { escapeHtml } from '../demo/page.ts';
+import { icon } from './icons.ts';
 import type { RemoteSigner } from '../relayer/stellar.ts';
 
 interface Reply {
@@ -49,10 +50,13 @@ export function walletLine(wallet: Wallet): string {
     case 'missing': return 'Freighter was not found in this browser. This desk only reads. Install the Freighter extension and connect again.';
     case 'refused': return `Freighter did not connect: ${wallet.reason} This desk only reads.`;
     case 'outsider': return `The Freighter account ${wallet.address} is not a listed approver. This desk only reads.`;
-    case 'approver': return `Connected as ${wallet.name}, ${wallet.address}. The buttons on each open stray send a transaction that Freighter asks you to sign.`;
+    case 'approver': return `Connected as ${wallet.name}, ${wallet.address}. The buttons on each open unmatched deposit send a transaction that Freighter asks you to sign.`;
   }
 }
 
-export const SANDBOX_HINT = 'To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.';
+const SANDBOX_HINT = 'To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.';
+
+export const connectButton = (wallet: Wallet | undefined): string =>
+  wallet?.status === 'approver' ? `${icon('wallet')}<span class="wtxt">Can approve</span><span class="mono" title="${escapeHtml(wallet.address)}">${escapeHtml(`${wallet.address.slice(0, 4)}…${wallet.address.slice(-4)}`)}</span>` : `${icon('wallet')}Connect Freighter`;
 
 export const walletHtml = (wallet: Wallet, sandboxed: boolean): string => escapeHtml(walletLine(wallet)) + (wallet.status === 'missing' && sandboxed ? ` ${SANDBOX_HINT}` : '');

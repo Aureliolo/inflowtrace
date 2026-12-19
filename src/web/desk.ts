@@ -5,19 +5,19 @@ import customersJson from '../../test/fixtures/demo/customers.json?raw';
 import deploymentsJson from '../../docs/deployments.json?raw';
 import approversJson from '../../docs/approvers.json?raw';
 import snapshotJson from '../../docs/desk-snapshot.json?raw';
-import { escapeHtml, groupDesk, straySplit } from '../demo/page.ts';
+import { escapeHtml, groupDesk } from '../demo/page.ts';
 import { parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
-import { actionBanner, actionPanel, outcomeHtml, perform, type StrayAction } from './actions.ts';
+import { outcomeHtml, perform, type StrayAction } from './actions.ts';
 import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
-import { SANDBOX_HINT, connectApprover, walletHtml, type Wallet } from './freighter.ts';
+import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
-import { forgetChanged, simulationHtml, trialPanel, trialRuns, trySettlement } from './simulate.ts';
+import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { homeHtml, PERIODS, updatedText, type Period } from './home.ts';
@@ -26,7 +26,7 @@ import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, 
 import { readTransit, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
 import { mountSandbox } from './sandbox.ts';
-import { KIND_CHIPS, strayMatches, type StrayFilter } from './stray-filter.ts';
+import { keyOf, openSplit, resolvedTable, type Panel } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
 import { THEME_SWITCH, browserFetch, byId, control, initCopy, initExpand, initTheme } from './shared.ts';
 
@@ -56,17 +56,18 @@ const trialStates = new Map<string, string>();
 const runs = trialRuns();
 const phone = window.matchMedia('(max-width: 860px)');
 const sandboxed = config.deployments.sandbox !== undefined;
-const filter: StrayFilter & { kinds: Set<string> } = { query: '', kinds: new Set() };
+const chosen = new Map<string, string>();
+const refused = new Set<string>();
 
 const VIEWS: readonly (readonly [string, string, IconName])[] = [
   ['home', 'Home', 'home'],
   ['payments', 'Payments', 'card'],
-  ['strays', 'Unmatched', 'alert'],
+  ['unmatched', 'Unmatched', 'alert'],
   ['customers', 'Customers', 'wallet'],
   ...(sandboxed ? [['sandbox', 'Sandbox', 'flask'] as const] : []),
   ['treasury', 'Treasury', 'gear'],
 ];
-const counted = (id: string): string => (id === 'strays' ? `<span class="cnt" id="count-${id}"></span>` : '');
+const counted = (id: string): string => (id === 'unmatched' ? `<span class="cnt" id="count-${id}"></span>` : '');
 const { deployments } = config;
 
 byId('app').innerHTML = `${ICONS}
@@ -91,7 +92,7 @@ ${THEME_SWITCH}
 <span class="sp"></span>
 <span class="note wmsg" id="wallet-status" role="status"></span>
 ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test payment</span></button>` : ''}
-<button class="btn primary" type="button" id="connect" title="Connect a wallet to settle unmatched deposits as a listed approver. Nothing is sent without your signature.">${icon('wallet')}Connect wallet</button>
+<button class="btn primary" type="button" id="connect" title="Connect Freighter to approve unmatched deposits as a listed approver. Nothing is sent without your signature.">${icon('wallet')}Connect Freighter</button>
 </header>
 <main class="page" id="main">
 
@@ -100,22 +101,15 @@ ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-la
 <div id="home"></div>
 </div>
 
-<div data-view="strays">
-<div class="titlerow"><h1>Strays</h1><div class="acts"><span class="upd" id="status" role="status">Loading the recorded run.</span>
-<button class="btn" type="button" id="refresh">${icon('refresh')}Refresh</button></div></div>
-<details class="more"><summary>Suggestions only until a listed approver signs.</summary>${sandboxed ? `<p class="note">${SANDBOX_HINT}</p>` : ''}<p class="note">Treasury asset: USDC (Stellar testnet). Connect Freighter to settle a stray as a listed approver. An approver can also import an approvals file written by the approve command. It is read here and never uploaded.</p>
-<label class="btn file" title="Import an approvals file written by the approve command. It is read here and never uploaded.">${icon('up')}Import approvals<input id="approvals" type="file" accept="application/json,.json" aria-label="Approvals file written by the approve command for a stray shown here (read here, never uploaded)"></label></details>
+<div data-view="unmatched">
+<div class="titlerow"><h1>Unmatched</h1><div class="acts"><span class="upd" id="status" role="status">Loading the recorded run.</span>
+<label class="btn file" title="Import an approvals file written by the approve command. It is read here and never uploaded.">${icon('up')}Import signed approval<input id="approvals" type="file" accept="application/json,.json" aria-label="Signed approval file written by the approve command (read here, never uploaded)"></label></div></div>
 <p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
-<div class="tools">
-<label class="search"><span class="sr">Search customer or hash</span>${icon('search')}<input id="search" type="search" placeholder="Search customer or hash" autocomplete="off"></label>
-<div class="chips" role="group" aria-label="Filter by suggestion">${KIND_CHIPS.map(([kind, label]) => `<button class="fchip" type="button" data-chip="${kind}" aria-pressed="false">${label}</button>`).join('')}</div>
-</div>
-<div class="tabs" role="tablist" aria-label="Strays">
+<div class="tabs" role="tablist" aria-label="Unmatched">
 <button type="button" role="tab" aria-selected="true" data-t="open">Open<span class="n" id="count-open">0</span></button>
-<button type="button" role="tab" aria-selected="false" data-t="done">Settled<span class="n" id="count-done">0</span></button>
+<button type="button" role="tab" aria-selected="false" data-t="done">Resolved<span class="n" id="count-done">0</span></button>
 </div>
-<p class="muted" id="strays-nomatch" hidden>No stray matches.</p>
 <div id="desk">
 <div data-tab="open" id="strays-open"><div class="skel"></div></div>
 <div data-tab="done" id="strays-done" hidden></div>
@@ -132,7 +126,7 @@ ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-la
 <div id="customers"></div>
 </div>
 
-${sandboxed ? '<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1><span class="badge info">No wallet needed</span></div><div id="sandbox"></div></div>' : ''}
+${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1><button class="btn" type="button" id="test-payment-open">${icon('flask')}Send test payment</button></div><div id="sandbox"></div></div>` : ''}
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
@@ -192,35 +186,18 @@ function showList(split: Element): void {
 
 const inDetail = (): boolean => (history.state as { stray?: boolean } | null)?.stray === true;
 
-function applyFilter(): void {
-  let empty = false;
-  for (const pane of document.querySelectorAll<HTMLElement>('#desk [data-tab]')) {
-    const split = pane.querySelector<HTMLElement>('.split');
-    const rows = split ? [...split.querySelectorAll<HTMLElement>('.row')] : [];
-    for (const row of rows) row.hidden = !strayMatches(row.dataset['search'] ?? '', row.dataset['kind'] ?? '', filter);
-    const visible = rows.filter((row) => !row.hidden);
-    if (split) {
-      split.hidden = rows.length > 0 && visible.length === 0;
-      if (visible.length > 0 && !visible.some((row) => row.hasAttribute('aria-current'))) pick(split, rows.findIndex((row) => !row.hidden), false);
-    }
-    byId(`count-${pane.dataset['tab'] ?? ''}`).textContent = String(visible.length);
-    if (!pane.hidden && rows.length > 0 && visible.length === 0) empty = true;
-  }
-  byId('strays-nomatch').hidden = !empty;
-}
-
 function show(next: DeskView): void {
-  const { open, done } = groupDesk(next.items);
+  const { paid, open, done } = groupDesk(next.items);
   actions.clear();
   forgetChanged(trials, trialStates, next.items.filter((i): i is StrayItem => i.status === 'stray'));
   runs.keepOnly(trials);
-  const panel = (item: StrayItem): string => actionPanel(item, wallet, register(item)) + trialPanel(item, register(item), trials);
-  const banner = (item: StrayItem): string => actionBanner(item, wallet ?? (noFreighter ? { status: 'missing' } : undefined), sandboxed);
-  byId('strays-open').innerHTML = straySplit(open, next.treasury, panel, 'No open strays.', banner);
-  byId('strays-done').innerHTML = straySplit(done, next.treasury, panel, 'No settled strays.', banner);
+  const panel: Panel = { treasury: next.treasury, paid, wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined), chosen, refused, trials, register };
+  byId('strays-open').innerHTML = openSplit(open, panel);
+  byId('strays-done').innerHTML = resolvedTable(done);
   arrangeSplits();
-  applyFilter();
-  byId('count-strays').textContent = String(open.length);
+  byId('count-open').textContent = String(open.length);
+  byId('count-done').textContent = String(done.length);
+  byId('count-unmatched').textContent = String(open.length);
   shownAt = Math.floor(Date.now() / 1000);
   rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
   showPayments();
@@ -268,7 +245,7 @@ function setNet(state: 'ok' | 'warn' | 'bad', text: string): void {
 
 function showWallet(): void {
   byId('wallet-status').innerHTML = wallet ? walletHtml(wallet, sandboxed) : '';
-  byId('connect').innerHTML = wallet?.status === 'approver' ? `${icon('wallet')}<span class="wtxt">${escapeHtml(wallet.name)}</span>` : `${icon('wallet')}Connect wallet`;
+  byId('connect').innerHTML = connectButton(wallet);
 }
 
 async function connect(): Promise<void> {
@@ -276,7 +253,7 @@ async function connect(): Promise<void> {
   button.disabled = true;
   wallet = await connectApprover(freighter, approvers, TESTNET_PASSPHRASE);
   showWallet();
-  go('strays', true);
+  go('unmatched', true);
   if (current) show(current);
   button.disabled = false;
 }
@@ -289,7 +266,7 @@ async function settle({ action, item }: { action: StrayAction; item: StrayItem }
   for (const button of document.querySelectorAll('#desk button')) if (button instanceof HTMLButtonElement) button.disabled = true;
   const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer: wallet.signer, networkPassphrase: TESTNET_PASSPHRASE, treasury: config.deployments.treasury.id });
   const outcome = await perform(action, item, settler);
-  result.innerHTML = outcomeHtml(outcome);
+  result.innerHTML = outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : 'Credit booked.');
   acting = false;
   await refresh();
 }
@@ -301,23 +278,27 @@ function showTrial(tx: string, html: string): void {
 
 async function tryIt({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
   const tx = item.deposit.txHash;
-  const current = runs.start(tx);
+  const latest = runs.start(tx);
   showTrial(tx, 'Simulating on the testnet. Nothing is sent.');
   const treasury = config.deployments.treasury.id;
+  const flag = `${tx}:${keyOf(action)}`;
   let html: string;
   try {
-    html = simulationHtml(await trySettlement(action, item, new rpc.Server(TESTNET_RPC), treasury, config.deployments.deployer, TESTNET_PASSPHRASE));
+    const result = await trySettlement(action, item, new rpc.Server(TESTNET_RPC), treasury, config.deployments.deployer, TESTNET_PASSPHRASE);
+    html = simulationHtml(result);
+    if (latest()) refused[!result.ok && result.unavailable !== true ? 'add' : 'delete'](flag);
   } catch (error) {
     html = `<span class="bad">The simulation could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
   }
-  if (current()) showTrial(tx, html);
+  if (!latest()) return;
+  showTrial(tx, html);
+  if (current) show(current);
 }
 
 async function refresh(): Promise<void> {
-  const button = control('refresh', HTMLButtonElement);
-  button.disabled = true;
   byId('status').textContent = 'Reading the testnet.';
   trials.clear();
+  refused.clear();
   runs.clear();
   for (const element of document.querySelectorAll('.trial')) element.innerHTML = '';
   try {
@@ -334,7 +315,6 @@ async function refresh(): Promise<void> {
     byId('status').innerHTML = `<span class="bad">${failureLine(current !== undefined)}</span>`;
     setNet('bad', 'Testnet unreachable.');
   }
-  button.disabled = false;
 }
 
 async function loadApprovals(): Promise<void> {
@@ -356,20 +336,6 @@ async function loadApprovals(): Promise<void> {
 }
 
 byId('approvals').addEventListener('change', () => void loadApprovals());
-byId('refresh').addEventListener('click', () => void refresh());
-control('search', HTMLInputElement).addEventListener('input', ({ target }) => {
-  filter.query = target instanceof HTMLInputElement ? target.value : '';
-  applyFilter();
-});
-for (const chip of document.querySelectorAll<HTMLElement>('[data-chip]')) {
-  chip.addEventListener('click', () => {
-    const kind = chip.dataset['chip'] ?? '';
-    const on = !filter.kinds.delete(kind);
-    if (on) filter.kinds.add(kind);
-    chip.setAttribute('aria-pressed', String(on));
-    applyFilter();
-  });
-}
 byId('connect').addEventListener('click', () => void connect());
 control('top-search', HTMLInputElement).addEventListener('input', () => {
   if (view !== 'payments' && view !== 'customers') go('payments', true);
@@ -427,7 +393,7 @@ window.addEventListener('popstate', () => {
   if (!inDetail()) for (const split of document.querySelectorAll('#desk .split')) showList(split);
 });
 byId('desk').addEventListener('click', ({ target }) => {
-  if (!(target instanceof HTMLElement)) return;
+  if (!(target instanceof Element)) return;
   const split = target.closest('.split');
   const row = target.closest<HTMLElement>('.row');
   if (split && row) {
@@ -442,17 +408,23 @@ byId('desk').addEventListener('click', ({ target }) => {
     else showList(split);
     return;
   }
-  if (!(target instanceof HTMLButtonElement)) return;
-  const trial = actions.get(target.dataset['try'] ?? '');
+  const button = target.closest('button');
+  if (!button) return;
+  const { pick: tx, key } = button.dataset;
+  if (tx !== undefined && key !== undefined && !button.disabled) {
+    chosen.set(tx, key);
+    if (current) show(current);
+    return;
+  }
+  const trial = actions.get(button.dataset['try'] ?? '');
   if (trial) void tryIt(trial);
-  const entry = actions.get(target.dataset['action'] ?? '');
+  const entry = actions.get(button.dataset['action'] ?? '');
   if (entry) void settle(entry);
 });
 for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
   tab.addEventListener('click', () => {
     for (const other of document.querySelectorAll<HTMLElement>('[data-t]')) other.setAttribute('aria-selected', String(other === tab));
     for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]')) panel.hidden = panel.dataset['tab'] !== tab.dataset['t'];
-    applyFilter();
   });
 }
 document.addEventListener('click', (event) => {

@@ -27,7 +27,7 @@ export interface Live {
   attestOnce: (chain: ChainName, burnTx: string) => Promise<Attested | undefined>;
   fastFeeBps: (chain: ChainName) => Promise<number>;
   burnReader: (chain: ChainName) => ChainReader;
-  depositSweeps: () => DepositSweeps | undefined;
+  depositSweeps: (chain: ChainName) => DepositSweeps | undefined;
   receiveClient: () => ReceiveClient;
   refundClient: () => RefundClient;
   creditClient: () => CreditClient;

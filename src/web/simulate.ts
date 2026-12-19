@@ -2,7 +2,7 @@ import { rpc, scValToNative, type Account, type Transaction, type xdr } from '@s
 import { amountHtml, escapeHtml, type StrayItem } from '../demo/page.ts';
 import { plainSettleError, createSettler } from '../refund/stellar.ts';
 import type { RemoteSigner } from '../relayer/stellar.ts';
-import { actionsOf, labelOf, perform, suggestsFirst, type StrayAction } from './actions.ts';
+import { perform, type StrayAction } from './actions.ts';
 
 export type Simulation = { ok: true; events: string[]; fee: string } | { ok: false; message: string; unavailable?: true };
 
@@ -95,12 +95,4 @@ export function simulationHtml(result: Simulation): string {
   if (!result.ok) return `<span class="bad">The treasury would refuse: ${escapeHtml(result.message)}</span> ${note}`;
   const events = result.events.length ? `<ul>${result.events.map((e) => `<li>${e}</li>`).join('')}</ul>` : '';
   return `The treasury would accept this settlement once a listed approver signs it. The simulation runs as the treasury's approver and checks no signature. Estimated network fee ${feeHtml(result.fee)} XLM.${events}${note}`;
-}
-
-export function trialPanel(item: StrayItem, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map()): string {
-  const buttons = actionsOf(item).map((a, i) => {
-    const id = register(a);
-    return `<button type="button" class="btn" data-try="${id}">Try this settlement: ${escapeHtml(labelOf(a, item, i === 0 && suggestsFirst(item)))}</button>`;
-  });
-  return buttons.length ? `<p class="actions">${buttons.join(' ')}</p><div class="trial" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${results.get(item.deposit.txHash) ?? ''}</div>` : '';
 }

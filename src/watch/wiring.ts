@@ -4,7 +4,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import type { ChainName } from '../burn/chains.ts';
 import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
 import { evmKey } from '../burn/send.ts';
-import type { Deployments } from '../deploy/record.ts';
+import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
 import { evmSweeps } from '../deposit/sweep.ts';
 import { checkAttestationsTo } from '../relayer/attestation.ts';
 import { createReceiveClient, type StellarAccess } from '../relayer/stellar.ts';
@@ -32,15 +32,16 @@ export function watchWiring(env: Record<string, string | undefined>, deployments
   return {
     attestOnce: (chain, burnTx) => checkAttestationsTo((url) => fetch(url), CHAINS[chain].domain, burnTx, STELLAR_DOMAIN, receiverBytes32(deployments().receiver.id)),
     burnReader: (chain) => evmReader(chain, receiverBytes32(deployments().receiver.id), { rpcUrl: setting(env, watchRpcName(chain)) }),
-    depositSweeps: () => {
-      const { depositFactory: factory, customerIds } = deployments();
+    depositSweeps: (chain) => {
+      const record = deployments();
+      const factory = depositFactoryOn(record, chain);
       if (!factory) return undefined;
       return evmSweeps({
-        chain: 'ethereum-sepolia',
+        chain,
         factory,
-        customerIds: (customerIds ?? []).map(BigInt),
+        customerIds: (record.customerIds ?? []).map(BigInt),
         account: privateKeyToAccount(evmKey(env)),
-        transport: http(setting(env, watchRpcName('ethereum-sepolia'))),
+        transport: http(setting(env, watchRpcName(chain))),
       });
     },
     receiveClient: () => createReceiveClient({ ...stellar(), receiver: deployments().receiver.id }),

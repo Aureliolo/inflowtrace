@@ -217,8 +217,8 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   'deposit-address': {
-    summary: 'Print the Ethereum Sepolia deposit address of an issued customer. A plain USDC transfer to it is swept to the treasury by watch.',
-    options: ['<customerId>  An id issued on the treasury.'],
+    summary: 'Print the deposit address of an issued customer on Ethereum Sepolia (default) or Base Sepolia. A plain USDC transfer to it is swept to the treasury by watch.',
+    options: ['<customerId>  An id issued on the treasury.', '--network <ethereum-sepolia|base-sepolia>  The network of the address. Defaults to ethereum-sepolia.'],
     needsLive: false,
     usage: async () => (await import('./deposit/cli.ts')).DEPOSIT_ADDRESS_USAGE,
     run: async (args, io) => {
@@ -439,8 +439,8 @@ const COMMANDS: Record<string, Command> = {
     run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), approvers: root('docs/approvers.json'), deployments: root(DEPLOYMENTS) }),
   },
   'deploy-factory': {
-    summary: 'Deploy the Ethereum Sepolia deposit factory for the recorded receiver and record it in docs/deployments.json.',
-    options: ['Needs npm run build:evm first. Reads EVM_PRIVATE_KEY and EVM_RPC_URL_ETHEREUM_SEPOLIA.'],
+    summary: 'Deploy the deposit factory of a network for the recorded receiver and record it in docs/deployments.json.',
+    options: ['--network <ethereum-sepolia|base-sepolia>  Where to deploy. Defaults to ethereum-sepolia.', '--replace  Keep the old factory of that network in the history.', 'Needs npm run build:evm first. Reads EVM_PRIVATE_KEY and the network RPC, EVM_RPC_URL_ETHEREUM_SEPOLIA or EVM_RPC_URL_BASE_SEPOLIA.'],
     needsLive: false,
     usage: async () => (await import('./deposit/cli.ts')).DEPLOY_FACTORY_USAGE,
     run: async (args, io) =>

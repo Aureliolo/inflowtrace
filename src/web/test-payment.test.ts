@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { NO_ANSWER, TEST_CHOICES, requestTestPayment, sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
+import { NO_ANSWER, requestTestPayment, sendTestPayment, testCustomer, testPaymentBlock, testPaymentDialog } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -29,14 +29,14 @@ describe('requestTestPayment', () => {
 
 describe('testPaymentBlock', () => {
   it('refuses a stray-making payment while two strays are open, and says why', () => {
-    expect(testPaymentBlock(2, 1)).toBe(SANDBOX_FULL);
-    expect(testPaymentBlock(3, 1)).toBe(SANDBOX_FULL);
+    expect(testPaymentBlock(2, undefined)).toBe(SANDBOX_FULL);
+    expect(testPaymentBlock(3, undefined)).toBe(SANDBOX_FULL);
   });
 
   it('allows a payment for an issued customer at the cap, and any payment below it or before the read', () => {
-    expect(testPaymentBlock(2, 0)).toBeUndefined();
-    expect(testPaymentBlock(1, 1)).toBeUndefined();
-    expect(testPaymentBlock(undefined, 1)).toBeUndefined();
+    expect(testPaymentBlock(2, 7n)).toBeUndefined();
+    expect(testPaymentBlock(1, undefined)).toBeUndefined();
+    expect(testPaymentBlock(undefined, undefined)).toBeUndefined();
   });
 });
 
@@ -45,7 +45,7 @@ describe('sendTestPayment', () => {
 
   it('names customer 7 and links the burn on the Ethereum Sepolia explorer', async () => {
     const fetchFn = answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid' });
-    const html = await sendTestPayment(fetchFn, endpoint, 0);
+    const html = await sendTestPayment(fetchFn, endpoint, 7n);
     expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{"customerId":"7"}' }));
     expect(html).toContain('href="https://sepolia.etherscan.io/tx/0xab"');
     expect(html).toContain('arrives in about 5 minutes');
@@ -54,19 +54,19 @@ describe('sendTestPayment', () => {
 
   it('sends no id for an unknown customer and says it lands as a stray', async () => {
     const fetchFn = answer(200, { txHash: '0xcd', customerId: '443', outcome: 'stray' });
-    const html = await sendTestPayment(fetchFn, endpoint, 1);
+    const html = await sendTestPayment(fetchFn, endpoint, undefined);
     expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{}' }));
-    expect(html).toContain('stray');
+    expect(html).toContain('Sandbox unmatched');
   });
 
   it('shows the refusal text as it is, escaped', async () => {
-    expect(await sendTestPayment(answer(429, { error: 'Slow down <now>.' }), endpoint, 0)).toBe('<span class="bad">Slow down &lt;now&gt;.</span>');
+    expect(await sendTestPayment(answer(429, { error: 'Slow down <now>.' }), endpoint, 7n)).toBe('<span class="bad">Slow down &lt;now&gt;.</span>');
   });
 
   it('says the payment may still be sending when the service cannot be reached', async () => {
-    const html = await sendTestPayment(() => Promise.reject(new Error('dns')), endpoint, 0);
+    const html = await sendTestPayment(() => Promise.reject(new Error('dns')), endpoint, 7n);
     expect(html).toBe(`<span class="bad">${NO_ANSWER}</span>`);
-    expect(NO_ANSWER).toBe('The test payment service did not answer. It may still be sending. Check the Sandbox list in a minute before trying again.');
+    expect(NO_ANSWER).toBe('The test payment service did not answer. It may still be sending. Check Sandbox in a minute before trying again.');
   });
 
   it.each([
@@ -74,17 +74,22 @@ describe('sendTestPayment', () => {
     [600, 'Try again in 10 minutes.'],
     [3600, 'Try again in 1 hour.'],
   ])('names when to try again for a 429 with a wait of %i seconds', async (retryAfter, text) => {
-    expect(await sendTestPayment(answer(429, { error: 'One test payment every 10 minutes.', retryAfter }), endpoint, 0)).toBe(`<span class="bad">One test payment every 10 minutes. ${text}</span>`);
+    expect(await sendTestPayment(answer(429, { error: 'One test payment every 10 minutes.', retryAfter }), endpoint, 7n)).toBe(`<span class="bad">One test payment every 10 minutes. ${text}</span>`);
   });
 
   it('adds no wait to a refusal that is not a 429', async () => {
-    expect(await sendTestPayment(answer(409, { error: SANDBOX_FULL, retryAfter: 60 }), endpoint, 1)).toBe(`<span class="bad">${SANDBOX_FULL}</span>`);
+    expect(await sendTestPayment(answer(409, { error: SANDBOX_FULL, retryAfter: 60 }), endpoint, undefined)).toBe(`<span class="bad">${SANDBOX_FULL}</span>`);
   });
 
-  it('offers both choices in the form', () => {
-    const form = testPaymentForm();
-    for (const choice of TEST_CHOICES) expect(form).toContain(choice.label);
-    expect(form).toContain('id="test-payment-send"');
-    expect(form).toContain('aria-live="polite"');
+  it('asks who it is for with a customer number, and sends an unknown customer for any other number', () => {
+    const dialog = testPaymentDialog();
+    expect(dialog).toContain('id="test-payment-customer"');
+    expect(dialog).toContain('No such customer. Lands in Sandbox unmatched.');
+    expect(dialog).toContain('aria-live="polite"');
+    const known = ['7', '43', '258'];
+    expect(testCustomer(' 7 ', known)).toBe(7n);
+    expect(testCustomer('43', known)).toBe(43n);
+    expect(testCustomer('', known)).toBe(7n);
+    expect(testCustomer('9', known)).toBeUndefined();
   });
 });

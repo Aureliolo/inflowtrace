@@ -20,7 +20,7 @@ export interface WatchDeps {
   load: () => WatchState;
   save: (state: WatchState) => void;
   say: (line: string) => void;
-  deposits?: DepositSweeps;
+  deposits?: readonly DepositSweeps[];
   sleep: (ms: number) => Promise<void>;
   now: () => number;
 }
@@ -147,7 +147,7 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
 
   for (;;) {
     for (const chain of Object.keys(CHAINS) as ChainName[]) {
-      if (deps.deposits?.chain === chain) await sweepDeposits(deps.deposits);
+      for (const deposits of deps.deposits ?? []) if (deposits.chain === chain) await sweepDeposits(deposits);
       try {
         const scanned = await scan(chain, state[chain]);
         state[chain] = scanned;

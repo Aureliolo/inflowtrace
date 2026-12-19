@@ -1,17 +1,141 @@
 import { describe, expect, it } from 'vitest';
-import { straySplit } from '../demo/page.ts';
+import { actionsOf } from './actions.ts';
+import type { Wallet } from './freighter.ts';
+import { IRREVERSIBLE, approvedWhen, openSplit, reasonOf, resolvedTable, statusOf, type Panel, type PaidItem } from './stray-rows.ts';
+import { deskItems } from '../demo/demo.ts';
+import type { StrayItem } from '../demo/page.ts';
+import type { Deposit } from '../recovery/types.ts';
 import { config, stray } from './testing.ts';
 
-describe('stray rows', () => {
-  it('lead the row and the detail with the plain sentence and never show the reason code', () => {
-    const item = stray({ hookCustomerId: 999n });
-    const html = straySplit([item], config.treasury, () => '', 'none');
-    const row = /<button class="row"[\s\S]*?<\/button>/.exec(html)?.[0] ?? '';
-    expect(item.exception.explanation).toContain('999');
-    expect(row).toContain(item.exception.explanation);
-    expect(row).not.toContain(item.exception.reason);
-    expect(html).toContain(`<p class="lead">${item.exception.explanation}</p>`);
-    expect(html).not.toContain(item.exception.reason);
-    expect(html).not.toContain('Reason:');
+const approver: Wallet = { status: 'approver', address: 'G', name: 'Test', signer: { publicKey: () => 'G', signTransaction: () => Promise.reject(new Error('unused')) } };
+const panel = (over: Partial<Panel> = {}): Panel => ({ treasury: config.treasury, paid: [], wallet: undefined, chosen: new Map(), refused: new Set(), trials: new Map(), register: () => () => '0', ...over });
+const detail = (item: StrayItem, over: Partial<Panel> = {}): string => openSplit([item], panel(over)).slice(openSplit([item], panel(over)).indexOf('<article'));
+const withChoice = (item: StrayItem, choice: StrayItem['choice']): StrayItem => ({ ...item, choice });
+
+describe('unmatched status and reason', () => {
+  it('names the status after the preselected decision', () => {
+    const item = stray({ hookCustomerId: 43n });
+    for (const [kind, label] of [['refund', 'Refund suggested'], ['hold', 'Needs review'], ['review', 'Needs review']] as const) {
+      const shown = withChoice(item, { kind });
+      expect(statusOf(shown).label).toBe(label);
+      const html = detail(shown);
+      const pressed = html.match(/aria-pressed="true"/g)?.length ?? 0;
+      expect(pressed).toBe(kind === 'refund' ? 1 : 0);
+    }
+    expect(statusOf(withChoice(item, { kind: 'credit', customerId: 43n })).label).toBe('Credit suggested');
+    expect(detail(withChoice(item, { kind: 'credit', customerId: 43n }))).toContain('Approve credit');
+  });
+
+  it('gives a plain reason with the named id or the minimum, and never a reason code in the list', () => {
+    const unknown = stray({ hookCustomerId: 999n, amount: 20_000_000n });
+    expect(reasonOf(unknown, config.treasury)).toBe('Unknown customer ID 999');
+    const dust = stray({ amount: 9_999_000n, hookCustomerId: 7n });
+    expect(reasonOf(dust, config.treasury)).toMatch(/^Below \d+\.\d\d minimum$/);
+    const list = openSplit([unknown], panel());
+    expect(list).toContain('Unknown customer ID 999');
+    expect(list.slice(0, list.indexOf('<article'))).not.toContain(unknown.exception.reason);
+  });
+
+  it('counts the earlier payments of the sender to a likely owner from the real ledger', () => {
+    const item = stray({ hookCustomerId: 43n });
+    const [owner] = item.candidates;
+    if (!owner) throw new Error('expected a candidate');
+    const sender = item.deposit.sender;
+    const paidOf = (id: number): PaidItem => {
+      const deposit: Deposit = { ...item.deposit, txHash: String(id).repeat(64).slice(0, 64), sender, amount: 20_000_000n, hookCustomerId: owner.customerId };
+      const [paid] = deskItems({ deposits: [deposit], records: [], customers: config.customers, treasury: config.treasury });
+      if (paid?.status !== 'paid') throw new Error('expected a paid item');
+      return paid;
+    };
+    const html = detail(item, { paid: [paidOf(1), paidOf(2), paidOf(3)] });
+    expect(html).toContain(`3 earlier payments to ${owner.label}`);
+    expect(detail(item, { paid: [paidOf(1)] })).toContain(`1 earlier payment to ${owner.label}`);
+  });
+
+  it('says None found when there is no likely owner', () => {
+    expect(detail({ ...stray(), candidates: [] })).toContain('None found');
+  });
+});
+
+describe('unmatched approval flow', () => {
+  const item = withChoice(stray({ hookCustomerId: 43n }), { kind: 'refund' });
+
+  it('puts the irreversible warning directly under the approve button', () => {
+    const html = detail(item, { wallet: approver });
+    expect(html).toMatch(new RegExp(`Approve refund</button></div><div class="hint">${IRREVERSIBLE.replace('.', '\\.')}</div>`));
+  });
+
+  it('says why before the press when there is no wallet, and leaves approve disabled', () => {
+    for (const [wallet, text] of [[undefined, 'Connect a wallet to approve.'], [{ status: 'missing' }, 'Install a wallet to approve.'], [{ status: 'outsider', address: 'G' }, 'This account is not a listed approver.']] as const) {
+      const html = detail(item, { wallet });
+      expect(html).toContain(text);
+      expect(html).toMatch(/<button class="btn primary w pri" type="button" disabled>Approve refund/);
+    }
+    expect(detail(item, { wallet: approver })).not.toContain('class="res warn why"');
+    expect(detail(item, { wallet: approver })).toMatch(/data-action="0"/);
+  });
+
+  it('says why when no decision is chosen or the sender cannot be refunded', () => {
+    const review = withChoice(item, { kind: 'review' });
+    expect(detail(review, { wallet: approver })).toContain('Choose a decision.');
+    const unlinked = { ...item, viaDepositAddress: true };
+    const html = detail(unlinked, { wallet: approver });
+    expect(html).toContain('Not available: it arrived through a deposit address.');
+    expect(html).toMatch(/<button type="button" aria-pressed="false" aria-disabled="true" disabled>[^]*Refund sender/);
+  });
+
+  it('marks a credit the check refused, locks it and moves to the refund', () => {
+    const credit = withChoice(stray({ hookCustomerId: 43n }), { kind: 'credit', customerId: 43n });
+    const key = `${credit.deposit.txHash}:credit:43`;
+    expect(actionsOf(credit)[0]).toEqual({ kind: 'credit', customerId: 43n });
+    const html = detail(credit, { wallet: approver, refused: new Set([key]) });
+    expect(html).toContain('Not available: the check refused this credit.');
+    expect(html).toContain('Credit refused');
+    expect(html).toContain('Approve refund');
+  });
+
+  it('moves a refused strong credit to the refund, not to a weaker owner', () => {
+    const base = stray({ hookCustomerId: 43n });
+    const [first] = base.candidates;
+    if (first === undefined) throw new Error('no candidate');
+    const two = { ...withChoice(base, { kind: 'credit', customerId: 43n }), candidates: [{ ...first, score: 100 }, { ...first, customerId: 7n, label: 'Customer 7', score: 10 }] };
+    const html = detail(two, { wallet: approver, refused: new Set([`${two.deposit.txHash}:credit:43`]) });
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Refund sender</);
+    expect(html).toContain('Approve refund');
+  });
+
+  it('keeps internals behind one Details disclosure', () => {
+    const html = detail(item);
+    const before = html.slice(0, html.indexOf('<details'));
+    const inside = html.slice(html.indexOf('<details'));
+    expect(html.match(/<details/g)).toHaveLength(1);
+    expect(before).not.toContain(item.exception.reason);
+    expect(before).not.toContain(item.deposit.destination);
+    expect(inside).not.toContain(item.exception.reason);
+    expect(inside).toContain('Treasury');
+  });
+});
+
+describe('resolved table', () => {
+  it('shows memo customer, outcome, approver, time and payout transaction from the settlement record', () => {
+    const done = stray({ hookCustomerId: 999n }, { kind: 'refund', txHash: 'b'.repeat(64) });
+    const approval = { signature: 'valid' as const, by: 'Treasury approver (GCQ4EXAMPLE...M7ZA)', decision: { decidedBy: 'GCQ4EXAMPLEKEYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM7ZA' }, at: '2026-12-19T09:38:00Z', verdict: 'refund', choice: { kind: 'refund' as const } };
+    const html = resolvedTable([{ ...done, approval } as typeof done]);
+    for (const head of ['Amount', 'Resolution', 'Memo customer', 'Approved by', 'Approved at (UTC)', 'Payout tx']) expect(html).toContain(`>${head}</th>`);
+    expect(html).toContain('Refunded');
+    expect(html).toContain('<td class="hide-sm" data-label="Memo customer">999</td>');
+    expect(html).toContain('GCQ4EX...AAM7ZA');
+    expect(html).not.toContain('Treasu...');
+    expect(html).toContain(approvedWhen(approval.at));
+    expect(html).toContain('19 Dec, 09:38');
+    expect(html).toContain(`/tx/${'b'.repeat(64)}`);
+    expect(html).toContain('Showing 1-1 of 1');
+  });
+
+  it('shows None for an approval it does not hold and says so when empty', () => {
+    const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
+    expect(resolvedTable([done])).toContain('None');
+    expect(resolvedTable([])).toContain('Nothing resolved yet');
+    expect(openSplit([], panel())).toContain('No open deposits');
   });
 });
