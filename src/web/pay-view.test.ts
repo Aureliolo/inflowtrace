@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import { depositAddress } from '../deposit/address.ts';
+import { muxedContractAddress } from '../strkey.ts';
+import { MERCHANT_NAME } from './config.ts';
+import { toStellarUnits, type Progress } from './pay-model.ts';
+import { invalidHtml, payHtml, type PayView } from './pay-view.ts';
+import { config } from './testing.ts';
+
+const customerId = config.deployments.customerIds?.[0] ?? '';
+const view = (over: Partial<PayView> = {}): PayView => ({
+  config,
+  phone: false,
+  customerId,
+  amount: '2',
+  network: 'ethereum-sepolia',
+  method: 'scan',
+  wallet: { done: 0, busy: false, connected: false, missing: false },
+  progress: { stage: 'waiting' },
+  openedAt: 0,
+  ...over,
+});
+const credited = (over: Partial<Extract<Progress, { credited: bigint }>> = {}): Progress => ({ stage: 'credited', received: toStellarUnits('2'), credited: 19_989_980n, at: 0, txHash: 'stellartx', ...over });
+const count = (html: string, text: string): number => html.split(text).length - 1;
+
+describe('waiting view', () => {
+  it('shows the merchant, the amount and the footer', () => {
+    const html = payHtml(view());
+    expect(html).toContain('Top up your ' + MERCHANT_NAME + ' account');
+    expect(html).toContain('<div class="big">2.00<small>USDC</small></div>');
+    expect(html).toContain('Powered by Inflowtrace');
+    expect(html).toContain('Testnet');
+    expect(count(html, '<main')).toBe(1);
+  });
+
+  it('offers the three networks and the two methods', () => {
+    const html = payHtml(view());
+    for (const name of ['Ethereum Sepolia', 'Base Sepolia', 'Stellar']) expect(html).toContain(name);
+    expect(html).toContain('aria-pressed="true">' );
+    expect(html).toContain('Scan or copy');
+    expect(html).toContain('Connect wallet');
+    expect(html).toContain('Waiting for payment');
+  });
+
+  it('shows the real Ethereum deposit address with copy buttons, the QR and the warning', () => {
+    const factory = config.deployments.depositFactory;
+    if (!factory) throw new Error('fixture has no factory');
+    const html = payHtml(view());
+    expect(html).toContain(depositAddress(factory, BigInt(customerId)));
+    expect(count(html, 'class="btn cp"')).toBe(2);
+    expect(html).toContain('Scan with your phone');
+    expect(html).toContain('<svg');
+    expect(html).toContain('<b>Only USDC on Ethereum Sepolia.</b> Other assets and networks lose funds.');
+    expect(html).toContain('Get Sepolia ETH');
+    expect(html).toContain('Open in wallet');
+  });
+
+  it('shows the customer W address on Stellar with no gas hint for ETH', () => {
+    const html = payHtml(view({ network: 'stellar' }));
+    expect(html).toContain(muxedContractAddress(config.deployments.treasury.id, BigInt(customerId)));
+    expect(html).toContain('<b>Only USDC on Stellar.</b> No memo needed.');
+    expect(html).toContain('Get test XLM');
+    expect(html).not.toContain('Get Sepolia ETH');
+  });
+
+  it('gives Base only Connect wallet, with the reason shown before any click', () => {
+    const html = payHtml(view({ network: 'base-sepolia' }));
+    expect(html).toContain('Base Sepolia has no deposit address yet. Use Connect wallet.');
+    expect(html).toMatch(/data-method="scan"[^>]* disabled/);
+    expect(html).not.toContain('Deposit address');
+    expect(html).toContain('<ol class="how">');
+    expect(html).toContain('Get Base Sepolia ETH');
+  });
+
+  it('folds the order details and the QR on a phone and opens them on a desktop', () => {
+    expect(payHtml(view({ phone: false }))).toContain('<details class="sum" open>');
+    expect(payHtml(view({ phone: false }))).toContain('<details class="qrd" open>');
+    expect(payHtml(view({ phone: true }))).toContain('<details class="sum">');
+    expect(payHtml(view({ phone: true }))).toContain('<details class="qrd">');
+  });
+});
+
+describe('wallet method', () => {
+  it('lists the EVM steps and the Freighter steps', () => {
+    const evm = payHtml(view({ method: 'wallet' }));
+    for (const step of ['Connect your wallet', 'Approve USDC spending', 'Confirm payment', 'Payments cannot be undone once sent.']) expect(evm).toContain(step);
+    const stellar = payHtml(view({ method: 'wallet', network: 'stellar' }));
+    expect(stellar).toContain('Connect Freighter');
+    expect(stellar).not.toContain('Approve USDC spending');
+  });
+
+  it('says so when there is no wallet and offers scan instead', () => {
+    const html = payHtml(view({ method: 'wallet', wallet: { done: 0, busy: false, connected: false, missing: true } }));
+    expect(html).toContain('<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.');
+    expect(html).toMatch(/data-act="connect" disabled/);
+  });
+
+  it('turns the button into Pay once connected', () => {
+    expect(payHtml(view({ method: 'wallet', wallet: { done: 1, busy: false, connected: true, missing: false } }))).toContain('data-act="pay"');
+  });
+});
+
+describe('following the money', () => {
+  it('shows a received payment and the steps', () => {
+    const html = payHtml(view({ progress: { stage: 'received', received: toStellarUnits('2') } }));
+    expect(html).toContain('<h2>Payment received</h2>');
+    expect(html).toContain('2.00 USDC arrived on Ethereum Sepolia. It is being moved to your account.');
+    expect(html).toContain('Sending to Stellar, usually under 5 minutes');
+    expect(html).not.toContain('Pay from');
+  });
+
+  it('shows an underpayment with the rest to pay and a fresh QR', () => {
+    const html = payHtml(view({ progress: { stage: 'underpaid', received: toStellarUnits('0.75'), remaining: toStellarUnits('1.25') } }));
+    expect(html).toContain('0.75 of 2.00 USDC received');
+    expect(html).toContain('<b>Not credited yet.</b> 0.75 USDC is below the 1.00 USDC minimum.');
+    expect(html).toContain('Still to pay');
+    expect(html).toContain('<svg');
+    expect(html).not.toContain('Waiting for payment');
+  });
+
+  it('shows a credited payment with the Stellar link and times', () => {
+    const html = payHtml(view({ progress: credited(), sourceTx: '0xabc' }));
+    expect(html).toContain('<h2>Credited</h2>');
+    expect(html).toContain('Your account was credited 1.998998 USDC.');
+    expect(html).toContain('Paid to ' + MERCHANT_NAME);
+    expect(html).toContain('https://stellar.expert/explorer/testnet/tx/stellartx');
+    expect(html).toContain('https://sepolia.etherscan.io/tx/0xabc');
+  });
+
+  it('explains an overpayment', () => {
+    const html = payHtml(view({ progress: credited({ stage: 'overpaid', received: toStellarUnits('3.5'), credited: 34_989_980n }) }));
+    expect(html).toContain('Credited, more than requested');
+    expect(html).toContain('<b>You sent 3.50 USDC and 2.00 USDC was requested.</b> The whole amount, less the network fee, is credited.');
+  });
+
+  it('warns against paying again when delayed', () => {
+    const html = payHtml(view({ progress: { stage: 'delayed', received: toStellarUnits('2') }, receivedAt: 0, sourceTx: '0xabc' }));
+    expect(html).toContain('<h2>Delayed</h2>');
+    expect(html).toContain('<b>Do not pay again.</b> It is credited automatically once the transfer clears.');
+    expect(html).toContain('Copy transaction ID');
+  });
+
+  it('never shows the word stray', () => {
+    for (const progress of [{ stage: 'waiting' }, credited(), { stage: 'delayed', received: 1n }] as Progress[]) expect(payHtml(view({ progress })).toLowerCase()).not.toContain('stray');
+  });
+});
+
+describe('invalid link', () => {
+  it('shows only the brand and one message', () => {
+    const html = invalidHtml();
+    expect(html).toContain('This link is not valid');
+    expect(html).toContain('It cannot take payments. Ask the sender for the correct link.');
+    expect(html).toContain(MERCHANT_NAME);
+    expect(html).not.toContain('Pay from');
+    expect(count(html, '<main')).toBe(1);
+  });
+});
