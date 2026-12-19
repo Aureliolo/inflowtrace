@@ -154,25 +154,40 @@ try {
   if (!w.startsWith('W') || w.length < 50) problems.push('pay: Stellar shows no W address.');
   await pay.locator('[data-method=wallet]').first().click();
   await pay.locator('button.pay').click();
-  if (!(await pay.locator('.res.bad', { hasText: 'Freighter' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Stellar without Freighter says nothing.');
+  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || !(await pay.locator('button.pay').isDisabled())) problems.push('pay: Stellar without Freighter does not show the disabled no-wallet state.');
   await pay.locator('[data-net="ethereum-sepolia"]').click();
   await pay.locator('button.pay').click();
   if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Connect wallet with no wallet says nothing.');
   await pay.locator('.res.bad a[data-method=scan]').click();
-  await pay.locator('[data-copy]').first().click();
+  const copy = pay.locator('button[data-copy]').first();
+  const before = (await copy.boundingBox())?.width;
+  await copy.click();
   if (!(await pay.locator('[data-copy] span', { hasText: 'Copied' }).first().waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Copy does not say Copied.');
+  if (before === undefined || Math.abs(before - ((await copy.boundingBox())?.width ?? 0)) > 0.5) problems.push('pay: the Copy button changes width when it says Copied.');
   for (const bad of ['pay.html', 'pay.html?id=7', 'pay.html?id=7&amount=0.5', 'pay.html?id=999&amount=1', 'pay.html?id=7&amount=abc']) {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (!(await refused.getByText('This link is not valid').isVisible()) || (await refused.locator('.left, [data-net], .big').count())) problems.push('pay: the link ' + bad + ' shows more than the one message.');
+    if (!(await refused.locator('.res, .inv', { hasText: 'It cannot take payments' }).first().isVisible()) || !(await refused.getByRole('link', { name: 'Go back' }).isVisible())) problems.push('pay: the link ' + bad + ' gives no reason or no Go back.');
   }
   await pay.setViewportSize({ width: 390, height: 844 });
   await pay.reload();
   await pay.locator('.tabs [data-net]').first().waitFor();
   if (await pay.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('pay: the page scrolls sideways at 390 px wide.');
-  const [big, kvl, connect] = await Promise.all(['.big', '.kvl', '.pay.ph'].map((s) => pay.locator(s).first().boundingBox()));
-  if (!big || !kvl || !connect || !(big.y < connect.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
-  if (!(await pay.locator('.pay.ph', { hasText: 'Open in wallet' }).isVisible()) || (await pay.locator('.pay.dk').isVisible())) problems.push('pay: on a phone the main action is not Open in wallet.');
+  const [big, kvl] = await Promise.all(['.big', '.kvl'].map((s) => pay.locator(s).first().boundingBox()));
+  if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
+  if (await pay.getByText('Open in wallet').count()) problems.push('pay: the extra Open in wallet button is back.');
+  await pay.locator('[data-net="stellar"]').click();
+  const groups = await pay.locator('.kvl .fv.a .g').evaluateAll((els) => els.map((e) => ({ x: e.getBoundingClientRect().right, w: e.textContent.length })));
+  if (groups.length < 6 || groups.some((g) => g.x > 390) || groups.slice(0, -1).some((g) => g.w !== 8)) problems.push('pay: the Stellar address does not wrap in even groups at 390 px.');
+  const stored = await pay.evaluate(() => {
+    const key = Object.keys(localStorage).find((n) => n.startsWith('inflowtrace-pay:'));
+    if (key === undefined) return false;
+    localStorage.setItem(key, JSON.stringify({ ledger: 1, openedAt: Date.now(), held: '0', base: '0', network: 'ethereum-sepolia', sent: { tx: '0xabc123', network: 'ethereum-sepolia', units: '20000000' } }));
+    return true;
+  });
+  await pay.reload();
+  if (!stored || !(await pay.getByText('Do not pay again').isVisible()) || !(await pay.getByText('0xabc123').first().isVisible()) || (await pay.locator('button.pay, .tabs [data-net]').count())) problems.push('pay: a payment sent before a reload is not shown as sent, with the pay buttons hidden.');
   if (await pay.locator('.qr').isVisible()) problems.push('pay: the QR is open on a phone.');
   if (!kvl || kvl.y > 844) problems.push('pay: the address is below the fold at 390 x 844.');
 } catch (error) {

@@ -11,14 +11,14 @@
 .co .label{color:var(--muted);font-weight:500;font-size:var(--t-md)}
 .co .big{font-size:48px;font-weight:700;color:var(--head);letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums;margin-top:6px}
 .co .big small{font-size:var(--t-lg);color:var(--muted);font-weight:600;margin-left:6px;letter-spacing:0}
-.co .tbl{border-top:1px solid var(--border-2);margin:0}
+.co .ot{border-top:1px solid var(--border-2);margin:0}
 .co .row{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s4);padding:16px 0;border-bottom:1px solid var(--border);font-size:var(--t-md)}
 .co .row dt{color:var(--muted)}
 .co .row dd{margin:0;color:var(--head);font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
 .co .row.th{padding:8px 0;font-size:var(--t-xs);font-weight:600;color:var(--muted);text-transform:none}
 .co .row.tot{border-bottom-color:var(--border-2);border-top:1px solid var(--border-2)}
 .co .row.tot dt,.co .row.tot dd{color:var(--head);font-weight:700}
-.co .tbl+.tbl{border-top:0}
+.co .ot+.ot{border-top:0}
 .co .sum summary{display:none}
 .co .lfoot{margin-top:auto;display:flex;gap:var(--s4);flex-wrap:wrap;font-size:var(--t-xs);color:var(--muted);padding-top:var(--s4);border-top:1px solid var(--border)}
 .co .lfoot a{color:var(--muted);font-weight:500}
@@ -35,7 +35,7 @@
 .co .fv small{color:var(--muted);font-size:var(--t-sm);font-weight:600}
 .co .fv.a{font-family:var(--mono);font-size:var(--t-md);font-weight:500;overflow-wrap:anywhere;line-height:1.5;display:block}
 .co .mark{width:18px;height:18px;flex:none}
-.co .cp{height:32px;padding:0 10px;font-size:var(--t-sm)}
+.co .cp{height:32px;width:84px;padding:0;font-size:var(--t-sm)}
 .co .acts{display:flex;gap:var(--s2)}
 .co .acts .pay{flex:1}
 .co .acts .btn{height:48px}
@@ -95,7 +95,7 @@
 .co .sum summary{display:flex;cursor:pointer;color:var(--ink);font-weight:600;font-size:var(--t-sm);gap:6px;align-items:center;list-style:none}
 .co .sum summary::-webkit-details-marker{display:none}
 .co .sum[open] summary .ic{transform:rotate(90deg)}
-.co .sum .tbl{margin-top:var(--s3)}
+.co .sum .ot{margin-top:var(--s3)}
 .co .lfoot.d{display:none}
 .co .sg{grid-template-columns:1fr}
 .co .qr{justify-self:center;width:192px;height:192px}
@@ -145,8 +145,7 @@
 .co .sg>.qrd{order:4}
 .co .pane>.more{order:5}
 .co .o-hint{margin-top:-8px}
-.co .pay.dk,.co .hint.cap{display:none}
-.co .pay.ph{display:flex}
+.co .pay.dk,.co .hint.cap,.co .o-acts,.co .next{display:none}
 .co .kr{padding:14px 12px 14px 16px}
 .co .qrd>summary{display:flex;cursor:pointer;color:var(--ink);font-weight:600;font-size:var(--t-sm);gap:6px;align-items:center;list-style:none}
 .co .qrd>summary::-webkit-details-marker{display:none}
@@ -163,7 +162,6 @@
 .co .kr .fv.a{font-size:var(--t-sm)}
 .co .kr:first-child{padding-top:14px;padding-bottom:14px}
 .co .cap{margin-top:var(--s2);text-align:center}
-.co .pay.ph{display:none}
 .co .hint a{text-decoration:underline}
 .co .o-hint{margin-top:-8px}
 .co .step::before{content:none}
@@ -189,7 +187,13 @@
 .co .how li.done .n .ic{stroke:var(--on-accent)}
 @keyframes pl{50%{opacity:.3}}
 @media (max-width:900px){
-.co .pay.ph{display:flex}
 .co{grid-template-columns:1fr;min-height:0}
 body:has(.co){background:var(--surface)}
 }
+.co .backb{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:50%;border:1px solid var(--border-2);background:var(--surface);color:var(--head)}
+.co .backb:hover{background:var(--surface-2);text-decoration:none}
+.co .fv.a .g{display:inline-block;margin-right:.7em}
+.co .fv.a .g:last-child{margin-right:0}
+.co .next{display:grid;gap:var(--s2)}
+.co .next ol{margin:0;padding-left:20px;display:grid;gap:6px;color:var(--muted);font-size:var(--t-sm)}
+.co.inv .lfoot.m{display:flex}

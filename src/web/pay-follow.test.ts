@@ -43,9 +43,17 @@ describe('pollOnce', () => {
     expect(polled?.progress).toMatchObject({ stage: 'credited', credited: 19_989_980n, at: 50_000 });
   });
 
-  it('shows a wallet burn at once', async () => {
+  it('shows a wallet burn as sent, and does not stamp it as received', async () => {
     const polled = await pollOnce(reads(), { ...want, burn: want.requested }, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 5);
-    expect(polled?.progress?.stage).toBe('received');
+    expect(polled?.progress).toEqual({ stage: 'sent', sent: want.requested });
+    expect(polled?.session.receivedAt).toBeUndefined();
+  });
+
+  it('keeps a restored burn as sent after a reload with a fresh page', async () => {
+    const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: want.requested };
+    const polled = await pollOnce(reads(), { ...want, burn: sent.units }, { ledger: 100, openedAt: 1, held: 0n, base: 0n, sent }, 6);
+    expect(polled?.progress?.stage).toBe('sent');
+    expect(polled?.session.sent).toEqual(sent);
   });
 
   it('does not count a balance that was already on the deposit address when the link opened', async () => {

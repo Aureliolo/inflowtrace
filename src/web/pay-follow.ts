@@ -39,7 +39,7 @@ export async function pollOnce(reads: Reads, want: Want, previous: Session | und
   if (!deposits) return { session: next };
   const { mine, earlier } = attribute(arrivalsOf(deposits, want.customerId), session.base);
   const progress = follow(want.requested, want.minimum, { held: peak > session.base ? peak - session.base : 0n, ...(want.burn !== undefined && { burn: want.burn }), arrivals: mine, earlier, ...(session.receivedAt !== undefined && { receivedAt: session.receivedAt }), now });
-  if (progress.stage === 'waiting' || next.receivedAt !== undefined) return { session: next, progress };
+  if (progress.stage === 'waiting' || progress.stage === 'sent' || next.receivedAt !== undefined) return { session: next, progress };
   return { session: { ...next, receivedAt: now, network: want.network }, progress };
 }
 
