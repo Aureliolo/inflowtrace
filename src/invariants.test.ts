@@ -4,10 +4,32 @@ import { describe, expect, it } from "vitest";
 const invariants = readFileSync(new URL("../docs/invariants.md", import.meta.url), "utf8");
 
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+const deployment = readFileSync(new URL("../docs/deployment.md", import.meta.url), "utf8");
 
 describe("README wasm verification", () => {
   it("names the exact toolchain that the wasm hash depends on", () => {
-    expect(readme).toMatch(/exactly stellar CLI 30\.0\.1, Rust 1\.99\.1/);
+    expect(deployment).toMatch(/exactly stellar CLI 30\.0\.1, Rust 1\.99\.1/);
+  });
+});
+
+describe("README judge path", () => {
+  it("opens with the three minute path before any long section", () => {
+    const at = readme.indexOf("## Try it in three minutes");
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(readme.indexOf("## How it works"));
+    const block = readme.slice(at, readme.indexOf("## Run it locally"));
+    expect(block).toContain("https://inflowtrace.pages.dev");
+    expect(block).toContain("npm run demo");
+    expect(block).toMatch(/Sandbox/);
+  });
+
+  it("keeps the README short and links the long reference", () => {
+    expect(readme.length).toBeLessThan(30000);
+    for (const doc of ["reference", "deployment", "market"]) expect(readme).toContain(`docs/${doc}.md`);
+  });
+
+  it("names each newer rival in the comparison", () => {
+    for (const name of ["ClearRail", "Orbit Treasury Arena", "Scrub"]) expect(readme).toContain(`**${name}**`);
   });
 });
 
