@@ -1,4 +1,3 @@
-import { escapeHtml } from '../demo/page.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 
 const THEMES = ['light', 'dark', 'system'] as const;
