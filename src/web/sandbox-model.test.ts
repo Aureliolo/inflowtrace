@@ -6,7 +6,7 @@ import { strayCards } from '../demo/page.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, SANDBOX_DISABLED, SANDBOX_SLOT, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, unpinOpen } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, SANDBOX_DISABLED, SANDBOX_SLOT, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, type Pins } from './sandbox-model.ts';
 import { config, stray } from './testing.ts';
 
 const pair = { ...config.deployments };
@@ -26,19 +26,19 @@ const hashed = (c: string, settled?: boolean) => stray({ txHash: tx(c) }, settle
 describe('the sandbox cards after a settlement', () => {
   it('keeps the pressed card in its place, settled, while others stay open', () => {
     const [a, b, c] = [hashed('1'), hashed('2'), hashed('3')];
-    const cards = sandboxCards([a, b, c], [a, hashed('2', true), c], new Set([tx('2')]));
+    const cards = sandboxCards([a, b, c], [a, hashed('2', true), c], new Map([[tx('2'), 'settled']]));
     expect(cards.map((i) => i.deposit.txHash)).toEqual([tx('1'), tx('2'), tx('3')]);
     expect(cards[1]?.deposit.chain?.settled?.kind).toBe('credit');
   });
 
   it('keeps the pressed card from before the read when the chain does not show it yet', () => {
     const [a, b] = [hashed('1'), hashed('2')];
-    expect(sandboxCards([a, b], [a], new Set([tx('2')])).map((i) => i.deposit.txHash)).toEqual([tx('1'), tx('2')]);
+    expect(sandboxCards([a, b], [a], new Map([[tx('2'), 'settled']])).map((i) => i.deposit.txHash)).toEqual([tx('1'), tx('2')]);
   });
 
   it('drops a settled card once it is no longer pinned, and adds new strays at the end', () => {
     const [a, b, c] = [hashed('1'), hashed('2'), hashed('3')];
-    expect(sandboxCards([a, b], [a, hashed('2', true), c], new Set()).map((i) => i.deposit.txHash)).toEqual([tx('1'), tx('3')]);
+    expect(sandboxCards([a, b], [a, hashed('2', true), c], new Map()).map((i) => i.deposit.txHash)).toEqual([tx('1'), tx('3')]);
   });
 
   it('says what happened on the card with the transaction link and no full stop after it', () => {
@@ -67,7 +67,7 @@ describe('pinAfterSettle', () => {
     ['a success', { ok: true, ...signed } as const],
     ['a signed failure', { ok: false, message: 'unknown', signed } as const],
   ])('keeps the pressed card after %s even when the chain already shows it settled', (_name, outcome) => {
-    const pinned = new Set<string>();
+    const pinned: Pins = new Map();
     const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, outcome);
     expect(cards.map((c) => c.deposit.txHash)).toEqual([a.deposit.txHash, b.deposit.txHash]);
     const read = sandboxCards(cards, [hashed('a', true), b], pinned);
@@ -76,30 +76,38 @@ describe('pinAfterSettle', () => {
   });
 
   it('moves the pin to the newly pressed card and drops the earlier settled one', () => {
-    const pinned = new Set([a.deposit.txHash]);
+    const pinned: Pins = new Map([[a.deposit.txHash, 'settled']]);
     const cards = pinAfterSettle([a, b], pinned, b.deposit.txHash, { ok: true, ...signed });
     expect(cards.map((c) => c.deposit.txHash)).toEqual([b.deposit.txHash]);
-    expect([...pinned]).toEqual([b.deposit.txHash]);
+    expect([...pinned.keys()]).toEqual([b.deposit.txHash]);
   });
 
   it('gives the settle buttons back when the chain still reads the pinned stray as open', () => {
-    const pinned = new Set<string>();
+    const pinned: Pins = new Map();
     const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, { ok: false, message: 'unknown', signed });
-    const read = sandboxCards(cards, [a, b], pinned);
-    unpinOpen(read, pinned);
+    const read = readCards(cards, [a, b], pinned);
     expect(pinned.size).toBe(0);
     expect(read.filter((c) => !pinned.has(c.deposit.txHash) && isOpenStray(c))).toHaveLength(2);
     expect(sandboxPanel(a, sandboxed, () => '7', new Map(), pinned.has(a.deposit.txHash))).toContain('<button');
   });
 
   it('keeps a pinned stray pinned while the chain reads it settled', () => {
-    const pinned = new Set([a.deposit.txHash]);
-    unpinOpen([hashed('a', true), b], pinned);
-    expect([...pinned]).toEqual([a.deposit.txHash]);
+    const pinned: Pins = new Map([[a.deposit.txHash, 'failed']]);
+    readCards([a], [hashed('a', true), b], pinned);
+    expect([...pinned.keys()]).toEqual([a.deposit.txHash]);
+  });
+
+  it('keeps a successful settle pinned when the next read still shows the stray open', () => {
+    const pinned: Pins = new Map();
+    const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, { ok: true, ...signed });
+    const read = readCards(cards, [a, b], pinned);
+    expect(pinned.has(a.deposit.txHash)).toBe(true);
+    expect(sandboxPanel(a, sandboxed, () => '7', new Map(), pinned.has(a.deposit.txHash))).not.toContain('<button');
+    expect(read.filter((c) => !pinned.has(c.deposit.txHash) && isOpenStray(c))).toHaveLength(1);
   });
 
   it('pins nothing when nothing was signed', () => {
-    const pinned = new Set<string>();
+    const pinned: Pins = new Map();
     expect(pinAfterSettle([a], pinned, a.deposit.txHash, { ok: false, message: 'refused' })).toEqual([a]);
     expect(pinned.size).toBe(0);
   });

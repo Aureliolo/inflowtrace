@@ -44,7 +44,9 @@ export async function openSandboxStrays(fetchFn: RpcFetch, config: WebConfig, si
   return { view, strays: view.items.filter(isOpenStray), config: sandbox };
 }
 
-export function sandboxCards(previous: readonly StrayItem[], items: readonly DeskItem[], pinned: ReadonlySet<string>): StrayItem[] {
+export type Pins = Map<string, 'settled' | 'failed'>;
+
+export function sandboxCards(previous: readonly StrayItem[], items: readonly DeskItem[], pinned: ReadonlyMap<string, unknown>): StrayItem[] {
   const read = new Map(items.filter((i): i is StrayItem => i.status === 'stray').map((i) => [i.deposit.txHash, i]));
   const kept = previous.flatMap((old) => {
     const fresh = read.get(old.deposit.txHash);
@@ -54,16 +56,22 @@ export function sandboxCards(previous: readonly StrayItem[], items: readonly Des
   return [...kept, ...[...read.values()].filter((i) => isOpenStray(i) && !known.has(i.deposit.txHash))];
 }
 
-export function pinAfterSettle(cards: readonly StrayItem[], pinned: Set<string>, tx: string, outcome: Outcome): StrayItem[] {
+export function pinAfterSettle(cards: readonly StrayItem[], pinned: Pins, tx: string, outcome: Outcome): StrayItem[] {
   if (!outcome.ok && outcome.signed === undefined) return [...cards];
   const kept = cards.filter((c) => !pinned.has(c.deposit.txHash));
   pinned.clear();
-  pinned.add(tx);
+  pinned.set(tx, outcome.ok ? 'settled' : 'failed');
   return kept;
 }
 
-export function unpinOpen(cards: readonly StrayItem[], pinned: Set<string>): void {
-  for (const card of cards) if (isOpenStray(card)) pinned.delete(card.deposit.txHash);
+function unpinFailed(cards: readonly StrayItem[], pinned: Pins): void {
+  for (const card of cards) if (isOpenStray(card) && pinned.get(card.deposit.txHash) === 'failed') pinned.delete(card.deposit.txHash);
+}
+
+export function readCards(previous: readonly StrayItem[], items: readonly DeskItem[], pinned: Pins): StrayItem[] {
+  const cards = sandboxCards(previous, items, pinned);
+  unpinFailed(cards, pinned);
+  return cards;
 }
 
 export function sandboxResult(action: StrayAction, outcome: Outcome, { customers }: WebConfig): string {
