@@ -37,13 +37,6 @@ interface RawEvent {
   value: string;
 }
 
-interface Booked {
-  nonce: string;
-  customerId: bigint;
-  amount: bigint;
-  used: boolean;
-}
-
 interface TxFacts {
   memo: Memo | null;
   message: CctpMessage | undefined;
@@ -107,13 +100,22 @@ async function txFacts(fetchFn: RpcFetch, target: ScanTarget, hash: string): Pro
   return { memo: memoOf(tx), message: message && parseCctpMessage(message, target.receiver), source: tx.source };
 }
 
-function bookedPayments(events: readonly RawEvent[], receiver: string): Map<string, Booked[]> {
-  const booked = new Map<string, Booked[]>();
+// pay moves the money and then emits its arrival event, so the transfer it booked is the latest matching one before that event in the same transaction.
+function bookedPayments(events: readonly RawEvent[], receiver: string): Map<string, string> {
+  const booked = new Map<string, string>();
+  const before = new Map<string, { id: string; customerId: bigint; amount: bigint }[]>();
   for (const event of events) {
-    if (event.contractId !== receiver) continue;
+    if (event.contractId !== receiver) {
+      const transfer = transferFrom(event.topic.map(scVal), scVal(event.value));
+      if (transfer?.toMuxedId !== undefined) before.set(event.txHash, [...(before.get(event.txHash) ?? []), { id: event.id, customerId: transfer.toMuxedId, amount: transfer.amount }]);
+      continue;
+    }
     const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint; amount: bigint };
     if (data.source_domain !== STELLAR_DOMAIN || data.customer_id === undefined) continue;
-    booked.set(event.txHash, [...(booked.get(event.txHash) ?? []), { nonce: `0x${Buffer.from(data.nonce).toString('hex')}`, customerId: data.customer_id, amount: data.amount, used: false }]);
+    const transfers = before.get(event.txHash) ?? [];
+    const index = transfers.findLastIndex((t) => t.customerId === data.customer_id && t.amount === data.amount);
+    const [paid] = index < 0 ? [] : transfers.splice(index, 1);
+    if (paid) booked.set(paid.id, `0x${Buffer.from(data.nonce).toString('hex')}`);
   }
   return booked;
 }
@@ -159,11 +161,8 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     const message = transfer.from === target.receiver && toTreasury ? received : undefined;
     const relayed = transfer.from === '' || transfer.from === target.receiver || Object.values(FORWARDERS).includes(transfer.from);
     const chain: ChainRecord = { network: 'testnet', ledger: event.ledger, eventId: event.id };
-    const payment = booked.get(event.txHash)?.find((b) => !b.used && b.customerId === transfer.toMuxedId && b.amount === transfer.amount);
-    if (payment) {
-      payment.used = true;
-      chain.cctp = { sourceDomain: STELLAR_DOMAIN, nonce: payment.nonce, sender: transfer.from };
-    }
+    const nonce = booked.get(event.id);
+    if (nonce !== undefined) chain.cctp = { sourceDomain: STELLAR_DOMAIN, nonce, sender: transfer.from };
     if (message) chain.cctp = { sourceDomain: message.sourceDomain, nonce: message.nonce, sender: message.sender, hookLength: message.hookLength, deliveredBy: source };
     deposits.push({
       txHash: event.txHash,
