@@ -1,12 +1,14 @@
 import { existsSync } from 'node:fs';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
+import { depositFactoryOn } from '../deploy/record.ts';
 import { parse, usageError } from '../live/args.ts';
 import { receiveAttested } from '../live/commands.ts';
 import type { Live } from '../live/live.ts';
 import { notStarted, type CliResult } from '../result.ts';
 import { parseState, watch, type WatchOptions, type WatchState } from './watch.ts';
 
-const CHAIN_NAMES = Object.keys(CHAINS).join('|');
+const CHAIN_LIST = Object.keys(CHAINS) as ChainName[];
+const CHAIN_NAMES = CHAIN_LIST.join('|');
 export const WATCH_USAGE = `inflowtrace watch [--deployments <file>] [--once] [--interval <seconds>] [--state <file>] [--from-block <${CHAIN_NAMES}>:<block>]...`;
 const START_MARKER = ': no saved state, starting at block';
 const DEFAULT_STATE = 'watch-state.json';
@@ -52,7 +54,7 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
     return usageError(error, WATCH_USAGE);
   }
   try {
-    live.preflight({ evm: live.deployments().depositFactory !== undefined });
+    live.preflight({ evm: CHAIN_LIST.some((chain) => depositFactoryOn(live.deployments(), chain) !== undefined) });
   } catch (error) {
     return notStarted(error);
   }
@@ -64,8 +66,8 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
   };
   try {
     const client = live.receiveClient();
-    const deposits = live.depositSweeps();
-    if (deposits?.customerIds.length === 0) say('The deployments file lists no issued customer ids, so no deposit address is swept.');
+    const deposits = CHAIN_LIST.flatMap((chain) => live.depositSweeps(chain) ?? []);
+    if (deposits.some((sweeps) => sweeps.customerIds.length === 0)) say('The deployments file lists no issued customer ids, so no deposit address is swept.');
     const problems = await watch(
       {
         readers: { 'ethereum-sepolia': live.burnReader('ethereum-sepolia'), 'base-sepolia': live.burnReader('base-sepolia') },
@@ -77,7 +79,7 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
           io.write(statePath, JSON.stringify(state, null, 2) + '\n');
         },
         say,
-        ...(deposits && { deposits }),
+        deposits,
         sleep: io.sleep,
         now: () => Date.now(),
       },

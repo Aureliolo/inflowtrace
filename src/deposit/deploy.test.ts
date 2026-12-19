@@ -45,6 +45,28 @@ describe('deployFactory', () => {
     expect(args).toEqual([getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'), getAddress('0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'), 27, receiverBytes32(DEPLOYMENTS.receiver.id), 10n, MIN_SWEEP]);
   });
 
+  it('deploys on Base Sepolia with the Base USDC and records it apart from the Ethereum Sepolia factory', async () => {
+    const { transport, sent } = chain();
+    const old = { address: getAddress(`0x${'34'.repeat(20)}`), initCodeHash: INIT, deployTx: HASH };
+    const record = await deployFactory({ ...DEPLOYMENTS, depositFactory: old }, artifact, account, transport, false, 'base-sepolia');
+    expect(record.depositFactory).toEqual(old);
+    expect(record.baseDepositFactory).toEqual({ address: FACTORY, initCodeHash: INIT, deployTx: HASH });
+    const data = parseTransaction(sent[0] ?? '0x').data ?? '0x';
+    const args = decodeAbiParameters(ctor, `0x${data.slice(6)}`);
+    expect(args).toEqual([getAddress('0x036CbD53842c5426634e7929541eC2318f3dCF7e'), getAddress('0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'), 27, receiverBytes32(DEPLOYMENTS.receiver.id), 10n, MIN_SWEEP]);
+  });
+
+  it('replaces only the Base Sepolia factory and keeps just that one old factory in the history', async () => {
+    const eth = { address: getAddress(`0x${'34'.repeat(20)}`), initCodeHash: INIT, deployTx: HASH };
+    const oldBase = { address: getAddress(`0x${'56'.repeat(20)}`), initCodeHash: INIT, deployTx: HASH };
+    const recorded = { ...DEPLOYMENTS, depositFactory: eth, baseDepositFactory: oldBase };
+    await expect(deployFactory(recorded, artifact, account, chain().transport, false, 'base-sepolia')).rejects.toThrow('already recorded on base-sepolia');
+    const record = await deployFactory(recorded, artifact, account, chain().transport, true, 'base-sepolia');
+    expect(record.depositFactory).toEqual(eth);
+    expect(record.baseDepositFactory?.address).toBe(FACTORY);
+    expect(depositFactoriesOf(record).map((x) => x.address)).toEqual([eth.address, FACTORY, oldBase.address]);
+  });
+
   it('refuses to deploy a second factory over a recorded one', async () => {
     const recorded = { ...DEPLOYMENTS, depositFactory: { address: FACTORY, initCodeHash: INIT, deployTx: HASH } };
     await expect(deployFactory(recorded, artifact, account, chain().transport)).rejects.toThrow('already recorded');

@@ -36,17 +36,28 @@ describe('inflowtrace watch --once', () => {
     const preflight = vi.fn(() => 'G');
     const sweep = vi.fn(() => Promise.resolve(TX));
     const deposits = { chain: 'ethereum-sepolia' as const, customerIds: [43n], balance: () => Promise.resolve(3_000_000n), sweep };
-    const withFactory = fakeLive({ preflight, depositSweeps: () => deposits, deployments: () => ({ ...DEPLOYMENTS, depositFactory: { address: `0x${'ab'.repeat(20)}`, initCodeHash: TX, deployTx: TX } }) });
+    const withFactory = fakeLive({ preflight, depositSweeps: (chain) => (chain === 'ethereum-sepolia' ? deposits : undefined), deployments: () => ({ ...DEPLOYMENTS, depositFactory: { address: `0x${'ab'.repeat(20)}`, initCodeHash: TX, deployTx: TX } }) });
     const result = await runWatch(['--once', '--state', statePath], io, withFactory);
     expect(preflight).toHaveBeenCalledWith({ evm: true });
     expect(sweep).toHaveBeenCalledWith(43n);
     expect(result.out).toContain('deposit address of customer 43: swept 3 USDC');
   });
 
+  it('hands over the deposit addresses of both networks, and asks for the EVM key when only the Base Sepolia factory is recorded', async () => {
+    const { statePath, io } = fresh();
+    const preflight = vi.fn(() => 'G');
+    const sweep = vi.fn(() => Promise.resolve(TX));
+    const onBase = { chain: 'base-sepolia' as const, customerIds: [43n], balance: () => Promise.resolve(3_000_000n), sweep };
+    const baseOnly = fakeLive({ preflight, depositSweeps: (chain) => (chain === 'base-sepolia' ? onBase : undefined), deployments: () => ({ ...DEPLOYMENTS, baseDepositFactory: { address: `0x${'ab'.repeat(20)}`, initCodeHash: TX, deployTx: TX } }) });
+    const result = await runWatch(['--once', '--state', statePath], io, baseOnly);
+    expect(preflight).toHaveBeenCalledWith({ evm: true });
+    expect(result.out).toContain('base-sepolia deposit address of customer 43: swept 3 USDC');
+  });
+
   it('says so when a factory is recorded but no customer id is', async () => {
     const { statePath, io } = fresh();
     const none = { chain: 'ethereum-sepolia' as const, customerIds: [], balance: () => Promise.resolve(0n), sweep: vi.fn() };
-    const result = await runWatch(['--once', '--state', statePath], io, fakeLive({ depositSweeps: () => none }));
+    const result = await runWatch(['--once', '--state', statePath], io, fakeLive({ depositSweeps: (chain) => (chain === 'ethereum-sepolia' ? none : undefined) }));
     expect(result.out).toContain('lists no issued customer ids');
   });
 

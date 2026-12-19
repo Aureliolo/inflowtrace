@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { identitySecret, stellarBin, type Exec } from '../stellar-cli.ts';
 import { TESTNET_MESSENGER, TESTNET_TRANSMITTER, TESTNET_USDC, deploy, rotateApprover } from './deploy.ts';
-import { depositFactoriesOf, parseDeployments } from './record.ts';
+import { depositFactoriesOf, depositFactoryOn, parseDeployments } from './record.ts';
 
 const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
 const RECEIVER = 'CC2C5QDACCF6QQE5NFFUHTPU4HSG4ELXEAXKQXHILY55BIPJ5OPCTDVW';
@@ -155,6 +155,18 @@ describe('parseDeployments', () => {
     expect(parseDeployments(JSON.stringify(base)).depositFactory).toBeUndefined();
     expect(() => parseDeployments(JSON.stringify({ ...base, depositFactory: { ...factory, initCodeHash: '0x12' } }))).toThrow(/depositFactory/);
     expect(() => parseDeployments(JSON.stringify({ ...base, depositFactory: null }))).toThrow(/depositFactory/);
+  });
+
+  it('keeps one factory per network, reads each by chain and rejects a malformed Base Sepolia one', () => {
+    const factory = { address: '0xabababababababababababababababababababab', initCodeHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', deployTx: '0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef' };
+    const onBase = { ...factory, address: '0x1212121212121212121212121212121212121212' };
+    const base = { network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: contractOf(TREASURY), receiver: contractOf(RECEIVER) };
+    const record = parseDeployments(JSON.stringify({ ...base, depositFactory: factory, baseDepositFactory: onBase, history: [{ ...base, baseDepositFactory: { ...onBase, address: '0x3434343434343434343434343434343434343434' } }] }));
+    expect(depositFactoryOn(record, 'ethereum-sepolia')).toEqual(factory);
+    expect(depositFactoryOn(record, 'base-sepolia')).toEqual(onBase);
+    expect(depositFactoriesOf(record)).toHaveLength(3);
+    expect(depositFactoryOn(parseDeployments(JSON.stringify({ ...base, depositFactory: factory })), 'base-sepolia')).toBeUndefined();
+    expect(() => parseDeployments(JSON.stringify({ ...base, baseDepositFactory: { ...onBase, deployTx: '0x12' } }))).toThrow(/baseDepositFactory/);
   });
 
   it('keeps a sandbox pair without its own history or sandbox, and none when absent', () => {

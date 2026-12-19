@@ -65,16 +65,16 @@ burn on Ethereum or Base --(Circle attests)--> receiver --> treasury, W(treasury
 
 Landfall is ahead of us on payer-named refunds, Wharf's browser demo needs no wallet of the visitor's own. Checked against the code at angelraph/landfall 68d8cfe, gillardlogan/wharf-stellar ad59dc5 and 0xuser64bit/MuxLedger e624c62.
 
-## Deposit addresses on Ethereum Sepolia
+## Deposit addresses on Ethereum Sepolia and Base Sepolia
 
-A customer can pay with a plain USDC transfer, such as an exchange withdrawal, and needs no CCTP knowledge. Each customer id has its own Ethereum Sepolia address from a deposit factory.
+A customer can pay with a plain USDC transfer, such as an exchange withdrawal, and needs no CCTP knowledge. Each customer id has its own address on Ethereum Sepolia and its own on Base Sepolia, each from the deposit factory of that network.
 
-- The address is a CREATE2 address of the customer id, known before anything is deployed. `inflowtrace deposit-address <customerId>` prints it.
+- The address is a CREATE2 address of the customer id, known before anything is deployed. `inflowtrace deposit-address <customerId>` prints the Ethereum Sepolia one, and `--network base-sepolia` the Base Sepolia one.
 - A sweep burns the whole balance of the address through Circle's fast CCTP V2 route. The only destination is our receiver under that id, and the fee is capped at 10 basis points. Anyone may trigger a sweep, and no one can choose where the money goes (D1 to D4 in `docs/invariants.md`).
-- `inflowtrace watch` sweeps the address of each issued customer before it relays, so it needs `EVM_PRIVATE_KEY` and an Ethereum Sepolia RPC (`EVM_RPC_URL_ETHEREUM_SEPOLIA`, or the public one when empty). It then delivers the burn on Stellar.
+- `inflowtrace watch` sweeps the address of each issued customer before it relays, so it needs `EVM_PRIVATE_KEY` and the RPC of each network with a recorded factory (`EVM_RPC_URL_ETHEREUM_SEPOLIA` and `EVM_RPC_URL_BASE_SEPOLIA`, or the public ones when empty). The Worker does the same on both networks. It then delivers the burn on Stellar.
 - Send more than the sweep minimum, 1.001002 USDC, so the arrival is not dust. A smaller balance is left in the address.
-- The address exists only on Ethereum Sepolia. USDC sent to it on Base Sepolia or any other network is not swept. `deposit-address` prints the same warning.
-- Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory`. The factory of this entry is in the table below.
+- An address works only on the network it was printed for. USDC sent to it on the other network or any other network is not swept. `deposit-address` prints the same warning.
+- Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory` and `inflowtrace deploy-factory --network base-sepolia`. The factories of this entry are in the table below.
 
 ```sh
 npx inflowtrace deposit-address 43
@@ -104,6 +104,7 @@ From `docs/deployments.json`. Every transaction below is a real testnet transact
 | Receiver | [`CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M`](https://stellar.expert/explorer/testnet/contract/CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M) |
 | Treasury | [`CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X`](https://stellar.expert/explorer/testnet/contract/CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X) |
 | Deposit factory (Ethereum Sepolia) | [`0xb827ed88b4503fb73ac11d17b6cd099cf7a9d1d0`](https://sepolia.etherscan.io/address/0xb827ed88b4503fb73ac11d17b6cd099cf7a9d1d0), deployed in [`0xc44242cb...bbbe`](https://sepolia.etherscan.io/tx/0xc44242cb703235fd28ed6c40c977caefb45ac62be3d11176e9e2769c2479bbbe) |
+| Deposit factory (Base Sepolia) | TODO: address, deploy transaction and a proof sweep transaction, filled in after the deploy |
 | Circle MessageTransmitter | [`CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY`](https://stellar.expert/explorer/testnet/contract/CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY) |
 | USDC (Stellar Asset Contract) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
 
@@ -171,8 +172,8 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `release --stray <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or a credited stray, once. |
 | `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` | An approver pays out unrecorded funds for one deposit, once. |
 | `pay --customer <id> --amount <usdc>` | Pays USDC from your Stellar account to an issued customer through the receiver, and books it on chain as a paid arrival (I11 to I13). Reads `STELLAR_IDENTITY` and `STELLAR_SECRET_KEY`. |
-| `deposit-address <customerId>` | Prints the customer's Ethereum Sepolia deposit address from the recorded factory. USDC sent there is burned to our receiver under that id when `watch` sweeps it. Anyone may trigger the sweep. |
-| `deploy-factory [--replace]` | Deploys the deposit factory on Ethereum Sepolia with `EVM_PRIVATE_KEY`. `--replace` keeps the old factory in the history. Build it first with `npm run build:evm`. |
+| `deposit-address <customerId> [--network <ethereum-sepolia\|base-sepolia>]` | Prints the customer's deposit address on that network (default Ethereum Sepolia) from the recorded factory. USDC sent there is burned to our receiver under that id when `watch` sweeps it. Anyone may trigger the sweep. |
+| `deploy-factory [--network <ethereum-sepolia\|base-sepolia>] [--replace]` | Deploys the deposit factory on that network (default Ethereum Sepolia) with `EVM_PRIVATE_KEY`. `--replace` keeps the old factory of that network in the history. Build it first with `npm run build:evm`. |
 | `deploy` | Deploys your own treasury and receiver. It refuses to overwrite `docs/deployments.json` without `--force`, and `--out <file>` writes elsewhere. `--sandbox` adds the sandbox pair to the existing record, with a fresh approver key (`--approver-secret-file <file>` names one instead), and `--sandbox --rotate-approver` replaces that key. |
 | `demo` | The replay. `--live` does it for real, see below. |
 
