@@ -54,6 +54,14 @@ export function sandboxCards(previous: readonly StrayItem[], items: readonly Des
   return [...kept, ...[...read.values()].filter((i) => isOpenStray(i) && !known.has(i.deposit.txHash))];
 }
 
+export function pinAfterSettle(cards: readonly StrayItem[], pinned: Set<string>, tx: string, outcome: Outcome): StrayItem[] {
+  if (!outcome.ok && outcome.signed === undefined) return [...cards];
+  const kept = cards.filter((c) => !pinned.has(c.deposit.txHash));
+  pinned.clear();
+  pinned.add(tx);
+  return kept;
+}
+
 export function sandboxResult(action: StrayAction, outcome: Outcome, { customers }: WebConfig): string {
   const who = action.kind === 'credit' ? `${customers.find((c) => c.id === action.customerId)?.label ?? 'customer'} (id ${String(action.customerId)})` : '';
   return outcomeHtml(outcome, action.kind === 'refund' ? 'Refunded to the payer.' : `Credited to ${who}.`);
@@ -68,8 +76,8 @@ export function sandboxChoices(item: StrayItem, { customers }: WebConfig): { act
   return [...refund, { action: credit, label: `Settle for real: credit ${who} (id ${String(credit.customerId)})` }];
 }
 
-export function sandboxPanel(item: StrayItem, config: WebConfig, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false): string {
-  const buttons = (settled ? [] : sandboxChoices(item, config)).map(({ action, label }) => `<button type="button" class="btn primary" data-sandbox="${register(action)}">${escapeHtml(label)}</button>`);
+export function sandboxPanel(item: StrayItem, config: WebConfig, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false): string {
+  const buttons = (settled ? [] : sandboxChoices(item, config)).map(({ action, label }) => `<button type="button" class="btn primary" data-sandbox="${register(action)}"${busy ? ' disabled' : ''}>${escapeHtml(label)}</button>`);
   const result = results.get(item.deposit.txHash);
   if (!buttons.length && result === undefined) return '';
   const arrived = when(item.deposit);

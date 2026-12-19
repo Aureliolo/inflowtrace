@@ -49,12 +49,19 @@ export interface AmountView {
 
 export function amountView(raw: string): AmountView {
   const text = raw.trim();
-  if (text.startsWith('-') || (AMOUNT.test(text) && Number(text) === 0)) return { text: 'Amount must be above zero', valid: false };
+  if (/^-[0-9]*\.?[0-9]+$/.test(text) || (AMOUNT.test(text) && Number(text) === 0)) return { text: 'Amount must be above zero', valid: false };
   if (!AMOUNT.test(text)) return { text: 'Enter an amount', valid: false };
   const [whole = '0', fraction = ''] = text.split('.');
   const cents = (BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, '0')) + 5000n) / 10_000n;
-  return { text: `${(cents / 100n).toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`, valid: true, exact: `${BigInt(whole).toLocaleString('en-US')}${fraction ? `.${fraction}` : ''}` };
+  const exact = `${BigInt(whole).toLocaleString('en-US')}${fraction ? `.${fraction}` : ''}`;
+  const rounded = `${(cents / 100n).toLocaleString('en-US')}.${String(cents % 100n).padStart(2, '0')}`;
+  return { text: cents === 0n ? exact : rounded, valid: true, exact };
 }
+
+export const customerLabel = (raw: string): string => {
+  const id = raw.trim();
+  return `Customer ${WHOLE_ID.test(id) ? BigInt(id).toString() : id || 'unknown'}`;
+};
 
 export const shortAddress = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
 

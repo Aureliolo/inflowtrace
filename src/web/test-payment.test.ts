@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { NOT_SENT, TEST_CHOICES, requestTestPayment, sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
+import { NO_ANSWER, TEST_CHOICES, requestTestPayment, sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -63,10 +63,10 @@ describe('sendTestPayment', () => {
     expect(await sendTestPayment(answer(429, { error: 'Slow down <now>.' }), endpoint, 0)).toBe('<span class="bad">Slow down &lt;now&gt;.</span>');
   });
 
-  it('says nothing was sent when the service cannot be reached', async () => {
+  it('says the payment may still be sending when the service cannot be reached', async () => {
     const html = await sendTestPayment(() => Promise.reject(new Error('dns')), endpoint, 0);
-    expect(html).toBe(`<span class="bad">${NOT_SENT}</span>`);
-    expect(NOT_SENT).toBe('Nothing was sent. Try again in a moment.');
+    expect(html).toBe(`<span class="bad">${NO_ANSWER}</span>`);
+    expect(NO_ANSWER).toBe('The test payment service did not answer. It may still be sending. Check the Sandbox list in a minute before trying again.');
   });
 
   it.each([
