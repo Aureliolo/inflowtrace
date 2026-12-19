@@ -188,22 +188,22 @@ describe('approvalsNote', () => {
   const open = stray();
   const records = [{ txHash: open.deposit.txHash }];
 
-  it('says how many strays now show an approval', () => {
-    expect(approvalsNote('a.json', records, [open], [{ ...open, state: 'approved' }])).toBe('Read 1 approval records from a.json. Each signature is checked here against the approvers list. 1 stray now shows an approval.');
+  it('says how many unmatched deposits now show an approval', () => {
+    expect(approvalsNote('a.json', records, [open], [{ ...open, state: 'approved' }])).toBe('Read 1 approval records from a.json. Each signature is checked here against the approvers list. 1 unmatched deposit now shows an approval.');
   });
 
-  it('says every record is for a stray already settled', () => {
+  it('says every record is for a deposit already resolved', () => {
     const done = { ...open, state: 'done' as const };
-    expect(approvalsNote('a.json', records, [done], [done])).toContain('Every record is for a stray already settled, so nothing changed.');
+    expect(approvalsNote('a.json', records, [done], [done])).toContain('Every record is for a deposit already resolved, so nothing changed.');
   });
 
   it('does not count a settled stray that merely gained an approval card', () => {
     const done = { ...open, state: 'done' as const };
     const withCard = { ...done, approval: { signature: 'sig', verdict: 'valid' } } as unknown as typeof done;
-    expect(approvalsNote('a.json', records, [done], [withCard])).toContain('Every record is for a stray already settled, so nothing changed.');
+    expect(approvalsNote('a.json', records, [done], [withCard])).toContain('Every record is for a deposit already resolved, so nothing changed.');
   });
 
   it('says plainly when no record touches a stray on the desk', () => {
-    expect(approvalsNote('a.json', [{ txHash: 'unknown' }], [open], [open])).toContain('None of them changes a stray on this desk.');
+    expect(approvalsNote('a.json', [{ txHash: 'unknown' }], [open], [open])).toContain('None of them changes an unmatched deposit on this desk.');
   });
 });
