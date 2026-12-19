@@ -16,7 +16,7 @@ export interface Transit {
 }
 
 export const DELAYED_AFTER = 30 * 60;
-const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 600n, 'base-sepolia': 3600n };
+const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 3600n, 'base-sepolia': 21_600n };
 
 export const isDelayed = (burn: TransitBurn, now: number): boolean => now - burn.time > DELAYED_AFTER;
 
