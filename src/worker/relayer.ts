@@ -34,8 +34,8 @@ const wireFor: Wire = (env, target) => watchWiring(env, () => target, stellarAcc
 
 const MAX_BURNS = 10;
 const MIN_BURN = MIN_ATTRIBUTABLE / 10n;
-const LOOKBACK: Record<ChainName, bigint> = { 'ethereum-sepolia': 150n, 'base-sepolia': 900n };
-const LOG_RANGE = { 'base-sepolia': 2000n } as const;
+const LOOKBACK: Record<ChainName, bigint> = { 'ethereum-sepolia': 150n, 'base-sepolia': 9000n };
+const LOG_RANGE = { 'base-sepolia': 10_000n } as const;
 
 export async function relayOnce(env: Env, wire: Wire = wireFor, record: Deployments = recorded()): Promise<void> {
   let problems = 0;
