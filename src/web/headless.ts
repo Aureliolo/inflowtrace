@@ -44,6 +44,7 @@ try {
   });
   await desk.waitForFunction(() => !(document.querySelector('#home')?.textContent ?? '').includes('Reading source networks'), undefined, { timeout: 120_000 });
   if ((await desk.evaluate(() => (window as unknown as { openRedraws: { count: number } }).openRedraws.count)) > 0) problems.push('desk: the open Unmatched list is redrawn when the transit read finishes.');
+  await go('home');
   const box = async (selector: string) => desk.locator(selector).first().boundingBox();
   const [strip, grid, connectBox] = await Promise.all([box('#home .strip'), box('#home .hgrid'), box('#connect')]);
   if (!strip || !grid || Math.abs(grid.y - (strip.y + strip.height) - 12) > 1) problems.push('desk: the Home card rows are not 12 px apart.');
@@ -160,6 +161,7 @@ try {
   await first.reload();
   if ((await first.locator('#pitch .pitch').count()) !== 0) problems.push('desk: the pitch comes back after it was used.');
   await first.evaluate(() => { localStorage.clear(); });
+  await first.goto(base + '#home');
   await first.reload();
   await first.locator('#pitch [data-pitch-close]').click();
   await first.reload();
