@@ -22,7 +22,7 @@ import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { homeHtml, PERIODS, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
-import { paymentRows, paymentsHtml, type PaymentRow } from './payments.ts';
+import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, type PaymentRow, type PaymentsState, type PaymentStatus } from './payments.ts';
 import { readTransit, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
 import { mountSandbox } from './sandbox.ts';
@@ -45,6 +45,7 @@ let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
 let shownAt = Math.floor(Date.now() / 1000);
 let period: Period = '7d';
+const paying: PaymentsState = { ...freshPayments };
 const receiver = receiverBytes32(config.deployments.receiver.id);
 const readers = { 'ethereum-sepolia': evmReader('ethereum-sepolia', receiver), 'base-sepolia': evmReader('base-sepolia', receiver) };
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
@@ -122,7 +123,7 @@ ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-la
 </div>
 
 <div data-view="payments">
-<div class="titlerow"><h1>Payments</h1></div>
+<div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">Export</button></div></div>
 <div id="payments"></div>
 </div>
 
@@ -222,12 +223,17 @@ function show(next: DeskView): void {
   byId('count-strays').textContent = String(open.length);
   shownAt = Math.floor(Date.now() / 1000);
   rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
-  byId('payments').innerHTML = paymentsHtml(rows);
+  showPayments();
   byId('customers').innerHTML = customersHtml(deployments, config.customers, rows);
   showHome();
   applySearch();
   byId('status').textContent = statusLine(next);
   showRelayer(next);
+}
+
+function showPayments(): void {
+  paying.query = control('top-search', HTMLInputElement).value;
+  byId('payments').innerHTML = paymentsHtml(rows, paying);
 }
 
 function showHome(): void {
@@ -237,7 +243,7 @@ function showHome(): void {
 
 function applySearch(): void {
   const query = control('top-search', HTMLInputElement).value.trim().toLowerCase();
-  for (const row of document.querySelectorAll<HTMLElement>('#payments tbody tr[data-search], #customers tbody tr[data-search]')) {
+  for (const row of document.querySelectorAll<HTMLElement>('#customers tbody tr[data-search]')) {
     const match = (row.dataset['search'] ?? '').toLowerCase().includes(query);
     const detail = row.nextElementSibling;
     row.hidden = !match;
@@ -368,6 +374,26 @@ byId('connect').addEventListener('click', () => void connect());
 control('top-search', HTMLInputElement).addEventListener('input', () => {
   if (view !== 'payments' && view !== 'customers') go('payments', true);
   applySearch();
+  paying.page = 0;
+  showPayments();
+});
+byId('export').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([paymentsCsv(filterPayments(rows, paying))], { type: 'text/csv' }));
+  link.download = 'payments.csv';
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+byId('payments').addEventListener('click', ({ target }) => {
+  const origin = target instanceof Element ? target : undefined;
+  const status = origin?.closest<HTMLElement>('[data-pstatus]')?.dataset['pstatus'];
+  const step = origin?.closest<HTMLElement>('[data-ppage]')?.dataset['ppage'];
+  if (status !== undefined) {
+    paying.status = paying.status === status ? undefined : (status as PaymentStatus);
+    paying.page = 0;
+  } else if (step !== undefined) paying.page += Number(step);
+  else return;
+  showPayments();
 });
 document.addEventListener('click', ({ target }) => {
   const choice = target instanceof Element ? target.closest<HTMLElement>('[data-per]')?.dataset['per'] : undefined;

@@ -4,11 +4,12 @@ import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
 import { icon } from './icons.ts';
 import { arrivedRows, dateOf, statusBadge, totals, usdc, type PaymentRow } from './payments.ts';
-import { isDelayed, type Transit } from './transit.ts';
+import { DELAYED_AFTER, isDelayed, type Transit } from './transit.ts';
 
 const HOUR = 3600;
 const DAY = 86_400;
 const UNIT = 10_000_000;
+const CLEARS = `Usually clears in ${String(DELAYED_AFTER / 60)} min.`;
 
 export type Period = 'today' | '3d' | '7d';
 export const PERIODS: readonly (readonly [Period, string])[] = [['today', 'Today'], ['3d', '3 days'], ['7d', '7 days']];
@@ -38,7 +39,8 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
   const end = now + 1;
   const bars = Array.from({ length: buckets }, (_, i) => sumIn(rows, start + i * step, start + (i + 1) * step));
   const total = sumIn(rows, start, end);
-  const previous = today ? sumIn(rows, start - DAY, start - DAY + (end - start)) : sumIn(rows, start - days * DAY, start);
+  const shift = today ? DAY : days * DAY;
+  const previous = sumIn(rows, start - shift, end - shift);
   const labels = bars.map((_, i) => (today ? (i % 3 === 0 ? `${String(i).padStart(2, '0')}:00` : '') : period === '3d' || i === 0 ? dayName(start + i * DAY) : String(new Date((start + i * DAY) * 1000).getUTCDate())));
   return {
     total,
@@ -77,7 +79,7 @@ export function routes(rows: readonly PaymentRow[], transit: Transit | undefined
     const unread = typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain));
     const name = chainLabel(domain);
     if (unread) return { name, state: 'none', text: lastText };
-    if (late.length > 0) return { name, state: 'warn', text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${lastText}` };
+    if (late.length > 0) return { name, state: 'warn', text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${CLEARS} ${lastText}` };
     return { name, state: last > 0 ? 'ok' : 'none', text: lastText };
   });
 }
@@ -121,7 +123,7 @@ function delayedBanner(rows: readonly PaymentRow[], now: number): string {
     if (only === undefined) return [];
     const sum = waiting.reduce((total, row) => total + row.amount, 0n);
     const text = waiting.length > 1 ? `${usdc(sum)} in ${String(waiting.length)} payments is waiting.` : `${usdc(sum)}${only.customerId === undefined ? '' : ` for ${only.customer}`} is waiting.`;
-    return [`<div class="res warn fault" role="status">${icon('alert')}<span><b>${chainLabel(domain)} delayed ${ageText(now - Math.min(...waiting.map((row) => row.time)))}.</b> ${text}</span></div>`];
+    return [`<div class="res warn fault" role="status">${icon('alert')}<span><b>${chainLabel(domain)} delayed ${ageText(now - Math.min(...waiting.map((row) => row.time)))}.</b> ${CLEARS} ${text}</span></div>`];
   }).join('');
 }
 

@@ -37,13 +37,22 @@ describe('inflow', () => {
   });
 });
 
+describe('comparison window', () => {
+  it('ends the previous seven days at the same time of day', () => {
+    const rows = rowsOf([paid(NOW - 7 * DAY - 3600, 50_000_000n), paid(NOW - 6 * DAY - 3600, 10_000_000n)]);
+    expect(inflow(rows, NOW, '7d').previous).toBe(50_000_000n);
+    const early = rowsOf([paid(MIDNIGHT - 7 * DAY + 9 * 3600, 50_000_000n)]);
+    expect(inflow(early, MIDNIGHT + 3600, '7d').previous).toBe(0n);
+  });
+});
+
 describe('route health', () => {
   const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
 
   it('says Delayed with how long, Operational with the last delivery, and No data where nothing was read', () => {
     const late = routes(rows, { burns: [burn(0, NOW - 4140)], failed: [6] }, NOW);
     expect(late.map((r) => [r.name, r.state])).toEqual([['Ethereum Sepolia', 'warn'], ['Base Sepolia', 'none'], ['Stellar', 'none']]);
-    expect(late[0]?.text).toMatch(/^Delayed 1 h 9 min\. /);
+    expect(late[0]?.text).toMatch(/^Delayed 1 h 9 min\. Usually clears in 30 min\. /);
   });
 
   it('has no data for the networks while the source chains are unread', () => {
@@ -61,6 +70,8 @@ describe('home page', () => {
     expect(html).toContain('Credited <b>');
     expect(html).toContain('1 payment from other networks, 1 delayed');
     expect(html).toContain('<b>Ethereum Sepolia delayed 1 h 9 min.</b>');
+    expect(html).toContain('Usually clears in 30 min.');
+    expect(html).toContain('>6.50');
     expect(html).toContain('for Customer 7 is waiting.');
   });
 

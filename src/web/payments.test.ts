@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
-import { paymentRows, paymentsHtml, totals } from './payments.ts';
+import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow } from './payments.ts';
 import { config, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
@@ -28,7 +28,44 @@ describe('payment rows', () => {
 
   it('splits the balance into credited and unmatched and keeps in transit apart', () => {
     const t = totals(rowsOf({ burns: [burn(T - 60)], failed: [] }));
-    expect([t.credited, t.unmatched, t.moving, t.waiting, t.delayed]).toEqual([14_000_000n, 2_000_000n, 5_000_000n, 1, 0]);
+    expect([t.credited, t.unmatched, t.moving, t.waiting, t.delayed]).toEqual([14_000_000n, 2_000_000n, 50_000_000n, 1, 0]);
+  });
+});
+
+describe('burn amounts', () => {
+  it('scales the six decimals of a burn to the seven of Stellar', () => {
+    const [row] = rowsOf({ burns: [{ ...burn(T - 60), amount: 6_500_000n }], failed: [] }).filter((r) => r.status === 'In transit');
+    expect(row?.amount).toBe(65_000_000n);
+    expect(paymentsHtml(rowsOf({ burns: [{ ...burn(T - 60), amount: 6_500_000n }], failed: [] }))).toContain('6.50');
+  });
+});
+
+describe('payments filters, paging and export', () => {
+  const many = Array.from({ length: 23 }, (_, i): PaymentRow => ({ status: i % 2 === 0 ? 'Credited' : 'Refunded', amount: 10_000_000n, customer: `Customer ${String(i)}`, domain: 'stellar', time: T - i }));
+
+  it('shows ten rows a page with a range and disabled Previous on the first page', () => {
+    const html = paymentsHtml(many);
+    expect(html.match(/class="xb"/g)).toHaveLength(10);
+    expect(html).toContain('Showing 1-10 of 23');
+    expect(html).toMatch(/data-ppage="-1" disabled/);
+  });
+
+  it('shows the last page and disables Next', () => {
+    const html = paymentsHtml(many, { ...freshPayments, page: 2 });
+    expect(html.match(/class="xb"/g)).toHaveLength(3);
+    expect(html).toContain('Showing 21-23 of 23');
+    expect(html).toMatch(/data-ppage="1" disabled/);
+  });
+
+  it('filters by status and by search text', () => {
+    expect(filterPayments(many, { ...freshPayments, status: 'Refunded' })).toHaveLength(11);
+    expect(filterPayments(many, { ...freshPayments, query: 'customer 22' })).toHaveLength(1);
+  });
+
+  it('exports the filtered rows as csv with quoting', () => {
+    const csv = paymentsCsv(many.slice(0, 1).map((row) => ({ ...row, customer: 'A, "B"' })));
+    expect(csv.split('\n')).toHaveLength(2);
+    expect(csv).toContain('"A, ""B"""');
   });
 });
 

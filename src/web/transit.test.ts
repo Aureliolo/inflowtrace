@@ -28,6 +28,12 @@ describe('readTransit', () => {
     expect(transit.burns).toHaveLength(2);
   });
 
+  it('still lists a burn that has waited for hours', async () => {
+    const readers = { 'ethereum-sepolia': reader([{ block: 17_000n, n: 1 }], 20_000n), 'base-sepolia': reader([]) };
+    const transit = await readTransit(readers, () => Promise.resolve(false));
+    expect(transit.burns).toHaveLength(1);
+  });
+
   it('names a network it could not read and still lists the other', async () => {
     const transit = await readTransit({ 'ethereum-sepolia': failing, 'base-sepolia': reader([{ block: 4999n, n: 3 }]) }, () => Promise.resolve(false));
     expect(transit.failed).toEqual([0]);
