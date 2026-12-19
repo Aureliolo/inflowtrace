@@ -16,7 +16,7 @@ export interface Transit {
 }
 
 export const DELAYED_AFTER = 30 * 60;
-const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 3600n, 'base-sepolia': 3600n };
+const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 3600n, 'base-sepolia': 12_000n };
 const PARALLEL_READS = 3;
 const RETRY_WAIT_MS = 400;
 
