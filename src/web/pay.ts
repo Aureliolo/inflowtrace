@@ -4,13 +4,15 @@ import { Networks, rpc } from '@stellar/stellar-sdk';
 import { custom, type Address } from 'viem';
 import customersJson from '../../test/fixtures/demo/customers.json?raw';
 import deploymentsJson from '../../docs/deployments.json?raw';
+import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
+import { fetchFastFeeBps } from '../burn/fee.ts';
 import { submitBurn } from '../burn/send.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { MERCHANT_NAME, parseConfig } from './config.ts';
 import { ICONS } from './icons.ts';
 import { pollOnce, readsOf, type Want } from './pay-follow.ts';
-import { burnFailureShown, fromStellarUnits, restToPay, linkIsValid, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Session } from './pay-model.ts';
-import { connectFreighter, sendUsdc, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
+import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
+import { connectFreighter, freighterMissing, sendUsdc, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
 import { invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
 import { byId, initTheme } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
@@ -30,22 +32,23 @@ function start(customerId: string, amount: string): void {
   const requested = toStellarUnits(amount);
   const key = sessionKey(config.deployments.treasury.id, customerId, amount);
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
-  let network: NetworkId = session?.network ?? 'ethereum-sepolia';
+  let sent: Sent | undefined = session?.sent;
+  let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
   let method: Method = 'scan';
   let wallet: WalletView = { done: 0, busy: false, connected: false, missing: false };
-  let progress: Progress = { stage: 'waiting' };
-  let burn: bigint | undefined;
+  let progress: Progress = sent ? { stage: 'sent', sent: sent.units } : { stage: 'waiting' };
   let paying = requested;
-  let sourceTx: string | undefined;
   let evmAccount: Address | undefined;
   let stellarAccount: string | undefined;
   let shown = '';
   let timer: number | undefined;
   const reads = readsOf(config, BigInt(customerId));
   const stellarServer = new rpc.Server(TESTNET_RPC);
+  const fees = new Map<NetworkId, number>();
 
   const render = (): void => {
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sourceTx && { sourceTx }) });
+    const feeBps = fees.get(network);
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx }), ...(feeBps !== undefined && { feeBps }) });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -53,14 +56,34 @@ function start(customerId: string, amount: string): void {
     if (focus) document.querySelector<HTMLElement>(`[data-net="${focus}"],[data-method="${focus}"]`)?.focus();
   };
 
+  const remember = (next: Sent | undefined): void => {
+    sent = next;
+    if (session) {
+      session = { ...session, sent: next };
+      saveSession(localStorage, key, session);
+    }
+    if (next && progress.stage === 'waiting') progress = { stage: 'sent', sent: next.units };
+    else if (!next && progress.stage === 'sent') progress = { stage: 'waiting' };
+    render();
+  };
+
+  const loadFee = (): void => {
+    const asked = network;
+    if (asked === 'stellar' || fees.has(asked)) return;
+    void fetchFastFeeBps((url) => fetch(url), CHAINS[asked].domain, STELLAR_DOMAIN).then((bps) => {
+      fees.set(asked, bps);
+      render();
+    }, () => undefined);
+  };
+
   const payUnits = (): bigint => (progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount) : requested);
 
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
-    const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? network, ...(burn !== undefined && { burn }) };
+    const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? sent?.network ?? network, ...(sent && { burn: sent.units }) };
     const polled = await pollOnce(reads, want, session, Date.now());
     if (polled) {
-      session = polled.session;
+      session = { ...polled.session, sent };
       saveSession(localStorage, key, session);
       if (polled.progress) progress = polled.progress;
     }
@@ -91,38 +114,34 @@ function start(customerId: string, amount: string): void {
         transport: custom(ethereum),
         onStep: (step, hash) => {
           wallet = { ...wallet, done: step === 'approve' ? 2 : 3 };
-          if (step === 'burn') sourceTx = hash;
-          render();
+          if (step === 'burn') remember({ tx: hash, network, units: paying });
+          else render();
         },
       });
-      burn = paying;
       void poll();
     } catch (error) {
-      if (burnFailureShown(error, sourceTx !== undefined)) {
-        sourceTx = undefined;
+      if (burnFailureShown(error, sent !== undefined)) {
+        remember(undefined);
         fail(error, 'Pay');
+      } else {
+        wallet = { ...wallet, busy: false };
+        void poll();
       }
     }
   };
 
-  const confirmStellar = async (signed: Signed): Promise<void> => {
-    sourceTx = signed.hash;
-    wallet = { ...wallet, busy: true, error: '', warning: 'Your payment was sent but is not confirmed yet. Do not pay again. This page is checking it.' };
-    render();
+  const watchStellar = async (signed: Signed): Promise<void> => {
     const outcome = await sentOutcome(stellarServer, signed, Date.now() / 1000).catch(() => 'pending' as const);
     if (outcome === 'pending') {
-      window.setTimeout(() => void confirmStellar(signed), CONFIRM_MS);
+      window.setTimeout(() => void watchStellar(signed), CONFIRM_MS);
       return;
     }
-    if (outcome === 'success') {
-      wallet = { ...wallet, busy: false, warning: '', done: 2 };
-      burn = paying;
-      void poll();
-    } else {
-      sourceTx = undefined;
-      wallet = { ...wallet, busy: false, warning: '', error: `The payment ${outcome === 'failed' ? 'failed' : 'expired'} and no money moved. Press Pay to try again.` };
+    if (outcome === 'success') void poll();
+    else {
+      remember(undefined);
+      wallet = { ...wallet, busy: false, error: `The payment ${outcome === 'failed' ? 'failed' : 'expired'} and no money moved. Press Pay to try again.` };
+      render();
     }
-    render();
   };
 
   const payStellar = async (): Promise<void> => {
@@ -132,14 +151,16 @@ function start(customerId: string, amount: string): void {
     wallet = { ...wallet, busy: true };
     render();
     try {
-      sourceTx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET });
-      wallet = { ...wallet, done: 2 };
-      burn = paying;
+      const tx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET });
+      wallet = { ...wallet, busy: false, done: 2 };
+      remember({ tx, network: 'stellar', units: paying });
       void poll();
-      render();
     } catch (error) {
-      if (error instanceof UnconfirmedError) void confirmStellar(error.signed);
-      else fail(error, 'Pay');
+      if (error instanceof UnconfirmedError) {
+        wallet = { ...wallet, busy: false };
+        remember({ tx: error.signed.hash, network: 'stellar', units: paying });
+        void watchStellar(error.signed);
+      } else fail(error, 'Pay');
     }
   };
 
@@ -150,7 +171,10 @@ function start(customerId: string, amount: string): void {
         stellarAccount = await connectFreighter(freighter);
         wallet = { ...wallet, busy: false, connected: true, done: 1 };
       } catch (error) {
-        fail(error, 'Connect wallet');
+        if (freighterMissing(error)) {
+          wallet = { ...wallet, busy: false, missing: true };
+          render();
+        } else fail(error, 'Connect wallet');
         return;
       }
       render();
@@ -179,6 +203,7 @@ function start(customerId: string, amount: string): void {
     wallet = { done: 0, busy: false, connected: false, missing: false };
     evmAccount = undefined;
     stellarAccount = undefined;
+    loadFee();
     void poll();
     render();
   };
@@ -218,9 +243,18 @@ function start(customerId: string, amount: string): void {
     render();
   });
   phoneQuery.addEventListener('change', render);
+  loadFee();
   render();
   void poll();
 }
 
-if (linkIsValid(link, config) && link.customerId && link.amount) start(link.customerId, link.amount);
-else app.innerHTML = `${ICONS}<div class="co inv">${invalidHtml()}</div>`;
+document.addEventListener('click', (event) => {
+  if (event.target instanceof Element && event.target.closest('[data-back]')) {
+    event.preventDefault();
+    history.back();
+  }
+});
+
+const problem = linkProblem(link, config);
+if (problem === undefined && link.customerId && link.amount) start(link.customerId, link.amount);
+else app.innerHTML = `${ICONS}<div class="co inv">${invalidHtml(problem ?? 'The link is incomplete.')}</div>`;
