@@ -140,6 +140,12 @@ describe('the public test payment route', () => {
     expect(await error(response)).toBe('The daily limit of test payments is used up.');
   });
 
+  it('tells a visitor the later of the daily and the 10 minute end when both apply', async () => {
+    const burns = [HEAD - 7200n, ...Array.from({ length: 8 }, (_, i) => HEAD - 3000n + BigInt(i) * 60n), HEAD - 10n];
+    const response = await ask(deps({ visitorBurns: () => Promise.resolve(burns) }));
+    expect(response.headers.get('retry-after')).toBe(String(40 * 12));
+  });
+
   it('serves the seconds left of a cached refusal and stops caching when the wait ends', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
