@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 
@@ -33,7 +34,11 @@ try {
   await desk.locator('#home .todo').waitFor({ state: 'attached' });
   await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
   const text = (await desk.locator('#app').textContent()) ?? '';
+  const signedTxs = (JSON.parse(readFileSync('test/fixtures/demo/approvals.json', 'utf8')) as { approvals: { txHash: string }[] }).approvals.map((a) => a.txHash);
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by')) problems.push('desk: an approval was shown for a stray the file does not sign.');
+  const approvedDone = await desk.locator('#strays-done article').evaluateAll((articles) => articles.filter((a) => a.textContent.includes('Approved by')).map((a) => a.getAttribute('data-tx') ?? ''));
+  if (approvedDone.some((tx) => !signedTxs.includes(tx))) problems.push('desk: a settled stray names an approver the file does not sign for it.');
+  await desk.locator('#strays-open .why', { hasText: 'Install Freighter to settle.' }).first().waitFor({ state: 'attached', timeout: 15_000 }).catch(() => { problems.push('desk: with no Freighter installed an open stray does not say Install Freighter before Connect is pressed.'); });
   if (text.includes('No paid arrivals.') && text.includes('No strays.')) problems.push('desk: the recorded run is not shown.');
   const [title, refresh] = await Promise.all([desk.locator('[data-view="strays"] h1').boundingBox(), desk.locator('#refresh').boundingBox()]);
   if (!title || !refresh || title.y >= refresh.y) problems.push('desk: the title does not come before the controls.');
@@ -45,7 +50,7 @@ try {
   await go('strays');
   const row = desk.locator('#strays-open .row').first();
   await row.click();
-  if (!(await desk.locator('#strays-open .why', { hasText: 'Connect Freighter to settle.' }).first().isVisible())) problems.push('desk: an open stray shows no Connect Freighter banner at 390 px wide.');
+  if (!(await desk.locator('#strays-open .why', { hasText: 'Install Freighter to settle.' }).first().isVisible())) problems.push('desk: an open stray shows no Install Freighter banner at 390 px wide.');
   await desk.goBack();
   if ((await desk.locator('#strays-open .split').getAttribute('data-m')) !== 'list' || !desk.url().endsWith('#strays')) problems.push('desk: Back from an open stray does not return to the list.');
   await desk.locator('#strays-open .row').first().click();

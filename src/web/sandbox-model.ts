@@ -62,6 +62,10 @@ export function pinAfterSettle(cards: readonly StrayItem[], pinned: Set<string>,
   return kept;
 }
 
+export function unpinOpen(cards: readonly StrayItem[], pinned: Set<string>): void {
+  for (const card of cards) if (isOpenStray(card)) pinned.delete(card.deposit.txHash);
+}
+
 export function sandboxResult(action: StrayAction, outcome: Outcome, { customers }: WebConfig): string {
   const who = action.kind === 'credit' ? `${customers.find((c) => c.id === action.customerId)?.label ?? 'customer'} (id ${String(action.customerId)})` : '';
   return outcomeHtml(outcome, action.kind === 'refund' ? 'Refunded to the payer.' : `Credited to ${who}.`);
