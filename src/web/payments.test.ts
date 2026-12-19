@@ -73,7 +73,7 @@ describe('payments table', () => {
   it('shows the status badges, a reconciliation line and an expandable row per payment', () => {
     const html = paymentsHtml(rowsOf({ burns: [burn(T - 60)], failed: [] }));
     for (const word of ['Credited', 'Refunded', 'In transit']) expect(html).toContain(`</svg>${word}</span>`);
-    expect(html).toContain('href="#strays" data-go="strays">Unmatched');
+    expect(html).toContain('href="#unmatched" data-go="unmatched">Unmatched');
     expect(html).toContain('Not yet on Stellar');
     expect(html).toContain('Refund payout');
     expect(html).toMatch(/is credited <b>.*plus unmatched/);

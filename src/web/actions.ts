@@ -2,8 +2,6 @@ import { STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { plainSettleError, type Settler } from '../refund/stellar.ts';
-import { SANDBOX_HINT, type Wallet } from './freighter.ts';
-import { icon } from './icons.ts';
 
 export type StrayAction = { kind: 'refund' } | { kind: 'credit'; customerId: bigint };
 
@@ -20,25 +18,6 @@ export function actionsOf(item: StrayItem): StrayAction[] {
 export function suggestsFirst(item: StrayItem): boolean {
   const { kind } = item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
   return kind !== 'hold' && kind !== 'review';
-}
-
-export function labelOf(action: StrayAction, item: StrayItem, suggested: boolean): string {
-  const text = action.kind === 'refund' ? 'Refund to the payer' : `Credit ${item.candidates.find((c) => c.customerId === action.customerId)?.label ?? 'customer'} (id ${String(action.customerId)})`;
-  return suggested ? `${text} (suggested)` : text;
-}
-
-const BANNER_TEXT = { missing: 'Install Freighter to settle.', outsider: 'This account is not a listed approver.' };
-
-export function actionBanner(item: StrayItem, wallet: Wallet | undefined, sandboxed = false): string {
-  if (actionsOf(item).length === 0 || wallet?.status === 'approver') return '';
-  const text = wallet?.status === 'missing' || wallet?.status === 'outsider' ? BANNER_TEXT[wallet.status] : 'Connect Freighter to settle.';
-  return `<div class="res warn why">${icon('lock')}<span>${text}${sandboxed ? ` ${SANDBOX_HINT}` : ''}</span></div>`;
-}
-
-export function actionPanel(item: StrayItem, wallet: Wallet | undefined, register: (action: StrayAction) => string): string {
-  if (wallet?.status !== 'approver') return '';
-  const buttons = actionsOf(item).map((a, i) => `<button type="button" class="btn primary" data-action="${register(a)}">${escapeHtml(labelOf(a, item, i === 0 && suggestsFirst(item)))}</button>`);
-  return buttons.length ? `<p class="actions">${buttons.join(' ')}</p>` : '';
 }
 
 interface Signed {

@@ -41,6 +41,34 @@ describe('readTransit', () => {
   });
 });
 
+describe('readTransit load', () => {
+  it('never has more than three log reads open at once on a chain', async () => {
+    let open = 0;
+    let peak = 0;
+    const base: TimedReader = {
+      head: () => Promise.resolve(3600n),
+      burns: async () => {
+        open += 1;
+        peak = Math.max(peak, open);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        open -= 1;
+        return [];
+      },
+      time: () => Promise.resolve(0),
+    };
+    await readTransit({ 'ethereum-sepolia': reader([]), 'base-sepolia': base }, () => Promise.resolve(false));
+    expect(peak).toBe(3);
+  });
+
+  it('retries a rate-limited log read once and keeps the chain visible', async () => {
+    let calls = 0;
+    const flaky: TimedReader = { ...reader([{ block: 4999n, n: 5 }]), burns: (from, to) => (calls++ === 0 ? Promise.reject(new Error('Status: 429')) : reader([{ block: 4999n, n: 5 }]).burns(from, to)) };
+    const transit = await readTransit({ 'ethereum-sepolia': reader([]), 'base-sepolia': flaky }, () => Promise.resolve(false));
+    expect(transit.failed).toEqual([]);
+    expect(transit.burns).toHaveLength(1);
+  });
+});
+
 describe('isDelayed', () => {
   it('flags a burn that has waited longer than the limit', () => {
     const burn = { tx: tx(1), domain: 0, amount: 1n, time: 1000 };

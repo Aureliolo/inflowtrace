@@ -9,7 +9,7 @@ import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from '
 import { Keypair } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import { renderPage, STYLE } from './document.ts';
-import { DESK_TITLE, deskBody, escapeHtml, strayCards, straySplit, type StrayItem } from './page.ts';
+import { DESK_TITLE, deskBody, escapeHtml } from './page.ts';
 import { runDemo } from './run.ts';
 import { readRefunds } from '../refund/refund.ts';
 
@@ -331,19 +331,6 @@ describe('stray review page', () => {
     expect(card).toContain('EVIL:&lt;i&gt;x&lt;/i&gt;');
     expect(card).not.toContain('9.00 USDC');
     expect(page).toContain('<span>Held</span><b>1</b><span class="muted" title="0.00 USDC">0.00 USDC</span>');
-  });
-
-  it('shows strays as a list of rows beside one detail each, with the first detail open', () => {
-    const items = deskItems({ deposits: [deposit({ txHash: 'one' }), deposit({ txHash: 'two', sender: evmSender })], records: [], customers: [alice, bob], treasury });
-    const strays = items.filter((i): i is StrayItem => i.status === 'stray');
-    const html = straySplit(strays, treasury, () => '', 'None.');
-    expect(html).toContain('<div class="split" data-m="list">');
-    expect(html.match(/<button class="row" type="button" data-kind="\w+" data-search="[^"]*" data-p="\d">/g)).toHaveLength(2);
-    expect(html.match(/<article class="stray /g)).toHaveLength(2);
-    expect(html).toContain('data-tx="one"');
-    expect(html.match(/data-back/g)).toHaveLength(2);
-    expect(strayCards(strays, treasury, () => '', 'None.')).not.toContain('Back to the list');
-    expect(straySplit([], treasury, () => '', 'None.')).toBe('<p class="muted">None.</p>');
   });
 
   it('exits 2 without the customers file', () => {

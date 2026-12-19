@@ -45,8 +45,8 @@ export async function relayOnce(env: Env, wire: Wire = wireFor, record: Deployme
 
 async function relayTarget(wiring: WatchWiring): Promise<number> {
   const client = wiring.receiveClient();
-  const sweeps = wiring.depositSweeps();
   const chains = Object.keys(CHAINS) as ChainName[];
+  const sweeps = chains.flatMap((chain) => wiring.depositSweeps(chain) ?? []);
   const readers = Object.fromEntries(chains.map((chain) => [chain, wiring.burnReader(chain)])) as WatchDeps['readers'];
   const fromBlock = Object.fromEntries(
     await Promise.all(
@@ -66,7 +66,7 @@ async function relayTarget(wiring: WatchWiring): Promise<number> {
     say: (line) => {
       console.log(line);
     },
-    ...(sweeps && { deposits: sweeps }),
+    deposits: sweeps,
     sleep: () => Promise.resolve(),
     now: () => Date.now(),
   };

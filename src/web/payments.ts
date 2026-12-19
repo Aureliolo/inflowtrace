@@ -26,7 +26,7 @@ const BURN_TO_STELLAR = 10n;
 const BADGES: Record<PaymentStatus, string> = {
   Credited: `<span class="badge ok">${icon('check')}Credited</span>`,
   Delayed: `<span class="badge warn">${icon('alert')}Delayed</span>`,
-  Unmatched: `<a class="badge warn" href="#strays" data-go="strays">Unmatched${icon('chev')}</a>`,
+  Unmatched: `<a class="badge warn" href="#unmatched" data-go="unmatched">Unmatched${icon('chev')}</a>`,
   Refunded: `<span class="badge info">${icon('return')}Refunded</span>`,
   'In transit': `<span class="badge info">${icon('clock')}In transit</span>`,
 };

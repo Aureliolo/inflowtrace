@@ -86,10 +86,7 @@ const owner = (c: StrayItem['candidates'][number], named: bigint | undefined): s
   return `<li><b>${escapeHtml(c.label)}</b> (id ${String(c.customerId)}) <span class="badge${strong ? ' ok' : ''}">${strong ? 'Strong' : 'Possible'} match</span> ${escapeHtml(c.evidence.join(' '))}</li>`;
 };
 
-const searchText = ({ deposit: d, sender, exception, candidates }: StrayItem): string =>
-  [d.txHash, sender, formatUsdc(d.amount), exception.explanation, d.memo?.value ?? '', ...candidates.flatMap((c) => [c.label, String(c.customerId)])].join(' ');
-
-function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => string, back = false, banner: (item: StrayItem) => string = () => ''): string {
+function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => string): string {
   const { deposit: d, exception: e, approval, state } = item;
   const choice = decided(item);
   const named = choice.kind === 'credit' ? choice.customerId : undefined;
@@ -106,8 +103,8 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
     : '<p class="muted">Not approved yet.</p>';
   const kind = shownKind(item);
   return `<article class="stray ${kind} ${state}" data-kind="${filterKind(item)}" data-tx="${escapeHtml(d.txHash)}">
-${back ? '<button class="btn back" type="button" data-back>Back to the list</button>\n' : ''}<div class="det-h"><h3 class="amt">${strayAmount(item)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</h3>${badge(item)}</div>
-${banner(item)}${settled ? `<p>${settledText(settled, approval)}</p>\n` : ''}<p class="lead">${escapeHtml(e.explanation)}</p>
+<div class="det-h"><h3 class="amt">${strayAmount(item)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</h3>${badge(item)}</div>
+${settled ? `<p>${settledText(settled, approval)}</p>\n` : ''}<p class="lead">${escapeHtml(e.explanation)}</p>
 <dl class="kv sec"><dt>From</dt><dd>${escapeHtml(item.sender)}</dd>${deployment(item)}${memo(item)}</dl>
 <h4>Likely owners</h4>
 ${owners}
@@ -118,16 +115,6 @@ ${extra(item)}</article>`;
 }
 
 export const when = ({ ledgerTime }: { ledgerTime: number }): string => (ledgerTime > 1e9 ? new Date(ledgerTime * 1000).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
-
-function strayRow(item: StrayItem, index: number, treasury: Treasury): string {
-  const { deposit: d } = item;
-  return `<button class="row" type="button" data-kind="${filterKind(item)}" data-search="${escapeHtml(searchText(item))}" data-p="${String(index)}"><span class="amt">${strayAmount(item)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</span>${badge(item)}<span class="sub"><span>${escapeHtml(item.exception.explanation)}</span><span class="when">${when(d)}</span></span></button>`;
-}
-
-export const straySplit = (strays: readonly StrayItem[], treasury: Treasury, extra: (item: StrayItem) => string, none: string, banner?: (item: StrayItem) => string): string =>
-  strays.length
-    ? `<div class="split" data-m="list"><div class="list">${strays.map((i, n) => strayRow(i, n, treasury)).join('')}</div><div class="det-wrap">${strays.map((i) => stray(i, treasury, extra, true, banner)).join('\n')}</div></div>`
-    : `<p class="muted">${none}</p>`;
 
 function chainCell(item: DeskItem): string {
   const linked = item.links.flatMap((l) => (l.url === undefined ? [] : [`<a href="${escapeHtml(l.url)}">${escapeHtml(l.label)}</a>`]));
