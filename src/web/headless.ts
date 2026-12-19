@@ -31,8 +31,19 @@ try {
   if (!desk.url().endsWith('#unmatched')) problems.push('desk: Back does not return to the previous view.');
   await desk.locator('#approvals').setInputFiles('test/fixtures/demo/approvals.json');
   await desk.locator('#status', { hasText: 'Read ledgers' }).waitFor({ timeout: 120_000 });
-  await desk.locator('#home .todo').waitFor({ state: 'attached' });
+  await desk.locator('#home .strip').waitFor({ state: 'attached' });
+  const homeText = await desk.locator('#home').innerText();
+  for (const part of ['Treasury balance', 'In transit', 'Route health']) if (!homeText.includes(part)) problems.push(`desk: Home does not show ${part}.`);
+  if ((await desk.locator('nav, #home, #payments, #customers, [data-view="treasury"]').allInnerTexts()).join(' ').toLowerCase().includes('stray')) problems.push('desk: the interface says stray.');
   await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
+  await desk.evaluate(() => {
+    const target = document.querySelector('#strays-open');
+    const seen = { count: 0 };
+    if (target) new MutationObserver((list) => { seen.count += list.length; }).observe(target, { childList: true, subtree: true });
+    Object.assign(window, { openRedraws: seen });
+  });
+  await desk.waitForFunction(() => !(document.querySelector('#home')?.textContent ?? '').includes('Reading source networks'), undefined, { timeout: 120_000 });
+  if ((await desk.evaluate(() => (window as unknown as { openRedraws: { count: number } }).openRedraws.count)) > 0) problems.push('desk: the open Unmatched list is redrawn when the transit read finishes.');
   const text = (await desk.locator('#app').textContent()) ?? '';
   const signedTxs = (JSON.parse(readFileSync('test/fixtures/demo/approvals.json', 'utf8')) as { approvals: { txHash: string }[] }).approvals.map((a) => a.txHash);
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by')) problems.push('desk: an approval was shown for an open deposit the file does not sign.');
@@ -46,7 +57,7 @@ try {
   if (!title || !tabs0 || title.y >= tabs0.y) problems.push('desk: the title does not come before the tabs.');
   if ((await desk.locator('#strays-open .row').count()) !== Number(await desk.locator('#count-open').innerText())) problems.push('desk: the Open count is not the number of open deposits.');
   await desk.setViewportSize({ width: 390, height: 844 });
-  for (const view of ['unmatched', 'payments']) {
+  for (const view of ['home', 'unmatched', 'payments', 'customers', 'treasury']) {
     await go(view);
     if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || [...document.querySelectorAll('.table-wrap')].some((w) => w.scrollWidth > w.clientWidth))) problems.push(`desk: the ${view} view scrolls sideways at 390 px wide.`);
   }
@@ -82,17 +93,25 @@ try {
   if (await desk.locator('#test-payment-dialog').evaluate((d) => (d as HTMLDialogElement).open)) problems.push('desk: Cancel does not close the test payment dialog.');
   await desk.locator('#sandbox-balance .kpi-c', { hasText: 'Test treasury, separate from the main treasury' }).waitFor({ timeout: 120_000 }).catch(() => { problems.push('desk: Sandbox shows no balance.'); });
   await go('payments');
-  const heights = await desk.locator('#payments tbody tr').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-  if (heights.length === 0 || heights.some((height) => height > 140)) problems.push('desk: a payment is not a compact card at 390 px wide.');
-  if (await desk.locator('#payments tbody tr .badge, #payments tbody tr td[data-label=Status] *').evaluateAll((els) => els.some((el) => el.getBoundingClientRect().height > 30))) problems.push('desk: a status badge wraps at 390 px wide.');
+  const heights = await desk.locator('#payments tbody tr:not(.ex)').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  if (heights.length === 0 || heights.some((height) => height > 90)) problems.push('desk: a payment is not a compact row at 390 px wide.');
+  const wrapped = await desk.locator('#payments tbody .badge').evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height > 30).map((el) => el.outerHTML));
+  if (wrapped.length > 0) problems.push(`desk: a status badge wraps at 390 px wide: ${wrapped[0] ?? ''}`);
+  await desk.locator('#payments .xb').first().click();
+  if (!(await desk.locator('#payments tr.ex:not([hidden])').first().isVisible())) problems.push('desk: a payment does not expand at 390 px wide.');
   await desk.setViewportSize({ width: 1440, height: 900 });
   await go('treasury');
   const treasury = (await desk.locator('[data-view="treasury"]').innerText());
   if (!treasury.includes('Stellar testnet') || treasury.includes('Test SDF')) problems.push('desk: the treasury does not say Stellar testnet.');
-  await desk.locator('[data-copy]', { hasText: 'Copy pay link' }).first().click();
-  await desk.locator('[data-copy]', { hasText: 'Copied' }).waitFor({ timeout: 5000 });
+  await go('customers');
+  await desk.locator('#customers .xb').first().click();
+  const shown = await desk.locator('#customers tr.ex:not([hidden]) .addr .mono').nth(1).innerText();
+  await desk.locator('#customers tr.ex:not([hidden]) [data-copy]').nth(1).click();
   const copied = await desk.evaluate(() => navigator.clipboard.readText());
-  if (!/pay\.html\?id=\d+&amount=$/.test(copied)) problems.push(`desk: the pay link copied is "${copied}".`);
+  if (copied !== shown) problems.push('desk: the copied address is not the address shown.');
+  await desk.locator('#top-search').fill('zzzz-no-match');
+  if ((await desk.locator('#customers tbody tr:not([hidden])').count()) !== 0) problems.push('desk: the top search does not filter customers.');
+  await desk.locator('#top-search').fill('');
   await go('home');
   await desk.locator('#connect').click();
   await desk.locator('.top #wallet-status', { hasText: 'Freighter was not found' }).waitFor({ state: 'visible', timeout: 30_000 });

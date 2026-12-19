@@ -39,7 +39,7 @@ it('has one main landmark on the desk and on the pay page', () => {
   expect(read('./pay.ts')).not.toContain('<main');
 });
 
-it('titles the desk page as the desk', () => {
+it('titles the desk page', () => {
   expect(read('./index.html')).toContain('<title>Inflowtrace desk</title>');
 });
 

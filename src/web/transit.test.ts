@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import type { Hex } from 'viem';
+import type { TimedReader } from '../watch/reader.ts';
+import { DELAYED_AFTER, isDelayed, readTransit } from './transit.ts';
+
+const tx = (n: number): Hex => `0x${String(n).repeat(64)}`;
+const reader = (burns: { block: bigint; n: number; customerId?: bigint }[], head = 5000n): TimedReader => ({
+  head: () => Promise.resolve(head),
+  burns: (from, to) => Promise.resolve(burns.filter((b) => b.block >= from && b.block <= to).map((b) => ({ tx: tx(b.n), block: b.block, amount: 1_000_000n, ...(b.customerId !== undefined && { customerId: b.customerId }) }))),
+  time: (block) => Promise.resolve(1_700_000_000 + Number(block)),
+});
+const failing: TimedReader = { head: () => Promise.reject(new Error('rpc down')), burns: () => Promise.resolve([]), time: () => Promise.resolve(0) };
+
+describe('readTransit', () => {
+  it('lists the burns that have not arrived, with the time of their block, and skips the ones that have', async () => {
+    const readers = { 'ethereum-sepolia': reader([{ block: 4900n, n: 1, customerId: 7n }, { block: 4950n, n: 2 }]), 'base-sepolia': reader([{ block: 3000n, n: 3 }]) };
+    const transit = await readTransit(readers, (_domain, hash) => Promise.resolve(hash === tx(2)));
+    expect(transit.failed).toEqual([]);
+    expect(transit.burns.map(({ tx: hash, domain, time, customerId }) => ({ hash, domain, time, customerId }))).toEqual([
+      { hash: tx(1), domain: 0, time: 1_700_004_900, customerId: 7n },
+      { hash: tx(3), domain: 6, time: 1_700_003_000, customerId: undefined },
+    ]);
+  });
+
+  it('reads a window that spans several log ranges', async () => {
+    const readers = { 'ethereum-sepolia': reader([{ block: 4500n, n: 1 }, { block: 4999n, n: 2 }]), 'base-sepolia': reader([]) };
+    const transit = await readTransit(readers, () => Promise.resolve(false));
+    expect(transit.burns).toHaveLength(2);
+  });
+
+  it('still lists a burn that has waited for hours', async () => {
+    const readers = { 'ethereum-sepolia': reader([{ block: 17_000n, n: 1 }], 20_000n), 'base-sepolia': reader([]) };
+    const transit = await readTransit(readers, () => Promise.resolve(false));
+    expect(transit.burns).toHaveLength(1);
+  });
+
+  it('names a network it could not read and still lists the other', async () => {
+    const transit = await readTransit({ 'ethereum-sepolia': failing, 'base-sepolia': reader([{ block: 4999n, n: 3 }]) }, () => Promise.resolve(false));
+    expect(transit.failed).toEqual([0]);
+    expect(transit.burns.map((b) => b.domain)).toEqual([6]);
+  });
+});
+
+describe('readTransit load', () => {
+  it('never has more than two log reads open at once on a chain', async () => {
+    let open = 0;
+    let peak = 0;
+    const base: TimedReader = {
+      head: () => Promise.resolve(3600n),
+      burns: async () => {
+        open += 1;
+        peak = Math.max(peak, open);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        open -= 1;
+        return [];
+      },
+      time: () => Promise.resolve(0),
+    };
+    await readTransit({ 'ethereum-sepolia': reader([]), 'base-sepolia': base }, () => Promise.resolve(false));
+    expect(peak).toBe(2);
+  });
+
+  it('retries a rate-limited log read once and keeps the chain visible', async () => {
+    let calls = 0;
+    const flaky: TimedReader = { ...reader([{ block: 4999n, n: 5 }]), burns: (from, to) => (calls++ === 0 ? Promise.reject(new Error('Status: 429')) : reader([{ block: 4999n, n: 5 }]).burns(from, to)) };
+    const transit = await readTransit({ 'ethereum-sepolia': reader([]), 'base-sepolia': flaky }, () => Promise.resolve(false));
+    expect(transit.failed).toEqual([]);
+    expect(transit.burns).toHaveLength(1);
+  });
+});
+
+describe('isDelayed', () => {
+  it('flags a burn that has waited longer than the limit', () => {
+    const burn = { tx: tx(1), domain: 0, amount: 1n, time: 1000 };
+    expect(isDelayed(burn, 1000 + DELAYED_AFTER)).toBe(false);
+    expect(isDelayed(burn, 1001 + DELAYED_AFTER)).toBe(true);
+  });
+});
