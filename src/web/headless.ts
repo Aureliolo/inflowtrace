@@ -128,8 +128,8 @@ try {
   if (!(await pay.locator('.live', { hasText: 'Waiting for payment' }).isVisible())) problems.push('pay: the page does not say it is waiting for payment.');
   if (await pay.locator('a[href="./"]').count()) problems.push('pay: the pay page links back to the desk.');
   await pay.locator('[data-net="base-sepolia"]').click();
-  if (!(await pay.getByText('Base Sepolia has no deposit address yet. Use Connect wallet.').isVisible())) problems.push('pay: Base shows no reason before any click.');
-  if (!(await pay.locator('[role=tab][data-method=scan]').isDisabled())) problems.push('pay: Base still offers Scan or copy.');
+  if (!/^0x[0-9a-fA-F]{40}$/.exec(await pay.locator('.kvl .fv.a').first().innerText())) problems.push('pay: Base Sepolia shows no deposit address.');
+  if (await pay.locator('[role=tab][data-method=scan]').isDisabled()) problems.push('pay: Base does not offer Scan or copy.');
   await pay.locator('[data-net="stellar"]').click();
   const w = (await pay.locator('.kvl .fv.a').first().innerText()).trim();
   if (!w.startsWith('W') || w.length < 50) problems.push('pay: Stellar shows no W address.');
