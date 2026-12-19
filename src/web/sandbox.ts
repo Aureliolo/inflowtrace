@@ -8,7 +8,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { perform, type StrayAction } from './actions.ts';
 import { TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, SANDBOX_SLOT, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxOutcome, sandboxPanel, sandboxResult } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, SANDBOX_SLOT, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxOutcome, sandboxPanel, sandboxResult, unpinOpen } from './sandbox-model.ts';
 import { browserFetch, byId, control, copyButton } from './shared.ts';
 import { NO_ANSWER, sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
 
@@ -75,6 +75,7 @@ ${SANDBOX_SLOT}
       shown = read.config;
       if (!keepPinned) pinned.clear();
       cards = sandboxCards(cards ?? [], read.view.items, pinned);
+      unpinOpen(cards, pinned);
       treasury = read.view.treasury;
       onRead(read.view.deposits);
       render();

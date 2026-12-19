@@ -140,6 +140,33 @@ describe('the public test payment route', () => {
     expect(await error(response)).toBe('The daily limit of test payments is used up.');
   });
 
+  it('serves the seconds left of a cached refusal and stops caching when the wait ends', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const head = vi.fn(() => Promise.resolve(HEAD));
+      const d = deps({ head, visitorBurns: () => Promise.resolve([HEAD - 49n]) });
+      expect((await ask(d)).headers.get('retry-after')).toBe('12');
+      vi.advanceTimersByTime(5000);
+      expect((await ask(d)).headers.get('retry-after')).toBe('7');
+      expect(head).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(8000);
+      await ask(d);
+      expect(head).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits for the burn that brings the daily count under the limit', async () => {
+    const burns = Array.from({ length: 11 }, (_, i) => HEAD - 7000n + BigInt(i) * 60n);
+    const response = await ask(deps({ visitorBurns: () => Promise.resolve(burns) }));
+    expect(response.headers.get('retry-after')).toBe(String(261 * 12));
+  });
+
+  it('never refuses an empty window for the gap, even near block zero', async () => {
+    expect((await ask(deps({ head: () => Promise.resolve(10n) }))).status).toBe(200);
+  });
+
   it('refuses a second burn within 10 minutes with 429 and counts only the wallet fast burns it is given', async () => {
     const d = deps({ visitorBurns: () => Promise.resolve([HEAD - 49n]) });
     const response = await ask(d);

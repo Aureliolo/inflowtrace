@@ -46,7 +46,7 @@ export interface TestPaymentConfig {
   keepAlive?: (work: Promise<unknown>) => void;
 }
 
-let limited: { until: number; error: string; retryAfter: string; status: number; strayOnly: boolean } | undefined;
+let limited: { until: number; end: number; error: string; status: number; strayOnly: boolean } | undefined;
 const LIMIT_CACHE_MS = 60_000;
 
 export function forgetLimit(): void {
@@ -109,7 +109,7 @@ export async function handleTestPayment(request: Request, makeDeps: TestPaymentD
   if (parsed === 'big') return refuse(413, 'The request body is too large.');
   if (parsed === 'bad') return refuse(400, 'Send {} or {"customerId": <whole number below 2^64>} and nothing else.');
   const customerId = parsed ?? STRAY_IDS[0] ?? 0n;
-  if (limited && Date.now() < limited.until && !(limited.strayOnly && issued.includes(customerId))) return refuse(limited.status, limited.error, { 'retry-after': limited.retryAfter });
+  if (limited && Date.now() < limited.until && !(limited.strayOnly && issued.includes(customerId))) return refuse(limited.status, limited.error, { 'retry-after': String(Math.ceil((limited.end - Date.now()) / 1000)) });
   let deps: TestPaymentDeps;
   try {
     deps = typeof makeDeps === 'function' ? makeDeps() : makeDeps;
@@ -132,7 +132,9 @@ async function attempt(deps: TestPaymentDeps, receiver: string, issued: readonly
 }
 
 function remember(status: number, error: string, retryAfter: string, strayOnly = false): Response {
-  limited = { until: Date.now() + LIMIT_CACHE_MS, error, retryAfter, status, strayOnly };
+  const now = Date.now();
+  const end = now + Number(retryAfter) * 1000;
+  limited = { until: Math.min(end, now + LIMIT_CACHE_MS), end, error, status, strayOnly };
   return refuse(status, error, { 'retry-after': retryAfter });
 }
 
@@ -142,10 +144,11 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   const head = await deps.head();
   const blocks = await deps.visitorBurns(head > DAY_BLOCKS ? head - DAY_BLOCKS : 0n, head);
   const wait = (until: bigint): string => String((until > head ? until - head : 1n) * BLOCK_SECONDS);
-  const oldest = blocks.reduce((a, b) => (a < b ? a : b), head);
-  const newest = blocks.reduce((a, b) => (a > b ? a : b), 0n);
-  if (blocks.length >= DAY_LIMIT) return limit('The daily limit of test payments is used up.', wait(oldest + DAY_BLOCKS + 1n));
-  if (newest + GAP_BLOCKS > head) return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
+  const sorted = [...blocks].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const newest = sorted.at(-1);
+  const freeing = sorted[sorted.length - DAY_LIMIT];
+  if (freeing !== undefined) return limit('The daily limit of test payments is used up.', wait(freeing + DAY_BLOCKS + 1n));
+  if (newest !== undefined && newest + GAP_BLOCKS > head) return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
   if ((await deps.balance()) < MIN_BALANCE) return remember(503, 'The sandbox wallet is low on test USDC, so test payments are paused.', '60');
   if (!issued.includes(customerId) && (await deps.openStrays()) >= MAX_OPEN_STRAYS) return remember(409, SANDBOX_FULL, '60', true);
   const { maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());

@@ -34,6 +34,7 @@ let approvals: Decision[] = [];
 let current: DeskView | undefined;
 let approvalsVersion = 0;
 let wallet: Wallet | undefined;
+let noFreighter = false;
 let acting = false;
 let sandboxDeposits: readonly Deposit[] = [];
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
@@ -195,7 +196,7 @@ function show(next: DeskView): void {
   forgetChanged(trials, trialStates, next.items.filter((i): i is StrayItem => i.status === 'stray'));
   runs.keepOnly(trials);
   const panel = (item: StrayItem): string => actionPanel(item, wallet, register(item)) + trialPanel(item, register(item), trials);
-  const banner = (item: StrayItem): string => actionBanner(item, wallet, sandboxed);
+  const banner = (item: StrayItem): string => actionBanner(item, wallet ?? (noFreighter ? { status: 'missing' } : undefined), sandboxed);
   byId('strays-open').innerHTML = straySplit(open, next.treasury, panel, 'No open strays.', banner);
   byId('strays-done').innerHTML = straySplit(done, next.treasury, panel, 'No settled strays.', banner);
   arrangeSplits();
@@ -388,6 +389,7 @@ window.addEventListener('hashchange', () => {
 go(location.hash.slice(1) || 'home');
 showWallet();
 void refresh();
+freighter.isConnected().then((reply) => { noFreighter = !reply.isConnected; }, () => { noFreighter = true; }).finally(() => { if (current) show(current); });
 if (sandboxed) mountSandbox(byId('sandbox'), config, lookup, (deposits) => {
   sandboxDeposits = deposits;
   if (current) showRelayer(current);

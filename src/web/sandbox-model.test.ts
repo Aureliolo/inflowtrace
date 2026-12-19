@@ -6,7 +6,7 @@ import { strayCards } from '../demo/page.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, SANDBOX_DISABLED, SANDBOX_SLOT, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, SANDBOX_DISABLED, SANDBOX_SLOT, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, unpinOpen } from './sandbox-model.ts';
 import { config, stray } from './testing.ts';
 
 const pair = { ...config.deployments };
@@ -80,6 +80,22 @@ describe('pinAfterSettle', () => {
     const cards = pinAfterSettle([a, b], pinned, b.deposit.txHash, { ok: true, ...signed });
     expect(cards.map((c) => c.deposit.txHash)).toEqual([b.deposit.txHash]);
     expect([...pinned]).toEqual([b.deposit.txHash]);
+  });
+
+  it('gives the settle buttons back when the chain still reads the pinned stray as open', () => {
+    const pinned = new Set<string>();
+    const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, { ok: false, message: 'unknown', signed });
+    const read = sandboxCards(cards, [a, b], pinned);
+    unpinOpen(read, pinned);
+    expect(pinned.size).toBe(0);
+    expect(read.filter((c) => !pinned.has(c.deposit.txHash) && isOpenStray(c))).toHaveLength(2);
+    expect(sandboxPanel(a, sandboxed, () => '7', new Map(), pinned.has(a.deposit.txHash))).toContain('<button');
+  });
+
+  it('keeps a pinned stray pinned while the chain reads it settled', () => {
+    const pinned = new Set([a.deposit.txHash]);
+    unpinOpen([hashed('a', true), b], pinned);
+    expect([...pinned]).toEqual([a.deposit.txHash]);
   });
 
   it('pins nothing when nothing was signed', () => {
