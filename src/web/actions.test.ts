@@ -3,8 +3,8 @@ import { depositAddress } from '../deposit/address.ts';
 import { deskItems } from '../demo/demo.ts';
 import { deskBody, type StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
-import { actionPanel, actionsOf, outcomeHtml, perform, type StrayAction } from './actions.ts';
-import type { Wallet } from './freighter.ts';
+import { actionBanner, actionPanel, actionsOf, outcomeHtml, perform, type StrayAction } from './actions.ts';
+import { SANDBOX_HINT, type Wallet } from './freighter.ts';
 import { NONCE, config, stray } from './testing.ts';
 
 const approver: Wallet = { status: 'approver', address: 'G', name: 'Test', signer: { publicKey: () => 'G', signTransaction: () => Promise.reject(new Error('unused')) } };
@@ -71,20 +71,32 @@ describe('actionPanel', () => {
     expect(deskBody([item], config.treasury, [], (i) => actionPanel(i, approver, () => '0'))).toContain('<p class="actions"><button');
   });
 
-  it('draws no button for a non-approver, a missing wallet or no connection, only the banner', () => {
+  it('draws no button for a non-approver, a missing wallet or no connection', () => {
     for (const wallet of [{ status: 'outsider', address: 'G' }, { status: 'missing' }, undefined] as const) {
       const { html, registered } = render(stray(), wallet);
       expect(registered).toEqual([]);
-      expect(html).not.toContain('<button');
-      expect(html).toContain('Connect Freighter to settle.');
-      expect(html).not.toContain('Sandbox');
+      expect(html).toBe('');
     }
   });
+});
 
-  it('points the banner to the sandbox when there is one, and not on a settled stray', () => {
-    const item = stray();
-    expect(actionPanel(item, undefined, () => '0', true)).toContain('<a href="#sandbox" data-go="sandbox">Sandbox</a>');
-    expect(actionPanel(stray({}, { kind: 'refund', txHash: 'b'.repeat(64) }), undefined, () => '0', true)).toBe('');
+describe('actionBanner', () => {
+  it.each([
+    [undefined, 'Connect Freighter to settle.'],
+    [{ status: 'refused', reason: 'no' }, 'Connect Freighter to settle.'],
+    [{ status: 'missing' }, 'Install Freighter to settle.'],
+    [{ status: 'outsider', address: 'G' }, 'This account is not a listed approver.'],
+  ] as const)('says the right thing for the wallet %j', (wallet, text) => {
+    const html = actionBanner(stray(), wallet);
+    expect(html).toContain(text);
+    expect(html).not.toContain('Sandbox');
+    if (wallet?.status === 'outsider') expect(html).not.toContain('Connect Freighter');
+  });
+
+  it('points to the sandbox when there is one, and shows nothing for an approver or a settled stray', () => {
+    expect(actionBanner(stray(), { status: 'outsider', address: 'G' }, true)).toContain(SANDBOX_HINT);
+    expect(actionBanner(stray(), approver, true)).toBe('');
+    expect(actionBanner(stray({}, { kind: 'refund', txHash: 'b'.repeat(64) }), undefined, true)).toBe('');
   });
 });
 

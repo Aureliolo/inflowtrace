@@ -1,6 +1,6 @@
 import { Account, Networks, nativeToScVal, type rpc, type Transaction } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { forgetChanged, simulationHtml, trialPanel, trySettlement } from './simulate.ts';
+import { forgetChanged, simulationHtml, trialPanel, trialRuns, trySettlement } from './simulate.ts';
 import { config, stray } from './testing.ts';
 
 const SOURCE = config.deployments.deployer;
@@ -79,8 +79,25 @@ describe('simulation figures', () => {
     expect(fee('2.0000000')).toContain('<span title="2.0000000">2.0</span> XLM');
   });
 
-  it('shows the exact fee when four decimals would round it to nothing', () => {
-    expect(fee('0.0000100')).toContain('<span title="0.0000100">0.0000100</span> XLM');
+  it('shows a tiny fee exactly, without trailing zeros', () => {
+    expect(fee('0.0000100')).toContain('<span title="0.0000100">0.00001</span> XLM');
+  });
+});
+
+describe('trialRuns', () => {
+  it('drops an answer that arrives after a newer press, a Refresh or a state change', () => {
+    const runs = trialRuns();
+    const first = runs.start('a');
+    const second = runs.start('a');
+    expect([first(), second()]).toEqual([false, true]);
+    runs.clear();
+    expect(second()).toBe(false);
+    const third = runs.start('a');
+    runs.keepOnly(new Map());
+    expect(third()).toBe(false);
+    const kept = runs.start('b');
+    runs.keepOnly(new Map([['b', 'x']]));
+    expect(kept()).toBe(true);
   });
 });
 
