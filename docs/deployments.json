@@ -15,6 +15,11 @@
     "wasmHash": "24483aaa8a8a8f7157a50b59431e63129335b96d3ca5f9a85940d49817f7e1c3",
     "deployTx": "623a1ce2609825e9fd15478b28292380ed77bb1a3caf79987b3bf2e1e886a7b2"
   },
+  "depositFactory": {
+    "address": "0xb827ed88b4503fb73ac11d17b6cd099cf7a9d1d0",
+    "initCodeHash": "0x385a44adad4ff52f30dffc9155fcbf05dd1dbd6c4a4bdfa0fbaefbd9742356c4",
+    "deployTx": "0xc44242cb703235fd28ed6c40c977caefb45ac62be3d11176e9e2769c2479bbbe"
+  },
   "customerIds": [
     "7",
     "43",
@@ -165,11 +170,6 @@
       ]
     }
   ],
-  "depositFactory": {
-    "address": "0xb827ed88b4503fb73ac11d17b6cd099cf7a9d1d0",
-    "initCodeHash": "0x385a44adad4ff52f30dffc9155fcbf05dd1dbd6c4a4bdfa0fbaefbd9742356c4",
-    "deployTx": "0xc44242cb703235fd28ed6c40c977caefb45ac62be3d11176e9e2769c2479bbbe"
-  },
   "sandbox": {
     "network": "testnet",
     "deployedAt": "2026-12-19T00:41:23.717Z",
@@ -179,18 +179,23 @@
     "treasury": {
       "id": "CDZZCZSSMMNYYZQO43HLGBRBSHBZUSYMJ6NKML27KHJFGCYDU3OJWLS6",
       "wasmHash": "1f5cb758b826b58cd62884c3e84909b1c3454dd37cb70ad17f2f19719d74a64c",
-      "uploadTx": "082bd22ace200a471cc89d8b1c50fdb3570c21bf06e66c3db5af4d792c6f41bf",
-      "deployTx": "5d2ef30937c5258ce1b4f564f985b1afa60ec6be30b9d47f767b605abaf084e0"
+      "deployTx": "5d2ef30937c5258ce1b4f564f985b1afa60ec6be30b9d47f767b605abaf084e0",
+      "uploadTx": "082bd22ace200a471cc89d8b1c50fdb3570c21bf06e66c3db5af4d792c6f41bf"
     },
     "receiver": {
       "id": "CBQJNK5LHCQNKDQK5IIV3TWRDZUPUHJE3WBRTM36DOEOIE2XJ7EI4L5P",
       "wasmHash": "e2685a60c146cbb6c22a0fbfa37dde66083abdb84a0925d5e20424a52e67ac79",
-      "uploadTx": "2696a9086a864eebaa7e0d374fc56635d61d5a5c726aa80c07d68aeaade2b468",
-      "deployTx": "16a709caf1bf7f43421f8e344b216c5b4525d3ba9c77a405a27b9e85dcaab1cf"
+      "deployTx": "16a709caf1bf7f43421f8e344b216c5b4525d3ba9c77a405a27b9e85dcaab1cf",
+      "uploadTx": "2696a9086a864eebaa7e0d374fc56635d61d5a5c726aa80c07d68aeaade2b468"
     },
     "customerIds": [
       "7",
       "43"
     ]
+  },
+  "baseDepositFactory": {
+    "address": "0xbac89c5fb0ddfa525561e67dd55cfa02f991b213",
+    "initCodeHash": "0x1e1c47189b987ed4a0f95a3674d4c615ab177bb059bba5e0ec187345729297df",
+    "deployTx": "0x43e9833c1e6fc70c3de4230de8ab4a02af2b3e4781e9160409610098d414afec"
   }
 }
