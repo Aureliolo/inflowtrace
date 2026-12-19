@@ -1,7 +1,12 @@
+filter = '''
+matchesAny(attributes["path"], [
+  `(?:^|/)test/fixtures/`,
+  `(?:^|/)docs/deployments\.json$`,
+  `(?:^|/)docs/sandbox-approver\.json$`,
+  `(?:^|/)src/burn/chains\.ts$`,
+  `(?:^|/)src/refund/stellar\.ts$`
+])
+'''
+
 [extend]
 useDefault = true
-
-# Public chain data only: addresses and transaction hashes.
-[[allowlists]]
-description = "Public chain data"
-paths = ['''test/fixtures/.*''', '''docs/deployments\.json''', '''docs/sandbox-approver\.json''', '''src/burn/chains\.ts''', '''src/refund/stellar\.ts''']
