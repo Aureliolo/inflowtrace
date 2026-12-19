@@ -139,7 +139,7 @@ export interface Observed {
 export type Progress =
   | { stage: 'waiting'; earlier?: bigint }
   | { stage: 'received' | 'delayed'; received: bigint }
-  | { stage: 'underpaid'; received: bigint; remaining: bigint }
+  | { stage: 'underpaid'; received: bigint; remaining: bigint; sent?: true }
   | { stage: 'credited' | 'overpaid'; received: bigint; credited: bigint; at: number; txHash: string };
 
 const total = (amounts: readonly bigint[]): bigint => amounts.reduce((sum, amount) => sum + amount, 0n);
@@ -152,7 +152,7 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
   const last = credited.at(-1);
   if (last) {
     const paid = total(credited.map((a) => a.amount));
-    if (paid + feeAllowance(requested) < requested) return { stage: 'underpaid', received: paid, remaining: requested - paid };
+    if (paid + feeAllowance(requested) < requested) return { stage: 'underpaid', received: paid, remaining: requested - paid, ...(paid + (seen.burn ?? 0n) + feeAllowance(requested) >= requested && { sent: true as const }) };
     return { stage: received > requested ? 'overpaid' : 'credited', received, credited: paid, at: last.at, txHash: last.txHash };
   }
   if (received === 0n) return seen.earlier ? { stage: 'waiting', earlier: seen.earlier } : { stage: 'waiting' };
@@ -167,7 +167,10 @@ export interface Session {
   network?: NetworkId;
   held: bigint;
   base: bigint;
+  baseNetwork?: NetworkId;
 }
+
+const isNetwork = (value: unknown): value is NetworkId => typeof value === 'string' && (NETWORKS as readonly string[]).includes(value);
 
 export const SESSION_TTL_MS = 60 * 60_000;
 
@@ -175,11 +178,11 @@ export const sessionKey = (treasury: string, customerId: string, amount: string)
 
 export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: number): Session | undefined {
   try {
-    const raw = JSON.parse(store.getItem(key) ?? 'null') as { ledger?: unknown; openedAt?: unknown; receivedAt?: unknown; network?: unknown; held?: unknown; base?: unknown } | null;
+    const raw = JSON.parse(store.getItem(key) ?? 'null') as { ledger?: unknown; openedAt?: unknown; receivedAt?: unknown; network?: unknown; held?: unknown; base?: unknown; baseNetwork?: unknown } | null;
     const digits = /^[0-9]+$/;
     if (!raw || typeof raw.ledger !== 'number' || typeof raw.openedAt !== 'number' || now - raw.openedAt > SESSION_TTL_MS) return undefined;
     if (typeof raw.held !== 'string' || !digits.test(raw.held) || typeof raw.base !== 'string' || !digits.test(raw.base)) return undefined;
-    return { ledger: raw.ledger, openedAt: raw.openedAt, held: BigInt(raw.held), base: BigInt(raw.base), ...(typeof raw.receivedAt === 'number' && { receivedAt: raw.receivedAt }), ...(typeof raw.network === 'string' && (NETWORKS as readonly string[]).includes(raw.network) && { network: raw.network as NetworkId }) };
+    return { ledger: raw.ledger, openedAt: raw.openedAt, held: BigInt(raw.held), base: BigInt(raw.base), ...(typeof raw.receivedAt === 'number' && { receivedAt: raw.receivedAt }), ...(isNetwork(raw.network) && { network: raw.network }), ...(isNetwork(raw.baseNetwork) && { baseNetwork: raw.baseNetwork }) };
   } catch {
     return undefined;
   }
@@ -222,7 +225,7 @@ export function headline(progress: Progress, requested: bigint, network: Network
   switch (progress.stage) {
     case 'waiting': return undefined;
     case 'received': return { tone: 'ok', icon: 'check', title: 'Payment received', sub: `${formatRounded(progress.received)} USDC arrived on ${networkLabel(network)}. It is being moved to your account.` };
-    case 'underpaid': return { tone: 'warn', icon: 'alert', title: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC received`, sub: 'Pay the rest with the options below.' };
+    case 'underpaid': return progress.sent ? { tone: 'ok', icon: 'clock', title: 'Payment sent, arriving on Stellar', sub: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC is ${creditWord(network)} so far.` } : { tone: 'warn', icon: 'alert', title: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC received`, sub: 'Pay the rest with the options below.' };
     case 'delayed': return { tone: 'warn', icon: 'clock', title: 'Delayed', sub: receivedAt === undefined ? `Received, not yet ${creditWord(network)}.` : `Received at ${clockTime(receivedAt)}, not yet ${creditWord(network)}.` };
     case 'credited':
     case 'overpaid': {
