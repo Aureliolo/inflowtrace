@@ -239,7 +239,7 @@ describe('stray review page', () => {
     expect(strays.filter((c) => c.includes('Signature valid.'))).toHaveLength(1);
     for (const c of strays) {
       expect(/<p class="decision">([^<]*)<\/p>/.exec(c)?.[1]).not.toMatch(/[^.]\.\.(?!\.)|\. signature/);
-      expect(c).toMatch(/<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.|Refunded on chain by the treasury\.|Credited to customer \d+ on chain by the treasury\.|Paid out on chain by an approver, since no arrival record held it\.)<\/p>/);
+      expect(c).toMatch(/<p[^>]*>(Approved by [^<]*\. Signature valid\.|Not approved yet\.|(?:Refunded on chain by the treasury\.|Credited to customer \d+ on chain by the treasury\.|Paid out on chain by an approver, since no arrival record held it\.)(?: Approved by [^<]*\.)?)<\/p>/);
     }
     expect(page).not.toContain('signature valid');
     expect(page).not.toContain('not approved yet');

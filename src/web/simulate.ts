@@ -64,7 +64,22 @@ function feeHtml(fee: string): string {
   const tenThousandths = (BigInt(whole + fraction.padEnd(7, '0').slice(0, 7)) + 500n) / 1000n;
   const exact = tenThousandths === 0n && /[1-9]/.test(fraction);
   const rounded = `${String(tenThousandths / 10_000n)}.${String(tenThousandths % 10_000n).padStart(4, '0')}`.replace(/0+$/, '').replace(/\.$/, '.0');
-  return `<span title="${escapeHtml(fee)}">${exact ? escapeHtml(fee) : rounded}</span>`;
+  return `<span title="${escapeHtml(fee)}">${exact ? escapeHtml(fee.replace(/0+$/, '')) : rounded}</span>`;
+}
+
+export function trialRuns(): { start(tx: string): () => boolean; clear(): void; keepOnly(results: ReadonlyMap<string, string>): void } {
+  const current = new Map<string, symbol>();
+  return {
+    start(tx) {
+      const run = Symbol(tx);
+      current.set(tx, run);
+      return () => current.get(tx) === run;
+    },
+    clear: () => { current.clear(); },
+    keepOnly(results) {
+      for (const tx of current.keys()) if (!results.has(tx)) current.delete(tx);
+    },
+  };
 }
 
 export function forgetChanged(results: Map<string, string>, seen: Map<string, string>, items: readonly StrayItem[]): void {

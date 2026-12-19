@@ -10,14 +10,14 @@ import { parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
-import { actionPanel, outcomeHtml, perform, type StrayAction } from './actions.ts';
+import { actionBanner, actionPanel, outcomeHtml, perform, type StrayAction } from './actions.ts';
 import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
-import { connectApprover, walletHtml, type Wallet } from './freighter.ts';
+import { SANDBOX_HINT, connectApprover, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
-import { forgetChanged, simulationHtml, trialPanel, trySettlement } from './simulate.ts';
+import { forgetChanged, simulationHtml, trialPanel, trialRuns, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { homeStats } from './home.ts';
@@ -41,6 +41,7 @@ const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 const picked = new Map<string, { tx: string; detail: boolean }>();
 const trials = new Map<string, string>();
 const trialStates = new Map<string, string>();
+const runs = trialRuns();
 const phone = window.matchMedia('(max-width: 860px)');
 const sandboxed = config.deployments.sandbox !== undefined;
 const filter: StrayFilter & { kinds: Set<string> } = { query: '', kinds: new Set() };
@@ -88,7 +89,7 @@ ${THEME_SWITCH}
 <div data-view="strays">
 <div class="titlerow"><h1>Strays</h1><div class="acts"><span class="upd" id="status" role="status">Loading the recorded run.</span>
 <button class="btn" type="button" id="refresh">${icon('refresh')}Refresh</button></div></div>
-<details class="more"><summary>Suggestions only until a listed approver signs.</summary>${sandboxed ? '<p class="note">To settle a stray with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.</p>' : ''}<p class="note">Treasury asset: USDC (Stellar testnet). Connect Freighter to settle a stray as a listed approver. An approver can also import an approvals file written by the approve command. It is read here and never uploaded.</p>
+<details class="more"><summary>Suggestions only until a listed approver signs.</summary>${sandboxed ? `<p class="note">${SANDBOX_HINT}</p>` : ''}<p class="note">Treasury asset: USDC (Stellar testnet). Connect Freighter to settle a stray as a listed approver. An approver can also import an approvals file written by the approve command. It is read here and never uploaded.</p>
 <label class="btn file" title="Import an approvals file written by the approve command. It is read here and never uploaded.">${icon('up')}Import approvals<input id="approvals" type="file" accept="application/json,.json" aria-label="Approvals file written by the approve command for a stray shown here (read here, never uploaded)"></label></details>
 <p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
@@ -138,6 +139,7 @@ function paint(): void {
 function setMenu(open: boolean): void {
   byId('side').classList.toggle('open', open);
   byId('menu').setAttribute('aria-expanded', String(open));
+  if (open) byId('menu-close').focus();
 }
 function go(next: string, push = false): void {
   view = viewOf(next, VIEWS.map(([id]) => id));
@@ -191,9 +193,11 @@ function show(next: DeskView): void {
   const { paid, own, open, done } = groupDesk(next.items);
   actions.clear();
   forgetChanged(trials, trialStates, next.items.filter((i): i is StrayItem => i.status === 'stray'));
-  const panel = (item: StrayItem): string => actionPanel(item, wallet, register(item), sandboxed) + trialPanel(item, register(item), trials);
-  byId('strays-open').innerHTML = straySplit(open, next.treasury, panel, 'No open strays.');
-  byId('strays-done').innerHTML = straySplit(done, next.treasury, panel, 'No settled strays.');
+  runs.keepOnly(trials);
+  const panel = (item: StrayItem): string => actionPanel(item, wallet, register(item)) + trialPanel(item, register(item), trials);
+  const banner = (item: StrayItem): string => actionBanner(item, wallet, sandboxed);
+  byId('strays-open').innerHTML = straySplit(open, next.treasury, panel, 'No open strays.', banner);
+  byId('strays-done').innerHTML = straySplit(done, next.treasury, panel, 'No settled strays.', banner);
   arrangeSplits();
   applyFilter();
   byId('count-strays').textContent = String(open.length);
@@ -249,13 +253,16 @@ function showTrial(tx: string, html: string): void {
 
 async function tryIt({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
   const tx = item.deposit.txHash;
+  const current = runs.start(tx);
   showTrial(tx, 'Simulating on the testnet. Nothing is sent.');
   const treasury = config.deployments.treasury.id;
+  let html: string;
   try {
-    showTrial(tx, simulationHtml(await trySettlement(action, item, new rpc.Server(TESTNET_RPC), treasury, config.deployments.deployer, TESTNET_PASSPHRASE)));
+    html = simulationHtml(await trySettlement(action, item, new rpc.Server(TESTNET_RPC), treasury, config.deployments.deployer, TESTNET_PASSPHRASE));
   } catch (error) {
-    showTrial(tx, `<span class="bad">The simulation could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`);
+    html = `<span class="bad">The simulation could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
   }
+  if (current()) showTrial(tx, html);
 }
 
 async function refresh(): Promise<void> {
@@ -263,6 +270,7 @@ async function refresh(): Promise<void> {
   button.disabled = true;
   byId('status').textContent = 'Reading the testnet.';
   trials.clear();
+  runs.clear();
   for (const element of document.querySelectorAll('.trial')) element.innerHTML = '';
   try {
     const version = approvalsVersion;
@@ -319,10 +327,20 @@ byId('menu-close').addEventListener('click', () => {
   setMenu(false);
   byId('menu').focus();
 });
-document.addEventListener('keydown', ({ key }) => {
-  if (key !== 'Escape' || !byId('side').classList.contains('open')) return;
-  setMenu(false);
-  byId('menu').focus();
+document.addEventListener('keydown', (event) => {
+  if (!byId('side').classList.contains('open')) return;
+  if (event.key === 'Escape') {
+    setMenu(false);
+    byId('menu').focus();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const items = [...byId('side').querySelectorAll<HTMLElement>('button, a[href], input')].filter((element) => element.offsetParent !== null);
+  const edge = items[event.shiftKey ? 0 : items.length - 1];
+  if (document.activeElement === edge || !byId('side').contains(document.activeElement)) {
+    event.preventDefault();
+    items[event.shiftKey ? items.length - 1 : 0]?.focus();
+  }
 });
 window.addEventListener('popstate', () => {
   if (!inDetail()) for (const split of document.querySelectorAll('#desk .split')) showList(split);
@@ -334,7 +352,7 @@ byId('desk').addEventListener('click', ({ target }) => {
   if (split && row) {
     const index = Number(row.dataset['p']);
     pick(split, index, true);
-    if (phone.matches) history.pushState({ stray: true }, '');
+    if (phone.matches) history[inDetail() ? 'replaceState' : 'pushState']({ stray: true }, '');
     picked.set(split.parentElement?.id ?? '', { tx: split.querySelectorAll<HTMLElement>('.det-wrap > article')[index]?.dataset['tx'] ?? '', detail: true });
     return;
   }
