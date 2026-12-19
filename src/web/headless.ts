@@ -31,7 +31,10 @@ try {
   if (!desk.url().endsWith('#strays')) problems.push('desk: Back does not return to the previous view.');
   await desk.locator('#approvals').setInputFiles('test/fixtures/demo/approvals.json');
   await desk.locator('#status', { hasText: 'Read ledgers' }).waitFor({ timeout: 120_000 });
-  await desk.locator('#home .todo').waitFor({ state: 'attached' });
+  await desk.locator('#home .strip').waitFor({ state: 'attached' });
+  const homeText = await desk.locator('#home').innerText();
+  for (const part of ['Treasury balance', 'In transit', 'Route health']) if (!homeText.includes(part)) problems.push(`desk: Home does not show ${part}.`);
+  if ((await desk.locator('#app').innerText()).toLowerCase().includes('stray')) problems.push('desk: the interface says stray.');
   await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
   const text = (await desk.locator('#app').textContent()) ?? '';
   const signedTxs = (JSON.parse(readFileSync('test/fixtures/demo/approvals.json', 'utf8')) as { approvals: { txHash: string }[] }).approvals.map((a) => a.txHash);
@@ -43,7 +46,7 @@ try {
   const [title, refresh] = await Promise.all([desk.locator('[data-view="strays"] h1').boundingBox(), desk.locator('#refresh').boundingBox()]);
   if (!title || !refresh || title.y >= refresh.y) problems.push('desk: the title does not come before the controls.');
   await desk.setViewportSize({ width: 390, height: 844 });
-  for (const view of ['strays', 'payments']) {
+  for (const view of ['home', 'strays', 'payments', 'customers', 'treasury']) {
     await go(view);
     if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || [...document.querySelectorAll('.table-wrap')].some((w) => w.scrollWidth > w.clientWidth))) problems.push(`desk: the ${view} view scrolls sideways at 390 px wide.`);
   }
@@ -75,17 +78,24 @@ try {
   await go('sandbox');
   if (!(await desk.locator('#test-payment-slot button', { hasText: 'Send test payment' }).isVisible())) problems.push('desk: the test payment button is not shown.');
   await go('payments');
-  const heights = await desk.locator('#payments tbody tr').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-  if (heights.length === 0 || heights.some((height) => height > 140)) problems.push('desk: a payment is not a compact card at 390 px wide.');
-  if (await desk.locator('#payments tbody tr .badge, #payments tbody tr td[data-label=Status] *').evaluateAll((els) => els.some((el) => el.getBoundingClientRect().height > 30))) problems.push('desk: a status badge wraps at 390 px wide.');
+  const heights = await desk.locator('#payments tbody tr:not(.ex)').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  if (heights.length === 0 || heights.some((height) => height > 90)) problems.push('desk: a payment is not a compact row at 390 px wide.');
+  if (await desk.locator('#payments tbody .badge').evaluateAll((els) => els.some((el) => el.getBoundingClientRect().height > 30))) problems.push('desk: a status badge wraps at 390 px wide.');
+  await desk.locator('#payments .xb').first().click();
+  if (!(await desk.locator('#payments tr.ex:not([hidden])').first().isVisible())) problems.push('desk: a payment does not expand at 390 px wide.');
   await desk.setViewportSize({ width: 1440, height: 900 });
   await go('treasury');
   const treasury = (await desk.locator('[data-view="treasury"]').innerText());
   if (!treasury.includes('Stellar testnet') || treasury.includes('Test SDF')) problems.push('desk: the treasury does not say Stellar testnet.');
-  await desk.locator('[data-copy]', { hasText: 'Copy pay link' }).first().click();
-  await desk.locator('[data-copy]', { hasText: 'Copied' }).waitFor({ timeout: 5000 });
+  await go('customers');
+  await desk.locator('#customers .xb').first().click();
+  const shown = await desk.locator('#customers tr.ex:not([hidden]) .addr .mono').nth(1).innerText();
+  await desk.locator('#customers tr.ex:not([hidden]) [data-copy]').nth(1).click();
   const copied = await desk.evaluate(() => navigator.clipboard.readText());
-  if (!/pay\.html\?id=\d+&amount=$/.test(copied)) problems.push(`desk: the pay link copied is "${copied}".`);
+  if (copied !== shown) problems.push('desk: the copied address is not the address shown.');
+  await desk.locator('#top-search').fill('zzzz-no-match');
+  if ((await desk.locator('#customers tbody tr:not([hidden])').count()) !== 0) problems.push('desk: the top search does not filter customers.');
+  await desk.locator('#top-search').fill('');
   await go('home');
   await desk.locator('#connect').click();
   await desk.locator('.top #wallet-status', { hasText: 'Freighter was not found' }).waitFor({ state: 'visible', timeout: 30_000 });

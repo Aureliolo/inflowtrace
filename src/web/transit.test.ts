@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import type { Hex } from 'viem';
+import type { TimedReader } from '../watch/reader.ts';
+import { DELAYED_AFTER, isDelayed, readTransit } from './transit.ts';
+
+const tx = (n: number): Hex => `0x${String(n).repeat(64)}`;
+const reader = (burns: { block: bigint; n: number; customerId?: bigint }[], head = 5000n): TimedReader => ({
+  head: () => Promise.resolve(head),
+  burns: (from, to) => Promise.resolve(burns.filter((b) => b.block >= from && b.block <= to).map((b) => ({ tx: tx(b.n), block: b.block, amount: 1_000_000n, ...(b.customerId !== undefined && { customerId: b.customerId }) }))),
+  time: (block) => Promise.resolve(1_700_000_000 + Number(block)),
+});
+const failing: TimedReader = { head: () => Promise.reject(new Error('rpc down')), burns: () => Promise.resolve([]), time: () => Promise.resolve(0) };
+
+describe('readTransit', () => {
+  it('lists the burns that have not arrived, with the time of their block, and skips the ones that have', async () => {
+    const readers = { 'ethereum-sepolia': reader([{ block: 4900n, n: 1, customerId: 7n }, { block: 4950n, n: 2 }]), 'base-sepolia': reader([{ block: 3000n, n: 3 }]) };
+    const transit = await readTransit(readers, (_domain, hash) => Promise.resolve(hash === tx(2)));
+    expect(transit.failed).toEqual([]);
+    expect(transit.burns.map(({ tx: hash, domain, time, customerId }) => ({ hash, domain, time, customerId }))).toEqual([
+      { hash: tx(1), domain: 0, time: 1_700_004_900, customerId: 7n },
+      { hash: tx(3), domain: 6, time: 1_700_003_000, customerId: undefined },
+    ]);
+  });
+
+  it('reads a window that spans several log ranges', async () => {
+    const readers = { 'ethereum-sepolia': reader([{ block: 4500n, n: 1 }, { block: 4999n, n: 2 }]), 'base-sepolia': reader([]) };
+    const transit = await readTransit(readers, () => Promise.resolve(false));
+    expect(transit.burns).toHaveLength(2);
+  });
+
+  it('names a network it could not read and still lists the other', async () => {
+    const transit = await readTransit({ 'ethereum-sepolia': failing, 'base-sepolia': reader([{ block: 4999n, n: 3 }]) }, () => Promise.resolve(false));
+    expect(transit.failed).toEqual([0]);
+    expect(transit.burns.map((b) => b.domain)).toEqual([6]);
+  });
+});
+
+describe('isDelayed', () => {
+  it('flags a burn that has waited longer than the limit', () => {
+    const burn = { tx: tx(1), domain: 0, amount: 1n, time: 1000 };
+    expect(isDelayed(burn, 1000 + DELAYED_AFTER)).toBe(false);
+    expect(isDelayed(burn, 1001 + DELAYED_AFTER)).toBe(true);
+  });
+});
