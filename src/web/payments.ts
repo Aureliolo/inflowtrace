@@ -82,7 +82,7 @@ function paymentRow(row: PaymentRow, i: number): string {
   return `<tr data-search="${escapeHtml(search)}"><td><button class="xb" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}<span class="num">${usdc(row.amount)}</span></button><div class="show-sm muted sm">${stamp}, ${network}</div></td><td>${statusBadge(row.status)}</td><td>${escapeHtml(row.customer)}</td><td class="hide-sm mono">${row.sender === undefined ? '—' : escapeHtml(shortAddress(row.sender))}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td></tr><tr class="ex" id="${id}" hidden><td colspan="6"><dl class="kv"><dt>Stellar transaction</dt><dd>${stellar}</dd>${refund}${sender}<dt>Network</dt><dd>${network}</dd><dt>${OPEN.has(row.status) ? 'Sent' : 'Received'}</dt><dd>${stamp} UTC</dd></dl></td></tr>`;
 }
 
-export const PAGE_SIZE = 10;
+const PAGE_SIZE = 10;
 const FILTERS: readonly PaymentStatus[] = ['Credited', 'Unmatched', 'In transit', 'Delayed', 'Refunded'];
 
 export interface PaymentsState {
