@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { NO_ANSWER, TEST_CHOICES, requestTestPayment, sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
+import { NO_ANSWER, requestTestPayment, sendTestPayment, testChoice, testPaymentBlock, testPaymentDialog } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -56,7 +56,7 @@ describe('sendTestPayment', () => {
     const fetchFn = answer(200, { txHash: '0xcd', customerId: '443', outcome: 'stray' });
     const html = await sendTestPayment(fetchFn, endpoint, 1);
     expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{}' }));
-    expect(html).toContain('stray');
+    expect(html).toContain('Sandbox unmatched');
   });
 
   it('shows the refusal text as it is, escaped', async () => {
@@ -66,7 +66,7 @@ describe('sendTestPayment', () => {
   it('says the payment may still be sending when the service cannot be reached', async () => {
     const html = await sendTestPayment(() => Promise.reject(new Error('dns')), endpoint, 0);
     expect(html).toBe(`<span class="bad">${NO_ANSWER}</span>`);
-    expect(NO_ANSWER).toBe('The test payment service did not answer. It may still be sending. Check the Sandbox list in a minute before trying again.');
+    expect(NO_ANSWER).toBe('The test payment service did not answer. It may still be sending. Check Sandbox in a minute before trying again.');
   });
 
   it.each([
@@ -81,10 +81,13 @@ describe('sendTestPayment', () => {
     expect(await sendTestPayment(answer(409, { error: SANDBOX_FULL, retryAfter: 60 }), endpoint, 1)).toBe(`<span class="bad">${SANDBOX_FULL}</span>`);
   });
 
-  it('offers both choices in the form', () => {
-    const form = testPaymentForm();
-    for (const choice of TEST_CHOICES) expect(form).toContain(choice.label);
-    expect(form).toContain('id="test-payment-send"');
-    expect(form).toContain('aria-live="polite"');
+  it('asks who it is for with a customer number, and sends an unknown customer for any other number', () => {
+    const dialog = testPaymentDialog();
+    expect(dialog).toContain('id="test-payment-customer"');
+    expect(dialog).toContain('No such customer. Lands in Sandbox unmatched.');
+    expect(dialog).toContain('aria-live="polite"');
+    expect(testChoice(' 7 ')).toBe(0);
+    expect(testChoice('9')).toBe(1);
+    expect(testChoice('')).toBe(1);
   });
 });

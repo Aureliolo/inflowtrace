@@ -40,7 +40,7 @@ const NAMED_ID_TEXT: Partial<Record<Reason, (id: bigint) => string>> = {
   UNKNOWN_MEMO: (id) => `The memo named customer id ${String(id)}, which was never issued.`,
 };
 
-function namedId(deposit: Deposit): bigint | null {
+export function namedId(deposit: Deposit): bigint | null {
   if (deposit.hookCustomerId !== null) return deposit.hookCustomerId;
   const destination = parseDestination(deposit.destination);
   if (destination && 'id' in destination) return destination.id;
