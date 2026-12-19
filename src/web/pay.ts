@@ -9,13 +9,14 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { MERCHANT_NAME, parseConfig } from './config.ts';
 import { ICONS } from './icons.ts';
 import { pollOnce, readsOf, type Want } from './pay-follow.ts';
-import { linkIsValid, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Session } from './pay-model.ts';
-import { connectFreighter, sendUsdc } from './pay-stellar.ts';
+import { burnFailureShown, linkIsValid, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Session } from './pay-model.ts';
+import { connectFreighter, sendUsdc, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
 import { invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
 import { byId, initTheme } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
 const POLL_MS = 10_000;
+const CONFIRM_MS = 5000;
 const COPIED_MS = 1500;
 const config = parseConfig(deploymentsJson, customersJson);
 const link = parsePayLink(location.search);
@@ -28,7 +29,7 @@ initTheme();
 function start(customerId: string, amount: string): void {
   const requested = toStellarUnits(amount);
   const key = sessionKey(config.deployments.treasury.id, customerId, amount);
-  let session: Session | undefined = loadSession(localStorage, key);
+  let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let network: NetworkId = session?.network ?? 'ethereum-sepolia';
   let method: Method = 'scan';
   let wallet: WalletView = { done: 0, busy: false, connected: false, missing: false };
@@ -40,6 +41,7 @@ function start(customerId: string, amount: string): void {
   let shown = '';
   let timer: number | undefined;
   const reads = readsOf(config, BigInt(customerId));
+  const stellarServer = new rpc.Server(TESTNET_RPC);
 
   const render = (): void => {
     const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sourceTx && { sourceTx }) });
@@ -85,17 +87,38 @@ function start(customerId: string, amount: string): void {
         transport: custom(ethereum),
         onStep: (step, hash) => {
           wallet = { ...wallet, done: step === 'approve' ? 2 : 3 };
-          if (step === 'burn') {
-            sourceTx = hash;
-            burn = requested;
-            void poll();
-          }
+          if (step === 'burn') sourceTx = hash;
           render();
         },
       });
+      burn = requested;
+      void poll();
     } catch (error) {
-      if (sourceTx === undefined) fail(error, 'Pay');
+      if (burnFailureShown(error, sourceTx !== undefined)) {
+        sourceTx = undefined;
+        fail(error, 'Pay');
+      }
     }
+  };
+
+  const confirmStellar = async (signed: Signed): Promise<void> => {
+    sourceTx = signed.hash;
+    wallet = { ...wallet, busy: true, error: '', warning: 'Your payment was sent but is not confirmed yet. Do not pay again. This page is checking it.' };
+    render();
+    const outcome = await sentOutcome(stellarServer, signed, Date.now() / 1000).catch(() => 'pending' as const);
+    if (outcome === 'pending') {
+      window.setTimeout(() => void confirmStellar(signed), CONFIRM_MS);
+      return;
+    }
+    if (outcome === 'success') {
+      wallet = { ...wallet, busy: false, warning: '', done: 2 };
+      burn = requested;
+      void poll();
+    } else {
+      sourceTx = undefined;
+      wallet = { ...wallet, busy: false, warning: '', error: `The payment ${outcome === 'failed' ? 'failed' : 'expired'} and no money moved. Press Pay to try again.` };
+    }
+    render();
   };
 
   const payStellar = async (): Promise<void> => {
@@ -104,13 +127,14 @@ function start(customerId: string, amount: string): void {
     wallet = { ...wallet, busy: true };
     render();
     try {
-      sourceTx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: requested, usdc: config.deployments.usdc }, { server: new rpc.Server(TESTNET_RPC), networkPassphrase: Networks.TESTNET });
+      sourceTx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: requested, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET });
       wallet = { ...wallet, done: 2 };
       burn = requested;
       void poll();
       render();
     } catch (error) {
-      fail(error, 'Pay');
+      if (error instanceof UnconfirmedError) void confirmStellar(error.signed);
+      else fail(error, 'Pay');
     }
   };
 

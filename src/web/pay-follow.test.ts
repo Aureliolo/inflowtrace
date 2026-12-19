@@ -16,7 +16,7 @@ const reads = (over: Partial<Reads> = {}): Reads => ({
 describe('pollOnce', () => {
   it('opens the session at the latest ledger and keeps waiting', async () => {
     const polled = await pollOnce(reads(), want, undefined, 1000);
-    expect(polled).toEqual({ session: { ledger: 100, openedAt: 1000, held: 0n }, progress: { stage: 'waiting' } });
+    expect(polled).toEqual({ session: { ledger: 100, openedAt: 1000, held: 0n, base: 0n }, progress: { stage: 'waiting' } });
   });
 
   it('reads no further when the ledger cannot be read', async () => {
@@ -25,31 +25,45 @@ describe('pollOnce', () => {
 
   it('marks the payment received and remembers when and where', async () => {
     const seen: NetworkId[] = [];
-    const polled = await pollOnce(reads({ held: (n) => (seen.push(n), Promise.resolve(toStellarUnits('2'))) }), want, { ledger: 100, openedAt: 1, held: 0n }, 2000);
+    const polled = await pollOnce(reads({ held: (n) => (seen.push(n), Promise.resolve(toStellarUnits('2'))) }), want, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 2000);
     expect(seen).toEqual(['ethereum-sepolia']);
     expect(polled?.progress).toMatchObject({ stage: 'received' });
     expect(polled?.session).toMatchObject({ receivedAt: 2000, network: 'ethereum-sepolia', held: toStellarUnits('2') });
   });
 
   it('keeps the peak balance after the factory sweeps the deposit address', async () => {
-    const first = await pollOnce(reads({ held: () => Promise.resolve(toStellarUnits('2')) }), want, { ledger: 100, openedAt: 1, held: 0n }, 2);
+    const first = await pollOnce(reads({ held: () => Promise.resolve(toStellarUnits('2')) }), want, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 2);
     const second = await pollOnce(reads(), want, first?.session, 3);
     expect(second?.session.held).toBe(toStellarUnits('2'));
     expect(second?.progress?.stage).toBe('received');
   });
 
   it('credits the customer arrival and ignores other customers', async () => {
-    const polled = await pollOnce(reads({ deposits: () => Promise.resolve([deposit(8n, 500_000_000n), deposit(7n, 19_989_980n)]) }), want, { ledger: 100, openedAt: 1, held: 0n }, 9);
+    const polled = await pollOnce(reads({ deposits: () => Promise.resolve([deposit(8n, 500_000_000n), deposit(7n, 19_989_980n)]) }), want, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 9);
     expect(polled?.progress).toMatchObject({ stage: 'credited', credited: 19_989_980n, at: 50_000 });
   });
 
   it('shows a wallet burn at once', async () => {
-    const polled = await pollOnce(reads(), { ...want, burn: want.requested }, { ledger: 100, openedAt: 1, held: 0n }, 5);
+    const polled = await pollOnce(reads(), { ...want, burn: want.requested }, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 5);
     expect(polled?.progress?.stage).toBe('received');
   });
 
-  it('keeps the last progress when the deposit read fails', async () => {
-    const polled = await pollOnce(reads({ deposits: () => Promise.reject(new Error('rpc')) }), want, { ledger: 100, openedAt: 1, held: 0n }, 5);
+  it('does not count a balance that was already on the deposit address when the link opened', async () => {
+  const stale = reads({ held: () => Promise.resolve(toStellarUnits('5')) });
+  const opened = await pollOnce(stale, want, undefined, 2_000_000);
+  expect(opened?.progress).toEqual({ stage: 'waiting' });
+  const paid = await pollOnce(reads({ held: () => Promise.resolve(toStellarUnits('7')) }), want, opened?.session, 2_000_001);
+  expect(paid?.progress).toMatchObject({ stage: 'received', received: toStellarUnits('2') });
+});
+
+it('ignores an arrival from before the link opened', async () => {
+  const old = { hookCustomerId: 7n, amount: toStellarUnits('5'), txHash: 'old', ledgerTime: 50 } as ScannedDeposit;
+  const polled = await pollOnce(reads({ deposits: () => Promise.resolve([old]) }), want, undefined, 51_000);
+  expect(polled?.progress).toEqual({ stage: 'waiting' });
+});
+
+it('keeps the last progress when the deposit read fails', async () => {
+    const polled = await pollOnce(reads({ deposits: () => Promise.reject(new Error('rpc')) }), want, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 5);
     expect(polled?.progress).toBeUndefined();
     expect(polled?.session.ledger).toBe(100);
   });

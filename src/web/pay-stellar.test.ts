@@ -2,7 +2,7 @@ import { Account, Address, Keypair, Networks, scValToNative, type Transaction, t
 import { describe, expect, it } from 'vitest';
 import { muxedContractAddress } from '../strkey.ts';
 import type { Freighter } from './freighter.ts';
-import { NO_FREIGHTER, connectFreighter, sendUsdc } from './pay-stellar.ts';
+import { NO_FREIGHTER, UnconfirmedError, connectFreighter, sendUsdc, sentOutcome } from './pay-stellar.ts';
 import { config } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -50,5 +50,34 @@ describe('sendUsdc', () => {
     expect(Address.fromScAddress(call.contractAddress).toString()).toBe(USDC);
     expect(call.functionName.toString()).toBe('transfer');
     expect(call.args.map((a): unknown => scValToNative(a))).toEqual([payer, W, 25_000_000n]);
+  });
+
+  const unseen = (status: string): rpc.Server =>
+    ({
+      getAccount: () => Promise.resolve(new Account(payer, '1')),
+      prepareTransaction: (tx: unknown) => Promise.resolve(tx),
+      sendTransaction: () => Promise.resolve({ status: 'PENDING', hash: 'h1' }),
+      pollTransaction: () => Promise.resolve({ status }),
+    }) as unknown as rpc.Server;
+
+  it('reports a sent transaction that is not yet seen as unconfirmed, with its hash', async () => {
+    const error = await sendUsdc(freighter(), { from: payer, to: W, units: 1n, usdc: USDC }, { server: unseen('NOT_FOUND'), networkPassphrase: Networks.TESTNET }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UnconfirmedError);
+    expect((error as UnconfirmedError).signed.hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('keeps a plain error when the wallet refuses before anything is signed', async () => {
+    const refusing = freighter({ signTransaction: () => Promise.reject(new Error('declined')) });
+    const error = await sendUsdc(refusing, { from: payer, to: W, units: 1n, usdc: USDC }, { server: unseen('NOT_FOUND'), networkPassphrase: Networks.TESTNET }).catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(UnconfirmedError);
+  });
+});
+
+describe('sentOutcome', () => {
+  const server = (status: string): Pick<rpc.Server, 'getTransaction'> => ({ getTransaction: () => Promise.resolve({ status }) as unknown as ReturnType<rpc.Server['getTransaction']> });
+  const signed = { hash: 'h', expires: 1000 };
+
+  it.each([['SUCCESS', 1000, 'success'], ['FAILED', 1000, 'failed'], ['NOT_FOUND', 1000, 'pending'], ['NOT_FOUND', 1031, 'expired']] as const)('reads %s at %i as %s', async (status, now, outcome) => {
+    expect(await sentOutcome(server(status), signed, now)).toBe(outcome);
   });
 });
