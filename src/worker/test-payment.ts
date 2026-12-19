@@ -21,6 +21,7 @@ const MIN_BALANCE = 3_000_000n;
 const GAP_BLOCKS = 50n;
 const DAY_BLOCKS = 7200n;
 const DAY_LIMIT = 10;
+const BLOCK_SECONDS = 12n;
 const MAX_BODY = 200;
 const MAX_U64 = (1n << 64n) - 1n;
 const DECIMAL = /^\d{1,20}$/;
@@ -140,8 +141,11 @@ const limit = (error: string, retryAfter: string): Response => remember(429, err
 async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate): Promise<Response> {
   const head = await deps.head();
   const blocks = await deps.visitorBurns(head > DAY_BLOCKS ? head - DAY_BLOCKS : 0n, head);
-  if (blocks.length >= DAY_LIMIT) return limit('The daily limit of test payments is used up.', '3600');
-  if (blocks.some((block) => block + GAP_BLOCKS > head)) return limit('One test payment every 10 minutes.', '600');
+  const wait = (until: bigint): string => String((until > head ? until - head : 1n) * BLOCK_SECONDS);
+  const oldest = blocks.reduce((a, b) => (a < b ? a : b), head);
+  const newest = blocks.reduce((a, b) => (a > b ? a : b), 0n);
+  if (blocks.length >= DAY_LIMIT) return limit('The daily limit of test payments is used up.', wait(oldest + DAY_BLOCKS + 1n));
+  if (newest + GAP_BLOCKS > head) return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
   if ((await deps.balance()) < MIN_BALANCE) return remember(503, 'The sandbox wallet is low on test USDC, so test payments are paused.', '60');
   if (!issued.includes(customerId) && (await deps.openStrays()) >= MAX_OPEN_STRAYS) return remember(409, SANDBOX_FULL, '60', true);
   const { maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
