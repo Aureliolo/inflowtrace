@@ -1,36 +1,26 @@
 import type { Deposit, Treasury } from '../recovery/types.ts';
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import secretJson from '../../docs/sandbox-approver.json?raw';
-import { escapeHtml, strayCards, type StrayItem } from '../demo/page.ts';
-import { hash6 } from '../recovery/format.ts';
+import { type StrayItem } from '../demo/page.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
+import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
 import { TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, SANDBOX_SLOT, openSandboxStrays, pinAfterSettle, readCards, sandboxOutcome, sandboxPanel, sandboxResult, type Pins } from './sandbox-model.ts';
-import { browserFetch, byId, control, copyButton } from './shared.ts';
-import { NO_ANSWER, sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
-
-const INTRO = [
-  'This is a testnet sandbox. It has its own receiver and treasury, and its approver key is public on purpose, so anyone can press the buttons. It holds test USDC only.',
-  'The main treasury is untouched. A refund burns the USDC back through Circle CCTP, and a credit books it to the customer on the sandbox treasury.',
-];
+import { EMPTY_SANDBOX, balanceHtml, openSandboxStrays, sandboxBalance, pinAfterSettle, readCards, sandboxOutcome, sandboxPanel, sandboxResult, type Pins } from './sandbox-model.ts';
+import { browserFetch, byId, control } from './shared.ts';
+import { NO_ANSWER, sendTestPayment, testChoice, testPaymentBlock, testPaymentDialog } from './test-payment.ts';
 
 export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, onRead: (deposits: readonly Deposit[]) => void = () => undefined): void {
   if (!config.deployments.sandbox) return;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
-  const section = document.createElement('section');
-  section.innerHTML = `<h2>Settle a stray yourself</h2>
-${INTRO.map((line) => `<p>${escapeHtml(line)}</p>`).join('\n')}
-<p id="sandbox-status" class="muted">Reading the sandbox treasury.</p>
-<p id="sandbox-treasury" class="note"></p>
-${SANDBOX_SLOT}
-<div id="sandbox-desk"></div>`;
-  app.append(section);
-  byId('test-payment-slot').innerHTML = testPaymentForm();
-  const status = byId('sandbox-status');
+  app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section>
+<div class="card" id="sandbox-desk"><div class="det"><div class="skel" style="width:30%;height:28px"></div><div class="skel" style="width:60%;height:14px"></div></div></div>`;
+  document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
   const desk = byId('sandbox-desk');
+  const dialog = control('test-payment-dialog', HTMLDialogElement);
+  const customer = control('test-payment-customer', HTMLInputElement);
   const send = control('test-payment-send', HTMLButtonElement);
   const block = byId('test-payment-block');
   const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
@@ -48,18 +38,20 @@ ${SANDBOX_SLOT}
     return id;
   };
 
-  const choice = (): number => Number(document.querySelector<HTMLInputElement>('input[name="test-payment"]:checked')?.value ?? 0);
+  const choice = (): number => testChoice(customer.value);
 
   function updateSend(): void {
     const reason = testPaymentBlock(cards?.filter((s) => !pinned.has(s.deposit.txHash)).length, choice());
     block.textContent = reason ?? '';
+    byId('test-payment-hint').hidden = choice() === 0;
     send.disabled = sending || reason !== undefined;
   }
 
   function render(): void {
     if (!cards || !treasury) return;
     actions.clear();
-    desk.innerHTML = strayCards(cards, treasury, (item) => sandboxPanel(item, shown, register(item), results, pinned.has(item.deposit.txHash), acting), EMPTY_SANDBOX);
+    const table = treasury;
+    desk.innerHTML = cards.map((item) => sandboxPanel(item, table, shown, register(item), results, pinned.has(item.deposit.txHash), acting)).join('') || `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b></div>`;
     updateSend();
   }
 
@@ -77,11 +69,10 @@ ${SANDBOX_SLOT}
       cards = readCards(cards ?? [], read.view.items, pinned);
       treasury = read.view.treasury;
       onRead(read.view.deposits);
+      byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
       render();
-      status.textContent = `Read ledgers ${String(read.view.fromLedger)} to ${String(read.view.latestLedger)} of the Stellar testnet.`;
-      byId('sandbox-treasury').innerHTML = `Sandbox treasury <code class="hash" title="${escapeHtml(shown.deployments.treasury.id)}">${escapeHtml(hash6(shown.deployments.treasury.id))}</code> ${copyButton(shown.deployments.treasury.id, 'Copy', 'Copy the sandbox treasury id')}`;
     } catch {
-      status.innerHTML = '<span class="bad">The testnet could not be reached.</span>';
+      desk.innerHTML = '<div class="res warn">The testnet could not be reached.</div>';
     }
   }
 
@@ -101,7 +92,13 @@ ${SANDBOX_SLOT}
     render();
   }
 
-  send.addEventListener('click', () => {
+  const open = control('test-payment-open', HTMLButtonElement);
+  open.addEventListener('click', () => { dialog.showModal(); updateSend(); });
+  byId('test-payment-cancel').addEventListener('click', () => { dialog.close(); });
+  customer.addEventListener('input', updateSend);
+  byId('test-payment-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (send.disabled) return;
     const answer = byId('test-payment-result');
     sending = true;
     updateSend();
@@ -111,7 +108,6 @@ ${SANDBOX_SLOT}
       .catch(() => { answer.innerHTML = `<span class="bad">${NO_ANSWER}</span>`; })
       .finally(() => { sending = false; updateSend(); });
   });
-  for (const radio of document.querySelectorAll('input[name="test-payment"]')) radio.addEventListener('change', updateSend);
 
   desk.addEventListener('click', ({ target }) => {
     if (!(target instanceof HTMLButtonElement)) return;

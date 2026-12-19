@@ -49,10 +49,10 @@ export function walletLine(wallet: Wallet): string {
     case 'missing': return 'Freighter was not found in this browser. This desk only reads. Install the Freighter extension and connect again.';
     case 'refused': return `Freighter did not connect: ${wallet.reason} This desk only reads.`;
     case 'outsider': return `The Freighter account ${wallet.address} is not a listed approver. This desk only reads.`;
-    case 'approver': return `Connected as ${wallet.name}, ${wallet.address}. The buttons on each open stray send a transaction that Freighter asks you to sign.`;
+    case 'approver': return `Connected as ${wallet.name}, ${wallet.address}. The buttons on each open unmatched deposit send a transaction that Freighter asks you to sign.`;
   }
 }
 
-export const SANDBOX_HINT = 'To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.';
+const SANDBOX_HINT = 'To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.';
 
 export const walletHtml = (wallet: Wallet, sandboxed: boolean): string => escapeHtml(walletLine(wallet)) + (wallet.status === 'missing' && sandboxed ? ` ${SANDBOX_HINT}` : '');

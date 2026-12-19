@@ -1,6 +1,6 @@
 import { Account, Networks, nativeToScVal, type rpc, type Transaction } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { forgetChanged, simulationHtml, trialPanel, trialRuns, trySettlement } from './simulate.ts';
+import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { config, stray } from './testing.ts';
 
 const SOURCE = config.deployments.deployer;
@@ -115,43 +115,3 @@ describe('forgetChanged', () => {
   });
 });
 
-describe('trialPanel', () => {
-  it('keeps a stored result in the panel, so a re-render does not drop it', () => {
-    const item = stray();
-    const html = trialPanel(item, () => '0', new Map([[item.deposit.txHash, 'The treasury would accept this settlement.']]));
-    expect(html).toContain(`data-tx="${item.deposit.txHash}" aria-live="polite">The treasury would accept this settlement.</div>`);
-    expect(trialPanel(item, () => '0')).toContain('aria-live="polite"></div>');
-  });
-
-  it('keeps the whole result, lists included, in one box that a paragraph cannot close', () => {
-    const item = stray();
-    const result = simulationHtml({ ok: true, events: ['Refunded: 1.50 USDC would be burned.'], fee: '0.1' });
-    const html = trialPanel(item, () => '0', new Map([[item.deposit.txHash, result]]));
-    expect(html).not.toContain('<p class="trial"');
-    expect(html).toMatch(/<div class="trial"[^>]*>[^]*<ul>[^]*<\/ul>[^]*<\/div>$/);
-  });
-
-  it('draws a try button for each settlement of an open stray, with no wallet', () => {
-    const registered: unknown[] = [];
-    const html = trialPanel(stray(), (a) => String(registered.push(a) - 1));
-    expect(registered.length).toBeGreaterThan(0);
-    expect(html.match(/data-try=/g)).toHaveLength(registered.length);
-    expect(html).toContain('class="trial"');
-  });
-
-  it('does not call the first button suggested when the decision is review or hold', () => {
-    for (const kind of ['review', 'hold'] as const) {
-      const html = trialPanel({ ...stray(), choice: { kind } }, () => '0');
-      expect(html).toContain('data-try=');
-      expect(html).not.toContain('(suggested)');
-    }
-  });
-
-  it('calls the first button suggested when the decision is a refund', () => {
-    expect(trialPanel({ ...stray(), choice: { kind: 'refund' } }, () => '0')).toContain('Refund to the payer (suggested)');
-  });
-
-  it('draws nothing for a settled stray', () => {
-    expect(trialPanel(stray({}, { kind: 'refund', txHash: 'b'.repeat(64) }), () => '0')).toBe('');
-  });
-});

@@ -1,20 +1,20 @@
 import type { DeskItem } from '../demo/demo.ts';
-import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
-import { short } from '../recovery/format.ts';
+import { escapeHtml, type StrayItem } from '../demo/page.ts';
+import { formatRounded } from '../recovery/format.ts';
+import type { Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { actionsOf, outcomeHtml, type Outcome, type StrayAction } from './actions.ts';
 import type { WebConfig } from './config.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
+import { IRREVERSIBLE, amountBlock, amountText, kvBlock, memoCustomer, reasonOf, resolution } from './stray-rows.ts';
 
 const FALLBACK_CUSTOMER = 43n;
 
 export const MAX_OPEN_STRAYS = 2;
 
-export const SANDBOX_FULL = 'The sandbox already has two open strays, so it cannot take another. Settle one of them first.';
+export const SANDBOX_FULL = 'The sandbox already has two open unmatched deposits, so it cannot take another. Settle one of them first.';
 
-export const SANDBOX_SLOT = '<div id="test-payment-slot"></div>';
-
-export const EMPTY_SANDBOX = 'No open sandbox stray right now. A new one arrives within about an hour.';
+export const EMPTY_SANDBOX = 'No open sandbox deposit';
 
 export const SANDBOX_DISABLED = 'The public sandbox key was disabled or ran out of test XLM. It is restored within a day.';
 
@@ -76,7 +76,7 @@ export function readCards(previous: readonly StrayItem[], items: readonly DeskIt
 
 export function sandboxResult(action: StrayAction, outcome: Outcome, { customers }: WebConfig): string {
   const who = action.kind === 'credit' ? `${customers.find((c) => c.id === action.customerId)?.label ?? 'customer'} (id ${String(action.customerId)})` : '';
-  return outcomeHtml(outcome, action.kind === 'refund' ? 'Refunded to the payer.' : `Credited to ${who}.`);
+  return outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : `Credit booked to ${who}.`);
 }
 
 export function sandboxChoices(item: StrayItem, { customers }: WebConfig): { action: StrayAction; label: string }[] {
@@ -88,10 +88,22 @@ export function sandboxChoices(item: StrayItem, { customers }: WebConfig): { act
   return [...refund, { action: credit, label: `Settle for real: credit ${who} (id ${String(credit.customerId)})` }];
 }
 
-export function sandboxPanel(item: StrayItem, config: WebConfig, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false): string {
+const LEAVES = new Set(['refund', 'payout']);
+
+export const sandboxBalance = (deposits: readonly Deposit[], { assets }: Treasury): bigint =>
+  deposits.filter((d) => assets.includes(d.asset) && !LEAVES.has(d.chain?.settled?.kind ?? '')).reduce((sum, d) => sum + d.amount, 0n);
+
+export const balanceHtml = (units: bigint): string =>
+  `<div class="kpi-h">Sandbox balance</div><div class="kpi-v">${formatRounded(units)}<small>USDC</small></div><div class="kpi-c">Test treasury, separate from the main treasury</div>`;
+
+export function sandboxPanel(item: StrayItem, treasury: Treasury, config: WebConfig, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false): string {
   const buttons = (settled ? [] : sandboxChoices(item, config)).map(({ action, label }) => `<button type="button" class="btn primary" data-sandbox="${register(action)}"${busy ? ' disabled' : ''}>${escapeHtml(label)}</button>`);
   const result = results.get(item.deposit.txHash);
   if (!buttons.length && result === undefined) return '';
-  const arrived = when(item.deposit);
-  return `<p class="note">Arrived ${arrived ? `${arrived} UTC. ` : ''}Deposit <span class="hash" title="${escapeHtml(item.deposit.txHash)}">${escapeHtml(short(item.deposit.txHash))}</span></p>${buttons.length ? `<p class="actions">${buttons.join(' ')}</p>` : ''}<p class="res" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${result ?? ''}</p>`;
+  const res = `<div class="res" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${result ?? ''}</div>`;
+  if (buttons.length) {
+    return `<div class="det"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div><div class="actcol"><div class="acts">${buttons.join('')}</div><div class="hint">${IRREVERSIBLE}</div></div></div>${res}${kvBlock(item)}</div>`;
+  }
+  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Memo customer', escapeHtml(memoCustomer(item.deposit))]];
+  return `<div class="det">${res}<dl class="kv sec">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
 }

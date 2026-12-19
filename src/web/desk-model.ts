@@ -51,7 +51,7 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
     intro: [
       `Read live from the Stellar testnet. Receiver ${deployments.receiver.id}. Treasury ${deployments.treasury.id}.`,
       SNAPSHOT_NOTE,
-      'It asks the Circle Iris sandbox for the source burns and keeps its answers in this browser tab. A listed approver can settle a stray here through Freighter. Otherwise the page only reads, and the command line tool does the same.',
+      'It asks the Circle Iris sandbox for the source burns and keeps its answers in this browser tab. A listed approver can settle an unmatched deposit here through Freighter. Otherwise the page only reads, and the command line tool does the same.',
     ],
   };
 }
@@ -75,10 +75,10 @@ export function approvalsNote(name: string, records: readonly Pick<Decision, 'tx
   const head = `Read ${String(records.length)} approval records from ${name}. Each signature is checked here against the approvers list.`;
   const look = (item: DeskItem): string => (item.status === 'stray' && item.state !== 'done' ? `${item.state}${item.approval?.signature ?? ''}${item.approval?.verdict ?? ''}` : '');
   const changed = after.filter((item) => item.status === 'stray' && look(item) !== look(before.find((b) => b.deposit.txHash === item.deposit.txHash) ?? item)).length;
-  if (changed > 0) return `${head} ${String(changed)} ${changed === 1 ? 'stray now shows an approval' : 'strays now show approvals'}.`;
+  if (changed > 0) return `${head} ${String(changed)} ${changed === 1 ? 'unmatched deposit now shows an approval' : 'unmatched deposits now show approvals'}.`;
   const settled = new Set(after.flatMap((item) => (item.status === 'stray' && item.state === 'done' ? [item.deposit.txHash] : [])));
-  if (records.length > 0 && records.every((r) => settled.has(r.txHash))) return `${head} Every record is for a stray already settled, so nothing changed.`;
-  return `${head} None of them changes a stray on this desk.`;
+  if (records.length > 0 && records.every((r) => settled.has(r.txHash))) return `${head} Every record is for a deposit already resolved, so nothing changed.`;
+  return `${head} None of them changes an unmatched deposit on this desk.`;
 }
 
 export const statusLine = (view: DeskView): string => view.recordedOnly ? 'Showing the recorded run. Live testnet data is loading, so the numbers will change.' : `Read ledgers ${String(view.fromLedger)} to ${String(view.latestLedger)} of the Stellar testnet.`;

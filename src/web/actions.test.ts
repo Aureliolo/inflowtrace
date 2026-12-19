@@ -1,17 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
 import { deskItems } from '../demo/demo.ts';
-import { deskBody, type StrayItem } from '../demo/page.ts';
+import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
-import { actionBanner, actionPanel, actionsOf, outcomeHtml, perform, type StrayAction } from './actions.ts';
-import { SANDBOX_HINT, type Wallet } from './freighter.ts';
+import { actionsOf, outcomeHtml, perform } from './actions.ts';
 import { NONCE, config, stray } from './testing.ts';
-
-const approver: Wallet = { status: 'approver', address: 'G', name: 'Test', signer: { publicKey: () => 'G', signTransaction: () => Promise.reject(new Error('unused')) } };
-const render = (item: StrayItem, wallet: Wallet | undefined): { html: string; registered: StrayAction[] } => {
-  const registered: StrayAction[] = [];
-  return { html: actionPanel(item, wallet, (a) => String(registered.push(a) - 1)), registered };
-};
 
 describe('actionsOf', () => {
   it('offers a refund to the payer and a credit to each likely owner, the suggested decision first', () => {
@@ -50,53 +43,6 @@ describe('actionsOf with candidates and an approval', () => {
     const candidates = [{ customerId: 7n, label: 'Seven' }, { customerId: 43n, label: 'Forty-three' }] as unknown as StrayItem['candidates'];
     const item: StrayItem = { ...base, choice: { kind: 'credit', customerId: 7n }, candidates, approval: { signature: 'valid', choice: { kind: 'credit', customerId: 258n } } as unknown as StrayItem['approval'] };
     expect(actionsOf(item)).toEqual([{ kind: 'credit', customerId: 258n }, { kind: 'credit', customerId: 7n }, { kind: 'credit', customerId: 43n }, { kind: 'refund' }]);
-    const { html, registered } = render(item, approver);
-    expect(registered).toHaveLength(4);
-    expect(html).toContain('Credit customer (id 258) (suggested)');
-    expect(html).toContain('Credit Seven (id 7)');
-  });
-});
-
-describe('actionPanel', () => {
-  it('draws one button per action for a connected approver', () => {
-    const item = stray();
-    const { html, registered } = render(item, approver);
-    expect(registered).toEqual(actionsOf(item));
-    expect(html.match(/<button/g)).toHaveLength(registered.length);
-    expect(html).toContain('Refund to the payer');
-  });
-
-  it('sits inside the stray card of the desk page', () => {
-    const item = stray();
-    expect(deskBody([item], config.treasury, [], (i) => actionPanel(i, approver, () => '0'))).toContain('<p class="actions"><button');
-  });
-
-  it('draws no button for a non-approver, a missing wallet or no connection', () => {
-    for (const wallet of [{ status: 'outsider', address: 'G' }, { status: 'missing' }, undefined] as const) {
-      const { html, registered } = render(stray(), wallet);
-      expect(registered).toEqual([]);
-      expect(html).toBe('');
-    }
-  });
-});
-
-describe('actionBanner', () => {
-  it.each([
-    [undefined, 'Connect Freighter to settle.'],
-    [{ status: 'refused', reason: 'no' }, 'Connect Freighter to settle.'],
-    [{ status: 'missing' }, 'Install Freighter to settle.'],
-    [{ status: 'outsider', address: 'G' }, 'This account is not a listed approver.'],
-  ] as const)('says the right thing for the wallet %j', (wallet, text) => {
-    const html = actionBanner(stray(), wallet);
-    expect(html).toContain(text);
-    expect(html).not.toContain('Sandbox');
-    if (wallet?.status === 'outsider') expect(html).not.toContain('Connect Freighter');
-  });
-
-  it('points to the sandbox when there is one, and shows nothing for an approver or a settled stray', () => {
-    expect(actionBanner(stray(), { status: 'outsider', address: 'G' }, true)).toContain(SANDBOX_HINT);
-    expect(actionBanner(stray(), approver, true)).toBe('');
-    expect(actionBanner(stray({}, { kind: 'refund', txHash: 'b'.repeat(64) }), undefined, true)).toBe('');
   });
 });
 
