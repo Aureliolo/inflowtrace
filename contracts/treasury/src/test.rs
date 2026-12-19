@@ -910,7 +910,14 @@ fn a_booked_stellar_payment_is_released_like_a_paid_arrival() {
             .try_settle_refund(&f.approver, &27, &key)
             .is_err()
     );
+    let other = Address::generate(&f.env);
+    assert_eq!(
+        f.pay_out(&f.approver, 701, &other),
+        refused(Error::ExceedsUnrecorded)
+    );
     f.treasury.release_paid(&27, &key, &to);
     assert_eq!(f.balance(&to), 300);
     assert_eq!(f.treasury.settlement(&27, &key), Some(Settlement::Released));
+    f.pay_out(&f.approver, 700, &other).unwrap();
+    assert_eq!(f.balance(&other), 700);
 }
