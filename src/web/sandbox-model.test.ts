@@ -6,7 +6,7 @@ import { strayCards } from '../demo/page.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, SANDBOX_DISABLED, SANDBOX_SLOT, isOpenStray, openSandboxStrays, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, SANDBOX_DISABLED, SANDBOX_SLOT, isOpenStray, openSandboxStrays, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult } from './sandbox-model.ts';
 import { config, stray } from './testing.ts';
 
 const pair = { ...config.deployments };
@@ -19,6 +19,44 @@ const noEvents: RpcFetch = (_url, init) => {
   const result = method === 'getHealth' ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor: '1000-0', latestLedger: 1000 };
   return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
 };
+
+const tx = (c: string): string => c.repeat(64);
+const hashed = (c: string, settled?: boolean) => stray({ txHash: tx(c) }, settled ? { kind: 'credit', customerId: '7', txHash: tx('b') } : undefined);
+
+describe('the sandbox cards after a settlement', () => {
+  it('keeps the pressed card in its place, settled, while others stay open', () => {
+    const [a, b, c] = [hashed('1'), hashed('2'), hashed('3')];
+    const cards = sandboxCards([a, b, c], [a, hashed('2', true), c], new Set([tx('2')]));
+    expect(cards.map((i) => i.deposit.txHash)).toEqual([tx('1'), tx('2'), tx('3')]);
+    expect(cards[1]?.deposit.chain?.settled?.kind).toBe('credit');
+  });
+
+  it('keeps the pressed card from before the read when the chain does not show it yet', () => {
+    const [a, b] = [hashed('1'), hashed('2')];
+    expect(sandboxCards([a, b], [a], new Set([tx('2')])).map((i) => i.deposit.txHash)).toEqual([tx('1'), tx('2')]);
+  });
+
+  it('drops a settled card once it is no longer pinned, and adds new strays at the end', () => {
+    const [a, b, c] = [hashed('1'), hashed('2'), hashed('3')];
+    expect(sandboxCards([a, b], [a, hashed('2', true), c], new Set()).map((i) => i.deposit.txHash)).toEqual([tx('1'), tx('3')]);
+  });
+
+  it('says what happened on the card with the transaction link and no full stop after it', () => {
+    const credit = sandboxResult({ kind: 'credit', customerId: 7n }, { ok: true, hash: 'c', url: 'https://x.example/c' }, sandboxed);
+    expect(credit).toMatch(/^<span>Credited to .+ \(id 7\)\. <a href="https:\/\/x.example\/c"[^>]*>[^<]+<\/a><\/span>$/);
+    expect(sandboxResult({ kind: 'refund' }, { ok: true, hash: 'r', url: 'https://x.example/r' }, sandboxed)).toContain('Refunded to the payer. <a');
+  });
+
+  it('tells two cards apart by arrival time and deposit hash', () => {
+    const panel = sandboxPanel(stray(), sandboxed, () => '0');
+    expect(panel).toMatch(/Arrived \d+ \w+, \d\d:\d\d UTC\. Deposit <span class="hash" title="a{64}">/);
+    expect(sandboxPanel(stray({ txHash: tx('f') }), sandboxed, () => '0')).not.toBe(panel);
+  });
+
+  it('lays the cards out in as many columns as fit, with no sandbox override in the stylesheet', () => {
+    expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).not.toContain('#sandbox-desk .cards');
+  });
+});
 
 describe('the sandbox desk', () => {
   it('has no sandbox when none is recorded, and reads nothing', async () => {
