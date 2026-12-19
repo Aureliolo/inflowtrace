@@ -4,11 +4,12 @@ import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
 import { icon } from './icons.ts';
 import { arrivedRows, dateOf, statusBadge, totals, usdc, type PaymentRow } from './payments.ts';
-import { DELAYED_AFTER, isDelayed, type Transit } from './transit.ts';
+import { BASE_WINDOW_MINUTES, DELAYED_AFTER, isDelayed, type Transit } from './transit.ts';
 
 const HOUR = 3600;
 const DAY = 86_400;
 const UNIT = 10_000_000;
+const BASE_READ = `Only the last ${String(BASE_WINDOW_MINUTES)} minutes are read, so an older payment in transit is not shown.`;
 const CLEARS = `Usually clears in ${String(DELAYED_AFTER / 60)} min.`;
 
 export type Period = 'today' | '3d' | '7d';
@@ -78,9 +79,10 @@ export function routes(rows: readonly PaymentRow[], transit: Transit | undefined
     const late = (transit?.burns ?? []).filter((burn) => burn.domain === domain && isDelayed(burn, now));
     const unread = typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain));
     const name = chainLabel(domain);
+    const note = domain === CHAINS['base-sepolia'].domain ? ` ${BASE_READ}` : '';
     if (unread) return { name, state: 'none', text: lastText };
-    if (late.length > 0) return { name, state: 'warn', text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${CLEARS} ${lastText}` };
-    return { name, state: last > 0 ? 'ok' : 'none', text: lastText };
+    if (late.length > 0) return { name, state: 'warn', text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${CLEARS} ${lastText}${note}` };
+    return { name, state: last > 0 ? 'ok' : 'none', text: `${lastText}${note}` };
   });
 }
 

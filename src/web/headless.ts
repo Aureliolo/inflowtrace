@@ -36,6 +36,14 @@ try {
   for (const part of ['Treasury balance', 'In transit', 'Route health']) if (!homeText.includes(part)) problems.push(`desk: Home does not show ${part}.`);
   if ((await desk.locator('nav, #home, #payments, #customers, [data-view="treasury"]').allInnerTexts()).join(' ').toLowerCase().includes('stray')) problems.push('desk: the interface says stray.');
   await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
+  await desk.evaluate(() => {
+    const target = document.querySelector('#strays-open');
+    const seen = { count: 0 };
+    if (target) new MutationObserver((list) => { seen.count += list.length; }).observe(target, { childList: true, subtree: true });
+    Object.assign(window, { openRedraws: seen });
+  });
+  await desk.locator('#home .kpi-c', { hasNotText: 'Reading source networks' }).first().waitFor({ timeout: 120_000 });
+  if ((await desk.evaluate(() => (window as unknown as { openRedraws: { count: number } }).openRedraws.count)) > 0) problems.push('desk: the open Unmatched list is redrawn when the transit read finishes.');
   const text = (await desk.locator('#app').textContent()) ?? '';
   const signedTxs = (JSON.parse(readFileSync('test/fixtures/demo/approvals.json', 'utf8')) as { approvals: { txHash: string }[] }).approvals.map((a) => a.txHash);
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by')) problems.push('desk: an approval was shown for an open deposit the file does not sign.');
