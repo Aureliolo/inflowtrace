@@ -11,7 +11,7 @@ import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { outcomeHtml, perform, type StrayAction } from './actions.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, netStatus, recordedAt, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
@@ -20,7 +20,7 @@ import { createSettler } from '../refund/stellar.ts';
 import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
-import { homeHtml, PERIODS, updatedText, type Period } from './home.ts';
+import { homeHtml, homeLoadingHtml, pitchHtml, PERIODS, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
 import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, type PaymentRow, type PaymentsState, type PaymentStatus } from './payments.ts';
 import { readTransit, type Transit } from './transit.ts';
@@ -58,6 +58,16 @@ const phone = window.matchMedia('(max-width: 860px)');
 const sandboxed = config.deployments.sandbox !== undefined;
 const chosen = new Map<string, string>();
 const refused = new Set<string>();
+const PITCH_KEY = 'inflowtrace-pitch-dismissed';
+const TOAST_MS = 12_000;
+let toastTimer: number | undefined;
+const pitchDismissed = (): boolean => {
+  try {
+    return localStorage.getItem(PITCH_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
 
 const VIEWS: readonly (readonly [string, string, IconName])[] = [
   ['home', 'Home', 'home'],
@@ -88,21 +98,21 @@ ${THEME_SWITCH}
 <header class="top">
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Menu">${icon('menu')}</button>
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off"></label>
-<span class="net" role="status"><span class="dot warn" id="net-dot"></span><span id="relayer">Loading live data from the testnet.</span></span>
+<span class="net" id="net" role="status"><span class="dot warn" id="net-dot"></span><span id="relayer">Loading live data from the testnet.</span></span>
 <span class="sp"></span>
-<span class="note wmsg" id="wallet-status" role="status"></span>
 ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test payment</span></button>` : ''}
-<button class="btn primary" type="button" id="connect" title="Connect Freighter to approve unmatched deposits as a listed approver. Nothing is sent without your signature.">${icon('wallet')}Connect Freighter</button>
+<span class="wal" id="wal">${connectButton(undefined, false)}</span>
 </header>
 <main class="page" id="main">
 
 <div data-view="home">
 <div class="titlerow"><h1>Home</h1><span class="upd" id="updated"></span></div>
-<div id="home"></div>
+<div id="pitch">${pitchDismissed() ? '' : pitchHtml(sandboxed)}</div>
+<div id="home">${homeLoadingHtml()}</div>
 </div>
 
 <div data-view="unmatched">
-<div class="titlerow"><h1>Unmatched</h1><div class="acts"><span class="upd" id="status" role="status">Loading the recorded run.</span>
+<div class="titlerow"><h1>Unmatched</h1><div class="acts"><span class="upd" id="status" role="status">Reading the testnet.</span>
 <label class="btn file" title="Import an approvals file written by the approve command. It is read here and never uploaded.">${icon('up')}Import signed approval<input id="approvals" type="file" accept="application/json,.json" aria-label="Signed approval file written by the approve command (read here, never uploaded)"></label></div></div>
 <p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
@@ -133,7 +143,8 @@ ${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1><b
 ${treasuryList(deployments, config.treasury)}
 </div>
 
-</main></div></div>`;
+</main></div>
+<div class="toast" id="wallet-status" role="status"></div></div>`;
 initTheme();
 initCopy();
 initExpand();
@@ -219,7 +230,7 @@ function showPayments(): void {
 
 function showHome(): void {
   byId('home').innerHTML = homeHtml(rows, transit, shownAt, period);
-  byId('updated').innerHTML = `${icon('clock')}${updatedText(shownAt)}`;
+  byId('updated').innerHTML = `${icon('clock')}${current?.recordedOnly === true ? recordedText(recordedAt(current)) : updatedText(shownAt)}`;
 }
 
 function applySearch(): void {
@@ -239,17 +250,22 @@ async function readSources(view: DeskView): Promise<void> {
 }
 
 function showRelayer(view: DeskView): void {
-  setNet(view.recordedOnly ? 'warn' : 'ok', view.recordedOnly ? 'Loading live data. The recorded run is shown meanwhile.' : `Testnet live. ${relayerLine(view.deposits, Date.now(), [HOSTED_RELAYER], sandboxDeposits)}`);
+  const { state, text } = netStatus(view, Date.now(), [HOSTED_RELAYER], sandboxDeposits);
+  setNet(state, text);
 }
 
-function setNet(state: 'ok' | 'warn' | 'bad', text: string): void {
+function setNet(state: 'ok' | 'warn' | 'bad' | 'none', text: string): void {
   byId('net-dot').className = `dot ${state}`;
   byId('relayer').textContent = text;
+  byId('net').title = text;
 }
 
 function showWallet(): void {
-  byId('wallet-status').innerHTML = wallet ? walletHtml(wallet, sandboxed) : '';
-  byId('connect').innerHTML = connectButton(wallet);
+  const toast = byId('wallet-status');
+  window.clearTimeout(toastTimer);
+  toast.innerHTML = wallet ? `<span>${walletHtml(wallet, sandboxed)}</span><button class="btn icb" type="button" data-toast-close aria-label="Dismiss">${icon('x')}</button>` : '';
+  byId('wal').innerHTML = connectButton(wallet, noFreighter);
+  if (wallet) toastTimer = window.setTimeout(() => { toast.replaceChildren(); }, TOAST_MS);
 }
 
 async function connect(): Promise<void> {
@@ -307,17 +323,19 @@ async function refresh(): Promise<void> {
   for (const element of document.querySelectorAll('.trial')) element.innerHTML = '';
   try {
     const version = approvalsVersion;
-    if (!current) {
-      current = await snapshotDesk(snapshot, config, { approvals, approvers, lookup });
-      show(current);
-    }
     const read = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot);
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     show(current);
     void readSources(current);
   } catch {
-    byId('status').innerHTML = `<span class="bad">${failureLine(current !== undefined)}</span>`;
-    setNet('bad', 'Testnet unreachable.');
+    const first = current === undefined;
+    current ??= await snapshotDesk(snapshot, config, { approvals, approvers, lookup });
+    if (first) {
+      show(current);
+      void readSources(current);
+    }
+    byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
+    if (current.recordedOnly !== true) setNet('bad', 'Testnet unreachable.');
   }
 }
 
@@ -340,7 +358,9 @@ async function loadApprovals(): Promise<void> {
 }
 
 byId('approvals').addEventListener('change', () => void loadApprovals());
-byId('connect').addEventListener('click', () => void connect());
+byId('wal').addEventListener('click', ({ target }) => {
+  if (target instanceof Element && target.closest('button#connect')) void connect();
+});
 control('top-search', HTMLInputElement).addEventListener('input', () => {
   if (view !== 'payments' && view !== 'customers') go('payments', true);
   applySearch();
@@ -425,6 +445,18 @@ byId('desk').addEventListener('click', ({ target }) => {
   const entry = actions.get(button.dataset['action'] ?? '');
   if (entry) void settle(entry);
 });
+document.addEventListener('click', ({ target }) => {
+  const origin = target instanceof Element ? target : undefined;
+  if (origin?.closest('[data-toast-close]')) byId('wallet-status').replaceChildren();
+  if (origin?.closest('.pitch [data-pitch-close], .pitch [data-go]')) {
+    byId('pitch').replaceChildren();
+    try {
+      localStorage.setItem(PITCH_KEY, '1');
+    } catch {
+      return;
+    }
+  }
+});
 for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
   tab.addEventListener('click', () => {
     for (const other of document.querySelectorAll<HTMLElement>('[data-t]')) other.setAttribute('aria-selected', String(other === tab));
@@ -445,7 +477,10 @@ window.addEventListener('hashchange', () => {
 go(location.hash.slice(1) || 'home');
 showWallet();
 void refresh();
-freighter.isConnected().then((reply) => { noFreighter = !reply.isConnected; }, () => { noFreighter = true; }).finally(() => { if (current) show(current); });
+freighter.isConnected().then((reply) => { noFreighter = !reply.isConnected; }, () => { noFreighter = true; }).finally(() => {
+  showWallet();
+  if (current) show(current);
+});
 if (sandboxed) mountSandbox(byId('sandbox'), config, lookup, (deposits) => {
   sandboxDeposits = deposits;
   if (current) showRelayer(current);
