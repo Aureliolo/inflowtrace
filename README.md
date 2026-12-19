@@ -36,7 +36,7 @@ npm run guard -- examples/plan-stranded.json
 Three parts.
 
 - **Guard.** `inflowtrace guard check` and `inflowtrace burn` read a burn plan before anything is sent and refuse one that would strand the money. That covers a recipient or `destinationCaller` that is not our receiver, hook data that is malformed or names a customer id never issued, a wrong destination domain and a bad amount. `burn` refuses less than 1 USDC.
-- **Arrival.** The burn on Ethereum Sepolia or Base Sepolia goes through Circle CCTP V2 with our receiver contract as `mintRecipient` and as the only allowed `destinationCaller`, and the 8-byte customer id as hook data. The receiver reads the id from the attested message and pays the treasury at the customer's W address. That is `W(treasury, id)`, a muxed sub-account (CAP-84) that the treasury holds, so the customer never holds the funds itself. The receiver stores the arrival in the treasury under its source domain and CCTP nonce. Hook data of any other length sends the money to the treasury's plain address, where it becomes a stray. Circle's own CctpForwarder stays a second route that the guard checks. A plain Stellar payment to a customer is booked the same way: the receiver's `pay` (or `inflowtrace pay --customer <id> --amount <usdc>`) moves the USDC to the customer's W address and records it in the treasury under source domain 27. `pay` refuses an id the treasury never issued and an amount below the minimum, so a booked payment is always a paid arrival. A plain transfer that skips `pay` is attributed off chain by its W address and is not booked on chain. An approver can pay it out as unrecorded funds. The contracts recorded in `docs/deployments.json` predate `pay`, so `pay` works only on a fresh deployment.
+- **Arrival.** The burn on Ethereum Sepolia or Base Sepolia goes through Circle CCTP V2 with our receiver contract as `mintRecipient` and as the only allowed `destinationCaller`, and the 8-byte customer id as hook data. The receiver reads the id from the attested message and pays the treasury at the customer's W address. That is `W(treasury, id)`, a muxed sub-account (CAP-84) that the treasury holds, so the customer never holds the funds itself. The receiver stores the arrival in the treasury under its source domain and CCTP nonce. Hook data of any other length sends the money to the treasury's plain address, where it becomes a stray. Circle's own CctpForwarder stays a second route that the guard checks. A plain Stellar payment to a customer is booked the same way: the receiver's `pay` (or `inflowtrace pay --customer <id> --amount <usdc>`) moves the USDC to the customer's W address and records it in the treasury under source domain 27. `pay` refuses an id the treasury never issued and an amount below the minimum, so a booked payment is always a paid arrival. A plain transfer that skips `pay` is attributed off chain by its W address and is not booked on chain. An approver can pay it out as unrecorded funds. The sandbox pair has `pay`. The main pair predates it, so `inflowtrace pay` takes `--deployments` with a record of the sandbox pair.
 - **Recovery.** The stray desk gives each stray a typed reason (for example `PLAIN_TREASURY_ADDRESS`, `HOOK_RECIPIENT_INVALID`, `HOOK_MALFORMED`, `AMOUNT_DUST`), a ranked list of likely owners with the evidence, and a suggested decision. A listed approver signs one decision with their own Stellar key (`approve`). Then `refund`, `credit`, `release` and `payout` settle it on chain.
 
 ```text
@@ -60,10 +60,10 @@ burn on Ethereum or Base --(Circle attests)--> receiver --> treasury, W(treasury
 | Hosted automatic relayer | Yes | No hosting in the repo. An automatic loop you run yourself | No CCTP. An hourly keeper credits W transfers | No CCTP. A hosted worker records W payments off chain |
 | Unmatched money: reason, likely owner, signed refund or credit | Yes | No, an operator assigns it to an invoice | Operator refund or credit, no reason or owner ranking | Listed only |
 | Payer-named refund address | No, refunds go to the burner | Yes, optional in the hook | No | No |
-| Stellar-native W payments booked on chain | Yes, through the receiver's `pay` on a fresh deployment, not yet on the recorded testnet pair. A plain transfer is attributed off chain | Yes | Yes | No, off-chain ledger |
+| Stellar-native W payments booked on chain | Yes, through the receiver's `pay`, live on the sandbox pair. A plain transfer that skips `pay` is attributed off chain | Yes | Yes | No, off-chain ledger |
 | Public sandbox | Yes, settle a stray with no wallet | A testnet pay page, needs Freighter | Yes, pay with no wallet | No, console needs a login |
 
-Landfall is ahead of us on payer-named refunds, and Landfall and Wharf are ahead of us on booking W payments on the live testnet until ours is redeployed. Wharf's browser demo needs no wallet of the visitor's own. Checked against the code at angelraph/landfall 68d8cfe, gillardlogan/wharf-stellar ad59dc5 and 0xuser64bit/MuxLedger e624c62.
+Landfall is ahead of us on payer-named refunds, Wharf's browser demo needs no wallet of the visitor's own. Checked against the code at angelraph/landfall 68d8cfe, gillardlogan/wharf-stellar ad59dc5 and 0xuser64bit/MuxLedger e624c62.
 
 ## Deposit addresses on Ethereum Sepolia
 
@@ -139,6 +139,7 @@ Two more real strays are left open on purpose. They are not in the offline repla
 | --- | --- | --- |
 | Open stray from sender B: hook id 888, never issued, 1.100022 USDC, the amount of INV-4301, which the credited stray above already paid. The desk treats a paid invoice as closed, so it ranks customer 43 on the sender alone (score 50) and says needs review | [burn `0x879cf3a6...853583`](https://sepolia.etherscan.io/tx/0x879cf3a6caaadc43c94810fd73d0311b4a53fed7b3bd2461782df36d7d853583) | [receive `7801c936...96711a`](https://stellar.expert/explorer/testnet/tx/7801c93689f2789fd193940101db9cc6fce6a7a1f5bb5f564103383c8c96711a) |
 | Open stray from a fourth wallet, new to the desk: hook id 999, never issued, 1.5 USDC. It is a new burn and not the refunded stray above that also used id 999. No likely owner, so the desk suggests a refund to the burner | [burn `0x751289a9...c703cb`](https://sepolia.etherscan.io/tx/0x751289a991af3faf0a46bd109352e97d4c28da69312eb1d9f156b75c2cc703cb) | [receive `346d1216...f15158`](https://stellar.expert/explorer/testnet/tx/346d1216d6cbd25d0675bf88e8ec3fa40a637245ecfa9b12df7b35a3ddf15158) |
+| Plain Stellar payment: 1 USDC from a Stellar account to customer 7 of the sandbox treasury, booked on chain as a paid arrival through the receiver's `pay`. A payment to the never-issued id 999 was refused and nothing was sent |  | [pay `0c8c3d6f...24592d`](https://stellar.expert/explorer/testnet/tx/0c8c3d6f9bf4396af4ed4d56222faaec303b230db6e7256b9186715dd824592d) |
 
 They stay open because settling needs the treasury's approver, which is the deployer key. The live desk shows them with their suggested decision and no approval.
 
@@ -157,7 +158,6 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `burn ... --allow-dust` | Sends below 1 USDC. Only for a deliberate test stray. |
 | `watch` | The automatic relayer. When a deposit factory is recorded it needs `EVM_PRIVATE_KEY` and first sweeps the deposit address of each issued customer. It polls both chains for burns to our receiver and delivers each one once Circle attests it. `--once` runs one pass. `--interval <seconds>` (default 30), `--state <file>` and `--from-block <chain>:<block>` are the other options. A burn another relayer received first is skipped. |
 | `relay --chain <...> <burnTxHash>` | Delivers one burn by hand. |
-| `pay --customer <id> --amount <usdc>` | Books a Stellar payment to a customer on chain through the receiver, signed by the Stellar key in use. |
 | `scan --out scan.json [--merge]` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. `--merge` keeps what the file already holds. |
 | `recover <deposits.json> <customers.json>` | The stray desk. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
 | `approve <decisions.json> --stray <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
@@ -220,13 +220,13 @@ The treasury and receiver are built from `contracts/` with exactly stellar CLI 3
 ```sh
 npm run build:contract
 sha256sum contracts/target/wasm32v1-none/release/treasury.wasm contracts/target/wasm32v1-none/release/receiver.wasm
-stellar contract fetch --id CC4I4KCO6GUIDGXPY6X7ZXDID7DZJBLC3SN4PZUPHNPMWSZJEPRTYVLW --network testnet --out-file sandbox-treasury.wasm
-stellar contract fetch --id CAVUFZE365S7CCM4EMFFZZESFF6SFBQ4FR2XJPPUPV6XG6YWCTJQ2QNX --network testnet --out-file sandbox-receiver.wasm
+stellar contract fetch --id CDZZCZSSMMNYYZQO43HLGBRBSHBZUSYMJ6NKML27KHJFGCYDU3OJWLS6 --network testnet --out-file sandbox-treasury.wasm
+stellar contract fetch --id CBQJNK5LHCQNKDQK5IIV3TWRDZUPUHJE3WBRTM36DOEOIE2XJ7EI4L5P --network testnet --out-file sandbox-receiver.wasm
 sha256sum sandbox-treasury.wasm sandbox-receiver.wasm
 ```
 
 - The build prints a `Wasm Hash` for each contract. It is the same SHA-256 that `sha256sum` gives and that the network stores.
-- The sandbox pair is built from the current source. Its treasury hash is `5a87e991...b2f4eb` and its receiver hash is `63657ab9...e2e699`. Both match the rebuild and the fetched wasm.
+- The sandbox pair is built from the current source. Its treasury hash is `1f5cb758...d74a64c` and its receiver hash is `e2685a60...e67ac79`. Both match the rebuild and the fetched wasm.
 - The main pair was deployed earlier from older source, so a rebuild of the current source gives different hashes. Its recorded hashes are `685824ee...806b84` for the treasury and `24483aaa...e7e1c3` for the receiver. Fetch them the same way with the ids in the deployment table to check the record in `docs/deployments.json`.
 - `docs/deployments.json` holds each id, wasm hash and the upload and deploy transactions, which you can open on stellar.expert.
 
