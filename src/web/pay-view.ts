@@ -114,8 +114,9 @@ function walletPane(v: PayView): string {
 function rest(v: PayView, remaining: bigint): string {
   const units = restToPay(remaining, v.config.treasury.minAmount);
   const target = scanTarget(v.network, v.customerId, units, v.config);
-  if (target.kind !== 'unavailable') return scanPane(v, target, false);
-  return `<p class="hint">${escapeHtml(target.reason)}</p>${walletPane({ ...v, amount: fromStellarUnits(units) })}`;
+  const why = units > remaining ? `<p class="hint">The smallest payment is ${formatRounded(v.config.treasury.minAmount)} USDC. The extra ${formatRounded(units - remaining)} goes to your account.</p>` : '';
+  if (target.kind !== 'unavailable') return why + scanPane(v, target, false);
+  return `${why}<p class="hint">${escapeHtml(target.reason)}</p>${walletPane({ ...v, amount: fromStellarUnits(units) })}`;
 }
 
 function picker(v: PayView, target: ScanTarget): string {
@@ -142,18 +143,18 @@ function status(v: PayView): string {
   const requested = amountView(v.amount).text;
   const credited = p.stage === 'credited' || p.stage === 'overpaid';
   const notes =
-    p.stage === 'delayed'
+    p.stage === 'delayed' || (p.stage === 'underpaid' && p.sent)
       ? alertNote('warn', 'alert', `<b>Do not pay again.</b> It is ${creditWord(network)} automatically once the transfer clears. If it takes much longer, contact ${MERCHANT_NAME}.`)
       : p.stage === 'underpaid'
         ? alertNote('warn', 'alert', p.received >= v.config.treasury.minAmount ? `<b>Part paid.</b> ${formatRounded(p.received)} USDC is ${creditWord(network)} and ${formatRounded(p.remaining)} USDC is still owed.` : `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`)
         : p.stage === 'overpaid'
           ? `<div class="res info">${icon('info')}<span><b>You sent ${formatRounded(p.received)} USDC and ${requested} USDC was requested.</b> The whole amount${network === 'stellar' ? '' : ', less the network fee,'} is ${creditWord(network)}.</span></div>`
           : '';
-  const again = p.stage === 'underpaid' ? `<div class="pane">${rest(v, p.remaining)}</div>` : '';
+  const again = p.stage === 'underpaid' && !p.sent ? `<div class="pane">${rest(v, p.remaining)}</div>` : '';
   const explorer = network === 'stellar' ? undefined : CHAINS[network].explorer;
   const source = v.sourceTx && explorer ? `<a class="btn" href="${explorer}${v.sourceTx}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${network === 'base-sepolia' ? 'BaseScan' : 'Etherscan'}</a>` : '';
   const links = credited ? `<div class="acts">${source}<a class="btn" href="${STELLAR_EXPLORER}${p.txHash}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on Stellar Expert</a></div>` : '';
-  const copy = p.stage === 'delayed' && v.sourceTx ? `<div class="acts"><button class="btn" type="button" data-copy="${escapeHtml(v.sourceTx)}" aria-label="Copy transaction ID">${icon('copy')}<span>Copy transaction ID</span></button></div>` : '';
+  const copy = (p.stage === 'delayed' || (p.stage === 'underpaid' && p.sent)) && v.sourceTx ? `<div class="acts"><button class="btn" type="button" data-copy="${escapeHtml(v.sourceTx)}" aria-label="Copy transaction ID">${icon('copy')}<span>Copy transaction ID</span></button></div>` : '';
   const ids: [string, string][] = [...(v.sourceTx ? [['Source transaction', v.sourceTx] as [string, string]] : []), ...(credited ? [['Stellar transaction', p.txHash] as [string, string]] : [])];
   const details = ids.length ? `<details class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${ids.map(([k, id]) => `<dt>${k}</dt><dd>${escapeHtml(id)}</dd>`).join('')}</dl></details>` : '';
   return `<div class="stat"><div class="sh"><span class="badge-i ${head.tone}">${icon(head.icon)}</span><div><h2>${escapeHtml(head.title)}</h2><p class="muted">${escapeHtml(head.sub)}</p></div></div>${notes}${again}

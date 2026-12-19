@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { MERCHANT_NAME } from './config.ts';
-import { toStellarUnits, type Progress } from './pay-model.ts';
+import { follow, toStellarUnits, type Progress } from './pay-model.ts';
 import { invalidHtml, payHtml, type PayView } from './pay-view.ts';
 import { config } from './testing.ts';
 
@@ -218,5 +218,19 @@ describe('invalid link', () => {
     expect(html).toContain(MERCHANT_NAME);
     expect(html).not.toContain('Pay from');
     expect(count(html, '<main')).toBe(1);
+  });
+});
+
+describe('rest paid by wallet', () => {
+  const sent = payHtml(view({ sourceTx: '0xabc', wallet: { done: 3, busy: false, connected: true, missing: false }, progress: follow(toStellarUnits('2'), 10_000_000n, { held: 0n, burn: toStellarUnits('1'), arrivals: [{ amount: toStellarUnits('1.5'), txHash: 't', at: 1 }], now: 0 }) }));
+  it('counts the rest as on its way and offers no second payment', () => {
+    expect(sent).toContain('Payment sent, arriving on Stellar');
+    expect(sent).toContain('<b>Do not pay again.</b>');
+    expect(sent).toContain('0xabc');
+    expect(sent).not.toContain('data-act="pay"');
+  });
+  it('says why a rest below the minimum asks for the minimum', () => {
+    const html = payHtml(view({ wallet: { done: 0, busy: false, connected: true, missing: false }, progress: { stage: 'underpaid', received: toStellarUnits('1.5'), remaining: toStellarUnits('0.5') } }));
+    expect(html).toContain('The smallest payment is 1.00 USDC. The extra 0.50 goes to your account.');
   });
 });

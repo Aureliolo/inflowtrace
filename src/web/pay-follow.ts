@@ -30,7 +30,8 @@ export interface Polled {
 
 export async function pollOnce(reads: Reads, want: Want, previous: Session | undefined, now: number): Promise<Polled | undefined> {
   const held = await reads.held(want.network).catch(() => 0n);
-  const session = previous ?? (await reads.latestLedger().then((ledger): Session => ({ ledger, openedAt: now, held, base: held }), () => undefined));
+  const switched = previous?.baseNetwork !== undefined && previous.baseNetwork !== want.network;
+  const session = previous ? (switched ? { ...previous, held, base: held, baseNetwork: want.network } : previous) : await reads.latestLedger().then((ledger): Session => ({ ledger, openedAt: now, held, base: held, baseNetwork: want.network }), () => undefined);
   if (!session) return undefined;
   const peak = held > session.held ? held : session.held;
   const deposits = await reads.deposits(session.ledger).catch(() => undefined);
