@@ -19,17 +19,6 @@ describe('amounts', () => {
   });
 });
 
-describe('pay links', () => {
-  it('gives every customer a copy button holding the link to the pay page with the id and an empty amount', () => {
-    const html = treasuryList(config.deployments, config.treasury, config.customers, 'https://desk.example/pay.html');
-    for (const { id, label } of config.customers) {
-      expect(html).toContain(`data-copy="https://desk.example/pay.html?id=${String(id)}&amp;amount="`);
-      expect(html).toContain(`aria-label="Copy the pay link for ${label}"`);
-    }
-    expect(html.match(/>Copy pay link</g)).toHaveLength(config.customers.length);
-  });
-});
-
 describe('payments', () => {
   const paid = (ledgerTime: number, via: string) => ({ ...stray({ ledgerTime, amount: BigInt(ledgerTime % 1000) * 10_000_000n }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via }) as unknown as Parameters<typeof paidTable>[0][number];
 
@@ -144,12 +133,16 @@ describe('payments table', () => {
 });
 
 describe('treasury list', () => {
-  it('lists the ids, the deploy date, the smallest amount and the network as key and value', () => {
-    const html = treasuryList(config.deployments, config.treasury, config.customers, 'https://desk.example/pay.html');
-    expect(html).toContain(`<dt>Treasury</dt><dd class="mono">${config.deployments.treasury.id}</dd>`);
-    expect(html).toContain('<dt>Deployed</dt><dd>16 Dec 2026, 20:02 UTC</dd>');
-    expect(html).toContain('<dt>Smallest amount</dt>');
-    expect(html).toContain('<dt>Network</dt><dd>Stellar testnet</dd>');
+  it('shows the network, accepted networks, smallest amount and deploy date, with the ids only under Details', () => {
+    const html = treasuryList(config.deployments, config.treasury);
+    const [outside = '', inside = ''] = html.split('<details');
+    expect(outside).toContain('<dt>Network</dt><dd>Stellar testnet</dd>');
+    expect(outside).toContain('<dt>Accepts</dt><dd>Ethereum Sepolia, Base Sepolia, Stellar</dd>');
+    expect(outside).toContain('<dt>Minimum deposit</dt>');
+    expect(outside).toContain('<dt>Deployed (UTC)</dt><dd>16 Dec, 20:02</dd>');
+    expect(outside).not.toContain(config.deployments.treasury.id);
+    expect(inside).toContain(config.deployments.treasury.id);
+    expect(inside).toContain(config.deployments.usdc);
     expect(html).not.toContain('Test SDF');
     expect(html).not.toContain('RPC');
   });

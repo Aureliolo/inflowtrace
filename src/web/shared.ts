@@ -1,4 +1,3 @@
-import { escapeHtml } from '../demo/page.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 
 const THEMES = ['light', 'dark', 'system'] as const;
@@ -37,18 +36,28 @@ export function control<T extends HTMLElement>(id: string, kind: new () => T): T
 
 export const browserFetch: RpcFetch = (url, init) => fetch(url, init);
 
-export const copyButton = (value: string, label: string, what: string): string => `<button type="button" class="btn copy" data-copy="${escapeHtml(value)}" aria-label="${escapeHtml(what)}">${escapeHtml(label)}</button>`;
+
+export function initExpand(): void {
+  document.addEventListener('click', ({ target }) => {
+    const button = target instanceof Element ? target.closest<HTMLElement>('.xb') : null;
+    const detail = document.getElementById(button?.getAttribute('aria-controls') ?? '');
+    if (!button || !detail) return;
+    const open = button.getAttribute('aria-expanded') !== 'true';
+    button.setAttribute('aria-expanded', String(open));
+    detail.hidden = !open;
+  });
+}
 
 export function initCopy(): void {
   document.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest<HTMLElement>('[data-copy]') : null;
     if (!button) return;
-    const label = button.dataset['label'] ?? button.textContent;
+    const label = button.dataset['label'] ?? button.innerHTML;
     button.dataset['label'] = label;
     const say = (text: string): void => {
       button.textContent = text;
       setTimeout(() => {
-        button.textContent = label;
+        button.innerHTML = label;
       }, 1500);
     };
     navigator.clipboard.writeText(button.dataset['copy'] ?? '').then(() => { say('Copied'); }, () => { say('Not copied'); });

@@ -21,13 +21,16 @@ export interface ChainReader {
   burns: (from: bigint, to: bigint) => Promise<Burn[]>;
 }
 
+export type TimedReader = ChainReader & { time: (block: bigint) => Promise<number> };
+
 export const receiverBytes32 = (receiver: string): Hex => bytesToHex(StrKey.decodeContract(receiver));
 
-export function evmReader(name: ChainName, receiver: Hex, options: { rpcUrl?: string | undefined; transport?: Transport } = {}): ChainReader {
+export function evmReader(name: ChainName, receiver: Hex, options: { rpcUrl?: string | undefined; transport?: Transport } = {}): TimedReader {
   const chain = CHAINS[name];
   const client = createPublicClient({ chain: chain.viemChain, transport: options.transport ?? http(options.rpcUrl) });
   return {
     head: () => client.getBlockNumber(),
+    time: async (blockNumber) => Number((await client.getBlock({ blockNumber })).timestamp),
     burns: async (fromBlock, toBlock) => {
       const logs = await client.getLogs({ address: chain.tokenMessenger, event: DEPOSIT_FOR_BURN, fromBlock, toBlock });
       return logs

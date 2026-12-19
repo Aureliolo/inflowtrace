@@ -35,6 +35,7 @@ describe('evmReader', () => {
     request({ method, params: p }: { method: string; params?: unknown }) {
       if (method === 'eth_getLogs') { params.push(p); return Promise.resolve(logs); }
       if (method === 'eth_blockNumber') return Promise.resolve('0x64');
+      if (method === 'eth_getBlockByNumber') return Promise.resolve({ number: '0x5', hash: `0x${'5'.repeat(64)}`, timestamp: '0x6580f9d0', transactions: [] });
       return Promise.reject(new Error(`unexpected ${method}`));
     },
   });
@@ -49,5 +50,9 @@ describe('evmReader', () => {
     ]);
     expect(params[0]).toEqual([expect.objectContaining({ address: CHAINS['base-sepolia'].tokenMessenger, fromBlock: '0x1', toBlock: '0x9' })]);
     await expect(reader.head()).resolves.toBe(100n);
+  });
+
+  it('gives the time of a block in seconds', async () => {
+    await expect(evmReader('base-sepolia', ours, { transport }).time(5n)).resolves.toBe(0x6580f9d0);
   });
 });

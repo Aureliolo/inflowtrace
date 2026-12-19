@@ -5,7 +5,7 @@ import customersJson from '../../test/fixtures/demo/customers.json?raw';
 import deploymentsJson from '../../docs/deployments.json?raw';
 import approversJson from '../../docs/approvers.json?raw';
 import snapshotJson from '../../docs/desk-snapshot.json?raw';
-import { escapeHtml, groupDesk, ownTable, paidTable } from '../demo/page.ts';
+import { escapeHtml, groupDesk } from '../demo/page.ts';
 import { parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
@@ -20,11 +20,15 @@ import { createSettler } from '../refund/stellar.ts';
 import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
-import { homeStats } from './home.ts';
+import { homeHtml, PERIODS, updatedText, type Period } from './home.ts';
+import { customersHtml } from './customers.ts';
+import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, type PaymentRow, type PaymentsState, type PaymentStatus } from './payments.ts';
+import { readTransit, type Transit } from './transit.ts';
+import { evmReader, receiverBytes32 } from '../watch/reader.ts';
 import { mountSandbox } from './sandbox.ts';
 import { keyOf, openSplit, resolvedTable, type Panel } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
-import { THEME_SWITCH, browserFetch, byId, control, initCopy, initTheme } from './shared.ts';
+import { THEME_SWITCH, browserFetch, byId, control, initCopy, initExpand, initTheme } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const lookup = cachedLookup(irisLookup((url) => fetch(url)), sessionStorage);
@@ -37,6 +41,13 @@ let wallet: Wallet | undefined;
 let noFreighter = false;
 let acting = false;
 let sandboxDeposits: readonly Deposit[] = [];
+let transit: Transit | undefined;
+let rows: readonly PaymentRow[] = [];
+let shownAt = Math.floor(Date.now() / 1000);
+let period: Period = '7d';
+const paying: PaymentsState = { ...freshPayments };
+const receiver = receiverBytes32(config.deployments.receiver.id);
+const readers = { 'ethereum-sepolia': evmReader('ethereum-sepolia', receiver), 'base-sepolia': evmReader('base-sepolia', receiver) };
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 const picked = new Map<string, { tx: string; detail: boolean }>();
@@ -50,12 +61,13 @@ const refused = new Set<string>();
 
 const VIEWS: readonly (readonly [string, string, IconName])[] = [
   ['home', 'Home', 'home'],
-  ['unmatched', 'Unmatched', 'alert'],
   ['payments', 'Payments', 'card'],
+  ['unmatched', 'Unmatched', 'alert'],
+  ['customers', 'Customers', 'wallet'],
   ...(sandboxed ? [['sandbox', 'Sandbox', 'flask'] as const] : []),
   ['treasury', 'Treasury', 'gear'],
 ];
-const counted = (id: string): string => (id === 'unmatched' || id === 'payments' ? `<span class="cnt" id="count-${id}"></span>` : '');
+const counted = (id: string): string => (id === 'unmatched' ? `<span class="cnt" id="count-${id}"></span>` : '');
 const { deployments } = config;
 
 byId('app').innerHTML = `${ICONS}
@@ -75,16 +87,17 @@ ${THEME_SWITCH}
 <div class="main">
 <header class="top">
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Menu">${icon('menu')}</button>
+<label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off"></label>
 <span class="net" role="status"><span class="dot warn" id="net-dot"></span><span id="relayer">Loading live data from the testnet.</span></span>
 <span class="sp"></span>
 <span class="note wmsg" id="wallet-status" role="status"></span>
+${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test payment</span></button>` : ''}
 <button class="btn primary" type="button" id="connect" title="Connect Freighter to approve unmatched deposits as a listed approver. Nothing is sent without your signature.">${icon('wallet')}Connect Freighter</button>
 </header>
 <main class="page" id="main">
 
 <div data-view="home">
-<div class="titlerow"><h1>Home</h1></div>
-<p class="intro">Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. An unmatched deposit names no customer or the wrong one, and the desk gives each a reason, likely owners and a refund or credit. Open one to check its settlement in a simulation with no wallet${sandboxed ? ', or use the <a href="#sandbox" data-go="sandbox">Sandbox</a> to settle one for real' : ''}. To pay in, use the <a href="pay.html">pay page</a>.</p>
+<div class="titlerow"><h1>Home</h1><span class="upd" id="updated"></span></div>
 <div id="home"></div>
 </div>
 
@@ -104,20 +117,26 @@ ${THEME_SWITCH}
 </div>
 
 <div data-view="payments">
-<div class="titlerow"><h1>Payments</h1></div>
+<div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">Export</button></div></div>
 <div id="payments"></div>
+</div>
+
+<div data-view="customers">
+<div class="titlerow"><h1>Customers</h1></div>
+<div id="customers"></div>
 </div>
 
 ${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1><button class="btn" type="button" id="test-payment-open">${icon('flask')}Send test payment</button></div><div id="sandbox"></div></div>` : ''}
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
-<div class="panel">${treasuryList(deployments, config.treasury, config.customers, new URL('pay.html', location.href).href)}</div>
+${treasuryList(deployments, config.treasury)}
 </div>
 
 </main></div></div>`;
 initTheme();
 initCopy();
+initExpand();
 
 const register = (item: StrayItem) => (action: StrayAction): string => {
   const id = String(actions.size);
@@ -168,7 +187,7 @@ function showList(split: Element): void {
 const inDetail = (): boolean => (history.state as { stray?: boolean } | null)?.stray === true;
 
 function show(next: DeskView): void {
-  const { paid, own, open, done } = groupDesk(next.items);
+  const { paid, open, done } = groupDesk(next.items);
   actions.clear();
   forgetChanged(trials, trialStates, next.items.filter((i): i is StrayItem => i.status === 'stray'));
   runs.keepOnly(trials);
@@ -179,12 +198,44 @@ function show(next: DeskView): void {
   byId('count-open').textContent = String(open.length);
   byId('count-done').textContent = String(done.length);
   byId('count-unmatched').textContent = String(open.length);
-  byId('count-payments').textContent = String(paid.length);
-  byId('payments').innerHTML = `${paidTable(paid)}\n${ownTable(own)}`;
-  byId('home').innerHTML = `${homeStats(next.items, next.treasury)}
-<div class="todo">${open.length ? `${icon('alert')}<span><b>${String(open.length)} unmatched ${open.length === 1 ? 'deposit needs' : 'deposits need'} review</b></span><button class="btn" type="button" data-go="unmatched">Review unmatched</button>` : `${icon('check')}<span><b>No open deposits</b></span>`}</div>`;
+  showRows(next);
   byId('status').textContent = statusLine(next);
   showRelayer(next);
+}
+
+function showRows(next: DeskView): void {
+  shownAt = Math.floor(Date.now() / 1000);
+  rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
+  showPayments();
+  byId('customers').innerHTML = customersHtml(deployments, config.customers, rows);
+  showHome();
+  applySearch();
+}
+
+function showPayments(): void {
+  paying.query = control('top-search', HTMLInputElement).value;
+  byId('payments').innerHTML = paymentsHtml(rows, paying);
+}
+
+function showHome(): void {
+  byId('home').innerHTML = homeHtml(rows, transit, shownAt, period);
+  byId('updated').innerHTML = `${icon('clock')}${updatedText(shownAt)}`;
+}
+
+function applySearch(): void {
+  const query = control('top-search', HTMLInputElement).value.trim().toLowerCase();
+  for (const row of document.querySelectorAll<HTMLElement>('#customers tbody tr[data-search]')) {
+    const match = (row.dataset['search'] ?? '').toLowerCase().includes(query);
+    const detail = row.nextElementSibling;
+    row.hidden = !match;
+    if (detail instanceof HTMLElement) detail.hidden = !match || row.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';
+  }
+}
+
+async function readSources(view: DeskView): Promise<void> {
+  const known = new Set(view.deposits.flatMap((d) => d.chain?.cctp?.burnTx?.toLowerCase() ?? []));
+  transit = await readTransit(readers, async (domain, tx) => known.has(tx.toLowerCase()) || (await lookup(domain, { transactionHash: tx }))?.destinationMintTxHash !== undefined);
+  if (current) showRows(current);
 }
 
 function showRelayer(view: DeskView): void {
@@ -263,6 +314,7 @@ async function refresh(): Promise<void> {
     const read = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot);
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     show(current);
+    void readSources(current);
   } catch {
     byId('status').innerHTML = `<span class="bad">${failureLine(current !== undefined)}</span>`;
     setNet('bad', 'Testnet unreachable.');
@@ -289,6 +341,38 @@ async function loadApprovals(): Promise<void> {
 
 byId('approvals').addEventListener('change', () => void loadApprovals());
 byId('connect').addEventListener('click', () => void connect());
+control('top-search', HTMLInputElement).addEventListener('input', () => {
+  if (view !== 'payments' && view !== 'customers') go('payments', true);
+  applySearch();
+  paying.page = 0;
+  showPayments();
+});
+byId('export').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([paymentsCsv(filterPayments(rows, paying))], { type: 'text/csv' }));
+  link.download = 'payments.csv';
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+byId('payments').addEventListener('click', ({ target }) => {
+  const origin = target instanceof Element ? target : undefined;
+  const status = origin?.closest<HTMLElement>('[data-pstatus]')?.dataset['pstatus'];
+  const step = origin?.closest<HTMLElement>('[data-ppage]')?.dataset['ppage'];
+  if (status !== undefined) {
+    paying.status = paying.status === status ? undefined : (status as PaymentStatus);
+    paying.page = 0;
+  } else if (step !== undefined) paying.page += Number(step);
+  else return;
+  showPayments();
+});
+document.addEventListener('click', ({ target }) => {
+  const choice = target instanceof Element ? target.closest<HTMLElement>('[data-per]')?.dataset['per'] : undefined;
+  const next = PERIODS.find(([id]) => id === choice)?.[0];
+  if (next) {
+    period = next;
+    showHome();
+  }
+});
 byId('menu').addEventListener('click', () => { setMenu(!byId('side').classList.contains('open')); });
 byId('menu-close').addEventListener('click', () => {
   setMenu(false);
