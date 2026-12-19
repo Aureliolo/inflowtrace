@@ -8,7 +8,7 @@ import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Deposit } from '../recovery/types.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, netStatus, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { config, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -86,10 +86,11 @@ describe('the recorded snapshot', () => {
     expect(page.indexOf('346d1216')).toBeLessThan(page.indexOf('82b17a8b'));
   });
 
-  it('shows at once, before the RPC answers', async () => {
-    const view = await snapshotDesk([recorded('old')], config);
+  it('labels the recorded run with the time of its last deposit, as a fallback', async () => {
+    const view = await snapshotDesk([{ ...recorded('old'), ledgerTime: 1_797_333_998 }], config);
     expect(view.items).toHaveLength(1);
-    expect(statusLine(view)).toBe('Showing the recorded run. Live testnet data is loading, so the numbers will change.');
+    expect(statusLine(view)).toMatch(/^Showing the recorded run, last deposit \d+ \w+, \d\d:\d\d UTC\.$/);
+    expect(statusLine(view)).not.toContain('loading');
   });
 
   it('shows the snapshot beside an empty RPC answer', async () => {
@@ -179,8 +180,32 @@ describe('relayerLine', () => {
 
 describe('failureLine', () => {
   it('says in the desk\'s own words that the testnet could not be reached', () => {
-    expect(failureLine(true)).toBe('The testnet could not be reached, so the desk shows the recorded run.');
-    expect(failureLine(false)).toMatch(/^The testnet could not be reached and .*\.$/);
+    expect(failureLine({ recordedOnly: true })).toBe('The testnet could not be reached, so the desk shows the recorded run.');
+    expect(failureLine({})).toBe('The testnet could not be reached, so the desk keeps what it read last.');
+    expect(failureLine(undefined)).toMatch(/^The testnet could not be reached and .*\.$/);
+  });
+});
+
+describe('netStatus', () => {
+  const RELAYER = 'GRELAYER';
+  const now = 1_000_000_000;
+  const delivered = (secondsAgo: number): Deposit => ({ ...deposit(), ledgerTime: now - secondsAgo, chain: { network: 'testnet' as const, ledger: 1, eventId: 'e', cctp: { sourceDomain: 6, nonce: 'n', sender: '0x1', deliveredBy: RELAYER } } });
+  const viewOf_ = (deposits: Deposit[], recordedOnly?: true): DeskView => ({ items: [], treasury: config.treasury, deposits, fromLedger: 1, latestLedger: 2, intro: [], ...(recordedOnly && { recordedOnly }) });
+  const status = (view: DeskView) => netStatus(view, now * 1000, [RELAYER]);
+
+  it('is green only when a delivery landed within the last hour', () => {
+    expect(status(viewOf_([delivered(600)]))).toEqual({ state: 'ok', text: 'Relayer: last delivery 10 min ago' });
+    expect(status(viewOf_([delivered(5 * 3600)]))).toEqual({ state: 'none', text: 'Relayer: last delivery 5 h ago' });
+  });
+
+  it('claims nothing when no delivery is recorded', () => {
+    expect(status(viewOf_([]))).toEqual({ state: 'none', text: 'Relayer: no delivery recorded yet' });
+  });
+
+  it('says the live read failed and gives the time of the recorded run', () => {
+    const result = status(viewOf_([delivered(600)], true));
+    expect(result.state).toBe('warn');
+    expect(result.text).toMatch(/^The live read failed\. Showing the recorded run, last deposit .* UTC\.$/);
   });
 });
 
