@@ -71,10 +71,20 @@ describe('actionPanel', () => {
     expect(deskBody([item], config.treasury, [], (i) => actionPanel(i, approver, () => '0'))).toContain('<p class="actions"><button');
   });
 
-  it('draws nothing for a non-approver, a missing wallet or no connection', () => {
+  it('draws no button for a non-approver, a missing wallet or no connection, only the banner', () => {
     for (const wallet of [{ status: 'outsider', address: 'G' }, { status: 'missing' }, undefined] as const) {
-      expect(render(stray(), wallet)).toEqual({ html: '', registered: [] });
+      const { html, registered } = render(stray(), wallet);
+      expect(registered).toEqual([]);
+      expect(html).not.toContain('<button');
+      expect(html).toContain('Connect Freighter to settle.');
+      expect(html).not.toContain('Sandbox');
     }
+  });
+
+  it('points the banner to the sandbox when there is one, and not on a settled stray', () => {
+    const item = stray();
+    expect(actionPanel(item, undefined, () => '0', true)).toContain('<a href="#sandbox" data-go="sandbox">Sandbox</a>');
+    expect(actionPanel(stray({}, { kind: 'refund', txHash: 'b'.repeat(64) }), undefined, () => '0', true)).toBe('');
   });
 });
 

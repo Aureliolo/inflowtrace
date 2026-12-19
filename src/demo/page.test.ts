@@ -331,7 +331,7 @@ describe('stray review page', () => {
     const strays = items.filter((i): i is StrayItem => i.status === 'stray');
     const html = straySplit(strays, treasury, () => '', 'None.');
     expect(html).toContain('<div class="split" data-m="list">');
-    expect(html.match(/<button class="row" type="button" data-kind="\w+" data-p="\d">/g)).toHaveLength(2);
+    expect(html.match(/<button class="row" type="button" data-kind="\w+" data-search="[^"]*" data-p="\d">/g)).toHaveLength(2);
     expect(html.match(/<article class="stray /g)).toHaveLength(2);
     expect(html).toContain('data-tx="one"');
     expect(html.match(/data-back/g)).toHaveLength(2);

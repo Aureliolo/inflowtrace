@@ -76,7 +76,10 @@ nav.menu{display:flex;flex-direction:column;gap:2px}
 .themes span{font-size:var(--t-xs);color:var(--muted);font-weight:600}
 
 .top{min-height:52px;display:flex;align-items:center;gap:var(--s3);padding:var(--s2) var(--s5);border-bottom:1px solid var(--border);background:var(--surface);position:sticky;top:0;z-index:5}
-.mbtn{display:none}
+.mbtn,.btn.sclose{display:none}
+.wmsg{flex:0 1 420px;text-align:right}
+.wmsg:empty{display:none}
+.wmsg a{color:inherit;text-decoration:underline}
 .sp{flex:1}
 .net{display:flex;align-items:center;gap:var(--s2);font-size:var(--t-sm);color:var(--muted);min-width:0}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
@@ -134,7 +137,9 @@ nav.menu{display:flex;flex-direction:column;gap:2px}
 .fchip[aria-pressed=true]{border-style:solid;border-color:var(--accent);background:var(--accent-soft);color:var(--ink)}
 #sandbox-desk .cards{grid-template-columns:minmax(0,1fr);max-width:720px}
 .more summary{cursor:pointer;color:var(--muted);font-size:var(--t-sm)}
-.more p{margin:var(--s2) 0 0}
+.more p,.more .file{margin:var(--s2) 0 0}
+.more .file{width:fit-content}
+.why{margin:var(--s2) 0 0}
 .lead{margin:0;color:var(--head);font-weight:500}
 [data-view]{display:flex;flex-direction:column;gap:var(--s3);min-width:0}
 [data-view][hidden]{display:none}
@@ -273,12 +278,16 @@ tr:last-child td{border-bottom:0}
 .side-in .menu,.side-in .themes{display:none}
 .side.open .side-in .menu,.side.open .side-in .themes{display:flex}
 .side.open .side-in .themes{display:grid}
+.side.open{position:fixed;inset:0;z-index:30;overflow-y:auto;border-bottom:0}
+.side.open .btn.sclose{display:inline-flex;position:absolute;top:var(--s3);right:var(--s3)}
+body:has(.side.open){overflow:hidden}
 .mbtn{display:inline-flex}
 .top{padding:var(--s2) var(--s3);flex-wrap:wrap}
 .mbtn{order:0}
 .sp{order:1}
 #connect{order:2}
 .net{order:3;flex:1 0 100%}
+.wmsg{order:4;flex:1 0 100%;text-align:left}
 .page{padding:var(--s4) var(--s3)}
 h1{font-size:24px}
 .split{grid-template-columns:1fr;min-height:0}
