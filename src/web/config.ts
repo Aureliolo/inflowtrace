@@ -2,6 +2,8 @@ import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parseCustomers } from '../recovery/load.ts';
 import type { Customer, Treasury } from '../recovery/types.ts';
 
+export const MERCHANT_NAME = 'Northwind Supply';
+
 export const TEST_PAYMENT_ENDPOINT = 'https://inflowtrace-relayer.auroso.workers.dev/test-payment';
 
 export interface WebConfig {
