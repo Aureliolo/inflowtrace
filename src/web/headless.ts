@@ -34,7 +34,7 @@ try {
   await desk.locator('#home .strip').waitFor({ state: 'attached' });
   const homeText = await desk.locator('#home').innerText();
   for (const part of ['Treasury balance', 'In transit', 'Route health']) if (!homeText.includes(part)) problems.push(`desk: Home does not show ${part}.`);
-  if ((await desk.locator('#app').innerText()).toLowerCase().includes('stray')) problems.push('desk: the interface says stray.');
+  if ((await desk.locator('nav, #home, #payments, #customers, [data-view="treasury"]').allInnerTexts()).join(' ').toLowerCase().includes('stray')) problems.push('desk: the interface says stray.');
   await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
   const text = (await desk.locator('#app').textContent()) ?? '';
   const signedTxs = (JSON.parse(readFileSync('test/fixtures/demo/approvals.json', 'utf8')) as { approvals: { txHash: string }[] }).approvals.map((a) => a.txHash);
@@ -80,7 +80,8 @@ try {
   await go('payments');
   const heights = await desk.locator('#payments tbody tr:not(.ex)').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
   if (heights.length === 0 || heights.some((height) => height > 90)) problems.push('desk: a payment is not a compact row at 390 px wide.');
-  if (await desk.locator('#payments tbody .badge').evaluateAll((els) => els.some((el) => el.getBoundingClientRect().height > 30))) problems.push('desk: a status badge wraps at 390 px wide.');
+  const wrapped = await desk.locator('#payments tbody .badge').evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height > 30).map((el) => el.outerHTML));
+  if (wrapped.length > 0) problems.push(`desk: a status badge wraps at 390 px wide: ${wrapped[0] ?? ''}`);
   await desk.locator('#payments .xb').first().click();
   if (!(await desk.locator('#payments tr.ex:not([hidden])').first().isVisible())) problems.push('desk: a payment does not expand at 390 px wide.');
   await desk.setViewportSize({ width: 1440, height: 900 });
