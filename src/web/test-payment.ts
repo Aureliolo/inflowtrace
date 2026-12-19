@@ -12,7 +12,7 @@ export type Fetch = (url: string, init: { method: 'POST'; headers: Record<string
 
 export type TestPaymentResult = ({ ok: true } & TestPayment) | { ok: false; status: number; message: string; retryAfter?: number };
 
-export const NOT_SENT = 'Nothing was sent. Try again in a moment.';
+export const NO_ANSWER = 'The test payment service did not answer. It may still be sending. Check the Sandbox list in a minute before trying again.';
 
 export async function requestTestPayment(fetchFn: Fetch, endpoint: string, customerId?: bigint): Promise<TestPaymentResult> {
   const body = JSON.stringify(customerId === undefined ? {} : { customerId: String(customerId) });
@@ -50,5 +50,5 @@ function testPaymentHtml(result: TestPaymentResult): string {
 export async function sendTestPayment(fetchFn: Fetch, endpoint: string, choice: number): Promise<string> {
   const picked = TEST_CHOICES[choice];
   if (!picked) throw new Error('Pick who the test payment is for.');
-  return testPaymentHtml(await requestTestPayment(fetchFn, endpoint, picked.customerId).catch((): TestPaymentResult => ({ ok: false, status: 0, message: NOT_SENT })));
+  return testPaymentHtml(await requestTestPayment(fetchFn, endpoint, picked.customerId).catch((): TestPaymentResult => ({ ok: false, status: 0, message: NO_ANSWER })));
 }

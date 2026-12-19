@@ -8,9 +8,9 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { perform, type StrayAction } from './actions.ts';
 import { TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, SANDBOX_SLOT, openSandboxStrays, sandboxCards, sandboxOutcome, sandboxPanel, sandboxResult } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, SANDBOX_SLOT, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxOutcome, sandboxPanel, sandboxResult } from './sandbox-model.ts';
 import { browserFetch, byId, control, copyButton } from './shared.ts';
-import { NOT_SENT, sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
+import { NO_ANSWER, sendTestPayment, testPaymentBlock, testPaymentForm } from './test-payment.ts';
 
 const INTRO = [
   'This is a testnet sandbox. It has its own receiver and treasury, and its approver key is public on purpose, so anyone can press the buttons. It holds test USDC only.',
@@ -59,7 +59,7 @@ ${SANDBOX_SLOT}
   function render(): void {
     if (!cards || !treasury) return;
     actions.clear();
-    desk.innerHTML = strayCards(cards, treasury, (item) => sandboxPanel(item, shown, register(item), results, pinned.has(item.deposit.txHash)), EMPTY_SANDBOX);
+    desk.innerHTML = strayCards(cards, treasury, (item) => sandboxPanel(item, shown, register(item), results, pinned.has(item.deposit.txHash), acting), EMPTY_SANDBOX);
     updateSend();
   }
 
@@ -94,14 +94,11 @@ ${SANDBOX_SLOT}
     const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer, networkPassphrase: Networks.TESTNET, treasury: shown.deployments.treasury.id });
     const outcome = sandboxOutcome(await perform(action, item, settler));
     say(tx, sandboxResult(action, outcome, shown));
-    if (outcome.ok) {
-      cards = cards?.filter((c) => !pinned.has(c.deposit.txHash));
-      pinned.clear();
-      pinned.add(tx);
-    }
-    acting = false;
+    cards = pinAfterSettle(cards ?? [], pinned, tx, outcome);
     render();
     await refresh(true);
+    acting = false;
+    render();
   }
 
   send.addEventListener('click', () => {
@@ -111,7 +108,7 @@ ${SANDBOX_SLOT}
     answer.textContent = 'Sending. This takes up to a minute.';
     sendTestPayment((url, init) => fetch(url, init), TEST_PAYMENT_ENDPOINT, choice())
       .then((html) => { answer.innerHTML = html; })
-      .catch(() => { answer.innerHTML = `<span class="bad">${NOT_SENT}</span>`; })
+      .catch(() => { answer.innerHTML = `<span class="bad">${NO_ANSWER}</span>`; })
       .finally(() => { sending = false; updateSend(); });
   });
   for (const radio of document.querySelectorAll('input[name="test-payment"]')) radio.addEventListener('change', updateSend);

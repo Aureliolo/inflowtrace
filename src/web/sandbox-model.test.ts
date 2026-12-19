@@ -6,7 +6,7 @@ import { strayCards } from '../demo/page.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, SANDBOX_DISABLED, SANDBOX_SLOT, isOpenStray, openSandboxStrays, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, SANDBOX_DISABLED, SANDBOX_SLOT, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult } from './sandbox-model.ts';
 import { config, stray } from './testing.ts';
 
 const pair = { ...config.deployments };
@@ -55,6 +55,37 @@ describe('the sandbox cards after a settlement', () => {
 
   it('lays the cards out in as many columns as fit, with no sandbox override in the stylesheet', () => {
     expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).not.toContain('#sandbox-desk .cards');
+  });
+});
+
+describe('pinAfterSettle', () => {
+  const a = hashed('a');
+  const b = hashed('c');
+  const signed = { hash: 'f'.repeat(64), url: 'https://stellar.expert/x' };
+
+  it.each([
+    ['a success', { ok: true, ...signed } as const],
+    ['a signed failure', { ok: false, message: 'unknown', signed } as const],
+  ])('keeps the pressed card after %s even when the chain already shows it settled', (_name, outcome) => {
+    const pinned = new Set<string>();
+    const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, outcome);
+    expect(cards.map((c) => c.deposit.txHash)).toEqual([a.deposit.txHash, b.deposit.txHash]);
+    const read = sandboxCards(cards, [hashed('a', true), b], pinned);
+    expect(read.map((c) => c.deposit.txHash)).toEqual([a.deposit.txHash, b.deposit.txHash]);
+    expect(read[0]?.deposit.chain?.settled?.kind).toBe('credit');
+  });
+
+  it('moves the pin to the newly pressed card and drops the earlier settled one', () => {
+    const pinned = new Set([a.deposit.txHash]);
+    const cards = pinAfterSettle([a, b], pinned, b.deposit.txHash, { ok: true, ...signed });
+    expect(cards.map((c) => c.deposit.txHash)).toEqual([b.deposit.txHash]);
+    expect([...pinned]).toEqual([b.deposit.txHash]);
+  });
+
+  it('pins nothing when nothing was signed', () => {
+    const pinned = new Set<string>();
+    expect(pinAfterSettle([a], pinned, a.deposit.txHash, { ok: false, message: 'refused' })).toEqual([a]);
+    expect(pinned.size).toBe(0);
   });
 });
 
@@ -108,6 +139,12 @@ describe('the sandbox desk', () => {
     expect(done).not.toContain('data-sandbox');
     expect(done).toContain('Settled on chain.');
     expect(sandboxPanel(item, sandboxed, () => '7', new Map(), true)).toBe('');
+  });
+
+  it('disables the buttons of every card while a settle is still being read back', () => {
+    const html = sandboxPanel(stray(), sandboxed, () => '7', new Map(), false, true);
+    expect(html).toMatch(/<button[^>]* data-sandbox="7" disabled>/);
+    expect(sandboxPanel(stray(), sandboxed, () => '7')).not.toContain('disabled');
   });
 
   it('puts a button on each choice of the shared card', () => {
