@@ -21,7 +21,7 @@ export type Wallet =
 
 const failure = (reply: Reply, fallback: string): string => reply.error?.message ?? fallback;
 
-function signerOf(freighter: Freighter, address: string, networkPassphrase: string): RemoteSigner {
+export function signerOf(freighter: Freighter, address: string, networkPassphrase: string): RemoteSigner {
   return {
     publicKey: () => address,
     async signTransaction(tx: Transaction): Promise<Transaction> {

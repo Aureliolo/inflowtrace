@@ -1,8 +1,9 @@
+import { Networks } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { CHAINS } from '../burn/chains.ts';
-import type { ChainRecord } from '../recovery/types.ts';
+import { depositAddress } from '../deposit/address.ts';
+import { muxedContractAddress } from '../strkey.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { NO_WALLET, PAY_NOTE, amountView, chainLabel, customerLabel, failureStep, findArrival, linkFixes, linkIsValid, parsePayLink, payBlock, planPayment, shortAddress, stepsOf, waitForArrival, walletAdvice, payAdvice, type ExpectedArrival, type Tracking } from './pay-model.ts';
+import { STELLAR_ISSUER, amountView, arrivalsOf, clockTime, customerLabel, depositAddressOf, follow, headline, linkIsValid, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, timeline, toStellarUnits, walletAdvice, type Arrival, type Session } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -44,138 +45,6 @@ describe('planPayment', () => {
   });
 });
 
-const states = (t: Tracking): string[] => stepsOf(t).map((s) => `${s.id}:${s.state}`);
-const base: Tracking = { chain: 'base-sepolia' };
-
-describe('stepsOf', () => {
-  it('starts with the approval active', () => {
-    expect(states(base)).toEqual(['approve:active', 'burn:waiting', 'attestation:waiting', 'arrival:waiting']);
-  });
-
-  it('names the chains as the desk does', () => {
-    expect(chainLabel('ethereum-sepolia')).toBe('Ethereum Sepolia');
-    expect(chainLabel('base-sepolia')).toBe('Base Sepolia');
-    expect(stepsOf({ chain: 'ethereum-sepolia' })[0]?.label).toBe('Approve USDC on Ethereum Sepolia');
-  });
-
-  it('moves on to the burn once the approval is sent, and links it on the chain explorer', () => {
-    const steps = stepsOf({ ...base, approveTx: '0xaa' });
-    expect(steps.map((s) => s.state)).toEqual(['done', 'active', 'waiting', 'waiting']);
-    expect(steps[0]?.url).toBe(`${CHAINS['base-sepolia'].explorer}0xaa`);
-  });
-
-  it('skips the approval when the allowance already covered the burn', () => {
-    const steps = stepsOf({ ...base, burnTx: '0xbb' });
-    expect(steps.map((s) => s.state)).toEqual(['skipped', 'done', 'active', 'waiting']);
-    expect(steps[2]?.url).toContain('iris-api-sandbox.circle.com/v2/messages/6?transactionHash=0xbb');
-  });
-
-  it('keeps watching Stellar, with the relay command, when Circle cannot be read from the browser', () => {
-    const steps = stepsOf({ ...base, approveTx: '0xaa', burnTx: '0xbb', attestationNote: 'blocked' });
-    expect(steps.map((s) => s.state)).toEqual(['done', 'done', 'failed', 'active']);
-    expect(steps[2]?.detail).toBe('blocked');
-    expect(steps[3]?.detail).toContain('inflowtrace relay --chain base-sepolia 0xbb');
-  });
-
-  it('shows every step done, with the Stellar link, once the arrival is seen', () => {
-    const steps = stepsOf({ ...base, approveTx: '0xaa', burnTx: '0xbb', attestationNote: 'blocked', arrivalTx: 'cc' });
-    expect(steps.map((s) => s.state)).toEqual(['done', 'done', 'done', 'done']);
-    expect(steps[3]?.url).toBe('https://stellar.expert/explorer/testnet/tx/cc');
-  });
-
-  it('marks the failed step with its message and activates nothing after it', () => {
-    const steps = stepsOf({ ...base, failed: { step: 'approve', message: 'User rejected the request.' } });
-    expect(steps.map((s) => s.state)).toEqual(['failed', 'waiting', 'waiting', 'waiting']);
-    expect(steps[0]?.detail).toBe('User rejected the request.');
-  });
-});
-
-const payer = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
-const want: ExpectedArrival = { sourceDomain: 6, payer, amount: 1_000_000n, customerId: 7n };
-const bare: ChainRecord = { network: 'testnet', ledger: 1, eventId: 'e' };
-describe('an undelivered burn', () => {
-  it('marks the arrival skipped, not failed, and gives the relay command instead of the hosted relayer', () => {
-    const steps = stepsOf({ ...base, approveTx: '0xaa', burnTx: '0xbb', attested: true, undelivered: true });
-    const last = steps[3];
-    expect(last?.state).toBe('skipped');
-    expect(last?.detail).toMatch(/too old for the hosted relayer/);
-    expect(last?.detail).toContain('inflowtrace relay --chain');
-    expect(last?.detail).not.toMatch(/within about 5 minutes/);
-    expect(steps.some((s) => s.state === 'failed')).toBe(false);
-  });
-});
-
-describe('a waiting arrival', () => {
-  it('promises the hosted relayer within about 5 minutes', () => {
-    const steps = stepsOf({ ...base, approveTx: '0xaa', burnTx: '0xbb', attested: true });
-    expect(steps[3]?.detail).toMatch(/hosted relayer delivers it within about 5 minutes/);
-  });
-});
-
-const arrival = (over: Partial<ScannedDeposit> = {}, sender = payer): ScannedDeposit => ({
-  txHash: 'ff',
-  ledgerTime: 1,
-  sourceChain: 6,
-  sender,
-  amount: 10_000_000n,
-  asset: 'USDC',
-  destination: 'W',
-  memo: null,
-  hookCustomerId: 7n,
-  chain: { ...bare, cctp: { sourceDomain: 6, nonce: '0x1', sender } },
-  ...over,
-});
-
-describe('findArrival', () => {
-  it('finds the arrival of the burn, ignoring the case of the payer address', () => {
-    expect(findArrival([arrival({}, payer.toLowerCase())], want)?.txHash).toBe('ff');
-  });
-
-  it('accepts less than the burn, since a fee may be taken, but never more', () => {
-    expect(findArrival([arrival({ amount: 9_000_000n })], want)).toBeDefined();
-    expect(findArrival([arrival({ amount: 10_000_001n })], want)).toBeUndefined();
-  });
-
-  it('ignores another customer, another chain, another payer and a deposit with no CCTP record', () => {
-    const other = '0x0000000000000000000000000000000000000001';
-    expect(findArrival([arrival({ hookCustomerId: 43n }), arrival({}, other), arrival({ chain: { ...arrival().chain, cctp: { sourceDomain: 0, nonce: '0x1', sender: payer } } }), arrival({ chain: bare })], want)).toBeUndefined();
-  });
-});
-
-const clock = () => {
-  let now = 0;
-  return { now: () => now, sleep: (ms: number) => {
-      now += ms;
-      return Promise.resolve();
-    },
-  };
-};
-
-describe('waitForArrival', () => {
-  it('tries again after a failed read and returns the arrival once it shows', async () => {
-    const reads = [() => Promise.reject(new Error('rpc down')), () => Promise.resolve([]), () => Promise.resolve([arrival()])];
-    const found = await waitForArrival(() => reads.shift()?.() ?? Promise.resolve([]), want, { intervalMs: 10, timeoutMs: 1000, clock: clock() });
-    expect(found?.txHash).toBe('ff');
-    expect(reads).toHaveLength(0);
-  });
-
-  it('gives up at the timeout', async () => {
-    await expect(waitForArrival(() => Promise.resolve([]), want, { intervalMs: 10, timeoutMs: 25, clock: clock() })).resolves.toBeUndefined();
-  });
-});
-
-describe('payAdvice', () => {
-  it('offers Pay again before the burn is sent', () => {
-    expect(payAdvice(new Error('Failed to fetch'), { chain: 'ethereum-sepolia', networkReady: true })).toBe('Failed to fetch. Press Pay to try again.');
-  });
-
-  it('warns against a second burn once the burn is sent', () => {
-    const text = payAdvice(new Error('Timed out while waiting'), { chain: 'ethereum-sepolia', networkReady: true, burnTx: '0x1' });
-    expect(text).not.toContain('to try again');
-    expect(text).toContain('do not press Pay again');
-  });
-});
-
 describe('walletAdvice', () => {
   it('turns a refusal, even one wrapped by viem, into one sentence with the next step', () => {
     const wrapped = Object.assign(new Error('Contract Call: ... Docs: https://viem.sh Version: viem@2'), { cause: Object.assign(new Error('User rejected the request.'), { code: 4001 }) });
@@ -187,21 +56,6 @@ describe('walletAdvice', () => {
     const error = Object.assign(new Error('The contract function "burn" reverted.\n\nContract Call:\n  from: 0x1\nVersion: viem@2.58.13'), { shortMessage: 'The contract function "burn" reverted.' });
     expect(walletAdvice(error, 'Pay')).toBe('The contract function "burn" reverted. Press Pay to try again.');
     expect(walletAdvice(new Error('Line one.\nDetails: more'), 'Pay')).toBe('Line one. Press Pay to try again.');
-  });
-});
-
-describe('failureStep', () => {
-  it('blames the network switch until the wallet is on the chain, then the approval, then the burn', () => {
-    const base: Tracking = { chain: 'ethereum-sepolia' };
-    expect(failureStep(base)).toBe('network');
-    expect(failureStep({ ...base, networkReady: true })).toBe('approve');
-    expect(failureStep({ ...base, networkReady: true, approveTx: '0x1' })).toBe('burn');
-  });
-
-  it('shows a refused switch as its own failed step, before the approval', () => {
-    const steps = stepsOf({ chain: 'ethereum-sepolia', failed: { step: 'network', message: 'x' } });
-    expect(steps.map((s) => [s.id, s.state])).toEqual([['network', 'failed'], ['approve', 'waiting'], ['burn', 'waiting'], ['attestation', 'waiting'], ['arrival', 'waiting']]);
-    expect(stepsOf({ chain: 'ethereum-sepolia' }).some((s) => s.id === 'network')).toBe(false);
   });
 });
 
@@ -217,33 +71,21 @@ describe('parsePayLink', () => {
 });
 
 describe('linkIsValid', () => {
-  it('accepts a link with no customer or an issued customer and refuses an unknown one', () => {
-    expect(linkIsValid({}, config)).toBe(true);
-    expect(linkIsValid({ customerId: issued }, config)).toBe(true);
-    expect(linkIsValid({ customerId: '999999' }, config)).toBe(false);
+  it('needs an issued customer and a payable amount', () => {
+    expect(linkIsValid({ customerId: issued, amount: '2.5' }, config)).toBe(true);
+    expect(linkIsValid({}, config)).toBe(false);
+    expect(linkIsValid({ customerId: issued }, config)).toBe(false);
+    expect(linkIsValid({ amount: '2.5' }, config)).toBe(false);
+    expect(linkIsValid({ customerId: '999999', amount: '2.5' }, config)).toBe(false);
   });
 
   it('compares the customer id by value, as the guard does', () => {
-    expect(linkIsValid({ customerId: `0${issued}` }, config)).toBe(true);
-    expect(linkIsValid({ customerId: `${issued}x` }, config)).toBe(false);
+    expect(linkIsValid({ customerId: `0${issued}`, amount: '2' }, config)).toBe(true);
+    expect(linkIsValid({ customerId: `${issued}x`, amount: '2' }, config)).toBe(false);
   });
 
-  it('refuses a link whose amount is not a positive decimal', () => {
-    expect(linkIsValid({ customerId: issued, amount: '2.5' }, config)).toBe(true);
-    for (const amount of ['-5', '0', 'abc']) expect(linkIsValid({ customerId: issued, amount }, config)).toBe(false);
-  });
-
-  it('refuses a fixed link the guard would refuse on every chain', () => {
-    expect(linkIsValid({ customerId: issued, amount: '0.5' }, config)).toBe(false);
-  });
-});
-
-describe('linkFixes', () => {
-  it('fixes each field the link carries', () => {
-    expect(linkFixes({ customerId: '7', amount: '1' })).toEqual({ customer: true, amount: true });
-    expect(linkFixes({ customerId: '7' })).toEqual({ customer: true, amount: false });
-    expect(linkFixes({ amount: '1' })).toEqual({ customer: false, amount: true });
-    expect(linkFixes({})).toEqual({ customer: false, amount: false });
+  it('refuses an amount that is not a positive decimal or is below the minimum', () => {
+    for (const amount of ['-5', '0', 'abc', '0.5']) expect(linkIsValid({ customerId: issued, amount }, config)).toBe(false);
   });
 });
 
@@ -276,40 +118,142 @@ describe('customerLabel', () => {
   });
 });
 
-describe('shortAddress', () => {
-  it('keeps the first six and last four characters', () => {
-    expect(shortAddress('0x9eF2aBcDeF0123456789aBcDeF01234567892Fc6')).toBe('0x9eF2…2Fc6');
+
+const units = (amount: string): bigint => toStellarUnits(amount);
+const customer = BigInt(issued);
+
+describe('scanTarget', () => {
+  it('shows the customer deposit address on Ethereum Sepolia, from the deployments factory', () => {
+    const target = scanTarget('ethereum-sepolia', issued, units('2'), config);
+    const factory = config.deployments.depositFactory;
+    expect(factory).toBeDefined();
+    expect(target).toMatchObject({ kind: 'evm', chain: 'ethereum-sepolia', amount: '2', chainId: 11155111 });
+    expect(target.kind === 'evm' && target.address).toBe(factory && depositAddress(factory, customer));
+    expect(target.kind === 'evm' && target.uri).toMatch(/^ethereum:0x[0-9a-fA-F]{40}@11155111\/transfer\?address=0x[0-9a-fA-F]{40}&uint256=2000000$/);
+  });
+
+  it('offers Base only when the record carries a Base factory', () => {
+    expect(scanTarget('base-sepolia', issued, units('2'), config)).toEqual({ kind: 'unavailable', reason: 'Base Sepolia has no deposit address yet. Use Connect wallet.' });
+    const factory = config.deployments.depositFactory;
+    if (!factory) throw new Error('fixture has no factory');
+    const withBase = { ...config, deployments: { ...config.deployments, baseDepositFactory: factory } };
+    expect(scanTarget('base-sepolia', issued, units('2'), withBase)).toMatchObject({ kind: 'evm', chain: 'base-sepolia', chainId: 84532 });
+    expect(depositAddressOf(withBase.deployments, 'base-sepolia', customer)).toBe(depositAddress(factory, customer));
+  });
+
+  it('shows the customer W address on Stellar with a SEP-7 USDC payment link', () => {
+    const target = scanTarget('stellar', issued, units('1.5'), config);
+    const address = muxedContractAddress(config.deployments.treasury.id, customer);
+    expect(target).toMatchObject({ kind: 'stellar', address, amount: '1.5' });
+    const uri = target.kind === 'stellar' ? target.uri : '';
+    expect(uri.startsWith('web+stellar:pay?')).toBe(true);
+    const query = new URLSearchParams(uri.slice('web+stellar:pay?'.length));
+    expect(Object.fromEntries(query)).toEqual({ destination: address, amount: '1.5', asset_code: 'USDC', asset_issuer: STELLAR_ISSUER, network_passphrase: Networks.TESTNET });
+    expect(uri).not.toContain('+S');
   });
 });
 
-describe('payBlock', () => {
-  const ok = planPayment(input, config);
-  const bad = planPayment({ ...input, amount: '0.5' }, config);
+const arrival = (amount: string, at = 1000): Arrival => ({ amount: units(amount), txHash: 'abc', at });
+const seen = (over: Partial<Parameters<typeof follow>[2]> = {}): Parameters<typeof follow>[2] => ({ held: 0n, arrivals: [], now: 0, ...over });
+const MIN = 10_000_000n;
 
-  it('says why Pay is disabled, wallet first', () => {
-    expect(payBlock(ok, 'missing', false)).toBe('Install a wallet to pay.');
-    expect(payBlock(ok, 'unconnected', false)).toBe('Connect a wallet to pay.');
-    expect(payBlock(bad, 'connected', false)).toBe('Fix the payment details to pay.');
-    expect(payBlock(ok, 'connected', true)).toBe('Payment in progress.');
+describe('follow', () => {
+  it('waits while nothing has arrived', () => {
+    expect(follow(units('2'), MIN, seen())).toEqual({ stage: 'waiting' });
   });
 
-  it('gives no reason when Pay is ready', () => {
-    expect(payBlock(ok, 'connected', false)).toBeUndefined();
+  it('calls a balance on the deposit address a received payment', () => {
+    expect(follow(units('2'), MIN, seen({ held: units('2') }))).toEqual({ stage: 'received', received: units('2') });
+  });
+
+  it('calls a wallet burn a received payment before anything shows on chain', () => {
+    expect(follow(units('2'), MIN, seen({ burn: units('2') }))).toMatchObject({ stage: 'received' });
+  });
+
+  it('turns delayed once a received payment has waited past the threshold', () => {
+    const received = seen({ held: units('2'), receivedAt: 0, now: 15 * 60_000 });
+    expect(follow(units('2'), MIN, received).stage).toBe('received');
+    expect(follow(units('2'), MIN, { ...received, now: 15 * 60_000 + 1 }).stage).toBe('delayed');
+  });
+
+  it('is underpaid below the minimum and says what is left to pay', () => {
+    expect(follow(units('2'), MIN, seen({ held: units('0.75') }))).toEqual({ stage: 'underpaid', received: units('0.75'), remaining: units('1.25') });
+  });
+
+  it('is credited when the arrival reaches the treasury', () => {
+    expect(follow(units('2'), MIN, seen({ held: units('2'), arrivals: [arrival('1.998998', 5)] }))).toEqual({ stage: 'credited', received: units('2'), credited: units('1.998998'), at: 5, txHash: 'abc' });
+  });
+
+  it('is overpaid when more arrived than was requested', () => {
+    expect(follow(units('2'), MIN, seen({ arrivals: [arrival('3.498998')] }))).toMatchObject({ stage: 'overpaid', credited: units('3.498998') });
+    expect(follow(units('2'), MIN, seen({ held: units('3.5'), arrivals: [arrival('3.498998')] }))).toMatchObject({ stage: 'overpaid', received: units('3.5') });
+  });
+
+  it('does not count an arrival below the minimum as credited', () => {
+    expect(follow(units('2'), MIN, seen({ arrivals: [arrival('0.5')] }))).toMatchObject({ stage: 'underpaid' });
   });
 });
 
-describe('the pay page texts', () => {
-  it('keeps the developer notes behind a disclosure and names the hosted relayer first', () => {
-    expect(PAY_NOTE).toMatch(/^<details class="dev"><summary>For developers<\/summary>/);
+describe('headline', () => {
+  const requested = units('2');
+  it.each([
+    [{ stage: 'received', received: units('2') }, 'ethereum-sepolia', 'Payment received', '2.00 USDC arrived on Ethereum Sepolia. It is being moved to your account.'],
+    [{ stage: 'underpaid', received: units('0.75'), remaining: units('1.25') }, 'ethereum-sepolia', '0.75 of 2.00 USDC received', 'Send 1.25 USDC more to the same address.'],
+    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'stellar', 'Credited', 'Your account was credited 1.998998 USDC.'],
+    [{ stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' }, 'stellar', 'Credited, more than requested', 'Your account was credited 3.498998 USDC.'],
+  ] as const)('words case %#', (progress, network, title, sub) => {
+    expect(headline(progress, requested, network)).toMatchObject({ title, sub });
   });
 
-  it('links Circle\'s faucet, shows no markdown backticks and names the hosted relayer first', () => {
-    expect(PAY_NOTE).toContain('<a href="https://faucet.circle.com"');
-    expect(PAY_NOTE).not.toContain('`');
-    expect(PAY_NOTE.indexOf('hosted relayer')).toBeLessThan(PAY_NOTE.indexOf('inflowtrace relay'));
+  it('names the time a delayed payment was received', () => {
+    const at = Date.UTC(2026, 11, 19, 14, 3, 41);
+    expect(headline({ stage: 'delayed', received: requested }, requested, 'base-sepolia', at)?.sub).toBe('Received at ' + clockTime(at) + ', not yet credited.');
   });
 
-  it('points a phone visitor to a wallet app\'s own browser', () => {
-    expect(NO_WALLET).toContain("wallet app's built-in browser");
+  it('has nothing to say while waiting', () => {
+    expect(headline({ stage: 'waiting' }, requested, 'stellar')).toBeUndefined();
+  });
+});
+
+describe('timeline', () => {
+  const labels = (steps: ReturnType<typeof timeline>): string[] => steps.map((s) => s.label + ':' + s.state);
+  it('lists the link, the payment, the move to Stellar and the credit', () => {
+    expect(labels(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1))).toEqual(['Link opened:done', 'Payment received:done', 'Processing:active', 'Credited:todo']);
+    expect(labels(timeline({ stage: 'delayed', received: 1n }, 'base-sepolia', 1))).toContain('Processing:warn');
+  });
+
+  it('skips the move for a direct Stellar payment and for an underpayment', () => {
+    const done = { stage: 'credited', received: 1n, credited: 1n, at: 9, txHash: 'x' } as const;
+    expect(labels(timeline(done, 'stellar', 1))).toEqual(['Link opened:done', 'Payment received:done', 'Credited:done']);
+    expect(labels(timeline({ stage: 'underpaid', received: 1n, remaining: 1n }, 'ethereum-sepolia', 1))).toEqual(['Link opened:done', 'Payment received:warn', 'Credited:todo']);
+  });
+});
+
+describe('sessions', () => {
+  const store = (): Storage & { data: Map<string, string> } => {
+    const data = new Map<string, string>();
+    return { data, getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) } as Storage & { data: Map<string, string> };
+  };
+  const session: Session = { ledger: 12, openedAt: 5, receivedAt: 9, network: 'stellar', held: 2_000_000n };
+
+  it('keeps a session per link through a reload', () => {
+    const s = store();
+    const key = sessionKey('CT', '7', '2');
+    saveSession(s, key, session);
+    expect(loadSession(s, key)).toEqual(session);
+    expect(loadSession(s, sessionKey('CT', '7', '3'))).toBeUndefined();
+  });
+
+  it.each(['not json', '{"ledger":"x"}', '{"ledger":1,"openedAt":1,"held":"-1"}', 'null'])('ignores the damaged record %s', (raw) => {
+    const s = store();
+    s.setItem('k', raw);
+    expect(loadSession(s, 'k')).toBeUndefined();
+  });
+});
+
+describe('arrivalsOf', () => {
+  it('keeps only this customer and turns ledger seconds into milliseconds', () => {
+    const deposit = (hookCustomerId: bigint): ScannedDeposit => ({ hookCustomerId, ledgerTime: 100, txHash: 'h', amount: units('1') }) as ScannedDeposit;
+    expect(arrivalsOf([deposit(7n), deposit(8n)], 7n)).toEqual([{ amount: units('1'), txHash: 'h', at: 100_000 }]);
   });
 });

@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import type { ScannedDeposit } from '../scan/scan.ts';
+import { pollOnce, type Reads, type Want } from './pay-follow.ts';
+import { toStellarUnits, type NetworkId } from './pay-model.ts';
+
+const want: Want = { requested: toStellarUnits('2'), minimum: 10_000_000n, customerId: 7n, network: 'ethereum-sepolia' };
+const deposit = (hookCustomerId: bigint, amount: bigint): ScannedDeposit => ({ hookCustomerId, amount, txHash: 'tx', ledgerTime: 50 }) as ScannedDeposit;
+
+const reads = (over: Partial<Reads> = {}): Reads => ({
+  latestLedger: () => Promise.resolve(100),
+  held: () => Promise.resolve(0n),
+  deposits: () => Promise.resolve([]),
+  ...over,
+});
+
+describe('pollOnce', () => {
+  it('opens the session at the latest ledger and keeps waiting', async () => {
+    const polled = await pollOnce(reads(), want, undefined, 1000);
+    expect(polled).toEqual({ session: { ledger: 100, openedAt: 1000, held: 0n }, progress: { stage: 'waiting' } });
+  });
+
+  it('reads no further when the ledger cannot be read', async () => {
+    expect(await pollOnce(reads({ latestLedger: () => Promise.reject(new Error('down')) }), want, undefined, 1)).toBeUndefined();
+  });
+
+  it('marks the payment received and remembers when and where', async () => {
+    const seen: NetworkId[] = [];
+    const polled = await pollOnce(reads({ held: (n) => (seen.push(n), Promise.resolve(toStellarUnits('2'))) }), want, { ledger: 100, openedAt: 1, held: 0n }, 2000);
+    expect(seen).toEqual(['ethereum-sepolia']);
+    expect(polled?.progress).toMatchObject({ stage: 'received' });
+    expect(polled?.session).toMatchObject({ receivedAt: 2000, network: 'ethereum-sepolia', held: toStellarUnits('2') });
+  });
+
+  it('keeps the peak balance after the factory sweeps the deposit address', async () => {
+    const first = await pollOnce(reads({ held: () => Promise.resolve(toStellarUnits('2')) }), want, { ledger: 100, openedAt: 1, held: 0n }, 2);
+    const second = await pollOnce(reads(), want, first?.session, 3);
+    expect(second?.session.held).toBe(toStellarUnits('2'));
+    expect(second?.progress?.stage).toBe('received');
+  });
+
+  it('credits the customer arrival and ignores other customers', async () => {
+    const polled = await pollOnce(reads({ deposits: () => Promise.resolve([deposit(8n, 500_000_000n), deposit(7n, 19_989_980n)]) }), want, { ledger: 100, openedAt: 1, held: 0n }, 9);
+    expect(polled?.progress).toMatchObject({ stage: 'credited', credited: 19_989_980n, at: 50_000 });
+  });
+
+  it('shows a wallet burn at once', async () => {
+    const polled = await pollOnce(reads(), { ...want, burn: want.requested }, { ledger: 100, openedAt: 1, held: 0n }, 5);
+    expect(polled?.progress?.stage).toBe('received');
+  });
+
+  it('keeps the last progress when the deposit read fails', async () => {
+    const polled = await pollOnce(reads({ deposits: () => Promise.reject(new Error('rpc')) }), want, { ledger: 100, openedAt: 1, held: 0n }, 5);
+    expect(polled?.progress).toBeUndefined();
+    expect(polled?.session.ledger).toBe(100);
+  });
+});
