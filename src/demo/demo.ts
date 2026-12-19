@@ -254,6 +254,12 @@ function settledLine(settled: Settled): string {
   return `  ${lines[settled.kind]}`;
 }
 
+const SUGGESTED_KIND = { refund: 'refund', credit: 'credit', release: 'credit', payout: 'hold' } as const;
+const OVERRIDE_ACTION = { refund: 'a refund', credit: 'a credit', release: 'a credit and release', payout: 'a payout of unrecorded funds' } as const;
+
+const overrideLines = (item: DeskItem & { status: 'stray' }, settled: Settled | undefined): string[] =>
+  settled && SUGGESTED_KIND[settled.kind] !== item.choice.kind ? [`  The approver overrode the suggestion above and chose ${OVERRIDE_ACTION[settled.kind]}. The desk only suggests.`] : [];
+
 export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
   const d = item.deposit;
   const { approval } = item;
@@ -264,6 +270,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
     `  Reason ${item.exception.reason}: ${item.exception.explanation}`,
     ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
     `  Suggested decision: ${item.verdict}.`,
+    ...overrideLines(item, settled),
     ...(settled
       ? [settledLine(settled)]
       : approval?.signature === 'valid'
