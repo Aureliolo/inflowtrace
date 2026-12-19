@@ -9,7 +9,7 @@ import { waitForAttestation } from '../relayer/attestation.ts';
 import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
 import { parseConfig } from './config.ts';
-import { NO_WALLET, PAY_NOTE, chainLabel, displayAmount, failureStep, linkIsIssued, parsePayLink, payBlock, planPayment, payAdvice, stepsOf, waitForArrival, walletAdvice, type StepView, type Tracking, type WalletState } from './pay-model.ts';
+import { NO_WALLET, PAY_NOTE, chainLabel, amountView, failureStep, linkFixes, linkIsValid, parsePayLink, payBlock, planPayment, payAdvice, shortAddress, stepsOf, waitForArrival, walletAdvice, type StepView, type Tracking, type WalletState } from './pay-model.ts';
 import { ICONS, icon } from './icons.ts';
 import { browserFetch, byId, control, initTheme } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
@@ -23,13 +23,19 @@ const MARKS: Record<string, string> = {
 const names = Object.keys(CHAINS) as ChainName[];
 const chains = names.map((name, i) => `<label><input type="radio" name="chain" value="${name}"${i === 0 ? ' checked' : ''}>${MARKS[name.startsWith('base') ? 'b' : 'e'] ?? ''}${chainLabel(name)}</label>`).join('');
 const link = parsePayLink(location.search);
-const linkRefused = !linkIsIssued(link, config);
+const linkRefused = !linkIsValid(link, config);
+const fixes = linkFixes(link);
+const hidden = (id: string, value: string | undefined): string => `<input id="${id}" type="hidden" value="${escapeHtml(value ?? '')}">`;
+const FIELDS = `<div class="fields">
+${fixes.customer ? hidden('customer', link.customerId) : `<div class="fld"><label for="customer">Customer id</label><input id="customer" type="text" value="7" inputmode="numeric" autocomplete="off"></div>`}
+${fixes.amount ? hidden('amount', link.amount) : `<div class="fld"><label for="amount">Amount in USDC</label><input id="amount" type="text" value="1" inputmode="decimal" autocomplete="off"></div>`}
+</div>`;
 
 byId('app').innerHTML = `${ICONS}
 <div class="co">
 <section class="left" aria-label="Summary"><div class="lin">
-<div class="bar-top"><a class="backb" href="./" aria-label="Back to the stray desk">${icon('back')}</a><span class="logo">${icon('down')}</span><span class="bn">Inflowtrace</span><span class="badge warn tm">${icon('flask')}Testnet</span></div>
-<div><h1 class="label">Pay with Inflowtrace</h1><div class="big"><span id="big">1.00</span><small>USDC</small></div></div>
+<div class="bar-top"><span class="logo">${icon('down')}</span><span class="bn">Inflowtrace</span><span class="badge warn tm">${icon('flask')}Testnet</span></div>
+<div><h1 class="label">Pay with Inflowtrace</h1><div class="big"><span id="big">1.00</span><small id="unit">USDC</small></div></div>
 <details class="sum" id="sum" open><summary>${icon('chev')}Details</summary><div class="lines">
 <div class="line"><span>Top-up for</span><span id="for">Customer 7</span></div>
 <div class="line"><span>Network</span><span>Stellar testnet</span></div>
@@ -39,23 +45,20 @@ byId('app').innerHTML = `${ICONS}
 <div class="lfoot"><span>Powered by Circle</span><a href="https://faucet.circle.com" target="_blank" rel="noreferrer">Get test USDC</a></div>
 </div></section>
 <main class="right" id="main" aria-label="Payment"><div class="rin">
+<p id="link-refused" class="res bad" role="alert"></p>
 <form id="pay">
 <button id="connect" class="wbtn" type="button">${icon('wallet')}Connect wallet</button>
 <p id="wallet" class="res" aria-live="polite"></p>
-<p id="link-refused" class="res bad" role="alert"></p>
 <p id="contract-warning" class="refused" aria-live="polite"></p>
 <div class="div">Payment details</div>
-<div class="fields">
-<div class="fld"><label for="customer">Customer id</label><input id="customer" type="text" value="${escapeHtml(link.customerId ?? '7')}" inputmode="numeric" autocomplete="off"></div>
-<div class="fld"><label for="amount">Amount in USDC</label><input id="amount" type="text" value="${escapeHtml(link.amount ?? '1')}" inputmode="decimal" autocomplete="off"></div>
-</div>
+${FIELDS}
 <fieldset class="fld" id="chain"><legend>Pay from</legend><div class="chain">${chains}</div></fieldset>
 <p id="guard" class="guard" aria-live="polite"></p>
 <button id="submit" class="pay" type="submit" disabled>Pay</button>
 <p id="why" class="hint" aria-live="polite"></p>
 <p class="hint">Your wallet signs. Nothing leaves this page except calls to the wallet, the public test networks and Circle's test attestation service.</p>
 </form>
-<div class="rec"><h2>Progress</h2>
+<div class="rec" id="progress"><h2>Progress</h2>
 <ol id="steps" class="steps"><li class="hint">Nothing sent yet.</li></ol></div>
 ${PAY_NOTE}
 </div></main>
@@ -78,12 +81,16 @@ function showWallet(text: string): void {
 const plan = () => planPayment({ chain: field('chain'), amount: field('amount'), customerId: field('customer') }, config);
 
 function refreshForm(): void {
-  byId('big').textContent = displayAmount(field('amount'));
+  const amount = amountView(field('amount'));
+  byId('big').textContent = amount.text;
+  byId('big').title = amount.exact ?? '';
+  byId('unit').hidden = !amount.valid;
   byId('for').textContent = `Customer ${field('customer').trim() || 'unknown'}`;
   const checked = plan();
-  byId('guard').innerHTML = checked.ok
-    ? '<span class="accepted">The guard accepts this payment.</span>'
-    : checked.reasons.map((reason) => `<span class="refused">Refused: ${escapeHtml(reason)}</span>`).join('<br>');
+  const refusals = checked.ok ? '' : checked.reasons.map((reason) => `<span class="refused">${escapeHtml(reason)}</span>`).join('<br>');
+  byId('guard').innerHTML = refusals;
+  byId('verdict').innerHTML = checked.ok ? '<span class="accepted">The guard accepts this payment.</span>' : refusals;
+  control('submit', HTMLButtonElement).hidden = walletState() !== 'connected';
   const block = payBlock(checked, walletState(), paying);
   control('submit', HTMLButtonElement).disabled = block !== undefined;
   byId('why').textContent = block ?? '';
@@ -163,7 +170,8 @@ byId('connect').addEventListener('click', () => {
       account = address;
       byId('wallet').className = 'res';
       byId('wallet').textContent = '';
-      byId('connect').outerHTML = `<div id="connect" class="wok">${icon('check')}Connected</div>`;
+      byId('connect').outerHTML = `<div id="connect" class="wok">${icon('check')}Connected ${shortAddress(address)}</div>`;
+      byId('connect').title = address;
       const warning = byId('contract-warning');
       warning.textContent = '';
       refreshForm();
@@ -177,6 +185,10 @@ byId('connect').addEventListener('click', () => {
   );
 });
 if (!window.ethereum) showWallet(NO_WALLET);
-if (linkRefused) byId('link-refused').innerHTML = '<b>This link cannot take payments.</b> Ask the merchant for a new one.';
+if (linkRefused) {
+  byId('link-refused').innerHTML = '<span><b>This link cannot take payments.</b> Ask the merchant for a new one.</span>';
+  byId('pay').hidden = true;
+  byId('progress').hidden = true;
+}
 control('connect', HTMLButtonElement).disabled = !window.ethereum;
 refreshForm();
