@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stubRpc } from '../deposit/rpc-urls.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { DEPLOYMENTS } from '../live/fake.ts';
 import { watchRpcName, watchWiring } from './wiring.ts';
@@ -14,7 +15,20 @@ describe('watchRpcName', () => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('depositSweeps', () => {
+  it('sends each network its sweeps through the RPC of its own setting', async () => {
+    const urls = stubRpc();
+    const env = { EVM_PRIVATE_KEY: KEY, EVM_RPC_URL_ETHEREUM_SEPOLIA: 'http://eth.invalid', EVM_RPC_URL_BASE_SEPOLIA: 'http://base.invalid' };
+    const wiring = watchWiring(env, () => ({ ...DEPLOYMENTS, depositFactory: factory, baseDepositFactory: factory }), () => { throw new Error('no stellar'); });
+    await wiring.depositSweeps('base-sepolia')?.enoughGas?.();
+    await wiring.depositSweeps('ethereum-sepolia')?.enoughGas?.();
+    expect(urls.map((url) => new URL(url).hostname)).toEqual(['base.invalid', 'eth.invalid']);
+  });
+
   it('has sweeps only for the networks that have a recorded factory, for the issued ids', () => {
     const wiring = wiringOf({ ...DEPLOYMENTS, baseDepositFactory: factory, customerIds: ['7', '43'] });
     expect(wiring.depositSweeps('ethereum-sepolia')).toBeUndefined();
