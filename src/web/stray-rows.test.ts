@@ -94,6 +94,16 @@ describe('unmatched approval flow', () => {
     expect(html).toContain('Approve refund');
   });
 
+  it('moves a refused strong credit to the refund, not to a weaker owner', () => {
+    const base = stray({ hookCustomerId: 43n });
+    const [first] = base.candidates;
+    if (first === undefined) throw new Error('no candidate');
+    const two = { ...withChoice(base, { kind: 'credit', customerId: 43n }), candidates: [{ ...first, score: 100 }, { ...first, customerId: 7n, label: 'Customer 7', score: 10 }] };
+    const html = detail(two, { wallet: approver, refused: new Set([`${two.deposit.txHash}:credit:43`]) });
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Refund sender</);
+    expect(html).toContain('Approve refund');
+  });
+
   it('keeps internals behind one Details disclosure', () => {
     const html = detail(item);
     const before = html.slice(0, html.indexOf('<details'));
@@ -101,7 +111,7 @@ describe('unmatched approval flow', () => {
     expect(html.match(/<details/g)).toHaveLength(1);
     expect(before).not.toContain(item.exception.reason);
     expect(before).not.toContain(item.deposit.destination);
-    expect(inside).toContain(item.exception.reason);
+    expect(inside).not.toContain(item.exception.reason);
     expect(inside).toContain('Treasury');
   });
 });
@@ -109,12 +119,13 @@ describe('unmatched approval flow', () => {
 describe('resolved table', () => {
   it('shows memo customer, outcome, approver, time and payout transaction from the settlement record', () => {
     const done = stray({ hookCustomerId: 999n }, { kind: 'refund', txHash: 'b'.repeat(64) });
-    const approval = { signature: 'valid' as const, by: 'GCQ4EXAMPLEKEYM7ZA', at: '2026-12-19T09:38:00Z', verdict: 'refund', choice: { kind: 'refund' as const } };
+    const approval = { signature: 'valid' as const, by: 'Treasury approver (GCQ4EXAMPLE...M7ZA)', decision: { decidedBy: 'GCQ4EXAMPLEKEYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM7ZA' }, at: '2026-12-19T09:38:00Z', verdict: 'refund', choice: { kind: 'refund' as const } };
     const html = resolvedTable([{ ...done, approval } as typeof done]);
     for (const head of ['Amount', 'Resolution', 'Memo customer', 'Approved by', 'Approved at (UTC)', 'Payout tx']) expect(html).toContain(`>${head}</th>`);
     expect(html).toContain('Refunded');
     expect(html).toContain('<td class="hide-sm" data-label="Memo customer">999</td>');
-    expect(html).toContain('GCQ4EX');
+    expect(html).toContain('GCQ4EX...AAM7ZA');
+    expect(html).not.toContain('Treasu...');
     expect(html).toContain(approvedWhen(approval.at));
     expect(html).toContain('19 Dec, 09:38');
     expect(html).toContain(`/tx/${'b'.repeat(64)}`);

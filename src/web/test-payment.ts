@@ -22,14 +22,14 @@ export async function requestTestPayment(fetchFn: Fetch, endpoint: string, custo
   return { ok: false, status: response.status, message: answer.error ?? 'The test payment service did not answer.', ...(typeof answer.retryAfter === 'number' && { retryAfter: answer.retryAfter }) };
 }
 
-const TEST_CHOICES: readonly { label: string; customerId: bigint | undefined }[] = [
-  { label: 'Pays customer 7', customerId: 7n },
-  { label: 'Unknown customer', customerId: undefined },
-];
+const DEFAULT_CUSTOMER = '7';
 
-export const testPaymentBlock = (open: number | undefined, choice: number): string | undefined => (open !== undefined && open >= MAX_OPEN_STRAYS && TEST_CHOICES[choice]?.customerId === undefined ? SANDBOX_FULL : undefined);
+export const testPaymentBlock = (open: number | undefined, customerId: bigint | undefined): string | undefined => (open !== undefined && open >= MAX_OPEN_STRAYS && customerId === undefined ? SANDBOX_FULL : undefined);
 
-export const testChoice = (customer: string): number => (customer.trim() === String(TEST_CHOICES[0]?.customerId) ? 0 : 1);
+export const testCustomer = (text: string, known: readonly string[]): bigint | undefined => {
+  const id = text.trim() === '' ? DEFAULT_CUSTOMER : text.trim();
+  return known.includes(id) ? BigInt(id) : undefined;
+};
 
 export const testPaymentDialog = (): string => `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title"><form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
 <label class="fld">Customer<input id="test-payment-customer" inputmode="numeric" value="7" autocomplete="off"><span class="hint" id="test-payment-hint" hidden>No such customer. Lands in Sandbox unmatched.</span></label>
@@ -49,8 +49,6 @@ function testPaymentHtml(result: TestPaymentResult): string {
   return `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" rel="noreferrer">Burn on Ethereum Sepolia</a>. It arrives in about 5 minutes. ${lands}`;
 }
 
-export async function sendTestPayment(fetchFn: Fetch, endpoint: string, choice: number): Promise<string> {
-  const picked = TEST_CHOICES[choice];
-  if (!picked) throw new Error('Pick who the test payment is for.');
-  return testPaymentHtml(await requestTestPayment(fetchFn, endpoint, picked.customerId).catch((): TestPaymentResult => ({ ok: false, status: 0, message: NO_ANSWER })));
+export async function sendTestPayment(fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<string> {
+  return testPaymentHtml(await requestTestPayment(fetchFn, endpoint, customerId).catch((): TestPaymentResult => ({ ok: false, status: 0, message: NO_ANSWER })));
 }
