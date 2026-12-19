@@ -1,5 +1,5 @@
 import { type Keypair, xdr } from '@stellar/stellar-sdk';
-import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain } from '../burn/chains.ts';
+import { CHAINS, STELLAR_DOMAIN, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain } from '../burn/chains.ts';
 import { newestApproval } from '../recovery/approve.ts';
 import { depositAddress, type DepositFactory } from '../deposit/address.ts';
 import { contractOf, displayAddress, isValidSender, sameAddress } from '../recovery/address.ts';
@@ -67,7 +67,7 @@ export interface ChainLink {
   readonly url?: string;
 }
 
-export const SCANNED_LABELS: ReadonlySet<string> = new Set(['Ledger', 'Event', 'CCTP nonce']);
+export const SCANNED_LABELS: ReadonlySet<string> = new Set(['Ledger', 'Event', 'CCTP nonce', 'Booking number']);
 
 function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): ChainLink[] {
   if (arrival) {
@@ -86,7 +86,7 @@ function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): Cha
     { label: 'Receive on Stellar', value: deposit.txHash, url: STELLAR_EXPLORER + deposit.txHash },
     { label: 'Ledger', value: String(chain.ledger) },
     { label: 'Event', value: chain.eventId },
-    ...(chain.cctp ? [{ label: 'CCTP nonce', value: chain.cctp.nonce }] : []),
+    ...(chain.cctp ? [{ label: chain.cctp.sourceDomain === STELLAR_DOMAIN ? 'Booking number' : 'CCTP nonce', value: chain.cctp.nonce }] : []),
     ...(chain.settled?.creditTx ? [{ label: SETTLED_LABEL.credit, value: chain.settled.creditTx, url: STELLAR_EXPLORER + chain.settled.creditTx }] : []),
     ...(chain.settled ? [{ label: SETTLED_LABEL[chain.settled.kind], value: chain.settled.txHash, url: STELLAR_EXPLORER + chain.settled.txHash }] : []),
   ];

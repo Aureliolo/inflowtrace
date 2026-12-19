@@ -285,6 +285,13 @@ describe('stray review page', () => {
     expect(card).not.toContain('Hand-written');
   });
 
+  it('calls the counter of a booked Stellar payment a booking number, not a CCTP nonce', () => {
+    const chain = { network: 'testnet', ledger: 1234, eventId: '0005301-0000000002', cctp: { sourceDomain: 27, nonce: 'b00k1ng', sender: evmSender } };
+    const card = cards(recoverPage([deposit({ amount: 5n, chain } as never)]))[0] ?? '';
+    expect(card).toContain('Booking number');
+    expect(card).not.toContain('CCTP nonce');
+  });
+
   it('puts the reason and owners before the links, keeps ledger values under full values and aligns cards to the start', async () => {
     const page = await demoPage();
     const card = cards(page).find((c) => c.includes('Ledger:')) ?? '';
