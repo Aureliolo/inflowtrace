@@ -1,7 +1,7 @@
 import { Account, Address, Keypair, Networks, TransactionBuilder, scValToNative, type Transaction, type xdr, type rpc } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { createSettler } from '../refund/stellar.ts';
-import { connectApprover, walletLine, type Freighter } from './freighter.ts';
+import { connectApprover, walletHtml, walletLine, type Freighter } from './freighter.ts';
 
 const approverKey = Keypair.random();
 const outsiderKey = Keypair.random();
@@ -45,7 +45,16 @@ describe('connectApprover', () => {
       const wallet = await connectApprover(freighter, approvers, Networks.TESTNET);
       expect(wallet).toEqual({ status: 'missing' });
       expect(walletLine(wallet)).toContain('Freighter was not found in this browser. This desk only reads.');
+      expect(walletLine(wallet)).not.toContain('command line');
+      expect(walletHtml(wallet, true)).toMatch(/connect again\. To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox<\/a>\.$/);
+      expect(walletHtml(wallet, false)).not.toContain('Sandbox');
     }
+  });
+
+  it('escapes the reason Freighter gives and links the sandbox only when it is missing', () => {
+    const refused = { status: 'refused', reason: '<b>no</b>' } as const;
+    expect(walletHtml(refused, true)).toContain('&lt;b&gt;no&lt;/b&gt;');
+    expect(walletHtml(refused, true)).not.toContain('Sandbox');
   });
 
   it('keeps the desk read-only when the user refuses access', async () => {

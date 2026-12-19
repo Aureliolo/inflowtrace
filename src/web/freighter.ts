@@ -1,5 +1,6 @@
 import { TransactionBuilder, type Transaction } from '@stellar/stellar-sdk';
 import type { Approver } from '../demo/demo.ts';
+import { escapeHtml } from '../demo/page.ts';
 import type { RemoteSigner } from '../relayer/stellar.ts';
 
 interface Reply {
@@ -43,12 +44,14 @@ export async function connectApprover(freighter: Freighter, approvers: readonly 
   }
 }
 
-export function walletLine(wallet: Wallet | undefined): string {
-  if (wallet === undefined) return 'Connect Freighter to settle strays here. Without it, or with an account that is not a listed approver, this desk only reads.';
+export function walletLine(wallet: Wallet): string {
   switch (wallet.status) {
-    case 'missing': return 'Freighter was not found in this browser. This desk only reads. Install the Freighter extension and connect again, or settle with the command line tool.';
+    case 'missing': return 'Freighter was not found in this browser. This desk only reads. Install the Freighter extension and connect again.';
     case 'refused': return `Freighter did not connect: ${wallet.reason} This desk only reads.`;
     case 'outsider': return `The Freighter account ${wallet.address} is not a listed approver. This desk only reads.`;
     case 'approver': return `Connected as ${wallet.name}, ${wallet.address}. The buttons on each open stray send a transaction that Freighter asks you to sign.`;
   }
 }
+
+export const walletHtml = (wallet: Wallet, sandboxed: boolean): string =>
+  escapeHtml(walletLine(wallet)) + (wallet.status === 'missing' && sandboxed ? ' To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.' : '');

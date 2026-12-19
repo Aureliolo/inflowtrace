@@ -21,13 +21,43 @@ describe('amounts', () => {
 
 describe('stray owners', () => {
   it('names a strong or a possible match instead of a score', () => {
-    const html = straySplit([stray({ hookCustomerId: 43n })], config.treasury, () => '', 'none');
+    const item = { ...stray({ hookCustomerId: 43n }), choice: { kind: 'credit' as const, customerId: 43n } };
+    const html = straySplit([{ ...item, candidates: item.candidates.map((c) => ({ ...c, score: 100 })) }], config.treasury, () => '', 'none');
     expect(html).toMatch(/<span class="badge ok">Strong match<\/span>/);
     expect(html).not.toMatch(/score \d/);
   });
 
+  it('gives Strong only to the candidate the suggestion names', () => {
+    const item = { ...stray({ hookCustomerId: 43n }), choice: { kind: 'credit' as const, customerId: 43n } };
+    const [first] = item.candidates;
+    if (!first) throw new Error('expected a candidate');
+    const strong = { ...first, score: 100 };
+    const other = { ...strong, customerId: 99n, label: 'Other Ltd' };
+    const named = straySplit([{ ...item, candidates: [strong, other] }], config.treasury, () => '', 'none');
+    expect(named.match(/Strong match/g)).toHaveLength(1);
+    expect(named).toContain('Other Ltd</b> (id 99) <span class="badge">Possible match');
+    const held = straySplit([{ ...item, choice: { kind: 'hold' as const }, candidates: [strong, other] }], config.treasury, () => '', 'none');
+    expect(held).not.toContain('Strong match');
+  });
+
   it('keeps the time on one line', () => {
     expect(straySplit([stray()], config.treasury, () => '', 'none')).toContain('<span class="when">');
+  });
+});
+
+describe('settled stray', () => {
+  const html = straySplit([stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, () => '', 'none');
+  const detail = html.slice(html.indexOf('<article'));
+
+  it('says what was done before anything else and labels the old suggestion', () => {
+    expect(detail.indexOf('Refunded on chain by the treasury.')).toBeLessThan(detail.indexOf('class="lead"'));
+    expect(detail).toContain('<p class="decision">Suggested at the time: ');
+    expect(detail).not.toContain('Suggested decision');
+    expect(detail).not.toContain('Not approved yet');
+  });
+
+  it('keeps the plain label on an open stray', () => {
+    expect(straySplit([stray()], config.treasury, () => '', 'none')).toContain('Suggested decision: ');
   });
 });
 
@@ -70,7 +100,24 @@ describe('stray filter', () => {
   it('marks every row and detail with the kind the chips filter on', () => {
     const html = straySplit([stray()], config.treasury, () => '', 'none');
     expect(html.match(/data-kind="(refund|credit|review|hold)"/g)).toHaveLength(2);
-    expect(KIND_CHIPS.map(([kind]) => kind)).toEqual(['refund', 'credit', 'review', 'hold']);
+    expect(KIND_CHIPS.map(([kind]) => kind)).toEqual(['refund', 'credit', 'review', 'hold', 'payout']);
+  });
+
+  it('gives a paid-out stray a chip', () => {
+    const html = straySplit([stray({}, { kind: 'payout', txHash: 'b'.repeat(64) })], config.treasury, () => '', 'none');
+    const kinds = new Set(html.match(/data-kind="(\w+)"/g)?.map((k) => k.slice(11, -1)));
+    expect([...kinds].every((kind) => KIND_CHIPS.some(([chip]) => chip === kind))).toBe(true);
+    expect(kinds.has('payout')).toBe(true);
+  });
+
+  it('searches the stray data and not the buttons beside it', () => {
+    const item = stray({ hookCustomerId: 43n });
+    const html = straySplit([item], config.treasury, () => '<button>ZZ Refund button</button>', 'none');
+    const search = /<button class="row"[^>]*data-search="([^"]*)"/.exec(html)?.[1] ?? '';
+    expect(search).toContain(item.deposit.txHash);
+    expect(search).toContain('Alice Ltd');
+    expect(search).toContain(item.sender);
+    expect(search.toLowerCase()).not.toContain('zz refund button');
   });
 });
 
