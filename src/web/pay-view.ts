@@ -68,7 +68,7 @@ function summary(v: PayView): string {
   const big = p.stage === 'overpaid' ? formatRounded(p.received) : p.stage === 'underpaid' ? formatRounded(p.remaining) : requested;
   const total =
     p.stage === 'credited' || p.stage === 'overpaid'
-      ? row('Credited', usdc(formatUsdc(p.credited)), ' tot')
+      ? row(v.network === 'stellar' ? 'Attributed' : 'Credited', usdc(formatUsdc(p.credited)), ' tot')
       : p.stage === 'underpaid'
         ? row('Remaining', usdc(formatRounded(p.remaining)), ' tot')
         : row('To be credited', usdc((v.network === 'stellar' ? '' : 'Up to ') + requested), ' tot');
@@ -87,14 +87,14 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
   const more =
     target.kind === 'evm'
       ? `<dt>USDC contract</dt><dd>${target.usdc}</dd><dt>Chain ID</dt><dd>${String(target.chainId)}</dd><dt>Payment link</dt><dd>${escapeHtml(target.uri)}</dd>`
-      : `<dt>Asset</dt><dd>USDC, ${STELLAR_ISSUER.slice(0, 8)}…${STELLAR_ISSUER.slice(-5)}</dd><dt>Payment link</dt><dd>${escapeHtml(target.uri)}</dd>`;
+      : `<dt>Asset</dt><dd>USDC, ${STELLAR_ISSUER.slice(0, 8)}…${STELLAR_ISSUER.slice(-5)}</dd>`;
   return `${waiting ? '<div class="live"><span><span class="d"></span>Waiting for payment</span></div>' : ''}
-<div class="sg"><details class="qrd"${v.phone ? '' : ' open'}><summary>${icon('chev')}Show QR code</summary>${qrHtml(target.uri, `QR code for the ${label} payment`)}<p class="hint cap">Scan with your phone</p></details>
+<div class="sg"><details class="qrd"${v.phone ? '' : ' open'}><summary>${icon('chev')}Show QR code</summary>${qrHtml(target.kind === 'evm' ? target.uri : target.address, `QR code for the ${label} payment`)}<p class="hint cap">Scan with your phone</p></details>
 <div class="kvl"><div class="kr"><div><span class="fl">Amount</span><span class="fv">${amountView(target.amount).text} <small>USDC</small></span></div>${copyButton(target.amount, 'Copy amount')}</div>
 <div class="kr"><div><span class="fl">Deposit address</span><span class="fv a">${target.address}</span></div>${copyButton(target.address, 'Copy address')}</div></div></div>
-<div class="res warn o-warn" role="note">${icon('alert')}<span>${WARNINGS[v.network]}</span></div>
+<div class="res warn o-warn" role="note">${icon('alert')}<span>${WARNINGS[v.network]}${target.kind === 'stellar' ? ' Your wallet must support Stellar W addresses.' : ''}</span></div>
 <p class="hint o-hint">${FAUCETS[v.network]}</p>
-<div class="acts o-acts"><a class="pay ph" href="${escapeHtml(target.uri)}">Open in wallet</a>${waiting ? `<button class="pay dk" type="button" data-method="wallet">${icon('wallet')}Connect wallet</button>` : ''}</div>
+<div class="acts o-acts">${target.kind === 'evm' ? `<a class="pay ph" href="${escapeHtml(target.uri)}">Open in wallet</a>` : ''}${waiting ? `<button class="pay dk" type="button" data-method="wallet">${icon('wallet')}Connect wallet</button>` : ''}</div>
 ${waiting ? `<details class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl></details>` : ''}`;
 }
 
@@ -137,7 +137,7 @@ function status(v: PayView): string {
     p.stage === 'delayed'
       ? alertNote('warn', 'alert', `<b>Do not pay again.</b> It is credited automatically once the transfer clears. If it takes much longer, contact ${MERCHANT_NAME}.`)
       : p.stage === 'underpaid'
-        ? alertNote('warn', 'alert', `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`)
+        ? alertNote('warn', 'alert', p.received >= v.config.treasury.minAmount ? `<b>Part paid.</b> ${formatRounded(p.received)} USDC is credited and ${formatRounded(p.remaining)} USDC is still owed.` : `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`)
         : p.stage === 'overpaid'
           ? `<div class="res info">${icon('info')}<span><b>You sent ${formatRounded(p.received)} USDC and ${requested} USDC was requested.</b> The whole amount${network === 'stellar' ? '' : ', less the network fee,'} is credited.</span></div>`
           : '';

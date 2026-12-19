@@ -29,14 +29,14 @@ export interface Polled {
 }
 
 export async function pollOnce(reads: Reads, want: Want, previous: Session | undefined, now: number): Promise<Polled | undefined> {
-  const session = previous ?? (await reads.latestLedger().then((ledger): Session => ({ ledger, openedAt: now, held: 0n }), () => undefined));
-  if (!session) return undefined;
   const held = await reads.held(want.network).catch(() => 0n);
+  const session = previous ?? (await reads.latestLedger().then((ledger): Session => ({ ledger, openedAt: now, held, base: held }), () => undefined));
+  if (!session) return undefined;
   const peak = held > session.held ? held : session.held;
   const deposits = await reads.deposits(session.ledger).catch(() => undefined);
   const next: Session = { ...session, held: peak };
   if (!deposits) return { session: next };
-  const progress = follow(want.requested, want.minimum, { held: peak, ...(want.burn !== undefined && { burn: want.burn }), arrivals: arrivalsOf(deposits, want.customerId), ...(session.receivedAt !== undefined && { receivedAt: session.receivedAt }), now });
+  const progress = follow(want.requested, want.minimum, { held: peak > session.base ? peak - session.base : 0n, ...(want.burn !== undefined && { burn: want.burn }), arrivals: arrivalsOf(deposits, want.customerId, session.openedAt), ...(session.receivedAt !== undefined && { receivedAt: session.receivedAt }), now });
   if (progress.stage === 'waiting' || next.receivedAt !== undefined) return { session: next, progress };
   return { session: { ...next, receivedAt: now, network: want.network }, progress };
 }

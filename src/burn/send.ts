@@ -11,6 +11,8 @@ const tokenMessenger = parseAbi([
   'function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)',
 ]);
 
+export class BurnRevertedError extends Error {}
+
 export interface SendOptions {
   env?: Record<string, string | undefined>;
   rpcUrl?: string | undefined;
@@ -67,7 +69,7 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
   const hash = await wallet.writeContract(request);
   options.onStep?.('burn', hash);
   const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: options.receiptTimeoutMs });
-  if (receipt.status !== 'success') throw new Error(`The burn transaction ${hash} reverted.`);
+  if (receipt.status !== 'success') throw new BurnRevertedError(`The burn transaction ${hash} reverted.`);
   return hash;
 }
 
