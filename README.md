@@ -36,7 +36,7 @@ npm run guard -- examples/plan-stranded.json
 Three parts.
 
 - **Guard.** `inflowtrace guard check` and `inflowtrace burn` read a burn plan before anything is sent and refuse one that would strand the money. That covers a recipient or `destinationCaller` that is not our receiver, hook data that is malformed or names a customer id never issued, a wrong destination domain and a bad amount. `burn` refuses less than 1 USDC.
-- **Arrival.** The burn on Ethereum Sepolia or Base Sepolia goes through Circle CCTP V2 with our receiver contract as `mintRecipient` and as the only allowed `destinationCaller`, and the 8-byte customer id as hook data. The receiver reads the id from the attested message and pays the treasury at the customer's W address. That is `W(treasury, id)`, a muxed sub-account (CAP-84) that the treasury holds, so the customer never holds the funds itself. The receiver stores the arrival in the treasury under its source domain and CCTP nonce. Hook data of any other length sends the money to the treasury's plain address, where it becomes a stray. Circle's own CctpForwarder stays a second route that the guard checks.
+- **Arrival.** The burn on Ethereum Sepolia or Base Sepolia goes through Circle CCTP V2 with our receiver contract as `mintRecipient` and as the only allowed `destinationCaller`, and the 8-byte customer id as hook data. The receiver reads the id from the attested message and pays the treasury at the customer's W address. That is `W(treasury, id)`, a muxed sub-account (CAP-84) that the treasury holds, so the customer never holds the funds itself. The receiver stores the arrival in the treasury under its source domain and CCTP nonce. Hook data of any other length sends the money to the treasury's plain address, where it becomes a stray. Circle's own CctpForwarder stays a second route that the guard checks. A plain Stellar payment to a customer is booked the same way: the receiver's `pay` (or `inflowtrace pay --customer <id> --amount <usdc>`) moves the USDC to the customer's W address and records it in the treasury under source domain 27. `pay` refuses an id the treasury never issued and an amount below the minimum, so a booked payment is always a paid arrival. A plain transfer that skips `pay` is still a stray.
 - **Recovery.** The stray desk gives each stray a typed reason (for example `PLAIN_TREASURY_ADDRESS`, `HOOK_RECIPIENT_INVALID`, `HOOK_MALFORMED`, `AMOUNT_DUST`), a ranked list of likely owners with the evidence, and a suggested decision. A listed approver signs one decision with their own Stellar key (`approve`). Then `refund`, `credit`, `release` and `payout` settle it on chain.
 
 ```text
@@ -60,10 +60,10 @@ burn on Ethereum or Base --(Circle attests)--> receiver --> treasury, W(treasury
 | Hosted automatic relayer | Yes | No hosting in the repo. An automatic loop you run yourself | No CCTP. An hourly keeper credits W transfers | No CCTP. A hosted worker records W payments off chain |
 | Unmatched money: reason, likely owner, signed refund or credit | Yes | No, an operator assigns it to an invoice | Operator refund or credit, no reason or owner ranking | Listed only |
 | Payer-named refund address | No, refunds go to the burner | Yes, optional in the hook | No | No |
-| Stellar-native W payments booked on chain | No, attributed off chain | Yes | Yes | No, off-chain ledger |
+| Stellar-native W payments booked on chain | Yes, through the receiver's `pay`. A plain transfer is still attributed off chain | Yes | Yes | No, off-chain ledger |
 | Public sandbox | Yes, settle a stray with no wallet | A testnet pay page, needs Freighter | Yes, pay with no wallet | No, console needs a login |
 
-Landfall and Wharf are ahead of us on booking W payments on chain, and Landfall is ahead on payer-named refunds. Wharf's browser demo needs no wallet of the visitor's own. Checked against the code at angelraph/landfall 68d8cfe, gillardlogan/wharf-stellar ad59dc5 and 0xuser64bit/MuxLedger e624c62.
+Landfall is ahead of us on payer-named refunds. Wharf's browser demo needs no wallet of the visitor's own. Checked against the code at angelraph/landfall 68d8cfe, gillardlogan/wharf-stellar ad59dc5 and 0xuser64bit/MuxLedger e624c62.
 
 ## Deposit addresses on Ethereum Sepolia
 
@@ -157,6 +157,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `burn ... --allow-dust` | Sends below 1 USDC. Only for a deliberate test stray. |
 | `watch` | The automatic relayer. When a deposit factory is recorded it needs `EVM_PRIVATE_KEY` and first sweeps the deposit address of each issued customer. It polls both chains for burns to our receiver and delivers each one once Circle attests it. `--once` runs one pass. `--interval <seconds>` (default 30), `--state <file>` and `--from-block <chain>:<block>` are the other options. A burn another relayer received first is skipped. |
 | `relay --chain <...> <burnTxHash>` | Delivers one burn by hand. |
+| `pay --customer <id> --amount <usdc>` | Books a Stellar payment to a customer on chain through the receiver, signed by the Stellar key in use. |
 | `scan --out scan.json [--merge]` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. `--merge` keeps what the file already holds. |
 | `recover <deposits.json> <customers.json>` | The stray desk. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
 | `approve <decisions.json> --stray <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
