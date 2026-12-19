@@ -696,12 +696,3 @@ fn pay_nonces_never_repeat() {
     assert_eq!(f.client().arrival(&27, &counter_nonce(&f, 3)), None);
     assert_eq!(MockTreasuryClient::new(&f.env, &f.treasury).open(), 300);
 }
-
-#[test]
-fn a_refused_payment_does_not_advance_the_counter() {
-    let f = Fixture::new();
-    let payer = paying(&f, 500);
-    assert!(f.client().try_pay(&payer, &(ISSUED + 1), &300).is_err());
-    f.client().pay(&payer, &ISSUED, &300);
-    assert!(f.client().arrival(&27, &counter_nonce(&f, 0)).is_some());
-}

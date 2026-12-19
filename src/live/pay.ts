@@ -22,21 +22,16 @@ function plainPayError(error: unknown): string {
 }
 
 export async function runPay(args: string[], live: Live): Promise<CliResult> {
-  let values;
+  let customer;
+  let amount;
   try {
-    values = parse({ args, options: { customer: { type: 'string' }, amount: { type: 'string' } } }).values;
-    const { amount } = values;
+    const { values } = parse({ args, options: { customer: { type: 'string' }, amount: { type: 'string' } } });
+    customer = customerOf(values.customer);
+    amount = values.amount;
     if (amount === undefined || !/^[0-9]+(\.[0-9]{1,7})?$/.test(amount) || parseUnits(amount, STELLAR_DECIMALS) === 0n) throw new Error('The amount must be more than zero, in whole USDC with up to 7 decimals.');
   } catch (error) {
     return usageError(error, PAY_USAGE);
   }
-  let customer;
-  try {
-    customer = customerOf(values.customer);
-  } catch (error) {
-    return usageError(error, PAY_USAGE);
-  }
-  const amount = values.amount ?? '';
   try {
     live.preflight({ evm: false });
   } catch (error) {
