@@ -57,6 +57,7 @@ try {
   if (/never issued|hook/.test(reasons)) problems.push(`desk: the Home reason is not plain: ${reasons}`);
   const caveat = await desk.locator('#routes li', { hasText: 'Base Sepolia' }).locator('.sub').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
   if (caveat.length < 2 || (caveat[1] ?? 0) <= (caveat[0] ?? 0)) problems.push('desk: the Base route caveat is not on its own line.');
+  await go('unmatched');
   const text = (await desk.locator('#app').textContent()) ?? '';
   const signedTxs = (JSON.parse(readFileSync('test/fixtures/demo/approvals.json', 'utf8')) as { approvals: { txHash: string }[] }).approvals.map((a) => a.txHash);
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by')) problems.push('desk: an approval was shown for an open deposit the file does not sign.');
@@ -176,7 +177,7 @@ try {
   await slow.locator('#home .skel').first().waitFor();
   if (/\d/.test(await slow.locator('#home').innerText()) || (await slow.locator('#updated').innerText()) !== '') problems.push('desk: Home shows figures before live data arrives.');
   release();
-  await slow.locator('#status', { hasText: 'recorded run' }).waitFor({ timeout: 60_000 });
+  await slow.locator('#status', { hasText: 'recorded run' }).waitFor({ state: 'attached', timeout: 60_000 });
   if (!(await slow.locator('#updated').innerText()).startsWith('Recorded run') || !(await slow.locator('#relayer').innerText()).startsWith('The live read failed')) problems.push('desk: the recorded run is not labelled when the live read fails.');
   await slow.close();
 
