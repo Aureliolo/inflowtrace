@@ -3,7 +3,7 @@ import { depositAddress } from '../deposit/address.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { BurnRevertedError } from '../burn/send.ts';
-import { amountView, arrivalsOf, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, headline, linkIsValid, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, timeline, toStellarUnits, walletAdvice, type Arrival, type Session } from './pay-model.ts';
+import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, headline, linkIsValid, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, timeline, toStellarUnits, walletAdvice, type Arrival, type Session } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -210,7 +210,7 @@ describe('headline', () => {
   const requested = units('2');
   it.each([
     [{ stage: 'received', received: units('2') }, 'ethereum-sepolia', 'Payment received', '2.00 USDC arrived on Ethereum Sepolia. It is being moved to your account.'],
-    [{ stage: 'underpaid', received: units('0.75'), remaining: units('1.25') }, 'ethereum-sepolia', '0.75 of 2.00 USDC received', 'Send 1.25 USDC more to the same address.'],
+    [{ stage: 'underpaid', received: units('0.75'), remaining: units('1.25') }, 'ethereum-sepolia', '0.75 of 2.00 USDC received', 'Pay the rest with the options below.'],
     [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed', '1.998998 USDC reached your account. It is attributed by the customer id in the address and is not booked on chain.'],
     [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'ethereum-sepolia', 'Credited', 'Your account was credited 1.998998 USDC.'],
     [{ stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed, more than requested', '3.498998 USDC reached your account. It is attributed by the customer id in the address and is not booked on chain.'],
@@ -274,12 +274,20 @@ describe('sessions', () => {
 describe('arrivalsOf', () => {
   it('keeps only this customer and turns ledger seconds into milliseconds', () => {
     const deposit = (hookCustomerId: bigint): ScannedDeposit => ({ hookCustomerId, ledgerTime: 100, txHash: 'h', amount: units('1') }) as ScannedDeposit;
-    expect(arrivalsOf([deposit(7n), deposit(8n)], 7n, 0)).toEqual([{ amount: units('1'), txHash: 'h', at: 100_000 }]);
+    expect(arrivalsOf([deposit(7n), deposit(8n)], 7n)).toEqual([{ amount: units('1'), txHash: 'h', at: 100_000 }]);
   });
 
-  it('ignores an arrival from before the link was opened', () => {
-    const deposit = { hookCustomerId: 7n, ledgerTime: 100, txHash: 'h', amount: units('1') } as ScannedDeposit;
-    expect(arrivalsOf([deposit], 7n, 100_001)).toEqual([]);
-    expect(arrivalsOf([deposit], 7n, 100_000)).toHaveLength(1);
+});
+
+describe('attribute', () => {
+  const a = (amount: string, txHash: string): Arrival => ({ amount: units(amount), txHash, at: 1 });
+
+  it('gives an arrival that fits the balance held at open to the earlier payment', () => {
+    expect(attribute([a('4.995', 'e')], units('5'))).toEqual({ mine: [], earlier: units('4.995') });
+  });
+
+  it('keeps an arrival the balance held at open cannot explain', () => {
+    expect(attribute([a('4.995', 'e'), a('2', 'm')], units('5'))).toEqual({ mine: [a('2', 'm')], earlier: units('4.995') });
+    expect(attribute([a('2', 'm')], 0n)).toEqual({ mine: [a('2', 'm')], earlier: 0n });
   });
 });

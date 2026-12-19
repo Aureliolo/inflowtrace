@@ -56,10 +56,19 @@ describe('pollOnce', () => {
   expect(paid?.progress).toMatchObject({ stage: 'received', received: toStellarUnits('2') });
 });
 
-it('ignores an arrival from before the link opened', async () => {
-  const old = { hookCustomerId: 7n, amount: toStellarUnits('5'), txHash: 'old', ledgerTime: 50 } as ScannedDeposit;
-  const polled = await pollOnce(reads({ deposits: () => Promise.resolve([old]) }), want, undefined, 51_000);
-  expect(polled?.progress).toEqual({ stage: 'waiting' });
+it('does not credit the link for an earlier payment that lands after it opens', async () => {
+  const earlier = { hookCustomerId: 7n, amount: toStellarUnits('4.995'), txHash: 'earlier', ledgerTime: 120 } as ScannedDeposit;
+  const opened = await pollOnce(reads({ held: () => Promise.resolve(toStellarUnits('5')) }), want, undefined, 1000);
+  const later = await pollOnce(reads({ deposits: () => Promise.resolve([earlier]) }), want, opened?.session, 130_000);
+  expect(later?.progress).toEqual({ stage: 'waiting', earlier: toStellarUnits('4.995') });
+});
+
+it('counts a Stellar arrival whatever the browser clock says', async () => {
+  const stellar: Want = { ...want, network: 'stellar' };
+  const real = { hookCustomerId: 7n, amount: toStellarUnits('2'), txHash: 'real', ledgerTime: 1060 } as ScannedDeposit;
+  const opened = await pollOnce(reads(), stellar, undefined, 1_090_000);
+  const later = await pollOnce(reads({ deposits: () => Promise.resolve([real]) }), stellar, opened?.session, 1_150_000);
+  expect(later?.progress).toMatchObject({ stage: 'credited' });
 });
 
 it('keeps the last progress when the deposit read fails', async () => {

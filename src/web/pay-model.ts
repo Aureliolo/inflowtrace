@@ -89,7 +89,7 @@ const USDC_DECIMALS = 6;
 
 export const toStellarUnits = (amount: string): bigint => parseUnits(amount, USDC_DECIMALS) * STELLAR_SCALE;
 
-const fromStellarUnits = (units: bigint): string => formatUnits(units / STELLAR_SCALE, USDC_DECIMALS);
+export const fromStellarUnits = (units: bigint): string => formatUnits(units / STELLAR_SCALE, USDC_DECIMALS);
 
 export const STELLAR_ISSUER = USDC_ASSET.split(':')[1] ?? '';
 
@@ -131,12 +131,13 @@ export interface Observed {
   held: bigint;
   burn?: bigint;
   arrivals: readonly Arrival[];
+  earlier?: bigint;
   receivedAt?: number;
   now: number;
 }
 
 export type Progress =
-  | { stage: 'waiting' }
+  | { stage: 'waiting'; earlier?: bigint }
   | { stage: 'received' | 'delayed'; received: bigint }
   | { stage: 'underpaid'; received: bigint; remaining: bigint }
   | { stage: 'credited' | 'overpaid'; received: bigint; credited: bigint; at: number; txHash: string };
@@ -154,7 +155,7 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
     if (paid + feeAllowance(requested) < requested) return { stage: 'underpaid', received: paid, remaining: requested - paid };
     return { stage: received > requested ? 'overpaid' : 'credited', received, credited: paid, at: last.at, txHash: last.txHash };
   }
-  if (received === 0n) return { stage: 'waiting' };
+  if (received === 0n) return seen.earlier ? { stage: 'waiting', earlier: seen.earlier } : { stage: 'waiting' };
   if (received < minimum) return { stage: 'underpaid', received, remaining: requested - received };
   return { stage: seen.receivedAt !== undefined && seen.now - seen.receivedAt > DELAYED_AFTER_MS ? 'delayed' : 'received', received };
 }
@@ -188,8 +189,25 @@ export const saveSession = (store: Pick<Storage, 'setItem'>, key: string, sessio
   store.setItem(key, JSON.stringify({ ...session, held: session.held.toString(), base: session.base.toString() }));
 };
 
-export const arrivalsOf = (deposits: readonly ScannedDeposit[], customerId: bigint, since: number): Arrival[] =>
-  deposits.filter((d) => d.hookCustomerId === customerId && d.ledgerTime * 1000 >= since).map((d) => ({ amount: d.amount, txHash: d.txHash, at: d.ledgerTime * 1000 }));
+export const arrivalsOf = (deposits: readonly ScannedDeposit[], customerId: bigint): Arrival[] =>
+  deposits.filter((d) => d.hookCustomerId === customerId).map((d) => ({ amount: d.amount, txHash: d.txHash, at: d.ledgerTime * 1000 }));
+
+export function attribute(arrivals: readonly Arrival[], pending: bigint): { mine: Arrival[]; earlier: bigint } {
+  const mine: Arrival[] = [];
+  let left = pending;
+  let earlier = 0n;
+  for (const a of arrivals) {
+    if (a.amount <= left) {
+      left -= a.amount;
+      earlier += a.amount;
+    } else mine.push(a);
+  }
+  return { mine, earlier };
+}
+
+export const creditWord = (network: NetworkId): string => (network === 'stellar' ? 'attributed' : 'credited');
+
+export const restToPay = (remaining: bigint, minimum: bigint): bigint => (remaining > minimum ? remaining : minimum);
 
 export interface Headline {
   tone: 'ok' | 'warn';
@@ -204,8 +222,8 @@ export function headline(progress: Progress, requested: bigint, network: Network
   switch (progress.stage) {
     case 'waiting': return undefined;
     case 'received': return { tone: 'ok', icon: 'check', title: 'Payment received', sub: `${formatRounded(progress.received)} USDC arrived on ${networkLabel(network)}. It is being moved to your account.` };
-    case 'underpaid': return { tone: 'warn', icon: 'alert', title: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC received`, sub: `Send ${formatRounded(progress.remaining)} USDC more to the same address.` };
-    case 'delayed': return { tone: 'warn', icon: 'clock', title: 'Delayed', sub: receivedAt === undefined ? 'Received, not yet credited.' : `Received at ${clockTime(receivedAt)}, not yet credited.` };
+    case 'underpaid': return { tone: 'warn', icon: 'alert', title: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC received`, sub: 'Pay the rest with the options below.' };
+    case 'delayed': return { tone: 'warn', icon: 'clock', title: 'Delayed', sub: receivedAt === undefined ? `Received, not yet ${creditWord(network)}.` : `Received at ${clockTime(receivedAt)}, not yet ${creditWord(network)}.` };
     case 'credited':
     case 'overpaid': {
       const attributed = network === 'stellar';

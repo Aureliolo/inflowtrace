@@ -3,7 +3,7 @@ import { escapeHtml } from '../demo/page.ts';
 import { formatRounded, formatUsdc } from '../recovery/format.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
 import { icon, type IconName } from './icons.ts';
-import { NETWORKS, STELLAR_ISSUER, amountView, clockTime, customerLabel, headline, networkLabel, scanTarget, timeline, toStellarUnits, type NetworkId, type Progress, type ScanTarget, type StepView } from './pay-model.ts';
+import { NETWORKS, STELLAR_ISSUER, amountView, clockTime, creditWord, customerLabel, fromStellarUnits, headline, networkLabel, restToPay, scanTarget, timeline, toStellarUnits, type NetworkId, type Progress, type ScanTarget, type StepView } from './pay-model.ts';
 import { qrHtml } from './qr.ts';
 
 export type Method = 'scan' | 'wallet';
@@ -71,13 +71,13 @@ function summary(v: PayView): string {
       ? row(v.network === 'stellar' ? 'Attributed' : 'Credited', usdc(formatUsdc(p.credited)), ' tot')
       : p.stage === 'underpaid'
         ? row('Remaining', usdc(formatRounded(p.remaining)), ' tot')
-        : row('To be credited', usdc((v.network === 'stellar' ? '' : 'Up to ') + requested), ' tot');
+        : row(v.network === 'stellar' ? 'To be attributed' : 'To be credited', usdc((v.network === 'stellar' ? '' : 'Up to ') + requested), ' tot');
   return `<section class="left" aria-label="Order summary"><div class="lin">${brand}
 <div><h1 class="label">${heading}</h1><div class="big">${big}<small>USDC</small></div></div>
 <details class="sum"${v.phone ? '' : ' open'}><summary>${icon('chev')}Order details</summary>
 <dl class="tbl"><div class="row th"><dt>Description</dt><dd>Amount</dd></div>
 ${row(paid ? 'Paid' : 'Account top-up', usdc(p.stage === 'overpaid' ? formatRounded(p.received) : requested))}${p.stage === 'underpaid' ? row('Received so far', usdc(formatRounded(p.received))) : ''}${total}</dl>
-<dl class="tbl">${row('Reference', escapeHtml(customerLabel(v.customerId)))}${p.stage === 'credited' || p.stage === 'overpaid' ? row('Credited at', clockTime(p.at)) : ''}</dl></details>
+<dl class="tbl">${row('Reference', escapeHtml(customerLabel(v.customerId)))}${p.stage === 'credited' || p.stage === 'overpaid' ? row(`${v.network === 'stellar' ? 'Attributed' : 'Credited'} at`, clockTime(p.at)) : ''}</dl></details>
 <div class="lfoot d">${FOOT}</div></div></section>`;
 }
 
@@ -111,6 +111,13 @@ function walletPane(v: PayView): string {
 <p class="hint">${FAUCETS[network]}</p><p class="hint">Payments cannot be undone once sent.</p>`;
 }
 
+function rest(v: PayView, remaining: bigint): string {
+  const units = restToPay(remaining, v.config.treasury.minAmount);
+  const target = scanTarget(v.network, v.customerId, units, v.config);
+  if (target.kind !== 'unavailable') return scanPane(v, target, false);
+  return `<p class="hint">${escapeHtml(target.reason)}</p>${walletPane({ ...v, amount: fromStellarUnits(units) })}`;
+}
+
 function picker(v: PayView, target: ScanTarget): string {
   const method: Method = target.kind === 'unavailable' ? 'wallet' : v.method;
   const nets = NETWORKS.map((n) => `<button type="button" data-net="${n}" aria-pressed="${String(n === v.network)}">${MARKS[n]}${networkLabel(n)}</button>`).join('');
@@ -119,6 +126,7 @@ function picker(v: PayView, target: ScanTarget): string {
   return `<span class="label" id="pf">Pay from</span><div class="tabs" role="group" aria-labelledby="pf">${nets}</div>
 <div class="mt" role="tablist" aria-label="Payment method">${tab('scan', 'Scan or copy', 'qr')}${tab('wallet', 'Connect wallet', 'wallet')}</div>
 ${target.kind === 'unavailable' ? `<p class="hint">${escapeHtml(target.reason)}</p>` : ''}
+${v.progress.stage === 'waiting' && v.progress.earlier ? `<div class="res info" role="note">${icon('info')}<span>A payment of ${formatUsdc(v.progress.earlier)} USDC for this customer arrived. It was sent before this link opened, so it is not counted here.</span></div>` : ''}
 <div class="pane">${method === 'scan' ? scanPane(v, target, true) : walletPane(v)}</div>`;
 }
 
@@ -135,13 +143,13 @@ function status(v: PayView): string {
   const credited = p.stage === 'credited' || p.stage === 'overpaid';
   const notes =
     p.stage === 'delayed'
-      ? alertNote('warn', 'alert', `<b>Do not pay again.</b> It is credited automatically once the transfer clears. If it takes much longer, contact ${MERCHANT_NAME}.`)
+      ? alertNote('warn', 'alert', `<b>Do not pay again.</b> It is ${creditWord(network)} automatically once the transfer clears. If it takes much longer, contact ${MERCHANT_NAME}.`)
       : p.stage === 'underpaid'
-        ? alertNote('warn', 'alert', p.received >= v.config.treasury.minAmount ? `<b>Part paid.</b> ${formatRounded(p.received)} USDC is credited and ${formatRounded(p.remaining)} USDC is still owed.` : `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`)
+        ? alertNote('warn', 'alert', p.received >= v.config.treasury.minAmount ? `<b>Part paid.</b> ${formatRounded(p.received)} USDC is ${creditWord(network)} and ${formatRounded(p.remaining)} USDC is still owed.` : `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`)
         : p.stage === 'overpaid'
-          ? `<div class="res info">${icon('info')}<span><b>You sent ${formatRounded(p.received)} USDC and ${requested} USDC was requested.</b> The whole amount${network === 'stellar' ? '' : ', less the network fee,'} is credited.</span></div>`
+          ? `<div class="res info">${icon('info')}<span><b>You sent ${formatRounded(p.received)} USDC and ${requested} USDC was requested.</b> The whole amount${network === 'stellar' ? '' : ', less the network fee,'} is ${creditWord(network)}.</span></div>`
           : '';
-  const again = p.stage === 'underpaid' ? `<div class="pane">${scanPane(v, scanTarget(network, v.customerId, p.remaining, v.config), false)}</div>` : '';
+  const again = p.stage === 'underpaid' ? `<div class="pane">${rest(v, p.remaining)}</div>` : '';
   const explorer = network === 'stellar' ? undefined : CHAINS[network].explorer;
   const source = v.sourceTx && explorer ? `<a class="btn" href="${explorer}${v.sourceTx}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${network === 'base-sepolia' ? 'BaseScan' : 'Etherscan'}</a>` : '';
   const links = credited ? `<div class="acts">${source}<a class="btn" href="${STELLAR_EXPLORER}${p.txHash}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on Stellar Expert</a></div>` : '';
