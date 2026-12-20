@@ -16,6 +16,7 @@ import { refundRefusal } from '../recovery/decide.ts';
 export type PaidItem = DeskItem & { status: 'paid' };
 
 export const IRREVERSIBLE = 'Settles on Stellar. Cannot be undone.';
+export const PICK_HINT = 'Pick a decision to check it.';
 
 export const keyOf = (action: StrayAction): string => (action.kind === 'refund' ? 'refund' : `credit:${String(action.customerId)}`);
 
@@ -149,7 +150,7 @@ function actionColumn(item: StrayItem, panel: Panel, selected: StrayAction | und
   const register = panel.register(item);
   const check = selected === undefined ? '' : ` data-try="${register(selected)}"`;
   const approve = selected === undefined || wallet?.status !== 'approver' ? '' : ` data-action="${register(selected)}"`;
-  const column = `<div class="actcol"><div class="acts"><button class="btn chk" type="button"${check}${selected === undefined ? ' disabled' : ''}>Check ${noun}</button><button class="btn primary w pri" type="button"${approve}${approve === '' ? ' disabled' : ''}>Approve ${noun}</button></div><div class="hint">${selected === undefined ? 'Pick a decision to check it.' : IRREVERSIBLE}</div></div>`;
+  const column = `<div class="actcol"><div class="acts"><button class="btn chk" type="button"${check}${selected === undefined ? ' disabled' : ''}>Check ${noun}</button><button class="btn primary w pri" type="button"${approve}${approve === '' ? ' disabled' : ''}>Approve ${noun}</button></div><div class="hint">${selected === undefined ? PICK_HINT : IRREVERSIBLE}</div></div>`;
   return { column, reason };
 }
 
@@ -234,6 +235,12 @@ export const settledAmount = (deposit: Deposit): bigint => (deposit.chain?.settl
 
 const EMPTY = '—';
 
+function resolutionParty(item: StrayItem, customers: readonly Customer[]): string {
+  const settled = item.deposit.chain?.settled;
+  if (settled?.kind === 'credit' || settled?.kind === 'release') return ` to ${who(settled.customerId ?? namedId(item.deposit), customers).customer}`;
+  return settled?.kind === 'payout' ? '' : ` to sender ${shortId(item.deposit.sender)}`;
+}
+
 function memoCustomer(item: StrayItem, customers: readonly Customer[]): string {
   return item.deposit.chain?.settled?.kind === 'payout' ? PAYOUT_LABEL : customerOf(item.deposit, customers);
 }
@@ -255,7 +262,7 @@ export function resolvedTable(items: readonly StrayItem[], treasury: Treasury, c
     const tx = item.deposit.chain?.settled?.txHash;
     const link = tx === undefined ? EMPTY : `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
     const approver = approval ? `${approval.name === undefined ? '' : `${escapeHtml(approval.name)} `}<span class="mono muted" title="${escapeHtml(approval.by)}">${escapeHtml(approval.short)}</span>` : item.deposit.chain?.settled?.kind === 'release' ? 'Not recorded on chain' : EMPTY;
-    return `<tr><td data-label="Amount"><b>${escapeHtml(moneyText(settledAmount(item.deposit), item.deposit.chain?.settled?.kind === 'payout' ? 0n : treasury.minAmount))} USDC</b></td><td data-label="Resolution">${resolution(item)}</td><td data-label="Memo customer">${escapeHtml(memoCustomer(item, customers))}</td><td data-label="Approved by">${approver}</td><td data-label="Approved at (UTC)">${approval ? escapeHtml(approval.at) : EMPTY}</td><td data-label="Payout tx">${link}</td></tr>`;
+    return `<tr><td data-label="Amount"><b>${escapeHtml(moneyText(settledAmount(item.deposit), item.deposit.chain?.settled?.kind === 'payout' ? 0n : treasury.minAmount))} USDC</b></td><td data-label="Resolution">${resolution(item)}${escapeHtml(resolutionParty(item, customers))}</td><td data-label="Memo customer">${escapeHtml(memoCustomer(item, customers))}</td><td data-label="Approved by">${approver}</td><td data-label="Approved at (UTC)">${approval ? escapeHtml(approval.at) : EMPTY}</td><td data-label="Payout tx">${link}</td></tr>`;
   });
   return `<div class="tbl"><div class="table-wrap"><table class="resolved"><thead><tr><th>Amount</th><th>Resolution</th><th>Memo customer</th><th>Approved by</th><th>Approved at (UTC)</th><th>Payout tx</th></tr></thead><tbody>${rows.join('')}</tbody></table></div><div class="pg">Showing 1-${String(items.length)} of ${String(items.length)}</div></div>`;
 }
