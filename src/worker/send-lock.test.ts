@@ -114,6 +114,38 @@ describe('the shared send guard', () => {
     expect(work).not.toHaveBeenCalled();
   });
 
+  it('does not let a late release of one sender free the flag of the next', async () => {
+    let now = 5_000_000;
+    const lock = new SendLock(storage(), () => now);
+    await lock.claim(false, 'first');
+    now += INFLIGHT_MS;
+    await lock.claim(false, 'second');
+    await lock.release(false, 'first');
+    expect(await lock.claim(false, 'third')).toBe(false);
+    await lock.release(false, 'second');
+    expect(await lock.claim(false, 'third')).toBe(true);
+  });
+
+  it('passes the owner through the shared object, so a stale release frees nothing', async () => {
+    const object = new SendGateObject({ storage: storage(), blockConcurrencyWhile: (work) => work() });
+    const gate = namespaceGate({ idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) });
+    expect(await gate.claim(false, 'a')).toBe(true);
+    await gate.release(false, 'b');
+    expect(await gate.claim(false, 'c')).toBe(false);
+    await gate.release(false, 'a');
+    expect(await gate.claim(false, 'c')).toBe(true);
+  });
+
+  it('starts the visitor gap for a spaced send that timed out waiting for its receipt, but not for another failure', async () => {
+    const lock = new SendLock(storage(), () => 5_000_000);
+    const timeout = Object.assign(new Error('late'), { name: 'WaitForTransactionReceiptTimeoutError' });
+    await expect(guarded(lock, () => Promise.reject(new Error('boom')), true)).rejects.toThrow('boom');
+    expect(await lock.claim()).toBe(true);
+    await lock.release(false);
+    await expect(guarded(lock, () => Promise.reject(timeout), true)).rejects.toBe(timeout);
+    expect(await lock.claim()).toBe(false);
+  });
+
   it('starts the visitor gap only for a spaced send that went through', async () => {
     const lock = new SendLock(storage(), () => 5_000_000);
     await guarded(lock, () => Promise.resolve(1));

@@ -12,8 +12,8 @@ export interface LockStorage {
 }
 
 export interface SendGate {
-  claim: (spaced?: boolean) => Promise<boolean>;
-  release: (sent: boolean) => Promise<void>;
+  claim: (spaced?: boolean, owner?: string) => Promise<boolean>;
+  release: (sent: boolean, owner?: string) => Promise<void>;
 }
 
 export interface Visitors {
@@ -32,15 +32,21 @@ export class SendBusy extends Error {
   override name = 'SendBusy';
 }
 
+export const isReceiptTimeout = (error: unknown): boolean => error instanceof Error && error.name === 'WaitForTransactionReceiptTimeoutError';
+
 export async function guarded<T>(gate: SendGate, work: () => Promise<T>, spaced = false): Promise<T> {
-  if (!(await gate.claim(spaced))) throw new SendBusy('Another send holds the relayer key.');
+  const owner = crypto.randomUUID();
+  if (!(await gate.claim(spaced, owner))) throw new SendBusy('Another send holds the relayer key.');
   let sent = false;
   try {
     const result = await work();
     sent = spaced;
     return result;
+  } catch (error) {
+    sent = spaced && isReceiptTimeout(error);
+    throw error;
   } finally {
-    await gate.release(sent).catch(() => undefined);
+    await gate.release(sent, owner).catch(() => undefined);
   }
 }
 
@@ -53,18 +59,19 @@ export class SendLock implements SendGate, Visitors, RefundLog {
     this.now = now;
   }
 
-  async claim(spaced = true): Promise<boolean> {
+  async claim(spaced = true, owner = ''): Promise<boolean> {
     const now = this.now();
     const busy = await this.storage.get('inFlight');
     const last = await this.storage.get('lastSend');
     if (typeof busy === 'number' && now - busy < INFLIGHT_MS) return false;
     if (spaced && typeof last === 'number' && now - last < SEND_GAP_MS) return false;
     await this.storage.put('inFlight', now);
+    await this.storage.put('holder', owner);
     return true;
   }
 
-  async release(sent: boolean): Promise<void> {
-    await this.storage.put('inFlight', 0);
+  async release(sent: boolean, owner?: string): Promise<void> {
+    if (owner === undefined || owner === (await this.storage.get('holder'))) await this.storage.put('inFlight', 0);
     if (sent) await this.storage.put('lastSend', this.now());
   }
 
@@ -105,13 +112,14 @@ export class SendGateObject {
     const { pathname, searchParams } = new URL(request.url);
     const key = searchParams.get('key') ?? '';
     const run = <T>(work: () => Promise<T>): Promise<Response> => this.state.blockConcurrencyWhile(work).then((value) => Response.json(value ?? null));
-    if (pathname === '/claim') return run(() => this.lock.claim(searchParams.get('spaced') !== '0'));
+    const owner = searchParams.get('owner') ?? undefined;
+    if (pathname === '/claim') return run(() => this.lock.claim(searchParams.get('spaced') !== '0', owner));
     if (pathname === '/visits') return run(() => this.lock.visits(key));
     if (pathname === '/note') return run(() => this.lock.note(key));
     if (pathname === '/find') return run(() => this.lock.find(key));
     if (pathname === '/save') return run(() => this.lock.save(key, searchParams.get('entry') ?? ''));
     return run(async () => {
-      await this.lock.release(searchParams.get('sent') === '1');
+      await this.lock.release(searchParams.get('sent') === '1', owner);
       return true;
     });
   }
@@ -128,9 +136,9 @@ export function namespaceGate(namespace: GateNamespace): Gate {
     return (await stub.fetch(`https://gate/${path}?${new URLSearchParams(params).toString()}`, { method: 'POST' })).json();
   };
   return {
-    claim: async (spaced = true) => (await call('claim', { spaced: spaced ? '1' : '0' })) === true,
-    release: async (sent) => {
-      await call('release', { sent: sent ? '1' : '0' });
+    claim: async (spaced = true, owner) => (await call('claim', { spaced: spaced ? '1' : '0', ...(owner && { owner }) })) === true,
+    release: async (sent, owner) => {
+      await call('release', { sent: sent ? '1' : '0', ...(owner && { owner }) });
     },
     visits: async (visitor) => Number(await call('visits', { key: visitor })),
     note: async (visitor) => {
