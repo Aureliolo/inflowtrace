@@ -196,6 +196,13 @@ describe('resolved table', () => {
     expect(html).not.toContain('Customer 777');
   });
 
+  it('says a release has no approver recorded on chain, and shows the credit approver when the chain has one', () => {
+    const none = stray({}, { kind: 'release', txHash: 'f'.repeat(64), customerId: '43', at: 1_797_336_000 });
+    expect(resolvedTable([none], config.treasury, config.customers)).toContain('data-label="Approved by">Not recorded on chain<');
+    const credited = stray({}, { kind: 'release', txHash: 'f'.repeat(64), customerId: '43', at: 1_797_336_000, approver: `G${'A'.repeat(54)}Z` });
+    expect(resolvedTable([credited], config.treasury, config.customers)).not.toContain('Not recorded on chain');
+  });
+
   it('shows an amount under the minimum with four decimals', () => {
     const dust = stray({ amount: 9_999_000n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     expect(resolvedTable([dust], config.treasury, config.customers)).toContain('<b>0.9999 USDC</b>');
