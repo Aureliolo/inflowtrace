@@ -47,6 +47,7 @@ describe('connectButton', () => {
     for (const html of [connectButton(undefined, true), connectButton({ status: 'missing' }, false)]) {
       expect(html).toContain('Install wallet');
       expect(html).toContain('href="https://www.freighter.app"');
+      expect(html).not.toContain('primary');
       expect(html).not.toContain('Connect wallet');
     }
   });

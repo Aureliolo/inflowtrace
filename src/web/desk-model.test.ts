@@ -90,14 +90,14 @@ describe('the recorded snapshot', () => {
     const view = await snapshotDesk([{ ...recorded('old'), ledgerTime: 1_797_333_998 }], config);
     expect(view.items).toHaveLength(1);
     expect(statusLine(view, 1_800_000_000)).toBe('');
-    expect(recordedNotice(view)).toContain('Showing the recorded run from 15 Dec.');
+    expect(recordedNotice(view)).toContain('The live read failed. Last saved data from 15 Dec.');
     expect(recordedNotice(view)).toContain('data-retry');
   });
 
   it('never dates an empty recorded run to 1970', async () => {
     const view = await snapshotDesk([], config);
-    expect(recordedNotice(view)).toContain('Showing the recorded run.');
-    expect(recordedText(0)).toBe('Recorded run, no deposits');
+    expect(recordedNotice(view)).toContain('The live read failed. Last saved data.');
+    expect(recordedText(0)).toBe('Last saved data, no deposits');
   });
 
   it('shows the snapshot beside an empty RPC answer', async () => {
@@ -151,11 +151,11 @@ describe('viewOf', () => {
 });
 
 describe('failureLine', () => {
-  it('says in the desk\'s own words that the testnet could not be reached', () => {
-    expect(failureLine({ recordedOnly: true })).toBe('The testnet could not be reached.');
-    expect(staleNotice()).toMatch(/^<svg.*The live read failed\. Showing what the desk read last\..*data-retry/);
-    expect(failureLine({})).toBe('The testnet could not be reached, so the desk keeps what it read last.');
-    expect(failureLine(undefined)).toMatch(/^The testnet could not be reached and .*\.$/);
+  it('says the same plain words whether the desk shows saved data or what it read last', () => {
+    expect(failureLine({ recordedOnly: true })).toBe('The live read failed.');
+    expect(staleNotice(1_797_333_998)).toMatch(/^<svg.*The live read failed\. Last saved data from 15 Dec\..*data-retry/);
+    expect(failureLine({})).toBe('The live read failed, so the desk keeps what it read last.');
+    expect(failureLine(undefined)).toMatch(/^The live read failed and .*\.$/);
   });
 });
 

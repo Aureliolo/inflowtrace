@@ -1,4 +1,6 @@
+import { escapeHtml } from '../demo/page.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
+import { icon } from './icons.ts';
 
 const THEMES = ['light', 'dark', 'system'] as const;
 type Theme = (typeof THEMES)[number];
@@ -53,9 +55,22 @@ export const browserFetch: RpcFetch = (url, init) => fetch(url, { ...init, signa
 export const irisFetch = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(LOOKUP_MS) });
 
 
+export const copyHtml = (value: string, what: string): string => `<span class="mono">${escapeHtml(value)}</span><button class="btn icb" type="button" data-copy="${escapeHtml(value)}" aria-label="Copy ${what}">${icon('copy')}</button>`;
+
+export function debounce(run: () => void, ms: number): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return () => {
+    clearTimeout(timer);
+    timer = setTimeout(run, ms);
+  };
+}
+
+const INTERACTIVE = 'a, button, input, select, label, summary';
+
 export function initExpand(): void {
   document.addEventListener('click', ({ target }) => {
-    const button = target instanceof Element ? target.closest<HTMLElement>('.xb') : null;
+    const origin = target instanceof Element ? target : null;
+    const button = origin?.closest<HTMLElement>('.xb') ?? (origin?.closest(INTERACTIVE) ? null : (origin?.closest('tr')?.querySelector<HTMLElement>('.xb') ?? null));
     const detail = document.getElementById(button?.getAttribute('aria-controls') ?? '');
     if (!button || !detail) return;
     const open = button.getAttribute('aria-expanded') !== 'true';

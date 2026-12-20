@@ -4,7 +4,7 @@ import { parseDeposits } from '../recovery/load.ts';
 import { arrange } from './desk-model.ts';
 import { inflow } from './home.ts';
 import type { DeskItem } from '../demo/demo.ts';
-import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow } from './payments.ts';
+import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow } from './payments.ts';
 import { config, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
@@ -176,6 +176,26 @@ describe('payments table', () => {
     expect(paymentsHtml(rowsOf())).toContain('Nothing in transit.');
     expect(paymentsHtml(rowsOf())).not.toContain('has not reached');
     expect(paymentsHtml(rowsOf({ burns: [burn(T - 60)], failed: [] }))).toContain('has not reached the treasury');
+  });
+
+  it('says in plain words that transit is unknown when the live read failed, and dates the figures', () => {
+    const html = paymentsHtml(rowsOf(), { ...freshPayments, saved: T });
+    expect(html).toContain('In transit unknown, live read failed.');
+    expect(html).toContain('<span class="asof">As of 15 Dec</span>');
+    expect(html).not.toContain('Nothing in transit');
+  });
+
+  it('shows the customer name with the ID as secondary text, and finds a customer by name', () => {
+    const rows = rowsOf();
+    expect(paymentsHtml(rows)).toContain('<td>Bob GmbH <span class="muted">Customer 7</span></td>');
+    expect(filterPayments(rows, { ...freshPayments, query: 'bob' }, T).map((row) => row.customer)).toEqual(['Customer 7']);
+  });
+
+  it('warns before an export that is filtered or empty, and not before a full one', () => {
+    const rows = rowsOf();
+    expect(exportWarning(rows, freshPayments, T)).toBeUndefined();
+    expect(exportWarning(rows, { ...freshPayments, query: 'bob' }, T)).toBe('Only 1 of 4 payments match the current search or filters. Export just those?');
+    expect(exportWarning(rows, { ...freshPayments, query: 'zzzz' }, T)).toMatch(/^No payments match .* no rows\./);
   });
 
   it('matches a numeric search to the customer id exactly and hides paging when nothing matches', () => {

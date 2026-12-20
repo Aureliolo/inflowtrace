@@ -3,7 +3,8 @@ import { depositAddress } from '../deposit/address.ts';
 import { deskItems } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
-import { actionsOf, outcomeHtml, perform } from './actions.ts';
+import { readFileSync } from 'node:fs';
+import { actionsOf, approvalImportHtml, outcomeHtml, perform } from './actions.ts';
 import { RejectedError } from '../relayer/stellar.ts';
 import { NONCE, config, stray } from './testing.ts';
 
@@ -92,5 +93,21 @@ describe('perform', () => {
     const outcome = await perform({ kind: 'refund' }, stray(), { settleRefund: () => Promise.reject(new Error('Error(Contract, #3)')), settleCredit: vi.fn() });
     expect(outcome).toEqual({ ok: false, message: 'The treasury refused: the arrival was already settled.' });
     expect(outcomeHtml(outcome)).toContain('Nothing was sent');
+  });
+});
+
+describe('approval import', () => {
+  it('sits in a menu, described in plain words with no developer terms', () => {
+    const html = approvalImportHtml();
+    expect(html).toMatch(/^<details class="menu-pop"><summary class="btn">More<\/summary>/);
+    expect(html).toContain('Import signed approval');
+    expect(html).toContain('never uploaded');
+    expect(html).not.toMatch(/command|deployer|\bkey\b/i);
+  });
+
+  it('names the treasury approver by role', () => {
+    const names = (JSON.parse(readFileSync(new URL('../../docs/approvers.json', import.meta.url), 'utf8')) as { approvers: { name: string }[] }).approvers.map((a) => a.name);
+    expect(names).toContain('Treasury approver');
+    expect(names.join(' ')).not.toContain('deployer');
   });
 });
