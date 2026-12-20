@@ -10,7 +10,7 @@ import { watchRpcName } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { MAX_OPEN_STRAYS, SANDBOX_FULL } from '../web/sandbox-model.ts';
 import { liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
-import { liveStrays } from './strays.ts';
+import { liveStrays, STRAY_SCAN_BUDGET } from './strays.ts';
 import { guarded, burnWasSent, RECEIPT_TIMEOUT_MS, SendBusy, VISITOR_DAILY, type SendGate, type Visitors } from './send-lock.ts';
 
 export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
@@ -23,7 +23,6 @@ const DAY_BLOCKS = 7200n;
 const DAY_LIMIT = 10;
 const BLOCK_SECONDS = 12n;
 const MAX_BODY = 200;
-const STRAY_SCAN_BUDGET = 15;
 const MAX_U64 = (1n << 64n) - 1n;
 const DECIMAL = /^\d{1,20}$/;
 

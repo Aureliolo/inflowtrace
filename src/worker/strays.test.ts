@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
-import { liveStrays, sharedStrays } from './strays.ts';
+import { liveStrays, sharedStrays, STRAY_SCAN_BUDGET } from './strays.ts';
 
 describe('the shared strays', () => {
   it('reads once however many steps ask', async () => {
@@ -48,6 +48,17 @@ describe('the live strays', () => {
     expect(sent.join('\n')).toContain(sandboxId);
     expect(sent.join('\n')).not.toContain(config.deployments.treasury.id);
     expect(new Set(calls.map((c) => c.url))).toEqual(new Set(['https://stellar.test']));
+  });
+
+  it('fits a scan of the size the live sandbox needs inside the send budget', async () => {
+    let requests = 0;
+    const live: RpcFetch = (_url, init) => {
+      requests += 1;
+      const result = init.body.includes('getHealth') ? { oldestLedger: 10, latestLedger: 1e9 } : { events: [], cursor: `${String(Math.min(requests, 24) * 2 ** 32)}-0`, latestLedger: 1e9 };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+    };
+    await expect(liveStrays(withSandbox, {}, live, STRAY_SCAN_BUDGET).list()).resolves.toEqual([]);
+    expect(requests).toBeGreaterThanOrEqual(24);
   });
 
   it('stops a scan that needs more requests than its budget', async () => {

@@ -14,7 +14,8 @@ describe('the refund legs on a settled sandbox card', () => {
   it('shows the Stellar burn and the receive once the route answers', async () => {
     const received = await readRefundLeg(answer(200, { chain: 'ethereum-sepolia', receiveTx: receive }), 'https://w.example/refund-leg', burn);
     expect(received).toEqual({ kind: 'received', tx: receive });
-    const html = panel({ ...leg, ...(received?.kind === 'received' && { answer: received }) });    expect(html).toContain(`https://stellar.expert/explorer/testnet/tx/${burn}`);
+    const html = panel({ ...leg, ...(received?.kind === 'received' && { answer: received }) });
+    expect(html).toContain(`https://stellar.expert/explorer/testnet/tx/${burn}`);
     expect(html).toContain('Refund sent from Stellar');
     expect(html).toContain('Arrived on Ethereum Sepolia');
     expect(historyPanel({ ...leg, answer: { kind: 'received', tx: receive } }, leg.sentAt + 60)).toContain('>Arrived</span>');
@@ -23,7 +24,7 @@ describe('the refund legs on a settled sandbox card', () => {
   });
 
   it('keeps the arriving line when the route has no answer yet, fails or returns rubbish', async () => {
-    for (const fetchFn of [answer(404, 'Not found.'), answer(429, 'Too many requests.'), answer(200, { chain: 'nowhere' }), answer(200, { chain: 'constructor' }), answer(200, null), answer(200, { receiveTx: '<script>' })]) {
+    for (const fetchFn of [answer(404, 'Not found.'), answer(200, { chain: 'nowhere' }), answer(200, { chain: 'constructor' }), answer(200, null), answer(200, { receiveTx: '<script>' })]) {
       expect(await readRefundLeg(fetchFn, 'https://w.example/refund-leg', burn)).toBeUndefined();
     }
     expect(panel(leg)).toContain('Arriving on Ethereum Sepolia, usually within 5 minutes');
@@ -136,6 +137,19 @@ describe('the refund watcher', () => {
     await settle();
     expect(watcher.legs.get('card')?.checked).toBe(true);
     expect(calls.fetched).toHaveLength(1);
+  });
+
+  it('reports a rate-limited answer as limited, not as no answer', async () => {
+    expect(await readRefundLeg(answer(429, 'Too many requests.'), 'https://w.example/refund-leg', burn)).toEqual({ kind: 'limited' });
+  });
+
+  it('does not mark a late leg checked on a rate-limited answer, and asks again', async () => {
+    let asked = 0;
+    const { calls, watcher } = build(() => { asked += 1; return asked < 3 ? answer(429, 'x')() : answer(200, { chain: 'ethereum-sepolia', receiveTx: receive })(); }, () => leg.sentAt + 1800);
+    watcher.track('card', burn, leg.sentAt);
+    await settle();
+    expect(calls.fetched).toHaveLength(3);
+    expect(watcher.legs.get('card')?.answer).toEqual({ kind: 'received', tx: receive });
   });
 
   it('keeps asking while the route has no answer and survives a failing route', async () => {
