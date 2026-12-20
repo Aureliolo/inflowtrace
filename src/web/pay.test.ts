@@ -61,7 +61,7 @@ async function boot(): Promise<Tab> {
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('location', { search: `?id=${customerId}&amount=2` });
   vi.stubGlobal('history', { length: 1 });
-  vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) });
+  vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined }));
   vi.stubGlobal('document', { title: '', activeElement: null, documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener: () => undefined, getElementById: (id: string) => (id === 'app' ? app : null) });
   vi.stubGlobal('window', { ethereum: {}, addEventListener: (name: string, fn: (event: unknown) => void) => windowListeners.set(name, fn), setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms), clearTimeout: (id: number) => { globalThis.clearTimeout(id); } });
@@ -226,6 +226,56 @@ describe('pay page Stellar refusal in two tabs', () => {
     }
     const [saved] = [...store.entries()].filter(([name]) => name.startsWith('inflowtrace-pay:') && !name.endsWith(':refused'));
     expect(JSON.parse(saved?.[1] ?? '{}')).not.toHaveProperty('sent');
+  });
+});
+
+describe('pay page refused marker', () => {
+  const marker = `inflowtrace-pay:${config.deployments.treasury.id}:${customerId}:2:refused`;
+
+  it('drops a marker older than a day when the page loads and keeps a recent one', async () => {
+    store.set(marker, JSON.stringify({ tx: 'cd'.repeat(32), at: Date.now() - 25 * 3_600_000, error: 'old' }));
+    await boot();
+    expect(store.has(marker)).toBe(false);
+    store.set(marker, JSON.stringify({ tx: 'cd'.repeat(32), at: Date.now() - 3_600_000, error: 'recent' }));
+    await boot();
+    expect(store.has(marker)).toBe(true);
+  });
+
+  it.each([['not json'], ['null'], ['[]'], [JSON.stringify({ tx: 'cd'.repeat(32), error: 'no time' })]])('drops an unreadable or timeless marker %s and still renders', async (raw) => {
+    store.set(marker, raw);
+    const page = await boot();
+    expect(store.has(marker)).toBe(false);
+    expect(page.page()).toContain('data-net=');
+  });
+
+  it('writes the time into the marker when a signed payment is refused', async () => {
+    const page = await openRequest('stellar');
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    hold.rejectStellar?.(new Error('Stellar rejected the transaction cdcd (txBadSeq)'));
+    await page.wait(0);
+    expect(JSON.parse(store.get(marker) ?? '{}')).toMatchObject({ tx: 'cd'.repeat(32), at: Date.now() });
+  });
+});
+
+describe('pay page refusal text', () => {
+  const refusal = async (code: string): Promise<Error> => new (await import('../relayer/stellar.ts')).RejectedError(`Stellar rejected the transaction ${'cd'.repeat(32)} (${code})`, code);
+
+  it('shows a plain sentence for a relayer refusal, with no hash and no code', async () => {
+    const page = await openRequest('stellar');
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    hold.rejectStellar?.(await refusal('txBadSeq'));
+    await page.wait(0);
+    expect(page.page()).toContain('The payment did not go through. Press Pay to try again.');
+    expect(page.page()).not.toContain('txBadSeq');
+    expect(page.page()).not.toContain('cdcdcdcd');
+  });
+
+  it('tells the customer to add XLM when the fee cannot be paid', async () => {
+    const page = await openRequest('stellar');
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    hold.rejectStellar?.(await refusal('txInsufficientBalance'));
+    await page.wait(0);
+    expect(page.page()).toContain('Your wallet needs a little XLM to pay the network fee.');
   });
 });
 
