@@ -111,6 +111,19 @@ describe('payments table', () => {
     expect(html.match(/<tr class="out"/g)).toHaveLength(2);
   });
 
+  it('shows the recipient of a payout to the approver own key and of a release to any address', () => {
+    const signer = 'GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY';
+    const outsider = 'GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI';
+    const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n }, { kind: 'release', txHash: 'ee'.repeat(32), at: T, customerId: '7', to: outsider });
+    const payout = plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T, to: signer, approver: signer });
+    const rows = paymentRows([released, payout], config.treasury, config.customers, undefined, T);
+    const html = paymentsHtml(rows);
+    expect(html).toContain(`<dt>Paid to</dt><dd class="mono">${signer}</dd>`);
+    expect(html).toContain(`<dt>Paid to</dt><dd class="mono">${outsider}</dd>`);
+    const out = paymentsCsv(rows).split('\n').slice(1).map((line) => line.split(',')).filter((cells) => cells[2] === 'Out');
+    expect(out.map((cells) => cells[5]).sort()).toEqual([outsider, signer].sort());
+  });
+
   it('names the recipient of an outgoing row, never the signer', () => {
     const to = 'GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI';
     const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n }, { kind: 'release', txHash: 'ee'.repeat(32), at: T, customerId: '7', to });
