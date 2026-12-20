@@ -28,10 +28,27 @@ function fake(account: Keypair, overrides: Partial<Freighter> = {}, signTransact
 describe('connectButton', () => {
   it('says Can approve with the short address for an approver, and offers to connect otherwise', () => {
     const address = `G${'A'.repeat(51)}WXYZ`;
-    const html = connectButton({ status: 'approver', address, name: 'T', signer: { publicKey: () => address, signTransaction: () => Promise.reject(new Error('unused')) } });
+    const html = connectButton({ status: 'approver', address, name: 'T', signer: { publicKey: () => address, signTransaction: () => Promise.reject(new Error('unused')) } }, false);
     expect(html).toContain('Can approve');
     expect(html).toContain('GAAA…WXYZ');
-    expect(connectButton(undefined)).toContain('Connect Freighter');
+    expect(connectButton(undefined, false)).toContain('Connect wallet');
+    expect(connectButton(undefined, false)).toMatch(/>Connect wallet<\/button>$/);
+  });
+
+  it('stays neutral and disabled until Freighter detection is done', () => {
+    const html = connectButton(undefined, undefined);
+    expect(html).toContain('disabled');
+    expect(html).not.toContain('primary');
+    expect(html).not.toContain('Connect wallet');
+    expect(html).not.toContain('Install wallet');
+  });
+
+  it('offers Install wallet as a link to Freighter when there is no wallet', () => {
+    for (const html of [connectButton(undefined, true), connectButton({ status: 'missing' }, false)]) {
+      expect(html).toContain('Install wallet');
+      expect(html).toContain('href="https://www.freighter.app"');
+      expect(html).not.toContain('Connect wallet');
+    }
   });
 });
 

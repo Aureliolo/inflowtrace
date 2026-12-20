@@ -39,7 +39,12 @@ export function shortId(text: string): string {
   return text.length <= lead + 5 ? text : `${text.slice(0, lead)}…${text.slice(-4)}`;
 }
 
-export const browserFetch: RpcFetch = (url, init) => fetch(url, init);
+const READ_MS = 10_000;
+const LOOKUP_MS = 4000;
+
+export const browserFetch: RpcFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(READ_MS) });
+
+export const irisFetch = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(LOOKUP_MS) });
 
 
 export function initExpand(): void {
