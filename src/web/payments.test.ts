@@ -117,6 +117,12 @@ describe('payments table', () => {
     expect(text).not.toContain('released');
   });
 
+  it('does not leave a dangling less when there is unrecorded inflow and no outflow', () => {
+    const other = plain({ ledgerTime: T - 50, amount: 2_000_000n, txHash: 'd'.repeat(64) }, undefined);
+    const text = paymentsHtml(paymentRows([credited, other], config.treasury, config.customers, undefined, T)).replace(/<[^>]*>/g, '');
+    expect(text).not.toMatch(/less\s*\./);
+  });
+
   it('shows the same rows as the export, each marked In or Out, with the refund and release legs', () => {
     const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n, txHash: 'f'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), at: T });
     const rows = paymentRows([released, refunded, credited, paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
