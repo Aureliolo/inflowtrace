@@ -1,4 +1,5 @@
 import { classify } from '../recovery/classify.ts';
+import { suggest } from '../recovery/policy.ts';
 import { treasury } from '../recovery/fixtures.ts';
 import { SCORE, rankCandidates } from '../recovery/rank.ts';
 import type { Candidate } from '../recovery/rank.ts';
@@ -16,10 +17,14 @@ export interface Tally {
   top1: number;
   top3: number;
   silent: number;
+  correct: number;
+  wrongCredit: number;
+  review: number;
+  missed: number;
   alone: Record<keyof typeof SCORE, { top1: number; top3: number }>;
 }
 
-const empty = (): Tally => ({ cases: 0, owned: 0, top1: 0, top3: 0, silent: 0, alone: Object.fromEntries(RULES.map((r) => [r, { top1: 0, top3: 0 }])) as Tally['alone'] });
+const empty = (): Tally => ({ cases: 0, owned: 0, top1: 0, top3: 0, silent: 0, correct: 0, wrongCredit: 0, review: 0, missed: 0, alone: Object.fromEntries(RULES.map((r) => [r, { top1: 0, top3: 0 }])) as Tally['alone'] });
 
 const hit = (ranked: readonly Candidate[], owner: bigint, k: number): number => (ranked.slice(0, k).some((c) => c.customerId === owner) ? 1 : 0);
 const byId = (a: Candidate, b: Candidate): number => (a.customerId < b.customerId ? -1 : a.customerId > b.customerId ? 1 : 0);
@@ -29,6 +34,16 @@ function score(tally: Tally, test: EvalCase, world: World): void {
   if (result.status !== 'exception') throw new Error('every generated case is an unmatched deposit');
   const ranked = rankCandidates(result, world.customers, world.history);
   tally.cases += 1;
+  const choice = suggest(result, ranked.slice(0, TOP));
+  if (choice.kind === 'credit') {
+    if (choice.customerId === test.owner) tally.correct += 1;
+    else tally.wrongCredit += 1;
+  } else if (choice.kind === 'refund') {
+    if (test.owner === null) tally.correct += 1;
+    else tally.missed += 1;
+  } else {
+    tally.review += 1;
+  }
   if (test.owner === null) {
     tally.silent += ranked.length === 0 ? 1 : 0;
     return;
@@ -53,6 +68,15 @@ export function evaluate(world: World = generate()): Map<Reason | 'ALL', Tally> 
     }
   }
   return tallies;
+}
+
+const row = (cells: readonly string[]): string => `| ${cells.join(' | ')} |`;
+const label = (reason: Reason | 'ALL'): string => (reason === 'ALL' ? 'All reasons' : reason);
+
+export function renderDecisionTable(tallies: ReadonlyMap<Reason | 'ALL', Tally>): string {
+  const head = ['Reason', 'Cases', 'Correct decisions', 'Wrong credits', 'Sent to review', 'Refunded though an owner existed'];
+  const rows = [...tallies].map(([reason, t]) => [label(reason), String(t.cases), String(t.correct), String(t.wrongCredit), String(t.review), String(t.missed)]);
+  return [head, head.map(() => '---'), ...rows].map(row).join('\n');
 }
 
 const pct = (n: number, of: number): string => (of === 0 ? '-' : String(Math.round((100 * n) / of)));

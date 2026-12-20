@@ -11,7 +11,7 @@ Run it with `npm run eval:ranking`. The test `src/eval/ranking-eval.test.ts` che
 - 18 cases per reason have a true owner, a random customer. 6 per reason have no owner, which are the cases where a refund is right.
 - For an owner case, the clues are drawn independently. The sender is one the owner used before in half of the cases, and another customer's sender in one tenth. The amount is an owner invoice, an owner usual amount, a pool amount that other customers also use, or a random one. Where the reason carries an identifier (an unknown memo, muxed id or hook id), it is a typo of the owner's id in 70% of cases (one substitution, deletion, insertion, swap or a double substitution that the ranking does not treat as a near miss), and a random unissued id otherwise. A wrong-type memo carries the owner's exact id as text in 60% of wrong-type cases. A below-minimum deposit names the owner's id in 60% of its cases. A wrong-asset deposit goes to the owner's muxed address in half of its cases.
 - A no-owner case has a fresh sender, a random unissued id and a random or pool amount. It can still match someone by coincidence, for example a pool amount or an id one edit from a customer.
-- The ranking runs unchanged on all of them. The generator was written once and not adjusted after seeing the results.
+- The ranking runs as it is in the repo. The generator was written once and not adjusted after seeing the results. The first run showed that the ranking ignored an exact issued id in a text memo of the wrong type. One rule was then added for it, and the numbers here are after that rule. Before it, wrong-type memo scored 44% and 61%, and overall 52% and 61%.
 
 ## How it is scored
 
@@ -19,27 +19,47 @@ Run it with `npm run eval:ranking`. The test `src/eval/ranking-eval.test.ts` che
 - Silent when no owner: the ranking names nobody. Only no-owner cases count. A candidate there is a false owner.
 - Refund only: the baseline that refunds the sender and never names an owner. Its top-1 and top-3 are 0 on every reason, and it is silent on every no-owner case.
 - Each rule alone: the same ranking with only candidates that carry that rule's evidence, ordered by customer id when they tie. The rules are the six in `SCORE`: exact recipient id, known sender, open invoice amount, usual amount, memo one edit off and recipient id one edit off.
-- The desk does not credit on the ranking alone. `suggest` credits only a top score of at least 60 that leads by at least 20, so a false owner at a low score is reviewed. That policy is not scored here.
+- Decisions are scored with the desk's own `suggest`, on the top three candidates the desk shows. It credits only a top score of at least 60 that leads the second by at least 20, and refunds when nobody is named. A credit to anyone but the true owner counts as a wrong credit. A refund where an owner existed is a missed owner and is counted apart.
 
 ## Result
+
+What the desk suggests, with its real thresholds. Correct means a credit to the true owner, or a refund when there is no owner. A wrong credit is a credit to the wrong customer or a credit where a refund was right, the costly error. Review includes the held cases: a below-minimum deposit and a wrong-asset deposit are never credited by the desk, so all 48 of them are held for a person.
+
+A named candidate below the threshold is shown to a person, never credited.
+
+| Reason | Cases | Correct decisions | Wrong credits | Sent to review | Refunded though an owner existed |
+| --- | --- | --- | --- | --- | --- |
+| NO_MEMO | 24 | 6 | 1 | 12 | 5 |
+| UNKNOWN_MEMO | 24 | 6 | 0 | 17 | 1 |
+| MEMO_WRONG_TYPE | 24 | 14 | 0 | 9 | 1 |
+| UNKNOWN_MUXED_ID | 24 | 10 | 0 | 12 | 2 |
+| WRONG_ASSET | 24 | 0 | 0 | 24 | 0 |
+| PLAIN_TREASURY_ADDRESS | 24 | 6 | 0 | 13 | 5 |
+| HOOK_MALFORMED | 24 | 4 | 1 | 16 | 3 |
+| HOOK_RECIPIENT_INVALID | 24 | 7 | 0 | 14 | 3 |
+| AMOUNT_DUST | 24 | 0 | 0 | 24 | 0 |
+| All reasons | 216 | 53 | 2 | 141 | 20 |
+
+The ranking behind it, per reason. Top-1 and top-3 count owner cases only. Silent counts no-owner cases only.
 
 | Reason | Cases (owner/none) | Ranking top-1 % | Ranking top-3 % | Silent when no owner % | Refund only top-1 % | exactId alone top-1/top-3 % | sender alone top-1/top-3 % | invoice alone top-1/top-3 % | usualAmount alone top-1/top-3 % | nearMemo alone top-1/top-3 % | nearId alone top-1/top-3 % |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | NO_MEMO | 24 (18/6) | 44 | 44 | 33 | 0 | 0/0 | 44/44 | 11/11 | 6/22 | 0/0 | 0/0 |
 | UNKNOWN_MEMO | 24 (18/6) | 72 | 83 | 33 | 0 | 0/0 | 28/28 | 11/22 | 0/11 | 67/67 | 0/0 |
-| MEMO_WRONG_TYPE | 24 (18/6) | 44 | 61 | 50 | 0 | 0/0 | 44/50 | 6/11 | 6/11 | 0/0 | 0/0 |
+| MEMO_WRONG_TYPE | 24 (18/6) | 78 | 89 | 50 | 0 | 61/61 | 44/50 | 6/11 | 6/11 | 0/0 | 0/0 |
 | UNKNOWN_MUXED_ID | 24 (18/6) | 67 | 83 | 50 | 0 | 0/0 | 44/44 | 6/17 | 11/33 | 0/0 | 61/61 |
 | WRONG_ASSET | 24 (18/6) | 67 | 72 | 17 | 0 | 56/56 | 17/22 | 17/33 | 11/17 | 0/0 | 0/0 |
 | PLAIN_TREASURY_ADDRESS | 24 (18/6) | 33 | 56 | 50 | 0 | 0/0 | 22/22 | 11/33 | 17/28 | 0/0 | 0/0 |
 | HOOK_MALFORMED | 24 (18/6) | 22 | 28 | 50 | 0 | 0/0 | 17/17 | 6/6 | 17/22 | 0/0 | 0/0 |
 | HOOK_RECIPIENT_INVALID | 24 (18/6) | 67 | 72 | 33 | 0 | 0/0 | 61/61 | 11/11 | 6/33 | 0/0 | 33/33 |
 | AMOUNT_DUST | 24 (18/6) | 50 | 50 | 100 | 0 | 33/33 | 28/28 | 0/0 | 0/0 | 0/0 | 0/0 |
-| All reasons | 216 (162/54) | 52 | 61 | 46 | 0 | 10/10 | 34/35 | 9/16 | 8/20 | 7/7 | 10/10 |
+| All reasons | 216 (162/54) | 56 | 64 | 46 | 0 | 17/17 | 34/35 | 9/16 | 8/20 | 7/7 | 10/10 |
 
 ## What it shows
 
-- Overall the ranking puts the true owner first in 52% of owner cases and in the top three in 61%. The best single rule, the known sender, reaches 34% and 35%. Every rule alone is lower than the combination, and the refund-only baseline names no owner at all.
-- It does best where the deposit carries an identifier that is wrong by one edit: unknown memo (72% and 83%), unknown muxed id (67% and 83%), unknown hook id (67% and 72%), and a wrong asset sent to the owner's own address (67% and 72%).
-- It does worst on a malformed hook (22% and 28%) and the bare contract address (33% and 56%), where nothing but the sender and the amount is left to go on, and on a wrong-type memo (44% and 61%). That last one is a real gap. The ranking never reads the id in a text memo of the wrong type, even when it is exactly an issued id, so it gets no credit from the clue that names the owner. We did not change the ranking for this evaluation.
-- It is silent on only 46% of the no-owner cases, so it names a false owner for the other 54%. These come from coincidences the generator allows: a pool amount that matches a customer's usual amount or invoice, a sender shared by customers and an id one edit from a customer. Real traffic may have more or fewer of these.
-- Deposits below the minimum are never credited by the desk, whatever the ranking says. Their ranking numbers are shown for completeness.
+- The desk made the right decision in 53 of 216 cases and a wrong credit in 2 (one for no-memo and one for malformed hook). It sent 141 to review and refunded 20 although an owner existed. It prefers a person to a wrong credit, and the cost is review volume. Of the 168 cases it may decide, 93 went to review.
+- Overall the ranking puts the true owner first in 56% of owner cases and in the top three in 64%. The best single rule, the known sender, reaches 34% and 35%. Every rule alone is lower than the combination, and the refund-only baseline names no owner at all.
+- It does best where the deposit carries an identifier that is exact or wrong by one edit: unknown memo (72% and 83%), unknown muxed id (67% and 83%), unknown hook id (67% and 72%), wrong-type memo (78% and 89%) and a wrong asset sent to the owner's own address (67% and 72%).
+- It does worst on a malformed hook (22% and 28%) and the bare contract address (33% and 56%), where nothing but the sender and the amount is left to go on.
+- It is silent on only 46% of the no-owner cases, so it names a false owner for the other 54%. These come from coincidences the generator allows: a pool amount that matches a customer's usual amount or invoice, a sender shared by customers and an id one edit from a customer. The threshold keeps nearly all of them from being credited. Real traffic may have more or fewer of these.
+- The held cases (below the minimum, wrong asset) never get a decision from the desk. Their ranking numbers are shown for completeness.

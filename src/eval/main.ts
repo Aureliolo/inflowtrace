@@ -1,3 +1,4 @@
-import { evaluate, renderTable } from './ranking-eval.ts';
+import { evaluate, renderDecisionTable, renderTable } from './ranking-eval.ts';
 
-console.log(renderTable(evaluate()));
+const tallies = evaluate();
+console.log(`${renderDecisionTable(tallies)}\n\n${renderTable(tallies)}`);

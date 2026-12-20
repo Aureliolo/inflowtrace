@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REASONS } from '../recovery/types.ts';
 import { CASES_PER_REASON, SEED, generate } from './ranking-cases.ts';
-import { evaluate, renderTable } from './ranking-eval.ts';
+import { evaluate, renderDecisionTable, renderTable } from './ranking-eval.ts';
 
 const doc = readFileSync(new URL('../../docs/ranking-eval.md', import.meta.url), 'utf8');
 
@@ -29,11 +29,19 @@ describe('ranking evaluation numbers', () => {
   const all = evaluate().get('ALL');
 
   it('reproduce the seeded run exactly', () => {
-    expect(all).toMatchObject({ cases: 216, owned: 162, top1: 84, top3: 99, silent: 25 });
+    expect(all).toMatchObject({ cases: 216, owned: 162, top1: 90, top3: 104, silent: 25, correct: 53, wrongCredit: 2, review: 141, missed: 20 });
   });
 
-  it('are the table in docs/ranking-eval.md', () => {
-    expect(doc).toContain(renderTable(evaluate()));
+  it('are the tables in docs/ranking-eval.md, the decision table first', () => {
+    const tallies = evaluate();
+    expect(doc).toContain(renderDecisionTable(tallies));
+    expect(doc).toContain(renderTable(tallies));
+    expect(doc.indexOf(renderDecisionTable(tallies))).toBeLessThan(doc.indexOf(renderTable(tallies)));
+  });
+
+  it('credit the wrong customer in under 2% of cases and decide every case one way', () => {
+    expect(all && all.correct + all.wrongCredit + all.review + all.missed).toBe(all?.cases);
+    expect(all?.wrongCredit).toBeLessThan(0.02 * (all?.cases ?? 0));
   });
 
   it('beat a refund-only baseline, which never names an owner, and each rule alone', () => {
