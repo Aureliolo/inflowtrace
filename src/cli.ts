@@ -107,8 +107,8 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     const ids = options.customers === undefined ? [] : options.customers.split(',');
     if (!ids.every((id) => /^[0-9]+$/.test(id))) throw new Error('--customers must be whole numbers separated by commas.');
     const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids);
-    const { history, ...previous } = earlierDeployment(io, target);
-    const record = 'network' in previous ? { ...fresh, history: [...(history ?? []), previous] } : fresh;
+    const { history, sandbox, ...previous } = earlierDeployment(io, target);
+    const record = 'network' in previous ? { ...fresh, history: [...(history ?? []), previous], ...(sandbox && { sandbox }) } : fresh;
     io.write(target, JSON.stringify(record, null, 2) + '\n');
     return { code: 0, out: `receiver ${record.receiver.id}\ntreasury ${record.treasury.id}\nwritten to ${options.out ?? DEPLOYMENTS}` };
   } catch (error) {
