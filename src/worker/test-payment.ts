@@ -1,6 +1,6 @@
-import { createPublicClient, http, LimitExceededRpcError, type Hex } from 'viem';
+import { createPublicClient, formatUnits, http, LimitExceededRpcError, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
+import { CHAINS, STELLAR_DOMAIN, USDC_DECIMALS } from '../burn/chains.ts';
 import { FAST_FINALITY, fetchFastFeeBps, grossUp } from '../burn/fee.ts';
 import { planBurn } from '../burn/plan.ts';
 import { evmKey } from '../burn/send.ts';
@@ -15,7 +15,6 @@ import { guarded, burnWasSent, RECEIPT_TIMEOUT_MS, SendBusy, VISITOR_DAILY, type
 export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
 export const TEST_PATH = '/test-payment';
 
-const AMOUNT = '1';
 const AMOUNT_UNITS = 1_000_000n;
 const MIN_BALANCE = 3_000_000n;
 const GAP_BLOCKS = 50n;
@@ -165,8 +164,8 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   if (newest !== undefined && newest + GAP_BLOCKS > head) return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
   if ((await deps.balance()) < MIN_BALANCE) return remember(503, 'The sandbox wallet is low on test USDC, so test payments are paused.', '60');
   if (!issued.includes(customerId) && (await deps.openStrays()) >= MAX_OPEN_STRAYS) return remember(409, SANDBOX_FULL, '60', true);
-  const { maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
-  const plan = planBurn({ chain: 'ethereum-sepolia', amount: AMOUNT, receiver, customerId, fast: true, maxFee });
+  const { amount, maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
+  const plan = planBurn({ chain: 'ethereum-sepolia', amount: formatUnits(amount, USDC_DECIMALS), receiver, customerId, fast: true, maxFee });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
   let txHash: Hex;
   try {
