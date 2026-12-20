@@ -5,11 +5,12 @@ import { createSettler } from '../refund/stellar.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, countCreated, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, countCreated, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, sandboxBodyHtml, type Pins } from './sandbox-model.ts';
 import { formatRounded } from '../recovery/format.ts';
 import type { DeskItem } from '../demo/demo.ts';
 import { when } from '../demo/page.ts';
 import { config, stray } from './testing.ts';
+import sandboxSender from '../../docs/sandbox-sender.json' with { type: 'json' };
 
 const pair = { ...config.deployments };
 delete pair.history;
@@ -120,6 +121,8 @@ describe('pinAfterSettle', () => {
   });
 });
 
+const suggestedRefund = (): ReturnType<typeof stray> => ({ ...stray(), choice: { kind: 'refund' } });
+
 describe('the sandbox desk', () => {
   it('has no sandbox when none is recorded, and reads nothing', async () => {
     expect(sandboxConfig(unsandboxed)).toBeUndefined();
@@ -139,11 +142,12 @@ describe('the sandbox desk', () => {
     expect(isOpenStray(stray({}, { kind: 'refund', txHash: 'b'.repeat(64) }))).toBe(false);
   });
 
-  it('offers a refund and a credit to the likely owner, with the refund as the one primary when review is needed', () => {
+  it('offers a refund and a credit to the likely owner, with nothing preselected when review is needed', () => {
     const choices = sandboxChoices(stray());
     expect(choices[0]?.label).toBe('Refund sender');
     expect(choices[1]?.label).toMatch(/^Credit Customer \d+$/);
-    expect(choices.map((c) => c.primary)).toEqual([true, false]);
+    expect(choices.map((c) => c.primary)).toEqual([false, false]);
+    expect(sandboxPanel(stray(), config.treasury, () => '1')).toContain('disabled>Check decision');
   });
 
   it('marks the refund when it is suggested, and the suggested customer when a credit is', () => {
@@ -169,7 +173,7 @@ describe('the sandbox desk', () => {
   });
 
   it('shows a stored result beside the buttons, and keeps it with no buttons once settled', () => {
-    const item = stray();
+    const item = suggestedRefund();
     const results = new Map([[item.deposit.txHash, 'Settled on chain.']]);
     const open = sandboxPanel(item, config.treasury, () => '7', results);
     expect(open).toContain('data-sandbox="7"');
@@ -181,10 +185,10 @@ describe('the sandbox desk', () => {
   });
 
   it('disables the buttons of every card while a settle is still being read back', () => {
-    const html = sandboxPanel(stray(), config.treasury, () => '7', new Map(), false, true);
+    const html = sandboxPanel(suggestedRefund(), config.treasury, () => '7', new Map(), false, true);
     expect(html).toMatch(/<button[^>]* data-sandbox="7" disabled>/);
     expect(html).toMatch(/<button[^>]* data-try="7" disabled>/);
-    expect(sandboxPanel(stray(), config.treasury, () => '7')).not.toContain('disabled');
+    expect(sandboxPanel(suggestedRefund(), config.treasury, () => '7')).not.toContain('disabled');
   });
 
   it('shows the open deposit with its reason, one primary button and the warning right under the buttons', () => {
@@ -197,11 +201,17 @@ describe('the sandbox desk', () => {
     expect(html).not.toMatch(/Reason code|Sandbox treasury|Read ledgers/);
   });
 
+  it('says to pick a decision, and not that it cannot be undone, while nothing is picked', () => {
+    const html = sandboxPanel(stray(), config.treasury, () => '7');
+    expect(html).toContain('<div class="hint">Pick a decision to check it.</div>');
+    expect(html).not.toContain('Cannot be undone');
+  });
+
   it('shows the amount, the memo customer and the resolution once settled', () => {
     const done = stray({ hookCustomerId: 999n, amount: 20_000_000n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const html = sandboxPanel(done, config.treasury, () => '7', new Map([[done.deposit.txHash, 'Refund sent.']]), true);
     expect(html).toContain('Refund sent.');
-    for (const row of ['Amount</dt><dd><b>2.00 USDC', 'Customer</dt><dd>Customer 999 (from the payment)', 'Refunded']) expect(html).toContain(row);
+    for (const row of ['Amount</dt><dd><b>2.00 USDC', 'Memo customer</dt><dd>Unknown customer ID 999', 'Refunded']) expect(html).toContain(row);
   });
 
   it('shows the resolved time of a payout from its event, or says it is not recorded, never the deposit time', () => {
@@ -264,13 +274,16 @@ describe('the sandbox desk', () => {
     });
   });
 
+  it('puts the credited list after the cards', () => {
+    expect(sandboxBodyHtml('W', 'E', 'C', 'R')).toBe('WECR');
+  });
+
   describe('the open strays the test payment can fill', () => {
-    it('counts only deposits with a hook customer id from Ethereum Sepolia', () => {
-      const made = stray({ hookCustomerId: 443n });
-      const plain = stray({ txHash: tx('b'), sourceChain: 'stellar' });
-      const noHook = stray({ txHash: tx('c') });
-      const other = stray({ txHash: tx('d'), hookCustomerId: 5n, sourceChain: 'stellar' });
-      expect(countCreated([made, plain, noHook, other])).toBe(1);
+    it('counts only open strays burned from the relayer address', () => {
+      const made = stray({ sender: sandboxSender.address });
+      const lower = stray({ txHash: tx('b'), sender: sandboxSender.address.toLowerCase() });
+      const outside = stray({ txHash: tx('c') });
+      expect(countCreated([made, lower, outside])).toBe(2);
     });
   });
 

@@ -11,7 +11,7 @@ import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { outcomeHtml, perform, type StrayAction } from './actions.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, netStatus, recordedAt, recordedNotice, staleNotice, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, recordedAt, recordedNotice, staleNotice, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
@@ -103,7 +103,6 @@ ${THEME_SWITCH}
 <header class="top">
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Menu">${icon('menu')}</button>
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off"></label>
-<span class="net" id="net" role="status"><span class="dot warn" id="net-dot"></span><span id="relayer">Loading live data from the testnet.</span><span class="nshort" id="net-short"></span></span>
 <span class="sp"></span>
 ${sandboxed ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test payment</span></button>` : ''}
 <span class="wal" id="wal">${connectButton(undefined, undefined)}</span>
@@ -218,14 +217,13 @@ function show(next: DeskView): void {
   runs.keepOnly(trials);
   const panel: Panel = { treasury: next.treasury, paid, wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined), chosen, refused, trials, register, ...(sandboxed && { sandbox: true }) };
   byId('strays-open').innerHTML = openView(open, panel, strayPicks, shownAt);
-  byId('strays-done').innerHTML = resolvedTable(done, next.treasury, config.customers);
+  byId('strays-done').innerHTML = resolvedTable(done, next.treasury, config.customers, approvers);
   arrangeSplits();
   byId('count-open').textContent = String(visibleOpen(open, strayPicks, shownAt).length);
   byId('count-done').textContent = String(done.length);
   byId('count-unmatched').textContent = String(open.length);
   showRows(next);
   byId('status').innerHTML = statusLine(next, readAt);
-  showRelayer(next);
   showOffline(next);
 }
 
@@ -273,18 +271,6 @@ async function readSources(deposits: DeskView['deposits']): Promise<void> {
   if (current) showRows(current);
 }
 
-function showRelayer(view: DeskView): void {
-  const { state, text } = netStatus(view, Date.now(), [HOSTED_RELAYER]);
-  setNet(state, text, view.recordedOnly === true ? 'Recorded run' : '');
-}
-
-function setNet(state: 'ok' | 'warn' | 'bad' | 'idle' | 'none', text: string, short = ''): void {
-  byId('net-dot').className = `dot ${state}`;
-  byId('relayer').textContent = text;
-  byId('net-short').textContent = short;
-  byId('net').title = text;
-}
-
 function showWallet(): void {
   const toast = byId('wallet-status');
   window.clearTimeout(toastTimer);
@@ -324,7 +310,7 @@ function showTrial(tx: string, html: string): void {
 async function tryIt({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
   const tx = item.deposit.txHash;
   const latest = runs.start(tx);
-  showTrial(tx, 'Simulating on the testnet. Nothing is sent.');
+  showTrial(tx, 'Checking on the testnet. Nothing is sent.');
   const treasury = config.deployments.treasury.id;
   const flag = `${tx}:${keyOf(action)}`;
   let html: string;
@@ -333,7 +319,7 @@ async function tryIt({ action, item }: { action: StrayAction; item: StrayItem })
     html = simulationHtml(result);
     if (latest()) refused[!result.ok && result.unavailable !== true ? 'add' : 'delete'](flag);
   } catch (error) {
-    html = `<span class="bad">The simulation could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
+    html = `<span class="bad">The check could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
   }
   if (!latest()) return;
   showTrial(tx, html);
@@ -364,7 +350,6 @@ async function refresh(): Promise<void> {
       showHome();
     }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
-    if (current.recordedOnly !== true) setNet('bad', 'Testnet unreachable.', 'Read failed');
   }
 }
 

@@ -371,6 +371,14 @@ describe('sessions', () => {
     expect(loadSession(s, 'k', 50 * 60_000 + SESSION_TTL_MS + 1)).toBeUndefined();
   });
 
+  it('ignores a record whose send or opening time is in the future', () => {
+    const s = store();
+    saveSession(s, 'k', { ...session, sent: { tx: '0xabc', network: 'stellar', units: 1n, at: 100, confirmed: true } });
+    expect(loadSession(s, 'k', 99)).toBeUndefined();
+    saveSession(s, 'j', { ...session, openedAt: 100 });
+    expect(loadSession(s, 'j', 99)).toBeUndefined();
+  });
+
   it('keeps a send saved before the first ledger read, with no ledger yet', () => {
     const s = store();
     saveSession(s, 'k', { openedAt: 1, held: 0n, base: 0n, sent: { tx: '0xabc', network: 'base-sepolia', units: 1n, at: 2 } });

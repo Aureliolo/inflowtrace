@@ -131,6 +131,37 @@ describe('wallet method', () => {
     expect(stellar).not.toContain('Approve USDC spending');
   });
 
+  it('has no step 2 approval when the allowance already covers the payment', () => {
+    const html = payHtml(view({ method: 'wallet', wallet: { done: 1, busy: true, connected: true, missing: false, approved: true } }));
+    expect(html).toContain('Send USDC');
+    expect(html).not.toContain('Approve USDC spending');
+  });
+
+  it('disables the scan tab and the network buttons with a reason while a wallet request is open', () => {
+    const open = payHtml(view({ method: 'wallet', wallet: { done: 1, busy: true, paying: true, connected: true, missing: false } }));
+    expect(open).toContain('Finish or reject the request in your wallet first.');
+    expect(count(open, 'data-net=')).toBe(3);
+    expect(count(open, 'aria-pressed="true" disabled') + count(open, 'aria-pressed="false" disabled')).toBe(3);
+    expect(open).toMatch(/data-method="scan"[^>]* disabled/);
+    const idle = payHtml(view({ method: 'wallet', wallet: { done: 1, busy: false, connected: true, missing: false } }));
+    expect(idle).not.toContain('Finish or reject');
+    expect(idle).not.toMatch(/data-net="[^"]*"[^>]* disabled/);
+  });
+
+  it('says not to pay again once a wallet request has been open for a minute', () => {
+    const wallet = { done: 1, busy: true, paying: true, connected: true, missing: false };
+    expect(payHtml(view({ method: 'wallet', wallet }))).not.toContain('Still waiting on your wallet.');
+    const html = payHtml(view({ method: 'wallet', wallet: { ...wallet, stuck: true } }));
+    expect(html).toContain('Still waiting on your wallet.</b> Do not pay again. If you rejected it there, reload this page.');
+  });
+
+  it('keeps the wallet panel under the offline note while a request is open', () => {
+    const html = payHtml(view({ method: 'wallet', offline: true, wallet: { done: 1, busy: true, paying: true, connected: true, missing: false } }));
+    expect(html).toContain('Cannot check for payments right now.');
+    expect(html).toContain('Confirm the request in your wallet');
+    expect(html.indexOf('Cannot check for payments')).toBeLessThan(html.indexOf('Confirm the request in your wallet'));
+  });
+
   it('says so when there is no wallet and offers scan instead', () => {
     const html = payHtml(view({ method: 'wallet', wallet: { done: 0, busy: false, connected: false, missing: true } }));
     expect(html).toContain('<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.');
