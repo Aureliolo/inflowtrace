@@ -272,23 +272,26 @@ export interface WatcherDeps {
 
 export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>; watch: () => void; track: (card: string, burn: string, sentAt: number) => void } {
   const legs = new Map<string, RefundLeg>();
+  const checkLegs = async (): Promise<void> => {
+    await Promise.all([...legs.values()].filter((leg) => legWaiting(leg, deps.now())).map(async (leg) => {
+      const answer = await readRefundLeg(deps.fetchFn, deps.endpoint, leg.burn);
+      if (answer?.kind === 'limited') return;
+      leg.checked = true;
+      leg.unavailable = answer?.kind === 'unavailable';
+      if (answer !== undefined && answer.kind !== 'unavailable') leg.answer = answer;
+    }));
+    deps.render();
+  };
   const watch = pollWhile(
     () => shouldPoll(deps.pending(), legs.values(), deps.now()),
     async () => {
       if (deps.pending().some((p) => !isLate(p, deps.now()))) await deps.refresh();
-      await Promise.all([...legs.values()].filter((leg) => legWaiting(leg, deps.now())).map(async (leg) => {
-        const answer = await readRefundLeg(deps.fetchFn, deps.endpoint, leg.burn);
-        if (answer?.kind === 'limited') return;
-        leg.checked = true;
-        leg.unavailable = answer?.kind === 'unavailable';
-        if (answer !== undefined && answer.kind !== 'unavailable') leg.answer = answer;
-      }));
-      deps.render();
+      await checkLegs();
     },
     deps.wait,
     deps.render,
   );
-  return { legs, watch, track: (card, burn, sentAt) => { legs.set(card, { burn, sentAt }); watch(); } };
+  return { legs, watch, track: (card, burn, sentAt) => { legs.set(card, { burn, sentAt }); void checkLegs(); watch(); } };
 }
 
 type Track = (card: string, burn: string, sentAt: number) => void;
