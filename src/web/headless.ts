@@ -260,8 +260,12 @@ try {
   await slow.route((url) => !url.href.startsWith(base), async (route) => { await held; await route.abort(); });
   await slow.goto(base);
   await slow.locator('#home-body .skel').first().waitFor();
-  for (const id of ['#payments-body', '#customers-body', '#strays-open', '#sandbox-desk']) if ((await slow.locator(`${id} .skel`).count()) === 0) problems.push(`desk: ${id} shows no skeleton rows while loading.`);
+  for (const id of ['#payments-body', '#customers-body', '#treasury-body', '#strays-open', '#sandbox-desk']) if ((await slow.locator(`${id} .skel`).count()) === 0) problems.push(`desk: ${id} shows no skeleton rows while loading.`);
   if (/\d/.test(await slow.locator('#home-body').innerText()) || (await slow.locator('#updated').innerText()) !== '') problems.push('desk: Home shows figures before live data arrives.');
+  await slow.evaluate(() => { location.hash = '#unmatched'; });
+  await slow.evaluate(() => { location.hash = '#payments'; });
+  if ((await slow.locator('#payments-body .skel').count()) === 0 || (await slow.locator('#payments-body').innerText()).includes('No payments yet')) problems.push('desk: leaving a view during the first load replaces the Payments skeleton with zeros.');
+  await slow.evaluate(() => { location.hash = '#home'; });
   release();
   await slow.locator('[data-view="home"] .offline', { hasText: 'Last saved data' }).waitFor({ state: 'attached', timeout: 60_000 });
   if (!(await slow.locator('#updated').innerText()).startsWith('Last saved data')) problems.push('desk: the saved data is not labelled when the live read fails.');
@@ -299,6 +303,7 @@ try {
   await slow.locator('#sandbox-desk .offline', { hasText: 'Last saved data' }).waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a Sandbox read that fails after a live load shows no stale notice.'); });
   if ((await slow.locator('#sandbox-desk').innerText()).includes('no saved data') || (await slow.locator('#sandbox-balance .kpi-c').count()) === 0) problems.push('desk: a Sandbox read that fails after a live load drops the last balance or says there is no saved data.');
   await slow.locator('[data-view="payments"] .offline', { hasText: 'The live read failed' }).waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a read that fails after a live load shows no offline notice.'); });
+  if (!(await slow.locator('#payments-body .recon').textContent())?.includes('In transit unknown')) problems.push('desk: Payments keeps its live reconciliation line after a read fails.');
   if ((await slow.locator('[data-view="home"] .offline [data-retry]').count()) !== 1 || !(await slow.locator('#routes').innerText()).includes('Unknown, live read failed')) problems.push('desk: a read that fails after a live load shows no Retry or leaves routes unmarked.');
   await slow.close();
 
@@ -310,6 +315,9 @@ try {
   if ((await phone.evaluate(() => window.scrollY)) !== 0) problems.push('desk: at 390 x 844 the desk does not open at the top of Home.');
   await phone.locator('#search-open').click();
   if (!(await phone.locator('#top-search').isVisible())) problems.push('desk: the phone search button does not open the search.');
+  await phone.locator('#top-search').fill('bob');
+  await phone.locator('#top-search').press('Enter');
+  await phone.locator('#menu').click({ timeout: 2000 }).catch(() => { problems.push('desk: on a phone a search term leaves the search covering the Menu.'); });
   await phone.close();
 
   const stalled = await phoneContext.newPage();

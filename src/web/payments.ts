@@ -166,9 +166,10 @@ export const filterPayments = (rows: readonly PaymentRow[], { picks, query }: Pa
 };
 
 export function exportWarning(rows: readonly PaymentRow[], state: PaymentsState, now: number): string | undefined {
-  const shown = filterPayments(rows, state, now).length;
+  const total = arrivedRows(rows).length;
+  const shown = arrivedRows(filterPayments(rows, state, now)).length;
   if (shown === 0) return 'No payments match the current search or filters, so the file would have no rows. Export it anyway?';
-  return shown < rows.length ? `Only ${String(shown)} of ${String(rows.length)} payments match the current search or filters. Export just those?` : undefined;
+  return shown < total ? `Only ${String(shown)} of ${String(total)} payments match the current search or filters. Export just those?` : undefined;
 }
 
 const csvCell = (value: string): string => (/[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);

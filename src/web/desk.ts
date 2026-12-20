@@ -144,7 +144,7 @@ ${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1></
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
-<div id="treasury-body">${treasuryList(deployments, config.treasury)}</div>
+<div id="treasury-body">${listLoadingHtml()}</div>
 </div>
 
 </main></div>
@@ -356,7 +356,7 @@ async function refresh(): Promise<void> {
     if (first) show(current);
     else {
       showOffline(current);
-      showHome();
+      showRows(current);
     }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
   }
@@ -394,6 +394,12 @@ byId('wal').addEventListener('click', ({ target }) => {
 });
 const searchBox = control('top-search', HTMLInputElement);
 const SEARCH_MS = 200;
+const topBar = byId('search-open').closest('.top');
+const setSearching = (open: boolean): void => {
+  topBar?.classList.toggle('searching', open);
+  byId('search-open').setAttribute('aria-expanded', String(open));
+  if (open) searchBox.focus();
+};
 function refilter(): void {
   applySearch();
   paying.page = 0;
@@ -404,20 +410,19 @@ function runSearch(): void {
   refilter();
 }
 function clearSearch(): void {
+  setSearching(false);
+  if (searchBox.value === '') return;
   searchBox.value = '';
   refilter();
 }
 const typed = debounce(runSearch, SEARCH_MS);
 searchBox.addEventListener('input', typed);
 searchBox.addEventListener('keydown', ({ key }) => {
-  if (key === 'Enter') runSearch();
+  if (key === 'Enter') {
+    runSearch();
+    setSearching(false);
+  } else if (key === 'Escape') setSearching(false);
 });
-const topBar = byId('search-open').closest('.top');
-const setSearching = (open: boolean): void => {
-  topBar?.classList.toggle('searching', open);
-  byId('search-open').setAttribute('aria-expanded', String(open));
-  if (open) searchBox.focus();
-};
 byId('search-open').addEventListener('click', () => { setSearching(!(topBar?.classList.contains('searching') ?? false)); });
 searchBox.addEventListener('blur', () => { if (searchBox.value === '') setSearching(false); });
 document.addEventListener('click', ({ target }) => {
