@@ -355,8 +355,8 @@ export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet' | '
   }
   const { shortMessage } = error as { shortMessage?: unknown };
   const text = typeof shortMessage === 'string' ? shortMessage : error instanceof Error ? error.message : String(error);
-  if (/Error\(Contract, #13\)/.test(text)) return NO_TRUSTLINE;
-  if (/Error\(Contract, #10\)/.test(text)) return TOO_LITTLE_USDC;
+  if (text.includes('Error(Contract, #13)')) return NO_TRUSTLINE;
+  if (text.includes('Error(Contract, #10)')) return TOO_LITTLE_USDC;
   const first = (text.split('\n')[0] ?? '').trim().replace(/\.+$/, '');
   return `${first || 'The wallet reported an error'}. Press ${retry} to try again.`;
 }
