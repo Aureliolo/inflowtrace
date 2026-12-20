@@ -18,7 +18,8 @@
         "nonce": "0xfcab03d3e58e4d388a917cbf5ded26f1e70ed7fcef11017ff4005b8e4b471805",
         "sender": "0x9a1462A5d83306881beDd4ef96329d53fbdbEAa3",
         "hookLength": 8,
-        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
+        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "burnTx": "0xb65cd5bd33f29fdb6439d6ce79f8da5b66e8048cb4b6d3c098ae81c79d9a833a"
       }
     }
   },
@@ -41,7 +42,8 @@
         "nonce": "0xaa65b17ae4c1146e8f81eebfa38fbd565a0c5606d84e6437e4c0f06d5e93a2cf",
         "sender": "0x9a1462A5d83306881beDd4ef96329d53fbdbEAa3",
         "hookLength": 8,
-        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
+        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "burnTx": "0x068270410b63bc621510f57ce6ae6ce6f800d2f9f76ce7e75764a99038b73855"
       }
     }
   },
@@ -64,7 +66,8 @@
         "nonce": "0x23994413a1ea1edc84fb575fcec8025282093354d2e101a61fd25a0ac1631ab6",
         "sender": "0x22791e2f7230459970DA8c9b8a027c5A52a7f57f",
         "hookLength": 8,
-        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
+        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "burnTx": "0x6a02c1af82caa4f6ad7b68064b5efa1c202886549fcf1ee24b35210d32dbb6ae"
       }
     }
   },
@@ -87,7 +90,8 @@
         "nonce": "0xcc17c4cd5934927279e721c52f7d0e749eeb70867fde55aac97741c33de93cf0",
         "sender": "0x22791e2f7230459970DA8c9b8a027c5A52a7f57f",
         "hookLength": 8,
-        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
+        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "burnTx": "0xb1494e0fe7446b1a08fb83c40ca9fc18992da64abe16969654bb665735361d95"
       }
     }
   },
@@ -117,7 +121,8 @@
         "nonce": "0xc16126def1e3d67d53033a28633263fb2e288a48b8a28357b08bb80159b45380",
         "sender": "0x22791e2f7230459970DA8c9b8a027c5A52a7f57f",
         "hookLength": 8,
-        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
+        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "burnTx": "0xa88a1267b59784aef12ebb5ba1e5fe6bbb1b3bc93e48b24e85596300930a28fa"
       }
     }
   },
@@ -147,7 +152,8 @@
         "nonce": "0x03e1e909d752a90c2ee6c4ebd5ffee6d2ccfb57fd596a1983df76654d4145db4",
         "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
         "hookLength": 8,
-        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
+        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "burnTx": "0x8193546e8d4ac8991c8dee716d8e2255db3e83c7619b9427274b9c8e12d2de45"
       }
     }
   },
@@ -170,7 +176,8 @@
         "nonce": "0xfbcf1ee88f4c135eee2715488dbd4a76ff1ba50046422f9590e3e114ece4dab2",
         "sender": "0xD59f45b38Fd243F599DC728e47698158c025Ba1c",
         "hookLength": 8,
-        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
+        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "burnTx": "0x60ee0b29da1beaa101ea44bad92b0a4a22b5aadbe5187bc95317b3950ba89a9f"
       }
     }
   },
@@ -200,7 +207,8 @@
         "nonce": "0xf2a7e258edc146ea4213213b8c5d8b045a54b9f8c09de0cd9d2da8774dcd0883",
         "sender": "0x22791e2f7230459970DA8c9b8a027c5A52a7f57f",
         "hookLength": 8,
-        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
+        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "burnTx": "0xcff32bd69277600ad470c6a9fb2f532d27e6ac0fa6f62ea6a5298ff606a2b551"
       }
     }
   },
@@ -232,7 +240,8 @@
         "nonce": "0xfcfac5ec47c304fc39b0deda7b2a73f9e62a516c730612f0ed0f5df7bb5d8d4c",
         "sender": "0x22791e2f7230459970DA8c9b8a027c5A52a7f57f",
         "hookLength": 8,
-        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
+        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "burnTx": "0xedf6875c037832fe0f535acb47f6bdb2e6f7280a573ef99aa6c6eb8d5dfb7a97"
       }
     }
   },
@@ -278,7 +287,8 @@
         "nonce": "0xb5ad327907d2a8c6c1ab07e43130ebcdc41e86a181936e60ede88f4365c3721c",
         "sender": "0x9d2EB36ec18f20B8DabF985DB741861286187AeC",
         "hookLength": 8,
-        "deliveredBy": "GAWKXPRR3PNYU2HXSQKBI6HSJ7N6QIRNVSL5AUCJHRQUOTHRSDKZLP7M"
+        "deliveredBy": "GAWKXPRR3PNYU2HXSQKBI6HSJ7N6QIRNVSL5AUCJHRQUOTHRSDKZLP7M",
+        "burnTx": "0x751289a991af3faf0a46bd109352e97d4c28da69312eb1d9f156b75c2cc703cb"
       }
     }
   },
@@ -301,7 +311,8 @@
         "nonce": "0x2ade32611e84509ce98dc6402b29343d65d977beeb8eb522fd656e2828eb9454",
         "sender": "0x22791e2f7230459970DA8c9b8a027c5A52a7f57f",
         "hookLength": 8,
-        "deliveredBy": "GAWKXPRR3PNYU2HXSQKBI6HSJ7N6QIRNVSL5AUCJHRQUOTHRSDKZLP7M"
+        "deliveredBy": "GAWKXPRR3PNYU2HXSQKBI6HSJ7N6QIRNVSL5AUCJHRQUOTHRSDKZLP7M",
+        "burnTx": "0x879cf3a6caaadc43c94810fd73d0311b4a53fed7b3bd2461782df36d7d853583"
       }
     }
   },
@@ -324,7 +335,8 @@
         "nonce": "0x3db7c415a5196fa1ffeda6fc43d49a03afb5eadce915872c97fbff1c78c4c269",
         "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
         "hookLength": 8,
-        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN"
+        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN",
+        "burnTx": "0xb8240fba7dd21f90af2c89d8aa1cb67dac80030b99470c89f12fea6d87359476"
       }
     }
   },
@@ -347,7 +359,8 @@
         "nonce": "0x57a3c7ab1c36cfd306381d12fe120d64cc1a4e6d4dff62a81ccaaf3add0217a0",
         "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
         "hookLength": 8,
-        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
+        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "burnTx": "0x995dcef722b9297f3f1d77dbae2a1abfa3af435bc2d4fbb1da524753401f95e0"
       }
     }
   },
@@ -370,7 +383,8 @@
         "nonce": "0x0d63b6d06e40494028529da8bf0daa7af573abf29117ff5016ac196a8740a52a",
         "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
         "hookLength": 8,
-        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY"
+        "deliveredBy": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+        "burnTx": "0x16f0493c0930dac2b47b3f326139260c52b73c4fbab2ccbb38f8574ef33f795b"
       }
     }
   },
@@ -393,7 +407,8 @@
         "nonce": "0xc53713247ee9f879e1a50916b71e91bbda0c2ebc8c3113d9d0235a0b72b1f7ed",
         "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
         "hookLength": 8,
-        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN"
+        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN",
+        "burnTx": "0x7a98c7223cad1cae5b87d39b45ba676e4df040b5af301ae3bb6534ea5a91235e"
       }
     }
   },
@@ -416,7 +431,8 @@
         "nonce": "0x0e52aea2ef40d9272f428a2f98c8b8b4cbbaf2be25e43fbcc6e8ed18dbbb1a67",
         "sender": "0x6859bA2e983d0858AEF3C6E5C7601585fda24667",
         "hookLength": 8,
-        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN"
+        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN",
+        "burnTx": "0x7055e436e9a317cff59bf548ba879d2464424f5f69f9cfca420e6546ed628780"
       }
     }
   },
@@ -460,7 +476,8 @@
         "nonce": "0x7ae844a368dfe7e9d683f9719d8678b9896afc77746432d078724e37dac0c9fb",
         "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
         "hookLength": 8,
-        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN"
+        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN",
+        "burnTx": "0x992d6154648ba851838d22b135e0118d62b265fabde16d44b76083f909137d5e"
       }
     }
   },
@@ -483,7 +500,8 @@
         "nonce": "0x543a984df714820acd0160a7b5d4bb21a974feff417b165a898ad4d08430691e",
         "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
         "hookLength": 8,
-        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN"
+        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN",
+        "burnTx": "0xa1827ec8cbbd32c132952112dd26a0feb54e7cf6d8b6364d6176042102ca6d33"
       }
     }
   },
@@ -506,7 +524,8 @@
         "nonce": "0xdce131cd80b573410139e864391f982ea372ae6a2ebc82238cba64a750c3a109",
         "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
         "hookLength": 8,
-        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN"
+        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN",
+        "burnTx": "0x56949630745e54a4e4189bbf159b71cd58b699ca260da98ea67402199f45d76d"
       }
     }
   },
@@ -529,7 +548,8 @@
         "nonce": "0xb6de93dc636396f82989631a463abd6c5bcf4798332ef7119fb19fdea02d47ef",
         "sender": "0x68931a39D629A8B1cE1556Daf5C8a62f88Fb6b32",
         "hookLength": 8,
-        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN"
+        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN",
+        "burnTx": "0xd212f426b8c74453e0c08d2f0061357e7062d16a176bf9e0bb38a71812bac67d"
       }
     }
   }
