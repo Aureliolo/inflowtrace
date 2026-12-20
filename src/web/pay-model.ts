@@ -29,22 +29,22 @@ export interface PayLink {
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
-const returnUrlOf = (raw: string | undefined): string | undefined => {
+const returnUrlOf = (raw: string | undefined, pageHost: string): string | undefined => {
   try {
     const url = new URL(raw ?? '');
     const local = LOCAL_HOSTS.has(url.hostname);
     const safe = (url.protocol === 'https:' || (local && url.protocol === 'http:')) && url.username === '' && url.password === '';
-    return safe && RETURN_HOSTS.includes(url.hostname) ? url.href : undefined;
+    return safe && RETURN_HOSTS.includes(url.hostname) && (!local || LOCAL_HOSTS.has(pageHost)) ? url.href : undefined;
   } catch {
     return undefined;
   }
 };
 
-export function parsePayLink(search: string): PayLink {
+export function parsePayLink(search: string, pageHost: string): PayLink {
   const params = new URLSearchParams(search);
   const customerId = params.get('id')?.trim();
   const amount = params.get('amount')?.trim();
-  const returnUrl = returnUrlOf(params.get('return')?.trim());
+  const returnUrl = returnUrlOf(params.get('return')?.trim(), pageHost);
   return { ...(customerId && { customerId }), ...(amount && { amount }), ...(returnUrl && { returnUrl }) };
 }
 
@@ -315,7 +315,11 @@ export interface StepView {
   at?: number;
 }
 
-export function timeline(progress: Progress, network: NetworkId, openedAt: number, receivedAt?: number, unfound?: boolean): StepView[] {
+export const WALLET_WAIT = 'about 15 to 20 minutes';
+
+export const SCAN_WAIT = 'usually under 5 minutes';
+
+export function timeline(progress: Progress, network: NetworkId, openedAt: number, receivedAt?: number, unfound?: boolean, viaWallet = false): StepView[] {
   const stage = progress.stage;
   const arrived = stage === 'credited' || stage === 'overpaid';
   const sent = stage === 'sent';
@@ -324,7 +328,7 @@ export function timeline(progress: Progress, network: NetworkId, openedAt: numbe
   const processing: StepView[] =
     network === 'stellar' || stage === 'underpaid'
       ? []
-      : [{ state: arrived ? 'done' : stage === 'delayed' ? 'warn' : received ? 'active' : 'todo', label: 'Processing', detail: arrived ? 'Transfer completed' : stage === 'delayed' ? 'Transfer in progress' : 'Sending to Stellar, usually under 5 minutes' }];
+      : [{ state: arrived ? 'done' : stage === 'delayed' ? 'warn' : received ? 'active' : 'todo', label: 'Processing', detail: arrived ? 'Transfer completed' : stage === 'delayed' ? 'Transfer in progress' : `Sending to Stellar, ${viaWallet ? WALLET_WAIT : SCAN_WAIT}` }];
   return [
     { state: 'done', label: 'Link opened', at: openedAt },
     { state: stage === 'underpaid' || (sent && unfound) ? 'warn' : received ? 'done' : sent ? 'active' : 'todo', label: sent ? 'Payment sent' : 'Payment received', ...(received && { detail }), ...(sent && { detail: `Sent from ${networkLabel(network)}, not arrived yet` }), ...((progress.stage === 'credited' || progress.stage === 'overpaid') && network === 'stellar' ? { at: progress.at } : receivedAt !== undefined && received && { at: receivedAt }) },

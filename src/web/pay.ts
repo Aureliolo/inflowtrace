@@ -25,7 +25,7 @@ const STUCK_MS = 60_000;
 const FEE_WAIT_MS = 5000;
 const REFUSED_TTL_MS = 24 * 60 * 60_000;
 const config = parseConfig(deploymentsJson, customersJson);
-const link = parsePayLink(location.search);
+const link = parsePayLink(location.search, location.hostname);
 const phoneQuery = matchMedia('(max-width: 900px)');
 const app = byId('app');
 

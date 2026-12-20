@@ -181,7 +181,8 @@ describe('following the money', () => {
     const html = payHtml(view({ sourceTx: '0xabc', progress: { stage: 'received', received: toStellarUnits('2') } }));
     expect(html).toContain('<h2>Payment received</h2>');
     expect(html).toContain('2.00 USDC arrived on Ethereum Sepolia. It is being moved to your account.');
-    expect(html).toContain('Sending to Stellar, usually under 5 minutes');
+    expect(html).toContain('Sending to Stellar, about 15 to 20 minutes');
+    expect(payHtml(view({ progress: { stage: 'received', received: toStellarUnits('2') } }))).toContain('Sending to Stellar, usually under 5 minutes');
     expect(html).not.toContain('Pay from');
   });
 
@@ -328,9 +329,9 @@ describe('order summary', () => {
     for (const gone of ['Network fee</dt>', 'To be credited', 'Created']) expect(html).not.toContain(gone);
   });
 
-  it('shows paid, fee and credited at the same precision so they add up, and no fee for a plain Stellar payment', () => {
-    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited() })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=0.001002 USDC', 'Credited=1.998998 USDC']));
-    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ credited: 18_950_000n }) })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=0.105 USDC', 'Credited=1.895 USDC']));
+  it('shows paid, fee and credited in two decimals with the exact figures in Details, and no fee for a plain Stellar payment', () => {
+    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited() })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=Less than 0.01 USDC', 'Credited=2.00 USDC', 'Paid, exact=2.00 USDC', 'Network fee, exact=0.001002 USDC', 'Credited, exact=1.998998 USDC']));
+    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ credited: 18_950_000n }) })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=0.11 USDC', 'Credited=1.90 USDC', 'Network fee, exact=0.105 USDC']));
     expect(payHtml(view({ network: 'stellar' }))).not.toContain('<dt>Network fee</dt>');
   });
 });
@@ -356,7 +357,7 @@ describe('the fee inside each method', () => {
   });
 
   it('says no fee for a connected wallet and for Stellar, each with its reason', () => {
-    expect(note(payHtml(view({ method: 'wallet' })))).toBe('None. | This is the slower transfer, so there is no fee. It usually takes 15 to 20 minutes.');
+    expect(note(payHtml(view({ method: 'wallet' })))).toBe('None. | No fee. Paying from your wallet takes about 15 to 20 minutes.');
     expect(note(payHtml(view({ network: 'stellar' })))).toBe('None. | Stellar payments are credited in full.');
     expect(note(payHtml(view({ network: 'stellar', method: 'wallet' })))).toBe('None. | Stellar payments are credited in full.');
   });
@@ -402,8 +403,12 @@ describe('what the payer sees in each method', () => {
 
   it('tells the payer what happens next in terms of the merchant', () => {
     const html = payHtml(view());
-    expect(html).toContain(MERCHANT_NAME + ' receives it, usually within 5 minutes.');
-    expect(payHtml(view({ method: 'wallet' }))).toContain(MERCHANT_NAME + ' receives it, usually in 15 to 20 minutes.');
+    expect(html).toContain(MERCHANT_NAME + ' receives it, usually under 5 minutes.');
+    expect(payHtml(view({ method: 'wallet' }))).toContain(MERCHANT_NAME + ' receives it, about 15 to 20 minutes.');
+    expect(payHtml(view({ progress: { stage: 'sent', sent: toStellarUnits('2') }, sourceTx: '0xabc' }))).toContain('From Ethereum Sepolia it takes about 15 to 20 minutes.');
+    const done = payHtml(view({ sourceTx: '0xabc', progress: credited() }));
+    expect(done).toContain(MERCHANT_NAME + ' received it.');
+    expect(done).not.toContain('minutes</li>');
     expect(html).toContain('This page confirms when it is credited.');
     expect(html).not.toContain('Circle moves it to Stellar, usually');
     expect(payHtml(view({ network: 'stellar' }))).toContain(MERCHANT_NAME + ' receives it, usually within seconds.');
@@ -537,8 +542,8 @@ describe('a payment that arrives for this customer', () => {
     expect(html).not.toContain('You can close this page');
   });
 
-  it('says a slow burn can take a few minutes on its chain', () => {
-    expect(payHtml(view({ progress: { stage: 'sent', sent: 1n } }))).toContain('This can take a few minutes on Ethereum Sepolia.');
+  it('says how long a wallet payment takes from its chain', () => {
+    expect(payHtml(view({ progress: { stage: 'sent', sent: 1n } }))).toContain('From Ethereum Sepolia it takes about 15 to 20 minutes.');
   });
 });
 

@@ -143,18 +143,19 @@ describe('sourceMatches', () => {
 
 describe('parsePayLink', () => {
   it('reads the customer id and the amount from the query', () => {
-    expect(parsePayLink('?id=43&amount=2.5')).toEqual({ customerId: '43', amount: '2.5' });
+    expect(parsePayLink('?id=43&amount=2.5', 'inflowtrace.pages.dev')).toEqual({ customerId: '43', amount: '2.5' });
   });
 
   it('leaves out what the link does not carry', () => {
-    expect(parsePayLink('')).toEqual({});
-    expect(parsePayLink('?id=&amount=')).toEqual({});
+    expect(parsePayLink('', 'inflowtrace.pages.dev')).toEqual({});
+    expect(parsePayLink('?id=&amount=', 'inflowtrace.pages.dev')).toEqual({});
   });
 
   it('accepts a return address only on the allowed hosts, over https or on localhost', () => {
-    const link = (url: string): unknown => parsePayLink('?id=1&amount=2&return=' + encodeURIComponent(url));
+    const link = (url: string, host = 'inflowtrace.pages.dev'): unknown => parsePayLink('?id=1&amount=2&return=' + encodeURIComponent(url), host);
     expect(link('https://inflowtrace.pages.dev/#payments')).toEqual({ customerId: '1', amount: '2', returnUrl: 'https://inflowtrace.pages.dev/#payments' });
-    expect(link('http://localhost:5173/done')).toMatchObject({ returnUrl: 'http://localhost:5173/done' });
+    expect(link('http://localhost:5173/done', 'localhost')).toMatchObject({ returnUrl: 'http://localhost:5173/done' });
+    for (const local of ['http://localhost:5173/done', 'http://127.0.0.1/', 'http://127.1/', 'http://2130706433/']) expect(link(local)).toEqual({ customerId: '1', amount: '2' });
     for (const bad of ['https://shop.example/done', 'https://inflowtrace.pages.dev.evil.example/', 'http://inflowtrace.pages.dev/', 'https://u:p@inflowtrace.pages.dev', 'javascript:alert(1)', '/relative', 'data:text/html,x']) expect(link(bad)).toEqual({ customerId: '1', amount: '2' });
   });
 });
@@ -339,6 +340,8 @@ describe('timeline', () => {
   const labels = (steps: ReturnType<typeof timeline>): string[] => steps.map((s) => s.label + ':' + s.state);
   it('lists the link, the payment, the move to Stellar and the credit', () => {
     expect(labels(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1))).toEqual(['Link opened:done', 'Payment received:done', 'Processing:active', 'Credited:todo']);
+    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1)[2]?.detail).toBe('Sending to Stellar, usually under 5 minutes');
+    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1, undefined, false, true)[2]?.detail).toBe('Sending to Stellar, about 15 to 20 minutes');
     expect(labels(timeline({ stage: 'delayed', received: 1n }, 'base-sepolia', 1))).toContain('Processing:warn');
   });
 
