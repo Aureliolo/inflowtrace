@@ -47,7 +47,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('shows each paid arrival of customer 43 at the address that w 43 prints for its own treasury, and nothing else', async () => {
     const { out } = await runDemo([], io());
     const w43 = (treasury: string | undefined): string => encodeMuxedContractAddress(treasury ?? '', '43');
-    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual(Array(3).fill(`(customer 43) at ${w43(deployments.treasury.id)}`));
+    expect(out.match(/\(customer 43\) at (\w+)/g)).toEqual(Array(3).fill(`(customer 43) at ${w43(deployments.history.at(-1)?.treasury.id)}`));
   });
 
   it('routes every hand-written stray and recorded arrival through the declared treasury', () => {
@@ -259,14 +259,14 @@ describe('demo replay', { timeout: 30_000 }, () => {
   });
 
   it('names the deployment of each card only when the deposits span more than one', async () => {
-    const older = deployments.history[0];
+    const older = deployments.history.at(-1);
     if (!older) throw new Error('no older deployment');
     const short = (id: string): string => `${id.slice(0, 6)}...${id.slice(-6)}`;
     const one = (await runDemo([], io())).out;
     expect(one).not.toMatch(/deployment, treasury/);
     const strays = readFileSync(`${fixtures}/strays.json`, 'utf8');
     const first = (JSON.parse(strays) as { destination: string }[]).at(-1)?.destination ?? '';
-    const both = (await runDemo([], io({ read: (path) => (path.endsWith('strays.json') ? strays.replace(first, older.treasury.id) : readFileSync(path, 'utf8')) }))).out;
+    const both = (await runDemo([], io({ read: (path) => (path.endsWith('strays.json') ? strays.replace(first, deployments.treasury.id) : readFileSync(path, 'utf8')) }))).out;
     expect(both).toContain(`Older deployment, treasury ${short(older.treasury.id)}, deployed ${older.deployedAt.slice(0, 10)}.`);
     expect(both).toContain(`Current deployment, treasury ${short(deployments.treasury.id)}.`);
   });

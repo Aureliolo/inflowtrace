@@ -6,12 +6,14 @@ From `docs/deployments.json`. Every transaction below is a real testnet transact
 
 | Contract | Id |
 | --- | --- |
-| Receiver | [`CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M`](https://stellar.expert/explorer/testnet/contract/CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M) |
-| Treasury | [`CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X`](https://stellar.expert/explorer/testnet/contract/CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X) |
-| Deposit factory (Ethereum Sepolia) | [`0xb827ed88b4503fb73ac11d17b6cd099cf7a9d1d0`](https://sepolia.etherscan.io/address/0xb827ed88b4503fb73ac11d17b6cd099cf7a9d1d0), deployed in [`0xc44242cb...bbbe`](https://sepolia.etherscan.io/tx/0xc44242cb703235fd28ed6c40c977caefb45ac62be3d11176e9e2769c2479bbbe) |
-| Deposit factory (Base Sepolia) | [`0xbac89c5fb0ddfa525561e67dd55cfa02f991b213`](https://sepolia.basescan.org/address/0xbac89c5fb0ddfa525561e67dd55cfa02f991b213), deployed in [`0x43e9833c...afec`](https://sepolia.basescan.org/tx/0x43e9833c1e6fc70c3de4230de8ab4a02af2b3e4781e9160409610098d414afec). Proof: 1.5 USDC sent to customer 43's deposit address was swept by the Worker in [`0x7055e436...8780`](https://sepolia.basescan.org/tx/0x7055e436e9a317cff59bf548ba879d2464424f5f69f9cfca420e6546ed628780) and 1.4998050 USDC reached customer 43 on Stellar in [`b82c8e00...e028`](https://stellar.expert/explorer/testnet/tx/b82c8e00d11ce80046faca6cda911b880f765fcc44dda1a71057a33ed3c4e028) |
+| Receiver | [`CDU5IUAEQ7MBRGOOK3ZUE7RZTZD6VGYHX2PEEOKN5H6HEM2VUJN2SHX4`](https://stellar.expert/explorer/testnet/contract/CDU5IUAEQ7MBRGOOK3ZUE7RZTZD6VGYHX2PEEOKN5H6HEM2VUJN2SHX4) |
+| Treasury | [`CDFSV7A5XUTYWLEGFBGAUVTCM3TK4JDLKOAAF5YA2TMGSMMH63GS3RYS`](https://stellar.expert/explorer/testnet/contract/CDFSV7A5XUTYWLEGFBGAUVTCM3TK4JDLKOAAF5YA2TMGSMMH63GS3RYS) |
+| Deposit factory (Ethereum Sepolia) | [`0x49ca200a86a8ce822177661ec7fbf613beb4f106`](https://sepolia.etherscan.io/address/0x49ca200a86a8ce822177661ec7fbf613beb4f106), deployed in [`0x3d77ae29...85e7`](https://sepolia.etherscan.io/tx/0x3d77ae294775aa7bb4c5d80da79d1952c519edf734dac972b42c4c5bc0e585e7) |
+| Deposit factory (Base Sepolia) | [`0xf69d52b6a8f6cefd56817b580b1af9a62cddf72d`](https://sepolia.basescan.org/address/0xf69d52b6a8f6cefd56817b580b1af9a62cddf72d), deployed in [`0xd0fe2faa...d77c`](https://sepolia.basescan.org/tx/0xd0fe2faa2d54d0c3d0ad30d1dfc7a1f3754fceebea0d5b74762c2d84f3ddd77c) |
 | Circle MessageTransmitter | [`CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY`](https://stellar.expert/explorer/testnet/contract/CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY) |
 | USDC (Stellar Asset Contract) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
+
+The cases recorded below were made on the previous main pair and its deposit factories, which stay in the history of `docs/deployments.json` and on the live desk. Their transactions are real and unchanged. Earlier proof of a deposit address: 1.5 USDC sent to customer 43's deposit address on Base Sepolia was swept by the Worker in [`0x7055e436...8780`](https://sepolia.basescan.org/tx/0x7055e436e9a317cff59bf548ba879d2464424f5f69f9cfca420e6546ed628780) and 1.4998050 USDC reached customer 43 on Stellar in [`b82c8e00...e028`](https://stellar.expert/explorer/testnet/tx/b82c8e00d11ce80046faca6cda911b880f765fcc44dda1a71057a33ed3c4e028).
 
 The cases recorded on it, from `test/fixtures/demo`. Amounts are 1 USDC unless stated.
 
@@ -39,6 +41,8 @@ The same Worker path is proven from Base Sepolia too. Customer 7 burned 1.000156
 | Customer 7 burns 1.000156 USDC from `0x9eF25130...A7182Fc6`, delivered by the Worker | [burn `0x7a98c722...91235e`](https://sepolia.basescan.org/tx/0x7a98c7223cad1cae5b87d39b45ba676e4df040b5af301ae3bb6534ea5a91235e) | [receive `b38f1472...d0f97d0e`](https://stellar.expert/explorer/testnet/tx/b38f147281793bb1abb5278d104e55649213d0d51c980e9652d5efe2d0f97d0e) |
 | Customer 7 burns 2.000312 USDC and 2.000052 arrives, delivered by hand with `inflowtrace relay` | [burn `0x995dcef7...1f95e0`](https://sepolia.basescan.org/tx/0x995dcef722b9297f3f1d77dbae2a1abfa3af435bc2d4fbb1da524753401f95e0) | [receive `d99411fd...d045932c`](https://stellar.expert/explorer/testnet/tx/d99411fd6c082ce97295ffa183d12075a18f18e091419cb4587af2f5d045932c) |
 
+The current main treasury books a plain Stellar payment on chain too. A payment of 1 USDC from the deployer account to customer 43 went through the receiver's `pay` in [`af622d3c...b7b0`](https://stellar.expert/explorer/testnet/tx/af622d3c9a9627bd27634cc42967be7719439094e48fedbfdb0607cfa123b7b0) and the desk reads it as a paid arrival of customer 43. The treasury minimum is 1 USDC, so a smaller payment is refused.
+
 The sandbox treasury also books a plain Stellar payment on chain.
 
 | What | Burn | Stellar testnet |
@@ -63,12 +67,12 @@ The treasury and receiver are built from `contracts/` with exactly stellar CLI 3
 ```sh
 npm run build:contract
 sha256sum contracts/target/wasm32v1-none/release/treasury.wasm contracts/target/wasm32v1-none/release/receiver.wasm
-stellar contract fetch --id CDZZCZSSMMNYYZQO43HLGBRBSHBZUSYMJ6NKML27KHJFGCYDU3OJWLS6 --network testnet --out-file sandbox-treasury.wasm
-stellar contract fetch --id CBQJNK5LHCQNKDQK5IIV3TWRDZUPUHJE3WBRTM36DOEOIE2XJ7EI4L5P --network testnet --out-file sandbox-receiver.wasm
-sha256sum sandbox-treasury.wasm sandbox-receiver.wasm
+stellar contract fetch --id CDFSV7A5XUTYWLEGFBGAUVTCM3TK4JDLKOAAF5YA2TMGSMMH63GS3RYS --network testnet --out-file treasury.wasm
+stellar contract fetch --id CDU5IUAEQ7MBRGOOK3ZUE7RZTZD6VGYHX2PEEOKN5H6HEM2VUJN2SHX4 --network testnet --out-file receiver.wasm
+sha256sum treasury.wasm receiver.wasm
 ```
 
 - The build prints a `Wasm Hash` for each contract. It is the same SHA-256 that `sha256sum` gives and that the network stores.
-- The sandbox pair is built from the current source. Its treasury hash is `1f5cb758...d74a64c` and its receiver hash is `e2685a60...e67ac79`. Both match the rebuild and the fetched wasm.
-- The main pair was deployed earlier from older source, so a rebuild of the current source gives different hashes. Its recorded hashes are `685824ee...806b84` for the treasury and `24483aaa...e7e1c3` for the receiver. Fetch them the same way with the ids in the deployment table to check the record in `docs/deployments.json`.
+- The main pair and the sandbox pair are both built from the current source. The treasury hash is `1f5cb758...d74a64c` and the receiver hash is `e2685a60...e67ac79`. They match the rebuild and the fetched wasm of both pairs. Fetch the sandbox pair the same way with the ids in `docs/deployments.json`.
+- The earlier main pairs in the history were built from older source, so their hashes differ. Each recorded hash can be checked the same way.
 - `docs/deployments.json` holds each id, wasm hash and the upload and deploy transactions, which you can open on stellar.expert.

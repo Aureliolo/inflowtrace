@@ -222,7 +222,7 @@ describe('scanTarget', () => {
   });
 
   it('shows the recorded Base deposit address for customer 43', () => {
-    expect(scanTarget('base-sepolia', '43', units('2'), config)).toMatchObject({ kind: 'evm', chain: 'base-sepolia', chainId: 84532, address: '0x6859bA2e983d0858AEF3C6E5C7601585fda24667' });
+    expect(scanTarget('base-sepolia', '43', units('2'), config)).toMatchObject({ kind: 'evm', chain: 'base-sepolia', chainId: 84532, address: '0x09D0Ba28Dd259421EBF787608A13a700e6C7e496' });
   });
 
   it('offers no deposit address for an amount the factory would never sweep', () => {
