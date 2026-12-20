@@ -21,6 +21,7 @@ const POLL_MS = 10_000;
 const CONFIRM_MS = 5000;
 const COPIED_MS = 1500;
 const STUCK_MS = 60_000;
+const REFUSED_TTL_MS = 24 * 60 * 60_000;
 const config = parseConfig(deploymentsJson, customersJson);
 const link = parsePayLink(location.search);
 const phoneQuery = matchMedia('(max-width: 900px)');
@@ -33,6 +34,8 @@ function start(customerId: string, amount: string): void {
   const requested = toStellarUnits(amount);
   const key = sessionKey(config.deployments.treasury.id, customerId, amount);
   const refusedKey = `${key}:refused`;
+  const refusedAt: unknown = (JSON.parse(localStorage.getItem(refusedKey) ?? '{}') as { at?: unknown }).at;
+  if (localStorage.getItem(refusedKey) !== null && (typeof refusedAt !== 'number' || Date.now() - refusedAt > REFUSED_TTL_MS)) localStorage.removeItem(refusedKey);
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
   let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
@@ -267,7 +270,7 @@ function start(customerId: string, amount: string): void {
       closeRequest();
       if (error instanceof UnconfirmedError) void watchStellar(error.signed);
       else {
-        if (sent) localStorage.setItem(refusedKey, JSON.stringify({ tx: sent.tx, error: walletAdvice(error, 'Pay') }));
+        if (sent) localStorage.setItem(refusedKey, JSON.stringify({ tx: sent.tx, at: Date.now(), error: walletAdvice(error, 'Pay') }));
         remember(undefined);
         fail(error, 'Pay');
       }
