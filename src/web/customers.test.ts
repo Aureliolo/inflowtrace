@@ -15,6 +15,12 @@ describe('customers list', () => {
     expect(html).toContain('<b><span title="1.20">1.20</span> USDC</b>');
   });
 
+  it('says when a customer has no payments yet and keeps the paging buttons, disabled on one page', () => {
+    expect(html).toContain('<span class="muted">No payments yet</span>');
+    expect(html).toContain('<button class="btn" type="button" disabled>Previous</button><button class="btn" type="button" disabled>Next</button>');
+    expect(html).toContain('data-cid="7"');
+  });
+
   it('shows the Stellar address and copies exactly the address it shows', () => {
     const copies = [...html.matchAll(/data-copy="([^"]+)" aria-label="Copy (\w+) address"/g)];
     expect(copies.length).toBeGreaterThanOrEqual(config.customers.length);

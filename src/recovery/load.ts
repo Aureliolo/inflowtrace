@@ -69,7 +69,10 @@ function settledRecord(value: unknown): Settled {
   if (kind === undefined) throw new Error('settled kind must be "refund", "credit", "release" or "payout".');
   const customerId = s['customerId'] === undefined ? undefined : big(s['customerId'], 'settled customerId');
   const creditTx = s['creditTx'] === undefined ? undefined : text(s['creditTx'], 'settled creditTx');
-  return { kind, txHash: text(s['txHash'], 'settled txHash'), ...(customerId !== undefined && { customerId: String(customerId) }), ...(creditTx !== undefined && { creditTx }) };
+  const approver = s['approver'] === undefined ? undefined : text(s['approver'], 'settled approver');
+  const at = s['at'] === undefined ? undefined : ledgerTime(s['at']);
+  const amount = s['amount'] === undefined ? undefined : big(s['amount'], 'settled amount');
+  return { kind, txHash: text(s['txHash'], 'settled txHash'), ...(customerId !== undefined && { customerId: String(customerId) }), ...(creditTx !== undefined && { creditTx }), ...(approver !== undefined && { approver }), ...(at !== undefined && { at }), ...(amount !== undefined && { amount }) };
 }
 
 function customer(value: unknown): Customer {

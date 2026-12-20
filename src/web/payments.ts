@@ -3,15 +3,15 @@ import type { DeskItem } from '../demo/demo.ts';
 import { amountHtml, escapeHtml, when } from '../demo/page.ts';
 import { displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
-import { chainLabel, formatUsdc } from '../recovery/format.ts';
+import { chainLabel, formatUsdc, underMinimum } from '../recovery/format.ts';
 import type { Customer, SourceChain, Treasury } from '../recovery/types.ts';
-import { amountFacet, applyFacets, chipsHtml, dateFacet, type Facet, type Picks } from './filters.ts';
+import { amountFacet, applyFacets, chipsHtml, dateFacet, idQuery, type Facet, type Picks } from './filters.ts';
 import { icon } from './icons.ts';
-import { reasonOf } from './stray-rows.ts';
+import { PAYOUT_LABEL, reasonOf, settledAmount, who } from './stray-rows.ts';
 import { shortId } from './shared.ts';
 import { isDelayed, type Transit } from './transit.ts';
 
-export type PaymentStatus = 'Received' | 'Credited' | 'Unmatched' | 'Refunded' | 'Paid out' | 'In transit' | 'Delayed';
+export type PaymentStatus = 'Credited' | 'Unmatched' | 'Refunded' | 'Paid out' | 'In transit' | 'Delayed';
 
 export interface PaymentRow {
   status: PaymentStatus;
@@ -24,12 +24,12 @@ export interface PaymentRow {
   stellarTx?: string;
   refundTx?: string;
   reason?: string;
+  belowMinimum?: true;
 }
 
 const BURN_TO_STELLAR = 10n;
 
 const BADGES: Record<PaymentStatus, string> = {
-  Received: `<span class="badge ok">${icon('check')}Received</span>`,
   'Paid out': `<span class="badge info">${icon('check')}Paid out</span>`,
   Credited: `<span class="badge ok">${icon('check')}Credited</span>`,
   Delayed: `<span class="badge warn">${icon('alert')}Delayed</span>`,
@@ -41,25 +41,21 @@ const BADGES: Record<PaymentStatus, string> = {
 export const statusBadge = (status: PaymentStatus): string => BADGES[status];
 
 const OPEN: ReadonlySet<PaymentStatus> = new Set(['In transit', 'Delayed']);
-const IN_TREASURY: readonly PaymentStatus[] = ['Received', 'Credited'];
+const IN_TREASURY: readonly PaymentStatus[] = ['Credited'];
 export const landed = (row: PaymentRow): boolean => IN_TREASURY.includes(row.status);
 export const arrivedRows = (rows: readonly PaymentRow[]): PaymentRow[] => rows.filter((row) => !OPEN.has(row.status));
-
-function who(id: bigint | string | null | undefined, customers: readonly Customer[]): Pick<PaymentRow, 'customer' | 'customerId'> {
-  if (id === null || id === undefined) return { customer: '—' };
-  const known = customers.find((c) => String(c.id) === String(id));
-  return known ? { customer: `Customer ${String(id)}`, customerId: known.id } : { customer: `Unknown ID ${String(id)}` };
-}
 
 function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treasury): PaymentRow | undefined {
   if (item.status === 'own') return undefined;
   const { deposit } = item;
-  const base = { amount: deposit.amount, sender: displayAddress(deposit.sender), domain: deposit.sourceChain, time: deposit.ledgerTime, stellarTx: deposit.txHash };
-  if (item.status === 'paid') return { ...base, status: 'Received', ...who(item.customerId, customers) };
+  const base = { amount: settledAmount(deposit), sender: displayAddress(deposit.sender), domain: deposit.sourceChain, time: deposit.ledgerTime, stellarTx: deposit.txHash };
   const settled = deposit.chain?.settled;
-  if (settled === undefined) return { ...base, status: 'Unmatched', ...who(namedId(deposit), customers), reason: reasonOf(item, treasury) };
+  const below = settled?.kind !== 'payout' && deposit.amount < treasury.minAmount ? { belowMinimum: true as const } : {};
+  if (item.status === 'paid') return { ...base, ...below, status: 'Credited', ...who(item.customerId, customers) };
+  if (settled === undefined) return { ...base, ...below, status: 'Unmatched', ...who(namedId(deposit), customers), reason: reasonOf(item, treasury) };
   const credited = settled.kind === 'credit' || settled.kind === 'release';
-  return { ...base, status: credited ? 'Credited' : settled.kind === 'payout' ? 'Paid out' : 'Refunded', ...who(settled.customerId ?? namedId(deposit), customers), ...(!credited && { refundTx: settled.txHash }) };
+  const payout = settled.kind === 'payout';
+  return { ...base, status: credited ? 'Credited' : payout ? 'Paid out' : 'Refunded', ...(payout ? { customer: PAYOUT_LABEL } : who(settled.customerId ?? namedId(deposit), customers)), ...(!credited && { refundTx: settled.txHash }), ...below };
 }
 
 export function paymentRows(items: readonly DeskItem[], treasury: Treasury, customers: readonly Customer[], transit: Transit | undefined, now: number): PaymentRow[] {
@@ -74,6 +70,7 @@ export function totals(rows: readonly PaymentRow[]): { credited: bigint; unmatch
 }
 
 export const usdc = (units: bigint): string => `${amountHtml(units)} USDC`;
+export const rowAmount = (row: PaymentRow): string => `${row.status === 'Paid out' ? '−' : ''}${row.belowMinimum === true ? `${underMinimum(row.amount)} USDC` : usdc(row.amount)}`;
 const stellarLink = (tx: string): string => `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
 export const dateOf = (time: number): string => when({ ledgerTime: time });
 
@@ -87,11 +84,11 @@ function paymentRow(row: PaymentRow, i: number): string {
   const sender = row.sender === undefined ? '' : `<dt>Sender</dt><dd class="mono">${escapeHtml(row.sender)}</dd>`;
   const refund = row.refundTx === undefined ? '' : `<dt>${row.status === 'Paid out' ? 'Payout' : 'Refund payout'}</dt><dd>${stellarLink(row.refundTx)}</dd>`;
   const stamp = dateOf(row.time);
-  return `<tr data-search="${escapeHtml(search)}"><td><button class="xb" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}<span class="num">${usdc(row.amount)}</span></button><div class="show-sm muted sm">${stamp}, ${network}</div></td><td>${statusBadge(row.status)}</td><td>${escapeHtml(row.customer)}</td><td class="hide-sm mono">${row.sender === undefined ? '—' : escapeHtml(shortId(row.sender))}</td><td class="hide-sm"><span class="tag">${network}</span></td><td class="hide-sm muted">${stamp}</td></tr><tr class="ex" id="${id}" hidden><td colspan="6"><dl class="kv"><dt>Stellar transaction</dt><dd>${stellar}</dd>${refund}${sender}<dt>Network</dt><dd>${network}</dd><dt>${OPEN.has(row.status) ? 'Sent' : 'Received'}</dt><dd>${stamp} UTC</dd></dl></td></tr>`;
+  return `<tr${row.status === 'Paid out' ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td><button class="xb" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}<span class="num">${rowAmount(row)}</span></button><div class="show-sm muted sm">${stamp}, ${network}</div></td><td>${statusBadge(row.status)}</td><td>${escapeHtml(row.customer)}</td><td class="hide-sm mono">${row.sender === undefined ? '—' : escapeHtml(shortId(row.sender))}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td></tr><tr class="ex" id="${id}" hidden><td colspan="6"><dl class="kv"><dt>Stellar transaction</dt><dd>${stellar}</dd>${refund}${sender}<dt>Network</dt><dd>${network}</dd><dt>${OPEN.has(row.status) ? 'Sent' : 'Received'}</dt><dd>${stamp} UTC</dd></dl></td></tr>`;
 }
 
 const PAGE_SIZE = 10;
-const STATUSES: readonly PaymentStatus[] = ['Received', 'Credited', 'Unmatched', 'In transit', 'Delayed', 'Refunded', 'Paid out'];
+const STATUSES: readonly PaymentStatus[] = ['Credited', 'Unmatched', 'In transit', 'Delayed', 'Refunded', 'Paid out'];
 const NETWORKS: readonly SourceChain[] = [...Object.values(CHAINS).map((chain) => chain.domain), 'stellar'];
 
 const paymentFacets: readonly Facet<PaymentRow>[] = [
@@ -111,20 +108,22 @@ export const freshPayments: PaymentsState = { picks: {}, query: '', page: 0 };
 
 export const filterPayments = (rows: readonly PaymentRow[], { picks, query }: PaymentsState, now: number): PaymentRow[] => {
   const needle = query.trim().toLowerCase();
-  return applyFacets(rows, paymentFacets, picks, now).filter((row) => searchText(row).toLowerCase().includes(needle));
+  const id = idQuery(needle);
+  const match = (row: PaymentRow): boolean => (id === undefined ? searchText(row).toLowerCase().includes(needle) : row.customer.split(' ').at(-1) === id || formatUsdc(row.amount).includes(needle));
+  return applyFacets(rows, paymentFacets, picks, now).filter(match);
 };
 
 const csvCell = (value: string): string => (/[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
 
 export function paymentsCsv(rows: readonly PaymentRow[]): string {
   const head = ['Amount (USDC)', 'Status', 'Customer', 'Sender', 'Network', 'Date (UTC)', 'Stellar transaction'];
-  const lines = rows.map((row) => [formatUsdc(row.amount), row.status, row.customer, row.sender ?? '', chainLabel(row.domain), dateOf(row.time), row.stellarTx ?? ''].map(csvCell).join(','));
+  const lines = rows.map((row) => [`${row.status === 'Paid out' ? '-' : ''}${formatUsdc(row.amount)}`, row.status, row.customer, row.sender ?? '', chainLabel(row.domain), dateOf(row.time), row.stellarTx ?? ''].map(csvCell).join(','));
   return [head.join(','), ...lines].join('\n');
 }
 
 export function paymentsHtml(rows: readonly PaymentRow[], state: PaymentsState = freshPayments, now: number = Math.floor(Date.now() / 1000)): string {
   const t = totals(rows);
-  const recon = `<p class="recon">Balance <b>${usdc(t.credited + t.unmatched)}</b> is credited <b>${amountHtml(t.credited)}</b> plus unmatched <b>${amountHtml(t.unmatched)}</b>. In transit <b>${amountHtml(t.moving)}</b> has not reached the treasury.</p>`;
+  const recon = `<p class="recon">Balance <b>${usdc(t.credited + t.unmatched)}</b> is credited <b>${amountHtml(t.credited)}</b> plus unmatched <b>${amountHtml(t.unmatched)}</b>. ${t.moving === 0n ? 'Nothing in transit.' : `In transit <b>${amountHtml(t.moving)}</b> has not reached the treasury.`}</p>`;
   if (rows.length === 0) return `${recon}<div class="tbl"><div class="empty">${icon('card')}<b>No payments yet</b></div></div>`;
   const matches = filterPayments(rows, state, now);
   const pages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
@@ -134,6 +133,6 @@ export function paymentsHtml(rows: readonly PaymentRow[], state: PaymentsState =
   const chips = chipsHtml(paymentFacets, state.picks);
   const table = shown.length === 0 ? '<div class="empty"><b>No payments match</b></div>' : `<table><thead><tr><th>Amount</th><th>Status</th><th>Customer</th><th class="hide-sm">Sender</th><th class="hide-sm">Network</th><th class="hide-sm">Date (UTC)</th></tr></thead><tbody>${shown.map(paymentRow).join('')}</tbody></table>`;
   const range = matches.length === 0 ? '0' : `${String(first + 1)}-${String(first + shown.length)}`;
-  const pager = `<div class="pg"><span>Showing ${range} of ${String(matches.length)}</span><span class="acts"><button class="btn" type="button" data-ppage="-1"${page === 0 ? ' disabled' : ''}>Previous</button><button class="btn" type="button" data-ppage="1"${page >= pages - 1 ? ' disabled' : ''}>Next</button></span></div>`;
+  const pager = matches.length === 0 ? '' : `<div class="pg"><span>Showing ${range} of ${String(matches.length)}</span><span class="acts"><button class="btn" type="button" data-ppage="-1"${page === 0 ? ' disabled' : ''}>Previous</button><button class="btn" type="button" data-ppage="1"${page >= pages - 1 ? ' disabled' : ''}>Next</button></span></div>`;
   return `${recon}${chips}<div class="tbl">${table}${pager}</div>`;
 }

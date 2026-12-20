@@ -175,8 +175,8 @@ export const sentNoteHtml = (note: string, pending: readonly PendingPayment[], n
 export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, late = false): string => {
   const burn = `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a>`;
   const lands = outcome === 'paid' ? `It lands paid for Customer ${escapeHtml(customerId)}.` : 'It lands in Sandbox unmatched.';
-  const text = late ? `Taking longer than usual. Check the burn ${burn} on Ethereum Sepolia. ${lands}` : `Burn ${burn} on Ethereum Sepolia. It arrives in about 5 minutes, at the next relayer run. ${lands}`;
-  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (hook data)</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
+  const text = late ? `Taking longer than usual. Check the transfer ${burn} on Ethereum Sepolia. ${lands}` : `Sent from Ethereum Sepolia: ${burn}. It arrives in about 5 minutes, at the next relayer run. ${lands}`;
+  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (from the payment)</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 
 export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' } | { kind: 'unavailable' };
@@ -267,10 +267,10 @@ function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string]
   const link = (url: string, text: string): string => `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${escapeHtml(text)}</a>`;
   const name = escapeHtml(chainLabel(item.deposit.sourceChain));
   const chain = chainOfDomain(item.deposit.sourceChain);
-  const burned: [string, string] = ['Refund burned on Stellar', link(STELLAR_EXPLORER + leg.burn, shortId(leg.burn))];
+  const burned: [string, string] = ['Refund sent from Stellar', link(STELLAR_EXPLORER + leg.burn, shortId(leg.burn))];
   const { answer } = leg;
   if (answer === undefined && leg.unavailable === true) return [burned, [`Received on ${name}`, 'Receipt status unavailable']];
-  if (answer?.kind === 'foreign') return [burned, ['Refund receive', 'The relayer did not complete it, because the burn does not match one payment to the refunded sender for this amount.']];
+  if (answer?.kind === 'foreign') return [burned, ['Refund receive', 'The relayer did not complete it, because the transfer does not match one payment to the refunded sender for this amount.']];
   if (answer?.kind === 'received') return [burned, [`Received on ${name}`, answer.tx !== undefined && chain !== undefined ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx)) : 'Received']];
   return [burned, [`Received on ${name}`, isLate(leg, now) ? 'Taking longer than usual' : `Arriving on ${name}, usually within 5 minutes`]];
 }
