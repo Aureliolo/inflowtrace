@@ -197,9 +197,11 @@ export interface Sent {
   nonce?: number;
   expires?: number;
   confirmed?: true;
+  suspectAt?: number;
+  unfoundAt?: number;
 }
 
-export type SourceState = 'success' | 'failed' | 'dropped' | 'pending' | 'error';
+type SourceState = 'success' | 'failed' | 'dropped' | 'missing' | 'pending' | 'error';
 
 export interface SourceReport {
   state: SourceState;
@@ -207,7 +209,20 @@ export interface SourceReport {
   nonce?: number;
 }
 
-export const sentLost = (state: SourceState, sent: Pick<Sent, 'confirmed'>): boolean => sent.confirmed !== true && (state === 'failed' || state === 'dropped');
+const DROP_CONFIRM_MS = 60_000;
+const WATCH_MS = 10 * 60_000;
+
+export function judgeSent(sent: Sent, report: SourceReport, now: number): { sent: Sent; lost: boolean } {
+  if (sent.confirmed) return { sent, lost: false };
+  const { suspectAt, unfoundAt, ...rest } = sent;
+  const learned: Sent = { ...rest, ...(report.from !== undefined && { from: report.from }), ...(report.nonce !== undefined && { nonce: report.nonce }) };
+  if (report.state === 'success') return { sent: { ...learned, confirmed: true }, lost: false };
+  if (report.state === 'failed' || report.state === 'dropped') return { sent: learned, lost: true };
+  const first = report.state === 'missing' ? (suspectAt ?? now) : report.state === 'error' ? suspectAt : undefined;
+  const unfound = unfoundAt ?? (report.state === 'missing' && first !== undefined && now - first >= DROP_CONFIRM_MS ? now : undefined);
+  const next: Sent = { ...learned, ...(first !== undefined && { suspectAt: first }), ...(unfound !== undefined && { unfoundAt: unfound }) };
+  return { sent: next, lost: unfound !== undefined && now - unfound >= WATCH_MS };
+}
 
 const isNetwork = (value: unknown): value is NetworkId => typeof value === 'string' && (NETWORKS as readonly string[]).includes(value);
 
@@ -217,10 +232,10 @@ export const sessionKey = (treasury: string, customerId: string, amount: string)
 
 export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: number): Session | undefined {
   try {
-    const raw = JSON.parse(store.getItem(key) ?? 'null') as { ledger?: unknown; openedAt?: unknown; receivedAt?: unknown; network?: unknown; held?: unknown; base?: unknown; baseNetwork?: unknown; sent?: { tx?: unknown; network?: unknown; units?: unknown; at?: unknown; from?: unknown; nonce?: unknown; expires?: unknown; confirmed?: unknown } } | null;
+    const raw = JSON.parse(store.getItem(key) ?? 'null') as { ledger?: unknown; openedAt?: unknown; receivedAt?: unknown; network?: unknown; held?: unknown; base?: unknown; baseNetwork?: unknown; sent?: { tx?: unknown; network?: unknown; units?: unknown; at?: unknown; from?: unknown; nonce?: unknown; expires?: unknown; confirmed?: unknown; suspectAt?: unknown; unfoundAt?: unknown } } | null;
     const digits = /^[0-9]+$/;
     if (!raw || typeof raw.openedAt !== 'number') return undefined;
-    const sent = raw.sent && typeof raw.sent.tx === 'string' && isNetwork(raw.sent.network) && typeof raw.sent.units === 'string' && digits.test(raw.sent.units) ? { tx: raw.sent.tx, network: raw.sent.network, units: BigInt(raw.sent.units), at: typeof raw.sent.at === 'number' ? raw.sent.at : now, ...(typeof raw.sent.from === 'string' && { from: raw.sent.from }), ...(typeof raw.sent.nonce === 'number' && { nonce: raw.sent.nonce }), ...(typeof raw.sent.expires === 'number' && { expires: raw.sent.expires }), ...(raw.sent.confirmed === true && { confirmed: true as const }) } : undefined;
+    const sent = raw.sent && typeof raw.sent.tx === 'string' && isNetwork(raw.sent.network) && typeof raw.sent.units === 'string' && digits.test(raw.sent.units) ? { tx: raw.sent.tx, network: raw.sent.network, units: BigInt(raw.sent.units), at: typeof raw.sent.at === 'number' ? raw.sent.at : now, ...(typeof raw.sent.from === 'string' && { from: raw.sent.from }), ...(typeof raw.sent.nonce === 'number' && { nonce: raw.sent.nonce }), ...(typeof raw.sent.expires === 'number' && { expires: raw.sent.expires }), ...(raw.sent.confirmed === true && { confirmed: true as const }), ...(typeof raw.sent.suspectAt === 'number' && { suspectAt: raw.sent.suspectAt }), ...(typeof raw.sent.unfoundAt === 'number' && { unfoundAt: raw.sent.unfoundAt }) } : undefined;
     if (now - (sent?.at ?? raw.openedAt) > SESSION_TTL_MS || (typeof raw.ledger !== 'number' && !sent)) return undefined;
     if (typeof raw.held !== 'string' || !digits.test(raw.held) || typeof raw.base !== 'string' || !digits.test(raw.base)) return undefined;
     return { ...(typeof raw.ledger === 'number' && { ledger: raw.ledger }), openedAt: raw.openedAt, held: BigInt(raw.held), base: BigInt(raw.base), ...(typeof raw.receivedAt === 'number' && { receivedAt: raw.receivedAt }), ...(isNetwork(raw.network) && { network: raw.network }), ...(isNetwork(raw.baseNetwork) && { baseNetwork: raw.baseNetwork }), ...(sent && { sent }) };
@@ -280,7 +295,7 @@ export function headline(progress: Progress, requested: bigint, network: Network
     case 'overpaid': {
       const attributed = network === 'stellar';
       const more = progress.stage === 'overpaid' ? ', more than requested' : '';
-      return { tone: 'ok', icon: 'check', title: `${attributed ? 'Attributed' : 'Credited'}${more}`, sub: attributed ? `Payment received for this invoice. ${formatUsdc(progress.credited)} USDC is attributed by the customer id in the address and is not booked on chain.` : `Payment received for this invoice. ${formatUsdc(progress.credited)} USDC was credited.` };
+      return { tone: 'ok', icon: 'check', title: `${attributed ? 'Attributed' : 'Credited'}${more}`, sub: attributed ? `${formatUsdc(progress.credited)} USDC reached this account. It is attributed by the customer id in the address and is not booked on chain.` : `This account was credited ${formatUsdc(progress.credited)} USDC.` };
     }
   }
 }

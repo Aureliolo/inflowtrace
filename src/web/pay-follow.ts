@@ -1,4 +1,4 @@
-import { createPublicClient, http, parseAbi, TransactionReceiptNotFoundError, type Hex } from 'viem';
+import { createPublicClient, custom, http, parseAbi, TransactionReceiptNotFoundError, type Hex } from 'viem';
 import { CHAINS } from '../burn/chains.ts';
 import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan, type ScannedDeposit } from '../scan/scan.ts';
@@ -65,15 +65,14 @@ export function readsOf({ deployments }: WebConfig, customerId: bigint): Reads {
       }
       const client = createPublicClient({ chain: CHAINS[network].viemChain, transport: http() });
       try {
+        const known: { from: string; nonce: number } | undefined = nonce !== undefined && from !== undefined ? { from, nonce } : await client.getTransaction({ hash: tx as Hex }).then((found) => ({ from: found.from, nonce: Number(found.nonce) }), () => undefined);
+        const count = known && (await client.getTransactionCount({ address: known.from as Hex, blockTag: 'latest' }));
         const receipt = await client.getTransactionReceipt({ hash: tx as Hex }).catch((error: unknown) => {
           if (error instanceof TransactionReceiptNotFoundError) return null;
           throw error;
         });
         if (receipt) return { state: receipt.status === 'success' ? 'success' : 'failed' };
-        const known: { from: string; nonce: number } | undefined = nonce !== undefined && from !== undefined ? { from, nonce } : await client.getTransaction({ hash: tx as Hex }).then((found) => ({ from: found.from, nonce: Number(found.nonce) }), () => undefined);
-        if (!known) return { state: 'pending' };
-        const confirmed = await client.getTransactionCount({ address: known.from as Hex, blockTag: 'latest' });
-        return { state: confirmed > known.nonce ? 'dropped' : 'pending', ...known };
+        return { state: known && count !== undefined && count > known.nonce ? 'missing' : 'pending', ...known };
       } catch {
         return { state: 'error' };
       }
@@ -89,4 +88,9 @@ export function readsOf({ deployments }: WebConfig, customerId: bigint): Reads {
     },
     deposits: async (fromLedger) => (await scan(browserFetch, { rpcUrl: TESTNET_RPC, usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id, fromLedger })).deposits,
   };
+}
+
+export async function walletNonce(provider: Parameters<typeof custom>[0], hash: string): Promise<number | undefined> {
+  const found = await createPublicClient({ transport: custom(provider) }).getTransaction({ hash: hash as Hex }).catch(() => undefined);
+  return found?.nonce;
 }
