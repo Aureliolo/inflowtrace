@@ -10,7 +10,8 @@ it('has a 404 page that links back to the desk and the pay page from any path de
   expect(page.indexOf('<base href="/">')).toBeLessThan(page.indexOf('<link'));
   expect(page).toContain('<title>Page not found');
   expect(page).toContain('href="/"');
-  expect(page).toContain('href="/pay.html"');
+  expect(page).toContain('href="/pay.html?id=43&amp;amount=2"');
+  expect(page).not.toContain('stray desk');
   expect(read('../../vite.config.ts')).toContain('src/web/404.html');
 });
 
