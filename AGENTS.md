@@ -1,6 +1,6 @@
 # Inflowtrace
 
-Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. Guard, Arrival and the stray desk are described in `README.md`, which links every command, the deployment and the limits. Read it first.
+Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. Guard, Arrival and the Unmatched desk are described in `README.md`, which links every command, the deployment and the limits. Read it first.
 
 ## For an agent
 - Demo, no keys and no network: `npm run demo`.
@@ -11,4 +11,4 @@ Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right
 - Never commit secrets. Use `.env.example` for placeholders.
 - Testnet only. Nothing here moves mainnet funds.
 - The treasury has no open withdraw. Refunds, credits, releases and payouts need a listed approver or the admin.
-- Use the README's names: the stray desk, strays, arrivals.
+- Use the README's names: the Unmatched page for the desk, strays in code and commands, arrivals.

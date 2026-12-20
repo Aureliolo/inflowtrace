@@ -21,6 +21,6 @@ On cost, a 1,000 USDC deposit recovered at Binance.US's 5% costs 50 USD and a fe
 
 A plain per-invoice W address attributes the money that arrives with its address. It says nothing about the money that does not, whichever chain it came from. Inflowtrace fills that gap with three things:
 
-- The stray desk gives each stray from Ethereum, Base or Stellar a typed reason, ranked likely owners and a suggested decision, and nothing moves until a listed approver signs.
+- The Unmatched page gives each unmatched deposit (the code's stray) from Ethereum, Base or Stellar a typed reason, ranked likely owners and a suggested decision, and nothing moves until a listed approver signs.
 - The guard refuses a cross-chain burn that would strand before it is sent.
 - Refunds, credits, releases and payouts are signed by a listed approver and settle on chain. Refunds, credits and releases settle once.

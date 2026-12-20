@@ -72,7 +72,7 @@ The site is static pages. There is no server code of ours, no database and no lo
 A stranger can:
 
 - Load the desk and the pay page. They call Stellar testnet RPC and Circle's Iris sandbox from the browser, and a heavy visitor is limited by those services' own rate limits. Iris answers are cached in sessionStorage.
-- Press "Try this settlement". It is a simulation and sends nothing (`simulate.ts`).
+- Press "Check refund" or "Check credit". It is a simulation and sends nothing (`simulate.ts`).
 - Settle sandbox strays with the public key, as above. They spend a few testnet USDC at most, and the refill adds one 1 USDC burn an hour only while fewer than two strays are open.
 - On chain: call `receive` with a real attested message. It moves the minted USDC to the treasury under the id in the message, and only that (I2, I7). Call the receiver's `sweep`, which pays the treasury (I2). Call the factory's `sweep`, which burns to our receiver, fees capped at 10 basis points, under the minimum refused (D2, D4). Burn USDC to our receiver under an unissued id, no id or under the minimum: that makes a stray, which the desk shows and an approver settles. Strays are the abuse case. A flood of dust costs the sender USDC and gas, and a dust stray leaves only by refund, or by an approver's credit and the admin's release (T1, T6).
 
