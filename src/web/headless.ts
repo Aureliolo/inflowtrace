@@ -387,11 +387,11 @@ try {
     const card = await refused.locator('.co.inv .rin').boundingBox();
     const wide = refused.viewportSize()?.width ?? 0;
     if (!card || Math.abs(card.x + card.width / 2 - wide / 2) > 24) problems.push('pay: the link ' + bad + ' is not centred on a wide screen.');
-    if (!(await refused.getByRole('link', { name: 'Go back' }).isVisible())) problems.push('pay: the link ' + bad + ' gives no Go back.');
+    if ((await refused.getByRole('link', { name: 'Go back' }).count()) > 0) problems.push('pay: the link ' + bad + ' offers Go back when opened with no page before it.');
   }
   const [fresh] = await Promise.all([context.waitForEvent('page'), pay.evaluate((u) => window.open(u, '_blank', 'noopener'), base + 'pay.html?id=7')]);
   await fresh.locator('.co.inv').waitFor();
-  if ((await fresh.evaluate(() => history.length)) === 1 && (await fresh.locator('[data-back]').count()) > 0) problems.push('pay: a link opened in a fresh tab offers Go back with no page to go back to.');
+  if ((await fresh.locator('[data-back]').count()) > 0) problems.push('pay: a link opened in a fresh tab offers Go back with no page to go back to.');
   await fresh.close();
   await pay.setViewportSize({ width: 390, height: 844 });
   await pay.reload();
