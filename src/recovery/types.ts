@@ -29,6 +29,7 @@ export interface Settled {
   customerId?: string;
   creditTx?: string;
   approver?: string;
+  to?: string;
   at?: number;
   amount?: bigint;
 }
