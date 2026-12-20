@@ -13,7 +13,7 @@ import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { FOREIGN, completeRefunds, liveRefundLegs, type RefundLegDeps } from './refund-leg.ts';
 import { guarded, namespaceGate, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, type Gate, type GateNamespace, type SendGate } from './send-lock.ts';
 import { relayNow } from './relay-now.ts';
-import { ALLOWED_ORIGIN, handleTestPayment, liveTestPayment, TEST_PATH, visitorKey, type TestPaymentDeps } from './test-payment.ts';
+import { ALLOWED_ORIGIN, foreignOrigin, handleTestPayment, liveTestPayment, TEST_PATH, visitorKey, type TestPaymentDeps } from './test-payment.ts';
 
 export { SendGateObject };
 
@@ -141,6 +141,7 @@ export async function runScheduled(
 async function fetchRefundLeg(request: Request, bindings: Bindings): Promise<Response> {
   const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, vary: 'Origin' };
   const tx = new URL(request.url).searchParams.get('tx')?.toLowerCase() ?? '';
+  if (foreignOrigin(request)) return new Response('This origin may not read refund legs.', { status: 403, headers });
   if (request.method !== 'GET' || !/^[0-9a-f]{64}$/.test(tx)) return new Response('Not found.', { status: 404, headers });
   if (!(await bindings.REFUND_LEG_LIMIT.limit({ key: visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown') })).success) return new Response('Too many requests.', { status: 429, headers });
   const saved = await namespaceGate(bindings.SEND_GATE).find(tx);
@@ -156,6 +157,7 @@ async function fetchRelay(request: Request, env: Env, bindings: Bindings, sandbo
   const params = new URL(request.url).searchParams;
   const tx = params.get('tx')?.toLowerCase() ?? '';
   const chain = params.get('chain') ?? '';
+  if (foreignOrigin(request)) return new Response('This origin may not relay.', { status: 403, headers });
   if (request.method !== 'POST' || !BURN_TX.test(tx) || !(chain in CHAINS)) return new Response('Not found.', { status: 404, headers });
   if (!(await bindings.REFUND_LEG_LIMIT.limit({ key: `relay:${visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')}` })).success) return new Response('Too many requests.', { status: 429, headers });
   const work = relayNow(wire(env, sandbox), namespaceGate(bindings.SEND_GATE), chain as ChainName, tx);
