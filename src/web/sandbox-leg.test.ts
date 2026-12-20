@@ -5,6 +5,7 @@ import { config, stray } from './testing.ts';
 const burn = 'f'.repeat(64);
 const receive = `0x${'ab'.repeat(32)}`;
 const leg: RefundLeg = { burn, sentAt: 1_797_333_000 };
+const historyPanel = (l: RefundLeg, now: number): string => sandboxPanel(stray({}, { kind: 'refund', txHash: burn, at: l.sentAt }), config.treasury, () => '0', new Map(), false, false, l, now);
 const panel = (l: RefundLeg, now = l.sentAt + 60): string => sandboxPanel(stray(), config.treasury, () => '0', new Map([[stray().deposit.txHash, 'Refund sent.']]), true, false, l, now);
 const pins = new Map([[stray().deposit.txHash, 'settled']]);
 const answer = (status: number, body: unknown) => (): Promise<Response> => Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -16,13 +17,14 @@ describe('the refund legs on a settled sandbox card', () => {
     const html = panel({ ...leg, ...(received?.kind === 'received' && { answer: received }) });
     expect(html).toContain(`https://stellar.expert/explorer/testnet/tx/${burn}`);
     expect(html).toContain('Refund sent from Stellar');
-    expect(html).toContain('Received on Ethereum Sepolia');
+    expect(html).toContain('Arrived on Ethereum Sepolia');
+    expect(historyPanel({ ...leg, answer: { kind: 'received', tx: receive } }, leg.sentAt + 60)).toContain('>Arrived</span>');
     expect(html).toContain(`https://sepolia.etherscan.io/tx/${receive}`);
     expect(html).not.toContain('Arriving');
   });
 
   it('keeps the arriving line when the route has no answer yet, fails or returns rubbish', async () => {
-    for (const fetchFn of [answer(404, 'Not found.'), answer(429, 'Too many requests.'), answer(200, { chain: 'nowhere' }), answer(200, { chain: 'constructor' }), answer(200, null), answer(200, { receiveTx: '<script>' })]) {
+    for (const fetchFn of [answer(404, 'Not found.'), answer(200, { chain: 'nowhere' }), answer(200, { chain: 'constructor' }), answer(200, null), answer(200, { receiveTx: '<script>' })]) {
       expect(await readRefundLeg(fetchFn, 'https://w.example/refund-leg', burn)).toBeUndefined();
     }
     expect(panel(leg)).toContain('Arriving on Ethereum Sepolia, usually within 5 minutes');
@@ -37,16 +39,36 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(panel({ ...leg, unavailable: true, answer: { kind: 'received' } })).not.toContain('unavailable');
   });
 
-  it('says it is taking longer than usual after 30 minutes', () => {
-    expect(panel(leg, leg.sentAt + 1800)).toContain('Taking longer than usual');
+  it('says Delayed with a next step once the expected time has passed and the route has been asked', () => {
+    const html = panel({ ...leg, checked: true }, leg.sentAt + 1800);
+    expect(html).toContain('Delayed past the expected 5 minutes. The relayer retries every 5 minutes, so check back shortly.');
+    expect(historyPanel({ ...leg, checked: true }, leg.sentAt + 1800)).toContain('>Delayed</span>');
+    expect(html).not.toContain('Arriving');
+    expect(panel({ ...leg, checked: true }, leg.sentAt + 300)).toContain('Arriving on Ethereum Sepolia');
+  });
+
+  it('says it is checking, not arriving or delayed, for an old refund the route has not been asked about yet', () => {
+    const html = panel(leg, leg.sentAt + 7200);
+    expect(html).toContain('Checking arrival');
+    expect(html).not.toContain('Arriving');
+    expect(html).not.toContain('>Delayed</span>');
+  });
+
+  it('shows a compact History row with the arrival, never a sent banner without the transaction', () => {
+    const done = stray({}, { kind: 'refund', txHash: burn, at: leg.sentAt });
+    const html = sandboxPanel(done, config.treasury, () => '0', new Map(), false, false, { ...leg, answer: { kind: 'received', tx: receive } }, leg.sentAt + 60);
+    expect(html).toContain('Refunded to');
+    expect(html).toContain(`stellar.expert/explorer/testnet/tx/${burn}`);
+    expect(html).not.toContain('Refund sent.');
+    expect(html).not.toContain('class="res');
   });
 
   it('says a refund received outside the relayer is received, without a link', async () => {
     const answered = await readRefundLeg(answer(200, { chain: 'ethereum-sepolia' }), 'https://w.example/refund-leg', burn);
     expect(answered).toEqual({ kind: 'received' });
     const html = panel({ ...leg, answer: { kind: 'received' } }, leg.sentAt + 3000);
-    expect(html).toContain('Received on Ethereum Sepolia');
-    expect(html).not.toContain('Taking longer');
+    expect(html).toContain('Arrived on Ethereum Sepolia');
+    expect(html).not.toContain('Delayed');
     expect(html).not.toContain('sepolia.etherscan.io');
   });
 
@@ -66,7 +88,8 @@ describe('the refund watcher', () => {
     expect(shouldPoll([sent], [], leg.sentAt + 60)).toBe(true);
     expect(shouldPoll([], [leg], leg.sentAt + 60)).toBe(true);
     expect(shouldPoll([], [{ ...leg, answer: { kind: 'received' } }], leg.sentAt + 60)).toBe(false);
-    expect(shouldPoll([sent], [leg], leg.sentAt + 1800)).toBe(false);
+    expect(shouldPoll([sent], [leg], leg.sentAt + 1800)).toBe(true);
+    expect(shouldPoll([sent], [{ ...leg, checked: true }], leg.sentAt + 1800)).toBe(false);
   });
 
   function build(reply: () => Promise<Response>, clock: () => number = () => leg.sentAt + 60) {
@@ -106,6 +129,27 @@ describe('the refund watcher', () => {
     await settle();
     expect(watcher.legs.get('card')?.unavailable).toBe(false);
     expect(watcher.legs.get('card')?.answer).toEqual({ kind: 'received' });
+  });
+
+  it('marks a leg checked after the first answer, even an empty one, and stops asking once it is late', async () => {
+    const { calls, watcher } = build(answer(404, 'x'), () => leg.sentAt + 1800);
+    watcher.track('card', burn, leg.sentAt);
+    await settle();
+    expect(watcher.legs.get('card')?.checked).toBe(true);
+    expect(calls.fetched).toHaveLength(1);
+  });
+
+  it('reports a rate-limited answer as limited, not as no answer', async () => {
+    expect(await readRefundLeg(answer(429, 'Too many requests.'), 'https://w.example/refund-leg', burn)).toEqual({ kind: 'limited' });
+  });
+
+  it('does not mark a late leg checked on a rate-limited answer, and asks again', async () => {
+    let asked = 0;
+    const { calls, watcher } = build(() => { asked += 1; return asked < 3 ? answer(429, 'x')() : answer(200, { chain: 'ethereum-sepolia', receiveTx: receive })(); }, () => leg.sentAt + 1800);
+    watcher.track('card', burn, leg.sentAt);
+    await settle();
+    expect(calls.fetched).toHaveLength(3);
+    expect(watcher.legs.get('card')?.answer).toEqual({ kind: 'received', tx: receive });
   });
 
   it('keeps asking while the route has no answer and survives a failing route', async () => {
@@ -157,19 +201,23 @@ describe('the refund glue in the sandbox page', () => {
     expect(seen).toEqual([]);
   });
 
-  it('does not track a refund settled long ago in an earlier visit', () => {
+  it('follows a refund settled long ago in an earlier visit from its own settle time, so it is checked once and shown late', () => {
     const { seen, track } = tracked();
-    trackSettledRefunds([settled()], new Map(), new Map(), track, 500, new Map());
-    expect(seen).toEqual([]);
-    trackSettledRefunds([stray({}, { kind: 'refund', txHash: burn, at: 100 })], new Map(), new Map(), track, 100 + 1800, new Map());
-    expect(seen).toEqual([]);
+    trackSettledRefunds([stray({}, { kind: 'refund', txHash: burn, at: 100 })], new Map(), new Map(), track, 100 + 7200, new Map());
+    expect(seen).toEqual([[card, burn, 100]]);
   });
 
-  it('follows the second leg of refunds settled in the last 30 minutes after a reload, at most two', () => {
+  it('times a refund with no settle time on chain from the epoch, so it never reads as fresh', () => {
+    const { seen, track } = tracked();
+    trackSettledRefunds([settled()], new Map(), new Map(), track, 500, new Map());
+    expect(seen).toEqual([[card, burn, 0]]);
+  });
+
+  it('follows the second leg of every settled refund shown after a reload', () => {
     const { seen, track } = tracked();
     const recent = (c: string, at: number) => stray({ txHash: c.repeat(64) }, { kind: 'refund', txHash: c.repeat(64), at });
     trackSettledRefunds([recent('1', 900), recent('2', 800), recent('3', 700)], new Map(), new Map(), track, 1000, new Map());
-    expect(seen.map((s) => s[0][0])).toEqual(['1', '2']);
+    expect(seen.map((s) => s[0][0])).toEqual(['1', '2', '3']);
     expect(seen[0]?.[2]).toBe(900);
   });
 

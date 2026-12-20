@@ -6,7 +6,7 @@ import { RejectedError } from '../relayer/stellar.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, countCreated, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, sandboxBodyHtml, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, countCreated, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, sandboxBodyHtml, sandboxCardsHtml, type Pins } from './sandbox-model.ts';
 import { formatRounded } from '../recovery/format.ts';
 import type { DeskItem } from '../demo/demo.ts';
 import { when } from '../demo/page.ts';
@@ -211,7 +211,6 @@ describe('the sandbox desk', () => {
   it('shows the amount, the memo customer and the resolution once settled', () => {
     const done = stray({ hookCustomerId: 999n, amount: 20_000_000n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const html = sandboxPanel(done, config.treasury, () => '7', new Map([[done.deposit.txHash, 'Refund sent.']]), true);
-    expect(html).toContain('Refund sent.');
     for (const row of ['Amount</dt><dd><b>2.00 USDC', 'Memo customer</dt><dd>Unknown customer ID 999', 'Refunded']) expect(html).toContain(row);
   });
 
@@ -267,12 +266,44 @@ describe('the sandbox desk', () => {
       });
       const html = creditedHtml([...credits.reverse(), stray()]);
       expect(html).toContain('<b>Credited to customers</b>');
-      expect(html.match(/<dt>/g)).toHaveLength(3);
+      expect(html.match(/<dt>/g)).toHaveLength(4);
       expect(html).toContain('<dt>Customer 7</dt><dd>1.00 USDC, received');
-      expect(html).not.toContain(when({ ledgerTime: T }));
-      expect(html).toContain(when({ ledgerTime: T + 3 * H }));
+      expect(html).toContain(when({ ledgerTime: T }));
+      expect(html.indexOf(when({ ledgerTime: T + 3 * H }))).toBeLessThan(html.indexOf(when({ ledgerTime: T })));
       expect(creditedHtml([stray()])).toBe('');
     });
+  });
+
+  describe('the held figure and the credited list', () => {
+    const credited = (c: string, customerId: string, amount: bigint) => stray({ txHash: tx(c), amount }, { kind: 'credit', customerId, txHash: tx('b'), at: 1_797_340_000 });
+    const paid = (c: string, amount: bigint) => ({ ...stray({ txHash: tx(c), amount }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' }) as unknown as Extract<DeskItem, { status: 'paid' }>;
+
+    it('lists a credit booked from the stray desk as well as a paid deposit', () => {
+      const html = creditedHtml([paid('1', 10_000_000n), credited('2', '43', 10_000_000n)], 20_000_000n);
+      expect(html).toContain('<dt>Customer 7</dt>');
+      expect(html).toContain('<dt>Customer 43</dt><dd>1.00 USDC');
+      expect(html).not.toContain('Earlier credits');
+    });
+
+    it('adds a line for the held money that the scanned events do not show, so the list sums to the figure', () => {
+      const items = [paid('1', 10_000_000n), paid('2', 10_000_000n)];
+      expect(balanceBreakdown(30_000_000n, items)).toBe('0.00 open unmatched, 3.00 held for customers');
+      expect(creditedHtml(items, 30_000_000n)).toContain('<dt>Earlier credits</dt><dd>1.00 USDC');
+    });
+
+    it('lists every credit, with no cut-off', () => {
+      const items = ['1', '2', '3', '4', '5'].map((c) => paid(c, 10_000_000n));
+      expect(creditedHtml(items, 50_000_000n).match(/<dt>/g)).toHaveLength(5);
+    });
+  });
+
+  it('groups settled deposits under one History heading after the open cards', () => {
+    const open = stray({ txHash: tx('1') });
+    const done = stray({ txHash: tx('2') }, { kind: 'refund', txHash: tx('b') });
+    const html = sandboxCardsHtml([done, open], new Map(), (item) => `[${item.deposit.txHash[0] ?? ''}]`);
+    expect(html).toBe('[1]<section aria-labelledby="sandbox-history"><h2 id="sandbox-history">History</h2><div class="card hist">[2]</div></section>');
+    expect(sandboxCardsHtml([open], new Map(), () => 'x')).toBe('x');
+    expect(sandboxCardsHtml([open], new Map([[tx('1'), 'settled']]), () => 'x')).toContain('History');
   });
 
   it('puts the credited list after the cards', () => {
@@ -364,7 +395,7 @@ describe('the sandbox decision flow', () => {
   it('keeps a settled item as a resolved card with amount, resolution, time and the transaction link', () => {
     const done = stray({ amount: 20_000_000n }, { kind: 'refund', txHash: tx('b') });
     const html = sandboxPanel(done, config.treasury, () => '7');
-    expect(html).toContain('Refund sent. 2.00 USDC sent to 0x9eF2…2Fc6.');
+    expect(html).toContain('Refunded to 0x9eF2…2Fc6.');
     expect(html).toContain(`href="https://stellar.expert/explorer/testnet/tx/${tx('b')}"`);
     expect(html).toContain('>View transaction</a>');
     expect(html).toContain('Refunded');
