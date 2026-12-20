@@ -183,23 +183,80 @@ try {
   if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
   if (await pay.getByText('Open in wallet').count()) problems.push('pay: the extra Open in wallet button is back.');
   await pay.locator('[data-net="stellar"]').click();
-  const groups = await pay.locator('.kvl .fv.a .g').evaluateAll((els) => els.map((e) => ({ x: e.getBoundingClientRect().right, w: e.textContent.length })));
-  if (groups.length < 6 || groups.some((g) => g.x > 390) || groups.slice(0, -1).some((g) => g.w !== 8)) problems.push('pay: the Stellar address does not wrap in even groups at 390 px.');
-  const stored = await pay.evaluate(() => {
-    const key = Object.keys(localStorage).find((n) => n.startsWith('inflowtrace-pay:'));
-    if (key === undefined) return false;
-    localStorage.setItem(key, JSON.stringify({ ledger: 1, openedAt: Date.now(), held: '0', base: '0', network: 'ethereum-sepolia', sent: { tx: '0xabc123', network: 'ethereum-sepolia', units: '20000000', at: Date.now() } }));
-    return true;
+  const unbroken = await pay.locator('.kvl .fv.a').first().evaluate((el) => {
+    const rects = [...el.getClientRects()].map((r) => ({ right: r.right, width: r.width }));
+    return { text: el.textContent, children: el.children.length, overflow: el.scrollWidth > el.clientWidth, wrapped: rects.length > 1 || el.getBoundingClientRect().height > 30, right: Math.max(...rects.map((r) => r.right)) };
   });
-  await pay.reload();
-  if (!stored || !(await pay.getByText('Do not pay again').isVisible()) || !(await pay.getByText('0xabc123').first().isVisible()) || (await pay.locator('button.pay, .tabs [data-net]').count())) problems.push('pay: a payment sent before a reload is not shown as sent, with the pay buttons hidden.');
+  if (unbroken.children !== 0 || !unbroken.text.startsWith('W') || unbroken.overflow || unbroken.right > 390 || !unbroken.wrapped) problems.push('pay: the Stellar address is not one unbroken string wrapping inside 390 px.');
+  const seat = (at: number, extra = {}) =>
+    pay.evaluate(([age, more]) => {
+      const key = Object.keys(localStorage).find((n) => n.startsWith('inflowtrace-pay:'));
+      if (key === undefined) return false;
+      localStorage.setItem(key, JSON.stringify({ ledger: 1, openedAt: Date.now(), held: '0', base: '0', network: 'ethereum-sepolia', sent: { tx: '0xabc123', network: 'ethereum-sepolia', units: '20000000', at: Date.now() - age, ...more } }));
+      return true;
+    }, [at, extra] as const);
+  const chain = { receipt: 'none' as 'none' | 'success' | 'failed' | 'down', count: 5, asked: 0 };
+  const hex = (n: number): string => '0x' + n.toString(16);
+  const answer = (method: string): { result?: unknown; error?: unknown } => {
+    if (chain.receipt === 'down') return { error: { code: -32005, message: 'rate limited' } };
+    if (method === 'eth_getTransactionReceipt') return { result: chain.receipt === 'none' ? null : { blockHash: '0x' + '1'.repeat(64), blockNumber: '0x1', transactionHash: '0xabc123', transactionIndex: '0x0', from: '0x' + '2'.repeat(40), to: '0x' + '3'.repeat(40), cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x' + '0'.repeat(512), status: chain.receipt === 'success' ? '0x1' : '0x0', type: '0x2', contractAddress: null } };
+    if (method === 'eth_getTransactionByHash') return { result: { hash: '0xabc123', nonce: '0x5', from: '0x' + '2'.repeat(40), to: '0x' + '3'.repeat(40), value: '0x0', input: '0x', gas: '0x1', gasPrice: '0x1', type: '0x0', blockHash: null, blockNumber: null, transactionIndex: null, v: '0x1b', r: '0x1', s: '0x1' } };
+    return { result: hex(chain.count) };
+  };
+  await pay.route('**/*', async (route) => {
+    const body = route.request().postData() ?? '';
+    const rpcMethod = /"method":"(eth_getTransactionReceipt|eth_getTransactionByHash|eth_getTransactionCount)"/.exec(body)?.[1];
+    if (!rpcMethod) return route.continue();
+    chain.asked += 1;
+    const reply = answer(rpcMethod);
+    const id = /"id":(\d+)/.exec(body)?.[1] ?? '1';
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ jsonrpc: '2.0', id: Number(id), ...reply }) });
+  });
+  const settle = async (): Promise<void> => {
+    chain.asked = 0;
+    await pay.reload();
+    await pay.waitForFunction(() => document.querySelector('.stat, .tabs') !== null);
+    await pay.waitForTimeout(3000);
+  };
+  const stillSent = async (): Promise<boolean> => (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.tabs [data-net]').count()) === 0;
+  const lostShown = async (): Promise<boolean> => (await pay.getByText('Your payment did not go through. You can pay again.').isVisible()) && (await pay.locator('.tabs [data-net]').first().isVisible());
+  const cases: [string, 'none' | 'success' | 'failed' | 'down', number, number, boolean][] = [
+    ['a slow burn with no receipt', 'none', 5, 11 * 60_000, false],
+    ['a burn with no receipt and a failed RPC read', 'down', 5, 11 * 60_000, false],
+    ['a burn that mined as failed', 'failed', 5, 1000, true],
+    ['a burn with no receipt once the sender nonce has moved on', 'none', 6, 1000, true],
+  ];
+  if (!(await seat(0))) problems.push('pay: no stored session to seed.');
+  for (const [name, receipt, count, age, cleared] of cases) {
+    chain.receipt = receipt;
+    chain.count = count;
+    await seat(age);
+    await settle();
+    if (chain.asked === 0) problems.push('pay: ' + name + ' never asked the chain.');
+    if (cleared ? !(await lostShown()) : !(await stillSent())) problems.push('pay: ' + name + (cleared ? ' is not cleared with the pay buttons back.' : ' is cleared or loses Do not pay again.'));
+  }
+  chain.receipt = 'none';
+  chain.count = 5;
+  await seat(11 * 60_000);
+  await settle();
+  if (!(await pay.getByText('This can take a few minutes on Ethereum Sepolia.').isVisible())) problems.push('pay: a slow burn does not say it can take a few minutes.');
+  chain.receipt = 'success';
+  await settle();
+  chain.receipt = 'failed';
+  chain.count = 9;
+  await settle();
+  if (!(await stillSent())) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
+  await pay.route('**/*', (route) => route.continue());
+  await seat(0);
   await pay.evaluate(() => {
     const key = Object.keys(localStorage).find((n) => n.startsWith('inflowtrace-pay:'));
     if (key === undefined) return;
-    localStorage.setItem(key, JSON.stringify({ ledger: 1, openedAt: Date.now(), held: '0', base: '0', network: 'ethereum-sepolia', sent: { tx: '0xabc123', network: 'ethereum-sepolia', units: '20000000', at: Date.now() - 11 * 60_000 } }));
+    const record = JSON.parse(localStorage.getItem(key) ?? '{}') as { sent?: { at?: number } };
+    delete record.sent?.at;
+    localStorage.setItem(key, JSON.stringify(record));
   });
   await pay.reload();
-  if (!(await pay.getByText('Your payment did not go through. You can pay again.').waitFor({ timeout: 15_000 }).then(() => true, () => false)) || !(await pay.locator('.tabs [data-net]').first().isVisible())) problems.push('pay: a send that is unknown after ten minutes is not cleared with the pay buttons back.');
+  if (!(await pay.getByText('Do not pay again').waitFor({ timeout: 15_000 }).then(() => true, () => false))) problems.push('pay: a saved send from an earlier build with no send time is dropped.');
   if (await pay.locator('.qr').isVisible()) problems.push('pay: the QR is open on a phone.');
   if (!kvl || kvl.y > 844) problems.push('pay: the address is below the fold at 390 x 844.');
 } catch (error) {

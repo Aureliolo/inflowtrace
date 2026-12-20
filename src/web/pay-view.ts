@@ -30,7 +30,8 @@ export interface PayView {
   openedAt: number;
   receivedAt?: number;
   sourceTx?: string;
-  sentUnits?: bigint;
+  sentAt?: number;
+  returnUrl?: string;
   lost?: true;
   canBack: boolean;
   feeBps?: number;
@@ -59,9 +60,7 @@ const brand = (canBack: boolean): string => `<div class="bar-top">${canBack ? `<
 
 const FOOT = `<span>Powered by Inflowtrace</span><a href="https://faucet.circle.com" target="_blank" rel="noreferrer noopener">Get test USDC</a><a href="mailto:billing@northwindsupply.example">Contact ${escapeHtml(MERCHANT_NAME)}</a>`;
 
-const GROUP = 8;
 
-const groups = (address: string): string => (address.match(new RegExp(`.{1,${String(GROUP)}}`, 'g')) ?? []).map((g) => `<span class="g">${g}</span>`).join('');
 
 const copyButton = (value: string, what: string): string => `<button class="btn cp" type="button" data-copy="${escapeHtml(value)}" aria-label="${what}">${icon('copy')}<span>Copy</span></button>`;
 
@@ -119,7 +118,7 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
   return `${waiting ? '<div class="live"><span><span class="d"></span>Waiting for payment</span></div>' : ''}
 <div class="sg"><details class="qrd"${v.phone ? '' : ' open'}><summary>${icon('chev')}Show QR code</summary>${qrHtml(target.kind === 'evm' ? target.uri : target.address, `QR code for the ${label} payment`)}<p class="hint cap">Scan with your phone</p></details>
 <div class="kvl"><div class="kr"><div><span class="fl">Amount</span><span class="fv">${amountView(target.amount).text} <small>USDC</small></span></div>${copyButton(target.amount, 'Copy amount')}</div>
-<div class="kr"><div><span class="fl">Deposit address</span><span class="fv a">${target.kind === 'stellar' ? groups(target.address) : target.address}</span></div>${copyButton(target.address, 'Copy address')}</div></div></div>
+<div class="kr"><div><span class="fl">Deposit address</span><span class="fv a">${target.address}</span></div>${copyButton(target.address, 'Copy address')}</div></div></div>
 <div class="res warn o-warn" role="note">${icon('alert')}<span>${WARNINGS[v.network]}${target.kind === 'stellar' ? ' Your wallet must support Stellar W addresses.' : ''}</span></div>
 <p class="hint o-hint">${FAUCETS[v.network]}</p>
 <div class="acts o-acts">${waiting ? `<button class="pay dk" type="button" data-method="wallet">${icon('wallet')}Connect wallet</button>` : ''}</div>
@@ -174,24 +173,25 @@ function status(v: PayView): string {
   const inTransit = p.stage === 'sent' || p.stage === 'delayed' || (p.stage === 'underpaid' && p.sent);
   const notes =
     inTransit
-      ? alertNote('warn', 'alert', `<b>Do not pay again.</b> It is ${creditWord(network)} automatically once the transfer clears. If it takes much longer, contact ${MERCHANT_NAME}.`)
+      ? alertNote('warn', 'alert', `<b>Do not pay again.</b> It is ${creditWord(network)} automatically once the transfer clears.${p.stage === 'sent' ? ` This can take a few minutes on ${networkLabel(network)}.` : ''} If it takes much longer, contact ${MERCHANT_NAME}.`)
       : p.stage === 'underpaid'
         ? alertNote('warn', 'alert', p.received >= v.config.treasury.minAmount ? `<b>Part paid.</b> ${formatRounded(p.received)} USDC is ${creditWord(network)} and ${formatRounded(p.remaining)} USDC is still owed.` : `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`)
         : p.stage === 'overpaid'
-          ? `<div class="res info">${icon('info')}<span><b>${formatRounded(p.received)} USDC was received and ${requested} USDC was asked.</b> The whole amount${network === 'stellar' ? '' : ', less the network fee,'} is ${creditWord(network)}.</span></div>`
+          ? `<div class="res info">${icon('info')}<span><b>You sent ${formatRounded(p.received)} USDC and ${requested} USDC was requested.</b> The whole amount${network === 'stellar' ? '' : ', less the network fee,'} is ${creditWord(network)}.</span></div>`
           : '';
   const again = p.stage === 'underpaid' && !p.sent ? `<div class="pane">${rest(v, p.remaining)}</div>` : '';
-  const sourceTx = sourceMatches(p, v.sentUnits) ? v.sourceTx : undefined;
+  const sourceTx = sourceMatches(p, v.sentAt) ? v.sourceTx : undefined;
   const explorer = network === 'stellar' ? STELLAR_EXPLORER : CHAINS[network].explorer;
   const explorerName = network === 'stellar' ? 'Stellar Expert' : network === 'base-sepolia' ? 'BaseScan' : 'Etherscan';
   const source = sourceTx && (p.stage === 'sent' || (credited && network !== 'stellar')) ? `<a class="btn" href="${explorer}${escapeHtml(sourceTx)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${explorerName}</a>` : '';
-  const back = credited && v.canBack ? `<a class="btn primary" href="#" data-back>Return to ${escapeHtml(MERCHANT_NAME)}</a>` : '';
+  const back = v.returnUrl ? `<a class="btn primary" href="${escapeHtml(v.returnUrl)}">Return to ${escapeHtml(MERCHANT_NAME)}</a>` : '';
+  const close = credited && !v.returnUrl ? '<p class="muted close">You can close this page.</p>' : '';
   const links = credited ? `<div class="acts">${back}${source}<a class="btn" href="${STELLAR_EXPLORER}${escapeHtml(p.txHash)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on Stellar Expert</a></div>` : source ? `<div class="acts">${source}</div>` : '';
   const copy = inTransit && sourceTx ? `<div class="acts"><button class="btn" type="button" data-copy="${escapeHtml(sourceTx)}" aria-label="Copy transaction ID">${icon('copy')}<span>Copy transaction ID</span></button></div>` : '';
   const ids: [string, string][] = [...(sourceTx ? [['Source transaction', sourceTx] as [string, string]] : []), ...(credited ? [['Stellar transaction', p.txHash] as [string, string]] : [])];
   const details = ids.length ? `<details class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary><dl class="kv">${ids.map(([k, id]) => `<dt>${k}</dt><dd>${escapeHtml(id)}</dd>`).join('')}</dl></details>` : '';
   return `<div class="stat"><div class="sh"><span class="badge-i ${head.tone}">${icon(head.icon)}</span><div><h2>${escapeHtml(head.title)}</h2><p class="muted">${escapeHtml(head.sub)}</p></div></div>${notes}${again}
-<ol class="steps">${timeline(p, network, v.openedAt, v.receivedAt).map(stepHtml).join('')}</ol>${links}${copy}${details}</div>`;
+<ol class="steps">${timeline(p, network, v.openedAt, v.receivedAt).map(stepHtml).join('')}</ol>${links}${close}${copy}${details}</div>`;
 }
 
 export function payHtml(v: PayView): string {

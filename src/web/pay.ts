@@ -49,7 +49,7 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const feeBps = fees.get(network);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentUnits: sent.units }), ...(lost && { lost }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at }), ...(lost && { lost }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -57,10 +57,11 @@ function start(customerId: string, amount: string): void {
     if (focus) document.querySelector<HTMLElement>(`[data-net="${focus}"],[data-method="${focus}"]`)?.focus();
   };
 
-  const remember = (next: Omit<Sent, 'at'> | undefined, dropped = false): void => {
+  const remember = (next: Omit<Sent, 'at'> | undefined, dropped = false, ledger?: number): void => {
     sent = next && { ...next, at: Date.now() };
     lost = dropped;
-    session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+    const base = session ?? { openedAt: Date.now(), held: 0n, base: 0n };
+    session = { ...base, ...(base.ledger === undefined && ledger !== undefined && { ledger }), sent };
     saveSession(localStorage, key, session);
     if (next && progress.stage === 'waiting') progress = { stage: 'sent', sent: next.units };
     else if (!next && progress.stage === 'sent') progress = { stage: 'waiting' };
@@ -80,7 +81,15 @@ function start(customerId: string, amount: string): void {
 
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
-    if (sent && progress.stage === 'sent' && sentLost(await reads.source(sent), sent, Date.now())) remember(undefined, true);
+    if (sent && progress.stage === 'sent' && !sent.confirmed) {
+      const report = await reads.source(sent, Date.now() / 1000);
+      if (sentLost(report.state, sent)) remember(undefined, true);
+      else {
+        sent = { ...sent, ...(report.state === 'success' && { confirmed: true as const }), ...(report.from !== undefined && { from: report.from }), ...(report.nonce !== undefined && { nonce: report.nonce }) };
+        session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+        saveSession(localStorage, key, session);
+      }
+    }
     const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? sent?.network ?? network, ...(sent && { burn: sent.units }) };
     const polled = await pollOnce(reads, want, session, Date.now());
     if (polled) {
@@ -101,6 +110,7 @@ function start(customerId: string, amount: string): void {
     const { ethereum } = window;
     if (!ethereum || !evmAccount || network === 'stellar') return;
     paying = payUnits();
+    const startLedger = session?.ledger ?? (await reads.latestLedger().catch(() => undefined));
     const plan = planPayment({ chain: network, amount: fromStellarUnits(paying), customerId }, config);
     if (!plan.ok) {
       wallet = { ...wallet, error: plan.reasons.join(' ') };
@@ -115,7 +125,7 @@ function start(customerId: string, amount: string): void {
         transport: custom(ethereum),
         onStep: (step, hash) => {
           wallet = { ...wallet, done: step === 'approve' ? 2 : 3 };
-          if (step === 'burn') remember({ tx: hash, network, units: paying });
+          if (step === 'burn') remember({ tx: hash, network, units: paying, ...(evmAccount && { from: evmAccount }) }, false, startLedger);
           else render();
         },
       });
@@ -148,18 +158,19 @@ function start(customerId: string, amount: string): void {
   const payStellar = async (): Promise<void> => {
     paying = payUnits();
     const target = scanTarget('stellar', customerId, paying, config);
+    const startLedger = session?.ledger ?? (await reads.latestLedger().catch(() => undefined));
     if (!stellarAccount || target.kind !== 'stellar') return;
     wallet = { ...wallet, busy: true };
     render();
     try {
       const tx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET });
       wallet = { ...wallet, busy: false, done: 2 };
-      remember({ tx, network: 'stellar', units: paying });
+      remember({ tx, network: 'stellar', units: paying, confirmed: true }, false, startLedger);
       void poll();
     } catch (error) {
       if (error instanceof UnconfirmedError) {
         wallet = { ...wallet, busy: false };
-        remember({ tx: error.signed.hash, network: 'stellar', units: paying });
+        remember({ tx: error.signed.hash, network: 'stellar', units: paying, expires: error.signed.expires }, false, startLedger);
         void watchStellar(error.signed);
       } else fail(error, 'Pay');
     }
