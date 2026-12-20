@@ -29,6 +29,7 @@ export interface SubmitOptions {
   pollMs?: number | undefined;
   receiptTimeoutMs?: number | undefined;
   onStep?: ((step: 'approve' | 'burn', hash: Hex) => void) | undefined;
+  onAllowance?: ((enough: boolean) => void) | undefined;
 }
 
 const ALLOWANCE_READS = 20;
@@ -48,7 +49,9 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
 
   const readAllowance = () =>
     publicClient.readContract({ address: chain.usdc, abi: erc20, functionName: 'allowance', args: [owner, chain.tokenMessenger] });
-  if ((await readAllowance()) < call.amount) {
+  const enough = (await readAllowance()) >= call.amount;
+  options.onAllowance?.(enough);
+  if (!enough) {
     const approval = await wallet.writeContract({
       address: chain.usdc,
       abi: erc20,

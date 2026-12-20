@@ -20,6 +20,7 @@ import { connect, isContract, useChain } from './wallet.ts';
 const POLL_MS = 10_000;
 const CONFIRM_MS = 5000;
 const COPIED_MS = 1500;
+const STUCK_MS = 60_000;
 const config = parseConfig(deploymentsJson, customersJson);
 const link = parsePayLink(location.search);
 const phoneQuery = matchMedia('(max-width: 900px)');
@@ -43,6 +44,7 @@ function start(customerId: string, amount: string): void {
   let lost = false;
   let offline = false;
   let paymentOpen = false;
+  let stuckTimer: number | undefined;
   let shown = '';
   let timer: number | undefined;
   const reads = readsOf(config, BigInt(customerId));
@@ -117,26 +119,47 @@ function start(customerId: string, amount: string): void {
     render();
   };
 
+  const openRequest = (): void => {
+    paymentOpen = true;
+    wallet = { ...wallet, busy: true, stuck: false };
+    window.clearTimeout(stuckTimer);
+    stuckTimer = window.setTimeout(() => {
+      wallet = { ...wallet, stuck: true };
+      render();
+    }, STUCK_MS);
+    render();
+  };
+
+  const closeRequest = (): void => {
+    paymentOpen = false;
+    window.clearTimeout(stuckTimer);
+    wallet = { ...wallet, busy: false, stuck: false };
+  };
+
   const payEvm = async (): Promise<void> => {
     const { ethereum } = window;
     if (!ethereum || !evmAccount || network === 'stellar' || paymentOpen) return;
-    paymentOpen = true;
+    openRequest();
     const paidOn = network;
     paying = payUnits();
     const startLedger = session?.ledger ?? (await reads.latestLedger().catch(() => undefined));
     const plan = planPayment({ chain: paidOn, amount: fromStellarUnits(paying), customerId }, config);
     if (!plan.ok) {
-      paymentOpen = false;
+      closeRequest();
       wallet = { ...wallet, error: plan.reasons.join(' ') };
       render();
       return;
     }
-    wallet = { ...wallet, busy: true };
-    render();
     try {
       await useChain(ethereum, paidOn);
       await submitBurn(plan.call, evmAccount, {
         transport: custom(ethereum),
+        onAllowance: (enough) => {
+          if (enough) {
+            wallet = { ...wallet, approved: true };
+            render();
+          }
+        },
         onStep: (step, hash) => {
           wallet = { ...wallet, done: step === 'approve' ? 2 : 3 };
           if (step === 'burn') {
@@ -146,17 +169,14 @@ function start(customerId: string, amount: string): void {
           else render();
         },
       });
-      paymentOpen = false;
+      closeRequest();
       void poll();
     } catch (error) {
-      paymentOpen = false;
+      closeRequest();
       if (burnFailureShown(error, sent !== undefined)) {
         remember(undefined);
         fail(error, 'Pay');
-      } else {
-        wallet = { ...wallet, busy: false };
-        void poll();
-      }
+      } else void poll();
     }
   };
 
@@ -176,29 +196,27 @@ function start(customerId: string, amount: string): void {
 
   const payStellar = async (): Promise<void> => {
     if (paymentOpen) return;
-    paymentOpen = true;
+    openRequest();
     paying = payUnits();
     const target = scanTarget('stellar', customerId, paying, config);
     const startLedger = session?.ledger ?? (await reads.latestLedger().catch(() => undefined));
     if (!stellarAccount || target.kind !== 'stellar') {
-      paymentOpen = false;
+      closeRequest();
+      render();
       return;
     }
-    wallet = { ...wallet, busy: true };
-    render();
     try {
-      const tx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET });
-      paymentOpen = false;
-      wallet = { ...wallet, busy: false, done: 2 };
+      const tx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET }, (signed) => {
+        remember({ tx: signed.hash, network: 'stellar', units: paying, expires: signed.expires }, false, startLedger);
+      });
+      closeRequest();
+      wallet = { ...wallet, done: 2 };
       remember({ tx, network: 'stellar', units: paying, confirmed: true }, false, startLedger);
       void poll();
     } catch (error) {
-      paymentOpen = false;
-      if (error instanceof UnconfirmedError) {
-        wallet = { ...wallet, busy: false };
-        remember({ tx: error.signed.hash, network: 'stellar', units: paying, expires: error.signed.expires }, false, startLedger);
-        void watchStellar(error.signed);
-      } else fail(error, 'Pay');
+      closeRequest();
+      if (error instanceof UnconfirmedError) void watchStellar(error.signed);
+      else fail(error, 'Pay');
     }
   };
 
