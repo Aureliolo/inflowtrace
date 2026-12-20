@@ -9,7 +9,7 @@ import { perform, type StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
 import { EMPTY_SANDBOX, balanceHtml, isLate, openSandboxStrays, sentNoteHtml, sandboxBalance, pinAfterSettle, pendingHtml, readCards, refundWatcher, trackSettledRefunds, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, stillPending, type PendingPayment, type Pins } from './sandbox-model.ts';
-import { offlineHtml } from './desk-model.ts';
+import { offlineHtml, staleNotice } from './desk-model.ts';
 import { browserFetch, byId, control, rowsSkeletonHtml } from './shared.ts';
 import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHtml } from './test-payment.ts';
 
@@ -79,6 +79,11 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
       render();
     } catch {
+      if (cards && treasury) {
+        render();
+        desk.insertAdjacentHTML('afterbegin', `<div class="res warn offline" role="status">${staleNotice()}</div>`);
+        return;
+      }
       byId('sandbox-balance').innerHTML = '<div class="kpi-h">Sandbox balance</div><div class="kpi-v">—</div>';
       desk.innerHTML = `<div class="res warn offline" role="status">${offlineHtml('The live read failed, and the Sandbox has no recorded run to show.')}</div>`;
     }
