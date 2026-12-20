@@ -261,10 +261,10 @@ try {
   if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Connect wallet with no wallet says nothing.');
   await pay.locator('.res.bad a[data-method=scan]').click();
   const copy = pay.locator('button[data-copy]').first();
-  const before = (await copy.boundingBox())?.width;
+  const copyWidth = (await copy.boundingBox())?.width;
   await copy.click();
   if (!(await pay.locator('[data-copy] span', { hasText: 'Copied' }).first().waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Copy does not say Copied.');
-  if (before === undefined || Math.abs(before - ((await copy.boundingBox())?.width ?? 0)) > 0.5) problems.push('pay: the Copy button changes width when it says Copied.');
+  if (copyWidth === undefined || Math.abs(copyWidth - ((await copy.boundingBox())?.width ?? 0)) > 0.5) problems.push('pay: the Copy button changes width when it says Copied.');
   for (const bad of ['pay.html', 'pay.html?id=7', 'pay.html?id=7&amount=0.5', 'pay.html?id=999&amount=1', 'pay.html?id=7&amount=abc']) {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
