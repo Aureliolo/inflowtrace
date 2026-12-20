@@ -14,7 +14,7 @@ import { approvalImportHtml, outcomeHtml, perform, type StrayAction } from './ac
 import { approvalsNote, arrange, failureLine, loadDesk, recordedAt, recordedNotice, staleNotice, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
-import { cachedLookup, irisLookup } from './iris.ts';
+import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
@@ -32,7 +32,7 @@ import { treasuryList } from './treasury.ts';
 import { THEME_SWITCH, browserFetch, byId, debounce, irisFetch, control, initCopy, initExpand, initTheme, listLoadingHtml } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
-const lookup = cachedLookup(irisLookup(irisFetch), sessionStorage);
+const lookup = cachedLookup(irisLookup(pacedFetch(irisFetch)), localStorage);
 const approvers = parseApprovers(approversJson);
 const snapshot = parseDeposits(snapshotJson);
 let approvals: Decision[] = [];
@@ -278,9 +278,8 @@ function applySearch(): void {
   if (none) none.hidden = shown !== 0;
 }
 
-async function readSources(deposits: DeskView['deposits']): Promise<void> {
-  const known = new Set(deposits.flatMap((d) => d.chain?.cctp?.burnTx?.toLowerCase() ?? []));
-  transit = await readTransit(readers, async (domain, tx) => known.has(tx.toLowerCase()) || (await lookup(domain, { transactionHash: tx }))?.destinationMintTxHash !== undefined);
+async function readSources(items: DeskView['items']): Promise<void> {
+  transit = await readTransit(readers, arrivedVia(items, lookup), localStorage);
   if (current) showRows(current);
 }
 
@@ -345,7 +344,6 @@ async function refresh(): Promise<void> {
   refused.clear();
   runs.clear();
   for (const element of document.querySelectorAll('.trial')) element.innerHTML = '';
-  void readSources(current?.deposits ?? snapshot);
   try {
     const version = approvalsVersion;
     const readBoth = () => Promise.all([loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
@@ -356,6 +354,7 @@ async function refresh(): Promise<void> {
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
     show(current);
+    void readSources(current.items);
   } catch {
     const first = current === undefined;
     current ??= await snapshotDesk(snapshot, config, { approvals, approvers });
@@ -366,6 +365,7 @@ async function refresh(): Promise<void> {
       showRows(current);
     }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
+    void readSources(current.items);
   }
 }
 
