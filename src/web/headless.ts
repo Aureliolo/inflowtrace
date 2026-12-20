@@ -1,4 +1,6 @@
+import { Address, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { chromium } from 'playwright';
+import { config } from './testing.ts';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
@@ -10,9 +12,14 @@ try {
   const context = await browser.newContext();
   const LEDGER = 2_000_000;
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+  const balanceEntry = (amount: bigint): string => {
+    const val = xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol('amount'), val: nativeToScVal(amount, { type: 'i128' }) })]);
+    return xdr.LedgerEntryData.contractData(new xdr.ContractDataEntry({ ext: xdr.ExtensionPoint.v0(), contract: new Address(config.deployments.usdc).toScAddress(), key: xdr.ScVal.scvVoid(), durability: xdr.ContractDataDurability.persistent, val })).toXdr('base64');
+  };
   const stellarReply = (method: string): { result: unknown } | { error: { code: number; message: string } } => {
     if (method === 'getHealth') return { result: { status: 'healthy', latestLedger: LEDGER, oldestLedger: LEDGER - 100_000, ledgerRetentionWindow: 100_000 } };
     if (method === 'getEvents') return { result: { events: [], cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`, latestLedger: LEDGER } };
+    if (method === 'getLedgerEntries') return { result: { entries: [{ xdr: balanceEntry(123_400_000n) }], latestLedger: LEDGER } };
     if (method === 'getLatestLedger') return { result: { id: '0'.repeat(64), protocolVersion: 23, sequence: LEDGER } };
     return { error: { code: -32601, message: 'Method not found' } };
   };
@@ -153,6 +160,14 @@ try {
   if (!side || side.y > 0 || side.height < 844) problems.push('desk: the phone menu does not cover the page.');
   await desk.keyboard.press('Escape');
   if ((await desk.locator('#menu').getAttribute('aria-expanded')) !== 'false') problems.push('desk: Escape does not close the phone menu.');
+  await go('home');
+  await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  if (!desk.url().endsWith('#home')) problems.push('desk: opening Send test payment moves the view behind the dialog.');
+  await desk.route('**/test-payment', (route) => route.fulfill(route.request().method() === 'OPTIONS' ? { status: 204, headers: cors } : { status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid' }) }));
+  await desk.locator('#test-payment-customer').fill('7');
+  await desk.locator('#test-payment-send').click();
+  await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => { problems.push('desk: sending a test payment does not move the desk to the Sandbox.'); });
+  await desk.unroute('**/test-payment');
   await go('sandbox');
   if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1) problems.push('desk: there is not exactly one Send test payment button.');
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
@@ -161,6 +176,7 @@ try {
   await desk.locator('#test-payment-cancel').click();
   if (await desk.locator('#test-payment-dialog').evaluate((d) => (d as HTMLDialogElement).open)) problems.push('desk: Cancel does not close the test payment dialog.');
   await desk.locator('#sandbox-balance .kpi-c', { hasText: 'Test treasury, separate from the main treasury' }).waitFor({ timeout: 120_000 }).catch(() => { problems.push('desk: Sandbox shows no balance.'); });
+  if (!(await desk.locator('#sandbox-balance .kpi-v').innerText()).includes('12.34')) problems.push('desk: the Sandbox balance is not the chain balance of the sandbox treasury.');
   const sandboxGap = await desk.evaluate(() => {
     const cards = [...document.querySelectorAll('#sandbox-body > *')].map((el) => el.getBoundingClientRect());
     return cards.slice(1).every((box, i) => box.top - (cards[i]?.bottom ?? 0) >= 8);

@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import type { RpcFetch } from '../scan/rpc.ts';
+import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
+import { liveStrays, sharedStrays } from './strays.ts';
+
+describe('the shared strays', () => {
+  it('reads once however many steps ask', async () => {
+    let reads = 0;
+    const shared = sharedStrays(() => Promise.resolve([stray()].slice(0, ++reads)));
+    await shared.list();
+    await shared.list();
+    expect(reads).toBe(1);
+  });
+
+  it('drops a settled stray from what later steps see', async () => {
+    const shared = sharedStrays(() => Promise.resolve([stray({ txHash: 'a'.repeat(64) }), stray({ txHash: 'b'.repeat(64) })]));
+    await shared.list();
+    shared.settled('a'.repeat(64));
+    expect((await shared.list()).map((item) => item.deposit.txHash)).toEqual(['b'.repeat(64)]);
+  });
+});
+
+describe('the live strays', () => {
+  const sandboxId = SANDBOX_TREASURY;
+  const withSandbox = withSandboxTreasury(sandboxId);
+  const calls: { url: string; body: string }[] = [];
+  const read: RpcFetch = (url, init) => {
+    calls.push({ url, body: init.body });
+    const result = init.body.includes('getHealth') ? { oldestLedger: 10, latestLedger: 100_000 } : { events: [], cursor: '100000-0', latestLedger: 100_000 };
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+  };
+
+  it('scans the sandbox treasury once for every step', async () => {
+    calls.length = 0;
+    const shared = liveStrays(withSandbox, { STELLAR_RPC_URL: 'https://stellar.test' }, read);
+    await shared.list();
+    await shared.list();
+    const sent = calls.map((c) => c.body);
+    expect(sent.filter((b) => b.includes('getHealth'))).toHaveLength(1);
+    expect(sent.join('\n')).toContain(sandboxId);
+    expect(sent.join('\n')).not.toContain(config.deployments.treasury.id);
+    expect(new Set(calls.map((c) => c.url))).toEqual(new Set(['https://stellar.test']));
+  });
+});
