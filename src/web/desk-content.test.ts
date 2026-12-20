@@ -43,6 +43,12 @@ describe('payments', () => {
   });
 });
 
+describe('the card headings', () => {
+  it('keeps a gap between a heading icon and its label', () => {
+    expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain('.kpi-h .ic{margin-right:var(--s2)');
+  });
+});
+
 describe('a stray held for its amount', () => {
   it('shows the exact amount in the header, not a rounded one', () => {
     const item = stray({ amount: 9_999_000n, hookCustomerId: 7n });
