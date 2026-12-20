@@ -17,6 +17,7 @@
     "gate:evm": "solhint --config solhint.config.cjs --max-warnings 0 \"contracts/evm/**/*.sol\" && hardhat test nodejs",
     "postinstall": "node scripts/patch.js",
     "gate": "npm run gate:rust && npm run gate:evm && npm run gate:ts && npm run gate:clones",
+    "eval:ranking": "node src/eval/main.ts",
     "guard": "node bin/inflowtrace.js guard check",
     "recover": "node bin/inflowtrace.js recover",
     "deploy:testnet": "node bin/inflowtrace.js deploy",

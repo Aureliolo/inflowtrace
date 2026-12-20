@@ -147,6 +147,8 @@ The desk has a Sandbox page. The sandbox is a second receiver and treasury on St
 A visitor sees the sandbox's open unmatched deposits with the same cards, reasons and likely owners as the main desk. Each has a choice of refund or credit, a "Check" button and an "Approve" button. The browser signs `settle_refund` or `settle_credit` with the demo key, sends it, waits and shows the transaction on stellar.expert. A refund burns the USDC back through Circle CCTP. When fewer than two unmatched deposits are open, the scheduled Worker burns 1 USDC on Ethereum Sepolia to the sandbox receiver under an unissued customer id, at most once an hour and never from a key holding under 1 USDC. A visitor with no wallet can also start one 1 USDC test payment from Ethereum Sepolia through the Worker's `POST /test-payment` route, and the five-minute run relays it. The limits on test payments are in [docs/threat-model.md](docs/threat-model.md). Create the pair with `inflowtrace deploy --sandbox`.
 
 
+The owner ranking is measured on 216 synthetic unmatched deposits in [docs/ranking-eval.md](docs/ranking-eval.md). Run it with `npm run eval:ranking`.
+
 ## What is not covered
 
 - Testnet only. There is no mainnet deployment. The hosted desk and pay page read the testnet only.
