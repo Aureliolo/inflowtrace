@@ -82,16 +82,24 @@ export function relayerLine(deposits: readonly Deposit[], nowMs: number, relayer
 
 const RECENT = 3600;
 
-export function netStatus(view: DeskView, nowMs: number, relayers: readonly string[]): { state: 'ok' | 'warn' | 'none'; text: string } {
+export function netStatus(view: DeskView, nowMs: number, relayers: readonly string[]): { state: 'ok' | 'warn' | 'idle' | 'none'; text: string } {
   if (view.recordedOnly) return { state: 'warn', text: `The live read failed. Showing the recorded run, ${lastDeposit(view)}.` };
   const last = lastDelivery(view.deposits, relayers);
-  return { state: last !== undefined && nowMs / 1000 - last < RECENT ? 'ok' : 'none', text: relayerLine(view.deposits, nowMs, relayers) };
+  const state = last === undefined ? 'none' : nowMs / 1000 - last < RECENT ? 'ok' : 'idle';
+  return { state, text: relayerLine(view.deposits, nowMs, relayers) };
 }
+
+const recordedDay = (time: number): string => (time > 0 ? ` from ${new Date(time * 1000).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' })}` : '');
+
+export const offlineHtml = (message: string): string => `${icon('alert')}<span>${message}</span><button class="btn" type="button" data-retry>Retry</button>`;
+export const staleNotice = (): string => offlineHtml('The live read failed. Showing what the desk read last.');
+
+export const recordedNotice = (view: Pick<DeskView, 'deposits'>): string => offlineHtml(`Showing the recorded run${recordedDay(recordedAt(view))}.`);
 
 export const viewOf = (hash: string, views: readonly string[]): string => (views.includes(hash) ? hash : 'home');
 export const failureLine = (shown: Pick<DeskView, 'recordedOnly'> | undefined): string => {
   if (shown === undefined) return 'The testnet could not be reached and the desk has no recorded run to show.';
-  return shown.recordedOnly === true ? 'The testnet could not be reached, so the desk shows the recorded run.' : 'The testnet could not be reached, so the desk keeps what it read last.';
+  return shown.recordedOnly === true ? 'The testnet could not be reached.' : 'The testnet could not be reached, so the desk keeps what it read last.';
 };
 
 export function approvalsNote(name: string, records: readonly Pick<Decision, 'txHash'>[], before: readonly DeskItem[], after: readonly DeskItem[]): string {
@@ -104,4 +112,4 @@ export function approvalsNote(name: string, records: readonly Pick<Decision, 'tx
   return `${head} None of them changes an unmatched deposit on this desk.`;
 }
 
-export const statusLine = (view: DeskView, shownAt: number): string => (view.recordedOnly ? 'Showing the recorded run. Live testnet data is loading, so the numbers will change.' : `${icon('clock')}${updatedText(shownAt)}`);
+export const statusLine = (view: DeskView, shownAt: number): string => (view.recordedOnly ? '' : `${icon('clock')}${updatedText(shownAt)}`);

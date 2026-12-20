@@ -11,7 +11,7 @@ import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { outcomeHtml, perform, type StrayAction } from './actions.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, netStatus, recordedAt, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, netStatus, recordedAt, recordedNotice, staleNotice, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
@@ -29,7 +29,7 @@ import { evmReader, receiverBytes32 } from '../watch/reader.ts';
 import { mountSandbox } from './sandbox.ts';
 import { keyOf, openView, resolvedTable, visibleOpen, type Panel } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
-import { THEME_SWITCH, browserFetch, byId, irisFetch, control, initCopy, initExpand, initTheme } from './shared.ts';
+import { THEME_SWITCH, browserFetch, byId, irisFetch, control, initCopy, initExpand, initTheme, listLoadingHtml } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const lookup = cachedLookup(irisLookup(irisFetch), sessionStorage);
@@ -37,6 +37,8 @@ const approvers = parseApprovers(approversJson);
 const snapshot = parseDeposits(snapshotJson);
 let approvals: Decision[] = [];
 let current: DeskView | undefined;
+let failed = false;
+let sandboxRefresh: (() => Promise<void>) | undefined;
 let approvalsVersion = 0;
 let wallet: Wallet | undefined;
 let noFreighter: boolean | undefined;
@@ -110,6 +112,7 @@ ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-la
 
 <div data-view="home">
 <div class="titlerow"><h1>Home</h1><span class="upd" id="updated"></span></div>
+<div class="res warn offline" data-offline role="status"></div>
 <div id="pitch">${pitchDismissed() ? '' : pitchHtml(sandboxed)}</div>
 <div id="home-body">${homeLoadingHtml()}</div>
 </div>
@@ -120,29 +123,32 @@ ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-la
 <p class="lede">Deposits we could not tie to a customer. Pick a decision, check it, then approve.</p>
 <p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
+<div class="res warn offline" data-offline role="status"></div>
 <div class="tabs" role="tablist" aria-label="Unmatched">
 <button type="button" role="tab" aria-selected="true" data-t="open">Open<span class="n" id="count-open"></span></button>
 <button type="button" role="tab" aria-selected="false" data-t="done">Resolved<span class="n" id="count-done"></span></button>
 </div>
 <div id="desk">
-<div data-tab="open" id="strays-open"><div class="skel"></div></div>
+<div data-tab="open" id="strays-open">${listLoadingHtml()}</div>
 <div data-tab="done" id="strays-done" hidden></div>
 </div>
 </div>
 
 <div data-view="payments">
 <div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">${icon('out')}Export</button></div></div>
+<div class="res warn offline" data-offline role="status"></div>
 <p class="lede">Every payment to the main treasury, with its status and customer.</p>
-<div id="payments"></div>
+<div id="payments-body">${listLoadingHtml()}</div>
 </div>
 
 <div data-view="customers">
 <div class="titlerow"><h1>Customers</h1></div>
 <p class="lede">Each customer's deposit address and what reached the main treasury. Totals cover the main treasury only, not the Sandbox.</p>
-<div id="customers"></div>
+<div class="res warn offline" data-offline role="status"></div>
+<div id="customers-body">${listLoadingHtml()}</div>
 </div>
 
-${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1></div><p class="muted">Practice here with test USDC. Send a test payment, then settle it below.</p><div id="sandbox"></div></div>` : ''}
+${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1></div><p class="muted">Practice here with test USDC. Send a test payment, then settle it below.</p><div id="sandbox-body"></div></div>` : ''}
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
@@ -220,24 +226,29 @@ function show(next: DeskView): void {
   showRows(next);
   byId('status').innerHTML = statusLine(next, readAt);
   showRelayer(next);
+  showOffline(next);
+}
+
+function showOffline(next: DeskView): void {
+  for (const slot of document.querySelectorAll('[data-offline]')) slot.innerHTML = next.recordedOnly === true ? recordedNotice(next) : failed ? staleNotice() : '';
 }
 
 function showRows(next: DeskView): void {
   shownAt = Math.floor(Date.now() / 1000);
   rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
   showPayments();
-  byId('customers').innerHTML = customersHtml(deployments, config.customers, rows);
+  byId('customers-body').innerHTML = customersHtml(deployments, config.customers, rows);
   showHome();
   applySearch();
 }
 
 function showPayments(): void {
   paying.query = control('top-search', HTMLInputElement).value;
-  byId('payments').innerHTML = paymentsHtml(rows, paying, shownAt);
+  byId('payments-body').innerHTML = paymentsHtml(rows, paying, shownAt);
 }
 
 function showHome(): void {
-  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period);
+  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed);
   byId('updated').innerHTML = `${icon('clock')}${current?.recordedOnly === true ? recordedText(recordedAt(current)) : updatedText(readAt)}`;
 }
 
@@ -245,14 +256,14 @@ function applySearch(): void {
   const query = control('top-search', HTMLInputElement).value.trim().toLowerCase();
   const id = idQuery(query);
   let shown = 0;
-  for (const row of document.querySelectorAll<HTMLElement>('#customers tbody tr[data-search]')) {
+  for (const row of document.querySelectorAll<HTMLElement>('#customers-body tbody tr[data-search]')) {
     const match = id === undefined ? (row.dataset['search'] ?? '').toLowerCase().includes(query) : row.dataset['cid'] === id;
     if (match) shown += 1;
     const detail = row.nextElementSibling;
     row.hidden = !match;
     if (detail instanceof HTMLElement) detail.hidden = !match || row.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';
   }
-  const count = document.querySelector('#customers .pg .count');
+  const count = document.querySelector('#customers-body .pg .count');
   if (count) count.textContent = shown === 0 ? 'No customers match' : `Showing 1-${String(shown)} of ${String(shown)}`;
 }
 
@@ -267,7 +278,7 @@ function showRelayer(view: DeskView): void {
   setNet(state, text, view.recordedOnly === true ? 'Recorded run' : '');
 }
 
-function setNet(state: 'ok' | 'warn' | 'bad' | 'none', text: string, short = ''): void {
+function setNet(state: 'ok' | 'warn' | 'bad' | 'idle' | 'none', text: string, short = ''): void {
   byId('net-dot').className = `dot ${state}`;
   byId('relayer').textContent = text;
   byId('net-short').textContent = short;
@@ -341,14 +352,28 @@ async function refresh(): Promise<void> {
     const read = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot);
     readAt = Math.floor(Date.now() / 1000);
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
+    failed = false;
     show(current);
   } catch {
     const first = current === undefined;
     current ??= await snapshotDesk(snapshot, config, { approvals, approvers });
+    failed = true;
     if (first) show(current);
+    else {
+      showOffline(current);
+      showHome();
+    }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
     if (current.recordedOnly !== true) setNet('bad', 'Testnet unreachable.', 'Read failed');
   }
+}
+
+async function retry(): Promise<void> {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-retry]')) {
+    button.disabled = true;
+    button.textContent = 'Retrying';
+  }
+  await Promise.all([refresh(), sandboxRefresh?.()]);
 }
 
 async function loadApprovals(): Promise<void> {
@@ -386,7 +411,7 @@ byId('export').addEventListener('click', () => {
   link.click();
   URL.revokeObjectURL(link.href);
 });
-byId('payments').addEventListener('click', ({ target }) => {
+byId('payments-body').addEventListener('click', ({ target }) => {
   const step = target instanceof Element ? target.closest<HTMLElement>('[data-ppage]')?.dataset['ppage'] : undefined;
   if (step === undefined) return;
   paying.page += Number(step);
@@ -407,7 +432,7 @@ function wireFacets(id: string, picks: Picks, redraw: () => void): void {
     if (facet !== undefined) apply(facet, '');
   });
 }
-wireFacets('payments', paying.picks, () => { paying.page = 0; showPayments(); });
+wireFacets('payments-body', paying.picks, () => { paying.page = 0; showPayments(); });
 wireFacets('strays-open', strayPicks, () => { if (current) show(current); });
 document.addEventListener('click', ({ target }) => {
   const choice = target instanceof Element ? target.closest<HTMLElement>('[data-per]')?.dataset['per'] : undefined;
@@ -471,6 +496,7 @@ byId('desk').addEventListener('click', ({ target }) => {
 });
 document.addEventListener('click', ({ target }) => {
   const origin = target instanceof Element ? target : undefined;
+  if (origin?.closest('[data-retry]')) void retry();
   if (origin?.closest('[data-toast-close]')) byId('wallet-status').replaceChildren();
   if (origin?.closest('.pitch [data-pitch-close], .pitch [data-go]')) {
     byId('pitch').replaceChildren();
@@ -505,4 +531,4 @@ freighter.isConnected().then((reply) => { noFreighter = !reply.isConnected; }, (
   showWallet();
   if (current) show(current);
 });
-if (sandboxed) mountSandbox(byId('sandbox'), config, lookup);
+if (sandboxed) sandboxRefresh = mountSandbox(byId('sandbox-body'), config, lookup);

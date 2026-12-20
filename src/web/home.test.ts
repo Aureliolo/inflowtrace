@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
 import { ageText, homeHtml, homeLoadingHtml, inflow, pitchHtml, routes } from './home.ts';
 import { paymentRows } from './payments.ts';
+import { listLoadingHtml } from './shared.ts';
 import { config, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
@@ -55,17 +56,25 @@ describe('route health', () => {
     expect(late[0]?.text).toMatch(/^Delayed 1 h 9 min\. Usually clears in 30 min\. /);
   });
 
-  it('says that only the last 40 minutes on Base are read, and says it for no other route', () => {
-    const base = routes(rows, { burns: [], failed: [] }, NOW);
-    expect(base[1]?.note).toContain('Only the last 40 minutes are read');
-    expect(base[1]?.text).not.toContain('Only the last');
-    expect(base[0]?.note).toBeUndefined();
-    expect(base[2]?.note).toBeUndefined();
+  it('says the 40-minute read once, in the footer of the card, and on no route line', () => {
+    const html = homeHtml(rows, { burns: [], failed: [] }, NOW, '7d');
+    expect(routes(rows, { burns: [], failed: [] }, NOW).some((r) => r.text.includes('Only the last'))).toBe(false);
+    expect(html.match(/Only the last 40 minutes are read/g)).toHaveLength(1);
+    expect(html).toMatch(/<\/ul><p class="foot">Only the last 40 minutes are read[^<]*<\/p><\/section>/);
   });
 
-  it('puts the Base caveat on its own line and ends the delivery sentence with a full stop', () => {
-    const html = homeHtml(rows, { burns: [], failed: [] }, NOW, '7d');
-    expect(html).toContain('No deliveries yet.</span><span class="sub">Only the last 40 minutes are read');
+  it('says the live read failed, not that nothing was delivered, for a network that could not be read', () => {
+    const failed = routes(rowsOf([]), { burns: [], failed: [0, 6] }, NOW);
+    expect(failed[0]?.text).toBe('Unknown, live read failed.');
+    expect(failed[1]?.text).not.toContain('No deliveries yet');
+    expect(routes(rows, { burns: [], failed: [0] }, NOW)[0]?.text).not.toContain('Last delivery');
+  });
+
+  it('marks every route unknown, Stellar too, when the whole live read failed', () => {
+    const all = routes(rows, { burns: [], failed: [] }, NOW, true);
+    expect(all.map((r) => r.state)).toEqual(['none', 'none', 'none']);
+    expect(all.every((r) => r.text === 'Unknown, live read failed.')).toBe(true);
+    expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d', true)).not.toContain('Idle');
   });
 
   it('says Operational only for a delivery within the last hour', () => {
@@ -75,7 +84,9 @@ describe('route health', () => {
     expect(old[0]?.state).toBe('idle');
     const html = homeHtml(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
     expect(html).not.toContain('Operational');
-    expect(html).toContain('No recent delivery');
+    expect(html).toContain('<span class="badge">Idle</span>');
+    expect(html).not.toContain('No recent delivery');
+    expect(html).not.toContain('Delayed');
     expect(old[0]?.text).toMatch(/^Last delivery /);
   });
 
@@ -178,6 +189,12 @@ describe('pitch and loading state', () => {
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
     expect(html).not.toContain('—');
     expect(html).toContain('class="skel"');  });
+
+  it('paints the same skeleton rows in every list view while the live read runs', () => {
+    const html = listLoadingHtml();
+    expect(html.match(/class="skel"/g)).toHaveLength(4);
+    expect(html.replace(/<[^>]*>/g, '')).not.toMatch(/\d/);
+  });
 
   it('paints skeletons and no figure while the live read runs', () => {
     const html = homeLoadingHtml();
