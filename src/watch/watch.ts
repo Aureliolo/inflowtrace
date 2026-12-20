@@ -114,6 +114,10 @@ export async function watch(deps: WatchDeps, options: WatchOptions): Promise<num
         const hash = await deposits.sweep(id);
         deps.say(`${deposits.chain} deposit address of customer ${String(id)}: swept ${formatUnits(balance, USDC_DECIMALS)} USDC, transaction ${hash}`);
       } catch (error) {
+        if (deposits.postponed?.(error)) {
+          deps.say(`${deposits.chain} deposit addresses: another send holds the relayer key, sweeps postponed`);
+          return;
+        }
         problem(`${deposits.chain} deposit address of customer ${String(id)}: ${why(error)}`);
       }
     }

@@ -3,7 +3,7 @@ import { custom, decodeFunctionData, parseAbi, parseTransaction, toHex, type Hex
 import { CHAINS } from './chains.ts';
 import { describe, expect, it } from 'vitest';
 import { planBurn } from './plan.ts';
-import { BurnRevertedError, sendBurn, submitBurn } from './send.ts';
+import { BurnRevertedError, BurnSentError, sendBurn, submitBurn } from './send.ts';
 
 const KEY = '0x0123456789012345678901234567890123456789012345678901234567890123';
 const HASH = `0x${'ab'.repeat(32)}` as const;
@@ -118,7 +118,7 @@ describe('sendBurn', () => {
 
   it('stops waiting for a receipt that never comes once the timeout passes', async () => {
     const chain = fakeChain(call.amount, '0xaa36a7', 0, '0x1', false);
-    await expect(submitBurn(call, privateKeyToAccount(KEY), { transport: chain.transport, receiptTimeoutMs: 50 })).rejects.toThrow('Timed out');
+    await expect(submitBurn(call, privateKeyToAccount(KEY), { transport: chain.transport, receiptTimeoutMs: 50 })).rejects.toBeInstanceOf(BurnSentError);
   });
 
   it('fails when the burn is mined but reverts', async () => {

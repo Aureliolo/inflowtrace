@@ -34,6 +34,11 @@ export function control<T extends HTMLElement>(id: string, kind: new () => T): T
   return element;
 }
 
+export function shortId(text: string): string {
+  const lead = text.startsWith('0x') ? 6 : 4;
+  return text.length <= lead + 5 ? text : `${text.slice(0, lead)}…${text.slice(-4)}`;
+}
+
 const READ_MS = 10_000;
 const LOOKUP_MS = 4000;
 
