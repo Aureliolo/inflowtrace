@@ -336,7 +336,7 @@ describe('payments table', () => {
     const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
     const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
     const t = totals(rows);
-    const onChain = 162_998_610n + 10_000_000n;
+    const onChain = 162_998_610n + 59_998_660n;
     expect(t.balance).toBe(onChain);
     expect(t.balance).toBe(t.inflow + t.other - t.outgoing);
     const csv = paymentsCsv(rows).split('\n').slice(1).reduce((total, line) => total + BigInt(Math.round(Number(line.split(',')[1]) * 1e7)), 0n);

@@ -2,7 +2,9 @@
   "entry": [
     "src/main.ts",
     "src/web/desk.ts",
-    "src/web/pay.ts"  ],
+    "src/web/pay.ts",
+    "src/ttl/main.ts"
+  ],
   "project": [
     "src/**/*.ts"
   ],
