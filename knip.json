@@ -4,10 +4,13 @@
     "src/web/desk.ts",
     "src/web/pay.ts",
     "src/ttl/main.ts",
-    "src/eval/main.ts"
+    "src/guard/index.ts"
   ],
   "project": [
     "src/**/*.ts"
+  ],
+  "ignore": [
+    "dist/**"
   ],
   "ignoreBinaries": [
     "stellar"
