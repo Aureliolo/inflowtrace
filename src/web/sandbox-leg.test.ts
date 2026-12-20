@@ -118,6 +118,23 @@ describe('the refund watcher', () => {
     expect(calls.refreshes).toBe(0);
   });
 
+  it('asks the route about a tracked refund at once, before the first poll wait ends', async () => {
+    const fetched: string[] = [];
+    const watcher = refundWatcher({ pending: () => [], refresh: () => Promise.resolve(), fetchFn: (url) => { fetched.push(url); return answer(200, { chain: 'ethereum-sepolia', receiveTx: receive })(); }, endpoint: 'https://w.example/refund-leg', now: () => leg.sentAt + 86_400, wait: () => new Promise(() => undefined), render: () => undefined });
+    watcher.track('card', burn, leg.sentAt);
+    await settle();
+    expect(fetched).toEqual([`https://w.example/refund-leg?tx=${burn}`]);
+    expect(watcher.legs.get('card')?.answer).toEqual({ kind: 'received', tx: receive });
+  });
+
+  it('asks once per tracked refund when several are tracked in one go', async () => {
+    const { calls, watcher } = build(answer(200, { chain: 'ethereum-sepolia', receiveTx: receive }));
+    for (const c of ['a', 'b', 'c']) watcher.track(c, c.repeat(64), leg.sentAt);
+    await settle();
+    expect(calls.fetched).toHaveLength(3);
+    expect([...watcher.legs.values()].every((l) => l.checked === true)).toBe(true);
+  });
+
   it('marks the leg unavailable while the route fails and clears it once it answers', async () => {
     const down = build(() => Promise.reject(new Error('offline')));
     down.watcher.track('card', burn, leg.sentAt);
