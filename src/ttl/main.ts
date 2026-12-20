@@ -10,7 +10,7 @@ if (!Number.isInteger(ledgers) || ledgers < 1) {
   console.log('Usage: npm run ttl:extend [-- <ledgers>]. The count must be a whole number.');
   process.exitCode = 2;
 } else {
-  const record = parseDeployments(readFileSync(new URL('../../docs/deployments.json', import.meta.url), 'utf8'));
+  const record = parseDeployments(readFileSync(new URL('../../data/deployments.json', import.meta.url), 'utf8'));
   const fetchRpc: Parameters<typeof extendAll>[2]['fetch'] = (url, init) => fetch(url, init);
   console.log(report(await extendAll(record, ledgers, { exec: realExec, fetch: fetchRpc, env: process.env })));
 }

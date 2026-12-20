@@ -65,5 +65,9 @@
   },
   "bin": {
     "inflowtrace": "bin/inflowtrace.js"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "workerd": true
   }
 }

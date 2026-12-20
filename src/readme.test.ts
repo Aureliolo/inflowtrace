@@ -6,6 +6,26 @@ const readme = read('../README.md');
 
 const prose = (text: string): string => text.replace(/`[^`]*`|\]\([^)]*\)|https?:\/\/\S+|stray-desk\.png/gu, '');
 
+describe('docs/reference.md', () => {
+  it('names only options some command reads', () => {
+    const dirs = ['recovery', 'refund', 'relayer', 'watch', 'scan', 'deposit', 'ttl', 'deploy', 'demo', 'burn', 'guard'];
+    const code = [
+      read('./cli.ts'),
+      ...dirs.flatMap((dir) =>
+        readdirSync(new URL(`./${dir}/`, import.meta.url))
+          .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+          .map((name) => read(`./${dir}/${name}`)),
+      ),
+    ].join('\n');
+    const flags = new Set(read('../docs/reference.md').match(/(?<=\s|`)--[a-z][a-z-]*/gu) ?? []);
+    expect(flags.size).toBeGreaterThan(5);
+    for (const flag of flags) {
+      expect(code, flag).toContain(flag.slice(2));
+    }
+    expect(flags.has('--stray')).toBe(false);
+  });
+});
+
 describe('README', () => {
   it('links the pay page with a customer id and an amount', () => {
     const links = readme.match(/https:\/\/inflowtrace\.pages\.dev\/pay\.html\S*/gu) ?? [];
@@ -48,6 +68,37 @@ describe('README', () => {
   });
 });
 
+describe('README shape', () => {
+  it('opens with what it is and puts the comparison after How it works', () => {
+    expect(readme.indexOf('## How it compares')).toBeGreaterThan(readme.indexOf('## How it works'));
+    expect(readme.slice(0, readme.indexOf('## What it does'))).not.toMatch(/compar/iu);
+  });
+
+  it('ends with Credits that name Circle CCTP V2 and Soroban', () => {
+    const credits = readme.slice(readme.indexOf('## Credits'));
+    expect(readme.indexOf('## Credits')).toBeGreaterThan(readme.indexOf('## Licence'));
+    expect(credits).toContain('Circle CCTP V2');
+    expect(credits).toContain('Soroban');
+  });
+
+  it('cites a deposit-address transfer that docs/deployment.md records', () => {
+    const cited = /sepolia\.etherscan\.io\/tx\/(0x[0-9a-f]{64})/u.exec(readme.slice(readme.indexOf('## Deposit addresses')))?.[1] ?? '';
+    expect(read('../docs/deployment.md')).toContain(cited);
+  });
+
+  it('names the pay page merchant, and the buttons it names exist on the desk', () => {
+    expect(readme).toContain('Northwind Supply');
+    for (const label of ['Check', 'Approve']) expect(read('./web/stray-rows.ts')).toContain(`>${label} ` + '${noun}<');
+  });
+});
+
+describe('install scripts', () => {
+  it('lists every package whose install script npm runs in allowScripts', () => {
+    const { allowScripts } = JSON.parse(read('../package.json')) as { allowScripts: Record<string, boolean> };
+    expect(allowScripts).toEqual({ esbuild: true, workerd: true });
+  });
+});
+
 describe('README quality and comparison', () => {
   it('shows the gate badge and a Quality section', () => {
     expect(readme).toContain('actions/workflows/gate.yml/badge.svg');
@@ -72,7 +123,7 @@ describe('docs', () => {
   });
 
   it('keeps runtime data out of docs', () => {
-    expect(readdirSync(new URL('../docs/', import.meta.url)).filter((n) => n.endsWith('.json'))).toEqual(['deployments.json']);
+    expect(readdirSync(new URL('../docs/', import.meta.url)).filter((n) => n.endsWith('.json'))).toEqual([]);
   });
 
   it('asks Renovate for Conventional Commits and vulnerability alerts', () => {

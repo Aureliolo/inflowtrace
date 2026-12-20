@@ -15,18 +15,18 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `relay --chain <...> <burnTxHash>` | Delivers one burn by hand. |
 | `scan --out scan.json [--merge]` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. `--merge` keeps what the file already holds. |
 | `recover <deposits.json> <customers.json>` | The unmatched desk, as a page or files. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
-| `approve <decisions.json> --stray <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
+| `approve <decisions.json> --tx <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
 | `receive-refund --chain <ethereum-sepolia\|base-sepolia> <refundBurnTxHash>` | Finishes a refund the desk started: attests the treasury's burn and receives it on the source chain. Reads the same keys as `refund`. |
-| `refund` and `credit` | `<approvals.json> --stray <hash> --approvers <file> --deposits <scan.json>`. Settle an approved decision on chain. `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. |
-| `release --stray <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or a credited unmatched deposit, once. |
+| `refund` and `credit` | `<approvals.json> --tx <hash> --approvers <file> --deposits <scan.json>`. Settle an approved decision on chain. `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. |
+| `release --tx <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or a credited unmatched deposit, once. |
 | `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` | An approver pays out unrecorded funds for one deposit, once. |
 | `pay --customer <id> --amount <usdc>` | Pays USDC from your Stellar account to an issued customer through the receiver, and books it on chain as a paid arrival (I11 to I13). Reads `STELLAR_IDENTITY` and `STELLAR_SECRET_KEY`. |
 | `deposit-address <customerId> [--network <ethereum-sepolia\|base-sepolia>]` | Prints the customer's deposit address on that network (default Ethereum Sepolia) from the recorded factory. USDC sent there is burned to our receiver under that id when `watch` sweeps it. Anyone may trigger the sweep. |
 | `deploy-factory [--network <ethereum-sepolia\|base-sepolia>] [--replace]` | Deploys the deposit factory on that network (default Ethereum Sepolia) with `EVM_PRIVATE_KEY`. `--replace` keeps the old factory of that network in the history. Build it first with `npm run build:evm`. |
-| `deploy` | Deploys your own treasury and receiver. It refuses to overwrite `docs/deployments.json` without `--force`, and `--out <file>` writes elsewhere. `--sandbox` adds the sandbox pair to the existing record, with a fresh approver key (`--approver-secret-file <file>` names one instead), and `--sandbox --rotate-approver` replaces that key. |
+| `deploy` | Deploys your own treasury and receiver. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. `--sandbox` adds the sandbox pair to the existing record, with a fresh approver key (`--approver-secret-file <file>` names one instead), and `--sandbox --rotate-approver` replaces that key. |
 | `demo` | The replay. `--live` does it for real, see below. |
 
-Burn, relay, watch, scan, release and payout read `docs/deployments.json`, or the file given by `--deployments <file>`.
+Burn, relay, watch, scan, release and payout read `data/deployments.json`, or the file given by `--deployments <file>`.
 
 ### Live use
 
@@ -39,7 +39,7 @@ npx inflowtrace scan --out scan.json
 npx inflowtrace recover scan.json test/fixtures/demo/customers.json --html scan.html
 ```
 
-A scheduled Cloudflare Worker, `inflowtrace-relayer`, runs every 5 minutes and does what `inflowtrace watch --once` does. It finds new burns on Ethereum Sepolia and Base Sepolia that name our receiver, delivers them to Stellar, and sweeps the deposit addresses of the issued customers. It keeps only a small send lock and counters in one Durable Object, described in [docs/threat-model.md](threat-model.md). Each run reads the last 150 blocks of Ethereum Sepolia (about 30 minutes) and the last 9,000 blocks of Base Sepolia (about 5 hours), takes at most the 10 newest burns of at least 1 USDC per chain, and the receiver skips what it already holds. It skips the deposit sweeps while its key holds under 0.005 ETH. It uses its own testnet keys, held as Worker secrets, and has no admin rights. Deploy it with `npm run deploy:relayer`. A burn older than that window, or under 1 USDC, is relayed by hand with `inflowtrace relay`. It serves the sandbox pair too and keeps it stocked, as the Sandbox part of the README says.
+A scheduled Cloudflare Worker, `inflowtrace-relayer`, runs every 5 minutes and does what `inflowtrace watch --once` does. It finds new burns on Ethereum Sepolia and Base Sepolia that name our receiver, delivers them to Stellar, and sweeps the deposit addresses of the issued customers. It keeps only a small send lock and counters in one Durable Object, described in [docs/threat-model.md](threat-model.md). Each run reads a recent window of blocks on each chain and takes only the newest burns, as [the README](../README.md#what-is-not-covered) says. The receiver skips what it already holds. It skips the deposit sweeps while its key holds under 0.005 ETH. It uses its own testnet keys, held as Worker secrets, and has no admin rights. Deploy it with `npm run deploy:relayer`. A burn older than that window, or under 1 USDC, is relayed by hand with `inflowtrace relay`. It serves the sandbox pair too and keeps it stocked, as the Sandbox part of the README says.
 
 `npm run demo -- --live` burns on Ethereum Sepolia, relays it and makes one deliberate unmatched deposit. It spends 2 testnet USDC and waits about 15 minutes for Circle, since it does not use `--fast`.
 

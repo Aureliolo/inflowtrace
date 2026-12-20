@@ -17,7 +17,7 @@ describe('runRecover', () => {
   it('prints each stray as the demo does, with its hash, reason, owners and suggested decision', () => {
     const { out, code } = recover([deposit()]);
     expect(code).toBe(0);
-    expect(out).toContain('STRAY 0xCdCDCdCd...cDCDcD on Base Sepolia sent 100.0000000 USDC.');
+    expect(out).toContain('UNMATCHED 0xCdCDCdCd...cDCDcD on Base Sepolia sent 100.0000000 USDC.');
     expect(out).toContain('Hand-written deposit, no chain record. Hash tx1');
     expect(out).toContain('Reason NO_MEMO: The deposit went to a shared account');
     expect(out).toContain('  No likely owner.');
@@ -32,7 +32,7 @@ describe('runRecover', () => {
     for (const line of ['Ledger: 77', 'Event: 77-1', 'CCTP nonce: abc123']) expect(out).toContain(line);
     expect(out).not.toMatch(/hand-written/i);
   });
-  it('does not suggest a refund for a stray from a deposit address, and says why', () => {
+  it('does not suggest a refund for an unmatched deposit from a deposit address, and says why', () => {
     const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const;
     const depositFactories = [factory];
     const stray = deposit({ sourceChain: 0, hookCustomerId: 999n, sender: depositAddress(factory, 999n) });
@@ -79,7 +79,7 @@ describe('runRecover', () => {
   });
   it('writes the page and says so, without losing the text', () => {
     const { out, files } = recover([deposit()], ['--html', 'out/desk.html']);
-    expect(out).toContain('STRAY');
+    expect(out).toContain('UNMATCHED');
     expect(out).toContain('Page written to out/desk.html');
     expect(files.get('out/desk.html')).toContain('Suggested decision');
   });

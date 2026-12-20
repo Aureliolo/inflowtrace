@@ -15,7 +15,7 @@ import { readRefunds } from '../refund/refund.ts';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/demo', import.meta.url));
 const approvers = fileURLToPath(new URL('../../data/approvers.json', import.meta.url));
-const deployments = fileURLToPath(new URL('../../docs/deployments.json', import.meta.url));
+const deployments = fileURLToPath(new URL('../../data/deployments.json', import.meta.url));
 const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
 
 function recoverPage(deposits: unknown[]): string {
@@ -45,7 +45,7 @@ async function demoPage(read = (path: string): string => readFileSync(path, 'utf
 const cards = (page: string): string[] => page.split('<article').slice(1).map((c) => c.split('</article>')[0] ?? '');
 const approvedCard = (c: string): boolean => c.includes('Signature valid.');
 
-describe('stray review page', () => {
+describe('review page', () => {
   it('escapes a memo that holds a script tag', () => {
     const page = recoverPage([deposit({ memo: { type: 'text', value: '<script>alert(1)</script>"x"' } })]);
     expect(page).not.toContain('<script');
@@ -111,7 +111,7 @@ describe('stray review page', () => {
     expect(items.flatMap((i) => (i.status === 'stray' && i.state === 'alert' ? strayLines(i) : [])).join('\n')).toContain('without a valid approval');
   });
 
-  it('prints each stray\'s full hash, the one approve --stray needs', () => {
+  it('prints each deposit\'s full hash, the one approve --tx needs', () => {
     const read = (path: string): string => readFileSync(path, 'utf8');
     const { customers, treasury: desk } = parseCustomers(read(`${fixtures}/customers.json`));
     const deposits = parseDeposits(read(`${fixtures}/strays.json`));
@@ -340,7 +340,7 @@ describe('stray review page', () => {
   it('gives the same desk as a fragment, so a live page can show it without the document around it', () => {
     const items = deskItems({ deposits: [deposit({})], records: [], customers: [alice], treasury });
     const body = deskBody(items, treasury, ['A note.']);
-    expect(body).toContain('<h2>Strays</h2>');
+    expect(body).toContain('<h2>Unmatched deposits</h2>');
     expect(body).not.toContain('<html');
     expect(body).not.toContain('<h1>');
     expect(renderPage(items, treasury, ['A note.'])).toContain(`${DESK_TITLE}\n${body}`);

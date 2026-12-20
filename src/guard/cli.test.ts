@@ -26,7 +26,7 @@ const run = (args: string[], file: string) => runGuard(args, () => file);
 describe('guard CLI', () => {
   it('passes the shipped example plans against the current deployment', () => {
     const read = (p: string): string => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), 'utf8');
-    const receiver = (JSON.parse(read('docs/deployments.json')) as { receiver: { id: string } }).receiver.id;
+    const receiver = (JSON.parse(read('data/deployments.json')) as { receiver: { id: string } }).receiver.id;
     expect((JSON.parse(read('examples/plan.json')) as { route: { receiver: string } }).route.receiver).toBe(receiver);
     expect(runGuard(['check', 'examples/plan.json'], read).code).toBe(0);
     const stranded = runGuard(['check', 'examples/plan-stranded.json'], read);

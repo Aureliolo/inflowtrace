@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import deployments from '../../docs/deployments.json' with { type: 'json' };
+import deployments from '../../data/deployments.json' with { type: 'json' };
 import { SANDBOX_FULL } from './sandbox-model.ts';
 import { HOLD_MS, NO_ANSWER, holdAfter, answerTestPayment, pokeRelay, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, TEST_CUSTOMER, type Fetch } from './test-payment.ts';
 

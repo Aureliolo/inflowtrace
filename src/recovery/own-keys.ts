@@ -1,4 +1,4 @@
-import deployments from '../../docs/deployments.json' with { type: 'json' };
+import deployments from '../../data/deployments.json' with { type: 'json' };
 import relayer from '../../data/sandbox-sender.json' with { type: 'json' };
 import { sameAddress } from './address.ts';
 
