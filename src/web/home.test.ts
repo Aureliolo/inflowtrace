@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
-import { ageText, homeHtml, inflow, routes } from './home.ts';
+import { ageText, homeHtml, homeLoadingHtml, inflow, pitchHtml, routes } from './home.ts';
 import { paymentRows } from './payments.ts';
 import { config, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
@@ -51,19 +51,43 @@ describe('route health', () => {
 
   it('says Delayed with how long, Operational with the last delivery, and No data where nothing was read', () => {
     const late = routes(rows, { burns: [burn(0, NOW - 4140)], failed: [6] }, NOW);
-    expect(late.map((r) => [r.name, r.state])).toEqual([['Ethereum Sepolia', 'warn'], ['Base Sepolia', 'none'], ['Stellar', 'none']]);
+    expect(late.map((r) => [r.name, r.state])).toEqual([['Ethereum Sepolia', 'warn'], ['Base Sepolia', 'none'], ['Stellar', 'empty']]);
     expect(late[0]?.text).toMatch(/^Delayed 1 h 9 min\. Usually clears in 30 min\. /);
   });
 
   it('says that only the last 40 minutes on Base are read, and says it for no other route', () => {
     const base = routes(rows, { burns: [], failed: [] }, NOW);
-    expect(base[1]?.text).toContain('Only the last 40 minutes are read');
-    expect(base[0]?.text).not.toContain('Only the last');
-    expect(base[2]?.text).not.toContain('Only the last');
+    expect(base[1]?.note).toContain('Only the last 40 minutes are read');
+    expect(base[1]?.text).not.toContain('Only the last');
+    expect(base[0]?.note).toBeUndefined();
+    expect(base[2]?.note).toBeUndefined();
   });
 
-  it('has no data for the networks while the source chains are unread', () => {
-    expect(routes(rows, undefined, NOW).filter((r) => r.state === 'none')).toHaveLength(3);
+  it('puts the Base caveat on its own line and ends the delivery sentence with a full stop', () => {
+    const html = homeHtml(rows, { burns: [], failed: [] }, NOW, '7d');
+    expect(html).toContain('No deliveries yet.</span><span class="sub">Only the last 40 minutes are read');
+  });
+
+  it('says Operational only for a delivery within the last hour', () => {
+    const recent = routes(rowsOf([paid(NOW - 600, 10_000_000n)]), { burns: [], failed: [] }, NOW);
+    const old = routes(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW);
+    expect(recent[0]?.state).toBe('ok');
+    expect(old[0]?.state).toBe('idle');
+    const html = homeHtml(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
+    expect(html).not.toContain('Operational');
+    expect(html).toContain('No recent delivery');
+    expect(old[0]?.text).toMatch(/^Last delivery /);
+  });
+
+  it('waits, not No data, for the networks while the source chains are unread, and says No data once the read failed', () => {
+    expect(routes(rows, undefined, NOW).map((r) => r.state)).toEqual(['wait', 'wait', 'empty']);
+    expect(routes(rows, { burns: [], failed: [0, 6] }, NOW).filter((r) => r.state === 'none')).toHaveLength(2);
+  });
+
+  it('says No deliveries, not No data, when a read worked and found nothing', () => {
+    const html = homeHtml(rowsOf([]), { burns: [], failed: [] }, NOW, '7d');
+    expect(html).toContain('No deliveries</span>');
+    expect(html).not.toContain('No data');
   });
 });
 
@@ -87,6 +111,13 @@ describe('home page', () => {
     expect(html).toContain('>Review</button>');
   });
 
+  it('words the oldest unmatched reason plainly', () => {
+    const unknown = stray({ hookCustomerId: 999n, amount: 20_000_000n });
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), unknown]), undefined, NOW, '7d');
+    expect(html).toContain('Unknown customer ID 999');
+    expect(html).not.toContain('was never issued');
+  });
+
   it('keeps the word stray out of the page', () => {
     expect(html.replace(/<[^>]*>/g, '').toLowerCase()).not.toContain('stray');
   });
@@ -100,5 +131,39 @@ describe('home page', () => {
 
   it('writes ages the way the desk reads them', () => {
     expect([ageText(86_400), ageText(90_000), ageText(4140), ageText(600)]).toEqual(['1 day', '1 day 1 hour', '1 h 9 min', '10 min']);
+  });
+
+  it('shows the trend against a previous period that had nothing', () => {
+    const solo = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
+    expect(solo).toContain('<div class="kpi-c">1 payment</div>');
+    expect(solo).toContain('Previous 7 days');
+    expect(solo).not.toContain('up from');
+    const more = homeHtml(rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]), undefined, NOW, '3d');
+    expect(more).toContain('1 payment, up 200%');
+  });
+});
+
+describe('pitch and loading state', () => {
+  it('offers the Sandbox as the first press, and no button where there is no Sandbox', () => {
+    expect(pitchHtml(true)).toContain('data-go="sandbox"');
+    expect(pitchHtml(true)).toContain('Settle a payment in the Sandbox');
+    expect(pitchHtml(true)).toContain('data-pitch-close');
+    expect(pitchHtml(false)).not.toContain('data-go');
+  });
+
+  it('keeps the word stray out of the pitch', () => {
+    expect(pitchHtml(true).toLowerCase()).not.toContain('stray');
+  });
+
+  it('paints a skeleton, not No data or a dash or a zero, for what the source read has not told yet', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
+    expect(html).not.toContain('—');
+    expect(html).toContain('class="skel"');  });
+
+  it('paints skeletons and no figure while the live read runs', () => {
+    const html = homeLoadingHtml();
+    expect(html).toContain('class="skel"');
+    expect(html.replace(/<[^>]*>/g, '')).not.toMatch(/\d/);
+    expect(html).not.toContain('Updated');
   });
 });
