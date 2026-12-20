@@ -1,7 +1,6 @@
-import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
-import { config, stray } from '../web/testing.ts';
+import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
 import { liveStrays, sharedStrays } from './strays.ts';
 
 describe('the shared strays', () => {
@@ -22,11 +21,8 @@ describe('the shared strays', () => {
 });
 
 describe('the live strays', () => {
-  const sandboxId = StrKey.encodeContract(Buffer.alloc(32, 7));
-  const pair = { ...config.deployments };
-  delete pair.history;
-  delete pair.sandbox;
-  const withSandbox = { ...config, deployments: { ...config.deployments, sandbox: { ...pair, treasury: { ...pair.treasury, id: sandboxId }, customerIds: ['7'] } } };
+  const sandboxId = SANDBOX_TREASURY;
+  const withSandbox = withSandboxTreasury(sandboxId);
   const calls: { url: string; body: string }[] = [];
   const read: RpcFetch = (url, init) => {
     calls.push({ url, body: init.body });

@@ -315,11 +315,12 @@ describe('the scheduled relayer', () => {
     log.mockRestore();
   });
 
+  const refilling = (order: string[]) => () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(5_000_000n), send: vi.fn(() => (order.push('refill'), Promise.resolve(tx(9)))) });
+
   it('refills before it relays, so a stuck relay cannot starve the refill', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const order: string[] = [];
-    const send = vi.fn(() => (order.push('refill'), Promise.resolve(tx(9))));
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(5_000_000n), send });
+    const refill = refilling(order);
     await runScheduled(withGate(), 0, withSandbox(), () => (order.push('relay'), Promise.resolve()), refill, noExpiry);
     expect(order).toEqual(['refill', 'relay']);
     log.mockRestore();
@@ -356,8 +357,7 @@ describe('the scheduled relayer', () => {
   it('expires old sandbox strays before the refill and the relay, and only when a sandbox is recorded', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const order: string[] = [];
-    const send = vi.fn(() => (order.push('refill'), Promise.resolve(tx(9))));
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(5_000_000n), send });
+    const refill = refilling(order);
     const expire = () => ({ strays: () => (order.push('expire'), Promise.resolve([])), refund: vi.fn() });
     await runScheduled(withGate(), 0, withSandbox(), () => (order.push('relay'), Promise.resolve()), refill, expire);
     expect(order).toEqual(['expire', 'refill', 'relay']);
