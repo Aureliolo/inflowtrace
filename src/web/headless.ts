@@ -278,6 +278,8 @@ try {
   if ((await slow.locator('#sandbox-body .skel').count()) > 0) problems.push('desk: a failed Sandbox read leaves a skeleton.');
   await slow.evaluate(() => { location.hash = '#sandbox'; });
   if (await slow.locator('#sandbox-balance').isVisible()) problems.push('desk: a failed Sandbox read with no saved data draws an empty balance card.');
+  await slow.evaluate(() => { location.hash = '#home'; });
+  await slow.locator('[data-view="home"]').waitFor({ state: 'visible' });
   await slow.waitForFunction(() => (document.querySelector('#routes')?.textContent ?? '').includes('Unknown, live read failed'), undefined, { timeout: 60_000 }).catch(() => { problems.push('desk: Route health does not say the live read failed.'); });
   if ((await slow.locator('#routes li').evaluateAll((items) => items.slice(0, 2).some((item) => item.textContent.includes('No deliveries yet'))))) problems.push('desk: Route health says No deliveries yet for a network it could not read.');
   const routesText = await slow.locator('#routes').innerText();
