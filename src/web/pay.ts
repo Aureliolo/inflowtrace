@@ -45,6 +45,7 @@ function start(customerId: string, amount: string): void {
   let offline = false;
   let paymentOpen = false;
   let stuckTimer: number | undefined;
+  let stuck = false;
   let shown = '';
   let timer: number | undefined;
   const reads = readsOf(config, BigInt(customerId));
@@ -53,7 +54,7 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const feeBps = fees.get(network);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(offline && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(offline && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -61,12 +62,32 @@ function start(customerId: string, amount: string): void {
     if (focus) document.querySelector<HTMLElement>(`[data-net="${focus}"],[data-method="${focus}"]`)?.focus();
   };
 
+  const adopt = (): boolean => {
+    const onDisk = loadSession(localStorage, key, Date.now())?.sent;
+    if (onDisk && !sent) {
+      sent = onDisk;
+      lost = false;
+      network = onDisk.network;
+      session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+      if (progress.stage === 'waiting') progress = { stage: 'sent', sent: onDisk.units };
+      render();
+    }
+    return sent !== undefined;
+  };
+
+  const save = (): void => {
+    adopt();
+    if (session) saveSession(localStorage, key, { ...session, sent });
+  };
+
   const remember = (next: Omit<Sent, 'at'> | undefined, dropped = false, ledger?: number): void => {
+    const had = sent !== undefined;
     sent = next && { ...next, at: Date.now() };
     lost = dropped;
     const base = session ?? { openedAt: Date.now(), held: 0n, base: 0n };
     session = { ...base, ...(base.ledger === undefined && ledger !== undefined && { ledger }), sent };
-    saveSession(localStorage, key, session);
+    if (next || had) saveSession(localStorage, key, session);
+    else save();
     if (next && progress.stage === 'waiting') progress = { stage: 'sent', sent: next.units };
     else if (!next && progress.stage === 'sent') progress = { stage: 'waiting' };
     render();
@@ -77,7 +98,7 @@ function start(customerId: string, amount: string): void {
     if (nonce === undefined || sent?.tx !== hash || sent.nonce !== undefined) return;
     sent = { ...sent, nonce };
     session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
-    saveSession(localStorage, key, session);
+    save();
   };
 
   const loadFee = (): void => {
@@ -93,13 +114,14 @@ function start(customerId: string, amount: string): void {
 
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
+    adopt();
     if (sent && progress.stage === 'sent' && !sent.confirmed) {
       const judged = judgeSent(sent, await reads.source(sent, Date.now() / 1000), Date.now());
       if (judged.lost) remember(undefined, true);
       else {
         sent = judged.sent;
         session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
-        saveSession(localStorage, key, session);
+        save();
       }
     }
     const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? sent?.network ?? network, ...(sent && { burn: sent.units }) };
@@ -107,7 +129,7 @@ function start(customerId: string, amount: string): void {
     offline = !polled?.progress;
     if (polled) {
       session = { ...polled.session, sent };
-      saveSession(localStorage, key, session);
+      save();
       if (polled.progress) progress = polled.progress;
     }
     render();
@@ -119,26 +141,35 @@ function start(customerId: string, amount: string): void {
     render();
   };
 
-  const openRequest = (): void => {
-    paymentOpen = true;
-    wallet = { ...wallet, busy: true, stuck: false };
+  const startStuck = (): void => {
     window.clearTimeout(stuckTimer);
     stuckTimer = window.setTimeout(() => {
-      wallet = { ...wallet, stuck: true };
+      stuck = true;
       render();
     }, STUCK_MS);
+  };
+
+  const stopStuck = (): void => {
+    window.clearTimeout(stuckTimer);
+    stuck = false;
+  };
+
+  const openRequest = (): void => {
+    paymentOpen = true;
+    wallet = { ...wallet, busy: true, paying: true };
+    startStuck();
     render();
   };
 
   const closeRequest = (): void => {
     paymentOpen = false;
-    window.clearTimeout(stuckTimer);
-    wallet = { ...wallet, busy: false, stuck: false };
+    stopStuck();
+    wallet = { ...wallet, busy: false, paying: false };
   };
 
   const payEvm = async (): Promise<void> => {
     const { ethereum } = window;
-    if (!ethereum || !evmAccount || network === 'stellar' || paymentOpen) return;
+    if (!ethereum || !evmAccount || network === 'stellar' || paymentOpen || adopt()) return;
     openRequest();
     const paidOn = network;
     paying = payUnits();
@@ -195,7 +226,7 @@ function start(customerId: string, amount: string): void {
   };
 
   const payStellar = async (): Promise<void> => {
-    if (paymentOpen) return;
+    if (paymentOpen || adopt()) return;
     openRequest();
     paying = payUnits();
     const target = scanTarget('stellar', customerId, paying, config);
@@ -216,11 +247,25 @@ function start(customerId: string, amount: string): void {
     } catch (error) {
       closeRequest();
       if (error instanceof UnconfirmedError) void watchStellar(error.signed);
-      else fail(error, 'Pay');
+      else {
+        remember(undefined);
+        fail(error, 'Pay');
+      }
     }
   };
 
   const connectWallet = async (): Promise<void> => {
+    startStuck();
+    try {
+      await connectInner();
+    } finally {
+      stopStuck();
+      render();
+    }
+  };
+
+  const connectInner = async (): Promise<void> => {
+    if (adopt()) return;
     wallet = { ...wallet, busy: true, error: '' };
     if (network === 'stellar') {
       try {
@@ -297,6 +342,9 @@ function start(customerId: string, amount: string): void {
     if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'tab') return;
     method = method === 'scan' ? 'wallet' : 'scan';
     render();
+  });
+  window.addEventListener('storage', (event) => {
+    if (event.key === key) adopt();
   });
   phoneQuery.addEventListener('change', render);
   loadFee();

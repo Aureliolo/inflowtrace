@@ -138,7 +138,7 @@ describe('wallet method', () => {
   });
 
   it('disables the scan tab and the network buttons with a reason while a wallet request is open', () => {
-    const open = payHtml(view({ method: 'wallet', wallet: { done: 1, busy: true, connected: true, missing: false } }));
+    const open = payHtml(view({ method: 'wallet', wallet: { done: 1, busy: true, paying: true, connected: true, missing: false } }));
     expect(open).toContain('Finish or reject the request in your wallet first.');
     expect(count(open, 'data-net=')).toBe(3);
     expect(count(open, 'aria-pressed="true" disabled') + count(open, 'aria-pressed="false" disabled')).toBe(3);
@@ -149,14 +149,14 @@ describe('wallet method', () => {
   });
 
   it('says not to pay again once a wallet request has been open for a minute', () => {
-    const wallet = { done: 1, busy: true, connected: true, missing: false };
+    const wallet = { done: 1, busy: true, paying: true, connected: true, missing: false };
     expect(payHtml(view({ method: 'wallet', wallet }))).not.toContain('Still waiting on your wallet.');
     const html = payHtml(view({ method: 'wallet', wallet: { ...wallet, stuck: true } }));
     expect(html).toContain('Still waiting on your wallet.</b> Do not pay again. If you rejected it there, reload this page.');
   });
 
   it('keeps the wallet panel under the offline note while a request is open', () => {
-    const html = payHtml(view({ method: 'wallet', offline: true, wallet: { done: 1, busy: true, connected: true, missing: false } }));
+    const html = payHtml(view({ method: 'wallet', offline: true, wallet: { done: 1, busy: true, paying: true, connected: true, missing: false } }));
     expect(html).toContain('Cannot check for payments right now.');
     expect(html).toContain('Confirm the request in your wallet');
     expect(html.indexOf('Cannot check for payments')).toBeLessThan(html.indexOf('Confirm the request in your wallet'));

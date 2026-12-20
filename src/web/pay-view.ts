@@ -17,6 +17,7 @@ export interface WalletView {
   error?: string;
   warning?: string;
   approved?: boolean;
+  paying?: boolean;
   stuck?: boolean;
 }
 
@@ -166,7 +167,7 @@ function rest(v: PayView, remaining: bigint): string {
 
 function picker(v: PayView, target: ScanTarget): string {
   const method: Method = target.kind === 'unavailable' ? 'wallet' : v.method;
-  const open = v.wallet.busy;
+  const open = v.wallet.paying === true;
   const nets = NETWORKS.map((n) => `<button type="button" data-net="${n}" aria-pressed="${String(n === v.network)}"${open ? ' disabled' : ''}>${MARKS[n]}${networkLabel(n)}</button>`).join('');
   const tab = (id: Method, text: string, name: IconName): string =>
     `<button role="tab" type="button" data-method="${id}" aria-selected="${String(method === id)}" tabindex="${method === id ? '0' : '-1'}"${id === 'scan' && (open || target.kind === 'unavailable') ? ' disabled' : ''}>${icon(name)}${text}</button>`;
