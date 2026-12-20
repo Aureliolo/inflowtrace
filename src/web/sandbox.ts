@@ -8,7 +8,7 @@ import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
 import { TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, balanceHtml, isLate, openSandboxStrays, pollWhile, sandboxBalance, pinAfterSettle, pendingHtml, readCards, sandboxOutcome, sandboxPanel, sandboxResult, stillPending, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, balanceHtml, isLate, openSandboxStrays, sentNoteHtml, pollWhile, sandboxBalance, pinAfterSettle, pendingHtml, readCards, sandboxOutcome, sandboxPanel, sandboxResult, stillPending, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { browserFetch, byId, control } from './shared.ts';
 import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHtml } from './test-payment.ts';
 
@@ -54,8 +54,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     if (!cards || !treasury) return;
     actions.clear();
     const table = treasury;
-    const note = pending.length > 0 && sentNote !== '' ? `<div class="res" role="status" aria-live="polite">${sentNote}</div>` : '';
-    const waiting = note + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()))).join('');
+    const waiting = sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()))).join('');
     desk.innerHTML = waiting + cards.map((item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting)).join('') || `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b></div>`;
     updateSend();
   }

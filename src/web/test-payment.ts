@@ -51,7 +51,3 @@ export function testPaymentHtml(result: TestPaymentResult): string {
 
 export const answerTestPayment = (fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<TestPaymentResult> =>
   requestTestPayment(fetchFn, endpoint, customerId).catch((): TestPaymentResult => ({ ok: false, status: 0, message: NO_ANSWER }));
-
-export async function sendTestPayment(fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<string> {
-  return testPaymentHtml(await answerTestPayment(fetchFn, endpoint, customerId));
-}
