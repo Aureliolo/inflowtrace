@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
-import { ageText, homeHtml, homeLoadingHtml, inflow, pitchHtml, routes } from './home.ts';
+import { ageText, homeHtml, homeLoadingHtml, inflow, routes } from './home.ts';
 import { paymentRows } from './payments.ts';
 import { listLoadingHtml } from './shared.ts';
-import { config, stray } from './testing.ts';
+import { config, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
 const DAY = 86_400;
@@ -77,17 +77,14 @@ describe('route health', () => {
     expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d', true)).not.toContain('Idle');
   });
 
-  it('says Operational only for a delivery within the last hour', () => {
-    const recent = routes(rowsOf([paid(NOW - 600, 10_000_000n)]), { burns: [], failed: [] }, NOW);
+  it('says Operational with the last delivery for every route that reads fine, however old the delivery', () => {
     const old = routes(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW);
-    expect(recent[0]?.state).toBe('ok');
-    expect(old[0]?.state).toBe('idle');
-    const html = homeHtml(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
-    expect(html).not.toContain('Operational');
-    expect(html).toContain('<span class="badge">Idle</span>');
-    expect(html).not.toContain('No recent delivery');
-    expect(html).not.toContain('Delayed');
+    expect(old[0]?.state).toBe('ok');
     expect(old[0]?.text).toMatch(/^Last delivery /);
+    const html = homeHtml(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
+    expect(html).toContain('Operational');
+    expect(html).not.toContain('Idle');
+    expect(html).not.toContain('Delayed');
   });
 
   it('waits, not No data, for the networks while the source chains are unread, and says No data once the read failed', () => {
@@ -140,18 +137,55 @@ describe('home page', () => {
     expect(empty).not.toContain('Recent payments');
   });
 
-  it('says what was refunded or paid out beside the inflow, and only when there was some', () => {
+  it('says what was refunded, released or paid out beside the inflow, and only when there was some', () => {
     const refunded = stray({ ledgerTime: NOW - 50, amount: 30_000_000n }, { kind: 'refund', txHash: 'aa'.repeat(32) });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), refunded]), undefined, NOW, '7d');
-    expect(html).toContain('3.00 USDC</span> refunded or paid out'.replace('3.00 USDC</span>', '<span title="3.00">3.00</span> USDC'));
-    expect(homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d')).not.toContain('refunded or paid out');
+    expect(html).toContain('3.00 USDC</span> refunded, released or paid out'.replace('3.00 USDC</span>', '<span title="3.00">3.00</span> USDC'));
+    expect(homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d')).not.toContain('refunded, released or paid out');
   });
 
   it('keeps a payout out of the inflow and counts its released amount as outgoing', () => {
-    const payout = stray({ ledgerTime: NOW - 50, amount: 40_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
+    const payout = plain({ ledgerTime: NOW - 50, amount: 40_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
     expect(html).toContain('<div class="kpi-c">1 payment</div>');
-    expect(html).toContain('<span title="0.50">0.50</span> USDC refunded or paid out');
+    expect(html).toContain('<span title="0.50">0.50</span> USDC refunded, released or paid out');
+  });
+
+  it('reports the last deposit arrival, not the payout time, as the last delivery', () => {
+    const payout = plain({ ledgerTime: NOW - 600, amount: 5_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n, at: NOW - 60 });
+    const text = routes(rowsOf([payout]), { burns: [], failed: [] }, NOW).map((route) => route.text).join(' ');
+    expect(text).toContain(`Last delivery ${new Date((NOW - 600) * 1000).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' })}`);
+    expect(text).not.toContain(new Date((NOW - 60) * 1000).toISOString().slice(11, 16));
+  });
+
+  it('says the books agree only when they equal the chain balance, otherwise shows both and the gap', () => {
+    const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
+    expect(homeHtml(rows, undefined, NOW, '7d', false, 10_000_000n)).toContain('Agrees with the treasury USDC balance on chain.');
+    const off = homeHtml(rows, undefined, NOW, '7d', false, 8_500_000n);
+    expect(off).not.toContain('Agrees');
+    expect(off).toContain('Books <span title="1.00">1.00</span> USDC, chain <span title="0.85">0.85</span> USDC, difference <span title="0.15">0.15</span> USDC.');
+    expect(homeHtml(rows, undefined, NOW, '7d', false, 12_000_000n)).toContain('difference −');
+    expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Agrees');
+  });
+
+  it('draws no bar for an empty day or hour', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
+    expect(html.match(/class="bar"/g)).toHaveLength(1);
+    expect(html.match(/class="nobar"/g)).toHaveLength(6);
+  });
+
+  it('opens on the balance, with no marketing banner', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
+    expect(html.startsWith('<div class="strip"')).toBe(true);
+    expect(html).not.toContain('class="pitch"');
+  });
+
+  it('names funds received outside a recorded deposit beside the inflow', () => {
+    const payout = plain({ ledgerTime: NOW - 50, amount: 5_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
+    expect(html).toContain('<span title="0.50">0.50</span> USDC received outside a recorded deposit');
+    expect(html).toContain('<span title="0.50">0.50</span> USDC refunded, released or paid out');
+    expect(homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d')).not.toContain('received outside');
   });
 
   it('shows an oldest unmatched amount under the minimum with four decimals', () => {
@@ -166,25 +200,15 @@ describe('home page', () => {
   it('shows the trend against a previous period that had nothing', () => {
     const solo = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
     expect(solo).toContain('<div class="kpi-c">1 payment</div>');
-    expect(solo).not.toContain('Previous 7 days');
+    expect(solo).toContain('Previous 7 days');
+    expect(solo).toContain('<b><span title="0.00">0.00</span> USDC</b>');
     expect(solo).not.toContain('up from');
     const more = homeHtml(rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]), undefined, NOW, '3d');
     expect(more).toContain('1 payment, up 200%');
   });
 });
 
-describe('pitch and loading state', () => {
-  it('offers the Sandbox as the first press, and no button where there is no Sandbox', () => {
-    expect(pitchHtml(true)).toContain('data-go="sandbox"');
-    expect(pitchHtml(true)).toContain('Settle a payment in the Sandbox');
-    expect(pitchHtml(true)).toContain('data-pitch-close');
-    expect(pitchHtml(false)).not.toContain('data-go');
-  });
-
-  it('keeps the word stray out of the pitch', () => {
-    expect(pitchHtml(true).toLowerCase()).not.toContain('stray');
-  });
-
+describe('loading state', () => {
   it('paints a skeleton, not No data or a dash or a zero, for what the source read has not told yet', () => {
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
     expect(html).not.toContain('—');

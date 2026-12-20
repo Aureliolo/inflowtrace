@@ -235,17 +235,8 @@ try {
   console.log(`desk: ${await desk.locator('#status').innerText()}`);
 
   const first = await open('');
-  await first.locator('#pitch .pitch').waitFor();
-  await first.locator('#pitch [data-go="sandbox"]', { hasText: 'Settle a payment in the Sandbox' }).click();
-  if (!first.url().endsWith('#sandbox')) problems.push('desk: the pitch button does not open the Sandbox.');
-  await first.reload();
-  if ((await first.locator('#pitch .pitch').count()) !== 0) problems.push('desk: the pitch comes back after it was used.');
-  await first.evaluate(() => { localStorage.clear(); });
-  await first.goto(base + '#home');
-  await first.reload();
-  await first.locator('#pitch [data-pitch-close]').click();
-  await first.reload();
-  if ((await first.locator('#pitch .pitch').count()) !== 0) problems.push('desk: the pitch comes back after it was dismissed.');
+  await first.locator('.strip').waitFor();
+  if ((await first.locator('.pitch').count()) !== 0) problems.push('desk: Home shows a banner above the balance.');
   await first.close();
 
   const slow = await context.newPage();

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Hex } from 'viem';
 import type { TimedReader } from '../watch/reader.ts';
-import { DELAYED_AFTER, isDelayed, readTransit } from './transit.ts';
+import { createPublicClient } from 'viem';
+import { sepolia } from 'viem/chains';
+import { DELAYED_AFTER, isDelayed, readTransit, sourceTransport } from './transit.ts';
 
 const tx = (n: number): Hex => `0x${String(n).repeat(64)}`;
 const reader = (burns: { block: bigint; n: number; customerId?: bigint }[], head = 5000n): TimedReader => ({
@@ -74,5 +76,43 @@ describe('isDelayed', () => {
     const burn = { tx: tx(1), domain: 0, amount: 1n, time: 1000 };
     expect(isDelayed(burn, 1000 + DELAYED_AFTER)).toBe(false);
     expect(isDelayed(burn, 1001 + DELAYED_AFTER)).toBe(true);
+  });
+});
+
+describe('sourceTransport', () => {
+  const head = (fetchFn: typeof fetch) => createPublicClient({ chain: sepolia, transport: sourceTransport('ethereum-sepolia', { fetchFn, retryDelay: 1 }) }).getBlockNumber();
+  const answer = (): Response => Response.json({ jsonrpc: '2.0', id: 1, result: '0x10' });
+
+  it('retries a rate-limited read before it gives up on the endpoint', async () => {
+    const hosts: string[] = [];
+    const flaky: typeof fetch = (input) => {
+      hosts.push(new URL(input instanceof Request ? input.url : String(input)).host);
+      return Promise.resolve(hosts.length === 1 ? new Response('slow down', { status: 429 }) : answer());
+    };
+    expect(await head(flaky)).toBe(16n);
+    expect(new Set(hosts).size).toBe(1);
+  });
+
+  it('drops a huge Retry-After so a limited read still ends quickly', async () => {
+    let calls = 0;
+    const limited: typeof fetch = () => {
+      calls += 1;
+      return Promise.resolve(calls === 1 ? new Response('slow down', { status: 429, headers: { 'Retry-After': '99999' } }) : answer());
+    };
+    const started = Date.now();
+    expect(await head(limited)).toBe(16n);
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('falls back to a second public endpoint when the first keeps answering 429', async () => {
+    const hosts: string[] = [];
+    const limited: typeof fetch = (input) => {
+      const host = new URL(input instanceof Request ? input.url : String(input)).host;
+      hosts.push(host);
+      return Promise.resolve(host === 'ethereum-sepolia-rpc.publicnode.com' ? new Response('slow down', { status: 429 }) : answer());
+    };
+    expect(await head(limited)).toBe(16n);
+    expect(hosts[0]).toBe('ethereum-sepolia-rpc.publicnode.com');
+    expect(hosts.at(-1)).not.toBe('ethereum-sepolia-rpc.publicnode.com');
   });
 });
