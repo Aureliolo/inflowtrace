@@ -105,7 +105,7 @@ ${THEME_SWITCH}
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off"></label>
 <span class="net" id="net" role="status"><span class="dot warn" id="net-dot"></span><span id="relayer">Loading live data from the testnet.</span><span class="nshort" id="net-short"></span></span>
 <span class="sp"></span>
-${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test payment</span></button>` : ''}
+${sandboxed ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test payment</span></button>` : ''}
 <span class="wal" id="wal">${connectButton(undefined, undefined)}</span>
 </header>
 <main class="page" id="main">
@@ -531,4 +531,4 @@ freighter.isConnected().then((reply) => { noFreighter = !reply.isConnected; }, (
   showWallet();
   if (current) show(current);
 });
-if (sandboxed) sandboxRefresh = mountSandbox(byId('sandbox-body'), config, lookup);
+if (sandboxed) sandboxRefresh = mountSandbox(byId('sandbox-body'), config, lookup, () => { go('sandbox', true); });
