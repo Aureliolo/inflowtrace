@@ -34,7 +34,12 @@ export function control<T extends HTMLElement>(id: string, kind: new () => T): T
   return element;
 }
 
-export const browserFetch: RpcFetch = (url, init) => fetch(url, init);
+const READ_MS = 10_000;
+const LOOKUP_MS = 4000;
+
+export const browserFetch: RpcFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(READ_MS) });
+
+export const irisFetch = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(LOOKUP_MS) });
 
 
 export function initExpand(): void {

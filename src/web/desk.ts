@@ -19,7 +19,6 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
-import type { Deposit } from '../recovery/types.ts';
 import { homeHtml, homeLoadingHtml, pitchHtml, PERIODS, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
 import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, type PaymentRow, type PaymentsState, type PaymentStatus } from './payments.ts';
@@ -28,19 +27,18 @@ import { evmReader, receiverBytes32 } from '../watch/reader.ts';
 import { mountSandbox } from './sandbox.ts';
 import { keyOf, openSplit, resolvedTable, type Panel } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
-import { THEME_SWITCH, browserFetch, byId, control, initCopy, initExpand, initTheme } from './shared.ts';
+import { THEME_SWITCH, browserFetch, byId, irisFetch, control, initCopy, initExpand, initTheme } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
-const lookup = cachedLookup(irisLookup((url) => fetch(url)), sessionStorage);
+const lookup = cachedLookup(irisLookup(irisFetch), sessionStorage);
 const approvers = parseApprovers(approversJson);
 const snapshot = parseDeposits(snapshotJson);
 let approvals: Decision[] = [];
 let current: DeskView | undefined;
 let approvalsVersion = 0;
 let wallet: Wallet | undefined;
-let noFreighter = false;
+let noFreighter: boolean | undefined;
 let acting = false;
-let sandboxDeposits: readonly Deposit[] = [];
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
 let shownAt = Math.floor(Date.now() / 1000);
@@ -98,17 +96,17 @@ ${THEME_SWITCH}
 <header class="top">
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Menu">${icon('menu')}</button>
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off"></label>
-<span class="net" id="net" role="status"><span class="dot warn" id="net-dot"></span><span id="relayer">Loading live data from the testnet.</span></span>
+<span class="net" id="net" role="status"><span class="dot warn" id="net-dot"></span><span id="relayer">Loading live data from the testnet.</span><span class="nshort" id="net-short"></span></span>
 <span class="sp"></span>
 ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test payment</span></button>` : ''}
-<span class="wal" id="wal">${connectButton(undefined, false)}</span>
+<span class="wal" id="wal">${connectButton(undefined, undefined)}</span>
 </header>
 <main class="page" id="main">
 
 <div data-view="home">
 <div class="titlerow"><h1>Home</h1><span class="upd" id="updated"></span></div>
 <div id="pitch">${pitchDismissed() ? '' : pitchHtml(sandboxed)}</div>
-<div id="home">${homeLoadingHtml()}</div>
+<div id="home-body">${homeLoadingHtml()}</div>
 </div>
 
 <div data-view="unmatched">
@@ -117,8 +115,8 @@ ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-la
 <p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
 <div class="tabs" role="tablist" aria-label="Unmatched">
-<button type="button" role="tab" aria-selected="true" data-t="open">Open<span class="n" id="count-open">0</span></button>
-<button type="button" role="tab" aria-selected="false" data-t="done">Resolved<span class="n" id="count-done">0</span></button>
+<button type="button" role="tab" aria-selected="true" data-t="open">Open<span class="n" id="count-open"></span></button>
+<button type="button" role="tab" aria-selected="false" data-t="done">Resolved<span class="n" id="count-done"></span></button>
 </div>
 <div id="desk">
 <div data-tab="open" id="strays-open"><div class="skel"></div></div>
@@ -229,7 +227,7 @@ function showPayments(): void {
 }
 
 function showHome(): void {
-  byId('home').innerHTML = homeHtml(rows, transit, shownAt, period);
+  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period);
   byId('updated').innerHTML = `${icon('clock')}${current?.recordedOnly === true ? recordedText(recordedAt(current)) : updatedText(shownAt)}`;
 }
 
@@ -250,13 +248,14 @@ async function readSources(view: DeskView): Promise<void> {
 }
 
 function showRelayer(view: DeskView): void {
-  const { state, text } = netStatus(view, Date.now(), [HOSTED_RELAYER], sandboxDeposits);
-  setNet(state, text);
+  const { state, text } = netStatus(view, Date.now(), [HOSTED_RELAYER]);
+  setNet(state, text, view.recordedOnly === true ? 'Recorded run' : '');
 }
 
-function setNet(state: 'ok' | 'warn' | 'bad' | 'none', text: string): void {
+function setNet(state: 'ok' | 'warn' | 'bad' | 'none', text: string, short = ''): void {
   byId('net-dot').className = `dot ${state}`;
   byId('relayer').textContent = text;
+  byId('net-short').textContent = short;
   byId('net').title = text;
 }
 
@@ -329,13 +328,13 @@ async function refresh(): Promise<void> {
     void readSources(current);
   } catch {
     const first = current === undefined;
-    current ??= await snapshotDesk(snapshot, config, { approvals, approvers, lookup });
+    current ??= await snapshotDesk(snapshot, config, { approvals, approvers });
     if (first) {
       show(current);
       void readSources(current);
     }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
-    if (current.recordedOnly !== true) setNet('bad', 'Testnet unreachable.');
+    if (current.recordedOnly !== true) setNet('bad', 'Testnet unreachable.', 'Read failed');
   }
 }
 
@@ -481,7 +480,4 @@ freighter.isConnected().then((reply) => { noFreighter = !reply.isConnected; }, (
   showWallet();
   if (current) show(current);
 });
-if (sandboxed) mountSandbox(byId('sandbox'), config, lookup, (deposits) => {
-  sandboxDeposits = deposits;
-  if (current) showRelayer(current);
-});
+if (sandboxed) mountSandbox(byId('sandbox'), config, lookup);
