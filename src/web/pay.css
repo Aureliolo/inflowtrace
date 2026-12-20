@@ -35,7 +35,7 @@
 .co .fv small{color:var(--muted);font-size:var(--t-sm);font-weight:600}
 .co .fv.a{font-family:var(--mono);font-size:var(--t-md);font-weight:500;overflow-wrap:anywhere;line-height:1.5;display:block}
 .co .mark{width:18px;height:18px;flex:none}
-.co .cp{height:32px;width:84px;padding:0;font-size:var(--t-sm)}
+.co .cp{height:32px;width:84px;flex:none;padding:0;font-size:var(--t-sm)}
 .co .acts{display:flex;gap:var(--s2)}
 .co .acts .pay{flex:1}
 .co .acts .btn{height:48px}
@@ -194,6 +194,10 @@ body:has(.co){background:var(--surface)}
 .co .backb:hover{background:var(--surface-2);text-decoration:none}
 .co .fv.a .g{display:inline-block;margin-right:.7em}
 .co .fv.a .g:last-child{margin-right:0}
+.co .fv.a{text-wrap:balance}
 .co .next{display:grid;gap:var(--s2)}
 .co .next ol{margin:0;padding-left:20px;display:grid;gap:6px;color:var(--muted);font-size:var(--t-sm)}
 .co.inv .lfoot.m{display:flex}
+@media (max-width:900px){
+.co .next{display:none}
+}
