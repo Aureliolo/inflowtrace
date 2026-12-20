@@ -7,13 +7,13 @@ import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
-import { REFUND_LEG_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
+import { REFUND_LEG_ENDPOINT, RELAY_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
 import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, countCreated, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { browserFetch, byId, control, rowsSkeletonHtml } from './shared.ts';
-import { HOLD_HINT, answerTestPayment, holdAfter, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml } from './test-payment.ts';
+import { HOLD_HINT, answerTestPayment, holdAfter, pokeRelay, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml } from './test-payment.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
@@ -153,6 +153,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
         sent();
         render();
         watcher.watch();
+        void pokeRelay((url, init) => fetch(url, init), RELAY_ENDPOINT, result.txHash, (ms) => new Promise((resolve) => { setTimeout(resolve, ms); })).then((done) => (done ? refresh(true) : undefined));
       }
       updateSend();
     });
