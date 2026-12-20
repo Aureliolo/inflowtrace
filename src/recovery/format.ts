@@ -12,6 +12,18 @@ export function formatRounded(units: bigint): string {
   return `${String(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
 }
 
+const FOUR = 1000n;
+
+export function underMinimum(units: bigint): string {
+  const cut = units - (units % FOUR);
+  return cut === 0n ? formatUsdc(units) : `${String(cut / UNIT)}.${String((cut % UNIT) / FOUR).padStart(4, '0')}`;
+}
+
+export function moneyText(units: bigint, minimum: bigint): string {
+  if (units < minimum) return underMinimum(units);
+  return formatRounded(units) === '0.00' && units > 0n ? formatUsdc(units) : formatRounded(units);
+}
+
 export const short = (text: string): string => `${text.slice(0, 10)}...${text.slice(-6)}`;
 
 export const compactId = (text: string): string => (/^\d+-\d+$/.test(text) ? text.replace(/(^|-)0+(?=\d)/g, '$1') : text);

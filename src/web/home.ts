@@ -3,7 +3,7 @@ import { amountHtml, escapeHtml } from '../demo/page.ts';
 import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
 import { icon } from './icons.ts';
-import { arrivedRows, dateOf, statusBadge, totals, usdc, type PaymentRow } from './payments.ts';
+import { arrivedRows, dateOf, rowAmount, statusBadge, totals, usdc, type PaymentRow } from './payments.ts';
 import { BASE_WINDOW_MINUTES, DELAYED_AFTER, isDelayed, type Transit } from './transit.ts';
 
 const HOUR = 3600;
@@ -21,6 +21,7 @@ export interface Inflow {
   bars: bigint[];
   labels: string[];
   previous: bigint;
+  outgoing: bigint;
   previousLabel: string;
   change: number | undefined;
 }
@@ -30,7 +31,8 @@ const dayName = (time: number): string => new Date(time * 1000).toLocaleDateStri
 const clock = (time: number): string => new Date(time * 1000).toLocaleTimeString('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' });
 
 export function inflow(all: readonly PaymentRow[], now: number, period: Period): Inflow {
-  const rows = arrivedRows(all).filter((row) => row.time > 1e9);
+  const landed = arrivedRows(all).filter((row) => row.time > 1e9);
+  const rows = landed.filter((row) => row.status !== 'Paid out');
   const midnight = Math.floor(now / DAY) * DAY;
   const today = period === 'today';
   const days = period === '3d' ? 3 : 7;
@@ -49,6 +51,7 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
     bars,
     labels,
     previous,
+    outgoing: sumIn(landed.filter((row) => row.status === 'Refunded' || row.status === 'Paid out'), start, end),
     previousLabel: today ? `Yesterday until ${clock(now)}` : `Previous ${String(days)} days`,
     change: previous > 0n ? Math.round(Number(((total - previous) * 100n) / previous)) : undefined,
   };
@@ -103,19 +106,19 @@ function inflowPanel(all: readonly PaymentRow[], now: number, period: Period): s
   const bars = flow.bars.map((v) => `<div class="bar" title="${formatRounded(v)} USDC" style="height:${String((Number(v) / UNIT / peak) * 100)}%"></div>`).join('');
   const half = String(Number((peak / 2).toFixed(2)));
   return `<section class="panel" aria-label="Inflow"><div class="ph"><h2>Inflow</h2><div class="seg" id="period" role="group" aria-label="Period">${PERIODS.map(([id, label]) => `<button type="button" data-per="${id}" aria-pressed="${String(id === period)}">${label}</button>`).join('')}</div></div>
-<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small></div><div class="kpi-c">${String(flow.count)} ${flow.count === 1 ? 'payment' : 'payments'}${change}</div></div><div class="t"><div class="kpi-h">${flow.previousLabel}</div><b>${usdc(flow.previous)}</b></div></div>
+<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small></div><div class="kpi-c">${String(flow.count)} ${flow.count === 1 ? 'payment' : 'payments'}${change}</div>${flow.outgoing > 0n ? `<div class="kpi-c">${usdc(flow.outgoing)} refunded or paid out</div>` : ''}</div>${flow.previous > 0n ? `<div class="t"><div class="kpi-h">${flow.previousLabel}</div><b>${usdc(flow.previous)}</b></div>` : ''}</div>
 <div class="cbox"><div class="yl" aria-hidden="true"><span>${String(peak)}</span><span>${half}</span><span>0</span></div><div class="bars" role="img" aria-label="Inflow, ${name}, ${formatRounded(flow.total)} USDC">${bars}</div><div class="xl" aria-hidden="true">${flow.labels.map((l) => `<span>${l}</span>`).join('')}</div></div></section>`;
 }
 
 function recentPanel(rows: readonly PaymentRow[]): string {
-  const body = rows.slice(0, 5).map((row) => `<tr><td>${escapeHtml(row.customer)}</td><td class="num"><b>${usdc(row.amount)}</b></td><td class="hide-sm">${chainLabel(row.domain)}</td><td>${statusBadge(row.status)}</td><td class="hide-sm muted">${dateOf(row.time)}</td></tr>`).join('');
+  const body = rows.slice(0, 5).map((row) => `<tr><td>${escapeHtml(row.customer)}</td><td class="num"><b>${rowAmount(row)}</b></td><td class="hide-sm">${chainLabel(row.domain)}</td><td>${statusBadge(row.status)}</td><td class="hide-sm muted">${dateOf(row.time)}</td></tr>`).join('');
   return `<section class="panel t" aria-label="Recent payments"><div class="ph"><h2>Recent payments</h2><a href="#payments" data-go="payments">View all</a></div><table><thead><tr><th>Customer</th><th>Amount</th><th class="hide-sm">Network</th><th>Status</th><th class="hide-sm">Time (UTC)</th></tr></thead><tbody>${body}</tbody></table></section>`;
 }
 
 function unmatchedPanel(rows: readonly PaymentRow[], now: number): string {
   const open = rows.filter((row) => row.status === 'Unmatched').toSorted((a, b) => a.time - b.time).slice(0, 3);
   if (open.length === 0) return '';
-  const list = open.map((row) => `<div class="ur"><div class="um"><b>${usdc(row.amount)}</b><span class="muted"> · ${ageText(now - row.time)}</span><div class="muted">${escapeHtml(row.reason ?? '')}</div></div><button class="btn" type="button" data-go="unmatched">Review</button></div>`).join('');
+  const list = open.map((row) => `<div class="ur"><div class="um"><b>${rowAmount(row)}</b><span class="muted"> · ${ageText(now - row.time)}</span><div class="muted">${escapeHtml(row.reason ?? '')}</div></div><button class="btn" type="button" data-go="unmatched">Review</button></div>`).join('');
   return `<section class="panel pu" aria-label="Oldest unmatched"><div class="ph"><h2>Oldest unmatched</h2><a href="#unmatched" data-go="unmatched">View all</a></div>${list}</section>`;
 }
 

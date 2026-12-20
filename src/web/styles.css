@@ -318,6 +318,8 @@ tr.ex td{background:var(--surface-2)}
 .pu .ur{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s3);align-items:center;padding:10px 0;border-top:1px solid var(--border);font-size:var(--t-sm)}
 .pu .ph+.ur{border-top:0}
 .pu .um b{color:var(--head);font-size:var(--t-md);font-variant-numeric:tabular-nums}
+.lede{margin:var(--s1) 0 var(--s3);color:var(--muted);font-size:var(--t-sm)}
+tr.out td{color:var(--muted)}
 .recon{color:var(--muted);font-size:var(--t-sm);margin:var(--s2) 0 var(--s3)}
 .recon b{color:var(--head);font-variant-numeric:tabular-nums}
 .fault{margin:0}

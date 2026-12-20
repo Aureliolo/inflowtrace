@@ -129,6 +129,25 @@ describe('home page', () => {
     expect(empty).not.toContain('Recent payments');
   });
 
+  it('says what was refunded or paid out beside the inflow, and only when there was some', () => {
+    const refunded = stray({ ledgerTime: NOW - 50, amount: 30_000_000n }, { kind: 'refund', txHash: 'aa'.repeat(32) });
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), refunded]), undefined, NOW, '7d');
+    expect(html).toContain('3.00 USDC</span> refunded or paid out'.replace('3.00 USDC</span>', '<span title="3.00">3.00</span> USDC'));
+    expect(homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d')).not.toContain('refunded or paid out');
+  });
+
+  it('keeps a payout out of the inflow and counts its released amount as outgoing', () => {
+    const payout = stray({ ledgerTime: NOW - 50, amount: 40_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
+    expect(html).toContain('<div class="kpi-c">1 payment</div>');
+    expect(html).toContain('<span title="0.50">0.50</span> USDC refunded or paid out');
+  });
+
+  it('shows an oldest unmatched amount under the minimum with four decimals', () => {
+    const dust = stray({ ledgerTime: NOW - 600, amount: 9_999_000n, hookCustomerId: 7n });
+    expect(homeHtml(rowsOf([dust]), undefined, NOW, '7d')).toContain('0.9999 USDC');
+  });
+
   it('writes ages the way the desk reads them', () => {
     expect([ageText(86_400), ageText(90_000), ageText(4140), ageText(600)]).toEqual(['1 day', '1 day 1 hour', '1 h 9 min', '10 min']);
   });
@@ -136,7 +155,7 @@ describe('home page', () => {
   it('shows the trend against a previous period that had nothing', () => {
     const solo = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
     expect(solo).toContain('<div class="kpi-c">1 payment</div>');
-    expect(solo).toContain('Previous 7 days');
+    expect(solo).not.toContain('Previous 7 days');
     expect(solo).not.toContain('up from');
     const more = homeHtml(rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]), undefined, NOW, '3d');
     expect(more).toContain('1 payment, up 200%');

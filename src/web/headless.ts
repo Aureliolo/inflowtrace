@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 
@@ -59,10 +58,8 @@ try {
   if (caveat.length < 2 || (caveat[1] ?? 0) <= (caveat[0] ?? 0)) problems.push('desk: the Base route caveat is not on its own line.');
   await go('unmatched');
   const text = (await desk.locator('#app').textContent()) ?? '';
-  const signedTxs = (JSON.parse(readFileSync('test/fixtures/demo/approvals.json', 'utf8')) as { approvals: { txHash: string }[] }).approvals.map((a) => a.txHash);
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by')) problems.push('desk: an approval was shown for an open deposit the file does not sign.');
-  const approvers = await desk.locator('#strays-done td[data-label="Approved by"]').evaluateAll((cells) => cells.filter((cell) => cell.textContent !== 'None').length);
-  if (approvers > signedTxs.length) problems.push('desk: Resolved names an approver the file does not sign for.');
+  if ((await desk.locator('#strays-done td[data-label="Approved by"] .mono').count()) < 1) problems.push('desk: Resolved shows no approver for a settlement an approver signed.');
   const heads = await desk.locator('#strays-done th').allInnerTexts();
   if (heads.join('|') !== 'Amount|Resolution|Customer|Approved by|Approved at (UTC)|Payout tx') problems.push(`desk: the Resolved columns are ${heads.join('|')}.`);
   await desk.locator('#strays-open .why', { hasText: /(Connect|Install) a wallet to approve\./ }).first().waitFor({ state: 'attached', timeout: 15_000 }).catch(() => { problems.push('desk: with no wallet connected an open deposit does not say why it cannot be approved.'); });
@@ -134,6 +131,7 @@ try {
   if (copied !== shown) problems.push('desk: the copied address is not the address shown.');
   await desk.locator('#top-search').fill('zzzz-no-match');
   if ((await desk.locator('#customers tbody tr:not([hidden])').count()) !== 0) problems.push('desk: the top search does not filter customers.');
+  if (!/^No customers match$/.test(await desk.locator('#customers .pg .count').innerText())) problems.push('desk: the customers pager keeps counting rows the search hid.');
   await desk.locator('#top-search').fill('');
   await go('home');
   const install = desk.locator('.top a#connect', { hasText: 'Install wallet' });
@@ -159,7 +157,7 @@ try {
   const listBox = await desk.locator('#strays-open .list').first().boundingBox();
   const splitBox = await desk.locator('#strays-open .split').first().boundingBox();
   if (!listBox || !splitBox || Math.abs(listBox.height - splitBox.height) > 2) problems.push('desk: the list divider does not run the full height of the Unmatched card.');
-  if (!(await detail.locator('p.sentence').isVisible()) || !(await detail.locator('details.dt[open]').first().isVisible())) problems.push('desk: the Unmatched detail does not show the reason sentence and open details.');
+  if (!(await detail.locator('p.sentence').isVisible()) || (await detail.locator('details.dt[open]').count()) > 0) problems.push('desk: the Unmatched detail does not show the reason sentence and closed details.');
   const headGap = await detail.locator('.sec h2').first().evaluate((el) => Number.parseFloat(getComputedStyle(el).marginBottom));
   if (headGap < 8) problems.push('desk: a section heading sits tight against its content.');
   await go('home');

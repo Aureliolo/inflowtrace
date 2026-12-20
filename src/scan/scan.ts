@@ -120,17 +120,21 @@ function bookedPayments(events: readonly RawEvent[], receiver: string): Map<stri
   return booked;
 }
 
+const onChain = (event: RawEvent, amount: bigint, approver: string | undefined): Pick<Settled, 'approver' | 'at' | 'amount'> => {
+  const at = Math.floor(Date.parse(event.ledgerClosedAt) / 1000);
+  return { ...(approver !== undefined && { approver }), ...(Number.isFinite(at) && { at }), amount };
+};
+
 export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settled: Settled } | undefined {
   const name: unknown = topics[0] && scValToNative(topics[0]);
   if (name === 'paid_out') {
-    const { deposit } = scValToNative(scVal(event.value)) as { deposit: Uint8Array };
-    return { key: Buffer.from(deposit).toString('hex'), settled: { kind: 'payout', txHash: event.txHash } };
+    const { deposit, amount, approver } = scValToNative(scVal(event.value)) as { deposit: Uint8Array; amount: bigint; approver: string };
+    return { key: Buffer.from(deposit).toString('hex'), settled: { kind: 'payout', txHash: event.txHash, ...onChain(event, amount, approver) } };
   }
   if (name !== 'refunded' && name !== 'credited' && name !== 'released') return undefined;
-  const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint };
-  const base: Settled = name === 'refunded' ? { kind: 'refund', txHash: event.txHash } : { kind: name === 'credited' ? 'credit' : 'release', txHash: event.txHash, customerId: String(data.customer_id) };
-  const at = Math.floor(Date.parse(event.ledgerClosedAt) / 1000);
-  const settled: Settled = Number.isFinite(at) ? { ...base, at } : base;
+  const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint; amount: bigint; approver?: string };
+  const proof = onChain(event, data.amount, data.approver);
+  const settled: Settled = name === 'refunded' ? { kind: 'refund', txHash: event.txHash, ...proof } : { kind: name === 'credited' ? 'credit' : 'release', txHash: event.txHash, customerId: String(data.customer_id), ...proof };
   return { key: `${String(data.source_domain)}:0x${Buffer.from(data.nonce).toString('hex')}`, settled };
 }
 
@@ -149,7 +153,7 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
       const found = settlement(event, topics);
       if (found) {
         const credit = settlements.get(found.key);
-        settlements.set(found.key, credit?.kind === 'credit' && found.settled.kind === 'release' ? { ...found.settled, creditTx: credit.txHash } : found.settled);
+        settlements.set(found.key, credit?.kind === 'credit' && found.settled.kind === 'release' ? { ...found.settled, creditTx: credit.txHash, ...(credit.approver !== undefined && { approver: credit.approver }) } : found.settled);
       }
       continue;
     }
