@@ -9,7 +9,7 @@ import type { Deployments } from '../deploy/record.ts';
 import { chainLabel as domainLabel, formatRounded } from '../recovery/format.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { muxedContractAddress } from '../strkey.ts';
-import { MERCHANT_NAME, type WebConfig } from './config.ts';
+import { MERCHANT_NAME, RETURN_HOSTS, type WebConfig } from './config.ts';
 
 export interface PaymentInput {
   chain: string;
@@ -27,10 +27,14 @@ export interface PayLink {
   returnUrl?: string;
 }
 
-const httpsUrl = (raw: string | undefined): string | undefined => {
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
+
+const returnUrlOf = (raw: string | undefined): string | undefined => {
   try {
     const url = new URL(raw ?? '');
-    return url.protocol === 'https:' && url.username === '' && url.password === '' ? url.href : undefined;
+    const local = LOCAL_HOSTS.has(url.hostname);
+    const safe = (url.protocol === 'https:' || (local && url.protocol === 'http:')) && url.username === '' && url.password === '';
+    return safe && RETURN_HOSTS.includes(url.hostname) ? url.href : undefined;
   } catch {
     return undefined;
   }
@@ -40,7 +44,7 @@ export function parsePayLink(search: string): PayLink {
   const params = new URLSearchParams(search);
   const customerId = params.get('id')?.trim();
   const amount = params.get('amount')?.trim();
-  const returnUrl = httpsUrl(params.get('return')?.trim());
+  const returnUrl = returnUrlOf(params.get('return')?.trim());
   return { ...(customerId && { customerId }), ...(amount && { amount }), ...(returnUrl && { returnUrl }) };
 }
 
@@ -52,7 +56,8 @@ export function linkProblem({ customerId, amount }: PayLink, config: WebConfig):
   if (!WHOLE_ID.test(customerId)) return 'The customer id in the link is not a whole number.';
   if (!(config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId))) return 'No customer has the id in the link.';
   if (amount === undefined) return 'The link has no amount.';
-  if (/^[0-9]+,[0-9]+$/.test(amount)) return 'Use a dot for decimals, for example 2.50.';
+  if (/^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$/.test(amount)) return 'Write the amount without thousands separators.';
+  if (/^[0-9]+,[0-9]{1,2}$/.test(amount)) return 'Use a dot for decimals, for example 2.50.';
   if (/^[0-9]+\.[0-9]{7,}$/.test(amount)) return 'The amount has more than 6 decimal places.';
   if (!AMOUNT.test(amount) || Number(amount) <= 0) return 'The amount in the link is not a positive number of USDC.';
   if (toStellarUnits(amount) < config.treasury.minAmount) return `The amount in the link is below the ${formatRounded(config.treasury.minAmount)} USDC minimum.`;
@@ -332,7 +337,7 @@ const asRecord = (value: unknown): { code?: unknown; name?: unknown; cause?: unk
 
 export const burnFailureShown = (error: unknown, sent: boolean): boolean => !sent || error instanceof BurnRevertedError;
 
-const NO_TRUSTLINE = 'Your wallet has no USDC trustline. Add one in your wallet, then press Pay.';
+const NO_TRUSTLINE = 'Your wallet cannot hold USDC yet. Add USDC in your wallet, then press Pay.';
 
 const TOO_LITTLE_USDC = 'Your wallet holds too little USDC for this payment.';
 

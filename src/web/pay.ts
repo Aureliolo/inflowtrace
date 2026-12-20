@@ -5,7 +5,7 @@ import { custom, type Address } from 'viem';
 import customersJson from '../../test/fixtures/demo/customers.json?raw';
 import deploymentsJson from '../../docs/deployments.json?raw';
 import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
-import { fetchFastFeeBps } from '../burn/fee.ts';
+import { fetchFastFeeBps, MAX_FAST_BPS } from '../burn/fee.ts';
 import { submitBurn } from '../burn/send.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { RejectedError } from '../relayer/stellar.ts';
@@ -22,6 +22,7 @@ const POLL_MS = 10_000;
 const CONFIRM_MS = 5000;
 const COPIED_MS = 1500;
 const STUCK_MS = 60_000;
+const FEE_WAIT_MS = 5000;
 const REFUSED_TTL_MS = 24 * 60 * 60_000;
 const config = parseConfig(deploymentsJson, customersJson);
 const link = parsePayLink(location.search);
@@ -54,10 +55,11 @@ function start(customerId: string, amount: string): void {
   const reads = readsOf(config, BigInt(customerId));
   const stellarServer = new rpc.Server(TESTNET_RPC);
   const fees = new Map<NetworkId, number>();
+  const capped = new Set<NetworkId>();
 
   const render = (): void => {
-    const feeBps = fees.get(network);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(unreadable.has(network) && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
+    const feeBps = fees.get(network) ?? (capped.has(network) ? MAX_FAST_BPS : undefined);
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(unreadable.has(network) && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }), ...(feeBps !== undefined && !fees.has(network) && { feeCap: true as const }) });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -131,10 +133,16 @@ function start(customerId: string, amount: string): void {
   const loadFee = (): void => {
     const asked = network;
     if (asked === 'stellar' || fees.has(asked)) return;
+    const giveUp = (): void => {
+      if (fees.has(asked) || capped.has(asked)) return;
+      capped.add(asked);
+      render();
+    };
+    window.setTimeout(giveUp, FEE_WAIT_MS);
     void fetchFastFeeBps((url) => fetch(url), CHAINS[asked].domain, STELLAR_DOMAIN).then((bps) => {
       fees.set(asked, bps);
       render();
-    }, () => undefined);
+    }, giveUp);
   };
 
   const payUnits = (): bigint => (progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount, network) : requested);
@@ -393,4 +401,4 @@ const canGoBack = (): boolean => history.length > 1;
 
 const problem = linkProblem(link, config);
 if (problem === undefined && link.customerId && link.amount) start(link.customerId, link.amount);
-else app.innerHTML = `${ICONS}<div class="co inv">${invalidHtml(problem ?? 'The link is incomplete.', canGoBack(), link.returnUrl)}</div>`;
+else app.innerHTML = `${ICONS}<div class="co inv">${invalidHtml(problem ?? 'The link is incomplete.', canGoBack())}</div>`;

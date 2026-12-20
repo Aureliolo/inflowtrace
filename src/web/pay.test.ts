@@ -167,6 +167,13 @@ describe('pay page wallet request', () => {
     expect(page.page()).toContain('Cannot check for payments right now.');
   });
 
+  it('shows the fee cap once the rate cannot be read, never Calculating for good', async () => {
+    const page = await boot();
+    await page.wait(0);
+    expect(page.page()).toContain('Network fee: Less than 0.01 USDC.');
+    expect(page.page()).not.toContain('Calculating');
+  });
+
   it('opens Stellar on Connect wallet and goes back to Scan or copy on the other networks', async () => {
     const page = await boot();
     expect(page.page()).toContain('data-method="scan" aria-selected="true"');

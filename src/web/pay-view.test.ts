@@ -281,10 +281,8 @@ describe('invalid link, more', () => {
     expect(invalidHtml('x', false)).not.toContain('Go back');
   });
 
-  it('sends Go back to the return link when the link has one', () => {
-    const html = invalidHtml('x', false, 'https://shop.example/cart?a=1&b=2');
-    expect(html).toContain('<a class="btn primary" href="https://shop.example/cart?a=1&amp;b=2">Go back</a>');
-    expect(html).not.toContain('data-back');
+  it('never links away from the product, since a broken link is what a forger would make', () => {
+    for (const canBack of [true, false]) expect(invalidHtml('x', canBack)).not.toMatch(/href="https?:/);
   });
 });
 
@@ -330,9 +328,9 @@ describe('order summary', () => {
     for (const gone of ['Network fee</dt>', 'To be credited', 'Created']) expect(html).not.toContain(gone);
   });
 
-  it('shows the fee that was taken once credited in two decimals, and none for a plain Stellar payment', () => {
-    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited() })))).toEqual(expect.arrayContaining(['Network fee=Less than 0.01 USDC', 'Credited=1.998998 USDC']));
-    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ credited: 19_000_000n }) })))).toContain('Network fee=0.10 USDC');
+  it('shows paid, fee and credited at the same precision so they add up, and no fee for a plain Stellar payment', () => {
+    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited() })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=0.001002 USDC', 'Credited=1.998998 USDC']));
+    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ credited: 18_950_000n }) })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=0.105 USDC', 'Credited=1.895 USDC']));
     expect(payHtml(view({ network: 'stellar' }))).not.toContain('<dt>Network fee</dt>');
   });
 });
@@ -341,7 +339,13 @@ describe('the fee inside each method', () => {
   const note = (html: string): string => (/<b>Network fee: ([^<]*)<\/b> ([^<]*)</.exec(html))?.slice(1, 3).join(' | ') ?? '';
 
   it('says the fee is being calculated until the rate arrives, with its reason', () => {
-    expect(note(payHtml(view()))).toBe('Calculating. | Taken from your payment when Circle moves it to Stellar.');
+    expect(note(payHtml(view()))).toBe('Calculating. | Taken from your payment for the fast transfer.');
+    expect(payHtml(view())).not.toContain('Circle');
+  });
+
+  it('falls back to the cap when the rate could not be read', () => {
+    expect(note(payHtml(view({ amount: '1234567', feeBps: 10, feeCap: true })))).toMatch(/^Up to 1,234\.57 USDC\./);
+    expect(note(payHtml(view({ feeBps: 10, feeCap: true })))).toMatch(/^Less than 0\.01 USDC\./);
   });
 
   it('shows a rounded estimate with separators and never a minus sign', () => {
@@ -352,18 +356,30 @@ describe('the fee inside each method', () => {
   });
 
   it('says no fee for a connected wallet and for Stellar, each with its reason', () => {
-    expect(note(payHtml(view({ method: 'wallet' })))).toBe('None. | No fee when you pay from a connected wallet.');
+    expect(note(payHtml(view({ method: 'wallet' })))).toBe('None. | This is the slower transfer, so there is no fee. It usually takes 15 to 20 minutes.');
     expect(note(payHtml(view({ network: 'stellar' })))).toBe('None. | Stellar payments are credited in full.');
     expect(note(payHtml(view({ network: 'stellar', method: 'wallet' })))).toBe('None. | Stellar payments are credited in full.');
   });
 });
 
-describe('the critic fixes', () => {
-  it('keeps the other networks and their panes when only one check failed', () => {
-    const html = payHtml(view({ network: 'base-sepolia', offline: true }));
+describe('what the payer sees in each method', () => {
+  it('keeps the picker, the QR, the address and Copy on a failed check and shows the status line in place of Waiting', () => {
+    const factory = config.deployments.depositFactory;
+    if (!factory) throw new Error('fixture has no factory');
+    const html = payHtml(view({ offline: true }));
     expect(count(html, 'data-net=')).toBe(3);
     expect(html).toContain('Cannot check for payments right now.');
-    expect(payHtml(view({ network: 'base-sepolia' }))).toContain('Waiting for payment');
+    expect(html).not.toContain('Waiting for payment');
+    for (const kept of ['class="qr"', 'aria-label="Copy address"', 'data-copy="' + depositAddress(factory, BigInt(customerId)) + '"']) expect(html).toContain(kept);
+    const fine = payHtml(view());
+    expect(fine).toContain('Waiting for payment');
+    expect(fine).not.toContain('Cannot check');
+  });
+
+  it('shows the failure on the wallet method as a note above the steps', () => {
+    const html = payHtml(view({ method: 'wallet', offline: true }));
+    expect(html).toContain('Cannot check for payments right now.');
+    expect(html).toContain('data-act="connect"');
   });
 
   it('has no Connect wallet button on the Scan tab, only the tab', () => {
@@ -387,6 +403,7 @@ describe('the critic fixes', () => {
   it('tells the payer what happens next in terms of the merchant', () => {
     const html = payHtml(view());
     expect(html).toContain(MERCHANT_NAME + ' receives it, usually within 5 minutes.');
+    expect(payHtml(view({ method: 'wallet' }))).toContain(MERCHANT_NAME + ' receives it, usually in 15 to 20 minutes.');
     expect(html).toContain('This page confirms when it is credited.');
     expect(html).not.toContain('Circle moves it to Stellar, usually');
     expect(payHtml(view({ network: 'stellar' }))).toContain(MERCHANT_NAME + ' receives it, usually within seconds.');
@@ -443,7 +460,7 @@ describe('a payment sent from this page', () => {
     expect(sent({ network: 'stellar', sourceTx: 'stellarhash' })).toContain('https://stellar.expert/explorer/testnet/tx/stellarhash');
   });
 
-  it('keeps the heading as a top-up and the fee at none, since a wallet burn pays no fee', () => {
+  it('keeps the heading as a top-up and shows no fee row while the payment is on its way', () => {
     const html = sent();
     expect(html).toContain('Top up your ' + MERCHANT_NAME + ' account');
     expect(html).not.toContain('<dt>Network fee</dt>');
@@ -577,6 +594,23 @@ describe('a credit with a return link', () => {
   });
 });
 
+describe('address groups', () => {
+  const groups = (html: string): string[] => [...(/class="fv a[^"]*">((?:<span>[^<]*<\/span>)+)/.exec(html)?.[1] ?? '').matchAll(/<span>([^<]*)<\/span>/g)].map((m) => m[1] ?? '');
+
+  it('keeps the 0x prefix in its own group and groups the rest in fours', () => {
+    const g = groups(payHtml(view()));
+    expect(g[0]).toBe('0x');
+    expect(g.slice(1).every((x) => x.length === 4)).toBe(true);
+  });
+
+  it('never leaves a lone character and keeps the text whole', () => {
+    const html = payHtml(view({ network: 'stellar', method: 'scan' }));
+    const g = groups(html);
+    expect(g.every((x) => x.length > 1)).toBe(true);
+    expect(g.join('')).toBe(muxedContractAddress(config.deployments.treasury.id, BigInt(customerId)));
+  });
+});
+
 describe('the invalid link page', () => {
   it('shows the reason it was given and no Go back without a page to go back to', () => {
     const html = invalidHtml('The amount in the link is below the 1.00 USDC minimum.', false);
@@ -586,7 +620,7 @@ describe('the invalid link page', () => {
 });
 
 describe('the footer and the Stellar row', () => {
-  it('says to be credited on a Stellar payment and has no dead Terms or Privacy links', () => {
+  it('shows the Total row on a Stellar payment and has no dead Terms or Privacy links', () => {
     const html = payHtml(view({ network: 'stellar' }));
     expect(html).toContain('<dt>Total</dt><dd>2.00 USDC</dd>');
     expect(html).not.toContain('Terms');

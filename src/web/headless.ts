@@ -354,6 +354,9 @@ try {
     await refused.locator('.co.inv').waitFor();
     if (!(await refused.getByText('This link is not valid').isVisible()) || (await refused.locator('.left, [data-net], .big').count())) problems.push('pay: the link ' + bad + ' shows more than the one message.');
     if (!/\S[^\n]*\. It cannot take payments/.test(await refused.locator('.stat .muted').innerText())) problems.push('pay: the link ' + bad + ' gives no reason.');
+    const card = await refused.locator('.co.inv .rin').boundingBox();
+    const wide = refused.viewportSize()?.width ?? 0;
+    if (!card || Math.abs(card.x + card.width / 2 - wide / 2) > 24) problems.push('pay: the link ' + bad + ' is not centred on a wide screen.');
     if (!(await refused.getByRole('link', { name: 'Go back' }).isVisible())) problems.push('pay: the link ' + bad + ' gives no Go back.');
   }
   const [fresh] = await Promise.all([context.waitForEvent('page'), pay.evaluate((u) => window.open(u, '_blank', 'noopener'), base + 'pay.html?id=7')]);
