@@ -159,7 +159,7 @@ try {
   const listBox = await desk.locator('#strays-open .list').first().boundingBox();
   const splitBox = await desk.locator('#strays-open .split').first().boundingBox();
   if (!listBox || !splitBox || Math.abs(listBox.height - splitBox.height) > 2) problems.push('desk: the list divider does not run the full height of the Unmatched card.');
-  if (!(await detail.locator('p.sentence').isVisible()) || !(await detail.locator('details.dt[open]').first().isVisible())) problems.push('desk: the Unmatched detail does not show the reason sentence and open details.');
+  if (!(await detail.locator('p.sentence').isVisible()) || (await detail.locator('details.dt[open]').count()) > 0) problems.push('desk: the Unmatched detail does not show the reason sentence and closed details.');
   const headGap = await detail.locator('.sec h2').first().evaluate((el) => Number.parseFloat(getComputedStyle(el).marginBottom));
   if (headGap < 8) problems.push('desk: a section heading sits tight against its content.');
   await go('home');
