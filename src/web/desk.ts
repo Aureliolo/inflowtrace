@@ -110,7 +110,6 @@ ${sandboxed ? `<button class="btn tsend" type="button" aria-label="Send test pay
 <div data-view="unmatched">
 <div class="titlerow"><h1>Unmatched</h1><div class="acts"><span class="upd" id="status" role="status">Reading the testnet.</span>
 ${approvalImportHtml()}</div></div>
-<p class="lede">Deposits we could not tie to a customer. Pick a decision, check it, then approve.</p>
 <p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
 <div class="res warn offline" data-offline role="status"></div>
@@ -140,7 +139,7 @@ ${approvalImportHtml()}</div></div>
 <div id="customers-body">${listLoadingHtml()}</div>
 </div>
 
-${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1></div><p class="muted">Practice here with test USDC. Send a test payment, then settle it below.</p><div id="sandbox-body"></div></div>` : ''}
+${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1><button class="btn primary" type="button" data-send-test>${icon('flask')}Send test payment</button></div><div id="sandbox-body"></div></div>` : ''}
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
