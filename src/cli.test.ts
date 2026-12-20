@@ -230,6 +230,15 @@ describe('inflowtrace CLI', () => {
     expect(written.history).toMatchObject([{ treasury: { id: DEPLOYMENTS.treasury.id } }]);
   });
 
+  it('carries the sandbox pair over to the new record and keeps it out of the history', async () => {
+    const write = vi.fn();
+    const r = await run(['deploy', '--force'], io({ write, exec: deployExec, read: () => JSON.stringify({ ...DEPLOYMENTS, sandbox: DEPLOYMENTS }) }));
+    expect(r.code).toBe(0);
+    const written = JSON.parse(write.mock.calls[0]?.[1] as string) as { sandbox: { treasury: { id: string } }; history: { sandbox?: unknown }[] };
+    expect(written.sandbox.treasury.id).toBe(DEPLOYMENTS.treasury.id);
+    expect(written.history[0]?.sandbox).toBeUndefined();
+  });
+
   it('adds a sandbox pair approved only by a fresh key, funds it, writes the key file and leaves the main record as it was', async () => {
     const write = vi.fn();
     const exec = vi.fn((command: string, args: string[]) => deployExec(command, args));

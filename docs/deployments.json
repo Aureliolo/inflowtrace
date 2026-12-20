@@ -1,24 +1,23 @@
 {
   "network": "testnet",
-  "deployedAt": "2026-12-16T20:02:19.554Z",
+  "deployedAt": "2026-12-20T18:49:48.395Z",
   "deployer": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
   "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
   "transmitter": "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY",
   "treasury": {
-    "id": "CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X",
-    "wasmHash": "685824ee176c178c9d71ee238158e4613e219107eb91a48a381e65971b806b84",
-    "deployTx": "2faad7d0df9e36e5b828e33a269dc3dc98026530f0877965f0237c28b59aa4fc",
-    "uploadTx": "e2c896e05345b8d0db6627caedd54178f05764274dcc2f4debfd3e70c7704144"
+    "id": "CDFSV7A5XUTYWLEGFBGAUVTCM3TK4JDLKOAAF5YA2TMGSMMH63GS3RYS",
+    "wasmHash": "1f5cb758b826b58cd62884c3e84909b1c3454dd37cb70ad17f2f19719d74a64c",
+    "deployTx": "6a7592c91b6a243489289414a745e98978393a47674d1e84e50dd56807b643d4"
   },
   "receiver": {
-    "id": "CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M",
-    "wasmHash": "24483aaa8a8a8f7157a50b59431e63129335b96d3ca5f9a85940d49817f7e1c3",
-    "deployTx": "623a1ce2609825e9fd15478b28292380ed77bb1a3caf79987b3bf2e1e886a7b2"
+    "id": "CDU5IUAEQ7MBRGOOK3ZUE7RZTZD6VGYHX2PEEOKN5H6HEM2VUJN2SHX4",
+    "wasmHash": "e2685a60c146cbb6c22a0fbfa37dde66083abdb84a0925d5e20424a52e67ac79",
+    "deployTx": "99d8b92885c31dfeaa3fdb0eb20553e8a16eb09a4f6e081f5a23988cc4b1d28c"
   },
-  "depositFactory": {
-    "address": "0xb827ed88b4503fb73ac11d17b6cd099cf7a9d1d0",
-    "initCodeHash": "0x385a44adad4ff52f30dffc9155fcbf05dd1dbd6c4a4bdfa0fbaefbd9742356c4",
-    "deployTx": "0xc44242cb703235fd28ed6c40c977caefb45ac62be3d11176e9e2769c2479bbbe"
+  "baseDepositFactory": {
+    "address": "0xf69d52b6a8f6cefd56817b580b1af9a62cddf72d",
+    "initCodeHash": "0x1e1c47189b987ed4a0f95a3674d4c615ab177bb059bba5e0ec187345729297df",
+    "deployTx": "0xd0fe2faa2d54d0c3d0ad30d1dfc7a1f3754fceebea0d5b74762c2d84f3ddd77c"
   },
   "customerIds": [
     "7",
@@ -168,6 +167,39 @@
         "43",
         "258"
       ]
+    },
+    {
+      "network": "testnet",
+      "deployedAt": "2026-12-16T20:02:19.554Z",
+      "deployer": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
+      "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "transmitter": "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY",
+      "treasury": {
+        "id": "CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X",
+        "wasmHash": "685824ee176c178c9d71ee238158e4613e219107eb91a48a381e65971b806b84",
+        "deployTx": "2faad7d0df9e36e5b828e33a269dc3dc98026530f0877965f0237c28b59aa4fc",
+        "uploadTx": "e2c896e05345b8d0db6627caedd54178f05764274dcc2f4debfd3e70c7704144"
+      },
+      "receiver": {
+        "id": "CA24URAEJAJDETJWJG2TR3PCKM4CKPTXAEJTODRLPZBK6FN4PGDKF32M",
+        "wasmHash": "24483aaa8a8a8f7157a50b59431e63129335b96d3ca5f9a85940d49817f7e1c3",
+        "deployTx": "623a1ce2609825e9fd15478b28292380ed77bb1a3caf79987b3bf2e1e886a7b2"
+      },
+      "depositFactory": {
+        "address": "0xb827ed88b4503fb73ac11d17b6cd099cf7a9d1d0",
+        "initCodeHash": "0x385a44adad4ff52f30dffc9155fcbf05dd1dbd6c4a4bdfa0fbaefbd9742356c4",
+        "deployTx": "0xc44242cb703235fd28ed6c40c977caefb45ac62be3d11176e9e2769c2479bbbe"
+      },
+      "baseDepositFactory": {
+        "address": "0xbac89c5fb0ddfa525561e67dd55cfa02f991b213",
+        "initCodeHash": "0x1e1c47189b987ed4a0f95a3674d4c615ab177bb059bba5e0ec187345729297df",
+        "deployTx": "0x43e9833c1e6fc70c3de4230de8ab4a02af2b3e4781e9160409610098d414afec"
+      },
+      "customerIds": [
+        "7",
+        "43",
+        "258"
+      ]
     }
   ],
   "sandbox": {
@@ -193,9 +225,9 @@
       "43"
     ]
   },
-  "baseDepositFactory": {
-    "address": "0xbac89c5fb0ddfa525561e67dd55cfa02f991b213",
+  "depositFactory": {
+    "address": "0x49ca200a86a8ce822177661ec7fbf613beb4f106",
     "initCodeHash": "0x1e1c47189b987ed4a0f95a3674d4c615ab177bb059bba5e0ec187345729297df",
-    "deployTx": "0x43e9833c1e6fc70c3de4230de8ab4a02af2b3e4781e9160409610098d414afec"
+    "deployTx": "0x3d77ae294775aa7bb4c5d80da79d1952c519edf734dac972b42c4c5bc0e585e7"
   }
 }
