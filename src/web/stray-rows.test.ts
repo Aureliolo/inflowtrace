@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { actionsOf } from './actions.ts';
 import type { Wallet } from './freighter.ts';
-import { IRREVERSIBLE, approvedWhen, openSplit, reasonOf, resolvedTable, statusOf, type Panel, type PaidItem } from './stray-rows.ts';
+import { IRREVERSIBLE, approvedWhen, openSplit, reasonOf, reasonSentence, resolvedTable, statusOf, visibleOpen, type Panel, type PaidItem } from './stray-rows.ts';
 import { deskItems } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
@@ -54,6 +54,20 @@ describe('unmatched status and reason', () => {
 
   it('says None found when there is no likely owner', () => {
     expect(detail({ ...stray(), candidates: [] })).toContain('None found');
+  });
+});
+
+describe('unmatched reason sentence and filter', () => {
+  it('says unknown customer ID in plain words for an id that was never issued', () => {
+    const sentence = reasonSentence(stray({ hookCustomerId: 999n }));
+    expect(sentence).toContain('It named unknown customer ID 999.');
+    expect(sentence).not.toContain('customer id');
+  });
+
+  it('counts only the rows the filter keeps', () => {
+    const items = [stray({ txHash: 'a'.repeat(64) }), stray({ txHash: 'b'.repeat(64), amount: 200_000_000n })];
+    expect(visibleOpen(items, {}, 1_797_334_000)).toHaveLength(2);
+    expect(visibleOpen(items, { amount: 'large' }, 1_797_334_000)).toHaveLength(1);
   });
 });
 

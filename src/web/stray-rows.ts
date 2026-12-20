@@ -140,7 +140,9 @@ const why = (text: string, extra = ''): string => `<div class="res warn why">${i
 
 const SANDBOX_LINK = ' <a href="#sandbox" data-go="sandbox">Try it in the Sandbox</a>';
 
-export const reasonSentence = ({ exception }: StrayItem): string => `<p class="sentence">${escapeHtml(exception.explanation)}</p>`;
+const NEVER_ISSUED = /customer id (\d+), which was never issued/;
+
+export const reasonSentence = ({ exception }: StrayItem): string => `<p class="sentence">${escapeHtml(exception.explanation.replace(NEVER_ISSUED, 'unknown customer ID $1'))}</p>`;
 
 const kind = (action: StrayAction): string => action.kind;
 
@@ -207,9 +209,11 @@ const strayFacets: readonly Facet<StrayItem>[] = [
   dateFacet((item) => item.deposit.ledgerTime),
 ];
 
+export const visibleOpen = (items: readonly StrayItem[], picks: Picks, now: number): StrayItem[] => applyFacets(items, strayFacets, picks, now);
+
 export function openView(items: readonly StrayItem[], panel: Panel, picks: Picks, now: number): string {
   if (items.length === 0) return openSplit(items, panel);
-  const shown = applyFacets(items, strayFacets, picks, now);
+  const shown = visibleOpen(items, picks, now);
   return `${chipsHtml(strayFacets, picks)}${shown.length === 0 ? `<div class="card"><div class="empty">${icon('check')}<b>No open deposits match</b></div></div>` : openSplit(shown, panel)}`;
 }
 

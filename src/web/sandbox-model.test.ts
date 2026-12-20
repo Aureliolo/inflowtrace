@@ -130,11 +130,20 @@ describe('the sandbox desk', () => {
     expect(isOpenStray(stray({}, { kind: 'refund', txHash: 'b'.repeat(64) }))).toBe(false);
   });
 
-  it('offers a refund and a credit to the likely owner, with one primary', () => {
+  it('offers a refund and a credit to the likely owner, with the refund as the one primary when review is needed', () => {
     const choices = sandboxChoices(stray());
     expect(choices[0]?.label).toBe('Refund sender');
     expect(choices[1]?.label).toMatch(/^Credit Customer \d+$/);
-    expect(choices.filter((c) => c.primary).length).toBeLessThanOrEqual(1);
+    expect(choices.map((c) => c.primary)).toEqual([true, false]);
+  });
+
+  it('marks the refund when it is suggested, and the suggested customer when a credit is', () => {
+    const refund = { ...stray(), choice: { kind: 'refund' } } as ReturnType<typeof stray>;
+    expect(sandboxChoices(refund).map((c) => c.primary)).toEqual([true, false]);
+    const credit = { ...stray(), choice: { kind: 'credit', customerId: 7n } } as ReturnType<typeof stray>;
+    const choices = sandboxChoices(credit);
+    expect(choices.map((c) => [c.label, c.primary])).toEqual([['Refund sender', false], ['Credit Customer 7', true]]);
+    expect(sandboxPanel(credit, config.treasury, () => '1').match(/class="btn primary"/g)).toHaveLength(1);
   });
 
   it('credits customer 43 when no owner is likely', () => {

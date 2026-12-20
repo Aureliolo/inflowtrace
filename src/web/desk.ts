@@ -27,7 +27,7 @@ import type { Picks } from './filters.ts';
 import { readTransit, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
 import { mountSandbox } from './sandbox.ts';
-import { keyOf, openView, resolvedTable, type Panel } from './stray-rows.ts';
+import { keyOf, openView, resolvedTable, visibleOpen, type Panel } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
 import { THEME_SWITCH, browserFetch, byId, control, initCopy, initExpand, initTheme } from './shared.ts';
 
@@ -45,6 +45,7 @@ let sandboxDeposits: readonly Deposit[] = [];
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
 let shownAt = Math.floor(Date.now() / 1000);
+let readAt = shownAt;
 let period: Period = '7d';
 const paying: PaymentsState = { ...freshPayments, picks: {} };
 const strayPicks: Picks = {};
@@ -197,11 +198,11 @@ function show(next: DeskView): void {
   byId('strays-open').innerHTML = openView(open, panel, strayPicks, shownAt);
   byId('strays-done').innerHTML = resolvedTable(done);
   arrangeSplits();
-  byId('count-open').textContent = String(open.length);
+  byId('count-open').textContent = String(visibleOpen(open, strayPicks, shownAt).length);
   byId('count-done').textContent = String(done.length);
   byId('count-unmatched').textContent = String(open.length);
   showRows(next);
-  byId('status').innerHTML = statusLine(next, shownAt);
+  byId('status').innerHTML = statusLine(next, readAt);
   showRelayer(next);
 }
 
@@ -221,7 +222,7 @@ function showPayments(): void {
 
 function showHome(): void {
   byId('home').innerHTML = homeHtml(rows, transit, shownAt, period);
-  byId('updated').innerHTML = `${icon('clock')}${updatedText(shownAt)}`;
+  byId('updated').innerHTML = `${icon('clock')}${updatedText(readAt)}`;
 }
 
 function applySearch(): void {
@@ -311,9 +312,11 @@ async function refresh(): Promise<void> {
     const version = approvalsVersion;
     if (!current) {
       current = await snapshotDesk(snapshot, config, { approvals, approvers, lookup });
+      readAt = Math.floor(Date.now() / 1000);
       show(current);
     }
     const read = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot);
+    readAt = Math.floor(Date.now() / 1000);
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     show(current);
     void readSources(current);
@@ -362,24 +365,23 @@ byId('payments').addEventListener('click', ({ target }) => {
   paying.page += Number(step);
   showPayments();
 });
-const pick_ = (picks: Picks, select: HTMLSelectElement): void => {
-  picks[select.dataset['facet'] ?? ''] = select.value;
-};
-byId('payments').addEventListener('change', ({ target }) => {
-  if (!(target instanceof HTMLSelectElement) || target.dataset['facet'] === undefined) return;
-  const facet = target.dataset['facet'];
-  pick_(paying.picks, target);
-  paying.page = 0;
-  showPayments();
-  byId('payments').querySelector<HTMLElement>(`[data-facet="${facet}"]`)?.focus();
-});
-byId('strays-open').addEventListener('change', ({ target }) => {
-  if (!(target instanceof HTMLSelectElement) || target.dataset['facet'] === undefined) return;
-  const facet = target.dataset['facet'];
-  pick_(strayPicks, target);
-  if (current) show(current);
-  byId('strays-open').querySelector<HTMLElement>(`[data-facet="${facet}"]`)?.focus();
-});
+function wireFacets(id: string, picks: Picks, redraw: () => void): void {
+  const host = byId(id);
+  const apply = (facet: string, value: string): void => {
+    picks[facet] = value;
+    redraw();
+    host.querySelector<HTMLElement>(`[data-facet="${facet}"]`)?.focus();
+  };
+  host.addEventListener('change', ({ target }) => {
+    if (target instanceof HTMLSelectElement && target.dataset['facet'] !== undefined) apply(target.dataset['facet'], target.value);
+  });
+  host.addEventListener('click', ({ target }) => {
+    const facet = target instanceof Element ? target.closest<HTMLElement>('[data-clear]')?.dataset['clear'] : undefined;
+    if (facet !== undefined) apply(facet, '');
+  });
+}
+wireFacets('payments', paying.picks, () => { paying.page = 0; showPayments(); });
+wireFacets('strays-open', strayPicks, () => { if (current) show(current); });
 document.addEventListener('click', ({ target }) => {
   const choice = target instanceof Element ? target.closest<HTMLElement>('[data-per]')?.dataset['per'] : undefined;
   const next = PERIODS.find(([id]) => id === choice)?.[0];
