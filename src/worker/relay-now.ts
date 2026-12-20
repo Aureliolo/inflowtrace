@@ -6,11 +6,16 @@ import { burnSender } from '../scan/message.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
 import { guarded, SendBusy, type Gate } from './send-lock.ts';
 
+export const RELAY_BACKOFF_MS = 300_000;
+
 export type RelayState = 'done' | 'waiting';
 
-export async function relayNow(wiring: Pick<WatchWiring, 'attestOnce' | 'receiveClient'>, gate: Gate, chain: ChainName, burnTx: string): Promise<RelayState> {
+export async function relayNow(wiring: Pick<WatchWiring, 'attestOnce' | 'receiveClient'>, gate: Gate, chain: ChainName, burnTx: string, now: () => number = Date.now): Promise<RelayState> {
   const key = `relay:${burnTx}`;
+  const failedKey = `relay-failed:${burnTx}`;
   if ((await gate.find(key)) !== undefined) return 'done';
+  const failedAt = Number(await gate.find(failedKey));
+  if (now() - failedAt < RELAY_BACKOFF_MS) return 'waiting';
   const attested = await wiring.attestOnce(chain, burnTx);
   if (!attested || attested.attestations.length === 0) return 'waiting';
   const [attestation] = attested.attestations;
@@ -24,7 +29,10 @@ export async function relayNow(wiring: Pick<WatchWiring, 'attestOnce' | 'receive
     throw error;
   });
   if (delivery === undefined) return 'waiting';
-  if (delivery.status === 'failed') throw new Error('The receive failed.');
+  if (delivery.status === 'failed') {
+    await gate.save(failedKey, String(now()));
+    throw new Error('The receive failed.');
+  }
   await gate.save(key, delivery.status);
   return 'done';
 }

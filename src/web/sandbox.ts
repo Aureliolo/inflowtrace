@@ -22,7 +22,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   if (!config.deployments.sandbox) return undefined;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
   app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
-  document.body.insertAdjacentHTML('beforeend', testPaymentDialog(config.deployments.sandbox.customerIds?.[0]));
+  document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
   const desk = byId('sandbox-desk');
   const dialog = control('test-payment-dialog', HTMLDialogElement);
   const customer = control('test-payment-customer', HTMLInputElement);

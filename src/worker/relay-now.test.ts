@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Attestation } from '../relayer/attestation.ts';
 import relayer from '../../data/sandbox-sender.json' with { type: 'json' };
-import { relayNow } from './relay-now.ts';
+import { RELAY_BACKOFF_MS, relayNow } from './relay-now.ts';
 import { SendLock, type Gate } from './send-lock.ts';
 
 const messageFrom = (sender: string): string => {
@@ -57,7 +57,21 @@ describe('relaying one burn now', () => {
     expect(w.receive).not.toHaveBeenCalled();
   });
 
-  it('throws on a failed receive and saves nothing, so the next call retries', async () => {
+  it('does not retry a failed receive until the back-off has passed', async () => {
+    const gate = memory();
+    const receive = vi.fn().mockRejectedValue(new Error('boom'));
+    const w = wiring({ attestations: [att], refused: 0 }, receive);
+    let now = 1_000_000;
+    await expect(relayNow(w, gate, 'ethereum-sepolia', tx, () => now)).rejects.toThrow();
+    now += RELAY_BACKOFF_MS - 1;
+    expect(await relayNow(w, gate, 'ethereum-sepolia', tx, () => now)).toBe('waiting');
+    expect(receive).toHaveBeenCalledTimes(1);
+    now += 1;
+    await expect(relayNow(w, gate, 'ethereum-sepolia', tx, () => now)).rejects.toThrow();
+    expect(receive).toHaveBeenCalledTimes(2);
+  });
+
+  it('throws on a failed receive and records no delivery', async () => {
     const gate = memory();
     const w = wiring({ attestations: [att], refused: 0 }, vi.fn().mockRejectedValue(new Error('boom')));
     await expect(relayNow(w, gate, 'ethereum-sepolia', tx)).rejects.toThrow();

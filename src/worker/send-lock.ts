@@ -115,9 +115,9 @@ export class SendGateObject {
     const run = <T>(work: () => Promise<T>): Promise<Response> => this.state.blockConcurrencyWhile(work).then((value) => Response.json(value ?? null));
     const owner = searchParams.get('owner') ?? undefined;
     if (pathname === '/claim') return run(() => this.lock.claim(searchParams.get('spaced') !== '0', owner));
-    if (pathname === '/visits') return run(() => this.lock.visits(key));
+    if (pathname === '/visits') return this.lock.visits(key).then((value) => Response.json(value));
     if (pathname === '/note') return run(() => this.lock.note(key));
-    if (pathname === '/find') return run(() => this.lock.find(key));
+    if (pathname === '/find') return this.lock.find(key).then((value) => Response.json(value ?? null));
     if (pathname === '/save') return run(() => this.lock.save(key, searchParams.get('entry') ?? ''));
     return run(async () => {
       await this.lock.release(searchParams.get('sent') === '1', owner);

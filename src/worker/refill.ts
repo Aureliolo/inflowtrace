@@ -9,7 +9,9 @@ import { MAX_OPEN_STRAYS, countCreated } from '../web/sandbox-model.ts';
 import type { SharedStrays } from './strays.ts';
 
 const REFILL_AMOUNT = '1';
-const MIN_BALANCE = 1_000_000n;
+export const DAY_LIMIT = 10;
+const REFILL_UNITS = 1_000_000n;
+const TEST_PAYMENT_RESERVE = BigInt(DAY_LIMIT) * 1_100_000n;
 const HOUR_MS = 3_600_000;
 const CRON_MS = 300_000;
 export const STRAY_IDS = [443n, 888n, 999n];
@@ -27,7 +29,7 @@ export async function refillSandbox(deps: RefillDeps, receiver: string, schedule
   if (!firstRunOfHour(scheduledTime)) return 'Sandbox refill: waiting for the first run of the hour.';
   const open = await deps.openStrays();
   if (open >= MAX_OPEN_STRAYS) return `Sandbox refill: ${String(open)} open strays, nothing to send.`;
-  if ((await deps.balance()) < MIN_BALANCE) return 'Sandbox refill: the key holds under 1 USDC, nothing sent.';
+  if ((await deps.balance()) < TEST_PAYMENT_RESERVE + REFILL_UNITS) return 'Sandbox refill: the key holds under the test payment reserve, nothing sent.';
   const customerId = STRAY_IDS[Math.floor(scheduledTime / HOUR_MS) % STRAY_IDS.length] ?? 0n;
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: REFILL_AMOUNT, receiver, customerId });
   if (!plan.ok) throw new Error('The guard refused the sandbox refill burn.');
