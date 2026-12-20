@@ -87,7 +87,7 @@ nav.menu{display:flex;flex-direction:column;gap:2px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
 .dot.ok{background:var(--green)}
 .dot.warn{background:var(--test)}
-.dot.idle{background:var(--info)}
+.dot.idle{background:var(--neu)}
 .dot.bad{background:var(--bad)}
 .pitch{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;padding:var(--s3) var(--s4);border:1px solid var(--border);border-radius:8px;background:var(--surface);box-shadow:var(--shadow)}
 .pitch p{flex:1 1 320px;color:var(--text)}
@@ -194,7 +194,7 @@ body:has(.side.open){overflow:hidden}
 .mbtn{display:inline-flex}
 .top{padding:0 var(--s3);height:52px}
 .search,.net #relayer,.wtxt{display:none}
-.net:has(.nshort:empty){display:none}
+.net:has(.dot.idle):has(.nshort:empty){display:none}
 .net .nshort{display:inline}
 .page{padding:var(--s4) var(--s3)}
 h1{font-size:24px}

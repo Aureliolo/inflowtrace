@@ -65,9 +65,16 @@ describe('route health', () => {
 
   it('says the live read failed, not that nothing was delivered, for a network that could not be read', () => {
     const failed = routes(rowsOf([]), { burns: [], failed: [0, 6] }, NOW);
-    expect(failed[0]?.text).toBe('The live read failed.');
+    expect(failed[0]?.text).toBe('Unknown, live read failed.');
     expect(failed[1]?.text).not.toContain('No deliveries yet');
-    expect(routes(rows, { burns: [], failed: [0] }, NOW)[0]?.text).toMatch(/^The live read failed\. Last delivery /);
+    expect(routes(rows, { burns: [], failed: [0] }, NOW)[0]?.text).not.toContain('Last delivery');
+  });
+
+  it('marks every route unknown, Stellar too, when the whole live read failed', () => {
+    const all = routes(rows, { burns: [], failed: [] }, NOW, true);
+    expect(all.map((r) => r.state)).toEqual(['none', 'none', 'none']);
+    expect(all.every((r) => r.text === 'Unknown, live read failed.')).toBe(true);
+    expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d', true)).not.toContain('Idle');
   });
 
   it('says Operational only for a delivery within the last hour', () => {

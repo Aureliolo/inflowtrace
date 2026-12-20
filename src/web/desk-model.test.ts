@@ -9,7 +9,7 @@ import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { recordedText } from './home.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, netStatus, relayerLine, recordedNotice, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, netStatus, relayerLine, recordedNotice, staleNotice, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { config, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -90,7 +90,7 @@ describe('the recorded snapshot', () => {
   it('labels the recorded run with the time of its last deposit, as a fallback', async () => {
     const view = await snapshotDesk([{ ...recorded('old'), ledgerTime: 1_797_333_998 }], config);
     expect(view.items).toHaveLength(1);
-    expect(statusLine(view, 1_800_000_000)).toBe('Showing the recorded run.');
+    expect(statusLine(view, 1_800_000_000)).toBe('');
     expect(recordedNotice(view)).toContain('Showing the recorded run from 15 Dec.');
     expect(recordedNotice(view)).toContain('data-retry');
   });
@@ -184,7 +184,8 @@ describe('relayerLine', () => {
 
 describe('failureLine', () => {
   it('says in the desk\'s own words that the testnet could not be reached', () => {
-    expect(failureLine({ recordedOnly: true })).toBe('The testnet could not be reached, so the desk shows the recorded run.');
+    expect(failureLine({ recordedOnly: true })).toBe('The testnet could not be reached.');
+    expect(staleNotice()).toMatch(/^<svg.*The live read failed\. Showing what the desk read last\..*data-retry/);
     expect(failureLine({})).toBe('The testnet could not be reached, so the desk keeps what it read last.');
     expect(failureLine(undefined)).toMatch(/^The testnet could not be reached and .*\.$/);
   });

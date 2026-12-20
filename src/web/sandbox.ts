@@ -15,8 +15,8 @@ import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, t
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
-export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup): void {
-  if (!config.deployments.sandbox) return;
+export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup): (() => Promise<void>) | undefined {
+  if (!config.deployments.sandbox) return undefined;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
   app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
   document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
@@ -80,7 +80,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       render();
     } catch {
       byId('sandbox-balance').innerHTML = '<div class="kpi-h">Sandbox balance</div><div class="kpi-v">—</div>';
-      desk.innerHTML = `<div class="res warn offline" role="status">${offlineHtml('The live read failed, and the Sandbox has no recorded run to show.', 'data-sandbox-retry')}</div>`;
+      desk.innerHTML = `<div class="res warn offline" role="status">${offlineHtml('The live read failed, and the Sandbox has no recorded run to show.')}</div>`;
     }
   }
 
@@ -139,12 +139,9 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
 
   desk.addEventListener('click', ({ target }) => {
     if (!(target instanceof HTMLButtonElement)) return;
-    if (target.hasAttribute('data-sandbox-retry')) {
-      void refresh(true);
-      return;
-    }
     const entry = actions.get(target.dataset['sandbox'] ?? '');
     if (entry) void settle(entry);
   });
   void refresh();
+  return () => refresh(true);
 }
