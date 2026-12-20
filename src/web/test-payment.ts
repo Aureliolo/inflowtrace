@@ -12,7 +12,13 @@ export type Fetch = (url: string, init: { method: 'POST'; headers: Record<string
 
 export type TestPaymentResult = ({ ok: true } & TestPayment) | { ok: false; status: number; message: string; retryAfter?: number };
 
-export const NO_ANSWER = 'The test payment service did not answer. It may still be sending. Check Sandbox in a minute before trying again.';
+export const NO_ANSWER = 'The test payment service did not answer. It may still be sending. Check Sandbox in a few minutes before trying again.';
+
+export const HOLD_MS = 600_000;
+
+export const holdAfter = (result: TestPaymentResult, now: number): number | undefined => (!result.ok && (result.status === 0 || result.status === 502) ? now + HOLD_MS : undefined);
+
+export const HOLD_HINT = 'A test payment may still be sending. Send stays off for 10 minutes so a second one is not made by mistake. Check Sandbox first.';
 
 export async function requestTestPayment(fetchFn: Fetch, endpoint: string, customerId?: bigint): Promise<TestPaymentResult> {
   const body = JSON.stringify(customerId === undefined ? {} : { customerId: String(customerId) });
@@ -22,8 +28,6 @@ export async function requestTestPayment(fetchFn: Fetch, endpoint: string, custo
   return { ok: false, status: response.status, message: answer.error ?? 'The test payment service did not answer.', ...(typeof answer.retryAfter === 'number' && { retryAfter: answer.retryAfter }) };
 }
 
-const DEFAULT_CUSTOMER = '443';
-
 export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Sandbox unmatched.';
 
 export const testPaymentBlock = (open: number | undefined, customerId: bigint | undefined): string | undefined => (open !== undefined && open >= MAX_OPEN_STRAYS && customerId === undefined ? SANDBOX_FULL : undefined);
@@ -31,13 +35,13 @@ export const testPaymentBlock = (open: number | undefined, customerId: bigint | 
 export const testPaymentHint = (open: number | undefined, customerId: bigint | undefined): string => testPaymentBlock(open, customerId) ?? (customerId === undefined ? NO_SUCH_CUSTOMER : '');
 
 export const testCustomer = (text: string, known: readonly string[]): bigint | undefined => {
-  const id = text.trim() === '' ? DEFAULT_CUSTOMER : text.trim();
-  return known.includes(id) ? BigInt(id) : undefined;
+  const id = text.trim() === '' ? known[0] : text.trim();
+  return id !== undefined && known.includes(id) ? BigInt(id) : undefined;
 };
 
-export const testPaymentDialog = (): string => `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title"><form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
-<div class="fld"><label for="test-payment-customer">Customer</label><input id="test-payment-customer" inputmode="numeric" value="${DEFAULT_CUSTOMER}" autocomplete="off"><div class="hint" id="test-payment-hint" role="status"></div></div>
-<div class="hint">1.00 USDC from Ethereum Sepolia</div>
+export const testPaymentDialog = (customerId = ''): string => `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title"><form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
+<div class="fld"><label for="test-payment-customer">Customer</label><input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off"><div class="hint" id="test-payment-hint" role="status"></div></div>
+<div class="hint">The amount is fixed at 1.00 USDC, sent from Ethereum Sepolia, so every test payment is the same.</div>
 <div class="res" id="test-payment-result" role="status" aria-live="polite"></div>
 <div class="dfoot"><button class="btn" type="button" id="test-payment-cancel">Cancel</button><button class="btn primary" type="submit" id="test-payment-send">Send payment</button></div></form></dialog>`;
 

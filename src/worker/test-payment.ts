@@ -10,7 +10,7 @@ import { watchRpcName } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { MAX_OPEN_STRAYS, SANDBOX_FULL } from '../web/sandbox-model.ts';
 import { liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
-import { liveStrays } from './strays.ts';
+import { liveStrays, STRAY_SCAN_BUDGET } from './strays.ts';
 import { guarded, burnWasSent, RECEIPT_TIMEOUT_MS, SendBusy, VISITOR_DAILY, type SendGate, type Visitors } from './send-lock.ts';
 
 export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
@@ -109,7 +109,16 @@ async function readId(request: Request): Promise<bigint | undefined | 'bad' | 'b
   return 'bad';
 }
 
-export async function handleTestPayment(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued, gate, allow, keepAlive }: TestPaymentConfig): Promise<Response> {
+export async function handleTestPayment(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), config: TestPaymentConfig): Promise<Response> {
+  try {
+    return await route(request, makeDeps, config);
+  } catch (error) {
+    console.error(`Test payment request failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
+    return refuse(502, 'The test payment service hit an error before it sent anything. Try again later.');
+  }
+}
+
+async function route(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued, gate, allow, keepAlive }: TestPaymentConfig): Promise<Response> {
   if (new URL(request.url).pathname !== TEST_PATH) return refuse(404, 'Not found.');
   const origin = request.headers.get('origin');
   if (origin !== null && origin !== ALLOWED_ORIGIN) return refuse(403, 'This origin may not ask for a test payment.');
@@ -199,7 +208,7 @@ export async function readSpans(from: bigint, to: bigint, range: bigint, read: (
 }
 
 export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
-  const refill = liveRefill(env, liveStrays(config, env), RECEIPT_TIMEOUT_MS);
+  const refill = liveRefill(env, liveStrays(config, env, undefined, STRAY_SCAN_BUDGET), RECEIPT_TIMEOUT_MS);
   const { viemChain, tokenMessenger, logRange } = CHAINS['ethereum-sepolia'];
   const client = createPublicClient({ chain: viemChain, transport: http(setting(env, watchRpcName('ethereum-sepolia'))) });
   const depositor = privateKeyToAccount(evmKey(env)).address;
