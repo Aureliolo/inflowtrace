@@ -82,6 +82,19 @@ describe('the public test payment route', () => {
     expect((await ask(deps())).headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
   });
 
+  it.each([
+    ['the rate limit', { allow: () => Promise.reject(new Error('binding down')) }],
+    ['the visitor count', { gate: { ...config.gate, visits: () => Promise.reject(new Error('gate down')) } }],
+  ])('answers JSON with CORS headers when %s throws before any send', async (_name, over) => {
+    const d = deps();
+    const response = await handleTestPayment(post('{}', { headers: { origin: ALLOWED_ORIGIN } }), d, { ...config, ...over });
+    expect(response.status).toBe(502);
+    expect(response.headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
+    expect(response.headers.get('content-type')).toBe('application/json');
+    expect(await error(response)).toContain('Try again later');
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
   it('refuses other methods and other paths', async () => {
     const d = deps();
     expect((await handleTestPayment(new Request(`https://relayer.example${TEST_PATH}`), d, config)).status).toBe(405);
@@ -211,6 +224,21 @@ describe('the public test payment route', () => {
     expect(low.send).not.toHaveBeenCalled();
     forgetLimit();
     expect((await ask(deps({ balance: () => Promise.resolve(3_000_000n) }))).status).toBe(200);
+  });
+
+  it('makes a fixed number of upstream calls per send and no stray scan for an issued customer', async () => {
+    let calls = 0;
+    const count = <T>(value: T) => () => {
+      calls += 1;
+      return Promise.resolve(value);
+    };
+    const counted = deps({ head: count(HEAD), visitorBurns: count([]), feeBps: count(1.3), balance: count(5_000_000n), openStrays: vi.fn(count(0)) });
+    expect((await ask(counted, '{"customerId":7}')).status).toBe(200);
+    expect(counted.openStrays).not.toHaveBeenCalled();
+    expect(calls).toBe(4);
+    forgetLimit();
+    expect((await ask(counted, '{"customerId":999}')).status).toBe(200);
+    expect(counted.openStrays).toHaveBeenCalledTimes(1);
   });
 
   it('refuses with 409 when two strays are already open', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { NO_ANSWER, answerTestPayment, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, type Fetch } from './test-payment.ts';
+import { HOLD_MS, NO_ANSWER, holdAfter, answerTestPayment, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, type Fetch } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -78,7 +78,15 @@ describe('the test payment answer', () => {
   it('says the payment may still be sending when the service cannot be reached', async () => {
     const html = await sendTestPayment(() => Promise.reject(new Error('dns')), endpoint, 7n);
     expect(html).toBe(`<span class="bad">${NO_ANSWER}</span>`);
-    expect(NO_ANSWER).toBe('The test payment service did not answer. It may still be sending. Check Sandbox in a minute before trying again.');
+    expect(NO_ANSWER).toBe('The test payment service did not answer. It may still be sending. Check Sandbox in a few minutes before trying again.');
+  });
+
+  it('holds Send for ten minutes when the answer is lost or the burn may have gone out, and not for a plain refusal', async () => {
+    const lost = await answerTestPayment(() => Promise.reject(new Error('dns')), endpoint, 7n);
+    expect(holdAfter(lost, 1000)).toBe(1000 + HOLD_MS);
+    expect(holdAfter(await answerTestPayment(answer(502, { error: 'The test payment could not be sent right now.' }), endpoint, 7n), 1000)).toBe(1000 + HOLD_MS);
+    for (const status of [409, 429, 503]) expect(holdAfter(await answerTestPayment(answer(status, { error: 'No.' }), endpoint, 7n), 1000)).toBeUndefined();
+    expect(holdAfter(await answerTestPayment(answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid' }), endpoint, 7n), 1000)).toBeUndefined();
   });
 
   it.each([
@@ -94,18 +102,20 @@ describe('the test payment answer', () => {
   });
 
   it('asks who it is for with a customer number, and sends an unknown customer for any other number', () => {
-    const dialog = testPaymentDialog();
+    const dialog = testPaymentDialog('7');
     expect(dialog).toContain('id="test-payment-customer"');
     expect(dialog).toContain('<label for="test-payment-customer">Customer</label>');
-    expect(dialog).toContain('1.00 USDC from Ethereum Sepolia');
-    expect(dialog).toContain('value="443"');
+    expect(dialog).toContain('The amount is fixed at 1.00 USDC, sent from Ethereum Sepolia');
+    expect(dialog).toContain('value="7"');
+    expect(dialog).not.toContain('443');
     expect(dialog.match(/class="hint"/g)).toHaveLength(2);
     expect(dialog).not.toContain('test-payment-block');
     expect(dialog).toContain('aria-live="polite"');
     const known = ['7', '43', '258'];
     expect(testCustomer(' 7 ', known)).toBe(7n);
     expect(testCustomer('43', known)).toBe(43n);
-    expect(testCustomer('', known)).toBeUndefined();
+    expect(testCustomer('', known)).toBe(7n);
+    expect(testCustomer('', [])).toBeUndefined();
     expect(testCustomer('9', known)).toBeUndefined();
   });
 });
