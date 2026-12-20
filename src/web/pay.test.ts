@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from './testing.ts';
 
-const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false, gate: undefined as Promise<void> | undefined, release: undefined as (() => void) | undefined, hangConnect: false, rejectStellar: undefined as ((error: unknown) => void) | undefined }));
+const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false, offlineOn: undefined as string | undefined, gate: undefined as Promise<void> | undefined, release: undefined as (() => void) | undefined, hangConnect: false, rejectStellar: undefined as ((error: unknown) => void) | undefined }));
 
 vi.mock('@stellar/freighter-api', () => ({}));
 vi.mock('./wallet.ts', () => ({ connect: () => (hold.hangConnect ? new Promise<string>(() => undefined) : Promise.resolve('0x' + '22'.repeat(20))), isContract: () => Promise.resolve(false), useChain: () => Promise.resolve() }));
@@ -28,8 +28,8 @@ vi.mock('./pay-stellar.ts', async (original) => ({
 vi.mock('./pay-follow.ts', () => ({
   readsOf: () => ({ latestLedger: () => Promise.resolve(100), source: () => Promise.resolve({ state: 'pending' }) }),
   walletNonce: () => Promise.resolve(undefined),
-  pollOnce: (_reads: unknown, want: { burn?: bigint }, previous: object | undefined) =>
-    (hold.gate ?? Promise.resolve()).then(() => hold.offline ? undefined : { session: { openedAt: 1, held: 0n, base: 0n, ledger: 100, ...previous }, progress: want.burn === undefined ? { stage: 'waiting' } : { stage: 'sent', sent: want.burn } }),
+  pollOnce: (_reads: unknown, want: { burn?: bigint; network: string }, previous: object | undefined) =>
+    (hold.gate ?? Promise.resolve()).then(() => hold.offline && (hold.offlineOn === undefined || hold.offlineOn === want.network) ? undefined : { session: { openedAt: 1, held: 0n, base: 0n, ledger: 100, ...previous }, progress: want.burn === undefined ? { stage: 'waiting' } : { stage: 'sent', sent: want.burn } }),
 }));
 
 class FakeElement {
@@ -100,6 +100,7 @@ beforeEach(() => {
   hold.burn = undefined;
   hold.signed = undefined;
   hold.offline = false;
+  hold.offlineOn = undefined;
   hold.gate = undefined;
   hold.release = undefined;
   hold.hangConnect = false;
@@ -148,6 +149,31 @@ describe('pay page wallet request', () => {
     const html = page.page();
     expect(html).toContain('Cannot check for payments right now.');
     expect(html.indexOf('Cannot check for payments')).toBeLessThan(html.indexOf('Confirm the request in your wallet'));
+  });
+
+  it('keeps the picker and the address on screen when the check fails, and scopes the failure to its network', async () => {
+    const page = await boot();
+    hold.offline = true;
+    hold.offlineOn = 'ethereum-sepolia';
+    await page.wait(10_000);
+    expect(page.page()).toContain('Cannot check for payments right now.');
+    expect(page.page()).not.toContain('Waiting for payment');
+    expect(page.page()).toContain('aria-label="Copy address"');
+    await page.press({ net: 'base-sepolia' });
+    await page.wait(0);
+    expect(page.page()).toContain('Waiting for payment');
+    expect(page.page()).not.toContain('Cannot check for payments');
+    await page.press({ net: 'ethereum-sepolia' });
+    expect(page.page()).toContain('Cannot check for payments right now.');
+  });
+
+  it('opens Stellar on Connect wallet and goes back to Scan or copy on the other networks', async () => {
+    const page = await boot();
+    expect(page.page()).toContain('data-method="scan" aria-selected="true"');
+    await page.press({ net: 'stellar' });
+    expect(page.page()).toContain('data-method="wallet" aria-selected="true"');
+    await page.press({ net: 'base-sepolia' });
+    expect(page.page()).toContain('data-method="scan" aria-selected="true"');
   });
 
   it('reads Send USDC, not Approve USDC spending, when the allowance already covers the payment', async () => {

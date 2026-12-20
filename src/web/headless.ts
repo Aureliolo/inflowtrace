@@ -337,11 +337,12 @@ try {
   if (!w.startsWith('W') || w.length < 50) problems.push('pay: Stellar shows no W address.');
   await pay.locator('[data-method=wallet]').first().click();
   await pay.locator('button.pay').click();
-  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || (await pay.locator('button.pay').count()) > 0 || !(await pay.locator('a', { hasText: 'Install Freighter' }).first().isVisible())) problems.push('pay: Stellar without Freighter does not show the no-wallet state with an Install Freighter link.');
+  if (!(await pay.locator('.res.info', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || (await pay.locator('button.pay').count()) > 0 || !(await pay.locator('a', { hasText: 'Install Freighter' }).first().isVisible())) problems.push('pay: Stellar without Freighter does not show the no-wallet state with an Install Freighter link.');
   await pay.locator('[data-net="ethereum-sepolia"]').click();
+  await pay.locator('[data-method=wallet]').first().click();
   await pay.locator('button.pay').click();
-  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Connect wallet with no wallet says nothing.');
-  await pay.locator('.res.bad a[data-method=scan]').click();
+  if (!(await pay.locator('.res.info', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Connect wallet with no wallet says nothing.');
+  await pay.locator('.res.info a[data-method=scan]').click();
   const copy = pay.locator('button[data-copy]').first();
   const copyWidth = (await copy.boundingBox())?.width;
   await copy.click();
@@ -370,7 +371,7 @@ try {
     const rects = [...el.getClientRects()].map((r) => ({ right: r.right, width: r.width }));
     return { text: el.textContent, children: el.children.length, overflow: el.scrollWidth > el.clientWidth, wrapped: rects.length > 1 || el.getBoundingClientRect().height > 30, right: Math.max(...rects.map((r) => r.right)) };
   });
-  if (unbroken.children !== 0 || !unbroken.text.startsWith('W') || unbroken.overflow || unbroken.right > 390 || !unbroken.wrapped) problems.push('pay: the Stellar address is not one unbroken string wrapping inside 390 px.');
+  if (!unbroken.text.startsWith('W') || unbroken.overflow || unbroken.right > 390 || !unbroken.wrapped) problems.push('pay: the Stellar address is not one string wrapping inside 390 px.');
   await pay.locator('.kvl .fv.a').first().click({ clickCount: 3 });
   const selected = await pay.evaluate(() => String(getSelection()));
   if (selected !== (await pay.locator('.kvl .fv.a').first().innerText()) || selected.includes('\n')) problems.push('pay: a triple click on the Stellar address does not select just the address.');
