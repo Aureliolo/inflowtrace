@@ -381,7 +381,7 @@ try {
       localStorage.setItem(key, JSON.stringify({ ledger: 1, openedAt: Date.now(), held: '0', base: '0', network: 'ethereum-sepolia', sent: { tx: '0xabc123', network: 'ethereum-sepolia', units: '20000000', at: Date.now() - age, ...more } }));
       return true;
     }, [at, extra] as const);
-  const chain = { receipt: 'none' as 'none' | 'success' | 'failed' | 'down', count: 5, asked: 0 };
+  const chain = { receipt: 'none' as 'none' | 'success' | 'failed' | 'down', count: 5, asked: 0, lastAt: 0 };
   const hex = (n: number): string => '0x' + n.toString(16);
   const answer = (method: string): { result?: unknown; error?: unknown } => {
     if (chain.receipt === 'down') return { error: { code: -32005, message: 'rate limited' } };
@@ -394,15 +394,25 @@ try {
     const rpcMethod = /"method":"(eth_getTransactionReceipt|eth_getTransactionByHash|eth_getTransactionCount)"/.exec(body)?.[1];
     if (!rpcMethod) return route.fallback();
     chain.asked += 1;
+    chain.lastAt = Date.now();
     const reply = answer(rpcMethod);
     const id = /"id":(\d+)/.exec(body)?.[1] ?? '1';
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ jsonrpc: '2.0', id: Number(id), ...reply }) });
   });
-  const settle = async (): Promise<void> => {
+  const within = async (condition: () => boolean | Promise<boolean>, ms: number): Promise<boolean> => {
+    const end = Date.now() + ms;
+    while (!(await condition())) {
+      if (Date.now() >= end) return false;
+      await pay.waitForTimeout(100);
+    }
+    return true;
+  };
+  const settle = async (shown?: () => Promise<boolean>): Promise<{ asked: boolean; shown: boolean }> => {
     chain.asked = 0;
     await pay.reload();
     await pay.waitForFunction(() => document.querySelector('.stat, .tabs') !== null);
-    await pay.waitForTimeout(3000);
+    const asked = await within(() => chain.asked > 0 && Date.now() - chain.lastAt > 700, 20_000);
+    return { asked, shown: shown ? await within(shown, 5000) : true };
   };
   const stillSent = async (): Promise<boolean> => (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.tabs [data-net]').count()) === 0;
   const lostShown = async (): Promise<boolean> => (await pay.getByText('Your payment did not go through. You can pay again.').isVisible()) && (await pay.locator('.tabs [data-net]').first().isVisible());
@@ -422,22 +432,22 @@ try {
     chain.receipt = receipt;
     chain.count = count;
     await seat(age, extra);
-    await settle();
-    if (chain.asked === 0) problems.push('pay: ' + name + ' never asked the chain.');
-    const shown = expected === 'lost' ? await lostShown() : expected === 'unfound' ? await unfoundShown() : await stillSent();
-    if (!shown) problems.push('pay: ' + name + ' does not end as ' + expected + '.');
+    const result = await settle(expected === 'lost' ? lostShown : expected === 'unfound' ? unfoundShown : stillSent);
+    if (!result.asked) problems.push('pay: ' + name + ' never asked the chain.');
+    if (!result.shown) problems.push('pay: ' + name + ' does not end as ' + expected + '.');
   }
   chain.receipt = 'none';
   chain.count = 5;
   await seat(11 * 60_000);
   await settle();
-  if (!(await pay.getByText('This can take a few minutes on Ethereum Sepolia.').isVisible())) problems.push('pay: a slow burn does not say it can take a few minutes.');
+  if (!(await within(() => pay.getByText('This can take a few minutes on Ethereum Sepolia.').isVisible(), 5000))) problems.push('pay: a slow burn does not say it can take a few minutes.');
   chain.receipt = 'success';
   await settle();
+  if (!(await within(() => pay.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('inflowtrace-pay:') && (localStorage.getItem(key) ?? '').includes('"confirmed":true'))), 10_000))) problems.push('pay: a burn with a successful receipt is not marked confirmed.');
   chain.receipt = 'failed';
   chain.count = 9;
-  await settle();
-  if (!(await stillSent())) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
+  const kept = async (): Promise<boolean> => (await pay.locator('.tabs [data-net]').count()) === 0 && (await pay.locator('.stat').count()) > 0 && /Do not pay again|Credited|Payment received/.test(await pay.locator('.stat').innerText());
+  if (!(await settle(kept)).shown) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
   await pay.unroute('**/*');
   await seat(0);
   await pay.evaluate(() => {

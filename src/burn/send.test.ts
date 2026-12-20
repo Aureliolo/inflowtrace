@@ -108,6 +108,13 @@ describe('sendBurn', () => {
     expect(chain.methods.filter((m) => m === 'eth_sendRawTransaction')).toHaveLength(1);
   });
 
+  it.each([[0n, false], [call.amount, true]])('says before any wallet request whether the allowance covers the burn (%s)', async (allowance, covers) => {
+    const chain = fakeChain(allowance);
+    const seen: boolean[] = [];
+    await submitBurn(call, '0x9eF2513068b57e791e193D9bB176216cA7182Fc6', { transport: chain.transport, onAllowance: (enough) => { seen.push(enough); } });
+    expect(seen).toEqual([covers]);
+  });
+
   it.each([undefined, '', 'not-a-key'])('refuses a missing or malformed key (%s) without echoing it', async (key) => {
     const chain = fakeChain(0n);
     const attempt = sendBurn(call, { env: { EVM_PRIVATE_KEY: key }, transport: chain.transport });
