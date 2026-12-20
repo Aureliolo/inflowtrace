@@ -56,7 +56,7 @@ const recorded = (eventId: string) => ({ ...deposit({ txHash: eventId.padEnd(64,
 
 describe('the recorded snapshot', () => {
   it('holds the open strays of the recorded run, so the settle action outlives the RPC window', () => {
-    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
     expect(held.filter((d) => d.chain?.settled === undefined).length).toBeGreaterThanOrEqual(2);
   });
 
@@ -65,13 +65,13 @@ describe('the recorded snapshot', () => {
     const open = (readme.split('left open')[1] ?? '').split('They stay open')[0] ?? '';
     const listed = [...open.matchAll(/stellar\.expert\/explorer\/testnet\/tx\/([0-9a-f]{64})/g)].map((m) => m[1]);
     expect(listed).toHaveLength(2);
-    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8')).map((d) => d.txHash);
+    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8')).map((d) => d.txHash);
     for (const hash of listed) expect(held).toContain(hash);
     expect(held.some((hash) => hash.startsWith('82b17a8b'))).toBe(true);
   });
 
   it('shows the open strays with their suggestions, then the done ones, when the RPC returns nothing', async () => {
-    const snapshot = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const snapshot = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
     const { items } = await loadDesk(empty, config, undefined, undefined, snapshot);
     const strays = items.filter((i) => i.status === 'stray');
     const suggestion = (prefix: string): string | undefined => strays.find((i) => i.deposit.txHash.startsWith(prefix))?.choice.kind;

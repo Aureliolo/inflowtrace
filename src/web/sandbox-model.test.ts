@@ -11,7 +11,7 @@ import { formatRounded } from '../recovery/format.ts';
 import type { DeskItem } from '../demo/demo.ts';
 import { when } from '../demo/page.ts';
 import { config, stray } from './testing.ts';
-import sandboxSender from '../../docs/sandbox-sender.json' with { type: 'json' };
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
 const pair = { ...config.deployments };
 delete pair.history;

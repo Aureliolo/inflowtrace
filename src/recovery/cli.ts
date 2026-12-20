@@ -46,7 +46,7 @@ export function runRecover(args: string[], read: (path: string) => string, write
     }
     if (values.decisions !== undefined) {
       write(values.decisions, suggestionsJson(items, customers.map((c) => c.id)));
-      written.push(`Suggestions written to ${values.decisions}. Approve one with: inflowtrace approve ${values.decisions} --stray <hash> --approvers docs/approvers.json`);
+      written.push(`Suggestions written to ${values.decisions}. Approve one with: inflowtrace approve ${values.decisions} --stray <hash> --approvers data/approvers.json`);
     }
     if (values.csv !== undefined) {
       const valid = strays.flatMap((s) => (s.approval?.signature === 'valid' ? [s.approval.decision] : []));

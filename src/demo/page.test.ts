@@ -14,7 +14,7 @@ import { runDemo } from './run.ts';
 import { readRefunds } from '../refund/refund.ts';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/demo', import.meta.url));
-const approvers = fileURLToPath(new URL('../../docs/approvers.json', import.meta.url));
+const approvers = fileURLToPath(new URL('../../data/approvers.json', import.meta.url));
 const deployments = fileURLToPath(new URL('../../docs/deployments.json', import.meta.url));
 const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
 

@@ -2,7 +2,9 @@
 
 The buyer is the finance or operations lead of a business that takes USDC into Stellar from other chains, such as an exchange, a payroll provider or a marketplace. Today that person pays someone to trace each deposit that arrives without a customer, and each one costs support time and unhappy customers.
 
-Pricing is a proposal, not a quote: 200 USD per month for the desk, plus 0.05 USD per attributed arrival and 5 USD per settled stray, since a settled stray is the work that saves a manual trace.
+Pricing is a proposal, not a quote: 200 USD a month for the desk, 0.05 USD per attributed arrival and 5 USD per settled unmatched deposit.
+
+Who receives cross-chain USDC on Stellar at volume. Circle announced that CCTP is live on Stellar and connects it to 23 other chains ([Crowdfund Insider, 31 May 2026](https://www.crowdfundinsider.com/2026/05/282791-circles-cctp-goes-live-on-stellar-enabling-stablecoin-usdc-connectivity-across-blockchains/)). The receivers that Circle's and Stellar's own guides address are services that credit deposits to many customers from one account: custodial services with support staff (SEP-29), exchanges, wallets and anchors (the Stellar developer guide below). No public source gives a list of them or their volume, so the buyer is a segment we argue from those guides and not a count of customers. A merchant that takes one invoice per customer address is served by a plain W address and is not the buyer.
 
 What the public sources say about the problem today:
 
@@ -10,6 +12,8 @@ What the public sources say about the problem today:
 - Circle's Stellar CCTP page warns that if `mintRecipient` is a user account or a muxed address, the USDC does not reach the forwarder and "funds become permanently stuck and **cannot be recovered**" ([Circle docs](https://developers.circle.com/cctp/references/stellar)).
 - Issue 35 of circlefin/stellar-cctp, opened on 3 October 2026, asks Circle for help with 20 USDC stranded at an uninstantiated Stellar contract address after a recipient encoding error ([issue](https://github.com/circlefin/stellar-cctp/issues/35)).
 - Binance.US charges a 5% fee to recover a deposit sent without a memo, and says the case "typically takes a few business days" ([Binance.US support](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool)).
+- Kraken's recovery table lists a missing or wrong memo or tag at the network fee, with a credit or refund as the outcome. It gives no time and says not every misdirected deposit can be recovered and that it cannot guarantee success ([Kraken support](https://support.kraken.com/articles/crypto-assets-deposit-recovery)).
+- Circle's reference adds that CCTP stores only the raw 32-byte recipient, so the protocol cannot tell account types apart and assumes the `mintRecipient` is a contract ([Circle docs](https://developers.circle.com/cctp/references/stellar)).
 - Binance's self-service recovery lists a deposit without or with a wrong memo at the network withdrawal fee and 7 working days, and a deposit on an unsupported EVM network at 20 USDT and 30 working days. Recovery is not guaranteed ([Binance support](https://www.binance.com/en/support/faq/how-to-retrieve-a-deposit-that-hasn-t-arrived-with-self-service-recovery-4d1347b4d6d44564ba44ea785703a4fd)).
 - Kraken's deposit recovery page lists 200 EUR for an unsupported token on a supported network and 500 USD for an unlisted asset on an unsupported network, and says it tells you the fee before it starts ([Kraken support](https://support.kraken.com/articles/crypto-assets-deposit-recovery)).
 - An older Binance guide lists 200 BUSD for unlisted tokens on unsupported EVM networks and 500 BUSD for a cross-address deposit. It says fees are subject to change and that recovery is not guaranteed ([Binance Square](https://www.binance.com/en/square/post/1399469)).
@@ -17,10 +21,7 @@ What the public sources say about the problem today:
 - CAP-84 says there is "no protocol-level way to attach a multiplexing identifier to a contract address", and that the only workaround is to "deploy a distinct contract for each balance". Inflowtrace uses the W address it adds ([CAP-84](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0084.md)).
 - Circle reports that CCTP had processed over 110 billion USD and more than 5.3 million cross-chain transfers by 14 November 2025 ([Circle](https://www.circle.com/blog/cctp-version-updates)).
 
-On cost, a 1,000 USDC deposit recovered at Binance.US's 5% costs 50 USD and a few business days. Settling the same stray here is 5 USD under the proposed price. The first is a fee charged to the depositor, and no source gives the staff cost of a manual trace, so the comparison is of price and not of effort. No source gives how common such tickets are.
+On cost, a 1,000 USDC deposit recovered at Binance.US's 5% costs 50 USD and a few business days. Settling the same unmatched deposit here is 5 USD under the proposed price. The first is a fee charged to the depositor, and no source gives the staff cost of a manual trace, so the comparison is of price and not of effort.
+What the sources do not give: how many deposits arrive without a valid customer id, or what a manual trace costs in staff time. Two things were looked for and not found. First, public counts or posts of lost memo deposits on Stellar: the search found exchange help pages and vendor guides but no count, so none is claimed. Second, a free public way to count CCTP mints on Stellar mainnet that arrived without a valid customer id: a mint's customer id sits in hook data that only the receiving application can judge, since only it knows which ids it issued, so no outside count exists. Coinbase's help page could not be read here, so no Coinbase figure is given.
 
-A plain per-invoice W address attributes the money that arrives with its address. It says nothing about the money that does not, whichever chain it came from. Inflowtrace fills that gap with three things:
-
-- The Unmatched page gives each unmatched deposit (the code's stray) from Ethereum, Base or Stellar a typed reason, ranked likely owners and a suggested decision, and nothing moves until a listed approver signs.
-- The guard refuses a cross-chain burn that would strand before it is sent.
-- Refunds, credits, releases and payouts are signed by a listed approver and settle on chain. Refunds, credits and releases settle once.
+Evidence and estimate are kept apart. The fees, times and warnings above are quoted from the linked pages. The price at the top of this page and the 5 USD comparison are our proposal. How the Unmatched page and the guard answer the problem is in the [README](../README.md).

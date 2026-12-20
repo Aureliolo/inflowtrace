@@ -1,6 +1,6 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import sandboxKey from '../../docs/sandbox-approver.json' with { type: 'json' };
+import sandboxKey from '../../data/sandbox-approver.json' with { type: 'json' };
 import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
 import { sharedStrays } from './strays.ts';
 import { liveExpire, MAX_EXPIRED, STALE_SECONDS, expireStale, type ExpireDeps } from './expire.ts';
