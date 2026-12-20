@@ -91,7 +91,9 @@ async function unarrived(name: ChainName, reader: TimedReader, arrived: Arrived,
   const ranges: [bigint, bigint][] = [];
   for (let from = first - (first % logRange); from <= head; from += logRange) ranges.push([from, from + logRange - 1n < head ? from + logRange - 1n : head]);
   const burns = (await inBatches(ranges, (range) => readRange(name, reader, range, head, store))).flat();
-  const waiting = (await Promise.all(burns.map(async (burn) => ((await arrived(domain, burn.tx)) === false ? burn : undefined)))).filter((burn) => burn !== undefined);
+  const answers = await Promise.all(burns.map(async (burn) => ({ burn, arrived: await arrived(domain, burn.tx) })));
+  if (answers.some(({ arrived: answer }) => answer === undefined)) throw new Error('arrival unknown');
+  const waiting = answers.flatMap(({ burn, arrived: answer }) => (answer === false ? [burn] : []));
   return Promise.all(waiting.map(async ({ tx, amount, block, customerId }) => ({ tx, domain, amount, time: await reader.time(block), ...(customerId !== undefined && { customerId }) })));
 }
 
