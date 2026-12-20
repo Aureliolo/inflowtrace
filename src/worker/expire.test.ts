@@ -1,7 +1,7 @@
-import { Keypair, StrKey } from '@stellar/stellar-sdk';
+import { Keypair } from '@stellar/stellar-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import sandboxKey from '../../docs/sandbox-approver.json' with { type: 'json' };
-import { config, stray } from '../web/testing.ts';
+import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
 import { sharedStrays } from './strays.ts';
 import { liveExpire, MAX_EXPIRED, STALE_SECONDS, expireStale, type ExpireDeps } from './expire.ts';
 
@@ -50,11 +50,10 @@ describe('the sandbox expiry', () => {
 });
 
 describe('the live expiry', () => {
-  const sandboxId = StrKey.encodeContract(Buffer.alloc(32, 7));
-  const pair = { ...config.deployments };
-  delete pair.history;
-  delete pair.sandbox;
-  const withSandbox = { ...config, deployments: { ...config.deployments, sandbox: { ...pair, treasury: { ...pair.treasury, id: sandboxId }, customerIds: ['7'] } } };
+  const sandboxId = SANDBOX_TREASURY;
+  const withSandbox = withSandboxTreasury(sandboxId);
+  const unsandboxed = { ...config.deployments };
+  delete unsandboxed.sandbox;
   const old = at(STALE_SECONDS * 30, 'e');
   beforeEach(() => {
     settler.mockClear();
@@ -84,6 +83,6 @@ describe('the live expiry', () => {
   });
 
   it('refuses to run without a recorded sandbox', () => {
-    expect(() => liveExpire({ ...config, deployments: pair }, {}, sharedStrays(() => Promise.resolve([])))).toThrow('No sandbox is recorded.');
+    expect(() => liveExpire({ ...config, deployments: unsandboxed }, {}, sharedStrays(() => Promise.resolve([])))).toThrow('No sandbox is recorded.');
   });
 });
