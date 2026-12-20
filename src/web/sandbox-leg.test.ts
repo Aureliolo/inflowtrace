@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { legWaiting, noteRefund, readAndTrack, readRefundLeg, refundWatcher, sandboxPanel, shouldPoll, trackSettledRefunds, type PendingPayment, type RefundLeg } from './sandbox-model.ts';
+import { legMemory, legWaiting, noteRefund, readAndTrack, readRefundLeg, refundWatcher, sandboxPanel, shouldPoll, trackSettledRefunds, type PendingPayment, type RefundLeg } from './sandbox-model.ts';
 import { config, stray } from './testing.ts';
 
 const burn = 'f'.repeat(64);
@@ -177,6 +177,59 @@ describe('the refund watcher', () => {
     expect(calls.fetched).toHaveLength(3);
     expect(watcher.legs.get('card')?.answer).toBeUndefined();
   });
+  it('shows a rate-limited read as unavailable, never as in transit, and keeps asking with a growing pause', async () => {
+    let asked = 0;
+    const { watcher } = build(() => { asked += 1; return answer(429, 'x')(); }, () => leg.sentAt + 7200);
+    watcher.track('card', burn, leg.sentAt);
+    await settle();
+    const read = watcher.legs.get('card');
+    expect(read?.unavailable).toBe(true);
+    expect(read?.answer).toBeUndefined();
+    expect(asked).toBeGreaterThan(2);
+    expect(asked).toBeLessThan(12);
+    const done = stray({}, { kind: 'refund', txHash: burn, at: leg.sentAt });
+    const html = sandboxPanel(done, config.treasury, () => '0', new Map(), false, false, read, leg.sentAt + 7200);
+    expect(html).toContain('Status unavailable');
+    expect(html).not.toContain('In transit');
+    expect(html).not.toContain('Checking arrival');
+  });
+
+  it('stops asking after ten failed reads', async () => {
+    expect(legWaiting({ ...leg, unavailable: true, failures: 9 }, leg.sentAt + 7200)).toBe(true);
+    expect(legWaiting({ ...leg, unavailable: true, failures: 10 }, leg.sentAt + 7200)).toBe(false);
+  });
+
+  it('says only that it is checking, not in transit, for an old refund whose read is still out', () => {
+    const done = stray({}, { kind: 'refund', txHash: burn, at: leg.sentAt });
+    const html = sandboxPanel(done, config.treasury, () => '0', new Map(), false, false, leg, leg.sentAt + 7200);
+    expect(html).toContain('Checking arrival');
+    expect(html).not.toContain('In transit');
+  });
+
+  it('remembers an arrival, so a later load that is rate-limited still shows it arrived', async () => {
+    const store = new Map<string, string>();
+    const memory = legMemory({ getItem: (k) => store.get(k) ?? null, setItem: (k, v) => { store.set(k, v); } });
+    const deps = { pending: () => [], refresh: () => Promise.resolve(), endpoint: 'https://w.example/refund-leg', now: () => leg.sentAt + 7200, wait: () => new Promise<void>(() => undefined), render: () => undefined, memory };
+    const first = refundWatcher({ ...deps, fetchFn: answer(200, { chain: 'ethereum-sepolia', receiveTx: receive }) });
+    first.track('card', burn, leg.sentAt);
+    await settle();
+    const fetched: string[] = [];
+    const second = refundWatcher({ ...deps, fetchFn: (url) => { fetched.push(url); return answer(429, 'x')(); } });
+    second.track('card', burn, leg.sentAt);
+    await settle();
+    expect(fetched).toEqual([]);
+    expect(second.legs.get('card')?.answer).toEqual({ kind: 'received', tx: receive });
+  });
+
+  it('ignores a remembered value it cannot read and a store that throws', () => {
+    const junk = legMemory({ getItem: () => '{not json', setItem: () => undefined });
+    expect(junk.load(burn)).toBeUndefined();
+    const broken = legMemory({ getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } });
+    expect(broken.load(burn)).toBeUndefined();
+    expect(() => { broken.save(burn, { kind: 'foreign' }); }).not.toThrow();
+    expect(legMemory({ getItem: () => '{"kind":"received","tx":"<x>"}', setItem: () => undefined }).load(burn)).toEqual({ kind: 'received' });
+  });
+
 });
 
 describe('the refund glue in the sandbox page', () => {

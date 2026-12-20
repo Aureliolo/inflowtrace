@@ -9,7 +9,7 @@ import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, countCreated, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, legMemory, countCreated, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { browserFetch, byId, control, rowsSkeletonHtml } from './shared.ts';
@@ -166,6 +166,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     now: nowSeconds,
     wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
     render,
+    memory: legMemory(localStorage),
   });
   const { legs } = watcher;
 
