@@ -57,3 +57,19 @@ it('keeps the pay page free of inline styles and hard-coded colours', () => {
   }
   expect(read('./pay.html')).toContain('<link rel="stylesheet" href="./pay.css">');
 });
+
+it('folds Send test payment to its icon on a phone and keeps the top bar buttons square', () => {
+  const css = read('./styles.css');
+  expect(css).toContain('.tsend{width:32px;padding:0}\n.tsend .tl{display:none}');
+  expect(css).toContain('.top .btn{flex:none}');
+});
+
+it('offers one Send test payment button on the Sandbox, in the top bar', () => {
+  const desk = read('./desk.ts');
+  expect(desk).not.toContain('data-send-test');
+  expect(desk.match(/Send test payment<\/span>/g)).toHaveLength(1);
+});
+
+it('draws a one-option decision as plain text, not a pressed segment', () => {
+  expect(read('./styles.css')).toContain('.opt:has(>button:only-child[aria-pressed=true]){border:0;background:none}');
+});
