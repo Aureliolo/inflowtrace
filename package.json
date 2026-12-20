@@ -27,7 +27,8 @@
     "deploy:web": "npm run build:web && wrangler pages deploy dist-web --project-name inflowtrace --branch main",
     "check:relayer": "wrangler deploy --dry-run --outdir node_modules/.cache/relayer",
     "deploy:relayer": "wrangler deploy",
-    "check:web": "npm run build:web && node src/web/headless.ts"
+    "check:web": "npm run build:web && node src/web/headless.ts",
+    "prepare": "tsc -p tsconfig.guard.json"
   },
   "dependencies": {
     "@stellar/freighter-api": "6.0.1",
@@ -65,5 +66,11 @@
   },
   "bin": {
     "inflowtrace": "bin/inflowtrace.js"
+  },
+  "exports": {
+    "./guard": {
+      "types": "./dist/guard/index.d.ts",
+      "default": "./dist/guard/index.js"
+    }
   }
 }
