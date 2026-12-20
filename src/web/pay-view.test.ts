@@ -378,6 +378,9 @@ describe('a payment that arrives for this customer', () => {
     expect(html).toContain('Check your wallet before paying again.');
     expect(html).not.toContain('Do not pay again');
     expect(html).not.toContain('data-net');
+    expect(html).toContain('Checking your payment');
+    expect(html).not.toContain('Payment sent');
+    expect(html).not.toContain('is arriving on Stellar');
   });
 
   it('says a slow burn can take a few minutes on its chain', () => {
@@ -390,6 +393,16 @@ describe('a payment that did not go through', () => {
     const html = payHtml(view({ lost: true }));
     expect(html).toContain('Your payment did not go through. You can pay again.');
     expect(html).toContain('data-net="stellar"');
+    expect(html).toContain('If your wallet sped up or replaced this payment, check it before paying again.');
+  });
+});
+
+describe('a credit with a return link', () => {
+  it('keeps one button and shows the explorers as links', () => {
+    const html = payHtml(view({ returnUrl: 'https://shop.example/done', sourceTx: '0xabc', sentAt: 0, progress: credited() }));
+    expect(html.match(/class="btn/g)).toHaveLength(1);
+    expect(html).toContain('View on Etherscan');
+    expect(html).toContain('View on Stellar Expert');
   });
 });
 
