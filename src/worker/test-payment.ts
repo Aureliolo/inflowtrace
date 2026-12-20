@@ -23,7 +23,7 @@ const DAY_BLOCKS = 7200n;
 const DAY_LIMIT = 10;
 const BLOCK_SECONDS = 12n;
 const MAX_BODY = 200;
-export const STRAY_SCAN_BUDGET = 15;
+const STRAY_SCAN_BUDGET = 15;
 const MAX_U64 = (1n << 64n) - 1n;
 const DECIMAL = /^\d{1,20}$/;
 
