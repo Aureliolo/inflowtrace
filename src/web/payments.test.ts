@@ -4,7 +4,7 @@ import { parseDeposits } from '../recovery/load.ts';
 import { arrange } from './desk-model.ts';
 import { inflow } from './home.ts';
 import type { DeskItem } from '../demo/demo.ts';
-import { bookedTreasuries, exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow } from './payments.ts';
+import { bookedTreasuries, settlingTreasury, exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow } from './payments.ts';
 import { config, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
@@ -310,6 +310,15 @@ describe('payments table', () => {
     const { treasury, history = [] } = config.deployments as typeof config.deployments & { history?: { treasury: { id: string } }[] };
     expect(bookedTreasuries(held, config.deployments)).toEqual([treasury.id, history.at(-1)?.treasury.id]);
     expect(bookedTreasuries([], config.deployments)).toEqual([treasury.id]);
+  });
+
+  it('settles a stray at the treasury it sits in, and the current one otherwise', () => {
+    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const { treasury, history = [] } = config.deployments as typeof config.deployments & { history?: { treasury: { id: string } }[] };
+    const older = held.find((d) => d.hookCustomerId === 999n);
+    expect(older).toBeDefined();
+    expect(settlingTreasury(older ?? { destination: '' }, config.deployments)).toBe(history.at(-1)?.treasury.id);
+    expect(settlingTreasury({ destination: 'GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37' }, config.deployments)).toBe(treasury.id);
   });
 
   it('says so when there are no payments', () => {

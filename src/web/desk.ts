@@ -22,7 +22,7 @@ import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simul
 import type { StrayItem } from '../demo/page.ts';
 import { homeHtml, homeLoadingHtml, PERIODS, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
-import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, bookedTreasuries, totals, type PaymentRow, type PaymentsState } from './payments.ts';
+import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, bookedTreasuries, settlingTreasury, totals, type PaymentRow, type PaymentsState } from './payments.ts';
 import { idQuery, searchChipHtml, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
@@ -306,7 +306,7 @@ async function settle({ action, item }: { action: StrayAction; item: StrayItem }
   const result = byId('action-result');
   result.textContent = 'Waiting for Freighter. Check its window and sign the transaction.';
   for (const button of document.querySelectorAll('#desk button')) if (button instanceof HTMLButtonElement) button.disabled = true;
-  const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer: wallet.signer, networkPassphrase: TESTNET_PASSPHRASE, treasury: config.deployments.treasury.id });
+  const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer: wallet.signer, networkPassphrase: TESTNET_PASSPHRASE, treasury: settlingTreasury(item.deposit, config.deployments) });
   const outcome = await perform(action, item, settler);
   result.innerHTML = outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : 'Credit booked.');
   acting = false;
@@ -322,7 +322,7 @@ async function tryIt({ action, item }: { action: StrayAction; item: StrayItem })
   const tx = item.deposit.txHash;
   const latest = runs.start(tx);
   showTrial(tx, 'Checking on the testnet. Nothing is sent.');
-  const treasury = config.deployments.treasury.id;
+  const treasury = settlingTreasury(item.deposit, config.deployments);
   const flag = `${tx}:${keyOf(action)}`;
   let html: string;
   try {
