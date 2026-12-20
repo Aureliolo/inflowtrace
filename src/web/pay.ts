@@ -32,6 +32,7 @@ initTheme();
 function start(customerId: string, amount: string): void {
   const requested = toStellarUnits(amount);
   const key = sessionKey(config.deployments.treasury.id, customerId, amount);
+  const refusedKey = `${key}:refused`;
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
   let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
@@ -62,9 +63,27 @@ function start(customerId: string, amount: string): void {
     if (focus) document.querySelector<HTMLElement>(`[data-net="${focus}"],[data-method="${focus}"]`)?.focus();
   };
 
+  const refusal = (): { tx?: unknown; error?: unknown } | undefined => {
+    try {
+      return JSON.parse(localStorage.getItem(refusedKey) ?? 'null') as { tx?: unknown; error?: unknown } | undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
   const adopt = (): boolean => {
+    const refused = refusal();
+    if (sent && refused?.tx === sent.tx) {
+      sent = undefined;
+      lost = false;
+      session = session && { ...session, sent };
+      if (progress.stage === 'sent') progress = { stage: 'waiting' };
+      wallet = { ...wallet, busy: false, error: typeof refused.error === 'string' ? refused.error : '' };
+      method = 'wallet';
+      render();
+    }
     const onDisk = loadSession(localStorage, key, Date.now())?.sent;
-    if (onDisk && !sent) {
+    if (onDisk && !sent && onDisk.tx !== refused?.tx) {
       sent = onDisk;
       lost = false;
       network = onDisk.network;
@@ -248,6 +267,7 @@ function start(customerId: string, amount: string): void {
       closeRequest();
       if (error instanceof UnconfirmedError) void watchStellar(error.signed);
       else {
+        if (sent) localStorage.setItem(refusedKey, JSON.stringify({ tx: sent.tx, error: walletAdvice(error, 'Pay') }));
         remember(undefined);
         fail(error, 'Pay');
       }
@@ -344,7 +364,7 @@ function start(customerId: string, amount: string): void {
     render();
   });
   window.addEventListener('storage', (event) => {
-    if (event.key === key) adopt();
+    if (event.key === key || event.key === refusedKey) adopt();
   });
   phoneQuery.addEventListener('change', render);
   loadFee();
