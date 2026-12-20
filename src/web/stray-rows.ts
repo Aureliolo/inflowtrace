@@ -47,7 +47,7 @@ export function reasonOf({ exception, deposit }: StrayItem, { minAmount }: Treas
   return plain[exception.reason] ?? exception.explanation;
 }
 
-export const customerOf = (deposit: Deposit, customers: readonly Customer[]): string => who(namedId(deposit), customers).customer;
+export const customerOf = (deposit: Deposit, customers: readonly Customer[]): string => customerLabel(namedId(deposit), customers);
 
 export const PAYOUT_LABEL = 'Unrecorded funds paid out';
 
@@ -57,6 +57,23 @@ export function who(id: bigint | string | null | undefined, customers: readonly 
   return known ? { customer: `Customer ${String(id)}`, customerId: known.id, ...(known.label !== '' && known.label !== `Customer ${String(id)}` && { name: known.label }) } : { customer: `Unknown customer ID ${String(id)}` };
 }
 
+export const customerCell = (row: { customer: string; name?: string }): string => (row.name === undefined ? escapeHtml(row.customer) : `${escapeHtml(row.name)} <span class="muted">${escapeHtml(row.customer)}</span>`);
+
+export function customerLabel(id: bigint | string | null | undefined, customers: readonly Customer[]): string {
+  const { customer, name } = who(id, customers);
+  return name === undefined ? customer : `${name} ${customer}`;
+}
+
+const customerRef = (id: bigint, customers: readonly Customer[]): { customer: string; name?: string } => {
+  const { name } = who(id, customers);
+  return { customer: `Customer ${String(id)}`, ...(name !== undefined && { name }) };
+};
+
+export const customerName = (id: bigint, customers: readonly Customer[]): string => {
+  const { customer, name } = customerRef(id, customers);
+  return name === undefined ? customer : `${name} ${customer}`;
+};
+
 function earlierKind(item: DeskItem, customerId: bigint): 'credited' | 'released' | undefined {
   const settled = item.deposit.chain?.settled;
   if (item.status === 'paid' && settled?.kind !== 'release') return item.customerId === customerId ? 'credited' : undefined;
@@ -64,12 +81,12 @@ function earlierKind(item: DeskItem, customerId: bigint): 'credited' | 'released
   return settled.kind === 'credit' ? 'credited' : settled.kind === 'release' ? 'released' : undefined;
 }
 
-function evidenceOf(item: StrayItem, candidate: StrayItem['candidates'][number], items: readonly DeskItem[]): string {
+function evidenceOf(item: StrayItem, candidate: StrayItem['candidates'][number], items: readonly DeskItem[], customers: readonly Customer[]): string {
   const kinds = items.filter((other) => other.deposit.txHash !== item.deposit.txHash && sameAddress(other.deposit.sender, item.deposit.sender)).map((other) => earlierKind(other, candidate.customerId));
   const earlier = kinds.filter((kind) => kind !== undefined);
   if (earlier.length > 0) {
-    const split = (['credited', 'released'] as const).flatMap((kind) => { const n = earlier.filter((k) => k === kind).length; return n > 0 ? [`${String(n)} ${kind}`] : []; });
-    return `${String(earlier.length)} earlier ${earlier.length === 1 ? 'payment' : 'payments'} to ${customerName(candidate.customerId)} (${split.join(', ')})`;
+    const split = (['credited', 'released'] as const).flatMap((kind) => { const n = earlier.filter((k) => k === kind).length; return n > 0 ? [`${String(n)} ${kind === 'released' ? 'sent out to the customer' : kind}`] : []; });
+    return `${String(earlier.length)} earlier ${earlier.length === 1 ? 'payment' : 'payments'} to ${customerName(candidate.customerId, customers)} (${split.join(', ')})`;
   }
   return candidate.evidence.join(' ');
 }
@@ -77,6 +94,7 @@ function evidenceOf(item: StrayItem, candidate: StrayItem['candidates'][number],
 export interface Panel {
   treasury: Treasury;
   earlier: readonly DeskItem[];
+  customers: readonly Customer[];
   wallet: Wallet | undefined;
   chosen: ReadonlyMap<string, string>;
   refused: ReadonlySet<string>;
@@ -103,11 +121,9 @@ function selectedOf(item: StrayItem, chosen: ReadonlyMap<string, string>, refuse
   return top !== undefined && refused.has(refusedKey(item, keyOf(top))) ? actions.find((a) => a.kind === 'refund') : actions[0];
 }
 
-export const customerName = (id: bigint): string => `Customer ${String(id)}`;
+const optionLabel = (action: StrayAction, customers: readonly Customer[]): string => (action.kind === 'refund' ? 'Refund sender' : `Credit ${customerName(action.customerId, customers)}`);
 
-const optionLabel = (action: StrayAction): string => (action.kind === 'refund' ? 'Refund sender' : `Credit ${customerName(action.customerId)}`);
-
-function decisionGroup(item: StrayItem, chosen: ReadonlyMap<string, string>, refused: ReadonlySet<string> = new Set()): string {
+function decisionGroup(item: StrayItem, chosen: ReadonlyMap<string, string>, refused: ReadonlySet<string>, customers: readonly Customer[]): string {
   const actions = actionsOf(item);
   if (actions.length === 0) return '';
   const selected = selectedOf(item, chosen, refused);
@@ -118,7 +134,7 @@ function decisionGroup(item: StrayItem, chosen: ReadonlyMap<string, string>, ref
     const key = keyOf(a);
     const off = refused.has(refusedKey(item, key));
     if (off) hints.push('Not available: the check refused this credit.');
-    return `<button type="button" aria-pressed="${String(selected !== undefined && keyOf(selected) === key)}" data-pick="${escapeHtml(item.deposit.txHash)}" data-key="${key}"${off ? ' aria-disabled="true" disabled' : ''}>${off ? icon('lock') : ''}${escapeHtml(optionLabel(a))}</button>`;
+    return `<button type="button" aria-pressed="${String(selected !== undefined && keyOf(selected) === key)}" data-pick="${escapeHtml(item.deposit.txHash)}" data-key="${key}"${off ? ' aria-disabled="true" disabled' : ''}>${off ? icon('lock') : ''}${escapeHtml(optionLabel(a, customers))}</button>`;
   });
   if (blocked !== undefined && !actions.some((a) => a.kind === 'refund')) {
     options.push(`<button type="button" aria-pressed="false" aria-disabled="true" disabled>${icon('lock')}Refund sender</button>`);
@@ -127,12 +143,12 @@ function decisionGroup(item: StrayItem, chosen: ReadonlyMap<string, string>, ref
   return `<div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options.join('')}</div>${[...new Set(hints)].map((h) => `<div class="hint">${escapeHtml(h)}</div>`).join('')}</div>`;
 }
 
-export function ownersBlock(item: StrayItem, earlier: readonly DeskItem[], refused: ReadonlySet<string>): string {
+export function ownersBlock(item: StrayItem, earlier: readonly DeskItem[], refused: ReadonlySet<string>, customers: readonly Customer[]): string {
   const rows = item.candidates.map((c) => {
     const strong = item.choice.kind === 'credit' && item.choice.customerId === c.customerId;
     const refusedHere = refused.has(refusedKey(item, `credit:${String(c.customerId)}`));
     const badge = refusedHere ? '<span class="badge bad">Credit refused</span>' : `<span class="badge${strong ? ' ok' : ''}">${strong ? 'Strong' : 'Possible'} match</span>`;
-    return `<div class="own"><b>${customerName(c.customerId)}</b>${badge}<span class="muted">${escapeHtml(evidenceOf(item, c, earlier))}</span></div>`;
+    return `<div class="own"><b>${customerCell(customerRef(c.customerId, customers))}</b>${badge}<span class="muted">${escapeHtml(evidenceOf(item, c, earlier, customers))}</span></div>`;
   });
   return `<div class="sec"><h2>Likely owners</h2>${rows.length ? rows.join('') : '<div class="muted">None found</div>'}</div>`;
 }
@@ -202,8 +218,8 @@ function strayDetail(item: StrayItem, panel: Panel): string {
   return `<article class="det" data-tx="${escapeHtml(item.deposit.txHash)}"><button class="btn back" type="button" data-back>${icon('back')}Unmatched</button>
 <div class="det-h"><div>${amountBlock(item, panel.treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, panel.treasury))}</div></div>${column}</div>
 ${reasonSentence(item)}${reason === undefined ? '' : why(reason, panel.sandbox === true && whyText(panel.wallet) !== undefined ? SANDBOX_LINK : '')}${stuck === undefined ? '' : why(stuck)}${trial}
-${decisionGroup(item, panel.chosen, panel.refused)}
-${ownersBlock(item, panel.earlier, panel.refused)}
+${decisionGroup(item, panel.chosen, panel.refused, panel.customers)}
+${ownersBlock(item, panel.earlier, panel.refused, panel.customers)}
 ${kvBlock(item)}
 ${details(item)}</article>`;
 }
@@ -252,7 +268,7 @@ const EMPTY = '—';
 
 function resolutionParty(item: StrayItem, customers: readonly Customer[]): string {
   const settled = item.deposit.chain?.settled;
-  if (settled?.kind === 'credit' || settled?.kind === 'release') return ` to ${who(settled.customerId ?? namedId(item.deposit), customers).customer}`;
+  if (settled?.kind === 'credit' || settled?.kind === 'release') return ` to ${customerLabel(settled.customerId ?? namedId(item.deposit), customers)}`;
   return settled?.kind === 'payout' ? '' : ` to sender ${shortId(item.deposit.sender)}`;
 }
 

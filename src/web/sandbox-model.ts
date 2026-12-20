@@ -9,7 +9,7 @@ import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
-import { IRREVERSIBLE, PICK_HINT, amountBlock, amountText, customerName, customerOf, decided, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution, statusOf, who } from './stray-rows.ts';
+import { IRREVERSIBLE, PICK_HINT, amountBlock, amountText, customerLabel, customerName, customerOf, decided, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution, statusOf } from './stray-rows.ts';
 
 import sandboxSender from '../../docs/sandbox-sender.json' with { type: 'json' };
 
@@ -89,11 +89,11 @@ export function readCards(previous: readonly StrayItem[], items: readonly DeskIt
   return cards;
 }
 
-export function sandboxResult(action: StrayAction, outcome: Outcome): string {
-  return outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : `Credit booked to ${customerName(action.customerId)}.`);
+export function sandboxResult(action: StrayAction, outcome: Outcome, customers: readonly Customer[] = []): string {
+  return outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : `Credit booked to ${customerName(action.customerId, customers)}.`);
 }
 
-export function sandboxChoices(item: StrayItem): { action: StrayAction; label: string; primary: boolean }[] {
+export function sandboxChoices(item: StrayItem, customers: readonly Customer[] = []): { action: StrayAction; label: string; primary: boolean }[] {
   const actions = actionsOf(item);
   if (actions.length === 0) return [];
   const suggested = decided(item);
@@ -102,7 +102,7 @@ export function sandboxChoices(item: StrayItem): { action: StrayAction; label: s
   const refunds = actions.filter((a) => a.kind === 'refund');
   const all: StrayAction[] = [...refunds, credit];
   const top = !suggestsFirst(item) ? undefined : suggested.kind === 'credit' ? credit : (refunds[0] ?? credit);
-  return all.map((action) => ({ action, label: action.kind === 'refund' ? 'Refund sender' : `Credit ${customerName(action.customerId)}`, primary: action === top }));
+  return all.map((action) => ({ action, label: action.kind === 'refund' ? 'Refund sender' : `Credit ${customerName(action.customerId, customers)}`, primary: action === top }));
 }
 
 const CENT = 100_000n;
@@ -144,12 +144,12 @@ function creditsOf(items: readonly DeskItem[]): Credit[] {
   return credits.sort((x, y) => y.ledgerTime - x.ledgerTime);
 }
 
-export function creditedHtml(items: readonly DeskItem[], balance?: bigint): string {
+export function creditedHtml(items: readonly DeskItem[], balance?: bigint, customers: readonly Customer[] = []): string {
   const credits = creditsOf(items);
   const listed = cents(credits.reduce((sum, c) => sum + c.amount, 0n));
   const rest = balance === undefined ? 0n : split(balance, items).held - listed;
   if (credits.length === 0 && rest <= 0n) return '';
-  const rows = credits.map(({ customerId, amount, ledgerTime }) => `<dt>${customerName(customerId)}</dt><dd>${formatRounded(amount)} USDC, received ${when({ ledgerTime })} UTC</dd>`);
+  const rows = credits.map(({ customerId, amount, ledgerTime }) => `<dt>${escapeHtml(customerName(customerId, customers))}</dt><dd>${formatRounded(amount)} USDC, received ${when({ ledgerTime })} UTC</dd>`);
   if (rest > 0n) rows.push(`<dt>Earlier credits</dt><dd>${centsText(rest)} USDC, from before the seven days this page reads</dd>`);
   return `<div class="det"><b>Credited to customers</b><dl class="kv">${rows.join('')}</dl></div>`;
 }
@@ -186,10 +186,10 @@ export function matchPending(pending: readonly PendingPayment[], deposits: reado
 export const stillPending = (pending: readonly PendingPayment[], deposits: readonly Deposit[]): PendingPayment[] =>
   matchPending(pending, deposits).filter((m) => m.deposit === undefined).map((m) => m.payment);
 
-export function arrivedHtml(matches: readonly Match[], items: readonly DeskItem[], treasury: Treasury): { html: string; fresh: string[] } {
+export function arrivedHtml(matches: readonly Match[], items: readonly DeskItem[], treasury: Treasury, customers: readonly Customer[] = []): { html: string; fresh: string[] } {
   const arrived = matches.flatMap(({ payment, deposit }) => (deposit === undefined ? [] : [{ payment, item: items.find((i) => i.deposit.txHash === deposit.txHash), tx: deposit.txHash }]));
   const held = arrived.some(({ item }) => item?.status === 'stray');
-  const lines = arrived.map(({ payment, item }) => (item?.status === 'stray' ? `Held for review: ${escapeHtml(amountText(item, treasury))}. ${escapeHtml(reasonOf(item, treasury))}.` : `Credited to Customer ${escapeHtml(payment.customerId)}.`));
+  const lines = arrived.map(({ payment, item }) => (item?.status === 'stray' ? `Held for review: ${escapeHtml(amountText(item, treasury))}. ${escapeHtml(reasonOf(item, treasury))}.` : `Credited to ${escapeHtml(customerName(BigInt(payment.customerId), customers))}.`));
   const html = lines.length === 0 ? '' : `<div class="res ${held ? 'warn' : 'ok'}" role="status" aria-live="polite">${icon(held ? 'alert' : 'check')}<span>Arrived. ${lines.join(' ')}</span></div>`;
   return { html, fresh: arrived.map((a) => a.tx) };
 }
@@ -219,9 +219,9 @@ export const sentNoteHtml = (note: string, pending: readonly PendingPayment[], n
 
 export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, late = false, customers: readonly Customer[] = []): string => {
   const burn = `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a>`;
-  const lands = outcome === 'paid' ? `It lands paid for Customer ${escapeHtml(customerId)}.` : 'It lands in Sandbox unmatched.';
+  const lands = outcome === 'paid' ? `It lands paid for ${escapeHtml(customerName(BigInt(customerId), customers))}.` : 'It lands in Sandbox unmatched.';
   const text = late ? `Taking longer than usual. Check the transfer ${burn} on Ethereum Sepolia. ${lands}` : `Sent from Ethereum Sepolia: ${burn}. It arrives in about 5 minutes, at the next relayer run. ${lands}`;
-  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">${escapeHtml(who(customerId, customers).customer)}</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
+  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">${escapeHtml(customerLabel(customerId, customers))}</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 
 export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' } | { kind: 'unavailable' } | { kind: 'limited' };
@@ -351,20 +351,20 @@ export interface PanelUi {
   fresh?: boolean;
 }
 
-function pickedChoice(item: StrayItem, chosen: ReadonlyMap<string, string> = new Map()): ReturnType<typeof sandboxChoices>[number] | undefined {
-  const choices = sandboxChoices(item);
+function pickedChoice(item: StrayItem, chosen: ReadonlyMap<string, string> = new Map(), customers: readonly Customer[] = []): ReturnType<typeof sandboxChoices>[number] | undefined {
+  const choices = sandboxChoices(item, customers);
   return choices.find((c) => keyOf(c.action) === chosen.get(item.deposit.txHash)) ?? choices.find((c) => c.primary);
 }
 
-function historyLine(item: StrayItem, done: NonNullable<Deposit['chain']>['settled']): string {
+function historyLine(item: StrayItem, done: NonNullable<Deposit['chain']>['settled'], customers: readonly Customer[]): string {
   const link = `<a href="${STELLAR_EXPLORER}${escapeHtml(done?.txHash ?? '')}" target="_blank" rel="noreferrer noopener">View transaction</a>`;
-  const what = done?.kind === 'refund' ? `Refunded to ${escapeHtml(shortId(item.deposit.sender))}` : done?.kind === 'credit' && done.customerId !== undefined ? `Credited to ${customerName(BigInt(done.customerId))}` : escapeHtml(resolution(item));
+  const what = done?.kind === 'refund' ? `Refunded to ${escapeHtml(shortId(item.deposit.sender))}` : done?.kind === 'credit' && done.customerId !== undefined ? `Credited to ${escapeHtml(customerName(BigInt(done.customerId), customers))}` : escapeHtml(resolution(item));
   return `${what}. ${link}`;
 }
 
 function openCard(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, result: string | undefined, busy: boolean, ui: PanelUi): string {
-  const choices = sandboxChoices(item);
-  const picked = pickedChoice(item, ui.chosen);
+  const choices = sandboxChoices(item, ui.customers);
+  const picked = pickedChoice(item, ui.chosen, ui.customers);
   const off = busy ? ' disabled' : '';
   const options = choices.map(({ action, label }) => `<button type="button" aria-pressed="${String(picked !== undefined && keyOf(picked.action) === keyOf(action))}" data-pick="${escapeHtml(item.deposit.txHash)}" data-key="${escapeHtml(keyOf(action))}"${off}>${escapeHtml(label)}</button>`).join('');
   const noun = picked?.action.kind ?? 'decision';
@@ -375,7 +375,7 @@ function openCard(item: StrayItem, treasury: Treasury, register: (action: StrayA
   return `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div><div style="margin-top:8px"><span class="badge ${tone}">${icon(glyph)}${label}</span></div></div><div class="actcol"><div class="acts"><button type="button" class="btn chk"${check}>Check ${noun}</button><button type="button" class="btn primary"${approve}>Approve ${noun}</button></div><div class="hint">${picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div></div>${kvBlock(item)}
 <div class="opt" role="group" aria-label="Decision">${options}</div>
 <div class="trial" data-tx="${tx}" aria-live="polite">${ui.trials?.get(item.deposit.txHash) ?? ''}</div><div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>
-<details class="dt"><summary>${icon('chev')}Details</summary>${reasonSentence(item)}${ownersBlock(item, [], new Set())}</details></div>`;
+<details class="dt"><summary>${icon('chev')}Details</summary>${reasonSentence(item)}${ownersBlock(item, [], new Set(), ui.customers ?? [])}</details></div>`;
 }
 
 export function sandboxCardsHtml(cards: readonly StrayItem[], pinned: ReadonlyMap<string, unknown>, panel: (item: StrayItem) => string): string {
@@ -387,12 +387,13 @@ export function sandboxCardsHtml(cards: readonly StrayItem[], pinned: ReadonlyMa
 export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false, leg?: RefundLeg, now = 0, ui: PanelUi = {}): string {
   const result = results.get(item.deposit.txHash);
   const done = settled || item.deposit.chain?.settled !== undefined;
-  if (!done) return sandboxChoices(item).length === 0 && result === undefined ? '' : openCard(item, treasury, register, result, busy, ui);
+  if (!done) return sandboxChoices(item, ui.customers).length === 0 && result === undefined ? '' : openCard(item, treasury, register, result, busy, ui);
   const resolved = item.deposit.chain?.settled;
   const tx = escapeHtml(item.deposit.txHash);
   const arrival = leg ? legRows(item, leg, now)[1] : undefined;
-  const badge = resolved?.kind === 'refund' ? arrivalBadge(leg, now) : { tone: 'ok', glyph: 'check' as const, label: resolution(item) };
-  const res = resolved === undefined ? `<div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>` : `<div class="hist-h"><span class="amt">${escapeHtml(amountText(item, treasury))}</span><span class="badge ${badge.tone}">${icon(badge.glyph)}${badge.label}</span></div><div class="sub"><span>${historyLine(item, resolved)}</span><span>${resolved.at === undefined ? 'Time not recorded' : `${when({ ledgerTime: resolved.at })} UTC`}</span></div>`;
+  const badge = resolved === undefined ? arrivalBadge(undefined, now) : resolved.kind === 'refund' ? arrivalBadge(leg, now) : { tone: 'ok', glyph: 'check' as const, label: resolution(item) };
+  const head = `<div class="hist-h"><span class="amt">${escapeHtml(amountText(item, treasury))}</span><span class="badge ${badge.tone}">${icon(badge.glyph)}${badge.label}</span></div>`;
+  const res = resolved === undefined ? `${head}<div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>` : `${head}<div class="sub"><span>${historyLine(item, resolved, ui.customers ?? [])}</span><span>${resolved.at === undefined ? 'Time not recorded' : `${when({ ledgerTime: resolved.at })} UTC`}</span></div>`;
   const arrives = arrival === undefined ? '' : `<div class="sub"><span>${arrival[0]}</span><span>${arrival[1]}</span></div>`;
   const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Memo customer', escapeHtml(customerOf(item.deposit, ui.customers ?? []))], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolved', item.deposit.chain.settled.at === undefined ? 'Not recorded on chain' : `${when({ ledgerTime: item.deposit.chain.settled.at })} UTC`] as [string, string]]), ['Received', `${when(item.deposit)} UTC`], ...(leg ? legRows(item, leg, now) : [])];
   return `<div class="det hist-row${ui.fresh ? ' fresh' : ''}" data-tx="${tx}">${res}${arrives}<details class="dt"><summary>${icon('chev')}Details</summary><dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details></div>`;
