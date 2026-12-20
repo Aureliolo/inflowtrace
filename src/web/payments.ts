@@ -58,8 +58,8 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
   const base = { amount: deposit.amount, sender: displayAddress(deposit.sender), domain: deposit.sourceChain, time: deposit.ledgerTime, stellarTx: deposit.txHash, ...(deposit.chain?.cctp?.burnTx !== undefined && { sourceTx: deposit.chain.cctp.burnTx }), ...(unrecordedDeposit(item) && { unrecorded: true as const }) };
   const settled = deposit.chain?.settled;
   const below = settled?.kind !== 'payout' && deposit.amount < treasury.minAmount ? { belowMinimum: true as const } : {};
-  const out: PaymentRow[] = settled?.kind === 'payout' ? [{ ...base, amount: settled.amount ?? deposit.amount, time: settled.at ?? base.time, status: 'Paid out', customer: PAYOUT_LABEL, refundTx: settled.txHash, ...(settled.to !== undefined && settled.to !== settled.approver && { recipient: settled.to }) }] : [];
-  const moved = settled === undefined ? {} : { ...(settled.at !== undefined && { outAt: settled.at }), refundTx: settled.txHash };
+  const out: PaymentRow[] = settled?.kind === 'payout' ? [{ ...base, amount: settled.amount ?? deposit.amount, time: settled.at ?? base.time, status: 'Paid out', customer: PAYOUT_LABEL, refundTx: settled.txHash, ...(settled.to !== undefined && { recipient: settled.to }) }] : [];
+  const moved = settled === undefined ? {} : { ...(settled.at !== undefined && { outAt: settled.at }), refundTx: settled.txHash, ...(settled.to !== undefined && { recipient: settled.to }) };
   if (item.status === 'paid' && settled?.kind === 'release') return [{ ...base, ...below, status: 'Released', ...who(item.customerId, customers), ...moved }];
   if (item.status === 'paid') return [...out, { ...base, ...below, status: 'Credited', ...who(item.customerId, customers) }];
   if (settled === undefined) return [{ ...base, ...below, status: 'Unmatched', ...who(namedId(deposit), customers), reason: reasonOf(item, treasury) }];
@@ -139,8 +139,7 @@ function movements(rows: readonly PaymentRow[]): Movement[] {
 }
 
 const counterpartyOf = ({ row, direction }: Movement): string | undefined => {
-  if (direction !== 'Out') return row.sender;
-  return row.status === 'Refunded' ? row.sender : row.status === 'Released' ? row.customer : row.recipient;
+  return direction === 'Out' && row.status !== 'Refunded' ? row.recipient : row.sender;
 };
 
 const shownAmount = (row: PaymentRow): string => moneyText(row.amount, row.belowMinimum === true ? row.amount + 1n : 0n);
