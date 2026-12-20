@@ -361,9 +361,11 @@ try {
   if (!(await within(() => pay.getByText('This can take a few minutes on Ethereum Sepolia.').isVisible(), 5000))) problems.push('pay: a slow burn does not say it can take a few minutes.');
   chain.receipt = 'success';
   await settle();
+  if (!(await within(() => pay.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('inflowtrace-pay:') && (localStorage.getItem(key) ?? '').includes('"confirmed":true'))), 10_000))) problems.push('pay: a burn with a successful receipt is not marked confirmed.');
   chain.receipt = 'failed';
   chain.count = 9;
-  if (!(await settle(stillSent)).shown) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
+  const kept = async (): Promise<boolean> => (await pay.locator('.tabs [data-net]').count()) === 0 && !(await pay.getByText('Your payment did not go through.').isVisible());
+  if (!(await settle(kept)).shown) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
   await pay.unroute('**/*');
   await seat(0);
   await pay.evaluate(() => {
