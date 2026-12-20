@@ -3,7 +3,7 @@ import * as freighter from '@stellar/freighter-api';
 import { Networks, rpc } from '@stellar/stellar-sdk';
 import { custom, type Address } from 'viem';
 import customersJson from '../../test/fixtures/demo/customers.json?raw';
-import deploymentsJson from '../../docs/deployments.json?raw';
+import deploymentsJson from '../../data/deployments.json?raw';
 import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
 import { fetchFastFeeBps, MAX_FAST_BPS } from '../burn/fee.ts';
 import { submitBurn } from '../burn/send.ts';

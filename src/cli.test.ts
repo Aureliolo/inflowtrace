@@ -61,7 +61,7 @@ describe('inflowtrace CLI', () => {
   it.each([
     ['guard', 'inflowtrace guard check <plan.json> [--json]', '--json'],
     ['recover', 'inflowtrace recover <deposits.json> <customers.json> [--html <out.html>] [--decisions <out.json>]', '--decisions <out.json>'],
-    ['approve', 'inflowtrace approve <decisions.json> --stray <hash>', '--approvers <file>'],
+    ['approve', 'inflowtrace approve <decisions.json> --tx <hash>', '--approvers <file>'],
     ['w', 'inflowtrace w <customerId>', '<customerId>'],
     ['burn', 'inflowtrace burn [--deployments <file>] --chain <ethereum-sepolia|base-sepolia>', '--dry-run'],
     ['relay', 'inflowtrace relay [--deployments <file>] --chain <ethereum-sepolia|base-sepolia> <burnTxHash>', '<burnTxHash>'],
@@ -112,7 +112,7 @@ describe('inflowtrace CLI', () => {
     expect(r.out).toContain(`Usage: ${usage}`);
   });
 
-  it.each([['recover', '--html'], ['demo', '--html'], ['scan', '--out'], ['deploy', '--out'], ['approve', '--stray']])('words a missing value for %s %s itself', async (command, option) => {
+  it.each([['recover', '--html'], ['demo', '--html'], ['scan', '--out'], ['deploy', '--out'], ['approve', '--tx']])('words a missing value for %s %s itself', async (command, option) => {
     const r = await run([command, option], io());
     expect(r.code).toBe(2);
     expect(r.out).toContain(`${option} needs a value.`);
@@ -141,7 +141,7 @@ describe('inflowtrace CLI', () => {
   it('runs the replay demo from the recorded fixtures', async () => {
     const r = await run(['demo'], io({ read: (path) => readFileSync(path, 'utf8') }));
     expect(r.code).toBe(0);
-    expect(r.out).toContain('STRAY');
+    expect(r.out).toContain('UNMATCHED');
   });
 
   it('says a missing input file in a plain sentence, with no raw Node error', async () => {
@@ -169,9 +169,9 @@ describe('inflowtrace CLI', () => {
     const desk = (sender: string, extra?: object) => run(['recover', 'd.json', 'c.json'], io({ read: (p) => ({ 'd.json': sent(sender, extra), 'c.json': customers })[p] ?? JSON.stringify(DEPLOYMENTS) }));
     const own = await desk(DEPLOYMENTS.treasury.id);
     expect(own.out).toContain('OWN');
-    expect(own.out).not.toContain('STRAY');
-    expect((await desk(DEPLOYMENTS.deployer)).out).toContain('STRAY');
-    expect((await desk('GSTRANGER')).out).toContain('STRAY');
+    expect(own.out).not.toContain('UNMATCHED');
+    expect((await desk(DEPLOYMENTS.deployer)).out).toContain('UNMATCHED');
+    expect((await desk('GSTRANGER')).out).toContain('UNMATCHED');
   });
 
   it('shows a deposit an approver paid out as done in recover, not as an own transfer', async () => {
@@ -179,7 +179,7 @@ describe('inflowtrace CLI', () => {
     const deposit = { txHash: 'tx1', ledgerTime: 1, sourceChain: 'stellar', sender: DEPLOYMENTS.deployer, amount: '5000000', asset: 'USDC:X', destination: DEPLOYMENTS.treasury.id, memo: null, hookCustomerId: null, chain };
     const customers = JSON.stringify({ treasury: { assets: ['USDC:X'] }, customers: [] });
     const r = await run(['recover', 'd.json', 'c.json'], io({ read: (p) => ({ 'd.json': JSON.stringify([deposit]), 'c.json': customers })[p] ?? JSON.stringify(DEPLOYMENTS) }));
-    expect(r.out).toContain('STRAY');
+    expect(r.out).toContain('UNMATCHED');
     expect(r.out).toContain('Done: paid out.');
     expect(r.out).not.toContain('OWN');
   });
@@ -190,18 +190,18 @@ describe('inflowtrace CLI', () => {
       const page = join(dir, 'new', 'folder', 'desk.html');
       const r = await run(['demo', '--html', page]);
       expect(r.code).toBe(0);
-      expect(r.out).toContain('STRAY');
-      expect(readFileSync(page, 'utf8')).toContain('Inflowtrace stray desk');
+      expect(r.out).toContain('UNMATCHED');
+      expect(readFileSync(page, 'utf8')).toContain('Inflowtrace desk');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);
 
-  it('deploys and writes the record to docs/deployments.json', async () => {
+  it('deploys and writes the record to data/deployments.json', async () => {
     const write = vi.fn();
     const r = await run(['deploy'], io({ write, exec: deployExec, read: missing }));
     expect(r.code).toBe(0);
-    expect(write.mock.calls[0]?.[0]).toMatch(/docs[\\/]deployments\.json$/);
+    expect(write.mock.calls[0]?.[0]).toMatch(/data[\\/]deployments\.json$/);
     expect(r.out).toContain(DEPLOYMENTS.receiver.id);
   });
 

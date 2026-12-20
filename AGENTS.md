@@ -6,7 +6,8 @@ USDC from another chain to Stellar, with a guard, an arrival path and a desk for
 - `contracts/`: the Soroban receiver and treasury and the EVM deposit factory. `docs/invariants.md` holds their rules.
 - `src/`: the CLI, the web app (`src/web`) and the Worker (`src/worker`).
 - `.betterleaks.toml`: the allowlist the global pre-commit secret scan reads for the public sandbox key, fixtures and chain constants.
-- `docs/`: reference, deployment, market and threat model. `docs/deployments.json` is data the code reads.
+- `docs/`: reference, deployment, market and threat model.
+- `data/`: the JSON the code reads, such as `deployments.json`.
 
 ## Commands
 - `npm run demo`: replay, no keys and no network.
@@ -16,4 +17,4 @@ USDC from another chain to Stellar, with a guard, an arrival path and a desk for
 - Never commit secrets. Use `.env.example` for placeholders.
 - Testnet only. Nothing here moves mainnet funds.
 - The treasury has no open withdraw. Refunds, credits, releases and payouts need a listed approver or the admin.
-- Docs say "unmatched deposit". Code and commands say `stray`.
+- Every text a user sees says "unmatched deposit". `stray` stays only in internal names, files and contract functions.

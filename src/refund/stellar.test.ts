@@ -60,7 +60,7 @@ describe('settle', () => {
 
 describe('plainSettleError', () => {
   it.each([
-    ['Error(Contract, #8)', 'The treasury refused: the arrival is neither a paid arrival nor a credited stray.'],
+    ['Error(Contract, #8)', 'The treasury refused: the arrival is neither a paid arrival nor a credited deposit.'],
     ['Error(Contract, #11)', 'The treasury refused: that deposit was already paid out.'],
     ['HostError: Error(Auth, InvalidAction)', 'The treasury refused: the stellar key in use is not the one that must authorise this call.'],
   ])('words %s as a sentence', (text, sentence) => {

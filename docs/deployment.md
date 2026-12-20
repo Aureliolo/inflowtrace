@@ -2,7 +2,7 @@
 
 ## Current testnet deployment
 
-From `docs/deployments.json`. Every transaction below is a real testnet transaction.
+From `data/deployments.json`. Every transaction below is a real testnet transaction.
 
 | Contract | Id |
 | --- | --- |
@@ -24,7 +24,7 @@ These ran on the current pair, receiver `CDU5IUAE...SHX4` and treasury `CDFSV7A5
 | Plain 2 USDC transfer to customer 43's deposit address `0x68931a39...6b32` on the new factory, swept by the Worker. 1.9998 USDC arrives | [transfer `0x768665...303264`](https://sepolia.etherscan.io/tx/0x7686653a80369662eab1b97df30de821ad87d8882604d8c3cebd2a2590303264), [sweep burn `0xd212f4...bac67d`](https://sepolia.etherscan.io/tx/0xd212f426b8c74453e0c08d2f0061357e7062d16a176bf9e0bb38a71812bac67d) | [receive `cac9fe53...3b4fca`](https://stellar.expert/explorer/testnet/tx/cac9fe530dbaab1adfe16d1e04e80092e11e3661d723109038e8f69d503b4fca) |
 | Open unmatched deposit: 1 USDC burned to the id 4242, which no customer has. It is unsettled on purpose and shows on the main desk as unmatched | [burn `0xa1827e...ca6d33`](https://sepolia.etherscan.io/tx/0xa1827ec8cbbd32c132952112dd26a0feb54e7cf6d8b6364d6176042102ca6d33) | [receive `fd2ad7a9...a9640c`](https://stellar.expert/explorer/testnet/tx/fd2ad7a9f0ea009246cce15d3f9f933b99627b09dd4fbc9942c8072908a9640c) |
 
-The cases recorded below were made on the previous main pair and its deposit factories, which stay in the history of `docs/deployments.json` and on the live desk. Their transactions are real and unchanged. Earlier proof of a deposit address: 1.5 USDC sent to customer 43's deposit address on Base Sepolia was swept by the Worker in [`0x7055e436...8780`](https://sepolia.basescan.org/tx/0x7055e436e9a317cff59bf548ba879d2464424f5f69f9cfca420e6546ed628780) and 1.4998050 USDC reached customer 43 on Stellar in [`b82c8e00...e028`](https://stellar.expert/explorer/testnet/tx/b82c8e00d11ce80046faca6cda911b880f765fcc44dda1a71057a33ed3c4e028).
+The cases recorded below were made on the previous main pair and its deposit factories, which stay in the history of `data/deployments.json` and on the live desk. Their transactions are real and unchanged. Earlier proof of a deposit address: 1.5 USDC sent to customer 43's deposit address on Base Sepolia was swept by the Worker in [`0x7055e436...8780`](https://sepolia.basescan.org/tx/0x7055e436e9a317cff59bf548ba879d2464424f5f69f9cfca420e6546ed628780) and 1.4998050 USDC reached customer 43 on Stellar in [`b82c8e00...e028`](https://stellar.expert/explorer/testnet/tx/b82c8e00d11ce80046faca6cda911b880f765fcc44dda1a71057a33ed3c4e028).
 
 The cases recorded on it, from `test/fixtures/demo`. Amounts are 1 USDC unless stated.
 
@@ -69,11 +69,11 @@ Two more real unmatched deposits are left open on purpose. They are not in the o
 
 They stay open because settling needs the treasury's approver, which is the deployer key. The live desk shows them with their suggested decision and no approval.
 
-The five real unmatched deposits of the replay are the unmatched deposits with hook ids 443, 777, 999 and 777 again, all burned on Ethereum Sepolia, and the 0.5 USDC Stellar transfer. Senders A and B are two separate wallets, so the sender signal now tells owners apart: an unmatched deposit from B ranks to customer 43, and one from a sender never seen ranks nobody. Sender alone is worth 50 and a credit needs 60. B's hook id 777 unmatched deposit stays at 50, so it needs review, and it was refunded. B's hook id 443 unmatched deposit is one edit from customer 43, so it reaches 70 and the desk now suggests a credit, although the approver refunded it on chain. The invoice unmatched deposit reached 80. For a deposit-address unmatched deposit the desk never suggests a refund, because the burn sender is the deposit contract and not the payer. The three hand-written unmatched deposits have no chain record: 800 USDC from a Stellar account (held, since a Stellar transfer has no burner to refund), 1200 USDC from Base Sepolia (needs review) and 250 USDC from Base Sepolia (credit, approved with the demo key). The demo approver key is committed on purpose so the replay is the same every run, and it is for testnet only. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `data/approvers.json`.
+The offline replay holds the five real unmatched deposits above that were burned in the recorded run, and three hand-written ones with no chain record: 800 USDC from a Stellar account, 1200 USDC from Base Sepolia and 250 USDC from Base Sepolia. The demo approver key is committed on purpose so the replay is the same every run, and it is for testnet only. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `data/approvers.json`.
 
 ## Keep the contracts alive
 
-Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of every receiver and treasury in `docs/deployments.json` (current, previous and sandbox) by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them.
+Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of every receiver and treasury in `data/deployments.json` (current, previous and sandbox) by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them.
 
 ## Verify the contract wasm
 
@@ -96,6 +96,6 @@ sha256sum treasury.wasm receiver.wasm
 
 - Put the `stellar` binary on `PATH`, or run `./stellar` from the folder it was unpacked in. Use one of the two install lines, not both. A `RUSTC_WRAPPER` such as sccache must be installed or unset.
 - The build prints a `Wasm Hash` for each contract. It is the same SHA-256 that `sha256sum` gives and that the network stores.
-- The main pair and the sandbox pair are both built from the current source. The treasury hash is `1f5cb758...d74a64c` and the receiver hash is `e2685a60...e67ac79`. They match the rebuild and the fetched wasm of both pairs. Fetch the sandbox pair the same way with the ids in `docs/deployments.json`.
+- The main pair and the sandbox pair are both built from the current source. The treasury hash is `1f5cb758...d74a64c` and the receiver hash is `e2685a60...e67ac79`. They match the rebuild and the fetched wasm of both pairs. Fetch the sandbox pair the same way with the ids in `data/deployments.json`.
 - The earlier main pairs in the history were built from older source, so their hashes differ. Each recorded hash can be checked the same way.
-- `docs/deployments.json` holds each id, wasm hash and the upload and deploy transactions, which you can open on stellar.expert.
+- `data/deployments.json` holds each id, wasm hash and the upload and deploy transactions, which you can open on stellar.expert.

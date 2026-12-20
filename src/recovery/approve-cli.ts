@@ -6,11 +6,11 @@ import { propose, sign, DecisionRefused, type Choice, type Decision } from './de
 import { formatAmount } from './format.ts';
 import { SETTLED_DONE } from './types.ts';
 
-export const APPROVE_USAGE = 'inflowtrace approve <decisions.json> --stray <hash> [--decision credit:<id>|refund|hold] --approvers <file> [--out <file>] [--replace]';
+export const APPROVE_USAGE = 'inflowtrace approve <decisions.json> --tx <hash> [--decision credit:<id>|refund|hold] --approvers <file> [--out <file>] [--replace]';
 
 function chosen(option: string | undefined, suggested: Choice): Choice {
   if (option === undefined) {
-    if (suggested.kind === 'review') throw new Error('The desk suggests no decision for this stray. Pass --decision credit:<id>, refund or hold.');
+    if (suggested.kind === 'review') throw new Error('The desk suggests no decision for this unmatched deposit. Pass --decision credit:<id>, refund or hold.');
     return suggested;
   }
   const credit = /^credit:([0-9]+)$/.exec(option);
@@ -33,10 +33,10 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
     const { values, positionals } = parse({
       args,
       allowPositionals: true,
-      options: { stray: { type: 'string' }, decision: { type: 'string' }, approvers: { type: 'string' }, out: { type: 'string' }, replace: { type: 'boolean' } },
+      options: { tx: { type: 'string' }, decision: { type: 'string' }, approvers: { type: 'string' }, out: { type: 'string' }, replace: { type: 'boolean' } },
     });
     const [path] = positionals;
-    if (path === undefined || positionals.length > 1 || values.stray === undefined || values.approvers === undefined) return { code: 2, out: `Usage: ${APPROVE_USAGE}` };
+    if (path === undefined || positionals.length > 1 || values.tx === undefined || values.approvers === undefined) return { code: 2, out: `Usage: ${APPROVE_USAGE}` };
     const secret = io.env['STELLAR_APPROVER_SECRET'];
     if (!secret) return { code: 2, out: 'Set STELLAR_APPROVER_SECRET to the approver\'s Stellar secret key.' };
     let signer: Keypair;
@@ -50,10 +50,10 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
       return { code: 1, out: `${approver} is not on the approvers list, so its approval would not count.` };
     }
     const { customerIds, strays, settled } = parseSuggestions(io.read(path));
-    const done = settled.find((s) => s.txHash === values.stray);
-    if (done) return { code: 1, out: `Stray ${values.stray} is already ${SETTLED_DONE[done.kind]}, so there is nothing to approve.` };
-    const found = strays.find((s) => s.stray.txHash === values.stray);
-    if (!found) return { code: 1, out: `No stray with hash ${values.stray} in ${path}.` };
+    const done = settled.find((s) => s.txHash === values.tx);
+    if (done) return { code: 1, out: `Deposit ${values.tx} is already ${SETTLED_DONE[done.kind]}, so there is nothing to approve.` };
+    const found = strays.find((s) => s.stray.txHash === values.tx);
+    if (!found) return { code: 1, out: `No unmatched deposit with hash ${values.tx} in ${path}.` };
     const decision = sign(propose(found.stray, chosen(values.decision, found.suggested), customerIds), { decidedBy: approver, decidedAt: io.now(), signer });
     const out = values.out ?? DEFAULT_OUT;
     const earlier = existing(io.read, out);

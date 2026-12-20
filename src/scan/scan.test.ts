@@ -126,12 +126,12 @@ describe('scan with synthetic RPC answers', () => {
       return (await scan(fetchFn, target)).deposits;
     };
 
-    it('marks the stray whose arrival the treasury refunded, with the settle transaction', async () => {
+    it('marks the unmatched deposit whose arrival the treasury refunded, with the settle transaction', async () => {
       const [deposit] = await scanned([settleEvent(2, 'refunded', {})]);
       expect(deposit?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0'), ...proof });
     });
 
-    it('marks a credited stray with the customer it went to', async () => {
+    it('marks a credited deposit with the customer it went to', async () => {
       const [deposit] = await scanned([settleEvent(3, 'credited', { customer_id: 43n })]);
       expect(deposit?.chain.settled).toEqual({ kind: 'credit', txHash: '3'.padStart(64, '0'), customerId: '43', ...proof });
     });
@@ -160,7 +160,7 @@ describe('scan with synthetic RPC answers', () => {
       expect(other?.chain.settled).toBeUndefined();
     });
 
-    it('leaves a stray unmarked when the settle names another arrival', async () => {
+    it('leaves an unmatched deposit unmarked when the settle names another arrival', async () => {
       const [deposit] = await scanned([settleEvent(2, 'refunded', { source_domain: 6n })]);
       expect(deposit?.chain.settled).toBeUndefined();
     });
@@ -324,7 +324,7 @@ describe('scan with synthetic RPC answers', () => {
 describe('scan of recorded testnet answers', () => {
   const recorded = JSON.parse(readFileSync(new URL('../../test/fixtures/scan/rpc.json', import.meta.url), 'utf8')) as Recorded[];
   const customers = parseCustomers(readFileSync(new URL('../../test/fixtures/demo/customers.json', import.meta.url), 'utf8'));
-  const deployments = (JSON.parse(readFileSync(new URL('../../docs/deployments.json', import.meta.url), 'utf8')) as { history: { usdc: string; treasury: { id: string }; receiver: { id: string } }[] }).history[0] ?? { usdc: '', treasury: { id: '' }, receiver: { id: '' } };
+  const deployments = (JSON.parse(readFileSync(new URL('../../data/deployments.json', import.meta.url), 'utf8')) as { history: { usdc: string; treasury: { id: string }; receiver: { id: string } }[] }).history[0] ?? { usdc: '', treasury: { id: '' }, receiver: { id: '' } };
   const real: ScanTarget = { rpcUrl: 'https://rpc.test', usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id };
 
   it('turns every recorded arrival into a deposit with its chain record and the burner address', async () => {

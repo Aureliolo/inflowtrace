@@ -13,7 +13,7 @@ export function renderPage(items: readonly DeskItem[], treasury: Treasury, intro
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inflowtrace stray desk</title>
+<title>Inflowtrace desk</title>
 <style>${STYLE}</style>
 </head>
 <body>

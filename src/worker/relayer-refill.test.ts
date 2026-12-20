@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseDeployments } from '../deploy/record.ts';
-import deployments from '../../docs/deployments.json' with { type: 'json' };
+import deployments from '../../data/deployments.json' with { type: 'json' };
 import { runScheduled } from './relayer.ts';
 import { RECEIPT_TIMEOUT_MS } from './send-lock.ts';
 
