@@ -3,7 +3,8 @@
     "src/main.ts",
     "src/web/desk.ts",
     "src/web/pay.ts",
-    "src/ttl/main.ts"
+    "src/ttl/main.ts",
+    "src/eval/main.ts"
   ],
   "project": [
     "src/**/*.ts"
