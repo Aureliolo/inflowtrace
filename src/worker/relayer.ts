@@ -8,7 +8,7 @@ import { receiveAttested } from '../live/commands.ts';
 import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
-import { completeRefunds, liveRefundLegs, type RefundLegDeps } from './refund-leg.ts';
+import { FOREIGN, completeRefunds, liveRefundLegs, type RefundLegDeps } from './refund-leg.ts';
 import { guarded, namespaceGate, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, type Gate, type GateNamespace, type SendGate } from './send-lock.ts';
 import { ALLOWED_ORIGIN, handleTestPayment, liveTestPayment, TEST_PATH, visitorKey, type TestPaymentDeps } from './test-payment.ts';
 
@@ -125,7 +125,9 @@ async function fetchRefundLeg(request: Request, bindings: Bindings): Promise<Res
   const tx = new URL(request.url).searchParams.get('tx')?.toLowerCase() ?? '';
   if (request.method !== 'GET' || !/^[0-9a-f]{64}$/.test(tx)) return new Response('Not found.', { status: 404, headers });
   if (!(await bindings.TEST_PAYMENT_LIMIT.limit({ key: `leg:${visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')}` })).success) return new Response('Too many requests.', { status: 429, headers });
-  const [chain, receiveTx] = (await namespaceGate(bindings.SEND_GATE).find(tx))?.split(' ') ?? [];
+  const saved = await namespaceGate(bindings.SEND_GATE).find(tx);
+  if (saved === FOREIGN) return Response.json({ foreign: true }, { headers });
+  const [chain, receiveTx] = saved?.split(' ') ?? [];
   if (!chain || !(chain in CHAINS)) return new Response('Not found.', { status: 404, headers });
   return Response.json({ chain, ...(receiveTx && { receiveTx, url: CHAINS[chain as ChainName].explorer + receiveTx }) }, { headers });
 }
