@@ -78,7 +78,7 @@ describe('addSourceLinks', () => {
 
   it('says the source burn is not found yet when Iris has nothing', async () => {
     const list = await addSourceLinks(items(), () => Promise.resolve(undefined));
-    expect(list[0]?.links[0]).toEqual({ label: 'Source burn', value: 'not found yet' });
+    expect(list[0]?.links[0]).toEqual({ label: 'Sending transaction', value: 'not found yet' });
   });
 
   it('links the refund receive on the source chain, or says it is not found yet', async () => {

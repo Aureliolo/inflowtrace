@@ -212,7 +212,7 @@ function show(next: DeskView): void {
   runs.keepOnly(trials);
   const panel: Panel = { treasury: next.treasury, paid, wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined), chosen, refused, trials, register, ...(sandboxed && { sandbox: true }) };
   byId('strays-open').innerHTML = openView(open, panel, strayPicks, shownAt);
-  byId('strays-done').innerHTML = resolvedTable(done);
+  byId('strays-done').innerHTML = resolvedTable(done, next.treasury, config.customers);
   arrangeSplits();
   byId('count-open').textContent = String(visibleOpen(open, strayPicks, shownAt).length);
   byId('count-done').textContent = String(done.length);
@@ -243,13 +243,17 @@ function showHome(): void {
 
 function applySearch(): void {
   const query = control('top-search', HTMLInputElement).value.trim().toLowerCase();
+  const id = idQuery(query);
+  let shown = 0;
   for (const row of document.querySelectorAll<HTMLElement>('#customers tbody tr[data-search]')) {
-    const id = idQuery(query);
     const match = id === undefined ? (row.dataset['search'] ?? '').toLowerCase().includes(query) : row.dataset['cid'] === id;
+    if (match) shown += 1;
     const detail = row.nextElementSibling;
     row.hidden = !match;
     if (detail instanceof HTMLElement) detail.hidden = !match || row.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';
   }
+  const count = document.querySelector('#customers .pg .count');
+  if (count) count.textContent = shown === 0 ? 'No customers match' : `Showing 1-${String(shown)} of ${String(shown)}`;
 }
 
 async function readSources(deposits: DeskView['deposits']): Promise<void> {

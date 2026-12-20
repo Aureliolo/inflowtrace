@@ -119,6 +119,7 @@ describe('scan with synthetic RPC answers', () => {
       const data = nativeToScVal({ amount: 9n, approver: payer, nonce: NONCE, source_domain: 0, ...extra }, { type: { amount: ['symbol', 'i128'], approver: ['symbol', 'address'], nonce: ['symbol', 'bytes'], source_domain: ['symbol', 'u32'], customer_id: ['symbol', 'u64'] } });
       return { ...transferEvent(index, target.treasury, data), contractId: target.treasury, topic: [nativeToScVal(name, { type: 'symbol' }).toXdr('base64')] };
     };
+    const proof = { approver: payer, at: 1_797_336_000, amount: 9n };
     const scanned = async (settle: unknown[]) => {
       const { fetchFn } = replay([health(10), eventsPage([transferEvent(1, target.treasury, amount(9n), target.receiver), ...settle], 1000), eventsPage([], 1000), transaction(envelope(receiveCall(message())))]);
       return (await scan(fetchFn, target)).deposits;
@@ -126,19 +127,19 @@ describe('scan with synthetic RPC answers', () => {
 
     it('marks the stray whose arrival the treasury refunded, with the settle transaction', async () => {
       const [deposit] = await scanned([settleEvent(2, 'refunded', {})]);
-      expect(deposit?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0') });
+      expect(deposit?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0'), ...proof });
     });
 
     it('marks a credited stray with the customer it went to', async () => {
       const [deposit] = await scanned([settleEvent(3, 'credited', { customer_id: 43n })]);
-      expect(deposit?.chain.settled).toEqual({ kind: 'credit', txHash: '3'.padStart(64, '0'), customerId: '43' });
+      expect(deposit?.chain.settled).toEqual({ kind: 'credit', txHash: '3'.padStart(64, '0'), customerId: '43', ...proof });
     });
 
     it('marks an arrival the admin released, and a release after a credit replaces the credit', async () => {
       const [released] = await scanned([settleEvent(4, 'released', { customer_id: 43n })]);
-      expect(released?.chain.settled).toEqual({ kind: 'release', txHash: '4'.padStart(64, '0'), customerId: '43' });
+      expect(released?.chain.settled).toEqual({ kind: 'release', txHash: '4'.padStart(64, '0'), customerId: '43', ...proof });
       const [after] = await scanned([settleEvent(3, 'credited', { customer_id: 43n }), settleEvent(4, 'released', { customer_id: 43n })]);
-      expect(after?.chain.settled).toEqual({ kind: 'release', txHash: '4'.padStart(64, '0'), customerId: '43', creditTx: '3'.padStart(64, '0') });
+      expect(after?.chain.settled).toEqual({ kind: 'release', txHash: '4'.padStart(64, '0'), customerId: '43', creditTx: '3'.padStart(64, '0'), ...proof });
     });
 
     it('marks a plain deposit an approver paid out, by the transaction hash the event names', async () => {
@@ -148,7 +149,7 @@ describe('scan with synthetic RPC answers', () => {
         return (await scan(fetchFn, target)).deposits;
       };
       const [done] = await plain(paid(Buffer.from('1'.padStart(64, '0'), 'hex')));
-      expect(done?.chain.settled).toEqual({ kind: 'payout', txHash: '2'.padStart(64, '0') });
+      expect(done?.chain.settled).toEqual({ kind: 'payout', txHash: '2'.padStart(64, '0'), ...proof });
       const [other] = await plain(paid(Buffer.alloc(32, 9)));
       expect(other?.chain.settled).toBeUndefined();
     });
@@ -196,7 +197,7 @@ describe('scan with synthetic RPC answers', () => {
     it('marks a booked payment the admin released, under its domain and nonce', async () => {
       const released = { ...arrivalEvent(3, paid), contractId: target.treasury, txHash: '3'.padStart(64, '0'), topic: [nativeToScVal('released', { type: 'symbol' }).toXdr('base64')], value: nativeToScVal({ amount: 9n, customer_id: 43n, nonce: NONCE, source_domain: 27 }, { type: { amount: ['symbol', 'i128'], customer_id: ['symbol', 'u64'], nonce: ['symbol', 'bytes'], source_domain: ['symbol', 'u32'] } }).toXdr('base64') };
       const [deposit] = await scanned([transferEvent(1, target.treasury, muxed, payer), arrivalEvent(2, paid), released]);
-      expect(deposit?.chain.settled).toEqual({ kind: 'release', txHash: '3'.padStart(64, '0'), customerId: '43' });
+      expect(deposit?.chain.settled).toEqual({ kind: 'release', txHash: '3'.padStart(64, '0'), customerId: '43', at: 1_797_336_000, amount: 9n });
     });
 
     it('books a plain transfer of the same size with no arrival event as an ordinary Stellar deposit', async () => {

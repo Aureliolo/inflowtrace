@@ -60,14 +60,19 @@ describe('unmatched status and reason', () => {
     expect(openSplit([dust], panel())).toContain('0.9999 USDC');
   });
 
-  it('names a match Strong or Possible from one threshold, with no score', () => {
-    const base = withChoice(stray({ hookCustomerId: 43n }), { kind: 'review' });
+  it('names a match Strong only when the policy would credit it, never from a raw score', () => {
+    const base = stray({ hookCustomerId: 43n });
     const [first] = base.candidates;
     if (first === undefined) throw new Error('no candidate');
-    const html = detail({ ...base, candidates: [{ ...first, score: 80 }, { ...first, customerId: 7n, score: 15 }] });
-    expect(html).toContain('badge ok">Strong match<');
-    expect(html).toContain('badge">Possible match<');
-    expect(html).not.toMatch(/score \d/);
+    const second = { ...first, customerId: 7n };
+    const credit = detail({ ...withChoice(base, { kind: 'credit', customerId: 43n }), candidates: [{ ...first, score: 80 }, { ...second, score: 15 }] });
+    expect(credit).toContain('badge ok">Strong match<');
+    expect(credit).toContain('badge">Possible match<');
+    expect(credit).not.toMatch(/score \d/);
+    const close = detail({ ...withChoice(base, { kind: 'review' }), candidates: [{ ...first, score: 70 }, { ...second, score: 60 }] });
+    expect(close).not.toContain('Strong match');
+    const neverIssued = detail({ ...withChoice(stray({ hookCustomerId: 777n }), { kind: 'review' }), candidates: [{ ...first, score: 65 }] });
+    expect(neverIssued).not.toContain('Strong match');
   });
 
   it('says None found when there is no likely owner', () => {
@@ -110,6 +115,8 @@ describe('unmatched approval flow', () => {
   it('says why when no decision is chosen or the sender cannot be refunded', () => {
     const review = withChoice(item, { kind: 'review' });
     expect(detail(review, { wallet: approver })).toContain('Pick a decision to check it.');
+    expect(detail(review, { wallet: undefined })).toContain('class="res warn why"');
+    expect(detail(review, { wallet: approver })).not.toContain('class="res warn why"');
     const unlinked = { ...item, viaDepositAddress: true };
     const html = detail(unlinked, { wallet: approver });
     expect(html).toContain('Not available: it arrived through a deposit address.');
@@ -152,10 +159,10 @@ describe('resolved table', () => {
   it('shows customer, outcome, approver, time and payout transaction from the settlement record', () => {
     const done = stray({ hookCustomerId: 999n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const approval = { signature: 'valid' as const, by: 'Treasury approver (GCQ4EXAMPLE...M7ZA)', decision: { decidedBy: 'GCQ4EXAMPLEKEYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM7ZA' }, at: '2026-12-19T09:38:00Z', verdict: 'refund', choice: { kind: 'refund' as const } };
-    const html = resolvedTable([{ ...done, approval } as typeof done]);
+    const html = resolvedTable([{ ...done, approval } as typeof done], config.treasury, config.customers);
     for (const head of ['Amount', 'Resolution', 'Customer', 'Approved by', 'Approved at (UTC)', 'Payout tx']) expect(html).toContain(`>${head}</th>`);
     expect(html).toContain('Refunded');
-    expect(html).toContain('<td class="hide-sm" data-label="Customer">Customer 999 (from the payment)</td>');
+    expect(html).toContain('<td class="hide-sm" data-label="Customer">Sender</td>');
     expect(html).toContain('GCQ4…M7ZA');
     expect(html).not.toContain('Treasu...');
     expect(html).toContain(approvedWhen(approval.at));
@@ -164,14 +171,38 @@ describe('resolved table', () => {
     expect(html).toContain('Showing 1-1 of 1');
   });
 
-  it('shows Automatic when no approver was needed, a dash for an empty cell, and says so when empty', () => {
-    const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
-    const html = resolvedTable([done]);
-    expect(html).toContain('data-label="Approved by">Automatic<');
-    expect(html).toContain('data-label="Approved at (UTC)">—<');
-    expect(html).toContain('data-label="Customer">—<');
-    expect(html).not.toContain('None');
-    expect(resolvedTable([])).toContain('Nothing resolved yet');
+  it('shows the approver and time from the chain event, and a dash when none is known', () => {
+    const G = `G${'A'.repeat(54)}Z`;
+    const signed = stray({ hookCustomerId: 43n }, { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43', approver: G, at: 1_797_336_000, amount: 10_000_000n });
+    const html = resolvedTable([signed], config.treasury, config.customers);
+    expect(html).toContain(`data-label="Approved by"><span class="mono" title="${G}">`);
+    expect(html).toContain('data-label="Approved at (UTC)">15 Dec, 12:00<');
+    expect(html).not.toContain('Automatic');
+    const unknown = resolvedTable([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers);
+    expect(unknown).toContain('data-label="Approved by">—<');
+    expect(unknown).toContain('data-label="Approved at (UTC)">—<');
+    expect(unknown).not.toContain('Automatic');
+  });
+
+  it('names who was settled, never a customer for an id that was never issued, and the released amount of a payout', () => {
+    const credited = stray({ hookCustomerId: 777n }, { kind: 'credit', txHash: 'c'.repeat(64), customerId: '43' });
+    const never = stray({ hookCustomerId: 777n }, { kind: 'credit', txHash: 'd'.repeat(64), customerId: '777' });
+    const payout = stray({ amount: 20_000_000n }, { kind: 'payout', txHash: 'e'.repeat(64), amount: 5_000_000n });
+    const html = resolvedTable([credited, never, payout], config.treasury, config.customers);
+    expect(html).toContain('data-label="Customer">Customer 43<');
+    expect(html).toContain('data-label="Customer">Unknown ID 777<');
+    expect(html).toContain('data-label="Customer">Unrecorded funds paid out<');
+    expect(html).toContain('<b>0.50 USDC</b>');
+    expect(html).not.toContain('Customer 777');
+  });
+
+  it('shows an amount under the minimum with four decimals', () => {
+    const dust = stray({ amount: 9_999_000n }, { kind: 'refund', txHash: 'b'.repeat(64) });
+    expect(resolvedTable([dust], config.treasury, config.customers)).toContain('<b>0.9999 USDC</b>');
+  });
+
+  it('says so when nothing is resolved', () => {
+    expect(resolvedTable([], config.treasury, config.customers)).toContain('Nothing resolved yet');
     expect(openSplit([], panel())).toContain('No open deposits');
   });
 

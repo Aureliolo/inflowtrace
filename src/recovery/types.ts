@@ -28,6 +28,9 @@ export interface Settled {
   txHash: string;
   customerId?: string;
   creditTx?: string;
+  approver?: string;
+  at?: number;
+  amount?: bigint;
 }
 
 export interface ChainRecord {

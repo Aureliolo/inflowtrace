@@ -37,6 +37,10 @@ describe('parseDeposits settled', () => {
     expect(deposit?.chain?.settled).toEqual(settled);
     expect(deposit?.chain?.cctp).toEqual(cctp);
   });
+  it('reads who settled it, when, and the amount the event moved', () => {
+    const settled = { kind: 'payout', txHash: 'h', approver: 'GAPPROVER', at: 1_797_336_000, amount: '5000000' };
+    expect(parseDeposits(file({ chain: { ...chain, settled } }))[0]?.chain?.settled).toEqual({ ...settled, amount: 5_000_000n });
+  });
   it('refuses a settled kind that is neither', () => {
     expect(() => parseDeposits(file({ chain: { ...chain, settled: { kind: 'hold', txHash: 'h' } } }))).toThrow(/"refund", "credit", "release" or "payout"/);
   });
