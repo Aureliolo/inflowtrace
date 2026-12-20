@@ -1,4 +1,4 @@
-import type { Deposit, Treasury } from '../recovery/types.ts';
+import type { Treasury } from '../recovery/types.ts';
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import secretJson from '../../docs/sandbox-approver.json?raw';
 import { type StrayItem } from '../demo/page.ts';
@@ -14,7 +14,7 @@ import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, t
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
-export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, onRead: (deposits: readonly Deposit[]) => void = () => undefined): void {
+export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup): void {
   if (!config.deployments.sandbox) return;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
   app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk"><div class="det"><div class="skel" style="width:30%;height:28px"></div><div class="skel" style="width:60%;height:14px"></div></div></div>`;
@@ -75,7 +75,6 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       treasury = read.view.treasury;
       pending = stillPending(pending, read.view.deposits);
       for (const { deposit } of cards) if (deposit.chain?.settled?.kind === 'refund' && !legs.has(deposit.txHash)) legs.set(deposit.txHash, { burn: deposit.chain.settled.txHash, sentAt: nowSeconds() });
-      onRead(read.view.deposits);
       byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
       render();
     } catch {

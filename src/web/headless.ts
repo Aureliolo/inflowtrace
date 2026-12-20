@@ -31,10 +31,10 @@ try {
   if (!desk.url().endsWith('#unmatched')) problems.push('desk: Back does not return to the previous view.');
   await desk.locator('#approvals').setInputFiles('test/fixtures/demo/approvals.json');
   await desk.locator('#status', { hasText: 'Updated' }).waitFor({ timeout: 120_000 });
-  await desk.locator('#home .strip').waitFor({ state: 'attached' });
-  const homeText = await desk.locator('#home').innerText();
+  await desk.locator('#home-body .strip').waitFor({ state: 'attached' });
+  const homeText = await desk.locator('#home-body').innerText();
   for (const part of ['Treasury balance', 'In transit', 'Route health']) if (!homeText.includes(part)) problems.push(`desk: Home does not show ${part}.`);
-  if ((await desk.locator('nav, #home, #payments, #customers, [data-view="treasury"]').allInnerTexts()).join(' ').toLowerCase().includes('stray')) problems.push('desk: the interface says stray.');
+  if ((await desk.locator('nav, #home-body, #payments, #customers, [data-view="treasury"]').allInnerTexts()).join(' ').toLowerCase().includes('stray')) problems.push('desk: the interface says stray.');
   await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
   await desk.evaluate(() => {
     const target = document.querySelector('#strays-open');
@@ -42,8 +42,22 @@ try {
     if (target) new MutationObserver((list) => { seen.count += list.length; }).observe(target, { childList: true, subtree: true });
     Object.assign(window, { openRedraws: seen });
   });
-  await desk.waitForFunction(() => !(document.querySelector('#home')?.textContent ?? '').includes('Reading source networks'), undefined, { timeout: 120_000 });
+  await desk.waitForFunction(() => !(document.querySelector('#home-body')?.textContent ?? '').includes('Reading source networks'), undefined, { timeout: 120_000 });
   if ((await desk.evaluate(() => (window as unknown as { openRedraws: { count: number } }).openRedraws.count)) > 0) problems.push('desk: the open Unmatched list is redrawn when the transit read finishes.');
+  await go('home');
+  const box = async (selector: string) => desk.locator(selector).first().boundingBox();
+  const [strip, grid, connectBox] = await Promise.all([box('#home-body .strip'), box('#home-body .hgrid'), box('#connect')]);
+  if (!strip || !grid || Math.abs(grid.y - (strip.y + strip.height) - 12) > 1) problems.push('desk: the Home card rows are not 12 px apart.');
+  if (!strip || !connectBox || Math.abs(strip.x + strip.width - (connectBox.x + connectBox.width)) > 1) problems.push('desk: the Home cards do not end where the header buttons end.');
+  const orange = await desk.locator('.tb').evaluate((el) => getComputedStyle(el).backgroundColor);
+  if (orange !== 'rgb(255, 155, 61)') problems.push(`desk: the Testnet banner is ${orange}, not the mock's orange.`);
+  const dot = await desk.locator('#net-dot').getAttribute('class');
+  if (dot === 'dot ok' && !/just now|\d+ min ago/.test(await desk.locator('#relayer').innerText())) problems.push('desk: the header dot is green without a delivery in the last hour.');
+  const reasons = (await desk.locator('#home-body .pu .um .muted').allInnerTexts()).join(' ');
+  if (/never issued|hook/.test(reasons)) problems.push(`desk: the Home reason is not plain: ${reasons}`);
+  const caveat = await desk.locator('#routes li', { hasText: 'Base Sepolia' }).locator('.sub').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+  if (caveat.length < 2 || (caveat[1] ?? 0) <= (caveat[0] ?? 0)) problems.push('desk: the Base route caveat is not on its own line.');
+  await go('unmatched');
   const text = (await desk.locator('#app').textContent()) ?? '';
   const signedTxs = (JSON.parse(readFileSync('test/fixtures/demo/approvals.json', 'utf8')) as { approvals: { txHash: string }[] }).approvals.map((a) => a.txHash);
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by')) problems.push('desk: an approval was shown for an open deposit the file does not sign.');
@@ -61,6 +75,10 @@ try {
     await go(view);
     if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || [...document.querySelectorAll('.table-wrap')].some((w) => w.scrollWidth > w.clientWidth))) problems.push(`desk: the ${view} view scrolls sideways at 390 px wide.`);
   }
+  await go('home');
+  const bar = await box('.top');
+  if (!bar || bar.height > 56) problems.push('desk: the phone header is more than one bar.');
+  if ((await desk.locator('#side .acct').isVisible()) || (await desk.locator('.top .search').isVisible())) problems.push('desk: the phone header still shows the brand or the search.');
   await go('unmatched');
   const row = desk.locator('#strays-open .row').first();
   await row.click();
@@ -118,9 +136,14 @@ try {
   if ((await desk.locator('#customers tbody tr:not([hidden])').count()) !== 0) problems.push('desk: the top search does not filter customers.');
   await desk.locator('#top-search').fill('');
   await go('home');
-  await desk.locator('#connect').click();
-  await desk.locator('.top #wallet-status', { hasText: 'Freighter was not found' }).waitFor({ state: 'visible', timeout: 30_000 });
-  if ((await desk.locator('.top #wallet-status a[data-go="sandbox"]').count()) !== 1 || (await desk.locator('#wallet-status').innerText()).includes('command line')) problems.push('desk: the no-Freighter answer does not end with the Sandbox link.');
+  const install = desk.locator('.top a#connect', { hasText: 'Install wallet' });
+  await install.waitFor({ state: 'visible', timeout: 30_000 });
+  if ((await install.getAttribute('href')) !== 'https://www.freighter.app') problems.push('desk: Install wallet does not link to Freighter.');
+  const before = await Promise.all([box('.top .search'), box('#net')]);
+  await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren('Freighter was not found in this browser. This desk only reads.'); });
+  const after = await Promise.all([box('.top .search'), box('#net'), box('#wallet-status')]);
+  if (before[0]?.width !== after[0]?.width || before[1]?.height !== after[1]?.height || after[2] === null || (await desk.locator('.top #wallet-status').count()) !== 0) problems.push('desk: a wallet message moves the header instead of showing as a toast.');
+  await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren(); });
   await go('unmatched');
   await desk.setViewportSize({ width: 1440, height: 900 });
   await desk.locator('#strays-open .row').first().click();
@@ -142,6 +165,68 @@ try {
   await go('home');
   if ((await desk.locator('#desk [data-action]').count()) > 0) problems.push('desk: settle buttons are shown without a wallet.');
   console.log(`desk: ${await desk.locator('#status').innerText()} ${await desk.locator('#relayer').innerText()}`);
+
+  const first = await open('');
+  await first.locator('#pitch .pitch').waitFor();
+  await first.locator('#pitch [data-go="sandbox"]', { hasText: 'Settle a payment in the Sandbox' }).click();
+  if (!first.url().endsWith('#sandbox')) problems.push('desk: the pitch button does not open the Sandbox.');
+  await first.reload();
+  if ((await first.locator('#pitch .pitch').count()) !== 0) problems.push('desk: the pitch comes back after it was used.');
+  await first.evaluate(() => { localStorage.clear(); });
+  await first.goto(base + '#home');
+  await first.reload();
+  await first.locator('#pitch [data-pitch-close]').click();
+  await first.reload();
+  if ((await first.locator('#pitch .pitch').count()) !== 0) problems.push('desk: the pitch comes back after it was dismissed.');
+  await first.close();
+
+  const slow = await context.newPage();
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await slow.route((url) => !url.href.startsWith(base), async (route) => { await held; await route.abort(); });
+  await slow.goto(base);
+  await slow.locator('#home-body .skel').first().waitFor();
+  if (/\d/.test(await slow.locator('#home-body').innerText()) || (await slow.locator('#updated').innerText()) !== '') problems.push('desk: Home shows figures before live data arrives.');
+  release();
+  await slow.locator('#status', { hasText: 'recorded run' }).waitFor({ state: 'attached', timeout: 60_000 });
+  if (!(await slow.locator('#updated').innerText()).startsWith('Recorded run') || !(await slow.locator('#relayer').innerText()).startsWith('The live read failed')) problems.push('desk: the recorded run is not labelled when the live read fails.');
+  await slow.close();
+
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const phone = await phoneContext.newPage();
+  await phone.goto(base + '#home');
+  await phone.locator('#home-body .skel, #home-body .strip').first().waitFor();
+  await phone.waitForTimeout(1000);
+  if ((await phone.evaluate(() => window.scrollY)) !== 0) problems.push('desk: at 390 x 844 the desk does not open at the top of Home.');
+  await phone.close();
+
+  const stalled = await phoneContext.newPage();
+  await stalled.route((url) => !url.href.startsWith(base), () => new Promise<void>(() => undefined));
+  await stalled.goto(base);
+  await stalled.locator('#status', { hasText: 'recorded run' }).waitFor({ state: 'attached', timeout: 15_000 }).catch(() => { problems.push('desk: a stalled live read does not show the recorded run within 15 s.'); });
+  await stalled.waitForFunction(() => document.querySelectorAll('#home-body .skel').length === 0, undefined, { timeout: 8000 }).catch(() => { problems.push('desk: a stalled source-chain read leaves skeletons on Home after 15 s.'); });
+  if (!(await stalled.locator('#updated').innerText()).startsWith('Recorded run')) problems.push('desk: a stalled live read leaves Home without the recorded run label.');
+  if ((await stalled.locator('#net-short').innerText()) !== 'Recorded run' || !(await stalled.locator('#net-short').isVisible())) problems.push('desk: the failed read is not readable in the phone header.');
+  await phoneContext.close();
+
+  const scrolled = await context.newPage();
+  await scrolled.setViewportSize({ width: 390, height: 844 });
+  await scrolled.goto(base);
+  await scrolled.locator('#home-body .strip').waitFor({ timeout: 120_000 });
+  await scrolled.evaluate(() => { window.scrollTo(0, 400); });
+  await scrolled.locator('#home-body a[data-go="payments"]').click();
+  const paymentsTitle = await scrolled.locator('[data-view="payments"] h1').boundingBox();
+  if (!paymentsTitle || paymentsTitle.y < 0 || paymentsTitle.y > 200) problems.push('desk: after View all the Payments title is not on screen.');
+  await scrolled.close();
+
+  const steady = await context.newPage();
+  await steady.goto(base);
+  const sendAt = async () => (await steady.locator('.tsend').boundingBox())?.x;
+  const walletWidth = async () => (await steady.locator('#connect').boundingBox())?.width;
+  const early = [await sendAt(), await walletWidth()];
+  await steady.locator('.top a#connect', { hasText: 'Install wallet' }).waitFor({ timeout: 30_000 });
+  if (early[0] !== (await sendAt()) || early[1] !== (await walletWidth())) problems.push('desk: the wallet button changes width while Freighter is detected.');
+  await steady.close();
 
   const skipped = await open('#main');
   if ((await skipped.locator('[data-view]:not([hidden])').count()) !== 1) problems.push('desk: an unknown fragment does not show exactly the home view.');
