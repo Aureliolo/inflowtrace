@@ -364,7 +364,7 @@ try {
   if (!(await within(() => pay.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('inflowtrace-pay:') && (localStorage.getItem(key) ?? '').includes('"confirmed":true'))), 10_000))) problems.push('pay: a burn with a successful receipt is not marked confirmed.');
   chain.receipt = 'failed';
   chain.count = 9;
-  const kept = async (): Promise<boolean> => (await pay.locator('.tabs [data-net]').count()) === 0 && !(await pay.getByText('Your payment did not go through.').isVisible());
+  const kept = async (): Promise<boolean> => (await pay.locator('.tabs [data-net]').count()) === 0 && (await pay.locator('.stat').count()) > 0 && /Do not pay again|Credited|Payment received/.test(await pay.locator('.stat').innerText());
   if (!(await settle(kept)).shown) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
   await pay.unroute('**/*');
   await seat(0);

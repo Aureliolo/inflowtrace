@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from './testing.ts';
 
-const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false }));
+const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false, hangConnect: false, rejectStellar: undefined as ((error: unknown) => void) | undefined }));
 
 vi.mock('@stellar/freighter-api', () => ({}));
-vi.mock('./wallet.ts', () => ({ connect: () => Promise.resolve('0x' + '22'.repeat(20)), isContract: () => Promise.resolve(false), useChain: () => Promise.resolve() }));
+vi.mock('./wallet.ts', () => ({ connect: () => (hold.hangConnect ? new Promise<string>(() => undefined) : Promise.resolve('0x' + '22'.repeat(20))), isContract: () => Promise.resolve(false), useChain: () => Promise.resolve() }));
 vi.mock('../burn/fee.ts', async (original) => ({ ...(await original<object>()), fetchFastFeeBps: () => Promise.reject(new Error('no fee')) }));
 vi.mock('../burn/send.ts', async (original) => ({
   ...(await original<object>()),
@@ -20,7 +20,9 @@ vi.mock('./pay-stellar.ts', async (original) => ({
   sendUsdc: (_f: unknown, _t: unknown, _s: unknown, onSigned: typeof hold.signed) => {
     hold.requests.push('stellar');
     hold.signed = onSigned;
-    return new Promise(() => undefined);
+    return new Promise((_ok, no) => {
+      hold.rejectStellar = no;
+    });
   },
 }));
 vi.mock('./pay-follow.ts', () => ({
@@ -44,8 +46,16 @@ class FakeElement {
 const customerId = config.deployments.customerIds?.[0] ?? '';
 const store = new Map<string, string>();
 
-async function boot(): Promise<{ page: () => string; press: (dataset: Record<string, string>) => Promise<void>; wait: (ms: number) => Promise<void> }> {
+interface Tab {
+  page: () => string;
+  press: (dataset: Record<string, string>) => Promise<void>;
+  wait: (ms: number) => Promise<void>;
+  storage: () => Promise<void>;
+}
+
+async function boot(): Promise<Tab> {
   const listeners = new Map<string, (event: unknown) => void>();
+  const windowListeners = new Map<string, (event: unknown) => void>();
   const app = { innerHTML: '', addEventListener: (name: string, fn: (event: unknown) => void) => listeners.set(name, fn) };
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLElement', FakeElement);
@@ -54,7 +64,7 @@ async function boot(): Promise<{ page: () => string; press: (dataset: Record<str
   vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined }));
   vi.stubGlobal('document', { title: '', activeElement: null, documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener: () => undefined, getElementById: (id: string) => (id === 'app' ? app : null) });
-  vi.stubGlobal('window', { ethereum: {}, setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms), clearTimeout: (id: number) => { globalThis.clearTimeout(id); } });
+  vi.stubGlobal('window', { ethereum: {}, addEventListener: (name: string, fn: (event: unknown) => void) => windowListeners.set(name, fn), setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms), clearTimeout: (id: number) => { globalThis.clearTimeout(id); } });
   vi.resetModules();
   await import('./pay.ts');
   const wait = async (ms: number): Promise<void> => {
@@ -65,16 +75,23 @@ async function boot(): Promise<{ page: () => string; press: (dataset: Record<str
     await wait(0);
   };
   await wait(0);
-  return { page: () => app.innerHTML, press, wait };
+  const storage = async (): Promise<void> => {
+    windowListeners.get('storage')?.({ key: [...store.keys()].find((name) => name.startsWith('inflowtrace-pay:')) });
+    await wait(0);
+  };
+  return { page: () => app.innerHTML, press, wait, storage };
 }
 
-async function openEvmRequest(): Promise<Awaited<ReturnType<typeof boot>>> {
+async function openRequest(network?: string): Promise<Tab> {
   const page = await boot();
   await page.press({ method: 'wallet' });
+  if (network) await page.press({ net: network });
   await page.press({ act: 'connect' });
   await page.press({ act: 'pay' });
   return page;
 }
+
+const openEvmRequest = (): Promise<Tab> => openRequest();
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -83,6 +100,8 @@ beforeEach(() => {
   hold.burn = undefined;
   hold.signed = undefined;
   hold.offline = false;
+  hold.hangConnect = false;
+  hold.rejectStellar = undefined;
 });
 
 afterEach(() => {
@@ -138,8 +157,88 @@ describe('pay page wallet request', () => {
   });
 });
 
+describe('pay page Stellar request', () => {
+  const openStellar = (): Promise<Tab> => openRequest('stellar');
+
+  it('sends one request when Pay is pressed twice on Stellar', async () => {
+    const page = await openStellar();
+    await page.press({ act: 'pay' });
+    expect(hold.requests).toEqual(['stellar']);
+  });
+
+  it('clears the stored payment and shows the error when the network refuses a signed payment', async () => {
+    const page = await openStellar();
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    hold.rejectStellar?.(new Error('Stellar rejected the transaction cdcd (txBadSeq)'));
+    await page.wait(0);
+    expect(page.page()).not.toContain('Do not pay again');
+    expect(page.page()).toContain('data-act="pay"');
+    expect(page.page()).not.toMatch(/data-act="pay"[^>]* disabled/);
+    expect(page.page()).toContain('class="res bad"');
+    const again = await boot();
+    expect(again.page()).not.toContain('Do not pay again');
+  });
+});
+
+describe('pay page wallet connect', () => {
+  it('keeps the scan tab usable and says it is still waiting when a connect never answers', async () => {
+    hold.hangConnect = true;
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    await page.wait(60_000);
+    expect(page.page()).toContain('Still waiting on your wallet.');
+    expect(page.page()).not.toMatch(/data-method="scan"[^>]* disabled/);
+    expect(page.page()).not.toMatch(/data-net="[^"]*"[^>]* disabled/);
+  });
+});
+
+describe('pay page in two tabs', () => {
+  const signedInOtherTab = async (): Promise<Tab> => {
+    const first = await openEvmRequest();
+    const second = await boot();
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await first.wait(0);
+    return second;
+  };
+
+  it('keeps the stored payment when another tab polls, and that tab follows it', async () => {
+    const second = await signedInOtherTab();
+    await second.wait(10_000);
+    const [saved] = [...store.entries()].filter(([name]) => name.startsWith('inflowtrace-pay:'));
+    expect(JSON.parse(saved?.[1] ?? '{}')).toMatchObject({ sent: { tx: 'ab'.repeat(32) } });
+    expect(second.page()).toContain('Do not pay again');
+    expect(second.page()).not.toContain('data-net=');
+  });
+
+  it('follows a payment another tab signs as soon as the storage event arrives', async () => {
+    const second = await signedInOtherTab();
+    await second.storage();
+    expect(second.page()).toContain('Do not pay again');
+  });
+
+  it('opens no second request in a tab that connected before the other tab signed', async () => {
+    const second = await boot();
+    await second.press({ method: 'wallet' });
+    await second.press({ act: 'connect' });
+    const first = await openEvmRequest();
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await first.wait(0);
+    await second.press({ act: 'pay' });
+    expect(hold.requests).toEqual(['burn']);
+  });
+
+  it('offers payment again, not a stored record, when the record is dated in the future', async () => {
+    const key = `inflowtrace-pay:${config.deployments.treasury.id}:${customerId}:2`;
+    store.set(key, JSON.stringify({ openedAt: 1, held: '0', base: '0', sent: { tx: 'ff'.repeat(32), network: 'stellar', units: '20000000', at: Date.now() + 10 * 365 * 86_400_000, confirmed: true } }));
+    const page = await boot();
+    expect(page.page()).toContain('data-net=');
+    expect(page.page()).not.toContain('Do not pay again');
+  });
+});
+
 describe('pay page after a reload', () => {
-  const resumes = async (page: Awaited<ReturnType<typeof boot>>, network: string): Promise<void> => {
+  const resumes = async (page: Tab, network: string): Promise<void> => {
     const [saved] = [...store.entries()].filter(([key]) => key.startsWith('inflowtrace-pay:'));
     expect(JSON.parse(saved?.[1] ?? '{}')).toMatchObject({ sent: { tx: 'ab'.repeat(32), network } });
     expect(page.page()).toContain('Do not pay again');
@@ -157,11 +256,7 @@ describe('pay page after a reload', () => {
   });
 
   it('follows a signed Stellar payment instead of offering payment again', async () => {
-    const page = await boot();
-    await page.press({ method: 'wallet' });
-    await page.press({ net: 'stellar' });
-    await page.press({ act: 'connect' });
-    await page.press({ act: 'pay' });
+    const page = await openRequest('stellar');
     hold.signed?.({ hash: 'ab'.repeat(32), expires: 9 });
     await page.wait(0);
     await resumes(page, 'stellar');
