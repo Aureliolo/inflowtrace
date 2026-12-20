@@ -112,6 +112,8 @@ nav.menu{display:flex;flex-direction:column;gap:2px}
 .fchip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 12px;border:1px dashed var(--border-2);border-radius:14px;background:transparent;color:var(--head);font:600 var(--t-sm) var(--f);cursor:pointer}
 .fchip:hover{background:var(--neu-bg)}
 .fchip:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.fchip label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.fchip .fclear{display:inline-flex;align-items:center;border:0;background:transparent;color:inherit;padding:0;cursor:pointer;outline:0}
 .fchip[data-on=true]{border-style:solid;border-color:var(--accent);background:var(--accent-soft);color:var(--ink)}
 .fchip .ic{width:12px;height:12px}
 .fchip select{appearance:none;field-sizing:content;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;outline:0}

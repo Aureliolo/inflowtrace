@@ -26,6 +26,14 @@ describe('filter facets', () => {
     expect(html).toContain('>Date</option>');
     expect(html).toContain('>Amount</option>');
   });
+
+  it('keeps the facet name on a picked chip and gives it one clear control', () => {
+    const picked = chipsHtml(facets, { amount: 'mid' });
+    expect(picked.match(/class="fname">Amount:</g)).toHaveLength(1);
+    expect(picked.match(/data-clear="amount"/g)).toHaveLength(1);
+    expect(picked).not.toContain('data-clear="date"');
+    expect(chipsHtml(facets, {})).not.toContain('data-clear');
+  });
 });
 
 describe('shortId', () => {

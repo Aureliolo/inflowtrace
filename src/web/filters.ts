@@ -47,6 +47,9 @@ export const chipsHtml = <T>(facets: readonly Facet<T>[], picks: Picks): string 
     .map((facet) => {
       const picked = picks[facet.id] ?? '';
       const options = facet.options.map(([value, text]) => `<option value="${escapeHtml(value)}"${value === picked ? ' selected' : ''}>${escapeHtml(text)}</option>`);
-      return `<label class="fchip" data-on="${String(picked !== '')}">${icon('plus')}<select data-facet="${facet.id}" aria-label="Filter by ${facet.label.toLowerCase()}"><option value="">${facet.label}</option>${options.join('')}</select></label>`;
+      const on = picked !== '';
+      const name = on ? `<span class="fname">${facet.label}:</span>` : icon('plus');
+      const clear = on ? `<button type="button" class="fclear" data-clear="${facet.id}" aria-label="Clear ${facet.label.toLowerCase()} filter">${icon('x')}</button>` : '';
+      return `<div class="fchip" data-on="${String(on)}"><label>${name}<select data-facet="${facet.id}" aria-label="Filter by ${facet.label.toLowerCase()}"><option value="">${facet.label}</option>${options.join('')}</select></label>${clear}</div>`;
     })
     .join('')}</div>`;

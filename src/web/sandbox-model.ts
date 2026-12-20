@@ -9,7 +9,7 @@ import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS } from '../burn/chains.ts';
-import { IRREVERSIBLE, amountBlock, amountText, customerName, customerOf, decided, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution, statusOf } from './stray-rows.ts';
+import { IRREVERSIBLE, amountBlock, amountText, customerName, customerOf, decided, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution, statusOf } from './stray-rows.ts';
 
 const FALLBACK_CUSTOMER = 43n;
 
@@ -84,11 +84,12 @@ export function sandboxResult(action: StrayAction, outcome: Outcome): string {
 export function sandboxChoices(item: StrayItem): { action: StrayAction; label: string; primary: boolean }[] {
   const actions = actionsOf(item);
   if (actions.length === 0) return [];
-  const credit = actions.find((a) => a.kind === 'credit') ?? { kind: 'credit', customerId: FALLBACK_CUSTOMER };
-  const all: StrayAction[] = [...actions.filter((a) => a.kind === 'refund'), credit];
   const suggested = decided(item);
-  const wanted = suggested.kind === 'credit' ? `credit:${String(suggested.customerId)}` : suggested.kind === 'refund' ? 'refund' : undefined;
-  const top = all.find((a) => keyOf(a) === wanted);
+  const listed = actions.find((a) => a.kind === 'credit');
+  const credit: StrayAction = { kind: 'credit', customerId: suggested.kind === 'credit' ? suggested.customerId : (listed?.customerId ?? FALLBACK_CUSTOMER) };
+  const refunds = actions.filter((a) => a.kind === 'refund');
+  const all: StrayAction[] = [...refunds, credit];
+  const top = suggested.kind === 'credit' ? credit : (refunds[0] ?? credit);
   return all.map((action) => ({ action, label: action.kind === 'refund' ? 'Refund sender' : `Credit ${customerName(action.customerId)}`, primary: action === top }));
 }
 
@@ -104,15 +105,51 @@ export interface PendingPayment {
   txHash: string;
   customerId: string;
   outcome: 'paid' | 'stray';
+  sentAt: number;
 }
 
+const CLOCK_SLACK_S = 120;
+const GIVE_UP_S = 30 * 60;
+const POLL_MS = 60_000;
+
+export const isLate = (p: PendingPayment, now: number): boolean => now - p.sentAt >= GIVE_UP_S;
+
 export const stillPending = (pending: readonly PendingPayment[], deposits: readonly Deposit[]): PendingPayment[] => {
-  const burns = new Set(deposits.flatMap((d) => d.chain?.cctp?.burnTx?.toLowerCase() ?? []));
-  return pending.filter((p) => !burns.has(p.txHash.toLowerCase()));
+  const free = deposits.filter((d) => d.sourceChain === CHAINS['ethereum-sepolia'].domain);
+  return pending.filter((p) => {
+    const at = free.findIndex((d) => d.hookCustomerId === BigInt(p.customerId) && d.ledgerTime >= p.sentAt - CLOCK_SLACK_S);
+    if (at < 0) return true;
+    free.splice(at, 1);
+    return false;
+  });
 };
 
-export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment): string =>
-  `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (hook data)</div></div><span class="badge info">${icon('clock')}In transit</span></div><div class="res info">${icon('info')}<span>Burn <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a> on Ethereum Sepolia. It arrives in about 5 minutes, at the next relayer run. ${outcome === 'paid' ? `It lands paid for Customer ${escapeHtml(customerId)}.` : 'It lands in Sandbox unmatched.'}</span></div></div>`;
+export function pollWhile(active: () => boolean, tick: () => Promise<void>, wait: (ms: number) => Promise<void>, stopped: () => void): () => void {
+  let running = false;
+  return () => {
+    if (running) return;
+    running = true;
+    void (async () => {
+      try {
+        await wait(POLL_MS);
+        while (active()) {
+          await tick();
+          await wait(POLL_MS);
+        }
+      } finally {
+        running = false;
+        stopped();
+      }
+    })();
+  };
+}
+
+export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, late = false): string => {
+  const burn = `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a>`;
+  const lands = outcome === 'paid' ? `It lands paid for Customer ${escapeHtml(customerId)}.` : 'It lands in Sandbox unmatched.';
+  const text = late ? `Taking longer than usual. Check the burn ${burn} on Ethereum Sepolia. ${lands}` : `Burn ${burn} on Ethereum Sepolia. It arrives in about 5 minutes, at the next relayer run. ${lands}`;
+  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (hook data)</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
+};
 
 export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false): string {
   const buttons = (settled ? [] : sandboxChoices(item)).map(({ action, label, primary }) => `<button type="button" class="btn${primary ? ' primary' : ''}" data-sandbox="${register(action)}"${busy ? ' disabled' : ''}>${escapeHtml(label)}</button>`);
