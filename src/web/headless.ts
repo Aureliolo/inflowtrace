@@ -273,6 +273,8 @@ try {
   await slow.locator('#home-body .skel').first().waitFor();
   for (const id of ['#payments-body', '#customers-body', '#treasury-body', '#strays-open', '#sandbox-desk']) if ((await slow.locator(`${id} .skel`).count()) === 0) problems.push(`desk: ${id} shows no skeleton rows while loading.`);
   if (/\d/.test(await slow.locator('#home-body').innerText()) || (await slow.locator('#updated').innerText()) !== '') problems.push('desk: Home shows figures before live data arrives.');
+  await slow.waitForTimeout(3000);
+  if ((await slow.locator('#home-body').innerText()).includes('No deposits yet')) problems.push('desk: a Sandbox read draws an empty Home before the main read lands.');
   await slow.evaluate(() => { location.hash = '#unmatched'; });
   await slow.evaluate(() => { location.hash = '#payments'; });
   if ((await slow.locator('#payments-body .skel').count()) === 0 || (await slow.locator('#payments-body').innerText()).includes('No payments yet')) problems.push('desk: leaving a view during the first load replaces the Payments skeleton with zeros.');

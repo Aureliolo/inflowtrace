@@ -568,5 +568,5 @@ freighter.isConnected().then((reply) => { noFreighter = !reply.isConnected; }, (
 });
 if (sandboxed) sandboxRefresh = mountSandbox(byId('sandbox-body'), config, lookup, () => { go('sandbox', true); }, (read, shown) => {
   sandboxRows = paymentRows(read.items, read.treasury, shown.customers, undefined, Math.floor(Date.now() / 1000));
-  showHome();
+  if (current) showHome();
 });
