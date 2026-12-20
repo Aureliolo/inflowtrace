@@ -179,6 +179,12 @@ describe('pay page wallet request', () => {
     expect((await boot(undefined, 'https://shop.example/cart')).page()).toContain('data-back');
   });
 
+  it('shows the demo checkout, not an error, for a link with no id and no amount', async () => {
+    const page = await boot('');
+    expect(page.page()).toContain('Demo merchant checkout');
+    expect(page.page()).not.toContain('This link is not valid');
+  });
+
   it('never links to the return address from the invalid page', async () => {
     const page = await boot('?id=999999&amount=2&return=' + encodeURIComponent('https://inflowtrace.pages.dev/done'));
     expect(page.page()).toContain('This link is not valid');

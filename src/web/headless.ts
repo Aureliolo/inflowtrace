@@ -400,7 +400,7 @@ try {
   await copy.click();
   if (!(await pay.locator('[data-copy] span', { hasText: 'Copied' }).first().waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Copy does not say Copied.');
   if (copyWidth === undefined || Math.abs(copyWidth - ((await copy.boundingBox())?.width ?? 0)) > 0.5) problems.push('pay: the Copy button changes width when it says Copied.');
-  for (const bad of ['pay.html', 'pay.html?id=7', 'pay.html?id=7&amount=0.5', 'pay.html?id=999&amount=1', 'pay.html?id=7&amount=abc']) {
+  for (const bad of ['pay.html?id=7', 'pay.html?id=7&amount=0.5', 'pay.html?id=999&amount=1', 'pay.html?id=7&amount=abc']) {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (!(await refused.getByText('This link is not valid').isVisible()) || (await refused.locator('.left, [data-net], .big').count())) problems.push('pay: the link ' + bad + ' shows more than the one message.');
@@ -410,6 +410,9 @@ try {
     if (!card || Math.abs(card.x + card.width / 2 - wide / 2) > 24) problems.push('pay: the link ' + bad + ' is not centred on a wide screen.');
     if ((await refused.getByRole('link', { name: 'Go back' }).count()) > 0) problems.push('pay: the link ' + bad + ' offers Go back when opened with no page before it.');
   }
+  const bare = await open('pay.html');
+  await bare.locator('.co.inv').waitFor();
+  if (!(await bare.getByText('Demo merchant checkout').isVisible()) || !(await bare.getByRole('link', { name: 'Back to the desk' }).isVisible())) problems.push('pay: the bare pay page is not the demo checkout with a link to the desk.');
   const [fresh] = await Promise.all([context.waitForEvent('page'), pay.evaluate((u) => window.open(u, '_blank', 'noopener'), base + 'pay.html?id=7')]);
   await fresh.locator('.co.inv').waitFor();
   if ((await fresh.locator('[data-back]').count()) > 0) problems.push('pay: a link opened in a fresh tab offers Go back with no page to go back to.');
