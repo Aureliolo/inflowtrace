@@ -44,11 +44,12 @@ export async function invoke(
   const built = new TransactionBuilder(source, { fee: '1000000', networkPassphrase }).addOperation(new Contract(contract).call(method, ...args)).setTimeout(VALID_SECONDS).build();
   const prepared = await server.prepareTransaction(built);
   const signed = signer instanceof Keypair ? (prepared.sign(signer), prepared) : await signer.signTransaction(prepared);
-  onSigned?.(Buffer.from(signed.hash()).toString('hex'), Number(signed.timeBounds?.maxTime ?? 0));
+  const signedHash = Buffer.from(signed.hash()).toString('hex');
+  onSigned?.(signedHash, Number(signed.timeBounds?.maxTime ?? 0));
   const sent = await server.sendTransaction(signed);
   if (sent.status === 'ERROR') {
     const code = rejectionCode(sent);
-    throw new RejectedError(`Stellar rejected the transaction ${sent.hash}${code === undefined ? '' : ` (${code})`}`, code);
+    throw new RejectedError(`Stellar rejected the transaction ${signedHash}${code === undefined ? '' : ` (${code})`}`, code);
   }
   const done = await server.pollTransaction(sent.hash);
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`Stellar transaction ${sent.hash} ended as ${done.status}`);

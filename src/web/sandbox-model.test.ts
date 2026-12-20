@@ -2,6 +2,7 @@ import { Account, Keypair, Networks, xdr, type rpc } from '@stellar/stellar-sdk'
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSettler } from '../refund/stellar.ts';
+import { RejectedError } from '../relayer/stellar.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
@@ -235,7 +236,7 @@ describe('the sandbox desk', () => {
       prepareTransaction: (tx: unknown) => Promise.resolve(tx),
       sendTransaction: () => Promise.resolve({ status: 'ERROR', hash: 'abc', errorResult }),
     } as unknown as rpc.Server;
-    return createSettler({ server, signer, networkPassphrase: Networks.TESTNET, treasury: pair.treasury.id }).settleRefund(6, '0x12').catch((error: unknown) => plainSettleError(error));
+    return createSettler({ server, signer, networkPassphrase: Networks.TESTNET, treasury: pair.treasury.id }).settleRefund(6, '0x12').then((): { message: string; code?: string } => ({ message: 'sent' }), (error: unknown): { message: string; code?: string } => ({ message: plainSettleError(error), ...(error instanceof RejectedError && error.code !== undefined && { code: error.code }) }));
   };
 
   it.each([
@@ -246,15 +247,16 @@ describe('the sandbox desk', () => {
     ['opBadAuth', () => xdr.TransactionResultResult.txFailed([xdr.OperationResult.opBadAuth()])],
     ['opNoAccount', () => xdr.TransactionResultResult.txFailed([xdr.OperationResult.opNoAccount()])],
   ])('says the key was disabled when the send is rejected with %s, signed or not', async (_code, result) => {
-    const message = await rejected(result());
-    expect(sandboxOutcome({ ok: false, message, signed: { hash: 'abc', url: 'u' } })).toEqual({ ok: false, message: SANDBOX_DISABLED });
-    expect(sandboxOutcome({ ok: false, message })).toEqual({ ok: false, message: SANDBOX_DISABLED });
+    const failure = await rejected(result());
+    expect(sandboxOutcome({ ok: false, ...failure, signed: { hash: 'abc', url: 'u' } })).toEqual({ ok: false, message: SANDBOX_DISABLED });
+    expect(sandboxOutcome({ ok: false, ...failure })).toEqual({ ok: false, message: SANDBOX_DISABLED });
   });
 
   it('keeps the text of another rejection', async () => {
-    const message = await rejected(xdr.TransactionResultResult.txBadSeq());
-    expect(message).toContain('Stellar rejected the transaction abc');
-    expect(sandboxOutcome({ ok: false, message, signed: { hash: 'abc', url: 'u' } })).toMatchObject({ message });
+    const failure = await rejected(xdr.TransactionResultResult.txBadSeq());
+    const { message } = failure;
+    expect(message).toMatch(/^Stellar rejected the transaction [0-9a-f]{64} \(txBadSeq\)$/);
+    expect(sandboxOutcome({ ok: false, ...failure, signed: { hash: 'abc', url: 'u' } })).toMatchObject({ message });
   });
 
   it('leaves other failures, signed results and successes alone', () => {

@@ -332,6 +332,21 @@ const asRecord = (value: unknown): { code?: unknown; name?: unknown; cause?: unk
 
 export const burnFailureShown = (error: unknown, sent: boolean): boolean => !sent || error instanceof BurnRevertedError;
 
+const RETRY = 'The payment did not go through. Press Pay to try again.';
+
+export function refusalAdvice(code: string | undefined): string {
+  switch (code) {
+    case 'txInsufficientBalance':
+    case 'txInsufficientFee':
+    case 'txNoAccount':
+    case 'opNoAccount': return 'Your wallet needs a little XLM to pay the network fee.';
+    case 'opNoTrust':
+    case 'opSrcNoTrust': return 'Your wallet has no USDC trustline. Add one in your wallet, then press Pay.';
+    case 'opUnderfunded': return 'Your wallet holds too little USDC for this payment.';
+    default: return RETRY;
+  }
+}
+
 export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Freighter'): string {
   const seen = new Set<unknown>();
   for (let e: unknown = error; typeof e === 'object' && e !== null && !seen.has(e); e = asRecord(e).cause) {
