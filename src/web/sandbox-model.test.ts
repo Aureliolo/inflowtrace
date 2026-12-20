@@ -192,7 +192,7 @@ describe('the sandbox desk', () => {
     const done = stray({ hookCustomerId: 999n, amount: 20_000_000n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const html = sandboxPanel(done, config.treasury, () => '7', new Map([[done.deposit.txHash, 'Refund sent.']]), true);
     expect(html).toContain('Refund sent.');
-    for (const row of ['Amount</dt><dd><b>2.00 USDC', 'Customer</dt><dd>Customer 999 (hook data)', 'Refunded']) expect(html).toContain(row);
+    for (const row of ['Amount</dt><dd><b>2.00 USDC', 'Customer</dt><dd>Customer 999 (from the payment)', 'Refunded']) expect(html).toContain(row);
   });
 
   it('keeps its own balance from its own deposits, without what was refunded or paid out', () => {

@@ -30,7 +30,7 @@ describe('trySettlement', () => {
   it('simulates settle_refund and says the payer gets the burn', async () => {
     const { server, simulateTransaction } = fake({ transactionData: {}, minResourceFee: '100', events: [event('refunded', { amount: 15_000_000n })] });
     const result = await run({ kind: 'refund' }, server);
-    expect(result).toEqual({ ok: true, events: ['Refunded: <span title="1.50">1.50</span> USDC would be burned back to the payer.'], fee: '0.0000100' });
+    expect(result).toEqual({ ok: true, events: ['Refunded: <span title="1.50">1.50</span> USDC would go back to the sender.'], fee: '0.0000100' });
     expect(atob(simulateTransaction.mock.calls[0]?.[0].toXdr() ?? '')).toContain('settle_refund');
   });
 

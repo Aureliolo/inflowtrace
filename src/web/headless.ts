@@ -61,7 +61,7 @@ try {
   const text = (await desk.locator('#app').textContent()) ?? '';
   const signedTxs = (JSON.parse(readFileSync('test/fixtures/demo/approvals.json', 'utf8')) as { approvals: { txHash: string }[] }).approvals.map((a) => a.txHash);
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by')) problems.push('desk: an approval was shown for an open deposit the file does not sign.');
-  const approvers = await desk.locator('#strays-done td[data-label="Approved by"]').evaluateAll((cells) => cells.filter((cell) => cell.textContent !== 'None').length);
+  const approvers = await desk.locator('#strays-done td[data-label="Approved by"]').evaluateAll((cells) => cells.filter((cell) => cell.textContent !== 'Automatic').length);
   if (approvers > signedTxs.length) problems.push('desk: Resolved names an approver the file does not sign for.');
   const heads = await desk.locator('#strays-done th').allInnerTexts();
   if (heads.join('|') !== 'Amount|Resolution|Customer|Approved by|Approved at (UTC)|Payout tx') problems.push(`desk: the Resolved columns are ${heads.join('|')}.`);

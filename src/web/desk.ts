@@ -22,7 +22,7 @@ import type { StrayItem } from '../demo/page.ts';
 import { homeHtml, homeLoadingHtml, pitchHtml, PERIODS, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
 import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, type PaymentRow, type PaymentsState } from './payments.ts';
-import type { Picks } from './filters.ts';
+import { idQuery, type Picks } from './filters.ts';
 import { readTransit, type Transit } from './transit.ts';
 import { http, type Transport } from 'viem';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
@@ -117,6 +117,7 @@ ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-la
 <div data-view="unmatched">
 <div class="titlerow"><h1>Unmatched</h1><div class="acts"><span class="upd" id="status" role="status">Reading the testnet.</span>
 <label class="btn file" title="Import an approvals file written by the approve command. It is read here and never uploaded.">${icon('up')}Import signed approval<input id="approvals" type="file" accept="application/json,.json" aria-label="Signed approval file written by the approve command (read here, never uploaded)"></label></div></div>
+<p class="lede">Deposits we could not tie to a customer. Pick a decision, check it, then approve.</p>
 <p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
 <div class="tabs" role="tablist" aria-label="Unmatched">
@@ -131,11 +132,13 @@ ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-la
 
 <div data-view="payments">
 <div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">${icon('out')}Export</button></div></div>
+<p class="lede">Every payment to the main treasury, with its status and customer.</p>
 <div id="payments"></div>
 </div>
 
 <div data-view="customers">
 <div class="titlerow"><h1>Customers</h1></div>
+<p class="lede">Each customer's deposit address and what reached the main treasury.</p>
 <div id="customers"></div>
 </div>
 
@@ -241,7 +244,8 @@ function showHome(): void {
 function applySearch(): void {
   const query = control('top-search', HTMLInputElement).value.trim().toLowerCase();
   for (const row of document.querySelectorAll<HTMLElement>('#customers tbody tr[data-search]')) {
-    const match = (row.dataset['search'] ?? '').toLowerCase().includes(query);
+    const id = idQuery(query);
+    const match = id === undefined ? (row.dataset['search'] ?? '').toLowerCase().includes(query) : row.dataset['cid'] === id;
     const detail = row.nextElementSibling;
     row.hidden = !match;
     if (detail instanceof HTMLElement) detail.hidden = !match || row.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';

@@ -12,6 +12,11 @@ export function formatRounded(units: bigint): string {
   return `${String(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
 }
 
+export function underMinimum(units: bigint): string {
+  const cut = units - (units % 1000n);
+  return formatUsdc(cut === 0n ? units : cut);
+}
+
 export const short = (text: string): string => `${text.slice(0, 10)}...${text.slice(-6)}`;
 
 export const compactId = (text: string): string => (/^\d+-\d+$/.test(text) ? text.replace(/(^|-)0+(?=\d)/g, '$1') : text);

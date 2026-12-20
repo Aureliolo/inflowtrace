@@ -35,7 +35,7 @@ function route(deposit: Deposit, customers: readonly Customer[]): Classification
 }
 
 const NAMED_ID_TEXT: Partial<Record<Reason, (id: bigint) => string>> = {
-  HOOK_RECIPIENT_INVALID: (id) => `The cross-chain hook named unknown customer ID ${String(id)}.`,
+  HOOK_RECIPIENT_INVALID: (id) => `The payment named customer ID ${String(id)}, which does not exist.`,
   UNKNOWN_MUXED_ID: (id) => `The deposit went to a muxed address carrying unknown customer ID ${String(id)}.`,
   UNKNOWN_MEMO: (id) => `The memo named unknown customer ID ${String(id)}.`,
 };

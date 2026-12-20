@@ -17,7 +17,7 @@ function eventText(event: xdr.DiagnosticEvent): string | undefined {
   const data = scValToNative(value) as unknown;
   const fields = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
   const amount = typeof fields['amount'] === 'bigint' ? `${amountHtml(fields['amount'])} USDC` : 'an amount';
-  if (name === 'refunded') return `Refunded: ${amount} would be burned back to the payer.`;
+  if (name === 'refunded') return `Refunded: ${amount} would go back to the sender.`;
   if (name === 'credited') return `Credited: ${amount} would be booked to customer ${escapeHtml(String(fields['customer_id']))}.`;
   return undefined;
 }
@@ -94,5 +94,5 @@ export function simulationHtml(result: Simulation): string {
   if (!result.ok && result.unavailable) return `<span class="bad">The simulation could not run. ${escapeHtml(result.message)}</span> Nothing was sent and nothing changed.`;
   if (!result.ok) return `<span class="bad">The treasury would refuse: ${escapeHtml(result.message)}</span> ${note}`;
   const events = result.events.length ? `<ul>${result.events.map((e) => `<li>${e}</li>`).join('')}</ul>` : '';
-  return `The treasury would accept this settlement once a listed approver signs it. The simulation runs as the treasury's approver and checks no signature. Estimated network fee ${feeHtml(result.fee)} XLM.${events}${note}`;
+  return `The treasury would accept this settlement once a listed approver signs it. This check simulates the approval. Nothing is signed or sent. Estimated network fee ${feeHtml(result.fee)} XLM.${events}${note}`;
 }
