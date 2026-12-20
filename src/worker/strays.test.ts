@@ -12,6 +12,14 @@ describe('the shared strays', () => {
     expect(reads).toBe(1);
   });
 
+  it('reads again after a failed read instead of keeping the failure', async () => {
+    let reads = 0;
+    const shared = sharedStrays(() => (++reads === 1 ? Promise.reject(new Error('rpc down')) : Promise.resolve([stray()])));
+    await expect(shared.list()).rejects.toThrow('rpc down');
+    expect(await shared.list()).toHaveLength(1);
+    expect(reads).toBe(2);
+  });
+
   it('drops a settled stray from what later steps see', async () => {
     const shared = sharedStrays(() => Promise.resolve([stray({ txHash: 'a'.repeat(64) }), stray({ txHash: 'b'.repeat(64) })]));
     await shared.list();

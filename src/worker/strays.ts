@@ -12,7 +12,11 @@ export interface SharedStrays {
 export function sharedStrays(read: () => Promise<StrayItem[]>): SharedStrays {
   let held: Promise<StrayItem[]> | undefined;
   return {
-    list: () => (held ??= read()),
+    list: () =>
+      (held ??= read().catch((error: unknown) => {
+        held = undefined;
+        throw error;
+      })),
     settled: (txHash) => {
       held = held?.then((strays) => strays.filter((item) => item.deposit.txHash !== txHash));
     },
