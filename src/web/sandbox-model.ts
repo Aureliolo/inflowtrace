@@ -1,6 +1,6 @@
 import type { DeskItem } from '../demo/demo.ts';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
-import { formatRounded } from '../recovery/format.ts';
+import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { actionsOf, outcomeHtml, type Outcome, type StrayAction } from './actions.ts';
@@ -8,7 +8,7 @@ import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
-import { CHAINS } from '../burn/chains.ts';
+import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
 import { IRREVERSIBLE, amountBlock, amountText, customerName, customerOf, decided, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution, statusOf } from './stray-rows.ts';
 
 const FALLBACK_CUSTOMER = 43n;
@@ -112,7 +112,7 @@ const CLOCK_SLACK_S = 120;
 const GIVE_UP_S = 30 * 60;
 const POLL_MS = 60_000;
 
-export const isLate = (p: PendingPayment, now: number): boolean => now - p.sentAt >= GIVE_UP_S;
+export const isLate = (p: { sentAt: number }, now: number): boolean => now - p.sentAt >= GIVE_UP_S;
 
 export const stillPending = (pending: readonly PendingPayment[], deposits: readonly Deposit[]): PendingPayment[] => {
   const free = deposits.filter((d) => d.sourceChain === CHAINS['ethereum-sepolia'].domain);
@@ -154,7 +154,37 @@ export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, lat
   return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (hook data)</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 
-export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false): string {
+export interface RefundLeg {
+  burn: string;
+  sentAt: number;
+  received?: string;
+}
+
+const RECEIVE_HASH = /^0x[0-9a-f]{64}$/i;
+
+export const legWaiting = (leg: RefundLeg, now: number): boolean => leg.received === undefined && !isLate(leg, now);
+
+export async function readRefundLeg(fetchFn: (url: string) => Promise<Response>, endpoint: string, burn: string): Promise<string | undefined> {
+  try {
+    const response = await fetchFn(`${endpoint}?tx=${burn}`);
+    if (!response.ok) return undefined;
+    const { receiveTx } = (await response.json()) as { receiveTx?: unknown };
+    return typeof receiveTx === 'string' && RECEIVE_HASH.test(receiveTx) ? receiveTx : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string][] {
+  const link = (url: string, text: string): string => `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${escapeHtml(text)}</a>`;
+  const name = chainLabel(item.deposit.sourceChain);
+  const chain = chainOfDomain(item.deposit.sourceChain);
+  const received = leg.received !== undefined && chain !== undefined ? link(CHAINS[chain].explorer + leg.received, shortId(leg.received)) : undefined;
+  const waiting = isLate(leg, now) ? 'Taking longer than usual' : `Arriving on ${escapeHtml(name)}, usually within 5 minutes`;
+  return [['Refund burned on Stellar', link(STELLAR_EXPLORER + leg.burn, shortId(leg.burn))], [`Received on ${escapeHtml(name)}`, received ?? waiting]];
+}
+
+export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false, leg?: RefundLeg, now = 0): string {
   const buttons = (settled ? [] : sandboxChoices(item)).map(({ action, label, primary }) => `<button type="button" class="btn${primary ? ' primary' : ''}" data-sandbox="${register(action)}"${busy ? ' disabled' : ''}>${escapeHtml(label)}</button>`);
   const result = results.get(item.deposit.txHash);
   if (!buttons.length && result === undefined) return '';
@@ -163,6 +193,6 @@ export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (act
     const { label, tone, glyph } = statusOf(item);
     return `<div class="det"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div><div style="margin-top:8px"><span class="badge ${tone}">${icon(glyph)}${label}</span></div></div><div class="actcol"><div class="acts">${buttons.join('')}</div><div class="hint">${IRREVERSIBLE}</div></div></div>${reasonSentence(item)}${res}${ownersBlock(item, [], new Set())}${kvBlock(item)}</div>`;
   }
-  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Customer', escapeHtml(customerOf(item.deposit))]];
+  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Customer', escapeHtml(customerOf(item.deposit))], ...(leg ? legRows(item, leg, now) : [])];
   return `<div class="det">${res}<dl class="kv sec">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
 }
