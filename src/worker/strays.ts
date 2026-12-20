@@ -23,7 +23,7 @@ export function sharedStrays(read: () => Promise<StrayItem[]>): SharedStrays {
   };
 }
 
-export function budgeted(fetchFn: RpcFetch, max: number): RpcFetch {
+function budgeted(fetchFn: RpcFetch, max: number): RpcFetch {
   let used = 0;
   return (url, init) => {
     if (++used > max) return Promise.reject(new Error(`The stray scan needs more than ${String(max)} requests.`));

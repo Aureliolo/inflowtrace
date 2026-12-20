@@ -324,3 +324,5 @@ tr.out td{color:var(--muted)}
 .hist-h{display:flex;align-items:center;justify-content:space-between;gap:var(--s3)}
 .hist-h .amt{font-size:var(--t-lg)}
 .hist-row .sub{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s1) var(--s3);color:var(--muted);font-size:var(--t-sm);overflow-wrap:anywhere}
+.hist-row .sub>:last-child{flex:0 1 auto;max-width:100%}
+.hist-row .sub>:only-child{flex:1 1 100%}
