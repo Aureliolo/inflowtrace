@@ -231,7 +231,7 @@ describe('resolved table', () => {
     expect(html).toContain(approvedWhen(approval.at));
     expect(html).toContain('19 Dec, 09:38');
     expect(html).toContain(`/tx/${'b'.repeat(64)}`);
-    expect(html).toContain('Showing 1-1 of 1');
+    expect(html).not.toContain('Showing');
   });
 
   it('shows approver names beside the short key, and the key alone when no name is listed', () => {
@@ -287,7 +287,7 @@ describe('resolved table', () => {
     expect(html).toContain('Credited</span> to Unknown customer ID 777</td>');
     expect(html).toContain('Paid out</span></td>');
     expect(resolvedTable([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers, [])).toMatch(/Refunded<\/span> to sender 0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}<\/td>/);
-    expect(html).toContain('data-label="Memo customer">Unrecorded funds paid out<');
+    expect(html).toContain('data-label="Memo customer">—<');
     expect(html).toContain('<b>0.50 USDC</b>');
   });
 

@@ -143,8 +143,8 @@ try {
   if ((await desk.locator('#strays-open .split').getAttribute('data-m')) !== 'list' || !desk.url().endsWith('#unmatched')) problems.push('desk: Back from an open stray does not return to the list.');
   await desk.locator('[data-t="done"]').click();
   if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('desk: Resolved scrolls sideways at 390 px wide.');
-  const fields = await desk.locator('#strays-done tbody tr').first().locator('td').evaluateAll((cells) => cells.map((c) => `${c.getAttribute('data-label') ?? ''}:${getComputedStyle(c).display}`));
-  if (fields.length !== 6 || fields.some((f) => f.startsWith(':') || !f.endsWith(':block'))) problems.push(`desk: Resolved does not show six labelled fields at 390 px wide: ${fields.join(' ')}.`);
+  const compact = await desk.locator('#strays-done tbody tr').first().locator('td').evaluateAll((cells) => cells.filter((c) => getComputedStyle(c).display !== 'none').map((c) => `${getComputedStyle(c).display}:${getComputedStyle(c, '::before').content}`));
+  if (compact.length !== 3 || compact.some((f) => f !== 'table-cell:none')) problems.push(`desk: Resolved is not a compact three-column table without labels at 390 px wide: ${compact.join(' ')}.`);
   await desk.locator('[data-t="open"]').click();
   await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren(`The Freighter account ${'GB6RFYBG'.repeat(7)} is not a listed approver. This desk only reads.`); });
   if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('desk: a long wallet message scrolls the page sideways at 390 px wide.');
@@ -174,6 +174,8 @@ try {
   await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => { problems.push('desk: sending a test payment does not move the desk to the Sandbox.'); });
   await desk.unroute('**/test-payment');
   await go('sandbox');
+  if ((await desk.locator('[data-view="sandbox"] .titlerow').getByRole('button', { name: 'Send test payment' }).innerText()) !== 'Send test payment') problems.push('desk: Sandbox has no labelled Send test payment button of its own at 390 px wide.');
+  if ((await desk.locator('[data-view="sandbox"] > p').count()) > 0) problems.push('desk: Sandbox has an intro line under its title.');
   if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1) problems.push('desk: there is not exactly one Send test payment button.');
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await desk.locator('#test-payment-customer').fill('9');
@@ -289,6 +291,10 @@ try {
   if (/loading/i.test(await slow.locator('#status').innerText())) problems.push('desk: Unmatched still says it is loading after the live read failed.');
   await slow.locator('#sandbox-desk [data-retry]').waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a failed Sandbox read offers no Retry.'); });
   if ((await slow.locator('#sandbox-body .skel').count()) > 0) problems.push('desk: a failed Sandbox read leaves a skeleton.');
+  await slow.evaluate(() => { location.hash = '#sandbox'; });
+  if (await slow.locator('#sandbox-balance').isVisible()) problems.push('desk: a failed Sandbox read with no saved data draws an empty balance card.');
+  await slow.evaluate(() => { location.hash = '#home'; });
+  await slow.locator('[data-view="home"]').waitFor({ state: 'visible' });
   await slow.waitForFunction(() => (document.querySelector('#routes')?.textContent ?? '').includes('Unknown, live read failed'), undefined, { timeout: 60_000 }).catch(() => { problems.push('desk: Route health does not say the live read failed.'); });
   if ((await slow.locator('#routes li').evaluateAll((items) => items.slice(0, 2).some((item) => item.textContent.includes('No deliveries yet'))))) problems.push('desk: Route health says No deliveries yet for a network it could not read.');
   const routesText = await slow.locator('#routes').innerText();
