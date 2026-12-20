@@ -33,7 +33,8 @@ const clock = (time: number): string => new Date(time * 1000).toLocaleTimeString
 
 export function inflow(all: readonly PaymentRow[], now: number, period: Period): Inflow {
   const landed = arrivedRows(all).filter((row) => row.time > 1e9);
-  const rows = landed.filter((row) => row.status !== 'Paid out' && row.status !== 'Received');
+  const incoming = landed.filter((row) => row.status !== 'Paid out');
+  const rows = incoming.filter((row) => row.unrecorded !== true);
   const midnight = Math.floor(now / DAY) * DAY;
   const today = period === 'today';
   const days = period === '3d' ? 3 : 7;
@@ -52,8 +53,8 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
     bars,
     labels,
     previous,
-    outgoing: sumIn(landed.filter((row) => row.status === 'Refunded' || row.status === 'Paid out'), start, end),
-    other: sumIn(landed.filter((row) => row.status === 'Received'), start, end),
+    outgoing: sumIn(landed.filter((row) => row.status === 'Refunded' || row.status === 'Released' || row.status === 'Paid out'), start, end),
+    other: sumIn(incoming.filter((row) => row.unrecorded === true), start, end),
     previousLabel: today ? `Yesterday until ${clock(now)}` : `Previous ${String(days)} days`,
     change: previous > 0n ? Math.round(Number(((total - previous) * 100n) / previous)) : undefined,
   };
@@ -77,7 +78,7 @@ export interface Route {
 const DOMAINS: readonly SourceChain[] = [...Object.values(CHAINS).map((chain) => chain.domain), 'stellar'];
 
 export function routes(rows: readonly PaymentRow[], transit: Transit | undefined, now: number, offline = false): Route[] {
-  const landed = arrivedRows(rows);
+  const landed = arrivedRows(rows).filter((row) => row.status !== 'Paid out');
   return DOMAINS.map((domain) => {
     const last = Math.max(0, ...landed.filter((row) => row.domain === domain).map((row) => row.time));
     const lastText = last > 0 ? `Last delivery ${dateOf(last)} UTC.` : 'No deliveries yet.';
@@ -155,7 +156,7 @@ export function homeHtml(rows: readonly PaymentRow[], transit: Transit | undefin
   const reading = transit === undefined || allFailed;
   const caption = transit === undefined ? 'Reading source networks' : allFailed ? 'No data' : t.waiting > 0 ? `${String(t.waiting)} ${t.waiting === 1 ? 'payment' : 'payments'} from other networks${t.delayed > 0 ? `, ${String(t.delayed)} delayed` : ''}` : 'No payments in transit';
   const empty = rows.length === 0;
-  const strip = `<div class="strip" aria-label="Treasury summary"><section class="cell" aria-label="Treasury balance"><div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.credited + t.unmatched)}<small>USDC</small></div><div class="split-bar" role="img" aria-label="Credited and unmatched"><i style="width:${String(share)}%"></i><i style="width:${String(100 - share)}%"></i></div><div class="legend"><span>Credited <b>${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span></div></section><section class="cell" aria-label="In transit"><div class="kpi-h">In transit</div><div class="kpi-v">${transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`}</div><div class="kpi-c">${caption}</div></section></div>`;
+  const strip = `<div class="strip" aria-label="Treasury summary"><section class="cell" aria-label="Treasury balance"><div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div><div class="split-bar" role="img" aria-label="Credited and unmatched"><i style="width:${String(share)}%"></i><i style="width:${String(100 - share)}%"></i></div><div class="legend"><span>Credited <b>${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span>${t.received === t.paidOut ? '' : `<span>Other <b>${t.paidOut > t.received ? '−' : ''}${amountHtml(t.paidOut > t.received ? t.paidOut - t.received : t.received - t.paidOut)}</b></span>`}</div></section><section class="cell" aria-label="In transit"><div class="kpi-h">In transit</div><div class="kpi-v">${transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`}</div><div class="kpi-c">${caption}</div></section></div>`;
   const health = `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div><ul class="routes">${routes(rows, transit, now, offline).map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="sub">${r.text}</span></li>`).join('')}</ul><p class="foot">${BASE_READ}</p></section>`;
   const fresh = `<div class="res info fault" role="status">${icon('down')}<span><b>No deposits yet.</b> Share the pay page to receive the first one. <a href="pay.html">Open pay page</a></span></div>`;
   const grid = empty

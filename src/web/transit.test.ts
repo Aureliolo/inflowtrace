@@ -93,15 +93,26 @@ describe('sourceTransport', () => {
     expect(new Set(hosts).size).toBe(1);
   });
 
+  it('drops a huge Retry-After so a limited read still ends quickly', async () => {
+    let calls = 0;
+    const limited: typeof fetch = () => {
+      calls += 1;
+      return Promise.resolve(calls === 1 ? new Response('slow down', { status: 429, headers: { 'Retry-After': '99999' } }) : answer());
+    };
+    const started = Date.now();
+    expect(await head(limited)).toBe(16n);
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
   it('falls back to a second public endpoint when the first keeps answering 429', async () => {
     const hosts: string[] = [];
     const limited: typeof fetch = (input) => {
       const host = new URL(input instanceof Request ? input.url : String(input)).host;
       hosts.push(host);
-      return Promise.resolve(host === 'ethereum-sepolia-rpc.publicnode.com' ? answer() : new Response('slow down', { status: 429 }));
+      return Promise.resolve(host === 'ethereum-sepolia-rpc.publicnode.com' ? new Response('slow down', { status: 429 }) : answer());
     };
     expect(await head(limited)).toBe(16n);
-    expect(hosts.at(-1)).toBe('ethereum-sepolia-rpc.publicnode.com');
-    expect(hosts.length).toBeGreaterThan(1);
+    expect(hosts[0]).toBe('ethereum-sepolia-rpc.publicnode.com');
+    expect(hosts.at(-1)).not.toBe('ethereum-sepolia-rpc.publicnode.com');
   });
 });
