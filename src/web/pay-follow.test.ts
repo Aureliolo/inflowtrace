@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { pollOnce, type Reads, type Want } from './pay-follow.ts';
+import { pollOnce, walletNonce, type Reads, type Want } from './pay-follow.ts';
 import { toStellarUnits, type NetworkId } from './pay-model.ts';
 
 const want: Want = { requested: toStellarUnits('2'), minimum: 10_000_000n, customerId: 7n, network: 'ethereum-sepolia' };
@@ -12,6 +12,18 @@ const reads = (over: Partial<Reads> = {}): Reads => ({
   deposits: () => Promise.resolve([]),
   source: () => Promise.resolve({ state: 'success' }),
   ...over,
+});
+
+describe('walletNonce', () => {
+  const tx = { hash: '0xabc', nonce: '0x5', from: '0x' + '2'.repeat(40), to: '0x' + '3'.repeat(40), value: '0x0', input: '0x', gas: '0x1', gasPrice: '0x1', type: '0x0', blockHash: null, blockNumber: null, transactionIndex: null, v: '0x1b', r: '0x1', s: '0x1' };
+
+  it('reads the nonce of the send from the wallet', async () => {
+    expect(await walletNonce({ request: () => Promise.resolve(tx) }, '0xabc')).toBe(5);
+  });
+
+  it('gives no nonce when the wallet cannot say', async () => {
+    expect(await walletNonce({ request: () => Promise.reject(new Error('no')) }, '0xabc')).toBeUndefined();
+  });
 });
 
 describe('pollOnce', () => {

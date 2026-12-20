@@ -3,7 +3,7 @@ import { depositAddress } from '../deposit/address.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { BurnRevertedError } from '../burn/send.ts';
-import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, createdTime, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, timeline, toStellarUnits, sentLost, sourceMatches, walletAdvice, type Arrival, type Session } from './pay-model.ts';
+import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, createdTime, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, walletAdvice, type Arrival, type Session } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -71,18 +71,43 @@ describe('walletAdvice', () => {
   });
 });
 
-describe('sentLost', () => {
-  it('clears a send only on a definite failure', () => {
-    expect(sentLost('failed', {})).toBe(true);
-    expect(sentLost('dropped', {})).toBe(true);
-    expect(sentLost('pending', {})).toBe(false);
-    expect(sentLost('error', {})).toBe(false);
-    expect(sentLost('success', {})).toBe(false);
+describe('judgeSent', () => {
+  const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: 1n, at: 0 };
+  const min = 60_000;
+
+  it('clears a send at once only on a definite failure', () => {
+    expect(judgeSent(sent, { state: 'failed' }, 1).lost).toBe(true);
+    expect(judgeSent(sent, { state: 'dropped' }, 1).lost).toBe(true);
+    for (const state of ['pending', 'error', 'success'] as const) expect(judgeSent(sent, { state }, 99 * min).lost).toBe(false);
   });
 
   it('never clears a send that was seen to succeed', () => {
-    expect(sentLost('failed', { confirmed: true })).toBe(false);
-    expect(sentLost('dropped', { confirmed: true })).toBe(false);
+    const seen = judgeSent(sent, { state: 'success' }, 1).sent;
+    expect(seen.confirmed).toBe(true);
+    expect(judgeSent(seen, { state: 'failed' }, 2)).toEqual({ sent: seen, lost: false });
+    expect(judgeSent(seen, { state: 'missing' }, 99 * min)).toEqual({ sent: seen, lost: false });
+  });
+
+  it('calls a missing receipt unfound only on a second read a minute later, then waits ten minutes', () => {
+    const first = judgeSent(sent, { state: 'missing', from: '0xf', nonce: 5 }, 10 * min);
+    expect(first).toEqual({ sent: { ...sent, from: '0xf', nonce: 5, suspectAt: 10 * min }, lost: false });
+    const early = judgeSent(first.sent, { state: 'missing' }, 10 * min + 59_999);
+    expect(early.sent.unfoundAt).toBeUndefined();
+    const unfound = judgeSent(first.sent, { state: 'missing' }, 11 * min);
+    expect(unfound.sent.unfoundAt).toBe(11 * min);
+    expect(unfound.lost).toBe(false);
+    expect(judgeSent(unfound.sent, { state: 'error' }, 21 * min - 1).lost).toBe(false);
+    expect(judgeSent(unfound.sent, { state: 'error' }, 21 * min).lost).toBe(true);
+  });
+
+  it('forgets a suspicion when a later read finds the send still pending', () => {
+    const first = judgeSent(sent, { state: 'missing' }, 0).sent;
+    expect(judgeSent(first, { state: 'pending' }, min).sent.suspectAt).toBeUndefined();
+  });
+
+  it('shows success for a send that was unfound and then mined', () => {
+    const unfound = { ...sent, suspectAt: 0, unfoundAt: min };
+    expect(judgeSent(unfound, { state: 'success' }, 2 * min)).toEqual({ sent: { ...sent, confirmed: true }, lost: false });
   });
 });
 
@@ -247,9 +272,9 @@ describe('headline', () => {
   it.each([
     [{ stage: 'received', received: units('2') }, 'ethereum-sepolia', 'Payment received', '2.00 USDC arrived on Ethereum Sepolia. It is being moved to your account.'],
     [{ stage: 'underpaid', received: units('0.75'), remaining: units('1.25') }, 'ethereum-sepolia', '0.75 of 2.00 USDC received', 'Pay the rest with the options below.'],
-    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed', 'Payment received for this invoice. 1.998998 USDC is attributed by the customer id in the address and is not booked on chain.'],
-    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'ethereum-sepolia', 'Credited', 'Payment received for this invoice. 1.998998 USDC was credited.'],
-    [{ stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed, more than requested', 'Payment received for this invoice. 3.498998 USDC is attributed by the customer id in the address and is not booked on chain.'],
+    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed', '1.998998 USDC reached this account. It is attributed by the customer id in the address and is not booked on chain.'],
+    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'ethereum-sepolia', 'Credited', 'This account was credited 1.998998 USDC.'],
+    [{ stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed, more than requested', '3.498998 USDC reached this account. It is attributed by the customer id in the address and is not booked on chain.'],
   ] as const)('words case %#', (progress, network, title, sub) => {
     expect(headline(progress, requested, network)).toMatchObject({ title, sub });
   });
@@ -266,7 +291,7 @@ describe('headline', () => {
 
   it('words any arrival for the customer as paid, with no doubt', () => {
     const credited = { stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' } as const;
-    expect(headline(credited, requested, 'ethereum-sepolia')).toMatchObject({ title: 'Credited', sub: 'Payment received for this invoice. 1.998998 USDC was credited.' });
+    expect(headline(credited, requested, 'ethereum-sepolia')).toMatchObject({ title: 'Credited', sub: 'This account was credited 1.998998 USDC.' });
     expect(headline({ stage: 'received', received: requested }, requested, 'stellar')?.title).toBe('Payment received');
   });
 
@@ -354,7 +379,7 @@ describe('sessions', () => {
 
   it('keeps the send time and the check state a record already has', () => {
     const s = store();
-    const sent = { tx: '0xabc', network: 'base-sepolia' as const, units: 5n, at: 7, from: '0xfrom', nonce: 3, expires: 99, confirmed: true as const };
+    const sent = { tx: '0xabc', network: 'base-sepolia' as const, units: 5n, at: 7, from: '0xfrom', nonce: 3, expires: 99, confirmed: true as const, suspectAt: 3, unfoundAt: 4 };
     saveSession(s, 'k', { ...session, sent });
     expect(loadSession(s, 'k', 8)?.sent).toEqual(sent);
   });

@@ -31,6 +31,7 @@ export interface PayView {
   receivedAt?: number;
   sourceTx?: string;
   sentAt?: number;
+  unfound?: true;
   returnUrl?: string;
   lost?: true;
   canBack: boolean;
@@ -172,7 +173,9 @@ function status(v: PayView): string {
   const credited = p.stage === 'credited' || p.stage === 'overpaid';
   const inTransit = p.stage === 'sent' || p.stage === 'delayed' || (p.stage === 'underpaid' && p.sent);
   const notes =
-    inTransit
+    inTransit && v.unfound
+      ? alertNote('warn', 'alert', '<b>We cannot find this payment.</b> If your wallet sped it up or replaced it, it may still arrive. Check your wallet before paying again.')
+      : inTransit
       ? alertNote('warn', 'alert', `<b>Do not pay again.</b> It is ${creditWord(network)} automatically once the transfer clears.${p.stage === 'sent' ? ` This can take a few minutes on ${networkLabel(network)}.` : ''} If it takes much longer, contact ${MERCHANT_NAME}.`)
       : p.stage === 'underpaid'
         ? alertNote('warn', 'alert', p.received >= v.config.treasury.minAmount ? `<b>Part paid.</b> ${formatRounded(p.received)} USDC is ${creditWord(network)} and ${formatRounded(p.remaining)} USDC is still owed.` : `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`)
@@ -186,7 +189,8 @@ function status(v: PayView): string {
   const source = sourceTx && (p.stage === 'sent' || (credited && network !== 'stellar')) ? `<a class="btn" href="${explorer}${escapeHtml(sourceTx)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${explorerName}</a>` : '';
   const back = v.returnUrl ? `<a class="btn primary" href="${escapeHtml(v.returnUrl)}">Return to ${escapeHtml(MERCHANT_NAME)}</a>` : '';
   const close = credited && !v.returnUrl ? '<p class="muted close">You can close this page.</p>' : '';
-  const links = credited ? `<div class="acts">${back}${source}<a class="btn" href="${STELLAR_EXPLORER}${escapeHtml(p.txHash)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on Stellar Expert</a></div>` : source ? `<div class="acts">${source}</div>` : '';
+  const viewTx = credited ? `<a class="btn${v.returnUrl ? '' : ' primary'}" href="${STELLAR_EXPLORER}${escapeHtml(p.txHash)}" target="_blank" rel="noreferrer noopener">${icon('ext')}${v.returnUrl ? 'View on Stellar Expert' : 'View payment'}</a>` : '';
+  const links = credited ? `<div class="acts">${back}${viewTx}${source}</div>` : source ? `<div class="acts">${source}</div>` : '';
   const copy = inTransit && sourceTx ? `<div class="acts"><button class="btn" type="button" data-copy="${escapeHtml(sourceTx)}" aria-label="Copy transaction ID">${icon('copy')}<span>Copy transaction ID</span></button></div>` : '';
   const ids: [string, string][] = [...(sourceTx ? [['Source transaction', sourceTx] as [string, string]] : []), ...(credited ? [['Stellar transaction', p.txHash] as [string, string]] : [])];
   const details = ids.length ? `<details class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary><dl class="kv">${ids.map(([k, id]) => `<dt>${k}</dt><dd>${escapeHtml(id)}</dd>`).join('')}</dl></details>` : '';

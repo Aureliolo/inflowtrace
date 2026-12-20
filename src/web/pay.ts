@@ -10,8 +10,8 @@ import { submitBurn } from '../burn/send.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { MERCHANT_NAME, parseConfig } from './config.ts';
 import { ICONS } from './icons.ts';
-import { pollOnce, readsOf, type Want } from './pay-follow.ts';
-import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, sentLost, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
+import { pollOnce, readsOf, walletNonce, type Want } from './pay-follow.ts';
+import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, judgeSent, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
 import { connectFreighter, freighterMissing, sendUsdc, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
 import { invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
 import { byId, initTheme } from './shared.ts';
@@ -49,7 +49,7 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const feeBps = fees.get(network);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at }), ...(lost && { lost }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -68,6 +68,14 @@ function start(customerId: string, amount: string): void {
     render();
   };
 
+  const learnNonce = async (provider: NonNullable<typeof window.ethereum>, hash: string): Promise<void> => {
+    const nonce = await walletNonce(provider, hash);
+    if (nonce === undefined || sent?.tx !== hash || sent.nonce !== undefined) return;
+    sent = { ...sent, nonce };
+    session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+    saveSession(localStorage, key, session);
+  };
+
   const loadFee = (): void => {
     const asked = network;
     if (asked === 'stellar' || fees.has(asked)) return;
@@ -82,10 +90,10 @@ function start(customerId: string, amount: string): void {
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
     if (sent && progress.stage === 'sent' && !sent.confirmed) {
-      const report = await reads.source(sent, Date.now() / 1000);
-      if (sentLost(report.state, sent)) remember(undefined, true);
+      const judged = judgeSent(sent, await reads.source(sent, Date.now() / 1000), Date.now());
+      if (judged.lost) remember(undefined, true);
       else {
-        sent = { ...sent, ...(report.state === 'success' && { confirmed: true as const }), ...(report.from !== undefined && { from: report.from }), ...(report.nonce !== undefined && { nonce: report.nonce }) };
+        sent = judged.sent;
         session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
         saveSession(localStorage, key, session);
       }
@@ -125,7 +133,10 @@ function start(customerId: string, amount: string): void {
         transport: custom(ethereum),
         onStep: (step, hash) => {
           wallet = { ...wallet, done: step === 'approve' ? 2 : 3 };
-          if (step === 'burn') remember({ tx: hash, network, units: paying, ...(evmAccount && { from: evmAccount }) }, false, startLedger);
+          if (step === 'burn') {
+            remember({ tx: hash, network, units: paying, ...(evmAccount && { from: evmAccount }) }, false, startLedger);
+            void learnNonce(ethereum, hash);
+          }
           else render();
         },
       });

@@ -206,7 +206,7 @@ describe('following the money', () => {
   it('shows a credited payment with the Stellar link and times', () => {
     const html = payHtml(view({ progress: credited(), sourceTx: '0xabc', sentAt: 0 }));
     expect(html).toContain('<h2>Credited</h2>');
-    expect(html).toContain('Payment received for this invoice. 1.998998 USDC was credited.');
+    expect(html).toContain('This account was credited 1.998998 USDC.');
     expect(html).toContain('Paid to ' + MERCHANT_NAME);
     expect(html).toContain('https://stellar.expert/explorer/testnet/tx/stellartx');
     expect(html).toContain('https://sepolia.etherscan.io/tx/0xabc');
@@ -347,13 +347,16 @@ describe('a payment that arrives for this customer', () => {
 
   it('claims only what is known for a payment this page did not send', () => {
     const html = payHtml(view({ progress: credited() }));
-    expect(html).toContain('Payment received for this invoice.');
-    expect(html).not.toContain('Your account was credited');
+    expect(html).toContain('This account was credited');
+    expect(html).not.toContain('Your account');
+    expect(html).not.toContain('invoice');
   });
 
   it('ends with Return to the merchant when the link carries a return address', () => {
     const html = payHtml(view({ returnUrl: 'https://shop.example/done', progress: credited() }));
     expect(html).toContain('<a class="btn primary" href="https://shop.example/done">Return to ' + MERCHANT_NAME + '</a>');
+    expect(html).toContain('View on Stellar Expert');
+    expect(html.match(/class="btn primary"/g)).toHaveLength(1);
     expect(html).not.toContain('You can close this page.');
   });
 
@@ -361,9 +364,20 @@ describe('a payment that arrives for this customer', () => {
     for (const progress of [credited(), credited({ stage: 'overpaid', received: toStellarUnits('3.5'), credited: 34_989_980n })]) {
       const html = payHtml(view({ canBack: false, progress }));
       expect(html).toContain('You can close this page.');
+      expect(html).toContain('<a class="btn primary" href="https://stellar.expert/explorer/testnet/tx/stellartx" target="_blank" rel="noreferrer noopener">');
+      expect(html).toContain('View payment');
+      expect(html.match(/class="btn primary"/g)).toHaveLength(1);
       expect(html).not.toContain('Return to');
       expect(html).not.toContain('data-back');
     }
+  });
+
+  it('says an unfound payment cannot be found and offers no pay again', () => {
+    const html = payHtml(view({ unfound: true, progress: { stage: 'sent', sent: 1n } }));
+    expect(html).toContain('We cannot find this payment.');
+    expect(html).toContain('Check your wallet before paying again.');
+    expect(html).not.toContain('Do not pay again');
+    expect(html).not.toContain('data-net');
   });
 
   it('says a slow burn can take a few minutes on its chain', () => {
