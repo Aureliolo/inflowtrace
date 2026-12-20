@@ -11,7 +11,7 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
 - Demo video: [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)
 
-![The live stray desk at inflowtrace.pages.dev scrolled to its first strays: two open cards, 1.50 USDC with a suggested refund and 1.100022 USDC that needs review, above two finished refunds of 1.00002 USDC](docs/stray-desk.png)
+![The Home page of the live desk at inflowtrace.pages.dev in the light theme: a treasury balance of 17.30 USDC that agrees with the chain, inflow for the last 7 days, the two oldest unmatched deposits, route health for each network and the latest credited payments](docs/desk.png)
 
 ## Try it in three minutes
 
