@@ -144,6 +144,9 @@ export function pollWhile(active: () => boolean, tick: () => Promise<void>, wait
   };
 }
 
+export const sentNoteHtml = (note: string, pending: readonly PendingPayment[], now: number): string =>
+  note !== '' && pending.some((p) => !isLate(p, now)) ? `<div class="res" role="status" aria-live="polite"><span>${note}</span></div>` : '';
+
 export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, late = false): string => {
   const burn = `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a>`;
   const lands = outcome === 'paid' ? `It lands paid for Customer ${escapeHtml(customerId)}.` : 'It lands in Sandbox unmatched.';

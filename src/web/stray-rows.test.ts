@@ -58,7 +58,7 @@ describe('unmatched status and reason', () => {
 });
 
 describe('unmatched reason sentence and filter', () => {
-  it('says unknown customer ID in plain words for an id that was never issued', () => {
+  it('shows the plain unknown customer ID wording the classifier makes', () => {
     const sentence = reasonSentence(stray({ hookCustomerId: 999n }));
     expect(sentence).toContain('It named unknown customer ID 999.');
     expect(sentence).not.toContain('customer id');

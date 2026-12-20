@@ -140,9 +140,7 @@ const why = (text: string, extra = ''): string => `<div class="res warn why">${i
 
 const SANDBOX_LINK = ' <a href="#sandbox" data-go="sandbox">Try it in the Sandbox</a>';
 
-const NEVER_ISSUED = /customer id (\d+), which was never issued/;
-
-export const reasonSentence = ({ exception }: StrayItem): string => `<p class="sentence">${escapeHtml(exception.explanation.replace(NEVER_ISSUED, 'unknown customer ID $1'))}</p>`;
+export const reasonSentence = ({ exception }: StrayItem): string => `<p class="sentence">${escapeHtml(exception.explanation)}</p>`;
 
 const kind = (action: StrayAction): string => action.kind;
 

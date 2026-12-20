@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLate, pendingHtml, pollWhile, stillPending, type PendingPayment } from './sandbox-model.ts';
+import { isLate, pendingHtml, pollWhile, sentNoteHtml, stillPending, type PendingPayment } from './sandbox-model.ts';
 import { stray } from './testing.ts';
 
 const sent: PendingPayment = { txHash: `0x${'ab'.repeat(32)}`, customerId: '7', outcome: 'paid', sentAt: 1_797_333_000 };
@@ -29,6 +29,17 @@ describe('the pending test payment', () => {
     const late = pendingHtml(sent, true);
     expect(late).toContain('Taking longer than usual');
     expect(late).toContain(`https://sepolia.etherscan.io/tx/${sent.txHash}`);
+  });
+});
+
+describe('the sent note', () => {
+  it('keeps the link and text in one inline flow', () => {
+    expect(sentNoteHtml('Sent <a href="x">Burn</a>.', [sent], sent.sentAt)).toBe('<div class="res" role="status" aria-live="polite"><span>Sent <a href="x">Burn</a>.</span></div>');
+  });
+
+  it('is gone once every pending payment is taking longer than usual, or none is pending', () => {
+    expect(sentNoteHtml('about 5 minutes', [sent], sent.sentAt + 1800)).toBe('');
+    expect(sentNoteHtml('about 5 minutes', [], sent.sentAt)).toBe('');
   });
 });
 

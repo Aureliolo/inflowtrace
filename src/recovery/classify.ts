@@ -35,9 +35,9 @@ function route(deposit: Deposit, customers: readonly Customer[]): Classification
 }
 
 const NAMED_ID_TEXT: Partial<Record<Reason, (id: bigint) => string>> = {
-  HOOK_RECIPIENT_INVALID: (id) => `The cross-chain hook named customer id ${String(id)}, which was never issued.`,
-  UNKNOWN_MUXED_ID: (id) => `The deposit went to a muxed address carrying customer id ${String(id)}, which was never issued.`,
-  UNKNOWN_MEMO: (id) => `The memo named customer id ${String(id)}, which was never issued.`,
+  HOOK_RECIPIENT_INVALID: (id) => `The cross-chain hook named unknown customer ID ${String(id)}.`,
+  UNKNOWN_MUXED_ID: (id) => `The deposit went to a muxed address carrying unknown customer ID ${String(id)}.`,
+  UNKNOWN_MEMO: (id) => `The memo named unknown customer ID ${String(id)}.`,
 };
 
 export function namedId(deposit: Deposit): bigint | null {
@@ -59,7 +59,7 @@ function withNamedId(reason: Reason, deposit: Deposit, routed: Classification | 
   if (id === null) return REASONS[reason];
   const text = NAMED_ID_TEXT[reason]?.(id);
   if (text) return text;
-  return typeof routed === 'string' ? `${REASONS[reason]} It named customer id ${String(id)}, which was never issued.` : REASONS[reason];
+  return typeof routed === 'string' ? `${REASONS[reason]} It named unknown customer ID ${String(id)}.` : REASONS[reason];
 }
 
 export function classify(deposit: Deposit, customers: readonly Customer[], treasury: Treasury): Classification {
