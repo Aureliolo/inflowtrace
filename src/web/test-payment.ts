@@ -43,12 +43,15 @@ function wait(seconds: number): string {
   return `${String(count)} ${unit}${count === 1 ? '' : 's'}`;
 }
 
-function testPaymentHtml(result: TestPaymentResult): string {
+export function testPaymentHtml(result: TestPaymentResult): string {
   if (!result.ok) return `<span class="bad">${escapeHtml(result.status === 429 && result.retryAfter ? `${result.message} Try again in ${wait(result.retryAfter)}.` : result.message)}</span>`;
   const lands = result.outcome === 'paid' ? `It lands paid for customer ${escapeHtml(result.customerId)}.` : 'It lands in Sandbox unmatched.';
   return `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" rel="noreferrer">Burn on Ethereum Sepolia</a>. It arrives in about 5 minutes. ${lands}`;
 }
 
+export const answerTestPayment = (fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<TestPaymentResult> =>
+  requestTestPayment(fetchFn, endpoint, customerId).catch((): TestPaymentResult => ({ ok: false, status: 0, message: NO_ANSWER }));
+
 export async function sendTestPayment(fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<string> {
-  return testPaymentHtml(await requestTestPayment(fetchFn, endpoint, customerId).catch((): TestPaymentResult => ({ ok: false, status: 0, message: NO_ANSWER })));
+  return testPaymentHtml(await answerTestPayment(fetchFn, endpoint, customerId));
 }

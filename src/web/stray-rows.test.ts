@@ -48,8 +48,8 @@ describe('unmatched status and reason', () => {
       return paid;
     };
     const html = detail(item, { paid: [paidOf(1), paidOf(2), paidOf(3)] });
-    expect(html).toContain(`3 earlier payments to ${owner.label}`);
-    expect(detail(item, { paid: [paidOf(1)] })).toContain(`1 earlier payment to ${owner.label}`);
+    expect(html).toContain(`3 earlier payments to Customer ${String(owner.customerId)}`);
+    expect(detail(item, { paid: [paidOf(1)] })).toContain(`1 earlier payment to Customer ${String(owner.customerId)}`);
   });
 
   it('says None found when there is no likely owner', () => {
@@ -117,14 +117,14 @@ describe('unmatched approval flow', () => {
 });
 
 describe('resolved table', () => {
-  it('shows memo customer, outcome, approver, time and payout transaction from the settlement record', () => {
+  it('shows customer, outcome, approver, time and payout transaction from the settlement record', () => {
     const done = stray({ hookCustomerId: 999n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const approval = { signature: 'valid' as const, by: 'Treasury approver (GCQ4EXAMPLE...M7ZA)', decision: { decidedBy: 'GCQ4EXAMPLEKEYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM7ZA' }, at: '2026-12-19T09:38:00Z', verdict: 'refund', choice: { kind: 'refund' as const } };
     const html = resolvedTable([{ ...done, approval } as typeof done]);
-    for (const head of ['Amount', 'Resolution', 'Memo customer', 'Approved by', 'Approved at (UTC)', 'Payout tx']) expect(html).toContain(`>${head}</th>`);
+    for (const head of ['Amount', 'Resolution', 'Customer', 'Approved by', 'Approved at (UTC)', 'Payout tx']) expect(html).toContain(`>${head}</th>`);
     expect(html).toContain('Refunded');
-    expect(html).toContain('<td class="hide-sm" data-label="Memo customer">999</td>');
-    expect(html).toContain('GCQ4EX...AAM7ZA');
+    expect(html).toContain('<td class="hide-sm" data-label="Customer">Customer 999 (hook data)</td>');
+    expect(html).toContain('GCQ4…M7ZA');
     expect(html).not.toContain('Treasu...');
     expect(html).toContain(approvedWhen(approval.at));
     expect(html).toContain('19 Dec, 09:38');
@@ -137,5 +137,11 @@ describe('resolved table', () => {
     expect(resolvedTable([done])).toContain('None');
     expect(resolvedTable([])).toContain('Nothing resolved yet');
     expect(openSplit([], panel())).toContain('No open deposits');
+  });
+
+  it('opens the details and the reason sentence by default and links the wallet box to the Sandbox', () => {
+    const html = detail(stray(), {});
+    expect(html).toContain('<details class="dt" open>');
+    expect(html).toContain('<p class="sentence">');
   });
 });

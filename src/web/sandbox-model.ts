@@ -5,8 +5,11 @@ import type { Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { actionsOf, outcomeHtml, type Outcome, type StrayAction } from './actions.ts';
 import type { WebConfig } from './config.ts';
+import { icon } from './icons.ts';
+import { shortId } from './shared.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
-import { IRREVERSIBLE, amountBlock, amountText, kvBlock, memoCustomer, reasonOf, resolution } from './stray-rows.ts';
+import { CHAINS } from '../burn/chains.ts';
+import { IRREVERSIBLE, amountBlock, amountText, customerName, customerOf, decided, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution, statusOf } from './stray-rows.ts';
 
 const FALLBACK_CUSTOMER = 43n;
 
@@ -74,18 +77,19 @@ export function readCards(previous: readonly StrayItem[], items: readonly DeskIt
   return cards;
 }
 
-export function sandboxResult(action: StrayAction, outcome: Outcome, { customers }: WebConfig): string {
-  const who = action.kind === 'credit' ? `${customers.find((c) => c.id === action.customerId)?.label ?? 'customer'} (id ${String(action.customerId)})` : '';
-  return outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : `Credit booked to ${who}.`);
+export function sandboxResult(action: StrayAction, outcome: Outcome): string {
+  return outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : `Credit booked to ${customerName(action.customerId)}.`);
 }
 
-export function sandboxChoices(item: StrayItem, { customers }: WebConfig): { action: StrayAction; label: string }[] {
+export function sandboxChoices(item: StrayItem): { action: StrayAction; label: string; primary: boolean }[] {
   const actions = actionsOf(item);
   if (actions.length === 0) return [];
   const credit = actions.find((a) => a.kind === 'credit') ?? { kind: 'credit', customerId: FALLBACK_CUSTOMER };
-  const who = customers.find((c) => c.id === credit.customerId)?.label ?? 'customer';
-  const refund = actions.filter((a) => a.kind === 'refund').map((action) => ({ action, label: 'Settle for real: refund' }));
-  return [...refund, { action: credit, label: `Settle for real: credit ${who} (id ${String(credit.customerId)})` }];
+  const all: StrayAction[] = [...actions.filter((a) => a.kind === 'refund'), credit];
+  const suggested = decided(item);
+  const wanted = suggested.kind === 'credit' ? `credit:${String(suggested.customerId)}` : suggested.kind === 'refund' ? 'refund' : undefined;
+  const top = all.find((a) => keyOf(a) === wanted);
+  return all.map((action) => ({ action, label: action.kind === 'refund' ? 'Refund sender' : `Credit ${customerName(action.customerId)}`, primary: action === top }));
 }
 
 const LEAVES = new Set(['refund', 'payout']);
@@ -96,14 +100,29 @@ export const sandboxBalance = (deposits: readonly Deposit[], { assets }: Treasur
 export const balanceHtml = (units: bigint): string =>
   `<div class="kpi-h">Sandbox balance</div><div class="kpi-v">${formatRounded(units)}<small>USDC</small></div><div class="kpi-c">Test treasury, separate from the main treasury</div>`;
 
-export function sandboxPanel(item: StrayItem, treasury: Treasury, config: WebConfig, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false): string {
-  const buttons = (settled ? [] : sandboxChoices(item, config)).map(({ action, label }) => `<button type="button" class="btn primary" data-sandbox="${register(action)}"${busy ? ' disabled' : ''}>${escapeHtml(label)}</button>`);
+export interface PendingPayment {
+  txHash: string;
+  customerId: string;
+  outcome: 'paid' | 'stray';
+}
+
+export const stillPending = (pending: readonly PendingPayment[], deposits: readonly Deposit[]): PendingPayment[] => {
+  const burns = new Set(deposits.flatMap((d) => d.chain?.cctp?.burnTx?.toLowerCase() ?? []));
+  return pending.filter((p) => !burns.has(p.txHash.toLowerCase()));
+};
+
+export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment): string =>
+  `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (hook data)</div></div><span class="badge info">${icon('clock')}In transit</span></div><div class="res info">${icon('info')}<span>Burn <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a> on Ethereum Sepolia. It arrives in about 5 minutes, at the next relayer run. ${outcome === 'paid' ? `It lands paid for Customer ${escapeHtml(customerId)}.` : 'It lands in Sandbox unmatched.'}</span></div></div>`;
+
+export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false): string {
+  const buttons = (settled ? [] : sandboxChoices(item)).map(({ action, label, primary }) => `<button type="button" class="btn${primary ? ' primary' : ''}" data-sandbox="${register(action)}"${busy ? ' disabled' : ''}>${escapeHtml(label)}</button>`);
   const result = results.get(item.deposit.txHash);
   if (!buttons.length && result === undefined) return '';
   const res = `<div class="res" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${result ?? ''}</div>`;
   if (buttons.length) {
-    return `<div class="det"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div><div class="actcol"><div class="acts">${buttons.join('')}</div><div class="hint">${IRREVERSIBLE}</div></div></div>${res}${kvBlock(item)}</div>`;
+    const { label, tone, glyph } = statusOf(item);
+    return `<div class="det"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div><div style="margin-top:8px"><span class="badge ${tone}">${icon(glyph)}${label}</span></div></div><div class="actcol"><div class="acts">${buttons.join('')}</div><div class="hint">${IRREVERSIBLE}</div></div></div>${reasonSentence(item)}${res}${ownersBlock(item, [], new Set())}${kvBlock(item)}</div>`;
   }
-  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Memo customer', escapeHtml(memoCustomer(item.deposit))]];
+  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Customer', escapeHtml(customerOf(item.deposit))]];
   return `<div class="det">${res}<dl class="kv sec">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
 }
