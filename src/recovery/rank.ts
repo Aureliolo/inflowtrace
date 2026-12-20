@@ -59,6 +59,9 @@ function evidenceFor(exception: Exception, customer: Customer, history: readonly
   if (recipient !== null && String(recipient) === String(customer.id)) {
     found.push({ kind: 'exactId', score: SCORE.exactId, text: `The recipient id ${String(recipient)} is exactly this customer's issued id.` });
   }
+  if (exception.reason === 'MEMO_WRONG_TYPE' && deposit.memo?.type === 'text' && deposit.memo.value === String(customer.id)) {
+    found.push({ kind: 'exactId', score: SCORE.exactId, text: `The memo "${deposit.memo.value}" is exactly this customer's issued id, but it is not an id memo.` });
+  }
   if (recipient !== null && nearMiss(String(recipient), String(customer.id))) {
     found.push({ kind: 'nearId', score: SCORE.nearId, text: `The recipient id ${String(recipient)} is one edit from the issued id ${String(customer.id)}.` });
   }

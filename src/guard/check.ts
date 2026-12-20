@@ -1,6 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
-import { formatUsdc } from '../recovery/format.ts';
+import { formatUsdc } from '../recovery/usdc.ts';
 import { parseCustomerHook, parseHookData } from './hook.ts';
 
 export type Network = 'testnet' | 'mainnet';
