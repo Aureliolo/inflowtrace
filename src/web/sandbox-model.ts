@@ -154,34 +154,71 @@ export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, lat
   return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (hook data)</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 
+export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' };
+
 export interface RefundLeg {
   burn: string;
   sentAt: number;
-  received?: string;
+  answer?: LegAnswer;
 }
 
 const RECEIVE_HASH = /^0x[0-9a-f]{64}$/i;
 
-export const legWaiting = (leg: RefundLeg, now: number): boolean => leg.received === undefined && !isLate(leg, now);
+export const legWaiting = (leg: RefundLeg, now: number): boolean => leg.answer === undefined && !isLate(leg, now);
 
-export async function readRefundLeg(fetchFn: (url: string) => Promise<Response>, endpoint: string, burn: string): Promise<string | undefined> {
+export async function readRefundLeg(fetchFn: (url: string) => Promise<Response>, endpoint: string, burn: string): Promise<LegAnswer | undefined> {
   try {
     const response = await fetchFn(`${endpoint}?tx=${burn}`);
     if (!response.ok) return undefined;
-    const { receiveTx } = (await response.json()) as { receiveTx?: unknown };
-    return typeof receiveTx === 'string' && RECEIVE_HASH.test(receiveTx) ? receiveTx : undefined;
+    const body = (await response.json()) as { chain?: unknown; receiveTx?: unknown; foreign?: unknown } | null;
+    if (body?.foreign === true) return { kind: 'foreign' };
+    if (typeof body?.receiveTx === 'string' && RECEIVE_HASH.test(body.receiveTx)) return { kind: 'received', tx: body.receiveTx };
+    return typeof body?.chain === 'string' && body.chain in CHAINS ? { kind: 'received' } : undefined;
   } catch {
     return undefined;
   }
 }
 
+export const shouldPoll = (pending: readonly PendingPayment[], legs: Iterable<RefundLeg>, now: number): boolean =>
+  pending.some((p) => !isLate(p, now)) || [...legs].some((leg) => legWaiting(leg, now));
+
+export interface WatcherDeps {
+  pending: () => readonly PendingPayment[];
+  refresh: () => Promise<void>;
+  fetchFn: (url: string) => Promise<Response>;
+  endpoint: string;
+  now: () => number;
+  wait: (ms: number) => Promise<void>;
+  render: () => void;
+}
+
+export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>; watch: () => void; track: (card: string, burn: string, sentAt: number) => void } {
+  const legs = new Map<string, RefundLeg>();
+  const watch = pollWhile(
+    () => shouldPoll(deps.pending(), legs.values(), deps.now()),
+    async () => {
+      if (deps.pending().some((p) => !isLate(p, deps.now()))) await deps.refresh();
+      await Promise.all([...legs.values()].filter((leg) => legWaiting(leg, deps.now())).map(async (leg) => {
+        const answer = await readRefundLeg(deps.fetchFn, deps.endpoint, leg.burn);
+        if (answer !== undefined) leg.answer = answer;
+      }));
+      deps.render();
+    },
+    deps.wait,
+    deps.render,
+  );
+  return { legs, watch, track: (card, burn, sentAt) => { legs.set(card, { burn, sentAt }); watch(); } };
+}
+
 function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string][] {
   const link = (url: string, text: string): string => `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${escapeHtml(text)}</a>`;
-  const name = chainLabel(item.deposit.sourceChain);
+  const name = escapeHtml(chainLabel(item.deposit.sourceChain));
   const chain = chainOfDomain(item.deposit.sourceChain);
-  const received = leg.received !== undefined && chain !== undefined ? link(CHAINS[chain].explorer + leg.received, shortId(leg.received)) : undefined;
-  const waiting = isLate(leg, now) ? 'Taking longer than usual' : `Arriving on ${escapeHtml(name)}, usually within 5 minutes`;
-  return [['Refund burned on Stellar', link(STELLAR_EXPLORER + leg.burn, shortId(leg.burn))], [`Received on ${escapeHtml(name)}`, received ?? waiting]];
+  const burned: [string, string] = ['Refund burned on Stellar', link(STELLAR_EXPLORER + leg.burn, shortId(leg.burn))];
+  const { answer } = leg;
+  if (answer?.kind === 'foreign') return [burned, ['Refund receive', 'The relayer did not complete it, because the burn does not match one payment to the refunded sender for this amount.']];
+  if (answer?.kind === 'received') return [burned, [`Received on ${name}`, answer.tx !== undefined && chain !== undefined ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx)) : 'Received']];
+  return [burned, [`Received on ${name}`, isLate(leg, now) ? 'Taking longer than usual' : `Arriving on ${name}, usually within 5 minutes`]];
 }
 
 export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false, leg?: RefundLeg, now = 0): string {
