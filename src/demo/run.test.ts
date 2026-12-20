@@ -24,13 +24,13 @@ function io(overrides: Partial<DemoIo> = {}): DemoIo {
   };
 }
 
-const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/deployments.json', import.meta.url)), 'utf8')) as { treasury: { id: string }; history: { deployedAt: string; treasury: { id: string } }[] };
+const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../data/deployments.json', import.meta.url)), 'utf8')) as { treasury: { id: string }; history: { deployedAt: string; treasury: { id: string } }[] };
 const treasuries = [deployments.treasury.id, ...deployments.history.map((h) => h.treasury.id)];
 const approvers = fileURLToPath(new URL('../../data/approvers.json', import.meta.url));
-const deploymentsPath = fileURLToPath(new URL('../../docs/deployments.json', import.meta.url));
+const deploymentsPath = fileURLToPath(new URL('../../data/deployments.json', import.meta.url));
 const list = parseApprovers(readFileSync(approvers, 'utf8'));
 const publicKey = list[0]?.publicKey ?? '';
-const strayBlocks = (out: string): string[] => out.split('\n').reduce<string[]>((blocks, line) => (line.startsWith('STRAY') ? [...blocks, line] : blocks.length && line.startsWith(' ') ? [...blocks.slice(0, -1), `${blocks.at(-1) ?? ''}\n${line}`] : blocks), []);
+const strayBlocks = (out: string): string[] => out.split('\n').reduce<string[]>((blocks, line) => (line.startsWith('UNMATCHED') ? [...blocks, line] : blocks.length && line.startsWith(' ') ? [...blocks.slice(0, -1), `${blocks.at(-1) ?? ''}\n${line}`] : blocks), []);
 
 describe('demo replay', { timeout: 30_000 }, () => {
   it('tells who paid and which customer it reached, with the sender in checksum case', async () => {
@@ -177,14 +177,14 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(near).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
   });
 
-  it('credits a stray from a known sender to the customer it paid before when an open invoice also matches', async () => {
+  it('credits an unmatched deposit from a known sender to the customer it paid before when an open invoice also matches', async () => {
     const { out } = await runDemo([], io());
     const block = strayBlocks(out).find((b) => b.includes('0xedf6...fb7a97')) ?? '';
     expect(block).toContain('1. Alice Ltd (id 43), score 80: The same sender address was seen before for this customer. The amount 1.100022 equals open invoice INV-4301.');
     expect(block).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
   });
 
-  it('refunds a stray from a never-seen sender with no owner candidate to its burner', async () => {
+  it('refunds an unmatched deposit from a never-seen sender with no owner candidate to its burner', async () => {
     const { out } = await runDemo([], io());
     const block = strayBlocks(out).find((b) => b.includes('0x8193...d2de45')) ?? '';
     expect(block).toContain('No likely owner.');
@@ -236,19 +236,19 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('ends with one summary line that counts the deposits by state', async () => {
     const { out } = await runDemo([], io());
-    expect(out.split('\n').at(-1)).toBe('Summary: 5 paid arrivals. 8 strays: 2 suggested, 1 approved, 5 done.');
+    expect(out.split('\n').at(-1)).toBe('Summary: 5 paid arrivals. 8 unmatched deposits: 2 suggested, 1 approved, 5 done.');
   });
 
   it('prints the strays first, then the paid arrivals, and the same lines for every paid row', async () => {
     const { out } = await runDemo([], io());
-    const rows = out.split('\n').filter((l) => /^(PAID|STRAY) /.test(l)).map((l) => l.split(' ')[0]);
-    expect(rows.join(' ')).toMatch(/^(STRAY )+(PAID ?)+$/);
+    const rows = out.split('\n').filter((l) => /^(PAID|UNMATCHED) /.test(l)).map((l) => l.split(' ')[0]);
+    expect(rows.join(' ')).toMatch(/^(UNMATCHED )+(PAID ?)+$/);
     expect(out).not.toMatch(/^ {2}(Ledger|Event|CCTP nonce):/m);
   });
 
   it('says that the ranking depends on the paid arrivals it was given', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Owners are ranked using the 5 paid arrivals read here as sender history. The same stray can rank lower, and need review, when fewer paid arrivals are read.');
+    expect(out).toContain('Owners are ranked using the 5 paid arrivals read here as sender history. The same unmatched deposit can rank lower, and need review, when fewer paid arrivals are read.');
   });
 
   it('never suggests a credit for a never-issued id on the sender alone', async () => {
@@ -288,7 +288,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(early).toContain('at 2026-12-15T12:00:00.000Z. Signature valid.');
   });
 
-  it('shows a stray the treasury settled as refunded or credited on chain, with its transaction', () => {
+  it('shows an unmatched deposit the treasury settled as refunded or credited on chain, with its transaction', () => {
     const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
     const strays = deskItems({ deposits, records: [], ...customers }).filter((i) => i.status === 'stray').map((i) => i.deposit.txHash);

@@ -69,7 +69,7 @@ export function runDepositAddress(args: string[], deployments: () => Deployments
   const factory = depositFactoryOn(record, network);
   if (!factory) return { code: 1, out: `No deposit factory is recorded for ${network} in the deployments file. Deploy one first.` };
   if (record.customerIds && !record.customerIds.includes(String(id))) {
-    return { code: 1, out: `Customer ${String(id)} is not issued on the treasury. Money sent to that address would arrive as a stray.` };
+    return { code: 1, out: `Customer ${String(id)} is not issued on the treasury. Money sent to that address would arrive as an unmatched deposit.` };
   }
   return { code: 0, out: `${depositAddress(factory, id)}\n${wrongNetworkWarning(network)}` };
 }

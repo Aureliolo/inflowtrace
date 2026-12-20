@@ -11,7 +11,7 @@ export const RECOVER_USAGE =
   'inflowtrace recover <deposits.json> <customers.json> [--html <out.html>] [--decisions <out.json>] [--approvals <file> --approvers <file>] [--csv <out.csv>] [--deployments <file>]';
 
 const INTRO = [
-  'Each stray shows its reason, the likely owners and the decision the desk suggests.',
+  'Each unmatched deposit shows its reason, the likely owners and the decision the desk suggests.',
   'These are suggestions until a named approver signs one with "inflowtrace approve". An approval counts only when its signature checks against the approvers list.',
 ];
 
@@ -46,7 +46,7 @@ export function runRecover(args: string[], read: (path: string) => string, write
     }
     if (values.decisions !== undefined) {
       write(values.decisions, suggestionsJson(items, customers.map((c) => c.id)));
-      written.push(`Suggestions written to ${values.decisions}. Approve one with: inflowtrace approve ${values.decisions} --stray <hash> --approvers data/approvers.json`);
+      written.push(`Suggestions written to ${values.decisions}. Approve one with: inflowtrace approve ${values.decisions} --tx <hash> --approvers data/approvers.json`);
     }
     if (values.csv !== undefined) {
       const valid = strays.flatMap((s) => (s.approval?.signature === 'valid' ? [s.approval.decision] : []));

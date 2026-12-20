@@ -13,7 +13,7 @@ const missingKey = { preflight: () => { throw new Error('The program "stellar" w
 function releasing(overrides: Parameters<typeof fakeLive>[0] = {}, releasePaid = vi.fn(() => Promise.resolve('d'.repeat(64)))) {
   const files = deskFiles(signedApproval('credit'));
   const live = fakeLive({ releaseClient: () => ({ releasePaid, releaseUnrecorded: vi.fn() }), ...overrides });
-  const run = (args = ['--stray', STRAY, '--deposits', 'deposits.json', '--to', TO]) => runRelease(args, (p) => files.get(p) ?? '', live);
+  const run = (args = ['--tx', STRAY, '--deposits', 'deposits.json', '--to', TO]) => runRelease(args, (p) => files.get(p) ?? '', live);
   return { run, releasePaid };
 }
 
@@ -36,7 +36,7 @@ describe('inflowtrace release', () => {
 
   it('shows a refusal of the contract as a plain sentence', async () => {
     const { run } = releasing({}, vi.fn(() => Promise.reject(new Error('Error(Contract, #8)'))));
-    expect(await run()).toEqual({ code: 1, out: 'Release failed: The treasury refused: the arrival is neither a paid arrival nor a credited stray.\nNothing else was sent.' });
+    expect(await run()).toEqual({ code: 1, out: 'Release failed: The treasury refused: the arrival is neither a paid arrival nor a credited deposit.\nNothing else was sent.' });
   });
 
   it('stops with a plain message when the stellar CLI or key is missing', async () => {
@@ -47,13 +47,13 @@ describe('inflowtrace release', () => {
 
   it('refuses a deposit that is not in the file and an address that is not one', async () => {
     const { run, releasePaid } = releasing();
-    expect((await run(['--stray', 'f'.repeat(64), '--deposits', 'deposits.json', '--to', TO])).out).toBe(`Refused: no deposit ${'f'.repeat(64)} in deposits.json.`);
-    expect((await run(['--stray', STRAY, '--deposits', 'deposits.json', '--to', 'nowhere'])).out).toBe('Refused: nowhere is not a Stellar address.');
+    expect((await run(['--tx', 'f'.repeat(64), '--deposits', 'deposits.json', '--to', TO])).out).toBe(`Refused: no deposit ${'f'.repeat(64)} in deposits.json.`);
+    expect((await run(['--tx', STRAY, '--deposits', 'deposits.json', '--to', 'nowhere'])).out).toBe('Refused: nowhere is not a Stellar address.');
     expect(releasePaid).not.toHaveBeenCalled();
   });
 
   it('exits 2 with the usage when an option is missing', async () => {
-    expect(await releasing().run(['--stray', STRAY])).toEqual({ code: 2, out: `Usage: ${RELEASE_USAGE}` });
+    expect(await releasing().run(['--tx', STRAY])).toEqual({ code: 2, out: `Usage: ${RELEASE_USAGE}` });
   });
 });
 

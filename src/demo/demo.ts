@@ -265,7 +265,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
   const { approval } = item;
   const settled = d.chain?.settled;
   return [
-    `STRAY ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
+    `UNMATCHED ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
     ...recordLines(item),
     `  Reason ${item.exception.reason}: ${item.exception.explanation}`,
     ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
@@ -292,13 +292,13 @@ export function summaryLine(items: readonly DeskItem[]): string {
   const strays = items.flatMap((i) => (i.status === 'stray' ? [i] : []));
   const count = (state: DeskState): number => strays.filter((i) => i.state === state).length;
   const alert = count('alert');
-  return `Summary: ${String(items.filter((i) => i.status === 'paid').length)} paid arrivals. ${String(strays.length)} strays: ${String(count('suggested'))} suggested, ${String(count('approved'))} approved, ${String(count('done'))} done${alert ? `, ${String(alert)} refunded without a valid approval` : ''}.`;
+  return `Summary: ${String(items.filter((i) => i.status === 'paid').length)} paid arrivals. ${String(strays.length)} unmatched deposits: ${String(count('suggested'))} suggested, ${String(count('approved'))} approved, ${String(count('done'))} done${alert ? `, ${String(alert)} refunded without a valid approval` : ''}.`;
 }
 
 export function historyNote(items: readonly DeskItem[]): string {
   if (!items.some((i) => i.status === 'stray')) return '';
   const paid = items.filter((i) => i.status === 'paid').length;
-  return `Owners are ranked using the ${String(paid)} paid arrivals read here as sender history. The same stray can rank lower, and need review, when fewer paid arrivals are read.`;
+  return `Owners are ranked using the ${String(paid)} paid arrivals read here as sender history. The same unmatched deposit can rank lower, and need review, when fewer paid arrivals are read.`;
 }
 
 export function tell(input: StoryInput): string {
