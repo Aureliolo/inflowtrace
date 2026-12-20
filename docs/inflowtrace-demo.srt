@@ -9,12 +9,12 @@ Home shows the treasury balance, 17.30 USDC. It
 agrees with the balance read from the chain.
 
 3
-00:00:14,867 --> 00:00:21,367
+00:00:14,867 --> 00:00:21,368
 This is the pay page for one customer, Customer
 43. They choose the network they pay from.
 
 4
-00:00:21,367 --> 00:00:28,201
+00:00:21,368 --> 00:00:28,201
 On Ethereum or Base, the page shows a QR code and a
 deposit address made for this one customer.
 
@@ -29,71 +29,74 @@ So a Stellar wallet payment is credited to the right
 customer on chain, with no matching by hand.
 
 7
-00:00:43,002 --> 00:00:47,835
-Payments reads every deposit to the
-treasury live from the chain.
-
-8
-00:00:47,835 --> 00:00:52,469
+00:00:43,002 --> 00:00:47,636
 Payments lists every deposit with
 its status and its customer.
 
-9
-00:00:52,469 --> 00:01:00,836
+8
+00:00:47,636 --> 00:00:56,003
 The books balance. Recorded inflow, plus funds received outside
 a deposit, less refunds and payouts, gives 17.30 USDC.
 
-10
-00:01:00,836 --> 00:01:06,870
+9
+00:00:56,003 --> 00:01:02,037
 The top row is a 1.00 USDC payment from
 Stellar, credited to Customer 43 on 20 Dec.
 
-11
-00:01:06,870 --> 00:01:12,104
+10
+00:01:02,037 --> 00:01:07,271
 Unmatched holds the deposits that have
 no valid customer. Two are open.
 
-12
-00:01:12,104 --> 00:01:18,004
+11
+00:01:07,271 --> 00:01:13,171
 This one named customer ID 888, which was
 never issued. That is its typed reason.
 
-13
-00:01:18,004 --> 00:01:24,171
+12
+00:01:13,171 --> 00:01:19,338
 Customer 43 ranks first as the likely owner,
 from earlier payments. We pick a credit.
 
-14
-00:01:24,171 --> 00:01:31,605
+13
+00:01:19,338 --> 00:01:26,772
 The check simulates it. The treasury says 1.10 USDC
 would be booked to Customer 43, and nothing is sent.
 
+14
+00:01:26,772 --> 00:01:33,606
+The Sandbox is for practice with test USDC. It holds
+open test payments that anyone can settle.
+
 15
-00:01:31,605 --> 00:01:37,972
-The Sandbox is for practice with test USDC. Its
-open test payments are settled for real.
+00:01:33,606 --> 00:01:39,773
+This open test payment named a customer ID that
+was never issued. That is its reason.
 
 16
-00:01:37,972 --> 00:01:46,139
-Anyone can check a decision, then approve it. The public demo
-key then sends a real transaction to Stellar testnet.
+00:01:39,773 --> 00:01:42,740
+We choose to refund it to its sender.
 
 17
-00:01:46,139 --> 00:01:52,772
-Each settled test payment sits in History, with a
-link to its transaction on stellar.expert.
+00:01:42,740 --> 00:01:45,840
+First we check it. Nothing is sent yet.
 
 18
-00:01:52,772 --> 00:02:00,206
+00:01:45,840 --> 00:01:52,540
+Now we approve it. The public demo key signs and
+sends a real transaction to Stellar testnet.
+
+19
+00:02:02,547 --> 00:02:09,448
+Settled on chain. The refund moves to History, with
+a link to its transaction on stellar.expert.
+
+20
+00:02:09,448 --> 00:02:16,881
 The Treasury page names the contracts that hold the
 money. Anyone can check them on the Stellar testnet.
 
-19
-00:02:00,206 --> 00:02:05,440
-The receiver contract takes each deposit
-in and books it to a customer.
-
-20
-00:02:05,440 --> 00:02:14,240
+21
+00:02:16,881 --> 00:02:25,681
 Inflowtrace: every USDC deposit reaches the right customer, or
 gets a reason and a refund. Testnet only, open source.
