@@ -65,7 +65,7 @@ export function ageText(seconds: number): string {
 
 export interface Route {
   name: string;
-  state: 'ok' | 'idle' | 'warn' | 'none';
+  state: 'ok' | 'idle' | 'warn' | 'none' | 'wait';
   text: string;
   note?: string;
 }
@@ -81,13 +81,13 @@ export function routes(rows: readonly PaymentRow[], transit: Transit | undefined
     const unread = typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain));
     const name = chainLabel(domain);
     const note = domain === CHAINS['base-sepolia'].domain ? { note: BASE_READ } : {};
-    if (unread) return { name, state: 'none', text: lastText };
+    if (unread) return { name, state: transit === undefined ? 'wait' : 'none', text: lastText };
     if (late.length > 0) return { name, state: 'warn', text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${CLEARS} ${lastText}`, ...note };
     return { name, state: last === 0 ? 'none' : now - last < HOUR ? 'ok' : 'idle', text: lastText, ...note };
   });
 }
 
-const BADGE = { ok: `<span class="badge ok">${icon('check')}Operational</span>`, warn: `<span class="badge warn">${icon('alert')}Delayed</span>`, idle: '<span class="badge">No recent delivery</span>', none: '<span class="badge">No data</span>' };
+const BADGE = { ok: `<span class="badge ok">${icon('check')}Operational</span>`, warn: `<span class="badge warn">${icon('alert')}Delayed</span>`, idle: '<span class="badge">No recent delivery</span>', none: '<span class="badge">No data</span>', wait: '<span class="skel" style="width:96px;height:20px"></span>' };
 
 const niceMax = (value: number): number => {
   if (value <= 0) return 1;
@@ -99,7 +99,7 @@ function inflowPanel(all: readonly PaymentRow[], now: number, period: Period): s
   const flow = inflow(all, now, period);
   const peak = niceMax(Number(flow.bars.reduce((a, b) => (b > a ? b : a), 0n)) / UNIT);
   const name = PERIODS.find(([id]) => id === period)?.[1] ?? '';
-  const change = flow.change !== undefined ? `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%` : flow.total > 0n ? `, up from ${formatRounded(flow.previous)} USDC` : '';
+  const change = flow.change !== undefined ? `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%` : flow.total > 0n ? `. No inflow ${period === 'today' ? 'yesterday' : `in the previous ${period === '3d' ? '3' : '7'} days`}` : '';
   const bars = flow.bars.map((v) => `<div class="bar" title="${formatRounded(v)} USDC" style="height:${String((Number(v) / UNIT / peak) * 100)}%"></div>`).join('');
   const half = String(Number((peak / 2).toFixed(2)));
   return `<section class="panel" aria-label="Inflow"><div class="ph"><h2>Inflow</h2><div class="seg" id="period" role="group" aria-label="Period">${PERIODS.map(([id, label]) => `<button type="button" data-per="${id}" aria-pressed="${String(id === period)}">${label}</button>`).join('')}</div></div>
@@ -134,7 +134,7 @@ export function updatedText(now: number): string {
   return `Updated ${dateOf(now)} UTC`;
 }
 
-export const recordedText = (time: number): string => `Recorded run, last deposit ${dateOf(time)} UTC`;
+export const recordedText = (time: number): string => (time > 0 ? `Recorded run, last deposit ${dateOf(time)} UTC` : 'Recorded run, no deposits');
 
 export const pitchHtml = (sandboxed: boolean): string =>
   `<section class="pitch" aria-label="What Inflowtrace does"><p><b>Inflowtrace gets USDC sent to Stellar from another chain to the right customer.</b> Every deposit that cannot be matched gets a reason, a likely owner and a refund or credit.</p>${sandboxed ? `<button class="btn primary" type="button" data-go="sandbox">${icon('flask')}Settle a payment in the Sandbox</button>` : ''}<button class="btn icb" type="button" data-pitch-close aria-label="Dismiss">${icon('x')}</button></section>`;
@@ -155,7 +155,7 @@ export function homeHtml(rows: readonly PaymentRow[], transit: Transit | undefin
   const reading = transit === undefined || allFailed;
   const caption = transit === undefined ? 'Reading source networks' : allFailed ? 'No data' : t.waiting > 0 ? `${String(t.waiting)} ${t.waiting === 1 ? 'payment' : 'payments'} from other networks${t.delayed > 0 ? `, ${String(t.delayed)} delayed` : ''}` : 'No payments in transit';
   const empty = rows.length === 0;
-  const strip = `<div class="strip" aria-label="Treasury summary"><section class="cell" aria-label="Treasury balance"><div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.credited + t.unmatched)}<small>USDC</small></div><div class="split-bar" role="img" aria-label="Credited and unmatched"><i style="width:${String(share)}%"></i><i style="width:${String(100 - share)}%"></i></div><div class="legend"><span>Credited <b>${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span></div></section><section class="cell" aria-label="In transit"><div class="kpi-h">In transit</div><div class="kpi-v">${reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`}</div><div class="kpi-c">${caption}</div></section></div>`;
+  const strip = `<div class="strip" aria-label="Treasury summary"><section class="cell" aria-label="Treasury balance"><div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.credited + t.unmatched)}<small>USDC</small></div><div class="split-bar" role="img" aria-label="Credited and unmatched"><i style="width:${String(share)}%"></i><i style="width:${String(100 - share)}%"></i></div><div class="legend"><span>Credited <b>${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span></div></section><section class="cell" aria-label="In transit"><div class="kpi-h">In transit</div><div class="kpi-v">${transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`}</div><div class="kpi-c">${caption}</div></section></div>`;
   const health = `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div><ul class="routes">${routes(rows, transit, now).map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="sub">${r.text}</span>${r.note === undefined ? '' : `<span class="sub">${r.note}</span>`}</li>`).join('')}</ul></section>`;
   const fresh = `<div class="res info fault" role="status">${icon('down')}<span><b>No deposits yet.</b> Share the pay page to receive the first one. <a href="pay.html">Open pay page</a></span></div>`;
   const grid = empty

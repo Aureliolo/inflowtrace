@@ -79,8 +79,9 @@ describe('route health', () => {
     expect(old[0]?.text).toMatch(/^Last delivery /);
   });
 
-  it('has no data for the networks while the source chains are unread', () => {
-    expect(routes(rows, undefined, NOW).filter((r) => r.state === 'none')).toHaveLength(3);
+  it('waits, not No data, for the networks while the source chains are unread, and says No data once the read failed', () => {
+    expect(routes(rows, undefined, NOW).map((r) => r.state)).toEqual(['wait', 'wait', 'none']);
+    expect(routes(rows, { burns: [], failed: [0, 6] }, NOW).filter((r) => r.state === 'none')).toHaveLength(3);
   });
 });
 
@@ -128,7 +129,8 @@ describe('home page', () => {
 
   it('shows the trend against a previous period that had nothing', () => {
     const solo = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
-    expect(solo).toContain('1 payment, up from 0.00 USDC');
+    expect(solo).toContain('1 payment. No inflow in the previous 7 days');
+    expect(solo).not.toContain('up from');
     const more = homeHtml(rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]), undefined, NOW, '3d');
     expect(more).toContain('1 payment, up 200%');
   });
@@ -145,6 +147,11 @@ describe('pitch and loading state', () => {
   it('keeps the word stray out of the pitch', () => {
     expect(pitchHtml(true).toLowerCase()).not.toContain('stray');
   });
+
+  it('paints a skeleton, not No data or a dash or a zero, for what the source read has not told yet', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
+    expect(html).not.toContain('—');
+    expect(html).toContain('class="skel"');  });
 
   it('paints skeletons and no figure while the live read runs', () => {
     const html = homeLoadingHtml();

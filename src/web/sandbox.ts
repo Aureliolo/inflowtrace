@@ -1,4 +1,4 @@
-import type { Deposit, Treasury } from '../recovery/types.ts';
+import type { Treasury } from '../recovery/types.ts';
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import secretJson from '../../docs/sandbox-approver.json?raw';
 import { type StrayItem } from '../demo/page.ts';
@@ -12,7 +12,7 @@ import { EMPTY_SANDBOX, balanceHtml, openSandboxStrays, sandboxBalance, pinAfter
 import { browserFetch, byId, control } from './shared.ts';
 import { NO_ANSWER, sendTestPayment, testCustomer, testPaymentBlock, testPaymentDialog } from './test-payment.ts';
 
-export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, onRead: (deposits: readonly Deposit[]) => void = () => undefined): void {
+export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup): void {
   if (!config.deployments.sandbox) return;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
   app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section>
@@ -68,7 +68,6 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       if (!keepPinned) pinned.clear();
       cards = readCards(cards ?? [], read.view.items, pinned);
       treasury = read.view.treasury;
-      onRead(read.view.deposits);
       byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
       render();
     } catch {

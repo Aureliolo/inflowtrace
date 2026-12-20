@@ -35,6 +35,14 @@ describe('connectButton', () => {
     expect(connectButton(undefined, false)).toMatch(/>Connect wallet<\/button>$/);
   });
 
+  it('stays neutral and disabled until Freighter detection is done', () => {
+    const html = connectButton(undefined, undefined);
+    expect(html).toContain('disabled');
+    expect(html).not.toContain('primary');
+    expect(html).not.toContain('Connect wallet');
+    expect(html).not.toContain('Install wallet');
+  });
+
   it('offers Install wallet as a link to Freighter when there is no wallet', () => {
     for (const html of [connectButton(undefined, true), connectButton({ status: 'missing' }, false)]) {
       expect(html).toContain('Install wallet');

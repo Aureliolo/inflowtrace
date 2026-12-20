@@ -8,6 +8,7 @@ import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Deposit } from '../recovery/types.ts';
+import { recordedText } from './home.ts';
 import { approvalsNote, arrange, failureLine, loadDesk, netStatus, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { config, stray } from './testing.ts';
 
@@ -93,6 +94,13 @@ describe('the recorded snapshot', () => {
     expect(statusLine(view)).not.toContain('loading');
   });
 
+  it('never dates an empty recorded run to 1970', async () => {
+    const view = await snapshotDesk([], config);
+    expect(statusLine(view)).toBe('Showing the recorded run, no deposits.');
+    expect(netStatus(view, 1_000_000_000_000, []).text).toBe('The live read failed. Showing the recorded run, no deposits.');
+    expect(recordedText(0)).toBe('Recorded run, no deposits');
+  });
+
   it('shows the snapshot beside an empty RPC answer', async () => {
     const view = await loadDesk(empty, config, undefined, undefined, [recorded('old')]);
     expect(view.items).toHaveLength(1);
@@ -147,16 +155,12 @@ describe('relayerLine', () => {
   const RELAYER = 'GRELAYER';
   const at = (minutes: number, cctp = true, deliveredBy = RELAYER) => ({ ...deposit(), ledgerTime: 1_000_000 - minutes * 60, ...(cctp && { chain: { network: 'testnet' as const, ledger: 1, eventId: 'e', cctp: { sourceDomain: 6, nonce: 'n', sender: '0x1', deliveredBy } } }) });
   const now = 1_000_000_000;
-  const line = (deposits: Deposit[], sandbox: Deposit[] = []) => relayerLine(deposits, now, [RELAYER], sandbox);
+  const line = (deposits: Deposit[]) => relayerLine(deposits, now, [RELAYER]);
 
   it('says how long ago the latest cross-chain delivery landed', () => {
     expect(line([at(4), at(90)])).toBe('Relayer: last delivery 4 min ago');
     expect(line([at(90)])).toBe('Relayer: last delivery 1 h ago');
     expect(line([at(60 * 24 * 3)])).toBe('Relayer: last delivery 3 days ago');
-  });
-
-  it('counts a later delivery to the sandbox treasury', () => {
-    expect(line([at(13 * 60)], [at(5)])).toBe('Relayer: last delivery 5 min ago');
   });
 
   it('says so when no cross-chain delivery is recorded', () => {

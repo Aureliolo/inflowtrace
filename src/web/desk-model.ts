@@ -59,15 +59,17 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
 
 export const HOSTED_RELAYER = 'GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN';
 
-const lastDelivery = (deposits: readonly Deposit[], relayers: readonly string[], sandbox: readonly Deposit[]): number | undefined => {
-  const delivered = [...deposits, ...sandbox].filter((d) => relayers.includes(d.chain?.cctp?.deliveredBy ?? '')).map((d) => d.ledgerTime);
+const lastDelivery = (deposits: readonly Deposit[], relayers: readonly string[]): number | undefined => {
+  const delivered = deposits.filter((d) => relayers.includes(d.chain?.cctp?.deliveredBy ?? '')).map((d) => d.ledgerTime);
   return delivered.length === 0 ? undefined : Math.max(...delivered);
 };
 
 export const recordedAt = (view: Pick<DeskView, 'deposits'>): number => Math.max(0, ...view.deposits.map((d) => d.ledgerTime));
 
-export function relayerLine(deposits: readonly Deposit[], nowMs: number, relayers: readonly string[], sandbox: readonly Deposit[] = []): string {
-  const last = lastDelivery(deposits, relayers, sandbox);
+const lastDeposit = (view: Pick<DeskView, 'deposits'>): string => (recordedAt(view) > 0 ? `last deposit ${when({ ledgerTime: recordedAt(view) })} UTC` : 'no deposits');
+
+export function relayerLine(deposits: readonly Deposit[], nowMs: number, relayers: readonly string[]): string {
+  const last = lastDelivery(deposits, relayers);
   if (last === undefined) return 'Relayer: no delivery recorded yet';
   const minutes = Math.max(0, Math.floor((nowMs / 1000 - last) / 60));
   const hours = Math.floor(minutes / 60);
@@ -78,10 +80,10 @@ export function relayerLine(deposits: readonly Deposit[], nowMs: number, relayer
 
 const RECENT = 3600;
 
-export function netStatus(view: DeskView, nowMs: number, relayers: readonly string[], sandbox: readonly Deposit[] = []): { state: 'ok' | 'warn' | 'none'; text: string } {
-  if (view.recordedOnly) return { state: 'warn', text: `The live read failed. Showing the recorded run, last deposit ${when({ ledgerTime: recordedAt(view) })} UTC.` };
-  const last = lastDelivery(view.deposits, relayers, sandbox);
-  return { state: last !== undefined && nowMs / 1000 - last < RECENT ? 'ok' : 'none', text: relayerLine(view.deposits, nowMs, relayers, sandbox) };
+export function netStatus(view: DeskView, nowMs: number, relayers: readonly string[]): { state: 'ok' | 'warn' | 'none'; text: string } {
+  if (view.recordedOnly) return { state: 'warn', text: `The live read failed. Showing the recorded run, ${lastDeposit(view)}.` };
+  const last = lastDelivery(view.deposits, relayers);
+  return { state: last !== undefined && nowMs / 1000 - last < RECENT ? 'ok' : 'none', text: relayerLine(view.deposits, nowMs, relayers) };
 }
 
 export const viewOf = (hash: string, views: readonly string[]): string => (views.includes(hash) ? hash : 'home');
@@ -100,4 +102,4 @@ export function approvalsNote(name: string, records: readonly Pick<Decision, 'tx
   return `${head} None of them changes an unmatched deposit on this desk.`;
 }
 
-export const statusLine = (view: DeskView): string => view.recordedOnly ? `Showing the recorded run, last deposit ${when({ ledgerTime: recordedAt(view) })} UTC.` : `Read ledgers ${String(view.fromLedger)} to ${String(view.latestLedger)} of the Stellar testnet.`;
+export const statusLine = (view: DeskView): string => view.recordedOnly ? `Showing the recorded run, ${lastDeposit(view)}.` : `Read ledgers ${String(view.fromLedger)} to ${String(view.latestLedger)} of the Stellar testnet.`;
