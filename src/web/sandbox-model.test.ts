@@ -5,7 +5,7 @@ import { createSettler } from '../refund/stellar.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, sandboxBalance, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, countCreated, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, type Pins } from './sandbox-model.ts';
 import { formatRounded } from '../recovery/format.ts';
 import type { DeskItem } from '../demo/demo.ts';
 import { when } from '../demo/page.ts';
@@ -222,52 +222,56 @@ describe('the sandbox desk', () => {
 
   describe('the balance breakdown', () => {
     const paidItem = (c: string, amount: bigint) => ({ ...stray({ txHash: tx(c), amount }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' }) as unknown as Extract<DeskItem, { status: 'paid' }>;
-    const total = (items: ReturnType<typeof stray>[]) => items.map((i) => i.deposit);
 
-    it('splits the held funds into open, credited and other, leaving out refunds and payouts', () => {
+    it('splits the chain balance into the open cards and the rest held for customers', () => {
       const open = stray({ amount: 10_000_000n });
-      const paid = paidItem('c', 25_000_000n);
-      const credited = stray({ amount: 10_000_000n, txHash: tx('d') }, { kind: 'credit', customerId: '7', txHash: tx('e') });
-      const refunded = stray({ amount: 70_000_000n, txHash: tx('f') }, { kind: 'refund', txHash: tx('9') });
-      const stranger = stray({ amount: 5_000_000n, txHash: tx('8') }).deposit;
-      const deposits = [...total([open, credited, refunded]), paid.deposit, stranger];
-      expect(balanceBreakdown(deposits, [open, paid, credited, refunded], config.treasury)).toBe('1.00 open unmatched, 3.50 credited to customers, 0.50 other held funds');
-      expect(sandboxBalance(deposits, config.treasury)).toBe(50_000_000n);
+      expect(balanceBreakdown(50_000_000n, [open, paidItem('c', 25_000_000n)])).toBe('1.00 open unmatched, 4.00 held for customers');
     });
 
-    it('adds up to the rounded balance when the parts round the same way', () => {
+    it('still adds up when most of the balance came from events outside the scan window', () => {
+      const open = stray({ amount: 20_000_000n });
+      const line = balanceBreakdown(130_000_000n, [open]);
+      expect(line).toBe('2.00 open unmatched, 11.00 held for customers');
+    });
+
+    it('adds up to the rounded balance', () => {
       const open = stray({ amount: 10_049_999n });
-      const paid = paidItem('c', 20_050_000n);
-      const line = balanceBreakdown([open.deposit, paid.deposit], [open, paid], config.treasury);
-      expect(line).toBe('1.00 open unmatched, 2.01 credited to customers');
-      expect(formatRounded(sandboxBalance([open.deposit, paid.deposit], config.treasury))).toBe('3.01');
+      expect(balanceBreakdown(30_100_000n, [open])).toBe('1.00 open unmatched, 2.01 held for customers');
+      expect(formatRounded(30_100_000n)).toBe('3.01');
+    });
+
+    it('never shows more open than the balance', () => {
+      expect(balanceBreakdown(5_000_000n, [stray({ amount: 20_000_000n })])).toBe('0.50 open unmatched, 0.00 held for customers');
     });
 
     it('shows the line under the balance', () => {
       expect(balanceHtml(10_000_000n, '1.00 open unmatched')).toContain('<div class="kpi-c">1.00 open unmatched</div>');
     });
 
-    it('lists the newest credited payments from the chain with customer, amount and time', () => {
+    it('lists the newest credited payments from the chain under a heading', () => {
       const [T, H] = [1_797_333_000, 3600];
       const credits = ['1', '2', '3', '4'].map((c, n) => {
         const item = paidItem(c, 9_999_000n + BigInt(n));
         return { ...item, deposit: { ...item.deposit, ledgerTime: T + n * H } };
       });
       const html = creditedHtml([...credits.reverse(), stray()]);
+      expect(html).toContain('<b>Credited to customers</b>');
       expect(html.match(/<dt>/g)).toHaveLength(3);
-      expect(html).toContain('<dt>Credited to Customer 7</dt><dd>1.00 USDC, received');
+      expect(html).toContain('<dt>Customer 7</dt><dd>1.00 USDC, received');
       expect(html).not.toContain(when({ ledgerTime: T }));
       expect(html).toContain(when({ ledgerTime: T + 3 * H }));
       expect(creditedHtml([stray()])).toBe('');
     });
   });
 
-  it('keeps its own balance from its own deposits, without what was refunded or paid out', () => {
-    const open = stray({ amount: 20_000_000n });
-    const refunded = stray({ amount: 10_000_000n, txHash: tx('c') }, { kind: 'refund', txHash: tx('d') });
-    const credited = stray({ amount: 30_000_000n, txHash: tx('e') }, { kind: 'credit', customerId: '7', txHash: tx('f') });
-    expect(sandboxBalance([open.deposit, refunded.deposit, credited.deposit], config.treasury)).toBe(50_000_000n);
-    expect(balanceHtml(50_000_000n)).toContain('<div class="kpi-v">5.00<small>USDC</small></div><div class="kpi-c">Test treasury, separate from the main treasury</div>');
+  describe('the open strays the test payment can fill', () => {
+    it('counts only deposits with a hook customer id from Ethereum Sepolia', () => {
+      const made = stray({ hookCustomerId: 443n });
+      const plain = stray({ txHash: tx('b'), sourceChain: 'stellar' });
+      const noHook = stray({ txHash: tx('c') });
+      const other = stray({ txHash: tx('d'), hookCustomerId: 5n, sourceChain: 'stellar' });
+      expect(countCreated([made, plain, noHook, other])).toBe(1);
+    });
   });
 
   it.each([

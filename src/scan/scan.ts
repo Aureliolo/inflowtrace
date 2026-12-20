@@ -16,6 +16,7 @@ export interface ScanTarget {
   treasury: string;
   receiver: string;
   fromLedger?: number | undefined;
+  lookback?: number | undefined;
 }
 
 export type ScannedDeposit = Deposit & { readonly chain: ChainRecord };
@@ -140,7 +141,7 @@ export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string;
 
 export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanResult> {
   const health = (await rpcCall(fetchFn, target.rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
-  const fromLedger = Math.max(target.fromLedger ?? 0, health.oldestLedger + RETENTION_MARGIN);
+  const fromLedger = Math.max(target.fromLedger ?? 0, health.oldestLedger + RETENTION_MARGIN, health.latestLedger - (target.lookback ?? health.latestLedger));
   const facts = new Map<string, Promise<TxFacts>>();
   const deposits: ScannedDeposit[] = [];
   const settlements = new Map<string, Settled>();

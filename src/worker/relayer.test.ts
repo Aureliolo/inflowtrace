@@ -353,7 +353,7 @@ describe('the scheduled relayer', () => {
     await expect(runScheduled(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry)).rejects.toThrow(/^The sandbox refill failed: TypeError$/);
   });
 
-  it('expires old sandbox strays after the refill step, before the relay, and only when a sandbox is recorded', async () => {
+  it('expires old sandbox strays before the refill and the relay, and only when a sandbox is recorded', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const order: string[] = [];
     const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() });
@@ -364,6 +364,22 @@ describe('the scheduled relayer', () => {
     await runScheduled(withGate(), 0, main(), () => (order.push('relay'), Promise.resolve()), refill, expire);
     expect(order).toEqual(['relay']);
     log.mockRestore();
+  });
+
+  it('expires only on the first run of the hour', async () => {
+    const expire = vi.fn(() => ({ strays: () => Promise.resolve([]), refund: vi.fn() }));
+    await runScheduled(withGate(), 10 * 60_000, withSandbox(), () => Promise.resolve(), () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }), expire);
+    expect(expire).not.toHaveBeenCalled();
+    await runScheduled(withGate(), 3_600_000, withSandbox(), () => Promise.resolve(), () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }), expire);
+    expect(expire).toHaveBeenCalledTimes(1);
+  });
+
+  it('names only the error when the expiry fails, and still relays', async () => {
+    const relay = vi.fn(() => Promise.resolve());
+    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() });
+    const expire = () => ({ strays: () => Promise.reject(new TypeError('https://rpc.example/key123')), refund: vi.fn() });
+    await expect(runScheduled(withGate(), 0, withSandbox(), relay, refill, expire)).rejects.toThrow(/^The sandbox expiry failed: TypeError$/);
+    expect(relay).toHaveBeenCalledTimes(1);
   });
 
   it('does not refill when no sandbox is recorded', async () => {

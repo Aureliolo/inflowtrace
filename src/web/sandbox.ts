@@ -3,12 +3,13 @@ import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import secretJson from '../../docs/sandbox-approver.json?raw';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { createSettler } from '../refund/stellar.ts';
+import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, creditedHtml, isLate, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, sandboxBalance, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, creditedHtml, isLate, countCreated, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { browserFetch, byId, control, rowsSkeletonHtml } from './shared.ts';
@@ -53,7 +54,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const choice = (): bigint | undefined => testCustomer(customer.value, config.deployments.sandbox?.customerIds ?? []);
 
   function updateSend(): void {
-    const open = cards?.filter((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)).length;
+    const open = cards && countCreated(cards.filter((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)));
     hint.textContent = testPaymentHint(open, choice());
     send.disabled = sending || testPaymentBlock(open, choice()) !== undefined;
   }
@@ -65,7 +66,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     const waiting = arrived + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()))).join('');
     const open = pending.length > 0 || cards.some((c) => isOpenCard(c) || pinned.has(c.deposit.txHash));
     const empty = open ? '' : `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><button class="btn primary" type="button" data-send-test>${icon('flask')}Send test payment</button></div>`;
-    desk.innerHTML = waiting + empty + credited + cards.map((item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { chosen, trials, fresh: fresh.has(item.deposit.txHash) })).join('');
+    desk.innerHTML = waiting + empty + cards.map((item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { chosen, trials, fresh: fresh.has(item.deposit.txHash) })).join('') + credited;
     updateSend();
   }
 
@@ -90,7 +91,8 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
         for (const tx of landed.fresh) fresh.add(tx);
       }
       credited = creditedHtml(read.view.items);
-      byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury), balanceBreakdown(read.view.deposits, read.view.items, read.view.treasury));
+      const held = await readBalance(browserFetch, TESTNET_RPC, read.config.deployments.usdc, read.config.deployments.treasury.id);
+      byId('sandbox-balance').innerHTML = balanceHtml(held, balanceBreakdown(held, read.view.items));
       render();
     } catch {
       if (cards && treasury) {
