@@ -21,7 +21,7 @@
     "recover": "node bin/inflowtrace.js recover",
     "deploy:testnet": "node bin/inflowtrace.js deploy",
     "demo": "node bin/inflowtrace.js demo",
-    "record:desk": "node bin/inflowtrace.js scan --merge --out docs/desk-snapshot.json",
+    "record:desk": "node bin/inflowtrace.js scan --merge --out data/desk-snapshot.json",
     "build:web": "vite build",
     "deploy:web": "npm run build:web && wrangler pages deploy dist-web --project-name inflowtrace --branch main",
     "check:relayer": "wrangler deploy --dry-run --outdir node_modules/.cache/relayer",

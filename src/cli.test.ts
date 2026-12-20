@@ -287,7 +287,7 @@ describe('inflowtrace CLI', () => {
   });
 
   it.each([
-    ['a key listed in docs/approvers.json', (): string => (JSON.parse(readFileSync(fileURLToPath(new URL('../test/fixtures/demo/demo-approver.secret.json', import.meta.url)), 'utf8')) as { secret: string }).secret, DEPLOYMENTS],
+    ['a key listed in data/approvers.json', (): string => (JSON.parse(readFileSync(fileURLToPath(new URL('../test/fixtures/demo/demo-approver.secret.json', import.meta.url)), 'utf8')) as { secret: string }).secret, DEPLOYMENTS],
     ['the deployer', (): string => Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8)).secret(), { ...DEPLOYMENTS, deployer: Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8)).publicKey() }],
   ])('refuses --approver-secret-file naming %s', async (_name, secretOf, record) => {
     const write = vi.fn();

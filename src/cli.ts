@@ -128,8 +128,8 @@ async function fundApprover(io: Io, publicKey: string): Promise<void> {
 const secretOf = (io: Io, file: string | undefined): string | undefined => (file === undefined ? undefined : io.read(file));
 
 function refusePublicKey(io: Io, publicKey: string, record: Record<string, unknown>): void {
-  const listed = (JSON.parse(io.read(root('docs/approvers.json'))) as { approvers: { publicKey: string }[] }).approvers.map((a) => a.publicKey);
-  if ([record['deployer'], ...listed].includes(publicKey)) throw new Error('--approver-secret-file names a key that is public in docs/approvers.json or the main treasury. Use a key that is only for the sandbox.');
+  const listed = (JSON.parse(io.read(root('data/approvers.json'))) as { approvers: { publicKey: string }[] }).approvers.map((a) => a.publicKey);
+  if ([record['deployer'], ...listed].includes(publicKey)) throw new Error('--approver-secret-file names a key that is public in data/approvers.json or the main treasury. Use a key that is only for the sandbox.');
 }
 
 async function rotateSandbox(io: Io, target: string, secretFile: string | undefined): Promise<CliResult> {
@@ -436,7 +436,7 @@ const COMMANDS: Record<string, Command> = {
     options: ['--live            Burn on Ethereum Sepolia for real. Needs keys and about 15 minutes.', '--record <file>  Save the live arrivals to a file.', '--html <out.html>  Also write the stray review page.'],
     needsLive: true,
     usage: async () => (await import('./demo/run.ts')).DEMO_USAGE,
-    run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), approvers: root('docs/approvers.json'), deployments: root(DEPLOYMENTS) }),
+    run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), approvers: root('data/approvers.json'), deployments: root(DEPLOYMENTS) }),
   },
   'deploy-factory': {
     summary: 'Deploy the deposit factory of a network for the recorded receiver and record it in docs/deployments.json.',
@@ -448,7 +448,7 @@ const COMMANDS: Record<string, Command> = {
   },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',
-    options: ['--out <file>  Write the record there instead of docs/deployments.json.', '--force       Overwrite an existing record.', '--sandbox     Add a second receiver and treasury, whose only approver is a fresh public testnet key kept in docs/sandbox-approver.json, to the existing record.', '--rotate-approver  With --sandbox: swap the sandbox approver for a new key.', '--approver-secret-file <file>  With --sandbox: use this key instead of a new one.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],
+    options: ['--out <file>  Write the record there instead of docs/deployments.json.', '--force       Overwrite an existing record.', '--sandbox     Add a second receiver and treasury, whose only approver is a fresh public testnet key kept in data/sandbox-approver.json, to the existing record.', '--rotate-approver  With --sandbox: swap the sandbox approver for a new key.', '--approver-secret-file <file>  With --sandbox: use this key instead of a new one.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],
     needsLive: false,
     usage: () => Promise.resolve(DEPLOY_USAGE),
     run: (args, io) => runDeploy(args, io),

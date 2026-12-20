@@ -6,7 +6,7 @@ import type { BurnCall } from '../burn/plan.ts';
 import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { sharedStrays } from './strays.ts';
 import { stray } from '../web/testing.ts';
-import sandboxSender from '../../docs/sandbox-sender.json' with { type: 'json' };
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const HOUR = 3_600_000;

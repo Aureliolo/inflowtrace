@@ -1,6 +1,6 @@
 import { Keypair } from '@stellar/stellar-sdk';
 
-export const SANDBOX_KEY_FILE = 'docs/sandbox-approver.json';
+export const SANDBOX_KEY_FILE = 'data/sandbox-approver.json';
 
 export interface SandboxKey {
   note: string;
