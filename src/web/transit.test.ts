@@ -44,11 +44,11 @@ describe('readTransit', () => {
 });
 
 describe('readTransit when a lookup is unknown', () => {
-  it('leaves out a burn whose arrival could not be checked', async () => {
+  it('marks the network failed when a burn arrival could not be checked', async () => {
     const readers = { 'ethereum-sepolia': reader([{ block: 4900n, n: 1 }, { block: 4950n, n: 2 }]), 'base-sepolia': reader([]) };
     const transit = await readTransit(readers, (_domain, hash) => Promise.resolve(hash === tx(1) ? undefined : false));
-    expect(transit.burns.map((b) => b.tx)).toEqual([tx(2)]);
-    expect(transit.failed).toEqual([]);
+    expect(transit.burns).toEqual([]);
+    expect(transit.failed).toEqual([0]);
   });
 });
 

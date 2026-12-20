@@ -35,14 +35,15 @@ async function desk(lookup: IrisLookup, burnTx?: Hex) {
 }
 
 describe('a burn that already arrived while Iris does not answer', () => {
-  it('leaves Home, In transit, Route health and the Payments rows as they are with Iris up', async () => {
+  it('reports the network as unknown, never as clear, when Iris does not answer', async () => {
     const passing = await desk(up);
     const failing = await desk(down);
-    expect(passing.transit.burns).toEqual([]);
+    expect(passing.transit.failed).toEqual([]);
     expect(failing.transit.burns).toEqual([]);
+    expect(failing.transit.failed).toEqual([0]);
     expect(failing.rows).toEqual(passing.rows);
-    expect(failing.routes).toEqual(passing.routes);
-    expect(failing.home).toBe(passing.home);
+    expect(failing.routes[0]?.text).toBe('Unknown, live read failed.');
+    expect(failing.home).not.toBe(passing.home);
   });
 
   it('knows the burn from the desk, without Iris, once its Sent from link is there', async () => {
