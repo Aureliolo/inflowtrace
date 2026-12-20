@@ -15,8 +15,9 @@
     "gate:ts": "tsc --noEmit && eslint src bin contracts/evm/test eslint.config.js hardhat.config.ts && vitest run --dir src && knip && npm run check:relayer",
     "gate:clones": "jscpd --baseline-from-ref main --fail-on-new-clones",
     "gate:evm": "solhint --config solhint.config.cjs --max-warnings 0 \"contracts/evm/**/*.sol\" && hardhat test nodejs",
-    "postinstall": "patch-package",
+    "postinstall": "node scripts/patch.js",
     "gate": "npm run gate:rust && npm run gate:evm && npm run gate:ts && npm run gate:clones",
+    "eval:ranking": "node src/eval/main.ts",
     "guard": "node bin/inflowtrace.js guard check",
     "recover": "node bin/inflowtrace.js recover",
     "deploy:testnet": "node bin/inflowtrace.js deploy",
@@ -27,7 +28,8 @@
     "deploy:web": "npm run build:web && wrangler pages deploy dist-web --project-name inflowtrace --branch main",
     "check:relayer": "wrangler deploy --dry-run --outdir node_modules/.cache/relayer",
     "deploy:relayer": "wrangler deploy",
-    "check:web": "npm run build:web && node src/web/headless.ts"
+    "check:web": "npm run build:web && node src/web/headless.ts",
+    "build:guard": "tsc -p tsconfig.guard.json"
   },
   "dependencies": {
     "@stellar/freighter-api": "6.0.1",
@@ -69,5 +71,11 @@
   "allowScripts": {
     "esbuild": true,
     "workerd": true
+  },
+  "exports": {
+    "./guard": {
+      "types": "./dist/guard/index.d.ts",
+      "default": "./dist/guard/index.js"
+    }
   }
 }
