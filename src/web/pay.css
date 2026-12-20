@@ -198,3 +198,18 @@ body:has(.co){background:var(--surface)}
 @media (max-width:900px){
 .co .next{display:none}
 }
+.co .spin{width:18px;height:18px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spn .8s linear infinite}
+@keyframes spn{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){
+.co .spin{animation:none}
+}
+.co .how .wait{display:block;color:var(--muted);font-size:var(--t-sm);font-weight:400}
+.co .st .cp{margin-left:var(--s2);height:28px}
+@media (min-width:901px){
+.co .kr{gap:8px;padding:8px 8px 8px 12px}
+.co .kr .cp{padding:0 var(--s2)}
+.co .fv.a.e{max-width:21.5ch}
+}
+@media (max-width:900px){
+.co .stat .acts>.btn{flex:1 1 100%}
+}
