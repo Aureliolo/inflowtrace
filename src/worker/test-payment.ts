@@ -109,7 +109,16 @@ async function readId(request: Request): Promise<bigint | undefined | 'bad' | 'b
   return 'bad';
 }
 
-export async function handleTestPayment(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued, gate, allow, keepAlive }: TestPaymentConfig): Promise<Response> {
+export async function handleTestPayment(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), config: TestPaymentConfig): Promise<Response> {
+  try {
+    return await route(request, makeDeps, config);
+  } catch (error) {
+    console.error(`Test payment request failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
+    return refuse(502, 'The test payment service hit an error before it sent anything. Try again later.');
+  }
+}
+
+async function route(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued, gate, allow, keepAlive }: TestPaymentConfig): Promise<Response> {
   if (new URL(request.url).pathname !== TEST_PATH) return refuse(404, 'Not found.');
   const origin = request.headers.get('origin');
   if (origin !== null && origin !== ALLOWED_ORIGIN) return refuse(403, 'This origin may not ask for a test payment.');
