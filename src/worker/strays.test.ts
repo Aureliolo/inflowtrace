@@ -49,4 +49,15 @@ describe('the live strays', () => {
     expect(sent.join('\n')).not.toContain(config.deployments.treasury.id);
     expect(new Set(calls.map((c) => c.url))).toEqual(new Set(['https://stellar.test']));
   });
+
+  it('stops a scan that needs more requests than its budget', async () => {
+    let requests = 0;
+    const endless: RpcFetch = (_url, init) => {
+      requests += 1;
+      const result = init.body.includes('getHealth') ? { oldestLedger: 10, latestLedger: 1e9 } : { events: [], cursor: `${String(requests * 2 ** 32)}-0`, latestLedger: 1e9 };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+    };
+    await expect(liveStrays(withSandbox, {}, endless, 5).list()).rejects.toThrow('more than 5 requests');
+    expect(requests).toBe(5);
+  });
 });
