@@ -1,7 +1,7 @@
 import { compactId, formatRounded, formatUsdc, short } from '../recovery/format.ts';
 import { CREDIT_AT } from '../recovery/policy.ts';
 import type { Settled, Treasury } from '../recovery/types.ts';
-import { HAND_WRITTEN, SCANNED_LABELS, type ChainLink, type DeskItem, type DeskState } from './demo.ts';
+import { HAND_WRITTEN, changedSuggestion, SCANNED_LABELS, type ChainLink, type DeskItem, type DeskState } from './demo.ts';
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
@@ -101,6 +101,7 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
       ? `<p>Approved by ${escapeHtml(approval.by)} at ${escapeHtml(approval.at)}. Signature valid.</p>\n<p>Approved decision: ${escapeHtml(approval.verdict)}.</p>`
       : `<p><span class="bad">${approval.signature === 'unlisted' ? 'Signed by a key not on the approvers list.' : 'Signature does not match.'}</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
     : '<p class="muted">Not approved yet.</p>';
+  const changedText = changedSuggestion(item);
   const kind = shownKind(item);
   return `<article class="stray ${kind} ${state}" data-kind="${filterKind(item)}" data-tx="${escapeHtml(d.txHash)}">
 <div class="det-h"><h3 class="amt">${strayAmount(item)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</h3>${badge(item)}</div>
@@ -109,7 +110,7 @@ ${settled ? `<p>${settledText(settled, approval)}</p>\n` : ''}<p class="lead">${
 <h4>Likely owners</h4>
 ${owners}
 ${links(item)}
-<p class="decision">${settled ? 'Suggested at the time' : 'Suggested decision'}: ${escapeHtml(item.verdict)}.</p>
+<p class="decision">${changedText === null ? `${settled ? 'Suggested at the time' : 'Suggested decision'}: ${escapeHtml(item.verdict)}.` : escapeHtml(changedText)}</p>
 ${approved}
 ${extra(item)}</article>`;
 }

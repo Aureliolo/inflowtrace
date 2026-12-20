@@ -20,7 +20,18 @@ describe("README judge path", () => {
     const block = readme.slice(at, readme.indexOf("## Run it locally"));
     expect(block).toContain("https://inflowtrace.pages.dev");
     expect(block).toContain("npm run demo");
-    expect(block).toMatch(/Sandbox/);
+    expect(block).toContain("https://inflowtrace.pages.dev/#sandbox");
+    expect(block).not.toContain("settle a stray yourself");
+  });
+
+  it("runs the guard on the stranded plan inside the three minutes", () => {
+    const block = readme.slice(readme.indexOf("## Try it in three minutes"), readme.indexOf("## Run it locally"));
+    expect(block).toContain("npm run guard -- examples/plan-stranded.json");
+  });
+
+  it("limits the guard claim to an inbound burn plan and links the deployment doc", () => {
+    expect(readme).toContain("refuses an inbound burn plan that would strand");
+    expect(readme).toContain("[docs/deployment.md](docs/deployment.md)");
   });
 
   it("keeps the README short and links the long reference", () => {

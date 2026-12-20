@@ -122,14 +122,19 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).toContain('Credit settled by the treasury on Stellar: 4d0422...9cac75 https://stellar.expert/explorer/testnet/tx/4d0422292ad2041b6c32664688a3dedf1f9393163fdcedd544868c90729cac75');
   });
 
-  it('says so when the approver settled a stray differently from the suggestion', async () => {
+  it('says when today\'s suggestion differs from the one the recorded decision followed', async () => {
     const { out } = await runDemo([], io());
     const credited = strayBlocks(out).find((b) => b.includes('0xa88a...0a28fa')) ?? '';
     expect(credited).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
-    expect(credited).toContain('The approver overrode the suggestion above and chose a refund.');
+    expect(credited).toMatch(/Decided on 2026-12-16 when the desk suggested refund to .*\. Today it suggests credit customer 43 \(Alice Ltd\)\./);
+  });
+
+  it('says nothing when a refund follows a needs review suggestion', async () => {
+    const { out } = await runDemo([], io());
     const review = strayBlocks(out).find((b) => b.includes('0xcff3...a2b551')) ?? '';
-    expect(review).toContain('The approver overrode the suggestion above and chose a refund.');
-    expect(out.match(/overrode the suggestion/g)).toHaveLength(2);
+    expect(review).toContain('Suggested decision: needs review');
+    expect(review).not.toMatch(/overrode|Decided on/);
+    expect(out).not.toContain('overrode');
   });
 
   it('says what each done card did, not always that the refund has run', async () => {
