@@ -15,16 +15,16 @@ import { approvalsNote, arrange, failureLine, loadDesk, recordedAt, recordedNoti
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
+import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
-import { homeHtml, homeLoadingHtml, pitchHtml, PERIODS, recordedText, updatedText, type Period } from './home.ts';
+import { homeHtml, homeLoadingHtml, PERIODS, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
-import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, type PaymentRow, type PaymentsState } from './payments.ts';
+import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow, type PaymentsState } from './payments.ts';
 import { idQuery, type Picks } from './filters.ts';
-import { readTransit, type Transit } from './transit.ts';
-import { http, type Transport } from 'viem';
+import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
 import { mountSandbox } from './sandbox.ts';
 import { keyOf, openView, resolvedTable, visibleOpen, type Panel } from './stray-rows.ts';
@@ -51,8 +51,7 @@ let period: Period = '7d';
 const paying: PaymentsState = { ...freshPayments, picks: {} };
 const strayPicks: Picks = {};
 const receiver = receiverBytes32(config.deployments.receiver.id);
-const sourceTransport = (): Transport => http(undefined, { timeout: 10_000, retryCount: 0 });
-const readers = { 'ethereum-sepolia': evmReader('ethereum-sepolia', receiver, { transport: sourceTransport() }), 'base-sepolia': evmReader('base-sepolia', receiver, { transport: sourceTransport() }) };
+const readers = { 'ethereum-sepolia': evmReader('ethereum-sepolia', receiver, { transport: sourceTransport('ethereum-sepolia') }), 'base-sepolia': evmReader('base-sepolia', receiver, { transport: sourceTransport('base-sepolia') }) };
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 const picked = new Map<string, { tx: string; detail: boolean }>();
@@ -63,16 +62,8 @@ const phone = window.matchMedia('(max-width: 860px)');
 const sandboxed = config.deployments.sandbox !== undefined;
 const chosen = new Map<string, string>();
 const refused = new Set<string>();
-const PITCH_KEY = 'inflowtrace-pitch-dismissed';
 const TOAST_MS = 12_000;
 let toastTimer: number | undefined;
-const pitchDismissed = (): boolean => {
-  try {
-    return localStorage.getItem(PITCH_KEY) === '1';
-  } catch {
-    return false;
-  }
-};
 
 const VIEWS: readonly (readonly [string, string, IconName])[] = [
   ['home', 'Home', 'home'],
@@ -112,7 +103,6 @@ ${sandboxed ? `<button class="btn tsend" type="button" aria-label="Send test pay
 <div data-view="home">
 <div class="titlerow"><h1>Home</h1><span class="upd" id="updated"></span></div>
 <div class="res warn offline" data-offline role="status"></div>
-<div id="pitch">${pitchDismissed() ? '' : pitchHtml(sandboxed)}</div>
 <div id="home-body">${homeLoadingHtml()}</div>
 </div>
 
@@ -245,8 +235,14 @@ function showPayments(): void {
   byId('payments-body').innerHTML = paymentsHtml(rows, paying, shownAt);
 }
 
+let chainBalance: bigint | undefined;
+
+const readChain = (): Promise<bigint | undefined> => readBalance(browserFetch, TESTNET_RPC, config.deployments.usdc, config.deployments.treasury.id).catch(() => undefined);
+
+const booksOf = (view: DeskView): bigint => totals(paymentRows(view.items, view.treasury, config.customers, undefined, 0)).balance;
+
 function showHome(): void {
-  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed);
+  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed, chainBalance);
   byId('updated').innerHTML = `${icon('clock')}${current?.recordedOnly === true ? recordedText(recordedAt(current)) : updatedText(readAt)}`;
 }
 
@@ -335,7 +331,10 @@ async function refresh(): Promise<void> {
   void readSources(current?.deposits ?? snapshot);
   try {
     const version = approvalsVersion;
-    const read = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot);
+    const readBoth = () => Promise.all([loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
+    let [read, chain] = await readBoth();
+    if (chain !== undefined && booksOf(read) !== chain) [read, chain] = await readBoth();
+    chainBalance = chain;
     readAt = Math.floor(Date.now() / 1000);
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
@@ -483,14 +482,6 @@ document.addEventListener('click', ({ target }) => {
   const origin = target instanceof Element ? target : undefined;
   if (origin?.closest('[data-retry]')) void retry();
   if (origin?.closest('[data-toast-close]')) byId('wallet-status').replaceChildren();
-  if (origin?.closest('.pitch [data-pitch-close], .pitch [data-go]')) {
-    byId('pitch').replaceChildren();
-    try {
-      localStorage.setItem(PITCH_KEY, '1');
-    } catch {
-      return;
-    }
-  }
 });
 for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
   tab.addEventListener('click', () => {
