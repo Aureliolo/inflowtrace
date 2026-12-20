@@ -12,7 +12,7 @@ import type { RefundLegDeps } from './refund-leg.ts';
 import { SendLock, type Gate, type GateNamespace } from './send-lock.ts';
 import { xdr } from '@stellar/stellar-sdk';
 
-const bindings = { SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
+const bindings = { SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) }, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
 const env: Env = { EVM_PRIVATE_KEY: '0x01', STELLAR_SECRET_KEY: 'S' };
 const withGate = (SEND_GATE: GateNamespace = bindings.SEND_GATE) => ({ ...env, SEND_GATE }) as unknown as Parameters<typeof runScheduled>[0];
 function memory(): SendLock {
@@ -37,8 +37,8 @@ const withSandbox = (): Deployments => {
   return { ...main(), sandbox: { ...pair, receiver: { ...pair.receiver, id: 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X' } } };
 };
 describe('the refund leg route', () => {
-  const ask = (tx: string, over: { method?: string; limit?: boolean; saved?: string } = {}) => {
-    const found = { ...bindings, SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(over.saved ?? null)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
+  const ask = (tx: string, over: { method?: string; limit?: boolean; paymentLimit?: boolean; saved?: string } = {}) => {
+    const found = { ...bindings, SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(over.saved ?? null)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: over.paymentLimit ?? true }) }, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
     return fetchTestPayment(new Request(`https://relayer.example/refund-leg?tx=${tx}`, { method: over.method ?? 'GET' }), env, found, withSandbox());
   };
   const hash = 'ab'.repeat(32);
@@ -57,6 +57,15 @@ describe('the refund leg route', () => {
   it('says only the chain once the refund is received, and answers 404 while nothing is saved', async () => {
     expect(await (await ask(hash, { saved: 'ethereum-sepolia' })).json()).toEqual({ chain: 'ethereum-sepolia' });
     expect((await ask(hash)).status).toBe(404);
+  });
+
+  it('reads past an exhausted test-payment limit, since the two share no limit', async () => {
+    expect((await ask(hash, { saved: 'base-sepolia', paymentLimit: false })).status).toBe(200);
+  });
+
+  it('lets a finished leg be cached and never an unfinished one', async () => {
+    expect((await ask(hash, { saved: `base-sepolia ${tx(8)}` })).headers.get('cache-control')).toContain('max-age=3600');
+    expect((await ask(hash, { saved: 'base-sepolia' })).headers.get('cache-control')).toBe('no-store');
   });
 
   it('refuses a bad hash, other methods and a visitor over the limit', async () => {

@@ -27,6 +27,7 @@ export interface Env extends Record<string, string | undefined> {
 export interface Bindings {
   SEND_GATE: GateNamespace;
   TEST_PAYMENT_LIMIT: { limit: (options: { key: string }) => Promise<{ success: boolean }> };
+  REFUND_LEG_LIMIT: { limit: (options: { key: string }) => Promise<{ success: boolean }> };
 }
 
 type Wire = (env: Env, target: Deployments) => WatchWiring;
@@ -138,12 +139,13 @@ async function fetchRefundLeg(request: Request, bindings: Bindings): Promise<Res
   const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, vary: 'Origin' };
   const tx = new URL(request.url).searchParams.get('tx')?.toLowerCase() ?? '';
   if (request.method !== 'GET' || !/^[0-9a-f]{64}$/.test(tx)) return new Response('Not found.', { status: 404, headers });
-  if (!(await bindings.TEST_PAYMENT_LIMIT.limit({ key: `leg:${visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')}` })).success) return new Response('Too many requests.', { status: 429, headers });
+  if (!(await bindings.REFUND_LEG_LIMIT.limit({ key: visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown') })).success) return new Response('Too many requests.', { status: 429, headers });
   const saved = await namespaceGate(bindings.SEND_GATE).find(tx);
   if (saved === FOREIGN) return Response.json({ foreign: true }, { headers });
   const [chain, receiveTx] = saved?.split(' ') ?? [];
   if (!chain || !(chain in CHAINS)) return new Response('Not found.', { status: 404, headers });
-  return Response.json({ chain, ...(receiveTx && { receiveTx, url: CHAINS[chain as ChainName].explorer + receiveTx }) }, { headers });
+  const done = receiveTx !== undefined;
+  return Response.json({ chain, ...(done && { receiveTx, url: CHAINS[chain as ChainName].explorer + receiveTx }) }, { headers: { ...headers, 'cache-control': done ? 'public, max-age=3600, immutable' : 'no-store' } });
 }
 
 export function fetchTestPayment(request: Request, env: Env, bindings: Bindings, record: Deployments = recorded(), keepAlive?: (work: Promise<unknown>) => void): Promise<Response> {
