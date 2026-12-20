@@ -61,7 +61,7 @@ describe('the recorded snapshot', () => {
   });
 
   it('holds every open stray the README lists, and the credited one that keeps 888 from ranking a credit', () => {
-    const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+    const readme = readFileSync(new URL('../../docs/deployment.md', import.meta.url), 'utf8');
     const open = (readme.split('left open')[1] ?? '').split('They stay open')[0] ?? '';
     const listed = [...open.matchAll(/stellar\.expert\/explorer\/testnet\/tx\/([0-9a-f]{64})/g)].map((m) => m[1]);
     expect(listed).toHaveLength(2);
