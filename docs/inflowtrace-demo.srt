@@ -26,7 +26,7 @@ transaction on stellar.expert.
 6
 00:00:33,536 --> 00:00:39,902
 Every stray gets a typed reason. This one named
-customer id 888, which was never issued.
+unknown customer ID 888.
 
 7
 00:00:39,902 --> 00:00:46,269

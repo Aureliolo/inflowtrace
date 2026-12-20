@@ -89,7 +89,7 @@ describe('the recorded snapshot', () => {
   it('shows at once, before the RPC answers', async () => {
     const view = await snapshotDesk([recorded('old')], config);
     expect(view.items).toHaveLength(1);
-    expect(statusLine(view)).toBe('Showing the recorded run. Live testnet data is loading, so the numbers will change.');
+    expect(statusLine(view, 1_800_000_000)).toBe('Showing the recorded run. Live testnet data is loading, so the numbers will change.');
   });
 
   it('shows the snapshot beside an empty RPC answer', async () => {
@@ -108,8 +108,8 @@ describe('loadDesk', () => {
     expect(view).toMatchObject({ fromLedger: 110, latestLedger: 1000 });
   });
 
-  it('says which ledgers it read', async () => {
-    expect(statusLine(await loadDesk(testnet().fetchFn, config))).toBe('Read ledgers 110 to 1000 of the Stellar testnet.');
+  it('says when it was updated', async () => {
+    expect(statusLine(await loadDesk(testnet().fetchFn, config), 1_800_000_000)).toMatch(/^<svg.*<\/svg>Updated /);
   });
 
   it('fails with the RPC error when the testnet cannot be read', async () => {

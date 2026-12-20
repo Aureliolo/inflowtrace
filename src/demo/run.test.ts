@@ -172,7 +172,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('ranks a known sender whose hook id is one edit off at 70 and suggests the credit, since 60 is needed', async () => {
     const { out } = await runDemo([], io());
     const near = strayBlocks(out).find((b) => b.includes('0xa88a...0a28fa')) ?? '';
-    expect(near).toContain('The cross-chain hook named customer id 443, which was never issued.');
+    expect(near).toContain('The cross-chain hook named unknown customer ID 443.');
     expect(near).toContain('1. Alice Ltd (id 43), score 70: The same sender address was seen before for this customer. The recipient id 443 is one edit from the issued id 43.');
     expect(near).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
   });

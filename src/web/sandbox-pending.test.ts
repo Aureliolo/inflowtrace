@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { isLate, pendingHtml, pollWhile, sentNoteHtml, stillPending, type PendingPayment } from './sandbox-model.ts';
+import { stray } from './testing.ts';
+
+const sent: PendingPayment = { txHash: `0x${'ab'.repeat(32)}`, customerId: '7', outcome: 'paid', sentAt: 1_797_333_000 };
+const landed = (overrides: Parameters<typeof stray>[0] = {}) => stray({ hookCustomerId: 7n, ledgerTime: sent.sentAt + 300, ...overrides }).deposit;
+
+describe('the pending test payment', () => {
+  it('clears when a deposit for its customer arrives from Ethereum Sepolia after it was sent', () => {
+    expect(stillPending([sent], [landed()])).toEqual([]);
+  });
+
+  it('stays while nothing matches', () => {
+    expect(stillPending([sent], [])).toEqual([sent]);
+    expect(stillPending([sent], [landed({ hookCustomerId: 8n })])).toEqual([sent]);
+    expect(stillPending([sent], [landed({ ledgerTime: sent.sentAt - 3600 })])).toEqual([sent]);
+    expect(stillPending([sent], [landed({ sourceChain: 6 })])).toEqual([sent]);
+  });
+
+  it('lets one deposit clear one pending payment only', () => {
+    const second = { ...sent, txHash: `0x${'cd'.repeat(32)}` };
+    expect(stillPending([sent, second], [landed()])).toEqual([second]);
+  });
+
+  it('says it is taking longer than usual after 30 minutes, with the burn link', () => {
+    expect(isLate(sent, sent.sentAt + 1799)).toBe(false);
+    expect(isLate(sent, sent.sentAt + 1800)).toBe(true);
+    expect(pendingHtml(sent)).toContain('In transit');
+    const late = pendingHtml(sent, true);
+    expect(late).toContain('Taking longer than usual');
+    expect(late).toContain(`https://sepolia.etherscan.io/tx/${sent.txHash}`);
+  });
+});
+
+describe('the sent note', () => {
+  it('keeps the link and text in one inline flow', () => {
+    expect(sentNoteHtml('Sent <a href="x">Burn</a>.', [sent], sent.sentAt)).toBe('<div class="res" role="status" aria-live="polite"><span>Sent <a href="x">Burn</a>.</span></div>');
+  });
+
+  it('is gone once every pending payment is taking longer than usual, or none is pending', () => {
+    expect(sentNoteHtml('about 5 minutes', [sent], sent.sentAt + 1800)).toBe('');
+    expect(sentNoteHtml('about 5 minutes', [], sent.sentAt)).toBe('');
+  });
+});
+
+describe('pollWhile', () => {
+  const never = (): Promise<void> => Promise.resolve();
+
+  it('runs one loop however often it is started, and stops once nothing is active', async () => {
+    let left = 3;
+    let ticks = 0;
+    let stops = 0;
+    const start = pollWhile(() => left-- > 0, () => { ticks += 1; return Promise.resolve(); }, never, () => { stops += 1; });
+    start();
+    start();
+    start();
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(ticks).toBe(3);
+    expect(stops).toBe(1);
+  });
+
+  it('can start again after it stopped', async () => {
+    let ticks = 0;
+    let active = true;
+    const start = pollWhile(() => active, () => { ticks += 1; active = false; return Promise.resolve(); }, never, () => undefined);
+    start();
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+    active = true;
+    start();
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+    expect(ticks).toBe(2);
+  });
+});

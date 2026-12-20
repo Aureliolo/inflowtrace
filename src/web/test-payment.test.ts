@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { NO_ANSWER, requestTestPayment, sendTestPayment, testCustomer, testPaymentBlock, testPaymentDialog } from './test-payment.ts';
+import { NO_ANSWER, answerTestPayment, requestTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHtml, type Fetch } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -40,7 +40,9 @@ describe('testPaymentBlock', () => {
   });
 });
 
-describe('sendTestPayment', () => {
+const sendTestPayment = async (fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<string> => testPaymentHtml(await answerTestPayment(fetchFn, endpoint, customerId));
+
+describe('the test payment answer', () => {
   const endpoint = 'https://relayer.example/test-payment';
 
   it('names customer 7 and links the burn on the Ethereum Sepolia explorer', async () => {
