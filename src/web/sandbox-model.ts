@@ -42,10 +42,10 @@ export const isOpenCard = (card: StrayItem): boolean => card.deposit.chain?.sett
 
 export const isOpenStray = (item: DeskItem): item is StrayItem => item.status === 'stray' && isOpenCard(item);
 
-export async function openSandboxStrays(fetchFn: RpcFetch, config: WebConfig, signed?: Signed): Promise<{ view: DeskView; strays: StrayItem[]; config: WebConfig } | undefined> {
+export async function openSandboxStrays(fetchFn: RpcFetch, config: WebConfig, signed?: Signed, read: { rpcUrl?: string; lookback?: number } = {}): Promise<{ view: DeskView; strays: StrayItem[]; config: WebConfig } | undefined> {
   const sandbox = sandboxConfig(config);
   if (!sandbox) return undefined;
-  const view = await loadDesk(fetchFn, sandbox, undefined, signed);
+  const view = await loadDesk(fetchFn, sandbox, read.rpcUrl, signed, undefined, read.lookback);
   return { view, strays: view.items.filter(isOpenStray), config: sandbox };
 }
 
@@ -103,31 +103,17 @@ export function sandboxChoices(item: StrayItem): { action: StrayAction; label: s
   return all.map((action) => ({ action, label: action.kind === 'refund' ? 'Refund sender' : `Credit ${customerName(action.customerId)}`, primary: action === top }));
 }
 
-const LEAVES = new Set(['refund', 'payout']);
-
-export const sandboxBalance = (deposits: readonly Deposit[], { assets }: Treasury): bigint =>
-  deposits.filter((d) => assets.includes(d.asset) && !LEAVES.has(d.chain?.settled?.kind ?? '')).reduce((sum, d) => sum + d.amount, 0n);
-
 const CENT = 100_000n;
 
 const cents = (units: bigint): bigint => (units + CENT / 2n) / CENT;
 
 const centsText = (count: bigint): string => formatRounded(count * CENT);
 
-const CREDITED_KINDS = new Set(['credit', 'release']);
-
-export function balanceBreakdown(deposits: readonly Deposit[], items: readonly DeskItem[], treasury: Treasury): string {
-  const held = deposits.filter((d) => treasury.assets.includes(d.asset) && !LEAVES.has(d.chain?.settled?.kind ?? ''));
-  const open = new Set(items.filter((i) => i.status === 'stray' && isOpenCard(i)).map((i) => i.deposit.txHash));
-  const credited = new Set(items.filter((i) => i.status === 'paid' || CREDITED_KINDS.has(i.deposit.chain?.settled?.kind ?? '')).map((i) => i.deposit.txHash));
-  const sum = (keep: (d: Deposit) => boolean): bigint => held.filter(keep).reduce((total, d) => total + d.amount, 0n);
-  const openUnits = sum((d) => open.has(d.txHash));
-  const otherUnits = sum((d) => !open.has(d.txHash) && !credited.has(d.txHash));
-  const total = cents(sum(() => true));
-  const openCents = cents(openUnits);
-  const otherCents = otherUnits > 0n ? (cents(otherUnits) < total - openCents ? cents(otherUnits) : total - openCents) : 0n;
-  const parts = [`${centsText(openCents)} open unmatched`, `${centsText(total - openCents - otherCents)} credited to customers`, ...(otherCents > 0n ? [`${centsText(otherCents)} other held funds`] : [])];
-  return parts.join(', ');
+export function balanceBreakdown(balance: bigint, items: readonly DeskItem[]): string {
+  const total = cents(balance);
+  const open = items.filter(isOpenStray).reduce((sum, i) => sum + i.deposit.amount, 0n);
+  const openCents = cents(open) < total ? cents(open) : total;
+  return `${centsText(openCents)} open unmatched, ${centsText(total - openCents)} held for customers`;
 }
 
 export const balanceHtml = (units: bigint, breakdown = ''): string =>
@@ -138,9 +124,13 @@ const CREDITED_SHOWN = 3;
 export function creditedHtml(items: readonly DeskItem[]): string {
   const paid = items.flatMap((i) => (i.status === 'paid' ? [i] : [])).sort((x, y) => y.deposit.ledgerTime - x.deposit.ledgerTime).slice(0, CREDITED_SHOWN);
   if (paid.length === 0) return '';
-  const rows = paid.map(({ customerId, deposit }) => `<dt>Credited to ${customerName(customerId)}</dt><dd>${formatRounded(deposit.amount)} USDC, received ${when(deposit)} UTC</dd>`);
-  return `<div class="det"><dl class="kv sec">${rows.join('')}</dl></div>`;
+  const rows = paid.map(({ customerId, deposit }) => `<dt>${customerName(customerId)}</dt><dd>${formatRounded(deposit.amount)} USDC, received ${when(deposit)} UTC</dd>`);
+  return `<div class="det"><b>Credited to customers</b><dl class="kv">${rows.join('')}</dl></div>`;
 }
+
+const isCreated = (item: StrayItem): boolean => item.deposit.sourceChain === CHAINS['ethereum-sepolia'].domain && item.deposit.hookCustomerId !== null;
+
+export const countCreated = (strays: readonly StrayItem[]): number => strays.filter(isCreated).length;
 
 export interface PendingPayment {
   txHash: string;

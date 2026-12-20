@@ -6,7 +6,7 @@ import { evmKey, submitBurn } from '../burn/send.ts';
 import { setting } from '../stellar-cli.ts';
 import { watchRpcName } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
-import { MAX_OPEN_STRAYS, openSandboxStrays } from '../web/sandbox-model.ts';
+import { MAX_OPEN_STRAYS, countCreated, openSandboxStrays } from '../web/sandbox-model.ts';
 
 const REFILL_AMOUNT = '1';
 const MIN_BALANCE = 1_000_000n;
@@ -21,8 +21,10 @@ export interface RefillDeps {
   send: (call: BurnCall) => Promise<Hex>;
 }
 
+export const firstRunOfHour = (scheduledTime: number): boolean => scheduledTime % HOUR_MS < CRON_MS;
+
 export async function refillSandbox(deps: RefillDeps, receiver: string, scheduledTime: number): Promise<string> {
-  if (scheduledTime % HOUR_MS >= CRON_MS) return 'Sandbox refill: waiting for the first run of the hour.';
+  if (!firstRunOfHour(scheduledTime)) return 'Sandbox refill: waiting for the first run of the hour.';
   const open = await deps.openStrays();
   if (open >= MAX_OPEN_STRAYS) return `Sandbox refill: ${String(open)} open strays, nothing to send.`;
   if ((await deps.balance()) < MIN_BALANCE) return 'Sandbox refill: the key holds under 1 USDC, nothing sent.';
@@ -37,7 +39,7 @@ export function liveRefill(env: Record<string, string | undefined>, config: WebC
   const transport = http(setting(env, watchRpcName('ethereum-sepolia')));
   const { viemChain, usdc } = CHAINS['ethereum-sepolia'];
   return {
-    openStrays: async () => (await openSandboxStrays((url, init) => fetch(url, init), config))?.strays.length ?? 0,
+    openStrays: async () => countCreated((await openSandboxStrays((url, init) => fetch(url, init), config))?.strays ?? []),
     balance: () => createPublicClient({ chain: viemChain, transport }).readContract({ address: usdc, abi: erc20, functionName: 'balanceOf', args: [account.address] }),
     send: (call) => submitBurn(call, account, { transport, receiptTimeoutMs }),
   };

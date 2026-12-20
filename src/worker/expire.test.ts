@@ -1,8 +1,15 @@
-import { StrKey } from '@stellar/stellar-sdk';
-import { describe, expect, it, vi } from 'vitest';
+import { Keypair, StrKey } from '@stellar/stellar-sdk';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import sandboxKey from '../../docs/sandbox-approver.json' with { type: 'json' };
 import type { RpcFetch } from '../scan/rpc.ts';
 import { config, stray } from '../web/testing.ts';
-import { liveExpire, MAX_EXPIRED, STALE_SECONDS, expireStale, type ExpireDeps } from './expire.ts';
+import { liveExpire, LOOKBACK_LEDGERS, MAX_EXPIRED, STALE_SECONDS, expireStale, type ExpireDeps } from './expire.ts';
+
+const settler = vi.hoisted(() => vi.fn());
+vi.mock('../refund/stellar.ts', async (original) => {
+  const real = await original<typeof import('../refund/stellar.ts')>();
+  return { ...real, createSettler: (...args: Parameters<typeof real.createSettler>) => (settler(...args), real.createSettler(...args)) };
+});
 
 const NOW = 1_797_400_000;
 const tx = (c: string): string => c.repeat(64);
@@ -46,19 +53,40 @@ describe('the live expiry', () => {
   delete pair.history;
   delete pair.sandbox;
   const withSandbox = { ...config, deployments: { ...config.deployments, sandbox: { ...pair, treasury: { ...pair.treasury, id: sandboxId }, customerIds: ['7'] } } };
+  const calls: { url: string; body: string }[] = [];
+  const read: RpcFetch = (url, init) => {
+    calls.push({ url, body: init.body });
+    const result = init.body.includes('getHealth') ? { oldestLedger: 10, latestLedger: 100_000 } : { events: [], cursor: '100000-0', latestLedger: 100_000 };
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+  };
+  beforeEach(() => {
+    calls.length = 0;
+    settler.mockClear();
+  });
 
   it('reads the sandbox treasury and never the main one', async () => {
-    const bodies: string[] = [];
-    const read: RpcFetch = (_url, init) => {
-      bodies.push(init.body);
-      const health = init.body.includes('getHealth');
-      const result = health ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor: '1000-0', latestLedger: 1000 };
-      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
-    };
-    expect(await liveExpire(withSandbox, read).strays()).toEqual([]);
-    const sent = bodies.join('\n');
+    expect(await liveExpire(withSandbox, {}, read).strays()).toEqual([]);
+    const sent = calls.map((c) => c.body).join('\n');
     expect(sent).toContain(sandboxId);
     expect(sent).not.toContain(config.deployments.treasury.id);
+  });
+
+  it('scans only the recent ledgers that can hold an open stray', async () => {
+    await liveExpire(withSandbox, {}, read).strays();
+    const events = calls.map((c) => JSON.parse(c.body) as { method: string; params?: { startLedger?: number } }).find((c) => c.method === 'getEvents');
+    expect(events?.params?.startLedger).toBe(100_000 - LOOKBACK_LEDGERS);
+  });
+
+  it('reads from the configured Stellar RPC', async () => {
+    await liveExpire(withSandbox, { STELLAR_RPC_URL: 'https://stellar.test' }, read).strays();
+    expect(new Set(calls.map((c) => c.url))).toEqual(new Set(['https://stellar.test']));
+  });
+
+  it('signs with the public sandbox approver on the sandbox treasury', () => {
+    liveExpire(withSandbox);
+    const [options] = settler.mock.calls[0] as [{ treasury: string; signer: Keypair }];
+    expect(options.treasury).toBe(sandboxId);
+    expect(options.signer.publicKey()).toBe(Keypair.fromSecret(sandboxKey.secret).publicKey());
   });
 
   it('refuses to run without a recorded sandbox', () => {

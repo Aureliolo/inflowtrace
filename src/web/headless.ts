@@ -13,6 +13,7 @@ try {
   const stellarReply = (method: string): { result: unknown } | { error: { code: number; message: string } } => {
     if (method === 'getHealth') return { result: { status: 'healthy', latestLedger: LEDGER, oldestLedger: LEDGER - 100_000, ledgerRetentionWindow: 100_000 } };
     if (method === 'getEvents') return { result: { events: [], cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`, latestLedger: LEDGER } };
+    if (method === 'getLedgerEntries') return { result: { entries: null, latestLedger: LEDGER } };
     if (method === 'getLatestLedger') return { result: { id: '0'.repeat(64), protocolVersion: 23, sequence: LEDGER } };
     return { error: { code: -32601, message: 'Method not found' } };
   };

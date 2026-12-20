@@ -3,7 +3,7 @@ import customersJson from '../../test/fixtures/demo/customers.json' with { type:
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parseConfig } from '../web/config.ts';
 import { expireStale, liveExpire, type ExpireDeps } from './expire.ts';
-import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
+import { firstRunOfHour, liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { watch, type WatchDeps, type WatchOptions } from '../watch/watch.ts';
 import { receiveAttested } from '../live/commands.ts';
 import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts';
@@ -91,14 +91,18 @@ export async function runScheduled(
   record: Deployments = recorded(),
   relay: (env: Env) => Promise<void> = (e) => relayOnce(e, namespaceGate(env.SEND_GATE), wireFor, record),
   refill: (env: Env) => RefillDeps = (e) => liveRefill(e, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)), RECEIPT_TIMEOUT_MS),
-  expire: () => ExpireDeps = () => liveExpire(parseConfig(JSON.stringify(record), JSON.stringify(customersJson))),
+  expire: (env: Env) => ExpireDeps = (e) => liveExpire(parseConfig(JSON.stringify(record), JSON.stringify(customersJson)), e),
 ): Promise<void> {
   const failures: Error[] = [];
   const gate = namespaceGate(env.SEND_GATE);
   const steps = [
     async () => {
-      if (!record.sandbox) return;
-      console.log(await expireStale(expire(), Math.floor(scheduledTime / 1000)));
+      if (!record.sandbox || !firstRunOfHour(scheduledTime)) return;
+      try {
+        console.log(await expireStale(expire(env), Math.floor(scheduledTime / 1000)));
+      } catch (error) {
+        throw new Error(`The sandbox expiry failed: ${error instanceof Error ? error.name : 'Error'}`, { cause: error });
+      }
     },
     async () => {
       const { sandbox } = record;
