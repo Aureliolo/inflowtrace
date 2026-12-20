@@ -58,9 +58,10 @@ const SANDBOX_HINT = 'To settle with no wallet, use the <a href="#sandbox" data-
 
 const CONNECT_TITLE = 'Connect Freighter to approve unmatched deposits as a listed approver. Nothing is sent without your signature.';
 
-export function connectButton(wallet: Wallet | undefined, missing: boolean): string {
+export function connectButton(wallet: Wallet | undefined, missing: boolean | undefined): string {
   if (wallet?.status === 'approver') return `<button class="btn primary" type="button" id="connect" title="${CONNECT_TITLE}">${icon('wallet')}<span class="wtxt">Can approve</span><span class="mono" title="${escapeHtml(wallet.address)}">${escapeHtml(`${wallet.address.slice(0, 4)}…${wallet.address.slice(-4)}`)}</span></button>`;
-  if (missing || wallet?.status === 'missing') return `<a class="btn primary" id="connect" href="https://www.freighter.app" target="_blank" rel="noreferrer noopener">${icon('ext')}Install wallet</a>`;
+  if (wallet === undefined && missing === undefined) return `<button class="btn" type="button" id="connect" disabled>${icon('wallet')}Wallet</button>`;
+  if (missing === true || wallet?.status === 'missing') return `<a class="btn primary" id="connect" href="https://www.freighter.app" target="_blank" rel="noreferrer noopener">${icon('ext')}Install wallet</a>`;
   return `<button class="btn primary" type="button" id="connect" title="${CONNECT_TITLE}">${icon('wallet')}Connect wallet</button>`;
 }
 
