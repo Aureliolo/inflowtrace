@@ -198,6 +198,23 @@ describe('the refund watcher', () => {
     expect(html).not.toContain('Checking arrival');
   });
 
+  it('spaces rate-limited reads further apart each time', async () => {
+    const reads: number[] = [];
+    let ticks = 0;
+    const watcher = refundWatcher({
+      pending: () => [],
+      refresh: () => Promise.resolve(),
+      fetchFn: () => { reads.push(ticks); return answer(429, 'x')(); },
+      endpoint: 'https://w.example/refund-leg',
+      now: () => (ticks > 24 ? leg.sentAt + 1800 : leg.sentAt + 7200),
+      wait: () => { ticks += 1; return Promise.resolve(); },
+      render: () => undefined,
+    });
+    watcher.track('card', burn, leg.sentAt);
+    await settle();
+    expect(reads).toEqual([0, 2, 3, 6, 13, 20, 27, 34, 41, 48]);
+  });
+
   it('stops asking after ten failed reads', () => {
     expect(legWaiting({ ...leg, unavailable: true, failures: 9 }, leg.sentAt + 7200)).toBe(true);
     expect(legWaiting({ ...leg, unavailable: true, failures: 10 }, leg.sentAt + 7200)).toBe(false);
