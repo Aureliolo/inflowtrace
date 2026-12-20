@@ -25,13 +25,19 @@ describe('the live refill cap', () => {
 });
 
 describe('the sandbox refill', () => {
-  it('burns 1 USDC to the sandbox receiver with an unissued hook id when fewer than two strays are open', async () => {
-    const d = deps(1, 20_000_000n);
+  it('burns 1 USDC to the sandbox receiver with an unissued hook id when no stray is open', async () => {
+    const d = deps(0, 20_000_000n);
     await refillSandbox(d, RECEIVER, FIRST_RUN);
     expect(d.send).toHaveBeenCalledOnce();
     const [call] = d.send.mock.calls[0] as [BurnCall];
     expect(call).toMatchObject({ amount: 1_000_000n, chain: 'ethereum-sepolia', mintRecipient: bytesToHex(StrKey.decodeContract(RECEIVER)) });
     expect([443n, 888n, 999n]).toContain(idOf(call));
+  });
+
+  it('keeps one slot free for a visitor: sends nothing when one stray is open', async () => {
+    const d = deps(1, 20_000_000n);
+    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('1 open strays');
+    expect(d.send).not.toHaveBeenCalled();
   });
 
   it('sends nothing when two strays are already open', async () => {
