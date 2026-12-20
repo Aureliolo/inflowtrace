@@ -104,16 +104,41 @@ try {
     await go(view);
     if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || [...document.querySelectorAll('.table-wrap')].some((w) => w.scrollWidth > w.clientWidth))) problems.push(`desk: the ${view} view scrolls sideways at 390 px wide.`);
   }
-  for (const view of ['payments', 'customers', 'sandbox']) {
-    await go(view);
-    await desk.evaluate((v) => { location.hash = v; }, view);
+  await desk.evaluate(() => {
+    const spacer = document.createElement('div');
+    spacer.style.height = '3000px';
+    document.querySelector('main')?.append(spacer);
+  });
+  const clashing = await desk.evaluate(() => {
+    const names = new Set([...document.querySelectorAll('[data-view]')].map((section) => section.getAttribute('data-view')));
+    return [...document.querySelectorAll('[id]')].map((element) => element.id).filter((id) => names.has(id));
+  });
+  if (clashing.length > 0) problems.push(`desk: an element id equals a view name (${clashing.join(', ')}), so the browser scrolls to it on a hash change.`);
+  const scrolledUnder = async (view: string): Promise<boolean> => {
+    await desk.waitForFunction((v) => document.querySelector(`[data-view="${v}"]`)?.hasAttribute('hidden') === false, view);
     const title = await box(`[data-view="${view}"] h1`);
-    if ((await desk.evaluate(() => window.scrollY)) !== 0 || !title || title.y < 52) problems.push(`desk: the ${view} view opens scrolled under the header when its address is set.`);
+    await desk.waitForTimeout(500);
+    return (await desk.evaluate(() => window.scrollY)) !== 0 || !title || title.y < 52;
+  };
+  for (const [from, to] of [['payments', 'sandbox'], ['home', 'payments']] as const) {
+    await go(from);
+    await desk.evaluate(() => { window.scrollTo(0, 300); });
+    await desk.evaluate((v) => { location.hash = v; }, to);
+    if (await scrolledUnder(to)) problems.push(`desk: the ${to} view opens scrolled under the header when its address is set from ${from}.`);
   }
+  await go('sandbox');
+  await desk.evaluate(() => { window.scrollTo(0, 300); });
+  await go('payments');
+  await desk.goBack();
+  if (await scrolledUnder('sandbox')) problems.push('desk: Back to Sandbox opens it scrolled under the header.');
   await go('home');
   const bar = await box('.top');
   if (!bar || bar.height > 56) problems.push('desk: the phone header is more than one bar.');
-  if ((await desk.locator('#net-short').innerText()) === '' && (await desk.locator('#net').isVisible())) problems.push('desk: the phone header shows a bare dot.');
+  const dotClass = await desk.locator('#net-dot').getAttribute('class');
+  if (dotClass === 'dot idle' && (await desk.locator('#net-short').innerText()) === '' && (await desk.locator('#net').isVisible())) problems.push('desk: the phone header shows a bare idle dot.');
+  await desk.evaluate(() => { document.getElementById('net-dot')?.setAttribute('class', 'dot ok'); });
+  if (!(await desk.locator('#net').isVisible())) problems.push('desk: the phone header hides the green dot.');
+  await desk.evaluate((c) => { document.getElementById('net-dot')?.setAttribute('class', c); }, dotClass ?? 'dot idle');
   if ((await desk.locator('#side .acct').isVisible()) || (await desk.locator('.top .search').isVisible())) problems.push('desk: the phone header still shows the brand or the search.');
   await go('unmatched');
   const row = desk.locator('#strays-open .row').first();
@@ -225,21 +250,41 @@ try {
   for (const id of ['#payments-body', '#customers-body', '#strays-open', '#sandbox-desk']) if ((await slow.locator(`${id} .skel`).count()) === 0) problems.push(`desk: ${id} shows no skeleton rows while loading.`);
   if (/\d/.test(await slow.locator('#home-body').innerText()) || (await slow.locator('#updated').innerText()) !== '') problems.push('desk: Home shows figures before live data arrives.');
   release();
-  await slow.locator('#status', { hasText: 'recorded run' }).waitFor({ state: 'attached', timeout: 60_000 });
+  await slow.locator('[data-view="home"] .offline', { hasText: 'recorded run' }).waitFor({ state: 'attached', timeout: 60_000 });
   if (!(await slow.locator('#updated').innerText()).startsWith('Recorded run') || !(await slow.locator('#relayer').innerText()).startsWith('The live read failed')) problems.push('desk: the recorded run is not labelled when the live read fails.');
   for (const view of ['home', 'unmatched', 'payments', 'customers']) {
     const notice = slow.locator(`[data-view="${view}"] .offline`);
     if (!/^Showing the recorded run from \d+ \w+\./.test((await notice.textContent()) ?? '') || (await notice.locator('[data-retry]').count()) !== 1) problems.push(`desk: the ${view} view does not say it shows the recorded run with a Retry.`);
   }
   if (/loading/i.test(await slow.locator('#status').innerText())) problems.push('desk: Unmatched still says it is loading after the live read failed.');
-  await slow.locator('#sandbox-desk [data-sandbox-retry]').waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a failed Sandbox read offers no Retry.'); });
+  await slow.locator('#sandbox-desk [data-retry]').waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a failed Sandbox read offers no Retry.'); });
   if ((await slow.locator('#sandbox-body .skel').count()) > 0) problems.push('desk: a failed Sandbox read leaves a skeleton.');
-  await slow.waitForFunction(() => (document.querySelector('#routes')?.textContent ?? '').includes('The live read failed'), undefined, { timeout: 60_000 }).catch(() => { problems.push('desk: Route health does not say the live read failed.'); });
+  await slow.waitForFunction(() => (document.querySelector('#routes')?.textContent ?? '').includes('Unknown, live read failed'), undefined, { timeout: 60_000 }).catch(() => { problems.push('desk: Route health does not say the live read failed.'); });
   if ((await slow.locator('#routes li').evaluateAll((items) => items.slice(0, 2).some((item) => item.textContent.includes('No deliveries yet'))))) problems.push('desk: Route health says No deliveries yet for a network it could not read.');
+  const routesText = await slow.locator('#routes').innerText();
+  if (routesText.includes('Last delivery') || routesText.includes('Idle')) problems.push('desk: a route that failed to read still shows Idle or a last delivery.');
+  if ((await slow.locator('[data-view="unmatched"] :text("Showing the recorded run")').count()) !== 1) problems.push('desk: Unmatched does not show the recorded run notice exactly once.');
+  const trying = await slow.evaluate(() => {
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-retry]')];
+    buttons.find((b) => b.closest('[data-view="home"]'))?.click();
+    return { count: buttons.length, all: buttons.every((b) => b.disabled && b.textContent === 'Retrying') };
+  });
+  if (trying.count < 5 || !trying.all) problems.push('desk: Retry does not show that it is trying on every view.');
+  await slow.locator('[data-view="home"] [data-retry]:not([disabled])').waitFor({ timeout: 60_000 }).catch(() => { problems.push('desk: Retry never comes back after a failed read.'); });
   await slow.unrouteAll({ behavior: 'ignoreErrors' });
   await slow.locator('[data-view="home"] [data-retry]').click();
   await slow.locator('#updated', { hasText: 'Updated' }).waitFor({ timeout: 60_000 }).catch(() => { problems.push('desk: Retry does not read the testnet again.'); });
-  if ((await slow.locator('[data-offline]:not(:empty)').count()) > 0) problems.push('desk: the recorded run notice stays after a Retry read the testnet.');
+  if ((await slow.locator('[data-offline]:not(:empty), #sandbox-desk .offline').count()) > 0) problems.push('desk: the offline notice stays after a Retry read the testnet.');
+  await slow.route((url) => !url.href.startsWith(base), (route) => route.abort());
+  await slow.evaluate(() => {
+    const press = document.createElement('button');
+    press.setAttribute('data-retry', '');
+    document.body.append(press);
+    press.click();
+    press.remove();
+  });
+  await slow.locator('[data-view="payments"] .offline', { hasText: 'The live read failed' }).waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a read that fails after a live load shows no offline notice.'); });
+  if ((await slow.locator('[data-view="home"] .offline [data-retry]').count()) !== 1 || !(await slow.locator('#routes').innerText()).includes('Unknown, live read failed')) problems.push('desk: a read that fails after a live load shows no Retry or leaves routes unmarked.');
   await slow.close();
 
   const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -253,7 +298,7 @@ try {
   const stalled = await phoneContext.newPage();
   await stalled.route((url) => !url.href.startsWith(base), () => new Promise<void>(() => undefined));
   await stalled.goto(base);
-  await stalled.locator('#status', { hasText: 'recorded run' }).waitFor({ state: 'attached', timeout: 15_000 }).catch(() => { problems.push('desk: a stalled live read does not show the recorded run within 15 s.'); });
+  await stalled.locator('[data-view="home"] .offline', { hasText: 'recorded run' }).waitFor({ state: 'attached', timeout: 15_000 }).catch(() => { problems.push('desk: a stalled live read does not show the recorded run within 15 s.'); });
   await stalled.waitForFunction(() => document.querySelectorAll('#home-body .skel').length === 0, undefined, { timeout: 8000 }).catch(() => { problems.push('desk: a stalled source-chain read leaves skeletons on Home after 15 s.'); });
   if (!(await stalled.locator('#updated').innerText()).startsWith('Recorded run')) problems.push('desk: a stalled live read leaves Home without the recorded run label.');
   if ((await stalled.locator('#net-short').innerText()) !== 'Recorded run' || !(await stalled.locator('#net-short').isVisible())) problems.push('desk: the failed read is not readable in the phone header.');
@@ -281,7 +326,7 @@ try {
   const skipped = await open('#main');
   if ((await skipped.locator('[data-view]:not([hidden])').count()) !== 1) problems.push('desk: an unknown fragment does not show exactly the home view.');
 
-    const payPath = 'pay.html?id=7&amount=2';
+  const payPath = 'pay.html?id=7&amount=2';
   const pay = await open(payPath);
   await pay.locator('.tabs [data-net]').first().waitFor();
   const pageTitle = await pay.title();

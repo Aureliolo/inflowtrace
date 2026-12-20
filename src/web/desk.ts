@@ -11,7 +11,7 @@ import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { outcomeHtml, perform, type StrayAction } from './actions.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, netStatus, recordedAt, recordedNotice, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, netStatus, recordedAt, recordedNotice, staleNotice, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { cachedLookup, irisLookup } from './iris.ts';
@@ -37,6 +37,8 @@ const approvers = parseApprovers(approversJson);
 const snapshot = parseDeposits(snapshotJson);
 let approvals: Decision[] = [];
 let current: DeskView | undefined;
+let failed = false;
+let sandboxRefresh: (() => Promise<void>) | undefined;
 let approvalsVersion = 0;
 let wallet: Wallet | undefined;
 let noFreighter: boolean | undefined;
@@ -225,7 +227,7 @@ function show(next: DeskView): void {
 }
 
 function showOffline(next: DeskView): void {
-  for (const slot of document.querySelectorAll('[data-offline]')) slot.innerHTML = next.recordedOnly === true ? recordedNotice(next) : '';
+  for (const slot of document.querySelectorAll('[data-offline]')) slot.innerHTML = next.recordedOnly === true ? recordedNotice(next) : failed ? staleNotice() : '';
 }
 
 function showRows(next: DeskView): void {
@@ -243,7 +245,7 @@ function showPayments(): void {
 }
 
 function showHome(): void {
-  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period);
+  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed);
   byId('updated').innerHTML = `${icon('clock')}${current?.recordedOnly === true ? recordedText(recordedAt(current)) : updatedText(readAt)}`;
 }
 
@@ -342,14 +344,28 @@ async function refresh(): Promise<void> {
     const read = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot);
     readAt = Math.floor(Date.now() / 1000);
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
+    failed = false;
     show(current);
   } catch {
     const first = current === undefined;
     current ??= await snapshotDesk(snapshot, config, { approvals, approvers });
+    failed = true;
     if (first) show(current);
+    else {
+      showOffline(current);
+      showHome();
+    }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
     if (current.recordedOnly !== true) setNet('bad', 'Testnet unreachable.', 'Read failed');
   }
+}
+
+async function retry(): Promise<void> {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-retry]')) {
+    button.disabled = true;
+    button.textContent = 'Retrying';
+  }
+  await Promise.all([refresh(), sandboxRefresh?.()]);
 }
 
 async function loadApprovals(): Promise<void> {
@@ -472,7 +488,7 @@ byId('desk').addEventListener('click', ({ target }) => {
 });
 document.addEventListener('click', ({ target }) => {
   const origin = target instanceof Element ? target : undefined;
-  if (origin?.closest('[data-retry]')) void refresh();
+  if (origin?.closest('[data-retry]')) void retry();
   if (origin?.closest('[data-toast-close]')) byId('wallet-status').replaceChildren();
   if (origin?.closest('.pitch [data-pitch-close], .pitch [data-go]')) {
     byId('pitch').replaceChildren();
@@ -507,4 +523,4 @@ freighter.isConnected().then((reply) => { noFreighter = !reply.isConnected; }, (
   showWallet();
   if (current) show(current);
 });
-if (sandboxed) mountSandbox(byId('sandbox-body'), config, lookup);
+if (sandboxed) sandboxRefresh = mountSandbox(byId('sandbox-body'), config, lookup);
