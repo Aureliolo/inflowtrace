@@ -164,6 +164,14 @@ try {
   if (!side || side.y > 0 || side.height < 844) problems.push('desk: the phone menu does not cover the page.');
   await desk.keyboard.press('Escape');
   if ((await desk.locator('#menu').getAttribute('aria-expanded')) !== 'false') problems.push('desk: Escape does not close the phone menu.');
+  await go('home');
+  await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  if (!desk.url().endsWith('#home')) problems.push('desk: opening Send test payment moves the view behind the dialog.');
+  await desk.route('**/test-payment', (route) => route.fulfill(route.request().method() === 'OPTIONS' ? { status: 204, headers: cors } : { status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid' }) }));
+  await desk.locator('#test-payment-customer').fill('7');
+  await desk.locator('#test-payment-send').click();
+  await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => { problems.push('desk: sending a test payment does not move the desk to the Sandbox.'); });
+  await desk.unroute('**/test-payment');
   await go('sandbox');
   if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1) problems.push('desk: there is not exactly one Send test payment button.');
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();

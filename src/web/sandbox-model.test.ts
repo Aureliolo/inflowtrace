@@ -5,7 +5,10 @@ import { createSettler } from '../refund/stellar.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, sandboxBalance, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, sandboxBalance, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, type Pins } from './sandbox-model.ts';
+import { formatRounded } from '../recovery/format.ts';
+import type { DeskItem } from '../demo/demo.ts';
+import { when } from '../demo/page.ts';
 import { config, stray } from './testing.ts';
 
 const pair = { ...config.deployments };
@@ -201,6 +204,64 @@ describe('the sandbox desk', () => {
     for (const row of ['Amount</dt><dd><b>2.00 USDC', 'Customer</dt><dd>Customer 999 (from the payment)', 'Refunded']) expect(html).toContain(row);
   });
 
+  it('shows the resolved time of a payout from its event, or says it is not recorded, never the deposit time', () => {
+    const payout = (at?: number) => stray({ ledgerTime: 1_797_333_000 }, { kind: 'payout', txHash: tx('b'), ...(at !== undefined && { at }) });
+    const recorded = sandboxPanel(payout(1_797_340_200), config.treasury, () => '0', new Map(), true);
+    expect(recorded).toContain(`Resolved</dt><dd>${when({ ledgerTime: 1_797_340_200 })} UTC</dd>`);
+    expect(recorded).not.toContain(`Resolved</dt><dd>${when({ ledgerTime: 1_797_333_000 })}`);
+    expect(sandboxPanel(payout(), config.treasury, () => '0', new Map(), true)).toContain('Resolved</dt><dd>Not recorded on chain</dd>');
+  });
+
+  it('shows Sender, Network and Received on an open card without opening Details', () => {
+    const [shown = '', hidden = ''] = sandboxPanel(stray(), config.treasury, () => '0').split('<details');
+    for (const label of ['Sender', 'Network', 'Received']) {
+      expect(shown).toContain(`<dt>${label}</dt>`);
+      expect(hidden).not.toContain(`<dt>${label}</dt>`);
+    }
+  });
+
+  describe('the balance breakdown', () => {
+    const paidItem = (c: string, amount: bigint) => ({ ...stray({ txHash: tx(c), amount }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' }) as unknown as Extract<DeskItem, { status: 'paid' }>;
+    const total = (items: ReturnType<typeof stray>[]) => items.map((i) => i.deposit);
+
+    it('splits the held funds into open, credited and other, leaving out refunds and payouts', () => {
+      const open = stray({ amount: 10_000_000n });
+      const paid = paidItem('c', 25_000_000n);
+      const credited = stray({ amount: 10_000_000n, txHash: tx('d') }, { kind: 'credit', customerId: '7', txHash: tx('e') });
+      const refunded = stray({ amount: 70_000_000n, txHash: tx('f') }, { kind: 'refund', txHash: tx('9') });
+      const stranger = stray({ amount: 5_000_000n, txHash: tx('8') }).deposit;
+      const deposits = [...total([open, credited, refunded]), paid.deposit, stranger];
+      expect(balanceBreakdown(deposits, [open, paid, credited, refunded], config.treasury)).toBe('1.00 open unmatched, 3.50 credited to customers, 0.50 other held funds');
+      expect(sandboxBalance(deposits, config.treasury)).toBe(50_000_000n);
+    });
+
+    it('adds up to the rounded balance when the parts round the same way', () => {
+      const open = stray({ amount: 10_049_999n });
+      const paid = paidItem('c', 20_050_000n);
+      const line = balanceBreakdown([open.deposit, paid.deposit], [open, paid], config.treasury);
+      expect(line).toBe('1.00 open unmatched, 2.01 credited to customers');
+      expect(formatRounded(sandboxBalance([open.deposit, paid.deposit], config.treasury))).toBe('3.01');
+    });
+
+    it('shows the line under the balance', () => {
+      expect(balanceHtml(10_000_000n, '1.00 open unmatched')).toContain('<div class="kpi-c">1.00 open unmatched</div>');
+    });
+
+    it('lists the newest credited payments from the chain with customer, amount and time', () => {
+      const [T, H] = [1_797_333_000, 3600];
+      const credits = ['1', '2', '3', '4'].map((c, n) => {
+        const item = paidItem(c, 9_999_000n + BigInt(n));
+        return { ...item, deposit: { ...item.deposit, ledgerTime: T + n * H } };
+      });
+      const html = creditedHtml([...credits.reverse(), stray()]);
+      expect(html.match(/<dt>/g)).toHaveLength(3);
+      expect(html).toContain('<dt>Credited to Customer 7</dt><dd>1.00 USDC, received');
+      expect(html).not.toContain(when({ ledgerTime: T }));
+      expect(html).toContain(when({ ledgerTime: T + 3 * H }));
+      expect(creditedHtml([stray()])).toBe('');
+    });
+  });
+
   it('keeps its own balance from its own deposits, without what was refunded or paid out', () => {
     const open = stray({ amount: 20_000_000n });
     const refunded = stray({ amount: 10_000_000n, txHash: tx('c') }, { kind: 'refund', txHash: tx('d') });
@@ -263,8 +324,9 @@ describe('the sandbox decision flow', () => {
     expect(html).toContain('>Check refund</button>');
     expect(html).toContain('>Approve refund</button>');
     expect(html.match(/data-pick=/g)).toHaveLength(2);
-    expect(html).toMatch(/<details class="dt"><summary>.*Details<\/summary>.*Likely owners.*Sender/s);
-    expect(html.slice(0, html.indexOf('<details'))).not.toMatch(/Likely owners|Sender/);
+    expect(html).toMatch(/<details class="dt"><summary>.*Details<\/summary>.*Likely owners/s);
+    expect(html.slice(0, html.indexOf('<details'))).not.toMatch(/Likely owners/);
+    expect(html.slice(0, html.indexOf('<details'))).toContain('<dt>Sender</dt>');
   });
 
   it('names the check and approve buttons after the picked decision', () => {
