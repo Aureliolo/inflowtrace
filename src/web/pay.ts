@@ -11,7 +11,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { MERCHANT_NAME, parseConfig } from './config.ts';
 import { ICONS } from './icons.ts';
 import { pollOnce, readsOf, type Want } from './pay-follow.ts';
-import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
+import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, sentLost, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
 import { connectFreighter, freighterMissing, sendUsdc, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
 import { invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
 import { byId, initTheme } from './shared.ts';
@@ -40,6 +40,7 @@ function start(customerId: string, amount: string): void {
   let paying = requested;
   let evmAccount: Address | undefined;
   let stellarAccount: string | undefined;
+  let lost = false;
   let shown = '';
   let timer: number | undefined;
   const reads = readsOf(config, BigInt(customerId));
@@ -48,7 +49,7 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const feeBps = fees.get(network);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx }), ...(feeBps !== undefined && { feeBps }) });
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentUnits: sent.units }), ...(lost && { lost }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -56,12 +57,11 @@ function start(customerId: string, amount: string): void {
     if (focus) document.querySelector<HTMLElement>(`[data-net="${focus}"],[data-method="${focus}"]`)?.focus();
   };
 
-  const remember = (next: Sent | undefined): void => {
-    sent = next;
-    if (session) {
-      session = { ...session, sent: next };
-      saveSession(localStorage, key, session);
-    }
+  const remember = (next: Omit<Sent, 'at'> | undefined, dropped = false): void => {
+    sent = next && { ...next, at: Date.now() };
+    lost = dropped;
+    session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+    saveSession(localStorage, key, session);
     if (next && progress.stage === 'waiting') progress = { stage: 'sent', sent: next.units };
     else if (!next && progress.stage === 'sent') progress = { stage: 'waiting' };
     render();
@@ -80,6 +80,7 @@ function start(customerId: string, amount: string): void {
 
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
+    if (sent && progress.stage === 'sent' && sentLost(await reads.source(sent), sent, Date.now())) remember(undefined, true);
     const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? sent?.network ?? network, ...(sent && { burn: sent.units }) };
     const polled = await pollOnce(reads, want, session, Date.now());
     if (polled) {
@@ -91,7 +92,7 @@ function start(customerId: string, amount: string): void {
     if (progress.stage !== 'credited' && progress.stage !== 'overpaid') timer = window.setTimeout(() => void poll(), POLL_MS);
   };
 
-  const fail = (error: unknown, retry: 'Pay' | 'Connect wallet'): void => {
+  const fail = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Freighter'): void => {
     wallet = { ...wallet, busy: false, error: walletAdvice(error, retry) };
     render();
   };
@@ -174,7 +175,7 @@ function start(customerId: string, amount: string): void {
         if (freighterMissing(error)) {
           wallet = { ...wallet, busy: false, missing: true };
           render();
-        } else fail(error, 'Connect wallet');
+        } else fail(error, 'Connect Freighter');
         return;
       }
       render();
@@ -255,6 +256,8 @@ document.addEventListener('click', (event) => {
   }
 });
 
+const canGoBack = (): boolean => history.length > 1;
+
 const problem = linkProblem(link, config);
 if (problem === undefined && link.customerId && link.amount) start(link.customerId, link.amount);
-else app.innerHTML = `${ICONS}<div class="co inv">${invalidHtml(problem ?? 'The link is incomplete.')}</div>`;
+else app.innerHTML = `${ICONS}<div class="co inv">${invalidHtml(problem ?? 'The link is incomplete.', canGoBack())}</div>`;

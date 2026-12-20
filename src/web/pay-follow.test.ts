@@ -10,6 +10,7 @@ const reads = (over: Partial<Reads> = {}): Reads => ({
   latestLedger: () => Promise.resolve(100),
   held: () => Promise.resolve(0n),
   deposits: () => Promise.resolve([]),
+  source: () => Promise.resolve('success'),
   ...over,
 });
 
@@ -50,10 +51,17 @@ describe('pollOnce', () => {
   });
 
   it('keeps a restored burn as sent after a reload with a fresh page', async () => {
-    const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: want.requested };
+    const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: want.requested, at: 5 };
     const polled = await pollOnce(reads(), { ...want, burn: sent.units }, { ledger: 100, openedAt: 1, held: 0n, base: 0n, sent }, 6);
     expect(polled?.progress?.stage).toBe('sent');
     expect(polled?.session.sent).toEqual(sent);
+  });
+
+  it('opens the ledger for a session saved by a send before the first read, and keeps its open time', async () => {
+    const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: want.requested, at: 5 };
+    const polled = await pollOnce(reads(), { ...want, burn: sent.units }, { openedAt: 3, held: 0n, base: 0n, sent }, 9);
+    expect(polled?.session).toMatchObject({ ledger: 100, openedAt: 3 });
+    expect(polled?.progress?.stage).toBe('sent');
   });
 
   it('does not count a balance that was already on the deposit address when the link opened', async () => {
