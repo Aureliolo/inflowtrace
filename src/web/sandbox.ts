@@ -129,7 +129,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     render();
   }
 
-  for (const open of document.querySelectorAll('.tsend, [data-send-test]')) open.addEventListener('click', () => { dialog.showModal(); updateSend(); });
+  for (const open of document.querySelectorAll('.tsend')) open.addEventListener('click', () => { dialog.showModal(); updateSend(); });
   byId('test-payment-cancel').addEventListener('click', () => { dialog.close(); });
   customer.addEventListener('input', updateSend);
   byId('test-payment-form').addEventListener('submit', (event) => {

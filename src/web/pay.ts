@@ -14,7 +14,7 @@ import { ICONS } from './icons.ts';
 import { pollOnce, readsOf, walletNonce, type Want } from './pay-follow.ts';
 import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, refusalAdvice, judgeSent, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
 import { connectFreighter, freighterMissing, payViaReceiver, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
-import { invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
+import { demoHtml, invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
 import { byId, initTheme } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
@@ -401,4 +401,4 @@ const canGoBack = (): boolean => history.length > 1 && document.referrer !== '';
 
 const problem = linkProblem(link, config);
 if (problem === undefined && link.customerId && link.amount) start(link.customerId, link.amount);
-else app.innerHTML = `${ICONS}<div class="co inv">${invalidHtml(problem ?? 'The link is incomplete.', canGoBack())}</div>`;
+else app.innerHTML = `${ICONS}<div class="co inv">${link.customerId === undefined && link.amount === undefined ? demoHtml() : invalidHtml(problem ?? 'The link is incomplete.', canGoBack())}</div>`;

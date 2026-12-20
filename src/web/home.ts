@@ -4,7 +4,7 @@ import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
 import { icon } from './icons.ts';
 import { customerCell } from './stray-rows.ts';
-import { arrivedRows, asOfHtml, dateOf, dayOf, IN_TRANSIT_UNKNOWN, rowAmount, statusBadge, totals, usdc, type PaymentRow } from './payments.ts';
+import { arrivedRows, asOfHtml, dateOf, dayOf, IN_TRANSIT_UNKNOWN, rowAmount, statusBadge, totals, usdc, type ChainBalance, type PaymentRow } from './payments.ts';
 import { DELAYED_AFTER, isDelayed, type Transit } from './transit.ts';
 
 const HOUR = 3600;
@@ -147,9 +147,10 @@ export function homeLoadingHtml(): string {
   return `<div class="sr" role="status">Loading live data from the testnet.</div>${strip}<div class="hgrid"><div class="lcol">${skeletonPanel('Inflow', bone('100%', 160))}${skeletonPanel('Recent payments', lines)}</div><div class="rcol">${skeletonPanel('Route health', lines)}</div></div>`;
 }
 
-const reconHtml = (books: bigint, chain: bigint | undefined): string => {
-  if (chain === undefined) return '';
-  if (books === chain) return '<div class="kpi-c">Agrees with the treasury USDC balance on chain.</div>';
+const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined): string => {
+  if (balances === undefined) return '';
+  const chain = balances.reduce((sum, { balance }) => sum + balance, 0n);
+  if (books === chain) return `<div class="kpi-c">Agrees with the ${balances.length > 1 ? 'current and previous contracts' : 'treasury contract'} on chain.</div>`;
   const gap = books - chain;
   return `<div class="kpi-c bad">Books ${usdc(books)}, chain ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
 };
@@ -157,10 +158,10 @@ const reconHtml = (books: bigint, chain: bigint | undefined): string => {
 export const TRY_KEY = 'inflowtrace-try-dismissed';
 
 function tryItHtml(): string {
-  return `<section class="panel tryit" aria-label="Try it"><div class="ph"><h2>Try it</h2><button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('x')}</button></div><div class="muted">Inflowtrace books cross-chain USDC to the right customer on Stellar and resolves payments that match no customer.</div><ol><li><button class="lnk" type="button" data-try-send>Send a test payment</button></li><li><a href="#sandbox" data-go="sandbox">Settle it in Sandbox</a></li><li><a href="pay.html?id=43&amp;amount=2">Open a pay page</a></li></ol></section>`;
+  return `<section class="panel tryit" aria-label="Try it"><div class="ph"><h2>Try it</h2><button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('x')}</button></div><ol><li><button class="lnk" type="button" data-try-send>Send a test payment</button></li><li><a href="#sandbox" data-go="sandbox">Settle it in Sandbox</a></li><li><a href="pay.html?id=43&amp;amount=2">Open a pay page</a></li></ol></section>`;
 }
 
-export function homeHtml(rows: readonly PaymentRow[], transit: Transit | undefined, now: number, period: Period, offline = false, chain?: bigint, saved?: number, guide = false, sandboxRows: readonly PaymentRow[] = []): string {
+export function homeHtml(rows: readonly PaymentRow[], transit: Transit | undefined, now: number, period: Period, offline = false, chain?: readonly ChainBalance[], saved?: number, guide = false, sandboxRows: readonly PaymentRow[] = []): string {
   const t = totals(rows);
   const share = t.credited + t.unmatched > 0n ? Number((t.credited * 1000n) / (t.credited + t.unmatched)) / 10 : 0;
   const allFailed = transit?.failed.length === Object.keys(CHAINS).length;

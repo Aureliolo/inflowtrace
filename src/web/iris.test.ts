@@ -3,7 +3,7 @@ import { deskItems, type DeskItem } from '../demo/demo.ts';
 import { alice, bob, deposit, treasury } from '../recovery/fixtures.ts';
 import type { Settled } from '../recovery/types.ts';
 import type { FetchFn } from '../relayer/attestation.ts';
-import { addSourceLinks, cachedLookup, irisLookup, type IrisLookup } from './iris.ts';
+import { IrisUnavailable, addSourceLinks, arrivedVia, cachedLookup, irisLookup, pacedFetch, type IrisLookup } from './iris.ts';
 
 const burn = `0x${'12'.repeat(32)}`;
 const mint = `0x${'34'.repeat(32)}`;
@@ -38,10 +38,47 @@ describe('irisLookup', () => {
     expect(fetchFn).toHaveBeenCalledWith('https://iris.test/v2/messages/27?transactionHash=ab');
   });
 
-  it('reads nothing found, an error answer and a network failure as not found', async () => {
+  it('reads an empty answer and a 404 as not found', async () => {
     expect(await irisLookup(answer({ messages: [{ destinationMintTxHash: '0x' }] }))(0, { nonce: 'n' })).toBeUndefined();
     expect(await irisLookup(answer({}, false))(0, { nonce: 'n' })).toBeUndefined();
-    expect(await irisLookup(() => Promise.reject(new Error('offline')))(0, { nonce: 'n' })).toBeUndefined();
+  });
+
+  it('throws for a refusal and a network failure, which say nothing about the burn', async () => {
+    const refused: FetchFn = () => Promise.resolve({ ok: false, status: 429, json: () => Promise.resolve({}) });
+    await expect(irisLookup(refused)(0, { nonce: 'n' })).rejects.toBeInstanceOf(IrisUnavailable);
+    await expect(irisLookup(() => Promise.reject(new Error('offline')))(0, { nonce: 'n' })).rejects.toBeInstanceOf(IrisUnavailable);
+  });
+});
+
+describe('pacedFetch', () => {
+  const reply = (status: number): ReturnType<FetchFn> => Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve({}) });
+
+  it('never has more than its limit of requests open', async () => {
+    let open = 0;
+    let peak = 0;
+    const slow: FetchFn = async () => {
+      open += 1;
+      peak = Math.max(peak, open);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      open -= 1;
+      return reply(200);
+    };
+    const paced = pacedFetch(slow, { limit: 2, waits: [] });
+    await Promise.all(Array.from({ length: 10 }, () => paced('u')));
+    expect(peak).toBe(2);
+  });
+
+  it('tries again after a 429 and after a refusal the browser reports as a thrown fetch', async () => {
+    const fetchFn = vi.fn<FetchFn>().mockResolvedValueOnce(await reply(429)).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(await reply(200));
+    expect((await pacedFetch(fetchFn, { waits: [1, 1] })('u')).status).toBe(200);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up after its waits and hands back the last answer or failure', async () => {
+    const limited = vi.fn<FetchFn>(() => reply(429));
+    expect((await pacedFetch(limited, { waits: [1] })('u')).status).toBe(429);
+    expect(limited).toHaveBeenCalledTimes(2);
+    await expect(pacedFetch(() => Promise.reject(new TypeError('Failed to fetch')), { waits: [1] })('u')).rejects.toThrow('Failed to fetch');
   });
 });
 
@@ -60,6 +97,16 @@ describe('cachedLookup', () => {
     expect(inner).toHaveBeenCalledTimes(2);
   });
 
+  it('shares one request between identical lookups at once and caches nothing for a failure', async () => {
+    const inner = vi.fn<IrisLookup>().mockRejectedValueOnce(new IrisUnavailable('429')).mockResolvedValue({ sourceTxHash: burn });
+    const lookup = cachedLookup(inner, memory());
+    const [a, b] = await Promise.allSettled([lookup(0, { nonce: 'n' }), lookup(0, { nonce: 'n' })]);
+    expect([a.status, b.status]).toEqual(['rejected', 'rejected']);
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(await lookup(0, { nonce: 'n' })).toEqual({ sourceTxHash: burn });
+    expect(inner).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a refund only once its mint is known', async () => {
     const inner = vi.fn<IrisLookup>().mockResolvedValueOnce({ sourceTxHash: burn }).mockResolvedValue({ destinationMintTxHash: mint });
     const lookup = cachedLookup(inner, memory());
@@ -67,6 +114,22 @@ describe('cachedLookup', () => {
     await lookup(27, { transactionHash: 't' });
     await lookup(27, { transactionHash: 't' });
     expect(inner).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('arrivedVia', () => {
+  const linked = async (): Promise<DeskItem[]> => addSourceLinks(items(), () => Promise.resolve({ sourceTxHash: burn }));
+
+  it('says arrived for a burn the desk already links, without asking Iris', async () => {
+    const lookup = vi.fn<IrisLookup>();
+    expect(await arrivedVia(await linked(), lookup)(0, burn.toUpperCase().replace('0X', '0x'))).toBe(true);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('asks Iris for any other burn, and says unknown when Iris does not answer', async () => {
+    expect(await arrivedVia([], () => Promise.resolve({ destinationMintTxHash: mint }))(0, burn)).toBe(true);
+    expect(await arrivedVia([], () => Promise.resolve(undefined))(0, burn)).toBe(false);
+    expect(await arrivedVia([], () => Promise.reject(new IrisUnavailable('429')))(0, burn)).toBeUndefined();
   });
 });
 
@@ -87,6 +150,13 @@ describe('addSourceLinks', () => {
     expect(found[0]?.links.at(-1)).toEqual({ label: 'Refund receive on Ethereum Sepolia', value: mint, url: `https://sepolia.etherscan.io/tx/${mint}` });
     const missing = await addSourceLinks(items(settled), (domain) => Promise.resolve(domain === 27 ? undefined : { sourceTxHash: burn }));
     expect(missing[0]?.links.at(-1)).toEqual({ label: 'Refund receive', value: 'not found yet' });
+  });
+
+  it('leaves a link out when Iris does not answer, instead of saying not found', async () => {
+    const down = (): Promise<never> => Promise.reject(new IrisUnavailable('429'));
+    expect(labels(await addSourceLinks(items(), down))).toEqual(labels(items()));
+    const settled: Settled = { kind: 'refund', txHash: 'cd'.repeat(32) };
+    expect(labels(await addSourceLinks(items(settled), down))).toEqual(labels(items(settled)));
   });
 
   it('asks nothing for a refund-free arrival beyond its burn and leaves hand-written deposits alone', async () => {

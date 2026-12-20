@@ -43,6 +43,45 @@ describe('readTransit', () => {
   });
 });
 
+describe('readTransit when a lookup is unknown', () => {
+  it('marks the network failed when a burn arrival could not be checked', async () => {
+    const readers = { 'ethereum-sepolia': reader([{ block: 4900n, n: 1 }, { block: 4950n, n: 2 }]), 'base-sepolia': reader([]) };
+    const transit = await readTransit(readers, (_domain, hash) => Promise.resolve(hash === tx(1) ? undefined : false));
+    expect(transit.burns).toEqual([]);
+    expect(transit.failed).toEqual([0]);
+  });
+});
+
+describe('readTransit log cache', () => {
+  const memory = (): { getItem: (k: string) => string | null; setItem: (k: string, v: string) => void; size: () => number } => {
+    const map = new Map<string, string>();
+    return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v), size: () => map.size };
+  };
+  const counting = (inner: TimedReader): { reader: TimedReader; reads: () => number } => {
+    let reads = 0;
+    return { reader: { ...inner, burns: (from, to) => { reads += 1; return inner.burns(from, to); } }, reads: () => reads };
+  };
+
+  it('reads a settled log range once and serves it from the store on the next load', async () => {
+    const store = memory();
+    const base = counting(reader([{ block: 9000n, n: 3, customerId: 5n }], 20_050n));
+    const readers = { 'ethereum-sepolia': reader([], 20_000n), 'base-sepolia': base.reader };
+    const first = await readTransit(readers, () => Promise.resolve(false), store);
+    const reads = base.reads();
+    const second = await readTransit(readers, () => Promise.resolve(false), store);
+    expect(base.reads() - reads).toBeLessThanOrEqual(1);
+    expect(second.burns).toEqual(first.burns);
+    expect(second.burns[0]?.customerId).toBe(5n);
+  });
+
+  it('never keeps the newest range, which can still grow', async () => {
+    const store = memory();
+    await readTransit({ 'ethereum-sepolia': reader([], 1100n), 'base-sepolia': reader([], 50n) }, () => Promise.resolve(false), store);
+    expect(store.getItem('logs:ethereum-sepolia:1000:1100')).toBeNull();
+    expect(store.getItem('logs:base-sepolia:0:50')).toBeNull();
+  });
+});
+
 describe('readTransit load', () => {
   it('never has more than two log reads open at once on a chain', async () => {
     let open = 0;

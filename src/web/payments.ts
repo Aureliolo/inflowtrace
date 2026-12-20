@@ -15,6 +15,11 @@ import { isDelayed, type Transit } from './transit.ts';
 
 export type PaymentStatus = 'Matched' | 'Credited' | 'Unmatched' | 'Refunded' | 'Released' | 'Paid out' | 'Received' | 'In transit' | 'Delayed';
 
+export interface ChainBalance {
+  treasury: string;
+  balance: bigint;
+}
+
 export function bookedTreasuries(deposits: readonly { destination: string }[], deployments: Deployments): string[] {
   const own = new Set(treasuriesOf(deployments).map((t) => t.treasury));
   const booked = new Set(deposits.flatMap((d) => contractOf(d.destination) ?? []).filter((id) => own.has(id)));
@@ -133,14 +138,14 @@ export const dayOf = (time: number): string => new Date(time * 1000).toLocaleDat
 export const asOfHtml = (time: number | undefined): string => (time === undefined || time <= 0 ? '' : `<span class="asof">As of ${dayOf(time)}</span>`);
 export const IN_TRANSIT_UNKNOWN = 'In transit unknown, live read failed.';
 
-export interface Movement {
+interface Movement {
   row: PaymentRow;
   direction: 'In' | 'Out' | 'Pending';
   at: number;
   tx: string | undefined;
 }
 
-export function movements(rows: readonly PaymentRow[]): Movement[] {
+function movements(rows: readonly PaymentRow[]): Movement[] {
   const legs = (row: PaymentRow): Movement[] => {
     if (OPEN.has(row.status)) return [{ row, direction: 'Pending', at: row.time, tx: row.stellarTx }];
     if (row.status === 'Paid out') return [{ row, direction: 'Out', at: row.time, tx: row.refundTx }];
