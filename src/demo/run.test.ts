@@ -108,8 +108,8 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('shows the on-chain refund and the on-chain credit as done, each with its explorer link', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Refund burned by the treasury on Stellar: 38b332...f1c171 https://stellar.expert/explorer/testnet/tx/38b3326095f44207eb6d29832b945bba24b8cb38e982a078d0a55c7bf2f1c171');
-    expect(out.match(/Refund burned by the treasury/g)).toHaveLength(3);
+    expect(out).toContain('Refund sent back by the treasury on Stellar: 38b332...f1c171 https://stellar.expert/explorer/testnet/tx/38b3326095f44207eb6d29832b945bba24b8cb38e982a078d0a55c7bf2f1c171');
+    expect(out.match(/Refund sent back by the treasury/g)).toHaveLength(3);
     expect(out).toContain('Refund receive on Ethereum Sepolia: 0xf434...fdd0c9 https://sepolia.etherscan.io/tx/0xf434049e4c350f4647d35483a5393230e2732e4c25a78c07225fb31c1dfdd0c9');
     expect(out).toContain('Credited funds released by the treasury on Stellar: 07b580...4ae9ea https://stellar.expert/explorer/testnet/tx/07b5805c64c0de46b7eadd7e44e82bd48b797f60479774d07a63d642a74ae9ea');
     expect(out).toContain('Credited to customer 43 and released on chain in 07b580...4ae9ea.');
@@ -118,7 +118,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('links the burn and the credit of the released stray', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Burn on Ethereum Sepolia: 0xedf6...fb7a97 https://sepolia.etherscan.io/tx/0xedf6875c037832fe0f535acb47f6bdb2e6f7280a573ef99aa6c6eb8d5dfb7a97');
+    expect(out).toContain('Sent from Ethereum Sepolia: 0xedf6...fb7a97 https://sepolia.etherscan.io/tx/0xedf6875c037832fe0f535acb47f6bdb2e6f7280a573ef99aa6c6eb8d5dfb7a97');
     expect(out).toContain('Credit settled by the treasury on Stellar: 4d0422...9cac75 https://stellar.expert/explorer/testnet/tx/4d0422292ad2041b6c32664688a3dedf1f9393163fdcedd544868c90729cac75');
   });
 
@@ -172,7 +172,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('ranks a known sender whose hook id is one edit off at 70 and suggests the credit, since 60 is needed', async () => {
     const { out } = await runDemo([], io());
     const near = strayBlocks(out).find((b) => b.includes('0xa88a...0a28fa')) ?? '';
-    expect(near).toContain('The cross-chain hook named unknown customer ID 443.');
+    expect(near).toContain('The payment named customer ID 443, which does not exist.');
     expect(near).toContain('1. Alice Ltd (id 43), score 70: The same sender address was seen before for this customer. The recipient id 443 is one edit from the issued id 43.');
     expect(near).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
   });
@@ -294,7 +294,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const strays = deskItems({ deposits, records: [], ...customers }).filter((i) => i.status === 'stray').map((i) => i.deposit.txHash);
     const settledAs = (kind: 'refund' | 'credit' | 'release' | 'payout'): string =>
       tell({ deposits: deposits.map((d) => (strays.includes(d.txHash) ? { ...d, chain: { network: 'testnet' as const, ledger: 1, eventId: 'e', settled: { kind, txHash: 'f'.repeat(64), customerId: '43' } } } : d)), records: [], ...customers });
-    expect(settledAs('refund')).toContain(`Refunded on chain: the treasury burned it back to the payer in ffffff...ffffff.`);
+    expect(settledAs('refund')).toContain(`Refunded on chain: the treasury sent it back to the payer in ffffff...ffffff.`);
     expect(settledAs('credit')).toContain(`Credited on chain to customer 43 in ffffff...ffffff.`);
     expect(settledAs('release')).toContain(`Credited to customer 43 and released on chain in ffffff...ffffff.`);
     expect(settledAs('payout')).toContain(`Paid out on chain by an approver, since no arrival record held it, in ffffff...ffffff.`);

@@ -312,7 +312,7 @@ describe('stray review page', () => {
     const burn = /title="(0x[0-9a-f]{64})"/.exec(page)?.[1] ?? '';
     expect(burn).not.toBe('');
     expect(page).toContain(`<span class="hash" title="${burn}">${burn.slice(0, 10)}...${burn.slice(-6)}</span>`);
-    expect(page).toContain(`<code class="hash">Burn on Ethereum Sepolia: ${burn}</code>`);
+    expect(page).toContain(`<code class="hash">Sent from Ethereum Sepolia: ${burn}</code>`);
     expect(STYLE).toMatch(/\.hash\{[^}]*white-space:nowrap/);
   });
 

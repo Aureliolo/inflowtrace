@@ -46,7 +46,7 @@ function wait(seconds: number): string {
 export function testPaymentHtml(result: TestPaymentResult): string {
   if (!result.ok) return `<span class="bad">${escapeHtml(result.status === 429 && result.retryAfter ? `${result.message} Try again in ${wait(result.retryAfter)}.` : result.message)}</span>`;
   const lands = result.outcome === 'paid' ? `It lands paid for customer ${escapeHtml(result.customerId)}.` : 'It lands in Sandbox unmatched.';
-  return `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" rel="noreferrer">Burn on Ethereum Sepolia</a>. It arrives in about 5 minutes, at least 1.00 USDC after the bridge fee. ${lands}`;
+  return `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" rel="noreferrer">Sent from Ethereum Sepolia</a>. It arrives in about 5 minutes, at least 1.00 USDC after the bridge fee. ${lands}`;
 }
 
 export const answerTestPayment = (fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<TestPaymentResult> =>

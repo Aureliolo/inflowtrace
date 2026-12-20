@@ -227,7 +227,7 @@ function start(customerId: string, amount: string): void {
     try {
       evmAccount = await connect(ethereum);
       const contract = await isContract(ethereum, evmAccount).catch(() => false);
-      wallet = { done: 1, busy: false, connected: true, missing: false, ...(contract && { warning: `${evmAccount} is a contract. A refund is burned back to the paying address, so it would land at this contract and may be stuck.` }) };
+      wallet = { done: 1, busy: false, connected: true, missing: false, ...(contract && { warning: `${evmAccount} is a contract. A refund is sent back to the paying address, so it would land at this contract and may be stuck.` }) };
     } catch (error) {
       fail(error, 'Connect wallet');
       return;

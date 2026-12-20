@@ -3,6 +3,8 @@ import { icon } from './icons.ts';
 
 export type Picks = Record<string, string>;
 
+export const idQuery = (needle: string): string | undefined => (/^\d+$/.test(needle) ? String(BigInt(needle)) : undefined);
+
 export interface Facet<T> {
   id: string;
   label: string;

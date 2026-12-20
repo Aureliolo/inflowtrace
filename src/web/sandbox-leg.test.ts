@@ -15,7 +15,7 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(received).toEqual({ kind: 'received', tx: receive });
     const html = panel({ ...leg, ...(received?.kind === 'received' && { answer: received }) });
     expect(html).toContain(`https://stellar.expert/explorer/testnet/tx/${burn}`);
-    expect(html).toContain('Refund burned on Stellar');
+    expect(html).toContain('Refund sent from Stellar');
     expect(html).toContain('Received on Ethereum Sepolia');
     expect(html).toContain(`https://sepolia.etherscan.io/tx/${receive}`);
     expect(html).not.toContain('Arriving');
