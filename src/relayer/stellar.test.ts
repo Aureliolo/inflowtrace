@@ -23,4 +23,15 @@ describe('createPayClient', () => {
     expect(call.functionName.toString()).toBe('pay');
     expect(call.args.map((a): unknown => scValToNative(a))).toEqual([signer.publicKey(), 43n, 25_000_000n]);
   });
+
+  it('names a refused transaction by its hex hash, even when the server hands the hash back as bytes', async () => {
+    const server = {
+      getAccount: () => Promise.resolve(new Account(signer.publicKey(), '1')),
+      prepareTransaction: (tx: unknown) => Promise.resolve(tx),
+      sendTransaction: () => Promise.resolve({ status: 'ERROR', hash: Uint8Array.from([125, 207, 228]) }),
+    } as unknown as rpc.Server;
+    const failure = await createPayClient({ server, signer, networkPassphrase: Networks.TESTNET, receiver: RECEIVER }).pay(43n, 25_000_000n).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toMatch(/^Stellar rejected the transaction [0-9a-f]{64}$/);
+  });
 });

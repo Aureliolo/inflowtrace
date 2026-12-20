@@ -253,7 +253,7 @@ describe('the sandbox desk', () => {
 
   it('keeps the text of another rejection', async () => {
     const message = await rejected(xdr.TransactionResultResult.txBadSeq());
-    expect(message).toContain('Stellar rejected the transaction abc');
+    expect(message).toMatch(/^Stellar rejected the transaction [0-9a-f]{64} \(txBadSeq\)$/);
     expect(sandboxOutcome({ ok: false, message, signed: { hash: 'abc', url: 'u' } })).toMatchObject({ message });
   });
 
