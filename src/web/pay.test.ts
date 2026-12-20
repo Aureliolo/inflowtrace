@@ -53,17 +53,17 @@ interface Tab {
   storage: () => Promise<void>;
 }
 
-async function boot(search = `?id=${customerId}&amount=2`): Promise<Tab> {
+async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promise<Tab> {
   const listeners = new Map<string, (event: unknown) => void>();
   const windowListeners = new Map<string, (event: unknown) => void>();
   const app = { innerHTML: '', addEventListener: (name: string, fn: (event: unknown) => void) => listeners.set(name, fn) };
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('location', { search, hostname: 'inflowtrace.pages.dev' });
-  vi.stubGlobal('history', { length: 1 });
+  vi.stubGlobal('history', { length: 2 });
   vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined }));
-  vi.stubGlobal('document', { title: '', activeElement: null, documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener: () => undefined, getElementById: (id: string) => (id === 'app' ? app : null) });
+  vi.stubGlobal('document', { title: '', referrer, activeElement: null, documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener: () => undefined, getElementById: (id: string) => (id === 'app' ? app : null) });
   vi.stubGlobal('window', { ethereum: {}, addEventListener: (name: string, fn: (event: unknown) => void) => windowListeners.set(name, fn), setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms), clearTimeout: (id: number) => { globalThis.clearTimeout(id); } });
   vi.resetModules();
   await import('./pay.ts');
@@ -84,8 +84,8 @@ async function boot(search = `?id=${customerId}&amount=2`): Promise<Tab> {
 
 async function openRequest(network?: string): Promise<Tab> {
   const page = await boot();
-  await page.press({ method: 'wallet' });
   if (network) await page.press({ net: network });
+  await page.press({ method: 'wallet' });
   await page.press({ act: 'connect' });
   await page.press({ act: 'pay' });
   return page;
@@ -170,8 +170,13 @@ describe('pay page wallet request', () => {
   it('shows the fee cap once the rate cannot be read, never Calculating for good', async () => {
     const page = await boot();
     await page.wait(0);
-    expect(page.page()).toContain('Network fee: Less than 0.01 USDC.');
+    expect(page.page()).toContain('<dt>Network fee</dt><dd>Up to −');
     expect(page.page()).not.toContain('Calculating');
+  });
+
+  it('offers the Back arrow only when the page was reached from another page', async () => {
+    expect((await boot()).page()).not.toContain('data-back');
+    expect((await boot(undefined, 'https://shop.example/cart')).page()).toContain('data-back');
   });
 
   it('never links to the return address from the invalid page', async () => {
@@ -180,11 +185,11 @@ describe('pay page wallet request', () => {
     expect(page.page()).not.toContain('inflowtrace.pages.dev');
   });
 
-  it('opens Stellar on Connect wallet and goes back to Scan or copy on the other networks', async () => {
+  it('opens every network on Scan or copy, Stellar included', async () => {
     const page = await boot();
     expect(page.page()).toContain('data-method="scan" aria-selected="true"');
     await page.press({ net: 'stellar' });
-    expect(page.page()).toContain('data-method="wallet" aria-selected="true"');
+    expect(page.page()).toContain('data-method="scan" aria-selected="true"');
     await page.press({ net: 'base-sepolia' });
     expect(page.page()).toContain('data-method="scan" aria-selected="true"');
   });
