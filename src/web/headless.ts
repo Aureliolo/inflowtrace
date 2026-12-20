@@ -4,7 +4,7 @@ import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
 const base = server.resolvedUrls?.local[0];
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
 const problems: string[] = [];
 try {
   if (!base) throw new Error('The preview server gave no address.');
@@ -168,8 +168,13 @@ try {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (!(await refused.getByText('This link is not valid').isVisible()) || (await refused.locator('.left, [data-net], .big').count())) problems.push('pay: the link ' + bad + ' shows more than the one message.');
-    if (!(await refused.locator('.res, .inv', { hasText: 'It cannot take payments' }).first().isVisible()) || !(await refused.getByRole('link', { name: 'Go back' }).isVisible())) problems.push('pay: the link ' + bad + ' gives no reason or no Go back.');
+    if (!/\S[^\n]*\. It cannot take payments/.test(await refused.locator('.stat .muted').innerText())) problems.push('pay: the link ' + bad + ' gives no reason.');
+    if (!(await refused.getByRole('link', { name: 'Go back' }).isVisible())) problems.push('pay: the link ' + bad + ' gives no Go back.');
   }
+  const [fresh] = await Promise.all([context.waitForEvent('page'), pay.evaluate((u) => window.open(u, '_blank', 'noopener'), base + 'pay.html?id=7')]);
+  await fresh.locator('.co.inv').waitFor();
+  if ((await fresh.evaluate(() => history.length)) === 1 && (await fresh.locator('[data-back]').count()) > 0) problems.push('pay: a link opened in a fresh tab offers Go back with no page to go back to.');
+  await fresh.close();
   await pay.setViewportSize({ width: 390, height: 844 });
   await pay.reload();
   await pay.locator('.tabs [data-net]').first().waitFor();
@@ -183,11 +188,18 @@ try {
   const stored = await pay.evaluate(() => {
     const key = Object.keys(localStorage).find((n) => n.startsWith('inflowtrace-pay:'));
     if (key === undefined) return false;
-    localStorage.setItem(key, JSON.stringify({ ledger: 1, openedAt: Date.now(), held: '0', base: '0', network: 'ethereum-sepolia', sent: { tx: '0xabc123', network: 'ethereum-sepolia', units: '20000000' } }));
+    localStorage.setItem(key, JSON.stringify({ ledger: 1, openedAt: Date.now(), held: '0', base: '0', network: 'ethereum-sepolia', sent: { tx: '0xabc123', network: 'ethereum-sepolia', units: '20000000', at: Date.now() } }));
     return true;
   });
   await pay.reload();
   if (!stored || !(await pay.getByText('Do not pay again').isVisible()) || !(await pay.getByText('0xabc123').first().isVisible()) || (await pay.locator('button.pay, .tabs [data-net]').count())) problems.push('pay: a payment sent before a reload is not shown as sent, with the pay buttons hidden.');
+  await pay.evaluate(() => {
+    const key = Object.keys(localStorage).find((n) => n.startsWith('inflowtrace-pay:'));
+    if (key === undefined) return;
+    localStorage.setItem(key, JSON.stringify({ ledger: 1, openedAt: Date.now(), held: '0', base: '0', network: 'ethereum-sepolia', sent: { tx: '0xabc123', network: 'ethereum-sepolia', units: '20000000', at: Date.now() - 11 * 60_000 } }));
+  });
+  await pay.reload();
+  if (!(await pay.getByText('Your payment did not go through. You can pay again.').waitFor({ timeout: 15_000 }).then(() => true, () => false)) || !(await pay.locator('.tabs [data-net]').first().isVisible())) problems.push('pay: a send that is unknown after ten minutes is not cleared with the pay buttons back.');
   if (await pay.locator('.qr').isVisible()) problems.push('pay: the QR is open on a phone.');
   if (!kvl || kvl.y > 844) problems.push('pay: the address is below the fold at 390 x 844.');
 } catch (error) {

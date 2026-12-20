@@ -3,7 +3,7 @@ import { depositAddress } from '../deposit/address.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { BurnRevertedError } from '../burn/send.ts';
-import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, createdTime, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, timeline, toStellarUnits, walletAdvice, type Arrival, type Session } from './pay-model.ts';
+import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, createdTime, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, timeline, toStellarUnits, sentLost, sourceMatches, walletAdvice, type Arrival, type Session } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -60,10 +60,34 @@ describe('walletAdvice', () => {
     expect(walletAdvice(Object.assign(new Error('x'), { name: 'UserRejectedRequestError' }), 'Connect wallet')).toBe('The wallet refused the request. Press Connect wallet to try again.');
   });
 
+  it('names the Freighter button when that is the one to press again', () => {
+    expect(walletAdvice(Object.assign(new Error('x'), { code: 4001 }), 'Connect Freighter')).toBe('The wallet refused the request. Press Connect Freighter to try again.');
+  });
+
   it('keeps only the short message of any other error', () => {
     const error = Object.assign(new Error('The contract function "burn" reverted.\n\nContract Call:\n  from: 0x1\nVersion: viem@2.58.13'), { shortMessage: 'The contract function "burn" reverted.' });
     expect(walletAdvice(error, 'Pay')).toBe('The contract function "burn" reverted. Press Pay to try again.');
     expect(walletAdvice(new Error('Line one.\nDetails: more'), 'Pay')).toBe('Line one. Press Pay to try again.');
+  });
+});
+
+describe('sentLost', () => {
+  const sent = { at: 1_000 };
+  it('clears a failed send at once and an unknown one only after ten minutes', () => {
+    expect(sentLost('failed', sent, 1_001)).toBe(true);
+    expect(sentLost('unknown', sent, 1_000 + 10 * 60_000)).toBe(false);
+    expect(sentLost('unknown', sent, 1_000 + 10 * 60_000 + 1)).toBe(true);
+    expect(sentLost('success', sent, 1_000 + 59 * 60_000)).toBe(false);
+  });
+});
+
+describe('sourceMatches', () => {
+  const credited = { stage: 'credited', received: units('2'), credited: units('1.998998'), at: 0, txHash: 'x' } as const;
+  it('matches an arrival within the fee of what was sent and refuses any other', () => {
+    expect(sourceMatches(credited, units('2'))).toBe(true);
+    expect(sourceMatches(credited, units('5'))).toBe(false);
+    expect(sourceMatches(credited, undefined)).toBe(false);
+    expect(sourceMatches({ stage: 'sent', sent: 1n }, undefined)).toBe(true);
   });
 });
 
@@ -226,13 +250,14 @@ describe('headline', () => {
   });
 
   it('says a sent payment is arriving and not yet received', () => {
-    expect(headline({ stage: 'sent', sent: requested }, requested, 'base-sepolia')).toMatchObject({ icon: 'clock', title: 'Payment sent, arriving on Stellar', sub: '2.00 USDC was sent from Base Sepolia.' });
+    expect(headline({ stage: 'sent', sent: requested }, requested, 'base-sepolia')).toMatchObject({ icon: 'clock', title: 'Payment sent', sub: '2.00 USDC was sent from Base Sepolia and is arriving on Stellar.' });
+    expect(headline({ stage: 'sent', sent: requested }, requested, 'stellar')).toMatchObject({ title: 'Payment sent', sub: '2.00 USDC is on its way.' });
   });
 
-  it('names the customer, not this link, when this page sent nothing', () => {
+  it('words any arrival for the customer as paid, with no doubt', () => {
     const credited = { stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' } as const;
-    expect(headline(credited, requested, 'ethereum-sepolia', undefined, 'customer 43')).toMatchObject({ title: 'Payment received for customer 43', sub: '1.998998 USDC was credited for customer 43. This page did not send it, so it may not be yours.' });
-    expect(headline({ stage: 'received', received: requested }, requested, 'stellar', undefined, 'customer 43')?.title).toBe('Payment received for customer 43');
+    expect(headline(credited, requested, 'ethereum-sepolia')).toMatchObject({ title: 'Credited', sub: 'Your account was credited 1.998998 USDC.' });
+    expect(headline({ stage: 'received', received: requested }, requested, 'stellar')?.title).toBe('Payment received');
   });
 
   it('has nothing to say while waiting', () => {
@@ -288,11 +313,33 @@ describe('sessions', () => {
 
   it('keeps a payment sent from this page through a reload', () => {
     const s = store();
-    const sent = { ...session, sent: { tx: '0xabc', network: 'base-sepolia' as const, units: 20_000_000n } };
+    const sent = { ...session, sent: { tx: '0xabc', network: 'base-sepolia' as const, units: 20_000_000n, at: 5 } };
     saveSession(s, 'k', sent);
     expect(loadSession(s, 'k', 6)).toEqual(sent);
     saveSession(s, 'k', { ...sent, sent: undefined });
     expect(loadSession(s, 'k', 6)?.sent).toBeUndefined();
+  });
+
+  it('keeps a sent record for an hour from the send, not from the link opening', () => {
+    const s = store();
+    const sent = { ...session, openedAt: 0, sent: { tx: '0xabc', network: 'base-sepolia' as const, units: 20_000_000n, at: 50 * 60_000 } };
+    saveSession(s, 'k', sent);
+    expect(loadSession(s, 'k', 61 * 60_000)?.sent).toEqual(sent.sent);
+    expect(loadSession(s, 'k', 50 * 60_000 + SESSION_TTL_MS)?.sent).toEqual(sent.sent);
+    expect(loadSession(s, 'k', 50 * 60_000 + SESSION_TTL_MS + 1)).toBeUndefined();
+  });
+
+  it('keeps a send saved before the first ledger read, with no ledger yet', () => {
+    const s = store();
+    saveSession(s, 'k', { openedAt: 1, held: 0n, base: 0n, sent: { tx: '0xabc', network: 'base-sepolia', units: 1n, at: 2 } });
+    expect(loadSession(s, 'k', 3)).toMatchObject({ openedAt: 1, sent: { tx: '0xabc', at: 2 } });
+    expect(loadSession(s, 'k', 3)?.ledger).toBeUndefined();
+  });
+
+  it('drops a sent record that has no send time', () => {
+    const s = store();
+    s.setItem('k', '{"ledger":1,"openedAt":1,"held":"0","base":"0","sent":{"tx":"0xabc","network":"base-sepolia","units":"5"}}');
+    expect(loadSession(s, 'k', 2)).toEqual({ ledger: 1, openedAt: 1, held: 0n, base: 0n });
   });
 
   it('ignores a damaged sent record and keeps the rest', () => {
