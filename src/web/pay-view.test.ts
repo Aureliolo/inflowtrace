@@ -170,14 +170,6 @@ describe('following the money', () => {
     expect(html).not.toContain('<h2>Credited</h2>');
   });
 
-  it('offers a working way to pay a rest that a deposit address cannot take', () => {
-    const html = payHtml(view({ progress: { stage: 'underpaid', received: toStellarUnits('1.5'), remaining: toStellarUnits('0.5') } }));
-    expect(html).not.toContain('to the same address');
-    expect(html).toContain('Use Connect wallet.');
-    expect(html).toContain('data-act="connect"');
-    expect(html).toContain('Connect wallet');
-  });
-
   it('shows a deposit address for a rest that one can take', () => {
     const html = payHtml(view({ progress: { stage: 'underpaid', received: toStellarUnits('0.75'), remaining: toStellarUnits('1.25') } }));
     expect(html).toContain('Deposit address');
@@ -413,12 +405,19 @@ describe('polling and the wallet', () => {
     expect(payHtml(view())).not.toContain('Cannot check for payments');
   });
 
-  it('shows a spinner, the wallet prompt and a Cancel link while a request is open', () => {
+  it('replaces the waiting line and the pay tabs with the warning when offline', () => {
+    const html = payHtml(view({ offline: true }));
+    expect(html).not.toContain('Waiting for payment');
+    expect(html).not.toContain('data-net=');
+    expect(html).not.toContain('role="tab"');
+  });
+
+  it('shows a spinner and the wallet prompt with Pay disabled and no way to cancel while a request is open', () => {
     const html = payHtml(view({ method: 'wallet', wallet: { done: 0, busy: true, connected: false, missing: false } }));
     expect(html).toContain('class="spin"');
     expect(html).toContain('Confirm the request in your wallet');
-    expect(html).toContain('data-act="cancel"');
-    expect(payHtml(view({ method: 'wallet' }))).not.toContain('data-act="cancel"');
+    expect(html).not.toContain('cancel');
+    expect(html).toMatch(/<button class="pay" type="button" data-act="connect" disabled>/);
   });
 
   it('tells the payer they can leave while it is received or delayed', () => {
@@ -462,6 +461,14 @@ describe('rest paid by wallet', () => {
   });
   it('says why a rest below the minimum asks for the minimum', () => {
     const html = payHtml(view({ wallet: { done: 0, busy: false, connected: true, missing: false }, progress: { stage: 'underpaid', received: toStellarUnits('1.5'), remaining: toStellarUnits('0.5') } }));
-    expect(html).toContain('The smallest payment is 1.00 USDC. The extra 0.50 goes to your account.');
+    expect(html).toContain('Send at least 1.001002 USDC. Anything above what is still owed is credited too.');
+  });
+  it('keeps the copy fields for the rest of an EVM payment, at what the address accepts', () => {
+    const html = payHtml(view({ progress: { stage: 'underpaid', received: toStellarUnits('1.5'), remaining: toStellarUnits('0.5') } }));
+    expect(html).toContain('data-copy="1.001002"');
+    expect(html).not.toContain('Use Connect wallet.');
+  });
+  it('does not say a payment can be left while it cannot be found', () => {
+    expect(payHtml(view({ unfound: true, progress: { stage: 'delayed', received: 1n } }))).not.toContain('You can close this page');
   });
 });

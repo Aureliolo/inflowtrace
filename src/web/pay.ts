@@ -42,6 +42,7 @@ function start(customerId: string, amount: string): void {
   let stellarAccount: string | undefined;
   let lost = false;
   let offline = false;
+  let paymentOpen = false;
   let shown = '';
   let timer: number | undefined;
   const reads = readsOf(config, BigInt(customerId));
@@ -86,7 +87,7 @@ function start(customerId: string, amount: string): void {
     }, () => undefined);
   };
 
-  const payUnits = (): bigint => (progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount) : requested);
+  const payUnits = (): bigint => (progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount, network) : requested);
 
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
@@ -118,11 +119,14 @@ function start(customerId: string, amount: string): void {
 
   const payEvm = async (): Promise<void> => {
     const { ethereum } = window;
-    if (!ethereum || !evmAccount || network === 'stellar') return;
+    if (!ethereum || !evmAccount || network === 'stellar' || paymentOpen) return;
+    paymentOpen = true;
+    const paidOn = network;
     paying = payUnits();
     const startLedger = session?.ledger ?? (await reads.latestLedger().catch(() => undefined));
-    const plan = planPayment({ chain: network, amount: fromStellarUnits(paying), customerId }, config);
+    const plan = planPayment({ chain: paidOn, amount: fromStellarUnits(paying), customerId }, config);
     if (!plan.ok) {
+      paymentOpen = false;
       wallet = { ...wallet, error: plan.reasons.join(' ') };
       render();
       return;
@@ -130,20 +134,22 @@ function start(customerId: string, amount: string): void {
     wallet = { ...wallet, busy: true };
     render();
     try {
-      await useChain(ethereum, network);
+      await useChain(ethereum, paidOn);
       await submitBurn(plan.call, evmAccount, {
         transport: custom(ethereum),
         onStep: (step, hash) => {
           wallet = { ...wallet, done: step === 'approve' ? 2 : 3 };
           if (step === 'burn') {
-            remember({ tx: hash, network, units: paying, ...(evmAccount && { from: evmAccount }) }, false, startLedger);
+            remember({ tx: hash, network: paidOn, units: paying, ...(evmAccount && { from: evmAccount }) }, false, startLedger);
             void learnNonce(ethereum, hash);
           }
           else render();
         },
       });
+      paymentOpen = false;
       void poll();
     } catch (error) {
+      paymentOpen = false;
       if (burnFailureShown(error, sent !== undefined)) {
         remember(undefined);
         fail(error, 'Pay');
@@ -169,18 +175,25 @@ function start(customerId: string, amount: string): void {
   };
 
   const payStellar = async (): Promise<void> => {
+    if (paymentOpen) return;
+    paymentOpen = true;
     paying = payUnits();
     const target = scanTarget('stellar', customerId, paying, config);
     const startLedger = session?.ledger ?? (await reads.latestLedger().catch(() => undefined));
-    if (!stellarAccount || target.kind !== 'stellar') return;
+    if (!stellarAccount || target.kind !== 'stellar') {
+      paymentOpen = false;
+      return;
+    }
     wallet = { ...wallet, busy: true };
     render();
     try {
       const tx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET });
+      paymentOpen = false;
       wallet = { ...wallet, busy: false, done: 2 };
       remember({ tx, network: 'stellar', units: paying, confirmed: true }, false, startLedger);
       void poll();
     } catch (error) {
+      paymentOpen = false;
       if (error instanceof UnconfirmedError) {
         wallet = { ...wallet, busy: false };
         remember({ tx: error.signed.hash, network: 'stellar', units: paying, expires: error.signed.expires }, false, startLedger);
@@ -223,7 +236,7 @@ function start(customerId: string, amount: string): void {
   };
 
   const select = (next: NetworkId): void => {
-    if (next === network) return;
+    if (next === network || paymentOpen) return;
     network = next;
     wallet = { done: 0, busy: false, connected: false, missing: false };
     evmAccount = undefined;
@@ -258,11 +271,7 @@ function start(customerId: string, amount: string): void {
       if (method === 'scan') wallet = { ...wallet, missing: false };
       render();
     } else if (act === 'connect') void connectWallet();
-    else if (act === 'cancel') {
-      event.preventDefault();
-      wallet = { done: wallet.connected ? 1 : 0, busy: false, connected: wallet.connected, missing: false };
-      render();
-    } else if (act === 'pay') void (network === 'stellar' ? payStellar() : payEvm());
+    else if (act === 'pay') void (network === 'stellar' ? payStellar() : payEvm());
     else if (copying) copy(copying);
   });
   app.addEventListener('keydown', (event) => {

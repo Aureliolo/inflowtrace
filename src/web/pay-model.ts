@@ -6,7 +6,7 @@ import { planBurn, type BurnCall } from '../burn/plan.ts';
 import { depositAddress, type DepositFactory } from '../deposit/address.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
 import type { Deployments } from '../deploy/record.ts';
-import { chainLabel as domainLabel, formatRounded, formatUsdc } from '../recovery/format.ts';
+import { chainLabel as domainLabel, formatRounded } from '../recovery/format.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
@@ -173,7 +173,7 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
   }
   if (seen.burn !== undefined && seen.burn > 0n && seen.held === 0n && seen.arrivals.length === 0) return { stage: 'sent', sent: seen.burn };
   if (received === 0n) return seen.earlier ? { stage: 'waiting', earlier: seen.earlier } : { stage: 'waiting' };
-  if (received < requested) return { stage: 'underpaid', received, remaining: requested - received };
+  if (received + feeAllowance(requested) < requested) return { stage: 'underpaid', received, remaining: requested - received };
   return { stage: seen.receivedAt !== undefined && seen.now - seen.receivedAt > DELAYED_AFTER_MS ? 'delayed' : 'received', received };
 }
 
@@ -264,7 +264,10 @@ export function attribute(arrivals: readonly Arrival[], pending: bigint): { mine
   return { mine, earlier };
 }
 
-export const restToPay = (remaining: bigint, minimum: bigint): bigint => (remaining > minimum ? remaining : minimum);
+export const restToPay = (remaining: bigint, minimum: bigint, network: NetworkId): bigint => {
+  const least = network === 'stellar' || minimum > MIN_SWEEP * STELLAR_SCALE ? minimum : MIN_SWEEP * STELLAR_SCALE;
+  return remaining > least ? remaining : least;
+};
 
 export interface Headline {
   tone: 'ok' | 'warn';
@@ -292,7 +295,7 @@ export function headline(progress: Progress, requested: bigint, network: Network
     case 'credited':
     case 'overpaid': {
       const more = progress.stage === 'overpaid' ? ', more than requested' : '';
-      return { tone: 'ok', icon: 'check', title: `Credited${more}`, sub: network === 'stellar' ? `${formatUsdc(progress.credited)} USDC reached your ${MERCHANT_NAME} account. You can close this page.` : `This account was credited ${formatUsdc(progress.credited)} USDC.` };
+      return { tone: 'ok', icon: 'check', title: `Credited${more}`, sub: network === 'stellar' ? `${amountView(fromStellarUnits(progress.credited)).text} USDC reached your ${MERCHANT_NAME} account. You can close this page.` : `This account was credited ${amountView(fromStellarUnits(progress.credited)).text} USDC.` };
     }
   }
 }
@@ -306,7 +309,7 @@ export interface StepView {
   at?: number;
 }
 
-export function timeline(progress: Progress, network: NetworkId, openedAt: number, receivedAt?: number): StepView[] {
+export function timeline(progress: Progress, network: NetworkId, openedAt: number, receivedAt?: number, unfound?: boolean): StepView[] {
   const stage = progress.stage;
   const arrived = stage === 'credited' || stage === 'overpaid';
   const sent = stage === 'sent';
@@ -318,7 +321,7 @@ export function timeline(progress: Progress, network: NetworkId, openedAt: numbe
       : [{ state: arrived ? 'done' : stage === 'delayed' ? 'warn' : received ? 'active' : 'todo', label: 'Processing', detail: arrived ? 'Transfer completed' : stage === 'delayed' ? 'Transfer in progress' : 'Sending to Stellar, usually under 5 minutes' }];
   return [
     { state: 'done', label: 'Link opened', at: openedAt },
-    { state: stage === 'underpaid' ? 'warn' : received ? 'done' : sent ? 'active' : 'todo', label: sent ? 'Payment sent' : 'Payment received', ...(received && { detail }), ...(sent && { detail: `Sent from ${networkLabel(network)}, not arrived yet` }), ...((progress.stage === 'credited' || progress.stage === 'overpaid') && network === 'stellar' ? { at: progress.at } : receivedAt !== undefined && received && { at: receivedAt }) },
+    { state: stage === 'underpaid' || (sent && unfound) ? 'warn' : received ? 'done' : sent ? 'active' : 'todo', label: sent ? 'Payment sent' : 'Payment received', ...(received && { detail }), ...(sent && { detail: `Sent from ${networkLabel(network)}, not arrived yet` }), ...((progress.stage === 'credited' || progress.stage === 'overpaid') && network === 'stellar' ? { at: progress.at } : receivedAt !== undefined && received && { at: receivedAt }) },
     ...processing,
     { state: arrived ? 'done' : 'todo', label: 'Credited', ...(progress.stage === 'credited' || progress.stage === 'overpaid' ? { at: progress.at } : {}) },
   ];

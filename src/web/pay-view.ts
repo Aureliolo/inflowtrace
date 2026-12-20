@@ -145,14 +145,14 @@ function walletPane(v: PayView): string {
   const note = (tone: string, name: IconName, html: string): string => `<div class="res ${tone}" role="alert">${icon(name)}<span>${html}</span></div>`;
   return `${w.missing ? note('bad', 'x', `<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.${network === 'stellar' ? ' <a href="https://www.freighter.app" target="_blank" rel="noreferrer noopener">Install Freighter</a>' : ''}`) : ''}${w.error ? note('bad', 'x', escapeHtml(w.error)) : ''}${w.warning ? note('warn', 'alert', escapeHtml(w.warning)) : ''}
 ${w.missing ? '' : `<ol class="how">${list}</ol>
-<button class="pay" type="button" data-act="${w.connected ? 'pay' : 'connect'}"${w.busy ? ' disabled' : ''}>${w.busy ? '<span class="spin" aria-hidden="true"></span>' : icon('wallet')}${label}</button>${w.busy ? '<p class="hint"><a href="#" data-act="cancel">Cancel</a></p>' : ''}`}
+<button class="pay" type="button" data-act="${w.connected ? 'pay' : 'connect'}"${w.busy ? ' disabled' : ''}>${w.busy ? '<span class="spin" aria-hidden="true"></span>' : icon('wallet')}${label}</button>`}
 <p class="hint">${FAUCETS[network]}</p><p class="hint">Payments cannot be undone once sent.</p>`;
 }
 
 function rest(v: PayView, remaining: bigint): string {
-  const units = restToPay(remaining, v.config.treasury.minAmount);
+  const units = restToPay(remaining, v.config.treasury.minAmount, v.network);
   const target = scanTarget(v.network, v.customerId, units, v.config);
-  const why = units > remaining ? `<p class="hint">The smallest payment is ${formatRounded(v.config.treasury.minAmount)} USDC. The extra ${formatRounded(units - remaining)} goes to your account.</p>` : '';
+  const why = units > remaining ? `<p class="hint">Send at least ${grouped(units)} USDC. Anything above what is still owed is credited too.</p>` : '';
   if (target.kind !== 'unavailable') return why + scanPane(v, target, false);
   return `${why}<p class="hint">${escapeHtml(target.reason)}</p>${walletPane({ ...v, amount: fromStellarUnits(units) })}`;
 }
@@ -163,7 +163,8 @@ function picker(v: PayView, target: ScanTarget): string {
   const tab = (id: Method, text: string, name: IconName): string =>
     `<button role="tab" type="button" data-method="${id}" aria-selected="${String(method === id)}" tabindex="${method === id ? '0' : '-1'}"${id === 'scan' && target.kind === 'unavailable' ? ' disabled' : ''}>${icon(name)}${text}</button>`;
   const dropped = v.lost ? `${alertNote('bad', 'x', 'Your payment did not go through. You can pay again.')}<p class="muted">If your wallet sped up or replaced this payment, check it before paying again.</p>` : '';
-  return `${v.offline ? alertNote('warn', 'alert', OFFLINE) : ''}${dropped}<span class="label" id="pf">Pay from</span><div class="tabs" role="group" aria-labelledby="pf">${nets}</div>
+  if (v.offline) return alertNote('warn', 'alert', OFFLINE);
+  return `${dropped}<span class="label" id="pf">Pay from</span><div class="tabs" role="group" aria-labelledby="pf">${nets}</div>
 <div class="mt" role="tablist" aria-label="Payment method">${tab('scan', 'Scan or copy', 'qr')}${tab('wallet', 'Connect wallet', 'wallet')}</div>
 ${target.kind === 'unavailable' ? `<p class="hint">${escapeHtml(target.reason)}</p>` : ''}
 ${v.progress.stage === 'waiting' && v.progress.earlier ? `<div class="res info" role="note">${icon('info')}<span>A payment of ${formatUsdc(v.progress.earlier)} USDC for this customer arrived. It was sent before this link opened, so it is not counted here.</span></div>` : ''}
@@ -186,7 +187,7 @@ function status(v: PayView): string {
   const inTransit = p.stage === 'sent' || p.stage === 'delayed' || (p.stage === 'underpaid' && p.sent);
   const head = inTransit && v.unfound ? { tone: 'warn', icon: 'clock', title: 'Checking your payment', sub: `Your payment from ${networkLabel(network)} has not shown up yet.` } as const : base;
   const offline = v.offline ? alertNote('warn', 'alert', OFFLINE) : '';
-  const leave = (inTransit && !v.unfound) || p.stage === 'received' || p.stage === 'delayed' ? LEAVE : '';
+  const leave = (inTransit || p.stage === 'received') && !v.unfound ? LEAVE : '';
   const notes =
     inTransit && v.unfound
       ? alertNote('warn', 'alert', '<b>We cannot find this payment.</b> If your wallet sped it up or replaced it, it may still arrive. Check your wallet before paying again.')
@@ -210,7 +211,7 @@ function status(v: PayView): string {
   const ids: [string, string][] = [...(sourceTx ? [['Source transaction', sourceTx] as [string, string]] : []), ...(credited ? [['Stellar transaction', p.txHash] as [string, string]] : [])];
   const details = ids.length ? `<details class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary><dl class="kv">${ids.map(([k, id]) => `<dt>${k}</dt><dd>${escapeHtml(shortId(id))} ${copyButton(id, `Copy ${k.toLowerCase()}`)}</dd>`).join('')}</dl>${credited && network === 'stellar' ? '<p class="hint">The payment is matched to your account by the customer id in the address. It is not booked on chain.</p>' : ''}</details>` : '';
   return `<div class="stat"><div class="sh"><span class="badge-i ${head.tone}">${icon(head.icon)}</span><div><h2>${escapeHtml(head.title)}</h2><p class="muted">${escapeHtml(head.sub)}</p></div></div>${offline}${notes}${leave}${again}
-<ol class="steps">${timeline(p, network, v.openedAt, v.receivedAt).map(stepHtml).join('')}</ol>${links}${close}${details}</div>`;
+<ol class="steps">${timeline(p, network, v.openedAt, v.receivedAt, v.unfound).map(stepHtml).join('')}</ol>${links}${close}${details}</div>`;
 }
 
 export function payHtml(v: PayView): string {
