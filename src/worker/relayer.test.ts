@@ -49,6 +49,10 @@ describe('the refund leg route', () => {
     expect(await response.json()).toMatchObject({ chain: 'base-sepolia', receiveTx: tx(8), url: expect.stringContaining(tx(8)) as string });
   });
 
+  it('says so when the refund was refused as foreign', async () => {
+    expect(await (await ask(hash, { saved: 'foreign' })).json()).toEqual({ foreign: true });
+  });
+
   it('says only the chain while the refund is received by someone else or still pending', async () => {
     expect(await (await ask(hash, { saved: 'ethereum-sepolia' })).json()).toEqual({ chain: 'ethereum-sepolia' });
     expect((await ask(hash)).status).toBe(404);

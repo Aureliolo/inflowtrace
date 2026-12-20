@@ -1,4 +1,4 @@
-import { STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
+import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { plainSettleError, type Settler } from '../refund/stellar.ts';
@@ -23,7 +23,6 @@ export function suggestsFirst(item: StrayItem): boolean {
 interface Signed {
   hash: string;
   url: string;
-  completing?: string;
 }
 
 export type Outcome = ({ ok: true } & Signed) | { ok: false; message: string; signed?: Signed };
@@ -31,8 +30,7 @@ export type Outcome = ({ ok: true } & Signed) | { ok: false; message: string; si
 export async function perform(action: StrayAction, item: StrayItem, settler: Pick<Settler, 'settleRefund' | 'settleCredit'>): Promise<Outcome> {
   const arrival = item.deposit.chain?.cctp;
   if (arrival === undefined) return { ok: false, message: 'The deposit has no arrival on chain.' };
-  const chain = chainOfDomain(item.deposit.sourceChain);
-  const signedOf = (hash: string): Signed => ({ hash, url: STELLAR_EXPLORER + hash, ...(action.kind === 'refund' && chain ? { completing: chain } : {}) });
+  const signedOf = (hash: string): Signed => ({ hash, url: STELLAR_EXPLORER + hash });
   let signed: Signed | undefined;
   const onSigned = (hash: string): void => {
     signed = signedOf(hash);
@@ -48,10 +46,8 @@ export async function perform(action: StrayAction, item: StrayItem, settler: Pic
 export function outcomeHtml(outcome: Outcome, headline = 'Settled on chain.'): string {
   if (!outcome.ok) {
     if (outcome.signed === undefined) return `<span class="bad">Nothing was sent: ${escapeHtml(outcome.message)}</span>`;
-    const { url, completing } = outcome.signed;
-    const later = completing ? `<br>If it lands, the refund is burned on Stellar and the relayer completes it on ${escapeHtml(completing)}, about 5 minutes.` : '';
-    return `<span><span class="bad">The transaction was signed and may have been sent, so its result is unknown: ${escapeHtml(outcome.message)}</span> <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">Check it on stellar.expert</a> before trying again.${later}</span>`;
+    const { url } = outcome.signed;
+    return `<span><span class="bad">The transaction was signed and may have been sent, so its result is unknown: ${escapeHtml(outcome.message)}</span> <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">Check it on stellar.expert</a> before trying again.</span>`;
   }
-  const next = outcome.completing ? `<br>The refund is burned on Stellar. The relayer is completing it on ${escapeHtml(outcome.completing)}, about 5 minutes.` : '';
-  return `<span>${escapeHtml(headline)} <a href="${escapeHtml(outcome.url)}" target="_blank" rel="noreferrer">Open the transaction on stellar.expert</a>${next}</span>`;
+  return `<span>${escapeHtml(headline)} <a href="${escapeHtml(outcome.url)}" target="_blank" rel="noreferrer">Open the transaction on stellar.expert</a></span>`;
 }
