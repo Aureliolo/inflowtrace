@@ -51,8 +51,8 @@ describe('the live expiry', () => {
     const bodies: string[] = [];
     const read: RpcFetch = (_url, init) => {
       bodies.push(init.body);
-      const { method } = JSON.parse(init.body) as { method: string };
-      const result = method === 'getHealth' ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor: '1000-0', latestLedger: 1000 };
+      const health = init.body.includes('getHealth');
+      const result = health ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor: '1000-0', latestLedger: 1000 };
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
     };
     expect(await liveExpire(withSandbox, read).strays()).toEqual([]);
