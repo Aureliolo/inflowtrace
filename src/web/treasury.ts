@@ -4,7 +4,8 @@ import { amountHtml } from '../demo/page.ts';
 import { chainLabel } from '../recovery/format.ts';
 import type { Treasury } from '../recovery/types.ts';
 import { icon } from './icons.ts';
-import { asOfHtml, customerCell, dateOf, rowAmount, statusBadge, totals, type PaymentRow } from './payments.ts';
+import { customerCell } from './stray-rows.ts';
+import { asOfHtml, dateOf, rowAmount, statusBadge, totals, type PaymentRow } from './payments.ts';
 import { copyHtml } from './shared.ts';
 
 const ACCEPTS = [...Object.values(CHAINS).map((chain) => chainLabel(chain.domain)), 'Stellar'].join(', ');

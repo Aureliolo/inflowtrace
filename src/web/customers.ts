@@ -4,9 +4,9 @@ import { escapeHtml } from '../demo/page.ts';
 import type { Customer } from '../recovery/types.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { icon } from './icons.ts';
-import { asOfHtml, customerCell, dateOf, usdc, type PaymentRow } from './payments.ts';
+import { asOfHtml, dateOf, usdc, type PaymentRow } from './payments.ts';
 import { copyHtml, shortId } from './shared.ts';
-import { who } from './stray-rows.ts';
+import { customerCell, who } from './stray-rows.ts';
 
 export function customersHtml({ customerIds, depositFactory, treasury }: Deployments, customers: readonly Customer[], rows: readonly PaymentRow[], saved?: number): string {
   const issued = customers.filter((c) => customerIds === undefined || customerIds.includes(String(c.id)));

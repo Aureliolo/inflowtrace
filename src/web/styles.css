@@ -230,6 +230,7 @@ details.dt .kv{margin-top:var(--s3)}
 .kpi-h{color:var(--muted);font-weight:500;font-size:var(--t-sm)}
 .kpi-v{font-size:var(--t-2xl);font-weight:700;color:var(--head);letter-spacing:-.01em;margin-top:2px;font-variant-numeric:tabular-nums}
 .kpi-v small{font-size:var(--t-sm);font-weight:600;color:var(--muted);margin-left:4px}
+.kpi-h .ic{margin-right:var(--s2);vertical-align:-3px}
 .kpi-c{font-size:var(--t-sm);color:var(--muted);margin-top:2px}
 dialog{border:1px solid var(--border);border-radius:10px;padding:0;background:var(--surface);color:var(--text);width:min(420px,calc(100vw - 32px));box-shadow:0 12px 40px rgba(10,37,64,.25)}
 dialog::backdrop{background:rgba(10,37,64,.5)}
