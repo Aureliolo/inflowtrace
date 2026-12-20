@@ -8,6 +8,7 @@ import { mergeDeposits } from '../recovery/load.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
 import type { WebConfig } from './config.ts';
 import { updatedText } from './home.ts';
+import { dayOf } from './payments.ts';
 import { icon } from './icons.ts';
 import { addSourceLinks, type IrisLookup } from './iris.ts';
 
@@ -60,17 +61,18 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
 
 export const recordedAt = (view: Pick<DeskView, 'deposits'>): number => Math.max(0, ...view.deposits.map((d) => d.ledgerTime));
 
-const recordedDay = (time: number): string => (time > 0 ? ` from ${new Date(time * 1000).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' })}` : '');
+const recordedDay = (time: number): string => (time > 0 ? ` from ${dayOf(time)}` : '');
+const savedLine = (time: number): string => `The live read failed. Last saved data${recordedDay(time)}.`;
 
 export const offlineHtml = (message: string): string => `${icon('alert')}<span>${message}</span><button class="btn" type="button" data-retry>Retry</button>`;
-export const staleNotice = (): string => offlineHtml('The live read failed. Showing what the desk read last.');
+export const staleNotice = (readAt = 0): string => offlineHtml(savedLine(readAt));
 
-export const recordedNotice = (view: Pick<DeskView, 'deposits'>): string => offlineHtml(`Showing the recorded run${recordedDay(recordedAt(view))}.`);
+export const recordedNotice = (view: Pick<DeskView, 'deposits'>): string => offlineHtml(savedLine(recordedAt(view)));
 
 export const viewOf = (hash: string, views: readonly string[]): string => (views.includes(hash) ? hash : 'home');
 export const failureLine = (shown: Pick<DeskView, 'recordedOnly'> | undefined): string => {
-  if (shown === undefined) return 'The testnet could not be reached and the desk has no recorded run to show.';
-  return shown.recordedOnly === true ? 'The testnet could not be reached.' : 'The testnet could not be reached, so the desk keeps what it read last.';
+  if (shown === undefined) return 'The live read failed and the desk has no saved data to show.';
+  return shown.recordedOnly === true ? 'The live read failed.' : 'The live read failed, so the desk keeps what it read last.';
 };
 
 export function approvalsNote(name: string, records: readonly Pick<Decision, 'txHash'>[], before: readonly DeskItem[], after: readonly DeskItem[]): string {

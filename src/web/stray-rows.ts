@@ -51,10 +51,10 @@ export const customerOf = (deposit: Deposit, customers: readonly Customer[]): st
 
 export const PAYOUT_LABEL = 'Unrecorded funds paid out';
 
-export function who(id: bigint | string | null | undefined, customers: readonly Customer[]): { customer: string; customerId?: bigint } {
+export function who(id: bigint | string | null | undefined, customers: readonly Customer[]): { customer: string; customerId?: bigint; name?: string } {
   if (id === null || id === undefined) return { customer: '—' };
   const known = customers.find((c) => String(c.id) === String(id));
-  return known ? { customer: `Customer ${String(id)}`, customerId: known.id } : { customer: `Unknown customer ID ${String(id)}` };
+  return known ? { customer: `Customer ${String(id)}`, customerId: known.id, ...(known.label !== '' && known.label !== `Customer ${String(id)}` && { name: known.label }) } : { customer: `Unknown customer ID ${String(id)}` };
 }
 
 function earlierKind(item: DeskItem, customerId: bigint): 'credited' | 'released' | undefined {
@@ -176,11 +176,17 @@ export const amountText = (item: StrayItem, treasury: Treasury): string => `${mo
 export const amountBlock = (item: StrayItem, treasury: Treasury): string =>
   `<div class="amt">${escapeHtml(moneyText(item.deposit.amount, treasury.minAmount))}<small>${escapeHtml(unitOf(item, treasury))}</small></div>`;
 
+function depositAddressLabel(deposit: Deposit): string {
+  const id = namedId(deposit);
+  if (!deposit.destination.startsWith('W')) return 'Treasury';
+  return id === null ? 'Deposit address' : `Deposit address for Customer ${String(id)}`;
+}
+
 function details(item: StrayItem): string {
   const { deposit } = item;
   const rows: [string, string][] = [
     ['Transaction', `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(deposit.txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(deposit.txHash))}</a>`],
-    ['Treasury', `<span class="mono" title="${escapeHtml(deposit.destination)}">${escapeHtml(shortId(deposit.destination))}</span>`],
+    [depositAddressLabel(deposit), `<span class="mono" title="${escapeHtml(deposit.destination)}">${escapeHtml(shortId(deposit.destination))}</span>${deposit.destination.startsWith('W') ? ' <a href="#treasury" data-go="treasury">Treasury</a>' : ''}`],
     ...(item.deployment === undefined ? [] : [['Deployment', escapeHtml(item.deployment)] as [string, string]]),
     ...(deposit.chain?.cctp?.burnTx === undefined ? [] : [['Sending transaction', `<span class="mono" title="${escapeHtml(deposit.chain.cctp.burnTx)}">${escapeHtml(shortId(deposit.chain.cctp.burnTx))}</span>`] as [string, string]]),
   ];

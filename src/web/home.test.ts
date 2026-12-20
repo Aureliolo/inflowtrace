@@ -195,7 +195,27 @@ describe('home page', () => {
   it('draws no bar for an empty day or hour', () => {
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
     expect(html.match(/class="bar"/g)).toHaveLength(1);
-    expect(html.match(/class="nobar"/g)).toHaveLength(6);
+    expect(html.match(/class="bk" data-tip/g)).toHaveLength(7);
+  });
+
+  it('gives every bar a hover tip with its date and amount', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 15_000_000n)]), undefined, NOW, '7d');
+    expect(html).toContain('data-tip="16 Dec: 1.50 USDC"');
+    expect(html).toContain('data-tip="10 Dec: 0.00 USDC"');
+    expect(homeHtml(rowsOf([paid(NOW - 100, 15_000_000n)]), undefined, NOW, 'today')).toContain('data-tip="16 Dec, 01:00: 0.00 USDC"');
+  });
+
+  it('shows time and network under the customer in recent payments, for the phone', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
+    expect(html).toMatch(/<td>Bob GmbH <span class="muted">Customer 7<\/span><div class="show-sm muted sm">[^<]+, Ethereum Sepolia<\/div><\/td>/);
+  });
+
+  it('says in plain words that live reads failed and dates every saved figure', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d', true, undefined, NOW - DAY);
+    expect(html).toContain('In transit unknown, live read failed');
+    expect(html).toContain('<span class="asof">As of 15 Dec</span>');
+    expect(html).not.toContain('Reading source networks');
+    expect(html).not.toContain('No payments in transit');
   });
 
   it('opens on the balance, with no marketing banner', () => {

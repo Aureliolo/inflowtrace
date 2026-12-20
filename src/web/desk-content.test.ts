@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { amountHtml, paidTable, strayCards, ownTable } from '../demo/page.ts';
-import { deskItems } from '../demo/demo.ts';
+import { deskItems, type DeskItem } from '../demo/demo.ts';
 import { groupDesk } from '../demo/page.ts';
 import { alice, bob } from '../recovery/fixtures.ts';
+import { paymentRows } from './payments.ts';
 import { treasuryList } from './treasury.ts';
 import { config, stray } from './testing.ts';
 
@@ -141,17 +142,32 @@ describe('payments table', () => {
 });
 
 describe('treasury list', () => {
-  it('shows the network, accepted networks, smallest amount and deploy date, with the ids only under Details', () => {
+  const paid = { ...stray({ ledgerTime: 1_797_333_998, amount: 12_000_000n }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' } as unknown as DeskItem;
+  const rows = paymentRows([paid], config.treasury, config.customers, undefined, 1_797_334_000);
+
+  it('shows the network, accepted networks, smallest amount and deploy date', () => {
     const html = treasuryList(config.deployments, config.treasury);
-    const [outside = '', inside = ''] = html.split('<details');
-    expect(outside).toContain('<dt>Network</dt><dd>Stellar testnet</dd>');
-    expect(outside).toContain('<dt>Accepts</dt><dd>Ethereum Sepolia, Base Sepolia, Stellar</dd>');
-    expect(outside).toContain('<dt>Minimum deposit</dt>');
-    expect(outside).toContain('<dt>Deployed (UTC)</dt><dd>16 Dec, 20:02</dd>');
-    expect(outside).not.toContain(config.deployments.treasury.id);
-    expect(inside).toContain(config.deployments.treasury.id);
-    expect(inside).toContain(config.deployments.usdc);
+    expect(html).toContain('<dt>Network</dt><dd>Stellar testnet</dd>');
+    expect(html).toContain('<dt>Accepts</dt><dd>Ethereum Sepolia, Base Sepolia, Stellar</dd>');
+    expect(html).toContain('<dt>Minimum deposit</dt>');
+    expect(html).toContain('<dt>Deployed (UTC)</dt><dd>16 Dec, 20:02</dd>');
     expect(html).not.toContain('Test SDF');
     expect(html).not.toContain('RPC');
+  });
+
+  it('copies every contract ID it shows', () => {
+    const html = treasuryList(config.deployments, config.treasury, rows);
+    for (const id of [config.deployments.treasury.id, config.deployments.receiver.id, config.deployments.usdc]) {
+      expect(html).toContain(`<span class="mono">${id}</span><button class="btn icb" type="button" data-copy="${id}"`);
+    }
+  });
+
+  it('shows the balance and the recent movements, with a vault icon', () => {
+    const html = treasuryList(config.deployments, config.treasury, rows);
+    expect(html).toContain('href="#i-vault"');
+    expect(html).toContain('<span title="1.20">1.20</span><small>USDC</small>');
+    expect(html).toContain('aria-label="Recent movements"');
+    expect(html).toContain('Bob GmbH');
+    expect(treasuryList(config.deployments, config.treasury)).toContain('No movements yet');
   });
 });
