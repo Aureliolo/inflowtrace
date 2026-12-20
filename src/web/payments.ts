@@ -169,7 +169,7 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
     const leaving = row.status === 'Refunded' || row.status === 'Released' ? [{ sign: '-', at: row.outAt ?? row.time, tx: row.refundTx }] : [];
     return [{ sign: '', at: row.time, tx: row.stellarTx }, ...leaving];
   };
-  const lines = rows.flatMap((row) => movements(row).map(({ sign, at, tx }) => [`${sign}${shown(row)}`, `${sign}${formatUsdc(row.amount)}`, sign === '' ? 'In' : 'Out', row.status, row.customer, row.sender ?? '', chainLabel(row.domain), new Date(at * 1000).toISOString(), tx ?? ''].map(csvCell).join(',')));
+  const lines = rows.filter((row) => !OPEN.has(row.status)).flatMap((row) => movements(row).map(({ sign, at, tx }) => [`${sign}${shown(row)}`, `${sign}${formatUsdc(row.amount)}`, sign === '' ? 'In' : 'Out', row.status, row.customer, row.sender ?? '', chainLabel(row.domain), new Date(at * 1000).toISOString(), tx ?? ''].map(csvCell).join(',')));
   return [head.join(','), ...lines].join('\n');
 }
 

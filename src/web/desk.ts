@@ -22,7 +22,7 @@ import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simul
 import type { StrayItem } from '../demo/page.ts';
 import { homeHtml, homeLoadingHtml, PERIODS, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
-import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, type PaymentRow, type PaymentsState } from './payments.ts';
+import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow, type PaymentsState } from './payments.ts';
 import { idQuery, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
@@ -237,14 +237,9 @@ function showPayments(): void {
 
 let chainBalance: bigint | undefined;
 
-async function readChain(): Promise<void> {
-  try {
-    chainBalance = await readBalance(browserFetch, TESTNET_RPC, config.deployments.usdc, config.deployments.treasury.id);
-  } catch {
-    chainBalance = undefined;
-  }
-  showHome();
-}
+const readChain = (): Promise<bigint | undefined> => readBalance(browserFetch, TESTNET_RPC, config.deployments.usdc, config.deployments.treasury.id).catch(() => undefined);
+
+const booksOf = (view: DeskView): bigint => totals(paymentRows(view.items, view.treasury, config.customers, undefined, 0)).balance;
 
 function showHome(): void {
   byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed, chainBalance);
@@ -336,12 +331,14 @@ async function refresh(): Promise<void> {
   void readSources(current?.deposits ?? snapshot);
   try {
     const version = approvalsVersion;
-    const read = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot);
+    const readBoth = () => Promise.all([loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
+    let [read, chain] = await readBoth();
+    if (chain !== undefined && booksOf(read) !== chain) [read, chain] = await readBoth();
+    chainBalance = chain;
     readAt = Math.floor(Date.now() / 1000);
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
     show(current);
-    void readChain();
   } catch {
     const first = current === undefined;
     current ??= await snapshotDesk(snapshot, config, { approvals, approvers });

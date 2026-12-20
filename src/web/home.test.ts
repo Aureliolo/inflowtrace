@@ -137,18 +137,18 @@ describe('home page', () => {
     expect(empty).not.toContain('Recent payments');
   });
 
-  it('says what was refunded or paid out beside the inflow, and only when there was some', () => {
+  it('says what was refunded, released or paid out beside the inflow, and only when there was some', () => {
     const refunded = stray({ ledgerTime: NOW - 50, amount: 30_000_000n }, { kind: 'refund', txHash: 'aa'.repeat(32) });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), refunded]), undefined, NOW, '7d');
-    expect(html).toContain('3.00 USDC</span> refunded or paid out'.replace('3.00 USDC</span>', '<span title="3.00">3.00</span> USDC'));
-    expect(homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d')).not.toContain('refunded or paid out');
+    expect(html).toContain('3.00 USDC</span> refunded, released or paid out'.replace('3.00 USDC</span>', '<span title="3.00">3.00</span> USDC'));
+    expect(homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d')).not.toContain('refunded, released or paid out');
   });
 
   it('keeps a payout out of the inflow and counts its released amount as outgoing', () => {
     const payout = plain({ ledgerTime: NOW - 50, amount: 40_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
     expect(html).toContain('<div class="kpi-c">1 payment</div>');
-    expect(html).toContain('<span title="0.50">0.50</span> USDC refunded or paid out');
+    expect(html).toContain('<span title="0.50">0.50</span> USDC refunded, released or paid out');
   });
 
   it('reports the last deposit arrival, not the payout time, as the last delivery', () => {
@@ -184,7 +184,7 @@ describe('home page', () => {
     const payout = plain({ ledgerTime: NOW - 50, amount: 5_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
     expect(html).toContain('<span title="0.50">0.50</span> USDC received outside a recorded deposit');
-    expect(html).toContain('<span title="0.50">0.50</span> USDC refunded or paid out');
+    expect(html).toContain('<span title="0.50">0.50</span> USDC refunded, released or paid out');
     expect(homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d')).not.toContain('received outside');
   });
 
