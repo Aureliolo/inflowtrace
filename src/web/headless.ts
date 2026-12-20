@@ -255,7 +255,7 @@ try {
   if (!w.startsWith('W') || w.length < 50) problems.push('pay: Stellar shows no W address.');
   await pay.locator('[data-method=wallet]').first().click();
   await pay.locator('button.pay').click();
-  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || !(await pay.locator('button.pay').isDisabled())) problems.push('pay: Stellar without Freighter does not show the disabled no-wallet state.');
+  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || (await pay.locator('button.pay').count()) > 0 || !(await pay.locator('a', { hasText: 'Install Freighter' }).first().isVisible())) problems.push('pay: Stellar without Freighter does not show the no-wallet state with an Install Freighter link.');
   await pay.locator('[data-net="ethereum-sepolia"]').click();
   await pay.locator('button.pay').click();
   if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Connect wallet with no wallet says nothing.');

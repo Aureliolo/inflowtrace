@@ -33,7 +33,8 @@ export interface Polled {
 }
 
 export async function pollOnce(reads: Reads, want: Want, previous: Session | undefined, now: number): Promise<Polled | undefined> {
-  const held = await reads.held(want.network).catch(() => 0n);
+  const held = await reads.held(want.network).catch(() => undefined);
+  if (held === undefined) return undefined;
   const switched = previous?.baseNetwork !== undefined && previous.baseNetwork !== want.network;
   const known = previous?.ledger === undefined ? undefined : { ...previous, ledger: previous.ledger };
   const startedAt = (latest: number): number => (previous?.sent ? Math.max(1, latest - Math.ceil((now - previous.sent.at) / 5000) - LEDGER_MARGIN) : latest);
