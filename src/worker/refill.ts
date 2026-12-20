@@ -28,7 +28,7 @@ export const firstRunOfHour = (scheduledTime: number): boolean => scheduledTime 
 export async function refillSandbox(deps: RefillDeps, receiver: string, scheduledTime: number): Promise<string> {
   if (!firstRunOfHour(scheduledTime)) return 'Sandbox refill: waiting for the first run of the hour.';
   const open = await deps.openStrays();
-  if (open >= MAX_OPEN_STRAYS) return `Sandbox refill: ${String(open)} open strays, nothing to send.`;
+  if (open >= MAX_OPEN_STRAYS - 1) return `Sandbox refill: ${String(open)} open strays, one slot stays free for visitors, nothing to send.`;
   if ((await deps.balance()) < TEST_PAYMENT_RESERVE + REFILL_UNITS) return 'Sandbox refill: the key holds under the test payment reserve, nothing sent.';
   const customerId = STRAY_IDS[Math.floor(scheduledTime / HOUR_MS) % STRAY_IDS.length] ?? 0n;
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: REFILL_AMOUNT, receiver, customerId });
