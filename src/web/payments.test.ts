@@ -14,7 +14,7 @@ const rowsOf = (transit?: Transit) => paymentRows([paid(T - 100, 10_000_000n), r
 
 describe('payment rows', () => {
   it('gives every deposit that reached the treasury its status, newest first', () => {
-    expect(rowsOf().map((row) => row.status)).toEqual(['Unmatched', 'Refunded', 'Credited', 'Received']);
+    expect(rowsOf().map((row) => row.status)).toEqual(['Unmatched', 'Refunded', 'Credited', 'Credited']);
   });
 
   it('names the customer, or says the id is unknown', () => {
@@ -72,7 +72,7 @@ describe('payments filters, paging and export', () => {
 describe('payments table', () => {
   it('shows the status badges, a reconciliation line and an expandable row per payment', () => {
     const html = paymentsHtml(rowsOf({ burns: [burn(T - 60)], failed: [] }));
-    for (const word of ['Received', 'Refunded', 'In transit']) expect(html).toContain(`</svg>${word}</span>`);
+    for (const word of ['Credited', 'Refunded', 'In transit']) expect(html).toContain(`</svg>${word}</span>`);
     expect(html).toContain('href="#unmatched" data-go="unmatched">Unmatched');
     expect(html).toContain('Not yet on Stellar');
     expect(html).toContain('Refund payout');
@@ -80,12 +80,43 @@ describe('payments table', () => {
     expect(html.match(/class="xb"/g)).toHaveLength(5);
   });
 
-  it('puts the pager inside the card, shows the Date, Amount, Status and Network chips and a network tag', () => {
+  it('puts the pager inside the card, shows the Date, Amount, Status and Network chips and the network as plain text', () => {
     const html = paymentsHtml(rowsOf());
     expect(html).toMatch(/<div class="tbl">.*<div class="pg">.*<\/div><\/div>/s);
     for (const id of ['date', 'amount', 'status', 'network']) expect(html).toContain(`data-facet="${id}"`);
-    expect(html).toContain('<span class="tag">');
+    expect(html).not.toContain('class="tag"');
     expect(html).not.toMatch(/0x[0-9a-fA-F…]+ \(/);
+  });
+
+  it('shows a payout as a negative amount, names what it paid out and mutes the row', () => {
+    const payout = stray({ ledgerTime: T - 5, amount: 20_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32) });
+    const [row] = paymentRows([payout], config.treasury, config.customers, undefined, T);
+    expect(row?.customer).toBe('Unrecorded funds paid out');
+    const html = paymentsHtml(row ? [row] : []);
+    expect(html).toContain('<tr class="out"');
+    expect(html).toContain('<span class="num">−<span title="2.00">2.00</span> USDC</span>');
+    expect(paymentsCsv(row ? [row] : [])).toContain('\n-2.00,Paid out');
+  });
+
+  it('shows an amount under the minimum with four decimals and never rounds it up to the minimum', () => {
+    const dust = stray({ ledgerTime: T, amount: 9_999_000n, hookCustomerId: 7n });
+    const html = paymentsHtml(paymentRows([dust], config.treasury, config.customers, undefined, T));
+    expect(html).toContain('<span class="num">0.9999 USDC</span>');
+  });
+
+  it('says nothing is in transit instead of a zero amount', () => {
+    expect(paymentsHtml(rowsOf())).toContain('Nothing in transit.');
+    expect(paymentsHtml(rowsOf())).not.toContain('has not reached');
+    expect(paymentsHtml(rowsOf({ burns: [burn(T - 60)], failed: [] }))).toContain('has not reached the treasury');
+  });
+
+  it('matches a numeric search to the customer id exactly and hides paging when nothing matches', () => {
+    const rows = rowsOf();
+    expect(filterPayments(rows, { ...freshPayments, query: '99' }, T).map((row) => row.customer)).toEqual(['Unknown ID 99']);
+    expect(filterPayments(rows, { ...freshPayments, query: '9' }, T)).toHaveLength(0);
+    const none = paymentsHtml(rows, { ...freshPayments, query: 'zzzz' });
+    expect(none).toContain('No payments match');
+    expect(none).not.toContain('data-ppage');
   });
 
   it('says so when there are no payments', () => {

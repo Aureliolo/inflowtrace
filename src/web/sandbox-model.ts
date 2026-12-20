@@ -151,7 +151,7 @@ export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, lat
   const burn = `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a>`;
   const lands = outcome === 'paid' ? `It lands paid for Customer ${escapeHtml(customerId)}.` : 'It lands in Sandbox unmatched.';
   const text = late ? `Taking longer than usual. Check the burn ${burn} on Ethereum Sepolia. ${lands}` : `Burn ${burn} on Ethereum Sepolia. It arrives in about 5 minutes, at the next relayer run. ${lands}`;
-  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (hook data)</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
+  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (from the payment)</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 
 export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' };

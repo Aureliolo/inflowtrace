@@ -68,7 +68,7 @@ export async function addSourceLinks(items: readonly DeskItem[], lookup: IrisLoo
         const hit = await lookup(cctp.sourceDomain, { nonce: cctp.nonce });
         const source = chainOfDomain(cctp.sourceDomain);
         const burn = hit?.sourceTxHash;
-        front.push(burn === undefined ? { label: 'Source burn', value: NOT_FOUND } : { label: `Burn on ${chainLabel(cctp.sourceDomain)}`, value: burn, ...(source !== undefined && { url: CHAINS[source].explorer + burn }) });
+        front.push(burn === undefined ? { label: 'Source burn', value: NOT_FOUND } : { label: `Sent from ${chainLabel(cctp.sourceDomain)}`, value: burn, ...(source !== undefined && { url: CHAINS[source].explorer + burn }) });
       }
       if (chain.settled?.kind === 'refund') {
         const hit = await lookup(STELLAR_DOMAIN, { transactionHash: chain.settled.txHash });

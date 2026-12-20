@@ -73,7 +73,7 @@ function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): Cha
   if (arrival) {
     const { domain, explorer } = CHAINS[arrival.chain];
     return [
-      { label: `Burn on ${chainLabel(domain)}`, value: arrival.burnTx, url: explorer + arrival.burnTx },
+      { label: `Sent from ${chainLabel(domain)}`, value: arrival.burnTx, url: explorer + arrival.burnTx },
       { label: 'Receive on Stellar', value: arrival.receiveTx, url: STELLAR_EXPLORER + arrival.receiveTx },
     ];
   }
@@ -82,7 +82,7 @@ function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): Cha
   const source = chainOfDomain(chain.cctp?.sourceDomain);
   const burnTx = chain.cctp?.burnTx;
   return [
-    ...(source === undefined || burnTx === undefined ? [] : [{ label: `Burn on ${chainLabel(CHAINS[source].domain)}`, value: burnTx, url: CHAINS[source].explorer + burnTx }]),
+    ...(source === undefined || burnTx === undefined ? [] : [{ label: `Sent from ${chainLabel(CHAINS[source].domain)}`, value: burnTx, url: CHAINS[source].explorer + burnTx }]),
     { label: 'Receive on Stellar', value: deposit.txHash, url: STELLAR_EXPLORER + deposit.txHash },
     { label: 'Ledger', value: String(chain.ledger) },
     { label: 'Event', value: chain.eventId },

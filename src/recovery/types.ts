@@ -65,8 +65,8 @@ export const REASONS = {
   UNKNOWN_MUXED_ID: 'The deposit went to a muxed address whose id we never issued.',
   WRONG_ASSET: 'The deposit is not in the asset we accept, so it cannot be credited as it stands.',
   PLAIN_TREASURY_ADDRESS: 'The deposit went to the bare contract address with no customer id attached.',
-  HOOK_MALFORMED: 'The cross-chain hook is not an 8-byte customer id, so the receiver sent the deposit to the bare contract address.',
-  HOOK_RECIPIENT_INVALID: 'The cross-chain hook named a recipient that is not one of our customers.',
+  HOOK_MALFORMED: 'The customer ID in the payment is not 8 bytes, so the receiver sent the deposit to the bare contract address.',
+  HOOK_RECIPIENT_INVALID: 'The payment named a recipient that is not one of our customers.',
   AMOUNT_DUST: 'The amount is below the minimum we attribute, so it is held for review.',
 } as const;
 

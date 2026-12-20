@@ -52,6 +52,24 @@ describe('unmatched status and reason', () => {
     expect(detail(item, { paid: [paidOf(1)] })).toContain(`1 earlier payment to Customer ${String(owner.customerId)}`);
   });
 
+  it('shows an amount under the minimum with four decimals, never rounded up to the minimum', () => {
+    const dust = stray({ amount: 9_999_000n, hookCustomerId: 7n });
+    const html = detail(dust);
+    expect(html).toContain('<div class="amt">0.9999<small>USDC</small></div>');
+    expect(html).toContain('Below 1.00 minimum');
+    expect(openSplit([dust], panel())).toContain('0.9999 USDC');
+  });
+
+  it('names a match Strong or Possible from one threshold, with no score', () => {
+    const base = withChoice(stray({ hookCustomerId: 43n }), { kind: 'review' });
+    const [first] = base.candidates;
+    if (first === undefined) throw new Error('no candidate');
+    const html = detail({ ...base, candidates: [{ ...first, score: 80 }, { ...first, customerId: 7n, score: 15 }] });
+    expect(html).toContain('badge ok">Strong match<');
+    expect(html).toContain('badge">Possible match<');
+    expect(html).not.toMatch(/score \d/);
+  });
+
   it('says None found when there is no likely owner', () => {
     expect(detail({ ...stray(), candidates: [] })).toContain('None found');
   });
@@ -91,7 +109,7 @@ describe('unmatched approval flow', () => {
 
   it('says why when no decision is chosen or the sender cannot be refunded', () => {
     const review = withChoice(item, { kind: 'review' });
-    expect(detail(review, { wallet: approver })).toContain('Choose a decision.');
+    expect(detail(review, { wallet: approver })).toContain('Pick a decision to check it.');
     const unlinked = { ...item, viaDepositAddress: true };
     const html = detail(unlinked, { wallet: approver });
     expect(html).toContain('Not available: it arrived through a deposit address.');
@@ -137,7 +155,7 @@ describe('resolved table', () => {
     const html = resolvedTable([{ ...done, approval } as typeof done]);
     for (const head of ['Amount', 'Resolution', 'Customer', 'Approved by', 'Approved at (UTC)', 'Payout tx']) expect(html).toContain(`>${head}</th>`);
     expect(html).toContain('Refunded');
-    expect(html).toContain('<td class="hide-sm" data-label="Customer">Customer 999 (hook data)</td>');
+    expect(html).toContain('<td class="hide-sm" data-label="Customer">Customer 999 (from the payment)</td>');
     expect(html).toContain('GCQ4…M7ZA');
     expect(html).not.toContain('Treasu...');
     expect(html).toContain(approvedWhen(approval.at));
@@ -146,16 +164,20 @@ describe('resolved table', () => {
     expect(html).toContain('Showing 1-1 of 1');
   });
 
-  it('shows None for an approval it does not hold and says so when empty', () => {
+  it('shows Automatic when no approver was needed, a dash for an empty cell, and says so when empty', () => {
     const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
-    expect(resolvedTable([done])).toContain('None');
+    const html = resolvedTable([done]);
+    expect(html).toContain('data-label="Approved by">Automatic<');
+    expect(html).toContain('data-label="Approved at (UTC)">—<');
+    expect(html).toContain('data-label="Customer">—<');
+    expect(html).not.toContain('None');
     expect(resolvedTable([])).toContain('Nothing resolved yet');
     expect(openSplit([], panel())).toContain('No open deposits');
   });
 
-  it('opens the details and the reason sentence by default and links the wallet box to the Sandbox', () => {
+  it('keeps the details closed, shows the reason sentence by default and links the wallet box to the Sandbox', () => {
     const html = detail(stray(), {});
-    expect(html).toContain('<details class="dt" open>');
+    expect(html).toContain('<details class="dt">');
     expect(html).toContain('<p class="sentence">');
   });
 });

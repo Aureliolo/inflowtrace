@@ -118,7 +118,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('links the burn and the credit of the released stray', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Burn on Ethereum Sepolia: 0xedf6...fb7a97 https://sepolia.etherscan.io/tx/0xedf6875c037832fe0f535acb47f6bdb2e6f7280a573ef99aa6c6eb8d5dfb7a97');
+    expect(out).toContain('Sent from Ethereum Sepolia: 0xedf6...fb7a97 https://sepolia.etherscan.io/tx/0xedf6875c037832fe0f535acb47f6bdb2e6f7280a573ef99aa6c6eb8d5dfb7a97');
     expect(out).toContain('Credit settled by the treasury on Stellar: 4d0422...9cac75 https://stellar.expert/explorer/testnet/tx/4d0422292ad2041b6c32664688a3dedf1f9393163fdcedd544868c90729cac75');
   });
 
@@ -172,7 +172,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('ranks a known sender whose hook id is one edit off at 70 and suggests the credit, since 60 is needed', async () => {
     const { out } = await runDemo([], io());
     const near = strayBlocks(out).find((b) => b.includes('0xa88a...0a28fa')) ?? '';
-    expect(near).toContain('The cross-chain hook named unknown customer ID 443.');
+    expect(near).toContain('The payment named customer ID 443, which does not exist.');
     expect(near).toContain('1. Alice Ltd (id 43), score 70: The same sender address was seen before for this customer. The recipient id 443 is one edit from the issued id 43.');
     expect(near).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
   });

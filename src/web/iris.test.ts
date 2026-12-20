@@ -73,7 +73,7 @@ describe('cachedLookup', () => {
 describe('addSourceLinks', () => {
   it('links the source burn on its explorer ahead of the receive', async () => {
     const [item] = await addSourceLinks(items(), () => Promise.resolve({ sourceTxHash: burn }));
-    expect(item?.links[0]).toEqual({ label: 'Burn on Ethereum Sepolia', value: burn, url: `https://sepolia.etherscan.io/tx/${burn}` });
+    expect(item?.links[0]).toEqual({ label: 'Sent from Ethereum Sepolia', value: burn, url: `https://sepolia.etherscan.io/tx/${burn}` });
   });
 
   it('says the source burn is not found yet when Iris has nothing', async () => {
