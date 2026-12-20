@@ -198,6 +198,11 @@ describe('payments table', () => {
     expect(exportWarning(rows, { ...freshPayments, query: 'zzzz' }, T)).toMatch(/^No payments match .* no rows\./);
   });
 
+  it('counts only the payments the file will hold, so an in-transit filter warns of an empty file', () => {
+    const open = rowsOf({ burns: [burn(T - 60)], failed: [] });
+    expect(exportWarning(open, { ...freshPayments, picks: { status: 'In transit' } }, T)).toMatch(/^No payments match .* no rows\./);
+  });
+
   it('matches a numeric search to the customer id exactly and hides paging when nothing matches', () => {
     const rows = rowsOf();
     expect(filterPayments(rows, { ...freshPayments, query: '99' }, T).map((row) => row.customer)).toEqual(['Unknown customer ID 99']);
