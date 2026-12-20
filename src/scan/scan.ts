@@ -27,7 +27,7 @@ export interface ScanResult {
   latestLedger: number;
 }
 
-interface RawEvent {
+export interface RawEvent {
   id: string;
   contractId: string;
   ledger: number;
@@ -59,13 +59,13 @@ function filters({ usdc, treasury, receiver }: ScanTarget): object[] {
   ];
 }
 
-async function fetchEvents(fetchFn: RpcFetch, target: ScanTarget, startLedger: number): Promise<RawEvent[]> {
+export async function fetchEvents(fetchFn: RpcFetch, rpcUrl: string, filter: object[], startLedger: number): Promise<RawEvent[]> {
   const found = new Map<string, RawEvent>();
   let cursor: string | undefined;
   for (;;) {
     const pagination = { limit: PAGE, ...(cursor && { cursor }) };
-    const params = { filters: filters(target), pagination, ...(cursor === undefined && { startLedger }) };
-    const page = (await rpcCall(fetchFn, target.rpcUrl, 'getEvents', params)) as { events: RawEvent[]; cursor: string; latestLedger: number };
+    const params = { filters: filter, pagination, ...(cursor === undefined && { startLedger }) };
+    const page = (await rpcCall(fetchFn, rpcUrl, 'getEvents', params)) as { events: RawEvent[]; cursor: string; latestLedger: number };
     for (const event of page.events) found.set(event.id, event);
     // The RPC looks at a limited span of ledgers per call, so an empty page only ends the scan once its cursor has reached the latest ledger.
     const reached = BigInt(page.cursor.split('-')[0] ?? 0) >> 32n >= BigInt(page.latestLedger);
@@ -120,7 +120,7 @@ function bookedPayments(events: readonly RawEvent[], receiver: string): Map<stri
   return booked;
 }
 
-function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settled: Settled } | undefined {
+export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settled: Settled } | undefined {
   const name: unknown = topics[0] && scValToNative(topics[0]);
   if (name === 'paid_out') {
     const { deposit } = scValToNative(scVal(event.value)) as { deposit: Uint8Array };
@@ -138,7 +138,7 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
   const facts = new Map<string, Promise<TxFacts>>();
   const deposits: ScannedDeposit[] = [];
   const settlements = new Map<string, Settled>();
-  const events = await fetchEvents(fetchFn, target, fromLedger);
+  const events = await fetchEvents(fetchFn, target.rpcUrl, filters(target), fromLedger);
   const booked = bookedPayments(events, target.receiver);
   for (const event of events) {
     if (event.contractId === target.receiver) continue;

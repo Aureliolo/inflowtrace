@@ -1,14 +1,15 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { getAddress } from 'viem';
-import { CHAINS } from '../burn/chains.ts';
+import { CHAINS, STELLAR_DOMAIN, type ChainName } from '../burn/chains.ts';
 
 // A CCTP V2 message is a 148-byte header, then the burn body. The body holds mintRecipient at 36 and messageSender at 100.
 const HEADER = 148;
 const MINT_RECIPIENT_AT = HEADER + 36;
 const SENDER_AT = HEADER + 100;
 const HOOK_AT = HEADER + 228;
+const AMOUNT_AT = HEADER + 68;
 
-const STELLAR_TOKEN_MESSENGER_MINTER = StrKey.decodeContract('CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP');
+export const STELLAR_TOKEN_MESSENGER_MINTER = StrKey.decodeContract('CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP');
 
 export interface CctpMessage {
   sourceDomain: number;
@@ -41,6 +42,12 @@ function burnSourceDomain(message: Uint8Array): number | undefined {
 }
 
 export const isUsdcBurn = (message: Uint8Array): boolean => burnSourceDomain(message) !== undefined;
+
+export function isStellarBurn(message: Uint8Array, destination: ChainName, amount: bigint, sender: Uint8Array): boolean {
+  if (message.length < SENDER_AT + 32 || new DataView(message.buffer, message.byteOffset, message.byteLength).getUint32(4) !== STELLAR_DOMAIN) return false;
+  const tokenMessenger = Buffer.concat([Buffer.alloc(12), Buffer.from(CHAINS[destination].tokenMessenger.slice(2), 'hex')]);
+  return same(message.subarray(44, 76), STELLAR_TOKEN_MESSENGER_MINTER) && same(message.subarray(76, 108), tokenMessenger) && BigInt(`0x${hex(message.subarray(AMOUNT_AT, AMOUNT_AT + 32))}`) === amount && same(message.subarray(SENDER_AT, SENDER_AT + 32), sender);
+}
 
 export function parseCctpMessage(message: Uint8Array, receiver: string): CctpMessage | undefined {
   const sourceDomain = burnSourceDomain(message);

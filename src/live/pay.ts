@@ -1,12 +1,11 @@
 import { parseUnits } from 'viem';
-import { STELLAR_EXPLORER } from '../burn/chains.ts';
+import { STELLAR_DECIMALS, STELLAR_EXPLORER } from '../burn/chains.ts';
 import { notStarted, type CliResult } from '../result.ts';
 import { customerOf, parse, usageError } from './args.ts';
 import type { Live } from './live.ts';
 
 export const PAY_USAGE = 'inflowtrace pay --customer <id> --amount <usdc> [--deployments <file>]';
 
-const STELLAR_DECIMALS = 7;
 
 const REFUSALS: Record<string, string> = {
   '7': 'the amount must be more than zero',
