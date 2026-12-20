@@ -64,7 +64,14 @@ export interface Attested {
   refused: number;
 }
 
-export async function checkAttestationsTo(fetchFn: FetchFn, sourceDomain: number, txHash: string, destinationDomain: number, receiver: string, baseUrl = IRIS_SANDBOX): Promise<Attested | undefined> {
+export interface Classified {
+  done: Attestation[];
+  ours: number;
+  refused: number;
+  listed: number;
+}
+
+export async function classifyAttestations(fetchFn: FetchFn, sourceDomain: number, txHash: string, destinationDomain: number, receiver: string, baseUrl = IRIS_SANDBOX, isBurn: (bytes: Uint8Array) => boolean = isUsdcBurn): Promise<Classified | undefined> {
   const messages = ((await fetchMessages(fetchFn, sourceDomain, txHash, baseUrl)) as { messages?: unknown } | null | undefined)?.messages;
   const mine = receiver.toLowerCase();
   const items = Array.isArray(messages) ? messages : [];
@@ -79,15 +86,19 @@ export async function checkAttestationsTo(fetchFn: FetchFn, sourceDomain: number
     if (bytes === undefined) return undefined;
     const route = readRoute(bytes);
     if (route?.destinationDomain !== destinationDomain) continue;
-    if (!isUsdcBurn(bytes)) {
+    if (!isBurn(bytes)) {
       if (route.destinationCaller === mine) refused += 1;
     } else if (route.mintRecipient === mine && (route.destinationCaller === mine || route.destinationCaller === ZERO_BYTES32)) {
       ours.push(item);
     }
   }
-  const done = ours.flatMap((item) => readComplete({ messages: [item] }) ?? []);
-  if (done.length !== ours.length || (done.length === 0 && refused === 0)) return undefined;
-  return { attestations: done, refused };
+  return { done: ours.flatMap((item) => readComplete({ messages: [item] }) ?? []), ours: ours.length, refused, listed: items.length };
+}
+
+export async function checkAttestationsTo(fetchFn: FetchFn, sourceDomain: number, txHash: string, destinationDomain: number, receiver: string, baseUrl = IRIS_SANDBOX): Promise<Attested | undefined> {
+  const found = await classifyAttestations(fetchFn, sourceDomain, txHash, destinationDomain, receiver, baseUrl);
+  if (!found || found.done.length !== found.ours || (found.done.length === 0 && found.refused === 0)) return undefined;
+  return { attestations: found.done, refused: found.refused };
 }
 
 export async function waitForAttestation(fetchFn: FetchFn, sourceDomain: number, txHash: string, options: WaitOptions): Promise<Attestation> {

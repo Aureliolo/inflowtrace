@@ -259,12 +259,28 @@ describe('the public test payment route', () => {
     expect(released).toEqual([false]);
   });
 
-  it('lets the next visitor send straight after a receipt timeout, with a real lock', async () => {
+  it('keeps the 60 s gap and counts the visitor after a receipt timeout, since the burn was broadcast', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const store = new Map<string, unknown>();
+    let now = 10 * 86_400_000;
+    const gate = new SendLock({ get: (k) => Promise.resolve(store.get(k)), put: (k, v) => (store.set(k, v), Promise.resolve()) }, () => now);
+    const timeout = Object.assign(new Error('late'), { name: 'WaitForTransactionReceiptTimeoutError' });
+    expect((await handleTestPayment(post('{}'), deps({ send: vi.fn(() => Promise.reject(timeout)) }), { ...config, gate })).status).toBe(502);
+    expect(await gate.visits('unknown')).toBe(1);
+    forgetLimit();
+    expect((await handleTestPayment(post('{}'), deps(), { ...config, gate })).status).toBe(429);
+    now += 61_000;
+    forgetLimit();
+    expect((await handleTestPayment(post('{}'), deps(), { ...config, gate })).status).toBe(200);
+    log.mockRestore();
+  });
+
+  it('counts nothing and keeps no gap when the send fails before any receipt wait', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const store = new Map<string, unknown>();
     const gate = new SendLock({ get: (k) => Promise.resolve(store.get(k)), put: (k, v) => (store.set(k, v), Promise.resolve()) }, () => 1_000_000);
-    const timeout = Object.assign(new Error('late'), { name: 'WaitForTransactionReceiptTimeoutError' });
-    expect((await handleTestPayment(post('{}'), deps({ send: vi.fn(() => Promise.reject(timeout)) }), { ...config, gate })).status).toBe(502);
+    expect((await handleTestPayment(post('{}'), deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) }), { ...config, gate })).status).toBe(502);
+    expect(await gate.visits('unknown')).toBe(0);
     expect((await handleTestPayment(post('{}'), deps(), { ...config, gate })).status).toBe(200);
     log.mockRestore();
   });

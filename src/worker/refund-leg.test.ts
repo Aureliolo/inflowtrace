@@ -1,10 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
-import { MAX_LEGS, completeRefunds, type PendingRefund, type RefundLegDeps } from './refund-leg.ts';
+import { nativeToScVal } from '@stellar/stellar-sdk';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CHAINS } from '../burn/chains.ts';
+import { STELLAR_TOKEN_MESSENGER_MINTER } from '../scan/message.ts';
+import { FOREIGN, MAX_LEGS, completeRefunds, liveRefundLegs, type PendingRefund, type RefundLegDeps } from './refund-leg.ts';
 import { SendLock } from './send-lock.ts';
 
 const HASH = `0x${'ab'.repeat(32)}` as const;
 const ATTESTED = { message: '0x01', attestation: '0x02' };
-const refund = (n: number, chain: PendingRefund['chain'] = 'ethereum-sepolia'): PendingRefund => ({ burnTx: String(n).repeat(64), chain });
+const BURNER = `0x${'00'.repeat(12)}${'be'.repeat(20)}`;
+const refund = (n: number, chain: PendingRefund['chain'] = 'ethereum-sepolia'): PendingRefund => ({ burnTx: String(n).repeat(64), chain, burner: BURNER, amount: 5_000_000n });
 
 function gate() {
   const map = new Map<string, unknown>();
@@ -95,10 +99,134 @@ describe('the refund second leg', () => {
     expect(receive).toHaveBeenCalledTimes(3);
   });
 
-  it('looks at the newest refunds first and at no more than six a run', async () => {
+  it('looks at the newest refunds first and at no more than twenty a run', async () => {
     const attest = vi.fn(() => Promise.resolve(undefined));
-    const all = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => refund(n));
+    const all = Array.from({ length: 22 }, (_, n) => refund(n + 1));
     await completeRefunds(deps(all, { attest }), gate(), vi.fn());
-    expect((attest.mock.calls as unknown as string[][]).map(([tx]) => tx)).toEqual([8, 7, 6, 5, 4, 3].map((n) => refund(n).burnTx));
+    expect((attest.mock.calls as unknown as PendingRefund[][]).map(([found]) => found?.burnTx)).toEqual(Array.from({ length: 20 }, (_, n) => refund(22 - n).burnTx));
+  });
+
+  it('skips a refund with no single matching message, says why, and never looks at it again', async () => {
+    const say = vi.fn();
+    const g = gate();
+    const attest = vi.fn((): Promise<typeof FOREIGN> => Promise.resolve(FOREIGN));
+    const d = deps([refund(1)], { attest });
+    expect(await completeRefunds(d, g, say)).toBe(0);
+    await completeRefunds(d, g, vi.fn());
+    expect(d.receive).not.toHaveBeenCalled();
+    expect(attest).toHaveBeenCalledTimes(1);
+    expect(say.mock.calls.flat().join('\n')).toContain('skipped');
+  });
+
+  it('still receives the other refunds when the newest one has no matching message', async () => {
+    const d = deps([refund(1), refund(2)], { attest: ({ burnTx }) => Promise.resolve(burnTx === refund(2).burnTx ? FOREIGN : ATTESTED) });
+    await completeRefunds(d, gate(), vi.fn());
+    expect(d.receive).toHaveBeenCalledExactlyOnceWith('ethereum-sepolia', ATTESTED);
+  });
+
+  it('reaches an older refund although the six newest keep failing', async () => {
+    const all = [1, 2, 3, 4, 5, 6, 7].map((n) => refund(n));
+    const receive = vi.fn((_chain: string, attestation: { message: string }) => (attestation.message === '0x01' ? Promise.resolve(HASH) : Promise.reject(new Error('reverts'))));
+    const attest = ({ burnTx }: PendingRefund) => Promise.resolve({ message: burnTx === all[0]?.burnTx ? '0x01' : '0x02', attestation: '0x02' });
+    const d = deps(all, { attest, receive });
+    const g = gate();
+    expect(await completeRefunds(d, g, vi.fn())).toBe(6);
+    expect(await g.find(all[0]?.burnTx ?? '')).toBe(`ethereum-sepolia ${HASH}`);
+  });
+});
+
+const NONCE = Buffer.alloc(32, 0x7a);
+const MINTER = Buffer.from(STELLAR_TOKEN_MESSENGER_MINTER);
+
+function stellarBurn({ domain = CHAINS['ethereum-sepolia'].domain, recipient = BURNER, amount = 5_000_000n, sourceDomain = 27 }: { domain?: number; recipient?: string; amount?: bigint; sourceDomain?: number } = {}): string {
+  const message = Buffer.alloc(376);
+  message.writeUInt32BE(sourceDomain, 4);
+  message.writeUInt32BE(domain, 8);
+  NONCE.copy(message, 12);
+  MINTER.copy(message, 44);
+  Buffer.from(`${'00'.repeat(12)}${CHAINS['ethereum-sepolia'].tokenMessenger.slice(2)}`, 'hex').copy(message, 76);
+  Buffer.from(recipient.slice(2), 'hex').copy(message, 148 + 36);
+  message.writeBigUInt64BE(amount, 148 + 68 + 24);
+  return `0x${message.toString('hex')}`;
+}
+
+describe('the live refund leg', () => {
+  const env = { EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}`, STELLAR_RPC_URL: 'https://stellar.test', EVM_RPC_URL_ETHEREUM_SEPOLIA: 'https://eth.test' };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stub({ messages = [] as unknown[], balance = '0x2386f26fc10000', used = '0x0' } = {}) {
+    const calls: { method: string; params: unknown }[] = [];
+    const settled = {
+      id: '1-1',
+      contractId: 'C',
+      ledger: 90,
+      ledgerClosedAt: 'now',
+      txHash: 'c'.repeat(64),
+      topic: [nativeToScVal('refunded', { type: 'symbol' }).toXdr('base64')],
+      value: nativeToScVal({ amount: 5_000_000n, burner: Buffer.from(BURNER.slice(2), 'hex'), nonce: NONCE, source_domain: CHAINS['ethereum-sepolia'].domain }, { type: { amount: ['symbol', 'i128'], burner: ['symbol', 'bytes'], nonce: ['symbol', 'bytes'], source_domain: ['symbol', 'u32'] } }).toXdr('base64'),
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: { body?: string }) => {
+        if (url.includes('/v2/messages/')) return Promise.resolve(Response.json({ messages }));
+        const body = JSON.parse(init?.body ?? '{}') as { method: string; params?: { pagination?: { cursor?: string } } };
+        calls.push({ method: body.method, params: body.params });
+        const results: Record<string, unknown> = {
+          getHealth: { oldestLedger: 1, latestLedger: 100 },
+          getEvents: { events: body.params?.pagination?.cursor ? [] : [settled], cursor: `${(100n << 32n).toString()}-1`, latestLedger: 100 },
+          eth_getBalance: balance,
+          eth_call: used,
+        };
+        return Promise.resolve(Response.json({ jsonrpc: '2.0', id: 1, result: results[body.method] }));
+      }),
+    );
+    return calls;
+  }
+
+  it('reads the refunded burner, amount and destination chain from the treasury events', async () => {
+    stub();
+    expect(await liveRefundLegs(env, 'C').refunds()).toEqual([{ burnTx: 'c'.repeat(64), chain: 'ethereum-sepolia', burner: BURNER, amount: 5_000_000n }]);
+  });
+
+  it('takes the one message that burns the refunded amount from Stellar to the payer, even when another is listed first', async () => {
+    const complete = (message: string) => ({ status: 'complete', message, attestation: '0x02' });
+    const real = stellarBurn();
+    stub({ messages: [complete(stellarBurn({ recipient: `0x${'00'.repeat(12)}${'aa'.repeat(20)}` })), complete(real)] });
+    expect(await liveRefundLegs(env, 'C').attest(refund(1))).toEqual({ message: real, attestation: '0x02' });
+  });
+
+  it.each([
+    ['another recipient', { recipient: `0x${'00'.repeat(12)}${'aa'.repeat(20)}` }],
+    ['another chain', { domain: CHAINS['base-sepolia'].domain }],
+    ['another amount', { amount: 1n }],
+    ['another source', { sourceDomain: 0 }],
+  ])('marks a transaction whose only message has %s as foreign', async (_name, over) => {
+    stub({ messages: [{ status: 'complete', message: stellarBurn(over), attestation: '0x02' }] });
+    expect(await liveRefundLegs(env, 'C').attest(refund(1))).toBe(FOREIGN);
+  });
+
+  it('waits while Iris lists nothing, and while the matching message is not complete', async () => {
+    stub();
+    expect(await liveRefundLegs(env, 'C').attest(refund(1))).toBeUndefined();
+    stub({ messages: [{ status: 'pending_confirmations', message: stellarBurn(), attestation: 'PENDING' }] });
+    expect(await liveRefundLegs(env, 'C').attest(refund(1))).toBeUndefined();
+  });
+
+  it('asks the message transmitter for the nonce at bytes 12 to 44 of the message, and reads a used one as received', async () => {
+    const calls = stub({ used: `0x${'00'.repeat(31)}01` });
+    expect(await liveRefundLegs(env, 'C').received('ethereum-sepolia', stellarBurn())).toBe(true);
+    const call = calls.find(({ method }) => method === 'eth_call');
+    expect(JSON.stringify(call?.params)).toContain(NONCE.toString('hex'));
+  });
+
+  it('reads an unused nonce as not received, and funds by the shared gas check', async () => {
+    stub({ used: `0x${'00'.repeat(32)}`, balance: '0x1' });
+    const legs = liveRefundLegs(env, 'C');
+    expect(await legs.received('ethereum-sepolia', stellarBurn())).toBe(false);
+    expect(await legs.funded('ethereum-sepolia')).toBe(false);
+    stub();
+    expect(await legs.funded('ethereum-sepolia')).toBe(true);
   });
 });

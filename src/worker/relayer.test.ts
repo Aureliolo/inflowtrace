@@ -174,7 +174,7 @@ describe('the scheduled relayer', () => {
     const sweep = vi.fn(() => Promise.resolve(tx(5)));
     const { wire } = wiring([], arrival, { chain: 'ethereum-sepolia', customerIds: [7n], balance: () => Promise.resolve(MIN_SWEEP), sweep });
     await relay(wire, main(), lock);
-    expect(claim).toHaveBeenCalledWith(false);
+    expect(claim).toHaveBeenCalledWith(false, expect.any(String));
     expect(await lock.claim(false)).toBe(true);
     log.mockRestore();
   });
@@ -185,15 +185,16 @@ describe('the scheduled relayer', () => {
     await lock.claim();
     const sweep = vi.fn(() => Promise.resolve(tx(5)));
     const { wire } = wiring([], arrival, { chain: 'ethereum-sepolia', customerIds: [7n], balance: () => Promise.resolve(MIN_SWEEP), sweep });
-    await relay(wire, main(), lock).catch(() => undefined);
+    await expect(relay(wire, main(), lock)).resolves.toBeUndefined();
     expect(sweep).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join('\n')).toContain('sweeps postponed');
     log.mockRestore();
   });
 
   it('completes a refund on its source chain in the same run, for each recorded treasury', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const receive = vi.fn(() => Promise.resolve(tx(8)));
-    const legs: RefundLegDeps = { ...noLegs, refunds: () => Promise.resolve([{ burnTx: 'a'.repeat(64), chain: 'base-sepolia' }]), attest: () => Promise.resolve({ message: '0x01', attestation: '0x02' }), receive };
+    const legs: RefundLegDeps = { ...noLegs, refunds: () => Promise.resolve([{ burnTx: 'a'.repeat(64), chain: 'base-sepolia', burner: `0x${'00'.repeat(32)}`, amount: 1n }]), attest: () => Promise.resolve({ message: '0x01', attestation: '0x02' }), receive };
     const { wire } = wiring([], arrival);
     const lock = memory();
     await relayOnce(env, lock, wire, main(), () => legs);

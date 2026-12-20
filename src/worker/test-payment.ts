@@ -10,7 +10,7 @@ import { watchRpcName } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { MAX_OPEN_STRAYS, SANDBOX_FULL } from '../web/sandbox-model.ts';
 import { liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
-import { guarded, RECEIPT_TIMEOUT_MS, SendBusy, VISITOR_DAILY, type SendGate, type Visitors } from './send-lock.ts';
+import { guarded, isReceiptTimeout, RECEIPT_TIMEOUT_MS, SendBusy, VISITOR_DAILY, type SendGate, type Visitors } from './send-lock.ts';
 
 export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
 export const TEST_PATH = '/test-payment';
@@ -173,6 +173,7 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
     txHash = await guarded(gate, () => deps.send(plan.call), true);
   } catch (error) {
     if (error instanceof SendBusy) return refuse(429, 'A test payment is already being sent.', { 'retry-after': '60' });
+    if (isReceiptTimeout(error)) await gate.note(visitor).catch(() => undefined);
     throw error;
   }
   await gate.note(visitor).catch(() => undefined);

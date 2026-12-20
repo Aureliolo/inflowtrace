@@ -9,7 +9,7 @@ import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { completeRefunds, liveRefundLegs, type RefundLegDeps } from './refund-leg.ts';
-import { guarded, namespaceGate, SendBusy, SendGateObject, type Gate, type GateNamespace, type SendGate } from './send-lock.ts';
+import { guarded, namespaceGate, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, type Gate, type GateNamespace, type SendGate } from './send-lock.ts';
 import { ALLOWED_ORIGIN, handleTestPayment, liveTestPayment, TEST_PATH, visitorKey, type TestPaymentDeps } from './test-payment.ts';
 
 export { SendGateObject };
@@ -57,7 +57,7 @@ export async function relayOnce(env: Env, gate: Gate, wire: Wire = wireFor, reco
 async function relayTarget(wiring: WatchWiring, gate: SendGate): Promise<number> {
   const client = wiring.receiveClient();
   const chains = Object.keys(CHAINS) as ChainName[];
-  const sweeps = chains.flatMap((chain) => wiring.depositSweeps(chain) ?? []).map((sweeps) => ({ ...sweeps, sweep: (id: bigint) => guarded(gate, () => sweeps.sweep(id)) }));
+  const sweeps = chains.flatMap((chain) => wiring.depositSweeps(chain) ?? []).map((sweeps) => ({ ...sweeps, sweep: (id: bigint) => guarded(gate, () => sweeps.sweep(id)), postponed: (error: unknown) => error instanceof SendBusy }));
   const readers = Object.fromEntries(chains.map((chain) => [chain, wiring.burnReader(chain)])) as WatchDeps['readers'];
   const fromBlock = Object.fromEntries(
     await Promise.all(
@@ -89,7 +89,7 @@ export async function runScheduled(
   scheduledTime: number,
   record: Deployments = recorded(),
   relay: (env: Env) => Promise<void> = (e) => relayOnce(e, namespaceGate(env.SEND_GATE), wireFor, record),
-  refill: (env: Env) => RefillDeps = (e) => liveRefill(e, parseConfig(JSON.stringify(record), JSON.stringify(customersJson))),
+  refill: (env: Env) => RefillDeps = (e) => liveRefill(e, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)), RECEIPT_TIMEOUT_MS),
 ): Promise<void> {
   const failures: Error[] = [];
   const gate = namespaceGate(env.SEND_GATE);
