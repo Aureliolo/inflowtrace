@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
 import { ageText, homeHtml, homeLoadingHtml, inflow, routes } from './home.ts';
-import { paymentRows } from './payments.ts';
+import { dateOf, paymentRows } from './payments.ts';
 import { listLoadingHtml } from './shared.ts';
 import { config, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
@@ -39,11 +39,19 @@ describe('inflow', () => {
 });
 
 describe('comparison window', () => {
-  it('ends the previous seven days at the same time of day', () => {
-    const rows = rowsOf([paid(NOW - 7 * DAY - 3600, 50_000_000n), paid(NOW - 6 * DAY - 3600, 10_000_000n)]);
+  it('ends the previous seven days where the current seven start', () => {
+    const rows = rowsOf([paid(MIDNIGHT - 7 * DAY + 3600, 50_000_000n), paid(MIDNIGHT - 6 * DAY + 3600, 10_000_000n)]);
     expect(inflow(rows, NOW, '7d').previous).toBe(50_000_000n);
-    const early = rowsOf([paid(MIDNIGHT - 7 * DAY + 9 * 3600, 50_000_000n)]);
-    expect(inflow(early, MIDNIGHT + 3600, '7d').previous).toBe(0n);
+    expect(inflow(rows, NOW, '7d').total).toBe(10_000_000n);
+  });
+
+  it('leaves no day between the current three days and the three before', () => {
+    const rows = rowsOf([paid(MIDNIGHT - 4 * DAY + 3600, 139_000_000n), paid(MIDNIGHT - 3 * DAY + 3600, 50_000_000n), paid(MIDNIGHT - DAY + 3600, 15_000_000n)]);
+    const flow = inflow(rows, NOW, '3d');
+    expect(flow.total).toBe(15_000_000n);
+    expect(flow.previous).toBe(189_000_000n);
+    expect(flow.change).toBe(-92);
+    expect(homeHtml(rows, undefined, NOW, '3d')).toContain('1 payment, down 92%');
   });
 });
 
@@ -52,15 +60,16 @@ describe('route health', () => {
 
   it('says Delayed with how long, Operational with the last delivery, and No data where nothing was read', () => {
     const late = routes(rows, { burns: [burn(0, NOW - 4140)], failed: [6] }, NOW);
-    expect(late.map((r) => [r.name, r.state])).toEqual([['Ethereum Sepolia', 'warn'], ['Base Sepolia', 'none'], ['Stellar', 'empty']]);
+    expect(late.map((r) => [r.name, r.state])).toEqual([['Ethereum Sepolia', 'warn'], ['Base Sepolia', 'none'], ['Stellar', 'ok']]);
     expect(late[0]?.text).toMatch(/^Delayed 1 h 9 min\. Usually clears in 30 min\. /);
   });
 
-  it('says the 40-minute read once, in the footer of the card, and on no route line', () => {
+  it('says the 40-minute read once, under In transit, and on no route line', () => {
     const html = homeHtml(rows, { burns: [], failed: [] }, NOW, '7d');
     expect(routes(rows, { burns: [], failed: [] }, NOW).some((r) => r.text.includes('Only the last'))).toBe(false);
     expect(html.match(/Only the last 40 minutes are read/g)).toHaveLength(1);
-    expect(html).toMatch(/<\/ul><p class="foot">Only the last 40 minutes are read[^<]*<\/p><\/section>/);
+    expect(html).toMatch(/aria-label="In transit"><div class="kpi-h">In transit<\/div>.*Only the last 40 minutes are read.*<section class="panel"/s);
+    expect(html.slice(html.indexOf('aria-label="Route health"'))).not.toContain('Only the last');
   });
 
   it('says the live read failed, not that nothing was delivered, for a network that could not be read', () => {
@@ -88,8 +97,23 @@ describe('route health', () => {
   });
 
   it('waits, not No data, for the networks while the source chains are unread, and says No data once the read failed', () => {
-    expect(routes(rows, undefined, NOW).map((r) => r.state)).toEqual(['wait', 'wait', 'empty']);
+    expect(routes(rows, undefined, NOW).map((r) => r.state)).toEqual(['wait', 'wait', 'ok']);
     expect(routes(rows, { burns: [], failed: [0, 6] }, NOW).filter((r) => r.state === 'none')).toHaveLength(2);
+  });
+
+  it('takes the Stellar last delivery from the latest arrival on any route', () => {
+    const base = plain({ ledgerTime: NOW - 600, amount: 5_000_000n, sourceChain: 6 }, { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '7' });
+    const stellar = routes(rowsOf([base, paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW).find((route) => route.name === 'Stellar');
+    expect(stellar?.text).toBe(`Last delivery ${dateOf(NOW - 600)} UTC.`);
+  });
+
+  it('shrinks In transit to a line, with no figure, when nothing is on its way', () => {
+    const empty = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
+    expect(empty).toContain('class="strip idle"');
+    expect(empty).toContain('No payments in transit');
+    expect(empty.slice(empty.indexOf('aria-label="In transit"'), empty.indexOf('class="hgrid"'))).not.toContain('kpi-v');
+    const moving = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)], { burns: [burn(0, NOW - 60)], failed: [] }), { burns: [burn(0, NOW - 60)], failed: [] }, NOW, '7d');
+    expect(moving).not.toContain('strip idle');
   });
 
   it('says No deliveries, not No data, when a read worked and found nothing', () => {

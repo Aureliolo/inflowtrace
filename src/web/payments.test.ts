@@ -50,14 +50,14 @@ describe('payments filters, paging and export', () => {
   it('shows ten rows a page with a range and disabled Previous on the first page', () => {
     const html = paymentsHtml(many);
     expect(html.match(/class="xb"/g)).toHaveLength(10);
-    expect(html).toContain('Showing 1-10 of 23');
+    expect(html).toContain('Showing 1-10 of 34');
     expect(html).toMatch(/data-ppage="-1" disabled/);
   });
 
   it('shows the last page and disables Next', () => {
-    const html = paymentsHtml(many, { ...freshPayments, page: 2 });
-    expect(html.match(/class="xb"/g)).toHaveLength(3);
-    expect(html).toContain('Showing 21-23 of 23');
+    const html = paymentsHtml(many, { ...freshPayments, page: 3 });
+    expect(html.match(/class="xb"/g)).toHaveLength(4);
+    expect(html).toContain('Showing 31-34 of 34');
     expect(html).toMatch(/data-ppage="1" disabled/);
   });
 
@@ -69,9 +69,9 @@ describe('payments filters, paging and export', () => {
   it('exports the screen amount, the exact amount and an ISO date with its time zone', () => {
     const exact: PaymentRow = { status: 'Credited', amount: 14_998_050n, customer: 'Customer 7', domain: 'stellar', time: 1_797_333_998 };
     const [head, line] = paymentsCsv([exact]).split('\n');
-    expect(head).toBe('Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Sender,Network,Date (ISO 8601, UTC),Stellar transaction');
-    expect(line).toBe('1.50,1.499805,In,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,');
-    expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(/^0\.9999,0\.9999,/);
+    expect(head).toBe('Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,Date (ISO 8601, UTC),Stellar transaction');
+    expect(line).toBe('1.50,1.4998050,In,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,');
+    expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(/^0\.9999,0\.9999000,/);
   });
 
   it('exports the filtered rows as csv with quoting', () => {
@@ -88,8 +88,64 @@ describe('payments table', () => {
     expect(html).toContain('href="#unmatched" data-go="unmatched">Unmatched');
     expect(html).toContain('Not yet on Stellar');
     expect(html).toContain('Refund payout');
-    expect(html).toMatch(/is credited <b>.*plus unmatched/);
-    expect(html.match(/class="xb"/g)).toHaveLength(5);
+    expect(html).toMatch(/<table class="stmt"[^>]*>.*Credited to customers.*Unmatched.*<tr class="net"><th scope="row">Balance/s);
+    expect(html.match(/class="xb"/g)).toHaveLength(6);
+  });
+
+  it('states the reconciliation one line per item with the balance last', () => {
+    const rows = paymentRows([paid(T - 100, 10_000_000n), plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T })], config.treasury, config.customers, undefined, T);
+    const html = paymentsHtml(rows);
+    const labels = [...html.matchAll(/<th scope="row">([^<]*)<\/th>/g)].map((match) => match[1]);
+    expect(labels).toEqual(['Credited to customers', 'Unmatched', 'Received outside a recorded deposit', 'Paid out', 'Balance']);
+    expect(html).toContain('<tr class="net"><th scope="row">Balance</th>');
+  });
+
+  it('shows the same rows as the export, each marked In or Out, with the refund and release legs', () => {
+    const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n, txHash: 'f'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), at: T });
+    const rows = paymentRows([released, refunded, credited, paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    const html = paymentsHtml(rows);
+    const shown = [...html.matchAll(/<span class="dir"><svg[^>]*><use[^>]*\/><\/svg>(In|Out)<\/span>/g)].map((match) => match[1]);
+    const exported = paymentsCsv(rows).split('\n').slice(1).map((line) => line.split(',')[2]);
+    expect(shown).toEqual(exported);
+    expect(exported.filter((direction) => direction === 'Out')).toHaveLength(2);
+    expect(html.match(/<tr class="out"/g)).toHaveLength(2);
+  });
+
+  it('names the recipient of an outgoing row, never the signer', () => {
+    const to = 'GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI';
+    const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n }, { kind: 'release', txHash: 'ee'.repeat(32), at: T, customerId: '7', to });
+    const payout = plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T, to });
+    const rows = paymentRows([released, refunded, payout], config.treasury, config.customers, undefined, T);
+    expect(paymentsHtml(rows)).toContain('<th class="hide-sm">Counterparty</th>');
+    const lines = paymentsCsv(rows).split('\n').slice(1).map((line) => line.split(','));
+    const out = lines.filter((cells) => cells[2] === 'Out');
+    expect(out.filter((cells) => cells[3] !== 'Refunded').map((cells) => cells[5])).toEqual([to, to]);
+    expect(paymentsHtml(rows)).toContain(`<dt>Paid to</dt><dd class="mono">${to}</dd>`);
+    expect(out.map((cells) => cells[5])).toContain(rows.find((row) => row.status === 'Refunded')?.sender);
+  });
+
+  it('shows a paid arrival the admin released as released, not credited, in the rows, the export and the balance', () => {
+    const settled = { kind: 'release' as const, txHash: 'ee'.repeat(32), customerId: '7', at: T - 10 };
+    const released = { ...stray({ ledgerTime: T - 50, amount: 20_000_000n }, settled), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' } as unknown as DeskItem;
+    const rows = paymentRows([released], config.treasury, config.customers, undefined, T);
+    expect(rows.map((row) => row.status)).toEqual(['Released']);
+    expect(totals(rows).credited).toBe(0n);
+    expect(totals(rows).balance).toBe(0n);
+    expect(paymentsCsv(rows).split('\n').slice(1).map((line) => line.split(',')[2])).toEqual(['Out', 'In']);
+  });
+
+  it('gives money in, money out and money returned their own badge colours', () => {
+    const html = paymentsHtml(paymentRows([plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n }, { kind: 'release', txHash: 'ee'.repeat(32) }), refunded, credited], config.treasury, config.customers, undefined, T));
+    expect(html).toMatch(/class="badge ok"><svg[^>]*><use[^>]*\/><\/svg>Credited/);
+    expect(html).toMatch(/class="badge out" title="[^"]+"><svg[^>]*><use[^>]*\/><\/svg>Released/);
+    expect(html).toMatch(/class="badge ret"><svg[^>]*><use[^>]*\/><\/svg>Refunded/);
+  });
+
+  it('writes the exact amount with seven decimals on every row', () => {
+    const csv = paymentsCsv(rowsOf());
+    const exact = csv.split('\n').slice(1).map((line) => line.split(',')[1] ?? '');
+    expect(exact.length).toBeGreaterThan(0);
+    for (const value of exact) expect(value).toMatch(/^-?\d+\.\d{7}$/);
   });
 
   it('puts the pager inside the card, shows the Date, Amount, Status and Network chips and the network as plain text', () => {
@@ -108,7 +164,7 @@ describe('payments table', () => {
     const html = paymentsHtml(row ? [row] : []);
     expect(html).toContain('<tr class="out"');
     expect(html).toContain('<span class="num">−<span title="2.00">2.00</span> USDC</span>');
-    expect(paymentsCsv(row ? [row] : [])).toContain('\n-2.00,-2.00,Out,Paid out');
+    expect(paymentsCsv(row ? [row] : [])).toContain('\n-2.00,-2.0000000,Out,Paid out');
   });
 
   it('records a payout as money out against the plain transfer that funded it', () => {
