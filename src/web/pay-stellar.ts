@@ -21,11 +21,12 @@ export interface UsdcTransfer {
   usdc: string;
 }
 
-export async function sendUsdc(freighter: Freighter, { from, to, units, usdc }: UsdcTransfer, { server, networkPassphrase }: Pick<StellarAccess, 'server' | 'networkPassphrase'>): Promise<string> {
+export async function sendUsdc(freighter: Freighter, { from, to, units, usdc }: UsdcTransfer, { server, networkPassphrase }: Pick<StellarAccess, 'server' | 'networkPassphrase'>, onSigned?: (signed: Signed) => void): Promise<string> {
   let signed: Signed | undefined;
   try {
     const { hash } = await invoke({ server, networkPassphrase, signer: signerOf(freighter, from, networkPassphrase) }, usdc, 'transfer', [new Address(from).toScVal(), new Address(to).toScVal(), nativeToScVal(units, { type: 'i128' })], (hash, expires) => {
       signed = { hash, expires };
+      onSigned?.(signed);
     });
     return hash;
   } catch (error) {

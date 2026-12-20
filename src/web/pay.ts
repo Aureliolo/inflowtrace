@@ -8,10 +8,11 @@ import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
 import { fetchFastFeeBps } from '../burn/fee.ts';
 import { submitBurn } from '../burn/send.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
+import { RejectedError } from '../relayer/stellar.ts';
 import { MERCHANT_NAME, parseConfig } from './config.ts';
 import { ICONS } from './icons.ts';
 import { pollOnce, readsOf, walletNonce, type Want } from './pay-follow.ts';
-import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, judgeSent, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
+import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, refusalAdvice, judgeSent, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
 import { connectFreighter, freighterMissing, sendUsdc, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
 import { invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
 import { byId, initTheme } from './shared.ts';
@@ -20,6 +21,8 @@ import { connect, isContract, useChain } from './wallet.ts';
 const POLL_MS = 10_000;
 const CONFIRM_MS = 5000;
 const COPIED_MS = 1500;
+const STUCK_MS = 60_000;
+const REFUSED_TTL_MS = 24 * 60 * 60_000;
 const config = parseConfig(deploymentsJson, customersJson);
 const link = parsePayLink(location.search);
 const phoneQuery = matchMedia('(max-width: 900px)');
@@ -31,6 +34,7 @@ initTheme();
 function start(customerId: string, amount: string): void {
   const requested = toStellarUnits(amount);
   const key = sessionKey(config.deployments.treasury.id, customerId, amount);
+  const refusedKey = `${key}:refused`;
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
   let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
@@ -43,6 +47,8 @@ function start(customerId: string, amount: string): void {
   let lost = false;
   let offline = false;
   let paymentOpen = false;
+  let stuckTimer: number | undefined;
+  let stuck = false;
   let shown = '';
   let timer: number | undefined;
   const reads = readsOf(config, BigInt(customerId));
@@ -51,7 +57,7 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const feeBps = fees.get(network);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(offline && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(offline && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -59,12 +65,56 @@ function start(customerId: string, amount: string): void {
     if (focus) document.querySelector<HTMLElement>(`[data-net="${focus}"],[data-method="${focus}"]`)?.focus();
   };
 
+  const refusal = (): { tx?: unknown; at?: unknown; error?: unknown } | undefined => {
+    try {
+      const parsed: unknown = JSON.parse(localStorage.getItem(refusedKey) ?? 'null');
+      return typeof parsed === 'object' && parsed !== null ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const refusedAt = refusal()?.at;
+  if (localStorage.getItem(refusedKey) !== null && (typeof refusedAt !== 'number' || Date.now() - refusedAt > REFUSED_TTL_MS)) localStorage.removeItem(refusedKey);
+
+  const adviceFor = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Freighter'): string => (error instanceof RejectedError ? refusalAdvice(error.code) : walletAdvice(error, retry));
+
+  const adopt = (): boolean => {
+    const refused = refusal();
+    if (sent && refused?.tx === sent.tx) {
+      sent = undefined;
+      lost = false;
+      session = session && { ...session, sent };
+      if (progress.stage === 'sent') progress = { stage: 'waiting' };
+      wallet = { ...wallet, busy: false, error: typeof refused.error === 'string' ? refused.error : '' };
+      method = 'wallet';
+      render();
+    }
+    const onDisk = loadSession(localStorage, key, Date.now())?.sent;
+    if (onDisk && !sent && onDisk.tx !== refused?.tx) {
+      sent = onDisk;
+      lost = false;
+      network = onDisk.network;
+      session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+      if (progress.stage === 'waiting') progress = { stage: 'sent', sent: onDisk.units };
+      render();
+    }
+    return sent !== undefined;
+  };
+
+  const save = (): void => {
+    adopt();
+    if (session) saveSession(localStorage, key, { ...session, sent });
+  };
+
   const remember = (next: Omit<Sent, 'at'> | undefined, dropped = false, ledger?: number): void => {
+    const had = sent !== undefined;
     sent = next && { ...next, at: Date.now() };
     lost = dropped;
     const base = session ?? { openedAt: Date.now(), held: 0n, base: 0n };
     session = { ...base, ...(base.ledger === undefined && ledger !== undefined && { ledger }), sent };
-    saveSession(localStorage, key, session);
+    if (next || had) saveSession(localStorage, key, session);
+    else save();
     if (next && progress.stage === 'waiting') progress = { stage: 'sent', sent: next.units };
     else if (!next && progress.stage === 'sent') progress = { stage: 'waiting' };
     render();
@@ -75,7 +125,7 @@ function start(customerId: string, amount: string): void {
     if (nonce === undefined || sent?.tx !== hash || sent.nonce !== undefined) return;
     sent = { ...sent, nonce };
     session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
-    saveSession(localStorage, key, session);
+    save();
   };
 
   const loadFee = (): void => {
@@ -91,13 +141,14 @@ function start(customerId: string, amount: string): void {
 
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
+    adopt();
     if (sent && progress.stage === 'sent' && !sent.confirmed) {
       const judged = judgeSent(sent, await reads.source(sent, Date.now() / 1000), Date.now());
       if (judged.lost) remember(undefined, true);
       else {
         sent = judged.sent;
         session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
-        saveSession(localStorage, key, session);
+        save();
       }
     }
     const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? sent?.network ?? network, ...(sent && { burn: sent.units }) };
@@ -105,7 +156,7 @@ function start(customerId: string, amount: string): void {
     offline = !polled?.progress;
     if (polled) {
       session = { ...polled.session, sent };
-      saveSession(localStorage, key, session);
+      save();
       if (polled.progress) progress = polled.progress;
     }
     render();
@@ -113,30 +164,60 @@ function start(customerId: string, amount: string): void {
   };
 
   const fail = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Freighter'): void => {
-    wallet = { ...wallet, busy: false, error: walletAdvice(error, retry) };
+    wallet = { ...wallet, busy: false, error: adviceFor(error, retry) };
     render();
+  };
+
+  const startStuck = (): void => {
+    window.clearTimeout(stuckTimer);
+    stuckTimer = window.setTimeout(() => {
+      stuck = true;
+      render();
+    }, STUCK_MS);
+  };
+
+  const stopStuck = (): void => {
+    window.clearTimeout(stuckTimer);
+    stuck = false;
+  };
+
+  const openRequest = (): void => {
+    paymentOpen = true;
+    wallet = { ...wallet, busy: true, paying: true };
+    startStuck();
+    render();
+  };
+
+  const closeRequest = (): void => {
+    paymentOpen = false;
+    stopStuck();
+    wallet = { ...wallet, busy: false, paying: false };
   };
 
   const payEvm = async (): Promise<void> => {
     const { ethereum } = window;
-    if (!ethereum || !evmAccount || network === 'stellar' || paymentOpen) return;
-    paymentOpen = true;
+    if (!ethereum || !evmAccount || network === 'stellar' || paymentOpen || adopt()) return;
+    openRequest();
     const paidOn = network;
     paying = payUnits();
     const startLedger = session?.ledger ?? (await reads.latestLedger().catch(() => undefined));
     const plan = planPayment({ chain: paidOn, amount: fromStellarUnits(paying), customerId }, config);
     if (!plan.ok) {
-      paymentOpen = false;
+      closeRequest();
       wallet = { ...wallet, error: plan.reasons.join(' ') };
       render();
       return;
     }
-    wallet = { ...wallet, busy: true };
-    render();
     try {
       await useChain(ethereum, paidOn);
       await submitBurn(plan.call, evmAccount, {
         transport: custom(ethereum),
+        onAllowance: (enough) => {
+          if (enough) {
+            wallet = { ...wallet, approved: true };
+            render();
+          }
+        },
         onStep: (step, hash) => {
           wallet = { ...wallet, done: step === 'approve' ? 2 : 3 };
           if (step === 'burn') {
@@ -146,17 +227,14 @@ function start(customerId: string, amount: string): void {
           else render();
         },
       });
-      paymentOpen = false;
+      closeRequest();
       void poll();
     } catch (error) {
-      paymentOpen = false;
+      closeRequest();
       if (burnFailureShown(error, sent !== undefined)) {
         remember(undefined);
         fail(error, 'Pay');
-      } else {
-        wallet = { ...wallet, busy: false };
-        void poll();
-      }
+      } else void poll();
     }
   };
 
@@ -175,34 +253,47 @@ function start(customerId: string, amount: string): void {
   };
 
   const payStellar = async (): Promise<void> => {
-    if (paymentOpen) return;
-    paymentOpen = true;
+    if (paymentOpen || adopt()) return;
+    openRequest();
     paying = payUnits();
     const target = scanTarget('stellar', customerId, paying, config);
     const startLedger = session?.ledger ?? (await reads.latestLedger().catch(() => undefined));
     if (!stellarAccount || target.kind !== 'stellar') {
-      paymentOpen = false;
+      closeRequest();
+      render();
       return;
     }
-    wallet = { ...wallet, busy: true };
-    render();
     try {
-      const tx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET });
-      paymentOpen = false;
-      wallet = { ...wallet, busy: false, done: 2 };
+      const tx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET }, (signed) => {
+        remember({ tx: signed.hash, network: 'stellar', units: paying, expires: signed.expires }, false, startLedger);
+      });
+      closeRequest();
+      wallet = { ...wallet, done: 2 };
       remember({ tx, network: 'stellar', units: paying, confirmed: true }, false, startLedger);
       void poll();
     } catch (error) {
-      paymentOpen = false;
-      if (error instanceof UnconfirmedError) {
-        wallet = { ...wallet, busy: false };
-        remember({ tx: error.signed.hash, network: 'stellar', units: paying, expires: error.signed.expires }, false, startLedger);
-        void watchStellar(error.signed);
-      } else fail(error, 'Pay');
+      closeRequest();
+      if (error instanceof UnconfirmedError) void watchStellar(error.signed);
+      else {
+        if (sent) localStorage.setItem(refusedKey, JSON.stringify({ tx: sent.tx, at: Date.now(), error: adviceFor(error, 'Pay') }));
+        remember(undefined);
+        fail(error, 'Pay');
+      }
     }
   };
 
   const connectWallet = async (): Promise<void> => {
+    startStuck();
+    try {
+      await connectInner();
+    } finally {
+      stopStuck();
+      render();
+    }
+  };
+
+  const connectInner = async (): Promise<void> => {
+    if (adopt()) return;
     wallet = { ...wallet, busy: true, error: '' };
     if (network === 'stellar') {
       try {
@@ -279,6 +370,9 @@ function start(customerId: string, amount: string): void {
     if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'tab') return;
     method = method === 'scan' ? 'wallet' : 'scan';
     render();
+  });
+  window.addEventListener('storage', (event) => {
+    if (event.key === key || event.key === refusedKey) adopt();
   });
   phoneQuery.addEventListener('change', render);
   loadFee();

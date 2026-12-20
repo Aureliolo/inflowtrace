@@ -1,8 +1,10 @@
 import deployments from '../../docs/deployments.json' with { type: 'json' };
 import customersJson from '../../test/fixtures/demo/customers.json' with { type: 'json' };
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
-import { parseConfig } from '../web/config.ts';
-import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
+import { parseConfig, type WebConfig } from '../web/config.ts';
+import { expireStale, liveExpire, type ExpireDeps } from './expire.ts';
+import { liveStrays, type SharedStrays } from './strays.ts';
+import { firstRunOfHour, liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { watch, type WatchDeps, type WatchOptions } from '../watch/watch.ts';
 import { receiveAttested } from '../live/commands.ts';
 import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts';
@@ -84,20 +86,32 @@ async function relayTarget(wiring: WatchWiring, gate: SendGate): Promise<number>
   return watch(deps, { once: true, intervalMs: 0, fromBlock, logRange: LOG_RANGE, minAmount: MIN_BURN, maxBurns: MAX_BURNS, errorNamesOnly: true });
 }
 
+const configOf = (record: Deployments): WebConfig => parseConfig(JSON.stringify(record), JSON.stringify(customersJson));
+
 export async function runScheduled(
   env: Env & Pick<Bindings, 'SEND_GATE'>,
   scheduledTime: number,
   record: Deployments = recorded(),
   relay: (env: Env) => Promise<void> = (e) => relayOnce(e, namespaceGate(env.SEND_GATE), wireFor, record),
-  refill: (env: Env) => RefillDeps = (e) => liveRefill(e, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)), RECEIPT_TIMEOUT_MS),
+  refill: (env: Env, strays: SharedStrays) => RefillDeps = (e, strays) => liveRefill(e, strays, RECEIPT_TIMEOUT_MS),
+  expire: (env: Env, strays: SharedStrays) => ExpireDeps = (e, strays) => liveExpire(configOf(record), e, strays),
 ): Promise<void> {
   const failures: Error[] = [];
   const gate = namespaceGate(env.SEND_GATE);
+  const strays = liveStrays(configOf(record), env);
   const steps = [
+    async () => {
+      if (!record.sandbox || !firstRunOfHour(scheduledTime)) return;
+      try {
+        console.log(await expireStale(expire(env, strays), Math.floor(scheduledTime / 1000)));
+      } catch (error) {
+        throw new Error(`The sandbox expiry failed: ${error instanceof Error ? error.name : 'Error'}`, { cause: error });
+      }
+    },
     async () => {
       const { sandbox } = record;
       if (!sandbox) return;
-      const deps = refill(env);
+      const deps = refill(env, strays);
       try {
         console.log(await refillSandbox({ ...deps, send: (call) => guarded(gate, () => deps.send(call)) }, sandbox.receiver.id, scheduledTime));
       } catch (error) {

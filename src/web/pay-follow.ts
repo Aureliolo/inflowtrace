@@ -40,7 +40,7 @@ export async function pollOnce(reads: Reads, want: Want, previous: Session | und
   const startedAt = (latest: number): number => (previous?.sent ? Math.max(1, latest - Math.ceil((now - previous.sent.at) / 5000) - LEDGER_MARGIN) : latest);
   const session = known ? (switched ? { ...known, held, base: held, baseNetwork: want.network } : known) : await reads.latestLedger().then((ledger): Session & { ledger: number } => ({ ledger: startedAt(ledger), openedAt: previous?.openedAt ?? now, held, base: held, baseNetwork: want.network }), () => undefined);
   if (!session) return undefined;
-  const peak = held > session.held ? held : session.held;
+  const peak = session.receivedAt !== undefined && session.held > held ? session.held : held;
   const deposits = await reads.deposits(session.ledger).catch(() => undefined);
   const next: Session = { ...session, held: peak };
   if (!deposits) return { session: next };

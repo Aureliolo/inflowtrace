@@ -82,14 +82,7 @@ nav.menu{display:flex;flex-direction:column;gap:2px}
 .toast:empty{display:none}
 .toast a{text-decoration:underline}
 .sp{flex:1}
-.nshort{display:none}
 #connect{min-width:132px;justify-content:center}
-.net{display:flex;align-items:center;gap:var(--s2);font-size:var(--t-sm);color:var(--muted);min-width:0}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
-.dot.ok{background:var(--green)}
-.dot.warn{background:var(--test)}
-.dot.idle{background:var(--neu)}
-.dot.bad{background:var(--bad)}
 #home-body{display:flex;flex-direction:column;gap:var(--s3)}
 .wal{display:flex;align-items:center;gap:var(--s2)}
 .page{overflow-wrap:anywhere;padding:var(--s4) var(--s5) var(--s5);display:flex;flex-direction:column;gap:var(--s3);width:100%}
@@ -190,9 +183,7 @@ tr:last-child td{border-bottom:0}
 body:has(.side.open){overflow:hidden}
 .mbtn{display:inline-flex}
 .top{padding:0 var(--s3);height:52px}
-.search,.net #relayer,.wtxt{display:none}
-.net:not(:has(.dot.ok)):has(.nshort:empty){display:none}
-.net .nshort{display:inline}
+.search,.wtxt{display:none}
 .page{padding:var(--s4) var(--s3)}
 h1{font-size:24px}
 .split{grid-template-columns:1fr;min-height:0}

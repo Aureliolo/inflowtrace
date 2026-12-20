@@ -4,6 +4,7 @@ import { deskItems } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { actionsOf, outcomeHtml, perform } from './actions.ts';
+import { RejectedError } from '../relayer/stellar.ts';
 import { NONCE, config, stray } from './testing.ts';
 
 describe('actionsOf', () => {
@@ -47,6 +48,11 @@ describe('actionsOf with candidates and an approval', () => {
 });
 
 describe('perform', () => {
+  it('carries the rejection code of a refused send', async () => {
+    const outcome = await perform({ kind: 'refund' }, stray(), { settleRefund: () => Promise.reject(new RejectedError('Stellar rejected the transaction ab (txBadSeq)', 'txBadSeq')), settleCredit: vi.fn() });
+    expect(outcome).toMatchObject({ ok: false, code: 'txBadSeq' });
+  });
+
   const settler = () => ({ settleRefund: vi.fn(() => Promise.resolve('r'.repeat(64))), settleCredit: vi.fn(() => Promise.resolve('c'.repeat(64))) });
 
   it('credits the arrival to the customer and links the transaction', async () => {

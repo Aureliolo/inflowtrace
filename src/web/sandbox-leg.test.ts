@@ -22,7 +22,7 @@ describe('the refund legs on a settled sandbox card', () => {
   });
 
   it('keeps the arriving line when the route has no answer yet, fails or returns rubbish', async () => {
-    for (const fetchFn of [answer(404, 'Not found.'), answer(200, { chain: 'nowhere' }), answer(200, { chain: 'constructor' }), answer(200, null), answer(200, { receiveTx: '<script>' })]) {
+    for (const fetchFn of [answer(404, 'Not found.'), answer(429, 'Too many requests.'), answer(200, { chain: 'nowhere' }), answer(200, { chain: 'constructor' }), answer(200, null), answer(200, { receiveTx: '<script>' })]) {
       expect(await readRefundLeg(fetchFn, 'https://w.example/refund-leg', burn)).toBeUndefined();
     }
     expect(panel(leg)).toContain('Arriving on Ethereum Sepolia, usually within 5 minutes');
@@ -30,7 +30,7 @@ describe('the refund legs on a settled sandbox card', () => {
 
   it('reports an unreachable or failing route as unavailable, and shows it on the card', async () => {
     const failing = (): Promise<Response> => Promise.reject(new Error('offline'));
-    for (const fetchFn of [failing, answer(500, 'x'), answer(429, 'x')]) {
+    for (const fetchFn of [failing, answer(500, 'x')]) {
       expect(await readRefundLeg(fetchFn, 'https://w.example/refund-leg', burn)).toEqual({ kind: 'unavailable' });
     }
     expect(panel({ ...leg, unavailable: true })).toContain('Receipt status unavailable');
