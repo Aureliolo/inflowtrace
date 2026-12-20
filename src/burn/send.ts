@@ -13,6 +13,10 @@ const tokenMessenger = parseAbi([
 
 export class BurnRevertedError extends Error {}
 
+export class BurnSentError extends Error {
+  override name = 'BurnSentError';
+}
+
 export interface SendOptions {
   env?: Record<string, string | undefined>;
   rpcUrl?: string | undefined;
@@ -68,7 +72,9 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
   });
   const hash = await wallet.writeContract(request);
   options.onStep?.('burn', hash);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: options.receiptTimeoutMs });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: options.receiptTimeoutMs }).catch((cause: unknown) => {
+    throw new BurnSentError(`The burn transaction ${hash} was sent but its receipt could not be read: ${cause instanceof Error ? cause.message : 'unknown error'}`, { cause });
+  });
   if (receipt.status !== 'success') throw new BurnRevertedError(`The burn transaction ${hash} reverted.`);
   return hash;
 }

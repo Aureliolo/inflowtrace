@@ -63,21 +63,23 @@ describe('perform', () => {
     expect(outcomeHtml({ ok: false, message: 'm', signed: { hash: 'h', url: 'https://x.example/h' } })).toMatch(/^<span>.*<\/span>$/);
   });
 
-  it('refunds the arrival and names the command that receives it on the source chain', async () => {
+  it('refunds the arrival and says the relayer completes it on the source chain', async () => {
     const s = settler();
     const outcome = await perform({ kind: 'refund' }, stray(), s);
     expect(s.settleRefund).toHaveBeenCalledExactlyOnceWith(0, NONCE, expect.any(Function));
-    expect(outcome).toMatchObject({ ok: true, next: `inflowtrace receive-refund --chain ethereum-sepolia ${'r'.repeat(64)}` });
-    expect(outcomeHtml(outcome)).toContain('receive-refund --chain ethereum-sepolia');
+    expect(outcome).toMatchObject({ ok: true, completing: 'ethereum-sepolia' });
+    expect(outcomeHtml(outcome)).toContain('The relayer is completing it on ethereum-sepolia, about 5 minutes.');
+    expect(outcomeHtml(outcome)).not.toContain('receive-refund');
   });
 
-  it('says the result is unknown and names receive-refund when the refund failed after it was signed', async () => {
+  it('says the result is unknown and that the relayer completes it when the refund failed after it was signed', async () => {
     const hash = 'h'.repeat(64);
     const outcome = await perform({ kind: 'refund' }, stray(), { settleRefund: (_d, _n, onSigned) => { onSigned?.(hash, 0); return Promise.reject(new Error(`Stellar transaction ${hash} ended as NOT_FOUND`)); }, settleCredit: vi.fn() });
     const html = outcomeHtml(outcome);
     expect(html).not.toContain('Nothing was sent');
     expect(html).toContain('result is unknown');
-    expect(html).toContain(`receive-refund --chain ethereum-sepolia ${hash}`);
+    expect(html).toContain('the relayer completes it on ethereum-sepolia');
+    expect(html).not.toContain('receive-refund');
   });
 
   it('reports the treasury refusal in words', async () => {

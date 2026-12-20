@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { bytesToHex, hexToBytes, LimitExceededRpcError } from 'viem';
+import { BurnSentError } from '../burn/send.ts';
 import type { BurnCall } from '../burn/plan.ts';
 import { parseCustomerHook } from '../guard/hook.ts';
 import { SANDBOX_FULL } from '../web/sandbox-model.ts';
 import { SendLock } from './send-lock.ts';
-import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, readSpans, TEST_PATH, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
+import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, readSpans, TEST_PATH, visitorKey, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const HEAD = 10_000n;
@@ -13,7 +14,7 @@ const HASH = `0x${'ab'.repeat(32)}` as const;
 const config = {
   receiver: RECEIVER,
   issued: [7n, 43n],
-  gate: { claim: vi.fn(() => Promise.resolve(true)), release: vi.fn(() => Promise.resolve()) },
+  gate: { claim: vi.fn(() => Promise.resolve(true)), release: vi.fn(() => Promise.resolve()), visits: vi.fn(() => Promise.resolve(0)), note: vi.fn(() => Promise.resolve()) },
   allow: () => Promise.resolve(true),
 };
 
@@ -230,7 +231,7 @@ describe('the public test payment route', () => {
 
   it('refuses with 429 and sends nothing when another send holds the gate', async () => {
     const d = deps();
-    const held = { claim: vi.fn(() => Promise.resolve(false)), release: vi.fn(() => Promise.resolve()) };
+    const held = { ...config.gate, claim: vi.fn(() => Promise.resolve(false)), release: vi.fn(() => Promise.resolve()) };
     const response = await handleTestPayment(post('{}'), d, { ...config, gate: held });
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('60');
@@ -240,39 +241,48 @@ describe('the public test payment route', () => {
 
   it('claims the gate after the chain reads and just before the send, and releases it as sent', async () => {
     const order: string[] = [];
-    const gate = { claim: () => (order.push('claim'), Promise.resolve(true)), release: (sent: boolean) => (order.push(`release ${String(sent)}`), Promise.resolve()) };
+    const gate = { ...config.gate, claim: () => (order.push('claim'), Promise.resolve(true)), release: (sent: boolean) => (order.push(`release ${String(sent)}`), Promise.resolve()) };
     const d = deps({ head: () => (order.push('head'), Promise.resolve(HEAD)), send: vi.fn(() => (order.push('send'), Promise.resolve(HASH))) });
     expect((await handleTestPayment(post('{}'), d, { ...config, gate })).status).toBe(200);
     expect(order).toEqual(['head', 'claim', 'send', 'release true']);
   });
 
-  it('never claims the gate when a limit refuses, and keeps it held when the send fails', async () => {
+  it('never claims the gate when a limit refuses, and frees it at once, unsent, when the send fails', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const released: boolean[] = [];
     const claim = vi.fn(() => Promise.resolve(true));
-    const gate = { claim, release: (sent: boolean) => (released.push(sent), Promise.resolve()) };
+    const gate = { ...config.gate, claim, release: (sent: boolean) => (released.push(sent), Promise.resolve()) };
     await handleTestPayment(post('{}'), deps({ visitorBurns: () => Promise.resolve([HEAD - 20n]) }), { ...config, gate });
     expect(claim).not.toHaveBeenCalled();
     forgetLimit();
     await handleTestPayment(post('{}'), deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) }), { ...config, gate });
     log.mockRestore();
-    expect(released).toEqual([]);
+    expect(released).toEqual([false]);
   });
 
-  it('refuses a second request, even 61 s later, after a receipt timeout, with a real lock', async () => {
+  it('keeps the 60 s gap and counts the visitor after any failure once the burn was broadcast', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    let t = 1_000_000;
     const store = new Map<string, unknown>();
-    const gate = new SendLock({ get: (k) => Promise.resolve(store.get(k)), put: (k, v) => (store.set(k, v), Promise.resolve()) }, () => t);
-    const timeout = Object.assign(new Error('late'), { name: 'WaitForTransactionReceiptTimeoutError' });
-    const first = deps({ send: vi.fn(() => Promise.reject(timeout)) });
-    expect((await handleTestPayment(post('{}'), first, { ...config, gate })).status).toBe(502);
-    const second = deps();
-    expect((await handleTestPayment(post('{}'), second, { ...config, gate })).status).toBe(429);
-    t += 61_000;
+    let now = 10 * 86_400_000;
+    const gate = new SendLock({ get: (k) => Promise.resolve(store.get(k)), put: (k, v) => (store.set(k, v), Promise.resolve()) }, () => now);
+    const timeout = new BurnSentError('rpc failed');
+    expect((await handleTestPayment(post('{}'), deps({ send: vi.fn(() => Promise.reject(timeout)) }), { ...config, gate })).status).toBe(502);
+    expect(await gate.visits('unknown')).toBe(1);
     forgetLimit();
-    expect((await handleTestPayment(post('{}'), second, { ...config, gate })).status).toBe(429);
-    expect(second.send).not.toHaveBeenCalled();
+    expect((await handleTestPayment(post('{}'), deps(), { ...config, gate })).status).toBe(429);
+    now += 61_000;
+    forgetLimit();
+    expect((await handleTestPayment(post('{}'), deps(), { ...config, gate })).status).toBe(200);
+    log.mockRestore();
+  });
+
+  it('counts nothing and keeps no gap when the send fails before any receipt wait', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const store = new Map<string, unknown>();
+    const gate = new SendLock({ get: (k) => Promise.resolve(store.get(k)), put: (k, v) => (store.set(k, v), Promise.resolve()) }, () => 1_000_000);
+    expect((await handleTestPayment(post('{}'), deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) }), { ...config, gate })).status).toBe(502);
+    expect(await gate.visits('unknown')).toBe(0);
+    expect((await handleTestPayment(post('{}'), deps(), { ...config, gate })).status).toBe(200);
     log.mockRestore();
   });
 
@@ -338,6 +348,56 @@ describe('the public test payment route', () => {
     expect((await ask(broken)).status).toBe(502);
     log.mockRestore();
     expect((await ask(deps())).status).toBe(200);
+  });
+});
+
+describe('the per-visitor daily allowance', () => {
+  const from = (ip: string) => ({ headers: { 'cf-connecting-ip': ip } });
+
+  it('stops a visitor who used the day, before any chain read, so one script cannot drain the shared allowance', async () => {
+    const head = vi.fn(() => Promise.resolve(HEAD));
+    const store = new Map<string, unknown>();
+    let now = 10 * 86_400_000;
+    const gate = new SendLock({ get: (k) => Promise.resolve(store.get(k)), put: (k, v) => (store.set(k, v), Promise.resolve()) }, () => (now += 61_000));
+    const results: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      forgetLimit();
+      results.push((await handleTestPayment(post('{}', from('203.0.113.9')), deps({ head }), { ...config, gate })).status);
+    }
+    expect(results).toEqual([200, 200, 429]);
+    expect(head).toHaveBeenCalledTimes(2);
+    expect((await handleTestPayment(post('{}', from('203.0.113.10')), deps(), { ...config, gate })).status).toBe(200);
+  });
+
+  it('counts a failed send for nobody', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const note = vi.fn(() => Promise.resolve());
+    await handleTestPayment(post('{}', from('203.0.113.9')), deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) }), { ...config, gate: { ...config.gate, note } });
+    log.mockRestore();
+    expect(note).not.toHaveBeenCalled();
+  });
+
+  it('answers a bad body before it spends a rate-limit call or a chain read', async () => {
+    const allow = vi.fn(() => Promise.resolve(true));
+    const head = vi.fn(() => Promise.resolve(HEAD));
+    expect((await handleTestPayment(post('nope'), deps({ head }), { ...config, allow })).status).toBe(400);
+    expect(allow).not.toHaveBeenCalled();
+    expect(head).not.toHaveBeenCalled();
+  });
+
+  it('keys an IPv6 visitor on its /64, so a rotating host address gains nothing', () => {
+    expect(visitorKey('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).toBe('2001:0db8:0001:0002');
+    expect(visitorKey('2001:DB8:1:2::1')).toBe('2001:0db8:0001:0002');
+    expect(visitorKey('2001:db8::')).toBe('2001:0db8:0000:0000');
+    expect(visitorKey('::1')).toBe('0000:0000:0000:0000');
+    expect(visitorKey('203.0.113.9')).toBe('203.0.113.9');
+    expect(visitorKey('::ffff:203.0.113.9')).toBe('::ffff:203.0.113.9');
+  });
+
+  it('hands the rate limiter the /64 key', async () => {
+    const allow = vi.fn(() => Promise.resolve(true));
+    await handleTestPayment(post('{}', from('2001:db8:1:2:aaaa:bbbb:cccc:dddd')), deps(), { ...config, allow });
+    expect(allow).toHaveBeenCalledWith('2001:0db8:0001:0002');
   });
 });
 

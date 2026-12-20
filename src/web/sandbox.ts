@@ -8,15 +8,16 @@ import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
 import { TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, balanceHtml, openSandboxStrays, sandboxBalance, pinAfterSettle, readCards, sandboxOutcome, sandboxPanel, sandboxResult, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, balanceHtml, isLate, openSandboxStrays, sentNoteHtml, pollWhile, sandboxBalance, pinAfterSettle, pendingHtml, readCards, sandboxOutcome, sandboxPanel, sandboxResult, stillPending, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { browserFetch, byId, control } from './shared.ts';
-import { NO_ANSWER, sendTestPayment, testCustomer, testPaymentBlock, testPaymentDialog } from './test-payment.ts';
+import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHtml } from './test-payment.ts';
+
+const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup): void {
   if (!config.deployments.sandbox) return;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
-  app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section>
-<div class="card" id="sandbox-desk"><div class="det"><div class="skel" style="width:30%;height:28px"></div><div class="skel" style="width:60%;height:14px"></div></div></div>`;
+  app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk"><div class="det"><div class="skel" style="width:30%;height:28px"></div><div class="skel" style="width:60%;height:14px"></div></div></div>`;
   document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
   const desk = byId('sandbox-desk');
   const dialog = control('test-payment-dialog', HTMLDialogElement);
@@ -26,6 +27,8 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
   const results = new Map<string, string>();
   const pinned: Pins = new Map();
+  let pending: PendingPayment[] = [];
+  let sentNote = '';
   let cards: StrayItem[] | undefined;
   let acting = false;
   let sending = false;
@@ -51,7 +54,8 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     if (!cards || !treasury) return;
     actions.clear();
     const table = treasury;
-    desk.innerHTML = cards.map((item) => sandboxPanel(item, table, shown, register(item), results, pinned.has(item.deposit.txHash), acting)).join('') || `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b></div>`;
+    const waiting = sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()))).join('');
+    desk.innerHTML = waiting + cards.map((item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting)).join('') || `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b></div>`;
     updateSend();
   }
 
@@ -68,6 +72,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       if (!keepPinned) pinned.clear();
       cards = readCards(cards ?? [], read.view.items, pinned);
       treasury = read.view.treasury;
+      pending = stillPending(pending, read.view.deposits);
       byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
       render();
     } catch {
@@ -83,7 +88,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     for (const button of desk.querySelectorAll('button')) button.disabled = true;
     const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer, networkPassphrase: Networks.TESTNET, treasury: shown.deployments.treasury.id });
     const outcome = sandboxOutcome(await perform(action, item, settler));
-    say(tx, sandboxResult(action, outcome, shown));
+    say(tx, sandboxResult(action, outcome));
     cards = pinAfterSettle(cards ?? [], pinned, tx, outcome);
     render();
     await refresh(true);
@@ -91,8 +96,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     render();
   }
 
-  const open = control('test-payment-open', HTMLButtonElement);
-  open.addEventListener('click', () => { dialog.showModal(); updateSend(); });
+  for (const open of document.querySelectorAll('.tsend')) open.addEventListener('click', () => { dialog.showModal(); updateSend(); });
   byId('test-payment-cancel').addEventListener('click', () => { dialog.close(); });
   customer.addEventListener('input', updateSend);
   byId('test-payment-form').addEventListener('submit', (event) => {
@@ -102,11 +106,27 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     sending = true;
     updateSend();
     answer.textContent = 'Sending. This takes up to a minute.';
-    sendTestPayment((url, init) => fetch(url, init), TEST_PAYMENT_ENDPOINT, choice())
-      .then((html) => { answer.innerHTML = html; })
-      .catch(() => { answer.innerHTML = `<span class="bad">${NO_ANSWER}</span>`; })
-      .finally(() => { sending = false; updateSend(); });
+    void answerTestPayment((url, init) => fetch(url, init), TEST_PAYMENT_ENDPOINT, choice()).then((result) => {
+      sending = false;
+      if (!result.ok) answer.innerHTML = testPaymentHtml(result);
+      if (result.ok) {
+        pending = [...pending, { txHash: result.txHash, customerId: result.customerId, outcome: result.outcome, sentAt: nowSeconds() }];
+        sentNote = testPaymentHtml(result);
+        dialog.close();
+        answer.textContent = '';
+        render();
+        watchPending();
+      }
+      updateSend();
+    });
   });
+
+  const watchPending = pollWhile(
+    () => pending.some((p) => !isLate(p, nowSeconds())),
+    () => refresh(true),
+    (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
+    render,
+  );
 
   desk.addEventListener('click', ({ target }) => {
     if (!(target instanceof HTMLButtonElement)) return;

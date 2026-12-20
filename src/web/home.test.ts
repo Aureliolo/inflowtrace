@@ -51,7 +51,7 @@ describe('route health', () => {
 
   it('says Delayed with how long, Operational with the last delivery, and No data where nothing was read', () => {
     const late = routes(rows, { burns: [burn(0, NOW - 4140)], failed: [6] }, NOW);
-    expect(late.map((r) => [r.name, r.state])).toEqual([['Ethereum Sepolia', 'warn'], ['Base Sepolia', 'none'], ['Stellar', 'none']]);
+    expect(late.map((r) => [r.name, r.state])).toEqual([['Ethereum Sepolia', 'warn'], ['Base Sepolia', 'none'], ['Stellar', 'empty']]);
     expect(late[0]?.text).toMatch(/^Delayed 1 h 9 min\. Usually clears in 30 min\. /);
   });
 
@@ -80,8 +80,14 @@ describe('route health', () => {
   });
 
   it('waits, not No data, for the networks while the source chains are unread, and says No data once the read failed', () => {
-    expect(routes(rows, undefined, NOW).map((r) => r.state)).toEqual(['wait', 'wait', 'none']);
-    expect(routes(rows, { burns: [], failed: [0, 6] }, NOW).filter((r) => r.state === 'none')).toHaveLength(3);
+    expect(routes(rows, undefined, NOW).map((r) => r.state)).toEqual(['wait', 'wait', 'empty']);
+    expect(routes(rows, { burns: [], failed: [0, 6] }, NOW).filter((r) => r.state === 'none')).toHaveLength(2);
+  });
+
+  it('says No deliveries, not No data, when a read worked and found nothing', () => {
+    const html = homeHtml(rowsOf([]), { burns: [], failed: [] }, NOW, '7d');
+    expect(html).toContain('No deliveries</span>');
+    expect(html).not.toContain('No data');
   });
 });
 
@@ -129,7 +135,8 @@ describe('home page', () => {
 
   it('shows the trend against a previous period that had nothing', () => {
     const solo = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
-    expect(solo).toContain('1 payment. No inflow in the previous 7 days');
+    expect(solo).toContain('<div class="kpi-c">1 payment</div>');
+    expect(solo).toContain('Previous 7 days');
     expect(solo).not.toContain('up from');
     const more = homeHtml(rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]), undefined, NOW, '3d');
     expect(more).toContain('1 payment, up 200%');

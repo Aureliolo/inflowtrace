@@ -65,7 +65,7 @@ export function ageText(seconds: number): string {
 
 export interface Route {
   name: string;
-  state: 'ok' | 'idle' | 'warn' | 'none' | 'wait';
+  state: 'ok' | 'idle' | 'warn' | 'none' | 'wait' | 'empty';
   text: string;
   note?: string;
 }
@@ -83,11 +83,11 @@ export function routes(rows: readonly PaymentRow[], transit: Transit | undefined
     const note = domain === CHAINS['base-sepolia'].domain ? { note: BASE_READ } : {};
     if (unread) return { name, state: transit === undefined ? 'wait' : 'none', text: lastText };
     if (late.length > 0) return { name, state: 'warn', text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${CLEARS} ${lastText}`, ...note };
-    return { name, state: last === 0 ? 'none' : now - last < HOUR ? 'ok' : 'idle', text: lastText, ...note };
+    return { name, state: last === 0 ? 'empty' : now - last < HOUR ? 'ok' : 'idle', text: lastText, ...note };
   });
 }
 
-const BADGE = { ok: `<span class="badge ok">${icon('check')}Operational</span>`, warn: `<span class="badge warn">${icon('alert')}Delayed</span>`, idle: '<span class="badge">No recent delivery</span>', none: '<span class="badge">No data</span>', wait: '<span class="skel" style="width:96px;height:20px"></span>' };
+const BADGE = { ok: `<span class="badge ok">${icon('check')}Operational</span>`, warn: `<span class="badge warn">${icon('alert')}Delayed</span>`, idle: '<span class="badge">No recent delivery</span>', none: '<span class="badge">No data</span>', empty: '<span class="badge">No deliveries</span>', wait: '<span class="skel" style="width:96px;height:20px"></span>' };
 
 const niceMax = (value: number): number => {
   if (value <= 0) return 1;
@@ -99,7 +99,7 @@ function inflowPanel(all: readonly PaymentRow[], now: number, period: Period): s
   const flow = inflow(all, now, period);
   const peak = niceMax(Number(flow.bars.reduce((a, b) => (b > a ? b : a), 0n)) / UNIT);
   const name = PERIODS.find(([id]) => id === period)?.[1] ?? '';
-  const change = flow.change !== undefined ? `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%` : flow.total > 0n ? `. No inflow ${period === 'today' ? 'yesterday' : `in the previous ${period === '3d' ? '3' : '7'} days`}` : '';
+  const change = flow.change !== undefined ? `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%` : '';
   const bars = flow.bars.map((v) => `<div class="bar" title="${formatRounded(v)} USDC" style="height:${String((Number(v) / UNIT / peak) * 100)}%"></div>`).join('');
   const half = String(Number((peak / 2).toFixed(2)));
   return `<section class="panel" aria-label="Inflow"><div class="ph"><h2>Inflow</h2><div class="seg" id="period" role="group" aria-label="Period">${PERIODS.map(([id, label]) => `<button type="button" data-per="${id}" aria-pressed="${String(id === period)}">${label}</button>`).join('')}</div></div>

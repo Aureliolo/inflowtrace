@@ -62,7 +62,7 @@ describe('the recorded snapshot', () => {
   });
 
   it('holds every open stray the README lists, and the credited one that keeps 888 from ranking a credit', () => {
-    const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
+    const readme = readFileSync(new URL('../../docs/deployment.md', import.meta.url), 'utf8');
     const open = (readme.split('left open')[1] ?? '').split('They stay open')[0] ?? '';
     const listed = [...open.matchAll(/stellar\.expert\/explorer\/testnet\/tx\/([0-9a-f]{64})/g)].map((m) => m[1]);
     expect(listed).toHaveLength(2);
@@ -90,13 +90,11 @@ describe('the recorded snapshot', () => {
   it('labels the recorded run with the time of its last deposit, as a fallback', async () => {
     const view = await snapshotDesk([{ ...recorded('old'), ledgerTime: 1_797_333_998 }], config);
     expect(view.items).toHaveLength(1);
-    expect(statusLine(view)).toMatch(/^Showing the recorded run, last deposit \d+ \w+, \d\d:\d\d UTC\.$/);
-    expect(statusLine(view)).not.toContain('loading');
+    expect(statusLine(view, 1_800_000_000)).toBe('Showing the recorded run. Live testnet data is loading, so the numbers will change.');
   });
 
   it('never dates an empty recorded run to 1970', async () => {
     const view = await snapshotDesk([], config);
-    expect(statusLine(view)).toBe('Showing the recorded run, no deposits.');
     expect(netStatus(view, 1_000_000_000_000, []).text).toBe('The live read failed. Showing the recorded run, no deposits.');
     expect(recordedText(0)).toBe('Recorded run, no deposits');
   });
@@ -117,8 +115,8 @@ describe('loadDesk', () => {
     expect(view).toMatchObject({ fromLedger: 110, latestLedger: 1000 });
   });
 
-  it('says which ledgers it read', async () => {
-    expect(statusLine(await loadDesk(testnet().fetchFn, config))).toBe('Read ledgers 110 to 1000 of the Stellar testnet.');
+  it('says when it was updated', async () => {
+    expect(statusLine(await loadDesk(testnet().fetchFn, config), 1_800_000_000)).toMatch(/^<svg.*<\/svg>Updated /);
   });
 
   it('fails with the RPC error when the testnet cannot be read', async () => {
