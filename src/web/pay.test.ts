@@ -17,7 +17,7 @@ vi.mock('../burn/send.ts', async (original) => ({
 vi.mock('./pay-stellar.ts', async (original) => ({
   ...(await original<object>()),
   connectFreighter: () => Promise.resolve('G' + 'A'.repeat(55)),
-  sendUsdc: (_f: unknown, _t: unknown, _s: unknown, onSigned: typeof hold.signed) => {
+  payViaReceiver: (_f: unknown, _t: unknown, _s: unknown, onSigned: typeof hold.signed) => {
     hold.requests.push('stellar');
     hold.signed = onSigned;
     return new Promise((_ok, no) => {
