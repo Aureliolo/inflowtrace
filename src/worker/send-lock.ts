@@ -21,7 +21,7 @@ export interface Visitors {
   note: (visitor: string) => Promise<void>;
 }
 
-export interface RefundLog {
+interface RefundLog {
   find: (burnTx: string) => Promise<string | undefined>;
   save: (burnTx: string, entry: string) => Promise<void>;
 }

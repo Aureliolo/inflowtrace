@@ -3,7 +3,7 @@
   "main": "src/worker/relayer.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  // The workers.dev URL serves only POST /test-payment, answers CORS for the Pages origin alone and sends nothing else.
+  // The workers.dev URL serves only POST /test-payment and GET /refund-leg, answers CORS for the Pages origin alone and sends nothing else.
   "workers_dev": true,
   "preview_urls": false,
   // Each run reads about half an hour of blocks. The default Ethereum and Base Sepolia RPCs refuse Cloudflare addresses, hence the settings.
@@ -13,7 +13,7 @@
   },
   "durable_objects": { "bindings": [{ "name": "SEND_GATE", "class_name": "SendGateObject" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SendGateObject"] }],
-  // Three test-payment requests a minute from one address, checked before any chain read.
+  // Three test-payment requests a minute from one address (one /64 for IPv6), checked before any chain read.
   "ratelimits": [{ "name": "TEST_PAYMENT_LIMIT", "namespace_id": "2701", "simple": { "limit": 3, "period": 60 } }],
   "triggers": { "crons": ["*/5 * * * *"] }
 }
