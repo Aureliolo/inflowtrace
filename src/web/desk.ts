@@ -205,7 +205,7 @@ function show(next: DeskView): void {
   actions.clear();
   forgetChanged(trials, trialStates, next.items.filter((i): i is StrayItem => i.status === 'stray'));
   runs.keepOnly(trials);
-  const panel: Panel = { treasury: next.treasury, paid, wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined), chosen, refused, trials, register, ...(sandboxed && { sandbox: true }) };
+  const panel: Panel = { treasury: next.treasury, earlier: [...paid, ...done], wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined), chosen, refused, trials, register, ...(sandboxed && { sandbox: true }) };
   byId('strays-open').innerHTML = openView(open, panel, strayPicks, shownAt);
   byId('strays-done').innerHTML = resolvedTable(done, next.treasury, config.customers, approvers);
   arrangeSplits();

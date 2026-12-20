@@ -3,14 +3,14 @@ import { actionsOf } from './actions.ts';
 import type { Wallet } from './freighter.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
-import { IRREVERSIBLE, approvedWhen, openSplit, openView, reasonOf, reasonSentence, resolution, resolvedTable, statusOf, visibleOpen, type Panel, type PaidItem } from './stray-rows.ts';
-import { deskItems } from '../demo/demo.ts';
+import { IRREVERSIBLE, approvedWhen, openSplit, openView, reasonOf, reasonSentence, resolution, resolvedTable, statusOf, visibleOpen, type Panel } from './stray-rows.ts';
+import { deskItems, type DeskItem } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { config, stray } from './testing.ts';
 
 const approver: Wallet = { status: 'approver', address: 'G', name: 'Test', signer: { publicKey: () => 'G', signTransaction: () => Promise.reject(new Error('unused')) } };
-const panel = (over: Partial<Panel> = {}): Panel => ({ treasury: config.treasury, paid: [], wallet: undefined, chosen: new Map(), refused: new Set(), trials: new Map(), register: () => () => '0', ...over });
+const panel = (over: Partial<Panel> = {}): Panel => ({ treasury: config.treasury, earlier: [], wallet: undefined, chosen: new Map(), refused: new Set(), trials: new Map(), register: () => () => '0', ...over });
 const detail = (item: StrayItem, over: Partial<Panel> = {}): string => openSplit([item], panel(over)).slice(openSplit([item], panel(over)).indexOf('<article'));
 const withChoice = (item: StrayItem, choice: StrayItem['choice']): StrayItem => ({ ...item, choice });
 
@@ -43,15 +43,34 @@ describe('unmatched status and reason', () => {
     const [owner] = item.candidates;
     if (!owner) throw new Error('expected a candidate');
     const sender = item.deposit.sender;
-    const paidOf = (id: number): PaidItem => {
+    const paidOf = (id: number): DeskItem => {
       const deposit: Deposit = { ...item.deposit, txHash: String(id).repeat(64).slice(0, 64), sender, amount: 20_000_000n, hookCustomerId: owner.customerId };
       const [paid] = deskItems({ deposits: [deposit], records: [], customers: config.customers, treasury: config.treasury });
       if (paid?.status !== 'paid') throw new Error('expected a paid item');
       return paid;
     };
-    const html = detail(item, { paid: [paidOf(1), paidOf(2), paidOf(3)] });
+    const html = detail(item, { earlier: [paidOf(1), paidOf(2), paidOf(3)] });
     expect(html).toContain(`3 earlier payments to Customer ${String(owner.customerId)}`);
-    expect(detail(item, { paid: [paidOf(1)] })).toContain(`1 earlier payment to Customer ${String(owner.customerId)}`);
+    expect(detail(item, { earlier: [paidOf(1)] })).toContain(`1 earlier payment to Customer ${String(owner.customerId)}`);
+  });
+
+  it('says which kind each earlier payment was, credited or released', () => {
+    const item = stray({ hookCustomerId: 43n });
+    const [owner] = item.candidates;
+    if (!owner) throw new Error('expected a candidate');
+    const earlier = (id: number, settled?: NonNullable<Deposit['chain']>['settled']): DeskItem => {
+      const deposit: Deposit = { ...item.deposit, txHash: String(id).repeat(64).slice(0, 64), amount: 20_000_000n, hookCustomerId: owner.customerId, ...(settled && { chain: { network: 'testnet', ledger: 1, eventId: 'e', settled } }) };
+      const [made] = deskItems({ deposits: [deposit], records: [], customers: config.customers, treasury: config.treasury });
+      if (made === undefined) throw new Error('expected an item');
+      return made;
+    };
+    const released = earlier(3, { kind: 'release', txHash: 'ee'.repeat(32), customerId: String(owner.customerId) });
+    expect(detail(item, { earlier: [earlier(1), earlier(2), released] })).toContain(`3 earlier payments to Customer ${String(owner.customerId)} (2 credited, 1 released)`);
+  });
+
+  it('calls a released deposit Released here as on every other page', () => {
+    const released = stray({ hookCustomerId: 43n }, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '43' });
+    expect(resolution(released)).toContain('Released');
   });
 
   it('shows an amount under the minimum with four decimals, never rounded up to the minimum', () => {
