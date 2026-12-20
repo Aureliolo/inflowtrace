@@ -57,6 +57,29 @@ describe('the sandbox cards after a settlement', () => {
     expect(sandboxResult({ kind: 'refund' }, { ok: true, hash: 'r', url: 'https://x.example/r' })).toContain('Refund sent. <a');
   });
 
+  it('shows a settled card at once as a history row with its amount and no Sent badge, before the chain reads it settled', () => {
+    const item = stray({ amount: 10_000_000n });
+    const html = sandboxPanel(item, config.treasury, () => '7', new Map([[item.deposit.txHash, 'Credit booked.']]), true);
+    expect(html).toContain('<div class="hist-h"><span class="amt">1.00 USDC</span></div>');
+    expect(html).not.toContain('Sent');
+    expect(html).toContain('Credit booked.');
+  });
+
+  it('does not call a failed settle Sent', () => {
+    const item = stray({ amount: 10_000_000n });
+    const html = sandboxPanel(item, config.treasury, () => '7', new Map([[item.deposit.txHash, 'The transaction was signed and may have been sent, so its result is unknown']]), true);
+    expect(html).not.toContain('badge');
+    expect(html).not.toContain('>Sent<');
+  });
+
+  it('names the known customer by company in the credit choice, the result and the history line', () => {
+    const labels = sandboxChoices(stray({ hookCustomerId: 43n }), config.customers).map((c) => c.label);
+    expect(labels).toContain('Credit Alice Ltd Customer 43');
+    expect(sandboxResult({ kind: 'credit', customerId: 43n }, { ok: true, hash: 'c', url: 'https://x.example/c' }, config.customers)).toContain('Credit booked to Alice Ltd Customer 43.');
+    const done = stray({}, { kind: 'credit', customerId: '43', txHash: tx('b') });
+    expect(sandboxPanel(done, config.treasury, () => '7', new Map(), false, false, undefined, 0, { customers: config.customers })).toContain('Credited to Alice Ltd Customer 43');
+  });
+
   it('shows the arrival time of the deposit', () => {
     const panel = sandboxPanel(stray(), config.treasury, () => '0');
     expect(panel).toMatch(/Received<\/dt><dd>\d+ \w+, \d\d:\d\d UTC/);

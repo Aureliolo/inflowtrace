@@ -10,7 +10,7 @@ import type { Deposit } from '../recovery/types.ts';
 import { config, stray } from './testing.ts';
 
 const approver: Wallet = { status: 'approver', address: 'G', name: 'Test', signer: { publicKey: () => 'G', signTransaction: () => Promise.reject(new Error('unused')) } };
-const panel = (over: Partial<Panel> = {}): Panel => ({ treasury: config.treasury, earlier: [], wallet: undefined, chosen: new Map(), refused: new Set(), trials: new Map(), register: () => () => '0', ...over });
+const panel = (over: Partial<Panel> = {}): Panel => ({ treasury: config.treasury, earlier: [], customers: config.customers, wallet: undefined, chosen: new Map(), refused: new Set(), trials: new Map(), register: () => () => '0', ...over });
 const detail = (item: StrayItem, over: Partial<Panel> = {}): string => openSplit([item], panel(over)).slice(openSplit([item], panel(over)).indexOf('<article'));
 const withChoice = (item: StrayItem, choice: StrayItem['choice']): StrayItem => ({ ...item, choice });
 
@@ -50,8 +50,8 @@ describe('unmatched status and reason', () => {
       return paid;
     };
     const html = detail(item, { earlier: [paidOf(1), paidOf(2), paidOf(3)] });
-    expect(html).toContain(`3 earlier payments to Customer ${String(owner.customerId)}`);
-    expect(detail(item, { earlier: [paidOf(1)] })).toContain(`1 earlier payment to Customer ${String(owner.customerId)}`);
+    expect(html).toContain(`3 earlier payments to Alice Ltd Customer ${String(owner.customerId)}`);
+    expect(detail(item, { earlier: [paidOf(1)] })).toContain(`1 earlier payment to Alice Ltd Customer ${String(owner.customerId)}`);
   });
 
   it('says which kind each earlier payment was, credited or released', () => {
@@ -65,7 +65,23 @@ describe('unmatched status and reason', () => {
       return made;
     };
     const released = earlier(3, { kind: 'release', txHash: 'ee'.repeat(32), customerId: String(owner.customerId) });
-    expect(detail(item, { earlier: [earlier(1), earlier(2), released] })).toContain(`3 earlier payments to Customer ${String(owner.customerId)} (2 credited, 1 released)`);
+    expect(detail(item, { earlier: [earlier(1), earlier(2), released] })).toContain(`3 earlier payments to Alice Ltd Customer ${String(owner.customerId)} (2 credited, 1 sent out to the customer)`);
+  });
+
+  it('names a known likely owner by company everywhere on the desk, as Payments does, and an unissued one by number', () => {
+    const item = stray({ hookCustomerId: 43n });
+    const html = detail(item);
+    expect(html).toContain('<b>Alice Ltd <span class="muted">Customer 43</span></b>');
+    expect(html).toContain('>Credit Alice Ltd Customer 43<');
+    expect(detail(item, { customers: [] })).toContain('<b>Customer 43</b>');
+  });
+
+  it('words a release as a credit sent out to the customer, not as released', () => {
+    const item = stray({ hookCustomerId: 43n });
+    const released = stray({ txHash: 'e'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '43' });
+    const text = detail(item, { earlier: [{ ...released, deposit: { ...released.deposit, sender: item.deposit.sender } }] }).replace(/<[^>]*>/g, '');
+    expect(text).toContain('1 earlier payment to Alice Ltd Customer 43 (1 sent out to the customer)');
+    expect(text).not.toContain('1 released');
   });
 
   it('calls a released deposit Released here as on every other page', () => {
@@ -258,7 +274,7 @@ describe('resolved table', () => {
     const payout = stray({ amount: 20_000_000n }, { kind: 'payout', txHash: 'e'.repeat(64), amount: 5_000_000n });
     const html = resolvedTable([credited, never, payout], config.treasury, config.customers, []);
     expect(html).toContain('data-label="Memo customer">Unknown customer ID 777<');
-    expect(html).toContain('Credited</span> to Customer 43</td>');
+    expect(html).toContain('Credited</span> to Alice Ltd Customer 43</td>');
     expect(html).toContain('Credited</span> to Unknown customer ID 777</td>');
     expect(html).toContain('Paid out</span></td>');
     expect(resolvedTable([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers, [])).toMatch(/Refunded<\/span> to sender 0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}<\/td>/);
