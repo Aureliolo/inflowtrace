@@ -1,6 +1,6 @@
 import type { DeskItem } from '../demo/demo.ts';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
-import { formatRounded } from '../recovery/format.ts';
+import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { actionsOf, outcomeHtml, type Outcome, type StrayAction } from './actions.ts';
@@ -8,7 +8,7 @@ import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
-import { CHAINS } from '../burn/chains.ts';
+import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
 import { IRREVERSIBLE, amountBlock, amountText, customerName, customerOf, decided, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution, statusOf } from './stray-rows.ts';
 
 const FALLBACK_CUSTOMER = 43n;
@@ -112,7 +112,7 @@ const CLOCK_SLACK_S = 120;
 const GIVE_UP_S = 30 * 60;
 const POLL_MS = 60_000;
 
-export const isLate = (p: PendingPayment, now: number): boolean => now - p.sentAt >= GIVE_UP_S;
+export const isLate = (p: { sentAt: number }, now: number): boolean => now - p.sentAt >= GIVE_UP_S;
 
 export const stillPending = (pending: readonly PendingPayment[], deposits: readonly Deposit[]): PendingPayment[] => {
   const free = deposits.filter((d) => d.sourceChain === CHAINS['ethereum-sepolia'].domain);
@@ -154,7 +154,74 @@ export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, lat
   return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (hook data)</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 
-export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false): string {
+export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' };
+
+export interface RefundLeg {
+  burn: string;
+  sentAt: number;
+  answer?: LegAnswer;
+}
+
+const RECEIVE_HASH = /^0x[0-9a-f]{64}$/i;
+
+export const legWaiting = (leg: RefundLeg, now: number): boolean => leg.answer === undefined && !isLate(leg, now);
+
+export async function readRefundLeg(fetchFn: (url: string) => Promise<Response>, endpoint: string, burn: string): Promise<LegAnswer | undefined> {
+  try {
+    const response = await fetchFn(`${endpoint}?tx=${burn}`);
+    if (!response.ok) return undefined;
+    const body = (await response.json()) as { chain?: unknown; receiveTx?: unknown; foreign?: unknown } | null;
+    if (body?.foreign === true) return { kind: 'foreign' };
+    if (typeof body?.receiveTx === 'string' && RECEIVE_HASH.test(body.receiveTx)) return { kind: 'received', tx: body.receiveTx };
+    return typeof body?.chain === 'string' && body.chain in CHAINS ? { kind: 'received' } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const shouldPoll = (pending: readonly PendingPayment[], legs: Iterable<RefundLeg>, now: number): boolean =>
+  pending.some((p) => !isLate(p, now)) || [...legs].some((leg) => legWaiting(leg, now));
+
+export interface WatcherDeps {
+  pending: () => readonly PendingPayment[];
+  refresh: () => Promise<void>;
+  fetchFn: (url: string) => Promise<Response>;
+  endpoint: string;
+  now: () => number;
+  wait: (ms: number) => Promise<void>;
+  render: () => void;
+}
+
+export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>; watch: () => void; track: (card: string, burn: string, sentAt: number) => void } {
+  const legs = new Map<string, RefundLeg>();
+  const watch = pollWhile(
+    () => shouldPoll(deps.pending(), legs.values(), deps.now()),
+    async () => {
+      if (deps.pending().some((p) => !isLate(p, deps.now()))) await deps.refresh();
+      await Promise.all([...legs.values()].filter((leg) => legWaiting(leg, deps.now())).map(async (leg) => {
+        const answer = await readRefundLeg(deps.fetchFn, deps.endpoint, leg.burn);
+        if (answer !== undefined) leg.answer = answer;
+      }));
+      deps.render();
+    },
+    deps.wait,
+    deps.render,
+  );
+  return { legs, watch, track: (card, burn, sentAt) => { legs.set(card, { burn, sentAt }); watch(); } };
+}
+
+function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string][] {
+  const link = (url: string, text: string): string => `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${escapeHtml(text)}</a>`;
+  const name = escapeHtml(chainLabel(item.deposit.sourceChain));
+  const chain = chainOfDomain(item.deposit.sourceChain);
+  const burned: [string, string] = ['Refund burned on Stellar', link(STELLAR_EXPLORER + leg.burn, shortId(leg.burn))];
+  const { answer } = leg;
+  if (answer?.kind === 'foreign') return [burned, ['Refund receive', 'The relayer did not complete it, because the burn does not match one payment to the refunded sender for this amount.']];
+  if (answer?.kind === 'received') return [burned, [`Received on ${name}`, answer.tx !== undefined && chain !== undefined ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx)) : 'Received']];
+  return [burned, [`Received on ${name}`, isLate(leg, now) ? 'Taking longer than usual' : `Arriving on ${name}, usually within 5 minutes`]];
+}
+
+export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false, leg?: RefundLeg, now = 0): string {
   const buttons = (settled ? [] : sandboxChoices(item)).map(({ action, label, primary }) => `<button type="button" class="btn${primary ? ' primary' : ''}" data-sandbox="${register(action)}"${busy ? ' disabled' : ''}>${escapeHtml(label)}</button>`);
   const result = results.get(item.deposit.txHash);
   if (!buttons.length && result === undefined) return '';
@@ -163,6 +230,6 @@ export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (act
     const { label, tone, glyph } = statusOf(item);
     return `<div class="det"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div><div style="margin-top:8px"><span class="badge ${tone}">${icon(glyph)}${label}</span></div></div><div class="actcol"><div class="acts">${buttons.join('')}</div><div class="hint">${IRREVERSIBLE}</div></div></div>${reasonSentence(item)}${res}${ownersBlock(item, [], new Set())}${kvBlock(item)}</div>`;
   }
-  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Customer', escapeHtml(customerOf(item.deposit))]];
+  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Customer', escapeHtml(customerOf(item.deposit))], ...(leg ? legRows(item, leg, now) : [])];
   return `<div class="det">${res}<dl class="kv sec">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
 }

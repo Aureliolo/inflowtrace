@@ -6,6 +6,8 @@ export const MERCHANT_NAME = 'Northwind Supply';
 
 export const TEST_PAYMENT_ENDPOINT = 'https://inflowtrace-relayer.auroso.workers.dev/test-payment';
 
+export const REFUND_LEG_ENDPOINT = 'https://inflowtrace-relayer.auroso.workers.dev/refund-leg';
+
 export interface WebConfig {
   deployments: Deployments;
   customers: Customer[];

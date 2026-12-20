@@ -6,9 +6,9 @@ import { createSettler } from '../refund/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
-import { TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
+import { REFUND_LEG_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, balanceHtml, isLate, openSandboxStrays, sentNoteHtml, pollWhile, sandboxBalance, pinAfterSettle, pendingHtml, readCards, sandboxOutcome, sandboxPanel, sandboxResult, stillPending, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, balanceHtml, isLate, openSandboxStrays, sentNoteHtml, sandboxBalance, pinAfterSettle, pendingHtml, readCards, refundWatcher, sandboxOutcome, sandboxPanel, sandboxResult, stillPending, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { browserFetch, byId, control } from './shared.ts';
 import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHtml } from './test-payment.ts';
 
@@ -27,6 +27,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
   const results = new Map<string, string>();
   const pinned: Pins = new Map();
+  const signedAt = new Map<string, number>();
   let pending: PendingPayment[] = [];
   let sentNote = '';
   let cards: StrayItem[] | undefined;
@@ -55,7 +56,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     actions.clear();
     const table = treasury;
     const waiting = sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()))).join('');
-    desk.innerHTML = waiting + cards.map((item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting)).join('') || `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b></div>`;
+    desk.innerHTML = waiting + cards.map((item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds())).join('') || `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b></div>`;
     updateSend();
   }
 
@@ -73,6 +74,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       cards = readCards(cards ?? [], read.view.items, pinned);
       treasury = read.view.treasury;
       pending = stillPending(pending, read.view.deposits);
+      for (const { deposit } of cards) if (deposit.chain?.settled?.kind === 'refund' && !legs.has(deposit.txHash)) watcher.track(deposit.txHash, deposit.chain.settled.txHash, signedAt.get(deposit.txHash) ?? nowSeconds());
       byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
       render();
     } catch {
@@ -89,6 +91,10 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer, networkPassphrase: Networks.TESTNET, treasury: shown.deployments.treasury.id });
     const outcome = sandboxOutcome(await perform(action, item, settler));
     say(tx, sandboxResult(action, outcome));
+    if (action.kind === 'refund') {
+      if (outcome.ok) watcher.track(tx, outcome.hash, nowSeconds());
+      else signedAt.set(tx, nowSeconds());
+    }
     cards = pinAfterSettle(cards ?? [], pinned, tx, outcome);
     render();
     await refresh(true);
@@ -115,18 +121,22 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
         dialog.close();
         answer.textContent = '';
         render();
-        watchPending();
+        watcher.watch();
       }
       updateSend();
     });
   });
 
-  const watchPending = pollWhile(
-    () => pending.some((p) => !isLate(p, nowSeconds())),
-    () => refresh(true),
-    (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
+  const watcher = refundWatcher({
+    pending: () => pending,
+    refresh: () => refresh(true),
+    fetchFn: (url) => fetch(url),
+    endpoint: REFUND_LEG_ENDPOINT,
+    now: nowSeconds,
+    wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
     render,
-  );
+  });
+  const { legs } = watcher;
 
   desk.addEventListener('click', ({ target }) => {
     if (!(target instanceof HTMLButtonElement)) return;
