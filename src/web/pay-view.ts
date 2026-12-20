@@ -152,7 +152,7 @@ function picker(v: PayView, target: ScanTarget): string {
   const nets = NETWORKS.map((n) => `<button type="button" data-net="${n}" aria-pressed="${String(n === v.network)}">${MARKS[n]}${networkLabel(n)}</button>`).join('');
   const tab = (id: Method, text: string, name: IconName): string =>
     `<button role="tab" type="button" data-method="${id}" aria-selected="${String(method === id)}" tabindex="${method === id ? '0' : '-1'}"${id === 'scan' && target.kind === 'unavailable' ? ' disabled' : ''}>${icon(name)}${text}</button>`;
-  const dropped = v.lost ? alertNote('bad', 'x', 'Your payment did not go through. You can pay again.') : '';
+  const dropped = v.lost ? `${alertNote('bad', 'x', 'Your payment did not go through. You can pay again.')}<p class="muted">If your wallet sped up or replaced this payment, check it before paying again.</p>` : '';
   return `${dropped}<span class="label" id="pf">Pay from</span><div class="tabs" role="group" aria-labelledby="pf">${nets}</div>
 <div class="mt" role="tablist" aria-label="Payment method">${tab('scan', 'Scan or copy', 'qr')}${tab('wallet', 'Connect wallet', 'wallet')}</div>
 ${target.kind === 'unavailable' ? `<p class="hint">${escapeHtml(target.reason)}</p>` : ''}
@@ -167,11 +167,12 @@ const alertNote = (tone: string, name: IconName, html: string): string => `<div 
 
 function status(v: PayView): string {
   const { progress: p, network } = v;
-  const head = headline(p, toStellarUnits(v.amount), network, v.receivedAt);
-  if (!head) return '';
+  const base = headline(p, toStellarUnits(v.amount), network, v.receivedAt);
+  if (!base) return '';
   const requested = amountView(v.amount).text;
   const credited = p.stage === 'credited' || p.stage === 'overpaid';
   const inTransit = p.stage === 'sent' || p.stage === 'delayed' || (p.stage === 'underpaid' && p.sent);
+  const head = inTransit && v.unfound ? { tone: 'warn', icon: 'clock', title: 'Checking your payment', sub: `Your payment from ${networkLabel(network)} has not shown up yet.` } as const : base;
   const notes =
     inTransit && v.unfound
       ? alertNote('warn', 'alert', '<b>We cannot find this payment.</b> If your wallet sped it up or replaced it, it may still arrive. Check your wallet before paying again.')
@@ -186,10 +187,10 @@ function status(v: PayView): string {
   const sourceTx = sourceMatches(p, v.sentAt) ? v.sourceTx : undefined;
   const explorer = network === 'stellar' ? STELLAR_EXPLORER : CHAINS[network].explorer;
   const explorerName = network === 'stellar' ? 'Stellar Expert' : network === 'base-sepolia' ? 'BaseScan' : 'Etherscan';
-  const source = sourceTx && (p.stage === 'sent' || (credited && network !== 'stellar')) ? `<a class="btn" href="${explorer}${escapeHtml(sourceTx)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${explorerName}</a>` : '';
+  const source = sourceTx && (p.stage === 'sent' || (credited && network !== 'stellar')) ? `<a class="${v.returnUrl ? 'lnk' : 'btn'}" href="${explorer}${escapeHtml(sourceTx)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${explorerName}</a>` : '';
   const back = v.returnUrl ? `<a class="btn primary" href="${escapeHtml(v.returnUrl)}">Return to ${escapeHtml(MERCHANT_NAME)}</a>` : '';
   const close = credited && !v.returnUrl ? '<p class="muted close">You can close this page.</p>' : '';
-  const viewTx = credited ? `<a class="btn${v.returnUrl ? '' : ' primary'}" href="${STELLAR_EXPLORER}${escapeHtml(p.txHash)}" target="_blank" rel="noreferrer noopener">${icon('ext')}${v.returnUrl ? 'View on Stellar Expert' : 'View payment'}</a>` : '';
+  const viewTx = credited ? `<a class="${v.returnUrl ? 'lnk' : 'btn primary'}" href="${STELLAR_EXPLORER}${escapeHtml(p.txHash)}" target="_blank" rel="noreferrer noopener">${icon('ext')}${v.returnUrl ? 'View on Stellar Expert' : 'View payment'}</a>` : '';
   const links = credited ? `<div class="acts">${back}${viewTx}${source}</div>` : source ? `<div class="acts">${source}</div>` : '';
   const copy = inTransit && sourceTx ? `<div class="acts"><button class="btn" type="button" data-copy="${escapeHtml(sourceTx)}" aria-label="Copy transaction ID">${icon('copy')}<span>Copy transaction ID</span></button></div>` : '';
   const ids: [string, string][] = [...(sourceTx ? [['Source transaction', sourceTx] as [string, string]] : []), ...(credited ? [['Stellar transaction', p.txHash] as [string, string]] : [])];
