@@ -176,6 +176,23 @@ describe('unmatched approval flow', () => {
   });
 });
 
+describe('deposit address label', () => {
+  const muxed = `W${'A'.repeat(68)}`;
+
+  it('names a per-customer address as a deposit address for that customer, with a link to the treasury', () => {
+    const html = detail(stray({ destination: muxed, hookCustomerId: 888n }));
+    expect(html).toContain('<dt>Deposit address for Customer 888</dt>');
+    expect(html).toContain('<a href="#treasury" data-go="treasury">Treasury</a>');
+    expect(html).not.toContain('<dt>Treasury</dt>');
+  });
+
+  it('keeps the treasury label for the treasury contract itself', () => {
+    const html = detail(stray());
+    expect(html).toContain('<dt>Treasury</dt>');
+    expect(html).not.toContain('Deposit address');
+  });
+});
+
 describe('resolved table', () => {
   it('shows customer, outcome, approver, time and payout transaction from the settlement record', () => {
     const done = stray({ hookCustomerId: 999n }, { kind: 'refund', txHash: 'b'.repeat(64) });

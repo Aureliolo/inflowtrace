@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { ICONS, type IconName } from './icons.ts';
 
-const NAMES: Record<IconName, true> = { home: true, alert: true, check: true, x: true, down: true, wallet: true, flask: true, ext: true, up: true, refresh: true, card: true, lock: true, chev: true, gear: true, menu: true, search: true, return: true, back: true, copy: true, qr: true, info: true, clock: true, plus: true, out: true };
+const NAMES: Record<IconName, true> = { home: true, alert: true, check: true, x: true, down: true, wallet: true, flask: true, ext: true, up: true, refresh: true, card: true, lock: true, chev: true, gear: true, menu: true, search: true, return: true, back: true, copy: true, qr: true, info: true, clock: true, plus: true, out: true, vault: true };
 
 it('draws a symbol for every icon name and names no icon the sprite lacks', () => {
   for (const name of Object.keys(NAMES)) expect(ICONS).toContain(`id="i-${name}"`);

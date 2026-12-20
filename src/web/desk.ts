@@ -10,7 +10,7 @@ import { parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
-import { outcomeHtml, perform, type StrayAction } from './actions.ts';
+import { approvalImportHtml, outcomeHtml, perform, type StrayAction } from './actions.ts';
 import { approvalsNote, arrange, failureLine, loadDesk, recordedAt, recordedNotice, staleNotice, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
@@ -22,14 +22,14 @@ import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simul
 import type { StrayItem } from '../demo/page.ts';
 import { homeHtml, homeLoadingHtml, PERIODS, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
-import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow, type PaymentsState } from './payments.ts';
-import { idQuery, type Picks } from './filters.ts';
+import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow, type PaymentsState } from './payments.ts';
+import { idQuery, searchChipHtml, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
 import { mountSandbox } from './sandbox.ts';
 import { keyOf, openView, resolvedTable, visibleOpen, type Panel } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
-import { THEME_SWITCH, browserFetch, byId, irisFetch, control, initCopy, initExpand, initTheme, listLoadingHtml } from './shared.ts';
+import { THEME_SWITCH, browserFetch, byId, debounce, irisFetch, control, initCopy, initExpand, initTheme, listLoadingHtml } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const lookup = cachedLookup(irisLookup(irisFetch), sessionStorage);
@@ -71,7 +71,7 @@ const VIEWS: readonly (readonly [string, string, IconName])[] = [
   ['unmatched', 'Unmatched', 'alert'],
   ['customers', 'Customers', 'wallet'],
   ...(sandboxed ? [['sandbox', 'Sandbox', 'flask'] as const] : []),
-  ['treasury', 'Treasury', 'gear'],
+  ['treasury', 'Treasury', 'vault'],
 ];
 const counted = (id: string): string => (id === 'unmatched' ? `<span class="cnt" id="count-${id}"></span>` : '');
 const { deployments } = config;
@@ -93,6 +93,7 @@ ${THEME_SWITCH}
 <div class="main">
 <header class="top">
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" aria-label="Menu">${icon('menu')}</button>
+<button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">${icon('search')}</button>
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off"></label>
 <span class="sp"></span>
 ${sandboxed ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test payment</span></button>` : ''}
@@ -108,7 +109,7 @@ ${sandboxed ? `<button class="btn tsend" type="button" aria-label="Send test pay
 
 <div data-view="unmatched">
 <div class="titlerow"><h1>Unmatched</h1><div class="acts"><span class="upd" id="status" role="status">Reading the testnet.</span>
-<label class="btn file" title="Import an approvals file written by the approve command. It is read here and never uploaded.">${icon('up')}Import signed approval<input id="approvals" type="file" accept="application/json,.json" aria-label="Signed approval file written by the approve command (read here, never uploaded)"></label></div></div>
+${approvalImportHtml()}</div></div>
 <p class="lede">Deposits we could not tie to a customer. Pick a decision, check it, then approve.</p>
 <p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
@@ -127,6 +128,7 @@ ${sandboxed ? `<button class="btn tsend" type="button" aria-label="Send test pay
 <div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">${icon('out')}Export</button></div></div>
 <div class="res warn offline" data-offline role="status"></div>
 <p class="lede">Every payment to the main treasury, with its status and customer.</p>
+<div data-search-chip></div>
 <div id="payments-body">${listLoadingHtml()}</div>
 </div>
 
@@ -134,6 +136,7 @@ ${sandboxed ? `<button class="btn tsend" type="button" aria-label="Send test pay
 <div class="titlerow"><h1>Customers</h1></div>
 <p class="lede">Each customer's deposit address and what reached the main treasury. Totals cover the main treasury only, not the Sandbox.</p>
 <div class="res warn offline" data-offline role="status"></div>
+<div data-search-chip></div>
 <div id="customers-body">${listLoadingHtml()}</div>
 </div>
 
@@ -141,7 +144,7 @@ ${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1></
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
-${treasuryList(deployments, config.treasury)}
+<div id="treasury-body">${listLoadingHtml()}</div>
 </div>
 
 </main></div>
@@ -172,6 +175,7 @@ function go(next: string, push = false): void {
   view = viewOf(next, VIEWS.map(([id]) => id));
   paint();
   if (view !== before) window.scrollTo(0, 0);
+  if (view !== before && view !== 'payments' && view !== 'customers') clearSearch();
   if (location.hash !== `#${view}`) history[push ? 'pushState' : 'replaceState'](null, '', `#${view}`);
 }
 
@@ -218,20 +222,22 @@ function show(next: DeskView): void {
 }
 
 function showOffline(next: DeskView): void {
-  for (const slot of document.querySelectorAll('[data-offline]')) slot.innerHTML = next.recordedOnly === true ? recordedNotice(next) : failed ? staleNotice() : '';
+  for (const slot of document.querySelectorAll('[data-offline]')) slot.innerHTML = next.recordedOnly === true ? recordedNotice(next) : failed ? staleNotice(readAt) : '';
 }
 
 function showRows(next: DeskView): void {
   shownAt = Math.floor(Date.now() / 1000);
   rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
   showPayments();
-  byId('customers-body').innerHTML = customersHtml(deployments, config.customers, rows);
+  byId('customers-body').innerHTML = customersHtml(deployments, config.customers, rows, savedAt());
+  byId('treasury-body').innerHTML = treasuryList(deployments, config.treasury, rows, savedAt());
   showHome();
   applySearch();
 }
 
 function showPayments(): void {
   paying.query = control('top-search', HTMLInputElement).value;
+  paying.saved = savedAt();
   byId('payments-body').innerHTML = paymentsHtml(rows, paying, shownAt);
 }
 
@@ -241,13 +247,17 @@ const readChain = (): Promise<bigint | undefined> => readBalance(browserFetch, T
 
 const booksOf = (view: DeskView): bigint => totals(paymentRows(view.items, view.treasury, config.customers, undefined, 0)).balance;
 
+const savedAt = (): number | undefined => (failed ? (current?.recordedOnly === true ? recordedAt(current) : readAt) : undefined);
+
 function showHome(): void {
-  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed, chainBalance);
+  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed, chainBalance, savedAt());
   byId('updated').innerHTML = `${icon('clock')}${current?.recordedOnly === true ? recordedText(recordedAt(current)) : updatedText(readAt)}`;
 }
 
 function applySearch(): void {
-  const query = control('top-search', HTMLInputElement).value.trim().toLowerCase();
+  const raw = control('top-search', HTMLInputElement).value;
+  for (const slot of document.querySelectorAll('[data-search-chip]')) slot.innerHTML = searchChipHtml(raw);
+  const query = raw.trim().toLowerCase();
   const id = idQuery(query);
   let shown = 0;
   for (const row of document.querySelectorAll<HTMLElement>('#customers-body tbody tr[data-search]')) {
@@ -346,7 +356,7 @@ async function refresh(): Promise<void> {
     if (first) show(current);
     else {
       showOffline(current);
-      showHome();
+      showRows(current);
     }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
   }
@@ -382,13 +392,46 @@ byId('approvals').addEventListener('change', () => void loadApprovals());
 byId('wal').addEventListener('click', ({ target }) => {
   if (target instanceof Element && target.closest('button#connect')) void connect();
 });
-control('top-search', HTMLInputElement).addEventListener('input', () => {
-  if (view !== 'payments' && view !== 'customers') go('payments', true);
+const searchBox = control('top-search', HTMLInputElement);
+const SEARCH_MS = 200;
+const topBar = byId('search-open').closest('.top');
+const setSearching = (open: boolean): void => {
+  topBar?.classList.toggle('searching', open);
+  byId('search-open').setAttribute('aria-expanded', String(open));
+  if (open) searchBox.focus();
+};
+function refilter(): void {
   applySearch();
   paying.page = 0;
   showPayments();
+}
+function runSearch(): void {
+  if (searchBox.value.trim() !== '' && view !== 'payments' && view !== 'customers') go('payments', true);
+  refilter();
+}
+function clearSearch(): void {
+  setSearching(false);
+  if (searchBox.value === '') return;
+  searchBox.value = '';
+  refilter();
+}
+const typed = debounce(runSearch, SEARCH_MS);
+searchBox.addEventListener('input', typed);
+searchBox.addEventListener('keydown', ({ key }) => {
+  if (key === 'Enter') {
+    runSearch();
+    setSearching(false);
+  } else if (key === 'Escape') setSearching(false);
+});
+byId('search-open').addEventListener('click', () => { setSearching(!(topBar?.classList.contains('searching') ?? false)); });
+searchBox.addEventListener('blur', () => { if (searchBox.value === '') setSearching(false); });
+document.addEventListener('click', ({ target }) => {
+  if (target instanceof Element && target.closest('[data-clear-search]')) clearSearch();
 });
 byId('export').addEventListener('click', () => {
+  paying.query = searchBox.value;
+  const warning = exportWarning(rows, paying, shownAt);
+  if (warning !== undefined && !window.confirm(warning)) return;
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([paymentsCsv(filterPayments(rows, paying, shownAt))], { type: 'text/csv' }));
   link.download = 'payments.csv';

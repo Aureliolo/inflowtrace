@@ -103,7 +103,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
         return;
       }
       byId('sandbox-balance').innerHTML = '<div class="kpi-h">Sandbox balance</div><div class="kpi-v">—</div>';
-      desk.innerHTML = `<div class="res warn offline" role="status">${offlineHtml('The live read failed, and the Sandbox has no recorded run to show.')}</div>`;
+      desk.innerHTML = `<div class="res warn offline" role="status">${offlineHtml('The live read failed, and the Sandbox has no saved data to show.')}</div>`;
     }
   }
 

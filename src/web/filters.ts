@@ -41,6 +41,11 @@ export const amountFacet = <T>(amount: (row: T) => bigint): Facet<T> => ({
   matches: (row, value) => AMOUNTS.find(([id]) => id === value)?.[2](amount(row)) ?? false,
 });
 
+export const searchChipHtml = (query: string): string => {
+  const text = query.trim();
+  return text === '' ? '' : `<div class="chips"><div class="fchip" data-on="true"><span class="fname">Search:</span>${escapeHtml(text)}<button type="button" class="fclear" data-clear-search aria-label="Clear search">${icon('x')}</button></div></div>`;
+};
+
 export const applyFacets = <T>(rows: readonly T[], facets: readonly Facet<T>[], picks: Picks, now: number): T[] =>
   rows.filter((row) => facets.every((facet) => !picks[facet.id] || facet.matches(row, picks[facet.id] ?? '', now)));
 
