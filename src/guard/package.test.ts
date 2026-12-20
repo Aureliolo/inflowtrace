@@ -1,13 +1,25 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const scratch = join(root, 'dist', 'package-test');
+const dist = join(root, 'dist');
+const scratch = join(dist, 'package-test');
+const tsc = [join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.guard.json'];
 const readme = readFileSync(join(root, 'README.md'), 'utf8');
 const example = /## Use the guard in your own sender[\s\S]*?```js\n([\s\S]*?)```/u.exec(readme)?.[1] ?? '';
+
+const build = (dir: string): Record<string, string> =>
+  Object.fromEntries(
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => join(e.parentPath, e.name))
+      .filter((path) => !path.startsWith(scratch))
+      .map((path) => [relative(dir, path), readFileSync(path, 'utf8')]),
+  );
 
 function run(source: string): string {
   const file = join(scratch, 'example.mjs');
@@ -18,11 +30,20 @@ function run(source: string): string {
 describe('the guard as a package', () => {
   beforeAll(() => {
     mkdirSync(scratch, { recursive: true });
-    execFileSync(process.execPath, [join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.guard.json'], { cwd: root });
-  }, 120_000);
+  });
   afterAll(() => {
     rmSync(scratch, { recursive: true, force: true });
   });
+
+  it('ships a build that matches the source, so a git install needs no build step', () => {
+    const fresh = mkdtempSync(join(tmpdir(), 'guard-build-'));
+    try {
+      execFileSync(process.execPath, [...tsc, '--outDir', fresh], { cwd: root });
+      expect(build(dist), 'run npm run build:guard and commit dist').toEqual(build(fresh));
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   it('refuses a stranded plan when imported by its package name, as the README shows', () => {
     expect(example).toContain("from 'inflowtrace/guard'");

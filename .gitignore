@@ -7,4 +7,4 @@ contracts/evm/cache/
 coverage/
 test_snapshots/
 watch-state.json
-dist/
+dist/package-test/
