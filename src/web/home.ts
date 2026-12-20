@@ -3,7 +3,8 @@ import { amountHtml, escapeHtml } from '../demo/page.ts';
 import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
 import { icon } from './icons.ts';
-import { arrivedRows, asOfHtml, customerCell, dateOf, dayOf, IN_TRANSIT_UNKNOWN, RECEIVED_LABEL, rowAmount, statusBadge, totals, usdc, type PaymentRow } from './payments.ts';
+import { customerCell } from './stray-rows.ts';
+import { arrivedRows, asOfHtml, dateOf, dayOf, IN_TRANSIT_UNKNOWN, RECEIVED_LABEL, rowAmount, statusBadge, totals, usdc, type PaymentRow } from './payments.ts';
 import { BASE_WINDOW_MINUTES, DELAYED_AFTER, isDelayed, type Transit } from './transit.ts';
 
 const HOUR = 3600;

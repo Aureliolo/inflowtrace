@@ -87,13 +87,13 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       treasury = read.view.treasury;
       const matches = matchPending(pending, read.view.deposits);
       pending = matches.filter((m) => m.deposit === undefined).map((m) => m.payment);
-      const landed = arrivedHtml(matches, read.view.items, read.view.treasury);
+      const landed = arrivedHtml(matches, read.view.items, read.view.treasury, shown.customers);
       if (landed.html !== '') {
         arrived = landed.html;
         for (const tx of landed.fresh) fresh.add(tx);
       }
       const held = await readBalance(browserFetch, TESTNET_RPC, read.config.deployments.usdc, read.config.deployments.treasury.id);
-      credited = creditedHtml(read.view.items, held);
+      credited = creditedHtml(read.view.items, held, shown.customers);
       byId('sandbox-balance').innerHTML = balanceHtml(held, balanceBreakdown(held, read.view.items));
       render();
     } catch {
@@ -115,7 +115,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     for (const button of desk.querySelectorAll('button')) button.disabled = true;
     const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer, networkPassphrase: Networks.TESTNET, treasury: shown.deployments.treasury.id });
     const outcome = sandboxOutcome(await perform(action, item, settler));
-    say(tx, sandboxResult(action, outcome));
+    say(tx, sandboxResult(action, outcome, shown.customers));
     if (action.kind === 'refund') noteRefund(tx, outcome, signedAt, watcher.track, nowSeconds());
     trials.delete(tx);
     cards = pinAfterSettle(cards ?? [], pinned, tx, outcome);

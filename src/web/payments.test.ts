@@ -100,6 +100,29 @@ describe('payments table', () => {
     expect(html).toContain('<tr class="net"><th scope="row">Balance</th>');
   });
 
+  it('splits the outflow line into the refunded, released and paid out amounts, the last being the table row', () => {
+    const released = plain({ ledgerTime: T - 20, amount: 2_000_000n, hookCustomerId: 5n, txHash: 'f'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), at: T });
+    const payout = plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T });
+    const rows = paymentRows([released, refunded, paid(T - 100, 10_000_000n), payout], config.treasury, config.customers, undefined, T);
+    const t = totals(rows);
+    expect(t.refunded + t.released + t.paidOut).toBe(t.outgoing);
+    const text = paymentsHtml(rows).replace(/<[^>]*>/g, '');
+    expect(text).toContain('less refunded 0.30, released 0.20 and paid out 0.50.');
+    expect(text).toMatch(/Paid out−0\.50 USDC/);
+  });
+
+  it('leaves out an outflow that did not happen from the line', () => {
+    const text = paymentsHtml(paymentRows([refunded, paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T)).replace(/<[^>]*>/g, '');
+    expect(text).toContain('less refunded 0.30.');
+    expect(text).not.toContain('released');
+  });
+
+  it('does not leave a dangling less when there is unrecorded inflow and no outflow', () => {
+    const other = plain({ ledgerTime: T - 50, amount: 2_000_000n, txHash: 'd'.repeat(64) }, undefined);
+    const text = paymentsHtml(paymentRows([credited, other], config.treasury, config.customers, undefined, T)).replace(/<[^>]*>/g, '');
+    expect(text).not.toMatch(/less\s*\./);
+  });
+
   it('shows the same rows as the export, each marked In or Out, with the refund and release legs', () => {
     const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n, txHash: 'f'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), at: T });
     const rows = paymentRows([released, refunded, credited, paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
