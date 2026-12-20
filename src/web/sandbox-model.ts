@@ -53,9 +53,13 @@ export type Pins = Map<string, 'settled' | 'failed'>;
 
 const RESOLVED_SHOWN = 3;
 
+const resolvedAt = (card: StrayItem): number => card.deposit.chain?.settled?.at ?? card.deposit.ledgerTime;
+
 const newest = (x: StrayItem, y: StrayItem): number => y.deposit.ledgerTime - x.deposit.ledgerTime;
 
-export function sandboxCards(previous: readonly StrayItem[], items: readonly DeskItem[], pinned: ReadonlyMap<string, unknown>): StrayItem[] {
+const newestResolved = (x: StrayItem, y: StrayItem): number => resolvedAt(y) - resolvedAt(x);
+
+export function sandboxCards(previous: readonly StrayItem[], items: readonly DeskItem[], pinned: ReadonlyMap<string, unknown>, signed: ReadonlyMap<string, unknown> = new Map()): StrayItem[] {
   const read = new Map(items.filter((i): i is StrayItem => i.status === 'stray').map((i) => [i.deposit.txHash, i]));
   const kept = previous.flatMap((old) => {
     const fresh = read.get(old.deposit.txHash);
@@ -64,24 +68,21 @@ export function sandboxCards(previous: readonly StrayItem[], items: readonly Des
   const known = new Set(kept.map((i) => i.deposit.txHash));
   const added = [...read.values()].filter((i) => !known.has(i.deposit.txHash)).sort(newest);
   const all = [...added.filter(isOpenCard), ...kept, ...added.filter((i) => !isOpenCard(i))];
-  let resolved = 0;
-  return all.filter((card) => isOpenCard(card) || pinned.has(card.deposit.txHash) || ++resolved <= RESOLVED_SHOWN);
+  const visit = (card: StrayItem): boolean => pinned.has(card.deposit.txHash) || signed.has(card.deposit.txHash);
+  return [...all.filter((card) => isOpenCard(card) || visit(card)), ...all.filter((card) => !isOpenCard(card) && !visit(card)).sort(newestResolved).slice(0, RESOLVED_SHOWN)];
 }
 
 export function pinAfterSettle(cards: readonly StrayItem[], pinned: Pins, tx: string, outcome: Outcome): StrayItem[] {
-  if (!outcome.ok && outcome.signed === undefined) return [...cards];
-  const kept = cards.filter((c) => !pinned.has(c.deposit.txHash));
-  pinned.clear();
-  pinned.set(tx, outcome.ok ? 'settled' : 'failed');
-  return kept;
+  if (outcome.ok || outcome.signed !== undefined) pinned.set(tx, outcome.ok ? 'settled' : 'failed');
+  return [...cards];
 }
 
 function unpinFailed(cards: readonly StrayItem[], pinned: Pins): void {
   for (const card of cards) if (isOpenStray(card) && pinned.get(card.deposit.txHash) === 'failed') pinned.delete(card.deposit.txHash);
 }
 
-export function readCards(previous: readonly StrayItem[], items: readonly DeskItem[], pinned: Pins): StrayItem[] {
-  const cards = sandboxCards(previous, items, pinned);
+export function readCards(previous: readonly StrayItem[], items: readonly DeskItem[], pinned: Pins, signed: ReadonlyMap<string, unknown> = new Map()): StrayItem[] {
+  const cards = sandboxCards(previous, items, pinned, signed);
   unpinFailed(cards, pinned);
   return cards;
 }
@@ -142,8 +143,9 @@ export const stillPending = (pending: readonly PendingPayment[], deposits: reado
 
 export function arrivedHtml(matches: readonly Match[], items: readonly DeskItem[], treasury: Treasury): { html: string; fresh: string[] } {
   const arrived = matches.flatMap(({ payment, deposit }) => (deposit === undefined ? [] : [{ payment, item: items.find((i) => i.deposit.txHash === deposit.txHash), tx: deposit.txHash }]));
+  const held = arrived.some(({ item }) => item?.status === 'stray');
   const lines = arrived.map(({ payment, item }) => (item?.status === 'stray' ? `Held for review: ${escapeHtml(amountText(item, treasury))}. ${escapeHtml(reasonOf(item, treasury))}.` : `Credited to Customer ${escapeHtml(payment.customerId)}.`));
-  const html = lines.length === 0 ? '' : `<div class="res ok" role="status" aria-live="polite">${icon('check')}<span>Arrived. ${lines.join(' ')}</span></div>`;
+  const html = lines.length === 0 ? '' : `<div class="res ${held ? 'warn' : 'ok'}" role="status" aria-live="polite">${icon(held ? 'alert' : 'check')}<span>Arrived. ${lines.join(' ')}</span></div>`;
   return { html, fresh: arrived.map((a) => a.tx) };
 }
 
@@ -177,12 +179,13 @@ export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, lat
   return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (hook data)</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 
-export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' };
+export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' } | { kind: 'unavailable' };
 
 export interface RefundLeg {
   burn: string;
   sentAt: number;
-  answer?: LegAnswer;
+  answer?: Exclude<LegAnswer, { kind: 'unavailable' }>;
+  unavailable?: boolean;
 }
 
 const RECEIVE_HASH = /^0x[0-9a-f]{64}$/i;
@@ -192,13 +195,14 @@ export const legWaiting = (leg: RefundLeg, now: number): boolean => leg.answer =
 export async function readRefundLeg(fetchFn: (url: string) => Promise<Response>, endpoint: string, burn: string): Promise<LegAnswer | undefined> {
   try {
     const response = await fetchFn(`${endpoint}?tx=${burn}`);
-    if (!response.ok) return undefined;
+    if (response.status === 404) return undefined;
+    if (!response.ok) return { kind: 'unavailable' };
     const body = (await response.json()) as { chain?: unknown; receiveTx?: unknown; foreign?: unknown } | null;
     if (body?.foreign === true) return { kind: 'foreign' };
     if (typeof body?.receiveTx === 'string' && RECEIVE_HASH.test(body.receiveTx)) return { kind: 'received', tx: body.receiveTx };
     return typeof body?.chain === 'string' && Object.hasOwn(CHAINS, body.chain) ? { kind: 'received' } : undefined;
   } catch {
-    return undefined;
+    return { kind: 'unavailable' };
   }
 }
 
@@ -223,7 +227,8 @@ export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>
       if (deps.pending().some((p) => !isLate(p, deps.now()))) await deps.refresh();
       await Promise.all([...legs.values()].filter((leg) => legWaiting(leg, deps.now())).map(async (leg) => {
         const answer = await readRefundLeg(deps.fetchFn, deps.endpoint, leg.burn);
-        if (answer !== undefined) leg.answer = answer;
+        leg.unavailable = answer?.kind === 'unavailable';
+        if (answer !== undefined && answer.kind !== 'unavailable') leg.answer = answer;
       }));
       deps.render();
     },
@@ -235,8 +240,22 @@ export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>
 
 type Track = (card: string, burn: string, sentAt: number) => void;
 
+const RECENT_LEGS = 2;
+
 export function trackSettledRefunds(cards: readonly StrayItem[], legs: ReadonlyMap<string, RefundLeg>, signedAt: ReadonlyMap<string, number>, track: Track, now: number, pinned: ReadonlyMap<string, unknown>): void {
-  for (const { deposit } of cards) if (deposit.chain?.settled?.kind === 'refund' && pinned.has(deposit.txHash) && !legs.has(deposit.txHash)) track(deposit.txHash, deposit.chain.settled.txHash, signedAt.get(deposit.txHash) ?? now);
+  const refunds = cards.filter(({ deposit }) => deposit.chain?.settled?.kind === 'refund');
+  const recent = new Set(refunds.filter(({ deposit }) => (deposit.chain?.settled?.at ?? -Infinity) > now - GIVE_UP_S).slice(0, RECENT_LEGS).map((c) => c.deposit.txHash));
+  for (const { deposit } of refunds) {
+    const settled = deposit.chain?.settled;
+    if (settled === undefined || legs.has(deposit.txHash)) continue;
+    if (pinned.has(deposit.txHash) || signedAt.has(deposit.txHash) || recent.has(deposit.txHash)) track(deposit.txHash, settled.txHash, signedAt.get(deposit.txHash) ?? settled.at ?? now);
+  }
+}
+
+export function readAndTrack(previous: readonly StrayItem[], items: readonly DeskItem[], pinned: Pins, signedAt: ReadonlyMap<string, number>, legs: ReadonlyMap<string, RefundLeg>, track: Track, now: number): StrayItem[] {
+  const cards = readCards(previous, items, pinned, signedAt);
+  trackSettledRefunds(cards, legs, signedAt, track, now, pinned);
+  return cards;
 }
 
 export function noteRefund(tx: string, outcome: Outcome, signedAt: Map<string, number>, track: Track, now: number): void {
@@ -250,6 +269,7 @@ function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string]
   const chain = chainOfDomain(item.deposit.sourceChain);
   const burned: [string, string] = ['Refund burned on Stellar', link(STELLAR_EXPLORER + leg.burn, shortId(leg.burn))];
   const { answer } = leg;
+  if (answer === undefined && leg.unavailable === true) return [burned, [`Received on ${name}`, 'Receipt status unavailable']];
   if (answer?.kind === 'foreign') return [burned, ['Refund receive', 'The relayer did not complete it, because the burn does not match one payment to the refunded sender for this amount.']];
   if (answer?.kind === 'received') return [burned, [`Received on ${name}`, answer.tx !== undefined && chain !== undefined ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx)) : 'Received']];
   return [burned, [`Received on ${name}`, isLate(leg, now) ? 'Taking longer than usual' : `Arriving on ${name}, usually within 5 minutes`]];
@@ -296,6 +316,6 @@ export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (act
   if (!done) return sandboxChoices(item).length === 0 && result === undefined ? '' : openCard(item, treasury, register, result, busy, ui);
   const line = resolvedLine(item, treasury) ?? result;
   const res = `<div class="res${resolvedLine(item, treasury) === undefined ? '' : ' ok'}" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${line ?? ''}</div>`;
-  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Customer', escapeHtml(customerOf(item.deposit))], ['Received', `${when(item.deposit)} UTC`], ...(leg ? legRows(item, leg, now) : [])];
+  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Customer', escapeHtml(customerOf(item.deposit))], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolved', `${when({ ledgerTime: resolvedAt(item) })} UTC`] as [string, string]]), ['Received', `${when(item.deposit)} UTC`], ...(leg ? legRows(item, leg, now) : [])];
   return `<div class="det${ui.fresh ? ' fresh' : ''}">${res}<dl class="kv sec">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
 }

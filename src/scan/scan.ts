@@ -128,7 +128,9 @@ export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string;
   }
   if (name !== 'refunded' && name !== 'credited' && name !== 'released') return undefined;
   const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint };
-  const settled: Settled = name === 'refunded' ? { kind: 'refund', txHash: event.txHash } : { kind: name === 'credited' ? 'credit' : 'release', txHash: event.txHash, customerId: String(data.customer_id) };
+  const base: Settled = name === 'refunded' ? { kind: 'refund', txHash: event.txHash } : { kind: name === 'credited' ? 'credit' : 'release', txHash: event.txHash, customerId: String(data.customer_id) };
+  const at = Math.floor(Date.parse(event.ledgerClosedAt) / 1000);
+  const settled: Settled = Number.isFinite(at) ? { ...base, at } : base;
   return { key: `${String(data.source_domain)}:0x${Buffer.from(data.nonce).toString('hex')}`, settled };
 }
 
