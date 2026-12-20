@@ -332,6 +332,21 @@ const asRecord = (value: unknown): { code?: unknown; name?: unknown; cause?: unk
 
 export const burnFailureShown = (error: unknown, sent: boolean): boolean => !sent || error instanceof BurnRevertedError;
 
+const NO_TRUSTLINE = 'Your wallet has no USDC trustline. Add one in your wallet, then press Pay.';
+
+const TOO_LITTLE_USDC = 'Your wallet holds too little USDC for this payment.';
+
+const RETRY = 'The payment did not go through. Press Pay to try again.';
+
+export function refusalAdvice(code: string | undefined): string {
+  switch (code) {
+    case 'txInsufficientBalance':
+    case 'txNoAccount':
+    case 'opNoAccount': return 'Your wallet needs a little XLM to pay the network fee.';
+    default: return RETRY;
+  }
+}
+
 export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Freighter'): string {
   const seen = new Set<unknown>();
   for (let e: unknown = error; typeof e === 'object' && e !== null && !seen.has(e); e = asRecord(e).cause) {
@@ -340,6 +355,8 @@ export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet' | '
   }
   const { shortMessage } = error as { shortMessage?: unknown };
   const text = typeof shortMessage === 'string' ? shortMessage : error instanceof Error ? error.message : String(error);
+  if (/Error\(Contract, #13\)/.test(text)) return NO_TRUSTLINE;
+  if (/Error\(Contract, #10\)/.test(text)) return TOO_LITTLE_USDC;
   const first = (text.split('\n')[0] ?? '').trim().replace(/\.+$/, '');
   return `${first || 'The wallet reported an error'}. Press ${retry} to try again.`;
 }

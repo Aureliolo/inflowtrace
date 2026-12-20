@@ -23,11 +23,11 @@ export const SANDBOX_DISABLED = 'The public sandbox key was disabled or ran out 
 
 const DISABLED_KEY = /Account not found|not the one that must authori[sz]e|not an approver|Error\(Auth|insufficient|bad_auth|underfunded/i;
 
-const REJECTED_KEY = /^Stellar rejected the transaction \w+ \((?:txBadAuth|txBadAuthExtra|txInsufficientBalance|txNoAccount|opBadAuth|opNoAccount)\)$/;
+const REJECTED_CODES = new Set(['txBadAuth', 'txBadAuthExtra', 'txInsufficientBalance', 'txNoAccount', 'opBadAuth', 'opNoAccount']);
 
 export function sandboxOutcome(outcome: Outcome): Outcome {
   if (outcome.ok) return outcome;
-  const disabled = REJECTED_KEY.test(outcome.message) || (outcome.signed === undefined && DISABLED_KEY.test(outcome.message));
+  const disabled = (outcome.code !== undefined && REJECTED_CODES.has(outcome.code)) || (outcome.signed === undefined && DISABLED_KEY.test(outcome.message));
   return disabled ? { ok: false, message: SANDBOX_DISABLED } : outcome;
 }
 

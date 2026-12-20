@@ -4,7 +4,7 @@ import { muxedContractAddress } from '../strkey.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import type { Progress } from './pay-model.ts';
-import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, walletAdvice, type Arrival, type Session } from './pay-model.ts';
+import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, refusalAdvice, walletAdvice, type Arrival, type Session } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -54,7 +54,26 @@ describe('burnFailureShown', () => {
   });
 });
 
+describe('refusalAdvice', () => {
+  it.each([
+    ['txBadSeq', 'The payment did not go through. Press Pay to try again.'],
+    ['txTooLate', 'The payment did not go through. Press Pay to try again.'],
+    ['txInsufficientBalance', 'Your wallet needs a little XLM to pay the network fee.'],
+    ['opNoAccount', 'Your wallet needs a little XLM to pay the network fee.'],
+    ['txInsufficientFee', 'The payment did not go through. Press Pay to try again.'],
+    [undefined, 'The payment did not go through. Press Pay to try again.'],
+  ])('says in plain words what to do after %s', (code, text) => {
+    expect(refusalAdvice(code)).toBe(text);
+  });
+});
+
 describe('walletAdvice', () => {
+  it('turns a simulation failure for a missing trustline or too little USDC into a plain sentence', () => {
+    expect(walletAdvice(new Error('HostError: Error(Contract, #13)\n\nEvent log'), 'Pay')).toBe('Your wallet has no USDC trustline. Add one in your wallet, then press Pay.');
+    expect(walletAdvice(new Error('HostError: Error(Contract, #10)\n\nEvent log'), 'Pay')).toBe('Your wallet holds too little USDC for this payment.');
+    expect(walletAdvice(new Error('HostError: Error(Contract, #4)'), 'Pay')).toBe('HostError: Error(Contract, #4). Press Pay to try again.');
+  });
+
   it('turns a refusal, even one wrapped by viem, into one sentence with the next step', () => {
     const wrapped = Object.assign(new Error('Contract Call: ... Docs: https://viem.sh Version: viem@2'), { cause: Object.assign(new Error('User rejected the request.'), { code: 4001 }) });
     expect(walletAdvice(wrapped, 'Pay')).toBe('The wallet refused the request. Press Pay to try again.');
