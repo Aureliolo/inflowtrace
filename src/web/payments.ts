@@ -21,6 +21,12 @@ export function bookedTreasuries(deposits: readonly { destination: string }[], d
   return [deployments.treasury.id, ...[...booked].filter((id) => id !== deployments.treasury.id)];
 }
 
+export function settlingTreasury(deposit: { destination: string }, deployments: Deployments): string {
+  const id = contractOf(deposit.destination);
+  const own = treasuriesOf(deployments).find((t) => t.treasury === id);
+  return own?.treasury ?? deployments.treasury.id;
+}
+
 export const RECEIVED_LABEL = 'Received outside a recorded deposit';
 
 export interface PaymentRow {
