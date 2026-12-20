@@ -23,7 +23,15 @@ export function sharedStrays(read: () => Promise<StrayItem[]>): SharedStrays {
   };
 }
 
-export function liveStrays(config: WebConfig, env: Record<string, string | undefined>, fetchFn: RpcFetch = (url, init) => fetch(url, init)): SharedStrays {
+export function budgeted(fetchFn: RpcFetch, max: number): RpcFetch {
+  let used = 0;
+  return (url, init) => {
+    if (++used > max) return Promise.reject(new Error(`The stray scan needs more than ${String(max)} requests.`));
+    return fetchFn(url, init);
+  };
+}
+
+export function liveStrays(config: WebConfig, env: Record<string, string | undefined>, fetchFn: RpcFetch = (url, init) => fetch(url, init), budget?: number): SharedStrays {
   const rpcUrl = setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC;
-  return sharedStrays(async () => (await openSandboxStrays(fetchFn, config, undefined, rpcUrl))?.strays ?? []);
+  return sharedStrays(async () => (await openSandboxStrays(budget === undefined ? fetchFn : budgeted(fetchFn, budget), config, undefined, rpcUrl))?.strays ?? []);
 }

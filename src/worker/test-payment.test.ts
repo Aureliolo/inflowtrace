@@ -226,6 +226,21 @@ describe('the public test payment route', () => {
     expect((await ask(deps({ balance: () => Promise.resolve(3_000_000n) }))).status).toBe(200);
   });
 
+  it('makes a fixed number of upstream calls per send and no stray scan for an issued customer', async () => {
+    let calls = 0;
+    const count = <T>(value: T) => () => {
+      calls += 1;
+      return Promise.resolve(value);
+    };
+    const counted = deps({ head: count(HEAD), visitorBurns: count([]), feeBps: count(1.3), balance: count(5_000_000n), openStrays: vi.fn(count(0)) });
+    expect((await ask(counted, '{"customerId":7}')).status).toBe(200);
+    expect(counted.openStrays).not.toHaveBeenCalled();
+    expect(calls).toBe(4);
+    forgetLimit();
+    expect((await ask(counted, '{"customerId":999}')).status).toBe(200);
+    expect(counted.openStrays).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses with 409 when two strays are already open', async () => {
     const full = deps({ openStrays: () => Promise.resolve(2) });
     const refused = await ask(full);

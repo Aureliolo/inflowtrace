@@ -23,6 +23,7 @@ const DAY_BLOCKS = 7200n;
 const DAY_LIMIT = 10;
 const BLOCK_SECONDS = 12n;
 const MAX_BODY = 200;
+export const STRAY_SCAN_BUDGET = 15;
 const MAX_U64 = (1n << 64n) - 1n;
 const DECIMAL = /^\d{1,20}$/;
 
@@ -208,7 +209,7 @@ export async function readSpans(from: bigint, to: bigint, range: bigint, read: (
 }
 
 export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
-  const refill = liveRefill(env, liveStrays(config, env), RECEIPT_TIMEOUT_MS);
+  const refill = liveRefill(env, liveStrays(config, env, undefined, STRAY_SCAN_BUDGET), RECEIPT_TIMEOUT_MS);
   const { viemChain, tokenMessenger, logRange } = CHAINS['ethereum-sepolia'];
   const client = createPublicClient({ chain: viemChain, transport: http(setting(env, watchRpcName('ethereum-sepolia'))) });
   const depositor = privateKeyToAccount(evmKey(env)).address;
