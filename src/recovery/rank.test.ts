@@ -127,3 +127,25 @@ describe('ranking properties', () => {
     );
   });
 });
+
+describe('rankCandidates for a wrong-type memo', () => {
+  it('names the customer whose exact id sits in a text memo that classify typed as the wrong type', () => {
+    const exception = exceptionOf({ memo: { type: 'text', value: '258' } });
+    expect(exception.reason).toBe('MEMO_WRONG_TYPE');
+    const [top] = rankCandidates(exception, [alice, bob], []);
+    expect([top?.customerId, top?.score, top?.kinds]).toEqual([258n, 80, ['exactId']]);
+    expect(top?.evidence).toEqual(['The memo "258" is exactly this customer\'s issued id, but it is not an id memo.']);
+  });
+  it('ignores a hash memo, which cannot carry an id', () => {
+    const exception = exceptionOf({ memo: { type: 'hash', value: '258' } });
+    expect(rankCandidates(exception, [alice, bob], [])).toEqual([]);
+  });
+  it('ignores a text memo that is an id nobody was issued', () => {
+    const exception = exceptionOf({ memo: { type: 'text', value: '999' } });
+    expect(rankCandidates(exception, [alice, bob], [])).toEqual([]);
+  });
+  it('adds the memo to other evidence for the same customer', () => {
+    const exception = exceptionOf({ memo: { type: 'text', value: '258' }, sender: evmSender });
+    expect(rankCandidates(exception, [alice, bob], []).map((c) => [c.customerId, c.score])).toEqual([[258n, 130]]);
+  });
+});
