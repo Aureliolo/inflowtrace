@@ -6,6 +6,26 @@ const readme = read('../README.md');
 
 const prose = (text: string): string => text.replace(/`[^`]*`|\]\([^)]*\)|https?:\/\/\S+|stray-desk\.png/gu, '');
 
+describe('docs/reference.md', () => {
+  it('names only options some command reads', () => {
+    const dirs = ['recovery', 'refund', 'relayer', 'watch', 'scan', 'deposit', 'ttl', 'deploy', 'demo', 'burn', 'guard'];
+    const code = [
+      read('./cli.ts'),
+      ...dirs.flatMap((dir) =>
+        readdirSync(new URL(`./${dir}/`, import.meta.url))
+          .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+          .map((name) => read(`./${dir}/${name}`)),
+      ),
+    ].join('\n');
+    const flags = new Set(read('../docs/reference.md').match(/(?<=\s|`)--[a-z][a-z-]*/gu) ?? []);
+    expect(flags.size).toBeGreaterThan(5);
+    for (const flag of flags) {
+      expect(code, flag).toContain(flag.slice(2));
+    }
+    expect(flags.has('--stray')).toBe(false);
+  });
+});
+
 describe('README', () => {
   it('links the pay page with a customer id and an amount', () => {
     const links = readme.match(/https:\/\/inflowtrace\.pages\.dev\/pay\.html\S*/gu) ?? [];
