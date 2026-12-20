@@ -79,11 +79,11 @@ describe('pinAfterSettle', () => {
     expect(read[0]?.deposit.chain?.settled?.kind).toBe('credit');
   });
 
-  it('moves the pin to the newly pressed card and drops the earlier settled one', () => {
+  it('keeps the earlier settled card and its pin when another card is pressed', () => {
     const pinned: Pins = new Map([[a.deposit.txHash, 'settled']]);
     const cards = pinAfterSettle([a, b], pinned, b.deposit.txHash, { ok: true, ...signed });
-    expect(cards.map((c) => c.deposit.txHash)).toEqual([b.deposit.txHash]);
-    expect([...pinned.keys()]).toEqual([b.deposit.txHash]);
+    expect(cards.map((c) => c.deposit.txHash)).toEqual([a.deposit.txHash, b.deposit.txHash]);
+    expect([...pinned.keys()]).toEqual([a.deposit.txHash, b.deposit.txHash]);
   });
 
   it('gives the settle buttons back when the chain still reads the pinned stray as open', () => {
@@ -303,6 +303,7 @@ describe('the arrival of a test payment', () => {
     const paid = { ...stray(), status: 'paid' as const, deposit };
     const { html, fresh } = arrivedHtml(matchPending([{ ...payment, customerId: '999' }], [deposit]), [paid as never], config.treasury);
     expect(html).toContain('Arrived. Credited to Customer 999.');
+    expect(html).toContain('class="res ok"');
     expect(fresh).toEqual([tx('f')]);
   });
 
@@ -310,9 +311,47 @@ describe('the arrival of a test payment', () => {
     const item = landed(999n, 'f');
     const { html } = arrivedHtml(matchPending([strayPayment], [item.deposit]), [item], config.treasury);
     expect(html).toMatch(/Arrived\. Held for review: 1\.00 USDC\. /);
+    expect(html).toContain('class="res warn"');
+    expect(html).not.toContain('res ok');
   });
 
   it('says nothing while nothing has arrived', () => {
     expect(arrivedHtml(matchPending([payment], []), [], config.treasury)).toEqual({ html: '', fresh: [] });
+  });
+});
+
+
+describe('settling several cards in one visit', () => {
+  const tx = (c: string): string => c.repeat(64);
+  const open = (c: string, t: number) => stray({ txHash: tx(c), ledgerTime: t });
+  const done = (c: string, t: number, at?: number) => stray({ txHash: tx(c), ledgerTime: t }, { kind: 'refund', txHash: tx('f'), ...(at === undefined ? {} : { at }) });
+  const ids = (cards: { deposit: { txHash: string } }[]): string[] => cards.map((c) => c.deposit.txHash[0] ?? '');
+  const old = [done('1', 100), done('2', 200), done('3', 300)];
+
+  it('keeps the first settled card above older resolved ones after a second settle', () => {
+    const pinned: Pins = new Map();
+    let cards = readCards([], [...old, open('8', 800), open('9', 900)], pinned);
+    cards = pinAfterSettle(cards, pinned, tx('9'), { ok: true, hash: tx('e'), url: 'u' });
+    cards = readCards(cards, [...old, open('8', 800), done('9', 900)], pinned);
+    cards = pinAfterSettle(cards, pinned, tx('8'), { ok: true, hash: tx('d'), url: 'u' });
+    cards = readCards(cards, [...old, done('8', 800), done('9', 900)], pinned);
+    expect(ids(cards)).toEqual(['9', '8', '3', '2', '1']);
+  });
+
+  it('keeps a card settled this visit when it was first read as open after an unknown result', () => {
+    const pinned: Pins = new Map();
+    const signedAt = new Map([[tx('9'), 500]]);
+    let cards = readCards([], [...old, open('9', 900)], pinned, signedAt);
+    cards = pinAfterSettle(cards, pinned, tx('9'), { ok: false, message: 'x', signed: { hash: tx('f'), url: 'u' } });
+    cards = readCards(cards, [...old, open('9', 900)], pinned, signedAt);
+    cards = readCards(cards, [...old, done('9', 900)], pinned, signedAt);
+    expect(ids(cards)).toEqual(['9', '3', '2', '1']);
+  });
+
+  it('orders the older resolved cards by the time they were resolved', () => {
+    const cards = readCards([], [done('1', 100, 5000), done('2', 200, 1000)], new Map());
+    expect(ids(cards)).toEqual(['1', '2']);
+    const html = sandboxPanel(done('1', 100, 1_797_333_000), config.treasury, () => '0');
+    expect(html).toMatch(/Resolved<\/dt><dd>\d+ \w+, \d\d:\d\d UTC/);
   });
 });

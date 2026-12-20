@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { legWaiting, noteRefund, readRefundLeg, refundWatcher, sandboxPanel, shouldPoll, trackSettledRefunds, type PendingPayment, type RefundLeg } from './sandbox-model.ts';
+import { legWaiting, noteRefund, readAndTrack, readRefundLeg, refundWatcher, sandboxPanel, shouldPoll, trackSettledRefunds, type PendingPayment, type RefundLeg } from './sandbox-model.ts';
 import { config, stray } from './testing.ts';
 
 const burn = 'f'.repeat(64);
@@ -13,7 +13,7 @@ describe('the refund legs on a settled sandbox card', () => {
   it('shows the Stellar burn and the receive once the route answers', async () => {
     const received = await readRefundLeg(answer(200, { chain: 'ethereum-sepolia', receiveTx: receive }), 'https://w.example/refund-leg', burn);
     expect(received).toEqual({ kind: 'received', tx: receive });
-    const html = panel({ ...leg, ...(received && { answer: received }) });
+    const html = panel({ ...leg, ...(received?.kind === 'received' && { answer: received }) });
     expect(html).toContain(`https://stellar.expert/explorer/testnet/tx/${burn}`);
     expect(html).toContain('Refund burned on Stellar');
     expect(html).toContain('Received on Ethereum Sepolia');
@@ -22,11 +22,19 @@ describe('the refund legs on a settled sandbox card', () => {
   });
 
   it('keeps the arriving line when the route has no answer yet, fails or returns rubbish', async () => {
-    const failing = (): Promise<Response> => Promise.reject(new Error('offline'));
-    for (const fetchFn of [answer(404, 'Not found.'), failing, answer(200, { chain: 'nowhere' }), answer(200, { chain: 'constructor' }), answer(200, null), answer(200, { receiveTx: '<script>' })]) {
+    for (const fetchFn of [answer(404, 'Not found.'), answer(200, { chain: 'nowhere' }), answer(200, { chain: 'constructor' }), answer(200, null), answer(200, { receiveTx: '<script>' })]) {
       expect(await readRefundLeg(fetchFn, 'https://w.example/refund-leg', burn)).toBeUndefined();
     }
     expect(panel(leg)).toContain('Arriving on Ethereum Sepolia, usually within 5 minutes');
+  });
+
+  it('reports an unreachable or failing route as unavailable, and shows it on the card', async () => {
+    const failing = (): Promise<Response> => Promise.reject(new Error('offline'));
+    for (const fetchFn of [failing, answer(500, 'x'), answer(429, 'x')]) {
+      expect(await readRefundLeg(fetchFn, 'https://w.example/refund-leg', burn)).toEqual({ kind: 'unavailable' });
+    }
+    expect(panel({ ...leg, unavailable: true })).toContain('Receipt status unavailable');
+    expect(panel({ ...leg, unavailable: true, answer: { kind: 'received' } })).not.toContain('unavailable');
   });
 
   it('says it is taking longer than usual after 30 minutes', () => {
@@ -87,6 +95,19 @@ describe('the refund watcher', () => {
     expect(calls.refreshes).toBe(0);
   });
 
+  it('marks the leg unavailable while the route fails and clears it once it answers', async () => {
+    const down = build(() => Promise.reject(new Error('offline')));
+    down.watcher.track('card', burn, leg.sentAt);
+    await settle();
+    expect(down.watcher.legs.get('card')?.unavailable).toBe(true);
+    let asked = 0;
+    const { watcher } = build(() => { asked += 1; return asked < 2 ? Promise.reject(new Error('offline')) : answer(200, { chain: 'ethereum-sepolia' })(); });
+    watcher.track('card', burn, leg.sentAt);
+    await settle();
+    expect(watcher.legs.get('card')?.unavailable).toBe(false);
+    expect(watcher.legs.get('card')?.answer).toEqual({ kind: 'received' });
+  });
+
   it('keeps asking while the route has no answer and survives a failing route', async () => {
     let asked = 0;
     const { calls, watcher } = build(() => { asked += 1; return asked < 3 ? Promise.reject(new Error('offline')) : answer(404, 'x')(); }, () => leg.sentAt + (asked >= 3 ? 1800 : 60));
@@ -136,9 +157,37 @@ describe('the refund glue in the sandbox page', () => {
     expect(seen).toEqual([]);
   });
 
-  it('does not track a refund settled in an earlier visit', () => {
+  it('does not track a refund settled long ago in an earlier visit', () => {
     const { seen, track } = tracked();
     trackSettledRefunds([settled()], new Map(), new Map(), track, 500, new Map());
     expect(seen).toEqual([]);
+    trackSettledRefunds([stray({}, { kind: 'refund', txHash: burn, at: 100 })], new Map(), new Map(), track, 100 + 1800, new Map());
+    expect(seen).toEqual([]);
+  });
+
+  it('follows the second leg of refunds settled in the last 30 minutes after a reload, at most two', () => {
+    const { seen, track } = tracked();
+    const recent = (c: string, at: number) => stray({ txHash: c.repeat(64) }, { kind: 'refund', txHash: c.repeat(64), at });
+    trackSettledRefunds([recent('1', 900), recent('2', 800), recent('3', 700)], new Map(), new Map(), track, 1000, new Map());
+    expect(seen.map((s) => s[0][0])).toEqual(['1', '2']);
+    expect(seen[0]?.[2]).toBe(900);
+  });
+
+  it('follows a refund first read as open and later settled, through the page read', () => {
+    const { seen, track } = tracked();
+    const pinned = new Map<string, 'settled' | 'failed'>();
+    const signedAt = new Map([[card, 300]]);
+    readAndTrack([], [stray()], pinned, signedAt, new Map(), track, 500);
+    expect(seen).toEqual([]);
+    readAndTrack([], [settled()], pinned, signedAt, new Map(), track, 500);
+    expect(seen).toEqual([[card, burn, 300]]);
+  });
+
+  it('passes a refund settled in this visit from the page read into tracking', () => {
+    const { seen, track } = tracked();
+    const pinned = new Map<string, 'settled' | 'failed'>([[card, 'settled']]);
+    const cards = readAndTrack([], [settled()], pinned, new Map(), new Map(), track, 500);
+    expect(cards).toHaveLength(1);
+    expect(seen).toEqual([[card, burn, 500]]);
   });
 });

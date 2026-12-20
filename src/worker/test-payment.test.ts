@@ -56,6 +56,7 @@ describe('the public test payment route', () => {
     expect(call).toMatchObject({ chain: 'ethereum-sepolia', minFinalityThreshold: 1000, mintRecipient: bytesToHex(StrKey.decodeContract(RECEIVER)) });
     expect(call.maxFee).toBeGreaterThan(0n);
     expect(call.amount - call.maxFee).toBeGreaterThanOrEqual(1_000_000n);
+    expect(call.amount).toBeLessThanOrEqual(1_000_000n + 1_001n);
     expect(parseCustomerHook(hexToBytes(call.hookData))).toBe(7n);
   });
 

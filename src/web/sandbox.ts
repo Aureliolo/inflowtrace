@@ -8,7 +8,7 @@ import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, arrivedHtml, balanceHtml, isLate, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, sandboxBalance, pinAfterSettle, pendingHtml, readCards, refundWatcher, trackSettledRefunds, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, balanceHtml, isLate, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, sandboxBalance, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { browserFetch, byId, control } from './shared.ts';
 import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHtml } from './test-payment.ts';
@@ -79,7 +79,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       if (!read) return;
       shown = read.config;
       if (!keepPinned) pinned.clear();
-      cards = readCards(cards ?? [], read.view.items, pinned);
+      cards = readAndTrack(cards ?? [], read.view.items, pinned, signedAt, legs, watcher.track, nowSeconds());
       treasury = read.view.treasury;
       const matches = matchPending(pending, read.view.deposits);
       pending = matches.filter((m) => m.deposit === undefined).map((m) => m.payment);
@@ -88,7 +88,6 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
         arrived = landed.html;
         for (const tx of landed.fresh) fresh.add(tx);
       }
-      trackSettledRefunds(cards, legs, signedAt, watcher.track, nowSeconds(), pinned);
       byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
       render();
     } catch {
