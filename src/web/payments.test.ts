@@ -4,7 +4,7 @@ import { parseDeposits } from '../recovery/load.ts';
 import { arrange } from './desk-model.ts';
 import { inflow } from './home.ts';
 import type { DeskItem } from '../demo/demo.ts';
-import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow } from './payments.ts';
+import { bookedTreasuries, exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow } from './payments.ts';
 import { config, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
@@ -305,6 +305,13 @@ describe('payments table', () => {
     expect(filterPayments(withBurn, { ...freshPayments, query: '9a8b9a' }, T)).toHaveLength(1);
   });
 
+  it('names the treasuries the recorded snapshot books, the current one first and no older one without a deposit', () => {
+    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const { treasury, history = [] } = config.deployments as typeof config.deployments & { history?: { treasury: { id: string } }[] };
+    expect(bookedTreasuries(held, config.deployments)).toEqual([treasury.id, history.at(-1)?.treasury.id]);
+    expect(bookedTreasuries([], config.deployments)).toEqual([treasury.id]);
+  });
+
   it('says so when there are no payments', () => {
     expect(paymentsHtml([])).toContain('No payments yet');
   });
@@ -314,7 +321,7 @@ describe('payments table', () => {
     const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
     const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
     const t = totals(rows);
-    const onChain = 162_998_610n;
+    const onChain = 162_998_610n + 10_000_000n;
     expect(t.balance).toBe(onChain);
     expect(t.balance).toBe(t.inflow + t.other - t.outgoing);
     const csv = paymentsCsv(rows).split('\n').slice(1).reduce((total, line) => total + BigInt(Math.round(Number(line.split(',')[1]) * 1e7)), 0n);

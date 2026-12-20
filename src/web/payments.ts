@@ -1,7 +1,8 @@
 import { CHAINS, STELLAR_EXPLORER } from '../burn/chains.ts';
 import type { DeskItem } from '../demo/demo.ts';
 import { amountHtml, escapeHtml, when } from '../demo/page.ts';
-import { displayAddress } from '../recovery/address.ts';
+import { treasuriesOf, type Deployments } from '../deploy/record.ts';
+import { contractOf, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
 import { chainLabel, formatExact, moneyText, underMinimum } from '../recovery/format.ts';
 import type { Customer, SourceChain, Treasury } from '../recovery/types.ts';
@@ -13,6 +14,12 @@ import { shortId } from './shared.ts';
 import { isDelayed, type Transit } from './transit.ts';
 
 export type PaymentStatus = 'Credited' | 'Unmatched' | 'Refunded' | 'Released' | 'Paid out' | 'Received' | 'In transit' | 'Delayed';
+
+export function bookedTreasuries(deposits: readonly { destination: string }[], deployments: Deployments): string[] {
+  const own = new Set(treasuriesOf(deployments).map((t) => t.treasury));
+  const booked = new Set(deposits.flatMap((d) => contractOf(d.destination) ?? []).filter((id) => own.has(id)));
+  return [deployments.treasury.id, ...[...booked].filter((id) => id !== deployments.treasury.id)];
+}
 
 export const RECEIVED_LABEL = 'Received outside a recorded deposit';
 
