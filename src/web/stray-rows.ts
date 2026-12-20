@@ -13,8 +13,6 @@ import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 
-export type PaidItem = DeskItem & { status: 'paid' };
-
 export const IRREVERSIBLE = 'Settles on Stellar. Cannot be undone.';
 export const PICK_HINT = 'Pick a decision to check it.';
 
@@ -59,15 +57,26 @@ export function who(id: bigint | string | null | undefined, customers: readonly 
   return known ? { customer: `Customer ${String(id)}`, customerId: known.id, ...(known.label !== '' && known.label !== `Customer ${String(id)}` && { name: known.label }) } : { customer: `Unknown customer ID ${String(id)}` };
 }
 
-function evidenceOf(item: StrayItem, candidate: StrayItem['candidates'][number], paid: readonly PaidItem[]): string {
-  const earlier = paid.filter((p) => p.customerId === candidate.customerId && sameAddress(p.deposit.sender, item.deposit.sender)).length;
-  if (earlier > 0) return `${String(earlier)} earlier ${earlier === 1 ? 'payment' : 'payments'} to ${customerName(candidate.customerId)}`;
+function earlierKind(item: DeskItem, customerId: bigint): 'credited' | 'released' | undefined {
+  const settled = item.deposit.chain?.settled;
+  if (item.status === 'paid' && settled?.kind !== 'release') return item.customerId === customerId ? 'credited' : undefined;
+  if (settled?.customerId !== String(customerId)) return undefined;
+  return settled.kind === 'credit' ? 'credited' : settled.kind === 'release' ? 'released' : undefined;
+}
+
+function evidenceOf(item: StrayItem, candidate: StrayItem['candidates'][number], items: readonly DeskItem[]): string {
+  const kinds = items.filter((other) => other.deposit.txHash !== item.deposit.txHash && sameAddress(other.deposit.sender, item.deposit.sender)).map((other) => earlierKind(other, candidate.customerId));
+  const earlier = kinds.filter((kind) => kind !== undefined);
+  if (earlier.length > 0) {
+    const split = (['credited', 'released'] as const).flatMap((kind) => { const n = earlier.filter((k) => k === kind).length; return n > 0 ? [`${String(n)} ${kind}`] : []; });
+    return `${String(earlier.length)} earlier ${earlier.length === 1 ? 'payment' : 'payments'} to ${customerName(candidate.customerId)} (${split.join(', ')})`;
+  }
   return candidate.evidence.join(' ');
 }
 
 export interface Panel {
   treasury: Treasury;
-  paid: readonly PaidItem[];
+  earlier: readonly DeskItem[];
   wallet: Wallet | undefined;
   chosen: ReadonlyMap<string, string>;
   refused: ReadonlySet<string>;
@@ -118,12 +127,12 @@ function decisionGroup(item: StrayItem, chosen: ReadonlyMap<string, string>, ref
   return `<div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options.join('')}</div>${[...new Set(hints)].map((h) => `<div class="hint">${escapeHtml(h)}</div>`).join('')}</div>`;
 }
 
-export function ownersBlock(item: StrayItem, paid: readonly PaidItem[], refused: ReadonlySet<string>): string {
+export function ownersBlock(item: StrayItem, earlier: readonly DeskItem[], refused: ReadonlySet<string>): string {
   const rows = item.candidates.map((c) => {
     const strong = item.choice.kind === 'credit' && item.choice.customerId === c.customerId;
     const refusedHere = refused.has(refusedKey(item, `credit:${String(c.customerId)}`));
     const badge = refusedHere ? '<span class="badge bad">Credit refused</span>' : `<span class="badge${strong ? ' ok' : ''}">${strong ? 'Strong' : 'Possible'} match</span>`;
-    return `<div class="own"><b>${customerName(c.customerId)}</b>${badge}<span class="muted">${escapeHtml(evidenceOf(item, c, paid))}</span></div>`;
+    return `<div class="own"><b>${customerName(c.customerId)}</b>${badge}<span class="muted">${escapeHtml(evidenceOf(item, c, earlier))}</span></div>`;
   });
   return `<div class="sec"><h2>Likely owners</h2>${rows.length ? rows.join('') : '<div class="muted">None found</div>'}</div>`;
 }
@@ -194,7 +203,7 @@ function strayDetail(item: StrayItem, panel: Panel): string {
 <div class="det-h"><div>${amountBlock(item, panel.treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, panel.treasury))}</div></div>${column}</div>
 ${reasonSentence(item)}${reason === undefined ? '' : why(reason, panel.sandbox === true && whyText(panel.wallet) !== undefined ? SANDBOX_LINK : '')}${stuck === undefined ? '' : why(stuck)}${trial}
 ${decisionGroup(item, panel.chosen, panel.refused)}
-${ownersBlock(item, panel.paid, panel.refused)}
+${ownersBlock(item, panel.earlier, panel.refused)}
 ${kvBlock(item)}
 ${details(item)}</article>`;
 }
@@ -228,7 +237,7 @@ export function openSplit(items: readonly StrayItem[], panel: Panel): string {
   return `<div class="split" data-m="list"><div class="list">${items.map((i, n) => strayRow(i, n, panel.treasury)).join('')}</div><div class="det-wrap">${items.map((i) => strayDetail(i, panel)).join('\n')}</div></div>`;
 }
 
-const RESOLUTION = { refund: 'Refunded', credit: 'Credited', release: 'Credited', payout: 'Paid out' } as const;
+const RESOLUTION = { refund: 'Refunded', credit: 'Credited', release: 'Released', payout: 'Paid out' } as const;
 
 export const resolution = (item: StrayItem): string => SETTLED_BADGES[RESOLUTION[item.deposit.chain?.settled?.kind ?? 'refund']];
 

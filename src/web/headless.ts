@@ -86,8 +86,7 @@ try {
   if (orange !== 'rgb(255, 155, 61)') problems.push(`desk: the Testnet banner is ${orange}, not the mock's orange.`);
   const reasons = (await desk.locator('#home-body .pu .um .muted').allInnerTexts()).join(' ');
   if (/never issued|hook/.test(reasons)) problems.push(`desk: the Home reason is not plain: ${reasons}`);
-  const [lastRoute, foot] = await Promise.all([box('#routes li:last-child'), box('#routes .foot')]);
-  if (!lastRoute || !foot || foot.y < lastRoute.y + lastRoute.height || !(await desk.locator('#routes .foot').innerText()).includes('Only the last 40 minutes')) problems.push('desk: the 40-minute note is not in the footer of the Route health card.');
+  if (!(await desk.locator('[aria-label="In transit"]').innerText()).includes('Only the last 40 minutes') || (await desk.locator('#routes').innerText()).includes('Only the last 40 minutes')) problems.push('desk: the 40-minute note is not under In transit alone.');
   if ((await desk.locator('#routes').innerText()).includes('No recent delivery')) problems.push('desk: an idle route says No recent delivery.');
   await go('unmatched');
   const text = (await desk.locator('#app').textContent()) ?? '';
@@ -215,8 +214,7 @@ try {
   await desk.locator('#top-search').fill('');
   await go('home');
   await go('payments');
-  const rowBox = desk.locator('#payments-body tbody tr').first();
-  await rowBox.locator('td').nth(1).click();
+  await desk.locator('#payments-body tbody tr:not(.ex) .badge').first().click();
   if ((await desk.locator('#payments-body .xb[aria-expanded="true"]').count()) === 0) problems.push('desk: a click anywhere on a payment row does not open its detail.');
   await go('home');
   const install = desk.locator('.top a#connect', { hasText: 'Install wallet' });

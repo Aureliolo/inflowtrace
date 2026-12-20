@@ -42,6 +42,8 @@ code{font-family:var(--mono);font-size:var(--t-sm);overflow-wrap:anywhere}
 .badge.warn{background:var(--warn-bg);color:var(--warn)}
 .badge.bad{background:var(--bad-bg);color:var(--bad)}
 .badge.info{background:var(--info-bg);color:var(--info)}
+.badge.out{background:var(--out-bg);color:var(--out)}
+.badge.ret{background:var(--ret-bg);color:var(--ret)}
 .res{display:flex;gap:var(--s2);padding:10px var(--s3);border-radius:var(--r);font-size:var(--t-sm);align-items:flex-start;background:var(--neu-bg);color:var(--text);overflow-wrap:anywhere}
 .res:empty{display:none}
 .res.ok{background:var(--ok-bg);color:var(--ok)}
@@ -280,6 +282,7 @@ tr.ex td{background:var(--surface-2)}
 .strip{display:grid;grid-template-columns:1.6fr 1fr;border:1px solid var(--border);border-radius:8px;background:var(--surface);box-shadow:var(--shadow)}
 .cell{padding:var(--s4) var(--s5);min-width:0;display:flex;flex-direction:column;gap:2px}
 .cell+.cell{border-left:1px solid var(--border)}
+.strip.idle{grid-template-columns:1fr minmax(0,.7fr)}
 .split-bar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--neu-bg);margin-top:var(--s3)}
 .split-bar i{display:block;background:var(--accent)}
 .split-bar i+i{background:var(--test)}
@@ -320,6 +323,12 @@ tr.ex td{background:var(--surface-2)}
 tr.out td{color:var(--muted)}
 .asof{display:inline-block;padding:0 6px;margin-right:4px;border-radius:var(--r);background:var(--neu-bg);color:var(--muted);font-size:var(--t-xs);font-weight:600}
 tr:has(.xb){cursor:pointer}
+.stmt{width:100%;max-width:420px;margin:0 0 var(--s3);border:1px solid var(--border);border-radius:8px;background:var(--surface);overflow:hidden}
+.stmt th{font-weight:400;color:var(--text);border-bottom:1px solid var(--border);padding:6px var(--s4)}
+.stmt td{padding:6px var(--s4);text-align:right;font-variant-numeric:tabular-nums}
+.stmt .net th,.stmt .net td{font-weight:600;color:var(--head);border-top:1px solid var(--border-2);border-bottom:0}
+.dir{display:inline-flex;align-items:center;gap:4px;color:var(--muted)}
+.dir .ic{width:12px;height:12px}
 .recon{color:var(--muted);font-size:var(--t-sm);margin:0 0 var(--s3)}
 .recon b{color:var(--head);font-variant-numeric:tabular-nums}
 .fault{margin:0}

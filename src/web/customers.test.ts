@@ -8,6 +8,15 @@ const paid = { ...stray({ ledgerTime: 1_797_333_998, amount: 12_000_000n }), sta
 const rows = paymentRows([paid], config.treasury, config.customers, undefined, 1_797_334_000);
 
 describe('customers list', () => {
+  it('counts only what was credited, so a released deposit is not in the total', () => {
+    const released = { ...stray({ ledgerTime: 1_797_333_999, amount: 11_000_000n }, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '7' }), hookCustomerId: 7n };
+    const both = paymentRows([paid, released], config.treasury, config.customers, undefined, 1_797_334_000);
+    const html = customersHtml(config.deployments, config.customers, both);
+    expect(html).toContain('<th>Credited</th>');
+    expect(html).toContain('<b><span title="1.20">1.20</span> USDC</b>');
+    expect(html).not.toContain('2.30');
+  });
+
   const html = customersHtml(config.deployments, config.customers, rows);
 
   it('lists every customer with what they received', () => {

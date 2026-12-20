@@ -115,8 +115,8 @@ describe('scan with synthetic RPC answers', () => {
   describe('settle events from the treasury', () => {
     const NONCE = Buffer.alloc(32, 0x12);
     const message = () => burnMessage((m) => NONCE.copy(m, 12));
-    const settleEvent = (index: number, name: string, extra: Record<string, bigint>) => {
-      const data = nativeToScVal({ amount: 9n, ...(name === 'released' ? {} : { approver: payer }), nonce: NONCE, source_domain: 0, ...extra }, { type: { amount: ['symbol', 'i128'], approver: ['symbol', 'address'], nonce: ['symbol', 'bytes'], source_domain: ['symbol', 'u32'], customer_id: ['symbol', 'u64'] } });
+    const settleEvent = (index: number, name: string, extra: Record<string, bigint | string>) => {
+      const data = nativeToScVal({ amount: 9n, ...(name === 'released' ? {} : { approver: payer }), nonce: NONCE, source_domain: 0, ...extra }, { type: { amount: ['symbol', 'i128'], approver: ['symbol', 'address'], nonce: ['symbol', 'bytes'], source_domain: ['symbol', 'u32'], customer_id: ['symbol', 'u64'], to: ['symbol', 'address'] } });
       return { ...transferEvent(index, target.treasury, data), contractId: target.treasury, topic: [nativeToScVal(name, { type: 'symbol' }).toXdr('base64')] };
     };
     const onChain = { at: 1_797_336_000, amount: 9n };
@@ -143,14 +143,19 @@ describe('scan with synthetic RPC answers', () => {
       expect(after?.chain.settled).toEqual({ kind: 'release', txHash: '4'.padStart(64, '0'), customerId: '43', creditTx: '3'.padStart(64, '0'), ...proof, ...onChain });
     });
 
+    it('keeps the address a release or a payout sent the money to', async () => {
+      const [released] = await scanned([settleEvent(4, 'released', { customer_id: 43n, to: payer })]);
+      expect(released?.chain.settled?.to).toBe(payer);
+    });
+
     it('marks a plain deposit an approver paid out, by the transaction hash the event names', async () => {
-      const paid = (deposit: Buffer) => ({ ...settleEvent(2, 'paid_out', {}), value: nativeToScVal({ amount: 9n, approver: payer, deposit }, { type: { amount: ['symbol', 'i128'], approver: ['symbol', 'address'], deposit: ['symbol', 'bytes'] } }).toXdr('base64') });
+      const paid = (deposit: Buffer) => ({ ...settleEvent(2, 'paid_out', {}), value: nativeToScVal({ amount: 9n, approver: payer, to: payer, deposit }, { type: { amount: ['symbol', 'i128'], approver: ['symbol', 'address'], to: ['symbol', 'address'], deposit: ['symbol', 'bytes'] } }).toXdr('base64') });
       const plain = async (event: unknown) => {
         const { fetchFn } = replay([health(10), eventsPage([transferEvent(1, target.treasury, amount(9n), payer), event], 1000), eventsPage([], 1000), transaction(envelope(receiveCall(message())))]);
         return (await scan(fetchFn, target)).deposits;
       };
       const [done] = await plain(paid(Buffer.from('1'.padStart(64, '0'), 'hex')));
-      expect(done?.chain.settled).toEqual({ kind: 'payout', txHash: '2'.padStart(64, '0'), ...proof });
+      expect(done?.chain.settled).toEqual({ kind: 'payout', txHash: '2'.padStart(64, '0'), to: payer, ...proof });
       const [other] = await plain(paid(Buffer.alloc(32, 9)));
       expect(other?.chain.settled).toBeUndefined();
     });
