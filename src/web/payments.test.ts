@@ -88,7 +88,7 @@ describe('payments table', () => {
     expect(html).toContain('href="#unmatched" data-go="unmatched">Unmatched');
     expect(html).toContain('Not yet on Stellar');
     expect(html).toContain('Refund payout');
-    expect(html).toMatch(/<table class="stmt"[^>]*>.*Credited to customers.*Unmatched.*<tr class="total"><th scope="row">Balance/s);
+    expect(html).toMatch(/<table class="stmt"[^>]*>.*Credited to customers.*Unmatched.*<tr class="net"><th scope="row">Balance/s);
     expect(html.match(/class="xb"/g)).toHaveLength(6);
   });
 
@@ -97,7 +97,7 @@ describe('payments table', () => {
     const html = paymentsHtml(rows);
     const labels = [...html.matchAll(/<th scope="row">([^<]*)<\/th>/g)].map((match) => match[1]);
     expect(labels).toEqual(['Credited to customers', 'Unmatched', 'Received outside a recorded deposit', 'Paid out', 'Balance']);
-    expect(html).toContain('<tr class="total"><th scope="row">Balance</th>');
+    expect(html).toContain('<tr class="net"><th scope="row">Balance</th>');
   });
 
   it('shows the same rows as the export, each marked In or Out, with the refund and release legs', () => {

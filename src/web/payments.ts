@@ -199,7 +199,7 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
 
 export function paymentsHtml(rows: readonly PaymentRow[], state: PaymentsState = freshPayments, now: number = Math.floor(Date.now() / 1000)): string {
   const t = totals(rows);
-  const line = (label: string, value: string, total = false): string => `<tr${total ? ' class="total"' : ''}><th scope="row">${label}</th><td class="num">${value}</td></tr>`;
+  const line = (label: string, value: string, total = false): string => `<tr${total ? ' class="net"' : ''}><th scope="row">${label}</th><td class="num">${value}</td></tr>`;
   const statement = `<table class="stmt" aria-label="Reconciliation"><tbody>${line('Credited to customers', usdc(t.credited))}${line('Unmatched', usdc(t.unmatched))}${t.received > 0n ? line(RECEIVED_LABEL, usdc(t.received)) : ''}${t.paidOut > 0n ? line('Paid out', `−${usdc(t.paidOut)}`) : ''}${line('Balance', usdc(t.balance), true)}</tbody></table>`;
   const inflowNote = t.other > 0n || t.outgoing > 0n ? `Recorded inflow <b>${amountHtml(t.inflow)}</b>${t.other > 0n ? ` plus ${RECEIVED_LABEL.toLowerCase()} <b>${amountHtml(t.other)}</b>` : ''} less refunded, released or paid out <b>${amountHtml(t.outgoing)}</b>. ` : '';
   const recon = `${statement}<p class="recon">${inflowNote}${t.moving === 0n ? 'Nothing in transit.' : `In transit <b>${amountHtml(t.moving)}</b> has not reached the treasury.`}</p>`;
