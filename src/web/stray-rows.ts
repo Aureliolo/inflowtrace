@@ -235,7 +235,7 @@ export function approvedWhen(at: string): string {
   return Number.isNaN(date.getTime()) ? at : date.toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-export const settledAmount = (deposit: Deposit): bigint => (deposit.chain?.settled?.kind === 'payout' ? (deposit.chain.settled.amount ?? deposit.amount) : deposit.amount);
+const settledAmount = (deposit: Deposit): bigint => (deposit.chain?.settled?.kind === 'payout' ? (deposit.chain.settled.amount ?? deposit.amount) : deposit.amount);
 
 const EMPTY = '—';
 

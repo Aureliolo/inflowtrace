@@ -12,6 +12,10 @@ export const config = parseConfig(read('../../docs/deployments.json'), read('../
 const SENDER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
 export const NONCE = `0x${'12'.repeat(32)}`;
 
+export function plain(overrides: Partial<Deposit> = {}, settled?: NonNullable<Deposit['chain']>['settled']): StrayItem {
+  return stray({ chain: { network: 'testnet', ledger: 1, eventId: 'e', ...(settled ? { settled } : {}) }, ...overrides });
+}
+
 export function stray(overrides: Partial<Deposit> = {}, settled?: NonNullable<Deposit['chain']>['settled']): StrayItem {
   const deposit: Deposit = {
     txHash: 'a'.repeat(64),

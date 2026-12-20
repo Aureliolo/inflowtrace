@@ -3,7 +3,7 @@ import type { DeskItem } from '../demo/demo.ts';
 import { ageText, homeHtml, homeLoadingHtml, inflow, routes } from './home.ts';
 import { paymentRows } from './payments.ts';
 import { listLoadingHtml } from './shared.ts';
-import { config, stray } from './testing.ts';
+import { config, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
 const DAY = 86_400;
@@ -145,10 +145,17 @@ describe('home page', () => {
   });
 
   it('keeps a payout out of the inflow and counts its released amount as outgoing', () => {
-    const payout = stray({ ledgerTime: NOW - 50, amount: 40_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
+    const payout = plain({ ledgerTime: NOW - 50, amount: 40_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
     expect(html).toContain('<div class="kpi-c">1 payment</div>');
     expect(html).toContain('<span title="0.50">0.50</span> USDC refunded or paid out');
+  });
+
+  it('reports the last deposit arrival, not the payout time, as the last delivery', () => {
+    const payout = plain({ ledgerTime: NOW - 600, amount: 5_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n, at: NOW - 60 });
+    const text = routes(rowsOf([payout]), { burns: [], failed: [] }, NOW).map((route) => route.text).join(' ');
+    expect(text).toContain(`Last delivery ${new Date((NOW - 600) * 1000).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' })}`);
+    expect(text).not.toContain(new Date((NOW - 60) * 1000).toISOString().slice(11, 16));
   });
 
   it('draws no bar for an empty day or hour', () => {
@@ -164,7 +171,7 @@ describe('home page', () => {
   });
 
   it('names funds received outside a recorded deposit beside the inflow', () => {
-    const payout = stray({ ledgerTime: NOW - 50, amount: 5_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
+    const payout = plain({ ledgerTime: NOW - 50, amount: 5_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
     expect(html).toContain('<span title="0.50">0.50</span> USDC received outside a recorded deposit');
     expect(html).toContain('<span title="0.50">0.50</span> USDC refunded or paid out');
