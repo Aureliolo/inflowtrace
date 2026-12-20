@@ -22,7 +22,7 @@ import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simul
 import type { StrayItem } from '../demo/page.ts';
 import { homeHtml, homeLoadingHtml, PERIODS, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
-import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow, type PaymentsState } from './payments.ts';
+import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, bookedTreasuries, totals, type PaymentRow, type PaymentsState } from './payments.ts';
 import { idQuery, searchChipHtml, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
@@ -243,7 +243,12 @@ function showPayments(): void {
 
 let chainBalance: bigint | undefined;
 
-const readChain = (): Promise<bigint | undefined> => readBalance(browserFetch, TESTNET_RPC, config.deployments.usdc, config.deployments.treasury.id).catch(() => undefined);
+const booked = bookedTreasuries(snapshot, config.deployments);
+
+const readChain = (): Promise<bigint | undefined> =>
+  Promise.all(booked.map((treasury) => readBalance(browserFetch, TESTNET_RPC, config.deployments.usdc, treasury)))
+    .then((balances) => balances.reduce((sum, balance) => sum + balance, 0n))
+    .catch(() => undefined);
 
 const booksOf = (view: DeskView): bigint => totals(paymentRows(view.items, view.treasury, config.customers, undefined, 0)).balance;
 
