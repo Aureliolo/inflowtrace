@@ -150,7 +150,7 @@ describe('treasury list', () => {
     expect(html).toContain('<dt>Network</dt><dd>Stellar testnet</dd>');
     expect(html).toContain('<dt>Accepts</dt><dd>Ethereum Sepolia, Base Sepolia, Stellar</dd>');
     expect(html).toContain('<dt>Minimum deposit</dt>');
-    expect(html).toContain('<dt>Deployed (UTC)</dt><dd>16 Dec, 20:02</dd>');
+    expect(html).toContain('<dt>Deployed (UTC)</dt><dd>20 Dec, 18:49</dd>');
     expect(html).not.toContain('Test SDF');
     expect(html).not.toContain('RPC');
   });

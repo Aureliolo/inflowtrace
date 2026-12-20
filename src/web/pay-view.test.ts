@@ -81,7 +81,7 @@ describe('waiting view', () => {
 
   it('shows the Base deposit address for customer 43 on Scan or copy', () => {
     const html = payHtml(view({ network: 'base-sepolia', customerId: '43' }));
-    expect(html).toContain('0x6859bA2e983d0858AEF3C6E5C7601585fda24667');
+    expect(html).toContain('0x09D0Ba28Dd259421EBF787608A13a700e6C7e496');
     expect(html).not.toMatch(/data-method="scan"[^>]* disabled/);
     expect(html).toContain('Get Base Sepolia ETH');
   });
