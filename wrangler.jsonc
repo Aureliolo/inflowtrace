@@ -14,6 +14,10 @@
   "durable_objects": { "bindings": [{ "name": "SEND_GATE", "class_name": "SendGateObject" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SendGateObject"] }],
   // Three test-payment requests a minute from one address (one /64 for IPv6), checked before any chain read.
-  "ratelimits": [{ "name": "TEST_PAYMENT_LIMIT", "namespace_id": "2701", "simple": { "limit": 3, "period": 60 } }],
+  // Refund-leg reads have their own limit of 60 a minute, since the desk checks a few legs on load. A read is one Durable Object lookup and no chain call, so it costs no paid call. A finished leg is cached for an hour.
+  "ratelimits": [
+    { "name": "TEST_PAYMENT_LIMIT", "namespace_id": "2701", "simple": { "limit": 3, "period": 60 } },
+    { "name": "REFUND_LEG_LIMIT", "namespace_id": "2702", "simple": { "limit": 60, "period": 60 } }
+  ],
   "triggers": { "crons": ["*/5 * * * *"] }
 }
