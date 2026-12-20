@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import deployments from '../../docs/deployments.json' with { type: 'json' };
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { HOLD_MS, NO_ANSWER, holdAfter, answerTestPayment, pokeRelay, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, type Fetch } from './test-payment.ts';
+import { HOLD_MS, NO_ANSWER, holdAfter, answerTestPayment, pokeRelay, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, TEST_CUSTOMER, type Fetch } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -101,13 +102,17 @@ describe('the test payment answer', () => {
     expect(await sendTestPayment(answer(409, { error: SANDBOX_FULL, retryAfter: 60 }), endpoint, undefined)).toBe(`<span class="bad">${SANDBOX_FULL}</span>`);
   });
 
+  it('defaults to a customer the sandbox never issued, so the payment lands unmatched', () => {
+    expect(deployments.sandbox.customerIds).not.toContain(TEST_CUSTOMER);
+    expect(testPaymentDialog()).toContain(`value="${TEST_CUSTOMER}"`);
+  });
+
   it('asks who it is for with a customer number, and sends an unknown customer for any other number', () => {
     const dialog = testPaymentDialog('7');
     expect(dialog).toContain('id="test-payment-customer"');
     expect(dialog).toContain('<label for="test-payment-customer">Customer</label>');
     expect(dialog).toContain('The amount is fixed at 1.00 USDC, sent from Ethereum Sepolia');
     expect(dialog).toContain('value="7"');
-    expect(dialog).not.toContain('443');
     expect(dialog.match(/class="hint"/g)).toHaveLength(2);
     expect(dialog).not.toContain('test-payment-block');
     expect(dialog).toContain('aria-live="polite"');

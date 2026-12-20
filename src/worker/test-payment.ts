@@ -9,7 +9,7 @@ import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
 import { watchRpcName } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { MAX_OPEN_STRAYS, SANDBOX_FULL } from '../web/sandbox-model.ts';
-import { liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
+import { DAY_LIMIT, liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
 import { liveStrays, STRAY_SCAN_BUDGET } from './strays.ts';
 import { guarded, burnWasSent, RECEIPT_TIMEOUT_MS, SendBusy, VISITOR_DAILY, type SendGate, type Visitors } from './send-lock.ts';
 
@@ -20,7 +20,6 @@ const AMOUNT_UNITS = 1_000_000n;
 const MIN_BALANCE = 3_000_000n;
 const GAP_BLOCKS = 50n;
 const DAY_BLOCKS = 7200n;
-const DAY_LIMIT = 10;
 const BLOCK_SECONDS = 12n;
 const MAX_BODY = 200;
 const MAX_U64 = (1n << 64n) - 1n;
@@ -58,6 +57,11 @@ const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, 'access-control
 function reply(status: number, body: object | undefined, extra: Record<string, string> = {}): Response {
   return new Response(body && JSON.stringify(body), { status, headers: { ...headers, ...(body && { 'content-type': 'application/json' }), ...extra } });
 }
+
+export const foreignOrigin = (request: Request): boolean => {
+  const origin = request.headers.get('origin');
+  return origin !== null && origin !== ALLOWED_ORIGIN;
+};
 
 const DAY_SECONDS = 86_400;
 
@@ -120,8 +124,7 @@ export async function handleTestPayment(request: Request, makeDeps: TestPaymentD
 
 async function route(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued, gate, allow, keepAlive }: TestPaymentConfig): Promise<Response> {
   if (new URL(request.url).pathname !== TEST_PATH) return refuse(404, 'Not found.');
-  const origin = request.headers.get('origin');
-  if (origin !== null && origin !== ALLOWED_ORIGIN) return refuse(403, 'This origin may not ask for a test payment.');
+  if (foreignOrigin(request)) return refuse(403, 'This origin may not ask for a test payment.');
   if (request.method === 'OPTIONS') return reply(204, undefined);
   if (request.method !== 'POST') return refuse(405, 'Use POST.', { allow: 'POST, OPTIONS' });
   const parsed = await readId(request);
