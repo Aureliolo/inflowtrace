@@ -88,7 +88,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
         arrived = landed.html;
         for (const tx of landed.fresh) fresh.add(tx);
       }
-      trackSettledRefunds(cards, legs, signedAt, watcher.track, nowSeconds());
+      trackSettledRefunds(cards, legs, signedAt, watcher.track, nowSeconds(), pinned);
       byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
       render();
     } catch {

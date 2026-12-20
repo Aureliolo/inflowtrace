@@ -235,8 +235,8 @@ export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>
 
 type Track = (card: string, burn: string, sentAt: number) => void;
 
-export function trackSettledRefunds(cards: readonly StrayItem[], legs: ReadonlyMap<string, RefundLeg>, signedAt: ReadonlyMap<string, number>, track: Track, now: number): void {
-  for (const { deposit } of cards) if (deposit.chain?.settled?.kind === 'refund' && !legs.has(deposit.txHash)) track(deposit.txHash, deposit.chain.settled.txHash, signedAt.get(deposit.txHash) ?? now);
+export function trackSettledRefunds(cards: readonly StrayItem[], legs: ReadonlyMap<string, RefundLeg>, signedAt: ReadonlyMap<string, number>, track: Track, now: number, pinned: ReadonlyMap<string, unknown>): void {
+  for (const { deposit } of cards) if (deposit.chain?.settled?.kind === 'refund' && pinned.has(deposit.txHash) && !legs.has(deposit.txHash)) track(deposit.txHash, deposit.chain.settled.txHash, signedAt.get(deposit.txHash) ?? now);
 }
 
 export function noteRefund(tx: string, outcome: Outcome, signedAt: Map<string, number>, track: Track, now: number): void {
