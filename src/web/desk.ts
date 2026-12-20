@@ -22,11 +22,12 @@ import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { homeHtml, PERIODS, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
-import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, type PaymentRow, type PaymentsState, type PaymentStatus } from './payments.ts';
+import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, type PaymentRow, type PaymentsState } from './payments.ts';
+import type { Picks } from './filters.ts';
 import { readTransit, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
 import { mountSandbox } from './sandbox.ts';
-import { keyOf, openSplit, resolvedTable, type Panel } from './stray-rows.ts';
+import { keyOf, openView, resolvedTable, visibleOpen, type Panel } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
 import { THEME_SWITCH, browserFetch, byId, control, initCopy, initExpand, initTheme } from './shared.ts';
 
@@ -44,8 +45,10 @@ let sandboxDeposits: readonly Deposit[] = [];
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
 let shownAt = Math.floor(Date.now() / 1000);
+let readAt = shownAt;
 let period: Period = '7d';
-const paying: PaymentsState = { ...freshPayments };
+const paying: PaymentsState = { ...freshPayments, picks: {} };
+const strayPicks: Picks = {};
 const receiver = receiverBytes32(config.deployments.receiver.id);
 const readers = { 'ethereum-sepolia': evmReader('ethereum-sepolia', receiver), 'base-sepolia': evmReader('base-sepolia', receiver) };
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
@@ -117,7 +120,7 @@ ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-la
 </div>
 
 <div data-view="payments">
-<div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">Export</button></div></div>
+<div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">${icon('out')}Export</button></div></div>
 <div id="payments"></div>
 </div>
 
@@ -126,7 +129,7 @@ ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-la
 <div id="customers"></div>
 </div>
 
-${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1><button class="btn" type="button" id="test-payment-open">${icon('flask')}Send test payment</button></div><div id="sandbox"></div></div>` : ''}
+${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1></div><div id="sandbox"></div></div>` : ''}
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
@@ -191,15 +194,15 @@ function show(next: DeskView): void {
   actions.clear();
   forgetChanged(trials, trialStates, next.items.filter((i): i is StrayItem => i.status === 'stray'));
   runs.keepOnly(trials);
-  const panel: Panel = { treasury: next.treasury, paid, wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined), chosen, refused, trials, register };
-  byId('strays-open').innerHTML = openSplit(open, panel);
+  const panel: Panel = { treasury: next.treasury, paid, wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined), chosen, refused, trials, register, ...(sandboxed && { sandbox: true }) };
+  byId('strays-open').innerHTML = openView(open, panel, strayPicks, shownAt);
   byId('strays-done').innerHTML = resolvedTable(done);
   arrangeSplits();
-  byId('count-open').textContent = String(open.length);
+  byId('count-open').textContent = String(visibleOpen(open, strayPicks, shownAt).length);
   byId('count-done').textContent = String(done.length);
   byId('count-unmatched').textContent = String(open.length);
   showRows(next);
-  byId('status').textContent = statusLine(next);
+  byId('status').innerHTML = statusLine(next, readAt);
   showRelayer(next);
 }
 
@@ -214,12 +217,12 @@ function showRows(next: DeskView): void {
 
 function showPayments(): void {
   paying.query = control('top-search', HTMLInputElement).value;
-  byId('payments').innerHTML = paymentsHtml(rows, paying);
+  byId('payments').innerHTML = paymentsHtml(rows, paying, shownAt);
 }
 
 function showHome(): void {
   byId('home').innerHTML = homeHtml(rows, transit, shownAt, period);
-  byId('updated').innerHTML = `${icon('clock')}${updatedText(shownAt)}`;
+  byId('updated').innerHTML = `${icon('clock')}${updatedText(readAt)}`;
 }
 
 function applySearch(): void {
@@ -309,9 +312,11 @@ async function refresh(): Promise<void> {
     const version = approvalsVersion;
     if (!current) {
       current = await snapshotDesk(snapshot, config, { approvals, approvers, lookup });
+      readAt = Math.floor(Date.now() / 1000);
       show(current);
     }
     const read = await loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot);
+    readAt = Math.floor(Date.now() / 1000);
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     show(current);
     void readSources(current);
@@ -349,22 +354,34 @@ control('top-search', HTMLInputElement).addEventListener('input', () => {
 });
 byId('export').addEventListener('click', () => {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([paymentsCsv(filterPayments(rows, paying))], { type: 'text/csv' }));
+  link.href = URL.createObjectURL(new Blob([paymentsCsv(filterPayments(rows, paying, shownAt))], { type: 'text/csv' }));
   link.download = 'payments.csv';
   link.click();
   URL.revokeObjectURL(link.href);
 });
 byId('payments').addEventListener('click', ({ target }) => {
-  const origin = target instanceof Element ? target : undefined;
-  const status = origin?.closest<HTMLElement>('[data-pstatus]')?.dataset['pstatus'];
-  const step = origin?.closest<HTMLElement>('[data-ppage]')?.dataset['ppage'];
-  if (status !== undefined) {
-    paying.status = paying.status === status ? undefined : (status as PaymentStatus);
-    paying.page = 0;
-  } else if (step !== undefined) paying.page += Number(step);
-  else return;
+  const step = target instanceof Element ? target.closest<HTMLElement>('[data-ppage]')?.dataset['ppage'] : undefined;
+  if (step === undefined) return;
+  paying.page += Number(step);
   showPayments();
 });
+function wireFacets(id: string, picks: Picks, redraw: () => void): void {
+  const host = byId(id);
+  const apply = (facet: string, value: string): void => {
+    picks[facet] = value;
+    redraw();
+    host.querySelector<HTMLElement>(`[data-facet="${facet}"]`)?.focus();
+  };
+  host.addEventListener('change', ({ target }) => {
+    if (target instanceof HTMLSelectElement && target.dataset['facet'] !== undefined) apply(target.dataset['facet'], target.value);
+  });
+  host.addEventListener('click', ({ target }) => {
+    const facet = target instanceof Element ? target.closest<HTMLElement>('[data-clear]')?.dataset['clear'] : undefined;
+    if (facet !== undefined) apply(facet, '');
+  });
+}
+wireFacets('payments', paying.picks, () => { paying.page = 0; showPayments(); });
+wireFacets('strays-open', strayPicks, () => { if (current) show(current); });
 document.addEventListener('click', ({ target }) => {
   const choice = target instanceof Element ? target.closest<HTMLElement>('[data-per]')?.dataset['per'] : undefined;
   const next = PERIODS.find(([id]) => id === choice)?.[0];

@@ -14,7 +14,7 @@ const rowsOf = (transit?: Transit) => paymentRows([paid(T - 100, 10_000_000n), r
 
 describe('payment rows', () => {
   it('gives every deposit that reached the treasury its status, newest first', () => {
-    expect(rowsOf().map((row) => row.status)).toEqual(['Unmatched', 'Refunded', 'Credited', 'Credited']);
+    expect(rowsOf().map((row) => row.status)).toEqual(['Unmatched', 'Refunded', 'Credited', 'Received']);
   });
 
   it('names the customer, or says the id is unknown', () => {
@@ -58,8 +58,8 @@ describe('payments filters, paging and export', () => {
   });
 
   it('filters by status and by search text', () => {
-    expect(filterPayments(many, { ...freshPayments, status: 'Refunded' })).toHaveLength(11);
-    expect(filterPayments(many, { ...freshPayments, query: 'customer 22' })).toHaveLength(1);
+    expect(filterPayments(many, { ...freshPayments, picks: { status: 'Refunded' } }, T)).toHaveLength(11);
+    expect(filterPayments(many, { ...freshPayments, query: 'customer 22' }, T)).toHaveLength(1);
   });
 
   it('exports the filtered rows as csv with quoting', () => {
@@ -72,12 +72,20 @@ describe('payments filters, paging and export', () => {
 describe('payments table', () => {
   it('shows the status badges, a reconciliation line and an expandable row per payment', () => {
     const html = paymentsHtml(rowsOf({ burns: [burn(T - 60)], failed: [] }));
-    for (const word of ['Credited', 'Refunded', 'In transit']) expect(html).toContain(`</svg>${word}</span>`);
+    for (const word of ['Received', 'Refunded', 'In transit']) expect(html).toContain(`</svg>${word}</span>`);
     expect(html).toContain('href="#unmatched" data-go="unmatched">Unmatched');
     expect(html).toContain('Not yet on Stellar');
     expect(html).toContain('Refund payout');
     expect(html).toMatch(/is credited <b>.*plus unmatched/);
     expect(html.match(/class="xb"/g)).toHaveLength(5);
+  });
+
+  it('puts the pager inside the card, shows the Date, Amount, Status and Network chips and a network tag', () => {
+    const html = paymentsHtml(rowsOf());
+    expect(html).toMatch(/<div class="tbl">.*<div class="pg">.*<\/div><\/div>/s);
+    for (const id of ['date', 'amount', 'status', 'network']) expect(html).toContain(`data-facet="${id}"`);
+    expect(html).toContain('<span class="tag">');
+    expect(html).not.toMatch(/0x[0-9a-fA-F…]+ \(/);
   });
 
   it('says so when there are no payments', () => {
