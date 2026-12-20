@@ -59,7 +59,7 @@ try {
   await go('unmatched');
   const text = (await desk.locator('#app').textContent()) ?? '';
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by')) problems.push('desk: an approval was shown for an open deposit the file does not sign.');
-  if ((await desk.locator('#strays-done').innerText()).includes('Automatic')) problems.push('desk: Resolved says Automatic for a settlement an approver signed.');
+  if ((await desk.locator('#strays-done td[data-label="Approved by"] .mono').count()) < 1) problems.push('desk: Resolved shows no approver for a settlement an approver signed.');
   const heads = await desk.locator('#strays-done th').allInnerTexts();
   if (heads.join('|') !== 'Amount|Resolution|Customer|Approved by|Approved at (UTC)|Payout tx') problems.push(`desk: the Resolved columns are ${heads.join('|')}.`);
   await desk.locator('#strays-open .why', { hasText: /(Connect|Install) a wallet to approve\./ }).first().waitFor({ state: 'attached', timeout: 15_000 }).catch(() => { problems.push('desk: with no wallet connected an open deposit does not say why it cannot be approved.'); });
@@ -253,7 +253,7 @@ try {
   if (!w.startsWith('W') || w.length < 50) problems.push('pay: Stellar shows no W address.');
   await pay.locator('[data-method=wallet]').first().click();
   await pay.locator('button.pay').click();
-  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || !(await pay.locator('button.pay').isDisabled())) problems.push('pay: Stellar without Freighter does not show the disabled no-wallet state.');
+  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || (await pay.locator('button.pay').count()) > 0 || !(await pay.locator('a', { hasText: 'Install Freighter' }).first().isVisible())) problems.push('pay: Stellar without Freighter does not show the no-wallet state with an Install Freighter link.');
   await pay.locator('[data-net="ethereum-sepolia"]').click();
   await pay.locator('button.pay').click();
   if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Connect wallet with no wallet says nothing.');

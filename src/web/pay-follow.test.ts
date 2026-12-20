@@ -27,6 +27,10 @@ describe('walletNonce', () => {
 });
 
 describe('pollOnce', () => {
+  it('is a failed poll, not a zero balance, when the balance read fails', async () => {
+    expect(await pollOnce(reads({ held: () => Promise.reject(new Error('503')) }), want, undefined, 9)).toBeUndefined();
+  });
+
   it('opens the session at the latest ledger and keeps waiting', async () => {
     const polled = await pollOnce(reads(), want, undefined, 1000);
     expect(polled).toEqual({ session: { ledger: 100, openedAt: 1000, held: 0n, base: 0n, baseNetwork: 'ethereum-sepolia' }, progress: { stage: 'waiting' } });

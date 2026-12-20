@@ -24,6 +24,7 @@ code{font-family:var(--mono);font-size:var(--t-sm);overflow-wrap:anywhere}
 .btn:hover{background:var(--surface-2);text-decoration:none}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .btn.primary:hover{background:var(--accent-h)}
+.lnk{display:inline-flex;align-items:center;gap:var(--s2);white-space:nowrap;font:600 var(--t-sm) var(--f)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .icb{width:32px;padding:0}
 .file{position:relative;overflow:hidden}
@@ -215,6 +216,8 @@ h1{font-size:24px}
 .empty .ic{width:28px;height:28px}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
 #sandbox-desk .det+.det{border-top:1px solid var(--border)}
+#sandbox-desk .det.fresh{background:var(--accent-soft)}
+#sandbox-desk .empty .btn{margin-top:var(--s2)}
 .opt{display:inline-flex;border:1px solid var(--border-2);border-radius:var(--r);overflow:hidden;background:var(--surface);flex-wrap:wrap;width:fit-content;max-width:100%}
 .opt button{border:0;background:transparent;color:var(--muted);font:600 var(--t-sm) var(--f);height:30px;padding:0 12px;cursor:pointer}
 .opt button+button{border-left:1px solid var(--border-2)}
@@ -235,6 +238,8 @@ details.dt .kv{margin-top:var(--s3)}
 dialog{border:1px solid var(--border);border-radius:10px;padding:0;background:var(--surface);color:var(--text);width:min(420px,calc(100vw - 32px));box-shadow:0 12px 40px rgba(10,37,64,.25)}
 dialog::backdrop{background:rgba(10,37,64,.5)}
 dialog form{display:grid;gap:var(--s4);padding:var(--s5)}
+.fld{display:grid;gap:6px;font-weight:600}
+.fld label{font-size:var(--t-sm)}
 .fld input{height:34px;padding:0 10px;border:1px solid var(--border-2);border-radius:var(--r);background:var(--surface);color:var(--text);font:var(--t-md) var(--f)}
 .fld input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .hint{margin:0;color:var(--muted);font-size:var(--t-sm)}

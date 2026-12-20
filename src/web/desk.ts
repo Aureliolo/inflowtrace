@@ -138,11 +138,11 @@ ${sandboxed ? `<button class="btn tsend" type="button" data-go="sandbox" aria-la
 
 <div data-view="customers">
 <div class="titlerow"><h1>Customers</h1></div>
-<p class="lede">Each customer's deposit address and what reached the main treasury.</p>
+<p class="lede">Each customer's deposit address and what reached the main treasury. Totals cover the main treasury only, not the Sandbox.</p>
 <div id="customers"></div>
 </div>
 
-${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1></div><div id="sandbox"></div></div>` : ''}
+${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1></div><p class="muted">Practice here with test USDC. Send a test payment, then settle it below.</p><div id="sandbox"></div></div>` : ''}
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
