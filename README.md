@@ -121,6 +121,25 @@ The money rules are in the contract, not the CLI. The full list, with the test f
 
 An approver who credits an unmatched deposit and the admin who releases it can together send it anywhere. On testnet one deployer key is both. A real business would put the admin behind a multisig.
 
+## Use the guard in your own sender
+
+The plan guard is a package of its own. Install it with `npm install github:Aureliolo/inflowtrace` (Node 24 or newer, nothing else) and import it as `inflowtrace/guard`. It does not load the CLI or the web app.
+
+```js
+import { buildCustomerHook, checkBurn } from 'inflowtrace/guard';
+
+const receiver = 'CDU5IUAEQ7MBRGOOK3ZUE7RZTZD6VGYHX2PEEOKN5H6HEM2VUJN2SHX4';
+const receiverBytes = Buffer.from('e9d4500487d81899ce56f3427e399e47ea9b07be9e42394de9fc723355a25ba9', 'hex');
+const plan = {
+  sourceDomain: 0, destinationDomain: 27, sourceDecimals: 6, network: 'testnet', amount: '25',
+  mintRecipient: receiverBytes, destinationCaller: new Uint8Array(32), hookData: buildCustomerHook(43n),
+};
+const { ok, refusals } = checkBurn(plan, { kind: 'inflowtrace', receiver });
+console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
+```
+
+This prints `DESTINATION_CALLER_NOT_RECEIVER`, because the all-zero `destinationCaller` would let anyone deliver the message. Set it to `receiverBytes` and it prints `safe to burn`. The test `src/guard/package.test.ts` runs this block as written.
+
 ## Settle an unmatched deposit yourself
 
 The desk has a Sandbox page. The sandbox is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `docs/deployments.json`. Its only approver is a testnet key kept in `data/sandbox-approver.json`, secret included. That key is public on purpose and works on testnet only, so anyone can settle there. If someone disables it, `inflowtrace deploy --sandbox --rotate-approver` makes and funds a new one, swaps it in on the sandbox treasury and rewrites the file, and `npm run deploy:web` publishes it. Until then the Sandbox page says the key was disabled. The main treasury, its history and the proof tables in [docs/deployment.md](docs/deployment.md) are not touched.
