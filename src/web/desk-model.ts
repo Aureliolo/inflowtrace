@@ -7,6 +7,8 @@ import { scan } from '../scan/scan.ts';
 import { mergeDeposits } from '../recovery/load.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
 import type { WebConfig } from './config.ts';
+import { updatedText } from './home.ts';
+import { icon } from './icons.ts';
 import { addSourceLinks, type IrisLookup } from './iris.ts';
 
 export interface DeskView {
@@ -81,4 +83,4 @@ export function approvalsNote(name: string, records: readonly Pick<Decision, 'tx
   return `${head} None of them changes an unmatched deposit on this desk.`;
 }
 
-export const statusLine = (view: DeskView): string => view.recordedOnly ? 'Showing the recorded run. Live testnet data is loading, so the numbers will change.' : `Read ledgers ${String(view.fromLedger)} to ${String(view.latestLedger)} of the Stellar testnet.`;
+export const statusLine = (view: DeskView, shownAt: number): string => (view.recordedOnly ? 'Showing the recorded run. Live testnet data is loading, so the numbers will change.' : `${icon('clock')}${updatedText(shownAt)}`);
