@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { BurnSentError } from '../burn/send.ts';
 import { guarded, INFLIGHT_MS, namespaceGate, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, SendLock, VISITOR_DAILY } from './send-lock.ts';
 
 function storage() {
@@ -136,9 +137,9 @@ describe('the shared send guard', () => {
     expect(await gate.claim(false, 'c')).toBe(true);
   });
 
-  it('starts the visitor gap for a spaced send that timed out waiting for its receipt, but not for another failure', async () => {
+  it('starts the visitor gap for a spaced send that failed after the burn was broadcast, but not for another failure', async () => {
     const lock = new SendLock(storage(), () => 5_000_000);
-    const timeout = Object.assign(new Error('late'), { name: 'WaitForTransactionReceiptTimeoutError' });
+    const timeout = new BurnSentError('rpc failed');
     await expect(guarded(lock, () => Promise.reject(new Error('boom')), true)).rejects.toThrow('boom');
     expect(await lock.claim()).toBe(true);
     await lock.release(false);

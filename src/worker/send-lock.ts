@@ -1,3 +1,4 @@
+import { BurnSentError } from '../burn/send.ts';
 export const INFLIGHT_MS = 420_000;
 export const RECEIPT_TIMEOUT_MS = 120_000;
 export const VISITOR_DAILY = 2;
@@ -32,7 +33,7 @@ export class SendBusy extends Error {
   override name = 'SendBusy';
 }
 
-export const isReceiptTimeout = (error: unknown): boolean => error instanceof Error && error.name === 'WaitForTransactionReceiptTimeoutError';
+export const burnWasSent = (error: unknown): boolean => error instanceof BurnSentError;
 
 export async function guarded<T>(gate: SendGate, work: () => Promise<T>, spaced = false): Promise<T> {
   const owner = crypto.randomUUID();
@@ -43,7 +44,7 @@ export async function guarded<T>(gate: SendGate, work: () => Promise<T>, spaced 
     sent = spaced;
     return result;
   } catch (error) {
-    sent = spaced && isReceiptTimeout(error);
+    sent = spaced && burnWasSent(error);
     throw error;
   } finally {
     await gate.release(sent, owner).catch(() => undefined);

@@ -38,3 +38,6 @@ export function chainOfDomain(domain: unknown): ChainName | undefined {
 }
 
 export const USDC_DECIMALS = 6;
+export const STELLAR_DECIMALS = 7;
+
+export const toCctpAmount = (stellarAmount: bigint): bigint => stellarAmount / 10n ** BigInt(STELLAR_DECIMALS - USDC_DECIMALS);
