@@ -200,9 +200,24 @@ try {
   const copied = await desk.evaluate(() => navigator.clipboard.readText());
   if (copied !== shown) problems.push('desk: the copied address is not the address shown.');
   await desk.locator('#top-search').fill('zzzz-no-match');
+  await desk.waitForTimeout(500);
   if ((await desk.locator('#customers-body tbody tr:not([hidden])').count()) !== 0) problems.push('desk: the top search does not filter customers.');
   if (!/^No customers match$/.test(await desk.locator('#customers-body .pg .count').innerText())) problems.push('desk: the customers pager keeps counting rows the search hid.');
+  if (!(await desk.locator('[data-view="customers"] .fchip').innerText()).includes('zzzz-no-match')) problems.push('desk: the search shows no chip on the page it filters.');
+  await desk.locator('[data-view="customers"] [data-clear-search]').click();
+  if ((await desk.locator('#top-search').inputValue()) !== '' || (await desk.locator('#customers-body tbody tr:not([hidden])').count()) === 0) problems.push('desk: the search chip does not clear the search.');
+  await desk.locator('#top-search').pressSequentially('bob', { delay: 20 });
+  await desk.waitForFunction(() => { const n = document.querySelectorAll('#customers-body tbody tr:not([hidden])').length; return n > 0 && n < document.querySelectorAll('#customers-body tbody tr').length; }, undefined, { timeout: 3000 }).catch(() => { problems.push('desk: the search does not update as you type.'); });
+  await go('payments');
+  await desk.locator('#top-search').fill('zzzz-no-match');
+  desk.once('dialog', (dialog) => { if (!dialog.message().startsWith('No payments match')) problems.push('desk: Export does not warn about an empty list.'); void dialog.dismiss(); });
+  await desk.locator('#export').click();
   await desk.locator('#top-search').fill('');
+  await go('home');
+  await go('payments');
+  const rowBox = desk.locator('#payments-body tbody tr').first();
+  await rowBox.locator('td').nth(1).click();
+  if ((await desk.locator('#payments-body .xb[aria-expanded="true"]').count()) === 0) problems.push('desk: a click anywhere on a payment row does not open its detail.');
   await go('home');
   const install = desk.locator('.top a#connect', { hasText: 'Install wallet' });
   await install.waitFor({ state: 'visible', timeout: 30_000 });
@@ -248,11 +263,11 @@ try {
   for (const id of ['#payments-body', '#customers-body', '#strays-open', '#sandbox-desk']) if ((await slow.locator(`${id} .skel`).count()) === 0) problems.push(`desk: ${id} shows no skeleton rows while loading.`);
   if (/\d/.test(await slow.locator('#home-body').innerText()) || (await slow.locator('#updated').innerText()) !== '') problems.push('desk: Home shows figures before live data arrives.');
   release();
-  await slow.locator('[data-view="home"] .offline', { hasText: 'recorded run' }).waitFor({ state: 'attached', timeout: 60_000 });
-  if (!(await slow.locator('#updated').innerText()).startsWith('Recorded run')) problems.push('desk: the recorded run is not labelled when the live read fails.');
+  await slow.locator('[data-view="home"] .offline', { hasText: 'Last saved data' }).waitFor({ state: 'attached', timeout: 60_000 });
+  if (!(await slow.locator('#updated').innerText()).startsWith('Last saved data')) problems.push('desk: the saved data is not labelled when the live read fails.');
   for (const view of ['home', 'unmatched', 'payments', 'customers']) {
     const notice = slow.locator(`[data-view="${view}"] .offline`);
-    if (!/^Showing the recorded run from \d+ \w+\./.test((await notice.textContent()) ?? '') || (await notice.locator('[data-retry]').count()) !== 1) problems.push(`desk: the ${view} view does not say it shows the recorded run with a Retry.`);
+    if (!/^The live read failed\. Last saved data from \d+ \w+\./.test((await notice.textContent()) ?? '') || (await notice.locator('[data-retry]').count()) !== 1) problems.push(`desk: the ${view} view does not say it shows saved data with a Retry.`);
   }
   if (/loading/i.test(await slow.locator('#status').innerText())) problems.push('desk: Unmatched still says it is loading after the live read failed.');
   await slow.locator('#sandbox-desk [data-retry]').waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a failed Sandbox read offers no Retry.'); });
@@ -261,7 +276,7 @@ try {
   if ((await slow.locator('#routes li').evaluateAll((items) => items.slice(0, 2).some((item) => item.textContent.includes('No deliveries yet'))))) problems.push('desk: Route health says No deliveries yet for a network it could not read.');
   const routesText = await slow.locator('#routes').innerText();
   if (routesText.includes('Last delivery') || routesText.includes('Idle')) problems.push('desk: a route that failed to read still shows Idle or a last delivery.');
-  if ((await slow.locator('[data-view="unmatched"] :text("Showing the recorded run")').count()) !== 1) problems.push('desk: Unmatched does not show the recorded run notice exactly once.');
+  if ((await slow.locator('[data-view="unmatched"] :text("Last saved data")').count()) !== 1) problems.push('desk: Unmatched does not show the saved data notice exactly once.');
   const trying = await slow.evaluate(() => {
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-retry]')];
     buttons.find((b) => b.closest('[data-view="home"]'))?.click();
@@ -281,8 +296,8 @@ try {
     press.click();
     press.remove();
   });
-  await slow.locator('#sandbox-desk .offline', { hasText: 'Showing what the desk read last' }).waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a Sandbox read that fails after a live load shows no stale notice.'); });
-  if ((await slow.locator('#sandbox-desk').innerText()).includes('no recorded run') || (await slow.locator('#sandbox-balance .kpi-c').count()) === 0) problems.push('desk: a Sandbox read that fails after a live load drops the last balance or says there is no recorded run.');
+  await slow.locator('#sandbox-desk .offline', { hasText: 'Last saved data' }).waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a Sandbox read that fails after a live load shows no stale notice.'); });
+  if ((await slow.locator('#sandbox-desk').innerText()).includes('no saved data') || (await slow.locator('#sandbox-balance .kpi-c').count()) === 0) problems.push('desk: a Sandbox read that fails after a live load drops the last balance or says there is no saved data.');
   await slow.locator('[data-view="payments"] .offline', { hasText: 'The live read failed' }).waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a read that fails after a live load shows no offline notice.'); });
   if ((await slow.locator('[data-view="home"] .offline [data-retry]').count()) !== 1 || !(await slow.locator('#routes').innerText()).includes('Unknown, live read failed')) problems.push('desk: a read that fails after a live load shows no Retry or leaves routes unmarked.');
   await slow.close();
@@ -293,14 +308,16 @@ try {
   await phone.locator('#home-body .skel, #home-body .strip').first().waitFor();
   await phone.waitForTimeout(1000);
   if ((await phone.evaluate(() => window.scrollY)) !== 0) problems.push('desk: at 390 x 844 the desk does not open at the top of Home.');
+  await phone.locator('#search-open').click();
+  if (!(await phone.locator('#top-search').isVisible())) problems.push('desk: the phone search button does not open the search.');
   await phone.close();
 
   const stalled = await phoneContext.newPage();
   await stalled.route((url) => !url.href.startsWith(base), () => new Promise<void>(() => undefined));
   await stalled.goto(base);
-  await stalled.locator('[data-view="home"] .offline', { hasText: 'recorded run' }).waitFor({ state: 'attached', timeout: 15_000 }).catch(() => { problems.push('desk: a stalled live read does not show the recorded run within 15 s.'); });
+  await stalled.locator('[data-view="home"] .offline', { hasText: 'Last saved data' }).waitFor({ state: 'attached', timeout: 15_000 }).catch(() => { problems.push('desk: a stalled live read does not show saved data within 15 s.'); });
   await stalled.waitForFunction(() => document.querySelectorAll('#home-body .skel').length === 0, undefined, { timeout: 8000 }).catch(() => { problems.push('desk: a stalled source-chain read leaves skeletons on Home after 15 s.'); });
-  if (!(await stalled.locator('#updated').innerText()).startsWith('Recorded run')) problems.push('desk: a stalled live read leaves Home without the recorded run label.');
+  if (!(await stalled.locator('#updated').innerText()).startsWith('Last saved data')) problems.push('desk: a stalled live read leaves Home without the saved data label.');
   await phoneContext.close();
 
   const scrolled = await context.newPage();

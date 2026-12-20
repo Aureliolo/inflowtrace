@@ -1,8 +1,12 @@
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
+import { icon } from './icons.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { RejectedError } from '../relayer/stellar.ts';
 import { plainSettleError, type Settler } from '../refund/stellar.ts';
+
+export const approvalImportHtml = (): string =>
+  `<details class="menu-pop"><summary class="btn">More</summary><div class="pop"><label class="btn file">${icon('up')}Import signed approval<input id="approvals" type="file" accept="application/json,.json" aria-label="Signed approval file"></label><p class="muted">Load an approval that an approver signed on their own device. The file is read in this browser and never uploaded.</p></div></details>`;
 
 export type StrayAction = { kind: 'refund' } | { kind: 'credit'; customerId: bigint };
 

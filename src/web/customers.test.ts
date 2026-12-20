@@ -11,7 +11,7 @@ describe('customers list', () => {
   const html = customersHtml(config.deployments, config.customers, rows);
 
   it('lists every customer with what they received', () => {
-    for (const { id } of config.customers) expect(html).toContain(`Customer ${String(id)}</button>`);
+    for (const { id } of config.customers) expect(html).toContain(`Customer ${String(id)}`);
     expect(html).toContain('<b><span title="1.20">1.20</span> USDC</b>');
   });
 
@@ -19,6 +19,23 @@ describe('customers list', () => {
     expect(html).toContain('<span class="muted">No payments yet</span>');
     expect(html).toContain('<button class="btn" type="button" disabled>Previous</button><button class="btn" type="button" disabled>Next</button>');
     expect(html).toContain('data-cid="7"');
+  });
+
+  it('shows the name with the customer ID as secondary text, and Customer N where there is no name', () => {
+    expect(html).toContain('Bob GmbH <span class="muted">Customer 7</span></button>');
+    const bare = customersHtml(config.deployments, config.customers.map((c) => ({ ...c, label: '' })), rows);
+    expect(bare).toContain('</svg>Customer 7</button>');
+  });
+
+  it('labels each deposit address by customer and links it to the treasury it routes into', () => {
+    expect(html).toContain('<dt>Deposit address for Customer 7</dt>');
+    expect(html).toContain('<a href="#treasury" data-go="treasury">Routes into the treasury ');
+    expect(html).not.toContain('<dt>Stellar address</dt>');
+  });
+
+  it('dates the totals when they come from saved data', () => {
+    expect(html).not.toContain('As of');
+    expect(customersHtml(config.deployments, config.customers, rows, 1_797_333_998)).toContain('<span class="asof">As of 15 Dec</span>');
   });
 
   it('shows the Stellar address and copies exactly the address it shows', () => {
