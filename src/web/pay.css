@@ -118,6 +118,7 @@
 .co .mt button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 0;font:600 var(--t-sm) var(--f);color:var(--muted);cursor:pointer;display:flex;gap:6px;align-items:center}
 .co .mt button:hover{color:var(--head)}
 .co .mt button[aria-selected=true]{color:var(--head);border-bottom-color:var(--accent)}
+.co .tabs button:disabled,.co .mt button:disabled{opacity:.45;cursor:not-allowed}
 .co .live{display:flex;justify-content:space-between;align-items:center;gap:var(--s3);padding:10px 0;border-top:1px solid var(--border-2);border-bottom:1px solid var(--border);font-size:var(--t-sm);color:var(--head);font-weight:600}
 .co .live .d{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:8px;animation:pl 1.2s infinite}
 .co .live .clock{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
