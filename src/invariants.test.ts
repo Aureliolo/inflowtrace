@@ -12,7 +12,7 @@ describe("README wasm verification", () => {
   });
 });
 
-describe("README judge path", () => {
+describe("README quick start", () => {
   it("opens with the three minute path before any long section", () => {
     const at = readme.indexOf("## Try it in three minutes");
     expect(at).toBeGreaterThan(0);

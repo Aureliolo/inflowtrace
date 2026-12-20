@@ -254,10 +254,10 @@ function settledLine(settled: Settled): string {
   return `  ${lines[settled.kind]}`;
 }
 
-export function changedSuggestion(item: DeskItem & { status: 'stray' }): string | null {
+export function decidedDifferently(item: DeskItem & { status: 'stray' }): string | null {
   const { approval } = item;
   if (!item.deposit.chain?.settled || !approval || item.choice.kind === 'review' || approval.choice.kind === item.choice.kind) return null;
-  return `Decided on ${approval.at.slice(0, 10)} under an earlier ranking. Today the desk suggests ${item.verdict}.`;
+  return `Decided on ${approval.at.slice(0, 10)}: ${approval.choice.kind}.`;
 }
 
 export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
@@ -270,7 +270,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
     `  Reason ${item.exception.reason}: ${item.exception.explanation}`,
     ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
     `  Suggested decision: ${item.verdict}.`,
-    ...(changedSuggestion(item) === null ? [] : [`  ${changedSuggestion(item) ?? ''}`]),
+    ...(decidedDifferently(item) === null ? [] : [`  ${decidedDifferently(item) ?? ''}`]),
     ...(settled
       ? [settledLine(settled)]
       : approval?.signature === 'valid'
