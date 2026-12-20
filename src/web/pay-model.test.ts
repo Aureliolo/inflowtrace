@@ -4,7 +4,7 @@ import { muxedContractAddress } from '../strkey.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import type { Progress } from './pay-model.ts';
-import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, createdTime, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, walletAdvice, type Arrival, type Session } from './pay-model.ts';
+import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, createdTime, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, refusalAdvice, walletAdvice, type Arrival, type Session } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -51,6 +51,20 @@ describe('burnFailureShown', () => {
     expect(burnFailureShown(new Error('refused'), false)).toBe(true);
     expect(burnFailureShown(new BurnRevertedError('reverted'), true)).toBe(true);
     expect(burnFailureShown(new Error('Timed out'), true)).toBe(false);
+  });
+});
+
+describe('refusalAdvice', () => {
+  it.each([
+    ['txBadSeq', 'The payment did not go through. Press Pay to try again.'],
+    ['txTooLate', 'The payment did not go through. Press Pay to try again.'],
+    ['txInsufficientBalance', 'Your wallet needs a little XLM to pay the network fee.'],
+    ['opNoAccount', 'Your wallet needs a little XLM to pay the network fee.'],
+    ['opNoTrust', 'Your wallet has no USDC trustline. Add one in your wallet, then press Pay.'],
+    ['opUnderfunded', 'Your wallet holds too little USDC for this payment.'],
+    [undefined, 'The payment did not go through. Press Pay to try again.'],
+  ])('says in plain words what to do after %s', (code, text) => {
+    expect(refusalAdvice(code)).toBe(text);
   });
 });
 
