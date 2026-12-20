@@ -43,10 +43,10 @@ function burnSourceDomain(message: Uint8Array): number | undefined {
 
 export const isUsdcBurn = (message: Uint8Array): boolean => burnSourceDomain(message) !== undefined;
 
-export function isStellarBurn(message: Uint8Array, destination: ChainName, amount: bigint): boolean {
+export function isStellarBurn(message: Uint8Array, destination: ChainName, amount: bigint, sender: Uint8Array): boolean {
   if (message.length < SENDER_AT + 32 || new DataView(message.buffer, message.byteOffset, message.byteLength).getUint32(4) !== STELLAR_DOMAIN) return false;
   const tokenMessenger = Buffer.concat([Buffer.alloc(12), Buffer.from(CHAINS[destination].tokenMessenger.slice(2), 'hex')]);
-  return same(message.subarray(44, 76), STELLAR_TOKEN_MESSENGER_MINTER) && same(message.subarray(76, 108), tokenMessenger) && BigInt(`0x${hex(message.subarray(AMOUNT_AT, AMOUNT_AT + 32))}`) === amount;
+  return same(message.subarray(44, 76), STELLAR_TOKEN_MESSENGER_MINTER) && same(message.subarray(76, 108), tokenMessenger) && BigInt(`0x${hex(message.subarray(AMOUNT_AT, AMOUNT_AT + 32))}`) === amount && same(message.subarray(SENDER_AT, SENDER_AT + 32), sender);
 }
 
 export function parseCctpMessage(message: Uint8Array, receiver: string): CctpMessage | undefined {

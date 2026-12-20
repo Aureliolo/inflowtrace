@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { bytesToHex, hexToBytes, LimitExceededRpcError } from 'viem';
+import { BurnSentError } from '../burn/send.ts';
 import type { BurnCall } from '../burn/plan.ts';
 import { parseCustomerHook } from '../guard/hook.ts';
 import { SANDBOX_FULL } from '../web/sandbox-model.ts';
@@ -259,12 +260,12 @@ describe('the public test payment route', () => {
     expect(released).toEqual([false]);
   });
 
-  it('keeps the 60 s gap and counts the visitor after a receipt timeout, since the burn was broadcast', async () => {
+  it('keeps the 60 s gap and counts the visitor after any failure once the burn was broadcast', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const store = new Map<string, unknown>();
     let now = 10 * 86_400_000;
     const gate = new SendLock({ get: (k) => Promise.resolve(store.get(k)), put: (k, v) => (store.set(k, v), Promise.resolve()) }, () => now);
-    const timeout = Object.assign(new Error('late'), { name: 'WaitForTransactionReceiptTimeoutError' });
+    const timeout = new BurnSentError('rpc failed');
     expect((await handleTestPayment(post('{}'), deps({ send: vi.fn(() => Promise.reject(timeout)) }), { ...config, gate })).status).toBe(502);
     expect(await gate.visits('unknown')).toBe(1);
     forgetLimit();

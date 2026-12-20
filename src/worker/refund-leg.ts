@@ -1,7 +1,8 @@
 import { scValToNative, xdr } from '@stellar/stellar-sdk';
+import { StrKey } from '@stellar/stellar-sdk/base';
 import { createPublicClient, http, parseAbi, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { CHAINS, chainOfDomain, STELLAR_DOMAIN, type ChainName } from '../burn/chains.ts';
+import { CHAINS, chainOfDomain, STELLAR_DOMAIN, toCctpAmount, type ChainName } from '../burn/chains.ts';
 import { evmKey } from '../burn/send.ts';
 import { hasGas } from '../deposit/sweep.ts';
 import { receiveOnEvm } from '../refund/evm.ts';
@@ -97,7 +98,7 @@ export function liveRefundLegs(env: Record<string, string | undefined>, treasury
       });
     },
     attest: async ({ burnTx, chain, burner, amount }) => {
-      const found = await classifyAttestations((url) => fetch(url), STELLAR_DOMAIN, burnTx, CHAINS[chain].domain, burner, undefined, (bytes) => isStellarBurn(bytes, chain, amount));
+      const found = await classifyAttestations((url) => fetch(url), STELLAR_DOMAIN, burnTx, CHAINS[chain].domain, burner, undefined, (bytes) => isStellarBurn(bytes, chain, toCctpAmount(amount), StrKey.decodeContract(treasury)));
       if (found === undefined || found.listed === 0) return undefined;
       return found.ours === 1 ? found.done[0] : FOREIGN;
     },

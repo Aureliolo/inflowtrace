@@ -1,6 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { parseUnits } from 'viem';
-import { STELLAR_EXPLORER } from '../burn/chains.ts';
+import { STELLAR_DECIMALS, STELLAR_EXPLORER } from '../burn/chains.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import { parseDeposits } from '../recovery/load.ts';
@@ -13,7 +13,6 @@ export const PAYOUT_USAGE = 'inflowtrace payout --deposit <hash> --deposits <fil
 
 export type ReleaseClient = Pick<Settler, 'releasePaid' | 'releaseUnrecorded'>;
 
-const STELLAR_DECIMALS = 7;
 
 const isAddress = (text: string): boolean => StrKey.isValidEd25519PublicKey(text) || StrKey.isValidContract(text);
 const isHash = (text: string): boolean => /^[0-9a-f]{64}$/i.test(text);
