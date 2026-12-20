@@ -20,7 +20,7 @@ const reader = (burns: { tx: Hex; block: bigint }[]): TimedReader => ({
 });
 const readers = { 'ethereum-sepolia': reader([{ tx: arrivedTx, block: 4900n }]), 'base-sepolia': reader([]) };
 const down: IrisLookup = () => Promise.reject(new IrisUnavailable('429'));
-const up: IrisLookup = (_domain, query) => Promise.resolve(query.transactionHash === arrivedTx ? { destinationMintTxHash: mint } : undefined);
+const up: IrisLookup = (_domain, query) => Promise.resolve('transactionHash' in query && query.transactionHash === arrivedTx ? { destinationMintTxHash: mint } : undefined);
 
 function booked() {
   const chain = { network: 'testnet' as const, ledger: 1, eventId: '1-0', cctp: { sourceDomain: 0, nonce: '0xabc', sender: 's' } };
@@ -31,7 +31,7 @@ async function desk(lookup: IrisLookup, burnTx?: Hex) {
   const items = await addSourceLinks(booked(), burnTx === undefined ? lookup : () => Promise.resolve({ sourceTxHash: burnTx }));
   const transit = await readTransit(readers, arrivedVia(items, lookup));
   const rows = paymentRows(items, treasury, [alice, bob], transit, now);
-  return { transit, rows, home: homeHtml(rows, transit, now, 'all'), routes: routes(rows, transit, now) };
+  return { transit, rows, home: homeHtml(rows, transit, now, '7d'), routes: routes(rows, transit, now) };
 }
 
 describe('a burn that already arrived while Iris does not answer', () => {

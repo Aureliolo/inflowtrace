@@ -220,7 +220,7 @@ export const sentNoteHtml = (note: string, pending: readonly PendingPayment[], n
 export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, late = false, customers: readonly Customer[] = []): string => {
   const burn = `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a>`;
   const lands = outcome === 'paid' ? `It lands paid for ${escapeHtml(customerName(BigInt(customerId), customers))}.` : 'It lands in Sandbox unmatched.';
-  const text = late ? `Taking longer than usual. Check the transfer ${burn} on Ethereum Sepolia. ${lands}` : `Sent from Ethereum Sepolia: ${burn}. It arrives in about 5 minutes, at the next relayer run. ${lands}`;
+  const text = late ? `Taking longer than usual. Check the transfer ${burn} on Ethereum Sepolia. ${lands}` : `Sent from Ethereum Sepolia: ${burn}. It arrives in about 2 minutes. ${lands}`;
   return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">${escapeHtml(customerLabel(customerId, customers))}</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 

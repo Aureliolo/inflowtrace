@@ -163,7 +163,7 @@ try {
   await desk.locator('#side nav [data-go="treasury"]').click();
   if ((await desk.evaluate(() => document.activeElement?.id)) !== 'menu') problems.push('desk: choosing a view in the phone menu does not return focus to the menu button.');
   if (!(await desk.title()).startsWith('Treasury')) problems.push('desk: the tab title does not name the view.');
-  if (!(await desk.locator('.tsend .tl').isVisible())) problems.push('desk: the phone header Send test payment button has no label.');
+  if (await desk.locator('.tsend .tl').isVisible()) problems.push('desk: the phone header Send test payment button keeps its label instead of folding to the icon.');
   if ((await desk.locator('#side nav a[href^="pay.html"]').getAttribute('href')) !== 'pay.html?id=43&amount=2') problems.push('desk: the sidebar Pay page link is not the demo pay page.');
   await go('home');
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();

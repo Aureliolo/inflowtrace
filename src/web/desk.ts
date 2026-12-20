@@ -22,7 +22,7 @@ import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simul
 import type { StrayItem } from '../demo/page.ts';
 import { homeHtml, homeLoadingHtml, PERIODS, TRY_KEY, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
-import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, bookedTreasuries, settlingTreasury, totals, type PaymentRow, type PaymentsState } from './payments.ts';
+import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, bookedTreasuries, settlingTreasury, totals, type ChainBalance, type PaymentRow, type PaymentsState } from './payments.ts';
 import { idQuery, searchChipHtml, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
@@ -138,7 +138,7 @@ ${approvalImportHtml()}</div></div>
 <div id="customers-body">${listLoadingHtml()}</div>
 </div>
 
-${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1><button class="btn primary" type="button" data-send-test>${icon('flask')}Send test payment</button></div><div id="sandbox-body"></div></div>` : ''}
+${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1></div><div id="sandbox-body"></div></div>` : ''}
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
@@ -232,7 +232,7 @@ function showRows(next: DeskView): void {
   rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
   showPayments();
   byId('customers-body').innerHTML = customersHtml(deployments, config.customers, rows, savedAt());
-  byId('treasury-body').innerHTML = treasuryList(deployments, config.treasury, rows, savedAt());
+  byId('treasury-body').innerHTML = treasuryList(deployments, config.treasury, rows, savedAt(), chainBalance);
   showHome();
   applySearch();
 }
@@ -243,14 +243,14 @@ function showPayments(): void {
   byId('payments-body').innerHTML = paymentsHtml(rows, paying, shownAt);
 }
 
-let chainBalance: bigint | undefined;
+let chainBalance: readonly ChainBalance[] | undefined;
 
 const booked = bookedTreasuries(snapshot, config.deployments);
 
-const readChain = (): Promise<bigint | undefined> =>
-  Promise.all(booked.map((treasury) => readBalance(browserFetch, TESTNET_RPC, config.deployments.usdc, treasury)))
-    .then((balances) => balances.reduce((sum, balance) => sum + balance, 0n))
-    .catch(() => undefined);
+const readChain = (): Promise<ChainBalance[] | undefined> =>
+  Promise.all(booked.map(async (treasury) => ({ treasury, balance: await readBalance(browserFetch, TESTNET_RPC, config.deployments.usdc, treasury) }))).catch(() => undefined);
+
+const sumOf = (chain: readonly ChainBalance[]): bigint => chain.reduce((sum, { balance }) => sum + balance, 0n);
 
 const booksOf = (view: DeskView): bigint => totals(paymentRows(view.items, view.treasury, config.customers, undefined, 0)).balance;
 
@@ -348,7 +348,7 @@ async function refresh(): Promise<void> {
     const version = approvalsVersion;
     const readBoth = () => Promise.all([loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
     let [read, chain] = await readBoth();
-    if (chain !== undefined && booksOf(read) !== chain) [read, chain] = await readBoth();
+    if (chain !== undefined && booksOf(read) !== sumOf(chain)) [read, chain] = await readBoth();
     chainBalance = chain;
     readAt = Math.floor(Date.now() / 1000);
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };

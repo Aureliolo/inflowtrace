@@ -107,14 +107,15 @@ const attempt = async (lookup: IrisLookup, domain: number, query: IrisQuery): Pr
   }
 };
 
-export const burnsKnown = (items: readonly DeskItem[]): Set<string> => new Set(items.flatMap((item) => item.links.flatMap((link) => (link.label.startsWith('Sent from ') ? link.value.toLowerCase() : []))));
+const burnsKnown = (items: readonly DeskItem[]): Set<string> => new Set(items.flatMap((item) => item.links.flatMap((link) => (link.label.startsWith('Sent from ') ? link.value.toLowerCase() : []))));
 
 export function arrivedVia(items: readonly DeskItem[], lookup: IrisLookup): (domain: number, tx: string) => Promise<boolean | undefined> {
   const known = burnsKnown(items);
   return async (domain, tx) => {
     if (known.has(tx.toLowerCase())) return true;
     const answer = await attempt(lookup, domain, { transactionHash: tx });
-    return answer && answer.hit?.destinationMintTxHash !== undefined;
+    if (answer === undefined) return undefined;
+    return answer.hit?.destinationMintTxHash !== undefined;
   };
 }
 

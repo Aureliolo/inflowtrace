@@ -64,7 +64,12 @@ async function inBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>
 
 const SETTLED_BLOCKS = 12n;
 
-type StoredBurn = { tx: Hex; block: string; amount: string; customerId?: string };
+interface StoredBurn {
+  tx: Hex;
+  block: string;
+  amount: string;
+  customerId?: string;
+}
 
 const keep = (burns: readonly Burn[]): string => JSON.stringify(burns.map(({ tx, block, amount, customerId }): StoredBurn => ({ tx, block: String(block), amount: String(amount), ...(customerId !== undefined && { customerId: String(customerId) }) })));
 const restore = (text: string): Burn[] => (JSON.parse(text) as StoredBurn[]).map(({ tx, block, amount, customerId }) => ({ tx, block: BigInt(block), amount: BigInt(amount), ...(customerId !== undefined && { customerId: BigInt(customerId) }) }));
