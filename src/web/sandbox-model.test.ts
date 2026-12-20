@@ -5,7 +5,7 @@ import { createSettler } from '../refund/stellar.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, SANDBOX_DISABLED, balanceHtml, sandboxBalance, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, sandboxBalance, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, type Pins } from './sandbox-model.ts';
 import { config, stray } from './testing.ts';
 
 const pair = { ...config.deployments };
@@ -35,9 +35,15 @@ describe('the sandbox cards after a settlement', () => {
     expect(sandboxCards([a, b], [a], new Map([[tx('2'), 'settled']])).map((i) => i.deposit.txHash)).toEqual([tx('1'), tx('2')]);
   });
 
-  it('drops a settled card once it is no longer pinned, and adds new strays at the end', () => {
+  it('puts a new open stray above the cards already shown, and keeps a settled one as a resolved card', () => {
     const [a, b, c] = [hashed('1'), hashed('2'), hashed('3')];
-    expect(sandboxCards([a, b], [a, hashed('2', true), c], new Map()).map((i) => i.deposit.txHash)).toEqual([tx('1'), tx('3')]);
+    expect(sandboxCards([a, b], [a, hashed('2', true), c], new Map()).map((i) => i.deposit.txHash)).toEqual([tx('3'), tx('1'), tx('2')]);
+  });
+
+  it('shows only the three newest resolved cards on a first read, after the open ones', () => {
+    const resolved = ['1', '2', '3', '4'].map((c, n) => stray({ txHash: tx(c), ledgerTime: 1797333000 + n }, { kind: 'refund', txHash: tx('b') }));
+    const open = hashed('5');
+    expect(sandboxCards([], [...resolved, open], new Map()).map((i) => i.deposit.txHash)).toEqual([tx('5'), tx('4'), tx('3'), tx('2')]);
   });
 
   it('says what happened on the card with the transaction link and no full stop after it', () => {
@@ -73,11 +79,11 @@ describe('pinAfterSettle', () => {
     expect(read[0]?.deposit.chain?.settled?.kind).toBe('credit');
   });
 
-  it('moves the pin to the newly pressed card and drops the earlier settled one', () => {
+  it('keeps the earlier settled card and its pin when another card is pressed', () => {
     const pinned: Pins = new Map([[a.deposit.txHash, 'settled']]);
     const cards = pinAfterSettle([a, b], pinned, b.deposit.txHash, { ok: true, ...signed });
-    expect(cards.map((c) => c.deposit.txHash)).toEqual([b.deposit.txHash]);
-    expect([...pinned.keys()]).toEqual([b.deposit.txHash]);
+    expect(cards.map((c) => c.deposit.txHash)).toEqual([a.deposit.txHash, b.deposit.txHash]);
+    expect([...pinned.keys()]).toEqual([a.deposit.txHash, b.deposit.txHash]);
   });
 
   it('gives the settle buttons back when the chain still reads the pinned stray as open', () => {
@@ -156,7 +162,6 @@ describe('the sandbox desk', () => {
   it('offers nothing on a settled stray, and says so when no stray is open', () => {
     const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
     expect(sandboxChoices(done)).toEqual([]);
-    expect(sandboxPanel(done, config.treasury, () => '0')).toBe('');
     expect(EMPTY_SANDBOX).toBe('No open sandbox deposit');
   });
 
@@ -169,12 +174,13 @@ describe('the sandbox desk', () => {
     const done = sandboxPanel(item, config.treasury, () => '7', results, true);
     expect(done).not.toContain('data-sandbox');
     expect(done).toContain('Settled on chain.');
-    expect(sandboxPanel(item, config.treasury, () => '7', new Map(), true)).toBe('');
+    expect(sandboxPanel(item, config.treasury, () => '7', new Map(), true)).not.toContain('data-sandbox');
   });
 
   it('disables the buttons of every card while a settle is still being read back', () => {
     const html = sandboxPanel(stray(), config.treasury, () => '7', new Map(), false, true);
     expect(html).toMatch(/<button[^>]* data-sandbox="7" disabled>/);
+    expect(html).toMatch(/<button[^>]* data-try="7" disabled>/);
     expect(sandboxPanel(stray(), config.treasury, () => '7')).not.toContain('disabled');
   });
 
@@ -182,7 +188,7 @@ describe('the sandbox desk', () => {
     const html = sandboxPanel(stray({ hookCustomerId: 999n, amount: 20_000_000n }), config.treasury, () => '7');
     expect(html).toContain('data-sandbox="7"');
     expect(html).toContain('Unknown customer ID 999');
-    expect(html).toMatch(/Refund sender<\/button>.*<\/div><div class="hint">Settles on Stellar\. Cannot be undone\./);
+    expect(html).toMatch(/Approve refund<\/button><\/div><div class="hint">Settles on Stellar\. Cannot be undone\./);
     expect(html.match(/class="btn primary"/g)).toHaveLength(1);
     expect(html).not.toContain('for real');
     expect(html).not.toMatch(/Reason code|Sandbox treasury|Read ledgers/);
@@ -247,5 +253,105 @@ describe('the sandbox desk', () => {
     const signed = { ok: false, message: 'Account not found', signed: { hash: 'a', url: 'u' } } as const;
     const done = { ok: true, hash: 'a', url: 'u' } as const;
     expect([sandboxOutcome(other), sandboxOutcome(signed), sandboxOutcome(done)]).toEqual([other, signed, done]);
+  });
+});
+
+
+describe('the sandbox decision flow', () => {
+  it('shows amount, reason and the pick, check and approve buttons, with the rest behind Details', () => {
+    const html = sandboxPanel(stray({ hookCustomerId: 999n, amount: 20_000_000n }), config.treasury, () => '7');
+    expect(html).toContain('>Check refund</button>');
+    expect(html).toContain('>Approve refund</button>');
+    expect(html.match(/data-pick=/g)).toHaveLength(2);
+    expect(html).toMatch(/<details class="dt"><summary>.*Details<\/summary>.*Likely owners.*Sender/s);
+    expect(html.slice(0, html.indexOf('<details'))).not.toMatch(/Likely owners|Sender/);
+  });
+
+  it('names the check and approve buttons after the picked decision', () => {
+    const item = stray();
+    const html = sandboxPanel(item, config.treasury, () => '7', new Map(), false, false, undefined, 0, { chosen: new Map([[item.deposit.txHash, 'credit:43']]) });
+    expect(html).toContain('>Check credit</button>');
+    expect(html).toContain('>Approve credit</button>');
+    expect(html).toMatch(/aria-pressed="true"[^>]*data-key="credit:43"/);
+  });
+
+  it('highlights a fresh card', () => {
+    expect(sandboxPanel(stray(), config.treasury, () => '7', new Map(), false, false, undefined, 0, { fresh: true })).toContain('class="det fresh"');
+    expect(sandboxPanel(stray(), config.treasury, () => '7')).not.toContain('fresh');
+  });
+
+  it('keeps a settled item as a resolved card with amount, resolution, time and the transaction link', () => {
+    const done = stray({ amount: 20_000_000n }, { kind: 'refund', txHash: tx('b') });
+    const html = sandboxPanel(done, config.treasury, () => '7');
+    expect(html).toContain('Refund sent. 2.00 USDC sent to 0x9eF2…2Fc6.');
+    expect(html).toContain(`href="https://stellar.expert/explorer/testnet/tx/${tx('b')}"`);
+    expect(html).toContain('>View transaction</a>');
+    expect(html).toContain('Refunded');
+    expect(html).toMatch(/Received<\/dt><dd>\d+ \w+, \d\d:\d\d UTC/);
+    expect(html).not.toContain('data-sandbox');
+  });
+});
+
+describe('the arrival of a test payment', () => {
+  const sentAt = 1797333000;
+  const payment = { txHash: tx('e'), customerId: '7', outcome: 'paid' as const, sentAt };
+  const landed = (id: bigint, c: string) => stray({ txHash: tx(c), hookCustomerId: id, ledgerTime: sentAt + 100, amount: 10_000_000n });
+  const strayPayment = { ...payment, customerId: '999', outcome: 'stray' as const };
+
+  it('says it arrived and was credited when the deposit is not a stray', () => {
+    const deposit = landed(999n, 'f').deposit;
+    const paid = { ...stray(), status: 'paid' as const, deposit };
+    const { html, fresh } = arrivedHtml(matchPending([{ ...payment, customerId: '999' }], [deposit]), [paid as never], config.treasury);
+    expect(html).toContain('Arrived. Credited to Customer 999.');
+    expect(html).toContain('class="res ok"');
+    expect(fresh).toEqual([tx('f')]);
+  });
+
+  it('says it arrived and is held for review, with the reason, when the deposit is a stray', () => {
+    const item = landed(999n, 'f');
+    const { html } = arrivedHtml(matchPending([strayPayment], [item.deposit]), [item], config.treasury);
+    expect(html).toMatch(/Arrived\. Held for review: 1\.00 USDC\. /);
+    expect(html).toContain('class="res warn"');
+    expect(html).not.toContain('res ok');
+  });
+
+  it('says nothing while nothing has arrived', () => {
+    expect(arrivedHtml(matchPending([payment], []), [], config.treasury)).toEqual({ html: '', fresh: [] });
+  });
+});
+
+
+describe('settling several cards in one visit', () => {
+  const tx = (c: string): string => c.repeat(64);
+  const open = (c: string, t: number) => stray({ txHash: tx(c), ledgerTime: t });
+  const done = (c: string, t: number, at?: number) => stray({ txHash: tx(c), ledgerTime: t }, { kind: 'refund', txHash: tx('f'), ...(at === undefined ? {} : { at }) });
+  const ids = (cards: { deposit: { txHash: string } }[]): string[] => cards.map((c) => c.deposit.txHash[0] ?? '');
+  const old = [done('1', 100), done('2', 200), done('3', 300)];
+
+  it('keeps the first settled card above older resolved ones after a second settle', () => {
+    const pinned: Pins = new Map();
+    let cards = readCards([], [...old, open('8', 800), open('9', 900)], pinned);
+    cards = pinAfterSettle(cards, pinned, tx('9'), { ok: true, hash: tx('e'), url: 'u' });
+    cards = readCards(cards, [...old, open('8', 800), done('9', 900)], pinned);
+    cards = pinAfterSettle(cards, pinned, tx('8'), { ok: true, hash: tx('d'), url: 'u' });
+    cards = readCards(cards, [...old, done('8', 800), done('9', 900)], pinned);
+    expect(ids(cards)).toEqual(['9', '8', '3', '2', '1']);
+  });
+
+  it('keeps a card settled this visit when it was first read as open after an unknown result', () => {
+    const pinned: Pins = new Map();
+    const signedAt = new Map([[tx('9'), 500]]);
+    let cards = readCards([], [...old, open('9', 900)], pinned, signedAt);
+    cards = pinAfterSettle(cards, pinned, tx('9'), { ok: false, message: 'x', signed: { hash: tx('f'), url: 'u' } });
+    cards = readCards(cards, [...old, open('9', 900)], pinned, signedAt);
+    cards = readCards(cards, [...old, done('9', 900)], pinned, signedAt);
+    expect(ids(cards)).toEqual(['9', '3', '2', '1']);
+  });
+
+  it('orders the older resolved cards by the time they were resolved', () => {
+    const cards = readCards([], [done('1', 100, 5000), done('2', 200, 1000)], new Map());
+    expect(ids(cards)).toEqual(['1', '2']);
+    const html = sandboxPanel(done('1', 100, 1_797_333_000), config.treasury, () => '0');
+    expect(html).toMatch(/Resolved<\/dt><dd>\d+ \w+, \d\d:\d\d UTC/);
   });
 });

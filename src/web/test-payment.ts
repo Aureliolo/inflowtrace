@@ -32,8 +32,8 @@ export const testCustomer = (text: string, known: readonly string[]): bigint | u
 };
 
 export const testPaymentDialog = (): string => `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title"><form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
-<label class="fld">Customer<input id="test-payment-customer" inputmode="numeric" value="7" autocomplete="off"><span class="hint" id="test-payment-hint" hidden>No such customer. Lands in Sandbox unmatched.</span></label>
-<div class="hint">1.00 USDC on Ethereum Sepolia.</div>
+<div class="fld"><label for="test-payment-customer">Customer</label><input id="test-payment-customer" inputmode="numeric" value="7" autocomplete="off"><div class="hint" id="test-payment-hint" hidden>No such customer. Lands in Sandbox unmatched.</div></div>
+<div class="hint">1.00 USDC from Ethereum Sepolia</div>
 <div class="hint" id="test-payment-block" role="status"></div>
 <div class="res" id="test-payment-result" role="status" aria-live="polite"></div>
 <div class="dfoot"><button class="btn" type="button" id="test-payment-cancel">Cancel</button><button class="btn primary" type="submit" id="test-payment-send">Send payment</button></div></form></dialog>`;
@@ -46,7 +46,7 @@ function wait(seconds: number): string {
 export function testPaymentHtml(result: TestPaymentResult): string {
   if (!result.ok) return `<span class="bad">${escapeHtml(result.status === 429 && result.retryAfter ? `${result.message} Try again in ${wait(result.retryAfter)}.` : result.message)}</span>`;
   const lands = result.outcome === 'paid' ? `It lands paid for customer ${escapeHtml(result.customerId)}.` : 'It lands in Sandbox unmatched.';
-  return `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" rel="noreferrer">Burn on Ethereum Sepolia</a>. It arrives in about 5 minutes. ${lands}`;
+  return `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" rel="noreferrer">Burn on Ethereum Sepolia</a>. It arrives in about 5 minutes, at least 1.00 USDC after the bridge fee. ${lands}`;
 }
 
 export const answerTestPayment = (fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<TestPaymentResult> =>

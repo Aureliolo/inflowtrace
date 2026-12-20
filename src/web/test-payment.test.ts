@@ -86,6 +86,8 @@ describe('the test payment answer', () => {
   it('asks who it is for with a customer number, and sends an unknown customer for any other number', () => {
     const dialog = testPaymentDialog();
     expect(dialog).toContain('id="test-payment-customer"');
+    expect(dialog).toContain('<label for="test-payment-customer">Customer</label>');
+    expect(dialog).toContain('1.00 USDC from Ethereum Sepolia');
     expect(dialog).toContain('No such customer. Lands in Sandbox unmatched.');
     expect(dialog).toContain('aria-live="polite"');
     const known = ['7', '43', '258'];

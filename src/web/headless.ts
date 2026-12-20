@@ -168,8 +168,8 @@ try {
   await desk.keyboard.press('Escape');
   if ((await desk.locator('#menu').getAttribute('aria-expanded')) !== 'false') problems.push('desk: Escape does not close the phone menu.');
   await go('sandbox');
-  if ((await desk.getByRole('button', { name: 'Send test payment' }).count()) !== 1) problems.push('desk: there is not exactly one Send test payment button.');
-  await desk.getByRole('button', { name: 'Send test payment' }).click();
+  if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1) problems.push('desk: there is not exactly one Send test payment button.');
+  await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await desk.locator('#test-payment-customer').fill('9');
   if (!(await desk.locator('#test-payment-hint').isVisible())) problems.push('desk: an unknown customer in the test payment does not say it lands in Sandbox unmatched.');
   await desk.locator('#test-payment-cancel').click();
@@ -351,7 +351,7 @@ try {
   if (!w.startsWith('W') || w.length < 50) problems.push('pay: Stellar shows no W address.');
   await pay.locator('[data-method=wallet]').first().click();
   await pay.locator('button.pay').click();
-  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || !(await pay.locator('button.pay').isDisabled())) problems.push('pay: Stellar without Freighter does not show the disabled no-wallet state.');
+  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || (await pay.locator('button.pay').count()) > 0 || !(await pay.locator('a', { hasText: 'Install Freighter' }).first().isVisible())) problems.push('pay: Stellar without Freighter does not show the no-wallet state with an Install Freighter link.');
   await pay.locator('[data-net="ethereum-sepolia"]').click();
   await pay.locator('button.pay').click();
   if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Connect wallet with no wallet says nothing.');
