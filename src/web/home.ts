@@ -3,7 +3,7 @@ import { amountHtml, escapeHtml } from '../demo/page.ts';
 import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
 import { icon } from './icons.ts';
-import { arrivedRows, dateOf, rowAmount, statusBadge, totals, usdc, type PaymentRow } from './payments.ts';
+import { arrivedRows, dateOf, RECEIVED_LABEL, rowAmount, statusBadge, totals, usdc, type PaymentRow } from './payments.ts';
 import { BASE_WINDOW_MINUTES, DELAYED_AFTER, isDelayed, type Transit } from './transit.ts';
 
 const HOUR = 3600;
@@ -22,6 +22,7 @@ export interface Inflow {
   labels: string[];
   previous: bigint;
   outgoing: bigint;
+  other: bigint;
   previousLabel: string;
   change: number | undefined;
 }
@@ -32,7 +33,7 @@ const clock = (time: number): string => new Date(time * 1000).toLocaleTimeString
 
 export function inflow(all: readonly PaymentRow[], now: number, period: Period): Inflow {
   const landed = arrivedRows(all).filter((row) => row.time > 1e9);
-  const rows = landed.filter((row) => row.status !== 'Paid out');
+  const rows = landed.filter((row) => row.status !== 'Paid out' && row.status !== 'Received');
   const midnight = Math.floor(now / DAY) * DAY;
   const today = period === 'today';
   const days = period === '3d' ? 3 : 7;
@@ -52,6 +53,7 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
     labels,
     previous,
     outgoing: sumIn(landed.filter((row) => row.status === 'Refunded' || row.status === 'Paid out'), start, end),
+    other: sumIn(landed.filter((row) => row.status === 'Received'), start, end),
     previousLabel: today ? `Yesterday until ${clock(now)}` : `Previous ${String(days)} days`,
     change: previous > 0n ? Math.round(Number(((total - previous) * 100n) / previous)) : undefined,
   };
@@ -68,7 +70,7 @@ export function ageText(seconds: number): string {
 
 export interface Route {
   name: string;
-  state: 'ok' | 'idle' | 'warn' | 'none' | 'wait' | 'empty';
+  state: 'ok' | 'warn' | 'none' | 'wait' | 'empty';
   text: string;
 }
 
@@ -84,11 +86,11 @@ export function routes(rows: readonly PaymentRow[], transit: Transit | undefined
     const name = chainLabel(domain);
     if (unread) return { name, state: transit === undefined && !offline ? 'wait' : 'none', text: 'Unknown, live read failed.' };
     if (late.length > 0) return { name, state: 'warn', text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${CLEARS} ${lastText}` };
-    return { name, state: last === 0 ? 'empty' : now - last < HOUR ? 'ok' : 'idle', text: lastText };
+    return { name, state: last === 0 ? 'empty' : 'ok', text: lastText };
   });
 }
 
-const BADGE = { ok: `<span class="badge ok">${icon('check')}Operational</span>`, warn: `<span class="badge warn">${icon('alert')}Delayed</span>`, idle: '<span class="badge">Idle</span>', none: '<span class="badge">Unknown</span>', empty: '<span class="badge">No deliveries</span>', wait: '<span class="skel" style="width:96px;height:20px"></span>' };
+const BADGE = { ok: `<span class="badge ok">${icon('check')}Operational</span>`, warn: `<span class="badge warn">${icon('alert')}Delayed</span>`, none: '<span class="badge">Unknown</span>', empty: '<span class="badge">No deliveries</span>', wait: '<span class="skel" style="width:96px;height:20px"></span>' };
 
 const niceMax = (value: number): number => {
   if (value <= 0) return 1;
@@ -101,10 +103,10 @@ function inflowPanel(all: readonly PaymentRow[], now: number, period: Period): s
   const peak = niceMax(Number(flow.bars.reduce((a, b) => (b > a ? b : a), 0n)) / UNIT);
   const name = PERIODS.find(([id]) => id === period)?.[1] ?? '';
   const change = flow.change !== undefined ? `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%` : '';
-  const bars = flow.bars.map((v) => `<div class="bar" title="${formatRounded(v)} USDC" style="height:${String((Number(v) / UNIT / peak) * 100)}%"></div>`).join('');
+  const bars = flow.bars.map((v) => (v === 0n ? '<div class="nobar"></div>' : `<div class="bar" title="${formatRounded(v)} USDC" style="height:${String((Number(v) / UNIT / peak) * 100)}%"></div>`)).join('');
   const half = String(Number((peak / 2).toFixed(2)));
   return `<section class="panel" aria-label="Inflow"><div class="ph"><h2>Inflow</h2><div class="seg" id="period" role="group" aria-label="Period">${PERIODS.map(([id, label]) => `<button type="button" data-per="${id}" aria-pressed="${String(id === period)}">${label}</button>`).join('')}</div></div>
-<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small></div><div class="kpi-c">${String(flow.count)} ${flow.count === 1 ? 'payment' : 'payments'}${change}</div>${flow.outgoing > 0n ? `<div class="kpi-c">${usdc(flow.outgoing)} refunded or paid out</div>` : ''}</div>${flow.previous > 0n ? `<div class="t"><div class="kpi-h">${flow.previousLabel}</div><b>${usdc(flow.previous)}</b></div>` : ''}</div>
+<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small></div><div class="kpi-c">${String(flow.count)} ${flow.count === 1 ? 'payment' : 'payments'}${change}</div>${flow.outgoing > 0n ? `<div class="kpi-c">${usdc(flow.outgoing)} refunded or paid out</div>` : ''}${flow.other > 0n ? `<div class="kpi-c">${usdc(flow.other)} ${RECEIVED_LABEL.toLowerCase()}</div>` : ''}</div><div class="t"><div class="kpi-h">${flow.previousLabel}</div><b>${usdc(flow.previous)}</b></div></div>
 <div class="cbox"><div class="yl" aria-hidden="true"><span>${String(peak)}</span><span>${half}</span><span>0</span></div><div class="bars" role="img" aria-label="Inflow, ${name}, ${formatRounded(flow.total)} USDC">${bars}</div><div class="xl" aria-hidden="true">${flow.labels.map((l) => `<span>${l}</span>`).join('')}</div></div></section>`;
 }
 
@@ -136,9 +138,6 @@ export function updatedText(now: number): string {
 }
 
 export const recordedText = (time: number): string => (time > 0 ? `Recorded run, last deposit ${dateOf(time)} UTC` : 'Recorded run, no deposits');
-
-export const pitchHtml = (sandboxed: boolean): string =>
-  `<section class="pitch" aria-label="What Inflowtrace does"><p><b>Inflowtrace gets USDC sent to Stellar from another chain to the right customer.</b> Every deposit that cannot be matched gets a reason, a likely owner and a refund or credit.</p>${sandboxed ? `<button class="btn primary" type="button" data-go="sandbox">${icon('flask')}Settle a payment in the Sandbox</button>` : ''}<button class="btn icb" type="button" data-pitch-close aria-label="Dismiss">${icon('x')}</button></section>`;
 
 const bone = (width: string, height: number, top = 0): string => `<div class="skel" style="width:${width};height:${String(height)}px;margin-top:${String(top)}px"></div>`;
 const skeletonPanel = (name: string, body: string): string => `<section class="panel" aria-label="${name}"><div class="ph"><h2>${name}</h2></div>${body}</section>`;

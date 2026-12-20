@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
-import { ageText, homeHtml, homeLoadingHtml, inflow, pitchHtml, routes } from './home.ts';
+import { ageText, homeHtml, homeLoadingHtml, inflow, routes } from './home.ts';
 import { paymentRows } from './payments.ts';
 import { listLoadingHtml } from './shared.ts';
 import { config, stray } from './testing.ts';
@@ -77,17 +77,14 @@ describe('route health', () => {
     expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d', true)).not.toContain('Idle');
   });
 
-  it('says Operational only for a delivery within the last hour', () => {
-    const recent = routes(rowsOf([paid(NOW - 600, 10_000_000n)]), { burns: [], failed: [] }, NOW);
+  it('says Operational with the last delivery for every route that reads fine, however old the delivery', () => {
     const old = routes(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW);
-    expect(recent[0]?.state).toBe('ok');
-    expect(old[0]?.state).toBe('idle');
-    const html = homeHtml(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
-    expect(html).not.toContain('Operational');
-    expect(html).toContain('<span class="badge">Idle</span>');
-    expect(html).not.toContain('No recent delivery');
-    expect(html).not.toContain('Delayed');
+    expect(old[0]?.state).toBe('ok');
     expect(old[0]?.text).toMatch(/^Last delivery /);
+    const html = homeHtml(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
+    expect(html).toContain('Operational');
+    expect(html).not.toContain('Idle');
+    expect(html).not.toContain('Delayed');
   });
 
   it('waits, not No data, for the networks while the source chains are unread, and says No data once the read failed', () => {
@@ -154,6 +151,26 @@ describe('home page', () => {
     expect(html).toContain('<span title="0.50">0.50</span> USDC refunded or paid out');
   });
 
+  it('draws no bar for an empty day or hour', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
+    expect(html.match(/class="bar"/g)).toHaveLength(1);
+    expect(html.match(/class="nobar"/g)).toHaveLength(6);
+  });
+
+  it('opens on the balance, with no marketing banner', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
+    expect(html.startsWith('<div class="strip"')).toBe(true);
+    expect(html).not.toContain('class="pitch"');
+  });
+
+  it('names funds received outside a recorded deposit beside the inflow', () => {
+    const payout = stray({ ledgerTime: NOW - 50, amount: 5_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
+    expect(html).toContain('<span title="0.50">0.50</span> USDC received outside a recorded deposit');
+    expect(html).toContain('<span title="0.50">0.50</span> USDC refunded or paid out');
+    expect(homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d')).not.toContain('received outside');
+  });
+
   it('shows an oldest unmatched amount under the minimum with four decimals', () => {
     const dust = stray({ ledgerTime: NOW - 600, amount: 9_999_000n, hookCustomerId: 7n });
     expect(homeHtml(rowsOf([dust]), undefined, NOW, '7d')).toContain('0.9999 USDC');
@@ -166,25 +183,15 @@ describe('home page', () => {
   it('shows the trend against a previous period that had nothing', () => {
     const solo = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
     expect(solo).toContain('<div class="kpi-c">1 payment</div>');
-    expect(solo).not.toContain('Previous 7 days');
+    expect(solo).toContain('Previous 7 days');
+    expect(solo).toContain('<b><span title="0.00">0.00</span> USDC</b>');
     expect(solo).not.toContain('up from');
     const more = homeHtml(rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]), undefined, NOW, '3d');
     expect(more).toContain('1 payment, up 200%');
   });
 });
 
-describe('pitch and loading state', () => {
-  it('offers the Sandbox as the first press, and no button where there is no Sandbox', () => {
-    expect(pitchHtml(true)).toContain('data-go="sandbox"');
-    expect(pitchHtml(true)).toContain('Settle a payment in the Sandbox');
-    expect(pitchHtml(true)).toContain('data-pitch-close');
-    expect(pitchHtml(false)).not.toContain('data-go');
-  });
-
-  it('keeps the word stray out of the pitch', () => {
-    expect(pitchHtml(true).toLowerCase()).not.toContain('stray');
-  });
-
+describe('loading state', () => {
   it('paints a skeleton, not No data or a dash or a zero, for what the source read has not told yet', () => {
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
     expect(html).not.toContain('—');

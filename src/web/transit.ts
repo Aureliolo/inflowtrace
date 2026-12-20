@@ -1,4 +1,4 @@
-import type { Hex } from 'viem';
+import { fallback, http, type Hex, type Transport } from 'viem';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import type { TimedReader } from '../watch/reader.ts';
 
@@ -20,6 +20,12 @@ const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 3600n, 'base-sep
 export const BASE_WINDOW_MINUTES = 40;
 const PARALLEL_READS = 2;
 const RETRY_WAIT_MS = 400;
+const SECOND_RPC: Record<ChainName, string> = { 'ethereum-sepolia': 'https://ethereum-sepolia-rpc.publicnode.com', 'base-sepolia': 'https://base-sepolia-rpc.publicnode.com' };
+
+export const sourceTransport = (name: ChainName, tuning: { fetchFn?: typeof fetch; retryDelay?: number } = {}): Transport => {
+  const options = { timeout: 4000, retryCount: 1, retryDelay: tuning.retryDelay ?? RETRY_WAIT_MS, ...(tuning.fetchFn && { fetchFn: tuning.fetchFn }) };
+  return fallback([http(undefined, options), http(SECOND_RPC[name], options)], { retryCount: 0 });
+};
 
 export const isDelayed = (burn: TransitBurn, now: number): boolean => now - burn.time > DELAYED_AFTER;
 

@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { parseDeposits } from '../recovery/load.ts';
+import { arrange } from './desk-model.ts';
+import { inflow } from './home.ts';
 import type { DeskItem } from '../demo/demo.ts';
 import { filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow } from './payments.ts';
 import { config, stray } from './testing.ts';
@@ -62,6 +66,14 @@ describe('payments filters, paging and export', () => {
     expect(filterPayments(many, { ...freshPayments, query: 'customer 22' }, T)).toHaveLength(1);
   });
 
+  it('exports the screen amount, the exact amount and an ISO date with its time zone', () => {
+    const exact: PaymentRow = { status: 'Credited', amount: 14_998_050n, customer: 'Customer 7', domain: 'stellar', time: 1_797_333_998 };
+    const [head, line] = paymentsCsv([exact]).split('\n');
+    expect(head).toBe('Amount (USDC),Exact amount (USDC),Status,Customer,Sender,Network,Date (ISO 8601, UTC),Stellar transaction');
+    expect(line).toBe('1.50,1.499805,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,');
+    expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(/^0\.9999,0\.9999,/);
+  });
+
   it('exports the filtered rows as csv with quoting', () => {
     const csv = paymentsCsv(many.slice(0, 1).map((row) => ({ ...row, customer: 'A, "B"' })));
     expect(csv.split('\n')).toHaveLength(2);
@@ -96,7 +108,28 @@ describe('payments table', () => {
     const html = paymentsHtml(row ? [row] : []);
     expect(html).toContain('<tr class="out"');
     expect(html).toContain('<span class="num">−<span title="2.00">2.00</span> USDC</span>');
-    expect(paymentsCsv(row ? [row] : [])).toContain('\n-2.00,Paid out');
+    expect(paymentsCsv(row ? [row] : [])).toContain('\n-2.00,-2.00,Paid out');
+  });
+
+  it('records the funds a payout releases as a receipt of their own, newest first', () => {
+    const payout = stray({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T + 40 });
+    const rows = paymentRows([payout], config.treasury, config.customers, undefined, T);
+    expect(rows.map((row) => [row.status, row.customer, row.time])).toEqual([['Paid out', 'Unrecorded funds paid out', T + 40], ['Received', 'Received outside a recorded deposit', T - 5]]);
+    const t = totals(rows);
+    expect([t.other, t.outgoing, t.credited + t.unmatched]).toEqual([5_000_000n, 5_000_000n, 0n]);
+    expect(paymentsHtml(rows)).toContain('plus received outside a recorded deposit');
+  });
+
+  it('adds up on the recorded snapshot', async () => {
+    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
+    const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
+    const t = totals(rows);
+    const flow = inflow(rows, now, '7d');
+    expect(t.other).toBeGreaterThan(0n);
+    expect(t.credited + t.unmatched).toBe(t.inflow + t.other - t.outgoing);
+    expect(flow.total + flow.other - flow.outgoing).toBe(t.credited + t.unmatched);
+    expect(rows.filter((row) => row.time > now - 7 * 86_400 && row.status !== 'Received' && row.status !== 'Paid out')).toHaveLength(rows.length - 2);
   });
 
   it('shows an amount under the minimum with four decimals and never rounds it up to the minimum', () => {
