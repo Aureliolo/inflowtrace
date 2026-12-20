@@ -276,6 +276,7 @@ try {
   if (/loading/i.test(await slow.locator('#status').innerText())) problems.push('desk: Unmatched still says it is loading after the live read failed.');
   await slow.locator('#sandbox-desk [data-retry]').waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a failed Sandbox read offers no Retry.'); });
   if ((await slow.locator('#sandbox-body .skel').count()) > 0) problems.push('desk: a failed Sandbox read leaves a skeleton.');
+  await slow.evaluate(() => { location.hash = '#sandbox'; });
   if (await slow.locator('#sandbox-balance').isVisible()) problems.push('desk: a failed Sandbox read with no saved data draws an empty balance card.');
   await slow.waitForFunction(() => (document.querySelector('#routes')?.textContent ?? '').includes('Unknown, live read failed'), undefined, { timeout: 60_000 }).catch(() => { problems.push('desk: Route health does not say the live read failed.'); });
   if ((await slow.locator('#routes li').evaluateAll((items) => items.slice(0, 2).some((item) => item.textContent.includes('No deliveries yet'))))) problems.push('desk: Route health says No deliveries yet for a network it could not read.');
