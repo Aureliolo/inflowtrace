@@ -446,7 +446,7 @@ try {
   chain.count = 5;
   await seat(11 * 60_000);
   await settle();
-  if (!(await within(() => pay.getByText('This can take a few minutes on Ethereum Sepolia.').isVisible(), 5000))) problems.push('pay: a slow burn does not say it can take a few minutes.');
+  if (!(await within(() => pay.getByText('From Ethereum Sepolia it takes about 15 to 20 minutes.').isVisible(), 5000))) problems.push('pay: a slow burn does not say how long it takes.');
   chain.receipt = 'success';
   await settle();
   if (!(await within(() => pay.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('inflowtrace-pay:') && (localStorage.getItem(key) ?? '').includes('"confirmed":true'))), 10_000))) problems.push('pay: a burn with a successful receipt is not marked confirmed.');
