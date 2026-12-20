@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { pollOnce, type Reads, type Want } from './pay-follow.ts';
+import { pollOnce, walletNonce, type Reads, type Want } from './pay-follow.ts';
 import { toStellarUnits, type NetworkId } from './pay-model.ts';
 
 const want: Want = { requested: toStellarUnits('2'), minimum: 10_000_000n, customerId: 7n, network: 'ethereum-sepolia' };
@@ -10,7 +10,20 @@ const reads = (over: Partial<Reads> = {}): Reads => ({
   latestLedger: () => Promise.resolve(100),
   held: () => Promise.resolve(0n),
   deposits: () => Promise.resolve([]),
+  source: () => Promise.resolve({ state: 'success' }),
   ...over,
+});
+
+describe('walletNonce', () => {
+  const tx = { hash: '0xabc', nonce: '0x5', from: '0x' + '2'.repeat(40), to: '0x' + '3'.repeat(40), value: '0x0', input: '0x', gas: '0x1', gasPrice: '0x1', type: '0x0', blockHash: null, blockNumber: null, transactionIndex: null, v: '0x1b', r: '0x1', s: '0x1' };
+
+  it('reads the nonce of the send from the wallet', async () => {
+    expect(await walletNonce({ request: () => Promise.resolve(tx) }, '0xabc')).toBe(5);
+  });
+
+  it('gives no nonce when the wallet cannot say', async () => {
+    expect(await walletNonce({ request: () => Promise.reject(new Error('no')) }, '0xabc')).toBeUndefined();
+  });
 });
 
 describe('pollOnce', () => {
@@ -43,9 +56,36 @@ describe('pollOnce', () => {
     expect(polled?.progress).toMatchObject({ stage: 'credited', credited: 19_989_980n, at: 50_000 });
   });
 
-  it('shows a wallet burn at once', async () => {
+  it('shows a wallet burn as sent, and does not stamp it as received', async () => {
     const polled = await pollOnce(reads(), { ...want, burn: want.requested }, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 5);
-    expect(polled?.progress?.stage).toBe('received');
+    expect(polled?.progress).toEqual({ stage: 'sent', sent: want.requested });
+    expect(polled?.session.receivedAt).toBeUndefined();
+  });
+
+  it('keeps a restored burn as sent after a reload with a fresh page', async () => {
+    const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: want.requested, at: 5 };
+    const polled = await pollOnce(reads(), { ...want, burn: sent.units }, { ledger: 100, openedAt: 1, held: 0n, base: 0n, sent }, 6);
+    expect(polled?.progress?.stage).toBe('sent');
+    expect(polled?.session.sent).toEqual(sent);
+  });
+
+  it('opens the ledger for a session saved by a send before the first read, and keeps its open time', async () => {
+    const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: want.requested, at: 5 };
+    const polled = await pollOnce(reads(), { ...want, burn: sent.units }, { openedAt: 3, held: 0n, base: 0n, sent }, 9);
+    expect(polled?.session).toMatchObject({ ledger: 87, openedAt: 3 });
+    expect(polled?.progress?.stage).toBe('sent');
+  });
+
+  it('reads from before the send when no ledger was saved, so a payment that landed since is seen', async () => {
+    const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: want.requested, at: 0 };
+    const polled = await pollOnce(reads({ latestLedger: () => Promise.resolve(1000) }), { ...want, burn: sent.units }, { openedAt: 0, held: 0n, base: 0n, sent }, 100_000);
+    expect(polled?.session.ledger).toBe(1000 - 20 - 12);
+  });
+
+  it('reads from the ledger saved at send time', async () => {
+    let from = 0;
+    await pollOnce(reads({ deposits: (ledger) => ((from = ledger), Promise.resolve([])) }), want, { ledger: 40, openedAt: 0, held: 0n, base: 0n, sent: { tx: '0xabc', network: 'ethereum-sepolia', units: 1n, at: 0 } }, 100_000);
+    expect(from).toBe(40);
   });
 
   it('does not count a balance that was already on the deposit address when the link opened', async () => {

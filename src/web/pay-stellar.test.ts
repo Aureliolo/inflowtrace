@@ -2,7 +2,7 @@ import { Account, Address, Keypair, Networks, scValToNative, type Transaction, t
 import { describe, expect, it } from 'vitest';
 import { muxedContractAddress } from '../strkey.ts';
 import type { Freighter } from './freighter.ts';
-import { NO_FREIGHTER, UnconfirmedError, connectFreighter, sendUsdc, sentOutcome } from './pay-stellar.ts';
+import { NO_FREIGHTER, UnconfirmedError, connectFreighter, freighterMissing, sendUsdc, sentOutcome } from './pay-stellar.ts';
 import { config } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -23,6 +23,12 @@ describe('connectFreighter', () => {
 
   it('says Freighter is missing when the extension is not there', async () => {
     await expect(connectFreighter(freighter({ isConnected: () => Promise.resolve({ isConnected: false }) }))).rejects.toThrow(NO_FREIGHTER);
+  });
+
+  it('tells a missing extension from any other failure', () => {
+    expect(freighterMissing(new Error(NO_FREIGHTER))).toBe(true);
+    expect(freighterMissing(new Error('User declined access'))).toBe(false);
+    expect(freighterMissing('x')).toBe(false);
   });
 
   it('passes on a refusal', async () => {

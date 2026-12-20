@@ -4,7 +4,7 @@ import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
 const base = server.resolvedUrls?.local[0];
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
 const problems: string[] = [];
 try {
   if (!base) throw new Error('The preview server gave no address.');
@@ -231,6 +231,11 @@ try {
   const skipped = await open('#main');
   if ((await skipped.locator('[data-view]:not([hidden])').count()) !== 1) problems.push('desk: an unknown fragment does not show exactly the home view.');
 
+  await context.route('**/*', (route) => {
+    const body = route.request().postData() ?? '';
+    const id = /"id":(\d+)/.exec(body)?.[1];
+    return body.includes('"method":"eth_call"') && id ? route.fulfill({ contentType: 'application/json', body: JSON.stringify({ jsonrpc: '2.0', id: Number(id), result: '0x' + '0'.repeat(64) }) }) : route.fallback();
+  });
   const payPath = 'pay.html?id=7&amount=2';
   const pay = await open(payPath);
   await pay.locator('.tabs [data-net]').first().waitFor();
@@ -250,25 +255,118 @@ try {
   if (!w.startsWith('W') || w.length < 50) problems.push('pay: Stellar shows no W address.');
   await pay.locator('[data-method=wallet]').first().click();
   await pay.locator('button.pay').click();
-  if (!(await pay.locator('.res.bad', { hasText: 'Freighter' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Stellar without Freighter says nothing.');
+  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || !(await pay.locator('button.pay').isDisabled())) problems.push('pay: Stellar without Freighter does not show the disabled no-wallet state.');
   await pay.locator('[data-net="ethereum-sepolia"]').click();
   await pay.locator('button.pay').click();
   if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Connect wallet with no wallet says nothing.');
   await pay.locator('.res.bad a[data-method=scan]').click();
-  await pay.locator('[data-copy]').first().click();
+  const copy = pay.locator('button[data-copy]').first();
+  const before = (await copy.boundingBox())?.width;
+  await copy.click();
   if (!(await pay.locator('[data-copy] span', { hasText: 'Copied' }).first().waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Copy does not say Copied.');
+  if (before === undefined || Math.abs(before - ((await copy.boundingBox())?.width ?? 0)) > 0.5) problems.push('pay: the Copy button changes width when it says Copied.');
   for (const bad of ['pay.html', 'pay.html?id=7', 'pay.html?id=7&amount=0.5', 'pay.html?id=999&amount=1', 'pay.html?id=7&amount=abc']) {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (!(await refused.getByText('This link is not valid').isVisible()) || (await refused.locator('.left, [data-net], .big').count())) problems.push('pay: the link ' + bad + ' shows more than the one message.');
+    if (!/\S[^\n]*\. It cannot take payments/.test(await refused.locator('.stat .muted').innerText())) problems.push('pay: the link ' + bad + ' gives no reason.');
+    if (!(await refused.getByRole('link', { name: 'Go back' }).isVisible())) problems.push('pay: the link ' + bad + ' gives no Go back.');
   }
+  const [fresh] = await Promise.all([context.waitForEvent('page'), pay.evaluate((u) => window.open(u, '_blank', 'noopener'), base + 'pay.html?id=7')]);
+  await fresh.locator('.co.inv').waitFor();
+  if ((await fresh.evaluate(() => history.length)) === 1 && (await fresh.locator('[data-back]').count()) > 0) problems.push('pay: a link opened in a fresh tab offers Go back with no page to go back to.');
+  await fresh.close();
   await pay.setViewportSize({ width: 390, height: 844 });
   await pay.reload();
   await pay.locator('.tabs [data-net]').first().waitFor();
   if (await pay.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('pay: the page scrolls sideways at 390 px wide.');
-  const [big, kvl, connect] = await Promise.all(['.big', '.kvl', '.pay.ph'].map((s) => pay.locator(s).first().boundingBox()));
-  if (!big || !kvl || !connect || !(big.y < connect.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
-  if (!(await pay.locator('.pay.ph', { hasText: 'Open in wallet' }).isVisible()) || (await pay.locator('.pay.dk').isVisible())) problems.push('pay: on a phone the main action is not Open in wallet.');
+  const [big, kvl] = await Promise.all(['.big', '.kvl'].map((s) => pay.locator(s).first().boundingBox()));
+  if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
+  if (await pay.getByText('Open in wallet').count()) problems.push('pay: the extra Open in wallet button is back.');
+  await pay.locator('[data-net="stellar"]').click();
+  const unbroken = await pay.locator('.kvl .fv.a').first().evaluate((el) => {
+    const rects = [...el.getClientRects()].map((r) => ({ right: r.right, width: r.width }));
+    return { text: el.textContent, children: el.children.length, overflow: el.scrollWidth > el.clientWidth, wrapped: rects.length > 1 || el.getBoundingClientRect().height > 30, right: Math.max(...rects.map((r) => r.right)) };
+  });
+  if (unbroken.children !== 0 || !unbroken.text.startsWith('W') || unbroken.overflow || unbroken.right > 390 || !unbroken.wrapped) problems.push('pay: the Stellar address is not one unbroken string wrapping inside 390 px.');
+  await pay.locator('.kvl .fv.a').first().click({ clickCount: 3 });
+  const selected = await pay.evaluate(() => String(getSelection()));
+  if (selected !== (await pay.locator('.kvl .fv.a').first().innerText()) || selected.includes('\n')) problems.push('pay: a triple click on the Stellar address does not select just the address.');
+  const seat = (at: number, extra = {}) =>
+    pay.evaluate(([age, more]) => {
+      const key = Object.keys(localStorage).find((n) => n.startsWith('inflowtrace-pay:'));
+      if (key === undefined) return false;
+      localStorage.setItem(key, JSON.stringify({ ledger: 1, openedAt: Date.now(), held: '0', base: '0', network: 'ethereum-sepolia', sent: { tx: '0xabc123', network: 'ethereum-sepolia', units: '20000000', at: Date.now() - age, ...more } }));
+      return true;
+    }, [at, extra] as const);
+  const chain = { receipt: 'none' as 'none' | 'success' | 'failed' | 'down', count: 5, asked: 0 };
+  const hex = (n: number): string => '0x' + n.toString(16);
+  const answer = (method: string): { result?: unknown; error?: unknown } => {
+    if (chain.receipt === 'down') return { error: { code: -32005, message: 'rate limited' } };
+    if (method === 'eth_getTransactionReceipt') return { result: chain.receipt === 'none' ? null : { blockHash: '0x' + '1'.repeat(64), blockNumber: '0x1', transactionHash: '0xabc123', transactionIndex: '0x0', from: '0x' + '2'.repeat(40), to: '0x' + '3'.repeat(40), cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x' + '0'.repeat(512), status: chain.receipt === 'success' ? '0x1' : '0x0', type: '0x2', contractAddress: null } };
+    if (method === 'eth_getTransactionByHash') return { result: { hash: '0xabc123', nonce: '0x5', from: '0x' + '2'.repeat(40), to: '0x' + '3'.repeat(40), value: '0x0', input: '0x', gas: '0x1', gasPrice: '0x1', type: '0x0', blockHash: null, blockNumber: null, transactionIndex: null, v: '0x1b', r: '0x1', s: '0x1' } };
+    return { result: hex(chain.count) };
+  };
+  await pay.route('**/*', async (route) => {
+    const body = route.request().postData() ?? '';
+    const rpcMethod = /"method":"(eth_getTransactionReceipt|eth_getTransactionByHash|eth_getTransactionCount)"/.exec(body)?.[1];
+    if (!rpcMethod) return route.fallback();
+    chain.asked += 1;
+    const reply = answer(rpcMethod);
+    const id = /"id":(\d+)/.exec(body)?.[1] ?? '1';
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ jsonrpc: '2.0', id: Number(id), ...reply }) });
+  });
+  const settle = async (): Promise<void> => {
+    chain.asked = 0;
+    await pay.reload();
+    await pay.waitForFunction(() => document.querySelector('.stat, .tabs') !== null);
+    await pay.waitForTimeout(3000);
+  };
+  const stillSent = async (): Promise<boolean> => (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.tabs [data-net]').count()) === 0;
+  const lostShown = async (): Promise<boolean> => (await pay.getByText('Your payment did not go through. You can pay again.').isVisible()) && (await pay.locator('.tabs [data-net]').first().isVisible());
+  const unfoundShown = async (): Promise<boolean> => (await pay.getByText('We cannot find this payment.').isVisible()) && (await pay.getByText('Check your wallet before paying again.').isVisible()) && (await pay.locator('.tabs [data-net]').count()) === 0;
+  const min = 60_000;
+  const cases: [string, 'none' | 'success' | 'failed' | 'down', number, number, object, 'sent' | 'unfound' | 'lost'][] = [
+    ['a slow burn with no receipt', 'none', 5, 11 * min, {}, 'sent'],
+    ['a burn with no receipt and a failed RPC read', 'down', 5, 11 * min, {}, 'sent'],
+    ['a burn that mined as failed', 'failed', 5, 1000, {}, 'lost'],
+    ['a burn whose nonce moved on, read for the first time', 'none', 6, 1000, {}, 'sent'],
+    ['a burn whose nonce moved on, read again a minute later', 'none', 6, 5 * min, { suspectAt: Date.now() - 61_000 }, 'unfound'],
+    ['a burn that was unfound and then mined', 'success', 6, 5 * min, { suspectAt: Date.now() - 61_000, unfoundAt: Date.now() - 30_000 }, 'sent'],
+    ['a burn that stayed unfound for ten minutes', 'none', 6, 30 * min, { suspectAt: Date.now() - 12 * min, unfoundAt: Date.now() - 11 * min, from: '0x' + '2'.repeat(40), nonce: 5 }, 'lost'],
+  ];
+  if (!(await seat(0))) problems.push('pay: no stored session to seed.');
+  for (const [name, receipt, count, age, extra, expected] of cases) {
+    chain.receipt = receipt;
+    chain.count = count;
+    await seat(age, extra);
+    await settle();
+    if (chain.asked === 0) problems.push('pay: ' + name + ' never asked the chain.');
+    const shown = expected === 'lost' ? await lostShown() : expected === 'unfound' ? await unfoundShown() : await stillSent();
+    if (!shown) problems.push('pay: ' + name + ' does not end as ' + expected + '.');
+  }
+  chain.receipt = 'none';
+  chain.count = 5;
+  await seat(11 * 60_000);
+  await settle();
+  if (!(await pay.getByText('This can take a few minutes on Ethereum Sepolia.').isVisible())) problems.push('pay: a slow burn does not say it can take a few minutes.');
+  chain.receipt = 'success';
+  await settle();
+  chain.receipt = 'failed';
+  chain.count = 9;
+  await settle();
+  if (!(await stillSent())) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
+  await pay.unroute('**/*');
+  await seat(0);
+  await pay.evaluate(() => {
+    const key = Object.keys(localStorage).find((n) => n.startsWith('inflowtrace-pay:'));
+    if (key === undefined) return;
+    const record = JSON.parse(localStorage.getItem(key) ?? '{}') as { sent?: { at?: number } };
+    delete record.sent?.at;
+    localStorage.setItem(key, JSON.stringify(record));
+  });
+  await pay.reload();
+  if (!(await pay.getByText('Do not pay again').waitFor({ timeout: 15_000 }).then(() => true, () => false))) problems.push('pay: a saved send from an earlier build with no send time is dropped.');
   if (await pay.locator('.qr').isVisible()) problems.push('pay: the QR is open on a phone.');
   if (!kvl || kvl.y > 844) problems.push('pay: the address is below the fold at 390 x 844.');
 } catch (error) {

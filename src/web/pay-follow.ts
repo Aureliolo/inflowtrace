@@ -1,18 +1,22 @@
-import { createPublicClient, http, parseAbi } from 'viem';
+import { createPublicClient, custom, http, parseAbi, TransactionReceiptNotFoundError, type Hex } from 'viem';
 import { CHAINS } from '../burn/chains.ts';
 import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan, type ScannedDeposit } from '../scan/scan.ts';
 import type { WebConfig } from './config.ts';
-import { arrivalsOf, attribute, depositAddressOf, follow, type NetworkId, type Progress, type Session } from './pay-model.ts';
+import { rpc } from '@stellar/stellar-sdk';
+import { arrivalsOf, attribute, depositAddressOf, follow, type NetworkId, type Progress, type Sent, type Session, type SourceReport } from './pay-model.ts';
 import { browserFetch } from './shared.ts';
 
 const balanceAbi = parseAbi(['function balanceOf(address account) view returns (uint256)']);
 const STELLAR_SCALE = 10n;
+const LEDGER_MARGIN = 12;
+const LEDGER_LAG_SECONDS = 30;
 
 export interface Reads {
   latestLedger(): Promise<number>;
   held(network: NetworkId): Promise<bigint>;
   deposits(fromLedger: number): Promise<readonly ScannedDeposit[]>;
+  source(sent: Sent, nowSeconds: number): Promise<SourceReport>;
 }
 
 export interface Want {
@@ -31,7 +35,9 @@ export interface Polled {
 export async function pollOnce(reads: Reads, want: Want, previous: Session | undefined, now: number): Promise<Polled | undefined> {
   const held = await reads.held(want.network).catch(() => 0n);
   const switched = previous?.baseNetwork !== undefined && previous.baseNetwork !== want.network;
-  const session = previous ? (switched ? { ...previous, held, base: held, baseNetwork: want.network } : previous) : await reads.latestLedger().then((ledger): Session => ({ ledger, openedAt: now, held, base: held, baseNetwork: want.network }), () => undefined);
+  const known = previous?.ledger === undefined ? undefined : { ...previous, ledger: previous.ledger };
+  const startedAt = (latest: number): number => (previous?.sent ? Math.max(1, latest - Math.ceil((now - previous.sent.at) / 5000) - LEDGER_MARGIN) : latest);
+  const session = known ? (switched ? { ...known, held, base: held, baseNetwork: want.network } : known) : await reads.latestLedger().then((ledger): Session & { ledger: number } => ({ ledger: startedAt(ledger), openedAt: previous?.openedAt ?? now, held, base: held, baseNetwork: want.network }), () => undefined);
   if (!session) return undefined;
   const peak = held > session.held ? held : session.held;
   const deposits = await reads.deposits(session.ledger).catch(() => undefined);
@@ -39,12 +45,38 @@ export async function pollOnce(reads: Reads, want: Want, previous: Session | und
   if (!deposits) return { session: next };
   const { mine, earlier } = attribute(arrivalsOf(deposits, want.customerId), session.base);
   const progress = follow(want.requested, want.minimum, { held: peak > session.base ? peak - session.base : 0n, ...(want.burn !== undefined && { burn: want.burn }), arrivals: mine, earlier, ...(session.receivedAt !== undefined && { receivedAt: session.receivedAt }), now });
-  if (progress.stage === 'waiting' || next.receivedAt !== undefined) return { session: next, progress };
+  if (progress.stage === 'waiting' || progress.stage === 'sent' || next.receivedAt !== undefined) return { session: next, progress };
   return { session: { ...next, receivedAt: now, network: want.network }, progress };
 }
 
 export function readsOf({ deployments }: WebConfig, customerId: bigint): Reads {
+  const stellar = new rpc.Server(TESTNET_RPC);
   return {
+    source: async ({ network, tx, from, nonce, expires }, nowSeconds) => {
+      if (network === 'stellar') {
+        try {
+          const { status } = await stellar.getTransaction(tx);
+          if (status === rpc.Api.GetTransactionStatus.SUCCESS) return { state: 'success' };
+          if (status === rpc.Api.GetTransactionStatus.FAILED) return { state: 'failed' };
+          return { state: expires !== undefined && nowSeconds > expires + LEDGER_LAG_SECONDS ? 'dropped' : 'pending' };
+        } catch {
+          return { state: 'error' };
+        }
+      }
+      const client = createPublicClient({ chain: CHAINS[network].viemChain, transport: http() });
+      try {
+        const known: { from: string; nonce: number } | undefined = nonce !== undefined && from !== undefined ? { from, nonce } : await client.getTransaction({ hash: tx as Hex }).then((found) => ({ from: found.from, nonce: Number(found.nonce) }), () => undefined);
+        const count = known && (await client.getTransactionCount({ address: known.from as Hex, blockTag: 'latest' }));
+        const receipt = await client.getTransactionReceipt({ hash: tx as Hex }).catch((error: unknown) => {
+          if (error instanceof TransactionReceiptNotFoundError) return null;
+          throw error;
+        });
+        if (receipt) return { state: receipt.status === 'success' ? 'success' : 'failed' };
+        return { state: known && count !== undefined && count > known.nonce ? 'missing' : 'pending', ...known };
+      } catch {
+        return { state: 'error' };
+      }
+    },
     latestLedger: async () => ((await rpcCall(browserFetch, TESTNET_RPC, 'getLatestLedger')) as { sequence: number }).sequence,
     held: async (network) => {
       if (network === 'stellar') return 0n;
@@ -56,4 +88,9 @@ export function readsOf({ deployments }: WebConfig, customerId: bigint): Reads {
     },
     deposits: async (fromLedger) => (await scan(browserFetch, { rpcUrl: TESTNET_RPC, usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id, fromLedger })).deposits,
   };
+}
+
+export async function walletNonce(provider: Parameters<typeof custom>[0], hash: string): Promise<number | undefined> {
+  const found = await createPublicClient({ transport: custom(provider) }).getTransaction({ hash: hash as Hex }).catch(() => undefined);
+  return found?.nonce;
 }
