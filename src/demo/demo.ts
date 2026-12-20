@@ -257,7 +257,7 @@ function settledLine(settled: Settled): string {
 export function changedSuggestion(item: DeskItem & { status: 'stray' }): string | null {
   const { approval } = item;
   if (!item.deposit.chain?.settled || !approval || item.choice.kind === 'review' || approval.choice.kind === item.choice.kind) return null;
-  return `Decided on ${approval.at.slice(0, 10)} when the desk suggested ${approval.verdict}. Today it suggests ${item.verdict}.`;
+  return `Decided on ${approval.at.slice(0, 10)} under an earlier ranking. Today the desk suggests ${item.verdict}.`;
 }
 
 export function strayLines(item: DeskItem & { status: 'stray' }): string[] {

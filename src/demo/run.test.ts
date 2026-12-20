@@ -126,7 +126,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const { out } = await runDemo([], io());
     const credited = strayBlocks(out).find((b) => b.includes('0xa88a...0a28fa')) ?? '';
     expect(credited).toContain('Suggested decision: credit customer 43 (Alice Ltd).');
-    expect(credited).toMatch(/Decided on 2026-12-16 when the desk suggested refund to .*\. Today it suggests credit customer 43 \(Alice Ltd\)\./);
+    expect(credited).toMatch(/Decided on 2026-12-16 under an earlier ranking\. Today the desk suggests credit customer 43 \(Alice Ltd\)\./);
   });
 
   it('says nothing when a refund follows a needs review suggestion', async () => {

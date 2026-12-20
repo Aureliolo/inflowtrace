@@ -107,7 +107,7 @@ describe('settled stray', () => {
     const done = { ...stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) }), choice: { kind: 'credit' as const, customerId: 43n }, verdict: 'credit customer 43 (Alice Ltd)' };
     const approval = { signature: 'valid' as const, by: 'Ada', at: '2026-12-16T20:17:03.670Z', verdict: 'refund to 0x1 on Ethereum Sepolia', choice: { kind: 'refund' as const } };
     const html = strayCards([{ ...done, approval } as typeof done], config.treasury, () => '', 'none');
-    expect(html).toContain('Decided on 2026-12-16 when the desk suggested refund to 0x1 on Ethereum Sepolia. Today it suggests credit customer 43 (Alice Ltd).');
+    expect(html).toContain('Decided on 2026-12-16 under an earlier ranking. Today the desk suggests credit customer 43 (Alice Ltd).');
     expect(html).not.toContain('overrode');
   });
 
