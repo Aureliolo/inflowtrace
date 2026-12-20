@@ -11,7 +11,7 @@ import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
 import { IRREVERSIBLE, PICK_HINT, amountBlock, amountText, customerLabel, customerName, customerOf, decided, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution, statusOf } from './stray-rows.ts';
 
-import sandboxSender from '../../docs/sandbox-sender.json' with { type: 'json' };
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
 const FALLBACK_CUSTOMER = 43n;
 

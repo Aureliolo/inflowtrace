@@ -106,7 +106,7 @@ describe('approval import', () => {
   });
 
   it('names the treasury approver by role', () => {
-    const names = (JSON.parse(readFileSync(new URL('../../docs/approvers.json', import.meta.url), 'utf8')) as { approvers: { name: string }[] }).approvers.map((a) => a.name);
+    const names = (JSON.parse(readFileSync(new URL('../../data/approvers.json', import.meta.url), 'utf8')) as { approvers: { name: string }[] }).approvers.map((a) => a.name);
     expect(names).toContain('Treasury approver');
     expect(names.join(' ')).not.toContain('deployer');
   });

@@ -1,6 +1,6 @@
 import type { Treasury } from '../recovery/types.ts';
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
-import secretJson from '../../docs/sandbox-approver.json?raw';
+import secretJson from '../../data/sandbox-approver.json?raw';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { readBalance } from '../scan/balance.ts';
