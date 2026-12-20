@@ -65,7 +65,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     const waiting = arrived + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()))).join('');
     const open = pending.length > 0 || cards.some((c) => isOpenCard(c) || pinned.has(c.deposit.txHash));
     const empty = open ? '' : `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><button class="btn primary" type="button" data-send-test>${icon('flask')}Send test payment</button></div>`;
-    desk.innerHTML = waiting + empty + cards.map((item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { chosen, trials, fresh: fresh.has(item.deposit.txHash) })).join('');
+    desk.innerHTML = waiting + empty + cards.map((item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash) })).join('');
     updateSend();
   }
 
@@ -161,12 +161,12 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   async function tryIt({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
     const tx = item.deposit.txHash;
     const latest = runs.start(tx);
-    showTrial(tx, 'Simulating on the testnet. Nothing is sent.');
+    showTrial(tx, 'Checking on the testnet. Nothing is sent.');
     let html: string;
     try {
       html = simulationHtml(await trySettlement(action, item, new rpc.Server(TESTNET_RPC), shown.deployments.treasury.id, signer.publicKey(), Networks.TESTNET));
     } catch (error) {
-      html = `<span class="bad">The simulation could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
+      html = `<span class="bad">The check could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
     }
     if (latest()) showTrial(tx, html);
   }

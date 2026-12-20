@@ -1,9 +1,9 @@
 import type { DeskItem } from '../demo/demo.ts';
 import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import { chainLabel, formatRounded } from '../recovery/format.ts';
-import type { Deposit, Treasury } from '../recovery/types.ts';
+import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
-import { actionsOf, outcomeHtml, type Outcome, type StrayAction } from './actions.ts';
+import { actionsOf, outcomeHtml, suggestsFirst, type Outcome, type StrayAction } from './actions.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
@@ -99,7 +99,7 @@ export function sandboxChoices(item: StrayItem): { action: StrayAction; label: s
   const credit: StrayAction = { kind: 'credit', customerId: suggested.kind === 'credit' ? suggested.customerId : (listed?.customerId ?? FALLBACK_CUSTOMER) };
   const refunds = actions.filter((a) => a.kind === 'refund');
   const all: StrayAction[] = [...refunds, credit];
-  const top = suggested.kind === 'credit' ? credit : (refunds[0] ?? credit);
+  const top = !suggestsFirst(item) ? undefined : suggested.kind === 'credit' ? credit : (refunds[0] ?? credit);
   return all.map((action) => ({ action, label: action.kind === 'refund' ? 'Refund sender' : `Credit ${customerName(action.customerId)}`, primary: action === top }));
 }
 
@@ -276,6 +276,7 @@ function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string]
 }
 
 export interface PanelUi {
+  customers?: readonly Customer[];
   chosen?: ReadonlyMap<string, string>;
   trials?: ReadonlyMap<string, string>;
   fresh?: boolean;
@@ -316,6 +317,6 @@ export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (act
   if (!done) return sandboxChoices(item).length === 0 && result === undefined ? '' : openCard(item, treasury, register, result, busy, ui);
   const line = resolvedLine(item, treasury) ?? result;
   const res = `<div class="res${resolvedLine(item, treasury) === undefined ? '' : ' ok'}" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${line ?? ''}</div>`;
-  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Customer', escapeHtml(customerOf(item.deposit))], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolved', `${when({ ledgerTime: resolvedAt(item) })} UTC`] as [string, string]]), ['Received', `${when(item.deposit)} UTC`], ...(leg ? legRows(item, leg, now) : [])];
+  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Customer', escapeHtml(customerOf(item.deposit, ui.customers ?? []))], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolved', `${when({ ledgerTime: resolvedAt(item) })} UTC`] as [string, string]]), ['Received', `${when(item.deposit)} UTC`], ...(leg ? legRows(item, leg, now) : [])];
   return `<div class="det${ui.fresh ? ' fresh' : ''}">${res}<dl class="kv sec">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
 }
