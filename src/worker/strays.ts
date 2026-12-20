@@ -4,6 +4,8 @@ import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from '../web/config.ts';
 import { openSandboxStrays } from '../web/sandbox-model.ts';
 
+export const STRAY_SCAN_BUDGET = 30;
+
 export interface SharedStrays {
   list: () => Promise<StrayItem[]>;
   settled: (txHash: string) => void;

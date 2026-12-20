@@ -224,12 +224,12 @@ export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, lat
   return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">${escapeHtml(who(customerId, customers).customer)}</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 
-export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' } | { kind: 'unavailable' };
+export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' } | { kind: 'unavailable' } | { kind: 'limited' };
 
 export interface RefundLeg {
   burn: string;
   sentAt: number;
-  answer?: Exclude<LegAnswer, { kind: 'unavailable' }>;
+  answer?: Exclude<LegAnswer, { kind: 'unavailable' | 'limited' }>;
   unavailable?: boolean;
   checked?: boolean;
 }
@@ -245,7 +245,8 @@ export const legWaiting = (leg: RefundLeg, now: number): boolean => leg.answer =
 export async function readRefundLeg(fetchFn: (url: string) => Promise<Response>, endpoint: string, burn: string): Promise<LegAnswer | undefined> {
   try {
     const response = await fetchFn(`${endpoint}?tx=${burn}`);
-    if (response.status === 404 || response.status === 429) return undefined;
+    if (response.status === 429) return { kind: 'limited' };
+    if (response.status === 404) return undefined;
     if (!response.ok) return { kind: 'unavailable' };
     const body = (await response.json()) as { chain?: unknown; receiveTx?: unknown; foreign?: unknown } | null;
     if (body?.foreign === true) return { kind: 'foreign' };
@@ -277,6 +278,7 @@ export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>
       if (deps.pending().some((p) => !isLate(p, deps.now()))) await deps.refresh();
       await Promise.all([...legs.values()].filter((leg) => legWaiting(leg, deps.now())).map(async (leg) => {
         const answer = await readRefundLeg(deps.fetchFn, deps.endpoint, leg.burn);
+        if (answer?.kind === 'limited') return;
         leg.checked = true;
         leg.unavailable = answer?.kind === 'unavailable';
         if (answer !== undefined && answer.kind !== 'unavailable') leg.answer = answer;
