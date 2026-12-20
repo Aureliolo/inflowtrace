@@ -214,7 +214,7 @@ try {
   await desk.locator('#top-search').fill('');
   await go('home');
   await go('payments');
-  await desk.locator('#payments-body tbody tr:not(.ex) .badge').first().click();
+  await desk.locator('#payments-body tbody tr:has(.xb)').first().locator('td').nth(1).click();
   if ((await desk.locator('#payments-body .xb[aria-expanded="true"]').count()) === 0) problems.push('desk: a click anywhere on a payment row does not open its detail.');
   await go('home');
   const install = desk.locator('.top a#connect', { hasText: 'Install wallet' });
