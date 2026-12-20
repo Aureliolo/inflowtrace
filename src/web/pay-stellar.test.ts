@@ -1,13 +1,11 @@
 import { Account, Address, Keypair, Networks, scValToNative, type Transaction, type rpc, type xdr } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { muxedContractAddress } from '../strkey.ts';
 import type { Freighter } from './freighter.ts';
-import { NO_FREIGHTER, UnconfirmedError, connectFreighter, freighterMissing, sendUsdc, sentOutcome } from './pay-stellar.ts';
+import { NO_FREIGHTER, UnconfirmedError, connectFreighter, freighterMissing, payViaReceiver, sentOutcome } from './pay-stellar.ts';
 import { config } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
-const USDC = config.deployments.usdc;
-const W = muxedContractAddress(config.deployments.treasury.id, 43n);
+const RECEIVER = config.deployments.receiver.id;
 
 const freighter = (over: Partial<Freighter> = {}): Freighter => ({
   isConnected: () => Promise.resolve({ isConnected: true }),
@@ -36,8 +34,8 @@ describe('connectFreighter', () => {
   });
 });
 
-describe('sendUsdc', () => {
-  it('has Freighter sign a USDC transfer from the payer to the W address', async () => {
+describe('payViaReceiver', () => {
+  it('has Freighter sign a pay call on the receiver for the customer', async () => {
     const sent: Transaction[] = [];
     const server = {
       getAccount: () => Promise.resolve(new Account(payer, '1')),
@@ -48,14 +46,14 @@ describe('sendUsdc', () => {
       },
       pollTransaction: () => Promise.resolve({ status: 'SUCCESS', events: { contractEventsXdr: [[]] } }),
     } as unknown as rpc.Server;
-    const hash = await sendUsdc(freighter(), { from: payer, to: W, units: 25_000_000n, usdc: USDC }, { server, networkPassphrase: Networks.TESTNET });
+    const hash = await payViaReceiver(freighter(), { from: payer, receiver: RECEIVER, customerId: 43n, units: 25_000_000n }, { server, networkPassphrase: Networks.TESTNET });
     const op = sent[0]?.operations[0];
     if (op?.type !== 'invokeHostFunction') throw new Error('not a contract call');
     const call = op.func.value as xdr.InvokeContractArgs;
     expect(hash).toBe('h9');
-    expect(Address.fromScAddress(call.contractAddress).toString()).toBe(USDC);
-    expect(call.functionName.toString()).toBe('transfer');
-    expect(call.args.map((a): unknown => scValToNative(a))).toEqual([payer, W, 25_000_000n]);
+    expect(Address.fromScAddress(call.contractAddress).toString()).toBe(RECEIVER);
+    expect(call.functionName.toString()).toBe('pay');
+    expect(call.args.map((a): unknown => scValToNative(a))).toEqual([payer, 43n, 25_000_000n]);
   });
 
   const unseen = (status: string): rpc.Server =>
@@ -67,21 +65,21 @@ describe('sendUsdc', () => {
     }) as unknown as rpc.Server;
 
   it('reports a sent transaction that is not yet seen as unconfirmed, with its hash', async () => {
-    const error = await sendUsdc(freighter(), { from: payer, to: W, units: 1n, usdc: USDC }, { server: unseen('NOT_FOUND'), networkPassphrase: Networks.TESTNET }).catch((e: unknown) => e);
+    const error = await payViaReceiver(freighter(), { from: payer, receiver: RECEIVER, customerId: 43n, units: 1n }, { server: unseen('NOT_FOUND'), networkPassphrase: Networks.TESTNET }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(UnconfirmedError);
     expect((error as UnconfirmedError).signed.hash).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('reports the hash as soon as the transaction is signed, before it is confirmed', async () => {
     const signed: string[] = [];
-    await sendUsdc(freighter(), { from: payer, to: W, units: 1n, usdc: USDC }, { server: unseen('NOT_FOUND'), networkPassphrase: Networks.TESTNET }, (s) => signed.push(s.hash)).catch(() => undefined);
+    await payViaReceiver(freighter(), { from: payer, receiver: RECEIVER, customerId: 43n, units: 1n }, { server: unseen('NOT_FOUND'), networkPassphrase: Networks.TESTNET }, (s) => signed.push(s.hash)).catch(() => undefined);
     expect(signed).toHaveLength(1);
     expect(signed[0]).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('keeps a plain error when the wallet refuses before anything is signed', async () => {
     const refusing = freighter({ signTransaction: () => Promise.reject(new Error('declined')) });
-    const error = await sendUsdc(refusing, { from: payer, to: W, units: 1n, usdc: USDC }, { server: unseen('NOT_FOUND'), networkPassphrase: Networks.TESTNET }).catch((e: unknown) => e);
+    const error = await payViaReceiver(refusing, { from: payer, receiver: RECEIVER, customerId: 43n, units: 1n }, { server: unseen('NOT_FOUND'), networkPassphrase: Networks.TESTNET }).catch((e: unknown) => e);
     expect(error).not.toBeInstanceOf(UnconfirmedError);
   });
 });

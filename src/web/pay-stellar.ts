@@ -14,17 +14,17 @@ export async function connectFreighter(freighter: Freighter): Promise<string> {
   return access.address;
 }
 
-export interface UsdcTransfer {
+export interface ReceiverPayment {
   from: string;
-  to: string;
+  receiver: string;
+  customerId: bigint;
   units: bigint;
-  usdc: string;
 }
 
-export async function sendUsdc(freighter: Freighter, { from, to, units, usdc }: UsdcTransfer, { server, networkPassphrase }: Pick<StellarAccess, 'server' | 'networkPassphrase'>, onSigned?: (signed: Signed) => void): Promise<string> {
+export async function payViaReceiver(freighter: Freighter, { from, receiver, customerId, units }: ReceiverPayment, { server, networkPassphrase }: Pick<StellarAccess, 'server' | 'networkPassphrase'>, onSigned?: (signed: Signed) => void): Promise<string> {
   let signed: Signed | undefined;
   try {
-    const { hash } = await invoke({ server, networkPassphrase, signer: signerOf(freighter, from, networkPassphrase) }, usdc, 'transfer', [new Address(from).toScVal(), new Address(to).toScVal(), nativeToScVal(units, { type: 'i128' })], (hash, expires) => {
+    const { hash } = await invoke({ server, networkPassphrase, signer: signerOf(freighter, from, networkPassphrase) }, receiver, 'pay', [new Address(from).toScVal(), nativeToScVal(customerId, { type: 'u64' }), nativeToScVal(units, { type: 'i128' })], (hash, expires) => {
       signed = { hash, expires };
       onSigned?.(signed);
     });

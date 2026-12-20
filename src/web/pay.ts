@@ -13,7 +13,7 @@ import { MERCHANT_NAME, parseConfig } from './config.ts';
 import { ICONS } from './icons.ts';
 import { pollOnce, readsOf, walletNonce, type Want } from './pay-follow.ts';
 import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, refusalAdvice, judgeSent, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
-import { connectFreighter, freighterMissing, sendUsdc, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
+import { connectFreighter, freighterMissing, payViaReceiver, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
 import { invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
 import { byId, initTheme } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
@@ -273,7 +273,7 @@ function start(customerId: string, amount: string): void {
       return;
     }
     try {
-      const tx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET }, (signed) => {
+      const tx = await payViaReceiver(freighter, { from: stellarAccount, receiver: config.deployments.receiver.id, customerId: BigInt(customerId), units: paying }, { server: stellarServer, networkPassphrase: Networks.TESTNET }, (signed) => {
         remember({ tx: signed.hash, network: 'stellar', units: paying, expires: signed.expires }, false, startLedger);
       });
       closeRequest();
