@@ -4,7 +4,7 @@ import { muxedContractAddress } from '../strkey.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import type { Progress } from './pay-model.ts';
-import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, createdTime, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, walletAdvice, type Arrival, type Session } from './pay-model.ts';
+import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, walletAdvice, type Arrival, type Session } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -149,6 +149,8 @@ describe('linkProblem', () => {
     expect(linkProblem({ customerId: '999999', amount: '2.5' }, config)).toBe('No customer has the id in the link.');
     expect(linkProblem({ customerId: issued }, config)).toBe('The link has no amount.');
     for (const amount of ['-5', '0', 'abc']) expect(linkProblem({ customerId: issued, amount }, config)).toBe('The amount in the link is not a positive number of USDC.');
+    expect(linkProblem({ customerId: issued, amount: '2,50' }, config)).toBe('Use a dot for decimals, for example 2.50.');
+    expect(linkProblem({ customerId: issued, amount: '2.1234567' }, config)).toBe('The amount has more than 6 decimal places.');
     expect(linkProblem({ customerId: issued, amount: '0.5' }, config)).toBe('The amount in the link is below the 1.00 USDC minimum.');
   });
 
@@ -302,16 +304,12 @@ describe('headline', () => {
   });
 });
 
-describe('fee and creation time', () => {
+describe('fee', () => {
   it('rounds the fee up to the unit, so the credited amount is never overstated', () => {
     expect(feeOf(units('2'), 5.01)).toBe(10_020n);
     expect(feeOf(units('2'), 1.3)).toBe(2_600n);
     expect(feeOf(1n, 1)).toBe(1n);
     expect(feeOf(units('2'), 0)).toBe(0n);
-  });
-
-  it('writes the creation time as day, month, year and the hour and minute', () => {
-    expect(createdTime(new Date(2026, 11, 19, 14, 2).getTime())).toBe('19 Dec 2026, 14:02');
   });
 });
 

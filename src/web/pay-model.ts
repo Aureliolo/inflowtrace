@@ -52,6 +52,8 @@ export function linkProblem({ customerId, amount }: PayLink, config: WebConfig):
   if (!WHOLE_ID.test(customerId)) return 'The customer id in the link is not a whole number.';
   if (!(config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId))) return 'No customer has the id in the link.';
   if (amount === undefined) return 'The link has no amount.';
+  if (/^[0-9]+,[0-9]+$/.test(amount)) return 'Use a dot for decimals, for example 2.50.';
+  if (/^[0-9]+\.[0-9]{7,}$/.test(amount)) return 'The amount has more than 6 decimal places.';
   if (!AMOUNT.test(amount) || Number(amount) <= 0) return 'The amount in the link is not a positive number of USDC.';
   if (toStellarUnits(amount) < config.treasury.minAmount) return `The amount in the link is below the ${formatRounded(config.treasury.minAmount)} USDC minimum.`;
   const plans = (Object.keys(CHAINS) as ChainName[]).map((chain) => planPayment({ chain, amount, customerId }, config));
@@ -278,8 +280,6 @@ export interface Headline {
 }
 
 export const clockTime = (at: number): string => new Date(at).toLocaleTimeString('en-GB', { hour12: false });
-
-export const createdTime = (at: number): string => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
 export const feeOf = (requested: bigint, bps: number): bigint => {
   const ppm = BigInt(Math.round(bps * 100));

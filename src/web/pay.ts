@@ -36,14 +36,14 @@ function start(customerId: string, amount: string): void {
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
   let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
-  let method: Method = 'scan';
+  let method: Method = network === 'stellar' ? 'wallet' : 'scan';
   let wallet: WalletView = { done: 0, busy: false, connected: false, missing: false };
   let progress: Progress = sent ? { stage: 'sent', sent: sent.units } : { stage: 'waiting' };
   let paying = requested;
   let evmAccount: Address | undefined;
   let stellarAccount: string | undefined;
   let lost = false;
-  let offline = false;
+  const unreadable = new Set<NetworkId>();
   let paymentOpen = false;
   let stuckTimer: number | undefined;
   let stuck = false;
@@ -55,7 +55,7 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const feeBps = fees.get(network);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(offline && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(unreadable.has(network) && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -145,7 +145,8 @@ function start(customerId: string, amount: string): void {
     }
     const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? sent?.network ?? network, ...(sent && { burn: sent.units }) };
     const polled = await pollOnce(reads, want, session, Date.now());
-    offline = !polled?.progress;
+    if (polled?.progress) unreadable.delete(want.network);
+    else unreadable.add(want.network);
     if (polled) {
       session = { ...polled.session, sent };
       save();
@@ -321,6 +322,7 @@ function start(customerId: string, amount: string): void {
   const select = (next: NetworkId): void => {
     if (next === network || paymentOpen) return;
     network = next;
+    method = next === 'stellar' ? 'wallet' : 'scan';
     wallet = { done: 0, busy: false, connected: false, missing: false };
     evmAccount = undefined;
     stellarAccount = undefined;
@@ -383,4 +385,4 @@ const canGoBack = (): boolean => history.length > 1;
 
 const problem = linkProblem(link, config);
 if (problem === undefined && link.customerId && link.amount) start(link.customerId, link.amount);
-else app.innerHTML = `${ICONS}<div class="co inv">${invalidHtml(problem ?? 'The link is incomplete.', canGoBack())}</div>`;
+else app.innerHTML = `${ICONS}<div class="co inv">${invalidHtml(problem ?? 'The link is incomplete.', canGoBack(), link.returnUrl)}</div>`;

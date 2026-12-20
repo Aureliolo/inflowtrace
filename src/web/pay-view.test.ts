@@ -47,10 +47,11 @@ describe('waiting view', () => {
     if (!factory) throw new Error('fixture has no factory');
     const html = payHtml(view());
     expect(html).toContain(depositAddress(factory, BigInt(customerId)));
-    expect(count(html, 'class="btn cp"')).toBe(2);
+    expect(count(html, 'class="btn cp"')).toBe(5);
     expect(html).toContain('Scan with your phone');
     expect(html).toContain('<svg');
-    expect(html).toContain('<b>Only USDC on Ethereum Sepolia.</b> Other assets and networks lose funds.');
+    expect(html).toContain('<b>Only USDC on Ethereum Sepolia.</b> Sending another token, or using another network, loses the funds.');
+    expect(html).toContain('Your wallet also needs a little Sepolia ETH for gas.');
     expect(html).toContain('Get Sepolia ETH');
     expect(html).not.toContain('Open in wallet');
   });
@@ -105,7 +106,8 @@ describe('Stellar address', () => {
   it('shows the W address as one unbroken string and copies it whole', () => {
     const address = muxedContractAddress(config.deployments.treasury.id, BigInt(customerId));
     const html = payHtml(view({ network: 'stellar' }));
-    expect(html).toContain('<span class="fv a">' + address + '</span>');
+    expect(html).toContain('<span class="fv a"><span>' + address.slice(0, 4) + '</span><span>');
+    expect(html.match(/<span class="fv a">(.*?)<\/span><\/div>/)?.[1]?.replace(/<\/?span>/g, '')).toBe(address);
     expect(html).toContain('data-copy="' + address + '"');
   });
 
@@ -269,18 +271,40 @@ describe('invalid link', () => {
 });
 
 describe('invalid link, more', () => {
-  it('says why, escapes the reason and offers Go back and the footer links', () => {
+  it('says why, escapes the reason and offers Go back and Contact, with no back arrow and no faucet', () => {
     const html = invalidHtml('<b>x</b>', true);
     expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
     expect(html).toContain('<a class="btn primary" href="#" data-back>Go back</a>');
+    expect(html).toContain('>Contact ' + MERCHANT_NAME + '</a>');
+    expect(html).not.toContain('class="backb"');
+    expect(html).not.toContain('Get test USDC');
+    expect(invalidHtml('x', false)).not.toContain('Go back');
+  });
+
+  it('sends Go back to the return link when the link has one', () => {
+    const html = invalidHtml('x', false, 'https://shop.example/cart?a=1&b=2');
+    expect(html).toContain('<a class="btn primary" href="https://shop.example/cart?a=1&amp;b=2">Go back</a>');
+    expect(html).not.toContain('data-back');
   });
 });
 
 describe('page frame', () => {
   it('has a back arrow beside the merchant and the three footer links', () => {
     const html = payHtml(view());
-    expect(html).toContain('<a class="backb" href="#" data-back aria-label="Back to ' + MERCHANT_NAME + '">');
+    expect(html).toContain('<a class="backb" href="#" data-back aria-label="Back">');
     for (const text of ['Powered by Inflowtrace', '>Get test USDC</a>', '>Contact ' + MERCHANT_NAME + '</a>']) expect(html).toContain(text);
+  });
+
+  it('links the back arrow to the return link when there is one, with or without history', () => {
+    for (const canBack of [true, false]) {
+      const html = payHtml(view({ canBack, returnUrl: 'https://shop.example/cart' }));
+      expect(html).toContain('<a class="backb" href="https://shop.example/cart" aria-label="Back to ' + MERCHANT_NAME + '">');
+      expect(html).not.toContain('data-back');
+    }
+  });
+
+  it('shows the Back arrow only when there is history and no return link', () => {
+    expect(payHtml(view({ canBack: false }))).not.toContain('class="backb"');
   });
 
   it('has no Open in wallet button on any network', () => {
@@ -297,19 +321,103 @@ describe('order summary', () => {
     expect(html).not.toContain('class="tbl"');
   });
 
-  it('shows the fee as about the quoted amount once the fee is known', () => {
-    const html = payHtml(view({ feeBps: 5.01, openedAt: new Date(2026, 11, 19, 14, 2).getTime() }));
-    expect(rows(html)).toEqual(expect.arrayContaining(['Network fee=About −0.001002 USDC', 'To be credited=About 1.998998 USDC', 'Created=19 Dec 2026, 14:02', 'Reference=Customer ' + customerId]));
+  it('gives the same summary rows on both tabs and on every network, with no fee row and no created time', () => {
+    const scan = rows(payHtml(view({ feeBps: 5.01 })));
+    expect(rows(payHtml(view({ method: 'wallet' })))).toEqual(scan);
+    expect(rows(payHtml(view({ feeBps: 5.01, network: 'base-sepolia' })))).toEqual(scan);
+    expect(scan).toEqual(expect.arrayContaining(['Total=2.00 USDC', 'Reference=Customer ' + customerId]));
+    const html = payHtml(view());
+    for (const gone of ['Network fee</dt>', 'To be credited', 'Created']) expect(html).not.toContain(gone);
   });
 
-  it('says up to the largest fee while the fee is unknown, and none for a wallet payment', () => {
-    expect(rows(payHtml(view()))).toEqual(expect.arrayContaining(['Network fee=Up to −0.002 USDC', 'To be credited=Up to 1.998 USDC']));
-    expect(rows(payHtml(view({ method: 'wallet' })))).toEqual(expect.arrayContaining(['Network fee=None', 'To be credited=2.00 USDC']));
+  it('shows the fee that was taken once credited in two decimals, and none for a plain Stellar payment', () => {
+    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited() })))).toEqual(expect.arrayContaining(['Network fee=Less than 0.01 USDC', 'Credited=1.998998 USDC']));
+    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ credited: 19_000_000n }) })))).toContain('Network fee=0.10 USDC');
+    expect(payHtml(view({ network: 'stellar' }))).not.toContain('<dt>Network fee</dt>');
+  });
+});
+
+describe('the fee inside each method', () => {
+  const note = (html: string): string => html.match(/<b>Network fee: ([^<]*)<\/b> ([^<]*)</)?.slice(1, 3).join(' | ') ?? '';
+
+  it('says the fee is being calculated until the rate arrives, with its reason', () => {
+    expect(note(payHtml(view()))).toBe('Calculating. | Taken from your payment when Circle moves it to Stellar.');
   });
 
-  it('shows the fee that was taken once credited, and none for a plain Stellar payment', () => {
-    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited() })))).toEqual(expect.arrayContaining(['Network fee=−0.001002 USDC', 'Credited=1.998998 USDC']));
-    expect(payHtml(view({ network: 'stellar' }))).not.toContain('Network fee');
+  it('shows a rounded estimate with separators and never a minus sign', () => {
+    expect(note(payHtml(view({ feeBps: 5.01 })))).toMatch(/^Less than 0\.01 USDC\./);
+    expect(note(payHtml(view({ amount: '1234567', feeBps: 5.01 })))).toMatch(/^About 618\.52 USDC\./);
+    expect(note(payHtml(view({ amount: '1000000000', feeBps: 5 })))).toMatch(/^About 500,000\.00 USDC\./);
+    expect(payHtml(view({ amount: '1234567', feeBps: 5.01 }))).not.toContain('−');
+  });
+
+  it('says no fee for a connected wallet and for Stellar, each with its reason', () => {
+    expect(note(payHtml(view({ method: 'wallet' })))).toBe('None. | No fee when you pay from a connected wallet.');
+    expect(note(payHtml(view({ network: 'stellar' })))).toBe('None. | Stellar payments are credited in full.');
+    expect(note(payHtml(view({ network: 'stellar', method: 'wallet' })))).toBe('None. | Stellar payments are credited in full.');
+  });
+});
+
+describe('the critic fixes', () => {
+  it('keeps the other networks and their panes when only one check failed', () => {
+    const html = payHtml(view({ network: 'base-sepolia', offline: true }));
+    expect(count(html, 'data-net=')).toBe(3);
+    expect(html).toContain('Cannot check for payments right now.');
+    expect(payHtml(view({ network: 'base-sepolia' }))).toContain('Waiting for payment');
+  });
+
+  it('has no Connect wallet button on the Scan tab, only the tab', () => {
+    const html = payHtml(view());
+    expect(html).not.toContain('class="pay');
+    expect(count(html, 'Connect wallet')).toBe(1);
+  });
+
+  it('leads with Connect wallet on Stellar and with Scan or copy elsewhere', () => {
+    const order = (html: string): string[] => [...html.matchAll(/role="tab" type="button" data-method="(\w+)"/g)].map((m) => m[1] ?? '');
+    expect(order(payHtml(view({ network: 'stellar' })))).toEqual(['wallet', 'scan']);
+    expect(order(payHtml(view()))).toEqual(['scan', 'wallet']);
+  });
+
+  it('says what a Stellar wallet needs in plain words', () => {
+    const html = payHtml(view({ network: 'stellar' }));
+    expect(html).toContain('Your Stellar wallet must hold USDC and a little XLM.');
+    for (const jargon of ['trustline', 'reserve']) expect(html).not.toContain(jargon);
+  });
+
+  it('tells the payer what happens next in terms of the merchant', () => {
+    const html = payHtml(view());
+    expect(html).toContain(MERCHANT_NAME + ' receives it, usually within 5 minutes.');
+    expect(html).toContain('This page confirms when it is credited.');
+    expect(html).not.toContain('Circle moves it to Stellar, usually');
+    expect(payHtml(view({ network: 'stellar' }))).toContain(MERCHANT_NAME + ' receives it, usually within seconds.');
+  });
+
+  it('puts the footer links after the payment controls in the page order', () => {
+    const html = payHtml(view());
+    expect(html.indexOf('<footer')).toBeGreaterThan(html.indexOf('data-net='));
+    expect(html.indexOf('Get test USDC')).toBeGreaterThan(html.indexOf('</main>'));
+    expect(count(html, 'Get test USDC')).toBe(1);
+  });
+
+  it('shrinks a long amount to fit instead of running under Copy', () => {
+    expect(payHtml(view())).toContain('<span class="fv">2.00 ');
+    expect(payHtml(view({ amount: '1000000000' }))).toContain('<span class="fv s1">1,000,000,000.00 ');
+    expect(payHtml(view({ amount: '1000000000' }))).toContain('<div class="big s1">1,000,000,000.00');
+    expect(payHtml(view({ amount: '1000000000000' }))).toContain('<span class="fv s2">1,000,000,000,000.00 ');
+  });
+
+  it('shows the no-wallet case as a neutral note, not an error', () => {
+    const html = payHtml(view({ method: 'wallet', wallet: { done: 0, busy: false, connected: false, missing: true } }));
+    expect(html).toContain('<div class="res info" role="note">');
+    expect(html).not.toContain('res bad');
+  });
+
+  it('gives every Details value a Copy button and shows the whole Stellar issuer', () => {
+    const evm = payHtml(view());
+    for (const what of ['usdc contract', 'chain id', 'payment link']) expect(evm).toContain('aria-label="Copy ' + what + '"');
+    const stellar = payHtml(view({ network: 'stellar' }));
+    expect(stellar).toContain('aria-label="Copy usdc issuer"');
+    expect(stellar).toMatch(/<dt>USDC issuer<\/dt><dd>G[A-Z0-9]{55} /);
   });
 });
 
@@ -338,7 +446,7 @@ describe('a payment sent from this page', () => {
   it('keeps the heading as a top-up and the fee at none, since a wallet burn pays no fee', () => {
     const html = sent();
     expect(html).toContain('Top up your ' + MERCHANT_NAME + ' account');
-    expect(html).toContain('<dt>Network fee</dt><dd>None</dd>');
+    expect(html).not.toContain('<dt>Network fee</dt>');
   });
 });
 
@@ -436,11 +544,15 @@ describe('polling and the wallet', () => {
     expect(payHtml(view())).not.toContain('Cannot check for payments');
   });
 
-  it('replaces the waiting line and the pay tabs with the warning when offline', () => {
+  it('keeps the picker, the QR, the address and Copy, and puts the failed check in the status line instead of Waiting for payment', () => {
     const html = payHtml(view({ offline: true }));
     expect(html).not.toContain('Waiting for payment');
-    expect(html).not.toContain('data-net=');
-    expect(html).not.toContain('role="tab"');
+    expect(html).toContain('<div class="live" role="status">');
+    expect(html).toContain('Cannot check for payments right now.');
+    expect(count(html, 'data-net=')).toBe(3);
+    expect(html).toContain('role="tab"');
+    expect(html).toContain('<div class="qr"');
+    expect(html).toContain('aria-label="Copy address"');
   });
 
   it('shows a spinner and the wallet prompt with Pay disabled and no way to cancel while a request is open', () => {
@@ -476,7 +588,7 @@ describe('the invalid link page', () => {
 describe('the footer and the Stellar row', () => {
   it('says to be credited on a Stellar payment and has no dead Terms or Privacy links', () => {
     const html = payHtml(view({ network: 'stellar' }));
-    expect(html).toContain('<dt>To be credited</dt><dd>2.00 USDC</dd>');
+    expect(html).toContain('<dt>Total</dt><dd>2.00 USDC</dd>');
     expect(html).not.toContain('Terms');
     expect(html).not.toContain('Privacy');
   });
