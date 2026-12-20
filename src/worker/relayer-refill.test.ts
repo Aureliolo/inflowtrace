@@ -14,7 +14,7 @@ describe('the scheduled sandbox refill', () => {
     const record = parseDeployments(JSON.stringify(deployments));
     const open = { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) };
     await runScheduled({ EVM_PRIVATE_KEY: '0x01', STELLAR_SECRET_KEY: 'S', SEND_GATE: open } as unknown as Parameters<typeof runScheduled>[0], 0, { ...record, sandbox: record }, () => Promise.resolve(), undefined, () => ({ strays: () => Promise.resolve([]), refund: vi.fn() }));
-    expect(live).toHaveBeenCalledWith(expect.anything(), expect.anything(), RECEIPT_TIMEOUT_MS);
+    expect(live).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ list: expect.any(Function) }), RECEIPT_TIMEOUT_MS);
     log.mockRestore();
   });
 });

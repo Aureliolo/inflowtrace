@@ -356,13 +356,25 @@ describe('the scheduled relayer', () => {
   it('expires old sandbox strays before the refill and the relay, and only when a sandbox is recorded', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const order: string[] = [];
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() });
+    const send = vi.fn(() => (order.push('refill'), Promise.resolve(tx(9))));
+    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(5_000_000n), send });
     const expire = () => ({ strays: () => (order.push('expire'), Promise.resolve([])), refund: vi.fn() });
     await runScheduled(withGate(), 0, withSandbox(), () => (order.push('relay'), Promise.resolve()), refill, expire);
-    expect(order).toEqual(['expire', 'relay']);
+    expect(order).toEqual(['expire', 'refill', 'relay']);
     order.length = 0;
     await runScheduled(withGate(), 0, main(), () => (order.push('relay'), Promise.resolve()), refill, expire);
     expect(order).toEqual(['relay']);
+    log.mockRestore();
+  });
+
+  it('gives the refill and the expiry one shared set of strays', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const seen: unknown[] = [];
+    const refill = (_env: unknown, strays: unknown) => (seen.push(strays), { openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() });
+    const expire = (_env: unknown, strays: unknown) => (seen.push(strays), { strays: () => Promise.resolve([]), refund: vi.fn() });
+    await runScheduled(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, expire);
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toBe(seen[1]);
     log.mockRestore();
   });
 

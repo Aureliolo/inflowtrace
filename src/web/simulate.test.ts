@@ -17,10 +17,10 @@ function fake(reply: unknown) {
 const run = (action: Parameters<typeof trySettlement>[0], server: Parameters<typeof trySettlement>[2], item = stray()) => trySettlement(action, item, server, TREASURY, SOURCE, Networks.TESTNET);
 
 describe('trySettlement', () => {
-  it('simulates settle_credit from the public account and reads the events and fee', async () => {
+  it('simulates settle_credit from the public account and reads the events', async () => {
     const { server, simulateTransaction, getAccount } = fake({ transactionData: {}, minResourceFee: '3910208', events: [event('fn_call', {}), event('credited', { amount: 1_100_022n, customer_id: 43n })] });
     const result = await run({ kind: 'credit', customerId: 43n }, server);
-    expect(result).toEqual({ ok: true, events: ['Credited: <span title="0.1100022">0.11</span> USDC would be booked to customer 43.'], fee: '0.3910208' });
+    expect(result).toEqual({ ok: true, events: ['Credit: <span title="0.1100022">0.11</span> USDC would be booked to Customer 43.'] });
     expect(getAccount).toHaveBeenCalledExactlyOnceWith(SOURCE);
     expect(simulateTransaction).toHaveBeenCalledOnce();
     const sent = simulateTransaction.mock.calls[0]?.[0];
@@ -30,7 +30,7 @@ describe('trySettlement', () => {
   it('simulates settle_refund and says the payer gets the burn', async () => {
     const { server, simulateTransaction } = fake({ transactionData: {}, minResourceFee: '100', events: [event('refunded', { amount: 15_000_000n })] });
     const result = await run({ kind: 'refund' }, server);
-    expect(result).toEqual({ ok: true, events: ['Refunded: <span title="1.50">1.50</span> USDC would go back to the sender.'], fee: '0.0000100' });
+    expect(result).toEqual({ ok: true, events: ['Refund: <span title="1.50">1.50</span> USDC would go back to the sender.'] });
     expect(atob(simulateTransaction.mock.calls[0]?.[0].toXdr() ?? '')).toContain('settle_refund');
   });
 
@@ -44,7 +44,7 @@ describe('trySettlement', () => {
     server.simulateTransaction.mockRejectedValueOnce(new Error('fetch failed'));
     const result = await run({ kind: 'refund' }, server);
     expect(result).toEqual({ ok: false, unavailable: true, message: 'The testnet could not be reached.' });
-    expect(simulationHtml(result)).toMatch(/could not run\. The testnet could not be reached\./);
+    expect(simulationHtml(result)).toMatch(/check could not run\. The testnet could not be reached\./);
     expect(simulationHtml(result)).not.toMatch(/would refuse/);
   });
 
@@ -64,23 +64,16 @@ describe('trySettlement', () => {
 });
 
 describe('simulationHtml', () => {
-  it('says plainly that nothing was sent, for success and for a refusal', () => {
-    expect(simulationHtml({ ok: true, events: ['Refunded: 1.00 USDC.'], fee: '0.1' })).toMatch(/would accept.*approver signs.*<span title="0\.1">0\.1<\/span> XLM.*Refunded: 1\.00 USDC.*simulation on the live testnet contract\. Nothing was sent/s);
-    expect(simulationHtml({ ok: false, message: 'The treasury refused: x.' })).toMatch(/would refuse: The treasury refused: x\..*Nothing was sent/s);
-  });
-});
-
-describe('simulation figures', () => {
-  const fee = (value: string): string => simulationHtml({ ok: true, events: [], fee: value });
-
-  it('shows the fee with up to four decimals and the exact fee in a title', () => {
-    expect(fee('1.1442693')).toContain('<span title="1.1442693">1.1443</span> XLM');
-    expect(fee('0.3910208')).toContain('<span title="0.3910208">0.391</span> XLM');
-    expect(fee('2.0000000')).toContain('<span title="2.0000000">2.0</span> XLM');
+  it('says in one or two plain lines what the decision would do and that nothing was sent', () => {
+    const html = simulationHtml({ ok: true, events: ['Refund: 1.00 USDC would go back to the sender.'] });
+    expect(html).toBe('<div>Refund: 1.00 USDC would go back to the sender.</div><div>Nothing was sent.</div>');
+    expect(html).not.toMatch(/approver|simulat|XLM|fee/i);
+    expect(simulationHtml({ ok: true, events: [] })).toBe('<div>The treasury would accept this.</div><div>Nothing was sent.</div>');
   });
 
-  it('shows a tiny fee exactly, without trailing zeros', () => {
-    expect(fee('0.0000100')).toContain('<span title="0.0000100">0.00001</span> XLM');
+  it('says a refusal or an unreachable testnet once, with nothing sent', () => {
+    expect(simulationHtml({ ok: false, message: 'The treasury refused: x.' })).toMatch(/would refuse: The treasury refused: x\..*Nothing was sent\.$/s);
+    expect(simulationHtml({ ok: false, unavailable: true, message: 'The testnet could not be reached.' })).toMatch(/The check could not run\. The testnet could not be reached\..*Nothing was sent\.$/s);
   });
 });
 

@@ -72,6 +72,13 @@ describe('sendUsdc', () => {
     expect((error as UnconfirmedError).signed.hash).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('reports the hash as soon as the transaction is signed, before it is confirmed', async () => {
+    const signed: string[] = [];
+    await sendUsdc(freighter(), { from: payer, to: W, units: 1n, usdc: USDC }, { server: unseen('NOT_FOUND'), networkPassphrase: Networks.TESTNET }, (s) => signed.push(s.hash)).catch(() => undefined);
+    expect(signed).toHaveLength(1);
+    expect(signed[0]).toMatch(/^[0-9a-f]{64}$/);
+  });
+
   it('keeps a plain error when the wallet refuses before anything is signed', async () => {
     const refusing = freighter({ signTransaction: () => Promise.reject(new Error('declined')) });
     const error = await sendUsdc(refusing, { from: payer, to: W, units: 1n, usdc: USDC }, { server: unseen('NOT_FOUND'), networkPassphrase: Networks.TESTNET }).catch((e: unknown) => e);
