@@ -226,12 +226,16 @@ export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, lat
 
 export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' } | { kind: 'unavailable' } | { kind: 'limited' };
 
+export type FinalAnswer = Exclude<LegAnswer, { kind: 'unavailable' | 'limited' }>;
+
 export interface RefundLeg {
   burn: string;
   sentAt: number;
-  answer?: Exclude<LegAnswer, { kind: 'unavailable' | 'limited' }>;
+  answer?: FinalAnswer;
   unavailable?: boolean;
   checked?: boolean;
+  failures?: number;
+  cooldown?: number;
 }
 
 const RECEIVE_HASH = /^0x[0-9a-f]{64}$/i;
@@ -240,7 +244,39 @@ const DELAYED_S = 10 * 60;
 
 const isDelayed = (leg: RefundLeg, now: number): boolean => now - leg.sentAt >= DELAYED_S;
 
-export const legWaiting = (leg: RefundLeg, now: number): boolean => leg.answer === undefined && (!isLate(leg, now) || leg.checked !== true);
+const MAX_READ_FAILURES = 10;
+const MAX_COOLDOWN_TICKS = 8;
+
+export const legWaiting = (leg: RefundLeg, now: number): boolean => leg.answer === undefined && (leg.failures ?? 0) < MAX_READ_FAILURES && (!isLate(leg, now) || leg.checked !== true);
+
+export interface LegMemory {
+  load: (burn: string) => FinalAnswer | undefined;
+  save: (burn: string, answer: FinalAnswer) => void;
+}
+
+const MEMORY_KEY = 'inflowtrace.refund-leg.';
+
+export function legMemory(storage: Pick<Storage, 'getItem' | 'setItem'>): LegMemory {
+  return {
+    load: (burn) => {
+      try {
+        const body = JSON.parse(storage.getItem(MEMORY_KEY + burn) ?? 'null') as { kind?: unknown; tx?: unknown } | null;
+        if (body?.kind === 'foreign') return { kind: 'foreign' };
+        if (body?.kind !== 'received') return undefined;
+        return typeof body.tx === 'string' && RECEIVE_HASH.test(body.tx) ? { kind: 'received', tx: body.tx } : { kind: 'received' };
+      } catch {
+        return undefined;
+      }
+    },
+    save: (burn, answer) => {
+      try {
+        storage.setItem(MEMORY_KEY + burn, JSON.stringify(answer));
+      } catch {
+        return;
+      }
+    },
+  };
+}
 
 export async function readRefundLeg(fetchFn: (url: string) => Promise<Response>, endpoint: string, burn: string): Promise<LegAnswer | undefined> {
   try {
@@ -268,21 +304,32 @@ export interface WatcherDeps {
   now: () => number;
   wait: (ms: number) => Promise<void>;
   render: () => void;
+  memory?: LegMemory;
 }
 
 export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>; watch: () => void; track: (card: string, burn: string, sentAt: number) => void } {
   const legs = new Map<string, RefundLeg>();
   const inFlight = new Set<RefundLeg>();
   const checkLegs = async (only?: RefundLeg): Promise<void> => {
-    const due = (only === undefined ? [...legs.values()] : [only]).filter((leg) => !inFlight.has(leg) && legWaiting(leg, deps.now()));
+    if (only === undefined) for (const leg of legs.values()) leg.cooldown = Math.max((leg.cooldown ?? 0) - 1, 0);
+    const due = (only === undefined ? [...legs.values()] : [only]).filter((leg) => !inFlight.has(leg) && legWaiting(leg, deps.now()) && (leg.cooldown ?? 0) === 0);
     await Promise.all(due.map(async (leg) => {
       inFlight.add(leg);
       try {
         const answer = await readRefundLeg(deps.fetchFn, deps.endpoint, leg.burn);
-        if (answer?.kind === 'limited') return;
+        if (answer?.kind === 'limited' || answer?.kind === 'unavailable') {
+          leg.unavailable = true;
+          leg.failures = (leg.failures ?? 0) + 1;
+          leg.cooldown = Math.min(2 ** (leg.failures - 1), MAX_COOLDOWN_TICKS) - 1;
+          return;
+        }
         leg.checked = true;
-        leg.unavailable = answer?.kind === 'unavailable';
-        if (answer !== undefined && answer.kind !== 'unavailable') leg.answer = answer;
+        leg.unavailable = false;
+        leg.failures = 0;
+        if (answer !== undefined) {
+          leg.answer = answer;
+          deps.memory?.save(leg.burn, answer);
+        }
       } finally {
         inFlight.delete(leg);
       }
@@ -298,7 +345,18 @@ export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>
     deps.wait,
     deps.render,
   );
-  return { legs, watch, track: (card, burn, sentAt) => { const leg: RefundLeg = { burn, sentAt }; legs.set(card, leg); void checkLegs(leg); watch(); } };
+  return { legs, watch, track: (card, burn, sentAt) => {
+    const leg: RefundLeg = { burn, sentAt };
+    legs.set(card, leg);
+    const known = deps.memory?.load(burn);
+    if (known !== undefined) {
+      Object.assign(leg, { answer: known, checked: true });
+      deps.render();
+      return;
+    }
+    void checkLegs(leg);
+    watch();
+  } };
 }
 
 type Track = (card: string, burn: string, sentAt: number) => void;
@@ -341,7 +399,8 @@ function arrivalBadge(leg: RefundLeg | undefined, now: number): { tone: string; 
   if (answer?.kind === 'received') return { tone: 'ok', glyph: 'check', label: 'Arrived' };
   if (answer?.kind === 'foreign') return { tone: 'warn', glyph: 'alert', label: 'Not delivered' };
   if (leg.unavailable === true) return { tone: 'neu', glyph: 'clock', label: 'Status unavailable' };
-  return isDelayed(leg, now) && leg.checked === true ? { tone: 'warn', glyph: 'alert', label: 'Delayed' } : { tone: 'info', glyph: 'clock', label: 'In transit' };
+  if (isDelayed(leg, now)) return leg.checked === true ? { tone: 'warn', glyph: 'alert', label: 'Delayed' } : { tone: 'neu', glyph: 'clock', label: 'Checking arrival' };
+  return { tone: 'info', glyph: 'clock', label: 'In transit' };
 }
 
 export interface PanelUi {
