@@ -2,7 +2,7 @@ import './polyfill.ts';
 import * as freighter from '@stellar/freighter-api';
 import { rpc } from '@stellar/stellar-sdk';
 import customersJson from '../../test/fixtures/demo/customers.json?raw';
-import deploymentsJson from '../../docs/deployments.json?raw';
+import deploymentsJson from '../../data/deployments.json?raw';
 import approversJson from '../../data/approvers.json?raw';
 import snapshotJson from '../../data/desk-snapshot.json?raw';
 import { escapeHtml, groupDesk } from '../demo/page.ts';

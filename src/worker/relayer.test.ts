@@ -6,7 +6,7 @@ import { ARRIVAL_EVENTS, ARRIVAL_HASH } from '../live/fake.ts';
 import type { Burn, ChainReader } from '../watch/reader.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
-import deployments from '../../docs/deployments.json' with { type: 'json' };
+import deployments from '../../data/deployments.json' with { type: 'json' };
 import sender from '../../data/sandbox-sender.json' with { type: 'json' };
 import relayer, { fetchTestPayment, relayOnce, runScheduled, type Env } from './relayer.ts';
 import type { RefundLegDeps } from './refund-leg.ts';

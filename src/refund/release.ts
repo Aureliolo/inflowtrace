@@ -8,7 +8,7 @@ import { formatAmount } from '../recovery/format.ts';
 import { notStarted, type CliResult } from '../result.ts';
 import { plainSettleError, type Settler } from './stellar.ts';
 
-export const RELEASE_USAGE = 'inflowtrace release --stray <hash> --deposits <file> --to <address> [--deployments <file>]';
+export const RELEASE_USAGE = 'inflowtrace release --tx <hash> --deposits <file> --to <address> [--deployments <file>]';
 export const PAYOUT_USAGE = 'inflowtrace payout --deposit <hash> --deposits <file> --amount <usdc> --to <address> [--deployments <file>]';
 
 export type ReleaseClient = Pick<Settler, 'releasePaid' | 'releaseUnrecorded'>;
@@ -22,11 +22,11 @@ const hashLine = (label: string, hash: string): string => `  ${label}: ${hash} $
 export async function runRelease(args: string[], read: (path: string) => string, live: Live): Promise<CliResult> {
   let options;
   try {
-    options = parse({ args, options: { stray: { type: 'string' }, deposits: { type: 'string' }, to: { type: 'string' } } });
+    options = parse({ args, options: { tx: { type: 'string' }, deposits: { type: 'string' }, to: { type: 'string' } } });
   } catch (error) {
     return usageError(error, RELEASE_USAGE);
   }
-  const { stray, deposits, to } = options.values;
+  const { tx: stray, deposits, to } = options.values;
   if (stray === undefined || deposits === undefined || to === undefined) return { code: 2, out: `Usage: ${RELEASE_USAGE}` };
   if (!isAddress(to)) return { code: 1, out: `Refused: ${to} is not a Stellar address.` };
   try {

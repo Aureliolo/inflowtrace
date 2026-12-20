@@ -21,7 +21,7 @@ describe("README quick start", () => {
     expect(block).toContain("https://inflowtrace.pages.dev");
     expect(block).toContain("npm run demo");
     expect(block).toContain("https://inflowtrace.pages.dev/#sandbox");
-    expect(block).not.toContain("settle a stray yourself");
+    expect(block).not.toContain("settle an unmatched deposit yourself");
   });
 
   it("runs the guard on the stranded plan inside the quick path", () => {

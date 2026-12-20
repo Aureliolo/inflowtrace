@@ -35,9 +35,9 @@ export function parseSuggestions(source: string): { customerIds: bigint[]; stray
   return {
     customerIds: list(file['customerIds'], 'customerIds').map((id) => big(id, 'customer id')),
     settled: list(file['settled'] ?? [], 'settled').map((value) => {
-      const s = fields(value, 'settled stray');
+      const s = fields(value, 'settled deposit');
       const kind = SETTLED_KINDS.find((k) => k === s['kind']);
-      if (kind === undefined) throw new Error('A settled stray names an unknown kind.');
+      if (kind === undefined) throw new Error('A settled deposit names an unknown kind.');
       return { txHash: text(s['txHash'], 'txHash'), kind };
     }),
     strays: list(file['strays'], 'strays').map((value) => {

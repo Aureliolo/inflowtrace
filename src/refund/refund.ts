@@ -14,7 +14,7 @@ import type { DepositFactory } from '../deposit/address.ts';
 import { depositFactoriesOf } from '../deploy/record.ts';
 import { plainSettleError, type Settler } from './stellar.ts';
 
-export const REFUND_USAGE = 'inflowtrace refund <approvals.json> --stray <hash> --approvers <file> --deposits <file> [--record <file>] [--deployments <file>]';
+export const REFUND_USAGE = 'inflowtrace refund <approvals.json> --tx <hash> --approvers <file> --deposits <file> [--record <file>] [--deployments <file>]';
 
 export interface RefundClient extends Pick<Settler, 'settleRefund' | 'settle'> {
   attest: (burnTx: string) => Promise<Attestation>;
@@ -61,7 +61,7 @@ export function refusalOf(decision: Decision, approvers: readonly Approver[], ki
 
 export function depositRefusal(decision: Decision, deposits: readonly Deposit[]): string | undefined {
   const deposit = deposits.find((d) => d.txHash === decision.txHash);
-  if (deposit === undefined) return `Stray ${decision.txHash} is not in the deposits file, so there is nothing to check the approval against.`;
+  if (deposit === undefined) return `Deposit ${decision.txHash} is not in the deposits file, so there is nothing to check the approval against.`;
   const sender = decision.kind !== 'refund' || deposit.sender.toLowerCase() === (decision.refundTo ?? '').toLowerCase();
   if (!(sender && deposit.amount === decision.amount && deposit.asset === decision.asset && deposit.sourceChain === decision.sourceChain)) {
     return 'The approval does not match the deposit: its amount, asset, source chain or refund address differs.';
@@ -76,7 +76,7 @@ export interface Approved {
 
 export function loadApproved(path: string, values: { stray: string; approvers: string; deposits: string }, read: (path: string) => string, kind: 'refund' | 'credit', factories: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[] = []): Approved | CliResult {
   const decision = newestApproval(parseApprovals(read(path)), values.stray);
-  if (!decision) return { code: 1, out: `Refused: no approval for stray ${values.stray} in ${path}.` };
+  if (!decision) return { code: 1, out: `Refused: no approval for deposit ${values.stray} in ${path}.` };
   const deposits = parseDeposits(read(values.deposits));
   const deposit = deposits.find((d) => d.txHash === decision.txHash);
   const loop = kind === 'refund' && deposit !== undefined && viaDepositAddress(deposit, factories) ? 'The deposit came through a deposit address, so a refund would go back to the deposit contract and be swept again to the same customer id. Credit it to its owner or hold it.' : undefined;
@@ -141,16 +141,16 @@ async function execute(earlier: RefundRecord, { decision, arrival }: Approved, c
 export async function runRefund(args: string[], io: RefundIo, live: Live): Promise<CliResult> {
   let options;
   try {
-    options = parse({ args, allowPositionals: true, options: { stray: { type: 'string' }, approvers: { type: 'string' }, deposits: { type: 'string' }, record: { type: 'string' } } });
+    options = parse({ args, allowPositionals: true, options: { tx: { type: 'string' }, approvers: { type: 'string' }, deposits: { type: 'string' }, record: { type: 'string' } } });
   } catch (error) {
     return usageError(error, REFUND_USAGE);
   }
   const { values, positionals } = options;
   const [path] = positionals;
-  if (path === undefined || positionals.length > 1 || values.stray === undefined || values.approvers === undefined || values.deposits === undefined) return { code: 2, out: `Usage: ${REFUND_USAGE}` };
+  if (path === undefined || positionals.length > 1 || values.tx === undefined || values.approvers === undefined || values.deposits === undefined) return { code: 2, out: `Usage: ${REFUND_USAGE}` };
   const state = { started: false };
   try {
-    const approved = loadApproved(path, { stray: values.stray, approvers: values.approvers, deposits: values.deposits }, io.read, 'refund', depositFactoriesOf(live.deployments()));
+    const approved = loadApproved(path, { stray: values.tx, approvers: values.approvers, deposits: values.deposits }, io.read, 'refund', depositFactoriesOf(live.deployments()));
     if ('code' in approved) return approved;
     const { decision } = approved;
     let approver: string;
@@ -165,8 +165,8 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
     const files = [...new Set([file, DEFAULT_RECORD, DEMO_RECORD])];
     const known = new Map(files.map((name) => [name, readRefunds(io.read, name)]));
     const earlier = files.flatMap((name) => known.get(name) ?? []).find((r) => r.stray === decision.txHash);
-    if (earlier?.receiveTx !== undefined) return { code: 1, out: `Refused: stray ${decision.txHash} was already refunded, receive ${earlier.receiveTx}.` };
-    if (earlier !== undefined && earlier.approval.signature !== decision.signature) return { code: 1, out: `Refused: the record holds a different approval for stray ${decision.txHash} than the one given.` };
+    if (earlier?.receiveTx !== undefined) return { code: 1, out: `Refused: deposit ${decision.txHash} was already refunded, receive ${earlier.receiveTx}.` };
+    if (earlier !== undefined && earlier.approval.signature !== decision.signature) return { code: 1, out: `Refused: the record holds a different approval for deposit ${decision.txHash} than the one given.` };
     const save = (record: RefundRecord): void => {
       state.started = true;
       for (const name of new Set([file, DEFAULT_RECORD])) io.write(name, json({ refunds: [...(known.get(name) ?? []).filter((r) => r.stray !== record.stray), record] }));
@@ -183,7 +183,7 @@ function summary(record: RefundRecord, file: string): string {
   const { amount, refundTo, sourceChain } = record.approval;
   const chain = CHAINS[chainOfDomain(sourceChain) ?? 'ethereum-sepolia'];
   return [
-    `Refunded ${formatAmount(amount)} USDC of stray ${record.stray} to ${refundTo ?? ''}.`,
+    `Refunded ${formatAmount(amount)} USDC of deposit ${record.stray} to ${refundTo ?? ''}.`,
     `  Burned by the treasury on Stellar: ${record.settleTx ?? ''} ${STELLAR_EXPLORER}${record.settleTx ?? ''}`,
     `  Receive on the source chain: ${record.receiveTx ?? ''} ${chain.explorer}${record.receiveTx ?? ''}`,
     `Record written to ${file}.`,

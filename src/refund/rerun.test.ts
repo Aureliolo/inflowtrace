@@ -5,7 +5,7 @@ import { STRAY, approver, deskFiles, signedApproval } from './testing.ts';
 import { runRefund, type RefundClient } from './refund.ts';
 import { createSettler } from './stellar.ts';
 
-const ARGS = ['approvals.json', '--stray', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json'];
+const ARGS = ['approvals.json', '--tx', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json'];
 
 describe('refund rerun after a rejected send', () => {
   it('sends the rejected settle again instead of waiting on a hash that never lands', async () => {

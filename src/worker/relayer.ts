@@ -1,4 +1,4 @@
-import deployments from '../../docs/deployments.json' with { type: 'json' };
+import deployments from '../../data/deployments.json' with { type: 'json' };
 import customersJson from '../../test/fixtures/demo/customers.json' with { type: 'json' };
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parseConfig, type WebConfig } from '../web/config.ts';

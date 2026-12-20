@@ -23,7 +23,7 @@ describe('parseDeposits', () => {
 
 describe('parseDeposits settled', () => {
   const chain = { network: 'testnet', ledger: 1, eventId: 'e' };
-  it('reads how the treasury settled a stray', () => {
+  it('reads how the treasury settled an unmatched deposit', () => {
     const settled = { kind: 'credit', txHash: 'h', customerId: '43' };
     expect(parseDeposits(file({ chain: { ...chain, settled } }))[0]?.chain?.settled).toEqual(settled);
     for (const kind of ['refund', 'release', 'payout']) {
