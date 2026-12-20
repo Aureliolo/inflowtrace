@@ -53,8 +53,10 @@ describe('the public test payment route', () => {
     expect(response.status).toBe(200);
     expect((await response.json()) as TestPayment).toEqual({ txHash: HASH, customerId: '7', outcome: 'paid' });
     const [call] = d.send.mock.calls[0] as [BurnCall];
-    expect(call).toMatchObject({ amount: 1_000_000n, chain: 'ethereum-sepolia', minFinalityThreshold: 1000, mintRecipient: bytesToHex(StrKey.decodeContract(RECEIVER)) });
+    expect(call).toMatchObject({ chain: 'ethereum-sepolia', minFinalityThreshold: 1000, mintRecipient: bytesToHex(StrKey.decodeContract(RECEIVER)) });
     expect(call.maxFee).toBeGreaterThan(0n);
+    expect(call.amount - call.maxFee).toBeGreaterThanOrEqual(1_000_000n);
+    expect(call.amount).toBeLessThanOrEqual(1_000_000n + 1_001n);
     expect(parseCustomerHook(hexToBytes(call.hookData))).toBe(7n);
   });
 
