@@ -4,7 +4,7 @@ import { muxedContractAddress } from '../strkey.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import type { Progress } from './pay-model.ts';
-import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, createdTime, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, refusalAdvice, walletAdvice, type Arrival, type Session } from './pay-model.ts';
+import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, refusalAdvice, walletAdvice, type Arrival, type Session } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -60,8 +60,7 @@ describe('refusalAdvice', () => {
     ['txTooLate', 'The payment did not go through. Press Pay to try again.'],
     ['txInsufficientBalance', 'Your wallet needs a little XLM to pay the network fee.'],
     ['opNoAccount', 'Your wallet needs a little XLM to pay the network fee.'],
-    ['opNoTrust', 'Your wallet has no USDC trustline. Add one in your wallet, then press Pay.'],
-    ['opUnderfunded', 'Your wallet holds too little USDC for this payment.'],
+    ['txInsufficientFee', 'The payment did not go through. Press Pay to try again.'],
     [undefined, 'The payment did not go through. Press Pay to try again.'],
   ])('says in plain words what to do after %s', (code, text) => {
     expect(refusalAdvice(code)).toBe(text);
@@ -69,6 +68,12 @@ describe('refusalAdvice', () => {
 });
 
 describe('walletAdvice', () => {
+  it('turns a simulation failure for a missing trustline or too little USDC into a plain sentence', () => {
+    expect(walletAdvice(new Error('HostError: Error(Contract, #13)\n\nEvent log'), 'Pay')).toBe('Your wallet cannot hold USDC yet. Add USDC in your wallet, then press Pay.');
+    expect(walletAdvice(new Error('HostError: Error(Contract, #10)\n\nEvent log'), 'Pay')).toBe('Your wallet holds too little USDC for this payment.');
+    expect(walletAdvice(new Error('HostError: Error(Contract, #4)'), 'Pay')).toBe('HostError: Error(Contract, #4). Press Pay to try again.');
+  });
+
   it('turns a refusal, even one wrapped by viem, into one sentence with the next step', () => {
     const wrapped = Object.assign(new Error('Contract Call: ... Docs: https://viem.sh Version: viem@2'), { cause: Object.assign(new Error('User rejected the request.'), { code: 4001 }) });
     expect(walletAdvice(wrapped, 'Pay')).toBe('The wallet refused the request. Press Pay to try again.');
@@ -138,17 +143,20 @@ describe('sourceMatches', () => {
 
 describe('parsePayLink', () => {
   it('reads the customer id and the amount from the query', () => {
-    expect(parsePayLink('?id=43&amount=2.5')).toEqual({ customerId: '43', amount: '2.5' });
+    expect(parsePayLink('?id=43&amount=2.5', 'inflowtrace.pages.dev')).toEqual({ customerId: '43', amount: '2.5' });
   });
 
   it('leaves out what the link does not carry', () => {
-    expect(parsePayLink('')).toEqual({});
-    expect(parsePayLink('?id=&amount=')).toEqual({});
+    expect(parsePayLink('', 'inflowtrace.pages.dev')).toEqual({});
+    expect(parsePayLink('?id=&amount=', 'inflowtrace.pages.dev')).toEqual({});
   });
 
-  it('accepts an https return address and nothing else', () => {
-    expect(parsePayLink('?id=1&amount=2&return=https%3A%2F%2Fshop.example%2Fdone')).toEqual({ customerId: '1', amount: '2', returnUrl: 'https://shop.example/done' });
-    for (const bad of ['javascript:alert(1)', 'http://shop.example', 'https://u:p@shop.example', '/relative', 'data:text/html,x']) expect(parsePayLink('?return=' + encodeURIComponent(bad))).toEqual({});
+  it('accepts a return address only on the allowed hosts, over https or on localhost', () => {
+    const link = (url: string, host = 'inflowtrace.pages.dev'): unknown => parsePayLink('?id=1&amount=2&return=' + encodeURIComponent(url), host);
+    expect(link('https://inflowtrace.pages.dev/#payments')).toEqual({ customerId: '1', amount: '2', returnUrl: 'https://inflowtrace.pages.dev/#payments' });
+    expect(link('http://localhost:5173/done', 'localhost')).toMatchObject({ returnUrl: 'http://localhost:5173/done' });
+    for (const local of ['http://localhost:5173/done', 'http://127.0.0.1/', 'http://127.1/', 'http://2130706433/']) expect(link(local)).toEqual({ customerId: '1', amount: '2' });
+    for (const bad of ['https://shop.example/done', 'https://inflowtrace.pages.dev.evil.example/', 'http://inflowtrace.pages.dev/', 'https://u:p@inflowtrace.pages.dev', 'javascript:alert(1)', '/relative', 'data:text/html,x']) expect(link(bad)).toEqual({ customerId: '1', amount: '2' });
   });
 });
 
@@ -163,6 +171,9 @@ describe('linkProblem', () => {
     expect(linkProblem({ customerId: '999999', amount: '2.5' }, config)).toBe('No customer has the id in the link.');
     expect(linkProblem({ customerId: issued }, config)).toBe('The link has no amount.');
     for (const amount of ['-5', '0', 'abc']) expect(linkProblem({ customerId: issued, amount }, config)).toBe('The amount in the link is not a positive number of USDC.');
+    expect(linkProblem({ customerId: issued, amount: '2,50' }, config)).toBe('Use a dot for decimals, for example 2.50.');
+    for (const amount of ['1,000', '1,234,567.5']) expect(linkProblem({ customerId: issued, amount }, config)).toBe('Write the amount without thousands separators.');
+    expect(linkProblem({ customerId: issued, amount: '2.1234567' }, config)).toBe('The amount has more than 6 decimal places.');
     expect(linkProblem({ customerId: issued, amount: '0.5' }, config)).toBe('The amount in the link is below the 1.00 USDC minimum.');
   });
 
@@ -316,16 +327,12 @@ describe('headline', () => {
   });
 });
 
-describe('fee and creation time', () => {
+describe('fee', () => {
   it('rounds the fee up to the unit, so the credited amount is never overstated', () => {
     expect(feeOf(units('2'), 5.01)).toBe(10_020n);
     expect(feeOf(units('2'), 1.3)).toBe(2_600n);
     expect(feeOf(1n, 1)).toBe(1n);
     expect(feeOf(units('2'), 0)).toBe(0n);
-  });
-
-  it('writes the creation time as day, month, year and the hour and minute', () => {
-    expect(createdTime(new Date(2026, 11, 19, 14, 2).getTime())).toBe('19 Dec 2026, 14:02');
   });
 });
 
@@ -333,6 +340,8 @@ describe('timeline', () => {
   const labels = (steps: ReturnType<typeof timeline>): string[] => steps.map((s) => s.label + ':' + s.state);
   it('lists the link, the payment, the move to Stellar and the credit', () => {
     expect(labels(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1))).toEqual(['Link opened:done', 'Payment received:done', 'Processing:active', 'Credited:todo']);
+    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1)[2]?.detail).toBe('Sending to Stellar, usually under 5 minutes');
+    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1, undefined, false, true)[2]?.detail).toBe('Sending to Stellar, about 15 to 20 minutes');
     expect(labels(timeline({ stage: 'delayed', received: 1n }, 'base-sepolia', 1))).toContain('Processing:warn');
   });
 
