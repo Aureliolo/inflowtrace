@@ -151,6 +151,13 @@ describe('payments table', () => {
     expect(lines.filter((cells) => cells[2] === 'Out').map((cells) => cells[8]).sort()).toEqual(['aa'.repeat(32), 'cc'.repeat(32), 'ee'.repeat(32)]);
   });
 
+  it('leaves a payment still in transit out of the export, so the exact column sums to the balance', () => {
+    const rows = paymentRows([credited], config.treasury, config.customers, { burns: [burn(T - 60)], failed: [] }, T);
+    expect(rows.some((row) => row.status === 'In transit')).toBe(true);
+    const sum = paymentsCsv(rows).split('\n').slice(1).reduce((total, line) => total + BigInt(Math.round(Number(line.split(',')[1]) * 1e7)), 0n);
+    expect(sum).toBe(totals(rows).balance);
+  });
+
   it('does not change a past period when a payout lands later', () => {
     const before = paymentRows([plain({ ledgerTime: T - 5, amount: 40_000_000n })], config.treasury, config.customers, undefined, T + 60);
     const after = paymentRows([plain({ ledgerTime: T - 5, amount: 40_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T + 30 })], config.treasury, config.customers, undefined, T + 60);
