@@ -1,0 +1,63 @@
+# Commands and web app
+
+## Commands
+
+Run `npx inflowtrace <command> --help` for every option. An unknown option prints the usage and exits 2.
+
+| Command | What it does |
+| --- | --- |
+| `guard check <plan.json>` | Checks a burn plan. `--json` for machine output. |
+| `w <customerId>` | Prints the customer's W address on the treasury. |
+| `burn --chain <ethereum-sepolia\|base-sepolia> --amount <usdc> --customer <id>` | Runs the guard, then sends the burn. `--dry-run` sends nothing. |
+| `burn ... --fast` | Uses Circle's fast finality, so the USDC arrives about 30 seconds after the burn when `watch` is running. The amount is grossed up by Circle's fee so the customer gets at least what you asked, and the fee is capped at 10 basis points. Above the cap the burn is refused. |
+| `burn ... --allow-dust` | Sends below 1 USDC. Only for a deliberate test stray. |
+| `watch` | The automatic relayer. When a deposit factory is recorded it needs `EVM_PRIVATE_KEY` and first sweeps the deposit address of each issued customer. It polls both chains for burns to our receiver and delivers each one once Circle attests it. `--once` runs one pass. `--interval <seconds>` (default 30), `--state <file>` and `--from-block <chain>:<block>` are the other options. A burn another relayer received first is skipped. |
+| `relay --chain <...> <burnTxHash>` | Delivers one burn by hand. |
+| `scan --out scan.json [--merge]` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. `--merge` keeps what the file already holds. |
+| `recover <deposits.json> <customers.json>` | The stray desk. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
+| `approve <decisions.json> --stray <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
+| `receive-refund --chain <ethereum-sepolia\|base-sepolia> <refundBurnTxHash>` | Finishes a refund the stray desk started: attests the treasury's burn and receives it on the source chain. Reads the same keys as `refund`. |
+| `refund` and `credit` | `<approvals.json> --stray <hash> --approvers <file> --deposits <scan.json>`. Settle an approved decision on chain. `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. |
+| `release --stray <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or a credited stray, once. |
+| `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` | An approver pays out unrecorded funds for one deposit, once. |
+| `pay --customer <id> --amount <usdc>` | Pays USDC from your Stellar account to an issued customer through the receiver, and books it on chain as a paid arrival (I11 to I13). Reads `STELLAR_IDENTITY` and `STELLAR_SECRET_KEY`. |
+| `deposit-address <customerId> [--network <ethereum-sepolia\|base-sepolia>]` | Prints the customer's deposit address on that network (default Ethereum Sepolia) from the recorded factory. USDC sent there is burned to our receiver under that id when `watch` sweeps it. Anyone may trigger the sweep. |
+| `deploy-factory [--network <ethereum-sepolia\|base-sepolia>] [--replace]` | Deploys the deposit factory on that network (default Ethereum Sepolia) with `EVM_PRIVATE_KEY`. `--replace` keeps the old factory of that network in the history. Build it first with `npm run build:evm`. |
+| `deploy` | Deploys your own treasury and receiver. It refuses to overwrite `docs/deployments.json` without `--force`, and `--out <file>` writes elsewhere. `--sandbox` adds the sandbox pair to the existing record, with a fresh approver key (`--approver-secret-file <file>` names one instead), and `--sandbox --rotate-approver` replaces that key. |
+| `demo` | The replay. `--live` does it for real, see below. |
+
+Burn, relay, watch, scan, release and payout read `docs/deployments.json`, or the file given by `--deployments <file>`.
+
+### Live use
+
+Copy `.env.example` to `.env` and fill it in. `EVM_PRIVATE_KEY` is a Sepolia key funded from Circle's faucet. The Stellar side needs the stellar CLI 30.0.1 or newer (on PATH or `STELLAR_BIN`) and a funded identity (`STELLAR_IDENTITY`) or `STELLAR_SECRET_KEY`.
+
+```sh
+npx inflowtrace burn --chain ethereum-sepolia --amount 1 --customer 43 --fast
+npx inflowtrace watch
+npx inflowtrace scan --out scan.json
+npx inflowtrace recover scan.json test/fixtures/demo/customers.json --html scan.html
+```
+
+A scheduled Cloudflare Worker, `inflowtrace-relayer`, runs every 5 minutes and does what `inflowtrace watch --once` does. It finds new burns on Ethereum Sepolia and Base Sepolia that name our receiver, delivers them to Stellar, and sweeps the deposit addresses of the issued customers. It keeps no state. Each run reads the last half hour of blocks on each chain, takes at most the 10 newest burns of at least 1 USDC per chain, and the receiver skips what it already holds. It skips the deposit sweeps while its key holds under 0.005 ETH. It uses its own testnet keys, held as Worker secrets, and has no admin rights. Deploy it with `npm run deploy:relayer`. A burn older than half an hour, or under 1 USDC, is relayed by hand with `inflowtrace relay`. It serves the sandbox pair too and keeps it stocked, as the Sandbox part of the README says.
+
+`npm run demo -- --live` burns on Ethereum Sepolia, relays it and makes one deliberate stray. It spends 2 testnet USDC and waits about 15 minutes for Circle, since it does not use `--fast`.
+
+## The web app
+
+Two static pages. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in sessionStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The embedded snapshot is made with `npm run record:desk`, run again after each new run on chain.
+
+Any visitor can press "Try this settlement" on an open stray, with no wallet. The browser builds the same `settle_refund` or `settle_credit` call as the Freighter path and sends it to the Soroban RPC as a simulation only, from the treasury deployer's public key. Simulation records the auth a call needs and checks no signature, so it runs the real treasury contract on testnet. The desk then says in words whether the treasury would accept the call once a listed approver signs it or refuse it, the settlement event it would emit and the fee estimate. Nothing is sent and nothing changes.
+
+The live desk can also settle strays. Press "Connect Freighter" and Freighter asks for the account. If it is listed in `docs/approvers.json` and is also an approver on the treasury, each open stray that can be settled gets buttons, the suggested decision first: "Refund to the payer" or "Credit" a likely owner. Each button sends the same `settle_refund` or `settle_credit` call that the `refund` and `credit` commands make. Freighter signs it, and the desk shows the transaction on stellar.expert and refreshes. Without Freighter, or with an account that is not listed, the desk stays read-only. The treasury checks its own approver set, which holds only the deployer. The committed demo approver is listed, so it gets the buttons, but the treasury refuses its signature. A refund is burned on Stellar by the desk. Its second leg, receiving on the source chain, is `inflowtrace receive-refund --chain <ethereum-sepolia|base-sepolia> <burnTxHash>` with `EVM_PRIVATE_KEY` set.
+
+The pay page connects a browser wallet (any EIP-1193 wallet), runs the same guard as `burn`, lets the wallet sign the burn on Ethereum Sepolia or Base Sepolia and follows Circle's attestation. The page does not deliver the attested burn itself. The hosted relayer does, within about 5 minutes on testnet, and `inflowtrace relay` delivers an older burn by hand.
+
+The pages are hosted on Cloudflare Pages at https://inflowtrace.pages.dev, deployed with `npm run deploy:web`. The desk embeds the snapshot, so it shows the open strays after the RPC window has passed. To run them locally:
+
+```sh
+npm run build:web
+npx vite preview --outDir ../../dist-web
+```
+
+Open the printed address for the desk, and `/pay.html` for the pay page. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads both pages in a headless browser. It needs `npx playwright install chromium` once.

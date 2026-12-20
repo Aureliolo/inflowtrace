@@ -1,6 +1,6 @@
 # Inflowtrace
 
-Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. Guard, Arrival and the stray desk are described in `README.md`, which also holds every command, the deployment and the limits. Read it first.
+Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. Guard, Arrival and the stray desk are described in `README.md`, which links every command, the deployment and the limits. Read it first.
 
 ## For an agent
 - Demo, no keys and no network: `npm run demo`.
