@@ -10,7 +10,7 @@ const reads = (over: Partial<Reads> = {}): Reads => ({
   latestLedger: () => Promise.resolve(100),
   held: () => Promise.resolve(0n),
   deposits: () => Promise.resolve([]),
-  source: () => Promise.resolve('success'),
+  source: () => Promise.resolve({ state: 'success' }),
   ...over,
 });
 
@@ -60,8 +60,20 @@ describe('pollOnce', () => {
   it('opens the ledger for a session saved by a send before the first read, and keeps its open time', async () => {
     const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: want.requested, at: 5 };
     const polled = await pollOnce(reads(), { ...want, burn: sent.units }, { openedAt: 3, held: 0n, base: 0n, sent }, 9);
-    expect(polled?.session).toMatchObject({ ledger: 100, openedAt: 3 });
+    expect(polled?.session).toMatchObject({ ledger: 87, openedAt: 3 });
     expect(polled?.progress?.stage).toBe('sent');
+  });
+
+  it('reads from before the send when no ledger was saved, so a payment that landed since is seen', async () => {
+    const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: want.requested, at: 0 };
+    const polled = await pollOnce(reads({ latestLedger: () => Promise.resolve(1000) }), { ...want, burn: sent.units }, { openedAt: 0, held: 0n, base: 0n, sent }, 100_000);
+    expect(polled?.session.ledger).toBe(1000 - 20 - 12);
+  });
+
+  it('reads from the ledger saved at send time', async () => {
+    let from = 0;
+    await pollOnce(reads({ deposits: (ledger) => ((from = ledger), Promise.resolve([])) }), want, { ledger: 40, openedAt: 0, held: 0n, base: 0n, sent: { tx: '0xabc', network: 'ethereum-sepolia', units: 1n, at: 0 } }, 100_000);
+    expect(from).toBe(40);
   });
 
   it('does not count a balance that was already on the deposit address when the link opened', async () => {

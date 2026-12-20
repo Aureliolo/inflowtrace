@@ -72,20 +72,25 @@ describe('walletAdvice', () => {
 });
 
 describe('sentLost', () => {
-  const sent = { at: 1_000 };
-  it('clears a failed send at once and an unknown one only after ten minutes', () => {
-    expect(sentLost('failed', sent, 1_001)).toBe(true);
-    expect(sentLost('unknown', sent, 1_000 + 10 * 60_000)).toBe(false);
-    expect(sentLost('unknown', sent, 1_000 + 10 * 60_000 + 1)).toBe(true);
-    expect(sentLost('success', sent, 1_000 + 59 * 60_000)).toBe(false);
+  it('clears a send only on a definite failure', () => {
+    expect(sentLost('failed', {})).toBe(true);
+    expect(sentLost('dropped', {})).toBe(true);
+    expect(sentLost('pending', {})).toBe(false);
+    expect(sentLost('error', {})).toBe(false);
+    expect(sentLost('success', {})).toBe(false);
+  });
+
+  it('never clears a send that was seen to succeed', () => {
+    expect(sentLost('failed', { confirmed: true })).toBe(false);
+    expect(sentLost('dropped', { confirmed: true })).toBe(false);
   });
 });
 
 describe('sourceMatches', () => {
   const credited = { stage: 'credited', received: units('2'), credited: units('1.998998'), at: 0, txHash: 'x' } as const;
-  it('matches an arrival within the fee of what was sent and refuses any other', () => {
-    expect(sourceMatches(credited, units('2'))).toBe(true);
-    expect(sourceMatches(credited, units('5'))).toBe(false);
+  it('matches an arrival that came after this page sent and refuses an earlier one or no send', () => {
+    expect(sourceMatches(credited, 0)).toBe(true);
+    expect(sourceMatches({ ...credited, at: 5_000 }, 6_000)).toBe(false);
     expect(sourceMatches(credited, undefined)).toBe(false);
     expect(sourceMatches({ stage: 'sent', sent: 1n }, undefined)).toBe(true);
   });
@@ -99,6 +104,11 @@ describe('parsePayLink', () => {
   it('leaves out what the link does not carry', () => {
     expect(parsePayLink('')).toEqual({});
     expect(parsePayLink('?id=&amount=')).toEqual({});
+  });
+
+  it('accepts an https return address and nothing else', () => {
+    expect(parsePayLink('?id=1&amount=2&return=https%3A%2F%2Fshop.example%2Fdone')).toEqual({ customerId: '1', amount: '2', returnUrl: 'https://shop.example/done' });
+    for (const bad of ['javascript:alert(1)', 'http://shop.example', 'https://u:p@shop.example', '/relative', 'data:text/html,x']) expect(parsePayLink('?return=' + encodeURIComponent(bad))).toEqual({});
   });
 });
 
@@ -237,9 +247,9 @@ describe('headline', () => {
   it.each([
     [{ stage: 'received', received: units('2') }, 'ethereum-sepolia', 'Payment received', '2.00 USDC arrived on Ethereum Sepolia. It is being moved to your account.'],
     [{ stage: 'underpaid', received: units('0.75'), remaining: units('1.25') }, 'ethereum-sepolia', '0.75 of 2.00 USDC received', 'Pay the rest with the options below.'],
-    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed', '1.998998 USDC reached your account. It is attributed by the customer id in the address and is not booked on chain.'],
-    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'ethereum-sepolia', 'Credited', 'Your account was credited 1.998998 USDC.'],
-    [{ stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed, more than requested', '3.498998 USDC reached your account. It is attributed by the customer id in the address and is not booked on chain.'],
+    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed', 'Payment received for this invoice. 1.998998 USDC is attributed by the customer id in the address and is not booked on chain.'],
+    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'ethereum-sepolia', 'Credited', 'Payment received for this invoice. 1.998998 USDC was credited.'],
+    [{ stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed, more than requested', 'Payment received for this invoice. 3.498998 USDC is attributed by the customer id in the address and is not booked on chain.'],
   ] as const)('words case %#', (progress, network, title, sub) => {
     expect(headline(progress, requested, network)).toMatchObject({ title, sub });
   });
@@ -256,7 +266,7 @@ describe('headline', () => {
 
   it('words any arrival for the customer as paid, with no doubt', () => {
     const credited = { stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' } as const;
-    expect(headline(credited, requested, 'ethereum-sepolia')).toMatchObject({ title: 'Credited', sub: 'Your account was credited 1.998998 USDC.' });
+    expect(headline(credited, requested, 'ethereum-sepolia')).toMatchObject({ title: 'Credited', sub: 'Payment received for this invoice. 1.998998 USDC was credited.' });
     expect(headline({ stage: 'received', received: requested }, requested, 'stellar')?.title).toBe('Payment received');
   });
 
@@ -336,10 +346,17 @@ describe('sessions', () => {
     expect(loadSession(s, 'k', 3)?.ledger).toBeUndefined();
   });
 
-  it('drops a sent record that has no send time', () => {
+  it('keeps a record from an earlier build with no send time for an hour from the load', () => {
     const s = store();
     s.setItem('k', '{"ledger":1,"openedAt":1,"held":"0","base":"0","sent":{"tx":"0xabc","network":"base-sepolia","units":"5"}}');
-    expect(loadSession(s, 'k', 2)).toEqual({ ledger: 1, openedAt: 1, held: 0n, base: 0n });
+    expect(loadSession(s, 'k', 5 * 60_000)?.sent).toEqual({ tx: '0xabc', network: 'base-sepolia', units: 5n, at: 5 * 60_000 });
+  });
+
+  it('keeps the send time and the check state a record already has', () => {
+    const s = store();
+    const sent = { tx: '0xabc', network: 'base-sepolia' as const, units: 5n, at: 7, from: '0xfrom', nonce: 3, expires: 99, confirmed: true as const };
+    saveSession(s, 'k', { ...session, sent });
+    expect(loadSession(s, 'k', 8)?.sent).toEqual(sent);
   });
 
   it('ignores a damaged sent record and keeps the rest', () => {

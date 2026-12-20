@@ -24,13 +24,24 @@ const U64_MAX = 2n ** 64n - 1n;
 export interface PayLink {
   customerId?: string;
   amount?: string;
+  returnUrl?: string;
 }
+
+const httpsUrl = (raw: string | undefined): string | undefined => {
+  try {
+    const url = new URL(raw ?? '');
+    return url.protocol === 'https:' && url.username === '' && url.password === '' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 export function parsePayLink(search: string): PayLink {
   const params = new URLSearchParams(search);
   const customerId = params.get('id')?.trim();
   const amount = params.get('amount')?.trim();
-  return { ...(customerId && { customerId }), ...(amount && { amount }) };
+  const returnUrl = httpsUrl(params.get('return')?.trim());
+  return { ...(customerId && { customerId }), ...(amount && { amount }), ...(returnUrl && { returnUrl }) };
 }
 
 const AMOUNT = /^[0-9]+(\.[0-9]{1,6})?$/;
@@ -182,13 +193,21 @@ export interface Sent {
   network: NetworkId;
   units: bigint;
   at: number;
+  from?: string;
+  nonce?: number;
+  expires?: number;
+  confirmed?: true;
 }
 
-export type SourceState = 'success' | 'failed' | 'unknown';
+export type SourceState = 'success' | 'failed' | 'dropped' | 'pending' | 'error';
 
-const SENT_GRACE_MS = 10 * 60_000;
+export interface SourceReport {
+  state: SourceState;
+  from?: string;
+  nonce?: number;
+}
 
-export const sentLost = (state: SourceState, sent: Pick<Sent, 'at'>, now: number): boolean => state === 'failed' || (state === 'unknown' && now - sent.at > SENT_GRACE_MS);
+export const sentLost = (state: SourceState, sent: Pick<Sent, 'confirmed'>): boolean => sent.confirmed !== true && (state === 'failed' || state === 'dropped');
 
 const isNetwork = (value: unknown): value is NetworkId => typeof value === 'string' && (NETWORKS as readonly string[]).includes(value);
 
@@ -198,10 +217,10 @@ export const sessionKey = (treasury: string, customerId: string, amount: string)
 
 export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: number): Session | undefined {
   try {
-    const raw = JSON.parse(store.getItem(key) ?? 'null') as { ledger?: unknown; openedAt?: unknown; receivedAt?: unknown; network?: unknown; held?: unknown; base?: unknown; baseNetwork?: unknown; sent?: { tx?: unknown; network?: unknown; units?: unknown; at?: unknown } } | null;
+    const raw = JSON.parse(store.getItem(key) ?? 'null') as { ledger?: unknown; openedAt?: unknown; receivedAt?: unknown; network?: unknown; held?: unknown; base?: unknown; baseNetwork?: unknown; sent?: { tx?: unknown; network?: unknown; units?: unknown; at?: unknown; from?: unknown; nonce?: unknown; expires?: unknown; confirmed?: unknown } } | null;
     const digits = /^[0-9]+$/;
     if (!raw || typeof raw.openedAt !== 'number') return undefined;
-    const sent = raw.sent && typeof raw.sent.tx === 'string' && isNetwork(raw.sent.network) && typeof raw.sent.units === 'string' && digits.test(raw.sent.units) && typeof raw.sent.at === 'number' ? { tx: raw.sent.tx, network: raw.sent.network, units: BigInt(raw.sent.units), at: raw.sent.at } : undefined;
+    const sent = raw.sent && typeof raw.sent.tx === 'string' && isNetwork(raw.sent.network) && typeof raw.sent.units === 'string' && digits.test(raw.sent.units) ? { tx: raw.sent.tx, network: raw.sent.network, units: BigInt(raw.sent.units), at: typeof raw.sent.at === 'number' ? raw.sent.at : now, ...(typeof raw.sent.from === 'string' && { from: raw.sent.from }), ...(typeof raw.sent.nonce === 'number' && { nonce: raw.sent.nonce }), ...(typeof raw.sent.expires === 'number' && { expires: raw.sent.expires }), ...(raw.sent.confirmed === true && { confirmed: true as const }) } : undefined;
     if (now - (sent?.at ?? raw.openedAt) > SESSION_TTL_MS || (typeof raw.ledger !== 'number' && !sent)) return undefined;
     if (typeof raw.held !== 'string' || !digits.test(raw.held) || typeof raw.base !== 'string' || !digits.test(raw.base)) return undefined;
     return { ...(typeof raw.ledger === 'number' && { ledger: raw.ledger }), openedAt: raw.openedAt, held: BigInt(raw.held), base: BigInt(raw.base), ...(typeof raw.receivedAt === 'number' && { receivedAt: raw.receivedAt }), ...(isNetwork(raw.network) && { network: raw.network }), ...(isNetwork(raw.baseNetwork) && { baseNetwork: raw.baseNetwork }), ...(sent && { sent }) };
@@ -261,12 +280,12 @@ export function headline(progress: Progress, requested: bigint, network: Network
     case 'overpaid': {
       const attributed = network === 'stellar';
       const more = progress.stage === 'overpaid' ? ', more than requested' : '';
-      return { tone: 'ok', icon: 'check', title: `${attributed ? 'Attributed' : 'Credited'}${more}`, sub: attributed ? `${formatUsdc(progress.credited)} USDC reached your account. It is attributed by the customer id in the address and is not booked on chain.` : `Your account was credited ${formatUsdc(progress.credited)} USDC.` };
+      return { tone: 'ok', icon: 'check', title: `${attributed ? 'Attributed' : 'Credited'}${more}`, sub: attributed ? `Payment received for this invoice. ${formatUsdc(progress.credited)} USDC is attributed by the customer id in the address and is not booked on chain.` : `Payment received for this invoice. ${formatUsdc(progress.credited)} USDC was credited.` };
     }
   }
 }
 
-export const sourceMatches = (progress: Progress, sentUnits: bigint | undefined): boolean => (progress.stage !== 'credited' && progress.stage !== 'overpaid') || (sentUnits !== undefined && progress.credited <= sentUnits && progress.credited + feeAllowance(sentUnits) >= sentUnits);
+export const sourceMatches = (progress: Progress, sentAt: number | undefined): boolean => (progress.stage !== 'credited' && progress.stage !== 'overpaid') || (sentAt !== undefined && progress.at >= sentAt);
 
 export interface StepView {
   state: 'done' | 'active' | 'warn' | 'todo';
