@@ -82,11 +82,18 @@ export function relayerLine(deposits: readonly Deposit[], nowMs: number, relayer
 
 const RECENT = 3600;
 
-export function netStatus(view: DeskView, nowMs: number, relayers: readonly string[]): { state: 'ok' | 'warn' | 'none'; text: string } {
+export function netStatus(view: DeskView, nowMs: number, relayers: readonly string[]): { state: 'ok' | 'warn' | 'idle' | 'none'; text: string } {
   if (view.recordedOnly) return { state: 'warn', text: `The live read failed. Showing the recorded run, ${lastDeposit(view)}.` };
   const last = lastDelivery(view.deposits, relayers);
-  return { state: last !== undefined && nowMs / 1000 - last < RECENT ? 'ok' : 'none', text: relayerLine(view.deposits, nowMs, relayers) };
+  const state = last === undefined ? 'none' : nowMs / 1000 - last < RECENT ? 'ok' : 'idle';
+  return { state, text: relayerLine(view.deposits, nowMs, relayers) };
 }
+
+const recordedDay = (time: number): string => (time > 0 ? ` from ${new Date(time * 1000).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' })}` : '');
+
+export const offlineHtml = (message: string, retry = 'data-retry'): string => `${icon('alert')}<span>${message}</span><button class="btn" type="button" ${retry}>Retry</button>`;
+
+export const recordedNotice = (view: Pick<DeskView, 'deposits'>): string => offlineHtml(`Showing the recorded run${recordedDay(recordedAt(view))}.`);
 
 export const viewOf = (hash: string, views: readonly string[]): string => (views.includes(hash) ? hash : 'home');
 export const failureLine = (shown: Pick<DeskView, 'recordedOnly'> | undefined): string => {
@@ -104,4 +111,4 @@ export function approvalsNote(name: string, records: readonly Pick<Decision, 'tx
   return `${head} None of them changes an unmatched deposit on this desk.`;
 }
 
-export const statusLine = (view: DeskView, shownAt: number): string => (view.recordedOnly ? 'Showing the recorded run. Live testnet data is loading, so the numbers will change.' : `${icon('clock')}${updatedText(shownAt)}`);
+export const statusLine = (view: DeskView, shownAt: number): string => (view.recordedOnly ? 'Showing the recorded run.' : `${icon('clock')}${updatedText(shownAt)}`);

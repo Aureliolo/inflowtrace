@@ -9,7 +9,7 @@ import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { recordedText } from './home.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, netStatus, relayerLine, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, netStatus, relayerLine, recordedNotice, HOSTED_RELAYER, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { config, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -90,7 +90,9 @@ describe('the recorded snapshot', () => {
   it('labels the recorded run with the time of its last deposit, as a fallback', async () => {
     const view = await snapshotDesk([{ ...recorded('old'), ledgerTime: 1_797_333_998 }], config);
     expect(view.items).toHaveLength(1);
-    expect(statusLine(view, 1_800_000_000)).toBe('Showing the recorded run. Live testnet data is loading, so the numbers will change.');
+    expect(statusLine(view, 1_800_000_000)).toBe('Showing the recorded run.');
+    expect(recordedNotice(view)).toContain('Showing the recorded run from 15 Dec.');
+    expect(recordedNotice(view)).toContain('data-retry');
   });
 
   it('never dates an empty recorded run to 1970', async () => {
@@ -195,9 +197,9 @@ describe('netStatus', () => {
   const viewOf_ = (deposits: Deposit[], recordedOnly?: true): DeskView => ({ items: [], treasury: config.treasury, deposits, fromLedger: 1, latestLedger: 2, intro: [], ...(recordedOnly && { recordedOnly }) });
   const status = (view: DeskView) => netStatus(view, now * 1000, [RELAYER]);
 
-  it('is green only when a delivery landed within the last hour', () => {
+  it('is green only when a delivery landed within the last hour, and idle, not grey, after that', () => {
     expect(status(viewOf_([delivered(600)]))).toEqual({ state: 'ok', text: 'Relayer: last delivery 10 min ago' });
-    expect(status(viewOf_([delivered(5 * 3600)]))).toEqual({ state: 'none', text: 'Relayer: last delivery 5 h ago' });
+    expect(status(viewOf_([delivered(5 * 3600)]))).toEqual({ state: 'idle', text: 'Relayer: last delivery 5 h ago' });
   });
 
   it('claims nothing when no delivery is recorded', () => {
