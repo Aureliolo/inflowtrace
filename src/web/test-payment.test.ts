@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { HOLD_MS, NO_ANSWER, holdAfter, answerTestPayment, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, type Fetch } from './test-payment.ts';
+import { HOLD_MS, NO_ANSWER, holdAfter, answerTestPayment, pokeRelay, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, type Fetch } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -60,7 +60,7 @@ describe('the test payment answer', () => {
     const html = await sendTestPayment(fetchFn, endpoint, 7n);
     expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{"customerId":"7"}' }));
     expect(html).toContain('href="https://sepolia.etherscan.io/tx/0xab"');
-    expect(html).toContain('arrives in about 5 minutes');
+    expect(html).toContain('arrives in about 2 minutes');
     expect(html).toContain('lands paid for customer 7');
   });
 
@@ -117,5 +117,26 @@ describe('the test payment answer', () => {
     expect(testCustomer('', known)).toBe(7n);
     expect(testCustomer('', [])).toBeUndefined();
     expect(testCustomer('9', known)).toBeUndefined();
+  });
+});
+
+describe('poking the relay after a test payment', () => {
+  const response = (body: object, ok = true) => ({ ok, status: ok ? 200 : 429, json: () => Promise.resolve(body) });
+  const pause = () => Promise.resolve();
+
+  it('asks again until the relay says done', async () => {
+    const fetchFn = vi.fn().mockResolvedValueOnce(response({ done: false })).mockResolvedValueOnce(response({ done: true }));
+    expect(await pokeRelay(fetchFn, 'https://r.example/relay', '0xab', pause)).toBe(true);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(fetchFn.mock.calls[0]?.[0]).toBe('https://r.example/relay?chain=ethereum-sepolia&tx=0xab');
+  });
+
+  it('stops on a refusal and gives up after its tries', async () => {
+    const refused = vi.fn().mockResolvedValue(response({}, false));
+    expect(await pokeRelay(refused, 'https://r.example/relay', '0xab', pause)).toBe(false);
+    expect(refused).toHaveBeenCalledTimes(1);
+    const waiting = vi.fn().mockResolvedValue(response({ done: false }));
+    expect(await pokeRelay(waiting, 'https://r.example/relay', '0xab', pause)).toBe(false);
+    expect(waiting).toHaveBeenCalledTimes(12);
   });
 });

@@ -1,4 +1,6 @@
 import fc from 'fast-check';
+import deployments from '../../docs/deployments.json' with { type: 'json' };
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { describe, expect, it } from 'vitest';
 import { classify } from './classify.ts';
 import { alice, bob, deposit, evmSender, muxedAccount, treasury } from './fixtures.ts';
@@ -24,6 +26,13 @@ describe('nearMiss', () => {
     ['999', '43', false],
   ])('%s against %s is %s', (a, b, expected) => {
     expect(nearMiss(a, b)).toBe(expected);
+  });
+});
+
+describe('rankCandidates with our own keys', () => {
+  it.each([[sandboxSender.address], [sandboxSender.address.toLowerCase()], [sandboxSender.stellar], [deployments.deployer]])('never takes %s for a customer wallet', (sender) => {
+    const own: Customer = { ...alice, knownSenders: [sender] };
+    expect(rankCandidates(exceptionOf({ sender }), [own], [{ sender, customerId: 258n }])).toEqual([]);
   });
 });
 

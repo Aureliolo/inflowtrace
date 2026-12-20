@@ -1,3 +1,4 @@
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { describe, expect, it } from 'vitest';
 import { actionsOf } from './actions.ts';
 import type { Wallet } from './freighter.ts';
@@ -110,6 +111,14 @@ describe('unmatched status and reason', () => {
     expect(close).not.toContain('Strong match');
     const neverIssued = detail({ ...withChoice(stray({ hookCustomerId: 777n }), { kind: 'review' }), candidates: [{ ...first, score: 65 }] });
     expect(neverIssued).not.toContain('Strong match');
+  });
+
+  it('says why an own key gives no likely owner', () => {
+    const own = stray();
+    const html = detail({ ...own, deposit: { ...own.deposit, sender: sandboxSender.address }, candidates: [] });
+    expect(html).toContain('None found');
+    expect(html).toContain('one of our own keys');
+    expect(detail({ ...stray(), candidates: [] })).not.toContain('our own keys');
   });
 
   it('says None found when there is no likely owner', () => {

@@ -12,6 +12,7 @@ import { amountFacet, applyFacets, chipsHtml, dateFacet, type Facet, type Picks 
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { refundRefusal } from '../recovery/decide.ts';
+import { OWN_KEY_NOTE, isOwnKey } from '../recovery/own-keys.ts';
 
 export const IRREVERSIBLE = 'Settles on Stellar. Cannot be undone.';
 export const PICK_HINT = 'Pick a decision to check it.';
@@ -150,7 +151,8 @@ export function ownersBlock(item: StrayItem, earlier: readonly DeskItem[], refus
     const badge = refusedHere ? '<span class="badge bad">Credit refused</span>' : `<span class="badge${strong ? ' ok' : ''}">${strong ? 'Strong' : 'Possible'} match</span>`;
     return `<div class="own"><b>${customerCell(customerRef(c.customerId, customers))}</b>${badge}<span class="muted">${escapeHtml(evidenceOf(item, c, earlier, customers))}</span></div>`;
   });
-  return `<div class="sec"><h2>Likely owners</h2>${rows.length ? rows.join('') : '<div class="muted">None found</div>'}</div>`;
+  const own = isOwnKey(item.deposit.sender) ? `<div class="muted">${escapeHtml(OWN_KEY_NOTE)}</div>` : '';
+  return `<div class="sec"><h2>Likely owners</h2>${rows.length ? rows.join('') : '<div class="muted">None found</div>'}${own}</div>`;
 }
 
 function whyText(wallet: Wallet | undefined): string | undefined {
