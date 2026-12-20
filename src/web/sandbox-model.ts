@@ -111,11 +111,16 @@ const cents = (units: bigint): bigint => (units + CENT / 2n) / CENT;
 
 const centsText = (count: bigint): string => formatRounded(count * CENT);
 
-export function balanceBreakdown(balance: bigint, items: readonly DeskItem[]): string {
+function split(balance: bigint, items: readonly DeskItem[]): { open: bigint; held: bigint } {
   const total = cents(balance);
   const open = items.filter(isOpenStray).reduce((sum, i) => sum + i.deposit.amount, 0n);
   const openCents = cents(open) < total ? cents(open) : total;
-  return `${centsText(openCents)} open unmatched, ${centsText(total - openCents)} held for customers`;
+  return { open: openCents, held: total - openCents };
+}
+
+export function balanceBreakdown(balance: bigint, items: readonly DeskItem[]): string {
+  const { open, held } = split(balance, items);
+  return `${centsText(open)} open unmatched, ${centsText(held)} held for customers`;
 }
 
 export const balanceHtml = (units: bigint, breakdown = ''): string =>
@@ -123,12 +128,29 @@ export const balanceHtml = (units: bigint, breakdown = ''): string =>
 
 export const sandboxBodyHtml = (waiting: string, empty: string, cards: string, credited: string): string => waiting + empty + cards + credited;
 
-const CREDITED_SHOWN = 3;
+interface Credit {
+  customerId: bigint;
+  amount: bigint;
+  ledgerTime: number;
+}
 
-export function creditedHtml(items: readonly DeskItem[]): string {
-  const paid = items.flatMap((i) => (i.status === 'paid' ? [i] : [])).sort((x, y) => y.deposit.ledgerTime - x.deposit.ledgerTime).slice(0, CREDITED_SHOWN);
-  if (paid.length === 0) return '';
-  const rows = paid.map(({ customerId, deposit }) => `<dt>${customerName(customerId)}</dt><dd>${formatRounded(deposit.amount)} USDC, received ${when(deposit)} UTC</dd>`);
+function creditsOf(items: readonly DeskItem[]): Credit[] {
+  const credits = items.flatMap((item): Credit[] => {
+    const { deposit } = item;
+    if (item.status === 'paid') return [{ customerId: item.customerId, amount: deposit.amount, ledgerTime: deposit.ledgerTime }];
+    const settled = deposit.chain?.settled;
+    return item.status === 'stray' && settled?.kind === 'credit' && settled.customerId !== undefined ? [{ customerId: BigInt(settled.customerId), amount: deposit.amount, ledgerTime: settled.at ?? deposit.ledgerTime }] : [];
+  });
+  return credits.sort((x, y) => y.ledgerTime - x.ledgerTime);
+}
+
+export function creditedHtml(items: readonly DeskItem[], balance?: bigint): string {
+  const credits = creditsOf(items);
+  const listed = cents(credits.reduce((sum, c) => sum + c.amount, 0n));
+  const rest = balance === undefined ? 0n : split(balance, items).held - listed;
+  if (credits.length === 0 && rest <= 0n) return '';
+  const rows = credits.map(({ customerId, amount, ledgerTime }) => `<dt>${customerName(customerId)}</dt><dd>${formatRounded(amount)} USDC, received ${when({ ledgerTime })} UTC</dd>`);
+  if (rest > 0n) rows.push(`<dt>Earlier credits</dt><dd>${centsText(rest)} USDC, from before the seven days this page reads</dd>`);
   return `<div class="det"><b>Credited to customers</b><dl class="kv">${rows.join('')}</dl></div>`;
 }
 
@@ -202,23 +224,29 @@ export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, lat
   return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">${escapeHtml(who(customerId, customers).customer)}</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 
-export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' } | { kind: 'unavailable' };
+export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' } | { kind: 'unavailable' } | { kind: 'limited' };
 
 export interface RefundLeg {
   burn: string;
   sentAt: number;
-  answer?: Exclude<LegAnswer, { kind: 'unavailable' }>;
+  answer?: Exclude<LegAnswer, { kind: 'unavailable' | 'limited' }>;
   unavailable?: boolean;
+  checked?: boolean;
 }
 
 const RECEIVE_HASH = /^0x[0-9a-f]{64}$/i;
 
-export const legWaiting = (leg: RefundLeg, now: number): boolean => leg.answer === undefined && !isLate(leg, now);
+const DELAYED_S = 10 * 60;
+
+const isDelayed = (leg: RefundLeg, now: number): boolean => now - leg.sentAt >= DELAYED_S;
+
+export const legWaiting = (leg: RefundLeg, now: number): boolean => leg.answer === undefined && (!isLate(leg, now) || leg.checked !== true);
 
 export async function readRefundLeg(fetchFn: (url: string) => Promise<Response>, endpoint: string, burn: string): Promise<LegAnswer | undefined> {
   try {
     const response = await fetchFn(`${endpoint}?tx=${burn}`);
-    if (response.status === 404 || response.status === 429) return undefined;
+    if (response.status === 429) return { kind: 'limited' };
+    if (response.status === 404) return undefined;
     if (!response.ok) return { kind: 'unavailable' };
     const body = (await response.json()) as { chain?: unknown; receiveTx?: unknown; foreign?: unknown } | null;
     if (body?.foreign === true) return { kind: 'foreign' };
@@ -250,6 +278,8 @@ export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>
       if (deps.pending().some((p) => !isLate(p, deps.now()))) await deps.refresh();
       await Promise.all([...legs.values()].filter((leg) => legWaiting(leg, deps.now())).map(async (leg) => {
         const answer = await readRefundLeg(deps.fetchFn, deps.endpoint, leg.burn);
+        if (answer?.kind === 'limited') return;
+        leg.checked = true;
         leg.unavailable = answer?.kind === 'unavailable';
         if (answer !== undefined && answer.kind !== 'unavailable') leg.answer = answer;
       }));
@@ -263,15 +293,11 @@ export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>
 
 type Track = (card: string, burn: string, sentAt: number) => void;
 
-const RECENT_LEGS = 2;
-
 export function trackSettledRefunds(cards: readonly StrayItem[], legs: ReadonlyMap<string, RefundLeg>, signedAt: ReadonlyMap<string, number>, track: Track, now: number, pinned: ReadonlyMap<string, unknown>): void {
-  const refunds = cards.filter(({ deposit }) => deposit.chain?.settled?.kind === 'refund');
-  const recent = new Set(refunds.filter(({ deposit }) => (deposit.chain?.settled?.at ?? -Infinity) > now - GIVE_UP_S).slice(0, RECENT_LEGS).map((c) => c.deposit.txHash));
-  for (const { deposit } of refunds) {
+  for (const { deposit } of cards) {
     const settled = deposit.chain?.settled;
-    if (settled === undefined || legs.has(deposit.txHash)) continue;
-    if (pinned.has(deposit.txHash) || signedAt.has(deposit.txHash) || recent.has(deposit.txHash)) track(deposit.txHash, settled.txHash, signedAt.get(deposit.txHash) ?? settled.at ?? now);
+    if (settled?.kind !== 'refund' || legs.has(deposit.txHash)) continue;
+    track(deposit.txHash, settled.txHash, signedAt.get(deposit.txHash) ?? settled.at ?? (pinned.has(deposit.txHash) ? now : 0));
   }
 }
 
@@ -292,10 +318,20 @@ function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string]
   const chain = chainOfDomain(item.deposit.sourceChain);
   const burned: [string, string] = ['Refund sent from Stellar', link(STELLAR_EXPLORER + leg.burn, shortId(leg.burn))];
   const { answer } = leg;
-  if (answer === undefined && leg.unavailable === true) return [burned, [`Received on ${name}`, 'Receipt status unavailable']];
+  if (answer === undefined && leg.unavailable === true) return [burned, [`Arrival on ${name}`, 'Receipt status unavailable']];
   if (answer?.kind === 'foreign') return [burned, ['Refund receive', 'The relayer did not complete it, because the transfer does not match one payment to the refunded sender for this amount.']];
-  if (answer?.kind === 'received') return [burned, [`Received on ${name}`, answer.tx !== undefined && chain !== undefined ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx)) : 'Received']];
-  return [burned, [`Received on ${name}`, isLate(leg, now) ? 'Taking longer than usual' : `Arriving on ${name}, usually within 5 minutes`]];
+  if (answer?.kind === 'received') return [burned, [`Arrived on ${name}`, answer.tx !== undefined && chain !== undefined ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx)) : 'Arrived']];
+  if (isDelayed(leg, now)) return [burned, [`Arrival on ${name}`, leg.checked === true ? 'Delayed past the expected 5 minutes. The relayer retries every 5 minutes, so check back shortly. The Stellar transaction above shows the refund was sent.' : 'Checking arrival']];
+  return [burned, [`Arrival on ${name}`, `Arriving on ${name}, usually within 5 minutes`]];
+}
+
+function arrivalBadge(leg: RefundLeg | undefined, now: number): { tone: string; glyph: 'check' | 'clock' | 'alert'; label: string } {
+  const answer = leg?.answer;
+  if (leg === undefined) return { tone: 'neu', glyph: 'check', label: 'Sent' };
+  if (answer?.kind === 'received') return { tone: 'ok', glyph: 'check', label: 'Arrived' };
+  if (answer?.kind === 'foreign') return { tone: 'warn', glyph: 'alert', label: 'Not delivered' };
+  if (leg.unavailable === true) return { tone: 'neu', glyph: 'clock', label: 'Status unavailable' };
+  return isDelayed(leg, now) && leg.checked === true ? { tone: 'warn', glyph: 'alert', label: 'Delayed' } : { tone: 'info', glyph: 'clock', label: 'In transit' };
 }
 
 export interface PanelUi {
@@ -310,12 +346,10 @@ function pickedChoice(item: StrayItem, chosen: ReadonlyMap<string, string> = new
   return choices.find((c) => keyOf(c.action) === chosen.get(item.deposit.txHash)) ?? choices.find((c) => c.primary);
 }
 
-function resolvedLine(item: StrayItem, treasury: Treasury): string | undefined {
-  const done = item.deposit.chain?.settled;
-  if (done === undefined) return undefined;
-  const link = `<a href="${STELLAR_EXPLORER}${escapeHtml(done.txHash)}" target="_blank" rel="noreferrer noopener">View transaction</a>`;
-  const what = done.kind === 'refund' ? `Refund sent. ${escapeHtml(amountText(item, treasury))} sent to ${escapeHtml(shortId(item.deposit.sender))}.` : `Credit booked${done.customerId === undefined ? '' : ` to ${customerName(BigInt(done.customerId))}`}. ${escapeHtml(amountText(item, treasury))}.`;
-  return `${what} ${link}`;
+function historyLine(item: StrayItem, done: NonNullable<Deposit['chain']>['settled']): string {
+  const link = `<a href="${STELLAR_EXPLORER}${escapeHtml(done?.txHash ?? '')}" target="_blank" rel="noreferrer noopener">View transaction</a>`;
+  const what = done?.kind === 'refund' ? `Refunded to ${escapeHtml(shortId(item.deposit.sender))}` : done?.kind === 'credit' && done.customerId !== undefined ? `Credited to ${customerName(BigInt(done.customerId))}` : escapeHtml(resolution(item));
+  return `${what}. ${link}`;
 }
 
 function openCard(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, result: string | undefined, busy: boolean, ui: PanelUi): string {
@@ -334,12 +368,22 @@ function openCard(item: StrayItem, treasury: Treasury, register: (action: StrayA
 <details class="dt"><summary>${icon('chev')}Details</summary>${reasonSentence(item)}${ownersBlock(item, [], new Set())}</details></div>`;
 }
 
+export function sandboxCardsHtml(cards: readonly StrayItem[], pinned: ReadonlyMap<string, unknown>, panel: (item: StrayItem) => string): string {
+  const done = (item: StrayItem): boolean => !isOpenCard(item) || pinned.has(item.deposit.txHash);
+  const history = cards.filter(done).map(panel).join('');
+  return cards.filter((item) => !done(item)).map(panel).join('') + (history === '' ? '' : `<section aria-labelledby="sandbox-history"><h2 id="sandbox-history">History</h2><div class="card hist">${history}</div></section>`);
+}
+
 export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false, leg?: RefundLeg, now = 0, ui: PanelUi = {}): string {
   const result = results.get(item.deposit.txHash);
   const done = settled || item.deposit.chain?.settled !== undefined;
   if (!done) return sandboxChoices(item).length === 0 && result === undefined ? '' : openCard(item, treasury, register, result, busy, ui);
-  const line = resolvedLine(item, treasury) ?? result;
-  const res = `<div class="res${resolvedLine(item, treasury) === undefined ? '' : ' ok'}" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${line ?? ''}</div>`;
+  const resolved = item.deposit.chain?.settled;
+  const tx = escapeHtml(item.deposit.txHash);
+  const arrival = leg ? legRows(item, leg, now)[1] : undefined;
+  const badge = resolved?.kind === 'refund' ? arrivalBadge(leg, now) : { tone: 'ok', glyph: 'check' as const, label: resolution(item) };
+  const res = resolved === undefined ? `<div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>` : `<div class="hist-h"><span class="amt">${escapeHtml(amountText(item, treasury))}</span><span class="badge ${badge.tone}">${icon(badge.glyph)}${badge.label}</span></div><div class="sub"><span>${historyLine(item, resolved)}</span><span>${resolved.at === undefined ? 'Time not recorded' : `${when({ ledgerTime: resolved.at })} UTC`}</span></div>`;
+  const arrives = arrival === undefined ? '' : `<div class="sub"><span>${arrival[0]}</span><span>${arrival[1]}</span></div>`;
   const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Memo customer', escapeHtml(customerOf(item.deposit, ui.customers ?? []))], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolved', item.deposit.chain.settled.at === undefined ? 'Not recorded on chain' : `${when({ ledgerTime: item.deposit.chain.settled.at })} UTC`] as [string, string]]), ['Received', `${when(item.deposit)} UTC`], ...(leg ? legRows(item, leg, now) : [])];
-  return `<div class="det${ui.fresh ? ' fresh' : ''}">${res}<dl class="kv sec">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
+  return `<div class="det hist-row${ui.fresh ? ' fresh' : ''}" data-tx="${tx}">${res}${arrives}<details class="dt"><summary>${icon('chev')}Details</summary><dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details></div>`;
 }
