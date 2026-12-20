@@ -149,7 +149,7 @@ export function homeLoadingHtml(): string {
   return `<div class="sr" role="status">Loading live data from the testnet.</div>${strip}<div class="hgrid"><div class="lcol">${skeletonPanel('Inflow', bone('100%', 160))}${skeletonPanel('Recent payments', lines)}</div><div class="rcol">${skeletonPanel('Route health', lines)}</div></div>`;
 }
 
-export const reconHtml = (books: bigint, chain: bigint | undefined): string => {
+const reconHtml = (books: bigint, chain: bigint | undefined): string => {
   if (chain === undefined) return '';
   if (books === chain) return '<div class="kpi-c">Agrees with the treasury USDC balance on chain.</div>';
   const gap = books - chain;
