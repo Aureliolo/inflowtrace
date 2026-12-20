@@ -18,7 +18,10 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).toContain(`https://stellar.expert/explorer/testnet/tx/${burn}`);
     expect(html).toContain('Refund sent from Stellar');
     expect(html).toContain('Arrived on Ethereum Sepolia');
-    expect(historyPanel({ ...leg, answer: { kind: 'received', tx: receive } }, leg.sentAt + 60)).toContain('>Arrived</span>');
+    const row = historyPanel({ ...leg, answer: { kind: 'received', tx: receive } }, leg.sentAt + 60);
+    expect(row).toContain('Refunded</span>');
+    expect(row).not.toContain('>Arrived</span>');
+    expect(row).toContain('Arrived on Ethereum Sepolia');
     expect(html).toContain(`https://sepolia.etherscan.io/tx/${receive}`);
     expect(html).not.toContain('Arriving');
   });
@@ -42,7 +45,7 @@ describe('the refund legs on a settled sandbox card', () => {
   it('says Delayed with a next step once the expected time has passed and the route has been asked', () => {
     const html = panel({ ...leg, checked: true }, leg.sentAt + 1800);
     expect(html).toContain('Delayed past the expected 5 minutes. The relayer retries every 5 minutes, so check back shortly.');
-    expect(historyPanel({ ...leg, checked: true }, leg.sentAt + 1800)).toContain('>Delayed</span>');
+    expect(historyPanel({ ...leg, checked: true }, leg.sentAt + 1800)).not.toContain('>Delayed</span>');
     expect(html).not.toContain('Arriving');
     expect(panel({ ...leg, checked: true }, leg.sentAt + 300)).toContain('Arriving on Ethereum Sepolia');
   });
@@ -189,12 +192,13 @@ describe('the refund watcher', () => {
     expect(asked).toBeLessThan(12);
     const done = stray({}, { kind: 'refund', txHash: burn, at: leg.sentAt });
     const html = sandboxPanel(done, config.treasury, () => '0', new Map(), false, false, read, leg.sentAt + 7200);
-    expect(html).toContain('Status unavailable');
+    expect(html).toContain('Receipt status unavailable');
+    expect(html).toContain('Refunded</span>');
     expect(html).not.toContain('In transit');
     expect(html).not.toContain('Checking arrival');
   });
 
-  it('stops asking after ten failed reads', async () => {
+  it('stops asking after ten failed reads', () => {
     expect(legWaiting({ ...leg, unavailable: true, failures: 9 }, leg.sentAt + 7200)).toBe(true);
     expect(legWaiting({ ...leg, unavailable: true, failures: 10 }, leg.sentAt + 7200)).toBe(false);
   });

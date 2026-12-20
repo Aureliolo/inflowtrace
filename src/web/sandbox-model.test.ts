@@ -288,7 +288,7 @@ describe('the sandbox desk', () => {
         return { ...item, deposit: { ...item.deposit, ledgerTime: T + n * H } };
       });
       const html = creditedHtml([...credits.reverse(), stray()]);
-      expect(html).toContain('<b>Credited to customers</b>');
+      expect(html).toMatch(/^<details class="dt sec frame-sec"><summary>.*Credited to customers<\/summary><dl class="kv cr">/);
       expect(html.match(/<dt>/g)).toHaveLength(4);
       expect(html).toContain('<dt>Customer 7</dt><dd>1.00 USDC, received');
       expect(html).toContain(when({ ledgerTime: T }));
@@ -324,7 +324,7 @@ describe('the sandbox desk', () => {
     const open = stray({ txHash: tx('1') });
     const done = stray({ txHash: tx('2') }, { kind: 'refund', txHash: tx('b') });
     const html = sandboxCardsHtml([done, open], new Map(), (item) => `[${item.deposit.txHash[0] ?? ''}]`);
-    expect(html).toBe('[1]<section aria-labelledby="sandbox-history"><h2 id="sandbox-history">History</h2><div class="card hist">[2]</div></section>');
+    expect(html).toBe('[1]<section class="sec frame-sec" aria-labelledby="sandbox-history"><h2 id="sandbox-history">History</h2><div class="hist">[2]</div></section>');
     expect(sandboxCardsHtml([open], new Map(), () => 'x')).toBe('x');
     expect(sandboxCardsHtml([open], new Map([[tx('1'), 'settled']]), () => 'x')).toContain('History');
   });
@@ -400,6 +400,14 @@ describe('the sandbox decision flow', () => {
     expect(html).toMatch(/<details class="dt"><summary>.*Details<\/summary>.*Likely owners/s);
     expect(html.slice(0, html.indexOf('<details'))).not.toMatch(/Likely owners/);
     expect(html.slice(0, html.indexOf('<details'))).toContain('<dt>Sender</dt>');
+  });
+
+  it('follows the Unmatched order: amount and actions, then the decision, then the facts, then Details', () => {
+    const html = sandboxPanel(stray({ hookCustomerId: 999n, amount: 20_000_000n }), config.treasury, () => '7');
+    const at = ['class="amt"', '>Check refund<', '<h2>Decision</h2>', '<dt>Sender</dt>', '<details'].map((part) => html.indexOf(part));
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((x, y) => x - y));
+    expect(html).not.toContain('class="badge');
   });
 
   it('names the check and approve buttons after the picked decision', () => {
