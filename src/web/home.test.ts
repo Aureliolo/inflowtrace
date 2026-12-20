@@ -64,12 +64,9 @@ describe('route health', () => {
     expect(late[0]?.text).toMatch(/^Delayed 1 h 9 min\. Usually clears in 30 min\. /);
   });
 
-  it('says the 40-minute read once, under In transit, and on no route line', () => {
+  it('shows no prose about how the transit read works', () => {
     const html = homeHtml(rows, { burns: [], failed: [] }, NOW, '7d');
-    expect(routes(rows, { burns: [], failed: [] }, NOW).some((r) => r.text.includes('Only the last'))).toBe(false);
-    expect(html.match(/Only the last 40 minutes are read/g)).toHaveLength(1);
-    expect(html).toMatch(/aria-label="In transit"><div class="kpi-h">In transit<\/div>.*Only the last 40 minutes are read.*<section class="panel"/s);
-    expect(html.slice(html.indexOf('aria-label="Route health"'))).not.toContain('Only the last');
+    expect(html).not.toContain('Only the last');
   });
 
   it('says the live read failed, not that nothing was delivered, for a network that could not be read', () => {
@@ -86,14 +83,30 @@ describe('route health', () => {
     expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d', true)).not.toContain('Idle');
   });
 
-  it('says Operational with the last delivery for every route that reads fine, however old the delivery', () => {
+  it('says Recent delivery only for a delivery within a day, and Idle with its age for an older one', () => {
     const old = routes(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW);
-    expect(old[0]?.state).toBe('ok');
-    expect(old[0]?.text).toMatch(/^Last delivery /);
+    expect(old[0]?.state).toBe('idle');
+    expect(old[0]?.text).toMatch(/^Last delivery .* UTC, 3 days ago\.$/);
     const html = homeHtml(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
-    expect(html).toContain('Operational');
-    expect(html).not.toContain('Idle');
-    expect(html).not.toContain('Delayed');
+    expect(html).not.toContain('Operational');
+    expect(html).toContain('>Idle</span>');
+    const fresh = routes(rows, { burns: [], failed: [] }, NOW);
+    expect(fresh[2]?.state).toBe('ok');
+    expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d')).toContain('Recent delivery');
+  });
+
+  it('counts a delivery to the sandbox treasury toward route health', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d', false, undefined, undefined, false, rowsOf([paid(NOW - 100, 10_000_000n)]));
+    expect(html).toContain('Recent delivery');
+  });
+
+  it('shows the Try it panel with three numbered steps only when asked', () => {
+    const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
+    const html = homeHtml(rows, undefined, NOW, '7d', false, undefined, undefined, true);
+    expect(html).toContain('aria-label="Try it"');
+    expect(html).toContain('data-try-dismiss');
+    expect(html.match(/<li><(button|a)[^>]*>(Send a test payment|Settle it in Sandbox|Open a pay page)</g)).toHaveLength(3);
+    expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Try it');
   });
 
   it('waits, not No data, for the networks while the source chains are unread, and says No data once the read failed', () => {
@@ -104,16 +117,13 @@ describe('route health', () => {
   it('takes the Stellar last delivery from the latest arrival on any route', () => {
     const base = plain({ ledgerTime: NOW - 600, amount: 5_000_000n, sourceChain: 6 }, { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '7' });
     const stellar = routes(rowsOf([base, paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW).find((route) => route.name === 'Stellar');
-    expect(stellar?.text).toBe(`Last delivery ${dateOf(NOW - 600)} UTC.`);
+    expect(stellar?.text).toBe(`Last delivery ${dateOf(NOW - 600)} UTC, 10 min ago.`);
   });
 
-  it('shrinks In transit to a line, with no figure, when nothing is on its way', () => {
+  it('shows a zero figure for In transit when nothing is on its way, and never the Idle strip', () => {
     const empty = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
-    expect(empty).toContain('class="strip idle"');
-    expect(empty).toContain('No payments in transit');
-    expect(empty.slice(empty.indexOf('aria-label="In transit"'), empty.indexOf('class="hgrid"'))).not.toContain('kpi-v');
-    const moving = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)], { burns: [burn(0, NOW - 60)], failed: [] }), { burns: [burn(0, NOW - 60)], failed: [] }, NOW, '7d');
-    expect(moving).not.toContain('strip idle');
+    expect(empty).not.toContain('strip idle');
+    expect(empty.slice(empty.indexOf('aria-label="In transit"'), empty.indexOf('class="hgrid"'))).toMatch(/class="kpi-v"><span title="0\.00">0\.00<\/span>/);
   });
 
   it('says No deliveries, not No data, when a read worked and found nothing', () => {
@@ -130,7 +140,7 @@ describe('home page', () => {
 
   it('shows the balance split, in transit and the delayed banner', () => {
     expect(html).toContain('Treasury balance');
-    expect(html).toContain('Credited <b>');
+    expect(html).toContain('Matched <b>');
     expect(html).toContain('1 payment from other networks, 1 delayed');
     expect(html).toContain('<b>Ethereum Sepolia delayed 1 h 9 min.</b>');
     expect(html).toContain('Usually clears in 30 min.');
@@ -161,18 +171,16 @@ describe('home page', () => {
     expect(empty).not.toContain('Recent payments');
   });
 
-  it('says what was refunded, released or paid out beside the inflow, and only when there was some', () => {
+  it('keeps refunds and unrecorded receipts off the inflow card, since Payments reconciles them', () => {
     const refunded = stray({ ledgerTime: NOW - 50, amount: 30_000_000n }, { kind: 'refund', txHash: 'aa'.repeat(32) });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), refunded]), undefined, NOW, '7d');
-    expect(html).toContain('3.00 USDC</span> refunded, released or paid out'.replace('3.00 USDC</span>', '<span title="3.00">3.00</span> USDC'));
-    expect(homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d')).not.toContain('refunded, released or paid out');
+    expect(html).not.toContain('refunded, released or paid out');
   });
 
-  it('keeps a payout out of the inflow and counts its released amount as outgoing', () => {
+  it('keeps a payout out of the inflow', () => {
     const payout = plain({ ledgerTime: NOW - 50, amount: 40_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
     expect(html).toContain('<div class="kpi-c">1 payment</div>');
-    expect(html).toContain('<span title="0.50">0.50</span> USDC refunded, released or paid out');
   });
 
   it('reports the last deposit arrival, not the payout time, as the last delivery', () => {
@@ -222,14 +230,6 @@ describe('home page', () => {
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
     expect(html.startsWith('<div class="strip"')).toBe(true);
     expect(html).not.toContain('class="pitch"');
-  });
-
-  it('names funds received outside a recorded deposit beside the inflow', () => {
-    const payout = plain({ ledgerTime: NOW - 50, amount: 5_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
-    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
-    expect(html).toContain('<span title="0.50">0.50</span> USDC received outside a recorded deposit');
-    expect(html).toContain('<span title="0.50">0.50</span> USDC refunded, released or paid out');
-    expect(homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d')).not.toContain('received outside');
   });
 
   it('shows an oldest unmatched amount under the minimum with four decimals', () => {

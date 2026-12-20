@@ -156,7 +156,9 @@ describe('treasury list', () => {
     expect(html).toContain('<dt>Network</dt><dd>Stellar testnet</dd>');
     expect(html).toContain('<dt>Accepts</dt><dd>Ethereum Sepolia, Base Sepolia, Stellar</dd>');
     expect(html).toContain('<dt>Minimum deposit</dt>');
-    expect(html).toContain('<dt>Deployed (UTC)</dt><dd>20 Dec, 18:49</dd>');
+    expect(html).toContain('<dt>Current contract deployed (UTC)</dt><dd>20 Dec, 18:49</dd>');
+    expect(html).toContain('<dt>History</dt><dd>Includes payments to the previous contract.</dd>');
+    expect(treasuryList({ ...config.deployments, history: [] }, config.treasury)).not.toContain('History');
     expect(html).not.toContain('Test SDF');
     expect(html).not.toContain('RPC');
   });
@@ -173,6 +175,7 @@ describe('treasury list', () => {
     expect(html).toContain('href="#i-vault"');
     expect(html).toContain('<span title="1.20">1.20</span><small>USDC</small>');
     expect(html).toContain('aria-label="Recent movements"');
+    expect(html).toContain('<span class="dir">'+'<svg');
     expect(html).toContain('Bob GmbH');
     expect(treasuryList(config.deployments, config.treasury)).toContain('No movements yet');
   });

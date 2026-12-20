@@ -8,6 +8,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, RELAY_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
+import type { DeskView } from './desk-model.ts';
 import type { IrisLookup } from './iris.ts';
 import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, countCreated, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
@@ -17,7 +18,7 @@ import { HOLD_HINT, answerTestPayment, holdAfter, pokeRelay, testCustomer, testP
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
-export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, sent: () => void = () => undefined): (() => Promise<void>) | undefined {
+export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, sent: () => void = () => undefined, onRead: (view: DeskView, shown: WebConfig) => void = () => undefined): (() => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
   app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
@@ -82,6 +83,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       const read = await openSandboxStrays(browserFetch, config, lookup && { lookup });
       if (!read) return;
       shown = read.config;
+      onRead(read.view, read.config);
       if (!keepPinned) pinned.clear();
       cards = readAndTrack(cards ?? [], read.view.items, pinned, signedAt, legs, watcher.track, nowSeconds());
       treasury = read.view.treasury;

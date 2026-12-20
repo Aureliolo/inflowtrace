@@ -13,7 +13,7 @@ import { PAYOUT_LABEL, customerCell, reasonOf, who } from './stray-rows.ts';
 import { shortId } from './shared.ts';
 import { isDelayed, type Transit } from './transit.ts';
 
-export type PaymentStatus = 'Credited' | 'Unmatched' | 'Refunded' | 'Released' | 'Paid out' | 'Received' | 'In transit' | 'Delayed';
+export type PaymentStatus = 'Matched' | 'Credited' | 'Unmatched' | 'Refunded' | 'Released' | 'Paid out' | 'Received' | 'In transit' | 'Delayed';
 
 export function bookedTreasuries(deposits: readonly { destination: string }[], deployments: Deployments): string[] {
   const own = new Set(treasuriesOf(deployments).map((t) => t.treasury));
@@ -27,7 +27,7 @@ export function settlingTreasury(deposit: { destination: string }, deployments: 
   return own?.treasury ?? deployments.treasury.id;
 }
 
-export const RECEIVED_LABEL = 'Received outside a recorded deposit';
+const RECEIVED_LABEL = 'Received outside a recorded deposit';
 
 export interface PaymentRow {
   status: PaymentStatus;
@@ -74,7 +74,7 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
   const out: PaymentRow[] = settled?.kind === 'payout' ? [{ ...base, amount: settled.amount ?? deposit.amount, time: settled.at ?? base.time, status: 'Paid out', customer: PAYOUT_LABEL, refundTx: settled.txHash, ...(settled.to !== undefined && { recipient: settled.to }) }] : [];
   const moved = settled === undefined ? {} : { ...(settled.at !== undefined && { outAt: settled.at }), refundTx: settled.txHash, ...(settled.to !== undefined && { recipient: settled.to }) };
   if (item.status === 'paid' && settled?.kind === 'release') return [{ ...base, ...below, status: 'Released', ...who(item.customerId, customers), ...moved }];
-  if (item.status === 'paid') return [...out, { ...base, ...below, status: 'Credited', ...who(item.customerId, customers) }];
+  if (item.status === 'paid') return [...out, { ...base, ...below, status: 'Matched', ...who(item.customerId, customers) }];
   if (settled === undefined) return [{ ...base, ...below, status: 'Unmatched', ...who(namedId(deposit), customers), reason: reasonOf(item, treasury) }];
   if (settled.kind === 'payout') return [...out, { ...base, status: 'Received', customer: RECEIVED_LABEL }];
   if (settled.kind === 'credit') return [{ ...base, status: 'Credited', ...who(settled.customerId ?? namedId(deposit), customers), ...below }];
@@ -95,20 +95,18 @@ export interface Totals {
   balance: bigint;
   inflow: bigint;
   other: bigint;
-  refunded: bigint;
-  released: bigint;
   outgoing: bigint;
   moving: bigint;
   waiting: number;
   delayed: number;
 }
 
-const INCOMING: readonly PaymentStatus[] = ['Credited', 'Unmatched', 'Refunded', 'Released', 'Received'];
+const INCOMING: readonly PaymentStatus[] = ['Matched', 'Credited', 'Unmatched', 'Refunded', 'Released', 'Received'];
 
 export function totals(rows: readonly PaymentRow[]): Totals {
   const sum = (keep: (row: PaymentRow) => boolean): bigint => rows.filter(keep).reduce((total, row) => total + row.amount, 0n);
   const status = (...statuses: PaymentStatus[]) => (row: PaymentRow): boolean => statuses.includes(row.status);
-  const credited = sum(status('Credited'));
+  const credited = sum(status('Matched', 'Credited'));
   const unmatched = sum(status('Unmatched'));
   const received = sum(status('Received'));
   const paidOut = sum(status('Paid out'));
@@ -120,8 +118,6 @@ export function totals(rows: readonly PaymentRow[]): Totals {
     balance: credited + unmatched + received - paidOut,
     inflow: sum((row) => INCOMING.includes(row.status) && row.unrecorded !== true),
     other: sum((row) => INCOMING.includes(row.status) && row.unrecorded === true),
-    refunded: sum(status('Refunded')),
-    released: sum(status('Released')),
     outgoing: sum(status('Refunded', 'Released', 'Paid out')),
     moving: sum(status('In transit', 'Delayed')),
     waiting: rows.filter((row) => OPEN.has(row.status)).length,
@@ -137,14 +133,14 @@ export const dayOf = (time: number): string => new Date(time * 1000).toLocaleDat
 export const asOfHtml = (time: number | undefined): string => (time === undefined || time <= 0 ? '' : `<span class="asof">As of ${dayOf(time)}</span>`);
 export const IN_TRANSIT_UNKNOWN = 'In transit unknown, live read failed.';
 
-interface Movement {
+export interface Movement {
   row: PaymentRow;
   direction: 'In' | 'Out' | 'Pending';
   at: number;
   tx: string | undefined;
 }
 
-function movements(rows: readonly PaymentRow[]): Movement[] {
+export function movements(rows: readonly PaymentRow[]): Movement[] {
   const legs = (row: PaymentRow): Movement[] => {
     if (OPEN.has(row.status)) return [{ row, direction: 'Pending', at: row.time, tx: row.stellarTx }];
     if (row.status === 'Paid out') return [{ row, direction: 'Out', at: row.time, tx: row.refundTx }];
@@ -181,7 +177,7 @@ function paymentRow(move: Movement, i: number): string {
 }
 
 const PAGE_SIZE = 10;
-const STATUSES: readonly PaymentStatus[] = ['Credited', 'Unmatched', 'In transit', 'Delayed', 'Refunded', 'Released', 'Paid out', 'Received'];
+const STATUSES: readonly PaymentStatus[] = ['Matched', 'Credited', 'Unmatched', 'In transit', 'Delayed', 'Refunded', 'Released', 'Paid out', 'Received'];
 const NETWORKS: readonly SourceChain[] = [...Object.values(CHAINS).map((chain) => chain.domain), 'stellar'];
 
 const paymentFacets: readonly Facet<PaymentRow>[] = [
@@ -228,17 +224,11 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
   return [head.join(','), ...lines].join('\n');
 }
 
-const outflowText = (t: Totals): string => {
-  const parts = [['refunded', t.refunded], ['released', t.released], ['paid out', t.paidOut]].filter(([, units]) => units !== 0n).map(([word, units]) => `${String(word)} <b>${amountHtml(units as bigint)}</b>`);
-  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1) ?? ''}`;
-};
-
 export function paymentsHtml(rows: readonly PaymentRow[], state: PaymentsState = freshPayments, now: number = Math.floor(Date.now() / 1000)): string {
   const t = totals(rows);
   const line = (label: string, value: string, total = false): string => `<tr${total ? ' class="net"' : ''}><th scope="row">${label}</th><td class="num">${value}</td></tr>`;
-  const statement = `<table class="stmt" aria-label="Reconciliation"><tbody>${line('Credited to customers', usdc(t.credited))}${line('Unmatched', usdc(t.unmatched))}${t.received > 0n ? line(RECEIVED_LABEL, usdc(t.received)) : ''}${t.paidOut > 0n ? line('Paid out', `−${usdc(t.paidOut)}`) : ''}${line('Balance', usdc(t.balance), true)}</tbody></table>`;
-  const inflowNote = t.other > 0n || t.outgoing > 0n ? `Recorded inflow <b>${amountHtml(t.inflow)}</b>${t.other > 0n ? ` plus ${RECEIVED_LABEL.toLowerCase()} <b>${amountHtml(t.other)}</b>` : ''} ${t.outgoing > 0n ? ` less ${outflowText(t)}` : ''}. ` : '';
-  const recon = `${statement}<p class="recon">${asOfHtml(state.saved)}${state.saved === undefined ? '' : ' '}${inflowNote}${state.saved !== undefined ? IN_TRANSIT_UNKNOWN : t.moving === 0n ? 'Nothing in transit.' : `In transit <b>${amountHtml(t.moving)}</b> has not reached the treasury.`}</p>`;
+  const statement = `<table class="stmt" aria-label="Reconciliation"><tbody>${line('Matched to customers', usdc(t.credited))}${line('Unmatched', usdc(t.unmatched))}${t.received > 0n ? line(RECEIVED_LABEL, usdc(t.received)) : ''}${t.paidOut > 0n ? line('Paid out', `−${usdc(t.paidOut)}`) : ''}${line('Balance', usdc(t.balance), true)}</tbody></table>`;
+  const recon = `${statement}${state.saved === undefined ? '' : `<p class="recon">${asOfHtml(state.saved)} ${IN_TRANSIT_UNKNOWN}</p>`}`;
   if (rows.length === 0) return `${recon}<div class="tbl"><div class="empty">${icon('card')}<b>No payments yet</b></div></div>`;
   const matches = filterPayments(rows, state, now);
   const shownMoves = movements(matches);
