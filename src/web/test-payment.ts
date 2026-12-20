@@ -22,9 +22,13 @@ export async function requestTestPayment(fetchFn: Fetch, endpoint: string, custo
   return { ok: false, status: response.status, message: answer.error ?? 'The test payment service did not answer.', ...(typeof answer.retryAfter === 'number' && { retryAfter: answer.retryAfter }) };
 }
 
-const DEFAULT_CUSTOMER = '7';
+const DEFAULT_CUSTOMER = '443';
+
+export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Sandbox unmatched.';
 
 export const testPaymentBlock = (open: number | undefined, customerId: bigint | undefined): string | undefined => (open !== undefined && open >= MAX_OPEN_STRAYS && customerId === undefined ? SANDBOX_FULL : undefined);
+
+export const testPaymentHint = (open: number | undefined, customerId: bigint | undefined): string => testPaymentBlock(open, customerId) ?? (customerId === undefined ? NO_SUCH_CUSTOMER : '');
 
 export const testCustomer = (text: string, known: readonly string[]): bigint | undefined => {
   const id = text.trim() === '' ? DEFAULT_CUSTOMER : text.trim();
@@ -32,9 +36,8 @@ export const testCustomer = (text: string, known: readonly string[]): bigint | u
 };
 
 export const testPaymentDialog = (): string => `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title"><form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
-<div class="fld"><label for="test-payment-customer">Customer</label><input id="test-payment-customer" inputmode="numeric" value="7" autocomplete="off"><div class="hint" id="test-payment-hint" hidden>No such customer. Lands in Sandbox unmatched.</div></div>
+<div class="fld"><label for="test-payment-customer">Customer</label><input id="test-payment-customer" inputmode="numeric" value="${DEFAULT_CUSTOMER}" autocomplete="off"><div class="hint" id="test-payment-hint" role="status"></div></div>
 <div class="hint">1.00 USDC from Ethereum Sepolia</div>
-<div class="hint" id="test-payment-block" role="status"></div>
 <div class="res" id="test-payment-result" role="status" aria-live="polite"></div>
 <div class="dfoot"><button class="btn" type="button" id="test-payment-cancel">Cancel</button><button class="btn primary" type="submit" id="test-payment-send">Send payment</button></div></form></dialog>`;
 

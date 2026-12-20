@@ -3,20 +3,21 @@ import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import secretJson from '../../docs/sandbox-approver.json?raw';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { createSettler } from '../refund/stellar.ts';
+import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, arrivedHtml, balanceHtml, isLate, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, sandboxBalance, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, creditedHtml, isLate, countCreated, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { browserFetch, byId, control, rowsSkeletonHtml } from './shared.ts';
-import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHtml } from './test-payment.ts';
+import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml } from './test-payment.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
-export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup): (() => Promise<void>) | undefined {
+export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, sent: () => void = () => undefined): (() => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
   app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
@@ -25,7 +26,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const dialog = control('test-payment-dialog', HTMLDialogElement);
   const customer = control('test-payment-customer', HTMLInputElement);
   const send = control('test-payment-send', HTMLButtonElement);
-  const block = byId('test-payment-block');
+  const hint = byId('test-payment-hint');
   const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
   const results = new Map<string, string>();
   const chosen = new Map<string, string>();
@@ -38,6 +39,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   let sentNote = '';
   let arrived = '';
   let cards: StrayItem[] | undefined;
+  let credited = '';
   let acting = false;
   let sending = false;
   let shown: WebConfig = config;
@@ -52,10 +54,9 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const choice = (): bigint | undefined => testCustomer(customer.value, config.deployments.sandbox?.customerIds ?? []);
 
   function updateSend(): void {
-    const reason = testPaymentBlock(cards?.filter((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)).length, choice());
-    block.textContent = reason ?? '';
-    byId('test-payment-hint').hidden = choice() !== undefined;
-    send.disabled = sending || reason !== undefined;
+    const open = cards && countCreated(cards.filter((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)));
+    hint.textContent = testPaymentHint(open, choice());
+    send.disabled = sending || testPaymentBlock(open, choice()) !== undefined;
   }
 
   function render(): void {
@@ -65,7 +66,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     const waiting = arrived + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()), shown.customers)).join('');
     const open = pending.length > 0 || cards.some((c) => isOpenCard(c) || pinned.has(c.deposit.txHash));
     const empty = open ? '' : `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><button class="btn primary" type="button" data-send-test>${icon('flask')}Send test payment</button></div>`;
-    desk.innerHTML = waiting + empty + cards.map((item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash) })).join('');
+    desk.innerHTML = sandboxBodyHtml(waiting, empty, cards.map((item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash) })).join(''), credited);
     updateSend();
   }
 
@@ -89,7 +90,9 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
         arrived = landed.html;
         for (const tx of landed.fresh) fresh.add(tx);
       }
-      byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
+      credited = creditedHtml(read.view.items);
+      const held = await readBalance(browserFetch, TESTNET_RPC, read.config.deployments.usdc, read.config.deployments.treasury.id);
+      byId('sandbox-balance').innerHTML = balanceHtml(held, balanceBreakdown(held, read.view.items));
       render();
     } catch {
       if (cards && treasury) {
@@ -140,6 +143,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
         fresh.clear();
         dialog.close();
         answer.textContent = '';
+        sent();
         render();
         watcher.watch();
       }

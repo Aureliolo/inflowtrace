@@ -3,7 +3,8 @@ import { USDC_ASSET } from '../burn/chains.ts';
 import { deskItems } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
-import { parseConfig } from './config.ts';
+import { StrKey } from '@stellar/stellar-sdk';
+import { parseConfig, type WebConfig } from './config.ts';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -30,3 +31,12 @@ export function stray(overrides: Partial<Deposit> = {}, settled?: NonNullable<De
   if (item?.status !== 'stray') throw new Error('expected a stray');
   return item;
 }
+
+export function withSandboxTreasury(id: string): WebConfig {
+  const pair = { ...config.deployments };
+  delete pair.history;
+  delete pair.sandbox;
+  return { ...config, deployments: { ...config.deployments, sandbox: { ...pair, treasury: { ...pair.treasury, id }, customerIds: ['7'] } } };
+}
+
+export const SANDBOX_TREASURY = StrKey.encodeContract(Buffer.alloc(32, 7));
