@@ -16,6 +16,9 @@ export interface WalletView {
   missing: boolean;
   error?: string;
   warning?: string;
+  approved?: boolean;
+  paying?: boolean;
+  stuck?: boolean;
 }
 
 export interface PayView {
@@ -135,15 +138,20 @@ ${waiting ? `<details class="more"><summary>${icon('chev')}Details</summary><dl 
 
 const WALLET_STEPS: Record<'evm' | 'stellar', string[]> = { evm: ['Connect your wallet', 'Approve USDC spending', 'Confirm payment'], stellar: ['Connect Freighter', 'Confirm payment'] };
 
+const STUCK = '<b>Still waiting on your wallet.</b> Do not pay again. If you rejected it there, reload this page.';
+
+const REQUEST_OPEN = 'Finish or reject the request in your wallet first.';
+
 function walletPane(v: PayView): string {
   const { wallet: w, network } = v;
   const label = w.connected ? `Pay ${amountView(v.amount).text} USDC` : network === 'stellar' ? 'Connect Freighter' : 'Connect wallet';
-  const list = WALLET_STEPS[network === 'stellar' ? 'stellar' : 'evm'].map((s, i) => {
+  const steps = WALLET_STEPS[network === 'stellar' ? 'stellar' : 'evm'].map((s) => (w.approved && s === 'Approve USDC spending' ? 'Send USDC' : s));
+  const list = steps.map((s, i) => {
     const active = i === w.done && w.busy;
     return `<li class="${i < w.done ? 'done' : active ? 'active' : ''}"><span class="n">${i < w.done ? icon('check') : String(i + 1)}</span><div>${s}${active ? '<span class="wait">Confirm the request in your wallet</span>' : ''}</div></li>`;
   }).join('');
   const note = (tone: string, name: IconName, html: string): string => `<div class="res ${tone}" role="alert">${icon(name)}<span>${html}</span></div>`;
-  return `${w.missing ? note('bad', 'x', `<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.${network === 'stellar' ? ' <a href="https://www.freighter.app" target="_blank" rel="noreferrer noopener">Install Freighter</a>' : ''}`) : ''}${w.error ? note('bad', 'x', escapeHtml(w.error)) : ''}${w.warning ? note('warn', 'alert', escapeHtml(w.warning)) : ''}
+  return `${w.missing ? note('bad', 'x', `<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.${network === 'stellar' ? ' <a href="https://www.freighter.app" target="_blank" rel="noreferrer noopener">Install Freighter</a>' : ''}`) : ''}${w.error ? note('bad', 'x', escapeHtml(w.error)) : ''}${w.warning ? note('warn', 'alert', escapeHtml(w.warning)) : ''}${w.stuck && w.busy ? note('warn', 'alert', STUCK) : ''}
 ${w.missing ? '' : `<ol class="how">${list}</ol>
 <button class="pay" type="button" data-act="${w.connected ? 'pay' : 'connect'}"${w.busy ? ' disabled' : ''}>${w.busy ? '<span class="spin" aria-hidden="true"></span>' : icon('wallet')}${label}</button>`}
 <p class="hint">${FAUCETS[network]}</p><p class="hint">Payments cannot be undone once sent.</p>`;
@@ -159,16 +167,17 @@ function rest(v: PayView, remaining: bigint): string {
 
 function picker(v: PayView, target: ScanTarget): string {
   const method: Method = target.kind === 'unavailable' ? 'wallet' : v.method;
-  const nets = NETWORKS.map((n) => `<button type="button" data-net="${n}" aria-pressed="${String(n === v.network)}">${MARKS[n]}${networkLabel(n)}</button>`).join('');
+  const open = v.wallet.paying === true;
+  const nets = NETWORKS.map((n) => `<button type="button" data-net="${n}" aria-pressed="${String(n === v.network)}"${open ? ' disabled' : ''}>${MARKS[n]}${networkLabel(n)}</button>`).join('');
   const tab = (id: Method, text: string, name: IconName): string =>
-    `<button role="tab" type="button" data-method="${id}" aria-selected="${String(method === id)}" tabindex="${method === id ? '0' : '-1'}"${id === 'scan' && target.kind === 'unavailable' ? ' disabled' : ''}>${icon(name)}${text}</button>`;
+    `<button role="tab" type="button" data-method="${id}" aria-selected="${String(method === id)}" tabindex="${method === id ? '0' : '-1'}"${id === 'scan' && (open || target.kind === 'unavailable') ? ' disabled' : ''}>${icon(name)}${text}</button>`;
   const dropped = v.lost ? `${alertNote('bad', 'x', 'Your payment did not go through. You can pay again.')}<p class="muted">If your wallet sped up or replaced this payment, check it before paying again.</p>` : '';
-  if (v.offline) return alertNote('warn', 'alert', OFFLINE);
+  if (v.offline && !open) return alertNote('warn', 'alert', OFFLINE);
   return `${dropped}<span class="label" id="pf">Pay from</span><div class="tabs" role="group" aria-labelledby="pf">${nets}</div>
 <div class="mt" role="tablist" aria-label="Payment method">${tab('scan', 'Scan or copy', 'qr')}${tab('wallet', 'Connect wallet', 'wallet')}</div>
-${target.kind === 'unavailable' ? `<p class="hint">${escapeHtml(target.reason)}</p>` : ''}
+${open ? `<p class="hint">${REQUEST_OPEN}</p>` : ''}${target.kind === 'unavailable' ? `<p class="hint">${escapeHtml(target.reason)}</p>` : ''}
 ${v.progress.stage === 'waiting' && v.progress.earlier ? `<div class="res info" role="note">${icon('info')}<span>A payment of ${formatUsdc(v.progress.earlier)} USDC for this customer arrived. It was sent before this link opened, so it is not counted here.</span></div>` : ''}
-<div class="pane">${method === 'scan' ? scanPane(v, target, true) : walletPane(v)}</div>`;
+<div class="pane">${v.offline ? alertNote('warn', 'alert', OFFLINE) : ''}${method === 'scan' ? scanPane(v, target, true) : walletPane(v)}</div>`;
 }
 
 const stepHtml = (s: StepView): string =>

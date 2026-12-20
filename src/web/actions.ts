@@ -1,6 +1,7 @@
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { refundRefusal } from '../recovery/decide.ts';
+import { RejectedError } from '../relayer/stellar.ts';
 import { plainSettleError, type Settler } from '../refund/stellar.ts';
 
 export type StrayAction = { kind: 'refund' } | { kind: 'credit'; customerId: bigint };
@@ -25,7 +26,7 @@ interface Signed {
   url: string;
 }
 
-export type Outcome = ({ ok: true } & Signed) | { ok: false; message: string; signed?: Signed };
+export type Outcome = ({ ok: true } & Signed) | { ok: false; message: string; signed?: Signed; code?: string };
 
 export async function perform(action: StrayAction, item: StrayItem, settler: Pick<Settler, 'settleRefund' | 'settleCredit'>): Promise<Outcome> {
   const arrival = item.deposit.chain?.cctp;
@@ -39,7 +40,7 @@ export async function perform(action: StrayAction, item: StrayItem, settler: Pic
     const hash = action.kind === 'refund' ? await settler.settleRefund(arrival.sourceDomain, arrival.nonce, onSigned) : await settler.settleCredit(arrival.sourceDomain, arrival.nonce, action.customerId);
     return { ok: true, ...signedOf(hash) };
   } catch (error) {
-    return { ok: false, message: plainSettleError(error), ...(signed && { signed }) };
+    return { ok: false, message: plainSettleError(error), ...(signed && { signed }), ...(error instanceof RejectedError && error.code !== undefined && { code: error.code }) };
   }
 }
 

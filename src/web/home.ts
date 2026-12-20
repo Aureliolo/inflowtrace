@@ -149,14 +149,21 @@ export function homeLoadingHtml(): string {
   return `<div class="sr" role="status">Loading live data from the testnet.</div>${strip}<div class="hgrid"><div class="lcol">${skeletonPanel('Inflow', bone('100%', 160))}${skeletonPanel('Recent payments', lines)}</div><div class="rcol">${skeletonPanel('Route health', lines)}</div></div>`;
 }
 
-export function homeHtml(rows: readonly PaymentRow[], transit: Transit | undefined, now: number, period: Period, offline = false): string {
+export const reconHtml = (books: bigint, chain: bigint | undefined): string => {
+  if (chain === undefined) return '';
+  if (books === chain) return '<div class="kpi-c">Agrees with the treasury USDC balance on chain.</div>';
+  const gap = books - chain;
+  return `<div class="kpi-c bad">Books ${usdc(books)}, chain ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
+};
+
+export function homeHtml(rows: readonly PaymentRow[], transit: Transit | undefined, now: number, period: Period, offline = false, chain?: bigint): string {
   const t = totals(rows);
   const share = t.credited + t.unmatched > 0n ? Number((t.credited * 1000n) / (t.credited + t.unmatched)) / 10 : 0;
   const allFailed = transit?.failed.length === Object.keys(CHAINS).length;
   const reading = transit === undefined || allFailed;
   const caption = transit === undefined ? 'Reading source networks' : allFailed ? 'No data' : t.waiting > 0 ? `${String(t.waiting)} ${t.waiting === 1 ? 'payment' : 'payments'} from other networks${t.delayed > 0 ? `, ${String(t.delayed)} delayed` : ''}` : 'No payments in transit';
   const empty = rows.length === 0;
-  const strip = `<div class="strip" aria-label="Treasury summary"><section class="cell" aria-label="Treasury balance"><div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div><div class="split-bar" role="img" aria-label="Credited and unmatched"><i style="width:${String(share)}%"></i><i style="width:${String(100 - share)}%"></i></div><div class="legend"><span>Credited <b>${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span>${t.received === t.paidOut ? '' : `<span>Other <b>${t.paidOut > t.received ? '−' : ''}${amountHtml(t.paidOut > t.received ? t.paidOut - t.received : t.received - t.paidOut)}</b></span>`}</div></section><section class="cell" aria-label="In transit"><div class="kpi-h">In transit</div><div class="kpi-v">${transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`}</div><div class="kpi-c">${caption}</div></section></div>`;
+  const strip = `<div class="strip" aria-label="Treasury summary"><section class="cell" aria-label="Treasury balance"><div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div><div class="split-bar" role="img" aria-label="Credited and unmatched"><i style="width:${String(share)}%"></i><i style="width:${String(100 - share)}%"></i></div><div class="legend"><span>Credited <b>${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span>${t.received === t.paidOut ? '' : `<span>Other <b>${t.paidOut > t.received ? '−' : ''}${amountHtml(t.paidOut > t.received ? t.paidOut - t.received : t.received - t.paidOut)}</b></span>`}</div>${reconHtml(t.balance, chain)}</section><section class="cell" aria-label="In transit"><div class="kpi-h">In transit</div><div class="kpi-v">${transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`}</div><div class="kpi-c">${caption}</div></section></div>`;
   const health = `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div><ul class="routes">${routes(rows, transit, now, offline).map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="sub">${r.text}</span></li>`).join('')}</ul><p class="foot">${BASE_READ}</p></section>`;
   const fresh = `<div class="res info fault" role="status">${icon('down')}<span><b>No deposits yet.</b> Share the pay page to receive the first one. <a href="pay.html">Open pay page</a></span></div>`;
   const grid = empty

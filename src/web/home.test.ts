@@ -158,6 +158,16 @@ describe('home page', () => {
     expect(text).not.toContain(new Date((NOW - 60) * 1000).toISOString().slice(11, 16));
   });
 
+  it('says the books agree only when they equal the chain balance, otherwise shows both and the gap', () => {
+    const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
+    expect(homeHtml(rows, undefined, NOW, '7d', false, 10_000_000n)).toContain('Agrees with the treasury USDC balance on chain.');
+    const off = homeHtml(rows, undefined, NOW, '7d', false, 8_500_000n);
+    expect(off).not.toContain('Agrees');
+    expect(off).toContain('Books <span title="1.00">1.00</span> USDC, chain <span title="0.85">0.85</span> USDC, difference <span title="0.15">0.15</span> USDC.');
+    expect(homeHtml(rows, undefined, NOW, '7d', false, 12_000_000n)).toContain('difference −');
+    expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Agrees');
+  });
+
   it('draws no bar for an empty day or hour', () => {
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
     expect(html.match(/class="bar"/g)).toHaveLength(1);

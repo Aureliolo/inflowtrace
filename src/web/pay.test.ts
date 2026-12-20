@@ -1,0 +1,376 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { config } from './testing.ts';
+
+const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false, gate: undefined as Promise<void> | undefined, release: undefined as (() => void) | undefined, hangConnect: false, rejectStellar: undefined as ((error: unknown) => void) | undefined }));
+
+vi.mock('@stellar/freighter-api', () => ({}));
+vi.mock('./wallet.ts', () => ({ connect: () => (hold.hangConnect ? new Promise<string>(() => undefined) : Promise.resolve('0x' + '22'.repeat(20))), isContract: () => Promise.resolve(false), useChain: () => Promise.resolve() }));
+vi.mock('../burn/fee.ts', async (original) => ({ ...(await original<object>()), fetchFastFeeBps: () => Promise.reject(new Error('no fee')) }));
+vi.mock('../burn/send.ts', async (original) => ({
+  ...(await original<object>()),
+  submitBurn: (_call: unknown, _account: unknown, options: typeof hold.burn) => {
+    hold.requests.push('burn');
+    hold.burn = options;
+    return new Promise(() => undefined);
+  },
+}));
+vi.mock('./pay-stellar.ts', async (original) => ({
+  ...(await original<object>()),
+  connectFreighter: () => Promise.resolve('G' + 'A'.repeat(55)),
+  sendUsdc: (_f: unknown, _t: unknown, _s: unknown, onSigned: typeof hold.signed) => {
+    hold.requests.push('stellar');
+    hold.signed = onSigned;
+    return new Promise((_ok, no) => {
+      hold.rejectStellar = no;
+    });
+  },
+}));
+vi.mock('./pay-follow.ts', () => ({
+  readsOf: () => ({ latestLedger: () => Promise.resolve(100), source: () => Promise.resolve({ state: 'pending' }) }),
+  walletNonce: () => Promise.resolve(undefined),
+  pollOnce: (_reads: unknown, want: { burn?: bigint }, previous: object | undefined) =>
+    (hold.gate ?? Promise.resolve()).then(() => hold.offline ? undefined : { session: { openedAt: 1, held: 0n, base: 0n, ledger: 100, ...previous }, progress: want.burn === undefined ? { stage: 'waiting' } : { stage: 'sent', sent: want.burn } }),
+}));
+
+class FakeElement {
+  readonly dataset: Record<string, string>;
+  constructor(dataset: Record<string, string>) {
+    this.dataset = dataset;
+  }
+  closest(selector: string): FakeElement | null {
+    const name = /\[data-(\w+)\]/.exec(selector)?.[1];
+    return name !== undefined && this.dataset[name] !== undefined ? this : null;
+  }
+}
+
+const customerId = config.deployments.customerIds?.[0] ?? '';
+const store = new Map<string, string>();
+
+interface Tab {
+  page: () => string;
+  press: (dataset: Record<string, string>) => Promise<void>;
+  wait: (ms: number) => Promise<void>;
+  storage: () => Promise<void>;
+}
+
+async function boot(): Promise<Tab> {
+  const listeners = new Map<string, (event: unknown) => void>();
+  const windowListeners = new Map<string, (event: unknown) => void>();
+  const app = { innerHTML: '', addEventListener: (name: string, fn: (event: unknown) => void) => listeners.set(name, fn) };
+  vi.stubGlobal('Element', FakeElement);
+  vi.stubGlobal('HTMLElement', FakeElement);
+  vi.stubGlobal('location', { search: `?id=${customerId}&amount=2` });
+  vi.stubGlobal('history', { length: 1 });
+  vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) });
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined }));
+  vi.stubGlobal('document', { title: '', activeElement: null, documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener: () => undefined, getElementById: (id: string) => (id === 'app' ? app : null) });
+  vi.stubGlobal('window', { ethereum: {}, addEventListener: (name: string, fn: (event: unknown) => void) => windowListeners.set(name, fn), setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms), clearTimeout: (id: number) => { globalThis.clearTimeout(id); } });
+  vi.resetModules();
+  await import('./pay.ts');
+  const wait = async (ms: number): Promise<void> => {
+    await vi.advanceTimersByTimeAsync(ms);
+  };
+  const press = async (dataset: Record<string, string>): Promise<void> => {
+    listeners.get('click')?.({ target: new FakeElement(dataset), preventDefault: () => undefined });
+    await wait(0);
+  };
+  await wait(0);
+  const storage = async (): Promise<void> => {
+    windowListeners.get('storage')?.({ key: [...store.keys()].find((name) => name.startsWith('inflowtrace-pay:')) });
+    await wait(0);
+  };
+  return { page: () => app.innerHTML, press, wait, storage };
+}
+
+async function openRequest(network?: string): Promise<Tab> {
+  const page = await boot();
+  await page.press({ method: 'wallet' });
+  if (network) await page.press({ net: network });
+  await page.press({ act: 'connect' });
+  await page.press({ act: 'pay' });
+  return page;
+}
+
+const openEvmRequest = (): Promise<Tab> => openRequest();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  store.clear();
+  hold.requests = [];
+  hold.burn = undefined;
+  hold.signed = undefined;
+  hold.offline = false;
+  hold.gate = undefined;
+  hold.release = undefined;
+  hold.hangConnect = false;
+  hold.rejectStellar = undefined;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('pay page wallet request', () => {
+  it('sends one request when Pay is pressed twice', async () => {
+    const page = await openEvmRequest();
+    await page.press({ act: 'pay' });
+    expect(hold.requests).toEqual(['burn']);
+  });
+
+  it('keeps the network and sends no second request when the network is switched during the request', async () => {
+    const page = await openEvmRequest();
+    await page.press({ net: 'stellar' });
+    expect(page.page()).toMatch(/data-net="ethereum-sepolia" aria-pressed="true"/);
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    await page.press({ act: 'pay' });
+    expect(hold.requests).toEqual(['burn']);
+  });
+
+  it('shows the busy wallet panel with the tabs disabled as soon as Pay is pressed', async () => {
+    const page = await openEvmRequest();
+    expect(page.page()).toContain('Finish or reject the request in your wallet first.');
+  });
+
+  it('warns not to pay again once the request has been open for a minute', async () => {
+    const page = await openEvmRequest();
+    await page.wait(59_000);
+    expect(page.page()).not.toContain('Still waiting on your wallet.');
+    await page.wait(1000);
+    expect(page.page()).toContain('Still waiting on your wallet.');
+  });
+
+  it('keeps the wallet panel under the offline note when a status read fails during the request', async () => {
+    const page = await openEvmRequest();
+    hold.offline = true;
+    await page.wait(10_000);
+    const html = page.page();
+    expect(html).toContain('Cannot check for payments right now.');
+    expect(html.indexOf('Cannot check for payments')).toBeLessThan(html.indexOf('Confirm the request in your wallet'));
+  });
+
+  it('reads Send USDC, not Approve USDC spending, when the allowance already covers the payment', async () => {
+    const page = await openEvmRequest();
+    hold.burn?.onAllowance?.(true);
+    await page.wait(0);
+    expect(page.page()).toContain('Send USDC');
+    expect(page.page()).not.toContain('Approve USDC spending');
+  });
+});
+
+describe('pay page Stellar request', () => {
+  const openStellar = (): Promise<Tab> => openRequest('stellar');
+
+  it('sends one request when Pay is pressed twice on Stellar', async () => {
+    const page = await openStellar();
+    await page.press({ act: 'pay' });
+    expect(hold.requests).toEqual(['stellar']);
+  });
+
+  it('clears the stored payment and shows the error when the network refuses a signed payment', async () => {
+    const page = await openStellar();
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    hold.rejectStellar?.(new Error('Stellar rejected the transaction cdcd (txBadSeq)'));
+    await page.wait(0);
+    expect(page.page()).not.toContain('Do not pay again');
+    expect(page.page()).toContain('data-act="pay"');
+    expect(page.page()).not.toMatch(/data-act="pay"[^>]* disabled/);
+    expect(page.page()).toContain('class="res bad"');
+    const again = await boot();
+    expect(again.page()).not.toContain('Do not pay again');
+  });
+});
+
+describe('pay page Stellar refusal in two tabs', () => {
+  it('drops the refused payment in every tab and shows the error in all of them', async () => {
+    const first = await openRequest('stellar');
+    const second = await boot();
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    await first.wait(0);
+    await second.wait(10_000);
+    expect(second.page()).toContain('Do not pay again');
+    hold.rejectStellar?.(new Error('Stellar rejected the transaction cdcd (txBadSeq)'));
+    await first.wait(0);
+    await second.wait(10_000);
+    await first.wait(10_000);
+    for (const tab of [first, second]) {
+      expect(tab.page()).not.toContain('Do not pay again');
+      expect(tab.page()).toContain('class="res bad"');
+    }
+    const [saved] = [...store.entries()].filter(([name]) => name.startsWith('inflowtrace-pay:') && !name.endsWith(':refused'));
+    expect(JSON.parse(saved?.[1] ?? '{}')).not.toHaveProperty('sent');
+  });
+});
+
+describe('pay page refused marker', () => {
+  const marker = `inflowtrace-pay:${config.deployments.treasury.id}:${customerId}:2:refused`;
+
+  it('drops a marker older than a day when the page loads and keeps a recent one', async () => {
+    store.set(marker, JSON.stringify({ tx: 'cd'.repeat(32), at: Date.now() - 25 * 3_600_000, error: 'old' }));
+    await boot();
+    expect(store.has(marker)).toBe(false);
+    store.set(marker, JSON.stringify({ tx: 'cd'.repeat(32), at: Date.now() - 3_600_000, error: 'recent' }));
+    await boot();
+    expect(store.has(marker)).toBe(true);
+  });
+
+  it.each([['not json'], ['null'], ['[]'], [JSON.stringify({ tx: 'cd'.repeat(32), error: 'no time' })]])('drops an unreadable or timeless marker %s and still renders', async (raw) => {
+    store.set(marker, raw);
+    const page = await boot();
+    expect(store.has(marker)).toBe(false);
+    expect(page.page()).toContain('data-net=');
+  });
+
+  it('writes the time into the marker when a signed payment is refused', async () => {
+    const page = await openRequest('stellar');
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    hold.rejectStellar?.(new Error('Stellar rejected the transaction cdcd (txBadSeq)'));
+    await page.wait(0);
+    expect(JSON.parse(store.get(marker) ?? '{}')).toMatchObject({ tx: 'cd'.repeat(32), at: Date.now() });
+  });
+});
+
+describe('pay page refusal text', () => {
+  const refusal = async (code: string): Promise<Error> => new (await import('../relayer/stellar.ts')).RejectedError(`Stellar rejected the transaction ${'cd'.repeat(32)} (${code})`, code);
+
+  it('shows a plain sentence for a relayer refusal, with no hash and no code', async () => {
+    const page = await openRequest('stellar');
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    hold.rejectStellar?.(await refusal('txBadSeq'));
+    await page.wait(0);
+    expect(page.page()).toContain('The payment did not go through. Press Pay to try again.');
+    expect(page.page()).not.toContain('txBadSeq');
+    expect(page.page()).not.toContain('cdcdcdcd');
+  });
+
+  it('tells the customer to add XLM when the fee cannot be paid', async () => {
+    const page = await openRequest('stellar');
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    hold.rejectStellar?.(await refusal('txInsufficientBalance'));
+    await page.wait(0);
+    expect(page.page()).toContain('Your wallet needs a little XLM to pay the network fee.');
+  });
+});
+
+describe('pay page wallet connect', () => {
+  it('keeps the scan tab usable and says it is still waiting when a connect never answers', async () => {
+    hold.hangConnect = true;
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    await page.wait(60_000);
+    expect(page.page()).toContain('Still waiting on your wallet.');
+    expect(page.page()).not.toMatch(/data-method="scan"[^>]* disabled/);
+    expect(page.page()).not.toMatch(/data-net="[^"]*"[^>]* disabled/);
+  });
+});
+
+describe('pay page in two tabs', () => {
+  const signedInOtherTab = async (): Promise<Tab> => {
+    const first = await openEvmRequest();
+    const second = await boot();
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await first.wait(0);
+    return second;
+  };
+
+  it('keeps the stored payment when another tab polls, and that tab follows it', async () => {
+    const second = await signedInOtherTab();
+    await second.wait(10_000);
+    const [saved] = [...store.entries()].filter(([name]) => name.startsWith('inflowtrace-pay:'));
+    expect(JSON.parse(saved?.[1] ?? '{}')).toMatchObject({ sent: { tx: 'ab'.repeat(32) } });
+    expect(second.page()).toContain('Do not pay again');
+    expect(second.page()).not.toContain('data-net=');
+  });
+
+  it('follows a payment another tab signs as soon as the storage event arrives', async () => {
+    const second = await signedInOtherTab();
+    await second.storage();
+    expect(second.page()).toContain('Do not pay again');
+  });
+
+  it('opens no second request in a tab that connected before the other tab signed', async () => {
+    const second = await boot();
+    await second.press({ method: 'wallet' });
+    await second.press({ act: 'connect' });
+    const first = await openEvmRequest();
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await first.wait(0);
+    await second.press({ act: 'pay' });
+    expect(hold.requests).toEqual(['burn']);
+  });
+
+  it('keeps a payment another tab signs while this tab is mid-poll', async () => {
+    const second = await boot();
+    await second.wait(9000);
+    const first = await openEvmRequest();
+    hold.gate = new Promise<void>((resolve) => {
+      hold.release = resolve;
+    });
+    await second.wait(1000);
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await first.wait(0);
+    hold.release?.();
+    await second.wait(0);
+    const [saved] = [...store.entries()].filter(([name]) => name.startsWith('inflowtrace-pay:'));
+    expect(JSON.parse(saved?.[1] ?? '{}')).toMatchObject({ sent: { tx: 'ab'.repeat(32) } });
+  });
+
+  it('opens no second Stellar request in a tab that connected before the other tab signed', async () => {
+    const second = await boot();
+    await second.press({ method: 'wallet' });
+    await second.press({ net: 'stellar' });
+    await second.press({ act: 'connect' });
+    const first = await openRequest('stellar');
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    await first.wait(0);
+    await second.press({ act: 'pay' });
+    expect(hold.requests).toEqual(['stellar']);
+  });
+
+  it('follows a stored payment when connecting a wallet', async () => {
+    const second = await boot();
+    await second.press({ method: 'wallet' });
+    const first = await openEvmRequest();
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await first.wait(0);
+    await second.press({ act: 'connect' });
+    expect(second.page()).toContain('Do not pay again');
+    expect(second.page()).not.toContain('data-act="pay"');
+  });
+
+  it('offers payment again, not a stored record, when the record is dated in the future', async () => {
+    const key = `inflowtrace-pay:${config.deployments.treasury.id}:${customerId}:2`;
+    store.set(key, JSON.stringify({ openedAt: 1, held: '0', base: '0', sent: { tx: 'ff'.repeat(32), network: 'stellar', units: '20000000', at: Date.now() + 10 * 365 * 86_400_000, confirmed: true } }));
+    const page = await boot();
+    expect(page.page()).toContain('data-net=');
+    expect(page.page()).not.toContain('Do not pay again');
+  });
+});
+
+describe('pay page after a reload', () => {
+  const resumes = async (page: Tab, network: string): Promise<void> => {
+    const [saved] = [...store.entries()].filter(([key]) => key.startsWith('inflowtrace-pay:'));
+    expect(JSON.parse(saved?.[1] ?? '{}')).toMatchObject({ sent: { tx: 'ab'.repeat(32), network } });
+    expect(page.page()).toContain('Do not pay again');
+    const again = await boot();
+    expect(again.page()).toContain('Do not pay again');
+    expect(again.page()).not.toContain('data-act="pay"');
+    expect(again.page()).not.toContain('data-net=');
+  };
+
+  it('follows a signed Ethereum payment instead of offering payment again', async () => {
+    const page = await openEvmRequest();
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await page.wait(0);
+    await resumes(page, 'ethereum-sepolia');
+  });
+
+  it('follows a signed Stellar payment instead of offering payment again', async () => {
+    const page = await openRequest('stellar');
+    hold.signed?.({ hash: 'ab'.repeat(32), expires: 9 });
+    await page.wait(0);
+    await resumes(page, 'stellar');
+  });
+});

@@ -1,15 +1,17 @@
 import type { DeskItem } from '../demo/demo.ts';
 import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import { chainLabel, formatRounded } from '../recovery/format.ts';
-import type { Deposit, Treasury } from '../recovery/types.ts';
+import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
-import { actionsOf, outcomeHtml, type Outcome, type StrayAction } from './actions.ts';
+import { actionsOf, outcomeHtml, suggestsFirst, type Outcome, type StrayAction } from './actions.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
-import { IRREVERSIBLE, amountBlock, amountText, customerName, customerOf, decided, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution, statusOf } from './stray-rows.ts';
+import { IRREVERSIBLE, PICK_HINT, amountBlock, amountText, customerName, customerOf, decided, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution, statusOf, who } from './stray-rows.ts';
+
+import sandboxSender from '../../docs/sandbox-sender.json' with { type: 'json' };
 
 const FALLBACK_CUSTOMER = 43n;
 
@@ -23,11 +25,11 @@ export const SANDBOX_DISABLED = 'The public sandbox key was disabled or ran out 
 
 const DISABLED_KEY = /Account not found|not the one that must authori[sz]e|not an approver|Error\(Auth|insufficient|bad_auth|underfunded/i;
 
-const REJECTED_KEY = /^Stellar rejected the transaction \w+ \((?:txBadAuth|txBadAuthExtra|txInsufficientBalance|txNoAccount|opBadAuth|opNoAccount)\)$/;
+const REJECTED_CODES = new Set(['txBadAuth', 'txBadAuthExtra', 'txInsufficientBalance', 'txNoAccount', 'opBadAuth', 'opNoAccount']);
 
 export function sandboxOutcome(outcome: Outcome): Outcome {
   if (outcome.ok) return outcome;
-  const disabled = REJECTED_KEY.test(outcome.message) || (outcome.signed === undefined && DISABLED_KEY.test(outcome.message));
+  const disabled = (outcome.code !== undefined && REJECTED_CODES.has(outcome.code)) || (outcome.signed === undefined && DISABLED_KEY.test(outcome.message));
   return disabled ? { ok: false, message: SANDBOX_DISABLED } : outcome;
 }
 
@@ -42,10 +44,10 @@ export const isOpenCard = (card: StrayItem): boolean => card.deposit.chain?.sett
 
 export const isOpenStray = (item: DeskItem): item is StrayItem => item.status === 'stray' && isOpenCard(item);
 
-export async function openSandboxStrays(fetchFn: RpcFetch, config: WebConfig, signed?: Signed): Promise<{ view: DeskView; strays: StrayItem[]; config: WebConfig } | undefined> {
+export async function openSandboxStrays(fetchFn: RpcFetch, config: WebConfig, signed?: Signed, rpcUrl?: string): Promise<{ view: DeskView; strays: StrayItem[]; config: WebConfig } | undefined> {
   const sandbox = sandboxConfig(config);
   if (!sandbox) return undefined;
-  const view = await loadDesk(fetchFn, sandbox, undefined, signed);
+  const view = await loadDesk(fetchFn, sandbox, rpcUrl, signed);
   return { view, strays: view.items.filter(isOpenStray), config: sandbox };
 }
 
@@ -99,17 +101,38 @@ export function sandboxChoices(item: StrayItem): { action: StrayAction; label: s
   const credit: StrayAction = { kind: 'credit', customerId: suggested.kind === 'credit' ? suggested.customerId : (listed?.customerId ?? FALLBACK_CUSTOMER) };
   const refunds = actions.filter((a) => a.kind === 'refund');
   const all: StrayAction[] = [...refunds, credit];
-  const top = suggested.kind === 'credit' ? credit : (refunds[0] ?? credit);
+  const top = !suggestsFirst(item) ? undefined : suggested.kind === 'credit' ? credit : (refunds[0] ?? credit);
   return all.map((action) => ({ action, label: action.kind === 'refund' ? 'Refund sender' : `Credit ${customerName(action.customerId)}`, primary: action === top }));
 }
 
-const LEAVES = new Set(['refund', 'payout']);
+const CENT = 100_000n;
 
-export const sandboxBalance = (deposits: readonly Deposit[], { assets }: Treasury): bigint =>
-  deposits.filter((d) => assets.includes(d.asset) && !LEAVES.has(d.chain?.settled?.kind ?? '')).reduce((sum, d) => sum + d.amount, 0n);
+const cents = (units: bigint): bigint => (units + CENT / 2n) / CENT;
 
-export const balanceHtml = (units: bigint): string =>
-  `<div class="kpi-h">Sandbox balance</div><div class="kpi-v">${formatRounded(units)}<small>USDC</small></div><div class="kpi-c">Test treasury, separate from the main treasury</div>`;
+const centsText = (count: bigint): string => formatRounded(count * CENT);
+
+export function balanceBreakdown(balance: bigint, items: readonly DeskItem[]): string {
+  const total = cents(balance);
+  const open = items.filter(isOpenStray).reduce((sum, i) => sum + i.deposit.amount, 0n);
+  const openCents = cents(open) < total ? cents(open) : total;
+  return `${centsText(openCents)} open unmatched, ${centsText(total - openCents)} held for customers`;
+}
+
+export const balanceHtml = (units: bigint, breakdown = ''): string =>
+  `<div class="kpi-h">Sandbox balance</div><div class="kpi-v">${formatRounded(units)}<small>USDC</small></div><div class="kpi-c">Test treasury, separate from the main treasury</div>${breakdown === '' ? '' : `<div class="kpi-c">${escapeHtml(breakdown)}</div>`}`;
+
+export const sandboxBodyHtml = (waiting: string, empty: string, cards: string, credited: string): string => waiting + empty + cards + credited;
+
+const CREDITED_SHOWN = 3;
+
+export function creditedHtml(items: readonly DeskItem[]): string {
+  const paid = items.flatMap((i) => (i.status === 'paid' ? [i] : [])).sort((x, y) => y.deposit.ledgerTime - x.deposit.ledgerTime).slice(0, CREDITED_SHOWN);
+  if (paid.length === 0) return '';
+  const rows = paid.map(({ customerId, deposit }) => `<dt>${customerName(customerId)}</dt><dd>${formatRounded(deposit.amount)} USDC, received ${when(deposit)} UTC</dd>`);
+  return `<div class="det"><b>Credited to customers</b><dl class="kv">${rows.join('')}</dl></div>`;
+}
+
+export const countCreated = (strays: readonly StrayItem[]): number => strays.filter((item) => item.deposit.sender.toLowerCase() === sandboxSender.address.toLowerCase()).length;
 
 export interface PendingPayment {
   txHash: string;
@@ -172,11 +195,11 @@ export function pollWhile(active: () => boolean, tick: () => Promise<void>, wait
 export const sentNoteHtml = (note: string, pending: readonly PendingPayment[], now: number): string =>
   note !== '' && pending.some((p) => !isLate(p, now)) ? `<div class="res" role="status" aria-live="polite"><span>${note}</span></div>` : '';
 
-export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, late = false): string => {
+export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, late = false, customers: readonly Customer[] = []): string => {
   const burn = `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a>`;
   const lands = outcome === 'paid' ? `It lands paid for Customer ${escapeHtml(customerId)}.` : 'It lands in Sandbox unmatched.';
   const text = late ? `Taking longer than usual. Check the transfer ${burn} on Ethereum Sepolia. ${lands}` : `Sent from Ethereum Sepolia: ${burn}. It arrives in about 5 minutes, at the next relayer run. ${lands}`;
-  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">Customer ${escapeHtml(customerId)} (from the payment)</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
+  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">${escapeHtml(who(customerId, customers).customer)}</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 
 export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' } | { kind: 'unavailable' };
@@ -195,7 +218,7 @@ export const legWaiting = (leg: RefundLeg, now: number): boolean => leg.answer =
 export async function readRefundLeg(fetchFn: (url: string) => Promise<Response>, endpoint: string, burn: string): Promise<LegAnswer | undefined> {
   try {
     const response = await fetchFn(`${endpoint}?tx=${burn}`);
-    if (response.status === 404) return undefined;
+    if (response.status === 404 || response.status === 429) return undefined;
     if (!response.ok) return { kind: 'unavailable' };
     const body = (await response.json()) as { chain?: unknown; receiveTx?: unknown; foreign?: unknown } | null;
     if (body?.foreign === true) return { kind: 'foreign' };
@@ -276,6 +299,7 @@ function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string]
 }
 
 export interface PanelUi {
+  customers?: readonly Customer[];
   chosen?: ReadonlyMap<string, string>;
   trials?: ReadonlyMap<string, string>;
   fresh?: boolean;
@@ -304,10 +328,10 @@ function openCard(item: StrayItem, treasury: Treasury, register: (action: StrayA
   const approve = picked === undefined ? ' disabled' : ` data-sandbox="${register(picked.action)}"${off}`;
   const { label, tone, glyph } = statusOf(item);
   const tx = escapeHtml(item.deposit.txHash);
-  return `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div><div style="margin-top:8px"><span class="badge ${tone}">${icon(glyph)}${label}</span></div></div><div class="actcol"><div class="acts"><button type="button" class="btn chk"${check}>Check ${noun}</button><button type="button" class="btn primary"${approve}>Approve ${noun}</button></div><div class="hint">${IRREVERSIBLE}</div></div></div>
+  return `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div><div style="margin-top:8px"><span class="badge ${tone}">${icon(glyph)}${label}</span></div></div><div class="actcol"><div class="acts"><button type="button" class="btn chk"${check}>Check ${noun}</button><button type="button" class="btn primary"${approve}>Approve ${noun}</button></div><div class="hint">${picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div></div>${kvBlock(item)}
 <div class="opt" role="group" aria-label="Decision">${options}</div>
 <div class="trial" data-tx="${tx}" aria-live="polite">${ui.trials?.get(item.deposit.txHash) ?? ''}</div><div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>
-<details class="dt"><summary>${icon('chev')}Details</summary>${reasonSentence(item)}${ownersBlock(item, [], new Set())}${kvBlock(item)}</details></div>`;
+<details class="dt"><summary>${icon('chev')}Details</summary>${reasonSentence(item)}${ownersBlock(item, [], new Set())}</details></div>`;
 }
 
 export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, results: ReadonlyMap<string, string> = new Map(), settled = false, busy = false, leg?: RefundLeg, now = 0, ui: PanelUi = {}): string {
@@ -316,6 +340,6 @@ export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (act
   if (!done) return sandboxChoices(item).length === 0 && result === undefined ? '' : openCard(item, treasury, register, result, busy, ui);
   const line = resolvedLine(item, treasury) ?? result;
   const res = `<div class="res${resolvedLine(item, treasury) === undefined ? '' : ' ok'}" data-tx="${escapeHtml(item.deposit.txHash)}" aria-live="polite">${line ?? ''}</div>`;
-  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Customer', escapeHtml(customerOf(item.deposit))], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolved', `${when({ ledgerTime: resolvedAt(item) })} UTC`] as [string, string]]), ['Received', `${when(item.deposit)} UTC`], ...(leg ? legRows(item, leg, now) : [])];
+  const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Memo customer', escapeHtml(customerOf(item.deposit, ui.customers ?? []))], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolved', item.deposit.chain.settled.at === undefined ? 'Not recorded on chain' : `${when({ ledgerTime: item.deposit.chain.settled.at })} UTC`] as [string, string]]), ['Received', `${when(item.deposit)} UTC`], ...(leg ? legRows(item, leg, now) : [])];
   return `<div class="det${ui.fresh ? ' fresh' : ''}">${res}<dl class="kv sec">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
 }

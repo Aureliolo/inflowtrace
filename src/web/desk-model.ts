@@ -7,7 +7,6 @@ import { scan } from '../scan/scan.ts';
 import { mergeDeposits } from '../recovery/load.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
 import type { WebConfig } from './config.ts';
-import { when } from '../demo/page.ts';
 import { updatedText } from './home.ts';
 import { icon } from './icons.ts';
 import { addSourceLinks, type IrisLookup } from './iris.ts';
@@ -59,35 +58,7 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
   };
 }
 
-export const HOSTED_RELAYER = 'GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN';
-
-const lastDelivery = (deposits: readonly Deposit[], relayers: readonly string[]): number | undefined => {
-  const delivered = deposits.filter((d) => relayers.includes(d.chain?.cctp?.deliveredBy ?? '')).map((d) => d.ledgerTime);
-  return delivered.length === 0 ? undefined : Math.max(...delivered);
-};
-
 export const recordedAt = (view: Pick<DeskView, 'deposits'>): number => Math.max(0, ...view.deposits.map((d) => d.ledgerTime));
-
-const lastDeposit = (view: Pick<DeskView, 'deposits'>): string => (recordedAt(view) > 0 ? `last deposit ${when({ ledgerTime: recordedAt(view) })} UTC` : 'no deposits');
-
-export function relayerLine(deposits: readonly Deposit[], nowMs: number, relayers: readonly string[]): string {
-  const last = lastDelivery(deposits, relayers);
-  if (last === undefined) return 'Relayer: no delivery recorded yet';
-  const minutes = Math.max(0, Math.floor((nowMs / 1000 - last) / 60));
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-  const ago = minutes < 1 ? 'just now' : minutes < 60 ? `${String(minutes)} min ago` : hours < 24 ? `${String(hours)} h ago` : `${String(days)} ${days === 1 ? 'day' : 'days'} ago`;
-  return `Relayer: last delivery ${ago}`;
-}
-
-const RECENT = 3600;
-
-export function netStatus(view: DeskView, nowMs: number, relayers: readonly string[]): { state: 'ok' | 'warn' | 'idle' | 'none'; text: string } {
-  if (view.recordedOnly) return { state: 'warn', text: `The live read failed. Showing the recorded run, ${lastDeposit(view)}.` };
-  const last = lastDelivery(view.deposits, relayers);
-  const state = last === undefined ? 'none' : nowMs / 1000 - last < RECENT ? 'ok' : 'idle';
-  return { state, text: relayerLine(view.deposits, nowMs, relayers) };
-}
 
 const recordedDay = (time: number): string => (time > 0 ? ` from ${new Date(time * 1000).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' })}` : '');
 

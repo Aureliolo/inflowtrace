@@ -1,0 +1,88 @@
+import { Keypair } from '@stellar/stellar-sdk';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import sandboxKey from '../../docs/sandbox-approver.json' with { type: 'json' };
+import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
+import { sharedStrays } from './strays.ts';
+import { liveExpire, MAX_EXPIRED, STALE_SECONDS, expireStale, type ExpireDeps } from './expire.ts';
+
+const settler = vi.hoisted(() => vi.fn());
+const perform = vi.hoisted(() => vi.fn());
+vi.mock('../web/actions.ts', async (original) => ({ ...(await original<typeof import('../web/actions.ts')>()), perform }));
+vi.mock('../refund/stellar.ts', async (original) => {
+  const real = await original<typeof import('../refund/stellar.ts')>();
+  return { ...real, createSettler: (...args: Parameters<typeof real.createSettler>) => (settler(...args), real.createSettler(...args)) };
+});
+
+const NOW = 1_797_400_000;
+const tx = (c: string): string => c.repeat(64);
+const at = (age: number, c: string) => stray({ txHash: tx(c), ledgerTime: NOW - age });
+
+function deps(strays: ReturnType<typeof stray>[]): ExpireDeps & { refund: ReturnType<typeof vi.fn> } {
+  return { strays: () => Promise.resolve(strays), refund: vi.fn(() => Promise.resolve({ ok: true as const, hash: 'h', url: 'u' })) };
+}
+
+describe('the sandbox expiry', () => {
+  it('refunds only unmatched deposits older than an hour', async () => {
+    const run = deps([at(STALE_SECONDS + 1, 'a'), at(STALE_SECONDS - 60, 'b'), at(10, 'c')]);
+    await expireStale(run, NOW);
+    expect(run.refund.mock.calls.map(([item]) => (item as ReturnType<typeof stray>).deposit.txHash)).toEqual([tx('a')]);
+  });
+
+  it('refunds no more than the bound per run, oldest first', async () => {
+    const run = deps(['1', '2', '3', '4', '5'].map((c, n) => at(STALE_SECONDS + 100 * (n + 1), c)));
+    const line = await expireStale(run, NOW);
+    expect(run.refund).toHaveBeenCalledTimes(MAX_EXPIRED);
+    expect(run.refund.mock.calls.map(([item]) => (item as ReturnType<typeof stray>).deposit.txHash)).toEqual([tx('5'), tx('4')]);
+    expect(line).toBe('Sandbox expiry: refunded 2 of 2 unmatched deposits older than an hour.');
+  });
+
+  it('skips a deposit that cannot be refunded', async () => {
+    const run = deps([stray({ txHash: tx('d'), ledgerTime: NOW - STALE_SECONDS - 1, sender: 'not an address' })]);
+    await expireStale(run, NOW);
+    expect(run.refund).not.toHaveBeenCalled();
+  });
+
+  it('counts only the refunds that went through', async () => {
+    const run = deps([at(STALE_SECONDS + 1, 'a')]);
+    run.refund.mockResolvedValueOnce({ ok: false, message: 'no' });
+    expect(await expireStale(run, NOW)).toContain('refunded 0 of 1');
+  });
+});
+
+describe('the live expiry', () => {
+  const sandboxId = SANDBOX_TREASURY;
+  const withSandbox = withSandboxTreasury(sandboxId);
+  const unsandboxed = { ...config.deployments };
+  delete unsandboxed.sandbox;
+  const old = at(STALE_SECONDS * 30, 'e');
+  beforeEach(() => {
+    settler.mockClear();
+    perform.mockReset();
+  });
+
+  it('expires a stray older than a day from the shared list', async () => {
+    perform.mockResolvedValue({ ok: true, hash: 'h', url: 'u' });
+    const shared = sharedStrays(() => Promise.resolve([old]));
+    await expireStale(liveExpire(withSandbox, {}, shared), NOW);
+    expect(perform).toHaveBeenCalledTimes(1);
+    expect(await shared.list()).toEqual([]);
+  });
+
+  it('keeps a stray in the shared list when its refund fails', async () => {
+    perform.mockResolvedValue({ ok: false, message: 'no' });
+    const shared = sharedStrays(() => Promise.resolve([old]));
+    await expireStale(liveExpire(withSandbox, {}, shared), NOW);
+    expect(await shared.list()).toEqual([old]);
+  });
+
+  it('signs with the public sandbox approver on the sandbox treasury', () => {
+    liveExpire(withSandbox, {}, sharedStrays(() => Promise.resolve([])));
+    const [options] = settler.mock.calls[0] as [{ treasury: string; signer: Keypair }];
+    expect(options.treasury).toBe(sandboxId);
+    expect(options.signer.publicKey()).toBe(Keypair.fromSecret(sandboxKey.secret).publicKey());
+  });
+
+  it('refuses to run without a recorded sandbox', () => {
+    expect(() => liveExpire({ ...config, deployments: unsandboxed }, {}, sharedStrays(() => Promise.resolve([])))).toThrow('No sandbox is recorded.');
+  });
+});

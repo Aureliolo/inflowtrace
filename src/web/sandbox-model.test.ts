@@ -2,11 +2,16 @@ import { Account, Keypair, Networks, xdr, type rpc } from '@stellar/stellar-sdk'
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSettler } from '../refund/stellar.ts';
+import { RejectedError } from '../relayer/stellar.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, sandboxBalance, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, countCreated, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, sandboxBodyHtml, type Pins } from './sandbox-model.ts';
+import { formatRounded } from '../recovery/format.ts';
+import type { DeskItem } from '../demo/demo.ts';
+import { when } from '../demo/page.ts';
 import { config, stray } from './testing.ts';
+import sandboxSender from '../../docs/sandbox-sender.json' with { type: 'json' };
 
 const pair = { ...config.deployments };
 delete pair.history;
@@ -117,6 +122,8 @@ describe('pinAfterSettle', () => {
   });
 });
 
+const suggestedRefund = (): ReturnType<typeof stray> => ({ ...stray(), choice: { kind: 'refund' } });
+
 describe('the sandbox desk', () => {
   it('has no sandbox when none is recorded, and reads nothing', async () => {
     expect(sandboxConfig(unsandboxed)).toBeUndefined();
@@ -136,11 +143,12 @@ describe('the sandbox desk', () => {
     expect(isOpenStray(stray({}, { kind: 'refund', txHash: 'b'.repeat(64) }))).toBe(false);
   });
 
-  it('offers a refund and a credit to the likely owner, with the refund as the one primary when review is needed', () => {
+  it('offers a refund and a credit to the likely owner, with nothing preselected when review is needed', () => {
     const choices = sandboxChoices(stray());
     expect(choices[0]?.label).toBe('Refund sender');
     expect(choices[1]?.label).toMatch(/^Credit Customer \d+$/);
-    expect(choices.map((c) => c.primary)).toEqual([true, false]);
+    expect(choices.map((c) => c.primary)).toEqual([false, false]);
+    expect(sandboxPanel(stray(), config.treasury, () => '1')).toContain('disabled>Check decision');
   });
 
   it('marks the refund when it is suggested, and the suggested customer when a credit is', () => {
@@ -166,7 +174,7 @@ describe('the sandbox desk', () => {
   });
 
   it('shows a stored result beside the buttons, and keeps it with no buttons once settled', () => {
-    const item = stray();
+    const item = suggestedRefund();
     const results = new Map([[item.deposit.txHash, 'Settled on chain.']]);
     const open = sandboxPanel(item, config.treasury, () => '7', results);
     expect(open).toContain('data-sandbox="7"');
@@ -178,10 +186,10 @@ describe('the sandbox desk', () => {
   });
 
   it('disables the buttons of every card while a settle is still being read back', () => {
-    const html = sandboxPanel(stray(), config.treasury, () => '7', new Map(), false, true);
+    const html = sandboxPanel(suggestedRefund(), config.treasury, () => '7', new Map(), false, true);
     expect(html).toMatch(/<button[^>]* data-sandbox="7" disabled>/);
     expect(html).toMatch(/<button[^>]* data-try="7" disabled>/);
-    expect(sandboxPanel(stray(), config.treasury, () => '7')).not.toContain('disabled');
+    expect(sandboxPanel(suggestedRefund(), config.treasury, () => '7')).not.toContain('disabled');
   });
 
   it('shows the open deposit with its reason, one primary button and the warning right under the buttons', () => {
@@ -194,19 +202,90 @@ describe('the sandbox desk', () => {
     expect(html).not.toMatch(/Reason code|Sandbox treasury|Read ledgers/);
   });
 
+  it('says to pick a decision, and not that it cannot be undone, while nothing is picked', () => {
+    const html = sandboxPanel(stray(), config.treasury, () => '7');
+    expect(html).toContain('<div class="hint">Pick a decision to check it.</div>');
+    expect(html).not.toContain('Cannot be undone');
+  });
+
   it('shows the amount, the memo customer and the resolution once settled', () => {
     const done = stray({ hookCustomerId: 999n, amount: 20_000_000n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const html = sandboxPanel(done, config.treasury, () => '7', new Map([[done.deposit.txHash, 'Refund sent.']]), true);
     expect(html).toContain('Refund sent.');
-    for (const row of ['Amount</dt><dd><b>2.00 USDC', 'Customer</dt><dd>Customer 999 (from the payment)', 'Refunded']) expect(html).toContain(row);
+    for (const row of ['Amount</dt><dd><b>2.00 USDC', 'Memo customer</dt><dd>Unknown customer ID 999', 'Refunded']) expect(html).toContain(row);
   });
 
-  it('keeps its own balance from its own deposits, without what was refunded or paid out', () => {
-    const open = stray({ amount: 20_000_000n });
-    const refunded = stray({ amount: 10_000_000n, txHash: tx('c') }, { kind: 'refund', txHash: tx('d') });
-    const credited = stray({ amount: 30_000_000n, txHash: tx('e') }, { kind: 'credit', customerId: '7', txHash: tx('f') });
-    expect(sandboxBalance([open.deposit, refunded.deposit, credited.deposit], config.treasury)).toBe(50_000_000n);
-    expect(balanceHtml(50_000_000n)).toContain('<div class="kpi-v">5.00<small>USDC</small></div><div class="kpi-c">Test treasury, separate from the main treasury</div>');
+  it('shows the resolved time of a payout from its event, or says it is not recorded, never the deposit time', () => {
+    const payout = (at?: number) => stray({ ledgerTime: 1_797_333_000 }, { kind: 'payout', txHash: tx('b'), ...(at !== undefined && { at }) });
+    const recorded = sandboxPanel(payout(1_797_340_200), config.treasury, () => '0', new Map(), true);
+    expect(recorded).toContain(`Resolved</dt><dd>${when({ ledgerTime: 1_797_340_200 })} UTC</dd>`);
+    expect(recorded).not.toContain(`Resolved</dt><dd>${when({ ledgerTime: 1_797_333_000 })}`);
+    expect(sandboxPanel(payout(), config.treasury, () => '0', new Map(), true)).toContain('Resolved</dt><dd>Not recorded on chain</dd>');
+  });
+
+  it('shows Sender, Network and Received on an open card without opening Details', () => {
+    const [shown = '', hidden = ''] = sandboxPanel(stray(), config.treasury, () => '0').split('<details');
+    for (const label of ['Sender', 'Network', 'Received']) {
+      expect(shown).toContain(`<dt>${label}</dt>`);
+      expect(hidden).not.toContain(`<dt>${label}</dt>`);
+    }
+  });
+
+  describe('the balance breakdown', () => {
+    const paidItem = (c: string, amount: bigint) => ({ ...stray({ txHash: tx(c), amount }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' }) as unknown as Extract<DeskItem, { status: 'paid' }>;
+
+    it('splits the chain balance into the open cards and the rest held for customers', () => {
+      const open = stray({ amount: 10_000_000n });
+      expect(balanceBreakdown(50_000_000n, [open, paidItem('c', 25_000_000n)])).toBe('1.00 open unmatched, 4.00 held for customers');
+    });
+
+    it('still adds up when most of the balance came from events outside the scan window', () => {
+      const open = stray({ amount: 20_000_000n });
+      const line = balanceBreakdown(130_000_000n, [open]);
+      expect(line).toBe('2.00 open unmatched, 11.00 held for customers');
+    });
+
+    it('adds up to the rounded balance', () => {
+      const open = stray({ amount: 10_049_999n });
+      expect(balanceBreakdown(30_100_000n, [open])).toBe('1.00 open unmatched, 2.01 held for customers');
+      expect(formatRounded(30_100_000n)).toBe('3.01');
+    });
+
+    it('never shows more open than the balance', () => {
+      expect(balanceBreakdown(5_000_000n, [stray({ amount: 20_000_000n })])).toBe('0.50 open unmatched, 0.00 held for customers');
+    });
+
+    it('shows the line under the balance', () => {
+      expect(balanceHtml(10_000_000n, '1.00 open unmatched')).toContain('<div class="kpi-c">1.00 open unmatched</div>');
+    });
+
+    it('lists the newest credited payments from the chain under a heading', () => {
+      const [T, H] = [1_797_333_000, 3600];
+      const credits = ['1', '2', '3', '4'].map((c, n) => {
+        const item = paidItem(c, 9_999_000n + BigInt(n));
+        return { ...item, deposit: { ...item.deposit, ledgerTime: T + n * H } };
+      });
+      const html = creditedHtml([...credits.reverse(), stray()]);
+      expect(html).toContain('<b>Credited to customers</b>');
+      expect(html.match(/<dt>/g)).toHaveLength(3);
+      expect(html).toContain('<dt>Customer 7</dt><dd>1.00 USDC, received');
+      expect(html).not.toContain(when({ ledgerTime: T }));
+      expect(html).toContain(when({ ledgerTime: T + 3 * H }));
+      expect(creditedHtml([stray()])).toBe('');
+    });
+  });
+
+  it('puts the credited list after the cards', () => {
+    expect(sandboxBodyHtml('W', 'E', 'C', 'R')).toBe('WECR');
+  });
+
+  describe('the open strays the test payment can fill', () => {
+    it('counts only open strays burned from the relayer address', () => {
+      const made = stray({ sender: sandboxSender.address });
+      const lower = stray({ txHash: tx('b'), sender: sandboxSender.address.toLowerCase() });
+      const outside = stray({ txHash: tx('c') });
+      expect(countCreated([made, lower, outside])).toBe(2);
+    });
   });
 
   it.each([
@@ -226,7 +305,7 @@ describe('the sandbox desk', () => {
       prepareTransaction: (tx: unknown) => Promise.resolve(tx),
       sendTransaction: () => Promise.resolve({ status: 'ERROR', hash: 'abc', errorResult }),
     } as unknown as rpc.Server;
-    return createSettler({ server, signer, networkPassphrase: Networks.TESTNET, treasury: pair.treasury.id }).settleRefund(6, '0x12').catch((error: unknown) => plainSettleError(error));
+    return createSettler({ server, signer, networkPassphrase: Networks.TESTNET, treasury: pair.treasury.id }).settleRefund(6, '0x12').then((): { message: string; code?: string } => ({ message: 'sent' }), (error: unknown): { message: string; code?: string } => ({ message: plainSettleError(error), ...(error instanceof RejectedError && error.code !== undefined && { code: error.code }) }));
   };
 
   it.each([
@@ -237,15 +316,16 @@ describe('the sandbox desk', () => {
     ['opBadAuth', () => xdr.TransactionResultResult.txFailed([xdr.OperationResult.opBadAuth()])],
     ['opNoAccount', () => xdr.TransactionResultResult.txFailed([xdr.OperationResult.opNoAccount()])],
   ])('says the key was disabled when the send is rejected with %s, signed or not', async (_code, result) => {
-    const message = await rejected(result());
-    expect(sandboxOutcome({ ok: false, message, signed: { hash: 'abc', url: 'u' } })).toEqual({ ok: false, message: SANDBOX_DISABLED });
-    expect(sandboxOutcome({ ok: false, message })).toEqual({ ok: false, message: SANDBOX_DISABLED });
+    const failure = await rejected(result());
+    expect(sandboxOutcome({ ok: false, ...failure, signed: { hash: 'abc', url: 'u' } })).toEqual({ ok: false, message: SANDBOX_DISABLED });
+    expect(sandboxOutcome({ ok: false, ...failure })).toEqual({ ok: false, message: SANDBOX_DISABLED });
   });
 
   it('keeps the text of another rejection', async () => {
-    const message = await rejected(xdr.TransactionResultResult.txBadSeq());
-    expect(message).toContain('Stellar rejected the transaction abc');
-    expect(sandboxOutcome({ ok: false, message, signed: { hash: 'abc', url: 'u' } })).toMatchObject({ message });
+    const failure = await rejected(xdr.TransactionResultResult.txBadSeq());
+    const { message } = failure;
+    expect(message).toMatch(/^Stellar rejected the transaction [0-9a-f]{64} \(txBadSeq\)$/);
+    expect(sandboxOutcome({ ok: false, ...failure, signed: { hash: 'abc', url: 'u' } })).toMatchObject({ message });
   });
 
   it('leaves other failures, signed results and successes alone', () => {
@@ -263,8 +343,9 @@ describe('the sandbox decision flow', () => {
     expect(html).toContain('>Check refund</button>');
     expect(html).toContain('>Approve refund</button>');
     expect(html.match(/data-pick=/g)).toHaveLength(2);
-    expect(html).toMatch(/<details class="dt"><summary>.*Details<\/summary>.*Likely owners.*Sender/s);
-    expect(html.slice(0, html.indexOf('<details'))).not.toMatch(/Likely owners|Sender/);
+    expect(html).toMatch(/<details class="dt"><summary>.*Details<\/summary>.*Likely owners/s);
+    expect(html.slice(0, html.indexOf('<details'))).not.toMatch(/Likely owners/);
+    expect(html.slice(0, html.indexOf('<details'))).toContain('<dt>Sender</dt>');
   });
 
   it('names the check and approve buttons after the picked decision', () => {

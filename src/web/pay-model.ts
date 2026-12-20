@@ -234,8 +234,9 @@ export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: n
   try {
     const raw = JSON.parse(store.getItem(key) ?? 'null') as { ledger?: unknown; openedAt?: unknown; receivedAt?: unknown; network?: unknown; held?: unknown; base?: unknown; baseNetwork?: unknown; sent?: { tx?: unknown; network?: unknown; units?: unknown; at?: unknown; from?: unknown; nonce?: unknown; expires?: unknown; confirmed?: unknown; suspectAt?: unknown; unfoundAt?: unknown } } | null;
     const digits = /^[0-9]+$/;
-    if (!raw || typeof raw.openedAt !== 'number') return undefined;
+    if (!raw || typeof raw.openedAt !== 'number' || raw.openedAt > now) return undefined;
     const sent = raw.sent && typeof raw.sent.tx === 'string' && isNetwork(raw.sent.network) && typeof raw.sent.units === 'string' && digits.test(raw.sent.units) ? { tx: raw.sent.tx, network: raw.sent.network, units: BigInt(raw.sent.units), at: typeof raw.sent.at === 'number' ? raw.sent.at : now, ...(typeof raw.sent.from === 'string' && { from: raw.sent.from }), ...(typeof raw.sent.nonce === 'number' && { nonce: raw.sent.nonce }), ...(typeof raw.sent.expires === 'number' && { expires: raw.sent.expires }), ...(raw.sent.confirmed === true && { confirmed: true as const }), ...(typeof raw.sent.suspectAt === 'number' && { suspectAt: raw.sent.suspectAt }), ...(typeof raw.sent.unfoundAt === 'number' && { unfoundAt: raw.sent.unfoundAt }) } : undefined;
+    if (sent && sent.at > now) return undefined;
     if (now - (sent?.at ?? raw.openedAt) > SESSION_TTL_MS || (typeof raw.ledger !== 'number' && !sent)) return undefined;
     if (typeof raw.held !== 'string' || !digits.test(raw.held) || typeof raw.base !== 'string' || !digits.test(raw.base)) return undefined;
     return { ...(typeof raw.ledger === 'number' && { ledger: raw.ledger }), openedAt: raw.openedAt, held: BigInt(raw.held), base: BigInt(raw.base), ...(typeof raw.receivedAt === 'number' && { receivedAt: raw.receivedAt }), ...(isNetwork(raw.network) && { network: raw.network }), ...(isNetwork(raw.baseNetwork) && { baseNetwork: raw.baseNetwork }), ...(sent && { sent }) };
@@ -330,6 +331,21 @@ export function timeline(progress: Progress, network: NetworkId, openedAt: numbe
 const asRecord = (value: unknown): { code?: unknown; name?: unknown; cause?: unknown } => (typeof value === 'object' && value !== null ? value : {});
 
 export const burnFailureShown = (error: unknown, sent: boolean): boolean => !sent || error instanceof BurnRevertedError;
+
+const RETRY = 'The payment did not go through. Press Pay to try again.';
+
+export function refusalAdvice(code: string | undefined): string {
+  switch (code) {
+    case 'txInsufficientBalance':
+    case 'txInsufficientFee':
+    case 'txNoAccount':
+    case 'opNoAccount': return 'Your wallet needs a little XLM to pay the network fee.';
+    case 'opNoTrust':
+    case 'opSrcNoTrust': return 'Your wallet has no USDC trustline. Add one in your wallet, then press Pay.';
+    case 'opUnderfunded': return 'Your wallet holds too little USDC for this payment.';
+    default: return RETRY;
+  }
+}
 
 export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Freighter'): string {
   const seen = new Set<unknown>();

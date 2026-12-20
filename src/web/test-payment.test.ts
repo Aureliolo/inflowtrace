@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { NO_ANSWER, answerTestPayment, requestTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHtml, type Fetch } from './test-payment.ts';
+import { NO_ANSWER, answerTestPayment, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, type Fetch } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -24,6 +24,16 @@ describe('requestTestPayment', () => {
   it('survives an answer that is not JSON', async () => {
     const fetchFn = vi.fn(() => Promise.resolve({ ok: false, status: 502, json: () => Promise.reject(new Error('no')) }));
     await expect(requestTestPayment(fetchFn, 'https://relayer.example/test-payment')).resolves.toMatchObject({ ok: false, status: 502 });
+  });
+});
+
+describe('testPaymentHint', () => {
+  it('shows one hint at a time, the full-sandbox reason first', () => {
+    expect(testPaymentHint(2, undefined)).toBe(SANDBOX_FULL);
+    expect(testPaymentHint(1, undefined)).toBe(NO_SUCH_CUSTOMER);
+    expect(testPaymentHint(undefined, undefined)).toBe(NO_SUCH_CUSTOMER);
+    expect(testPaymentHint(2, 7n)).toBe('');
+    expect(testPaymentHint(0, 7n)).toBe('');
   });
 });
 
@@ -88,12 +98,14 @@ describe('the test payment answer', () => {
     expect(dialog).toContain('id="test-payment-customer"');
     expect(dialog).toContain('<label for="test-payment-customer">Customer</label>');
     expect(dialog).toContain('1.00 USDC from Ethereum Sepolia');
-    expect(dialog).toContain('No such customer. Lands in Sandbox unmatched.');
+    expect(dialog).toContain('value="443"');
+    expect(dialog.match(/class="hint"/g)).toHaveLength(2);
+    expect(dialog).not.toContain('test-payment-block');
     expect(dialog).toContain('aria-live="polite"');
     const known = ['7', '43', '258'];
     expect(testCustomer(' 7 ', known)).toBe(7n);
     expect(testCustomer('43', known)).toBe(43n);
-    expect(testCustomer('', known)).toBe(7n);
+    expect(testCustomer('', known)).toBeUndefined();
     expect(testCustomer('9', known)).toBeUndefined();
   });
 });

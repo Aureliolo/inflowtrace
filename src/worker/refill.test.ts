@@ -3,7 +3,10 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { bytesToHex, hexToBytes, type Hex } from 'viem';
 import { parseCustomerHook } from '../guard/hook.ts';
 import type { BurnCall } from '../burn/plan.ts';
-import { refillSandbox, type RefillDeps } from './refill.ts';
+import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
+import { sharedStrays } from './strays.ts';
+import { stray } from '../web/testing.ts';
+import sandboxSender from '../../docs/sandbox-sender.json' with { type: 'json' };
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const HOUR = 3_600_000;
@@ -13,6 +16,13 @@ const idOf = ({ hookData }: { hookData: Hex }): bigint | undefined => parseCusto
 function deps(open: number, balance: bigint): RefillDeps & { send: ReturnType<typeof vi.fn> } {
   return { openStrays: () => Promise.resolve(open), balance: () => Promise.resolve(balance), send: vi.fn(() => Promise.resolve(`0x${'ab'.repeat(32)}` as const)) };
 }
+
+describe('the live refill cap', () => {
+  it('counts the relayer burns and ignores the rest', async () => {
+    const strays = sharedStrays(() => Promise.resolve([stray({ sender: sandboxSender.address }), stray({ txHash: 'b'.repeat(64) })]));
+    expect(await liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, strays).openStrays()).toBe(1);
+  });
+});
 
 describe('the sandbox refill', () => {
   it('burns 1 USDC to the sandbox receiver with an unissued hook id when fewer than two strays are open', async () => {
