@@ -6,7 +6,7 @@
   // The workers.dev URL serves only POST /test-payment and GET /refund-leg, answers CORS for the Pages origin alone and sends nothing else.
   "workers_dev": true,
   "preview_urls": false,
-  // Each run reads about half an hour of blocks. The default Ethereum and Base Sepolia RPCs refuse Cloudflare addresses, hence the settings.
+  // Each run reads about 30 minutes of Ethereum Sepolia blocks and about 5 hours of Base Sepolia blocks. The default Ethereum and Base Sepolia RPCs refuse Cloudflare addresses, hence the settings.
   "vars": {
     "EVM_RPC_URL_ETHEREUM_SEPOLIA": "https://ethereum-sepolia-rpc.publicnode.com",
     "EVM_RPC_URL_BASE_SEPOLIA": "https://base-sepolia-rpc.publicnode.com"

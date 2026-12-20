@@ -26,7 +26,7 @@ function io(overrides: Partial<DemoIo> = {}): DemoIo {
 
 const deployments = JSON.parse(readFileSync(fileURLToPath(new URL('../../docs/deployments.json', import.meta.url)), 'utf8')) as { treasury: { id: string }; history: { deployedAt: string; treasury: { id: string } }[] };
 const treasuries = [deployments.treasury.id, ...deployments.history.map((h) => h.treasury.id)];
-const approvers = fileURLToPath(new URL('../../docs/approvers.json', import.meta.url));
+const approvers = fileURLToPath(new URL('../../data/approvers.json', import.meta.url));
 const deploymentsPath = fileURLToPath(new URL('../../docs/deployments.json', import.meta.url));
 const list = parseApprovers(readFileSync(approvers, 'utf8'));
 const publicKey = list[0]?.publicKey ?? '';

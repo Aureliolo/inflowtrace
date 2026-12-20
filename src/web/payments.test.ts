@@ -329,14 +329,14 @@ describe('payments table', () => {
   });
 
   it('names the treasuries the recorded snapshot books, the current one first and no older one without a deposit', () => {
-    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
     const { treasury, history = [] } = config.deployments as typeof config.deployments & { history?: { treasury: { id: string } }[] };
     expect(bookedTreasuries(held, config.deployments)).toEqual([treasury.id, history.at(-1)?.treasury.id]);
     expect(bookedTreasuries([], config.deployments)).toEqual([treasury.id]);
   });
 
   it('settles a stray at the treasury it sits in, and the current one otherwise', () => {
-    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
     const { treasury, history = [] } = config.deployments as typeof config.deployments & { history?: { treasury: { id: string } }[] };
     const older = held.find((d) => d.hookCustomerId === 999n);
     expect(older).toBeDefined();
@@ -349,7 +349,7 @@ describe('payments table', () => {
   });
 
   it('matches the treasury USDC balance read from the chain on the recorded snapshot', async () => {
-    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
     const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
     const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
     const t = totals(rows);

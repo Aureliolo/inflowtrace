@@ -7,7 +7,7 @@ import { actionsOf, perform, type Outcome } from '../web/actions.ts';
 import type { WebConfig } from '../web/config.ts';
 import { sandboxConfig } from '../web/sandbox-model.ts';
 import type { SharedStrays } from './strays.ts';
-import sandboxKey from '../../docs/sandbox-approver.json' with { type: 'json' };
+import sandboxKey from '../../data/sandbox-approver.json' with { type: 'json' };
 
 export const STALE_SECONDS = 3600;
 export const MAX_EXPIRED = 2;
