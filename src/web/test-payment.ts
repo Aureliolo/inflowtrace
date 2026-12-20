@@ -22,7 +22,7 @@ export async function requestTestPayment(fetchFn: Fetch, endpoint: string, custo
   return { ok: false, status: response.status, message: answer.error ?? 'The test payment service did not answer.', ...(typeof answer.retryAfter === 'number' && { retryAfter: answer.retryAfter }) };
 }
 
-export const DEFAULT_CUSTOMER = '443';
+const DEFAULT_CUSTOMER = '443';
 
 export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Sandbox unmatched.';
 
