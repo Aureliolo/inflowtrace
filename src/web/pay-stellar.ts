@@ -5,6 +5,8 @@ import { signerOf } from './freighter.ts';
 
 export const NO_FREIGHTER = 'Freighter was not found in this browser.';
 
+export const freighterMissing = (error: unknown): boolean => error instanceof Error && error.message === NO_FREIGHTER;
+
 export async function connectFreighter(freighter: Freighter): Promise<string> {
   if (!(await freighter.isConnected()).isConnected) throw new Error(NO_FREIGHTER);
   const access = await freighter.requestAccess();
