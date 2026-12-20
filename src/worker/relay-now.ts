@@ -1,5 +1,8 @@
+import relayer from '../../docs/sandbox-sender.json' with { type: 'json' };
 import type { ChainName } from '../burn/chains.ts';
 import { receiveAttested } from '../live/commands.ts';
+import { sameAddress } from '../recovery/address.ts';
+import { burnSender } from '../scan/message.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
 import { guarded, SendBusy, type Gate } from './send-lock.ts';
 
@@ -11,7 +14,8 @@ export async function relayNow(wiring: Pick<WatchWiring, 'attestOnce' | 'receive
   const attested = await wiring.attestOnce(chain, burnTx);
   if (!attested || attested.attestations.length === 0) return 'waiting';
   const [attestation] = attested.attestations;
-  if (attestation === undefined || attested.attestations.length > 1) {
+  const sender = attestation === undefined ? undefined : burnSender(Buffer.from(attestation.message.slice(2), 'hex'));
+  if (attestation === undefined || attested.attestations.length > 1 || sender === undefined || !sameAddress(sender, relayer.address)) {
     await gate.save(key, 'skipped');
     return 'done';
   }

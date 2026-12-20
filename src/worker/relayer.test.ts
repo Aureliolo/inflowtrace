@@ -7,6 +7,7 @@ import type { Burn, ChainReader } from '../watch/reader.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import deployments from '../../docs/deployments.json' with { type: 'json' };
+import sender from '../../docs/sandbox-sender.json' with { type: 'json' };
 import relayer, { fetchTestPayment, relayOnce, runScheduled, type Env } from './relayer.ts';
 import type { RefundLegDeps } from './refund-leg.ts';
 import { SendLock, type Gate, type GateNamespace } from './send-lock.ts';
@@ -75,14 +76,20 @@ describe('the refund leg route', () => {
   });
 });
 
+const ownMessage = (): string => {
+  const bytes = Buffer.alloc(148 + 228);
+  Buffer.from(sender.address.slice(2), 'hex').copy(bytes, 148 + 100 + 12);
+  return `0x${bytes.toString('hex')}`;
+};
+
 describe('the relay route', () => {
   const hash = `0x${'ab'.repeat(32)}`;
   const receive = vi.fn().mockResolvedValue({ hash: 'h', events: [] });
-  const wire = (() => ({ attestOnce: () => Promise.resolve({ attestations: [{ message: '0x01', attestation: '0x02' }], refused: 0 }), receiveClient: () => ({ receive }) })) as unknown as Parameters<typeof fetchTestPayment>[5];
-  const call = (query: string, over: { method?: string; limit?: boolean } = {}) => {
+  const wire = (() => ({ attestOnce: () => Promise.resolve({ attestations: [{ message: ownMessage(), attestation: '0x02' }], refused: 0 }), receiveClient: () => ({ receive }) })) as unknown as Parameters<typeof fetchTestPayment>[5];
+  const call = (query: string, over: { method?: string; limit?: boolean; keepAlive?: (work: Promise<unknown>) => void; wire?: typeof wire } = {}) => {
     const gate = { idFromName: () => 'id', get: () => ({ fetch: (url: string) => Promise.resolve(Response.json(url.includes('/find') ? null : true)) }) };
     const found = { ...bindings, SEND_GATE: gate, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
-    return fetchTestPayment(new Request(`https://relayer.example/relay?${query}`, { method: over.method ?? 'POST' }), env, found, withSandbox(), undefined, wire);
+    return fetchTestPayment(new Request(`https://relayer.example/relay?${query}`, { method: over.method ?? 'POST' }), env, found, withSandbox(), over.keepAlive, over.wire ?? wire);
   };
 
   it('refuses a bad hash, an unknown chain, other methods and a visitor over the limit', async () => {
@@ -98,6 +105,14 @@ describe('the relay route', () => {
     expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.pages.dev');
     expect(await response.json()).toEqual({ done: true });
     expect(receive).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the relay work to keepAlive so a dropped request still releases the send gate', async () => {
+    const keepAlive = vi.fn();
+    const stuck = (() => ({ attestOnce: () => new Promise(() => undefined), receiveClient: () => ({ receive }) })) as unknown as typeof wire;
+    void call(`chain=ethereum-sepolia&tx=${tx(5)}`, { keepAlive, wire: stuck });
+    await Promise.resolve();
+    expect(keepAlive).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -151,15 +151,17 @@ async function fetchRefundLeg(request: Request, bindings: Bindings): Promise<Res
   return Response.json({ chain, ...(done && { receiveTx, url: CHAINS[chain as ChainName].explorer + receiveTx }) }, { headers: { ...headers, 'cache-control': done ? 'public, max-age=3600, immutable' : 'no-store' } });
 }
 
-async function fetchRelay(request: Request, env: Env, bindings: Bindings, sandbox: Deployments, wire: Wire): Promise<Response> {
+async function fetchRelay(request: Request, env: Env, bindings: Bindings, sandbox: Deployments, wire: Wire, keepAlive?: (work: Promise<unknown>) => void): Promise<Response> {
   const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, vary: 'Origin' };
   const params = new URL(request.url).searchParams;
   const tx = params.get('tx')?.toLowerCase() ?? '';
   const chain = params.get('chain') ?? '';
   if (request.method !== 'POST' || !BURN_TX.test(tx) || !(chain in CHAINS)) return new Response('Not found.', { status: 404, headers });
   if (!(await bindings.REFUND_LEG_LIMIT.limit({ key: `relay:${visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')}` })).success) return new Response('Too many requests.', { status: 429, headers });
+  const work = relayNow(wire(env, sandbox), namespaceGate(bindings.SEND_GATE), chain as ChainName, tx);
+  keepAlive?.(work.catch(() => undefined));
   try {
-    return Response.json({ done: (await relayNow(wire(env, sandbox), namespaceGate(bindings.SEND_GATE), chain as ChainName, tx)) === 'done' }, { headers });
+    return Response.json({ done: (await work) === 'done' }, { headers });
   } catch (error) {
     console.error(`relay now: ${error instanceof Error ? error.name : 'Error'}`);
     return new Response('The relay could not run right now.', { status: 502, headers });
@@ -168,7 +170,7 @@ async function fetchRelay(request: Request, env: Env, bindings: Bindings, sandbo
 
 export function fetchTestPayment(request: Request, env: Env, bindings: Bindings, record: Deployments = recorded(), keepAlive?: (work: Promise<unknown>) => void, wire: Wire = wireFor): Promise<Response> {
   const { sandbox } = record;
-  if (sandbox && new URL(request.url).pathname === RELAY_PATH) return fetchRelay(request, env, bindings, sandbox, wire);
+  if (sandbox && new URL(request.url).pathname === RELAY_PATH) return fetchRelay(request, env, bindings, sandbox, wire, keepAlive);
   if (sandbox && new URL(request.url).pathname === LEG_PATH) return fetchRefundLeg(request, bindings);
   if (!sandbox || new URL(request.url).pathname !== TEST_PATH) return Promise.resolve(new Response('Not found.', { status: 404 }));
   const live = (): TestPaymentDeps => liveTestPayment(env, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)));
