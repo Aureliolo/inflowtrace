@@ -20,7 +20,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
-import { homeHtml, homeLoadingHtml, PERIODS, recordedText, updatedText, type Period } from './home.ts';
+import { homeHtml, homeLoadingHtml, PERIODS, TRY_KEY, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
 import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, bookedTreasuries, settlingTreasury, totals, type PaymentRow, type PaymentsState } from './payments.ts';
 import { idQuery, searchChipHtml, type Picks } from './filters.ts';
@@ -45,6 +45,7 @@ let noFreighter: boolean | undefined;
 let acting = false;
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
+let sandboxRows: readonly PaymentRow[] = [];
 let shownAt = Math.floor(Date.now() / 1000);
 let readAt = shownAt;
 let period: Period = '7d';
@@ -86,7 +87,7 @@ byId('app').innerHTML = `${ICONS}
 <nav class="menu" aria-label="Main">
 ${VIEWS.map(([id, label, glyph]) => `<button type="button" data-go="${id}">${icon(glyph)}${label}${counted(id)}</button>`).join('\n')}
 <h4>Public</h4>
-<a href="pay.html">${icon('ext')}Pay page</a>
+<a href="pay.html?id=43&amp;amount=2">${icon('ext')}Pay page</a>
 </nav>
 ${THEME_SWITCH}
 </div></aside>
@@ -127,14 +128,12 @@ ${approvalImportHtml()}</div></div>
 <div data-view="payments">
 <div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">${icon('out')}Export</button></div></div>
 <div class="res warn offline" data-offline role="status"></div>
-<p class="lede">Every payment to the main treasury, with its status and customer.</p>
 <div data-search-chip></div>
 <div id="payments-body">${listLoadingHtml()}</div>
 </div>
 
 <div data-view="customers">
 <div class="titlerow"><h1>Customers</h1></div>
-<p class="lede">Each customer's deposit address and what reached the main treasury. Totals cover the main treasury only, not the Sandbox.</p>
 <div class="res warn offline" data-offline role="status"></div>
 <div data-search-chip></div>
 <div id="customers-body">${listLoadingHtml()}</div>
@@ -161,14 +160,18 @@ const register = (item: StrayItem) => (action: StrayAction): string => {
 
 let view = 'home';
 function paint(): void {
+  document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} - Inflowtrace desk`;
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]')) section.hidden = section.dataset['view'] !== view;
   for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]')) button.toggleAttribute('aria-current', button.dataset['go'] === view);
+  byId('wal').hidden = view !== 'unmatched';
   setMenu(false);
 }
 function setMenu(open: boolean): void {
+  const wasOpen = byId('side').classList.contains('open');
   byId('side').classList.toggle('open', open);
   byId('menu').setAttribute('aria-expanded', String(open));
   if (open) byId('menu-close').focus();
+  else if (wasOpen) byId('menu').focus();
 }
 function go(next: string, push = false): void {
   const before = view;
@@ -255,7 +258,7 @@ const booksOf = (view: DeskView): bigint => totals(paymentRows(view.items, view.
 const savedAt = (): number | undefined => (failed ? (current?.recordedOnly === true ? recordedAt(current) : readAt) : undefined);
 
 function showHome(): void {
-  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed, chainBalance, savedAt());
+  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed, chainBalance, savedAt(), sandboxed && localStorage.getItem(TRY_KEY) === null, sandboxRows);
   byId('updated').innerHTML = `${icon('clock')}${current?.recordedOnly === true ? recordedText(recordedAt(current)) : updatedText(readAt)}`;
 }
 
@@ -272,8 +275,8 @@ function applySearch(): void {
     row.hidden = !match;
     if (detail instanceof HTMLElement) detail.hidden = !match || row.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';
   }
-  const count = document.querySelector('#customers-body .pg .count');
-  if (count) count.textContent = shown === 0 ? 'No customers match' : `Showing 1-${String(shown)} of ${String(shown)}`;
+  const none = document.querySelector<HTMLElement>('#customers-body [data-none]');
+  if (none) none.hidden = shown !== 0;
 }
 
 async function readSources(deposits: DeskView['deposits']): Promise<void> {
@@ -393,6 +396,14 @@ async function loadApprovals(): Promise<void> {
   }
 }
 
+byId('home-body').addEventListener('click', ({ target }) => {
+  if (!(target instanceof Element)) return;
+  if (target.closest('[data-try-send]')) document.querySelector<HTMLElement>('.tsend')?.click();
+  if (target.closest('[data-try-dismiss]')) {
+    localStorage.setItem(TRY_KEY, '1');
+    showHome();
+  }
+});
 byId('approvals').addEventListener('change', () => void loadApprovals());
 byId('wal').addEventListener('click', ({ target }) => {
   if (target instanceof Element && target.closest('button#connect')) void connect();
@@ -555,4 +566,7 @@ freighter.isConnected().then((reply) => { noFreighter = !reply.isConnected; }, (
   showWallet();
   if (current) show(current);
 });
-if (sandboxed) sandboxRefresh = mountSandbox(byId('sandbox-body'), config, lookup, () => { go('sandbox', true); });
+if (sandboxed) sandboxRefresh = mountSandbox(byId('sandbox-body'), config, lookup, () => { go('sandbox', true); }, (read, shown) => {
+  sandboxRows = paymentRows(read.items, read.treasury, shown.customers, undefined, Math.floor(Date.now() / 1000));
+  showHome();
+});
