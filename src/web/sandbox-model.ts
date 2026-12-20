@@ -173,7 +173,7 @@ export async function readRefundLeg(fetchFn: (url: string) => Promise<Response>,
     const body = (await response.json()) as { chain?: unknown; receiveTx?: unknown; foreign?: unknown } | null;
     if (body?.foreign === true) return { kind: 'foreign' };
     if (typeof body?.receiveTx === 'string' && RECEIVE_HASH.test(body.receiveTx)) return { kind: 'received', tx: body.receiveTx };
-    return typeof body?.chain === 'string' && body.chain in CHAINS ? { kind: 'received' } : undefined;
+    return typeof body?.chain === 'string' && Object.hasOwn(CHAINS, body.chain) ? { kind: 'received' } : undefined;
   } catch {
     return undefined;
   }
@@ -208,6 +208,17 @@ export function refundWatcher(deps: WatcherDeps): { legs: Map<string, RefundLeg>
     deps.render,
   );
   return { legs, watch, track: (card, burn, sentAt) => { legs.set(card, { burn, sentAt }); watch(); } };
+}
+
+type Track = (card: string, burn: string, sentAt: number) => void;
+
+export function trackSettledRefunds(cards: readonly StrayItem[], legs: ReadonlyMap<string, RefundLeg>, signedAt: ReadonlyMap<string, number>, track: Track, now: number): void {
+  for (const { deposit } of cards) if (deposit.chain?.settled?.kind === 'refund' && !legs.has(deposit.txHash)) track(deposit.txHash, deposit.chain.settled.txHash, signedAt.get(deposit.txHash) ?? now);
+}
+
+export function noteRefund(tx: string, outcome: Outcome, signedAt: Map<string, number>, track: Track, now: number): void {
+  if (outcome.ok) track(tx, outcome.hash, now);
+  else signedAt.set(tx, now);
 }
 
 function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string][] {
