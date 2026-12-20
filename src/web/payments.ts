@@ -9,7 +9,7 @@ import type { Customer, SourceChain, Treasury } from '../recovery/types.ts';
 import { amountFacet, applyFacets, chipsHtml, dateFacet, idQuery, type Facet, type Picks } from './filters.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
-import { PAYOUT_LABEL, reasonOf, who } from './stray-rows.ts';
+import { PAYOUT_LABEL, customerCell, reasonOf, who } from './stray-rows.ts';
 import { shortId } from './shared.ts';
 import { isDelayed, type Transit } from './transit.ts';
 
@@ -95,6 +95,8 @@ export interface Totals {
   balance: bigint;
   inflow: bigint;
   other: bigint;
+  refunded: bigint;
+  released: bigint;
   outgoing: bigint;
   moving: bigint;
   waiting: number;
@@ -118,6 +120,8 @@ export function totals(rows: readonly PaymentRow[]): Totals {
     balance: credited + unmatched + received - paidOut,
     inflow: sum((row) => INCOMING.includes(row.status) && row.unrecorded !== true),
     other: sum((row) => INCOMING.includes(row.status) && row.unrecorded === true),
+    refunded: sum(status('Refunded')),
+    released: sum(status('Released')),
     outgoing: sum(status('Refunded', 'Released', 'Paid out')),
     moving: sum(status('In transit', 'Delayed')),
     waiting: rows.filter((row) => OPEN.has(row.status)).length,
@@ -132,7 +136,6 @@ export const dateOf = (time: number): string => when({ ledgerTime: time });
 export const dayOf = (time: number): string => new Date(time * 1000).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 export const asOfHtml = (time: number | undefined): string => (time === undefined || time <= 0 ? '' : `<span class="asof">As of ${dayOf(time)}</span>`);
 export const IN_TRANSIT_UNKNOWN = 'In transit unknown, live read failed.';
-export const customerCell = (row: Pick<PaymentRow, 'customer' | 'name'>): string => (row.name === undefined ? escapeHtml(row.customer) : `${escapeHtml(row.name)} <span class="muted">${escapeHtml(row.customer)}</span>`);
 
 interface Movement {
   row: PaymentRow;
@@ -225,11 +228,16 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
   return [head.join(','), ...lines].join('\n');
 }
 
+const outflowText = (t: Totals): string => {
+  const parts = [['refunded', t.refunded], ['released', t.released], ['paid out', t.paidOut]].filter(([, units]) => units !== 0n).map(([word, units]) => `${String(word)} <b>${amountHtml(units as bigint)}</b>`);
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1) ?? ''}`;
+};
+
 export function paymentsHtml(rows: readonly PaymentRow[], state: PaymentsState = freshPayments, now: number = Math.floor(Date.now() / 1000)): string {
   const t = totals(rows);
   const line = (label: string, value: string, total = false): string => `<tr${total ? ' class="net"' : ''}><th scope="row">${label}</th><td class="num">${value}</td></tr>`;
   const statement = `<table class="stmt" aria-label="Reconciliation"><tbody>${line('Credited to customers', usdc(t.credited))}${line('Unmatched', usdc(t.unmatched))}${t.received > 0n ? line(RECEIVED_LABEL, usdc(t.received)) : ''}${t.paidOut > 0n ? line('Paid out', `−${usdc(t.paidOut)}`) : ''}${line('Balance', usdc(t.balance), true)}</tbody></table>`;
-  const inflowNote = t.other > 0n || t.outgoing > 0n ? `Recorded inflow <b>${amountHtml(t.inflow)}</b>${t.other > 0n ? ` plus ${RECEIVED_LABEL.toLowerCase()} <b>${amountHtml(t.other)}</b>` : ''} less refunded, released or paid out <b>${amountHtml(t.outgoing)}</b>. ` : '';
+  const inflowNote = t.other > 0n || t.outgoing > 0n ? `Recorded inflow <b>${amountHtml(t.inflow)}</b>${t.other > 0n ? ` plus ${RECEIVED_LABEL.toLowerCase()} <b>${amountHtml(t.other)}</b>` : ''} ${t.outgoing > 0n ? ` less ${outflowText(t)}` : ''}. ` : '';
   const recon = `${statement}<p class="recon">${asOfHtml(state.saved)}${state.saved === undefined ? '' : ' '}${inflowNote}${state.saved !== undefined ? IN_TRANSIT_UNKNOWN : t.moving === 0n ? 'Nothing in transit.' : `In transit <b>${amountHtml(t.moving)}</b> has not reached the treasury.`}</p>`;
   if (rows.length === 0) return `${recon}<div class="tbl"><div class="empty">${icon('card')}<b>No payments yet</b></div></div>`;
   const matches = filterPayments(rows, state, now);
