@@ -333,6 +333,7 @@ try {
   if (!/^0x[0-9a-fA-F]{40}$/.exec(await pay.locator('.kvl .fv.a').first().innerText())) problems.push('pay: Base Sepolia shows no deposit address.');
   if (await pay.locator('[role=tab][data-method=scan]').isDisabled()) problems.push('pay: Base does not offer Scan or copy.');
   await pay.locator('[data-net="stellar"]').click();
+  await pay.locator('[role=tab][data-method=scan]').click();
   const w = (await pay.locator('.kvl .fv.a').first().innerText()).trim();
   if (!w.startsWith('W') || w.length < 50) problems.push('pay: Stellar shows no W address.');
   await pay.locator('[data-method=wallet]').first().click();
@@ -367,6 +368,7 @@ try {
   if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
   if (await pay.getByText('Open in wallet').count()) problems.push('pay: the extra Open in wallet button is back.');
   await pay.locator('[data-net="stellar"]').click();
+  await pay.locator('[role=tab][data-method=scan]').click();
   const unbroken = await pay.locator('.kvl .fv.a').first().evaluate((el) => {
     const rects = [...el.getClientRects()].map((r) => ({ right: r.right, width: r.width }));
     return { text: el.textContent, children: el.children.length, overflow: el.scrollWidth > el.clientWidth, wrapped: rects.length > 1 || el.getBoundingClientRect().height > 30, right: Math.max(...rects.map((r) => r.right)) };

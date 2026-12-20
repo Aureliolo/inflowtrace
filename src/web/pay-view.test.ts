@@ -107,7 +107,7 @@ describe('Stellar address', () => {
     const address = muxedContractAddress(config.deployments.treasury.id, BigInt(customerId));
     const html = payHtml(view({ network: 'stellar' }));
     expect(html).toContain('<span class="fv a"><span>' + address.slice(0, 4) + '</span><span>');
-    expect(html.match(/<span class="fv a">(.*?)<\/span><\/div>/)?.[1]?.replace(/<\/?span>/g, '')).toBe(address);
+    expect((/<span class="fv a">(.*?)<\/span><\/div>/.exec(html))?.[1]?.replace(/<\/?span>/g, '')).toBe(address);
     expect(html).toContain('data-copy="' + address + '"');
   });
 
@@ -338,7 +338,7 @@ describe('order summary', () => {
 });
 
 describe('the fee inside each method', () => {
-  const note = (html: string): string => html.match(/<b>Network fee: ([^<]*)<\/b> ([^<]*)</)?.slice(1, 3).join(' | ') ?? '';
+  const note = (html: string): string => (/<b>Network fee: ([^<]*)<\/b> ([^<]*)</.exec(html))?.slice(1, 3).join(' | ') ?? '';
 
   it('says the fee is being calculated until the rate arrives, with its reason', () => {
     expect(note(payHtml(view()))).toBe('Calculating. | Taken from your payment when Circle moves it to Stellar.');
