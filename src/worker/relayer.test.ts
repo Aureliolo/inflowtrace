@@ -7,12 +7,13 @@ import type { Burn, ChainReader } from '../watch/reader.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import deployments from '../../docs/deployments.json' with { type: 'json' };
+import sender from '../../data/sandbox-sender.json' with { type: 'json' };
 import relayer, { fetchTestPayment, relayOnce, runScheduled, type Env } from './relayer.ts';
 import type { RefundLegDeps } from './refund-leg.ts';
 import { SendLock, type Gate, type GateNamespace } from './send-lock.ts';
 import { xdr } from '@stellar/stellar-sdk';
 
-const bindings = { SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
+const bindings = { SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) }, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
 const env: Env = { EVM_PRIVATE_KEY: '0x01', STELLAR_SECRET_KEY: 'S' };
 const withGate = (SEND_GATE: GateNamespace = bindings.SEND_GATE) => ({ ...env, SEND_GATE }) as unknown as Parameters<typeof runScheduled>[0];
 function memory(): SendLock {
@@ -37,8 +38,8 @@ const withSandbox = (): Deployments => {
   return { ...main(), sandbox: { ...pair, receiver: { ...pair.receiver, id: 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X' } } };
 };
 describe('the refund leg route', () => {
-  const ask = (tx: string, over: { method?: string; limit?: boolean; saved?: string } = {}) => {
-    const found = { ...bindings, SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(over.saved ?? null)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
+  const ask = (tx: string, over: { method?: string; limit?: boolean; paymentLimit?: boolean; saved?: string } = {}) => {
+    const found = { ...bindings, SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(over.saved ?? null)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: over.paymentLimit ?? true }) }, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
     return fetchTestPayment(new Request(`https://relayer.example/refund-leg?tx=${tx}`, { method: over.method ?? 'GET' }), env, found, withSandbox());
   };
   const hash = 'ab'.repeat(32);
@@ -59,10 +60,59 @@ describe('the refund leg route', () => {
     expect((await ask(hash)).status).toBe(404);
   });
 
+  it('reads past an exhausted test-payment limit, since the two share no limit', async () => {
+    expect((await ask(hash, { saved: 'base-sepolia', paymentLimit: false })).status).toBe(200);
+  });
+
+  it('lets a finished leg be cached and never an unfinished one', async () => {
+    expect((await ask(hash, { saved: `base-sepolia ${tx(8)}` })).headers.get('cache-control')).toContain('max-age=3600');
+    expect((await ask(hash, { saved: 'base-sepolia' })).headers.get('cache-control')).toBe('no-store');
+  });
+
   it('refuses a bad hash, other methods and a visitor over the limit', async () => {
     expect((await ask('nope', { saved: 'base-sepolia' })).status).toBe(404);
     expect((await ask(hash, { method: 'POST', saved: 'base-sepolia' })).status).toBe(404);
     expect((await ask(hash, { limit: false, saved: 'base-sepolia' })).status).toBe(429);
+  });
+});
+
+const ownMessage = (): string => {
+  const bytes = Buffer.alloc(148 + 228);
+  Buffer.from(sender.address.slice(2), 'hex').copy(bytes, 148 + 100 + 12);
+  return `0x${bytes.toString('hex')}`;
+};
+
+describe('the relay route', () => {
+  const hash = `0x${'ab'.repeat(32)}`;
+  const receive = vi.fn().mockResolvedValue({ hash: 'h', events: [] });
+  const wire = (() => ({ attestOnce: () => Promise.resolve({ attestations: [{ message: ownMessage(), attestation: '0x02' }], refused: 0 }), receiveClient: () => ({ receive }) })) as unknown as Parameters<typeof fetchTestPayment>[5];
+  const call = (query: string, over: { method?: string; limit?: boolean; keepAlive?: (work: Promise<unknown>) => void; wire?: typeof wire } = {}) => {
+    const gate = { idFromName: () => 'id', get: () => ({ fetch: (url: string) => Promise.resolve(Response.json(url.includes('/find') ? null : true)) }) };
+    const found = { ...bindings, SEND_GATE: gate, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
+    return fetchTestPayment(new Request(`https://relayer.example/relay?${query}`, { method: over.method ?? 'POST' }), env, found, withSandbox(), over.keepAlive, over.wire ?? wire);
+  };
+
+  it('refuses a bad hash, an unknown chain, other methods and a visitor over the limit', async () => {
+    expect((await call('chain=ethereum-sepolia&tx=nope')).status).toBe(404);
+    expect((await call(`chain=mars&tx=${hash}`)).status).toBe(404);
+    expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { method: 'GET' })).status).toBe(404);
+    expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { limit: false })).status).toBe(429);
+  });
+
+  it('relays an attested burn to the sandbox receiver and says done', async () => {
+    const response = await call(`chain=ethereum-sepolia&tx=${hash}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.pages.dev');
+    expect(await response.json()).toEqual({ done: true });
+    expect(receive).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the relay work to keepAlive so a dropped request still releases the send gate', async () => {
+    const keepAlive = vi.fn();
+    const stuck = (() => ({ attestOnce: () => new Promise(() => undefined), receiveClient: () => ({ receive }) })) as unknown as typeof wire;
+    void call(`chain=ethereum-sepolia&tx=${tx(5)}`, { keepAlive, wire: stuck });
+    await Promise.resolve();
+    expect(keepAlive).toHaveBeenCalledTimes(1);
   });
 });
 

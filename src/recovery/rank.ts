@@ -1,6 +1,7 @@
 import { parseDestination, sameAddress } from './address.ts';
 import type { Customer, Exception } from './types.ts';
 import { formatUsdc } from './format.ts';
+import { isOwnKey } from './own-keys.ts';
 
 export interface PastDeposit {
   readonly sender: string;
@@ -34,8 +35,9 @@ function evidenceFor(exception: Exception, customer: Customer, history: readonly
   const { deposit } = exception;
   const found: { kind: keyof typeof SCORE; score: number; text: string }[] = [];
   const seen =
-    customer.knownSenders.some((s) => sameAddress(s, deposit.sender)) ||
-    history.some((h) => h.customerId === customer.id && sameAddress(h.sender, deposit.sender));
+    !isOwnKey(deposit.sender) &&
+    (customer.knownSenders.some((s) => sameAddress(s, deposit.sender)) ||
+    history.some((h) => h.customerId === customer.id && sameAddress(h.sender, deposit.sender)));
   if (seen) found.push({ kind: 'sender', score: SCORE.sender, text: 'The same sender address was seen before for this customer.' });
 
   const invoice = customer.openInvoices.find((i) => i.amount === deposit.amount);

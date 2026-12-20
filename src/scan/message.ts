@@ -30,6 +30,10 @@ export function readRoute(message: Uint8Array): { destinationDomain: number; des
   };
 }
 
+export function burnSender(message: Uint8Array): string | undefined {
+  return message.length < SENDER_AT + 32 ? undefined : getAddress(`0x${hex(message.subarray(SENDER_AT + 12, SENDER_AT + 32))}`);
+}
+
 export const hookLengthOf = (message: Uint8Array): number => Math.max(0, message.length - HOOK_AT);
 
 function burnSourceDomain(message: Uint8Array): number | undefined {
