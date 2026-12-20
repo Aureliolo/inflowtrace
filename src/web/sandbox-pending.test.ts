@@ -22,6 +22,12 @@ describe('the pending test payment', () => {
     expect(stillPending([sent, second], [landed()])).toEqual([second]);
   });
 
+  it('names the customer like the desk, never from the payment', () => {
+    expect(pendingHtml(sent, false, [{ id: 7n, name: 'Bob' }] as never)).toContain('<div class="muted">Customer 7</div>');
+    expect(pendingHtml({ ...sent, customerId: '888' })).toContain('<div class="muted">Unknown customer ID 888</div>');
+    expect(pendingHtml(sent)).not.toContain('from the payment');
+  });
+
   it('says it is taking longer than usual after 30 minutes, with the burn link', () => {
     expect(isLate(sent, sent.sentAt + 1799)).toBe(false);
     expect(isLate(sent, sent.sentAt + 1800)).toBe(true);
