@@ -1,0 +1,12 @@
+filter = '''
+matchesAny(attributes["path"], [
+  `(?:^|/)test/fixtures/`,
+  `(?:^|/)docs/deployments\.json$`,
+  `(?:^|/)data/sandbox-approver\.json$`,
+  `(?:^|/)src/burn/chains\.ts$`,
+  `(?:^|/)src/refund/stellar\.ts$`
+])
+'''
+
+[extend]
+useDefault = true

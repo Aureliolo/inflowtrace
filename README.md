@@ -2,12 +2,12 @@
 
 [![gate](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml/badge.svg)](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml)
 
-Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. Four things only this entry does:
+Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. Two things only this entry does, and two more it shares with others:
 
 - A plan guard that refuses a cross-chain burn whose `destinationCaller` or recipient would strand the mint, before anything is sent.
-- A refund of an unmatched deposit that the treasury burns back to the original burner through CCTP, settled on chain after a listed approver signs.
-- Deposit addresses that a plain wallet or exchange can pay and that can only ever burn to one receiver.
 - A typed reason and ranked likely owners, with the evidence, for every deposit that arrives with no valid customer. The desk calls such a deposit unmatched.
+- Also: a refund of an unmatched deposit that the treasury burns back to the original burner through CCTP, settled on chain after a listed approver signs.
+- Also: deposit addresses that a plain wallet or exchange can pay and that can only ever burn to one receiver.
 
 The shared mechanism is a CCTP V2 mint into our receiver contract, booked in the treasury under the customer's own Stellar W address.
 
