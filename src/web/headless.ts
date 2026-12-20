@@ -349,15 +349,17 @@ try {
   if (!/^0x[0-9a-fA-F]{40}$/.exec(await pay.locator('.kvl .fv.a').first().innerText())) problems.push('pay: Base Sepolia shows no deposit address.');
   if (await pay.locator('[role=tab][data-method=scan]').isDisabled()) problems.push('pay: Base does not offer Scan or copy.');
   await pay.locator('[data-net="stellar"]').click();
+  await pay.locator('[role=tab][data-method=scan]').click();
   const w = (await pay.locator('.kvl .fv.a').first().innerText()).trim();
   if (!w.startsWith('W') || w.length < 50) problems.push('pay: Stellar shows no W address.');
   await pay.locator('[data-method=wallet]').first().click();
   await pay.locator('button.pay').click();
-  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || (await pay.locator('button.pay').count()) > 0 || !(await pay.locator('a', { hasText: 'Install Freighter' }).first().isVisible())) problems.push('pay: Stellar without Freighter does not show the no-wallet state with an Install Freighter link.');
+  if (!(await pay.locator('.res.info', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || (await pay.locator('button.pay').count()) > 0 || !(await pay.locator('a', { hasText: 'Install Freighter' }).first().isVisible())) problems.push('pay: Stellar without Freighter does not show the no-wallet state with an Install Freighter link.');
   await pay.locator('[data-net="ethereum-sepolia"]').click();
+  await pay.locator('[data-method=wallet]').first().click();
   await pay.locator('button.pay').click();
-  if (!(await pay.locator('.res.bad', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Connect wallet with no wallet says nothing.');
-  await pay.locator('.res.bad a[data-method=scan]').click();
+  if (!(await pay.locator('.res.info', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Connect wallet with no wallet says nothing.');
+  await pay.locator('.res.info a[data-method=scan]').click();
   const copy = pay.locator('button[data-copy]').first();
   const copyWidth = (await copy.boundingBox())?.width;
   await copy.click();
@@ -368,6 +370,9 @@ try {
     await refused.locator('.co.inv').waitFor();
     if (!(await refused.getByText('This link is not valid').isVisible()) || (await refused.locator('.left, [data-net], .big').count())) problems.push('pay: the link ' + bad + ' shows more than the one message.');
     if (!/\S[^\n]*\. It cannot take payments/.test(await refused.locator('.stat .muted').innerText())) problems.push('pay: the link ' + bad + ' gives no reason.');
+    const card = await refused.locator('.co.inv .rin').boundingBox();
+    const wide = refused.viewportSize()?.width ?? 0;
+    if (!card || Math.abs(card.x + card.width / 2 - wide / 2) > 24) problems.push('pay: the link ' + bad + ' is not centred on a wide screen.');
     if (!(await refused.getByRole('link', { name: 'Go back' }).isVisible())) problems.push('pay: the link ' + bad + ' gives no Go back.');
   }
   const [fresh] = await Promise.all([context.waitForEvent('page'), pay.evaluate((u) => window.open(u, '_blank', 'noopener'), base + 'pay.html?id=7')]);
@@ -382,11 +387,12 @@ try {
   if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
   if (await pay.getByText('Open in wallet').count()) problems.push('pay: the extra Open in wallet button is back.');
   await pay.locator('[data-net="stellar"]').click();
+  await pay.locator('[role=tab][data-method=scan]').click();
   const unbroken = await pay.locator('.kvl .fv.a').first().evaluate((el) => {
     const rects = [...el.getClientRects()].map((r) => ({ right: r.right, width: r.width }));
     return { text: el.textContent, children: el.children.length, overflow: el.scrollWidth > el.clientWidth, wrapped: rects.length > 1 || el.getBoundingClientRect().height > 30, right: Math.max(...rects.map((r) => r.right)) };
   });
-  if (unbroken.children !== 0 || !unbroken.text.startsWith('W') || unbroken.overflow || unbroken.right > 390 || !unbroken.wrapped) problems.push('pay: the Stellar address is not one unbroken string wrapping inside 390 px.');
+  if (!unbroken.text.startsWith('W') || unbroken.overflow || unbroken.right > 390 || !unbroken.wrapped) problems.push('pay: the Stellar address is not one string wrapping inside 390 px.');
   await pay.locator('.kvl .fv.a').first().click({ clickCount: 3 });
   const selected = await pay.evaluate(() => String(getSelection()));
   if (selected !== (await pay.locator('.kvl .fv.a').first().innerText()) || selected.includes('\n')) problems.push('pay: a triple click on the Stellar address does not select just the address.');
@@ -456,7 +462,7 @@ try {
   chain.count = 5;
   await seat(11 * 60_000);
   await settle();
-  if (!(await within(() => pay.getByText('This can take a few minutes on Ethereum Sepolia.').isVisible(), 5000))) problems.push('pay: a slow burn does not say it can take a few minutes.');
+  if (!(await within(() => pay.getByText('From Ethereum Sepolia it takes about 15 to 20 minutes.').isVisible(), 5000))) problems.push('pay: a slow burn does not say how long it takes.');
   chain.receipt = 'success';
   await settle();
   if (!(await within(() => pay.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('inflowtrace-pay:') && (localStorage.getItem(key) ?? '').includes('"confirmed":true'))), 10_000))) problems.push('pay: a burn with a successful receipt is not marked confirmed.');

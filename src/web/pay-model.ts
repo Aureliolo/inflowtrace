@@ -9,7 +9,7 @@ import type { Deployments } from '../deploy/record.ts';
 import { chainLabel as domainLabel, formatRounded } from '../recovery/format.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { muxedContractAddress } from '../strkey.ts';
-import { MERCHANT_NAME, type WebConfig } from './config.ts';
+import { MERCHANT_NAME, RETURN_HOSTS, type WebConfig } from './config.ts';
 
 export interface PaymentInput {
   chain: string;
@@ -27,20 +27,24 @@ export interface PayLink {
   returnUrl?: string;
 }
 
-const httpsUrl = (raw: string | undefined): string | undefined => {
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
+
+const returnUrlOf = (raw: string | undefined, pageHost: string): string | undefined => {
   try {
     const url = new URL(raw ?? '');
-    return url.protocol === 'https:' && url.username === '' && url.password === '' ? url.href : undefined;
+    const local = LOCAL_HOSTS.has(url.hostname);
+    const safe = (url.protocol === 'https:' || (local && url.protocol === 'http:')) && url.username === '' && url.password === '';
+    return safe && RETURN_HOSTS.includes(url.hostname) && (!local || LOCAL_HOSTS.has(pageHost)) ? url.href : undefined;
   } catch {
     return undefined;
   }
 };
 
-export function parsePayLink(search: string): PayLink {
+export function parsePayLink(search: string, pageHost: string): PayLink {
   const params = new URLSearchParams(search);
   const customerId = params.get('id')?.trim();
   const amount = params.get('amount')?.trim();
-  const returnUrl = httpsUrl(params.get('return')?.trim());
+  const returnUrl = returnUrlOf(params.get('return')?.trim(), pageHost);
   return { ...(customerId && { customerId }), ...(amount && { amount }), ...(returnUrl && { returnUrl }) };
 }
 
@@ -52,6 +56,9 @@ export function linkProblem({ customerId, amount }: PayLink, config: WebConfig):
   if (!WHOLE_ID.test(customerId)) return 'The customer id in the link is not a whole number.';
   if (!(config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId))) return 'No customer has the id in the link.';
   if (amount === undefined) return 'The link has no amount.';
+  if (/^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$/.test(amount)) return 'Write the amount without thousands separators.';
+  if (/^[0-9]+,[0-9]{1,2}$/.test(amount)) return 'Use a dot for decimals, for example 2.50.';
+  if (/^[0-9]+\.[0-9]{7,}$/.test(amount)) return 'The amount has more than 6 decimal places.';
   if (!AMOUNT.test(amount) || Number(amount) <= 0) return 'The amount in the link is not a positive number of USDC.';
   if (toStellarUnits(amount) < config.treasury.minAmount) return `The amount in the link is below the ${formatRounded(config.treasury.minAmount)} USDC minimum.`;
   const plans = (Object.keys(CHAINS) as ChainName[]).map((chain) => planPayment({ chain, amount, customerId }, config));
@@ -279,8 +286,6 @@ export interface Headline {
 
 export const clockTime = (at: number): string => new Date(at).toLocaleTimeString('en-GB', { hour12: false });
 
-export const createdTime = (at: number): string => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-
 export const feeOf = (requested: bigint, bps: number): bigint => {
   const ppm = BigInt(Math.round(bps * 100));
   return (requested * ppm + 999_999n) / 1_000_000n;
@@ -310,7 +315,11 @@ export interface StepView {
   at?: number;
 }
 
-export function timeline(progress: Progress, network: NetworkId, openedAt: number, receivedAt?: number, unfound?: boolean): StepView[] {
+export const WALLET_WAIT = 'about 15 to 20 minutes';
+
+export const SCAN_WAIT = 'usually under 5 minutes';
+
+export function timeline(progress: Progress, network: NetworkId, openedAt: number, receivedAt?: number, unfound?: boolean, viaWallet = false): StepView[] {
   const stage = progress.stage;
   const arrived = stage === 'credited' || stage === 'overpaid';
   const sent = stage === 'sent';
@@ -319,7 +328,7 @@ export function timeline(progress: Progress, network: NetworkId, openedAt: numbe
   const processing: StepView[] =
     network === 'stellar' || stage === 'underpaid'
       ? []
-      : [{ state: arrived ? 'done' : stage === 'delayed' ? 'warn' : received ? 'active' : 'todo', label: 'Processing', detail: arrived ? 'Transfer completed' : stage === 'delayed' ? 'Transfer in progress' : 'Sending to Stellar, usually under 5 minutes' }];
+      : [{ state: arrived ? 'done' : stage === 'delayed' ? 'warn' : received ? 'active' : 'todo', label: 'Processing', detail: arrived ? 'Transfer completed' : stage === 'delayed' ? 'Transfer in progress' : `Sending to Stellar, ${viaWallet ? WALLET_WAIT : SCAN_WAIT}` }];
   return [
     { state: 'done', label: 'Link opened', at: openedAt },
     { state: stage === 'underpaid' || (sent && unfound) ? 'warn' : received ? 'done' : sent ? 'active' : 'todo', label: sent ? 'Payment sent' : 'Payment received', ...(received && { detail }), ...(sent && { detail: `Sent from ${networkLabel(network)}, not arrived yet` }), ...((progress.stage === 'credited' || progress.stage === 'overpaid') && network === 'stellar' ? { at: progress.at } : receivedAt !== undefined && received && { at: receivedAt }) },
@@ -332,17 +341,17 @@ const asRecord = (value: unknown): { code?: unknown; name?: unknown; cause?: unk
 
 export const burnFailureShown = (error: unknown, sent: boolean): boolean => !sent || error instanceof BurnRevertedError;
 
+const NO_TRUSTLINE = 'Your wallet cannot hold USDC yet. Add USDC in your wallet, then press Pay.';
+
+const TOO_LITTLE_USDC = 'Your wallet holds too little USDC for this payment.';
+
 const RETRY = 'The payment did not go through. Press Pay to try again.';
 
 export function refusalAdvice(code: string | undefined): string {
   switch (code) {
     case 'txInsufficientBalance':
-    case 'txInsufficientFee':
     case 'txNoAccount':
     case 'opNoAccount': return 'Your wallet needs a little XLM to pay the network fee.';
-    case 'opNoTrust':
-    case 'opSrcNoTrust': return 'Your wallet has no USDC trustline. Add one in your wallet, then press Pay.';
-    case 'opUnderfunded': return 'Your wallet holds too little USDC for this payment.';
     default: return RETRY;
   }
 }
@@ -355,6 +364,8 @@ export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet' | '
   }
   const { shortMessage } = error as { shortMessage?: unknown };
   const text = typeof shortMessage === 'string' ? shortMessage : error instanceof Error ? error.message : String(error);
+  if (text.includes('Error(Contract, #13)')) return NO_TRUSTLINE;
+  if (text.includes('Error(Contract, #10)')) return TOO_LITTLE_USDC;
   const first = (text.split('\n')[0] ?? '').trim().replace(/\.+$/, '');
   return `${first || 'The wallet reported an error'}. Press ${retry} to try again.`;
 }

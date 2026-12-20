@@ -5,7 +5,7 @@ import { custom, type Address } from 'viem';
 import customersJson from '../../test/fixtures/demo/customers.json?raw';
 import deploymentsJson from '../../docs/deployments.json?raw';
 import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
-import { fetchFastFeeBps } from '../burn/fee.ts';
+import { fetchFastFeeBps, MAX_FAST_BPS } from '../burn/fee.ts';
 import { submitBurn } from '../burn/send.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { RejectedError } from '../relayer/stellar.ts';
@@ -22,9 +22,10 @@ const POLL_MS = 10_000;
 const CONFIRM_MS = 5000;
 const COPIED_MS = 1500;
 const STUCK_MS = 60_000;
+const FEE_WAIT_MS = 5000;
 const REFUSED_TTL_MS = 24 * 60 * 60_000;
 const config = parseConfig(deploymentsJson, customersJson);
-const link = parsePayLink(location.search);
+const link = parsePayLink(location.search, location.hostname);
 const phoneQuery = matchMedia('(max-width: 900px)');
 const app = byId('app');
 
@@ -38,14 +39,14 @@ function start(customerId: string, amount: string): void {
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
   let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
-  let method: Method = 'scan';
+  let method: Method = network === 'stellar' ? 'wallet' : 'scan';
   let wallet: WalletView = { done: 0, busy: false, connected: false, missing: false };
   let progress: Progress = sent ? { stage: 'sent', sent: sent.units } : { stage: 'waiting' };
   let paying = requested;
   let evmAccount: Address | undefined;
   let stellarAccount: string | undefined;
   let lost = false;
-  let offline = false;
+  const unreadable = new Set<NetworkId>();
   let paymentOpen = false;
   let stuckTimer: number | undefined;
   let stuck = false;
@@ -54,10 +55,11 @@ function start(customerId: string, amount: string): void {
   const reads = readsOf(config, BigInt(customerId));
   const stellarServer = new rpc.Server(TESTNET_RPC);
   const fees = new Map<NetworkId, number>();
+  const capped = new Set<NetworkId>();
 
   const render = (): void => {
-    const feeBps = fees.get(network);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(offline && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
+    const feeBps = fees.get(network) ?? (capped.has(network) ? MAX_FAST_BPS : undefined);
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(unreadable.has(network) && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }), ...(feeBps !== undefined && !fees.has(network) && { feeCap: true as const }) });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -131,10 +133,16 @@ function start(customerId: string, amount: string): void {
   const loadFee = (): void => {
     const asked = network;
     if (asked === 'stellar' || fees.has(asked)) return;
+    const giveUp = (): void => {
+      if (fees.has(asked) || capped.has(asked)) return;
+      capped.add(asked);
+      render();
+    };
+    window.setTimeout(giveUp, FEE_WAIT_MS);
     void fetchFastFeeBps((url) => fetch(url), CHAINS[asked].domain, STELLAR_DOMAIN).then((bps) => {
       fees.set(asked, bps);
       render();
-    }, () => undefined);
+    }, giveUp);
   };
 
   const payUnits = (): bigint => (progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount, network) : requested);
@@ -153,7 +161,8 @@ function start(customerId: string, amount: string): void {
     }
     const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? sent?.network ?? network, ...(sent && { burn: sent.units }) };
     const polled = await pollOnce(reads, want, session, Date.now());
-    offline = !polled?.progress;
+    if (polled?.progress) unreadable.delete(want.network);
+    else unreadable.add(want.network);
     if (polled) {
       session = { ...polled.session, sent };
       save();
@@ -329,6 +338,7 @@ function start(customerId: string, amount: string): void {
   const select = (next: NetworkId): void => {
     if (next === network || paymentOpen) return;
     network = next;
+    method = next === 'stellar' ? 'wallet' : 'scan';
     wallet = { done: 0, busy: false, connected: false, missing: false };
     evmAccount = undefined;
     stellarAccount = undefined;
