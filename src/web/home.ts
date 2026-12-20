@@ -31,7 +31,8 @@ const dayName = (time: number): string => new Date(time * 1000).toLocaleDateStri
 const clock = (time: number): string => new Date(time * 1000).toLocaleTimeString('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' });
 
 export function inflow(all: readonly PaymentRow[], now: number, period: Period): Inflow {
-  const rows = arrivedRows(all).filter((row) => row.time > 1e9);
+  const landed = arrivedRows(all).filter((row) => row.time > 1e9);
+  const rows = landed.filter((row) => row.status !== 'Paid out');
   const midnight = Math.floor(now / DAY) * DAY;
   const today = period === 'today';
   const days = period === '3d' ? 3 : 7;
@@ -50,7 +51,7 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
     bars,
     labels,
     previous,
-    outgoing: sumIn(rows.filter((row) => row.status === 'Refunded' || row.status === 'Paid out'), start, end),
+    outgoing: sumIn(landed.filter((row) => row.status === 'Refunded' || row.status === 'Paid out'), start, end),
     previousLabel: today ? `Yesterday until ${clock(now)}` : `Previous ${String(days)} days`,
     change: previous > 0n ? Math.round(Number(((total - previous) * 100n) / previous)) : undefined,
   };
@@ -117,7 +118,7 @@ function recentPanel(rows: readonly PaymentRow[]): string {
 function unmatchedPanel(rows: readonly PaymentRow[], now: number): string {
   const open = rows.filter((row) => row.status === 'Unmatched').toSorted((a, b) => a.time - b.time).slice(0, 3);
   if (open.length === 0) return '';
-  const list = open.map((row) => `<div class="ur"><div class="um"><b>${usdc(row.amount)}</b><span class="muted"> · ${ageText(now - row.time)}</span><div class="muted">${escapeHtml(row.reason ?? '')}</div></div><button class="btn" type="button" data-go="unmatched">Review</button></div>`).join('');
+  const list = open.map((row) => `<div class="ur"><div class="um"><b>${rowAmount(row)}</b><span class="muted"> · ${ageText(now - row.time)}</span><div class="muted">${escapeHtml(row.reason ?? '')}</div></div><button class="btn" type="button" data-go="unmatched">Review</button></div>`).join('');
   return `<section class="panel pu" aria-label="Oldest unmatched"><div class="ph"><h2>Oldest unmatched</h2><a href="#unmatched" data-go="unmatched">View all</a></div>${list}</section>`;
 }
 

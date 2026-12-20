@@ -89,7 +89,7 @@ describe('payments table', () => {
   });
 
   it('shows a payout as a negative amount, names what it paid out and mutes the row', () => {
-    const payout = stray({ ledgerTime: T - 5, amount: 20_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32) });
+    const payout = stray({ ledgerTime: T - 5, amount: 40_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 20_000_000n });
     const [row] = paymentRows([payout], config.treasury, config.customers, undefined, T);
     expect(row?.customer).toBe('Unrecorded funds paid out');
     const html = paymentsHtml(row ? [row] : []);
@@ -117,6 +117,12 @@ describe('payments table', () => {
     const none = paymentsHtml(rows, { ...freshPayments, query: 'zzzz' });
     expect(none).toContain('No payments match');
     expect(none).not.toContain('data-ppage');
+  });
+
+  it('keeps a numeric search finding amounts, and ignores leading zeros on an id', () => {
+    const rows = rowsOf();
+    expect(filterPayments(rows, { ...freshPayments, query: '4' }, T).map((row) => row.amount)).toEqual([4_000_000n]);
+    expect(filterPayments(rows, { ...freshPayments, query: '099' }, T).map((row) => row.customer)).toContain('Unknown ID 99');
   });
 
   it('says so when there are no payments', () => {
