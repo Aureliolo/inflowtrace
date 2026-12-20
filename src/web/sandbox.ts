@@ -9,16 +9,17 @@ import { perform, type StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
 import { EMPTY_SANDBOX, arrivedHtml, balanceHtml, isLate, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, sandboxBalance, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
-import { browserFetch, byId, control } from './shared.ts';
+import { browserFetch, byId, control, rowsSkeletonHtml } from './shared.ts';
 import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHtml } from './test-payment.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
-export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup): void {
-  if (!config.deployments.sandbox) return;
+export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup): (() => Promise<void>) | undefined {
+  if (!config.deployments.sandbox) return undefined;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
-  app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk"><div class="det"><div class="skel" style="width:30%;height:28px"></div><div class="skel" style="width:60%;height:14px"></div></div></div>`;
+  app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
   document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
   const desk = byId('sandbox-desk');
   const dialog = control('test-payment-dialog', HTMLDialogElement);
@@ -91,7 +92,13 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
       render();
     } catch {
-      desk.innerHTML = '<div class="res warn">The testnet could not be reached.</div>';
+      if (cards && treasury) {
+        render();
+        desk.insertAdjacentHTML('afterbegin', `<div class="res warn offline" role="status">${staleNotice()}</div>`);
+        return;
+      }
+      byId('sandbox-balance').innerHTML = '<div class="kpi-h">Sandbox balance</div><div class="kpi-v">—</div>';
+      desk.innerHTML = `<div class="res warn offline" role="status">${offlineHtml('The live read failed, and the Sandbox has no recorded run to show.')}</div>`;
     }
   }
 
@@ -194,4 +201,5 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     if (entry) void settle(entry);
   });
   void refresh();
+  return () => refresh(true);
 }

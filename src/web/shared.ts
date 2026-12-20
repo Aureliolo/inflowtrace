@@ -22,6 +22,12 @@ export function initTheme(): void {
   });
 }
 
+const ROW_WIDTHS = [100, 80, 60, 90];
+
+export const rowsSkeletonHtml = (): string => `<div class="rows-skel" role="status"><span class="sr">Loading live data from the testnet.</span>${ROW_WIDTHS.map((width) => `<div class="skel" style="width:${String(width)}%"></div>`).join('')}</div>`;
+
+export const listLoadingHtml = (): string => `<div class="tbl">${rowsSkeletonHtml()}</div>`;
+
 export const byId = (id: string): HTMLElement => {
   const element = document.getElementById(id);
   if (!element) throw new Error(`The page has no #${id}.`);

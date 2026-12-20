@@ -85,6 +85,7 @@ describe('payments table', () => {
     expect(html).toMatch(/<div class="tbl">.*<div class="pg">.*<\/div><\/div>/s);
     for (const id of ['date', 'amount', 'status', 'network']) expect(html).toContain(`data-facet="${id}"`);
     expect(html).not.toContain('class="tag"');
+    expect(html).toContain('<td class="hide-sm">Ethereum Sepolia</td>');
     expect(html).not.toMatch(/0x[0-9a-fA-F…]+ \(/);
   });
 
