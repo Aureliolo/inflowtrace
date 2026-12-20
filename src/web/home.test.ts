@@ -192,11 +192,13 @@ describe('home page', () => {
 
   it('says the books agree only when they equal the chain balance, otherwise shows both and the gap', () => {
     const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
-    expect(homeHtml(rows, undefined, NOW, '7d', false, 10_000_000n)).toContain('Agrees with the treasury USDC balance on chain.');
-    const off = homeHtml(rows, undefined, NOW, '7d', false, 8_500_000n);
+    const on = (...balances: bigint[]) => balances.map((balance, i) => ({ treasury: `C${String(i)}`, balance }));
+    expect(homeHtml(rows, undefined, NOW, '7d', false, on(10_000_000n))).toContain('Agrees with the treasury contract on chain.');
+    expect(homeHtml(rows, undefined, NOW, '7d', false, on(6_000_000n, 4_000_000n))).toContain('Agrees with the current and previous contracts on chain.');
+    const off = homeHtml(rows, undefined, NOW, '7d', false, on(8_500_000n));
     expect(off).not.toContain('Agrees');
     expect(off).toContain('Books <span title="1.00">1.00</span> USDC, chain <span title="0.85">0.85</span> USDC, difference <span title="0.15">0.15</span> USDC.');
-    expect(homeHtml(rows, undefined, NOW, '7d', false, 12_000_000n)).toContain('difference −');
+    expect(homeHtml(rows, undefined, NOW, '7d', false, [{ treasury: 'C0', balance: 12_000_000n }])).toContain('difference −');
     expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Agrees');
   });
 

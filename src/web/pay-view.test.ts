@@ -3,7 +3,7 @@ import { depositAddress } from '../deposit/address.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { MERCHANT_NAME } from './config.ts';
 import { follow, toStellarUnits, type Progress } from './pay-model.ts';
-import { invalidHtml, payHtml, type PayView } from './pay-view.ts';
+import { demoHtml, invalidHtml, payHtml, type PayView } from './pay-view.ts';
 import { config } from './testing.ts';
 
 const customerId = config.deployments.customerIds?.[0] ?? '';
@@ -276,6 +276,21 @@ describe('invalid link', () => {
     expect(html).toContain(MERCHANT_NAME);
     expect(html).not.toContain('Pay from');
     expect(count(html, '<main')).toBe(1);
+  });
+});
+
+describe('the bare pay page', () => {
+  it('says it is a demo checkout and offers the example payment and the desk', () => {
+    const html = demoHtml();
+    expect(html).toContain('Demo merchant checkout');
+    expect(html).toContain('run by Inflowtrace');
+    expect(html).toContain('href="pay.html?id=43&amp;amount=2"');
+    expect(html).toContain('href="./"');
+    expect(html).not.toContain('This link is not valid');
+  });
+
+  it('says once that the merchant is a demo on a payment page', () => {
+    expect(count(payHtml(view({ network: 'stellar' })), 'is a demo merchant')).toBe(1);
   });
 });
 

@@ -14,7 +14,7 @@ import { approvalImportHtml, outcomeHtml, perform, type StrayAction } from './ac
 import { approvalsNote, arrange, failureLine, loadDesk, recordedAt, recordedNotice, staleNotice, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
-import { cachedLookup, irisLookup } from './iris.ts';
+import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
@@ -22,7 +22,7 @@ import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simul
 import type { StrayItem } from '../demo/page.ts';
 import { homeHtml, homeLoadingHtml, PERIODS, TRY_KEY, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
-import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, bookedTreasuries, settlingTreasury, totals, type PaymentRow, type PaymentsState } from './payments.ts';
+import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, bookedTreasuries, settlingTreasury, totals, type ChainBalance, type PaymentRow, type PaymentsState } from './payments.ts';
 import { idQuery, searchChipHtml, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32 } from '../watch/reader.ts';
@@ -32,7 +32,7 @@ import { treasuryList } from './treasury.ts';
 import { THEME_SWITCH, browserFetch, byId, debounce, irisFetch, control, initCopy, initExpand, initTheme, listLoadingHtml } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
-const lookup = cachedLookup(irisLookup(irisFetch), sessionStorage);
+const lookup = cachedLookup(irisLookup(pacedFetch(irisFetch)), localStorage);
 const approvers = parseApprovers(approversJson);
 const snapshot = parseDeposits(snapshotJson);
 let approvals: Decision[] = [];
@@ -138,7 +138,7 @@ ${approvalImportHtml()}</div></div>
 <div id="customers-body">${listLoadingHtml()}</div>
 </div>
 
-${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1><button class="btn primary" type="button" data-send-test>${icon('flask')}Send test payment</button></div><div id="sandbox-body"></div></div>` : ''}
+${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1></div><div id="sandbox-body"></div></div>` : ''}
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
@@ -232,7 +232,7 @@ function showRows(next: DeskView): void {
   rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
   showPayments();
   byId('customers-body').innerHTML = customersHtml(deployments, config.customers, rows, savedAt());
-  byId('treasury-body').innerHTML = treasuryList(deployments, config.treasury, rows, savedAt());
+  byId('treasury-body').innerHTML = treasuryList(deployments, config.treasury, rows, savedAt(), chainBalance);
   showHome();
   applySearch();
 }
@@ -243,14 +243,14 @@ function showPayments(): void {
   byId('payments-body').innerHTML = paymentsHtml(rows, paying, shownAt);
 }
 
-let chainBalance: bigint | undefined;
+let chainBalance: readonly ChainBalance[] | undefined;
 
 const booked = bookedTreasuries(snapshot, config.deployments);
 
-const readChain = (): Promise<bigint | undefined> =>
-  Promise.all(booked.map((treasury) => readBalance(browserFetch, TESTNET_RPC, config.deployments.usdc, treasury)))
-    .then((balances) => balances.reduce((sum, balance) => sum + balance, 0n))
-    .catch(() => undefined);
+const readChain = (): Promise<ChainBalance[] | undefined> =>
+  Promise.all(booked.map(async (treasury) => ({ treasury, balance: await readBalance(browserFetch, TESTNET_RPC, config.deployments.usdc, treasury) }))).catch(() => undefined);
+
+const sumOf = (chain: readonly ChainBalance[]): bigint => chain.reduce((sum, { balance }) => sum + balance, 0n);
 
 const booksOf = (view: DeskView): bigint => totals(paymentRows(view.items, view.treasury, config.customers, undefined, 0)).balance;
 
@@ -278,9 +278,8 @@ function applySearch(): void {
   if (none) none.hidden = shown !== 0;
 }
 
-async function readSources(deposits: DeskView['deposits']): Promise<void> {
-  const known = new Set(deposits.flatMap((d) => d.chain?.cctp?.burnTx?.toLowerCase() ?? []));
-  transit = await readTransit(readers, async (domain, tx) => known.has(tx.toLowerCase()) || (await lookup(domain, { transactionHash: tx }))?.destinationMintTxHash !== undefined);
+async function readSources(items: DeskView['items']): Promise<void> {
+  transit = await readTransit(readers, arrivedVia(items, lookup), localStorage);
   if (current) showRows(current);
 }
 
@@ -345,17 +344,17 @@ async function refresh(): Promise<void> {
   refused.clear();
   runs.clear();
   for (const element of document.querySelectorAll('.trial')) element.innerHTML = '';
-  void readSources(current?.deposits ?? snapshot);
   try {
     const version = approvalsVersion;
     const readBoth = () => Promise.all([loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
     let [read, chain] = await readBoth();
-    if (chain !== undefined && booksOf(read) !== chain) [read, chain] = await readBoth();
+    if (chain !== undefined && booksOf(read) !== sumOf(chain)) [read, chain] = await readBoth();
     chainBalance = chain;
     readAt = Math.floor(Date.now() / 1000);
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
     show(current);
+    void readSources(current.items);
   } catch {
     const first = current === undefined;
     current ??= await snapshotDesk(snapshot, config, { approvals, approvers });
@@ -366,6 +365,7 @@ async function refresh(): Promise<void> {
       showRows(current);
     }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
+    void readSources(current.items);
   }
 }
 
