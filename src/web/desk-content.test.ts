@@ -103,6 +103,14 @@ describe('settled stray', () => {
     expect(detail).not.toContain('Not approved yet');
   });
 
+  it('says what the desk suggested then and now when the decision followed an older ranking', () => {
+    const done = { ...stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) }), choice: { kind: 'credit' as const, customerId: 43n }, verdict: 'credit customer 43 (Alice Ltd)' };
+    const approval = { signature: 'valid' as const, by: 'Ada', at: '2026-12-16T20:17:03.670Z', verdict: 'refund to 0x1 on Ethereum Sepolia', choice: { kind: 'refund' as const } };
+    const html = strayCards([{ ...done, approval } as typeof done], config.treasury, () => '', 'none');
+    expect(html).toContain('Decided on 2026-12-16 when the desk suggested refund to 0x1 on Ethereum Sepolia. Today it suggests credit customer 43 (Alice Ltd).');
+    expect(html).not.toContain('overrode');
+  });
+
   it('keeps the plain label on an open stray', () => {
     expect(strayCards([stray()], config.treasury, () => '', 'none')).toContain('Suggested decision: ');
   });

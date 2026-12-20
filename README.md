@@ -15,7 +15,7 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 
 ## Try it in three minutes
 
-1. Open the live desk at https://inflowtrace.pages.dev and go to "Sandbox: settle a stray yourself". No wallet is needed.
+1. Open https://inflowtrace.pages.dev/#sandbox, the Sandbox page of the live desk. No wallet is needed.
 2. Press "Settle for real: refund" or "Settle for real: credit" on an open stray.
 3. Open the transaction link it shows on stellar.expert.
 4. Run the replay of a recorded testnet run on your machine, with Node 24 or newer and no keys:
@@ -23,6 +23,12 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 ```sh
 npm ci
 npm run demo
+```
+
+5. Run the guard on a plan that would strand a deposit. It refuses the burn:
+
+```sh
+npm run guard -- examples/plan-stranded.json
 ```
 
 Everything else is below or in [docs/reference.md](docs/reference.md) (every command and the web app), [docs/deployment.md](docs/deployment.md) (testnet ids, recorded cases and the wasm check) and [docs/market.md](docs/market.md) (who pays and the sources).
@@ -85,7 +91,7 @@ Three newer entries, read from their public pages only:
 - **Orbit Treasury Arena** moves a treasury's own USDC out over CCTP. Agents propose, an on-chain guardian enforces the owner's limits and the owner approves large moves. It is about outgoing policy. Its page has nothing on incoming deposits, strays or refunds.
 - **Scrub** routes USDC from Stellar testnet to Base Sepolia over CCTP and releases it only when reserves are proven and oracles agree. It is also outgoing. Its page has nothing on incoming deposits or strays.
 
-What Inflowtrace does that none of them describes is the incoming side after a mistake: the guard that refuses a burn that would strand, a typed reason and ranked likely owners for each stray, and a refund or credit that a listed approver signs and the treasury settles on chain. Deposit addresses let a plain wallet or exchange withdrawal arrive with no hook data.
+What Inflowtrace does that none of them describes is the incoming side after a mistake: the guard that refuses an inbound burn plan that would strand, a typed reason and ranked likely owners for each stray, and a refund or credit that a listed approver signs and the treasury settles on chain. Deposit addresses let a plain wallet or exchange withdrawal arrive with no hook data.
 
 ## Deposit addresses on Ethereum Sepolia and Base Sepolia
 
@@ -119,7 +125,7 @@ An approver who credits a stray and the admin who releases it can together send 
 
 ## Settle a stray yourself
 
-The desk has a section called "Sandbox: settle a stray yourself". The sandbox is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `docs/deployments.json`. Its only approver is a testnet key kept in `docs/sandbox-approver.json`, secret included. That key is public on purpose and works on testnet only, so anyone can settle there. If someone disables it, `inflowtrace deploy --sandbox --rotate-approver` makes and funds a new one, swaps it in on the sandbox treasury and rewrites the file, and `npm run deploy:web` publishes it. Until then the sandbox section says the key was disabled. The main treasury, its history and the proof tables in docs/deployment.md are not touched.
+The desk has a Sandbox page. The sandbox is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `docs/deployments.json`. Its only approver is a testnet key kept in `docs/sandbox-approver.json`, secret included. That key is public on purpose and works on testnet only, so anyone can settle there. If someone disables it, `inflowtrace deploy --sandbox --rotate-approver` makes and funds a new one, swaps it in on the sandbox treasury and rewrites the file, and `npm run deploy:web` publishes it. Until then the sandbox section says the key was disabled. The main treasury, its history and the proof tables in [docs/deployment.md](docs/deployment.md) are not touched.
 
 A visitor sees the sandbox's open strays with the same cards, reasons and likely owners as the main desk. Each has "Settle for real: refund" and "Settle for real: credit" buttons. The browser signs `settle_refund` or `settle_credit` with the demo key, sends it, waits and shows the transaction on stellar.expert. A refund burns the USDC back through Circle CCTP. When fewer than two strays are open, the scheduled Worker burns 1 USDC on Ethereum Sepolia to the sandbox receiver under an unissued customer id, at most once an hour and never from a key holding under 1 USDC. A visitor with no wallet can also start one 1 USDC test payment from Ethereum Sepolia through the Worker's `POST /test-payment` route, at most once in 10 minutes and 10 times a day, and the five-minute run relays it. Create the pair with `inflowtrace deploy --sandbox`.
 
