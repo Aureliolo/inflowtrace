@@ -101,7 +101,7 @@ function feeNote(v: PayView, method: Method): string {
   return line('Fast transfer', 'The network fee is taken from your payment.');
 }
 
-function planned(v: PayView, method: Method): { fee: string; credited: string } {
+function planned(v: PayView, method: Method | 'wallet'): { fee: string; credited: string } {
   const units = toStellarUnits(v.amount);
   if (v.network === 'stellar' || method === 'wallet') return { fee: 'None', credited: usdc(grouped(units)) };
   if (v.feeBps === undefined) return { fee: 'Calculating', credited: 'Calculating' };
@@ -124,7 +124,7 @@ function summary(v: PayView): string {
       ? row('Credited', usdc(rounded(p.credited)), ' tot')
       : p.stage === 'underpaid'
         ? row('Remaining', usdc(formatRounded(p.remaining)), ' tot')
-        : row('To be credited', planned(v, v.method).credited, ' tot');
+        : row('To be credited', planned(v, viaWallet(v) ? 'wallet' : v.method).credited, ' tot');
   const feeRow = paid ? (v.network === 'stellar' ? '' : row('Network fee', p.received > p.credited ? feeAmount(p.received - p.credited, '') : 'None')) : p.stage === 'waiting' ? row('Network fee', planned(v, v.method).fee) : '';
   return `<section class="left" aria-label="Order summary"><div class="lin">${brand(backLink(v.returnUrl, v.canBack))}
 <div><h1 class="label">${heading}</h1><div class="big${fit(big)}">${big}<small>USDC</small></div></div>

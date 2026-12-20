@@ -23,6 +23,14 @@ const view = (over: Partial<PayView> = {}): PayView => ({
 const credited = (over: Partial<Extract<Progress, { credited: bigint }>> = {}): Progress => ({ stage: 'credited', received: toStellarUnits('2'), credited: 19_989_980n, at: 0, txHash: 'stellartx', ...over });
 const count = (html: string, text: string): number => html.split(text).length - 1;
 
+describe('credited row in transit', () => {
+  it('shows no fee taken off for a wallet payment after a reload', () => {
+    const html = payHtml(view({ method: 'scan', feeBps: 1.3, sourceTx: '0xabc', sentAt: 1, progress: { stage: 'sent', sent: toStellarUnits('2') } }));
+    expect(html).toContain('2.00');
+    expect(html).not.toContain('1.99974');
+  });
+});
+
 describe('waiting view', () => {
   it('shows the merchant, the amount and the footer', () => {
     const html = payHtml(view());
