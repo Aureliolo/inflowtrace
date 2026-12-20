@@ -7,11 +7,11 @@ It is for a business that takes USDC from Ethereum and Base onto Stellar, such a
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only.
 
 - Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Customers, Sandbox and Treasury.
-- Pay page: https://inflowtrace.pages.dev/pay.html (testnet). Pay from Ethereum Sepolia, Base Sepolia or Stellar, by QR code and address or by wallet.
+- Pay page: https://inflowtrace.pages.dev/pay.html?id=7&amount=2 (testnet, customer 7 paying 2 USDC). Pay from Ethereum Sepolia, Base Sepolia or Stellar, by QR code and address or by wallet.
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
 - Demo video: [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)
 
-![The live stray desk at inflowtrace.pages.dev scrolled to its first strays: two open cards, 1.50 USDC with a suggested refund and 1.100022 USDC that needs review, above two finished refunds of 1.00002 USDC](docs/stray-desk.png)
+![The Unmatched page of the live desk at inflowtrace.pages.dev: two open deposits, 1.50 USDC with a suggested refund and 1.10 USDC that needs review, with the Check refund and Approve refund buttons](docs/stray-desk.png)
 
 ## Try it in three minutes
 
@@ -19,7 +19,7 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 2. Press "Send test payment". We send 1 test USDC from Ethereum Sepolia to the sandbox, and it arrives in about 5 minutes. Each visitor gets 2 a day. A customer id the sandbox never issued makes an unmatched deposit. Id 7 or 43 makes a paid arrival.
 3. On an open unmatched deposit, pick a refund or a credit, press "Check" to ask the live contract whether it would accept, then press "Approve". The public sandbox key signs it. Open the transaction link on stellar.expert.
 4. Open Payments. The statement shows a books line that agrees with the treasury USDC balance on chain.
-5. Open https://inflowtrace.pages.dev/pay.html, choose a network and see the deposit address and QR code. Stellar also has "Connect Freighter", which books the payment on chain.
+5. Open https://inflowtrace.pages.dev/pay.html?id=7&amount=2, choose a network and see the deposit address and QR code. Stellar also has "Connect Freighter", which books the payment on chain.
 6. Run the replay of a recorded testnet run on your machine, with Node 24 or newer and no keys:
 
 ```sh
@@ -49,7 +49,7 @@ npm run guard -- examples/plan-stranded.json
 
 - `npm test` runs the vitest suite alone, with no Rust needed. `npm run gate` runs every check.
 - The treasury has a seeded sequence test (`random_sequences_keep_the_treasury_invariants`). It runs 2,000 random steps over five seeds, including refused calls. It checks the balance and open total after every step, and every settlement and credit every 20 steps. A broken invariant prints the seed and step.
-- `npm run demo` replays a recorded testnet run: 5 paid arrivals and 8 strays. The live desk reads the testnet and shows 6 paid arrivals, because it also holds the hosted relayer delivery in [docs/deployment.md](docs/deployment.md), which the replay does not. Five of the strays are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each stray it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
+- `npm run demo` replays a recorded testnet run: 5 paid arrivals and 8 strays. The live desk reads the testnet and shows more paid arrivals, because it also holds every arrival since the recording, such as the hosted relayer delivery in [docs/deployment.md](docs/deployment.md), which the replay does not. Five of the strays are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each stray it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
 - `--html desk.html` writes the same desk as a local page you open in a browser.
 - The first guard plan is safe and exits 0. The second has an all-zero `destinationCaller`, so the guard prints `DESTINATION_CALLER_NOT_RECEIVER`, says how to fix it and exits 1.
 
