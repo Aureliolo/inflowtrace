@@ -73,7 +73,7 @@ function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): Cha
   if (arrival) {
     const { domain, explorer } = CHAINS[arrival.chain];
     return [
-      { label: `Burn on ${chainLabel(domain)}`, value: arrival.burnTx, url: explorer + arrival.burnTx },
+      { label: `Sent from ${chainLabel(domain)}`, value: arrival.burnTx, url: explorer + arrival.burnTx },
       { label: 'Receive on Stellar', value: arrival.receiveTx, url: STELLAR_EXPLORER + arrival.receiveTx },
     ];
   }
@@ -82,7 +82,7 @@ function chainLinks(arrival: RecordedArrival | undefined, deposit: Deposit): Cha
   const source = chainOfDomain(chain.cctp?.sourceDomain);
   const burnTx = chain.cctp?.burnTx;
   return [
-    ...(source === undefined || burnTx === undefined ? [] : [{ label: `Burn on ${chainLabel(CHAINS[source].domain)}`, value: burnTx, url: CHAINS[source].explorer + burnTx }]),
+    ...(source === undefined || burnTx === undefined ? [] : [{ label: `Sent from ${chainLabel(CHAINS[source].domain)}`, value: burnTx, url: CHAINS[source].explorer + burnTx }]),
     { label: 'Receive on Stellar', value: deposit.txHash, url: STELLAR_EXPLORER + deposit.txHash },
     { label: 'Ledger', value: String(chain.ledger) },
     { label: 'Event', value: chain.eventId },
@@ -98,7 +98,7 @@ function refundLinks(refund: RefundRecord | undefined): ChainLink[] {
   const stellar = (label: string, value: string | undefined): ChainLink[] => (value === undefined ? [] : [{ label, value, url: STELLAR_EXPLORER + value }]);
   const { explorer, domain } = CHAINS[chain];
   return [
-    ...stellar('Refund burned by the treasury', refund.settleTx),
+    ...stellar('Refund sent back by the treasury', refund.settleTx),
     ...stellar('Refund withdrawn from the treasury', refund.withdrawTx),
     ...stellar('Refund burn on Stellar', refund.burnTx),
     ...(refund.receiveTx === undefined ? [] : [{ label: `Refund receive on ${chainLabel(domain)}`, value: refund.receiveTx, url: explorer + refund.receiveTx }]),
@@ -238,7 +238,7 @@ const recordLines = (item: DeskItem): string[] => [
   ...(item.links.length ? item.links.map((l) => `  ${l.label}: ${hash6(l.value)}${l.url === undefined ? '' : ` ${l.url}`}`) : [`  ${HAND_WRITTEN} Hash ${item.deposit.txHash}`]),
 ];
 
-const SETTLED_LABEL = { refund: 'Refund burned by the treasury on Stellar', credit: 'Credit settled by the treasury on Stellar', release: 'Credited funds released by the treasury on Stellar', payout: 'Unrecorded funds paid out by the treasury on Stellar' } as const;
+const SETTLED_LABEL = { refund: 'Refund sent back by the treasury on Stellar', credit: 'Credit settled by the treasury on Stellar', release: 'Credited funds released by the treasury on Stellar', payout: 'Unrecorded funds paid out by the treasury on Stellar' } as const;
 
 const doneLine = (settled: Settled | undefined): string => (settled ? `Done: ${SETTLED_DONE[settled.kind]}.` : 'Done: the refund has run.');
 
@@ -246,7 +246,7 @@ function settledLine(settled: Settled): string {
   const customer = settled.customerId ?? '';
   const tx = hash6(settled.txHash);
   const lines = {
-    refund: `Refunded on chain: the treasury burned it back to the payer in ${tx}.`,
+    refund: `Refunded on chain: the treasury sent it back to the payer in ${tx}.`,
     credit: `Credited on chain to customer ${customer} in ${tx}.`,
     release: `Credited to customer ${customer} and released on chain in ${tx}.`,
     payout: `Paid out on chain by an approver, since no arrival record held it, in ${tx}.`,

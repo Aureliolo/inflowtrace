@@ -87,7 +87,7 @@ describe('exception reasons', () => {
   });
   it('names the id a hook asked for in the reason text', () => {
     const result = run({ hookCustomerId: 443n });
-    expect(result.status === 'exception' && result.explanation).toBe('The cross-chain hook named unknown customer ID 443.');
+    expect(result.status === 'exception' && result.explanation).toBe('The payment named customer ID 443, which does not exist.');
   });
   it('names the id a muxed address carried in the reason text', () => {
     const result = run({ destination: muxedAccount(999n) });
