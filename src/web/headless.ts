@@ -31,10 +31,10 @@ try {
   if (!desk.url().endsWith('#unmatched')) problems.push('desk: Back does not return to the previous view.');
   await desk.locator('#approvals').setInputFiles('test/fixtures/demo/approvals.json');
   await desk.locator('#status', { hasText: 'Read ledgers' }).waitFor({ timeout: 120_000 });
-  await desk.locator('#home .strip').waitFor({ state: 'attached' });
-  const homeText = await desk.locator('#home').innerText();
+  await desk.locator('#home-body .strip').waitFor({ state: 'attached' });
+  const homeText = await desk.locator('#home-body').innerText();
   for (const part of ['Treasury balance', 'In transit', 'Route health']) if (!homeText.includes(part)) problems.push(`desk: Home does not show ${part}.`);
-  if ((await desk.locator('nav, #home, #payments, #customers, [data-view="treasury"]').allInnerTexts()).join(' ').toLowerCase().includes('stray')) problems.push('desk: the interface says stray.');
+  if ((await desk.locator('nav, #home-body, #payments, #customers, [data-view="treasury"]').allInnerTexts()).join(' ').toLowerCase().includes('stray')) problems.push('desk: the interface says stray.');
   await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
   await desk.evaluate(() => {
     const target = document.querySelector('#strays-open');
@@ -42,18 +42,18 @@ try {
     if (target) new MutationObserver((list) => { seen.count += list.length; }).observe(target, { childList: true, subtree: true });
     Object.assign(window, { openRedraws: seen });
   });
-  await desk.waitForFunction(() => !(document.querySelector('#home')?.textContent ?? '').includes('Reading source networks'), undefined, { timeout: 120_000 });
+  await desk.waitForFunction(() => !(document.querySelector('#home-body')?.textContent ?? '').includes('Reading source networks'), undefined, { timeout: 120_000 });
   if ((await desk.evaluate(() => (window as unknown as { openRedraws: { count: number } }).openRedraws.count)) > 0) problems.push('desk: the open Unmatched list is redrawn when the transit read finishes.');
   await go('home');
   const box = async (selector: string) => desk.locator(selector).first().boundingBox();
-  const [strip, grid, connectBox] = await Promise.all([box('#home .strip'), box('#home .hgrid'), box('#connect')]);
+  const [strip, grid, connectBox] = await Promise.all([box('#home-body .strip'), box('#home-body .hgrid'), box('#connect')]);
   if (!strip || !grid || Math.abs(grid.y - (strip.y + strip.height) - 12) > 1) problems.push('desk: the Home card rows are not 12 px apart.');
   if (!strip || !connectBox || Math.abs(strip.x + strip.width - (connectBox.x + connectBox.width)) > 1) problems.push('desk: the Home cards do not end where the header buttons end.');
   const orange = await desk.locator('.tb').evaluate((el) => getComputedStyle(el).backgroundColor);
   if (orange !== 'rgb(255, 155, 61)') problems.push(`desk: the Testnet banner is ${orange}, not the mock's orange.`);
   const dot = await desk.locator('#net-dot').getAttribute('class');
   if (dot === 'dot ok' && !/just now|\d+ min ago/.test(await desk.locator('#relayer').innerText())) problems.push('desk: the header dot is green without a delivery in the last hour.');
-  const reasons = (await desk.locator('#home .pu .um .muted').allInnerTexts()).join(' ');
+  const reasons = (await desk.locator('#home-body .pu .um .muted').allInnerTexts()).join(' ');
   if (/never issued|hook/.test(reasons)) problems.push(`desk: the Home reason is not plain: ${reasons}`);
   const caveat = await desk.locator('#routes li', { hasText: 'Base Sepolia' }).locator('.sub').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
   if (caveat.length < 2 || (caveat[1] ?? 0) <= (caveat[0] ?? 0)) problems.push('desk: the Base route caveat is not on its own line.');
@@ -174,12 +174,28 @@ try {
   const held = new Promise<void>((resolve) => { release = resolve; });
   await slow.route((url) => !url.href.startsWith(base), async (route) => { await held; await route.abort(); });
   await slow.goto(base);
-  await slow.locator('#home .skel').first().waitFor();
-  if (/\d/.test(await slow.locator('#home').innerText()) || (await slow.locator('#updated').innerText()) !== '') problems.push('desk: Home shows figures before live data arrives.');
+  await slow.locator('#home-body .skel').first().waitFor();
+  if (/\d/.test(await slow.locator('#home-body').innerText()) || (await slow.locator('#updated').innerText()) !== '') problems.push('desk: Home shows figures before live data arrives.');
   release();
   await slow.locator('#status', { hasText: 'recorded run' }).waitFor({ state: 'attached', timeout: 60_000 });
   if (!(await slow.locator('#updated').innerText()).startsWith('Recorded run') || !(await slow.locator('#relayer').innerText()).startsWith('The live read failed')) problems.push('desk: the recorded run is not labelled when the live read fails.');
   await slow.close();
+
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const phone = await phoneContext.newPage();
+  await phone.goto(base + '#home');
+  await phone.locator('#home-body .skel, #home-body .strip').first().waitFor();
+  await phone.waitForTimeout(1000);
+  if ((await phone.evaluate(() => window.scrollY)) !== 0) problems.push('desk: at 390 x 844 the desk does not open at the top of Home.');
+  await phone.close();
+
+  const stalled = await phoneContext.newPage();
+  await stalled.route((url) => !url.href.startsWith(base), () => new Promise<void>(() => undefined));
+  await stalled.goto(base);
+  await stalled.locator('#status', { hasText: 'recorded run' }).waitFor({ state: 'attached', timeout: 15_000 }).catch(() => { problems.push('desk: a stalled live read does not show the recorded run within 15 s.'); });
+  if (!(await stalled.locator('#updated').innerText()).startsWith('Recorded run')) problems.push('desk: a stalled live read leaves Home without the recorded run label.');
+  if ((await stalled.locator('#net-short').innerText()) !== 'Recorded run' || !(await stalled.locator('#net-short').isVisible())) problems.push('desk: the failed read is not readable in the phone header.');
+  await phoneContext.close();
 
   const skipped = await open('#main');
   if ((await skipped.locator('[data-view]:not([hidden])').count()) !== 1) problems.push('desk: an unknown fragment does not show exactly the home view.');
