@@ -39,7 +39,7 @@ function start(customerId: string, amount: string): void {
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
   let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
-  let method: Method = network === 'stellar' ? 'wallet' : 'scan';
+  let method: Method = 'scan';
   let wallet: WalletView = { done: 0, busy: false, connected: false, missing: false };
   let progress: Progress = sent ? { stage: 'sent', sent: sent.units } : { stage: 'waiting' };
   let paying = requested;
@@ -338,7 +338,7 @@ function start(customerId: string, amount: string): void {
   const select = (next: NetworkId): void => {
     if (next === network || paymentOpen) return;
     network = next;
-    method = next === 'stellar' ? 'wallet' : 'scan';
+    method = 'scan';
     wallet = { done: 0, busy: false, connected: false, missing: false };
     evmAccount = undefined;
     stellarAccount = undefined;
@@ -397,7 +397,7 @@ document.addEventListener('click', (event) => {
   }
 });
 
-const canGoBack = (): boolean => history.length > 1;
+const canGoBack = (): boolean => history.length > 1 && document.referrer !== '';
 
 const problem = linkProblem(link, config);
 if (problem === undefined && link.customerId && link.amount) start(link.customerId, link.amount);
