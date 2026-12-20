@@ -27,6 +27,17 @@ describe('README', () => {
     expect(readme).toContain(`last ${Number(base).toLocaleString('en-US')} blocks of Base Sepolia`);
   });
 
+  it('claims only the two unique features its comparison table supports', () => {
+    expect(readme).not.toMatch(/Four things only/u);
+    expect(readme).toMatch(/Two things only this entry does/u);
+  });
+
+  it('keeps the secret scan allowlist on the sandbox approver data file', () => {
+    const config = read('../.betterleaks.toml');
+    expect(config).toContain('data/sandbox-approver');
+    expect(config).not.toContain('docs/sandbox-approver');
+  });
+
   it('names the Rust tooling the gate needs', () => {
     for (const need of ['rustfmt', 'clippy', 'wasm32v1-none', 'cargo-shear']) expect(readme).toContain(need);
   });
