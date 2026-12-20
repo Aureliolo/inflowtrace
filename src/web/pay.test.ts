@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from './testing.ts';
 
-const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false, hangConnect: false, rejectStellar: undefined as ((error: unknown) => void) | undefined }));
+const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false, gate: undefined as Promise<void> | undefined, release: undefined as (() => void) | undefined, hangConnect: false, rejectStellar: undefined as ((error: unknown) => void) | undefined }));
 
 vi.mock('@stellar/freighter-api', () => ({}));
 vi.mock('./wallet.ts', () => ({ connect: () => (hold.hangConnect ? new Promise<string>(() => undefined) : Promise.resolve('0x' + '22'.repeat(20))), isContract: () => Promise.resolve(false), useChain: () => Promise.resolve() }));
@@ -29,7 +29,7 @@ vi.mock('./pay-follow.ts', () => ({
   readsOf: () => ({ latestLedger: () => Promise.resolve(100), source: () => Promise.resolve({ state: 'pending' }) }),
   walletNonce: () => Promise.resolve(undefined),
   pollOnce: (_reads: unknown, want: { burn?: bigint }, previous: object | undefined) =>
-    Promise.resolve(hold.offline ? undefined : { session: { openedAt: 1, held: 0n, base: 0n, ledger: 100, ...previous }, progress: want.burn === undefined ? { stage: 'waiting' } : { stage: 'sent', sent: want.burn } }),
+    (hold.gate ?? Promise.resolve()).then(() => hold.offline ? undefined : { session: { openedAt: 1, held: 0n, base: 0n, ledger: 100, ...previous }, progress: want.burn === undefined ? { stage: 'waiting' } : { stage: 'sent', sent: want.burn } }),
 }));
 
 class FakeElement {
@@ -100,6 +100,8 @@ beforeEach(() => {
   hold.burn = undefined;
   hold.signed = undefined;
   hold.offline = false;
+  hold.gate = undefined;
+  hold.release = undefined;
   hold.hangConnect = false;
   hold.rejectStellar = undefined;
 });
@@ -180,6 +182,27 @@ describe('pay page Stellar request', () => {
   });
 });
 
+describe('pay page Stellar refusal in two tabs', () => {
+  it('drops the refused payment in every tab and shows the error in all of them', async () => {
+    const first = await openRequest('stellar');
+    const second = await boot();
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    await first.wait(0);
+    await second.wait(10_000);
+    expect(second.page()).toContain('Do not pay again');
+    hold.rejectStellar?.(new Error('Stellar rejected the transaction cdcd (txBadSeq)'));
+    await first.wait(0);
+    await second.wait(10_000);
+    await first.wait(10_000);
+    for (const tab of [first, second]) {
+      expect(tab.page()).not.toContain('Do not pay again');
+      expect(tab.page()).toContain('class="res bad"');
+    }
+    const [saved] = [...store.entries()].filter(([name]) => name.startsWith('inflowtrace-pay:') && !name.endsWith(':refused'));
+    expect(JSON.parse(saved?.[1] ?? '{}')).not.toHaveProperty('sent');
+  });
+});
+
 describe('pay page wallet connect', () => {
   it('keeps the scan tab usable and says it is still waiting when a connect never answers', async () => {
     hold.hangConnect = true;
@@ -226,6 +249,45 @@ describe('pay page in two tabs', () => {
     await first.wait(0);
     await second.press({ act: 'pay' });
     expect(hold.requests).toEqual(['burn']);
+  });
+
+  it('keeps a payment another tab signs while this tab is mid-poll', async () => {
+    const second = await boot();
+    await second.wait(9000);
+    const first = await openEvmRequest();
+    hold.gate = new Promise<void>((resolve) => {
+      hold.release = resolve;
+    });
+    await second.wait(1000);
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await first.wait(0);
+    hold.release?.();
+    await second.wait(0);
+    const [saved] = [...store.entries()].filter(([name]) => name.startsWith('inflowtrace-pay:'));
+    expect(JSON.parse(saved?.[1] ?? '{}')).toMatchObject({ sent: { tx: 'ab'.repeat(32) } });
+  });
+
+  it('opens no second Stellar request in a tab that connected before the other tab signed', async () => {
+    const second = await boot();
+    await second.press({ method: 'wallet' });
+    await second.press({ net: 'stellar' });
+    await second.press({ act: 'connect' });
+    const first = await openRequest('stellar');
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    await first.wait(0);
+    await second.press({ act: 'pay' });
+    expect(hold.requests).toEqual(['stellar']);
+  });
+
+  it('follows a stored payment when connecting a wallet', async () => {
+    const second = await boot();
+    await second.press({ method: 'wallet' });
+    const first = await openEvmRequest();
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await first.wait(0);
+    await second.press({ act: 'connect' });
+    expect(second.page()).toContain('Do not pay again');
+    expect(second.page()).not.toContain('data-act="pay"');
   });
 
   it('offers payment again, not a stored record, when the record is dated in the future', async () => {
