@@ -8,10 +8,11 @@ import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
 import { fetchFastFeeBps } from '../burn/fee.ts';
 import { submitBurn } from '../burn/send.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
+import { RejectedError } from '../relayer/stellar.ts';
 import { MERCHANT_NAME, parseConfig } from './config.ts';
 import { ICONS } from './icons.ts';
 import { pollOnce, readsOf, walletNonce, type Want } from './pay-follow.ts';
-import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, judgeSent, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
+import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, refusalAdvice, judgeSent, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
 import { connectFreighter, freighterMissing, sendUsdc, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
 import { invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
 import { byId, initTheme } from './shared.ts';
@@ -34,8 +35,6 @@ function start(customerId: string, amount: string): void {
   const requested = toStellarUnits(amount);
   const key = sessionKey(config.deployments.treasury.id, customerId, amount);
   const refusedKey = `${key}:refused`;
-  const refusedAt: unknown = (JSON.parse(localStorage.getItem(refusedKey) ?? '{}') as { at?: unknown }).at;
-  if (localStorage.getItem(refusedKey) !== null && (typeof refusedAt !== 'number' || Date.now() - refusedAt > REFUSED_TTL_MS)) localStorage.removeItem(refusedKey);
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
   let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
@@ -66,13 +65,19 @@ function start(customerId: string, amount: string): void {
     if (focus) document.querySelector<HTMLElement>(`[data-net="${focus}"],[data-method="${focus}"]`)?.focus();
   };
 
-  const refusal = (): { tx?: unknown; error?: unknown } | undefined => {
+  const refusal = (): { tx?: unknown; at?: unknown; error?: unknown } | undefined => {
     try {
-      return JSON.parse(localStorage.getItem(refusedKey) ?? 'null') as { tx?: unknown; error?: unknown } | undefined;
+      const parsed: unknown = JSON.parse(localStorage.getItem(refusedKey) ?? 'null');
+      return typeof parsed === 'object' && parsed !== null ? parsed : undefined;
     } catch {
       return undefined;
     }
   };
+
+  const refusedAt = refusal()?.at;
+  if (localStorage.getItem(refusedKey) !== null && (typeof refusedAt !== 'number' || Date.now() - refusedAt > REFUSED_TTL_MS)) localStorage.removeItem(refusedKey);
+
+  const adviceFor = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Freighter'): string => (error instanceof RejectedError ? refusalAdvice(error.code) : walletAdvice(error, retry));
 
   const adopt = (): boolean => {
     const refused = refusal();
@@ -159,7 +164,7 @@ function start(customerId: string, amount: string): void {
   };
 
   const fail = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Freighter'): void => {
-    wallet = { ...wallet, busy: false, error: walletAdvice(error, retry) };
+    wallet = { ...wallet, busy: false, error: adviceFor(error, retry) };
     render();
   };
 
@@ -270,7 +275,7 @@ function start(customerId: string, amount: string): void {
       closeRequest();
       if (error instanceof UnconfirmedError) void watchStellar(error.signed);
       else {
-        if (sent) localStorage.setItem(refusedKey, JSON.stringify({ tx: sent.tx, at: Date.now(), error: walletAdvice(error, 'Pay') }));
+        if (sent) localStorage.setItem(refusedKey, JSON.stringify({ tx: sent.tx, at: Date.now(), error: adviceFor(error, 'Pay') }));
         remember(undefined);
         fail(error, 'Pay');
       }
