@@ -1,4 +1,4 @@
-import { createPublicClient, http, LimitExceededRpcError } from 'viem';
+import { createPublicClient, http, LimitExceededRpcError, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
 import { FAST_FINALITY, fetchFastFeeBps, grossUp } from '../burn/fee.ts';
@@ -10,7 +10,7 @@ import { watchRpcName } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { MAX_OPEN_STRAYS, SANDBOX_FULL } from '../web/sandbox-model.ts';
 import { liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
-import { RECEIPT_TIMEOUT_MS, type SendGate } from './send-lock.ts';
+import { guarded, burnWasSent, RECEIPT_TIMEOUT_MS, SendBusy, VISITOR_DAILY, type SendGate, type Visitors } from './send-lock.ts';
 
 export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
 export const TEST_PATH = '/test-payment';
@@ -41,7 +41,7 @@ export interface TestPaymentDeps extends RefillDeps {
 export interface TestPaymentConfig {
   receiver: string;
   issued: readonly bigint[];
-  gate: SendGate;
+  gate: SendGate & Visitors;
   allow: (visitor: string) => Promise<boolean>;
   keepAlive?: (work: Promise<unknown>) => void;
 }
@@ -57,6 +57,17 @@ const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, 'access-control
 
 function reply(status: number, body: object | undefined, extra: Record<string, string> = {}): Response {
   return new Response(body && JSON.stringify(body), { status, headers: { ...headers, ...(body && { 'content-type': 'application/json' }), ...extra } });
+}
+
+const DAY_SECONDS = 86_400;
+
+export function visitorKey(ip: string): string {
+  if (!ip.includes(':') || ip.includes('.')) return ip;
+  const [head = '', tail] = ip.split('::');
+  const first = head === '' ? [] : head.split(':');
+  const rest = tail === undefined || tail === '' ? [] : tail.split(':');
+  const groups = tail === undefined ? first : [...first, ...Array<string>(Math.max(0, 8 - first.length - rest.length)).fill('0'), ...rest];
+  return groups.slice(0, 4).map((group) => group.toLowerCase().padStart(4, '0')).join(':');
 }
 
 const refuse = (status: number, error: string, extra?: Record<string, string>): Response => reply(status, { error, ...(extra?.['retry-after'] && { retryAfter: Number(extra['retry-after']) }) }, extra);
@@ -104,10 +115,12 @@ export async function handleTestPayment(request: Request, makeDeps: TestPaymentD
   if (origin !== null && origin !== ALLOWED_ORIGIN) return refuse(403, 'This origin may not ask for a test payment.');
   if (request.method === 'OPTIONS') return reply(204, undefined);
   if (request.method !== 'POST') return refuse(405, 'Use POST.', { allow: 'POST, OPTIONS' });
-  if (!(await allow(request.headers.get('cf-connecting-ip') ?? 'unknown'))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
   const parsed = await readId(request);
   if (parsed === 'big') return refuse(413, 'The request body is too large.');
   if (parsed === 'bad') return refuse(400, 'Send {} or {"customerId": <whole number below 2^64>} and nothing else.');
+  const visitor = visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
+  if (!(await allow(visitor))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
+  if ((await gate.visits(visitor)) >= VISITOR_DAILY) return refuse(429, `Each visitor can send ${String(VISITOR_DAILY)} test payments a day.`, { 'retry-after': String(DAY_SECONDS - (Math.floor(Date.now() / 1000) % DAY_SECONDS)) });
   const customerId = parsed ?? STRAY_IDS[0] ?? 0n;
   if (limited && Date.now() < limited.until && !(limited.strayOnly && issued.includes(customerId))) return refuse(limited.status, limited.error, { 'retry-after': String(Math.ceil((limited.end - Date.now()) / 1000)) });
   let deps: TestPaymentDeps;
@@ -117,14 +130,14 @@ export async function handleTestPayment(request: Request, makeDeps: TestPaymentD
     console.error('Test payment is not configured.');
     return refuse(503, 'Test payments are unavailable.');
   }
-  const work = attempt(deps, receiver, issued, customerId, gate);
+  const work = attempt(deps, receiver, issued, customerId, gate, visitor);
   keepAlive?.(work);
   return work;
 }
 
-async function attempt(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate): Promise<Response> {
+async function attempt(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate & Visitors, visitor: string): Promise<Response> {
   try {
-    return await send(deps, receiver, issued, customerId, gate);
+    return await send(deps, receiver, issued, customerId, gate, visitor);
   } catch (error) {
     console.error(`Test payment failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
     return refuse(502, 'The test payment could not be sent right now. Try again later.');
@@ -140,7 +153,7 @@ function remember(status: number, error: string, retryAfter: string, strayOnly =
 
 const limit = (error: string, retryAfter: string): Response => remember(429, error, retryAfter);
 
-async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate): Promise<Response> {
+async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate & Visitors, visitor: string): Promise<Response> {
   const head = await deps.head();
   const blocks = await deps.visitorBurns(head > DAY_BLOCKS ? head - DAY_BLOCKS : 0n, head);
   const wait = (until: bigint): string => String((until > head ? until - head : 1n) * BLOCK_SECONDS);
@@ -155,9 +168,15 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   const { maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: AMOUNT, receiver, customerId, fast: true, maxFee });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
-  if (!(await gate.claim())) return refuse(429, 'A test payment is already being sent.', { 'retry-after': '60' });
-  const txHash = await deps.send(plan.call);
-  await gate.release(true).catch(() => undefined);
+  let txHash: Hex;
+  try {
+    txHash = await guarded(gate, () => deps.send(plan.call), true);
+  } catch (error) {
+    if (error instanceof SendBusy) return refuse(429, 'A test payment is already being sent.', { 'retry-after': '60' });
+    if (burnWasSent(error)) await gate.note(visitor).catch(() => undefined);
+    throw error;
+  }
+  await gate.note(visitor).catch(() => undefined);
   const body: TestPayment = { txHash, customerId: String(customerId), outcome: issued.includes(customerId) ? 'paid' : 'stray' };
   return reply(200, body);
 }
