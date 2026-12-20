@@ -3,9 +3,10 @@ import type { DeskItem } from '../demo/demo.ts';
 import { amountHtml, escapeHtml, when } from '../demo/page.ts';
 import { displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
-import { chainLabel, formatUsdc, underMinimum } from '../recovery/format.ts';
+import { chainLabel, formatUsdc, moneyText, underMinimum } from '../recovery/format.ts';
 import type { Customer, SourceChain, Treasury } from '../recovery/types.ts';
 import { amountFacet, applyFacets, chipsHtml, dateFacet, idQuery, type Facet, type Picks } from './filters.ts';
+import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
 import { PAYOUT_LABEL, reasonOf, settledAmount, who } from './stray-rows.ts';
 import { shortId } from './shared.ts';
@@ -23,6 +24,7 @@ export interface PaymentRow {
   time: number;
   stellarTx?: string;
   refundTx?: string;
+  sourceTx?: string;
   reason?: string;
   belowMinimum?: true;
 }
@@ -30,11 +32,9 @@ export interface PaymentRow {
 const BURN_TO_STELLAR = 10n;
 
 const BADGES: Record<PaymentStatus, string> = {
-  'Paid out': `<span class="badge info">${icon('check')}Paid out</span>`,
-  Credited: `<span class="badge ok">${icon('check')}Credited</span>`,
+  ...SETTLED_BADGES,
   Delayed: `<span class="badge warn">${icon('alert')}Delayed</span>`,
   Unmatched: `<a class="badge warn" href="#unmatched" data-go="unmatched">Unmatched${icon('chev')}</a>`,
-  Refunded: `<span class="badge info">${icon('return')}Refunded</span>`,
   'In transit': `<span class="badge info">${icon('clock')}In transit</span>`,
 };
 
@@ -48,7 +48,7 @@ export const arrivedRows = (rows: readonly PaymentRow[]): PaymentRow[] => rows.f
 function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treasury): PaymentRow | undefined {
   if (item.status === 'own') return undefined;
   const { deposit } = item;
-  const base = { amount: settledAmount(deposit), sender: displayAddress(deposit.sender), domain: deposit.sourceChain, time: deposit.ledgerTime, stellarTx: deposit.txHash };
+  const base = { amount: settledAmount(deposit), sender: displayAddress(deposit.sender), domain: deposit.sourceChain, time: deposit.ledgerTime, stellarTx: deposit.txHash, ...(deposit.chain?.cctp?.burnTx !== undefined && { sourceTx: deposit.chain.cctp.burnTx }) };
   const settled = deposit.chain?.settled;
   const below = settled?.kind !== 'payout' && deposit.amount < treasury.minAmount ? { belowMinimum: true as const } : {};
   if (item.status === 'paid') return { ...base, ...below, status: 'Credited', ...who(item.customerId, customers) };
@@ -60,7 +60,7 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
 
 export function paymentRows(items: readonly DeskItem[], treasury: Treasury, customers: readonly Customer[], transit: Transit | undefined, now: number): PaymentRow[] {
   const landed = items.filter((item) => treasury.assets.includes(item.deposit.asset)).flatMap((item) => arrived(item, customers, treasury) ?? []);
-  const waiting = (transit?.burns ?? []).map((burn): PaymentRow => ({ status: isDelayed(burn, now) ? 'Delayed' : 'In transit', amount: burn.amount * BURN_TO_STELLAR, domain: burn.domain, time: burn.time, ...who(burn.customerId, customers) }));
+  const waiting = (transit?.burns ?? []).map((burn): PaymentRow => ({ status: isDelayed(burn, now) ? 'Delayed' : 'In transit', amount: burn.amount * BURN_TO_STELLAR, domain: burn.domain, time: burn.time, sourceTx: burn.tx, ...who(burn.customerId, customers) }));
   return [...landed, ...waiting].sort((a, b) => b.time - a.time);
 }
 
@@ -74,7 +74,10 @@ export const rowAmount = (row: PaymentRow): string => `${row.status === 'Paid ou
 const stellarLink = (tx: string): string => `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
 export const dateOf = (time: number): string => when({ ledgerTime: time });
 
-const searchText = (row: PaymentRow): string => [row.customer, formatUsdc(row.amount), chainLabel(row.domain), row.sender ?? '', row.stellarTx ?? '', row.refundTx ?? '', row.status].join(' ');
+const shownAmount = (row: PaymentRow): string => moneyText(row.amount, row.belowMinimum === true ? row.amount + 1n : 0n);
+const amountMatches = (row: PaymentRow, needle: string): boolean => (needle.includes('.') ? shownAmount(row).includes(needle) : shownAmount(row).split('.')[0] === needle);
+const searchText = (row: PaymentRow): string => [row.customer, shownAmount(row), chainLabel(row.domain), row.sender ?? '', row.status].join(' ');
+const HASH_MIN = 4;
 
 function paymentRow(row: PaymentRow, i: number): string {
   const id = `x${String(i)}`;
@@ -109,7 +112,8 @@ export const freshPayments: PaymentsState = { picks: {}, query: '', page: 0 };
 export const filterPayments = (rows: readonly PaymentRow[], { picks, query }: PaymentsState, now: number): PaymentRow[] => {
   const needle = query.trim().toLowerCase();
   const id = idQuery(needle);
-  const match = (row: PaymentRow): boolean => (id === undefined ? searchText(row).toLowerCase().includes(needle) : row.customer.split(' ').at(-1) === id || formatUsdc(row.amount).includes(needle));
+  const own = (row: PaymentRow): boolean => (id === undefined ? searchText(row).toLowerCase().includes(needle) : row.customer.split(' ').at(-1) === id);
+  const match = (row: PaymentRow): boolean => own(row) || amountMatches(row, needle) || (needle.length >= HASH_MIN && [row.stellarTx, row.refundTx, row.sourceTx].some((tx) => tx?.toLowerCase().includes(needle) === true));
   return applyFacets(rows, paymentFacets, picks, now).filter(match);
 };
 

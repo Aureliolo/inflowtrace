@@ -4,12 +4,11 @@ import { plainSettleError, createSettler } from '../refund/stellar.ts';
 import type { RemoteSigner } from '../relayer/stellar.ts';
 import { perform, type StrayAction } from './actions.ts';
 
-export type Simulation = { ok: true; events: string[]; fee: string } | { ok: false; message: string; unavailable?: true };
+export type Simulation = { ok: true; events: string[] } | { ok: false; message: string; unavailable?: true };
 
 type Server = Pick<rpc.Server, 'getAccount' | 'simulateTransaction'>;
 
-const STROOPS = 10_000_000n;
-const stop = new Error('Simulation done, nothing is sent.');
+const stop = new Error('Check done, nothing is sent.');
 
 function eventText(event: xdr.DiagnosticEvent): string | undefined {
   const { topics, data: value } = event.event.body.v0;
@@ -17,8 +16,8 @@ function eventText(event: xdr.DiagnosticEvent): string | undefined {
   const data = scValToNative(value) as unknown;
   const fields = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
   const amount = typeof fields['amount'] === 'bigint' ? `${amountHtml(fields['amount'])} USDC` : 'an amount';
-  if (name === 'refunded') return `Refunded: ${amount} would go back to the sender.`;
-  if (name === 'credited') return `Credited: ${amount} would be booked to customer ${escapeHtml(String(fields['customer_id']))}.`;
+  if (name === 'refunded') return `Refund: ${amount} would go back to the sender.`;
+  if (name === 'credited') return `Credit: ${amount} would be booked to Customer ${escapeHtml(String(fields['customer_id']))}.`;
   return undefined;
 }
 
@@ -34,7 +33,7 @@ export async function trySettlement(action: StrayAction, item: StrayItem, server
     }
   };
   const signer: RemoteSigner = { publicKey: () => source, signTransaction: () => Promise.reject(stop) };
-  const refuse = (): Promise<never> => Promise.reject(new Error('A simulation sends nothing.'));
+  const refuse = (): Promise<never> => Promise.reject(new Error('A check sends nothing.'));
   const settler = createSettler({
     server: {
       getAccount: (address: string): Promise<Account> => track(() => server.getAccount(address)),
@@ -52,19 +51,10 @@ export async function trySettlement(action: StrayAction, item: StrayItem, server
   });
   const outcome = await perform(action, item, settler);
   if (unreachable) return { ok: false, unavailable: true, message: 'The testnet could not be reached.' };
-  if (simulated === undefined) return { ok: false, message: outcome.ok ? 'The simulation did not run.' : outcome.message };
+  if (simulated === undefined) return { ok: false, message: outcome.ok ? 'The check did not run.' : outcome.message };
   if (rpc.Api.isSimulationError(simulated)) return { ok: false, message: plainSettleError(simulated.error) };
   const events = simulated.events.flatMap((e) => eventText(e) ?? []);
-  const fee = (BigInt(simulated.minResourceFee) / STROOPS).toString() + '.' + (BigInt(simulated.minResourceFee) % STROOPS).toString().padStart(7, '0');
-  return { ok: true, events, fee };
-}
-
-function feeHtml(fee: string): string {
-  const [whole = '0', fraction = ''] = fee.split('.');
-  const tenThousandths = (BigInt(whole + fraction.padEnd(7, '0').slice(0, 7)) + 500n) / 1000n;
-  const exact = tenThousandths === 0n && /[1-9]/.test(fraction);
-  const rounded = `${String(tenThousandths / 10_000n)}.${String(tenThousandths % 10_000n).padStart(4, '0')}`.replace(/0+$/, '').replace(/\.$/, '.0');
-  return `<span title="${escapeHtml(fee)}">${exact ? escapeHtml(fee.replace(/0+$/, '')) : rounded}</span>`;
+  return { ok: true, events };
 }
 
 export function trialRuns(): { start(tx: string): () => boolean; clear(): void; keepOnly(results: ReadonlyMap<string, string>): void } {
@@ -89,10 +79,11 @@ export function forgetChanged(results: Map<string, string>, seen: Map<string, st
   }
 }
 
+const NOTHING_SENT = 'Nothing was sent.';
+
 export function simulationHtml(result: Simulation): string {
-  const note = 'This was a simulation on the live testnet contract. Nothing was sent and nothing changed.';
-  if (!result.ok && result.unavailable) return `<span class="bad">The simulation could not run. ${escapeHtml(result.message)}</span> Nothing was sent and nothing changed.`;
-  if (!result.ok) return `<span class="bad">The treasury would refuse: ${escapeHtml(result.message)}</span> ${note}`;
-  const events = result.events.length ? `<ul>${result.events.map((e) => `<li>${e}</li>`).join('')}</ul>` : '';
-  return `The treasury would accept this settlement once a listed approver signs it. This check simulates the approval. Nothing is signed or sent. Estimated network fee ${feeHtml(result.fee)} XLM.${events}${note}`;
+  if (!result.ok && result.unavailable) return `<span class="bad">The check could not run. ${escapeHtml(result.message)}</span> ${NOTHING_SENT}`;
+  if (!result.ok) return `<span class="bad">The treasury would refuse: ${escapeHtml(result.message)}</span> ${NOTHING_SENT}`;
+  const what = result.events.length ? result.events.join(' ') : 'The treasury would accept this.';
+  return `<div>${what}</div><div>${NOTHING_SENT}</div>`;
 }
