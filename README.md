@@ -25,8 +25,8 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 ## Try it
 
 1. Open https://inflowtrace.pages.dev/#sandbox, the Sandbox page of the live desk. No wallet is needed.
-2. Press "Send test payment". We send 1 test USDC from Ethereum Sepolia to the sandbox, and it arrives in about 2 minutes. Each visitor gets 2 a day. A customer id the sandbox never issued makes an unmatched deposit. Id 7 or 43 makes a paid arrival.
-3. On an open unmatched deposit, pick a refund or a credit, press "Check" to ask the live contract whether it would accept, then press "Approve". The public sandbox key signs it. Open the transaction link on stellar.expert.
+2. Press "Send test payment". We send 1 test USDC from Ethereum Sepolia to the sandbox, and it arrives in about 2 minutes. Each visitor gets 2 a day. A customer id the sandbox never issued makes an unmatched deposit. The dialog's default id is unissued, so it makes an unmatched deposit. The hourly refill leaves one of the two open slots free, so the default works unless another visitor has just used it. Id 7 or 43 makes a paid arrival.
+3. On an open unmatched deposit, pick Refund sender (suggested) or a credit, press "Check" to ask the live contract whether it would accept, then press "Approve". The public sandbox key signs it. Open the transaction link on stellar.expert.
 4. Open Home. The treasury balance says the books agree with the treasury USDC balance on chain. Payments holds the statement behind that figure.
 5. Open https://inflowtrace.pages.dev/pay.html?id=7&amount=2, choose a network and see the deposit address and QR code. Stellar also has "Connect Freighter", which books the payment on chain.
 6. Run the replay of a recorded testnet run on your machine, with Node 24 or newer and no keys:

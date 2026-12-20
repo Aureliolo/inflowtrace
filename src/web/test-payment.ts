@@ -54,7 +54,9 @@ export const testCustomer = (text: string, known: readonly string[]): bigint | u
   return id !== undefined && known.includes(id) ? BigInt(id) : undefined;
 };
 
-export const testPaymentDialog = (customerId = ''): string => `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title"><form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
+export const TEST_CUSTOMER = '443';
+
+export const testPaymentDialog = (customerId = TEST_CUSTOMER): string => `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title"><form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
 <div class="fld"><label for="test-payment-customer">Customer</label><input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off"><div class="hint" id="test-payment-hint" role="status"></div></div>
 <div class="hint">The amount is fixed at 1.00 USDC, sent from Ethereum Sepolia, so every test payment is the same.</div>
 <div class="res" id="test-payment-result" role="status" aria-live="polite"></div>
