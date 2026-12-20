@@ -39,7 +39,7 @@ const instanceKey = (id: string): string =>
 
 const codeKey = (hash: string): string => xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(hash, 'hex') })).toXdr('base64');
 
-export async function liveUntil(fetchFn: RpcFetch, rpcUrl: string, target: Target): Promise<{ instance: number | undefined; code: number | undefined }> {
+async function liveUntil(fetchFn: RpcFetch, rpcUrl: string, target: Target): Promise<{ instance: number | undefined; code: number | undefined }> {
   const keys = [instanceKey(target.id), codeKey(target.wasmHash)];
   const result = (await rpcCall(fetchFn, rpcUrl, 'getLedgerEntries', { keys })) as { entries?: { key: string; liveUntilLedgerSeq?: number }[] | null };
   const found = new Map((result.entries ?? []).map((e) => [e.key, e.liveUntilLedgerSeq]));
