@@ -194,7 +194,7 @@ body:has(.side.open){overflow:hidden}
 .mbtn{display:inline-flex}
 .top{padding:0 var(--s3);height:52px}
 .search,.net #relayer,.wtxt{display:none}
-.net:has(.dot.idle):has(.nshort:empty){display:none}
+.net:not(:has(.dot.ok)):has(.nshort:empty){display:none}
 .net .nshort{display:inline}
 .page{padding:var(--s4) var(--s3)}
 h1{font-size:24px}

@@ -135,7 +135,11 @@ try {
   const bar = await box('.top');
   if (!bar || bar.height > 56) problems.push('desk: the phone header is more than one bar.');
   const dotClass = await desk.locator('#net-dot').getAttribute('class');
-  if (dotClass === 'dot idle' && (await desk.locator('#net-short').innerText()) === '' && (await desk.locator('#net').isVisible())) problems.push('desk: the phone header shows a bare idle dot.');
+  await desk.evaluate(() => { document.getElementById('net-short')?.replaceChildren(); });
+  for (const state of ['warn', 'idle', 'none']) {
+    await desk.evaluate((c) => { document.getElementById('net-dot')?.setAttribute('class', c); }, `dot ${state}`);
+    if (await desk.locator('#net').isVisible()) problems.push(`desk: the phone header shows a bare ${state} dot.`);
+  }
   await desk.evaluate(() => { document.getElementById('net-dot')?.setAttribute('class', 'dot ok'); });
   if (!(await desk.locator('#net').isVisible())) problems.push('desk: the phone header hides the green dot.');
   await desk.evaluate((c) => { document.getElementById('net-dot')?.setAttribute('class', c); }, dotClass ?? 'dot idle');
@@ -283,6 +287,8 @@ try {
     press.click();
     press.remove();
   });
+  await slow.locator('#sandbox-desk .offline', { hasText: 'Showing what the desk read last' }).waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a Sandbox read that fails after a live load shows no stale notice.'); });
+  if ((await slow.locator('#sandbox-desk').innerText()).includes('no recorded run') || (await slow.locator('#sandbox-balance .kpi-c').count()) === 0) problems.push('desk: a Sandbox read that fails after a live load drops the last balance or says there is no recorded run.');
   await slow.locator('[data-view="payments"] .offline', { hasText: 'The live read failed' }).waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a read that fails after a live load shows no offline notice.'); });
   if ((await slow.locator('[data-view="home"] .offline [data-retry]').count()) !== 1 || !(await slow.locator('#routes').innerText()).includes('Unknown, live read failed')) problems.push('desk: a read that fails after a live load shows no Retry or leaves routes unmarked.');
   await slow.close();
