@@ -41,6 +41,8 @@ function start(customerId: string, amount: string): void {
   let evmAccount: Address | undefined;
   let stellarAccount: string | undefined;
   let lost = false;
+  let offline = false;
+  let paymentOpen = false;
   let shown = '';
   let timer: number | undefined;
   const reads = readsOf(config, BigInt(customerId));
@@ -49,7 +51,7 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const feeBps = fees.get(network);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(offline && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -85,7 +87,7 @@ function start(customerId: string, amount: string): void {
     }, () => undefined);
   };
 
-  const payUnits = (): bigint => (progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount) : requested);
+  const payUnits = (): bigint => (progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount, network) : requested);
 
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
@@ -100,6 +102,7 @@ function start(customerId: string, amount: string): void {
     }
     const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? sent?.network ?? network, ...(sent && { burn: sent.units }) };
     const polled = await pollOnce(reads, want, session, Date.now());
+    offline = !polled?.progress;
     if (polled) {
       session = { ...polled.session, sent };
       saveSession(localStorage, key, session);
@@ -116,11 +119,14 @@ function start(customerId: string, amount: string): void {
 
   const payEvm = async (): Promise<void> => {
     const { ethereum } = window;
-    if (!ethereum || !evmAccount || network === 'stellar') return;
+    if (!ethereum || !evmAccount || network === 'stellar' || paymentOpen) return;
+    paymentOpen = true;
+    const paidOn = network;
     paying = payUnits();
     const startLedger = session?.ledger ?? (await reads.latestLedger().catch(() => undefined));
-    const plan = planPayment({ chain: network, amount: fromStellarUnits(paying), customerId }, config);
+    const plan = planPayment({ chain: paidOn, amount: fromStellarUnits(paying), customerId }, config);
     if (!plan.ok) {
+      paymentOpen = false;
       wallet = { ...wallet, error: plan.reasons.join(' ') };
       render();
       return;
@@ -128,20 +134,22 @@ function start(customerId: string, amount: string): void {
     wallet = { ...wallet, busy: true };
     render();
     try {
-      await useChain(ethereum, network);
+      await useChain(ethereum, paidOn);
       await submitBurn(plan.call, evmAccount, {
         transport: custom(ethereum),
         onStep: (step, hash) => {
           wallet = { ...wallet, done: step === 'approve' ? 2 : 3 };
           if (step === 'burn') {
-            remember({ tx: hash, network, units: paying, ...(evmAccount && { from: evmAccount }) }, false, startLedger);
+            remember({ tx: hash, network: paidOn, units: paying, ...(evmAccount && { from: evmAccount }) }, false, startLedger);
             void learnNonce(ethereum, hash);
           }
           else render();
         },
       });
+      paymentOpen = false;
       void poll();
     } catch (error) {
+      paymentOpen = false;
       if (burnFailureShown(error, sent !== undefined)) {
         remember(undefined);
         fail(error, 'Pay');
@@ -167,18 +175,25 @@ function start(customerId: string, amount: string): void {
   };
 
   const payStellar = async (): Promise<void> => {
+    if (paymentOpen) return;
+    paymentOpen = true;
     paying = payUnits();
     const target = scanTarget('stellar', customerId, paying, config);
     const startLedger = session?.ledger ?? (await reads.latestLedger().catch(() => undefined));
-    if (!stellarAccount || target.kind !== 'stellar') return;
+    if (!stellarAccount || target.kind !== 'stellar') {
+      paymentOpen = false;
+      return;
+    }
     wallet = { ...wallet, busy: true };
     render();
     try {
       const tx = await sendUsdc(freighter, { from: stellarAccount, to: target.address, units: paying, usdc: config.deployments.usdc }, { server: stellarServer, networkPassphrase: Networks.TESTNET });
+      paymentOpen = false;
       wallet = { ...wallet, busy: false, done: 2 };
       remember({ tx, network: 'stellar', units: paying, confirmed: true }, false, startLedger);
       void poll();
     } catch (error) {
+      paymentOpen = false;
       if (error instanceof UnconfirmedError) {
         wallet = { ...wallet, busy: false };
         remember({ tx: error.signed.hash, network: 'stellar', units: paying, expires: error.signed.expires }, false, startLedger);
@@ -221,7 +236,7 @@ function start(customerId: string, amount: string): void {
   };
 
   const select = (next: NetworkId): void => {
-    if (next === network) return;
+    if (next === network || paymentOpen) return;
     network = next;
     wallet = { done: 0, busy: false, connected: false, missing: false };
     evmAccount = undefined;
