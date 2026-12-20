@@ -143,8 +143,8 @@ try {
   if ((await desk.locator('#strays-open .split').getAttribute('data-m')) !== 'list' || !desk.url().endsWith('#unmatched')) problems.push('desk: Back from an open stray does not return to the list.');
   await desk.locator('[data-t="done"]').click();
   if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('desk: Resolved scrolls sideways at 390 px wide.');
-  const compact = await desk.locator('#strays-done tbody tr').first().locator('td').evaluateAll((cells) => cells.filter((c) => getComputedStyle(c).display !== 'none').map((c) => `${getComputedStyle(c).display}:${getComputedStyle(c, '::before').content}`));
-  if (compact.length !== 3 || compact.some((f) => f !== 'table-cell:none')) problems.push(`desk: Resolved is not a compact three-column table without labels at 390 px wide: ${compact.join(' ')}.`);
+  const labelled = await desk.locator('#strays-done tbody tr').first().locator('td').evaluateAll((cells) => cells.filter((c) => getComputedStyle(c).display !== 'none').length);
+  if (labelled < 6) problems.push('desk: Resolved hides approval facts at 390 px wide.');
   await desk.locator('[data-t="open"]').click();
   await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren(`The Freighter account ${'GB6RFYBG'.repeat(7)} is not a listed approver. This desk only reads.`); });
   if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('desk: a long wallet message scrolls the page sideways at 390 px wide.');
@@ -174,7 +174,6 @@ try {
   await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => { problems.push('desk: sending a test payment does not move the desk to the Sandbox.'); });
   await desk.unroute('**/test-payment');
   await go('sandbox');
-  if ((await desk.locator('[data-view="sandbox"] .titlerow').getByRole('button', { name: 'Send test payment' }).innerText()) !== 'Send test payment') problems.push('desk: Sandbox has no labelled Send test payment button of its own at 390 px wide.');
   if ((await desk.locator('[data-view="sandbox"] > p').count()) > 0) problems.push('desk: Sandbox has an intro line under its title.');
   if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1) problems.push('desk: there is not exactly one Send test payment button.');
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
