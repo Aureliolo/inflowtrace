@@ -53,7 +53,7 @@ describe('the refund leg route', () => {
     expect(await (await ask(hash, { saved: 'foreign' })).json()).toEqual({ foreign: true });
   });
 
-  it('says only the chain while the refund is received by someone else or still pending', async () => {
+  it('says only the chain once the refund is received, and answers 404 while nothing is saved', async () => {
     expect(await (await ask(hash, { saved: 'ethereum-sepolia' })).json()).toEqual({ chain: 'ethereum-sepolia' });
     expect((await ask(hash)).status).toBe(404);
   });

@@ -8,7 +8,7 @@ import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, balanceHtml, isLate, openSandboxStrays, sentNoteHtml, sandboxBalance, pinAfterSettle, pendingHtml, readCards, refundWatcher, sandboxOutcome, sandboxPanel, sandboxResult, stillPending, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, balanceHtml, isLate, openSandboxStrays, sentNoteHtml, sandboxBalance, pinAfterSettle, pendingHtml, readCards, refundWatcher, trackSettledRefunds, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, stillPending, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { browserFetch, byId, control } from './shared.ts';
 import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHtml } from './test-payment.ts';
 
@@ -74,7 +74,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       cards = readCards(cards ?? [], read.view.items, pinned);
       treasury = read.view.treasury;
       pending = stillPending(pending, read.view.deposits);
-      for (const { deposit } of cards) if (deposit.chain?.settled?.kind === 'refund' && !legs.has(deposit.txHash)) watcher.track(deposit.txHash, deposit.chain.settled.txHash, signedAt.get(deposit.txHash) ?? nowSeconds());
+      trackSettledRefunds(cards, legs, signedAt, watcher.track, nowSeconds());
       byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
       render();
     } catch {
@@ -91,10 +91,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer, networkPassphrase: Networks.TESTNET, treasury: shown.deployments.treasury.id });
     const outcome = sandboxOutcome(await perform(action, item, settler));
     say(tx, sandboxResult(action, outcome));
-    if (action.kind === 'refund') {
-      if (outcome.ok) watcher.track(tx, outcome.hash, nowSeconds());
-      else signedAt.set(tx, nowSeconds());
-    }
+    if (action.kind === 'refund') noteRefund(tx, outcome, signedAt, watcher.track, nowSeconds());
     cards = pinAfterSettle(cards ?? [], pinned, tx, outcome);
     render();
     await refresh(true);
