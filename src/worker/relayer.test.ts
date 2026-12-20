@@ -75,6 +75,32 @@ describe('the refund leg route', () => {
   });
 });
 
+describe('the relay route', () => {
+  const hash = `0x${'ab'.repeat(32)}`;
+  const receive = vi.fn().mockResolvedValue({ hash: 'h', events: [] });
+  const wire = (() => ({ attestOnce: () => Promise.resolve({ attestations: [{ message: '0x01', attestation: '0x02' }], refused: 0 }), receiveClient: () => ({ receive }) })) as unknown as Parameters<typeof fetchTestPayment>[5];
+  const call = (query: string, over: { method?: string; limit?: boolean } = {}) => {
+    const gate = { idFromName: () => 'id', get: () => ({ fetch: (url: string) => Promise.resolve(Response.json(url.includes('/find') ? null : true)) }) };
+    const found = { ...bindings, SEND_GATE: gate, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
+    return fetchTestPayment(new Request(`https://relayer.example/relay?${query}`, { method: over.method ?? 'POST' }), env, found, withSandbox(), undefined, wire);
+  };
+
+  it('refuses a bad hash, an unknown chain, other methods and a visitor over the limit', async () => {
+    expect((await call('chain=ethereum-sepolia&tx=nope')).status).toBe(404);
+    expect((await call(`chain=mars&tx=${hash}`)).status).toBe(404);
+    expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { method: 'GET' })).status).toBe(404);
+    expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { limit: false })).status).toBe(429);
+  });
+
+  it('relays an attested burn to the sandbox receiver and says done', async () => {
+    const response = await call(`chain=ethereum-sepolia&tx=${hash}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.pages.dev');
+    expect(await response.json()).toEqual({ done: true });
+    expect(receive).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('the worker fetch route', () => {
   it('answers a preflight when the runtime passes a context as the third argument', async () => {
     const preflight = new Request('https://relayer.example/test-payment', { method: 'OPTIONS', headers: { origin: 'https://inflowtrace.pages.dev' } });

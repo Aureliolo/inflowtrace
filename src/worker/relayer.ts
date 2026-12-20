@@ -12,6 +12,7 @@ import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { FOREIGN, completeRefunds, liveRefundLegs, type RefundLegDeps } from './refund-leg.ts';
 import { guarded, namespaceGate, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, type Gate, type GateNamespace, type SendGate } from './send-lock.ts';
+import { relayNow } from './relay-now.ts';
 import { ALLOWED_ORIGIN, handleTestPayment, liveTestPayment, TEST_PATH, visitorKey, type TestPaymentDeps } from './test-payment.ts';
 
 export { SendGateObject };
@@ -42,6 +43,8 @@ const LOOKBACK: Record<ChainName, bigint> = { 'ethereum-sepolia': 150n, 'base-se
 const LOG_RANGE = { 'base-sepolia': 10_000n } as const;
 
 const LEG_PATH = '/refund-leg';
+const RELAY_PATH = '/relay';
+const BURN_TX = /^0x[0-9a-f]{64}$/;
 
 export async function relayOnce(env: Env, gate: Gate, wire: Wire = wireFor, record: Deployments = recorded(), legs: (target: Deployments) => RefundLegDeps = (target) => liveRefundLegs(env, target.treasury.id)): Promise<void> {
   let problems = 0;
@@ -148,8 +151,24 @@ async function fetchRefundLeg(request: Request, bindings: Bindings): Promise<Res
   return Response.json({ chain, ...(done && { receiveTx, url: CHAINS[chain as ChainName].explorer + receiveTx }) }, { headers: { ...headers, 'cache-control': done ? 'public, max-age=3600, immutable' : 'no-store' } });
 }
 
-export function fetchTestPayment(request: Request, env: Env, bindings: Bindings, record: Deployments = recorded(), keepAlive?: (work: Promise<unknown>) => void): Promise<Response> {
+async function fetchRelay(request: Request, env: Env, bindings: Bindings, sandbox: Deployments, wire: Wire): Promise<Response> {
+  const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, vary: 'Origin' };
+  const params = new URL(request.url).searchParams;
+  const tx = params.get('tx')?.toLowerCase() ?? '';
+  const chain = params.get('chain') ?? '';
+  if (request.method !== 'POST' || !BURN_TX.test(tx) || !(chain in CHAINS)) return new Response('Not found.', { status: 404, headers });
+  if (!(await bindings.REFUND_LEG_LIMIT.limit({ key: `relay:${visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')}` })).success) return new Response('Too many requests.', { status: 429, headers });
+  try {
+    return Response.json({ done: (await relayNow(wire(env, sandbox), namespaceGate(bindings.SEND_GATE), chain as ChainName, tx)) === 'done' }, { headers });
+  } catch (error) {
+    console.error(`relay now: ${error instanceof Error ? error.name : 'Error'}`);
+    return new Response('The relay could not run right now.', { status: 502, headers });
+  }
+}
+
+export function fetchTestPayment(request: Request, env: Env, bindings: Bindings, record: Deployments = recorded(), keepAlive?: (work: Promise<unknown>) => void, wire: Wire = wireFor): Promise<Response> {
   const { sandbox } = record;
+  if (sandbox && new URL(request.url).pathname === RELAY_PATH) return fetchRelay(request, env, bindings, sandbox, wire);
   if (sandbox && new URL(request.url).pathname === LEG_PATH) return fetchRefundLeg(request, bindings);
   if (!sandbox || new URL(request.url).pathname !== TEST_PATH) return Promise.resolve(new Response('Not found.', { status: 404 }));
   const live = (): TestPaymentDeps => liveTestPayment(env, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)));

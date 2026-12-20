@@ -3,7 +3,7 @@
   "main": "src/worker/relayer.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  // The workers.dev URL serves only POST /test-payment and GET /refund-leg, answers CORS for the Pages origin alone and sends nothing else.
+  // The workers.dev URL serves only POST /test-payment, POST /relay and GET /refund-leg, answers CORS for the Pages origin alone and sends nothing else.
   "workers_dev": true,
   "preview_urls": false,
   // Each run reads about half an hour of blocks. The default Ethereum and Base Sepolia RPCs refuse Cloudflare addresses, hence the settings.
