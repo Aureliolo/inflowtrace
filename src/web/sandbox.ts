@@ -9,7 +9,8 @@ import { perform, type StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { IrisLookup } from './iris.ts';
 import { EMPTY_SANDBOX, balanceHtml, isLate, openSandboxStrays, sentNoteHtml, sandboxBalance, pinAfterSettle, pendingHtml, readCards, refundWatcher, trackSettledRefunds, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, stillPending, type PendingPayment, type Pins } from './sandbox-model.ts';
-import { browserFetch, byId, control } from './shared.ts';
+import { offlineHtml } from './desk-model.ts';
+import { browserFetch, byId, control, rowsSkeletonHtml } from './shared.ts';
 import { answerTestPayment, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHtml } from './test-payment.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
@@ -17,7 +18,7 @@ const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup): void {
   if (!config.deployments.sandbox) return;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
-  app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk"><div class="det"><div class="skel" style="width:30%;height:28px"></div><div class="skel" style="width:60%;height:14px"></div></div></div>`;
+  app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
   document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
   const desk = byId('sandbox-desk');
   const dialog = control('test-payment-dialog', HTMLDialogElement);
@@ -78,7 +79,8 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       byId('sandbox-balance').innerHTML = balanceHtml(sandboxBalance(read.view.deposits, read.view.treasury));
       render();
     } catch {
-      desk.innerHTML = '<div class="res warn">The testnet could not be reached.</div>';
+      byId('sandbox-balance').innerHTML = '<div class="kpi-h">Sandbox balance</div><div class="kpi-v">—</div>';
+      desk.innerHTML = `<div class="res warn offline" role="status">${offlineHtml('The live read failed, and the Sandbox has no recorded run to show.', 'data-sandbox-retry')}</div>`;
     }
   }
 
@@ -137,6 +139,10 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
 
   desk.addEventListener('click', ({ target }) => {
     if (!(target instanceof HTMLButtonElement)) return;
+    if (target.hasAttribute('data-sandbox-retry')) {
+      void refresh(true);
+      return;
+    }
     const entry = actions.get(target.dataset['sandbox'] ?? '');
     if (entry) void settle(entry);
   });
