@@ -15,10 +15,10 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `relay --chain <...> <burnTxHash>` | Delivers one burn by hand. |
 | `scan --out scan.json [--merge]` | Reads the treasury's deposits and settlements from the testnet RPC, with no key. The RPC keeps about seven days of events. `--merge` keeps what the file already holds. |
 | `recover <deposits.json> <customers.json>` | The unmatched desk, as a page or files. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
-| `approve <decisions.json> --stray <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
+| `approve <decisions.json> --tx <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
 | `receive-refund --chain <ethereum-sepolia\|base-sepolia> <refundBurnTxHash>` | Finishes a refund the desk started: attests the treasury's burn and receives it on the source chain. Reads the same keys as `refund`. |
-| `refund` and `credit` | `<approvals.json> --stray <hash> --approvers <file> --deposits <scan.json>`. Settle an approved decision on chain. `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. |
-| `release --stray <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or a credited unmatched deposit, once. |
+| `refund` and `credit` | `<approvals.json> --tx <hash> --approvers <file> --deposits <scan.json>`. Settle an approved decision on chain. `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. |
+| `release --tx <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or a credited unmatched deposit, once. |
 | `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` | An approver pays out unrecorded funds for one deposit, once. |
 | `pay --customer <id> --amount <usdc>` | Pays USDC from your Stellar account to an issued customer through the receiver, and books it on chain as a paid arrival (I11 to I13). Reads `STELLAR_IDENTITY` and `STELLAR_SECRET_KEY`. |
 | `deposit-address <customerId> [--network <ethereum-sepolia\|base-sepolia>]` | Prints the customer's deposit address on that network (default Ethereum Sepolia) from the recorded factory. USDC sent there is burned to our receiver under that id when `watch` sweeps it. Anyone may trigger the sweep. |
