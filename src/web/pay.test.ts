@@ -53,13 +53,13 @@ interface Tab {
   storage: () => Promise<void>;
 }
 
-async function boot(): Promise<Tab> {
+async function boot(search = `?id=${customerId}&amount=2`): Promise<Tab> {
   const listeners = new Map<string, (event: unknown) => void>();
   const windowListeners = new Map<string, (event: unknown) => void>();
   const app = { innerHTML: '', addEventListener: (name: string, fn: (event: unknown) => void) => listeners.set(name, fn) };
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLElement', FakeElement);
-  vi.stubGlobal('location', { search: `?id=${customerId}&amount=2` });
+  vi.stubGlobal('location', { search, hostname: 'inflowtrace.pages.dev' });
   vi.stubGlobal('history', { length: 1 });
   vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined }));
@@ -172,6 +172,12 @@ describe('pay page wallet request', () => {
     await page.wait(0);
     expect(page.page()).toContain('Network fee: Less than 0.01 USDC.');
     expect(page.page()).not.toContain('Calculating');
+  });
+
+  it('never links to the return address from the invalid page', async () => {
+    const page = await boot('?id=999999&amount=2&return=' + encodeURIComponent('https://inflowtrace.pages.dev/done'));
+    expect(page.page()).toContain('This link is not valid');
+    expect(page.page()).not.toContain('inflowtrace.pages.dev');
   });
 
   it('opens Stellar on Connect wallet and goes back to Scan or copy on the other networks', async () => {
