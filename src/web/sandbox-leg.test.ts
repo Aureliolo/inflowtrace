@@ -6,6 +6,7 @@ const burn = 'f'.repeat(64);
 const receive = `0x${'ab'.repeat(32)}`;
 const leg: RefundLeg = { burn, sentAt: 1_797_333_000 };
 const panel = (l: RefundLeg, now = l.sentAt + 60): string => sandboxPanel(stray(), config.treasury, () => '0', new Map([[stray().deposit.txHash, 'Refund sent.']]), true, false, l, now);
+const pins = new Map([[stray().deposit.txHash, 'settled']]);
 const answer = (status: number, body: unknown) => (): Promise<Response> => Promise.resolve(new Response(JSON.stringify(body), { status }));
 
 describe('the refund legs on a settled sandbox card', () => {
@@ -120,18 +121,24 @@ describe('the refund glue in the sandbox page', () => {
 
   it('tracks a leg found on refresh from the time it was signed, else from now', () => {
     const first = tracked();
-    trackSettledRefunds([settled()], new Map(), new Map([[card, 300]]), first.track, 500);
+    trackSettledRefunds([settled()], new Map(), new Map([[card, 300]]), first.track, 500, pins);
     expect(first.seen).toEqual([[card, burn, 300]]);
     const second = tracked();
-    trackSettledRefunds([settled()], new Map(), new Map(), second.track, 500);
+    trackSettledRefunds([settled()], new Map(), new Map(), second.track, 500, pins);
     expect(second.seen).toEqual([[card, burn, 500]]);
   });
 
   it('skips a leg already tracked, an unsettled card and a credit', () => {
     const { seen, track } = tracked();
-    trackSettledRefunds([settled()], new Map([[card, leg]]), new Map(), track, 500);
-    trackSettledRefunds([stray()], new Map(), new Map(), track, 500);
-    trackSettledRefunds([stray({}, { kind: 'credit', txHash: burn })], new Map(), new Map(), track, 500);
+    trackSettledRefunds([settled()], new Map([[card, leg]]), new Map(), track, 500, pins);
+    trackSettledRefunds([stray()], new Map(), new Map(), track, 500, pins);
+    trackSettledRefunds([stray({}, { kind: 'credit', txHash: burn })], new Map(), new Map(), track, 500, pins);
+    expect(seen).toEqual([]);
+  });
+
+  it('does not track a refund settled in an earlier visit', () => {
+    const { seen, track } = tracked();
+    trackSettledRefunds([settled()], new Map(), new Map(), track, 500, new Map());
     expect(seen).toEqual([]);
   });
 });
