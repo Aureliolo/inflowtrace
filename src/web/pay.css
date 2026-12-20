@@ -129,7 +129,7 @@
 .co .qrd .qr{justify-self:start}
 .co.inv{grid-template-columns:1fr}
 .co.inv .left{display:none}
-.co.inv .right{justify-content:center;padding-top:96px;align-items:flex-start}
+.co.inv .right{grid-column:1;grid-row:1;justify-content:center;padding-top:96px;align-items:flex-start}
 .co.inv .rin{max-width:440px}
 @media (max-width:900px){
 .co .sg{display:contents}

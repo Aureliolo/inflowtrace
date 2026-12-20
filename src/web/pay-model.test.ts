@@ -69,7 +69,7 @@ describe('refusalAdvice', () => {
 
 describe('walletAdvice', () => {
   it('turns a simulation failure for a missing trustline or too little USDC into a plain sentence', () => {
-    expect(walletAdvice(new Error('HostError: Error(Contract, #13)\n\nEvent log'), 'Pay')).toBe('Your wallet has no USDC trustline. Add one in your wallet, then press Pay.');
+    expect(walletAdvice(new Error('HostError: Error(Contract, #13)\n\nEvent log'), 'Pay')).toBe('Your wallet cannot hold USDC yet. Add USDC in your wallet, then press Pay.');
     expect(walletAdvice(new Error('HostError: Error(Contract, #10)\n\nEvent log'), 'Pay')).toBe('Your wallet holds too little USDC for this payment.');
     expect(walletAdvice(new Error('HostError: Error(Contract, #4)'), 'Pay')).toBe('HostError: Error(Contract, #4). Press Pay to try again.');
   });
@@ -151,9 +151,11 @@ describe('parsePayLink', () => {
     expect(parsePayLink('?id=&amount=')).toEqual({});
   });
 
-  it('accepts an https return address and nothing else', () => {
-    expect(parsePayLink('?id=1&amount=2&return=https%3A%2F%2Fshop.example%2Fdone')).toEqual({ customerId: '1', amount: '2', returnUrl: 'https://shop.example/done' });
-    for (const bad of ['javascript:alert(1)', 'http://shop.example', 'https://u:p@shop.example', '/relative', 'data:text/html,x']) expect(parsePayLink('?return=' + encodeURIComponent(bad))).toEqual({});
+  it('accepts a return address only on the allowed hosts, over https or on localhost', () => {
+    const link = (url: string): unknown => parsePayLink('?id=1&amount=2&return=' + encodeURIComponent(url));
+    expect(link('https://inflowtrace.pages.dev/#payments')).toEqual({ customerId: '1', amount: '2', returnUrl: 'https://inflowtrace.pages.dev/#payments' });
+    expect(link('http://localhost:5173/done')).toMatchObject({ returnUrl: 'http://localhost:5173/done' });
+    for (const bad of ['https://shop.example/done', 'https://inflowtrace.pages.dev.evil.example/', 'http://inflowtrace.pages.dev/', 'https://u:p@inflowtrace.pages.dev', 'javascript:alert(1)', '/relative', 'data:text/html,x']) expect(link(bad)).toEqual({ customerId: '1', amount: '2' });
   });
 });
 
@@ -169,6 +171,7 @@ describe('linkProblem', () => {
     expect(linkProblem({ customerId: issued }, config)).toBe('The link has no amount.');
     for (const amount of ['-5', '0', 'abc']) expect(linkProblem({ customerId: issued, amount }, config)).toBe('The amount in the link is not a positive number of USDC.');
     expect(linkProblem({ customerId: issued, amount: '2,50' }, config)).toBe('Use a dot for decimals, for example 2.50.');
+    for (const amount of ['1,000', '1,234,567.5']) expect(linkProblem({ customerId: issued, amount }, config)).toBe('Write the amount without thousands separators.');
     expect(linkProblem({ customerId: issued, amount: '2.1234567' }, config)).toBe('The amount has more than 6 decimal places.');
     expect(linkProblem({ customerId: issued, amount: '0.5' }, config)).toBe('The amount in the link is below the 1.00 USDC minimum.');
   });
