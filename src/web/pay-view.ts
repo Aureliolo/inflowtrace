@@ -4,7 +4,7 @@ import { formatRounded, formatUsdc } from '../recovery/format.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
 import { icon, type IconName } from './icons.ts';
 import { MAX_FAST_BPS } from '../burn/fee.ts';
-import { NETWORKS, STELLAR_ISSUER, amountView, clockTime, createdTime, creditWord, customerLabel, feeOf, fromStellarUnits, headline, networkLabel, restToPay, scanTarget, sourceMatches, timeline, toStellarUnits, type NetworkId, type Progress, type ScanTarget, type StepView } from './pay-model.ts';
+import { NETWORKS, STELLAR_ISSUER, amountView, clockTime, createdTime, customerLabel, feeOf, fromStellarUnits, headline, networkLabel, restToPay, scanTarget, sourceMatches, timeline, toStellarUnits, type NetworkId, type Progress, type ScanTarget, type StepView } from './pay-model.ts';
 import { qrHtml } from './qr.ts';
 
 export type Method = 'scan' | 'wallet';
@@ -34,6 +34,7 @@ export interface PayView {
   unfound?: true;
   returnUrl?: string;
   lost?: true;
+  offline?: true;
   canBack: boolean;
   feeBps?: number;
 }
@@ -69,6 +70,12 @@ const row = (label: string, value: string, extra = ''): string => `<div class="r
 
 const usdc = (text: string): string => `${text} USDC`;
 
+const grouped = (units: bigint): string => amountView(fromStellarUnits(units)).text;
+
+const shortId = (id: string): string => (id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id);
+
+const LEAVE = '<p class="muted">You can close this page. The credit happens without it.</p>';
+
 const MINUS = '−';
 
 type FeeKind = 'actual' | 'estimate' | 'max';
@@ -91,10 +98,10 @@ function summary(v: PayView): string {
   const paid = p.stage === 'credited' || p.stage === 'overpaid';
   const heading = p.stage === 'underpaid' ? 'Still to pay' : p.stage !== 'waiting' && p.stage !== 'sent' ? `Paid to ${MERCHANT_NAME}` : `Top up your ${MERCHANT_NAME} account`;
   const big = p.stage === 'overpaid' ? formatRounded(p.received) : p.stage === 'underpaid' ? formatRounded(p.remaining) : requested;
-  const toBe = fee ? formatUsdc(toStellarUnits(v.amount) - fee.fee) : requested;
+  const toBe = fee ? grouped(toStellarUnits(v.amount) - fee.fee) : requested;
   const total =
     p.stage === 'credited' || p.stage === 'overpaid'
-      ? row(v.network === 'stellar' ? 'Attributed' : 'Credited', usdc(formatUsdc(p.credited)), ' tot')
+      ? row('Credited', usdc(grouped(p.credited)), ' tot')
       : p.stage === 'underpaid'
         ? row('Remaining', usdc(formatRounded(p.remaining)), ' tot')
         : row('To be credited', usdc((fee ? FEE_PREFIX[fee.kind] : '') + toBe), ' tot');
@@ -104,8 +111,8 @@ function summary(v: PayView): string {
 <details class="sum"${v.phone ? '' : ' open'}><summary>${icon('chev')}Order details</summary>
 <dl class="ot"><div class="row th"><dt>Description</dt><dd>Amount</dd></div>
 ${row(paid ? 'Paid' : 'Account top-up', usdc(p.stage === 'overpaid' ? formatRounded(p.received) : requested))}${p.stage === 'underpaid' ? row('Received so far', usdc(formatRounded(p.received))) : ''}${feeRow}${total}</dl>
-<dl class="ot">${row('Reference', escapeHtml(customerLabel(v.customerId)))}${p.stage === 'credited' || p.stage === 'overpaid' ? row(`${v.network === 'stellar' ? 'Attributed' : 'Credited'} at`, clockTime(p.at)) : ''}${row('Created', createdTime(v.openedAt))}</dl></details>
-<div class="next"><span class="label">What happens next</span><ol><li>${v.network === 'stellar' ? 'You send USDC on Stellar.' : `You pay on ${networkLabel(v.network)}.`}</li><li>${v.network === 'stellar' ? 'It arrives within seconds.' : 'Circle moves it to Stellar, usually under 5 minutes.'}</li><li>This page says when it is ${creditWord(v.network)}.</li></ol></div>
+<dl class="ot">${row('Reference', escapeHtml(customerLabel(v.customerId)))}${p.stage === 'credited' || p.stage === 'overpaid' ? row('Credited at', clockTime(p.at)) : ''}${row('Created', createdTime(v.openedAt))}</dl></details>
+<div class="next"><span class="label">What happens next</span><ol><li>${v.network === 'stellar' ? 'You send USDC on Stellar.' : `You pay on ${networkLabel(v.network)}.`}</li><li>${v.network === 'stellar' ? 'It arrives within seconds.' : 'Circle moves it to Stellar, usually under 5 minutes.'}</li><li>This page says when it is credited.</li></ol></div>
 <div class="lfoot d">${FOOT}</div></div></section>`;
 }
 
@@ -119,8 +126,8 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
   return `${waiting ? '<div class="live"><span><span class="d"></span>Waiting for payment</span></div>' : ''}
 <div class="sg"><details class="qrd"${v.phone ? '' : ' open'}><summary>${icon('chev')}Show QR code</summary>${qrHtml(target.kind === 'evm' ? target.uri : target.address, `QR code for the ${label} payment`)}<p class="hint cap">Scan with your phone</p></details>
 <div class="kvl"><div class="kr"><div><span class="fl">Amount</span><span class="fv">${amountView(target.amount).text} <small>USDC</small></span></div>${copyButton(target.amount, 'Copy amount')}</div>
-<div class="kr"><div><span class="fl">Deposit address</span><span class="fv a">${target.address}</span></div>${copyButton(target.address, 'Copy address')}</div></div></div>
-<div class="res warn o-warn" role="note">${icon('alert')}<span>${WARNINGS[v.network]}${target.kind === 'stellar' ? ' Your wallet must support Stellar W addresses.' : ''}</span></div>
+<div class="kr"><div><span class="fl">Deposit address</span><span class="fv a${target.kind === 'evm' ? ' e' : ''}">${target.address}</span></div>${copyButton(target.address, 'Copy address')}</div></div></div>
+<div class="res warn o-warn" role="note">${icon('alert')}<span>${WARNINGS[v.network]}${target.kind === 'stellar' ? ` Works with Freighter. If your wallet rejects this address, use ${waiting ? '<a href="#" data-method="wallet">Connect wallet</a>' : 'Connect wallet'}.` : ''}</span></div>
 <p class="hint o-hint">${FAUCETS[v.network]}</p>
 <div class="acts o-acts">${waiting ? `<button class="pay dk" type="button" data-method="wallet">${icon('wallet')}Connect wallet</button>` : ''}</div>
 ${waiting ? `<details class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl></details>` : ''}`;
@@ -131,11 +138,14 @@ const WALLET_STEPS: Record<'evm' | 'stellar', string[]> = { evm: ['Connect your 
 function walletPane(v: PayView): string {
   const { wallet: w, network } = v;
   const label = w.connected ? `Pay ${amountView(v.amount).text} USDC` : network === 'stellar' ? 'Connect Freighter' : 'Connect wallet';
-  const list = WALLET_STEPS[network === 'stellar' ? 'stellar' : 'evm'].map((s, i) => `<li class="${i < w.done ? 'done' : i === w.done && w.busy ? 'active' : ''}"><span class="n">${i < w.done ? icon('check') : String(i + 1)}</span>${s}</li>`).join('');
+  const list = WALLET_STEPS[network === 'stellar' ? 'stellar' : 'evm'].map((s, i) => {
+    const active = i === w.done && w.busy;
+    return `<li class="${i < w.done ? 'done' : active ? 'active' : ''}"><span class="n">${i < w.done ? icon('check') : String(i + 1)}</span><div>${s}${active ? '<span class="wait">Confirm the request in your wallet</span>' : ''}</div></li>`;
+  }).join('');
   const note = (tone: string, name: IconName, html: string): string => `<div class="res ${tone}" role="alert">${icon(name)}<span>${html}</span></div>`;
-  return `${w.missing ? note('bad', 'x', '<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.') : ''}${w.error ? note('bad', 'x', escapeHtml(w.error)) : ''}${w.warning ? note('warn', 'alert', escapeHtml(w.warning)) : ''}
-<ol class="how">${list}</ol>
-<button class="pay" type="button" data-act="${w.connected ? 'pay' : 'connect'}"${w.missing || w.busy ? ' disabled' : ''}>${icon('wallet')}${label}</button>
+  return `${w.missing ? note('bad', 'x', `<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.${network === 'stellar' ? ' <a href="https://www.freighter.app" target="_blank" rel="noreferrer noopener">Install Freighter</a>' : ''}`) : ''}${w.error ? note('bad', 'x', escapeHtml(w.error)) : ''}${w.warning ? note('warn', 'alert', escapeHtml(w.warning)) : ''}
+${w.missing ? '' : `<ol class="how">${list}</ol>
+<button class="pay" type="button" data-act="${w.connected ? 'pay' : 'connect'}"${w.busy ? ' disabled' : ''}>${w.busy ? '<span class="spin" aria-hidden="true"></span>' : icon('wallet')}${label}</button>${w.busy ? '<p class="hint"><a href="#" data-act="cancel">Cancel</a></p>' : ''}`}
 <p class="hint">${FAUCETS[network]}</p><p class="hint">Payments cannot be undone once sent.</p>`;
 }
 
@@ -153,7 +163,7 @@ function picker(v: PayView, target: ScanTarget): string {
   const tab = (id: Method, text: string, name: IconName): string =>
     `<button role="tab" type="button" data-method="${id}" aria-selected="${String(method === id)}" tabindex="${method === id ? '0' : '-1'}"${id === 'scan' && target.kind === 'unavailable' ? ' disabled' : ''}>${icon(name)}${text}</button>`;
   const dropped = v.lost ? `${alertNote('bad', 'x', 'Your payment did not go through. You can pay again.')}<p class="muted">If your wallet sped up or replaced this payment, check it before paying again.</p>` : '';
-  return `${dropped}<span class="label" id="pf">Pay from</span><div class="tabs" role="group" aria-labelledby="pf">${nets}</div>
+  return `${v.offline ? alertNote('warn', 'alert', OFFLINE) : ''}${dropped}<span class="label" id="pf">Pay from</span><div class="tabs" role="group" aria-labelledby="pf">${nets}</div>
 <div class="mt" role="tablist" aria-label="Payment method">${tab('scan', 'Scan or copy', 'qr')}${tab('wallet', 'Connect wallet', 'wallet')}</div>
 ${target.kind === 'unavailable' ? `<p class="hint">${escapeHtml(target.reason)}</p>` : ''}
 ${v.progress.stage === 'waiting' && v.progress.earlier ? `<div class="res info" role="note">${icon('info')}<span>A payment of ${formatUsdc(v.progress.earlier)} USDC for this customer arrived. It was sent before this link opened, so it is not counted here.</span></div>` : ''}
@@ -162,6 +172,8 @@ ${v.progress.stage === 'waiting' && v.progress.earlier ? `<div class="res info" 
 
 const stepHtml = (s: StepView): string =>
   `<li class="step ${s.state === 'todo' ? '' : s.state}"><span class="sd">${s.state === 'done' ? icon('check') : ''}</span><div class="st"><b>${s.label}</b>${s.detail ? `<span>${escapeHtml(s.detail)}</span>` : ''}</div><span class="tm2">${s.at === undefined ? '' : clockTime(s.at)}</span></li>`;
+
+const OFFLINE = '<b>Cannot check for payments right now.</b> Retrying. Do not pay again if you already sent it.';
 
 const alertNote = (tone: string, name: IconName, html: string): string => `<div class="res ${tone}" role="alert">${icon(name)}<span>${html}</span></div>`;
 
@@ -173,15 +185,17 @@ function status(v: PayView): string {
   const credited = p.stage === 'credited' || p.stage === 'overpaid';
   const inTransit = p.stage === 'sent' || p.stage === 'delayed' || (p.stage === 'underpaid' && p.sent);
   const head = inTransit && v.unfound ? { tone: 'warn', icon: 'clock', title: 'Checking your payment', sub: `Your payment from ${networkLabel(network)} has not shown up yet.` } as const : base;
+  const offline = v.offline ? alertNote('warn', 'alert', OFFLINE) : '';
+  const leave = (inTransit && !v.unfound) || p.stage === 'received' || p.stage === 'delayed' ? LEAVE : '';
   const notes =
     inTransit && v.unfound
       ? alertNote('warn', 'alert', '<b>We cannot find this payment.</b> If your wallet sped it up or replaced it, it may still arrive. Check your wallet before paying again.')
       : inTransit
-      ? alertNote('warn', 'alert', `<b>Do not pay again.</b> It is ${creditWord(network)} automatically once the transfer clears.${p.stage === 'sent' ? ` This can take a few minutes on ${networkLabel(network)}.` : ''} If it takes much longer, contact ${MERCHANT_NAME}.`)
+      ? alertNote('warn', 'alert', `<b>Do not pay again.</b> It is credited automatically once the transfer clears.${p.stage === 'sent' ? ` This can take a few minutes on ${networkLabel(network)}.` : ''} If it takes much longer, contact ${MERCHANT_NAME}.`)
       : p.stage === 'underpaid'
-        ? alertNote('warn', 'alert', p.received >= v.config.treasury.minAmount ? `<b>Part paid.</b> ${formatRounded(p.received)} USDC is ${creditWord(network)} and ${formatRounded(p.remaining)} USDC is still owed.` : `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`)
+        ? alertNote('warn', 'alert', p.received >= v.config.treasury.minAmount ? `<b>Part paid.</b> ${formatRounded(p.received)} USDC will be credited and ${formatRounded(p.remaining)} USDC is still owed.` : `<b>Not credited yet.</b> ${formatRounded(p.received)} USDC is below the ${formatRounded(v.config.treasury.minAmount)} USDC minimum.`)
         : p.stage === 'overpaid'
-          ? `<div class="res info">${icon('info')}<span><b>You sent ${formatRounded(p.received)} USDC and ${requested} USDC was requested.</b> The whole amount${network === 'stellar' ? '' : ', less the network fee,'} is ${creditWord(network)}.</span></div>`
+          ? `<div class="res info">${icon('info')}<span><b>You sent ${formatRounded(p.received)} USDC and ${requested} USDC was requested.</b> The whole amount${network === 'stellar' ? '' : ', less the network fee,'} is credited.</span></div>`
           : '';
   const again = p.stage === 'underpaid' && !p.sent ? `<div class="pane">${rest(v, p.remaining)}</div>` : '';
   const sourceTx = sourceMatches(p, v.sentAt) ? v.sourceTx : undefined;
@@ -189,14 +203,14 @@ function status(v: PayView): string {
   const explorerName = network === 'stellar' ? 'Stellar Expert' : network === 'base-sepolia' ? 'BaseScan' : 'Etherscan';
   const source = sourceTx && (p.stage === 'sent' || (credited && network !== 'stellar')) ? `<a class="${v.returnUrl ? 'lnk' : 'btn'}" href="${explorer}${escapeHtml(sourceTx)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${explorerName}</a>` : '';
   const back = v.returnUrl ? `<a class="btn primary" href="${escapeHtml(v.returnUrl)}">Return to ${escapeHtml(MERCHANT_NAME)}</a>` : '';
-  const close = credited && !v.returnUrl ? '<p class="muted close">You can close this page.</p>' : '';
+  const close = credited && !v.returnUrl && network !== 'stellar' ? '<p class="muted close">You can close this page.</p>' : '';
   const viewTx = credited ? `<a class="${v.returnUrl ? 'lnk' : 'btn primary'}" href="${STELLAR_EXPLORER}${escapeHtml(p.txHash)}" target="_blank" rel="noreferrer noopener">${icon('ext')}${v.returnUrl ? 'View on Stellar Expert' : 'View payment'}</a>` : '';
-  const links = credited ? `<div class="acts">${back}${viewTx}${source}</div>` : source ? `<div class="acts">${source}</div>` : '';
-  const copy = inTransit && sourceTx ? `<div class="acts"><button class="btn" type="button" data-copy="${escapeHtml(sourceTx)}" aria-label="Copy transaction ID">${icon('copy')}<span>Copy transaction ID</span></button></div>` : '';
+  const copy = inTransit && sourceTx ? `<button class="btn" type="button" data-copy="${escapeHtml(sourceTx)}" aria-label="Copy transaction ID">${icon('copy')}<span>Copy transaction ID</span></button>` : '';
+  const links = credited ? `<div class="acts">${back}${viewTx}${source}</div>` : source || copy ? `<div class="acts">${source}${copy}</div>` : '';
   const ids: [string, string][] = [...(sourceTx ? [['Source transaction', sourceTx] as [string, string]] : []), ...(credited ? [['Stellar transaction', p.txHash] as [string, string]] : [])];
-  const details = ids.length ? `<details class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary><dl class="kv">${ids.map(([k, id]) => `<dt>${k}</dt><dd>${escapeHtml(id)}</dd>`).join('')}</dl></details>` : '';
-  return `<div class="stat"><div class="sh"><span class="badge-i ${head.tone}">${icon(head.icon)}</span><div><h2>${escapeHtml(head.title)}</h2><p class="muted">${escapeHtml(head.sub)}</p></div></div>${notes}${again}
-<ol class="steps">${timeline(p, network, v.openedAt, v.receivedAt).map(stepHtml).join('')}</ol>${links}${close}${copy}${details}</div>`;
+  const details = ids.length ? `<details class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary><dl class="kv">${ids.map(([k, id]) => `<dt>${k}</dt><dd>${escapeHtml(shortId(id))} ${copyButton(id, `Copy ${k.toLowerCase()}`)}</dd>`).join('')}</dl>${credited && network === 'stellar' ? '<p class="hint">The payment is matched to your account by the customer id in the address. It is not booked on chain.</p>' : ''}</details>` : '';
+  return `<div class="stat"><div class="sh"><span class="badge-i ${head.tone}">${icon(head.icon)}</span><div><h2>${escapeHtml(head.title)}</h2><p class="muted">${escapeHtml(head.sub)}</p></div></div>${offline}${notes}${leave}${again}
+<ol class="steps">${timeline(p, network, v.openedAt, v.receivedAt).map(stepHtml).join('')}</ol>${links}${close}${details}</div>`;
 }
 
 export function payHtml(v: PayView): string {

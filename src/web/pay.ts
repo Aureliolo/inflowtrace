@@ -41,6 +41,7 @@ function start(customerId: string, amount: string): void {
   let evmAccount: Address | undefined;
   let stellarAccount: string | undefined;
   let lost = false;
+  let offline = false;
   let shown = '';
   let timer: number | undefined;
   const reads = readsOf(config, BigInt(customerId));
@@ -49,7 +50,7 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const feeBps = fees.get(network);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(offline && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }) });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -100,6 +101,7 @@ function start(customerId: string, amount: string): void {
     }
     const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? sent?.network ?? network, ...(sent && { burn: sent.units }) };
     const polled = await pollOnce(reads, want, session, Date.now());
+    offline = !polled?.progress;
     if (polled) {
       session = { ...polled.session, sent };
       saveSession(localStorage, key, session);
@@ -256,7 +258,11 @@ function start(customerId: string, amount: string): void {
       if (method === 'scan') wallet = { ...wallet, missing: false };
       render();
     } else if (act === 'connect') void connectWallet();
-    else if (act === 'pay') void (network === 'stellar' ? payStellar() : payEvm());
+    else if (act === 'cancel') {
+      event.preventDefault();
+      wallet = { done: wallet.connected ? 1 : 0, busy: false, connected: wallet.connected, missing: false };
+      render();
+    } else if (act === 'pay') void (network === 'stellar' ? payStellar() : payEvm());
     else if (copying) copy(copying);
   });
   app.addEventListener('keydown', (event) => {

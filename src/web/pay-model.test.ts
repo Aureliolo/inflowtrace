@@ -242,6 +242,7 @@ describe('follow', () => {
   });
 
   it('is underpaid below the minimum and says what is left to pay', () => {
+    expect(follow(units('2'), MIN, seen({ held: units('1.5') }))).toEqual({ stage: 'underpaid', received: units('1.5'), remaining: units('0.5') });
     expect(follow(units('2'), MIN, seen({ held: units('0.75') }))).toEqual({ stage: 'underpaid', received: units('0.75'), remaining: units('1.25') });
   });
 
@@ -272,9 +273,9 @@ describe('headline', () => {
   it.each([
     [{ stage: 'received', received: units('2') }, 'ethereum-sepolia', 'Payment received', '2.00 USDC arrived on Ethereum Sepolia. It is being moved to your account.'],
     [{ stage: 'underpaid', received: units('0.75'), remaining: units('1.25') }, 'ethereum-sepolia', '0.75 of 2.00 USDC received', 'Pay the rest with the options below.'],
-    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed', '1.998998 USDC reached this account. It is attributed by the customer id in the address and is not booked on chain.'],
+    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'stellar', 'Credited', '1.998998 USDC reached your Northwind Supply account. You can close this page.'],
     [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'ethereum-sepolia', 'Credited', 'This account was credited 1.998998 USDC.'],
-    [{ stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' }, 'stellar', 'Attributed, more than requested', '3.498998 USDC reached this account. It is attributed by the customer id in the address and is not booked on chain.'],
+    [{ stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' }, 'stellar', 'Credited, more than requested', '3.498998 USDC reached your Northwind Supply account. You can close this page.'],
   ] as const)('words case %#', (progress, network, title, sub) => {
     expect(headline(progress, requested, network)).toMatchObject({ title, sub });
   });
@@ -320,13 +321,18 @@ describe('timeline', () => {
     expect(labels(timeline({ stage: 'delayed', received: 1n }, 'base-sepolia', 1))).toContain('Processing:warn');
   });
 
+  it('stamps a Stellar receipt with the ledger time', () => {
+    const done = { stage: 'credited', received: 1n, credited: 1n, at: 9, txHash: 'x' } as const;
+    expect(timeline(done, 'stellar', 1, 500)[1]?.at).toBe(9);
+  });
+
   it('holds a sent payment as active and keeps the later steps open', () => {
-    expect(labels(timeline({ stage: 'sent', sent: 1n }, 'ethereum-sepolia', 1))).toEqual(['Link opened:done', 'Payment received:active', 'Processing:todo', 'Credited:todo']);
+    expect(labels(timeline({ stage: 'sent', sent: 1n }, 'ethereum-sepolia', 1))).toEqual(['Link opened:done', 'Payment sent:active', 'Processing:todo', 'Credited:todo']);
   });
 
   it('skips the move for a direct Stellar payment and for an underpayment', () => {
     const done = { stage: 'credited', received: 1n, credited: 1n, at: 9, txHash: 'x' } as const;
-    expect(labels(timeline(done, 'stellar', 1))).toEqual(['Link opened:done', 'Payment received:done', 'Attributed:done']);
+    expect(labels(timeline(done, 'stellar', 1))).toEqual(['Link opened:done', 'Payment received:done', 'Credited:done']);
     expect(labels(timeline({ stage: 'underpaid', received: 1n, remaining: 1n }, 'ethereum-sepolia', 1))).toEqual(['Link opened:done', 'Payment received:warn', 'Credited:todo']);
   });
 });
