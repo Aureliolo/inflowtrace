@@ -391,8 +391,8 @@ export function sandboxPanel(item: StrayItem, treasury: Treasury, register: (act
   const resolved = item.deposit.chain?.settled;
   const tx = escapeHtml(item.deposit.txHash);
   const arrival = leg ? legRows(item, leg, now)[1] : undefined;
-  const badge = resolved === undefined ? arrivalBadge(undefined, now) : resolved.kind === 'refund' ? arrivalBadge(leg, now) : { tone: 'ok', glyph: 'check' as const, label: resolution(item) };
-  const head = `<div class="hist-h"><span class="amt">${escapeHtml(amountText(item, treasury))}</span><span class="badge ${badge.tone}">${icon(badge.glyph)}${badge.label}</span></div>`;
+  const badge = resolved === undefined ? undefined : resolved.kind === 'refund' ? arrivalBadge(leg, now) : { tone: 'ok', glyph: 'check' as const, label: resolution(item) };
+  const head = `<div class="hist-h"><span class="amt">${escapeHtml(amountText(item, treasury))}</span>${badge === undefined ? '' : `<span class="badge ${badge.tone}">${icon(badge.glyph)}${badge.label}</span>`}</div>`;
   const res = resolved === undefined ? `${head}<div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>` : `${head}<div class="sub"><span>${historyLine(item, resolved, ui.customers ?? [])}</span><span>${resolved.at === undefined ? 'Time not recorded' : `${when({ ledgerTime: resolved.at })} UTC`}</span></div>`;
   const arrives = arrival === undefined ? '' : `<div class="sub"><span>${arrival[0]}</span><span>${arrival[1]}</span></div>`;
   const rows: [string, string][] = [['Amount', `<b>${escapeHtml(amountText(item, treasury))}</b>`], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolution', resolution(item)] as [string, string]]), ['Memo customer', escapeHtml(customerOf(item.deposit, ui.customers ?? []))], ...(item.deposit.chain?.settled === undefined ? [] : [['Resolved', item.deposit.chain.settled.at === undefined ? 'Not recorded on chain' : `${when({ ledgerTime: item.deposit.chain.settled.at })} UTC`] as [string, string]]), ['Received', `${when(item.deposit)} UTC`], ...(leg ? legRows(item, leg, now) : [])];
