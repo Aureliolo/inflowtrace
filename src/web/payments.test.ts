@@ -112,13 +112,26 @@ describe('payments table', () => {
   });
 
   it('names the recipient of an outgoing row, never the signer', () => {
-    const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n }, { kind: 'release', txHash: 'ee'.repeat(32), at: T, customerId: '7' });
-    const rows = paymentRows([released, refunded], config.treasury, config.customers, undefined, T);
+    const to = 'GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI';
+    const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n }, { kind: 'release', txHash: 'ee'.repeat(32), at: T, customerId: '7', to });
+    const payout = plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T, to });
+    const rows = paymentRows([released, refunded, payout], config.treasury, config.customers, undefined, T);
     expect(paymentsHtml(rows)).toContain('<th class="hide-sm">Counterparty</th>');
     const lines = paymentsCsv(rows).split('\n').slice(1).map((line) => line.split(','));
     const out = lines.filter((cells) => cells[2] === 'Out');
-    expect(out.map((cells) => cells[5])).toContain('Customer 7');
+    expect(out.filter((cells) => cells[3] !== 'Refunded').map((cells) => cells[5])).toEqual([to, to]);
+    expect(paymentsHtml(rows)).toContain(`<dt>Paid to</dt><dd class="mono">${to}</dd>`);
     expect(out.map((cells) => cells[5])).toContain(rows.find((row) => row.status === 'Refunded')?.sender);
+  });
+
+  it('shows a paid arrival the admin released as released, not credited, in the rows, the export and the balance', () => {
+    const settled = { kind: 'release' as const, txHash: 'ee'.repeat(32), customerId: '7', at: T - 10 };
+    const released = { ...stray({ ledgerTime: T - 50, amount: 20_000_000n }, settled), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' } as unknown as DeskItem;
+    const rows = paymentRows([released], config.treasury, config.customers, undefined, T);
+    expect(rows.map((row) => row.status)).toEqual(['Released']);
+    expect(totals(rows).credited).toBe(0n);
+    expect(totals(rows).balance).toBe(0n);
+    expect(paymentsCsv(rows).split('\n').slice(1).map((line) => line.split(',')[2])).toEqual(['Out', 'In']);
   });
 
   it('gives money in, money out and money returned their own badge colours', () => {

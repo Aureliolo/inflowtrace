@@ -31,6 +31,7 @@ export interface PaymentRow {
   belowMinimum?: true;
   unrecorded?: true;
   outAt?: number;
+  recipient?: string;
 }
 
 const BURN_TO_STELLAR = 10n;
@@ -56,11 +57,12 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
   const base = { amount: deposit.amount, sender: displayAddress(deposit.sender), domain: deposit.sourceChain, time: deposit.ledgerTime, stellarTx: deposit.txHash, ...(deposit.chain?.cctp?.burnTx !== undefined && { sourceTx: deposit.chain.cctp.burnTx }), ...(unrecordedDeposit(item) && { unrecorded: true as const }) };
   const settled = deposit.chain?.settled;
   const below = settled?.kind !== 'payout' && deposit.amount < treasury.minAmount ? { belowMinimum: true as const } : {};
-  const out: PaymentRow[] = settled?.kind === 'payout' ? [{ ...base, amount: settled.amount ?? deposit.amount, time: settled.at ?? base.time, status: 'Paid out', customer: PAYOUT_LABEL, refundTx: settled.txHash }] : [];
+  const out: PaymentRow[] = settled?.kind === 'payout' ? [{ ...base, amount: settled.amount ?? deposit.amount, time: settled.at ?? base.time, status: 'Paid out', customer: PAYOUT_LABEL, refundTx: settled.txHash, ...(settled.to !== undefined && { recipient: settled.to }) }] : [];
+  const moved = settled === undefined ? {} : { ...(settled.at !== undefined && { outAt: settled.at }), refundTx: settled.txHash, ...(settled.to !== undefined && { recipient: settled.to }) };
+  if (item.status === 'paid' && settled?.kind === 'release') return [{ ...base, ...below, status: 'Released', ...who(item.customerId, customers), ...moved }];
   if (item.status === 'paid') return [...out, { ...base, ...below, status: 'Credited', ...who(item.customerId, customers) }];
   if (settled === undefined) return [{ ...base, ...below, status: 'Unmatched', ...who(namedId(deposit), customers), reason: reasonOf(item, treasury) }];
   if (settled.kind === 'payout') return [...out, { ...base, status: 'Received', customer: RECEIVED_LABEL }];
-  const moved = { ...(settled.at !== undefined && { outAt: settled.at }), refundTx: settled.txHash };
   if (settled.kind === 'credit') return [{ ...base, status: 'Credited', ...who(settled.customerId ?? namedId(deposit), customers), ...below }];
   return [{ ...base, status: settled.kind === 'release' ? 'Released' : 'Refunded', ...who(settled.customerId ?? namedId(deposit), customers), ...moved, ...below }];
 }
@@ -132,8 +134,7 @@ function movements(rows: readonly PaymentRow[]): Movement[] {
 }
 
 const counterpartyOf = ({ row, direction }: Movement): string | undefined => {
-  if (direction !== 'Out' || row.status === 'Refunded') return row.sender;
-  return row.status === 'Released' ? row.customer : undefined;
+  return direction === 'Out' && row.status !== 'Refunded' ? row.recipient : row.sender;
 };
 
 const shownAmount = (row: PaymentRow): string => moneyText(row.amount, row.belowMinimum === true ? row.amount + 1n : 0n);
@@ -149,12 +150,13 @@ function paymentRow(move: Movement, i: number): string {
   const search = searchText(row);
   const stellar = row.stellarTx === undefined ? '<span class="muted">Not yet on Stellar</span>' : stellarLink(row.stellarTx);
   const party = counterpartyOf(move);
-  const sender = row.sender === undefined ? '' : `<dt>Sender</dt><dd class="mono">${escapeHtml(row.sender)}</dd>`;
+  const paidTo = out && row.recipient !== undefined ? `<dt>Paid to</dt><dd class="mono">${escapeHtml(row.recipient)}</dd>` : '';
+  const sender = row.sender === undefined ? '' : `<dt>${row.status === 'Paid out' ? 'Funded by' : 'Sender'}</dt><dd class="mono">${escapeHtml(row.sender)}</dd>`;
   const refund = row.refundTx === undefined ? '' : `<dt>${row.status === 'Paid out' ? 'Payout' : row.status === 'Released' ? 'Release payout' : 'Refund payout'}</dt><dd>${stellarLink(row.refundTx)}</dd>`;
   const stamp = dateOf(at);
   const shownParty = party === undefined ? '—' : party === row.customer ? escapeHtml(party) : `<span class="mono">${escapeHtml(shortId(party))}</span>`;
   const arrow = `<span class="dir">${icon(out ? 'up' : direction === 'In' ? 'down' : 'clock')}${direction}</span>`;
-  return `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td><button class="xb" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}<span class="num">${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${direction}, ${stamp}, ${network}</div></td><td class="hide-sm">${arrow}</td><td>${statusBadge(row.status)}</td><td>${escapeHtml(row.customer)}</td><td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td></tr><tr class="ex" id="${id}" hidden><td colspan="7"><dl class="kv"><dt>Stellar transaction</dt><dd>${stellar}</dd>${refund}${sender}<dt>Network</dt><dd>${network}</dd><dt>${direction === 'In' ? 'Received' : 'Sent'}</dt><dd>${stamp} UTC</dd></dl></td></tr>`;
+  return `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td><button class="xb" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}<span class="num">${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${direction}, ${stamp}, ${network}</div></td><td class="hide-sm">${arrow}</td><td>${statusBadge(row.status)}</td><td>${escapeHtml(row.customer)}</td><td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td></tr><tr class="ex" id="${id}" hidden><td colspan="7"><dl class="kv"><dt>Stellar transaction</dt><dd>${stellar}</dd>${refund}${paidTo}${sender}<dt>Network</dt><dd>${network}</dd><dt>${direction === 'In' ? 'Received' : 'Sent'}</dt><dd>${stamp} UTC</dd></dl></td></tr>`;
 }
 
 const PAGE_SIZE = 10;
