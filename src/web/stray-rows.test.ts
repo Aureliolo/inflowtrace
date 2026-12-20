@@ -222,7 +222,10 @@ describe('resolved table', () => {
     const payout = stray({ amount: 20_000_000n }, { kind: 'payout', txHash: 'e'.repeat(64), amount: 5_000_000n });
     const html = resolvedTable([credited, never, payout], config.treasury, config.customers, []);
     expect(html).toContain('data-label="Memo customer">Unknown customer ID 777<');
-    expect(html).toContain('data-label="Memo customer">Unknown customer ID 777<');
+    expect(html).toContain('Credited</span> to Customer 43</td>');
+    expect(html).toContain('Credited</span> to Unknown customer ID 777</td>');
+    expect(html).toContain('Paid out</span></td>');
+    expect(resolvedTable([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers, [])).toMatch(/Refunded<\/span> to sender 0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}<\/td>/);
     expect(html).toContain('data-label="Memo customer">Unrecorded funds paid out<');
     expect(html).toContain('<b>0.50 USDC</b>');
   });

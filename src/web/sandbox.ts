@@ -62,7 +62,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     if (!cards || !treasury) return;
     actions.clear();
     const table = treasury;
-    const waiting = arrived + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()))).join('');
+    const waiting = arrived + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()), shown.customers)).join('');
     const open = pending.length > 0 || cards.some((c) => isOpenCard(c) || pinned.has(c.deposit.txHash));
     const empty = open ? '' : `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><button class="btn primary" type="button" data-send-test>${icon('flask')}Send test payment</button></div>`;
     desk.innerHTML = waiting + empty + cards.map((item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash) })).join('');

@@ -24,6 +24,7 @@ export interface PaymentRow {
   time: number;
   stellarTx?: string;
   refundTx?: string;
+  sourceTx?: string;
   reason?: string;
   belowMinimum?: true;
 }
@@ -47,7 +48,7 @@ export const arrivedRows = (rows: readonly PaymentRow[]): PaymentRow[] => rows.f
 function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treasury): PaymentRow | undefined {
   if (item.status === 'own') return undefined;
   const { deposit } = item;
-  const base = { amount: settledAmount(deposit), sender: displayAddress(deposit.sender), domain: deposit.sourceChain, time: deposit.ledgerTime, stellarTx: deposit.txHash };
+  const base = { amount: settledAmount(deposit), sender: displayAddress(deposit.sender), domain: deposit.sourceChain, time: deposit.ledgerTime, stellarTx: deposit.txHash, ...(deposit.chain?.cctp?.burnTx !== undefined && { sourceTx: deposit.chain.cctp.burnTx }) };
   const settled = deposit.chain?.settled;
   const below = settled?.kind !== 'payout' && deposit.amount < treasury.minAmount ? { belowMinimum: true as const } : {};
   if (item.status === 'paid') return { ...base, ...below, status: 'Credited', ...who(item.customerId, customers) };
@@ -59,7 +60,7 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
 
 export function paymentRows(items: readonly DeskItem[], treasury: Treasury, customers: readonly Customer[], transit: Transit | undefined, now: number): PaymentRow[] {
   const landed = items.filter((item) => treasury.assets.includes(item.deposit.asset)).flatMap((item) => arrived(item, customers, treasury) ?? []);
-  const waiting = (transit?.burns ?? []).map((burn): PaymentRow => ({ status: isDelayed(burn, now) ? 'Delayed' : 'In transit', amount: burn.amount * BURN_TO_STELLAR, domain: burn.domain, time: burn.time, ...who(burn.customerId, customers) }));
+  const waiting = (transit?.burns ?? []).map((burn): PaymentRow => ({ status: isDelayed(burn, now) ? 'Delayed' : 'In transit', amount: burn.amount * BURN_TO_STELLAR, domain: burn.domain, time: burn.time, sourceTx: burn.tx, ...who(burn.customerId, customers) }));
   return [...landed, ...waiting].sort((a, b) => b.time - a.time);
 }
 
@@ -74,8 +75,8 @@ const stellarLink = (tx: string): string => `<a class="mono" href="${STELLAR_EXP
 export const dateOf = (time: number): string => when({ ledgerTime: time });
 
 const shownAmount = (row: PaymentRow): string => moneyText(row.amount, row.belowMinimum === true ? row.amount + 1n : 0n);
-const amountTexts = (row: PaymentRow): string[] => [formatUsdc(row.amount), shownAmount(row)];
-const searchText = (row: PaymentRow): string => [row.customer, ...amountTexts(row), chainLabel(row.domain), row.sender ?? '', row.status].join(' ');
+const amountMatches = (row: PaymentRow, needle: string): boolean => (needle.includes('.') ? shownAmount(row).includes(needle) : shownAmount(row).split('.')[0] === needle);
+const searchText = (row: PaymentRow): string => [row.customer, shownAmount(row), chainLabel(row.domain), row.sender ?? '', row.status].join(' ');
 const HASH_MIN = 4;
 
 function paymentRow(row: PaymentRow, i: number): string {
@@ -112,7 +113,7 @@ export const filterPayments = (rows: readonly PaymentRow[], { picks, query }: Pa
   const needle = query.trim().toLowerCase();
   const id = idQuery(needle);
   const own = (row: PaymentRow): boolean => (id === undefined ? searchText(row).toLowerCase().includes(needle) : row.customer.split(' ').at(-1) === id);
-  const match = (row: PaymentRow): boolean => own(row) || amountTexts(row).some((text) => text.includes(needle)) || (needle.length >= HASH_MIN && [row.stellarTx, row.refundTx].some((tx) => tx?.toLowerCase().includes(needle) === true));
+  const match = (row: PaymentRow): boolean => own(row) || amountMatches(row, needle) || (needle.length >= HASH_MIN && [row.stellarTx, row.refundTx, row.sourceTx].some((tx) => tx?.toLowerCase().includes(needle) === true));
   return applyFacets(rows, paymentFacets, picks, now).filter(match);
 };
 

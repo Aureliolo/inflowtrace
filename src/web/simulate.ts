@@ -8,7 +8,7 @@ export type Simulation = { ok: true; events: string[] } | { ok: false; message: 
 
 type Server = Pick<rpc.Server, 'getAccount' | 'simulateTransaction'>;
 
-const stop = new Error('Simulation done, nothing is sent.');
+const stop = new Error('Check done, nothing is sent.');
 
 function eventText(event: xdr.DiagnosticEvent): string | undefined {
   const { topics, data: value } = event.event.body.v0;

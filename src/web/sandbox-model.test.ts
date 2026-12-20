@@ -197,11 +197,17 @@ describe('the sandbox desk', () => {
     expect(html).not.toMatch(/Reason code|Sandbox treasury|Read ledgers/);
   });
 
+  it('says to pick a decision, and not that it cannot be undone, while nothing is picked', () => {
+    const html = sandboxPanel(stray(), config.treasury, () => '7');
+    expect(html).toContain('<div class="hint">Pick a decision to check it.</div>');
+    expect(html).not.toContain('Cannot be undone');
+  });
+
   it('shows the amount, the memo customer and the resolution once settled', () => {
     const done = stray({ hookCustomerId: 999n, amount: 20_000_000n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const html = sandboxPanel(done, config.treasury, () => '7', new Map([[done.deposit.txHash, 'Refund sent.']]), true);
     expect(html).toContain('Refund sent.');
-    for (const row of ['Amount</dt><dd><b>2.00 USDC', 'Customer</dt><dd>Unknown customer ID 999', 'Refunded']) expect(html).toContain(row);
+    for (const row of ['Amount</dt><dd><b>2.00 USDC', 'Memo customer</dt><dd>Unknown customer ID 999', 'Refunded']) expect(html).toContain(row);
   });
 
   it('keeps its own balance from its own deposits, without what was refunded or paid out', () => {

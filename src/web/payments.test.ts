@@ -122,7 +122,7 @@ describe('payments table', () => {
 
   it('keeps a numeric search finding amounts, and ignores leading zeros on an id', () => {
     const rows = rowsOf();
-    expect(filterPayments(rows, { ...freshPayments, query: '4' }, T).map((row) => row.amount)).toEqual([4_000_000n]);
+    expect(filterPayments(rows, { ...freshPayments, query: '0.4' }, T).map((row) => row.amount)).toEqual([4_000_000n]);
     expect(filterPayments(rows, { ...freshPayments, query: '099' }, T).map((row) => row.customer)).toContain('Unknown customer ID 99');
   });
 
@@ -135,6 +135,13 @@ describe('payments table', () => {
     expect(filterPayments(rows, { ...freshPayments, query: '0.2000' }, T).map((row) => row.status)).toEqual(['Unmatched']);
     const same = paymentRows([paid(T - 5, 15_000_000n), paid(T - 6, 15_000_000n), paid(T - 7, 10_000_000n)], config.treasury, config.customers, undefined, T);
     expect(filterPayments(same, { ...freshPayments, query: '1.50' }, T)).toHaveLength(2);
+    const hidden = paymentRows([paid(T - 5, 11_000_220n), paid(T - 6, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    expect(filterPayments(hidden, { ...freshPayments, query: '0022' }, T)).toHaveLength(0);
+    expect(filterPayments(hidden, { ...freshPayments, query: '22' }, T)).toHaveLength(0);
+    expect(filterPayments(hidden, { ...freshPayments, query: '0' }, T)).toHaveLength(0);
+    const burnt = paymentRows([{ ...stray({ ledgerTime: T - 5, txHash: 'c0de1234'.repeat(8) }), status: 'paid', customerId: 7n, customer: 'Bob', via: 'hook' } as unknown as DeskItem], config.treasury, config.customers, undefined, T);
+    const withBurn = burnt.map((row) => ({ ...row, sourceTx: `0x${'9a8b'.repeat(16)}` }));
+    expect(filterPayments(withBurn, { ...freshPayments, query: '9a8b9a' }, T)).toHaveLength(1);
   });
 
   it('says so when there are no payments', () => {
