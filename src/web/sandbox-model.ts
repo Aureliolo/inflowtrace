@@ -413,6 +413,16 @@ export function pickedChoice(item: StrayItem, chosen: ReadonlyMap<string, string
   return choices.find((c) => keyOf(c.action) === chosen.get(item.deposit.txHash)) ?? choices.find((c) => c.primary);
 }
 
+export function uncheckedPicks(cards: readonly StrayItem[], pinned: ReadonlyMap<string, unknown>, trials: ReadonlyMap<string, string>, chosen: ReadonlyMap<string, string>, customers: readonly Customer[]): { action: StrayAction; item: StrayItem }[] {
+  const out: { action: StrayAction; item: StrayItem }[] = [];
+  for (const item of cards) {
+    const tx = item.deposit.txHash;
+    const picked = isOpenCard(item) && !pinned.has(tx) && !trials.has(tx) ? pickedChoice(item, chosen, customers) : undefined;
+    if (picked) out.push({ action: picked.action, item });
+  }
+  return out;
+}
+
 function historyLine(item: StrayItem, done: NonNullable<Deposit['chain']>['settled'], customers: readonly Customer[]): string {
   const link = `<a href="${STELLAR_EXPLORER}${escapeHtml(done?.txHash ?? '')}" target="_blank" rel="noreferrer noopener">View transaction</a>`;
   const what = done?.kind === 'refund' ? `Refunded to ${escapeHtml(shortId(item.deposit.sender))}` : done?.kind === 'credit' && done.customerId !== undefined ? `Credited to ${escapeHtml(customerName(BigInt(done.customerId), customers))}` : escapeHtml(resolution(item));
