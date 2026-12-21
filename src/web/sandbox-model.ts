@@ -7,6 +7,7 @@ import { actionsOf, outcomeHtml, suggestsFirst, type Outcome, type StrayAction }
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
+import { usdcText } from './test-payment.ts';
 import { displayAddress } from '../recovery/address.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
@@ -21,6 +22,10 @@ export const MAX_OPEN_STRAYS = 2;
 export const SANDBOX_FULL = 'Test mode already holds two open unmatched deposits, so it cannot take a payment to an unknown customer. Settle one of them first, or pay a listed customer.';
 
 export const EMPTY_SANDBOX = 'No open Test mode deposit';
+
+const EMPTY_SANDBOX_HINT = 'Nothing is waiting. Press "Send test payment" in the header to make one.';
+
+export const emptyHtml = (): string => `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><span>${EMPTY_SANDBOX_HINT}</span></div>`;
 
 export const SANDBOX_DISABLED = 'The public Test mode key was disabled or ran out of test XLM. It is restored within a day.';
 
@@ -170,6 +175,7 @@ export interface PendingPayment {
   txHash: string;
   customerId: string;
   outcome: 'paid' | 'stray';
+  amount: string;
   sentAt: number;
 }
 
@@ -227,11 +233,11 @@ export function pollWhile(active: () => boolean, tick: () => Promise<void>, wait
 export const sentNoteHtml = (note: string, pending: readonly PendingPayment[], now: number): string =>
   note !== '' && pending.some((p) => !isLate(p, now)) ? `<div class="res" role="status" aria-live="polite"><span>${note}</span></div>` : '';
 
-export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, late = false, customers: readonly Customer[] = []): string => {
+export const pendingHtml = ({ txHash, customerId, outcome, amount }: PendingPayment, late = false, customers: readonly Customer[] = []): string => {
   const burn = `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a>`;
   const lands = outcome === 'paid' ? `It lands paid for ${escapeHtml(customerName(BigInt(customerId), customers))}.` : 'It lands in Test mode unmatched.';
   const text = late ? `Taking longer than usual. Check the transfer ${burn} on Ethereum Sepolia. ${lands}` : `Sent from Ethereum Sepolia: ${burn}. It arrives in about 2 minutes. ${lands}`;
-  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">${escapeHtml(customerLabel(customerId, customers))}</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
+  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">${usdcText(amount)}<small>USDC</small></div><div class="muted">${escapeHtml(customerLabel(customerId, customers))}</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
 
 export type LegAnswer = { kind: 'received'; tx?: string } | { kind: 'foreign' } | { kind: 'unavailable' } | { kind: 'limited' };
