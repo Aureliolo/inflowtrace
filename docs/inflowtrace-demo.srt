@@ -1,102 +1,127 @@
 1
-00:00:00,000 --> 00:00:08,234
-USDC reaches this Stellar treasury from Ethereum, Base or
-Stellar itself. Some of it arrives with no valid customer.
+00:00:00,000 --> 00:00:03,867
+For businesses that take USDC from Ethereum and Base
 
 2
-00:00:08,234 --> 00:00:14,867
-Home shows the treasury balance, 17.30 USDC. It
-agrees with the balance read from the chain.
+00:00:03,767 --> 00:00:09,901
+The treasury holds 22.30 USDC. 3.60 of it is
+unmatched deposits, with no customer yet.
 
 3
-00:00:14,867 --> 00:00:21,368
-This is the pay page for one customer, Customer
-43. They choose the network they pay from.
+00:00:09,900 --> 00:00:13,533
+This is the pay page Northwind
+Supply gives Customer 43.
 
 4
-00:00:21,368 --> 00:00:28,201
-On Ethereum or Base, the page shows a QR code and a
-deposit address made for this one customer.
+00:00:13,533 --> 00:00:19,000
+On Ethereum or Base, a QR code and a
+deposit address made for this customer.
 
 5
-00:00:28,201 --> 00:00:36,035
-On Stellar, the customer connects a wallet. The receiver
-contract books the payment to them with one pay call.
+00:00:19,000 --> 00:00:24,633
+Payments reads every deposit live from the
+chain, and the books balance to 22.30 USDC.
 
 6
-00:00:36,035 --> 00:00:43,002
-So a Stellar wallet payment is credited to the right
-customer on chain, with no matching by hand.
+00:00:24,633 --> 00:00:29,867
+This row: 1.00 USDC paid from a Stellar
+wallet, matched straight to Customer 43.
 
 7
-00:00:43,002 --> 00:00:47,636
-Payments lists every deposit with
-its status and its customer.
+00:00:29,867 --> 00:00:34,633
+Unmatched lists the deposits that have no
+valid customer. Three are open.
 
 8
-00:00:47,636 --> 00:00:56,003
-The books balance. Recorded inflow, plus funds received outside
-a deposit, less refunds and payouts, gives 17.30 USDC.
+00:00:34,633 --> 00:00:40,067
+This unmatched deposit named customer ID 888.
+Its reason: that ID was never issued.
 
 9
-00:00:56,003 --> 00:01:02,037
-The top row is a 1.00 USDC payment from
-Stellar, credited to Customer 43 on 20 Dec.
+00:00:40,067 --> 00:00:46,301
+Customer 43 ranks first as the likely owner, from 3
+earlier payments. We choose to credit them.
 
 10
-00:01:02,037 --> 00:01:07,271
-Unmatched holds the deposits that have
-no valid customer. Two are open.
+00:00:46,301 --> 00:00:51,201
+The check says 1.10 USDC would be credited
+to Customer 43. Nothing is sent.
 
 11
-00:01:07,271 --> 00:01:13,171
-This one named customer ID 888, which was
-never issued. That is its typed reason.
+00:00:51,201 --> 00:00:56,102
+The Sandbox is for practice with test
+USDC. Anyone can send a test payment.
 
 12
-00:01:13,171 --> 00:01:19,338
-Customer 43 ranks first as the likely owner,
-from earlier payments. We pick a credit.
+00:00:56,102 --> 00:01:01,002
+Send test payment: 1.00 USDC from Ethereum
+Sepolia, for a customer we name.
 
 13
-00:01:19,338 --> 00:01:26,772
-The check simulates it. The treasury says 1.10 USDC
-would be booked to Customer 43, and nothing is sent.
+00:01:01,002 --> 00:01:04,036
+We name Customer 7, a customer that was issued.
 
 14
-00:01:26,772 --> 00:01:33,606
-The Sandbox is for practice with test USDC. It holds
-open test payments that anyone can settle.
+00:01:04,036 --> 00:01:08,336
+We press Send payment. The request
+goes out from Ethereum Sepolia.
 
 15
-00:01:33,606 --> 00:01:39,773
-This open test payment named a customer ID that
-was never issued. That is its reason.
+00:01:08,336 --> 00:01:13,336
+The request is sent. It lands paid for
+Customer 7 in about 2 minutes.
 
 16
-00:01:39,773 --> 00:01:42,740
-We choose to refund it to its sender.
+00:01:13,333 --> 00:01:18,633
+It arrived. The Sandbox now holds 4.00 USDC
+for customers, 1.00 more than before.
 
 17
-00:01:42,740 --> 00:01:45,840
-First we check it. Nothing is sent yet.
+00:01:18,633 --> 00:01:22,934
+Credited to customers lists it: 1.00
+USDC for Bob GmbH Customer 7.
 
 18
-00:01:45,840 --> 00:01:52,540
-Now we approve it. The public demo key signs and
-sends a real transaction to Stellar testnet.
+00:01:22,934 --> 00:01:27,568
+Now we settle the open item, customer ID
+999, by crediting Customer 43.
 
 19
-00:02:02,547 --> 00:02:09,448
-Settled on chain. The refund moves to History, with
-a link to its transaction on stellar.expert.
+00:01:27,568 --> 00:01:31,335
+The check shows what would be
+booked. Nothing is sent yet.
 
 20
-00:02:09,448 --> 00:02:16,881
+00:01:31,335 --> 00:01:35,168
+We approve. The credit is booked
+to Customer 43 on Stellar.
+
+21
+00:01:35,168 --> 00:01:39,402
+The settlement is now in History,
+with a link to its transaction.
+
+22
+00:01:39,402 --> 00:01:44,535
+The open item is gone. The money stays
+in the treasury and is credited.
+
+23
+00:01:44,533 --> 00:01:48,834
+The settlement is a real transaction,
+open on stellar.expert here.
+
+24
+00:01:48,834 --> 00:01:53,300
+The treasury contract holds the USDC. Anyone can read it.
+
+25
+00:01:53,333 --> 00:02:00,167
 The Treasury page names the contracts that hold the
 money. Anyone can check them on the Stellar testnet.
 
-21
-00:02:16,881 --> 00:02:25,681
-Inflowtrace: every USDC deposit reaches the right customer, or
-gets a reason and a refund. Testnet only, open source.
+26
+00:02:00,167 --> 00:02:04,234
+Try it at inflowtrace.pages.dev.
+Open source on GitHub.
+
