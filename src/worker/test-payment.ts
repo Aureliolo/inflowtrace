@@ -4,9 +4,8 @@ import { CHAINS, STELLAR_DOMAIN, USDC_DECIMALS } from '../burn/chains.ts';
 import { FAST_FINALITY, fetchFastFeeBps, grossUp } from '../burn/fee.ts';
 import { planBurn } from '../burn/plan.ts';
 import { evmKey } from '../burn/send.ts';
-import { setting } from '../stellar-cli.ts';
 import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
-import { watchRpcName } from '../watch/wiring.ts';
+import { watchRpc } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { MAX_OPEN_STRAYS, SANDBOX_FULL } from '../web/sandbox-model.ts';
 import { DAY_LIMIT, liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
@@ -214,7 +213,7 @@ export async function readSpans(from: bigint, to: bigint, range: bigint, read: (
 export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
   const refill = liveRefill(env, liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS), RECEIPT_TIMEOUT_MS);
   const { viemChain, tokenMessenger, logRange } = CHAINS['ethereum-sepolia'];
-  const client = createPublicClient({ chain: viemChain, transport: http(setting(env, watchRpcName('ethereum-sepolia'))) });
+  const client = createPublicClient({ chain: viemChain, transport: http(watchRpc(env, 'ethereum-sepolia')) });
   const depositor = privateKeyToAccount(evmKey(env)).address;
   return {
     ...refill,
