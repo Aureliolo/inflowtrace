@@ -9,7 +9,7 @@ import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
-import { IRREVERSIBLE, PICK_HINT, amountBlock, amountText, customerLabel, customerName, customerOf, decided, details, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution } from './stray-rows.ts';
+import { IRREVERSIBLE, PICK_HINT, amountBlock, amountText, customerLabel, customerName, customerOf, PQ_LABEL, decided, details, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution } from './stray-rows.ts';
 
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
@@ -89,8 +89,9 @@ export function readCards(previous: readonly StrayItem[], items: readonly DeskIt
   return cards;
 }
 
-export function sandboxResult(action: StrayAction, outcome: Outcome, customers: readonly Customer[] = []): string {
-  return outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : `Credit booked to ${customerName(action.customerId, customers)}.`);
+export function sandboxResult(action: StrayAction, outcome: Outcome, customers: readonly Customer[] = [], postQuantum = false): string {
+  const how = postQuantum ? `, approved with the ${PQ_LABEL.toLowerCase()}` : '';
+  return outcomeHtml(outcome, action.kind === 'refund' ? `Refund sent${how}.` : `Credit booked to ${customerName(action.customerId, customers)}${how}.`);
 }
 
 export function sandboxChoices(item: StrayItem, customers: readonly Customer[] = []): { action: StrayAction; label: string; primary: boolean }[] {
@@ -406,6 +407,7 @@ export interface PanelUi {
   chosen?: ReadonlyMap<string, string>;
   trials?: ReadonlyMap<string, string>;
   fresh?: boolean;
+  postQuantum?: boolean;
 }
 
 export function pickedChoice(item: StrayItem, chosen: ReadonlyMap<string, string> = new Map(), customers: readonly Customer[] = []): ReturnType<typeof sandboxChoices>[number] | undefined {
@@ -426,7 +428,7 @@ export function uncheckedPicks(cards: readonly StrayItem[], pinned: ReadonlyMap<
 function historyLine(item: StrayItem, done: NonNullable<Deposit['chain']>['settled'], customers: readonly Customer[]): string {
   const link = `<a href="${STELLAR_EXPLORER}${escapeHtml(done?.txHash ?? '')}" target="_blank" rel="noreferrer noopener">View transaction</a>`;
   const what = done?.kind === 'refund' ? `Refunded to ${escapeHtml(shortId(item.deposit.sender))}` : done?.kind === 'credit' && done.customerId !== undefined ? `Credited to ${escapeHtml(customerName(BigInt(done.customerId), customers))}` : escapeHtml(resolution(item));
-  return `${what}. ${link}`;
+  return `${what}${done?.postQuantum === true ? ` with a ${PQ_LABEL.toLowerCase()}` : ''}. ${link}`;
 }
 
 function openCard(item: StrayItem, treasury: Treasury, register: (action: StrayAction) => string, result: string | undefined, busy: boolean, ui: PanelUi): string {
@@ -437,7 +439,7 @@ function openCard(item: StrayItem, treasury: Treasury, register: (action: StrayA
   const noun = picked?.action.kind ?? 'decision';
   const approve = picked === undefined ? ' disabled' : ` data-sandbox="${register(picked.action)}"${off}`;
   const tx = escapeHtml(item.deposit.txHash);
-  return `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div><div class="actcol"><div class="acts"><button type="button" class="btn primary"${approve}>Approve ${noun}</button></div><div class="hint">${picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div></div>
+  return `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div><div class="actcol"><div class="acts"><button type="button" class="btn primary"${approve}>Approve ${noun}</button>${ui.postQuantum === true ? `<button type="button" class="btn"${approve} data-pq="true">Approve ${noun} with the ${PQ_LABEL.toLowerCase()}</button>` : ''}</div><div class="hint">${picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div></div>
 ${reasonSentence(item)}<div class="trial" data-tx="${tx}" aria-live="polite">${ui.trials?.get(item.deposit.txHash) ?? ''}</div><div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>
 <div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options}</div></div>${ownersBlock(item, [], new Set(), ui.customers ?? [])}${kvBlock(item)}
 ${details(item)}</div>`;

@@ -2260,6 +2260,7 @@ dependencies = [
 name = "treasury"
 version = "0.0.0"
 dependencies = [
+ "ml-dsa",
  "soroban-sdk",
 ]
 
