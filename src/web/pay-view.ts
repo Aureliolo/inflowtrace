@@ -161,12 +161,12 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
 <div class="sg"><details class="qrd"${v.phone ? '' : ' open'}><summary>${icon('chev')}Show QR code</summary>${qrHtml(target.kind === 'evm' ? target.uri : target.address, `QR code for the ${label} payment`)}<p class="hint cap">Scan with your phone</p></details>
 <div class="kvl"><div class="kr"><div><span class="fl">Amount</span><span class="fv${fit(amount)}">${amount} <small>USDC</small></span></div>${copyButton(target.amount, 'Copy amount')}</div>
 <div class="kr"><div><span class="fl">Deposit address</span><span class="fv a${target.kind === 'evm' ? ' e' : ''}">${grouped4(target.address)}</span></div>${copyButton(target.address, 'Copy address')}</div></div></div>
-<div class="res warn o-warn" role="note">${icon('alert')}<span>${WARNINGS[v.network]}${target.kind === 'stellar' ? ` Works with Freighter. If your wallet rejects this address, use ${waiting ? '<a href="#" data-method="wallet">Connect wallet</a>' : 'Connect wallet'}.` : ''}</span></div>
+<div class="res warn o-warn" role="note">${icon('alert')}<span>${WARNINGS[v.network]}${target.kind === 'stellar' ? ` Works with Varial (formerly Freighter). If your wallet rejects this address, use ${waiting ? '<a href="#" data-method="wallet">Connect wallet</a>' : 'Connect wallet'}.` : ''}</span></div>
 ${feeNote(v, 'scan')}<p class="hint o-hint">${FAUCETS[v.network]}</p>
 ${waiting ? `<details class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl></details>` : ''}`;
 }
 
-const WALLET_STEPS: Record<'evm' | 'stellar', string[]> = { evm: ['Connect your wallet', 'Approve USDC spending', 'Confirm payment'], stellar: ['Connect Freighter', 'Confirm payment'] };
+const WALLET_STEPS: Record<'evm' | 'stellar', string[]> = { evm: ['Connect your wallet', 'Approve USDC spending', 'Confirm payment'], stellar: ['Connect Varial', 'Confirm payment'] };
 
 const STUCK = '<b>Still waiting on your wallet.</b> Do not pay again. If you rejected it there, reload this page.';
 
@@ -174,13 +174,13 @@ const REQUEST_OPEN = 'Finish or reject the request in your wallet first.';
 
 function walletPane(v: PayView): string {
   const { wallet: w, network } = v;
-  const label = w.connected ? `Pay ${amountView(v.amount).text} USDC` : network === 'stellar' ? 'Connect Freighter' : 'Connect wallet';
+  const label = w.connected ? `Pay ${amountView(v.amount).text} USDC` : network === 'stellar' ? 'Connect Varial' : 'Connect wallet';
   const steps = WALLET_STEPS[network === 'stellar' ? 'stellar' : 'evm'].map((s) => (w.approved && s === 'Approve USDC spending' ? 'Send USDC' : s));
   const list = steps.map((s, i) => {
     const active = i === w.done && w.busy;
     return `<li class="${i < w.done ? 'done' : active ? 'active' : ''}"><span class="n">${i < w.done ? icon('check') : String(i + 1)}</span><div>${s}${active ? '<span class="wait">Confirm the request in your wallet</span>' : ''}</div></li>`;
   }).join('');
-  return `${w.missing ? alertNote('info', 'info', `<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.${network === 'stellar' ? ' <a href="https://www.freighter.app" target="_blank" rel="noreferrer noopener">Install Freighter</a>' : ''}`, 'note') : ''}${w.error ? alertNote('bad', 'x', escapeHtml(w.error)) : ''}${w.warning ? alertNote('warn', 'alert', escapeHtml(w.warning)) : ''}${w.stuck && w.busy ? alertNote('warn', 'alert', STUCK) : ''}
+  return `${w.missing ? alertNote('info', 'info', `<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.${network === 'stellar' ? ' <a href="https://varialwallet.com" target="_blank" rel="noreferrer noopener">Install Varial</a>' : ''}`, 'note') : ''}${w.error ? alertNote('bad', 'x', escapeHtml(w.error)) : ''}${w.warning ? alertNote('warn', 'alert', escapeHtml(w.warning)) : ''}${w.stuck && w.busy ? alertNote('warn', 'alert', STUCK) : ''}
 ${w.missing ? '' : `<ol class="how">${list}</ol>
 <button class="pay" type="button" data-act="${w.connected ? 'pay' : 'connect'}"${w.busy ? ' disabled' : ''}>${w.busy ? '<span class="spin" aria-hidden="true"></span>' : icon('wallet')}${label}</button>`}
 ${feeNote(v, 'wallet')}<p class="hint">${FAUCETS[network]}</p><p class="hint">Payments cannot be undone once sent.</p>`;

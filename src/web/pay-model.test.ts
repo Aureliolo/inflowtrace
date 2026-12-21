@@ -80,8 +80,8 @@ describe('walletAdvice', () => {
     expect(walletAdvice(Object.assign(new Error('x'), { name: 'UserRejectedRequestError' }), 'Connect wallet')).toBe('The wallet refused the request. Press Connect wallet to try again.');
   });
 
-  it('names the Freighter button when that is the one to press again', () => {
-    expect(walletAdvice(Object.assign(new Error('x'), { code: 4001 }), 'Connect Freighter')).toBe('The wallet refused the request. Press Connect Freighter to try again.');
+  it('names the Varial button when that is the one to press again', () => {
+    expect(walletAdvice(Object.assign(new Error('x'), { code: 4001 }), 'Connect Varial')).toBe('The wallet refused the request. Press Connect Varial to try again.');
   });
 
   it('keeps only the short message of any other error', () => {

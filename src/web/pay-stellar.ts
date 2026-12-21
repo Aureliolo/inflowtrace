@@ -3,14 +3,14 @@ import { invoke, RejectedError, type StellarAccess } from '../relayer/stellar.ts
 import type { Freighter } from './freighter.ts';
 import { signerOf } from './freighter.ts';
 
-export const NO_FREIGHTER = 'Freighter was not found in this browser.';
+export const NO_FREIGHTER = 'Varial was not found in this browser.';
 
 export const freighterMissing = (error: unknown): boolean => error instanceof Error && error.message === NO_FREIGHTER;
 
 export async function connectFreighter(freighter: Freighter): Promise<string> {
   if (!(await freighter.isConnected()).isConnected) throw new Error(NO_FREIGHTER);
   const access = await freighter.requestAccess();
-  if (access.error) throw new Error(access.error.message ?? 'Freighter gave no account.');
+  if (access.error) throw new Error(access.error.message ?? 'Varial gave no account.');
   return access.address;
 }
 
