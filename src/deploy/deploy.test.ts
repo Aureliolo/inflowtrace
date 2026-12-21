@@ -72,6 +72,15 @@ describe('deploy', () => {
     expect(parseDeployments(JSON.stringify(record))).toEqual(record);
   });
 
+  it('lists a post-quantum approver on the treasury and records the id of its key', () => {
+    const { exec, calls } = fakeStellar({ identityExists: true });
+    const record = deploy(exec, {}, '/contracts', () => new Date(), [], undefined, 'ab'.repeat(1312));
+    expect(calls.filter((c) => c.includes('add_pq_approver')).map((c) => c.slice(-2))).toEqual([['--key', 'ab'.repeat(1312)]]);
+    expect(record.pqApprover).toMatch(/^[0-9a-f]{64}$/);
+    expect(parseDeployments(JSON.stringify(record))).toEqual(record);
+    expect(() => parseDeployments(JSON.stringify({ ...record, pqApprover: 'abc' }))).toThrow('pqApprover');
+  });
+
   it('issues each customer id on the treasury and records them', () => {
     const { exec, calls } = fakeStellar({ identityExists: true });
     const record = deploy(exec, {}, '/contracts', () => new Date(), ['7', '43']);

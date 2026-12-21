@@ -164,6 +164,8 @@ function whyText(wallet: Wallet | undefined): string | undefined {
 
 const why = (text: string, extra = ''): string => `<div class="res warn why">${icon('lock')}<span>${escapeHtml(text)}${extra}</span></div>`;
 
+export const PQ_LABEL = 'Post-quantum key';
+
 const SANDBOX_LINK = ' <a href="#sandbox" data-go="sandbox">Try it in Test mode</a>';
 
 export const reasonSentence = ({ exception }: StrayItem): string => `<p class="sentence"><span class="chip">${escapeHtml(exception.reason)}</span> ${escapeHtml(exception.explanation)}</p>`;
@@ -294,7 +296,7 @@ export function resolvedTable(items: readonly StrayItem[], treasury: Treasury, c
     const approval = approvalOf(item, approvers);
     const tx = item.deposit.chain?.settled?.txHash;
     const link = tx === undefined ? EMPTY : `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
-    const approver = approval ? `${approval.name === undefined ? '' : `${escapeHtml(approval.name)} `}<span class="mono muted" title="${escapeHtml(approval.by)}">${escapeHtml(approval.short)}</span>` : item.deposit.chain?.settled?.kind === 'release' ? 'Not recorded on chain' : EMPTY;
+    const approver = approval ? `${item.deposit.chain?.settled?.postQuantum === true ? `${PQ_LABEL} ` : ''}${approval.name === undefined ? '' : `${escapeHtml(approval.name)} `}<span class="mono muted" title="${escapeHtml(approval.by)}">${escapeHtml(approval.short)}</span>` : item.deposit.chain?.settled?.kind === 'release' ? 'Not recorded on chain' : EMPTY;
     return `<tr><td data-label="Amount"><b>${escapeHtml(moneyText(settledAmount(item.deposit), item.deposit.chain?.settled?.kind === 'payout' ? 0n : treasury.minAmount))} USDC</b></td><td data-label="Resolution">${resolution(item)}${escapeHtml(resolutionParty(item, customers))}</td><td data-label="Memo customer">${escapeHtml(memoCustomer(item, customers))}</td><td data-label="Approved by">${approver}</td><td data-label="Approved at (UTC)">${approval ? escapeHtml(approval.at) : EMPTY}</td><td data-label="Payout tx">${link}</td></tr>`;
   });
   return `<div class="tbl"><div class="table-wrap"><table class="resolved"><thead><tr><th>Amount</th><th>Resolution</th><th>Memo customer</th><th>Approved by</th><th>Approved at (UTC)</th><th>Payout tx</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`;

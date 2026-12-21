@@ -131,6 +131,26 @@ describe('scan with synthetic RPC answers', () => {
       expect(deposit?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0'), ...proof });
     });
 
+    it('marks a refund or a credit that a post-quantum key approved, naming the key by its id', async () => {
+      const id = Buffer.alloc(32, 7);
+      const pqEvent = (index: number, name: string, extra: Record<string, bigint>) => {
+        const data = nativeToScVal({ amount: 9n, approver: id, nonce: NONCE, source_domain: 0, ...extra }, { type: { amount: ['symbol', 'i128'], approver: ['symbol', 'bytes'], nonce: ['symbol', 'bytes'], source_domain: ['symbol', 'u32'], customer_id: ['symbol', 'u64'] } });
+        return { ...transferEvent(index, target.treasury, data), contractId: target.treasury, topic: [nativeToScVal(name, { type: 'symbol' }).toXdr('base64')] };
+      };
+      const pq = { ...onChain, approver: id.toString('hex'), postQuantum: true };
+      const [refunded] = await scanned([pqEvent(2, 'refunded_pq', {})]);
+      expect(refunded?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0'), ...pq });
+      const [credited] = await scanned([pqEvent(3, 'credited_pq', { customer_id: 43n })]);
+      expect(credited?.chain.settled).toEqual({ kind: 'credit', txHash: '3'.padStart(64, '0'), customerId: '43', ...pq });
+    });
+
+    it('ignores a released_pq event, which the treasury never emits', async () => {
+      const data = nativeToScVal({ amount: 9n, approver: Buffer.alloc(32, 7), nonce: NONCE, source_domain: 0, to: 'x' }, { type: { amount: ['symbol', 'i128'], approver: ['symbol', 'bytes'], nonce: ['symbol', 'bytes'], source_domain: ['symbol', 'u32'], to: ['symbol', 'string'] } });
+      const event = { ...transferEvent(2, target.treasury, data), contractId: target.treasury, topic: [nativeToScVal('released_pq', { type: 'symbol' }).toXdr('base64')] };
+      const [deposit] = await scanned([event]);
+      expect(deposit?.chain.settled).toBeUndefined();
+    });
+
     it('marks a credited deposit with the customer it went to', async () => {
       const [deposit] = await scanned([settleEvent(3, 'credited', { customer_id: 43n })]);
       expect(deposit?.chain.settled).toEqual({ kind: 'credit', txHash: '3'.padStart(64, '0'), customerId: '43', ...proof });

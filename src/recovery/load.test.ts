@@ -30,6 +30,10 @@ describe('parseDeposits settled', () => {
       expect(parseDeposits(file({ chain: { ...chain, settled: { kind, txHash: 'h' } } }))[0]?.chain?.settled).toEqual({ kind, txHash: 'h' });
     }
   });
+  it('reads that a post-quantum key approved it', () => {
+    const settled = { kind: 'refund', txHash: 'h', approver: 'ab', postQuantum: true };
+    expect(parseDeposits(file({ chain: { ...chain, settled } }))[0]?.chain?.settled).toEqual(settled);
+  });
   it('reads the credit transaction of a release, and the burn transaction and the delivering account of a CCTP arrival', () => {
     const settled = { kind: 'release', txHash: 'h', customerId: '43', creditTx: 'c' };
     const cctp = { sourceDomain: 0, nonce: 'n', sender: 's', burnTx: '0xb', deliveredBy: 'GRELAYER' };

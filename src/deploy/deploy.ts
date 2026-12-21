@@ -1,5 +1,6 @@
 import { DEFAULT_IDENTITY, setting, stellarBin, type Exec } from '../stellar-cli.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
+import { pqKeyId } from '../refund/pq.ts';
 import type { DeployedContract, Deployments } from './record.ts';
 
 export const TESTNET_TRANSMITTER = 'CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY';
@@ -17,7 +18,7 @@ export function rotateApprover(exec: Exec, env: Record<string, string | undefine
   }
 }
 
-export function deploy(exec: Exec, env: Record<string, string | undefined>, contractsDir: string, now: () => Date, customerIds: readonly string[] = [], approver?: string): Deployments {
+export function deploy(exec: Exec, env: Record<string, string | undefined>, contractsDir: string, now: () => Date, customerIds: readonly string[] = [], approver?: string, pqApprover?: string): Deployments {
   const stellar = stellarBin(env);
   const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
   const stellarCmd = (...args: string[]) => exec(stellar, args, contractsDir);
@@ -45,6 +46,7 @@ export function deploy(exec: Exec, env: Record<string, string | undefined>, cont
   const call = (...args: string[]) => stellarCmd('contract', 'invoke', '--id', treasury.id, ...source, '--', ...args);
   call('bind_receiver', '--receiver', receiver.id);
   call('add_approver', '--approver', approver ?? deployer);
+  if (pqApprover !== undefined) call('add_pq_approver', '--key', pqApprover);
   for (const id of customerIds) call('issue_customer', '--customer_id', id);
   return {
     network: 'testnet',
@@ -55,5 +57,6 @@ export function deploy(exec: Exec, env: Record<string, string | undefined>, cont
     treasury,
     receiver,
     ...(customerIds.length > 0 && { customerIds: [...customerIds] }),
+    ...(pqApprover !== undefined && { pqApprover: pqKeyId(pqApprover) }),
   };
 }

@@ -256,6 +256,12 @@ describe('resolved table', () => {
     expect(html).not.toContain('Showing');
   });
 
+  it('marks a settlement that a post-quantum key approved', () => {
+    const plain = { kind: 'refund' as const, txHash: 'b'.repeat(64), approver: 'ab'.repeat(32), at: 1_797_336_000 };
+    expect(resolvedTable([stray({}, { ...plain, postQuantum: true })], config.treasury, config.customers, [])).toContain('Post-quantum key <span class="mono muted"');
+    expect(resolvedTable([stray({}, plain)], config.treasury, config.customers, [])).not.toContain('Post-quantum key');
+  });
+
   it('shows approver names beside the short key, and the key alone when no name is listed', () => {
     const G = `G${'A'.repeat(54)}Z`;
     const signed = stray({ hookCustomerId: 43n }, { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43', approver: G, at: 1_797_336_000, amount: 10_000_000n });

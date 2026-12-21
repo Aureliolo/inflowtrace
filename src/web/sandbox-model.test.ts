@@ -80,6 +80,15 @@ describe('the sandbox cards after a settlement', () => {
     expect(sandboxPanel(done, config.treasury, () => '7', new Map(), false, false, undefined, 0, { customers: config.customers })).toContain('Credited to Alice Ltd Customer 43');
   });
 
+  it('offers approval with the post-quantum key beside Approve only when the pair lists one, and says so in the result and the history line', () => {
+    const open = (postQuantum: boolean): string => sandboxPanel(stray(), config.treasury, () => '4', new Map(), false, false, undefined, 0, { postQuantum, chosen: new Map([[stray().deposit.txHash, 'refund']]) });
+    expect(open(true)).toMatch(/<button type="button" class="btn" data-sandbox="4" data-pq="true">Approve refund with the post-quantum key<\/button>/);
+    expect(open(false)).not.toContain('data-pq');
+    expect(sandboxResult({ kind: 'refund' }, { ok: true, hash: 'r', url: 'https://x.example/r' }, [], true)).toContain('Refund sent, approved with the post-quantum key. <a');
+    const done = stray({}, { kind: 'refund', txHash: tx('b'), postQuantum: true });
+    expect(sandboxPanel(done, config.treasury, () => '7')).toContain('with a post-quantum key. <a');
+  });
+
   it('shows the arrival time of the deposit', () => {
     const panel = sandboxPanel(stray(), config.treasury, () => '0');
     expect(panel).toMatch(/Received<\/dt><dd>\d+ \w+, \d\d:\d\d UTC/);

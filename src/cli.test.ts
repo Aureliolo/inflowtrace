@@ -256,6 +256,9 @@ describe('inflowtrace CLI', () => {
     expect(written.sandbox.customerIds).toEqual(['7', '43']);
     const approvers = exec.mock.calls.filter(([, args]) => args.includes('add_approver')).map(([, args]) => args.at(-1));
     expect(approvers).toEqual([key.publicKey]);
+    const pqKeys = exec.mock.calls.filter(([, args]) => args.includes('add_pq_approver')).map(([, args]) => args.at(-1));
+    expect(pqKeys).toEqual([(JSON.parse(readFileSync('data/sandbox-pq-approver.json', 'utf8')) as { publicKey: string }).publicKey]);
+    expect(written.sandbox).toHaveProperty('pqApprover');
   });
 
   it('rotates the sandbox approver: funds a new key, adds it, removes the old one, rewrites the key file', async () => {
