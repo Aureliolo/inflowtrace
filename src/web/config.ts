@@ -10,6 +10,8 @@ export const TEST_PAYMENT_ENDPOINT = 'https://inflowtrace-relayer.auroso.workers
 
 export const RELAY_ENDPOINT = 'https://inflowtrace-relayer.auroso.workers.dev/relay';
 
+export const WEBHOOKS_ENDPOINT = 'https://inflowtrace-relayer.auroso.workers.dev/webhooks';
+
 export const REFUND_LEG_ENDPOINT = 'https://inflowtrace-relayer.auroso.workers.dev/refund-leg';
 
 export interface WebConfig {
