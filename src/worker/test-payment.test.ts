@@ -365,6 +365,7 @@ describe('the public test payment route', () => {
     const secret = 'https://rpc.example/v3/KEY123';
     const response = await ask(deps({ head: () => Promise.reject(new Error(`request to ${secret} failed`)) }));
     expect(response.status).toBe(502);
+    expect(response.headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
     const text = await response.text();
     expect(text).not.toContain('KEY123');
     expect(JSON.stringify(log.mock.calls)).not.toContain('KEY123');

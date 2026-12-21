@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
-import { liveStrays, sharedStrays, STRAY_SCAN_BUDGET } from './strays.ts';
+import { liveStrays, sharedStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
 
 describe('the shared strays', () => {
   it('reads once however many steps ask', async () => {
@@ -59,6 +59,18 @@ describe('the live strays', () => {
     };
     await expect(liveStrays(withSandbox, {}, live, STRAY_SCAN_BUDGET).list()).resolves.toEqual([]);
     expect(requests).toBeGreaterThanOrEqual(24);
+  });
+
+  it('keeps the scan the test payment makes inside the budget however long the sandbox history is', async () => {
+    const SPAN = 2000;
+    const history: RpcFetch = (_url, init) => {
+      const { method, params } = JSON.parse(init.body) as { method: string; params?: { startLedger?: number; pagination?: { cursor?: string } } };
+      const at = params?.startLedger ?? Number(BigInt(params?.pagination?.cursor?.split('-')[0] ?? 0) >> 32n);
+      const result = method === 'getHealth' ? { oldestLedger: 10, latestLedger: 1_000_000 } : { events: [], cursor: `${String(Math.min(at + SPAN, 1_000_000) * 2 ** 32)}-0`, latestLedger: 1_000_000 };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+    };
+    await expect(liveStrays(withSandbox, {}, history, STRAY_SCAN_BUDGET).list()).rejects.toThrow('more than 30 requests');
+    await expect(liveStrays(withSandbox, {}, history, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS).list()).resolves.toEqual([]);
   });
 
   it('stops a scan that needs more requests than its budget', async () => {
