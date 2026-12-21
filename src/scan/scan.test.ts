@@ -222,7 +222,7 @@ describe('scan with synthetic RPC answers', () => {
       'a header sender that is not the TokenMessenger': burnMessage((m) => m.fill(0xa7, 44, 76)),
       'a recipient that is not the TokenMessengerMinter': burnMessage((m) => m.fill(0xa7, 76, 108)),
       'a mint recipient that is not our receiver': burnMessage((m) => m.fill(0xa7, 148 + 36, 148 + 68)),
-      'a source domain the desk does not read': burnMessage((m) => m.writeUInt32BE(3, 4)),
+      'a source domain the desk does not read': burnMessage((m) => m.writeUInt32BE(7, 4)),
       'a message too short to hold a burn body': Buffer.alloc(10),
     };
     for (const [name, message] of Object.entries(forged)) {

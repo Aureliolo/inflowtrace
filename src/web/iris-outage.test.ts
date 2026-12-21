@@ -18,7 +18,8 @@ const reader = (burns: { tx: Hex; block: bigint }[]): TimedReader => ({
   burns: (from, to) => Promise.resolve(burns.filter((b) => b.block >= from && b.block <= to).map((b) => ({ tx: b.tx, block: b.block, amount: 2_000_000n }))),
   time: () => Promise.resolve(now - 60),
 });
-const readers = { 'ethereum-sepolia': reader([{ tx: arrivedTx, block: 4900n }]), 'base-sepolia': reader([]) };
+const idle = { 'arbitrum-sepolia': reader([]), 'op-sepolia': reader([]), 'avalanche-fuji': reader([]) };
+const readers = { ...idle, 'ethereum-sepolia': reader([{ tx: arrivedTx, block: 4900n }]), 'base-sepolia': reader([]) };
 const down: IrisLookup = () => Promise.reject(new IrisUnavailable('429'));
 const up: IrisLookup = (_domain, query) => Promise.resolve('transactionHash' in query && query.transactionHash === arrivedTx ? { destinationMintTxHash: mint } : undefined);
 
@@ -53,7 +54,7 @@ describe('a burn that already arrived while Iris does not answer', () => {
   });
 
   it('still lists a burn Iris says has no mint', async () => {
-    const stray = { 'ethereum-sepolia': reader([{ tx: strayTx, block: 4900n }]), 'base-sepolia': reader([]) };
+    const stray = { ...idle, 'ethereum-sepolia': reader([{ tx: strayTx, block: 4900n }]), 'base-sepolia': reader([]) };
     const transit = await readTransit(stray, arrivedVia([], up));
     expect(transit.burns.map((burn) => burn.tx)).toEqual([strayTx]);
   });

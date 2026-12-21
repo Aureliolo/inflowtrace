@@ -46,18 +46,27 @@ const MARK = (kind: string, shape: string): string => `<svg class="mark ${kind}"
 const MARKS: Record<NetworkId, string> = {
   'ethereum-sepolia': MARK('eth', '<path class="fg" d="M10 3.5 6 10.2l4 2.3 4-2.3z"/><path class="fg" d="m6 11.2 4 5.3 4-5.3-4 2.3z" opacity=".8"/>'),
   'base-sepolia': MARK('base', '<path class="fg" d="M10 15.5a5.5 5.5 0 1 1 5.4-6.5H8.2v1.9h7.2a5.5 5.5 0 0 1-5.4 4.6z"/>'),
+  'arbitrum-sepolia': MARK('arb', '<path class="fg" d="m10 4 5 3v6l-5 3-5-3V7z" opacity=".9"/>'),
+  'op-sepolia': MARK('op', '<path class="fg" fill-rule="evenodd" d="M10 4.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zm0 2.2a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z"/>'),
+  'avalanche-fuji': MARK('avax', '<path class="fg" d="M10 4 16 15H4z"/>'),
   stellar: MARK('xlm', '<path class="fg" transform="translate(10 10) scale(1.7) translate(-10 -10.4)" d="m10 4.8.9 2.4 2.5.2-1.9 1.6.6 2.5-2.1-1.4-2.1 1.4.6-2.5-1.9-1.6 2.5-.2z"/>'),
 };
 
 const FAUCETS: Record<NetworkId, string> = {
   'ethereum-sepolia': 'Your wallet also needs a little Sepolia ETH for gas. <a href="https://cloud.google.com/application/web3/faucet/ethereum/sepolia" target="_blank" rel="noreferrer noopener">Get Sepolia ETH</a>',
   'base-sepolia': 'Your wallet also needs a little Base Sepolia ETH for gas. <a href="https://www.alchemy.com/faucets/base-sepolia" target="_blank" rel="noreferrer noopener">Get Base Sepolia ETH</a>',
+  'arbitrum-sepolia': 'Your wallet also needs a little Arbitrum Sepolia ETH for gas. <a href="https://www.alchemy.com/faucets/arbitrum-sepolia" target="_blank" rel="noreferrer noopener">Get Arbitrum Sepolia ETH</a>',
+  'op-sepolia': 'Your wallet also needs a little OP Sepolia ETH for gas. <a href="https://www.alchemy.com/faucets/optimism-sepolia" target="_blank" rel="noreferrer noopener">Get OP Sepolia ETH</a>',
+  'avalanche-fuji': 'Your wallet also needs a little Fuji AVAX for gas. <a href="https://core.app/tools/testnet-faucet/?subnet=c&token=c" target="_blank" rel="noreferrer noopener">Get Fuji AVAX</a>',
   stellar: 'Your Stellar wallet must hold USDC and a little XLM. <a href="https://lab.stellar.org/account/create" target="_blank" rel="noreferrer noopener">Get test XLM</a>',
 };
 
 const WARNINGS: Record<NetworkId, string> = {
   'ethereum-sepolia': '<b>Only USDC on Ethereum Sepolia.</b> Sending another token, or using another network, loses the funds.',
   'base-sepolia': '<b>Only USDC on Base Sepolia.</b> Sending another token, or using another network, loses the funds.',
+  'arbitrum-sepolia': '<b>Only USDC on Arbitrum Sepolia.</b> Sending another token, or using another network, loses the funds.',
+  'op-sepolia': '<b>Only USDC on OP Sepolia.</b> Sending another token, or using another network, loses the funds.',
+  'avalanche-fuji': '<b>Only USDC on Avalanche Fuji.</b> Sending another token, or using another network, loses the funds.',
   stellar: '<b>Only USDC on Stellar.</b> No memo needed.',
 };
 
@@ -234,8 +243,7 @@ function status(v: PayView): string {
           : '';
   const again = p.stage === 'underpaid' && !p.sent ? `<div class="pane">${rest(v, p.remaining)}</div>` : '';
   const sourceTx = sourceMatches(p, v.sentAt) ? v.sourceTx : undefined;
-  const explorer = network === 'stellar' ? STELLAR_EXPLORER : CHAINS[network].explorer;
-  const explorerName = network === 'stellar' ? 'Stellar Expert' : network === 'base-sepolia' ? 'BaseScan' : 'Etherscan';
+  const { explorer, explorerName } = network === 'stellar' ? { explorer: STELLAR_EXPLORER, explorerName: 'Stellar Expert' } : CHAINS[network];
   const source = sourceTx && (p.stage === 'sent' || (credited && network !== 'stellar')) ? `<a class="${v.returnUrl ? 'lnk' : 'btn'}" href="${explorer}${escapeHtml(sourceTx)}" target="_blank" rel="noreferrer noopener">${icon('ext')}View on ${explorerName}</a>` : '';
   const back = v.returnUrl ? `<a class="btn primary" href="${escapeHtml(v.returnUrl)}">Return to ${escapeHtml(MERCHANT_NAME)}</a>` : '';
   const close = credited && !v.returnUrl && network !== 'stellar' ? '<p class="muted close">You can close this page.</p>' : '';

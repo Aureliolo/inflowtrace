@@ -14,10 +14,25 @@
     "wasmHash": "e2685a60c146cbb6c22a0fbfa37dde66083abdb84a0925d5e20424a52e67ac79",
     "deployTx": "99d8b92885c31dfeaa3fdb0eb20553e8a16eb09a4f6e081f5a23988cc4b1d28c"
   },
+  "depositFactory": {
+    "address": "0x49ca200a86a8ce822177661ec7fbf613beb4f106",
+    "initCodeHash": "0x1e1c47189b987ed4a0f95a3674d4c615ab177bb059bba5e0ec187345729297df",
+    "deployTx": "0x3d77ae294775aa7bb4c5d80da79d1952c519edf734dac972b42c4c5bc0e585e7"
+  },
   "baseDepositFactory": {
     "address": "0xf69d52b6a8f6cefd56817b580b1af9a62cddf72d",
     "initCodeHash": "0x1e1c47189b987ed4a0f95a3674d4c615ab177bb059bba5e0ec187345729297df",
     "deployTx": "0xd0fe2faa2d54d0c3d0ad30d1dfc7a1f3754fceebea0d5b74762c2d84f3ddd77c"
+  },
+  "arbitrumDepositFactory": {
+    "address": "0xa9843ace49abee5d1ec1c292bab83e7ec7307914",
+    "initCodeHash": "0x1e1c47189b987ed4a0f95a3674d4c615ab177bb059bba5e0ec187345729297df",
+    "deployTx": "0x86d2f784eed2ee7d157da5003faca1a5c40a1d64dd9b9c000504bea8d91b0559"
+  },
+  "avalancheDepositFactory": {
+    "address": "0xa9843ace49abee5d1ec1c292bab83e7ec7307914",
+    "initCodeHash": "0x1e1c47189b987ed4a0f95a3674d4c615ab177bb059bba5e0ec187345729297df",
+    "deployTx": "0x6355ed045fcae0bb31fc0f9fb7c848af6386b276090ab404a8c97e582b910315"
   },
   "customerIds": [
     "7",
@@ -225,9 +240,9 @@
       "43"
     ]
   },
-  "depositFactory": {
-    "address": "0x49ca200a86a8ce822177661ec7fbf613beb4f106",
+  "opDepositFactory": {
+    "address": "0xa9843ace49abee5d1ec1c292bab83e7ec7307914",
     "initCodeHash": "0x1e1c47189b987ed4a0f95a3674d4c615ab177bb059bba5e0ec187345729297df",
-    "deployTx": "0x3d77ae294775aa7bb4c5d80da79d1952c519edf734dac972b42c4c5bc0e585e7"
+    "deployTx": "0x4f2373dc013df22c32c0c939a818f44761c4ac2efb642f42dac4adc206c445ee"
   }
 }

@@ -155,7 +155,7 @@ describe('treasury list', () => {
   it('shows the network, accepted networks, smallest amount and deploy date', () => {
     const html = treasuryList(config.deployments, config.treasury);
     expect(html).toContain('<dt>Network</dt><dd>Stellar testnet</dd>');
-    expect(html).toContain('<dt>Accepts</dt><dd>Ethereum Sepolia, Base Sepolia, Stellar</dd>');
+    expect(html).toContain('<dt>Accepts</dt><dd>Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji, Stellar</dd>');
     expect(html).toContain('<dt>Minimum deposit</dt>');
     expect(html).toContain('<dt>Current contract deployed (UTC)</dt><dd>20 Dec, 18:49</dd>');
     expect(html).not.toContain('History');

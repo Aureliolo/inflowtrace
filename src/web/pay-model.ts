@@ -3,9 +3,9 @@ import { CHAINS, USDC_ASSET, type ChainName } from '../burn/chains.ts';
 import { MAX_FAST_BPS } from '../burn/fee.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import { planBurn, type BurnCall } from '../burn/plan.ts';
-import { depositAddress, type DepositFactory } from '../deposit/address.ts';
+import { depositAddress } from '../deposit/address.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
-import type { Deployments } from '../deploy/record.ts';
+import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
 import { chainLabel as domainLabel, formatRounded } from '../recovery/format.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { muxedContractAddress } from '../strkey.ts';
@@ -83,9 +83,11 @@ export const customerLabel = (raw: string): string => {
   return `Customer ${WHOLE_ID.test(id) ? BigInt(id).toString() : id || 'unknown'}`;
 };
 
+const NETWORK_CHOICES = new Intl.ListFormat('en-GB', { type: 'disjunction' }).format(Object.values(CHAINS).map((chain) => chain.label));
+
 export function planPayment({ chain, amount, customerId }: PaymentInput, { deployments }: WebConfig): PaymentPlan {
   const refused = (...reasons: string[]): PaymentPlan => ({ ok: false, reasons });
-  if (!(chain in CHAINS)) return refused('Pick Ethereum Sepolia or Base Sepolia.');
+  if (!(chain in CHAINS)) return refused(`Pick ${NETWORK_CHOICES}.`);
   if (!WHOLE_ID.test(customerId) || BigInt(customerId) > U64_MAX) return refused('The customer id must be a whole number that fits in 64 bits.');
   const plan = planBurn({
     chain: chain as ChainName,
@@ -120,10 +122,8 @@ export type ScanTarget =
   | { kind: 'stellar'; address: string; amount: string }
   | { kind: 'unavailable'; reason: string };
 
-const factoryOf = (deployments: Deployments, chain: ChainName): DepositFactory | undefined => (chain === 'base-sepolia' ? deployments.baseDepositFactory : deployments.depositFactory);
-
 export function depositAddressOf(deployments: Deployments, chain: ChainName, customerId: bigint): Address | undefined {
-  const factory = factoryOf(deployments, chain);
+  const factory = depositFactoryOn(deployments, chain);
   return factory && depositAddress(factory, customerId);
 }
 

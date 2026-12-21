@@ -13,9 +13,11 @@ const reader = (burns: { block: bigint; n: number; customerId?: bigint }[], head
 });
 const failing: TimedReader = { head: () => Promise.reject(new Error('rpc down')), burns: () => Promise.resolve([]), time: () => Promise.resolve(0) };
 
+const idle = { 'arbitrum-sepolia': reader([]), 'op-sepolia': reader([]), 'avalanche-fuji': reader([]) };
+
 describe('readTransit', () => {
   it('lists the burns that have not arrived, with the time of their block, and skips the ones that have', async () => {
-    const readers = { 'ethereum-sepolia': reader([{ block: 4900n, n: 1, customerId: 7n }, { block: 4950n, n: 2 }]), 'base-sepolia': reader([{ block: 3000n, n: 3 }]) };
+    const readers = { ...idle, 'ethereum-sepolia': reader([{ block: 4900n, n: 1, customerId: 7n }, { block: 4950n, n: 2 }]), 'base-sepolia': reader([{ block: 3000n, n: 3 }]) };
     const transit = await readTransit(readers, (_domain, hash) => Promise.resolve(hash === tx(2)));
     expect(transit.failed).toEqual([]);
     expect(transit.burns.map(({ tx: hash, domain, time, customerId }) => ({ hash, domain, time, customerId }))).toEqual([
@@ -25,19 +27,19 @@ describe('readTransit', () => {
   });
 
   it('reads a window that spans several log ranges', async () => {
-    const readers = { 'ethereum-sepolia': reader([{ block: 4500n, n: 1 }, { block: 4999n, n: 2 }]), 'base-sepolia': reader([]) };
+    const readers = { ...idle, 'ethereum-sepolia': reader([{ block: 4500n, n: 1 }, { block: 4999n, n: 2 }]), 'base-sepolia': reader([]) };
     const transit = await readTransit(readers, () => Promise.resolve(false));
     expect(transit.burns).toHaveLength(2);
   });
 
   it('still lists a burn that has waited for hours', async () => {
-    const readers = { 'ethereum-sepolia': reader([{ block: 17_000n, n: 1 }], 20_000n), 'base-sepolia': reader([]) };
+    const readers = { ...idle, 'ethereum-sepolia': reader([{ block: 17_000n, n: 1 }], 20_000n), 'base-sepolia': reader([]) };
     const transit = await readTransit(readers, () => Promise.resolve(false));
     expect(transit.burns).toHaveLength(1);
   });
 
   it('names a network it could not read and still lists the other', async () => {
-    const transit = await readTransit({ 'ethereum-sepolia': failing, 'base-sepolia': reader([{ block: 4999n, n: 3 }]) }, () => Promise.resolve(false));
+    const transit = await readTransit({ ...idle, 'ethereum-sepolia': failing, 'base-sepolia': reader([{ block: 4999n, n: 3 }]) }, () => Promise.resolve(false));
     expect(transit.failed).toEqual([0]);
     expect(transit.burns.map((b) => b.domain)).toEqual([6]);
   });
@@ -45,7 +47,7 @@ describe('readTransit', () => {
 
 describe('readTransit when a lookup is unknown', () => {
   it('marks the network failed when a burn arrival could not be checked', async () => {
-    const readers = { 'ethereum-sepolia': reader([{ block: 4900n, n: 1 }, { block: 4950n, n: 2 }]), 'base-sepolia': reader([]) };
+    const readers = { ...idle, 'ethereum-sepolia': reader([{ block: 4900n, n: 1 }, { block: 4950n, n: 2 }]), 'base-sepolia': reader([]) };
     const transit = await readTransit(readers, (_domain, hash) => Promise.resolve(hash === tx(1) ? undefined : false));
     expect(transit.burns).toEqual([]);
     expect(transit.failed).toEqual([0]);
@@ -65,7 +67,7 @@ describe('readTransit log cache', () => {
   it('reads a settled log range once and serves it from the store on the next load', async () => {
     const store = memory();
     const base = counting(reader([{ block: 9000n, n: 3, customerId: 5n }], 20_050n));
-    const readers = { 'ethereum-sepolia': reader([], 20_000n), 'base-sepolia': base.reader };
+    const readers = { ...idle, 'ethereum-sepolia': reader([], 20_000n), 'base-sepolia': base.reader };
     const first = await readTransit(readers, () => Promise.resolve(false), store);
     const reads = base.reads();
     const second = await readTransit(readers, () => Promise.resolve(false), store);
@@ -76,7 +78,7 @@ describe('readTransit log cache', () => {
 
   it('never keeps the newest range, which can still grow', async () => {
     const store = memory();
-    await readTransit({ 'ethereum-sepolia': reader([], 1100n), 'base-sepolia': reader([], 50n) }, () => Promise.resolve(false), store);
+    await readTransit({ ...idle, 'ethereum-sepolia': reader([], 1100n), 'base-sepolia': reader([], 50n) }, () => Promise.resolve(false), store);
     expect(store.getItem('logs:ethereum-sepolia:1000:1100')).toBeNull();
     expect(store.getItem('logs:base-sepolia:0:50')).toBeNull();
   });
@@ -97,14 +99,14 @@ describe('readTransit load', () => {
       },
       time: () => Promise.resolve(0),
     };
-    await readTransit({ 'ethereum-sepolia': reader([]), 'base-sepolia': base }, () => Promise.resolve(false));
+    await readTransit({ ...idle, 'ethereum-sepolia': reader([]), 'base-sepolia': base }, () => Promise.resolve(false));
     expect(peak).toBe(2);
   });
 
   it('retries a rate-limited log read once and keeps the chain visible', async () => {
     let calls = 0;
     const flaky: TimedReader = { ...reader([{ block: 4999n, n: 5 }]), burns: (from, to) => (calls++ === 0 ? Promise.reject(new Error('Status: 429')) : reader([{ block: 4999n, n: 5 }]).burns(from, to)) };
-    const transit = await readTransit({ 'ethereum-sepolia': reader([]), 'base-sepolia': flaky }, () => Promise.resolve(false));
+    const transit = await readTransit({ ...idle, 'ethereum-sepolia': reader([]), 'base-sepolia': flaky }, () => Promise.resolve(false));
     expect(transit.failed).toEqual([]);
     expect(transit.burns).toHaveLength(1);
   });

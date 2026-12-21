@@ -23,10 +23,9 @@ export interface Transit {
 }
 
 export const DELAYED_AFTER = 30 * 60;
-const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 3600n, 'base-sepolia': 12_000n };
+const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 3600n, 'base-sepolia': 12_000n, 'arbitrum-sepolia': 40_000n, 'op-sepolia': 12_000n, 'avalanche-fuji': 12_000n };
 const PARALLEL_READS = 2;
 const RETRY_WAIT_MS = 400;
-const PUBLIC_RPC: Record<ChainName, string> = { 'ethereum-sepolia': 'https://ethereum-sepolia-rpc.publicnode.com', 'base-sepolia': 'https://base-sepolia-rpc.publicnode.com' };
 
 // viem sleeps for a server's Retry-After, which can be hours, so the header is dropped and its own backoff applies.
 const withoutRetryAfter = (base: typeof fetch | undefined): typeof fetch => async (input, init) => {
@@ -39,7 +38,7 @@ const withoutRetryAfter = (base: typeof fetch | undefined): typeof fetch => asyn
 
 export const sourceTransport = (name: ChainName, tuning: { fetchFn?: typeof fetch; retryDelay?: number } = {}): Transport => {
   const options = { timeout: 4000, retryCount: 1, retryDelay: tuning.retryDelay ?? RETRY_WAIT_MS, fetchFn: withoutRetryAfter(tuning.fetchFn) };
-  return fallback([http(PUBLIC_RPC[name], options), http(undefined, options)], { retryCount: 0 });
+  return fallback([http(CHAINS[name].rpc, options), http(undefined, options)], { retryCount: 0 });
 };
 
 export const isDelayed = (burn: TransitBurn, now: number): boolean => now - burn.time > DELAYED_AFTER;

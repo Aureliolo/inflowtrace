@@ -177,7 +177,7 @@ describe('the scheduled relayer', () => {
     let calls = 0;
     const { wire } = wiring([burn(1)], () => (calls += 1, arrival()));
     await relay(wire, main());
-    expect(calls).toBe(2);
+    expect(calls).toBe(5);
     expect(log.mock.calls.flat().join('\n')).toContain(`arrived on Stellar`);
     log.mockRestore();
   });
@@ -192,12 +192,35 @@ describe('the scheduled relayer', () => {
     log.mockRestore();
   });
 
+  it.each(['arbitrum-sepolia', 'op-sepolia', 'avalanche-fuji'] as const)('relays a burn that only %s holds, under its own name', async (chain) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const idle: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([]) };
+    const holder: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([burn(1)]) };
+    const { wire } = wiring([], arrival);
+    await relay(() => ({ ...wire(), burnReader: (name) => (name === chain ? holder : idle) }), main());
+    expect(log.mock.calls.flat().join('\n')).toContain(`${chain} burn ${tx(1)}: arrived on Stellar`);
+    log.mockRestore();
+  });
+
+  it('reads each new chain over its own look-back, in ranges its public RPC accepts', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const reads: Record<string, [bigint, bigint][]> = {};
+    const reader = (name: string): ChainReader => ({ head: () => Promise.resolve(100_000n), burns: (from, to) => ((reads[name] ??= []).push([from, to]), Promise.resolve([])) });
+    const { wire } = wiring([], arrival);
+    await relay(() => ({ ...wire(), burnReader: reader }), main());
+    expect(reads['arbitrum-sepolia']?.[0]?.[0]).toBe(70_000n);
+    expect(reads['op-sepolia']?.[0]?.[0]).toBe(91_000n);
+    expect(reads['avalanche-fuji']?.[0]?.[0]).toBe(91_000n);
+    expect(reads['arbitrum-sepolia']?.every(([from, to]) => to - from < 10_000n)).toBe(true);
+    log.mockRestore();
+  });
+
   it('reads Base Sepolia in wide ranges, so half an hour of its fast blocks is one request', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const spans: bigint[] = [];
     const reader: ChainReader = { head: () => Promise.resolve(20_000n), burns: (from, to) => (spans.push(to - from + 1n), Promise.resolve([])) };
     const { wire } = wiring([], arrival);
-    await relay(() => ({ ...wire(), burnReader: () => reader }), main());
+    await relay(() => ({ ...wire(), burnReader: (chain) => (chain === 'base-sepolia' ? reader : { head: () => Promise.resolve(0n), burns: () => Promise.resolve([]) }) }), main());
     expect(spans.reduce((a, b) => (b > a ? b : a))).toBe(9001n);
     log.mockRestore();
   });
@@ -232,6 +255,15 @@ describe('the scheduled relayer', () => {
     await relay(wire, main());
     expect(sweepEth).toHaveBeenCalledExactlyOnceWith(7n);
     expect(sweepBase).toHaveBeenCalledExactlyOnceWith(7n);
+    log.mockRestore();
+  });
+
+  it.each(['arbitrum-sepolia', 'op-sepolia', 'avalanche-fuji'] as const)('sweeps a funded deposit address on %s', async (chain) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const sweep = vi.fn(() => Promise.resolve(tx(6)));
+    const { wire } = wiring([], arrival, { chain, customerIds: [7n], balance: () => Promise.resolve(MIN_SWEEP), sweep });
+    await relay(wire, main());
+    expect(sweep).toHaveBeenCalledExactlyOnceWith(7n);
     log.mockRestore();
   });
 
@@ -294,7 +326,7 @@ describe('the scheduled relayer', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const wired = wiring(Array.from({ length: 15 }, (_, n) => ({ ...burn(n + 1), block: BigInt(100 + n) })), arrival);
     await relay(wired.wire, main());
-    expect(vi.mocked(wired.wire().attestOnce)).toHaveBeenCalledTimes(20);
+    expect(vi.mocked(wired.wire().attestOnce)).toHaveBeenCalledTimes(50);
     log.mockRestore();
   });
 
@@ -346,7 +378,7 @@ describe('the scheduled relayer', () => {
   it('fails the run when a delivery fails, so the failure shows in Cloudflare', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const { wire } = wiring([burn(1)], () => Promise.reject(new Error('rpc down')));
-    await expect(relay(wire, main())).rejects.toThrow('The relayer met 2 problems');
+    await expect(relay(wire, main())).rejects.toThrow('The relayer met 5 problems');
     log.mockRestore();
   });
 

@@ -60,7 +60,7 @@ describe('route health', () => {
 
   it('says Delayed with how long, Operational with the last delivery, and No data where nothing was read', () => {
     const late = routes(rows, { burns: [burn(0, NOW - 4140)], failed: [6] }, NOW);
-    expect(late.map((r) => [r.name, r.state])).toEqual([['Ethereum Sepolia', 'warn'], ['Base Sepolia', 'none'], ['Stellar', 'ok']]);
+    expect(late.map((r) => [r.name, r.state])).toEqual([['Ethereum Sepolia', 'warn'], ['Base Sepolia', 'none'], ['Arbitrum Sepolia', 'empty'], ['OP Sepolia', 'empty'], ['Avalanche Fuji', 'empty'], ['Stellar', 'ok']]);
     expect(late[0]?.text).toMatch(/^Delayed 1 h 9 min\. Usually clears in 30 min\. /);
   });
 
@@ -78,7 +78,7 @@ describe('route health', () => {
 
   it('marks every route unknown, Stellar too, when the whole live read failed', () => {
     const all = routes(rows, { burns: [], failed: [] }, NOW, true);
-    expect(all.map((r) => r.state)).toEqual(['none', 'none', 'none']);
+    expect(all.map((r) => r.state)).toEqual(['none', 'none', 'none', 'none', 'none', 'none']);
     expect(all.every((r) => r.text === 'Unknown, live read failed.')).toBe(true);
     expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d', true)).not.toContain('Idle');
   });
@@ -91,7 +91,7 @@ describe('route health', () => {
     expect(html).not.toContain('Operational');
     expect(html).toContain('>Idle</span>');
     const fresh = routes(rows, { burns: [], failed: [] }, NOW);
-    expect(fresh[2]?.state).toBe('ok');
+    expect(fresh[5]?.state).toBe('ok');
     expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d')).toContain('Recent delivery');
   });
 
@@ -110,8 +110,8 @@ describe('route health', () => {
   });
 
   it('waits, not No data, for the networks while the source chains are unread, and says No data once the read failed', () => {
-    expect(routes(rows, undefined, NOW).map((r) => r.state)).toEqual(['wait', 'wait', 'ok']);
-    expect(routes(rows, { burns: [], failed: [0, 6] }, NOW).filter((r) => r.state === 'none')).toHaveLength(2);
+    expect(routes(rows, undefined, NOW).map((r) => r.state)).toEqual(['wait', 'wait', 'wait', 'wait', 'wait', 'ok']);
+    expect(routes(rows, { burns: [], failed: [0, 6, 3, 2, 1] }, NOW).filter((r) => r.state === 'none')).toHaveLength(5);
   });
 
   it('takes the Stellar last delivery from the latest arrival on any route', () => {

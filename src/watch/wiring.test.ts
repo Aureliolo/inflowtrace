@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stubRpc } from '../deposit/rpc-urls.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { DEPLOYMENTS } from '../live/fake.ts';
-import { watchRpcName, watchWiring } from './wiring.ts';
+import { watchRpc, watchRpcName, watchWiring } from './wiring.ts';
 
 const KEY = `0x${'11'.repeat(32)}`;
 const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const;
@@ -11,7 +11,16 @@ const wiringOf = (record: typeof DEPLOYMENTS) => watchWiring({ EVM_PRIVATE_KEY: 
 describe('watchRpcName', () => {
   it('gives each chain its own setting, never the shared EVM_RPC_URL', () => {
     const names = (Object.keys(CHAINS) as ChainName[]).map(watchRpcName);
-    expect(names).toEqual(['EVM_RPC_URL_ETHEREUM_SEPOLIA', 'EVM_RPC_URL_BASE_SEPOLIA']);
+    expect(names).toEqual(['EVM_RPC_URL_ETHEREUM_SEPOLIA', 'EVM_RPC_URL_BASE_SEPOLIA', 'EVM_RPC_URL_ARBITRUM_SEPOLIA', 'EVM_RPC_URL_OP_SEPOLIA', 'EVM_RPC_URL_AVALANCHE_FUJI']);
+  });
+});
+
+describe('watchRpc', () => {
+  it('uses the setting when given and the chain public RPC otherwise', () => {
+    for (const chain of Object.keys(CHAINS) as ChainName[]) {
+      expect(watchRpc({}, chain)).toBe(CHAINS[chain].rpc);
+      expect(watchRpc({ [watchRpcName(chain)]: 'http://own.invalid' }, chain)).toBe('http://own.invalid');
+    }
   });
 });
 
