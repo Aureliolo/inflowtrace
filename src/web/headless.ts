@@ -130,7 +130,7 @@ try {
   await desk.evaluate(() => { window.scrollTo(0, 300); });
   await go('payments');
   await desk.goBack();
-  if (await scrolledUnder('sandbox')) problems.push('desk: Back to Sandbox opens it scrolled under the header.');
+  if (await scrolledUnder('sandbox')) problems.push('desk: Back to Test mode opens it scrolled under the header.');
   await go('home');
   const bar = await box('.top');
   if (!bar || bar.height > 56) problems.push('desk: the phone header is more than one bar.');
@@ -171,23 +171,23 @@ try {
   await desk.route('**/test-payment', (route) => route.fulfill(route.request().method() === 'OPTIONS' ? { status: 204, headers: cors } : { status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid' }) }));
   await desk.locator('#test-payment-customer').fill('7');
   await desk.locator('#test-payment-send').click();
-  await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => { problems.push('desk: sending a test payment does not move the desk to the Sandbox.'); });
+  await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => { problems.push('desk: sending a test payment does not move the desk to Test mode.'); });
   await desk.unroute('**/test-payment');
   await go('sandbox');
-  if ((await desk.locator('[data-view="sandbox"] > p').count()) > 0) problems.push('desk: Sandbox has an intro line under its title.');
+  if ((await desk.locator('[data-view="sandbox"] > p').count()) > 0) problems.push('desk: Test mode has an intro line under its title.');
   if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1) problems.push('desk: there is not exactly one Send test payment button.');
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await desk.locator('#test-payment-customer').fill('9');
-  if (!(await desk.locator('#test-payment-hint').isVisible())) problems.push('desk: an unknown customer in the test payment does not say it lands in Sandbox unmatched.');
+  if (!(await desk.locator('#test-payment-hint').isVisible())) problems.push('desk: an unknown customer in the test payment does not say it lands in Test mode unmatched.');
   await desk.locator('#test-payment-cancel').click();
   if (await desk.locator('#test-payment-dialog').evaluate((d) => (d as HTMLDialogElement).open)) problems.push('desk: Cancel does not close the test payment dialog.');
-  await desk.locator('#sandbox-balance .kpi-c', { hasText: 'Test treasury, separate from the main treasury' }).waitFor({ timeout: 120_000 }).catch(() => { problems.push('desk: Sandbox shows no balance.'); });
-  if (!(await desk.locator('#sandbox-balance .kpi-v').innerText()).includes('12.34')) problems.push('desk: the Sandbox balance is not the chain balance of the sandbox treasury.');
+  await desk.locator('#sandbox-balance .kpi-c', { hasText: 'Test treasury, separate from the main treasury' }).waitFor({ timeout: 120_000 }).catch(() => { problems.push('desk: Test mode shows no balance.'); });
+  if (!(await desk.locator('#sandbox-balance .kpi-v').innerText()).includes('12.34')) problems.push('desk: Test mode balance is not the chain balance of the sandbox treasury.');
   const sandboxGap = await desk.evaluate(() => {
     const cards = [...document.querySelectorAll('#sandbox-body > *')].map((el) => el.getBoundingClientRect());
     return cards.slice(1).every((box, i) => box.top - (cards[i]?.bottom ?? 0) >= 8);
   });
-  if (!sandboxGap) problems.push('desk: the Sandbox cards touch each other.');
+  if (!sandboxGap) problems.push('desk: Test mode cards touch each other.');
   await go('payments');
   const heights = await desk.locator('#payments-body tbody tr:not(.ex)').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
   if (heights.length === 0 || heights.some((height) => height > 90)) problems.push('desk: a payment is not a compact row at 390 px wide.');
@@ -229,7 +229,7 @@ try {
   await desk.locator('#home-body [data-try-dismiss]').click();
   if ((await desk.locator('#home-body .tryit').count()) !== 0 || (await desk.evaluate(() => localStorage.getItem('inflowtrace-try-dismissed'))) === null) problems.push('desk: dismissing Try it does not keep it dismissed.');
   await go('sandbox');
-  if (await desk.locator('.top #wal').isVisible()) problems.push('desk: Install wallet shows in Sandbox, where no wallet is needed.');
+  if (await desk.locator('.top #wal').isVisible()) problems.push('desk: Install wallet shows in Test mode, where no wallet is needed.');
   await go('unmatched');
   const install = desk.locator('.top a#connect', { hasText: 'Install wallet' });
   await install.waitFor({ state: 'visible', timeout: 30_000 });
@@ -275,7 +275,7 @@ try {
   for (const id of ['#payments-body', '#customers-body', '#treasury-body', '#strays-open', '#sandbox-desk']) if ((await slow.locator(`${id} .skel`).count()) === 0) problems.push(`desk: ${id} shows no skeleton rows while loading.`);
   if (/\d/.test(await slow.locator('#home-body').innerText()) || (await slow.locator('#updated').innerText()) !== '') problems.push('desk: Home shows figures before live data arrives.');
   await slow.waitForTimeout(3000);
-  if ((await slow.locator('#home-body').innerText()).includes('No deposits yet')) problems.push('desk: a Sandbox read draws an empty Home before the main read lands.');
+  if ((await slow.locator('#home-body').innerText()).includes('No deposits yet')) problems.push('desk: a Test mode read draws an empty Home before the main read lands.');
   await slow.evaluate(() => { location.hash = '#unmatched'; });
   await slow.evaluate(() => { location.hash = '#payments'; });
   if ((await slow.locator('#payments-body .skel').count()) === 0 || (await slow.locator('#payments-body').innerText()).includes('No payments yet')) problems.push('desk: leaving a view during the first load replaces the Payments skeleton with zeros.');
@@ -288,10 +288,10 @@ try {
     if (!/^The live read failed\. Last saved data from \d+ \w+\./.test((await notice.textContent()) ?? '') || (await notice.locator('[data-retry]').count()) !== 1) problems.push(`desk: the ${view} view does not say it shows saved data with a Retry.`);
   }
   if (/loading/i.test(await slow.locator('#status').innerText())) problems.push('desk: Unmatched still says it is loading after the live read failed.');
-  await slow.locator('#sandbox-desk [data-retry]').waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a failed Sandbox read offers no Retry.'); });
-  if ((await slow.locator('#sandbox-body .skel').count()) > 0) problems.push('desk: a failed Sandbox read leaves a skeleton.');
+  await slow.locator('#sandbox-desk [data-retry]').waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a failed Test mode read offers no Retry.'); });
+  if ((await slow.locator('#sandbox-body .skel').count()) > 0) problems.push('desk: a failed Test mode read leaves a skeleton.');
   await slow.evaluate(() => { location.hash = '#sandbox'; });
-  if (await slow.locator('#sandbox-balance').isVisible()) problems.push('desk: a failed Sandbox read with no saved data draws an empty balance card.');
+  if (await slow.locator('#sandbox-balance').isVisible()) problems.push('desk: a failed Test mode read with no saved data draws an empty balance card.');
   await slow.evaluate(() => { location.hash = '#home'; });
   await slow.locator('[data-view="home"]').waitFor({ state: 'visible' });
   await slow.waitForFunction(() => (document.querySelector('#routes')?.textContent ?? '').includes('Unknown, live read failed'), undefined, { timeout: 60_000 }).catch(() => { problems.push('desk: Route health does not say the live read failed.'); });
@@ -318,8 +318,8 @@ try {
     press.click();
     press.remove();
   });
-  await slow.locator('#sandbox-desk .offline', { hasText: 'Last saved data' }).waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a Sandbox read that fails after a live load shows no stale notice.'); });
-  if ((await slow.locator('#sandbox-desk').innerText()).includes('no saved data') || (await slow.locator('#sandbox-balance .kpi-c').count()) === 0) problems.push('desk: a Sandbox read that fails after a live load drops the last balance or says there is no saved data.');
+  await slow.locator('#sandbox-desk .offline', { hasText: 'Last saved data' }).waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a Test mode read that fails after a live load shows no stale notice.'); });
+  if ((await slow.locator('#sandbox-desk').innerText()).includes('no saved data') || (await slow.locator('#sandbox-balance .kpi-c').count()) === 0) problems.push('desk: a Test mode read that fails after a live load drops the last balance or says there is no saved data.');
   await slow.locator('[data-view="payments"] .offline', { hasText: 'The live read failed' }).waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a read that fails after a live load shows no offline notice.'); });
   if (!(await slow.locator('#payments-body .recon').textContent())?.includes('In transit unknown')) problems.push('desk: Payments keeps its live reconciliation line after a read fails.');
   if ((await slow.locator('[data-view="home"] .offline [data-retry]').count()) !== 1 || !(await slow.locator('#routes').innerText()).includes('Unknown, live read failed')) problems.push('desk: a read that fails after a live load shows no Retry or leaves routes unmarked.');

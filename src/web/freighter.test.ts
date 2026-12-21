@@ -74,15 +74,15 @@ describe('connectApprover', () => {
       expect(wallet).toEqual({ status: 'missing' });
       expect(walletLine(wallet)).toContain('Varial (formerly Freighter) was not found in this browser. This desk only reads.');
       expect(walletLine(wallet)).not.toContain('command line');
-      expect(walletHtml(wallet, true)).toMatch(/connect again\. To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox<\/a>\.$/);
-      expect(walletHtml(wallet, false)).not.toContain('Sandbox');
+      expect(walletHtml(wallet, true)).toMatch(/connect again\. To settle with no wallet, use <a href="#sandbox" data-go="sandbox">Test mode<\/a>\.$/);
+      expect(walletHtml(wallet, false)).not.toContain('Test mode');
     }
   });
 
   it('escapes the reason Freighter gives and links the sandbox only when it is missing', () => {
     const refused = { status: 'refused', reason: '<b>no</b>' } as const;
     expect(walletHtml(refused, true)).toContain('&lt;b&gt;no&lt;/b&gt;');
-    expect(walletHtml(refused, true)).not.toContain('Sandbox');
+    expect(walletHtml(refused, true)).not.toContain('Test mode');
   });
 
   it('keeps the desk read-only when the user refuses access', async () => {

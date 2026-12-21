@@ -105,7 +105,7 @@ describe('route health', () => {
     const html = homeHtml(rows, undefined, NOW, '7d', false, undefined, undefined, true);
     expect(html).toContain('aria-label="Try it"');
     expect(html).toContain('data-try-dismiss');
-    expect(html.match(/<li><(button|a)[^>]*>(Send a test payment|Settle it in Sandbox|Open a pay page)</g)).toHaveLength(3);
+    expect(html.match(/<li><(button|a)[^>]*>(Send a test payment|Settle it in Test mode|Open a pay page)</g)).toHaveLength(3);
     expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Try it');
   });
 
