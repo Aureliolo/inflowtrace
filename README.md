@@ -9,7 +9,7 @@ It is for a business that takes USDC from five EVM testnets onto Stellar, such a
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only.
 
 - Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Customers, Sandbox and Treasury.
-- Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 (testnet, customer 43 topping up its account at the demo business Northwind Supply, which credits many customers from one Stellar account). Pay from Ethereum Sepolia or Base Sepolia by QR code and address or by wallet, from Arbitrum Sepolia, OP Sepolia or Avalanche Fuji by wallet burn only, or from Stellar.
+- Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 (testnet, customer 43 topping up its account at the demo business Northwind Supply, which credits many customers from one Stellar account). Pay from Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji or Stellar, by QR code and address or by wallet.
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
 - Demo video (2 min 21 s, with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)): [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), also served at [inflowtrace.pages.dev](https://inflowtrace.pages.dev/inflowtrace-demo.mp4). Its opening figures come from the [Binance.US deposit recovery fee](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool) and [Circle's CCTP on Stellar notes](https://developers.circle.com/cctp/references/stellar).
 
@@ -104,7 +104,7 @@ Other entries also hold, quarantine or refund deposits that match nothing, among
 
 ## Deposit addresses on the EVM testnets
 
-A customer can pay with a plain USDC transfer, such as an exchange withdrawal, and needs no CCTP knowledge. Each customer id has its own address on Ethereum Sepolia and on Base Sepolia, each from the deposit factory of that network. Arbitrum Sepolia, OP Sepolia and Avalanche Fuji take wallet burns only, since no factory is deployed there.
+A customer can pay with a plain USDC transfer, such as an exchange withdrawal, and needs no CCTP knowledge. Each customer id has its own address on each of the five EVM testnets, each from the deposit factory of that network.
 
 - The address is a CREATE2 address of the customer id, known before anything is deployed. `inflowtrace deposit-address <customerId>` prints the Ethereum Sepolia one, and `--network base-sepolia`, `arbitrum-sepolia`, `op-sepolia` or `avalanche-fuji` the others.
 - A sweep burns the whole balance of the address through Circle's fast CCTP V2 route. The only destination is our receiver under that id, and the fee is capped at 10 basis points. Anyone may trigger a sweep, and no one can choose where the money goes (D1 to D4 in `docs/invariants.md`).

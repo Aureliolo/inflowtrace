@@ -108,7 +108,8 @@ describe('waiting view', () => {
     expect(html).toContain(label);
     expect(html).toContain(faucet);
     expect(payHtml(view({ network, config: { ...config, deployments }, sourceTx: '0xabc', sentAt: 1, progress: { stage: 'sent', sent: toStellarUnits('2') } }))).toContain(explorer);
-    expect(payHtml(view({ network }))).toContain(`${label} has no deposit address yet. Use Connect wallet.`);
+    const without = Object.fromEntries(Object.entries(config.deployments).filter(([key]) => !['arbitrumDepositFactory', 'opDepositFactory', 'avalancheDepositFactory'].includes(key))) as typeof config.deployments;
+    expect(payHtml(view({ network, config: { ...config, deployments: without } }))).toContain(`${label} has no deposit address yet. Use Connect wallet.`);
   });
 
   it('gives Base only Connect wallet when the record has no Base factory', () => {
