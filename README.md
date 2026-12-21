@@ -11,7 +11,7 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 - Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Customers, Test mode and Treasury.
 - Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 (testnet, customer 43 topping up its account at the demo business Northwind Supply, which credits many customers from one Stellar account). Pay from Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji or Stellar, by QR code and address or by wallet.
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
-- Demo video (2 min 24 s, with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)): [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), also served at [inflowtrace.pages.dev](https://inflowtrace.pages.dev/inflowtrace-demo.mp4). Its opening figure comes from the [Binance.US deposit recovery fee](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool).
+- Demo video (2 min 5 s, with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)): [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), also served at [inflowtrace.pages.dev](https://inflowtrace.pages.dev/inflowtrace-demo.mp4). Its opening figure comes from the [Binance.US deposit recovery fee](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool).
 
 [![Still from the demo video: the Test mode History with a refund and a credit settled with the post-quantum key, each entry with a link to its transaction](docs/demo-thumb.png)](docs/inflowtrace-demo.mp4)
 
