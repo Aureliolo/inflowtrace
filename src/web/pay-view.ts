@@ -123,12 +123,13 @@ function summary(v: PayView): string {
       : p.stage === 'underpaid'
         ? row('Remaining', usdc(formatRounded(p.remaining)), ' tot')
         : row('To be credited', planned(v, viaWallet(v) ? 'wallet' : v.method).credited, ' tot');
-  const feeRow = paid ? (v.network === 'stellar' ? '' : row('Network fee', p.received > p.credited ? usdc(exactText(p.received - p.credited)) : 'None')) : p.stage === 'waiting' ? row('Network fee', planned(v, v.method).fee) : '';
+  const known = (p.stage === 'credited' || p.stage === 'overpaid') && p.burnKnown === true;
+  const feeRow = paid ? (!known ? '' : v.network === 'stellar' ? '' : row('Network fee', p.received > p.credited ? usdc(exactText(p.received - p.credited)) : 'None')) : p.stage === 'waiting' ? row('Network fee', planned(v, v.method).fee) : '';
   return `<section class="left" aria-label="Order summary"><div class="lin">${brand(backLink(v.returnUrl, v.canBack))}
 <div><h1 class="label">${heading}</h1><div class="big${fit(big)}">${big}<small>USDC</small></div></div>
 <details class="sum"${v.phone ? '' : ' open'}><summary>${icon('chev')}Order details</summary>
 <dl class="ot"><div class="row th"><dt>Description</dt><dd>Amount</dd></div>
-${row(paid ? 'Paid' : 'Account top-up', usdc(paid ? exactText(p.received) : requested))}${p.stage === 'underpaid' ? row('Received so far', usdc(formatRounded(p.received))) : ''}${feeRow}${total}</dl>
+${paid && !known ? '' : row(paid ? 'Paid' : 'Account top-up', usdc(paid ? exactText(p.received) : requested))}${p.stage === 'underpaid' ? row('Received so far', usdc(formatRounded(p.received))) : ''}${feeRow}${total}</dl>
 <dl class="ot">${row('Reference', escapeHtml(customerLabel(v.customerId)))}${paid ? row('Credited at', clockTime(p.at)) : ''}</dl></details>
 <div class="next"><span class="label">What happens next</span><ol><li>${v.network === 'stellar' ? 'You send USDC on Stellar.' : `You pay on ${networkLabel(v.network)}.`}</li><li>${paid ? `${MERCHANT_NAME} received it.` : `${MERCHANT_NAME} receives it, ${v.network === 'stellar' ? 'usually within seconds' : viaWallet(v) ? WALLET_WAIT : SCAN_WAIT}.`}</li><li>${paid ? 'This page confirmed the credit.' : 'This page confirms when it is credited.'}</li></ol></div>
 </div></section>`;
@@ -240,7 +241,7 @@ function status(v: PayView): string {
   const copy = inTransit && sourceTx ? `<button class="btn" type="button" data-copy="${escapeHtml(sourceTx)}" aria-label="Copy transaction ID">${icon('copy')}<span>Copy transaction ID</span></button>` : '';
   const links = credited ? `<div class="acts">${back}${viewTx}${source}</div>` : source || copy ? `<div class="acts">${source}${copy}</div>` : '';
   const ids: [string, string][] = [...(sourceTx ? [['Source transaction', sourceTx] as [string, string]] : []), ...(credited ? [['Stellar transaction', p.txHash] as [string, string]] : [])];
-  const exact = credited ? [['Paid, exact', p.received], ['Network fee, exact', p.received > p.credited ? p.received - p.credited : 0n], ['Credited, exact', p.credited]].map(([k, n]) => `<dt>${String(k)}</dt><dd>${grouped(n as bigint)} USDC</dd>`).join('') : '';
+  const exact = credited ? [...(p.burnKnown ? [['Paid, exact', p.received], ['Network fee, exact', p.received > p.credited ? p.received - p.credited : 0n]] : []), ['Credited, exact', p.credited]].map(([k, n]) => `<dt>${String(k)}</dt><dd>${grouped(n as bigint)} USDC</dd>`).join('') : '';
   const details = ids.length ? `<details class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary><dl class="kv">${exact}${ids.map(([k, id]) => `<dt>${k}</dt><dd>${escapeHtml(shortId(id))} ${copyButton(id, `Copy ${k.toLowerCase()}`)}</dd>`).join('')}</dl>${credited && network === 'stellar' ? '<p class="hint">The payment is matched to your account by the customer id in the address. It is not booked on chain.</p>' : ''}</details>` : '';
   return `<div class="stat"><div class="sh"><span class="badge-i ${head.tone}">${icon(head.icon)}</span><div><h2>${escapeHtml(head.title)}</h2><p class="muted">${escapeHtml(head.sub)}</p></div></div>${offline}${notes}${leave}${again}
 <ol class="steps">${timeline(p, network, v.openedAt, v.receivedAt, v.unfound, viaWallet(v)).map(stepHtml).join('')}</ol>${links}${close}${details}</div>`;
