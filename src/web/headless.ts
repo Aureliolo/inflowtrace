@@ -370,7 +370,7 @@ try {
 
   const payPath = 'pay.html?id=7&amount=2';
   const pay = await open(payPath);
-  await pay.locator('.tabs [data-net]').first().waitFor();
+  await pay.locator('.nets [data-net]').first().waitFor();
   const pageTitle = await pay.title();
   if (pageTitle !== 'Pay Northwind Supply') problems.push('pay: the title is "' + pageTitle + '".');
   if ((await pay.locator('main').count()) !== 1) problems.push('pay: the page has more or fewer than one main landmark.');
@@ -418,7 +418,7 @@ try {
   await fresh.close();
   await pay.setViewportSize({ width: 390, height: 844 });
   await pay.reload();
-  await pay.locator('.tabs [data-net]').first().waitFor();
+  await pay.locator('.nets [data-net]').first().waitFor();
   if (await pay.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('pay: the page scrolls sideways at 390 px wide.');
   const [big, kvl] = await Promise.all(['.big', '.kvl'].map((s) => pay.locator(s).first().boundingBox()));
   if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
@@ -469,13 +469,13 @@ try {
   const settle = async (shown?: () => Promise<boolean>): Promise<{ asked: boolean; shown: boolean }> => {
     chain.asked = 0;
     await pay.reload();
-    await pay.waitForFunction(() => document.querySelector('.stat, .tabs') !== null);
+    await pay.waitForFunction(() => document.querySelector('.stat, .nets') !== null);
     const asked = await within(() => chain.asked > 0 && Date.now() - chain.lastAt > 700, 20_000);
     return { asked, shown: shown ? await within(shown, 5000) : true };
   };
-  const stillSent = async (): Promise<boolean> => (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.tabs [data-net]').count()) === 0;
-  const lostShown = async (): Promise<boolean> => (await pay.getByText('Your payment did not go through. You can pay again.').isVisible()) && (await pay.locator('.tabs [data-net]').first().isVisible());
-  const unfoundShown = async (): Promise<boolean> => (await pay.getByText('We cannot find this payment.').isVisible()) && (await pay.getByText('Check your wallet before paying again.').isVisible()) && (await pay.locator('.tabs [data-net]').count()) === 0;
+  const stillSent = async (): Promise<boolean> => (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.nets [data-net]').count()) === 0;
+  const lostShown = async (): Promise<boolean> => (await pay.getByText('Your payment did not go through. You can pay again.').isVisible()) && (await pay.locator('.nets [data-net]').first().isVisible());
+  const unfoundShown = async (): Promise<boolean> => (await pay.getByText('We cannot find this payment.').isVisible()) && (await pay.getByText('Check your wallet before paying again.').isVisible()) && (await pay.locator('.nets [data-net]').count()) === 0;
   const min = 60_000;
   const cases: [string, 'none' | 'success' | 'failed' | 'down', number, number, object, 'sent' | 'unfound' | 'lost'][] = [
     ['a slow burn with no receipt', 'none', 5, 11 * min, {}, 'sent'],
@@ -505,7 +505,7 @@ try {
   if (!(await within(() => pay.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('inflowtrace-pay:') && (localStorage.getItem(key) ?? '').includes('"confirmed":true'))), 10_000))) problems.push('pay: a burn with a successful receipt is not marked confirmed.');
   chain.receipt = 'failed';
   chain.count = 9;
-  const kept = async (): Promise<boolean> => (await pay.locator('.tabs [data-net]').count()) === 0 && (await pay.locator('.stat').count()) > 0 && /Do not pay again|Credited|Payment received/.test(await pay.locator('.stat').innerText());
+  const kept = async (): Promise<boolean> => (await pay.locator('.nets [data-net]').count()) === 0 && (await pay.locator('.stat').count()) > 0 && /Do not pay again|Credited|Payment received/.test(await pay.locator('.stat').innerText());
   if (!(await settle(kept)).shown) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
   await pay.unroute('**/*');
   await seat(0);
