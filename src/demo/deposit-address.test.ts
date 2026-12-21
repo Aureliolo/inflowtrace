@@ -25,7 +25,7 @@ describe('a deposit that came through a deposit address', () => {
     expect(item).toMatchObject({ via: 'hook, via deposit address' });
   });
 
-  it('is not suggested a refund when it is a stray, and says why', () => {
+  it('is not suggested a refund when it is an unmatched deposit, and says why', () => {
     const [item] = desk([fromAddress(999n)]);
     expect(item).toMatchObject({ status: 'stray', choice: { kind: 'review' } });
     expect(item?.status === 'stray' && item.exception.explanation).toContain('a refund would go back to the deposit contract and be swept again');

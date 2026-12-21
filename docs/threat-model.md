@@ -4,27 +4,27 @@ Testnet only today. Each section says what a key can do, what it cannot, and wha
 
 ## Contract admin and deployer
 
-One Stellar key, recorded as `deployer` in `docs/deployments.json`. It is the admin of the main and the sandbox treasury. On the main treasury it is also the only approver.
+One Stellar key, recorded as `deployer` in `data/deployments.json`. It is the admin of the main and the sandbox treasury. On the main treasury it is also the only approver.
 
-- Can: add and remove approvers, issue customer ids and bind the receiver once (`add_approver`, `remove_approver`, `issue_customer`, `bind_receiver`, all behind `require_admin`). Release one paid or credited arrival once to an address it names (`release_paid`). As the listed approver it can also refund and credit strays and pay out unrecorded funds (`require_approver`).
-- Cannot: upgrade or replace either contract, since neither calls `update_current_contract_wasm`. Change the receiver, the USDC token or the CCTP messenger once set (`ReceiverAlreadyBound`, constructor only). Release a stray that was not credited or a refunded arrival (`NotPaid`, `AlreadySettled`). Settle one arrival twice (`AlreadySettled`). Change the receiver contract, which has no admin at all.
+- Can: add and remove approvers, issue customer ids and bind the receiver once (`add_approver`, `remove_approver`, `issue_customer`, `bind_receiver`, all behind `require_admin`). Release one paid or credited arrival once to an address it names (`release_paid`). As the listed approver it can also refund and credit unmatched deposits and pay out unrecorded funds (`require_approver`).
+- Cannot: upgrade or replace either contract, since neither calls `update_current_contract_wasm`. Change the receiver, the USDC token or the CCTP messenger once set (`ReceiverAlreadyBound`, constructor only). Release an unmatched deposit that was not credited or a refunded arrival (`NotPaid`, `AlreadySettled`). Settle one arrival twice (`AlreadySettled`). Change the receiver contract, which has no admin at all.
 - If it leaks: the holder can release every paid and credited arrival not yet released to an address they name (`release_paid`), which is the customers' money and the bulk of the treasury. They can also add themselves as approver (`add_approver`) and pay out all unrecorded funds (`release_unrecorded` up to balance minus the open total). Funds already refunded or released are gone and cannot be touched. Removing an approver does not help, since the admin can list any address again and the admin cannot be changed. Recovery is to deploy a new pair and move customers to it.
 - Mainnet: make the admin a multisig account, keep it out of the approver set (the contract does not require them to be the same) and rotate approvers with `remove_approver`.
 
 ## The approver
 
-Any address in the treasury's approver set. Today that is the deployer. `docs/approvers.json` is only the desk's and the CLI's list for showing buttons and checking approvals. The contract checks its own set.
+Any address in the treasury's approver set. Today that is the deployer. `data/approvers.json` is only the desk's and the CLI's list for showing buttons and checking approvals. The contract checks its own set.
 
-- Can: `settle_refund` and `settle_credit` on a stray, and `release_unrecorded` (all behind `require_approver`, which needs the address to authorise the call and be in the set).
+- Can: `settle_refund` and `settle_credit` on an unmatched deposit, and `release_unrecorded` (all behind `require_approver`, which needs the address to authorise the call and be in the set).
 - Cannot: settle an arrival that is not stored by the bound receiver (`NoArrival`), a paid arrival (`NotStray`), or the same arrival twice (`AlreadySettled`). Send a refund anywhere but the burner recorded in the attested message, since the burn's `mint_recipient` is the stored burner (`settle_refund`). Credit to a customer id that was never issued (`UnknownCustomer`). Move funds that are inside the open total through a payout (`ExceedsUnrecorded`). Pay out the same 32-byte tag twice (`AlreadyPaidOut`).
-- If it leaks: the holder can refund or credit strays early or wrongly, and can pay the whole unrecorded balance to any address under new tags, since the tag is not tied to a transaction. On a treasury where the approver is also the admin key, as the main treasury is today, a leaked approver is a leaked admin and a credit can be released at once. Where the two differ, a credit is not money out, since only the admin releases it. Recovery is `remove_approver` when the admin is separate, and a new pair when it is not.
+- If it leaks: the holder can refund or credit unmatched deposits early or wrongly, and can pay the whole unrecorded balance to any address under new tags, since the tag is not tied to a transaction. On a treasury where the approver is also the admin key, as the main treasury is today, a leaked approver is a leaked admin and a credit can be released at once. Where the two differ, a credit is not money out, since only the admin releases it. Recovery is `remove_approver` when the admin is separate, and a new pair when it is not.
 - Mainnet: two approvers who must agree off chain, small unrecorded balances, and the desk's payout check against the scan file kept on.
 
 ## Public sandbox approver key
 
-`docs/sandbox-approver.json`, secret included and bundled into the desk (`src/web/sandbox.ts`). It is public on purpose.
+`data/sandbox-approver.json`, secret included and bundled into the desk (`src/web/sandbox.ts`). It is public on purpose.
 
-- Can: settle strays on the sandbox treasury, which is its only approver, so that any visitor can try a real settlement. It can also pay out the sandbox treasury's unrecorded balance, which is normally zero.
+- Can: settle unmatched deposits on the sandbox treasury, which is its only approver, so that any visitor can try a real settlement. It can also pay out the sandbox treasury's unrecorded balance, which is normally zero.
 - Cannot: touch the main treasury, whose approver set does not list it (`only_a_listed_approver_settles`, S1 in the invariants). Release a credit, issue ids or change the approver set, which need the admin. Take more than the sandbox holds, which is a few 1 USDC test burns.
 - If it leaks: it already has. Someone may disable it, and then the desk says so and `inflowtrace deploy --sandbox --rotate-approver` replaces it.
 - Mainnet: no equivalent. The sandbox is testnet only.
@@ -33,7 +33,7 @@ Any address in the treasury's approver set. Today that is the deployer. `docs/ap
 
 `EVM_PRIVATE_KEY`, a Worker secret (`src/worker/relayer.ts`).
 
-- Can: pay gas for `sweep` on the deposit factory, which anyone may call and which takes no destination (D3). Burn USDC it holds from Ethereum Sepolia to the sandbox receiver, 1 USDC on the first run of each hour, never while two strays are open and never when its balance is under 1 USDC (`refillSandbox`, S2). Also burn 1 USDC fast from Ethereum Sepolia to the sandbox receiver when a visitor posts to the Worker's `/test-payment` route, within the limits below (`handleTestPayment`). It spends that USDC and the gas, and nothing else.
+- Can: pay gas for `sweep` on the deposit factory, which anyone may call and which takes no destination (D3). Burn USDC it holds from Ethereum Sepolia to the sandbox receiver, 1 USDC on the first run of each hour, never while two unmatched deposits are open and never when its balance is under 1 USDC (`refillSandbox`, S2). Also burn 1 USDC fast from Ethereum Sepolia to the sandbox receiver when a visitor posts to the Worker's `/test-payment` route, within the limits below (`handleTestPayment`). It spends that USDC and the gas, and nothing else.
 - Cannot: change where a sweep goes, since the factory's settings are immutable and the deposit contract obeys only its factory (`NotFactory`, D2). Hold any role on a treasury or receiver.
 - If it leaks: the holder owns whatever USDC and ETH the address holds, and nothing else. The Worker's own limits do not bind a thief. Keep a small float. Recovery is a new key and `wrangler secret put`.
 - Mainnet: the key would hold real gas money. Keep the USDC refill out of it, since the sandbox does not exist there.
@@ -47,14 +47,38 @@ Any address in the treasury's approver set. Today that is the deployer. `docs/ap
 - If it leaks: the holder can spend its XLM and nothing else. Recovery is a new funded account.
 - Mainnet: same, with a small XLM balance.
 
-## The hosted Worker's secrets
+## The hosted Worker
 
-`inflowtrace-relayer` has the two secrets above and the RPC URLs in `wrangler.jsonc`, which are public and carry no key. It has a `scheduled` handler and a `fetch` handler. `workers_dev` is on, so its address is public, and `preview_urls` is off. The only route that does anything is `POST /test-payment`, described below. Every other path gets 404. It keeps no state.
+`inflowtrace-relayer` is one Cloudflare Worker with a `scheduled` handler and a `fetch` handler. `workers_dev` is on, so its address is public, and `preview_urls` is off. It holds the two secrets above and the RPC URLs in `wrangler.jsonc`, which are public and carry no key.
 
-- Can: read the last half hour of blocks on two chains, relay and sweep every 5 minutes, run the sandbox refill, and sign the test payment burn with the relayer EVM key.
-- Cannot: be made to do anything else by a request. Each run of the schedule takes at most 10 burns of at least the 1 USDC minimum per chain, newest first, so a flood of dust burns cannot stall it. It runs the refill first. It skips the deposit sweeps while the relayer key holds under 0.005 ETH. Its log lines carry error names only, never an RPC URL or request body. The refill burns only on a run scheduled in the first five minutes of an hour (`burns at most once in any hour of five-minute runs`). The Worker keeps no state, so a repeated run in that window, such as a platform retry, could burn a second 1 USDC.
+Public routes. Two do anything and every other path gets 404:
+
+- `POST /test-payment` signs one test burn for a visitor. Its limits are under "Public routes and abuse".
+- `GET /refund-leg?tx=<64 hex>` is read only. It tells the desk whether the Worker has finished the receive on the source chain for a refund the treasury burned, and gives the receive transaction. It signs nothing and sends nothing. It reads the Worker's own record, answers CORS for the Pages origin only, and is rate limited by caller address like the other route. The same refund legs are finished by the schedule, not by this route.
+
+State. The Worker keeps a little state in one SQLite-backed Durable Object (`SEND_GATE`) and nothing else:
+
+- a send lock: an in-flight flag, its holder and the time of the last test burn
+- a count of test payments per visitor and UTC day, under `visitor:<key>`
+- one record per refund burn, under `refund:<burn hash>`, holding the chain and the receive hash, or a marker that the refund is not one it may finish
+
+None of it holds a key, an amount or a request body. Losing it resets the counts and the lock. The chain-side limits below do not depend on it.
+
+Keys. The Worker can reach only the two secrets above. The EVM key can spend its own USDC and gas on Ethereum Sepolia and Base Sepolia. The Stellar key can submit receives and spend its own XLM. Neither holds a role on a treasury.
+
+- Can: read recent blocks on two chains, relay and sweep every 5 minutes, finish refund receives on the source chain, run the sandbox refill, refund up to 2 sandbox unmatched deposits older than an hour in the first run of each hour (signed with the public sandbox key), and sign the test payment burn with the relayer EVM key. How far back each run reads is in [the README](../README.md#what-is-not-covered).
+- Cannot: be made to do anything else by a request. Each run of the schedule takes only the newest burns of at least the 1 USDC minimum, with the cap given in [the README](../README.md#what-is-not-covered), so a flood of dust burns cannot stall it. It finishes at most 2 refund receives and looks at no more than 20 open ones. It runs the refill first. It skips the deposit sweeps while the relayer key holds under 0.005 ETH. Its log lines carry error names only, never an RPC URL or request body. The refill burns only on a run scheduled in the first five minutes of an hour, and the send lock stops a second send while one is in flight.
 - If it leaks: secrets are write-only in Cloudflare, but anyone who can deploy a Worker to the account can read them by deploying code. That is the two keys above. Rotate both.
-- Mainnet: use a separate Cloudflare account and an alert on the schedule failing.
+
+Cost ceiling. The most the Worker can spend in a day is set by its limits and not by traffic:
+
+- test payments: at most 10 a day across all visitors and one every 10 minutes, each 1 USDC of testnet USDC plus testnet gas
+- the sandbox refill: at most 24 burns of 1 USDC a day, only while fewer than two sandbox unmatched deposits are open
+- refund receives: at most 2 per run, and only for refunds the treasury actually burned
+
+So the spend is testnet funds only, about 34 USDC a day at the very most, and the keys hold a small float. The one cost that traffic can raise is Cloudflare's own billing for requests and Durable Object calls. The rate limit blocks one address, and many addresses can still send requests. Set a Cloudflare billing notification on the account that hosts the Worker, with a low threshold, and check it when the Worker is deployed. This is a setting in Cloudflare and cannot be checked from the repo.
+
+Mainnet: use a separate Cloudflare account, an alert on the schedule failing and a spend cap on the plan.
 
 ## The Pages deploy token
 
@@ -67,21 +91,24 @@ A Cloudflare API token on the machine that runs `npm run deploy:web`. It is not 
 
 ## Public routes and abuse
 
-The site is static pages. There is no server code of ours, no database and no login, and no secret in the bundle except the public sandbox key. The Worker has one public route, `POST /test-payment` on its workers.dev address, and no other. It is described below.
+The site is static pages. There is no server code of ours besides the Worker, no database and no login, and no secret in the bundle except the public sandbox key. The Worker has two public routes, described above. Its `POST /test-payment` limits are below.
 
 A stranger can:
 
 - Load the desk and the pay page. They call Stellar testnet RPC and Circle's Iris sandbox from the browser, and a heavy visitor is limited by those services' own rate limits. Iris answers are cached in sessionStorage.
 - Press "Check refund" or "Check credit". It is a simulation and sends nothing (`simulate.ts`).
-- Settle sandbox strays with the public key, as above. They spend a few testnet USDC at most, and the refill adds one 1 USDC burn an hour only while fewer than two strays are open.
-- On chain: call `receive` with a real attested message. It moves the minted USDC to the treasury under the id in the message, and only that (I2, I7). Call the receiver's `sweep`, which pays the treasury (I2). Call the factory's `sweep`, which burns to our receiver, fees capped at 10 basis points, under the minimum refused (D2, D4). Burn USDC to our receiver under an unissued id, no id or under the minimum: that makes a stray, which the desk shows and an approver settles. Strays are the abuse case. A flood of dust costs the sender USDC and gas, and a dust stray leaves only by refund, or by an approver's credit and the admin's release (T1, T6).
+- Settle sandbox unmatched deposits with the public key, as above. They spend a few testnet USDC at most, and the refill adds one 1 USDC burn an hour only while fewer than two unmatched deposits are open.
+- On chain: call `receive` with a real attested message. It moves the minted USDC to the treasury under the id in the message, and only that (I2, I7). Call the receiver's `sweep`, which pays the treasury (I2). Call the factory's `sweep`, which burns to our receiver, fees capped at 10 basis points, under the minimum refused (D2, D4). Burn USDC to our receiver under an unissued id, no id or under the minimum: that makes an unmatched deposit, which the desk shows and an approver settles. Unmatched deposits are the abuse case. A flood of dust costs the sender USDC and gas, and a dust unmatched deposit leaves only by refund, or by an approver's credit and the admin's release (T1, T6).
 
-- Ask the Worker for a test payment (`src/worker/test-payment.ts`). It signs a fast burn of exactly 1 USDC to the sandbox receiver with the relayer EVM key, under the id the visitor names or an unissued one, and answers with the burn hash and whether it will land paid or as a stray. The key stays in the one Worker, so there is no second copy. The route answers CORS for `https://inflowtrace.pages.dev` only and refuses any other Origin. A script that sends no Origin is still limited, since every limit is checked on the server:
+- Ask the Worker for a test payment (`src/worker/test-payment.ts`). It signs a fast burn of exactly 1 USDC to the sandbox receiver with the relayer EVM key, under the id the visitor names or an unissued one, and answers with the burn hash and whether it will land paid or as an unmatched deposit. The key stays in the one Worker, so there is no second copy. The route answers CORS for `https://inflowtrace.pages.dev` only and refuses any other Origin. A script that sends no Origin is still limited, since every limit is checked on the server:
   - A Workers Rate Limiting binding allows three requests a minute per `cf-connecting-ip`, checked before any chain read. Over it gets 429.
-  - A refusal for a limit (429), for a low wallet (503) or for two open strays (409, only for an unissued id) is remembered in the isolate for a minute, so repeats cost no RPC reads there. A script spread over many isolates can still cost chain reads, which share the public RPC with the relayer.
+  - `GET /refund-leg` has its own binding, `REFUND_LEG_LIMIT`, at 60 reads a minute per address, so the desk's reads on load never use up the test-payment allowance. A read costs one Durable Object lookup and no chain call, no signature and no paid call. A finished leg carries a one-hour cache header, but Cloudflare does not cache Worker responses at the edge on workers.dev, so only the visitor's own browser reuses it and every other read reaches the Durable Object.
+  - `POST /relay?chain=&tx=` lets the desk relay its own test payment without waiting for the five-minute schedule. It shares the 60-a-minute binding, takes only a burn hash, and relays only a burn whose mint recipient is the sandbox receiver, since that is all the attestation check accepts. A call costs one free Circle read. The one paid step, the Stellar receive, runs once per burn, recorded in the Durable Object, and a repeat by the schedule is refused by the transmitter as already used.
+  - A refusal for a limit (429), for a low wallet (503) or for two open unmatched deposits (409, only for an unissued id) is remembered in the isolate for a minute, so repeats cost no RPC reads there. A script spread over many isolates can still cost chain reads, which share the public RPC with the relayer.
+  - At most 2 test payments per visitor and UTC day. The visitor is the caller address, or the first 64 bits of an IPv6 address. The Durable Object counts them, and a burn that was sent counts even when the request then failed. Over it gets 429.
   - At most one burn per 10 minutes and 10 per rolling 24 hours, across all visitors. The Worker counts the key's own fast burns (finality threshold 1000) in the last 50 and 7,200 Ethereum Sepolia blocks, read from the token messenger's logs. The hourly refill burns are not fast, so they are not counted. A restart or a second instance cannot reset the count. The block counts assume 12-second blocks. A faster chain lets a few more through, and a slower one fewer.
-  - Refused with 503 when the key holds under 3 USDC, so the refill keeps working, and with 409 while two sandbox strays are open and the payment would land as a stray. A payment to an issued id lands paid and is not held back by open strays.
+  - Refused with 503 when the key holds under 3 USDC, and with 409 while two sandbox unmatched deposits are open and the payment would land as an unmatched deposit. A payment to an issued id lands paid and is not held back by open unmatched deposits. The refill spends from the same key, so it skips while the key holds under 12 USDC, which keeps a full day of test payments possible.
   - The body is empty, `{}` or `{"customerId": n}` with a whole number or decimal string up to 2^64 - 1, at most 200 characters. Anything else gets 400 or 413. Other methods get 405, other paths 404, other origins 403, and a failure of the chain or the RPC gets a fixed 502 text. Nothing from the error goes into a response or a log line, so an RPC URL with a key cannot leak.
-  - Sends are serialised through one SQLite-backed Durable Object. It claims an in-flight flag just before signing, after the chain reads, and refuses a claim within a minute of the last send. A send that fails leaves the flag set, and it expires after 7 minutes, which is longer than the worst send, since each receipt wait times out after 2 minutes. So a burn that is not yet mined is not followed by a second one for that time, from any isolate. If the object cannot be reached the request fails and nothing is signed. The issued ids are the recorded list in `docs/deployments.json`, so an id issued later by hand shows as a stray until the record is updated.
+  - Sends are serialised through one SQLite-backed Durable Object. It claims an in-flight flag just before signing, after the chain reads, and refuses a claim within a minute of the last send. A send that fails leaves the flag set, and it expires after 7 minutes, which is longer than the worst send, since each receipt wait times out after 2 minutes. So a burn that is not yet mined is not followed by a second one for that time, from any isolate. If the object cannot be reached the request fails and nothing is signed. The issued ids are the recorded list in `data/deployments.json`, so an id issued later by hand shows as an unmatched deposit until the record is updated.
 
 A stranger cannot move treasury funds, change an approver, issue an id, choose a refund destination or change any setting.

@@ -6,7 +6,7 @@ import type { BurnCall } from '../burn/plan.ts';
 import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { sharedStrays } from './strays.ts';
 import { stray } from '../web/testing.ts';
-import sandboxSender from '../../docs/sandbox-sender.json' with { type: 'json' };
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const HOUR = 3_600_000;
@@ -25,8 +25,8 @@ describe('the live refill cap', () => {
 });
 
 describe('the sandbox refill', () => {
-  it('burns 1 USDC to the sandbox receiver with an unissued hook id when fewer than two strays are open', async () => {
-    const d = deps(1, 5_000_000n);
+  it('burns 1 USDC to the sandbox receiver with an unissued hook id when no stray is open', async () => {
+    const d = deps(0, 20_000_000n);
     await refillSandbox(d, RECEIVER, FIRST_RUN);
     expect(d.send).toHaveBeenCalledOnce();
     const [call] = d.send.mock.calls[0] as [BurnCall];
@@ -34,26 +34,32 @@ describe('the sandbox refill', () => {
     expect([443n, 888n, 999n]).toContain(idOf(call));
   });
 
+  it('keeps one slot free for a visitor: sends nothing when one stray is open', async () => {
+    const d = deps(1, 20_000_000n);
+    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('1 open strays');
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
   it('sends nothing when two strays are already open', async () => {
-    const d = deps(2, 5_000_000n);
+    const d = deps(2, 20_000_000n);
     await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('2 open strays');
     expect(d.send).not.toHaveBeenCalled();
   });
 
-  it('sends nothing when the key holds under 1 USDC', async () => {
-    const d = deps(0, 999_999n);
-    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('under 1 USDC');
+  it('sends nothing when the key holds under the test payment reserve', async () => {
+    const d = deps(0, 11_999_999n);
+    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('under the test payment reserve');
     expect(d.send).not.toHaveBeenCalled();
   });
 
   it('burns at most once in any hour of five-minute runs', async () => {
-    const d = deps(0, 5_000_000n);
+    const d = deps(0, 20_000_000n);
     for (let run = 0; run < 12; run += 1) await refillSandbox(d, RECEIVER, FIRST_RUN + run * 300_000);
     expect(d.send).toHaveBeenCalledOnce();
   });
 
   it('cycles the hook id from hour to hour', async () => {
-    const d = deps(0, 5_000_000n);
+    const d = deps(0, 20_000_000n);
     for (let hour = 0; hour < 3; hour += 1) await refillSandbox(d, RECEIVER, FIRST_RUN + hour * HOUR);
     const ids = d.send.mock.calls.map(([call]) => idOf(call as BurnCall));
     expect(new Set(ids)).toEqual(new Set([443n, 888n, 999n]));

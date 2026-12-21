@@ -1,6 +1,7 @@
 import { parseDestination, sameAddress } from './address.ts';
 import type { Customer, Exception } from './types.ts';
 import { formatUsdc } from './format.ts';
+import { isOwnKey } from './own-keys.ts';
 
 export interface PastDeposit {
   readonly sender: string;
@@ -34,8 +35,9 @@ function evidenceFor(exception: Exception, customer: Customer, history: readonly
   const { deposit } = exception;
   const found: { kind: keyof typeof SCORE; score: number; text: string }[] = [];
   const seen =
-    customer.knownSenders.some((s) => sameAddress(s, deposit.sender)) ||
-    history.some((h) => h.customerId === customer.id && sameAddress(h.sender, deposit.sender));
+    !isOwnKey(deposit.sender) &&
+    (customer.knownSenders.some((s) => sameAddress(s, deposit.sender)) ||
+    history.some((h) => h.customerId === customer.id && sameAddress(h.sender, deposit.sender)));
   if (seen) found.push({ kind: 'sender', score: SCORE.sender, text: 'The same sender address was seen before for this customer.' });
 
   const invoice = customer.openInvoices.find((i) => i.amount === deposit.amount);
@@ -56,6 +58,9 @@ function evidenceFor(exception: Exception, customer: Customer, history: readonly
   const recipient = destination && 'id' in destination ? destination.id : deposit.hookCustomerId;
   if (recipient !== null && String(recipient) === String(customer.id)) {
     found.push({ kind: 'exactId', score: SCORE.exactId, text: `The recipient id ${String(recipient)} is exactly this customer's issued id.` });
+  }
+  if (exception.reason === 'MEMO_WRONG_TYPE' && deposit.memo?.type === 'text' && deposit.memo.value === String(customer.id)) {
+    found.push({ kind: 'exactId', score: SCORE.exactId, text: `The memo "${deposit.memo.value}" is exactly this customer's issued id, but it is not an id memo.` });
   }
   if (recipient !== null && nearMiss(String(recipient), String(customer.id))) {
     found.push({ kind: 'nearId', score: SCORE.nearId, text: `The recipient id ${String(recipient)} is one edit from the issued id ${String(customer.id)}.` });

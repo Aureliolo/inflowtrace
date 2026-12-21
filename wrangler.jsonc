@@ -3,10 +3,10 @@
   "main": "src/worker/relayer.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  // The workers.dev URL serves only POST /test-payment and GET /refund-leg, answers CORS for the Pages origin alone and sends nothing else.
+  // The workers.dev URL serves only POST /test-payment, POST /relay and GET /refund-leg, answers CORS for the Pages origin alone and sends nothing else.
   "workers_dev": true,
   "preview_urls": false,
-  // Each run reads about half an hour of blocks. The default Ethereum and Base Sepolia RPCs refuse Cloudflare addresses, hence the settings.
+  // Each run reads about 30 minutes of Ethereum Sepolia blocks and about 5 hours of Base Sepolia blocks. The default Ethereum and Base Sepolia RPCs refuse Cloudflare addresses, hence the settings.
   "vars": {
     "EVM_RPC_URL_ETHEREUM_SEPOLIA": "https://ethereum-sepolia-rpc.publicnode.com",
     "EVM_RPC_URL_BASE_SEPOLIA": "https://base-sepolia-rpc.publicnode.com"
@@ -14,6 +14,10 @@
   "durable_objects": { "bindings": [{ "name": "SEND_GATE", "class_name": "SendGateObject" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SendGateObject"] }],
   // Three test-payment requests a minute from one address (one /64 for IPv6), checked before any chain read.
-  "ratelimits": [{ "name": "TEST_PAYMENT_LIMIT", "namespace_id": "2701", "simple": { "limit": 3, "period": 60 } }],
+  // Refund-leg reads have their own limit of 60 a minute, since the desk checks a few legs on load. A read is one Durable Object lookup and no chain call, so it costs no paid call. A finished leg carries a one-hour cache header, but workers.dev does not cache at the edge, so only the visitor's browser reuses it.
+  "ratelimits": [
+    { "name": "TEST_PAYMENT_LIMIT", "namespace_id": "2701", "simple": { "limit": 3, "period": 60 } },
+    { "name": "REFUND_LEG_LIMIT", "namespace_id": "2702", "simple": { "limit": 60, "period": 60 } }
+  ],
   "triggers": { "crons": ["*/5 * * * *"] }
 }

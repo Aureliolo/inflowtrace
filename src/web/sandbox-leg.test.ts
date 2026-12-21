@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { legWaiting, noteRefund, readAndTrack, readRefundLeg, refundWatcher, sandboxPanel, shouldPoll, trackSettledRefunds, type PendingPayment, type RefundLeg } from './sandbox-model.ts';
+import { legMemory, legWaiting, noteRefund, readAndTrack, readRefundLeg, refundWatcher, sandboxPanel, shouldPoll, trackSettledRefunds, type PendingPayment, type RefundLeg } from './sandbox-model.ts';
 import { config, stray } from './testing.ts';
 
 const burn = 'f'.repeat(64);
@@ -18,7 +18,10 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).toContain(`https://stellar.expert/explorer/testnet/tx/${burn}`);
     expect(html).toContain('Refund sent from Stellar');
     expect(html).toContain('Arrived on Ethereum Sepolia');
-    expect(historyPanel({ ...leg, answer: { kind: 'received', tx: receive } }, leg.sentAt + 60)).toContain('>Arrived</span>');
+    const row = historyPanel({ ...leg, answer: { kind: 'received', tx: receive } }, leg.sentAt + 60);
+    expect(row).toContain('Refunded</span>');
+    expect(row).not.toContain('>Arrived</span>');
+    expect(row).toContain('Arrived on Ethereum Sepolia');
     expect(html).toContain(`https://sepolia.etherscan.io/tx/${receive}`);
     expect(html).not.toContain('Arriving');
   });
@@ -42,7 +45,7 @@ describe('the refund legs on a settled sandbox card', () => {
   it('says Delayed with a next step once the expected time has passed and the route has been asked', () => {
     const html = panel({ ...leg, checked: true }, leg.sentAt + 1800);
     expect(html).toContain('Delayed past the expected 5 minutes. The relayer retries every 5 minutes, so check back shortly.');
-    expect(historyPanel({ ...leg, checked: true }, leg.sentAt + 1800)).toContain('>Delayed</span>');
+    expect(historyPanel({ ...leg, checked: true }, leg.sentAt + 1800)).not.toContain('>Delayed</span>');
     expect(html).not.toContain('Arriving');
     expect(panel({ ...leg, checked: true }, leg.sentAt + 300)).toContain('Arriving on Ethereum Sepolia');
   });
@@ -177,6 +180,77 @@ describe('the refund watcher', () => {
     expect(calls.fetched).toHaveLength(3);
     expect(watcher.legs.get('card')?.answer).toBeUndefined();
   });
+  it('shows a rate-limited read as unavailable, never as in transit, and keeps asking with a growing pause', async () => {
+    let asked = 0;
+    const { watcher } = build(() => { asked += 1; return answer(429, 'x')(); }, () => leg.sentAt + 7200);
+    watcher.track('card', burn, leg.sentAt);
+    await settle();
+    const read = watcher.legs.get('card');
+    expect(read?.unavailable).toBe(true);
+    expect(read?.answer).toBeUndefined();
+    expect(asked).toBeGreaterThan(2);
+    expect(asked).toBeLessThan(12);
+    const done = stray({}, { kind: 'refund', txHash: burn, at: leg.sentAt });
+    const html = sandboxPanel(done, config.treasury, () => '0', new Map(), false, false, read, leg.sentAt + 7200);
+    expect(html).toContain('Receipt status unavailable');
+    expect(html).toContain('Refunded</span>');
+    expect(html).not.toContain('In transit');
+    expect(html).not.toContain('Checking arrival');
+  });
+
+  it('spaces rate-limited reads further apart each time', async () => {
+    const reads: number[] = [];
+    let ticks = 0;
+    const watcher = refundWatcher({
+      pending: () => [],
+      refresh: () => Promise.resolve(),
+      fetchFn: () => { reads.push(ticks); return answer(429, 'x')(); },
+      endpoint: 'https://w.example/refund-leg',
+      now: () => (ticks > 24 ? leg.sentAt + 1800 : leg.sentAt + 7200),
+      wait: () => { ticks += 1; return Promise.resolve(); },
+      render: () => undefined,
+    });
+    watcher.track('card', burn, leg.sentAt);
+    await settle();
+    expect(reads).toEqual([0, 2, 3, 6, 13, 20, 27, 34, 41, 48]);
+  });
+
+  it('stops asking after ten failed reads', () => {
+    expect(legWaiting({ ...leg, unavailable: true, failures: 9 }, leg.sentAt + 7200)).toBe(true);
+    expect(legWaiting({ ...leg, unavailable: true, failures: 10 }, leg.sentAt + 7200)).toBe(false);
+  });
+
+  it('says only that it is checking, not in transit, for an old refund whose read is still out', () => {
+    const done = stray({}, { kind: 'refund', txHash: burn, at: leg.sentAt });
+    const html = sandboxPanel(done, config.treasury, () => '0', new Map(), false, false, leg, leg.sentAt + 7200);
+    expect(html).toContain('Checking arrival');
+    expect(html).not.toContain('In transit');
+  });
+
+  it('remembers an arrival, so a later load that is rate-limited still shows it arrived', async () => {
+    const store = new Map<string, string>();
+    const memory = legMemory({ getItem: (k) => store.get(k) ?? null, setItem: (k, v) => { store.set(k, v); } });
+    const deps = { pending: () => [], refresh: () => Promise.resolve(), endpoint: 'https://w.example/refund-leg', now: () => leg.sentAt + 7200, wait: () => new Promise<void>(() => undefined), render: () => undefined, memory };
+    const first = refundWatcher({ ...deps, fetchFn: answer(200, { chain: 'ethereum-sepolia', receiveTx: receive }) });
+    first.track('card', burn, leg.sentAt);
+    await settle();
+    const fetched: string[] = [];
+    const second = refundWatcher({ ...deps, fetchFn: (url) => { fetched.push(url); return answer(429, 'x')(); } });
+    second.track('card', burn, leg.sentAt);
+    await settle();
+    expect(fetched).toEqual([]);
+    expect(second.legs.get('card')?.answer).toEqual({ kind: 'received', tx: receive });
+  });
+
+  it('ignores a remembered value it cannot read and a store that throws', () => {
+    const junk = legMemory({ getItem: () => '{not json', setItem: () => undefined });
+    expect(junk.load(burn)).toBeUndefined();
+    const broken = legMemory({ getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } });
+    expect(broken.load(burn)).toBeUndefined();
+    expect(() => { broken.save(burn, { kind: 'foreign' }); }).not.toThrow();
+    expect(legMemory({ getItem: () => '{"kind":"received","tx":"<x>"}', setItem: () => undefined }).load(burn)).toEqual({ kind: 'received' });
+  });
+
 });
 
 describe('the refund glue in the sandbox page', () => {

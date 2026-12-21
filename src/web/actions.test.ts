@@ -99,14 +99,14 @@ describe('perform', () => {
 describe('approval import', () => {
   it('sits in a menu, described in plain words with no developer terms', () => {
     const html = approvalImportHtml();
-    expect(html).toMatch(/^<details class="menu-pop"><summary class="btn">More<\/summary>/);
-    expect(html).toContain('Import signed approval');
+    expect(html).toMatch(/^<details class="menu-pop"><summary class="btn">Import signed approval<\/summary>/);
+    expect(html).toContain('Choose approval file');
     expect(html).toContain('never uploaded');
     expect(html).not.toMatch(/command|deployer|\bkey\b/i);
   });
 
   it('names the treasury approver by role', () => {
-    const names = (JSON.parse(readFileSync(new URL('../../docs/approvers.json', import.meta.url), 'utf8')) as { approvers: { name: string }[] }).approvers.map((a) => a.name);
+    const names = (JSON.parse(readFileSync(new URL('../../data/approvers.json', import.meta.url), 'utf8')) as { approvers: { name: string }[] }).approvers.map((a) => a.name);
     expect(names).toContain('Treasury approver');
     expect(names.join(' ')).not.toContain('deployer');
   });

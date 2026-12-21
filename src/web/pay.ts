@@ -3,7 +3,7 @@ import * as freighter from '@stellar/freighter-api';
 import { Networks, rpc } from '@stellar/stellar-sdk';
 import { custom, type Address } from 'viem';
 import customersJson from '../../test/fixtures/demo/customers.json?raw';
-import deploymentsJson from '../../docs/deployments.json?raw';
+import deploymentsJson from '../../data/deployments.json?raw';
 import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
 import { fetchFastFeeBps, MAX_FAST_BPS } from '../burn/fee.ts';
 import { submitBurn } from '../burn/send.ts';
@@ -14,7 +14,7 @@ import { ICONS } from './icons.ts';
 import { pollOnce, readsOf, walletNonce, type Want } from './pay-follow.ts';
 import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, refusalAdvice, judgeSent, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
 import { connectFreighter, freighterMissing, payViaReceiver, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
-import { invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
+import { demoHtml, invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
 import { byId, initTheme } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
@@ -39,7 +39,7 @@ function start(customerId: string, amount: string): void {
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
   let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
-  let method: Method = network === 'stellar' ? 'wallet' : 'scan';
+  let method: Method = 'scan';
   let wallet: WalletView = { done: 0, busy: false, connected: false, missing: false };
   let progress: Progress = sent ? { stage: 'sent', sent: sent.units } : { stage: 'waiting' };
   let paying = requested;
@@ -338,7 +338,7 @@ function start(customerId: string, amount: string): void {
   const select = (next: NetworkId): void => {
     if (next === network || paymentOpen) return;
     network = next;
-    method = next === 'stellar' ? 'wallet' : 'scan';
+    method = 'scan';
     wallet = { done: 0, busy: false, connected: false, missing: false };
     evmAccount = undefined;
     stellarAccount = undefined;
@@ -397,8 +397,8 @@ document.addEventListener('click', (event) => {
   }
 });
 
-const canGoBack = (): boolean => history.length > 1;
+const canGoBack = (): boolean => history.length > 1 && document.referrer !== '';
 
 const problem = linkProblem(link, config);
 if (problem === undefined && link.customerId && link.amount) start(link.customerId, link.amount);
-else app.innerHTML = `${ICONS}<div class="co inv">${invalidHtml(problem ?? 'The link is incomplete.', canGoBack())}</div>`;
+else app.innerHTML = `${ICONS}<div class="co inv">${link.customerId === undefined && link.amount === undefined ? demoHtml() : invalidHtml(problem ?? 'The link is incomplete.', canGoBack())}</div>`;

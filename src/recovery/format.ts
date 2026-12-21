@@ -1,11 +1,8 @@
 import { CHAINS } from '../burn/chains.ts';
 import type { SourceChain } from './types.ts';
+import { UNIT, formatUsdc } from './usdc.ts';
 
-const UNIT = 10_000_000n;
-
-export function formatUsdc(units: bigint): string {
-  return `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0').replace(/0+$/, '').padEnd(2, '0')}`;
-}
+export { formatUsdc };
 
 export const formatExact = (units: bigint): string => `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;
 

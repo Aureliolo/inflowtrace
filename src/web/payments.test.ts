@@ -18,7 +18,7 @@ const rowsOf = (transit?: Transit) => paymentRows([paid(T - 100, 10_000_000n), r
 
 describe('payment rows', () => {
   it('gives every deposit that reached the treasury its status, newest first', () => {
-    expect(rowsOf().map((row) => row.status)).toEqual(['Unmatched', 'Refunded', 'Credited', 'Credited']);
+    expect(rowsOf().map((row) => row.status)).toEqual(['Unmatched', 'Refunded', 'Credited', 'Matched']);
   });
 
   it('names the customer, or says the id is unknown', () => {
@@ -84,11 +84,11 @@ describe('payments filters, paging and export', () => {
 describe('payments table', () => {
   it('shows the status badges, a reconciliation line and an expandable row per payment', () => {
     const html = paymentsHtml(rowsOf({ burns: [burn(T - 60)], failed: [] }));
-    for (const word of ['Credited', 'Refunded', 'In transit']) expect(html).toContain(`</svg>${word}</span>`);
+    for (const word of ['Matched', 'Credited', 'Refunded', 'In transit']) expect(html).toContain(`</svg>${word}</span>`);
     expect(html).toContain('href="#unmatched" data-go="unmatched">Unmatched');
     expect(html).toContain('Not yet on Stellar');
     expect(html).toContain('Refund payout');
-    expect(html).toMatch(/<table class="stmt"[^>]*>.*Credited to customers.*Unmatched.*<tr class="net"><th scope="row">Balance/s);
+    expect(html).toMatch(/<table class="stmt"[^>]*>.*Matched to customers.*Unmatched.*<tr class="net"><th scope="row">Balance/s);
     expect(html.match(/class="xb"/g)).toHaveLength(6);
   });
 
@@ -96,32 +96,21 @@ describe('payments table', () => {
     const rows = paymentRows([paid(T - 100, 10_000_000n), plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T })], config.treasury, config.customers, undefined, T);
     const html = paymentsHtml(rows);
     const labels = [...html.matchAll(/<th scope="row">([^<]*)<\/th>/g)].map((match) => match[1]);
-    expect(labels).toEqual(['Credited to customers', 'Unmatched', 'Received outside a recorded deposit', 'Paid out', 'Balance']);
+    expect(labels).toEqual(['Matched to customers', 'Unmatched', 'Received outside a recorded deposit', 'Paid out', 'Balance']);
     expect(html).toContain('<tr class="net"><th scope="row">Balance</th>');
   });
 
-  it('splits the outflow line into the refunded, released and paid out amounts, the last being the table row', () => {
+  it('states the reconciliation in the table only, with no sentence repeating its figures', () => {
     const released = plain({ ledgerTime: T - 20, amount: 2_000_000n, hookCustomerId: 5n, txHash: 'f'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), at: T });
     const payout = plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T });
     const rows = paymentRows([released, refunded, paid(T - 100, 10_000_000n), payout], config.treasury, config.customers, undefined, T);
-    const t = totals(rows);
-    expect(t.refunded + t.released + t.paidOut).toBe(t.outgoing);
     const text = paymentsHtml(rows).replace(/<[^>]*>/g, '');
-    expect(text).toContain('less refunded 0.30, released 0.20 and paid out 0.50.');
+    expect(text).not.toMatch(/Recorded inflow|less refunded|Nothing in transit|has not reached/);
     expect(text).toMatch(/Paid out−0\.50 USDC/);
+    expect(paymentsHtml(rows)).not.toContain('class="recon"');
   });
 
-  it('leaves out an outflow that did not happen from the line', () => {
-    const text = paymentsHtml(paymentRows([refunded, paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T)).replace(/<[^>]*>/g, '');
-    expect(text).toContain('less refunded 0.30.');
-    expect(text).not.toContain('released');
-  });
 
-  it('does not leave a dangling less when there is unrecorded inflow and no outflow', () => {
-    const other = plain({ ledgerTime: T - 50, amount: 2_000_000n, txHash: 'd'.repeat(64) }, undefined);
-    const text = paymentsHtml(paymentRows([credited, other], config.treasury, config.customers, undefined, T)).replace(/<[^>]*>/g, '');
-    expect(text).not.toMatch(/less\s*\./);
-  });
 
   it('shows the same rows as the export, each marked In or Out, with the refund and release legs', () => {
     const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n, txHash: 'f'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), at: T });
@@ -222,7 +211,7 @@ describe('payments table', () => {
 
   it('takes a payout against a customer deposit out of the balance and leaves it credited', () => {
     const rows = paymentRows([{ ...paid(T - 100, 10_000_000n), deposit: { ...paid(T - 100, 10_000_000n).deposit, chain: { network: 'testnet', ledger: 1, eventId: 'e', settled: { kind: 'payout', txHash: 'dd'.repeat(32), amount: 4_000_000n, at: T } } } }], config.treasury, config.customers, undefined, T);
-    expect(rows.map((row) => row.status)).toEqual(['Paid out', 'Credited']);
+    expect(rows.map((row) => row.status)).toEqual(['Paid out', 'Matched']);
     expect(totals(rows)).toMatchObject({ credited: 10_000_000n, paidOut: 4_000_000n, balance: 6_000_000n, other: 0n });
   });
 
@@ -255,7 +244,6 @@ describe('payments table', () => {
     const after = paymentRows([plain({ ledgerTime: T - 5, amount: 40_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T + 30 })], config.treasury, config.customers, undefined, T + 60);
     const past = (rows: PaymentRow[]) => inflow(rows, T + 60, '7d');
     expect(past(after).total).toBe(past(before).total);
-    expect(past(after).other).toBe(past(before).other);
   });
 
   it('shows an amount under the minimum with four decimals and never rounds it up to the minimum', () => {
@@ -264,11 +252,6 @@ describe('payments table', () => {
     expect(html).toContain('<span class="num">0.9999 USDC</span>');
   });
 
-  it('says nothing is in transit instead of a zero amount', () => {
-    expect(paymentsHtml(rowsOf())).toContain('Nothing in transit.');
-    expect(paymentsHtml(rowsOf())).not.toContain('has not reached');
-    expect(paymentsHtml(rowsOf({ burns: [burn(T - 60)], failed: [] }))).toContain('has not reached the treasury');
-  });
 
   it('says in plain words that transit is unknown when the live read failed, and dates the figures', () => {
     const html = paymentsHtml(rowsOf(), { ...freshPayments, saved: T });
@@ -329,14 +312,14 @@ describe('payments table', () => {
   });
 
   it('names the treasuries the recorded snapshot books, the current one first and no older one without a deposit', () => {
-    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
     const { treasury, history = [] } = config.deployments as typeof config.deployments & { history?: { treasury: { id: string } }[] };
     expect(bookedTreasuries(held, config.deployments)).toEqual([treasury.id, history.at(-1)?.treasury.id]);
     expect(bookedTreasuries([], config.deployments)).toEqual([treasury.id]);
   });
 
   it('settles a stray at the treasury it sits in, and the current one otherwise', () => {
-    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
     const { treasury, history = [] } = config.deployments as typeof config.deployments & { history?: { treasury: { id: string } }[] };
     const older = held.find((d) => d.hookCustomerId === 999n);
     expect(older).toBeDefined();
@@ -349,11 +332,11 @@ describe('payments table', () => {
   });
 
   it('matches the treasury USDC balance read from the chain on the recorded snapshot', async () => {
-    const held = parseDeposits(readFileSync(new URL('../../docs/desk-snapshot.json', import.meta.url), 'utf8'));
+    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
     const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
     const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
     const t = totals(rows);
-    const onChain = 162_998_610n + 10_000_000n;
+    const onChain = 162_998_610n + 59_998_660n;
     expect(t.balance).toBe(onChain);
     expect(t.balance).toBe(t.inflow + t.other - t.outgoing);
     const csv = paymentsCsv(rows).split('\n').slice(1).reduce((total, line) => total + BigInt(Math.round(Number(line.split(',')[1]) * 1e7)), 0n);

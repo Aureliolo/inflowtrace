@@ -1,25 +1,38 @@
 # Inflowtrace
 
-Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. It refuses a cross-chain payment that would strand, pays the safe ones into the treasury under the customer's own sub-account, and gives every deposit that still goes astray a typed reason, ranked likely owners and a signed refund or credit that settles on chain. The desk calls such a deposit unmatched. The code and the commands call it a stray.
+[![gate](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml/badge.svg)](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml)
 
-It is for a business that takes USDC from Ethereum and Base onto Stellar, such as an exchange, a payroll provider or a marketplace. Today a deposit that arrives without a customer attached sits in the treasury until someone traces the sender by hand.
+Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer, and gives every deposit that goes astray a reason, a likely owner and a refund or credit.
+
+It is for a business that takes USDC from Ethereum and Base onto Stellar, such as an exchange, a payroll provider or a marketplace. Today a burn with a wrong recipient strands the money, and a deposit that arrives without a customer attached sits in the treasury until someone traces the sender by hand.
 
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only.
 
 - Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Customers, Sandbox and Treasury.
-- Pay page: https://inflowtrace.pages.dev/pay.html?id=7&amount=2 (testnet, customer 7 paying 2 USDC). Pay from Ethereum Sepolia, Base Sepolia or Stellar, by QR code and address or by wallet.
+- Pay page: https://inflowtrace.pages.dev/pay.html?id=7&amount=2 (testnet, customer 7 paying 2 USDC to the demo merchant Northwind Supply). Pay from Ethereum Sepolia, Base Sepolia or Stellar, by QR code and address or by wallet.
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
 - Demo video: [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)
 
 ![The Home page of the live desk at inflowtrace.pages.dev in the light theme: a treasury balance of 17.30 USDC that agrees with the chain, inflow for the last 7 days, the two oldest unmatched deposits, route health for each network and the latest credited payments](docs/desk.png)
 
-## Try it in three minutes
+## What it does
+
+Two things only this entry does, among the entries read in [How it compares](#how-it-compares), and two more it shares with others:
+
+- A plan guard that refuses a cross-chain burn whose `destinationCaller` or recipient would strand the mint, before anything is sent.
+- A typed reason and ranked likely owners, with the evidence, for every deposit that arrives with no valid customer. The desk calls such a deposit unmatched.
+- Also: a refund of an unmatched deposit that the treasury burns back to the original burner through CCTP, settled on chain after a listed approver signs.
+- Also: deposit addresses that a plain wallet or exchange can pay and that can only ever burn to one receiver.
+
+The shared mechanism is a CCTP V2 mint into our receiver contract, booked in the treasury under the customer's own Stellar W address.
+
+## Try it
 
 1. Open https://inflowtrace.pages.dev/#sandbox, the Sandbox page of the live desk. No wallet is needed.
-2. Press "Send test payment". We send 1 test USDC from Ethereum Sepolia to the sandbox, and it arrives in about 5 minutes. Each visitor gets 2 a day. A customer id the sandbox never issued makes an unmatched deposit. Id 7 or 43 makes a paid arrival.
-3. On an open unmatched deposit, pick a refund or a credit, press "Check" to ask the live contract whether it would accept, then press "Approve". The public sandbox key signs it. Open the transaction link on stellar.expert.
-4. Open Payments. The statement shows a books line that agrees with the treasury USDC balance on chain.
-5. Open https://inflowtrace.pages.dev/pay.html?id=7&amount=2, choose a network and see the deposit address and QR code. Stellar also has "Connect Freighter", which books the payment on chain.
+2. Press "Send test payment". We send 1 test USDC from Ethereum Sepolia to the sandbox, and it arrives in about 2 minutes. The desk asks the relayer to deliver the burn at once, and the scheduled five-minute run is the fallback if that call does not land. Each visitor gets 2 a day. The dialog's default customer id was never issued, so it makes an unmatched deposit. The hourly refill leaves one of the two open slots free, so the default works unless another visitor has just used it. Id 7 or 43 makes a paid arrival.
+3. On an open unmatched deposit, pick Refund sender (suggested) or a credit, press "Check refund" (or "Check credit") to ask the live contract whether it would accept, then press "Approve refund" (or "Approve credit"). The public sandbox key signs it. Open the transaction link on stellar.expert.
+4. Open Home. The treasury balance says the books agree with the treasury USDC balance on chain. Payments holds the statement behind that figure.
+5. Open https://inflowtrace.pages.dev/pay.html?id=7&amount=2, choose a network and see the deposit address and QR code. Stellar also has "Connect wallet" (it works with Freighter), which books the payment on chain.
 6. Run the replay of a recorded testnet run on your machine, with Node 24 or newer and no keys:
 
 ```sh
@@ -37,19 +50,15 @@ Everything else is below or in [docs/reference.md](docs/reference.md) (every com
 
 ## Run it locally
 
-You need Node 24 or newer. No keys and no network are needed for the replay.
+You need Node 24 or newer. No keys and no network are needed for the replay. Steps 6 and 7 of [Try it](#try-it) install it and run the replay and the guard. Two more commands:
 
 ```sh
-npm ci
-npm run demo
 npm run demo -- --html desk.html
 npm run guard -- examples/plan.json
-npm run guard -- examples/plan-stranded.json
 ```
 
-- `npm test` runs the vitest suite alone, with no Rust needed. `npm run gate` runs every check.
-- The treasury has a seeded sequence test (`random_sequences_keep_the_treasury_invariants`). It runs 2,000 random steps over five seeds, including refused calls. It checks the balance and open total after every step, and every settlement and credit every 20 steps. A broken invariant prints the seed and step.
-- `npm run demo` replays a recorded testnet run: 5 paid arrivals and 8 strays. The live desk reads the testnet and shows more paid arrivals, because it also holds every arrival since the recording, such as the hosted relayer delivery in [docs/deployment.md](docs/deployment.md), which the replay does not. Five of the strays are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each stray it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
+- `npm test` runs the vitest suite alone, with no Rust needed. `npm run gate` runs every check. It needs Rust stable with `rustfmt`, `clippy` and the `wasm32v1-none` target, and `cargo-shear` (`cargo install cargo-shear`). `npm run build:contract` also needs the exact Rust and stellar CLI versions in [docs/deployment.md](docs/deployment.md).
+- `npm run demo` replays a recorded testnet run: 5 paid arrivals and 8 unmatched deposits. The live desk reads the testnet and shows more paid arrivals, because it also holds every arrival since the recording, such as the hosted relayer delivery in [docs/deployment.md](docs/deployment.md), which the replay does not. Five of the unmatched deposits are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each unmatched deposit it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
 - `--html desk.html` writes the same desk as a local page you open in a browser.
 - The first guard plan is safe and exits 0. The second has an all-zero `destinationCaller`, so the guard prints `DESTINATION_CALLER_NOT_RECEIVER`, says how to fix it and exits 1.
 
@@ -58,13 +67,13 @@ npm run guard -- examples/plan-stranded.json
 Three parts.
 
 - **Guard.** `inflowtrace guard check` and `inflowtrace burn` read a burn plan before anything is sent and refuse one that would strand the money. That covers a recipient or `destinationCaller` that is not our receiver, hook data that is malformed or names a customer id never issued, a wrong destination domain and a bad amount. `burn` refuses less than 1 USDC.
-- **Arrival.** The burn on Ethereum Sepolia or Base Sepolia goes through Circle CCTP V2 with our receiver contract as `mintRecipient` and as the only allowed `destinationCaller`, and the 8-byte customer id as hook data. The receiver reads the id from the attested message and pays the treasury at the customer's W address. That is `W(treasury, id)`, a muxed sub-account (CAP-84) that the treasury holds, so the customer never holds the funds itself. The receiver stores the arrival in the treasury under its source domain and CCTP nonce. Hook data of any other length sends the money to the treasury's plain address, where it becomes a stray. Circle's own CctpForwarder stays a second route that the guard checks. A plain Stellar payment to a customer is booked the same way: the receiver's `pay` (or `inflowtrace pay --customer <id> --amount <usdc>`) moves the USDC to the customer's W address and records it in the treasury under source domain 27. `pay` refuses an id the treasury never issued and an amount below the minimum, so a booked payment is always a paid arrival. A plain transfer that skips `pay` is attributed off chain by its W address and is not booked on chain. An approver can pay it out as unrecorded funds. Both the main pair and the sandbox pair have `pay`.
-- **Recovery.** The Unmatched page gives each stray a typed reason (for example `PLAIN_TREASURY_ADDRESS`, `HOOK_RECIPIENT_INVALID`, `HOOK_MALFORMED`, `AMOUNT_DUST`), a ranked list of likely owners with the evidence, and a suggested decision. A listed approver signs one decision with their own Stellar key (`approve`). Then `refund`, `credit`, `release` and `payout` settle it on chain.
+- **Arrival.** The burn on Ethereum Sepolia or Base Sepolia goes through Circle CCTP V2 with our receiver contract as `mintRecipient` and as the only allowed `destinationCaller`, and the 8-byte customer id as hook data. The receiver reads the id from the attested message and pays the treasury at the customer's W address. That is `W(treasury, id)`, a muxed sub-account (CAP-84) that the treasury holds, so the customer never holds the funds itself. The receiver stores the arrival in the treasury under its source domain and CCTP nonce. Hook data of any other length sends the money to the treasury's plain address, where it becomes an unmatched deposit. Circle's own CctpForwarder stays a second route that the guard checks. A plain Stellar payment to a customer is booked the same way: the receiver's `pay` (or `inflowtrace pay --customer <id> --amount <usdc>`) moves the USDC to the customer's W address and records it in the treasury under source domain 27. `pay` refuses an id the treasury never issued and an amount below the minimum, so a booked payment is always a paid arrival. A plain transfer that skips `pay` is attributed off chain by its W address and is not booked on chain. An approver can pay it out as unrecorded funds. Both the main pair and the sandbox pair have `pay`.
+- **Recovery.** The Unmatched page gives each unmatched deposit a typed reason (for example `PLAIN_TREASURY_ADDRESS`, `HOOK_RECIPIENT_INVALID`, `HOOK_MALFORMED`, `AMOUNT_DUST`), a ranked list of likely owners with the evidence, and a suggested decision. A listed approver signs one decision with their own Stellar key (`approve`). Then `refund`, `credit`, `release` and `payout` settle it on chain.
 
 ```text
 burn on Ethereum or Base --(Circle attests)--> receiver --> treasury, W(treasury, id)
                                                     |
-          id issued, 1 USDC or more: paid  <--------+--------> anything else: stray
+          id issued, 1 USDC or more: paid  <--------+--------> anything else: unmatched
           admin release, once                                     desk: reason, owners, decision
                                                                   approver signs one decision
                                               refund: treasury burns it back to the burner
@@ -74,26 +83,20 @@ burn on Ethereum or Base --(Circle attests)--> receiver --> treasury, W(treasury
 
 ## How it compares
 
-| | Inflowtrace | Landfall | Wharf | MuxLedger |
-| --- | --- | --- | --- | --- |
-| Cross-chain USDC in over CCTP | Yes | Yes | No | No |
-| Per-customer W addresses | Yes | Yes, per invoice | Yes | Yes |
-| Guard before the burn | Yes | No | No | No |
-| Hosted automatic relayer | Yes | No hosting in the repo. An automatic loop you run yourself | No CCTP. An hourly keeper credits W transfers | No CCTP. A hosted worker records W payments off chain |
-| Unmatched money: reason, likely owner, signed refund or credit | Yes | No, an operator assigns it to an invoice | Operator refund or credit, no reason or owner ranking | Listed only |
-| Payer-named refund address | No, refunds go to the burner | Yes, optional in the hook | No | No |
-| Stellar-native W payments booked on chain | Yes, through the receiver's `pay`, live on both pairs. A plain transfer that skips `pay` is attributed off chain | Yes | Yes | No, off-chain ledger |
-| Public sandbox | Yes, send a test payment and settle an unmatched deposit with no wallet | A testnet pay page, needs Freighter | Yes, pay with no wallet | No, console needs a login |
+Read from each project's public README. A dash means the README does not describe it.
 
-Landfall is ahead of us on payer-named refunds, Wharf's browser demo needs no wallet of the visitor's own. Checked against the code at angelraph/landfall 68d8cfe, gillardlogan/wharf-stellar ad59dc5 and 0xuser64bit/MuxLedger e624c62.
+| | Money in | A deposit with no valid customer | Where it leads |
+| --- | --- | --- | --- |
+| Inflowtrace | CCTP V2 from Ethereum Sepolia and Base Sepolia, deposit addresses, Stellar payments through `pay` | A typed reason, ranked likely owners and an approver-signed refund to the burner on chain through CCTP, or a credit | The guard before the burn, the Unmatched desk, deposit addresses that only burn to our receiver |
+| [Landfall](https://github.com/angelraph/landfall) | CCTP V2 with the invoice id in the hook data, a W address and an EVM deposit address per invoice | Overpayments become surplus and can be refunded on Stellar or burned back to the payer's own chain | Refunds to the payer's chain, an automatic relayer, a randomized invariant test |
+| [Wharf](https://github.com/gillardlogan/wharf-stellar) | Stellar payments to a W address per customer | Held as unattributed and refundable only to its sender | Atomic settlement across businesses, proof of reserves, owner locks and daily payout limits |
+| [Waybill](https://github.com/Adriankf59/waybill) | Stellar payments to an address per order | Listed on the dashboard with the reason, and sent back | A merchant checkout with signed webhooks and a key that can only open invoices |
+| [Counterfoil](https://github.com/promptbiblejp/counterfoil) | Stellar payments to an address per invoice | Can only go back to its sender, and anyone can trigger that | Hash-chained books that anyone can re-check |
+| [Doorbell](https://github.com/Xclusivkhodes/doorbell) | Stellar payments to a W address per sub-account | An unknown sub-account id goes to the house account, with a quarantine | Per-customer rules and a post-quantum recovery key |
+| [OrbitKit](https://github.com/CarolTea/OrbitKit_MVP) | CCTP V2 from Arc, Ethereum and Solana, into a wallet, a muxed account or a Soroban vault | – | An SDK, signed webhooks and a no-wallet checkout |
+| [Rillo](https://github.com/Boluson-sei/rillo) | CCTP V2 from Base, Ethereum, Arbitrum and Polygon testnets behind payment links | – | Payment links, a shop and split payouts in one transaction |
 
-Three newer entries, read from their public pages only:
-
-- **ClearRail** is a hook router that lands USDC on Stellar from Base, Ethereum, Arbitrum and Solana, with a fail-safe claimable escrow for a leg that fails. It reaches more source chains than we do. Its page does not describe ranked owners for unmatched money or a refund to the burner.
-- **Orbit Treasury Arena** moves a treasury's own USDC out over CCTP. Agents propose, an on-chain guardian enforces the owner's limits and the owner approves large moves. It is about outgoing policy. Its page has nothing on incoming deposits, strays or refunds.
-- **Scrub** routes USDC from Stellar testnet to Base Sepolia over CCTP and releases it only when reserves are proven and oracles agree. It is also outgoing. Its page has nothing on incoming deposits or strays.
-
-What Inflowtrace does that none of them describes is the incoming side after a mistake: the guard that refuses an inbound burn plan that would strand, a typed reason and ranked likely owners for each stray, and a refund or credit that a listed approver signs and the treasury settles on chain. Deposit addresses let a plain wallet or exchange withdrawal arrive with no hook data.
+Inflowtrace is the only one here that checks a burn plan before it is sent and that gives each unmatched deposit a typed reason and ranked likely owners. Landfall and others lead on refund routes, source chains and the payer-facing product. Inflowtrace refunds only to the burner and reaches two EVM chains.
 
 ## Deposit addresses on Ethereum Sepolia and Base Sepolia
 
@@ -110,39 +113,57 @@ A customer can pay with a plain USDC transfer, such as an exchange withdrawal, a
 npx inflowtrace deposit-address 43
 ```
 
-The case recorded in [docs/deployment.md](docs/deployment.md), made on the previous Ethereum Sepolia factory, is a plain 2 USDC transfer to the deposit address of customer 43 ([transfer `0x983aac54...62b9a2`](https://sepolia.etherscan.io/tx/0x983aac54532926791bc0bb4ddcce20c2748381989f205cc8d4913e994962b9a2)), followed by the sweep. It was swept and received on Stellar with no CCTP call by the payer.
+The case recorded in [docs/deployment.md](docs/deployment.md), made on the current Ethereum Sepolia factory, is a plain 2 USDC transfer to the deposit address of customer 43 ([transfer `0x768665...303264`](https://sepolia.etherscan.io/tx/0x7686653a80369662eab1b97df30de821ad87d8882604d8c3cebd2a2590303264)), followed by the sweep. It was swept and received on Stellar with no CCTP call by the payer.
 
 ## What the treasury enforces on chain
 
-The money rules are in the contract, not the CLI. The full list, with the test for each, is in `docs/invariants.md`.
+The money rules are in the contract, not the CLI. The full list, with the test for each, is in [docs/invariants.md](docs/invariants.md). In short, a refund goes only to the original burner and happens once, a credit or release happens once, a paid arrival is never refunded, and nobody can withdraw a chosen amount from recorded funds. An approver can pay out only funds that have no arrival record, and the `payout` command checks the tag against the scan file off chain while the contract does not.
 
-- Approvers and issued customer ids are kept on chain. Only the admin changes them.
-- A refund needs a listed approver, goes only to the original burner on the source chain, and happens once. The treasury itself burns the USDC through Circle, so no personal account signs the burn.
-- A credit books a stray to an issued customer, once. A paid arrival is never refunded or credited.
-- Release: the admin pays out one paid arrival, or one credited stray, once, to an address the admin names. A stray nobody credited can never be released.
-- Payout: an approver may pay out funds above the open total (for example a plain Stellar transfer), up to the token balance minus the open total. The deposit tag is any 32 bytes the approver supplies and nothing on chain ties it to a transaction, so "once per deposit" only stops the same tag being used twice. One approver controls all of the unrecorded balance. The `payout` command checks the tag against the scan file off chain, and the contract does not.
-- Nobody can withdraw a chosen amount from recorded funds. The receiver has no admin and no upgrade path.
+An approver who credits an unmatched deposit and the admin who releases it can together send it anywhere. On testnet one deployer key is both. A real business would put the admin behind a multisig.
 
-An approver who credits a stray and the admin who releases it can together send that stray anywhere. On testnet one deployer key is both. A real business would put the admin behind a multisig.
+## Use the guard in your own sender
+
+The plan guard is a package of its own. Install it with `npm install github:Aureliolo/inflowtrace` (Node 24 or newer, nothing else) and import it as `inflowtrace/guard`. It does not load the CLI or the web app.
+
+```js
+import { buildCustomerHook, checkBurn } from 'inflowtrace/guard';
+
+const receiver = 'CDU5IUAEQ7MBRGOOK3ZUE7RZTZD6VGYHX2PEEOKN5H6HEM2VUJN2SHX4';
+const receiverBytes = Buffer.from('e9d4500487d81899ce56f3427e399e47ea9b07be9e42394de9fc723355a25ba9', 'hex');
+const plan = {
+  sourceDomain: 0, destinationDomain: 27, sourceDecimals: 6, network: 'testnet', amount: '25',
+  mintRecipient: receiverBytes, destinationCaller: new Uint8Array(32), hookData: buildCustomerHook(43n),
+};
+const { ok, refusals } = checkBurn(plan, { kind: 'inflowtrace', receiver });
+console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
+```
+
+This prints `DESTINATION_CALLER_NOT_RECEIVER`, because the all-zero `destinationCaller` would let anyone deliver the message. Set it to `receiverBytes` and it prints `safe to burn`. The test `src/guard/package.test.ts` runs this block as written.
 
 ## Settle an unmatched deposit yourself
 
-The desk has a Sandbox page. The sandbox is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `docs/deployments.json`. Its only approver is a testnet key kept in `docs/sandbox-approver.json`, secret included. That key is public on purpose and works on testnet only, so anyone can settle there. If someone disables it, `inflowtrace deploy --sandbox --rotate-approver` makes and funds a new one, swaps it in on the sandbox treasury and rewrites the file, and `npm run deploy:web` publishes it. Until then the Sandbox page says the key was disabled. The main treasury, its history and the proof tables in [docs/deployment.md](docs/deployment.md) are not touched.
+The desk has a Sandbox page. The sandbox is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `data/deployments.json`. Its only approver is a testnet key kept in `data/sandbox-approver.json`, secret included. That key is public on purpose and works on testnet only, so anyone can settle there. If someone disables it, `inflowtrace deploy --sandbox --rotate-approver` makes and funds a new one, swaps it in on the sandbox treasury and rewrites the file, and `npm run deploy:web` publishes it. Until then the Sandbox page says the key was disabled. The main treasury, its history and the proof tables in [docs/deployment.md](docs/deployment.md) are not touched.
 
-A visitor sees the sandbox's open unmatched deposits with the same cards, reasons and likely owners as the main desk. Each has a choice of refund or credit, a "Check" button and an "Approve" button. The browser signs `settle_refund` or `settle_credit` with the demo key, sends it, waits and shows the transaction on stellar.expert. A refund burns the USDC back through Circle CCTP. When fewer than two strays are open, the scheduled Worker burns 1 USDC on Ethereum Sepolia to the sandbox receiver under an unissued customer id, at most once an hour and never from a key holding under 1 USDC. A visitor with no wallet can also start one 1 USDC test payment from Ethereum Sepolia through the Worker's `POST /test-payment` route, at most 2 a day per visitor, one every 10 minutes and 10 a day in all, and the five-minute run relays it. Create the pair with `inflowtrace deploy --sandbox`.
+A visitor sees the sandbox's open unmatched deposits with the same cards, reasons and likely owners as the main desk. Each has a choice of refund or credit, a "Check" button and an "Approve" button named for that choice, such as "Check refund" and "Approve refund". The browser signs `settle_refund` or `settle_credit` with the demo key, sends it, waits and shows the transaction on stellar.expert. A refund burns the USDC back through Circle CCTP. When fewer than two unmatched deposits are open, the scheduled Worker burns 1 USDC on Ethereum Sepolia to the sandbox receiver under an unissued customer id, at most once an hour and never from a key holding under 1 USDC. A visitor with no wallet can also start one 1 USDC test payment from Ethereum Sepolia through the Worker's `POST /test-payment` route, and the five-minute run relays it. The limits on test payments are in [docs/threat-model.md](docs/threat-model.md). Create the pair with `inflowtrace deploy --sandbox`.
 
+
+The owner ranking is measured on 216 synthetic unmatched deposits in [docs/ranking-eval.md](docs/ranking-eval.md). Run it with `npm run eval:ranking`.
 
 ## What is not covered
 
 - Testnet only. There is no mainnet deployment. The hosted desk and pay page read the testnet only.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck. The pay page warns about this after connecting.
-- The hosted relayer (a scheduled Cloudflare Worker) reads only the last half hour of blocks on each run, and only the 10 newest burns of at least 1 USDC per chain. A burn older than that, or smaller, such as one whose attestation took longer or one made during an outage, is not picked up. Deliver it with `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
+- The hosted relayer (a scheduled Cloudflare Worker) reads only the last 150 blocks of Ethereum Sepolia (about 30 minutes) and the last 9,000 blocks of Base Sepolia (about 5 hours) on each run, and only the 10 newest burns of at least 1 USDC per chain. A burn older than that, or smaller, such as one whose attestation took longer or one made during an outage, is not picked up. Deliver it with `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
 - The pay page does not relay. The hosted relayer delivers within about 5 minutes on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.
 - A malformed hook (not 8 bytes) is only sent by `demo --live`. `burn` refuses it.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
-- Three of the replay's eight strays are hand-written, because testnet cannot make them cheaply.
-- On testnet one deployer key is both admin and approver.
+- Three of the replay's eight unmatched deposits are hand-written, because testnet cannot make them cheaply.
+- On testnet one deployer key is both admin and approver. A production setup would keep the admin on a multisig account that is not in the approver set, and list more than one approver. The contract lists several approvers today, but it does not require two of them to agree on one decision: that agreement would be kept off chain. There is no on-chain spending limit for an approver beyond the open total.
 - `scan` sees only about seven days of events. The demo replay keeps the recorded run.
+
+## Quality
+
+`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, vitest, unused-code and duplicate checks. The contract rules are written down in [docs/invariants.md](docs/invariants.md) and named in tests. The treasury also has a seeded sequence test (`random_sequences_keep_the_treasury_invariants`). It runs 2,000 random steps over five seeds, including refused calls. It checks the balance and open total after every step, and every settlement and credit every 20 steps. A broken invariant prints the seed and step.
 
 ## How AI was used
 
@@ -154,4 +175,7 @@ Apache-2.0. See `LICENSE`.
 
 ## Credits
 
-The demo video uses "Magic Space" by CodeManu, CC0 (public domain), from OpenGameArt: https://opengameart.org/content/magic-space
+- [Circle CCTP V2](https://developers.circle.com/cctp) moves the USDC between chains.
+- [Stellar](https://stellar.org) and [Soroban](https://developers.stellar.org/docs/build/smart-contracts) host the receiver and the treasury, built with `soroban-sdk`.
+- `@stellar/stellar-sdk` and `@stellar/freighter-api` for Stellar, `viem` for Ethereum and Base, `uqr` for QR codes, and Cloudflare Workers and Pages for the relayer and the web app.
+- Music in the demo video: "Magic Space" by CodeManu, CC0 (public domain), from OpenGameArt: https://opengameart.org/content/magic-space

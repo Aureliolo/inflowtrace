@@ -10,7 +10,8 @@ it('has a 404 page that links back to the desk and the pay page from any path de
   expect(page.indexOf('<base href="/">')).toBeLessThan(page.indexOf('<link'));
   expect(page).toContain('<title>Page not found');
   expect(page).toContain('href="/"');
-  expect(page).toContain('href="/pay.html"');
+  expect(page).toContain('href="/pay.html?id=43&amp;amount=2"');
+  expect(page).not.toContain('stray desk');
   expect(read('../../vite.config.ts')).toContain('src/web/404.html');
 });
 
@@ -55,4 +56,20 @@ it('keeps the pay page free of inline styles and hard-coded colours', () => {
     expect(read(file)).not.toMatch(/#[0-9a-f]{3,6}\b/i);
   }
   expect(read('./pay.html')).toContain('<link rel="stylesheet" href="./pay.css">');
+});
+
+it('folds Send test payment to its icon on a phone and keeps the top bar buttons square', () => {
+  const css = read('./styles.css');
+  expect(css).toContain('.tsend{width:32px;padding:0}\n.tsend .tl{display:none}');
+  expect(css).toContain('.top .btn{flex:none}');
+});
+
+it('offers one Send test payment button on the Sandbox, in the top bar', () => {
+  const desk = read('./desk.ts');
+  expect(desk).not.toContain('data-send-test');
+  expect(desk.match(/Send test payment<\/span>/g)).toHaveLength(1);
+});
+
+it('draws a one-option decision as plain text, not a pressed segment', () => {
+  expect(read('./styles.css')).toContain('.opt:has(>button:only-child[aria-pressed=true]){border:0;background:none}');
 });

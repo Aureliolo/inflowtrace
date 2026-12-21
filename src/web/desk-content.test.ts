@@ -4,6 +4,7 @@ import { amountHtml, paidTable, strayCards, ownTable } from '../demo/page.ts';
 import { deskItems, type DeskItem } from '../demo/demo.ts';
 import { groupDesk } from '../demo/page.ts';
 import { alice, bob } from '../recovery/fixtures.ts';
+import { treasuriesOf } from '../deploy/record.ts';
 import { paymentRows } from './payments.ts';
 import { treasuryList } from './treasury.ts';
 import { config, stray } from './testing.ts';
@@ -156,7 +157,8 @@ describe('treasury list', () => {
     expect(html).toContain('<dt>Network</dt><dd>Stellar testnet</dd>');
     expect(html).toContain('<dt>Accepts</dt><dd>Ethereum Sepolia, Base Sepolia, Stellar</dd>');
     expect(html).toContain('<dt>Minimum deposit</dt>');
-    expect(html).toContain('<dt>Deployed (UTC)</dt><dd>20 Dec, 18:49</dd>');
+    expect(html).toContain('<dt>Current contract deployed (UTC)</dt><dd>20 Dec, 18:49</dd>');
+    expect(html).not.toContain('History');
     expect(html).not.toContain('Test SDF');
     expect(html).not.toContain('RPC');
   });
@@ -168,12 +170,19 @@ describe('treasury list', () => {
     }
   });
 
-  it('shows the balance and the recent movements, with a vault icon', () => {
+  it('splits the balance by contract, each with an explorer link', () => {
+    const [current, previous] = treasuriesOf(config.deployments);
+    const html = treasuryList(config.deployments, config.treasury, rows, undefined, [{ treasury: current?.treasury ?? '', balance: 60_000_000n }, { treasury: previous?.treasury ?? '', balance: 223_000_000n }]);
+    expect(html).toContain('<dt>Current contract</dt><dd><span title="6.00">6.00</span> USDC <a href="https://stellar.expert/explorer/testnet/contract/' + (current?.treasury ?? '') + '"');
+    expect(html).toContain('<dt>Previous contract</dt><dd><span title="22.30">22.30</span> USDC <a href="https://stellar.expert/explorer/testnet/contract/' + (previous?.treasury ?? '') + '"');
+    expect(treasuryList({ ...config.deployments, history: [] }, config.treasury)).not.toContain('Previous contract');
+  });
+
+  it('shows the balance with a vault icon and no second movements table', () => {
     const html = treasuryList(config.deployments, config.treasury, rows);
     expect(html).toContain('href="#i-vault"');
     expect(html).toContain('<span title="1.20">1.20</span><small>USDC</small>');
-    expect(html).toContain('aria-label="Recent movements"');
-    expect(html).toContain('Bob GmbH');
-    expect(treasuryList(config.deployments, config.treasury)).toContain('No movements yet');
+    expect(html).not.toContain('Recent movements');
+    expect(html).not.toContain('<table');
   });
 });

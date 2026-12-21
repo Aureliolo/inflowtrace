@@ -21,7 +21,7 @@
 .co .ot+.ot{border-top:0}
 .co .sum summary{display:none}
 .co .lfoot{width:100%;max-width:500px;display:flex;gap:var(--s4);flex-wrap:wrap;font-size:var(--t-xs);color:var(--muted);padding-top:var(--s4);border-top:1px solid var(--border)}
-.co .lfoot a{color:var(--muted);font-weight:500}
+.co .lfoot a{color:var(--muted);font-weight:500;white-space:nowrap}
 .co .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:3px;height:44px;background:var(--neu-bg);border-radius:8px}
 .co .tabs button{display:flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:6px;background:transparent;color:var(--muted);font:600 var(--t-sm) var(--f);cursor:pointer;white-space:nowrap;padding:0 8px}
 .co .tabs button:hover{color:var(--head)}
@@ -33,7 +33,7 @@
 .co .fl{display:block;font-size:var(--t-xs);color:var(--muted);font-weight:500}
 .co .fv{display:flex;align-items:center;gap:8px;color:var(--head);font-weight:600;font-size:var(--t-xl);font-variant-numeric:tabular-nums}
 .co .fv small{color:var(--muted);font-size:var(--t-sm);font-weight:600}
-.co .fv.a{user-select:all;word-break:break-all;font-family:var(--mono);font-size:var(--t-md);font-weight:500;overflow-wrap:anywhere;line-height:1.5;display:block}
+.co .fv.a{text-wrap:balance;user-select:all;word-break:break-all;font-family:var(--mono);font-size:var(--t-md);font-weight:500;overflow-wrap:anywhere;line-height:1.5;display:block}
 .co .mark{width:18px;height:18px;flex:none}
 .co .cp{height:32px;width:84px;flex:none;padding:0;font-size:var(--t-sm)}
 .co .acts{display:flex;gap:var(--s2)}
@@ -120,7 +120,7 @@
 .co .live .d{animation:none}
 }
 .co .kvl{display:grid;grid-template-rows:auto 1fr;border:1px solid var(--border-2);border-radius:var(--r);min-width:0;background:var(--surface)}
-.co .kr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px 8px 16px;min-width:0}
+.co .kr{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:8px 12px 8px 16px;min-width:0}
 .co .kr+.kr{border-top:1px solid var(--border)}
 .co .kr>div{min-width:0}
 .co .pay{text-decoration:none}

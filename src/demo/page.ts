@@ -51,7 +51,7 @@ const badge = (item: StrayItem): string => {
   return `<span class="${`badge ${toneOf(item.state, kind)}`.trim()}">${tagOf(item.state, kind)}</span>`;
 };
 const USDC_LABEL = 'USDC (Stellar testnet)';
-export const DESK_TITLE = '<h1>Inflowtrace stray desk</h1>';
+export const DESK_TITLE = '<h1>Inflowtrace desk</h1>';
 
 const assetLabel = (asset: string, treasury: Treasury, handWritten: boolean): string =>
   treasury.assets.includes(asset) ? (handWritten ? 'USDC (Hand-written example)' : 'USDC') : escapeHtml(asset);
@@ -181,8 +181,8 @@ export function deskBody(items: readonly DeskItem[], treasury: Treasury, intro: 
   const { paid, own, open, done } = groupDesk(items);
   return `<p class="muted">${SUGGESTIONS}</p>
 ${totalsHtml(items, treasury)}
-<h2>Strays</h2>
-${strayCards([...open, ...done], treasury, extra, 'No strays.')}
+<h2>Unmatched deposits</h2>
+${strayCards([...open, ...done], treasury, extra, 'No unmatched deposits.')}
 <h2>Paid arrivals</h2>
 ${paidTable(paid)}
 ${ownTable(own)}

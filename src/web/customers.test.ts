@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
 import { customersHtml } from './customers.ts';
 import { paymentRows } from './payments.ts';
+import { depositAddress } from '../deposit/address.ts';
+import { depositFactoryOn } from '../deploy/record.ts';
 import { config, stray } from './testing.ts';
 
 const paid = { ...stray({ ledgerTime: 1_797_333_998, amount: 12_000_000n }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' } as unknown as DeskItem;
@@ -12,7 +14,7 @@ describe('customers list', () => {
     const released = { ...stray({ ledgerTime: 1_797_333_999, amount: 11_000_000n }, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '7' }), hookCustomerId: 7n };
     const both = paymentRows([paid, released], config.treasury, config.customers, undefined, 1_797_334_000);
     const html = customersHtml(config.deployments, config.customers, both);
-    expect(html).toContain('<th>Credited</th>');
+    expect(html).toContain('<th>Matched</th>');
     expect(html).toContain('<b><span title="1.20">1.20</span> USDC</b>');
     expect(html).not.toContain('2.30');
   });
@@ -24,10 +26,15 @@ describe('customers list', () => {
     expect(html).toContain('<b><span title="1.20">1.20</span> USDC</b>');
   });
 
-  it('says when a customer has no payments yet and keeps the paging buttons, disabled on one page', () => {
+  it('says when a customer has no payments yet and draws no paging for a short list', () => {
     expect(html).toContain('<span class="muted">No payments yet</span>');
-    expect(html).toContain('<button class="btn" type="button" disabled>Previous</button><button class="btn" type="button" disabled>Next</button>');
+    expect(html).not.toContain('Previous');
+    expect(html).not.toContain('Showing');
     expect(html).toContain('data-cid="7"');
+  });
+
+  it('carries a hidden No customers match line for a search that hides every row', () => {
+    expect(html).toContain('<div class="empty" data-none hidden><b>No customers match</b></div>');
   });
 
   it('shows the name with the customer ID as secondary text, and Customer N where there is no name', () => {
@@ -36,10 +43,15 @@ describe('customers list', () => {
     expect(bare).toContain('</svg>Customer 7</button>');
   });
 
-  it('labels each deposit address by customer and links it to the treasury it routes into', () => {
-    expect(html).toContain('<dt>Deposit address for Customer 7</dt>');
+  it('labels the Ethereum Sepolia, Base Sepolia and Stellar W addresses of each customer, all different, and links the last to the treasury', () => {
+    for (const label of ['Ethereum Sepolia deposit address', 'Base Sepolia deposit address', 'Stellar W address']) expect(html).toContain(`<dt>${label}</dt>`);
+    for (const head of ['Ethereum Sepolia', 'Base Sepolia', 'Stellar W address']) expect(html).toContain(`<th class="hide-sm">${head}</th>`);
+    const eth = depositAddress(depositFactoryOn(config.deployments, 'ethereum-sepolia') as never, 7n);
+    const base = depositAddress(depositFactoryOn(config.deployments, 'base-sepolia') as never, 7n);
+    expect(eth).not.toBe(base);
+    expect(html).toContain(`data-copy="${eth}" aria-label="Copy Ethereum Sepolia deposit address"`);
+    expect(html).toContain(`data-copy="${base}" aria-label="Copy Base Sepolia deposit address"`);
     expect(html).toContain('<a href="#treasury" data-go="treasury">Routes into the treasury ');
-    expect(html).not.toContain('<dt>Stellar address</dt>');
   });
 
   it('dates the totals when they come from saved data', () => {
@@ -47,9 +59,9 @@ describe('customers list', () => {
     expect(customersHtml(config.deployments, config.customers, rows, 1_797_333_998)).toContain('<span class="asof">As of 15 Dec</span>');
   });
 
-  it('shows the Stellar address and copies exactly the address it shows', () => {
-    const copies = [...html.matchAll(/data-copy="([^"]+)" aria-label="Copy (\w+) address"/g)];
-    expect(copies.length).toBeGreaterThanOrEqual(config.customers.length);
+  it('copies exactly the address it shows', () => {
+    const copies = [...html.matchAll(/data-copy="([^"]+)" aria-label="Copy [^"]+ address"/g)];
+    expect(copies.length).toBeGreaterThanOrEqual(config.customers.length * 3);
     for (const [, address = ''] of copies) expect(html).toContain(`<span class="mono">${address}</span>`);
     expect(copies.some(([, address]) => address?.startsWith('W'))).toBe(true);
   });

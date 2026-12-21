@@ -1,3 +1,4 @@
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { describe, expect, it } from 'vitest';
 import { actionsOf } from './actions.ts';
 import type { Wallet } from './freighter.ts';
@@ -112,6 +113,14 @@ describe('unmatched status and reason', () => {
     expect(neverIssued).not.toContain('Strong match');
   });
 
+  it('says why an own key gives no likely owner', () => {
+    const own = stray();
+    const html = detail({ ...own, deposit: { ...own.deposit, sender: sandboxSender.address }, candidates: [] });
+    expect(html).toContain('None found');
+    expect(html).toContain('one of our own keys');
+    expect(detail({ ...stray(), candidates: [] })).not.toContain('our own keys');
+  });
+
   it('says None found when there is no likely owner', () => {
     expect(detail({ ...stray(), candidates: [] })).toContain('None found');
   });
@@ -222,7 +231,7 @@ describe('resolved table', () => {
     expect(html).toContain(approvedWhen(approval.at));
     expect(html).toContain('19 Dec, 09:38');
     expect(html).toContain(`/tx/${'b'.repeat(64)}`);
-    expect(html).toContain('Showing 1-1 of 1');
+    expect(html).not.toContain('Showing');
   });
 
   it('shows approver names beside the short key, and the key alone when no name is listed', () => {
@@ -278,7 +287,7 @@ describe('resolved table', () => {
     expect(html).toContain('Credited</span> to Unknown customer ID 777</td>');
     expect(html).toContain('Paid out</span></td>');
     expect(resolvedTable([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers, [])).toMatch(/Refunded<\/span> to sender 0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}<\/td>/);
-    expect(html).toContain('data-label="Memo customer">Unrecorded funds paid out<');
+    expect(html).toContain('data-label="Memo customer">—<');
     expect(html).toContain('<b>0.50 USDC</b>');
   });
 
