@@ -208,10 +208,14 @@ describe('the scheduled relayer', () => {
     const reader = (name: string): ChainReader => ({ head: () => Promise.resolve(100_000n), burns: (from, to) => ((reads[name] ??= []).push([from, to]), Promise.resolve([])) });
     const { wire } = wiring([], arrival);
     await relay(() => ({ ...wire(), burnReader: reader }), main());
+    expect(reads['ethereum-sepolia']?.[0]?.[0]).toBe(99_850n);
+    expect(reads['base-sepolia']?.[0]?.[0]).toBe(91_000n);
     expect(reads['arbitrum-sepolia']?.[0]?.[0]).toBe(70_000n);
     expect(reads['op-sepolia']?.[0]?.[0]).toBe(91_000n);
     expect(reads['avalanche-fuji']?.[0]?.[0]).toBe(91_000n);
-    expect(reads['arbitrum-sepolia']?.every(([from, to]) => to - from < 10_000n)).toBe(true);
+    for (const name of ['ethereum-sepolia', 'base-sepolia', 'arbitrum-sepolia', 'op-sepolia', 'avalanche-fuji']) {
+      expect(reads[name]?.every(([from, to]) => to - from < 10_000n)).toBe(true);
+    }
     log.mockRestore();
   });
 
