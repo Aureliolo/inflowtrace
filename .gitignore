@@ -8,3 +8,4 @@ coverage/
 test_snapshots/
 watch-state.json
 dist/package-test/
+desk.html
