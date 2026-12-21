@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import snapshot from '../../data/desk-snapshot.json' with { type: 'json' };
-import { OWN_KEYS, isOwnKey } from './own-keys.ts';
+import { OWN_KEY_NOTE, OWN_KEYS, isOwnKey } from './own-keys.ts';
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
 describe('our own keys', () => {
@@ -11,6 +11,10 @@ describe('our own keys', () => {
   });
   it('match the relayer that signed the recorded deliveries', () => {
     expect(JSON.stringify(snapshot)).toContain(sandboxSender.stellar);
+  });
+  it('name the payment sender as Test mode, never sandbox', () => {
+    expect(OWN_KEY_NOTE).toContain('Test mode payment sender');
+    expect(OWN_KEY_NOTE).not.toMatch(/sandbox/iu);
   });
   it('do not match a stranger', () => {
     expect(isOwnKey(`0x${'12'.repeat(20)}`)).toBe(false);
