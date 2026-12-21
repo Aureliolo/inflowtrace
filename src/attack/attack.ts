@@ -1,10 +1,10 @@
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Keypair, Networks, nativeToScVal, type xdr } from '@stellar/stellar-sdk';
 import { STELLAR_DOMAIN } from '../burn/chains.ts';
-import type { Deployments } from '../deploy/record.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { signApproval, type ApprovalFields } from '../refund/pq.ts';
 import type { Deposit } from '../recovery/types.ts';
+import { MADE_UP, type Signatures } from './signatures.ts';
 
 export interface Call {
   contract: string;
@@ -13,45 +13,51 @@ export interface Call {
   enforceAuth?: boolean;
 }
 
-export type Simulate = (call: Call) => Promise<{ error: string | undefined }>;
+export type Simulate = (call: Call) => Promise<{ error: string | undefined; value?: unknown }>;
 
 export interface Attack {
   name: string;
   invariant: string;
   call: Call;
-  expect: string | null;
+  expect: string;
 }
 
 export interface Skipped {
   name: string;
   invariant: string;
   why: string;
-  blocking: boolean;
 }
 
-export interface Held {
+export interface Pinned {
   domain: number;
   nonce: string;
+}
+
+export interface MainPair {
+  treasury: string;
+  receiver: string;
+  approver: string;
+  open: Pinned;
+  paid: Pinned;
+  refunded: Pinned;
+  credited: Pinned;
+}
+
+export interface Held extends Pinned {
   amount: bigint;
   sender: string;
 }
 
-export interface Pair {
+export interface TestPair {
   treasury: string;
-  receiver: string;
-  approver: string;
-  strays: Held[];
-  paid: Held[];
-  refunded: Held[];
-  credited: Held[];
+  open: Held | undefined;
 }
 
 export interface PqKey {
   publicKey: string;
-  secret?: string;
 }
 
-type Outcome = 'refused' | 'accepted' | 'unexpected' | 'control ok' | 'control failed';
+type Outcome = 'refused' | 'accepted' | 'unexpected';
 
 export interface Result {
   name: string;
@@ -64,21 +70,15 @@ const NEVER_ARRIVED = '0x' + 'ff'.repeat(32);
 const NEVER_ISSUED = 999_999_999n;
 const HUGE = 10n ** 18n;
 
-export function pairOf(deposits: readonly Deposit[], contracts: Pick<Deployments, 'treasury' | 'receiver' | 'customerIds'>, approver: string): Pair {
-  const issued = new Set(contracts.customerIds ?? []);
-  const pair: Pair = { treasury: contracts.treasury.id, receiver: contracts.receiver.id, approver, strays: [], paid: [], refunded: [], credited: [] };
+export function openDeposit(deposits: readonly Deposit[], customerIds: readonly string[]): Held | undefined {
+  const issued = new Set(customerIds);
   for (const { amount, hookCustomerId, chain } of deposits) {
     const cctp = chain?.cctp;
-    if (cctp === undefined) continue;
-    const held = { domain: cctp.sourceDomain, nonce: cctp.nonce, amount, sender: cctp.sender };
-    const kind = chain?.settled?.kind;
-    if (kind === 'refund') pair.refunded.push(held);
-    else if (kind === 'credit') pair.credited.push(held);
-    else if (kind !== undefined) continue;
-    else if (hookCustomerId !== null && issued.has(String(hookCustomerId)) && amount >= MIN_ATTRIBUTABLE) pair.paid.push(held);
-    else if (cctp.sourceDomain !== STELLAR_DOMAIN) pair.strays.push(held);
+    if (cctp === undefined || chain?.settled !== undefined || cctp.sourceDomain === STELLAR_DOMAIN) continue;
+    if (hookCustomerId !== null && issued.has(String(hookCustomerId)) && amount >= MIN_ATTRIBUTABLE) continue;
+    return { domain: cctp.sourceDomain, nonce: cctp.nonce, amount, sender: cctp.sender };
   }
-  return pair;
+  return undefined;
 }
 
 const bytes = (hex: string) => nativeToScVal(Buffer.from(hex.replace(/^0x/, ''), 'hex'), { type: 'bytes' });
@@ -87,25 +87,18 @@ const u32 = (value: number) => nativeToScVal(value, { type: 'u32' });
 const u64 = (value: bigint) => nativeToScVal(value, { type: 'u64' });
 const i128 = (value: bigint) => nativeToScVal(value, { type: 'i128' });
 
-const only = (what: string, list: Held[], where: string): Held => {
-  const [first] = list;
-  if (first === undefined) throw new Error(`The ${where} has no ${what} on chain, so the attacks that need one cannot run.`);
-  return first;
-};
-
-function treasuryAttacks(pair: Pair, outsider: string): Attack[] {
-  const stray = only('open unmatched deposit', pair.strays, 'treasury');
-  const paid = only('paid arrival', pair.paid, 'treasury');
-  const settle = (method: string, who: string, at: { domain: number; nonce: string }, ...more: xdr.ScVal[]): Call => ({ contract: pair.treasury, method, args: [address(who), u32(at.domain), bytes(at.nonce), ...more] });
+function treasuryAttacks(pair: MainPair, outsider: string): Attack[] {
+  const { open, paid } = pair;
+  const settle = (method: string, who: string, at: Pinned, ...more: xdr.ScVal[]): Call => ({ contract: pair.treasury, method, args: [address(who), u32(at.domain), bytes(at.nonce), ...more] });
   const refused = (name: string, invariant: string, call: Call, code: number): Attack => ({ name, invariant, call, expect: `Error(Contract, #${String(code)})` });
-  const never = { domain: stray.domain, nonce: NEVER_ARRIVED };
+  const never = { domain: open.domain, nonce: NEVER_ARRIVED };
   return [
-    refused('settle_refund signed by a key that is not a listed approver', 'T3', settle('settle_refund', outsider, stray), 1),
-    refused('settle_credit signed by a key that is not a listed approver', 'T3', settle('settle_credit', outsider, stray, u64(7n)), 1),
+    refused('settle_refund signed by a key that is not a listed approver', 'T3', settle('settle_refund', outsider, never), 1),
+    refused('settle_credit signed by a key that is not a listed approver', 'T3', settle('settle_credit', outsider, never, u64(7n)), 1),
     refused('settle_refund of a deposit that never arrived', 'T4', settle('settle_refund', pair.approver, never), 2),
     refused('settle_refund of a paid arrival', 'T6', settle('settle_refund', pair.approver, paid), 4),
-    refused('settle_credit to a customer id nobody issued', 'T8', settle('settle_credit', pair.approver, stray, u64(NEVER_ISSUED)), 5),
-    refused('release_paid of an unmatched deposit nobody credited', 'T1', { contract: pair.treasury, method: 'release_paid', args: [u32(stray.domain), bytes(stray.nonce), address(pair.approver)] }, 8),
+    refused('settle_credit to a customer id nobody issued', 'T8', settle('settle_credit', pair.approver, open, u64(NEVER_ISSUED)), 5),
+    refused('release_paid of an unmatched deposit nobody credited', 'T1', { contract: pair.treasury, method: 'release_paid', args: [u32(open.domain), bytes(open.nonce), address(pair.approver)] }, 8),
     refused('payout above the unrecorded balance, so an unrecorded payout cannot exceed what the treasury holds', 'T10', { contract: pair.treasury, method: 'release_unrecorded', args: [address(pair.approver), i128(HUGE), address(pair.approver), bytes(NEVER_ARRIVED)] }, 10),
     refused('payout of an amount below zero', 'T10', { contract: pair.treasury, method: 'release_unrecorded', args: [address(pair.approver), i128(-1n), address(pair.approver), bytes(NEVER_ARRIVED)] }, 9),
     { name: 'record_arrival called by someone other than the receiver', invariant: 'T10', call: { contract: pair.treasury, method: 'record_arrival', args: [i128(HUGE)], enforceAuth: true }, expect: 'Error(Auth' },
@@ -114,10 +107,9 @@ function treasuryAttacks(pair: Pair, outsider: string): Attack[] {
   ];
 }
 
-function replayAttacks(pair: Pair): Attack[] {
-  const refunded = only('refunded deposit', pair.refunded, 'Test mode treasury');
-  const credited = only('credited deposit', pair.credited, 'Test mode treasury');
-  const call = (method: string, at: Held, ...more: xdr.ScVal[]): Call => ({ contract: pair.treasury, method, args: [address(pair.approver), u32(at.domain), bytes(at.nonce), ...more] });
+function replayAttacks(pair: MainPair): Attack[] {
+  const { refunded, credited } = pair;
+  const call = (method: string, at: Pinned, ...more: xdr.ScVal[]): Call => ({ contract: pair.treasury, method, args: [address(pair.approver), u32(at.domain), bytes(at.nonce), ...more] });
   const already = (name: string, c: Call): Attack => ({ name, invariant: 'T5', call: c, expect: 'Error(Contract, #3)' });
   return [
     already('settle_refund replayed on a deposit already refunded', call('settle_refund', refunded)),
@@ -127,55 +119,51 @@ function replayAttacks(pair: Pair): Attack[] {
   ];
 }
 
-const refundFields = (pair: Pair, at: Held): ApprovalFields => ({ networkPassphrase: Networks.TESTNET, treasury: pair.treasury, action: 'refund', domain: at.domain, nonce: at.nonce, amount: at.amount, target: Buffer.concat([Buffer.alloc(12), Buffer.from(at.sender.replace(/^0x/, ''), 'hex')]) });
+const refundFields = (treasury: string, at: Held): ApprovalFields => ({ networkPassphrase: Networks.TESTNET, treasury, action: 'refund', domain: at.domain, nonce: at.nonce, amount: at.amount, target: Buffer.concat([Buffer.alloc(12), Buffer.from(at.sender.replace(/^0x/, ''), 'hex')]) });
 
-const pqRefund = (pair: Pair, key: Required<PqKey>, at: Held, fields: ApprovalFields): Call => ({
-  contract: pair.treasury,
+const pqRefund = (treasury: string, publicKey: string, signature: Buffer, at: Pinned): Call => ({
+  contract: treasury,
   method: 'settle_refund_pq',
-  args: [bytes(key.publicKey), nativeToScVal(signApproval(key.secret, fields), { type: 'bytes' }), u32(at.domain), bytes(at.nonce)],
+  args: [bytes(publicKey), nativeToScVal(signature, { type: 'bytes' }), u32(at.domain), bytes(at.nonce)],
 });
 
-const BAD_SIGNATURE = 'Error(Context, InvalidAction)';
+const BAD_SIGNATURE = 'Error(Crypto, InvalidInput)';
 
-function strangerKey(): Required<PqKey> {
+function strangerRefund(treasury: string, open: Held): Call {
   const seed = Buffer.from(crypto.getRandomValues(new Uint8Array(32)));
-  return { secret: seed.toString('hex'), publicKey: Buffer.from(ml_dsa44.keygen(seed).publicKey).toString('hex') };
+  const publicKey = Buffer.from(ml_dsa44.keygen(seed).publicKey).toString('hex');
+  return pqRefund(treasury, publicKey, signApproval(seed.toString('hex'), refundFields(treasury, open)), open);
 }
 
 const PQ = {
-  control: { name: 'settle_refund_pq with a correct signature, as a control', invariant: 'T14' },
   stranger: { name: 'settle_refund_pq with a correct signature from a key that is not listed', invariant: 'T14' },
-  deposit: { name: 'settle_refund_pq with a signature for another deposit', invariant: 'T15' },
-  amount: { name: 'settle_refund_pq with a signature for a larger amount than the arrival', invariant: 'T15' },
-  treasury: { name: 'settle_refund_pq with a signature for another treasury', invariant: 'T15' },
+  deposit: { name: 'settle_refund_pq with a genuine signature of the listed key for another, made-up deposit', invariant: 'T15' },
+  treasury: { name: 'settle_refund_pq with a genuine signature of the listed key for a made-up deposit on another treasury', invariant: 'T15' },
 };
 
-function pqAttacks(elsewhere: string, sandbox: Pair, key: PqKey, listed: boolean): { attacks: Attack[]; skipped: Skipped[] } {
-  const [open] = sandbox.strays;
-  const cannot = !listed ? 'the Test mode post-quantum key is not the one the Test mode treasury lists' : key.secret === undefined ? 'the Test mode post-quantum secret is not on this machine' : undefined;
-  const why = cannot ?? (open === undefined ? 'the Test mode treasury has no open unmatched deposit right now' : undefined);
-  if (why !== undefined || open === undefined || key.secret === undefined) return { attacks: [], skipped: Object.values(PQ).map((entry) => ({ ...entry, why: why ?? '', blocking: cannot === undefined })) };
-  const fields = refundFields(sandbox, open);
-  const otherNonce = open.nonce.slice(0, -2) + (open.nonce.endsWith('00') ? '01' : '00');
-  const signer = { publicKey: key.publicKey, secret: key.secret };
-  const sign = (who: Required<PqKey>, changed: Partial<ApprovalFields>): Call => pqRefund(sandbox, who, open, { ...fields, ...changed });
+function pqAttacks({ treasury, open }: TestPair, key: PqKey, signatures: Signatures): { attacks: Attack[]; skipped: Skipped[] } {
+  if (open === undefined) {
+    const why = 'could not run, since the Test mode treasury has no open unmatched deposit right now. Try again in a few minutes';
+    return { attacks: [], skipped: Object.values(PQ).map((entry) => ({ ...entry, why })) };
+  }
+  const listed = (signature: string): Call => pqRefund(treasury, key.publicKey, Buffer.from(signature, 'hex'), open);
   return {
     attacks: [
-      { ...PQ.control, call: sign(signer, {}), expect: null },
-      { ...PQ.stranger, call: sign(strangerKey(), {}), expect: 'Error(Contract, #12)' },
-      { ...PQ.deposit, call: sign(signer, { nonce: otherNonce }), expect: BAD_SIGNATURE },
-      { ...PQ.amount, call: sign(signer, { amount: open.amount + 1n }), expect: BAD_SIGNATURE },
-      { ...PQ.treasury, call: sign(signer, { treasury: elsewhere }), expect: BAD_SIGNATURE },
+      { ...PQ.stranger, call: strangerRefund(treasury, open), expect: 'Error(Contract, #12)' },
+      { ...PQ.deposit, call: listed(signatures.otherDeposit), expect: BAD_SIGNATURE },
+      { ...PQ.treasury, call: listed(signatures.otherTreasury), expect: BAD_SIGNATURE },
     ],
     skipped: [],
   };
 }
 
-export function plan(main: Pair, sandbox: Pair, key: PqKey, listed: boolean): { attacks: Attack[]; skipped: Skipped[] } {
+export function plan(main: MainPair, test: TestPair, key: PqKey, signatures: Signatures): { attacks: Attack[]; skipped: Skipped[] } {
   const outsider = Keypair.random().publicKey();
-  const pq = pqAttacks(main.treasury, sandbox, key, listed);
-  return { attacks: [...treasuryAttacks(main, outsider), ...replayAttacks(sandbox), ...pq.attacks], skipped: pq.skipped };
+  const pq = pqAttacks(test, key, signatures);
+  return { attacks: [...treasuryAttacks(main, outsider), ...replayAttacks(main), ...pq.attacks], skipped: pq.skipped };
 }
+
+export const PROVED_IN_RUST = `Both committed signatures verify against the listed key for their own message: deposit ${MADE_UP.nonce.slice(0, 10)}... of source domain ${String(MADE_UP.domain)}, which is not on chain. The correct-signature control and the larger-amount attack need the secret. The Rust tests a_listed_post_quantum_key_refunds_with_a_signature and a_signature_for_another_deposit_amount_or_customer_is_refused in contracts/treasury/src/test/pq.rs prove them.`;
 
 const reason = (error: string): string => /Error\([^)]*\)/.exec(error)?.[0] ?? error.split('\n')[0] ?? error;
 
@@ -183,14 +171,13 @@ export async function runAttacks(attacks: readonly Attack[], simulate: Simulate)
   const results: Result[] = [];
   for (const { name, invariant, call, expect } of attacks) {
     const { error } = await simulate(call);
-    const control = expect === null;
-    const outcome: Outcome = error === undefined ? (control ? 'control ok' : 'accepted') : control ? 'control failed' : error.includes(expect) ? 'refused' : 'unexpected';
+    const outcome: Outcome = error === undefined ? 'accepted' : error.includes(expect) ? 'refused' : 'unexpected';
     results.push({ name, invariant, outcome, detail: error === undefined ? 'no error' : reason(error) });
   }
   return results;
 }
 
-export const failed = (results: readonly Result[], skipped: readonly Skipped[] = []): boolean => results.some(({ outcome }) => outcome !== 'refused' && outcome !== 'control ok') || skipped.some(({ blocking }) => blocking);
+export const failed = (results: readonly Result[], skipped: readonly Skipped[] = []): boolean => results.some(({ outcome }) => outcome !== 'refused') || skipped.length > 0;
 
 export function report(results: readonly Result[], skipped: readonly Skipped[]): string {
   const width = Math.max(...results.map(({ outcome }) => outcome.length));
@@ -199,5 +186,5 @@ export function report(results: readonly Result[], skipped: readonly Skipped[]):
     ...skipped.map(({ name, invariant, why }) => `${'skipped'.padEnd(width)}  ${invariant.padEnd(3)}  ${name}: ${why}`),
   ];
   const count = (outcome: Outcome): number => results.filter((r) => r.outcome === outcome).length;
-  return [...lines, '', `${String(count('refused'))} refused, ${String(count('accepted'))} accepted, ${String(results.length - count('refused') - count('accepted') - count('control ok'))} unexpected, ${String(skipped.length)} skipped.`].join('\n');
+  return [...lines, '', `${String(count('refused'))} refused, ${String(count('accepted'))} accepted, ${String(count('unexpected'))} unexpected, ${String(skipped.length)} skipped.`].join('\n');
 }

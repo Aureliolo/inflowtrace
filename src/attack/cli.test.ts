@@ -1,106 +1,125 @@
-import { Address } from '@stellar/stellar-sdk';
-import { describe, expect, it } from 'vitest';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
-import { pairOf, plan, type Call } from './attack.ts';
-import { pqKeyId } from '../refund/pq.ts';
-import { runAttack, type AttackIo } from './cli.ts';
+import { Address, scValToNative } from '@stellar/stellar-sdk';
+import { describe, expect, it } from 'vitest';
 import type { Deposit } from '../recovery/types.ts';
+import { pqKeyId } from '../refund/pq.ts';
+import type { Call, Simulate } from './attack.ts';
+import { runAttack, type AttackIo } from './cli.ts';
+import { MADE_UP, signatureFile } from './signatures.ts';
 
 const id = (n: number): string => Address.contract(Buffer.alloc(32, n)).toString();
 const nonce = (n: number): string => '0x' + n.toString(16).padStart(2, '0').repeat(32);
 const sender = '0x9a1462A5d83306881beDd4ef96329d53fbdbEAa3';
 const contract = (n: number) => ({ id: id(n), wasmHash: 'a', deployTx: 'b' });
 const pair = (n: number, extra: object = {}) => ({ usdc: id(8), transmitter: id(7), treasury: contract(n), receiver: contract(n + 1), customerIds: ['7'], ...extra });
-const deployments = { network: 'testnet', deployedAt: 'now', deployer: 'GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY', ...pair(1), sandbox: { network: 'testnet', deployedAt: 'now', deployer: 'x', ...pair(3), pqApprover: 'a'.repeat(64) } };
+const seed = Buffer.alloc(32, 5).toString('hex');
+const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex');
+const deployments = { network: 'testnet', deployedAt: 'now', deployer: 'GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY', ...pair(1), sandbox: { network: 'testnet', deployedAt: 'now', deployer: 'x', ...pair(3), pqApprover: pqKeyId(publicKey) } };
 
-const deposit = (n: number, customer: bigint | null, settled?: 'refund' | 'credit'): Deposit =>
-  ({ txHash: '', ledgerTime: 0, sourceChain: 0, sender, amount: 10_000_200n, asset: '', destination: '', memo: null, hookCustomerId: customer, chain: { network: 'testnet', ledger: 1, eventId: '', cctp: { sourceDomain: 0, nonce: nonce(n), sender }, ...(settled && { settled: { kind: settled, txHash: '' } }) } });
+const deposit = (n: number, customer: bigint): Deposit =>
+  ({ txHash: '', ledgerTime: 0, sourceChain: 0, sender, amount: 10_000_200n, asset: '', destination: '', memo: null, hookCustomerId: customer, chain: { network: 'testnet', ledger: 1, eventId: '', cctp: { sourceDomain: 0, nonce: nonce(n), sender } } });
 
+const pinned = { open: { domain: 0, nonce: nonce(1) }, paid: { domain: 0, nonce: nonce(2) }, refunded: { domain: 2, nonce: nonce(3) }, credited: { domain: 0, nonce: nonce(4) } };
 const files: Record<string, string> = {
   'deployments.json': JSON.stringify(deployments),
-  'data/sandbox-approver.json': JSON.stringify({ publicKey: 'GAOSXZCL553AOUKGF2NLY6CFOHU5XGJSQ3BO5ENRCURPFB7GHKVELHZZ' }),
-  'data/sandbox-pq-approver.json': JSON.stringify({ publicKey: 'ab', secret: 'cd' }),
+  'data/sandbox-pq-approver.json': JSON.stringify({ publicKey }),
+  'data/attack-deposits.json': JSON.stringify(pinned),
+  'data/attack-signatures.json': signatureFile(seed, id(3), id(1)),
 };
 
-const io = (error: (call: Call) => string | undefined, all: Deposit[] = []): AttackIo & { calls: Call[] } => {
+const arrivals = Object.values(pinned).map((at) => at.nonce);
+const settlements: Record<string, unknown> = { [nonce(3)]: ['Refunded'], [nonce(4)]: ['Credited', 7n] };
+
+interface World {
+  answer?: (call: Call, index: number) => string | undefined;
+  open?: Deposit[];
+  onChain?: string[];
+  settled?: Record<string, unknown>;
+  change?: Record<string, string>;
+}
+
+const expected = ['#1', '#1', '#2', '#4', '#5', '#8', '#10', '#9', 'Auth', '#8', '#6000', '#3', '#3', '#3', '#3', '#12'].map((code) => (code === 'Auth' ? 'Error(Auth, InvalidAction)' : `Error(Contract, ${code})`));
+const refusals = [...expected, 'Error(Crypto, InvalidInput)', 'Error(Crypto, InvalidInput)'];
+
+const io = ({ answer = (_call, i) => refusals[i], open = [deposit(5, 99n)], onChain = arrivals, settled = settlements, change = {} }: World = {}): AttackIo & { calls: Call[]; reads: Call[] } => {
   const calls: Call[] = [];
+  const reads: Call[] = [];
+  const simulate: Simulate = (call) => {
+    if (call.method === 'arrival' || call.method === 'settlement') {
+      reads.push(call);
+      const [, arg] = call.args;
+      if (arg === undefined) throw new Error(call.method);
+      const key = '0x' + Buffer.from(scValToNative(arg) as Uint8Array).toString('hex');
+      const value = call.method === 'arrival' ? (onChain.includes(key) ? { amount: 1n } : null) : (settled[key] ?? null);
+      return Promise.resolve({ error: undefined, value });
+    }
+    calls.push(call);
+    return Promise.resolve({ error: answer(call, calls.length - 1) });
+  };
   return {
     calls,
-    read: (path) => files[path] ?? '',
+    reads,
+    read: (path) => ({ ...files, ...change })[path] ?? '',
     root: (path) => path,
     deploymentsPath: 'deployments.json',
     rpcUrl: 'http://rpc.invalid',
-    deposits: (_url, record) => Promise.resolve(record.treasury.id === id(1) ? all.filter((d) => d.chain?.cctp?.nonce !== nonce(5)) : all),
-    simulate: () => (call) => {
-      calls.push(call);
-      return Promise.resolve({ error: error(call) });
-    },
+    deposits: () => Promise.resolve(open),
+    simulate: () => simulate,
   };
 };
 
-const world = [deposit(1, 4242n), deposit(2, 7n), deposit(3, 99n, 'refund'), deposit(4, 99n, 'credit')];
 describe('runAttack', () => {
-  it('simulates every attack, prints one line each and exits 0 when all are refused as planned', async () => {
-    const main = pairOf(world, { ...deployments, customerIds: ['7'] }, deployments.deployer);
-    const planned = plan(main, pairOf(world, { ...deployments.sandbox }, deployments.deployer), { publicKey: 'ab', secret: 'cd' }, false).attacks;
-    const answers = planned.map((a) => a.expect);
-    const run = io(() => 'Error(Contract, #1)', world);
-    const calls: Call[] = [];
-    const answering: AttackIo = { ...run, simulate: () => (call) => { calls.push(call); return Promise.resolve({ error: answers[calls.length - 1] ?? undefined }); } };
-    const { code, out } = await runAttack([], answering);
+  it('runs every attack with no secret and exits 0 when all are refused as planned', async () => {
+    const run = io();
+    const { code, out } = await runAttack([], run);
     expect(out).toContain('simulated only');
-    expect(out).toContain('5 skipped');
-    expect(out.split('\n').filter((line) => line.startsWith('refused'))).toHaveLength(planned.length);
+    expect(out).toContain('18 refused, 0 accepted, 0 unexpected, 0 skipped.');
+    expect(out).toContain('a_signature_for_another_deposit_amount_or_customer_is_refused');
+    expect(run.calls.filter((c) => c.method === 'settle_refund_pq')).toHaveLength(3);
     expect(code).toBe(0);
   });
 
-  const seed = Buffer.alloc(32, 5).toString('hex');
-  const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex');
-  const listed = (secret?: string): AttackIo => {
-    const run = io(() => 'Error(Contract, #1)', world);
-    const read = (path: string): string => (path === 'deployments.json' ? JSON.stringify({ ...deployments, sandbox: { ...deployments.sandbox, pqApprover: pqKeyId(publicKey) } }) : path === 'data/sandbox-pq-approver.json' ? JSON.stringify({ publicKey, secret }) : run.read(path));
-    return { ...run, read };
-  };
-
-  it('runs the signed attacks through the listed key and expects each as planned', async () => {
-    const main = pairOf(world, { ...deployments, customerIds: ['7'] }, deployments.deployer);
-    const planned = plan(main, pairOf(world, { ...deployments.sandbox }, deployments.deployer), { publicKey, secret: seed }, true).attacks;
-    const calls: Call[] = [];
-    const run = listed(seed);
-    const { code, out } = await runAttack([], { ...run, simulate: () => (call) => { calls.push(call); return Promise.resolve({ error: planned[calls.length - 1]?.expect ?? undefined }); } });
-    expect(calls.filter((c) => c.method === 'settle_refund_pq')).toHaveLength(5);
-    expect(out).toContain('0 skipped');
-    expect(code).toBe(0);
+  it('reads the pinned deposits from the main contracts and checks the made-up one is absent', async () => {
+    const run = io();
+    await runAttack([], run);
+    expect(run.reads.filter((c) => c.method === 'settlement').map((c) => c.contract)).toEqual([id(1), id(1), id(1), id(1)]);
+    expect(run.reads.filter((c) => c.method === 'arrival').map((c) => c.contract)).toEqual([id(2), id(2), id(2), id(2), id(4), id(2)]);
   });
 
-  it('does not crash when the listed key has no secret on this machine', async () => {
-    const { code, out } = await runAttack([], listed());
-    expect(out).not.toContain('Attack check failed');
-    expect(out).toContain('secret is not on this machine');
-    expect(out).toContain('5 skipped');
-    expect(code).toBeDefined();
+  it('needs no scan of the main pair', async () => {
+    const seen: string[] = [];
+    const run = io();
+    await runAttack([], { ...run, deposits: (_url, record) => { seen.push(record.treasury.id); return Promise.resolve([deposit(5, 99n)]); } });
+    expect(seen).toEqual([id(3)]);
   });
 
   it('exits 1 and names the attack when one is accepted', async () => {
-    const { code, out } = await runAttack([], io(() => undefined, world));
-    expect(code).toBe(1);
+    const { code, out } = await runAttack([], io({ answer: () => undefined }));
     expect(out).toContain('accepted');
+    expect(code).toBe(1);
   });
 
-  it('exits 1 when the record has no Test mode pair', async () => {
-    const run = io(() => undefined, world);
-    const { code, out } = await runAttack([], { ...run, read: (path) => (path === 'deployments.json' ? JSON.stringify({ ...deployments, sandbox: undefined }) : run.read(path)) });
+  it('exits 1 and says to try again when no Test mode deposit is open', async () => {
+    const { code, out } = await runAttack([], io({ open: [] }));
+    expect(out).toContain('Try again in a few minutes');
+    expect(out).toContain('15 refused, 0 accepted, 0 unexpected, 3 skipped.');
     expect(code).toBe(1);
-    expect(out).toContain('no Test mode pair');
   });
 
-  it('exits 1 when the chain holds no open unmatched deposit to attack', async () => {
-    const { code, out } = await runAttack([], io(() => undefined, [deposit(2, 7n)]));
+  it.each([
+    ['a pinned deposit is not on chain', { onChain: arrivals.slice(1) }, 'open deposit in data/attack-deposits.json is not recorded'],
+    ['a pinned deposit changed state', { settled: {} }, 'no longer refunded'],
+    ['the made-up deposit exists', { onChain: [...arrivals, MADE_UP.nonce] }, 'made-up deposit'],
+    ['the signatures do not verify', { change: { 'data/attack-signatures.json': signatureFile('06'.repeat(32), id(3), id(1)) } }, 'does not verify against the listed post-quantum key'],
+    ['the public key is not the listed one', { change: { 'data/sandbox-pq-approver.json': JSON.stringify({ publicKey: 'ab' }) } }, 'is not the post-quantum key the record lists'],
+    ['there is no Test mode pair', { change: { 'deployments.json': JSON.stringify({ ...deployments, sandbox: undefined }) } }, 'no Test mode pair'],
+  ] as [string, World, string][])('exits 1 when %s', async (_name, world, message) => {
+    const { code, out } = await runAttack([], io(world));
+    expect(out).toContain(message);
     expect(code).toBe(1);
-    expect(out).toContain('open unmatched deposit');
   });
 
   it('exits 2 for an unknown option', async () => {
-    expect((await runAttack(['--wat'], io(() => undefined))).code).toBe(2);
+    expect((await runAttack(['--wat'], io())).code).toBe(2);
   });
 });

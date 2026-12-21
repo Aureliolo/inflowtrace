@@ -8,6 +8,7 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { run, type Io } from './cli.ts';
 import { DEPLOYMENTS, fakeLive } from './live/fake.ts';
+import { verifiedSignatures } from './attack/signatures.ts';
 import { pqKeyId } from './refund/pq.ts';
 
 function io(overrides: Partial<Io> = {}): Io {
@@ -304,6 +305,7 @@ describe('inflowtrace CLI', () => {
     const after = JSON.parse(written(write, 'deployments.json')) as { sandbox: { pqApprover: string }; treasury: unknown };
     expect(after.sandbox.pqApprover).toBe(pqKeyId(pq.publicKey));
     expect(after.treasury).toEqual(DEPLOYMENTS.treasury);
+    expect(() => verifiedSignatures(written(write, 'attack-signatures.json'), pq.publicKey, DEPLOYMENTS.treasury.id, DEPLOYMENTS.treasury.id)).not.toThrow();
   });
 
   it('uses the key from --approver-secret-file for the sandbox approver and needs no secret file for it', async () => {

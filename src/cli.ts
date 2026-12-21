@@ -165,6 +165,7 @@ async function rotateSandbox(io: Io, target: string, rotate: { approver: boolean
     const { newSandboxKey, newPqKey, publicKeyFile, PQ_NOTE, SANDBOX_KEY_FILE } = await import('./deploy/sandbox-key.ts');
     const { rotateApprover } = await import('./deploy/deploy.ts');
     const { SANDBOX_PQ_KEY_FILE, pqKeyId } = await import('./refund/pq.ts');
+    const { SIGNATURE_FILE, signatureFile } = await import('./attack/signatures.ts');
     const lines: string[] = [];
     if (rotate.approver) {
       const old = JSON.parse(io.read(root(SANDBOX_KEY_FILE))) as { publicKey: string };
@@ -181,6 +182,7 @@ async function rotateSandbox(io: Io, target: string, rotate: { approver: boolean
       keepSecret(io, pqOut, key.secret);
       rotateApprover(io.exec, io.env, root('contracts'), sandbox.treasury.id, key.publicKey, old.publicKey, true);
       io.write(root(SANDBOX_PQ_KEY_FILE), publicKeyFile(key.publicKey, PQ_NOTE));
+      io.write(root(SIGNATURE_FILE), signatureFile(key.secret, sandbox.treasury.id, parseDeployments(JSON.stringify(raw)).treasury.id));
       io.write(target, JSON.stringify({ ...raw, sandbox: { ...(raw['sandbox'] as object), pqApprover: pqKeyId(key.publicKey) } }, null, 2) + '\n');
       lines.push(`Test mode post-quantum approver is now ${pqKeyId(key.publicKey)}`);
     }
@@ -194,7 +196,7 @@ async function deploySandbox(io: Io, target: string, shown: string, force: boole
   try {
     const raw = JSON.parse(io.read(target)) as Record<string, unknown>;
     if (raw['sandbox'] !== undefined && !force) return { code: 1, out: `${shown} already has a Test mode pair. Pass --force to replace it.` };
-    parseDeployments(JSON.stringify(raw));
+    const main = parseDeployments(JSON.stringify(raw));
     const approverOut = secretTarget(out.approver, '--approver-secret-out', secretFile === undefined);
     const pqOut = secretTarget(out.pq, '--pq-secret-out', true);
     const { newSandboxKey, newPqKey, publicKeyFile, PQ_NOTE, SANDBOX_KEY_FILE } = await import('./deploy/sandbox-key.ts');
@@ -203,12 +205,14 @@ async function deploySandbox(io: Io, target: string, shown: string, force: boole
     const { deploy } = await import('./deploy/deploy.ts');
     const { SANDBOX_PQ_KEY_FILE } = await import('./refund/pq.ts');
     const pq = newPqKey();
+    const { SIGNATURE_FILE, signatureFile } = await import('./attack/signatures.ts');
     await fundApprover(io, key.publicKey);
     keepSecret(io, approverOut, key.secret);
     keepSecret(io, pqOut, pq.secret);
     const fresh = deploy(io.exec, io.env, root('contracts'), io.now, SANDBOX_CUSTOMERS, key.publicKey, pq.publicKey);
     io.write(root(SANDBOX_KEY_FILE), publicKeyFile(key.publicKey));
     io.write(root(SANDBOX_PQ_KEY_FILE), publicKeyFile(pq.publicKey, PQ_NOTE));
+    io.write(root(SIGNATURE_FILE), signatureFile(pq.secret, fresh.treasury.id, main.treasury.id));
     io.write(target, JSON.stringify({ ...raw, sandbox: fresh }, null, 2) + '\n');
     return { code: 0, out: `Test mode receiver ${fresh.receiver.id}\nTest mode treasury ${fresh.treasury.id}\nwritten to ${shown}\nSet the Worker secrets TEST_MODE_APPROVER_SECRET and TEST_MODE_PQ_SECRET from the secret files.` };
   } catch (error) {

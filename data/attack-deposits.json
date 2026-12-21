@@ -1,0 +1,19 @@
+{
+  "note": "Deposits on the main pair that the attack check reads from the contracts. Their records stay on chain. The open one is left unsettled on purpose.",
+  "open": {
+    "domain": 0,
+    "nonce": "0x543a984df714820acd0160a7b5d4bb21a974feff417b165a898ad4d08430691e"
+  },
+  "paid": {
+    "domain": 0,
+    "nonce": "0x7ae844a368dfe7e9d683f9719d8678b9896afc77746432d078724e37dac0c9fb"
+  },
+  "refunded": {
+    "domain": 2,
+    "nonce": "0xa528b3e2982a5c31a4790ffdc5868150d8a54326c8b2814dd538c3a849841a4a"
+  },
+  "credited": {
+    "domain": 0,
+    "nonce": "0x803eca6b3e051c87c5bc7f1a6e864896f2a4f9662a027ae05ca52c74f84eafe3"
+  }
+}
