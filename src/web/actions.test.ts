@@ -48,6 +48,15 @@ describe('actionsOf with candidates and an approval', () => {
   });
 });
 
+describe('actionsOf with a valid approval for an unlisted customer', () => {
+  it('offers the approved credit first', () => {
+    const base = stray();
+    const candidates = [{ customerId: 7n, label: 'Seven' }] as unknown as StrayItem['candidates'];
+    const item: StrayItem = { ...base, state: 'approved', candidates, approval: { signature: 'valid', choice: { kind: 'credit', customerId: 999n } } as unknown as StrayItem['approval'] };
+    expect(actionsOf(item)[0]).toEqual({ kind: 'credit', customerId: 999n });
+  });
+});
+
 describe('perform', () => {
   it('carries the rejection code of a refused send', async () => {
     const outcome = await perform({ kind: 'refund' }, stray(), { settleRefund: () => Promise.reject(new RejectedError('Stellar rejected the transaction ab (txBadSeq)', 'txBadSeq')), settleCredit: vi.fn() });
