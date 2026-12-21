@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const read = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -33,8 +33,19 @@ describe('docs agree with each other and the code', () => {
     const last = Math.max(...[...invariants.matchAll(/^- T(\d+) /gmu)].map((m) => Number(m[1])));
     expect(invariants).toContain(`T1 to T${String(last)} are the treasury's`);
     const threats = read('docs/threat-model.md');
-    expect(threats).toContain('five public routes');
-    for (const route of ['/test-payment', '/webhook-receiver', '/webhooks', '/refund-leg', '/relay']) expect(threats).toContain(route);
+    const served = [...new Set(readdirSync(new URL('../src/worker/', import.meta.url)).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).flatMap((f) => [...read(`src/worker/${f}`).matchAll(/const \w+_PATH = '(\/[\w-]+)'/gu)].map((m) => m[1] ?? '')))];
+    const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+    expect(threats).toContain(`${words[served.length] ?? ''} public routes`);
+    for (const route of served) expect(threats).toContain(route);
+  });
+
+  it('points the README threat-model links at headings that exist', () => {
+    const threats = read('docs/threat-model.md');
+    const slugs = [...threats.matchAll(/^#+ (.+)$/gmu)].map((m) => (m[1] ?? '').toLowerCase().replaceAll(/[^\w\s-]/gu, '').replaceAll(' ', '-'));
+    const linked = [...read('README.md').matchAll(/docs\/threat-model\.md#([\w-]+)/gu)].map((m) => m[1] ?? '');
+    expect(linked.length).toBeGreaterThan(0);
+    for (const slug of linked) expect(slugs).toContain(slug);
+    expect(threats).not.toContain('and nowhere else');
   });
 
   it('points the secret scan allowlist at files that exist', () => {

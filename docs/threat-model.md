@@ -75,7 +75,7 @@ Keys. The Worker can reach only the two secrets above. The EVM key can spend its
 Cost ceiling. The most the Worker can spend in a day is set by its limits and not by traffic:
 
 - test payments: at most 10 a day across all visitors and one every 10 minutes, each 1 USDC of testnet USDC plus testnet gas
-- the Test mode refill, whose rules are set out here and nowhere else: on the first run of each hour it burns 1 USDC from Ethereum Sepolia to the Test mode receiver, at most 24 burns a day, only when no Test mode-sent unmatched deposit is open or the only one open is more than 4 hours old, and never while two are open
+- the Test mode refill: on the first run of each hour it burns 1 USDC from Ethereum Sepolia to the Test mode receiver, at most 24 burns a day, only when no Test mode-sent unmatched deposit is open or the only one open is more than 4 hours old, and never while two are open
 - refund receives: at most 2 per run, and only for refunds the treasury actually burned
 
 So the spend is testnet funds only, about 34 USDC a day at the very most, and the keys hold a small float. The one cost that traffic can raise is Cloudflare's own billing for requests and Durable Object calls. The rate limit blocks one address, and many addresses can still send requests. Set a Cloudflare billing notification on the account that hosts the Worker, with a low threshold, and check it when the Worker is deployed. This is a setting in Cloudflare and cannot be checked from the repo.
