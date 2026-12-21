@@ -153,6 +153,32 @@ A visitor sees Test mode's open unmatched deposits with the same cards, reasons 
 
 On 216 seeded unmatched deposits the true owner is in the top three in 64% of owner cases (first in 56%). The desk decided 75 itself, 53 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 141 to a person. Details are in [docs/ranking-eval.md](docs/ranking-eval.md). Run it with `npm run eval:ranking`.
 
+## Webhooks
+
+The hosted Worker tells your own system about each event, so you need not poll. It sends a signed `POST` with a JSON body to each endpoint you set. The events are `deposit.credited`, `unmatched_deposit.received`, `unmatched_deposit.refunded` and `unmatched_deposit.credited`. Each has an `id` that is the same on every retry, so drop an id you have seen.
+
+```json
+{ "id": "deposit.credited:<tx hash>", "type": "deposit.credited", "created": 1797333998, "data": { "txHash": "<tx hash>", "amount": "1.20", "customerId": "7" } }
+```
+
+The header is `Inflowtrace-Signature: t=<unix seconds>,v1=<hex>`. The hex is HMAC-SHA256 of `<t>.<raw body>` under your secret. Verify the raw body before you parse it, and refuse a timestamp more than five minutes old:
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+export function verify(secret, rawBody, header, toleranceSeconds = 300) {
+  const parts = Object.fromEntries(header.split(',').map((part) => part.split('=')));
+  if (Math.abs(Date.now() / 1000 - Number(parts.t)) > toleranceSeconds) return false;
+  const expected = createHmac('sha256', secret).update(`${parts.t}.${rawBody}`).digest();
+  const given = Buffer.from(parts.v1 ?? '', 'hex');
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+```
+
+`verifySignature` in `src/webhook/sign.ts` is the same check for TypeScript and Workers, and it accepts several `v1` values for a secret rotation. Answer with any 2xx. A delivery that fails is tried again on the next five-minute run. The operator sets the secret and the endpoints as Worker secrets, as in [docs/deployment.md](docs/deployment.md).
+
+To see it with no key, open the Sandbox page and its "Webhook deliveries" section. The Worker sends the sandbox treasury's events to its own `/webhook-receiver` route, which verifies the signature and keeps the last ten. The page shows each event, its time, whether the signature was valid and the payload behind Details. The Worker reads the sandbox treasury only.
+
 ## What is not covered
 
 - Testnet only. There is no mainnet deployment. The hosted desk and pay page read the testnet only.

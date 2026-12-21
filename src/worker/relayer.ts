@@ -11,8 +11,9 @@ import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { FOREIGN, completeRefunds, liveRefundLegs, type RefundLegDeps } from './refund-leg.ts';
-import { guarded, namespaceGate, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, type Gate, type GateNamespace, type SendGate } from './send-lock.ts';
+import { guarded, namespaceGate, namespaceHooks, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, type Gate, type GateNamespace, type SendGate } from './send-lock.ts';
 import { relayNow } from './relay-now.ts';
+import { DELIVERIES_PATH, RECEIVER_PATH, deliverPending, fetchDeliveries, fetchReceiver, liveWebhooks, type WebhookDeps } from './webhooks.ts';
 import { ALLOWED_ORIGIN, foreignOrigin, handleTestPayment, liveTestPayment, TEST_PATH, visitorKey, type TestPaymentDeps } from './test-payment.ts';
 
 export { SendGateObject };
@@ -99,6 +100,7 @@ export async function runScheduled(
   relay: (env: Env) => Promise<void> = (e) => relayOnce(e, namespaceGate(env.SEND_GATE), wireFor, record),
   refill: (env: Env, strays: SharedStrays) => RefillDeps = (e, strays) => liveRefill(e, strays, RECEIPT_TIMEOUT_MS),
   expire: (env: Env, strays: SharedStrays) => ExpireDeps = (e, strays) => liveExpire(configOf(record), e, strays),
+  hooks: (env: Env & Pick<Bindings, 'SEND_GATE'>) => WebhookDeps = (e) => liveWebhooks(configOf(record), e, e.SEND_GATE),
 ): Promise<void> {
   const failures: Error[] = [];
   const gate = namespaceGate(env.SEND_GATE);
@@ -124,6 +126,14 @@ export async function runScheduled(
           return;
         }
         throw new Error(`The sandbox refill failed: ${error instanceof Error ? error.name : 'Error'}`, { cause: error });
+      }
+    },
+    async () => {
+      if (!record.sandbox) return;
+      try {
+        console.log(await deliverPending(hooks(env)));
+      } catch (error) {
+        throw new Error(`The webhook delivery failed: ${error instanceof Error ? error.name : 'Error'}`, { cause: error });
       }
     },
     () => relay(env),
@@ -172,6 +182,9 @@ async function fetchRelay(request: Request, env: Env, bindings: Bindings, sandbo
 
 export function fetchTestPayment(request: Request, env: Env, bindings: Bindings, record: Deployments = recorded(), keepAlive?: (work: Promise<unknown>) => void, wire: Wire = wireFor): Promise<Response> {
   const { sandbox } = record;
+  const allowHooks = async (key: string): Promise<boolean> => (await bindings.REFUND_LEG_LIMIT.limit({ key })).success;
+  if (sandbox && new URL(request.url).pathname === RECEIVER_PATH) return fetchReceiver(request, namespaceHooks(bindings.SEND_GATE), allowHooks);
+  if (sandbox && new URL(request.url).pathname === DELIVERIES_PATH) return fetchDeliveries(request, namespaceHooks(bindings.SEND_GATE), allowHooks);
   if (sandbox && new URL(request.url).pathname === RELAY_PATH) return fetchRelay(request, env, bindings, sandbox, wire, keepAlive);
   if (sandbox && new URL(request.url).pathname === LEG_PATH) return fetchRefundLeg(request, bindings);
   if (!sandbox || new URL(request.url).pathname !== TEST_PATH) return Promise.resolve(new Response('Not found.', { status: 404 }));

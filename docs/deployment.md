@@ -71,6 +71,18 @@ They stay open because settling needs the treasury's approver, which is the depl
 
 The offline replay holds the five real unmatched deposits above that were burned in the recorded run, and three hand-written ones with no chain record: 800 USDC from a Stellar account, 1200 USDC from Base Sepolia and 250 USDC from Base Sepolia. The demo approver key is committed on purpose so the replay is the same every run, and it is for testnet only. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `data/approvers.json`.
 
+## Webhooks
+
+The five-minute run sends the sandbox treasury's events to the Worker's own `/webhook-receiver` route, which needs nothing set. To send them to your own system as well, set two Worker secrets and deploy:
+
+```sh
+npx wrangler secret put WEBHOOK_SECRET
+npx wrangler secret put WEBHOOK_URLS
+npm run deploy:relayer
+```
+
+`WEBHOOK_SECRET` is the signing secret your receiver verifies with. `WEBHOOK_URLS` is up to three https URLs, comma separated. Other URLs are ignored. Nothing a visitor sends can add one. Placeholders are in `.env.example`. The receiver code is in the README.
+
 ## Keep the contracts alive
 
 Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of every receiver and treasury in `data/deployments.json` (current, previous and Test mode) by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them.

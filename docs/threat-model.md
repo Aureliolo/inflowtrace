@@ -51,18 +51,20 @@ Any address in the treasury's approver set. Today that is the deployer. `data/ap
 
 `inflowtrace-relayer` is one Cloudflare Worker with a `scheduled` handler and a `fetch` handler. `workers_dev` is on, so its address is public, and `preview_urls` is off. It holds the two secrets above and the RPC URLs in `wrangler.jsonc`, which are public and carry no key.
 
-Public routes. Two do anything and every other path gets 404:
+Public routes. A few do anything and every other path gets 404:
 
 - `POST /test-payment` signs one test burn for a visitor. Its limits are under "Public routes and abuse".
+- `POST /webhook-receiver` and `GET /webhooks` are the sandbox webhook receiver and its list of the last ten deliveries. They are described under "Public routes and abuse".
 - `GET /refund-leg?tx=<64 hex>` is read only. It tells the desk whether the Worker has finished the receive on the source chain for a refund the treasury burned, and gives the receive transaction. It signs nothing and sends nothing. It reads the Worker's own record, answers CORS for the Pages origin only, and is rate limited by caller address like the other route. The same refund legs are finished by the schedule, not by this route.
 
 State. The Worker keeps a little state in one SQLite-backed Durable Object (`SEND_GATE`) and nothing else:
 
 - a send lock: an in-flight flag, its holder and the time of the last test burn
 - a count of test payments per visitor and UTC day, under `visitor:<key>`
+- the last ten webhook deliveries and the last 200 sent event ids, under `hook:recent` and `hook:sent`
 - one record per refund burn, under `refund:<burn hash>`, holding the chain and the receive hash, or a marker that the refund is not one it may finish
 
-None of it holds a key, an amount or a request body. Losing it resets the counts and the lock. The chain-side limits below do not depend on it.
+None of it holds a key. The webhook records hold the sandbox events, which are public testnet data, and a request body of at most 4 KB. Losing it resets the counts and the lock. The chain-side limits below do not depend on it.
 
 Keys. The Worker can reach only the two secrets above. The EVM key can spend its own USDC and gas on Ethereum Sepolia and Base Sepolia. The Stellar key can submit receives and spend its own XLM. Neither holds a role on a treasury.
 
@@ -110,5 +112,11 @@ A stranger can:
   - Refused with 503 when the key holds under 3 USDC, and with 409 while two Test mode unmatched deposits are open in the last 4,320 ledgers (about 6 hours, which keeps the scan inside its request budget, and no open deposit is much older than 5 hours, since the refill renews the newest one after 4 hours and the expiry then refunds the old one) and the payment would land as an unmatched deposit. A payment to an issued id lands paid and is not held back by open unmatched deposits. The refill spends from the same key, so it skips while the key holds under 12 USDC, which keeps a full day of test payments possible.
   - The body is empty, `{}` or `{"customerId": n}` with a whole number or decimal string up to 2^64 - 1, at most 200 characters. Anything else gets 400 or 413. Other methods get 405, other paths 404, other origins 403, and a failure of the chain or the RPC gets a fixed 502 text. Nothing from the error goes into a response or a log line, so an RPC URL with a key cannot leak.
   - Sends are serialised through one SQLite-backed Durable Object. It claims an in-flight flag just before signing, after the chain reads, and refuses a claim within a minute of the last send. A send that fails leaves the flag set, and it expires after 7 minutes, which is longer than the worst send, since each receipt wait times out after 2 minutes. So a burn that is not yet mined is not followed by a second one for that time, from any isolate. If the object cannot be reached the request fails and nothing is signed. The issued ids are the recorded list in `data/deployments.json`, so an id issued later by hand shows as an unmatched deposit until the record is updated.
+
+- Post to `/webhook-receiver` (`src/worker/webhooks.ts`). The route is public so that the Worker's own delivery is a real call, and the sandbox signing secret is public on purpose, like the sandbox approver key. A stranger can therefore post a validly signed event of their own, or a bad one, and push real deliveries off the list of ten. The page shows a bad signature as invalid and escapes every field, so the worst case is a noisy list on a testnet demo. The limits: the 60 a minute per address binding, a 4 KB body cap checked before the body is read and again after, nothing stored but the last ten entries, and a repeated valid event id dropped. The receiver sends nothing and signs nothing.
+- Read `GET /webhooks`. It is one Durable Object read, with the same 60 a minute limit and the Pages origin only.
+- Not make the Worker call a URL of their choosing. The endpoints are the `WEBHOOK_URLS` secret, at most three, https only, with no redirects followed and a 5 second timeout. A visitor never supplies one, so the Worker is not an open proxy. The built-in target is called inside the Worker and not over the network.
+
+Webhook cost. The delivery step runs on each five-minute run and is bounded without traffic. It reads the sandbox treasury once, with the same request budget and ledger window as the test payment route (30 requests, about 6 hours). It sends at most 5 events a run to each of at most 4 targets, so at most 20 outbound calls a run. An event is retried on the next run when any target fails, and it leaves the scan window after about 6 hours, so a dead endpoint costs a fixed number of calls and never grows. The operator's receiver is not trusted: a slow one is cut at 5 seconds. Delivery is at least once, so a receiver must drop an event id it has seen. The Worker reads the sandbox treasury only. Events of the main treasury are not sent, since reading it every run would be a second chain scan.
 
 A stranger cannot move treasury funds, change an approver, issue an id, choose a refund destination or change any setting.
