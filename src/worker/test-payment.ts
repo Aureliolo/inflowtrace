@@ -16,6 +16,7 @@ export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
 export const TEST_PATH = '/test-payment';
 
 const AMOUNT_UNITS = 1_000_000n;
+const INVOICE_UNITS = 1_350_000n;
 const MIN_BALANCE = 3_000_000n;
 const GAP_BLOCKS = 50n;
 const DAY_BLOCKS = 7200n;
@@ -28,6 +29,7 @@ export interface TestPayment {
   txHash: string;
   customerId: string;
   outcome: 'paid' | 'stray';
+  amount: string;
 }
 
 export interface TestPaymentDeps extends RefillDeps {
@@ -132,8 +134,9 @@ async function route(request: Request, makeDeps: TestPaymentDeps | (() => TestPa
   if (parsed === 'bad') return refuse(400, 'Send {} or {"customerId": <whole number below 2^64>} and nothing else.');
   const visitor = visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
   if (!(await allow(visitor))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
-  if ((await gate.visits(visitor)) >= VISITOR_DAILY) return refuse(429, `Each visitor can send ${String(VISITOR_DAILY)} test payments a day.`, { 'retry-after': String(DAY_SECONDS - (Math.floor(Date.now() / 1000) % DAY_SECONDS)) });
-  const customerId = parsed ?? STRAY_IDS[0] ?? 0n;
+  const visits = await gate.visits(visitor);
+  if (visits >= VISITOR_DAILY) return refuse(429, `Each visitor can send ${String(VISITOR_DAILY)} test payments a day.`, { 'retry-after': String(DAY_SECONDS - (Math.floor(Date.now() / 1000) % DAY_SECONDS)) });
+  const customerId = parsed ?? STRAY_IDS[visits === 0 ? 0 : STRAY_IDS.length - 1] ?? 0n;
   if (limited && Date.now() < limited.until && !(limited.strayOnly && issued.includes(customerId))) return refuse(limited.status, limited.error, { 'retry-after': String(Math.ceil((limited.end - Date.now()) / 1000)) });
   let deps: TestPaymentDeps;
   try {
@@ -177,7 +180,8 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   if (newest !== undefined && newest + GAP_BLOCKS > head) return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
   if ((await deps.balance()) < MIN_BALANCE) return remember(503, 'The Test mode wallet is low on test USDC, so test payments are paused.', '60');
   if (!issued.includes(customerId) && (await deps.openStrays()) >= MAX_OPEN_STRAYS) return remember(409, SANDBOX_FULL, '60', true);
-  const { amount, maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
+  const units = customerId === STRAY_IDS[0] ? INVOICE_UNITS : AMOUNT_UNITS;
+  const { amount, maxFee } = grossUp(units, await deps.feeBps());
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: formatUnits(amount, USDC_DECIMALS), receiver, customerId, fast: true, maxFee });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
   let txHash: Hex;
@@ -189,7 +193,7 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
     throw error;
   }
   await gate.note(visitor).catch(() => undefined);
-  const body: TestPayment = { txHash, customerId: String(customerId), outcome: issued.includes(customerId) ? 'paid' : 'stray' };
+  const body: TestPayment = { txHash, customerId: String(customerId), outcome: issued.includes(customerId) ? 'paid' : 'stray', amount: formatUnits(units, USDC_DECIMALS) };
   return reply(200, body);
 }
 

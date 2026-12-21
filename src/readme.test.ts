@@ -129,7 +129,7 @@ describe('README quality and comparison', () => {
     expect(readme).not.toContain('pay.html?id=7');
     expect(readme).toContain('pay.html?id=43&amount=2');
     expect(readme).toContain('the true owner is in the top three in 64% of owner cases (first in 56%)');
-    expect(readme).toContain('decided 75 itself, 53 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 141 to a person');
+    expect(readme).toContain('decided 77 itself, 55 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 139 to a person');
   });
 
   it('says what a production key setup would split', () => {

@@ -10,9 +10,9 @@ import type { SharedStrays } from './strays.ts';
 const REFILL_AMOUNT = '1';
 export const DAY_LIMIT = 10;
 const REFILL_UNITS = 1_000_000n;
-const TEST_PAYMENT_RESERVE = BigInt(DAY_LIMIT) * 1_100_000n;
+const TEST_PAYMENT_RESERVE = BigInt(DAY_LIMIT) * 1_400_000n;
 const HOUR_MS = 3_600_000;
-const CRON_MS = 300_000;
+const CRON_MS = 60_000;
 export const STRAY_IDS = [443n, 888n, 999n];
 const erc20 = parseAbi(['function balanceOf(address account) view returns (uint256)']);
 
