@@ -111,6 +111,16 @@ describe('README quality and comparison', () => {
     expect(readme).toContain('lead on refund routes');
   });
 
+  it('names the buyer, the issued pay link and the ranking figures from the evaluation', () => {
+    const market = read('../docs/market.md');
+    expect(readme).toContain('credits many customers from one Stellar account');
+    expect(market.split('\n')[2]).toContain('credits many customers from one Stellar account');
+    expect(readme).not.toContain('pay.html?id=7');
+    expect(readme).toContain('pay.html?id=43&amount=2');
+    expect(readme).toContain('the true owner is in the top three in 64% of owner cases (first in 56%)');
+    expect(readme).toContain('decided 75 itself, 53 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 141 to a person');
+  });
+
   it('says what a production key setup would split', () => {
     expect(readme).toMatch(/multisig account that is not in the approver set/u);
   });
