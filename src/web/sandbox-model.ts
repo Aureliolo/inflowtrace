@@ -9,7 +9,7 @@ import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
-import { IRREVERSIBLE, PICK_HINT, amountBlock, amountText, customerLabel, customerName, customerOf, decided, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution } from './stray-rows.ts';
+import { IRREVERSIBLE, PICK_HINT, amountBlock, amountText, customerLabel, customerName, customerOf, decided, keyOf, details, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution } from './stray-rows.ts';
 
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
@@ -421,9 +421,9 @@ function openCard(item: StrayItem, treasury: Treasury, register: (action: StrayA
   const approve = picked === undefined ? ' disabled' : ` data-sandbox="${register(picked.action)}"${off}`;
   const tx = escapeHtml(item.deposit.txHash);
   return `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div><div class="actcol"><div class="acts"><button type="button" class="btn chk"${check}>Check ${noun}</button><button type="button" class="btn primary"${approve}>Approve ${noun}</button></div><div class="hint">${picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div></div>
-<div class="trial" data-tx="${tx}" aria-live="polite">${ui.trials?.get(item.deposit.txHash) ?? ''}</div><div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>
-<div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options}</div></div>${kvBlock(item)}
-<details class="dt"><summary>${icon('chev')}Details</summary>${reasonSentence(item)}${ownersBlock(item, [], new Set(), ui.customers ?? [])}</details></div>`;
+${reasonSentence(item)}<div class="trial" data-tx="${tx}" aria-live="polite">${ui.trials?.get(item.deposit.txHash) ?? ''}</div><div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>
+<div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options}</div></div>${ownersBlock(item, [], new Set(), ui.customers ?? [])}${kvBlock(item)}
+${details(item)}</div>`;
 }
 
 export function sandboxCardsHtml(cards: readonly StrayItem[], pinned: ReadonlyMap<string, unknown>, panel: (item: StrayItem) => string): string {
