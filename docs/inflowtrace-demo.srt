@@ -1,6 +1,6 @@
 1
 00:00:00,300 --> 00:00:08,800
-A deposit with a wrong or missing customer costs money to recover. Binance.US charges 5%. Circle warns a wrong CCTP recipient leaves USDC permanently stuck.
+A deposit with the wrong customer costs money. Binance.US charges 5%. Circle warns it can be permanently stuck.
 
 2
 00:00:12,230 --> 00:00:25,090
@@ -32,7 +32,7 @@ A deposit with no valid customer waits in the Sandbox. The card shows its reason
 
 9
 00:00:59,793 --> 00:01:06,953
-Alice Ltd Customer 43 is listed, but the sender is our own key, so we refund the sender. The check shows the result. Nothing is sent.
+Alice Ltd Customer 43 is listed, but the sender is our own key, so we refund the sender. Nothing is sent yet.
 
 10
 00:01:06,963 --> 00:01:12,473
@@ -68,7 +68,7 @@ Each customer gets a pay page, with a QR code and a deposit address on Ethereum 
 
 18
 00:02:04,900 --> 00:02:12,910
-Before a burn is sent, the plan guard reads the plan. This one would strand the money, so it refuses.
+Before a burn is sent, the plan guard reads the plan. This one would let the deposit arrive with no customer, so it refuses.
 
 19
 00:02:12,910 --> 00:02:17,140
