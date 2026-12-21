@@ -13,7 +13,7 @@ import type { RefundLegDeps } from './refund-leg.ts';
 import { SendLock, type Gate, type GateNamespace } from './send-lock.ts';
 import { xdr } from '@stellar/stellar-sdk';
 
-const bindings = { SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) }, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
+const bindings = { SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) }, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: true }) }, SETTLE_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
 const env: Env = { EVM_PRIVATE_KEY: '0x01', STELLAR_SECRET_KEY: 'S' };
 const withGate = (SEND_GATE: GateNamespace = bindings.SEND_GATE) => ({ ...env, SEND_GATE }) as unknown as Parameters<typeof runScheduled>[0];
 function memory(): SendLock {
