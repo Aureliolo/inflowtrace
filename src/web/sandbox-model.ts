@@ -396,7 +396,7 @@ function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string]
   const chain = chainOfDomain(item.deposit.sourceChain);
   const burned: [string, string] = ['Refund sent from Stellar', link(STELLAR_EXPLORER + leg.burn, shortId(leg.burn))];
   const { answer } = leg;
-  const recipient = chain === undefined ? '' : ` Check the refunded address on ${link(CHAINS[chain].explorer.replace(/tx\/$/, 'address/') + displayAddress(item.deposit.sender), CHAINS[chain].explorerName)}.`;
+  const recipient = chain === undefined ? '' : ` Check the refunded USDC on ${link(`${new URL(CHAINS[chain].explorer).origin}/token/${CHAINS[chain].usdc}?a=${displayAddress(item.deposit.sender)}`, CHAINS[chain].explorerName)}.`;
   if (answer === undefined && leg.unavailable === true) return [burned, [`Arrival on ${name}`, `Arrival could not be read just now. The Stellar transaction above shows the refund was sent.${recipient}`]];
   if (answer?.kind === 'foreign') return [burned, ['Refund receive', 'The relayer did not complete it, because the transfer does not match one payment to the refunded sender for this amount.']];
   if (answer?.kind === 'received') return [burned, [`Arrived on ${name}`, answer.tx !== undefined && chain !== undefined ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx)) : `Arrived.${recipient}`]];

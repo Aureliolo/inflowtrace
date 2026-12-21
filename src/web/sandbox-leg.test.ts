@@ -41,9 +41,9 @@ describe('the refund legs on a settled sandbox card', () => {
     const unread = panel({ ...leg, unavailable: true });
     expect(unread).not.toContain('unavailable');
     expect(unread).toContain('Arrival could not be read just now. The Stellar transaction above shows the refund was sent.');
-    expect(unread).toMatch(/href="https:\/\/sepolia\.etherscan\.io\/address\/0x[0-9a-fA-F]{40}"[^>]*>Etherscan<\/a>/);
-    expect(panel({ ...leg, checked: true }, leg.sentAt + 1800)).toMatch(/sepolia\.etherscan\.io\/address\/0x/);
-    expect(panel({ ...leg, answer: { kind: 'received' } })).toMatch(/Arrived\.[^<]*<a href="https:\/\/sepolia\.etherscan\.io\/address\/0x/);
+    expect(unread).toMatch(/href="https:\/\/sepolia\.etherscan\.io\/token\/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\?a=0x9eF2513068b57e791e193D9bB176216cA7182Fc6"[^>]*>Etherscan<\/a>/);
+    expect(panel({ ...leg, checked: true }, leg.sentAt + 1800)).toMatch(/sepolia\.etherscan\.io\/token\/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\?a=0x/);
+    expect(panel({ ...leg, answer: { kind: 'received' } })).toMatch(/Arrived\.[^<]*<a href="https:\/\/sepolia\.etherscan\.io\/token\/0x/);
     expect(panel({ ...leg, unavailable: true, answer: { kind: 'received' } })).not.toContain('unavailable');
   });
 
@@ -78,7 +78,7 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).toContain('Arrived on Ethereum Sepolia');
     expect(html).not.toContain('Delayed');
     expect(html).not.toContain('sepolia.etherscan.io/tx/');
-    expect(html).toContain('sepolia.etherscan.io/address/0x');
+    expect(html).toContain('sepolia.etherscan.io/token/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238?a=0x');
   });
 
   it('says a refund refused as foreign in plain words and stops waiting for it', async () => {
