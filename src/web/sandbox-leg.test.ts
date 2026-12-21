@@ -38,7 +38,12 @@ describe('the refund legs on a settled sandbox card', () => {
     for (const fetchFn of [failing, answer(500, 'x')]) {
       expect(await readRefundLeg(fetchFn, 'https://w.example/refund-leg', burn)).toEqual({ kind: 'unavailable' });
     }
-    expect(panel({ ...leg, unavailable: true })).toContain('Receipt status unavailable');
+    const unread = panel({ ...leg, unavailable: true });
+    expect(unread).not.toContain('unavailable');
+    expect(unread).toContain('Arrival could not be read just now. The Stellar transaction above shows the refund was sent.');
+    expect(unread).toMatch(/href="https:\/\/sepolia\.etherscan\.io\/address\/0x[0-9a-fA-F]{40}"[^>]*>Etherscan<\/a>/);
+    expect(panel({ ...leg, checked: true }, leg.sentAt + 1800)).toMatch(/sepolia\.etherscan\.io\/address\/0x/);
+    expect(panel({ ...leg, answer: { kind: 'received' } })).toMatch(/Arrived\.[^<]*<a href="https:\/\/sepolia\.etherscan\.io\/address\/0x/);
     expect(panel({ ...leg, unavailable: true, answer: { kind: 'received' } })).not.toContain('unavailable');
   });
 
@@ -66,13 +71,14 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).not.toContain('class="res');
   });
 
-  it('says a refund received outside the relayer is received, without a link', async () => {
+  it('says a refund received outside the relayer is received, linking the refunded address', async () => {
     const answered = await readRefundLeg(answer(200, { chain: 'ethereum-sepolia' }), 'https://w.example/refund-leg', burn);
     expect(answered).toEqual({ kind: 'received' });
     const html = panel({ ...leg, answer: { kind: 'received' } }, leg.sentAt + 3000);
     expect(html).toContain('Arrived on Ethereum Sepolia');
     expect(html).not.toContain('Delayed');
-    expect(html).not.toContain('sepolia.etherscan.io');
+    expect(html).not.toContain('sepolia.etherscan.io/tx/');
+    expect(html).toContain('sepolia.etherscan.io/address/0x');
   });
 
   it('says a refund refused as foreign in plain words and stops waiting for it', async () => {
@@ -192,7 +198,7 @@ describe('the refund watcher', () => {
     expect(asked).toBeLessThan(12);
     const done = stray({}, { kind: 'refund', txHash: burn, at: leg.sentAt });
     const html = sandboxPanel(done, config.treasury, () => '0', new Map(), false, false, read, leg.sentAt + 7200);
-    expect(html).toContain('Receipt status unavailable');
+    expect(html).toContain('Arrival could not be read just now.');
     expect(html).toContain('Refunded</span>');
     expect(html).not.toContain('In transit');
     expect(html).not.toContain('Checking arrival');
