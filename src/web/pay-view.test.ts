@@ -282,7 +282,7 @@ describe('invalid link', () => {
 describe('the bare pay page', () => {
   it('says it is a demo checkout and offers the example payment and the desk', () => {
     const html = demoHtml();
-    expect(html).toContain('Demo merchant checkout');
+    expect(html).toContain('Demo business checkout');
     expect(html).toContain('run by Inflowtrace');
     expect(html).toContain('href="pay.html?id=43&amp;amount=2"');
     expect(html).toContain('href="./"');
@@ -290,7 +290,7 @@ describe('the bare pay page', () => {
   });
 
   it('says once that the merchant is a demo on a payment page', () => {
-    expect(count(payHtml(view({ network: 'stellar' })), 'is a demo merchant')).toBe(1);
+    expect(count(payHtml(view({ network: 'stellar' })), 'is a demo business')).toBe(1);
   });
 });
 
