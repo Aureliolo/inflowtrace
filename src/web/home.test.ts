@@ -181,7 +181,13 @@ describe('home page', () => {
     const payout = plain({ ledgerTime: NOW - 50, amount: 40_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
     expect(html).toContain('<div class="kpi-c">1 arrival in the last 7 days</div>');
-    expect(html).toContain('Matched and unmatched arrivals. Payouts are not counted.');
+    expect(html).toContain('Paid and unmatched arrivals that came through the receiver. Plain transfers to the treasury and payouts are not counted.');
+  });
+
+  it('leaves a plain transfer to the treasury out of the count and the total', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), plain({ ledgerTime: NOW - 50, amount: 40_000_000n })]), undefined, NOW, '7d');
+    expect(html).toContain('1 arrival in the last 7 days');
+    expect(html).toContain('Plain transfers to the treasury');
   });
 
   it('reports the last deposit arrival, not the payout time, as the last delivery', () => {
