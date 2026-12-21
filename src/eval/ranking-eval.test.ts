@@ -39,6 +39,11 @@ describe('ranking evaluation numbers', () => {
     expect(doc.indexOf(renderDecisionTable(tallies))).toBeLessThan(doc.indexOf(renderTable(tallies)));
   });
 
+  it('leads the doc with the safety result', () => {
+    expect(doc.split('\n')[2]).toContain(`credited a wrong owner twice (under 1%)`);
+    expect(all?.wrongCredit).toBe(2);
+  });
+
   it('credit the wrong customer in under 2% of cases and decide every case one way', () => {
     expect(all && all.correct + all.wrongCredit + all.review + all.missed).toBe(all?.cases);
     expect(all?.wrongCredit).toBeLessThan(0.02 * (all?.cases ?? 0));
