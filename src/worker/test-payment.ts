@@ -53,7 +53,7 @@ export function forgetLimit(): void {
 
 const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type', vary: 'Origin' };
 
-function reply(status: number, body: object | undefined, extra: Record<string, string> = {}): Response {
+export function reply(status: number, body: object | undefined, extra: Record<string, string> = {}): Response {
   return new Response(body && JSON.stringify(body), { status, headers: { ...headers, ...(body && { 'content-type': 'application/json' }), ...extra } });
 }
 
@@ -73,7 +73,7 @@ export function visitorKey(ip: string): string {
   return groups.slice(0, 4).map((group) => group.toLowerCase().padStart(4, '0')).join(':');
 }
 
-const refuse = (status: number, error: string, extra?: Record<string, string>): Response => reply(status, { error, ...(extra?.['retry-after'] && { retryAfter: Number(extra['retry-after']) }) }, extra);
+export const refuse = (status: number, error: string, extra?: Record<string, string>): Response => reply(status, { error, ...(extra?.['retry-after'] && { retryAfter: Number(extra['retry-after']) }) }, extra);
 
 export async function readCapped(request: Request, max = MAX_BODY): Promise<string | undefined> {
   if (Number(request.headers.get('content-length')) > max) return undefined;

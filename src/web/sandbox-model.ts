@@ -22,7 +22,7 @@ export const SANDBOX_FULL = 'Test mode already holds two open unmatched deposits
 
 export const EMPTY_SANDBOX = 'No open Test mode deposit';
 
-export const SANDBOX_DISABLED = 'The public Test mode key was disabled or ran out of test XLM. It is restored within a day.';
+export const SANDBOX_DISABLED = 'The Test mode key was disabled or ran out of test XLM. It is restored within a day.';
 
 const DISABLED_KEY = /Account not found|not the one that must authori[sz]e|not an approver|Error\(Auth|insufficient|bad_auth|underfunded/i;
 

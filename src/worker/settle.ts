@@ -1,0 +1,94 @@
+import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
+import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
+import type { StrayItem } from '../demo/page.ts';
+import { createPqSettler, pqApproverMatches } from '../refund/pq.ts';
+import { createSettler, type Settler } from '../refund/stellar.ts';
+import { TESTNET_RPC } from '../scan/rpc.ts';
+import { setting } from '../stellar-cli.ts';
+import { actionsOf, perform, type StrayAction } from '../web/actions.ts';
+import { foreignOrigin, readCapped, refuse, reply, visitorKey } from './test-payment.ts';
+
+export const SETTLE_PATH = '/settle';
+
+const DECIMAL = /^\d{1,20}$/;
+const TX_HASH = /^[0-9a-f]{64}$/;
+const FIELDS = new Set(['treasury', 'deposit', 'action', 'customerId', 'postQuantum']);
+
+export interface SettleRequest {
+  treasury: string;
+  deposit: string;
+  action: 'refund' | 'credit';
+  customerId?: string;
+  postQuantum?: boolean;
+}
+
+export interface SettleConfig {
+  treasury: string;
+  issued: readonly string[];
+  allow: (visitor: string) => Promise<boolean>;
+}
+
+export interface SettleDeps {
+  strays: () => Promise<StrayItem[]>;
+  settler: (item: StrayItem, postQuantum: boolean) => Pick<Settler, 'settleRefund' | 'settleCredit'> | undefined;
+}
+
+function parseRequest(text: string): SettleRequest | undefined {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body) || !Object.keys(body).every((key) => FIELDS.has(key))) return undefined;
+  const { treasury, deposit, action, customerId, postQuantum } = body as Record<string, unknown>;
+  if (typeof treasury !== 'string' || typeof deposit !== 'string' || !TX_HASH.test(deposit)) return undefined;
+  if (action !== 'refund' && action !== 'credit') return undefined;
+  if (action === 'credit' ? typeof customerId !== 'string' || !DECIMAL.test(customerId) : customerId !== undefined) return undefined;
+  if (postQuantum !== undefined && typeof postQuantum !== 'boolean') return undefined;
+  return { treasury, deposit, action, ...(typeof customerId === 'string' && { customerId }), ...(postQuantum !== undefined && { postQuantum }) };
+}
+
+export async function handleSettle(request: Request, deps: SettleDeps, config: SettleConfig): Promise<Response> {
+  try {
+    return await route(request, deps, config);
+  } catch (error) {
+    console.error(`Settlement request failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
+    return refuse(502, 'The settlement service hit an error before anything was signed. Try again later.');
+  }
+}
+
+async function route(request: Request, deps: SettleDeps, { treasury, issued, allow }: SettleConfig): Promise<Response> {
+  if (foreignOrigin(request)) return refuse(403, 'This origin may not settle Test mode deposits.');
+  if (request.method === 'OPTIONS') return reply(204, undefined);
+  if (request.method !== 'POST') return refuse(405, 'Use POST.', { allow: 'POST, OPTIONS' });
+  const text = await readCapped(request, 500);
+  if (text === undefined) return refuse(413, 'The request body is too large.');
+  const asked = parseRequest(text);
+  if (!asked) return refuse(400, 'Send the treasury, the deposit hash, the action and, for a credit, the customer.');
+  if (asked.treasury !== treasury) return refuse(403, 'That is not the Test mode treasury.');
+  if (!(await allow(visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
+  const item = (await deps.strays()).find((s) => s.deposit.txHash === asked.deposit);
+  if (!item) return refuse(409, 'That unmatched deposit is not open.');
+  const action: StrayAction = asked.action === 'refund' ? { kind: 'refund' } : { kind: 'credit', customerId: BigInt(asked.customerId ?? '0') };
+  const offered = actionsOf(item);
+  if (action.kind === 'refund' ? !offered.some((a) => a.kind === 'refund') : offered.length === 0 || !issued.includes(String(action.customerId))) return refuse(409, 'The desk does not offer that action for this deposit.');
+  const settler = deps.settler(item, asked.postQuantum === true);
+  if (!settler) return refuse(503, 'Test mode settlement is unavailable.');
+  return reply(200, await perform(action, item, settler));
+}
+
+export function liveSettler(env: Record<string, string | undefined>, treasury: string, pqApprover: string | undefined): SettleDeps['settler'] {
+  const access = (): { server: rpc.Server; networkPassphrase: string; treasury: string } => ({ server: new rpc.Server(setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC), networkPassphrase: Networks.TESTNET, treasury });
+  return (item, postQuantum) => {
+    const approver = setting(env, 'TEST_MODE_APPROVER_SECRET');
+    if (approver === undefined) return undefined;
+    const signer = Keypair.fromSecret(approver);
+    if (!postQuantum) return createSettler({ ...access(), signer });
+    const secret = setting(env, 'TEST_MODE_PQ_SECRET');
+    if (secret === undefined) return undefined;
+    const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(secret, 'hex')).publicKey).toString('hex');
+    if (!pqApproverMatches(pqApprover, publicKey)) return undefined;
+    return createPqSettler({ ...access(), signer, key: { publicKey, secret }, amount: item.deposit.amount, burner: item.deposit.sender });
+  };
+}
