@@ -1,14 +1,20 @@
 # Inflowtrace
 
-Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer. Guard, Arrival and the Unmatched desk are described in `README.md`, which links every command, the deployment and the limits. Read it first.
+USDC from another chain to Stellar, with a guard, an arrival path and a desk for unmatched deposits. Start with `README.md`.
 
-## For an agent
-- Demo, no keys and no network: `npm run demo`.
-- Gate: `npm run gate`. It does not build the wasm. `npm run build:contract` does, and needs stellar CLI 30.0.1.
-- The contract rules are in `docs/invariants.md`. Do not break them.
+## Where things are
+- `contracts/`: the Soroban receiver and treasury and the EVM deposit factory. `docs/invariants.md` holds their rules.
+- `src/`: the CLI, the web app (`src/web`) and the Worker (`src/worker`).
+- `.betterleaks.toml`: the allowlist the global pre-commit secret scan reads for the public sandbox key, fixtures and chain constants.
+- `docs/`: reference, deployment, market and threat model.
+- `data/`: the JSON the code reads, such as `deployments.json`.
+
+## Commands
+- `npm run demo`: replay, no keys and no network.
+- `npm run gate`: every check. It does not build the wasm. `npm run build:contract` does.
 
 ## Hard rules
 - Never commit secrets. Use `.env.example` for placeholders.
 - Testnet only. Nothing here moves mainnet funds.
 - The treasury has no open withdraw. Refunds, credits, releases and payouts need a listed approver or the admin.
-- Use the README's names: the Unmatched page for the desk, strays in code and commands, arrivals.
+- Every text a user sees says "unmatched deposit". `stray` stays only in internal names, files and contract functions.

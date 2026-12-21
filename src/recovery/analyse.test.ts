@@ -22,7 +22,7 @@ const senderKinds = (deposits: Deposit[]): string[] => {
 const sentStray = (ledger?: number): Deposit => deposit({ txHash: 'stray', sender: evmSender, ...(ledger !== undefined && { chain: { network: 'testnet', ledger, eventId: 's' } }) });
 
 describe('analyse', () => {
-  it('ignores a sender match from a payment that arrived after the stray', () => {
+  it('ignores a sender match from a payment that arrived after the unmatched deposit', () => {
     expect(senderKinds([sentStray(10), payment(20)])).not.toContain('sender');
   });
 
@@ -36,7 +36,7 @@ describe('analyse', () => {
     expect(senderKinds([payment(), sentStray()])).toContain('sender');
   });
 
-  it('keeps a credited invoice open for a stray that arrived before the credit', () => {
+  it('keeps a credited invoice open for an unmatched deposit that arrived before the credit', () => {
     expect(kindsOfStray([stray, credited('credit')])).toContain('invoice');
   });
 
@@ -47,17 +47,17 @@ describe('analyse', () => {
     expect(performance.now() - start).toBeLessThan(5000);
   });
 
-  it('matches a stray to an invoice that is still open', () => {
+  it('matches an unmatched deposit to an invoice that is still open', () => {
     expect(kindsOfStray([stray])).toContain('invoice');
   });
 
-  it('still matches the credited stray itself to its own invoice', () => {
+  it('still matches the credited deposit itself to its own invoice', () => {
     const paid = credited('credit');
     const item = analyse([paid], [alice], treasury)[0];
     expect(item?.status === 'exception' ? item.candidates[0]?.kinds : []).toContain('invoice');
   });
 
-  it.each(['credit', 'release'] as const)('does not match a stray to an invoice a settled %s already paid', (kind) => {
+  it.each(['credit', 'release'] as const)('does not match an unmatched deposit to an invoice a settled %s already paid', (kind) => {
     expect(kindsOfStray([credited(kind), stray])).not.toContain('invoice');
   });
 });

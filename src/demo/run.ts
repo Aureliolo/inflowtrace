@@ -79,9 +79,9 @@ async function liveArrivals(live: Live, say: (line: string) => void, now: Date):
     { kind: 'inflowtrace', receiver: receiver.id },
   );
   say(`!!! GUARD BYPASSED FOR THIS DEMO STEP ONLY. The guard says: ${refused.refusals.map((r) => r.code).join(', ') || 'nothing'}.`);
-  say('!!! This burn is a deliberate stray, made so the stray desk has a real one to explain.');
+  say('!!! This burn is a deliberate unmatched deposit, made so the desk has a real one to explain.');
   const strayTx = await live.sendBurn(stray);
-  say(`Stray burn sent on ${CHAIN}: ${strayTx}`);
+  say(`Unmatched burn sent on ${CHAIN}: ${strayTx}`);
 
   say('Waiting for Circle to attest both burns, about 15 minutes.');
   const burns = [paidTx, strayTx];

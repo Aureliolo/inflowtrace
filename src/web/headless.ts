@@ -79,14 +79,14 @@ try {
   if ((await desk.evaluate(() => (window as unknown as { openRedraws: { count: number } }).openRedraws.count)) > 0) problems.push('desk: the open Unmatched list is redrawn when the transit read finishes.');
   await go('home');
   const box = async (selector: string) => desk.locator(selector).first().boundingBox();
-  const [strip, grid, connectBox] = await Promise.all([box('#home-body .strip'), box('#home-body .hgrid'), box('#connect')]);
+  const [strip, grid, connectBox] = await Promise.all([box('#home-body .strip'), box('#home-body .hgrid'), box('.top .tsend')]);
   if (!strip || !grid || Math.abs(grid.y - (strip.y + strip.height) - 12) > 1) problems.push('desk: the Home card rows are not 12 px apart.');
   if (!strip || !connectBox || Math.abs(strip.x + strip.width - (connectBox.x + connectBox.width)) > 1) problems.push('desk: the Home cards do not end where the header buttons end.');
   const orange = await desk.locator('.tb').evaluate((el) => getComputedStyle(el).backgroundColor);
   if (orange !== 'rgb(255, 155, 61)') problems.push(`desk: the Testnet banner is ${orange}, not the mock's orange.`);
   const reasons = (await desk.locator('#home-body .pu .um .muted').allInnerTexts()).join(' ');
   if (/never issued|hook/.test(reasons)) problems.push(`desk: the Home reason is not plain: ${reasons}`);
-  if (!(await desk.locator('[aria-label="In transit"]').innerText()).includes('Only the last 40 minutes') || (await desk.locator('#routes').innerText()).includes('Only the last 40 minutes')) problems.push('desk: the 40-minute note is not under In transit alone.');
+  if ((await desk.locator('#home-body').innerText()).includes('Only the last')) problems.push('desk: Home explains how the transit read works.');
   if ((await desk.locator('#routes').innerText()).includes('No recent delivery')) problems.push('desk: an idle route says No recent delivery.');
   await go('unmatched');
   const text = (await desk.locator('#app').textContent()) ?? '';
@@ -143,8 +143,8 @@ try {
   if ((await desk.locator('#strays-open .split').getAttribute('data-m')) !== 'list' || !desk.url().endsWith('#unmatched')) problems.push('desk: Back from an open stray does not return to the list.');
   await desk.locator('[data-t="done"]').click();
   if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('desk: Resolved scrolls sideways at 390 px wide.');
-  const fields = await desk.locator('#strays-done tbody tr').first().locator('td').evaluateAll((cells) => cells.map((c) => `${c.getAttribute('data-label') ?? ''}:${getComputedStyle(c).display}`));
-  if (fields.length !== 6 || fields.some((f) => f.startsWith(':') || !f.endsWith(':block'))) problems.push(`desk: Resolved does not show six labelled fields at 390 px wide: ${fields.join(' ')}.`);
+  const labelled = await desk.locator('#strays-done tbody tr').first().locator('td').evaluateAll((cells) => cells.filter((c) => getComputedStyle(c).display !== 'none').length);
+  if (labelled < 6) problems.push('desk: Resolved hides approval facts at 390 px wide.');
   await desk.locator('[data-t="open"]').click();
   await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren(`The Freighter account ${'GB6RFYBG'.repeat(7)} is not a listed approver. This desk only reads.`); });
   if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('desk: a long wallet message scrolls the page sideways at 390 px wide.');
@@ -159,6 +159,12 @@ try {
   if (!side || side.y > 0 || side.height < 844) problems.push('desk: the phone menu does not cover the page.');
   await desk.keyboard.press('Escape');
   if ((await desk.locator('#menu').getAttribute('aria-expanded')) !== 'false') problems.push('desk: Escape does not close the phone menu.');
+  await desk.locator('#menu').click();
+  await desk.locator('#side nav [data-go="treasury"]').click();
+  if ((await desk.evaluate(() => document.activeElement?.id)) !== 'menu') problems.push('desk: choosing a view in the phone menu does not return focus to the menu button.');
+  if (!(await desk.title()).startsWith('Treasury')) problems.push('desk: the tab title does not name the view.');
+  if (await desk.locator('.tsend .tl').isVisible()) problems.push('desk: the phone header Send test payment button keeps its label instead of folding to the icon.');
+  if ((await desk.locator('#side nav a[href^="pay.html"]').getAttribute('href')) !== 'pay.html?id=43&amount=2') problems.push('desk: the sidebar Pay page link is not the demo pay page.');
   await go('home');
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   if (!desk.url().endsWith('#home')) problems.push('desk: opening Send test payment moves the view behind the dialog.');
@@ -168,6 +174,7 @@ try {
   await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => { problems.push('desk: sending a test payment does not move the desk to the Sandbox.'); });
   await desk.unroute('**/test-payment');
   await go('sandbox');
+  if ((await desk.locator('[data-view="sandbox"] > p').count()) > 0) problems.push('desk: Sandbox has an intro line under its title.');
   if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1) problems.push('desk: there is not exactly one Send test payment button.');
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await desk.locator('#test-payment-customer').fill('9');
@@ -201,7 +208,7 @@ try {
   await desk.locator('#top-search').fill('zzzz-no-match');
   await desk.waitForTimeout(500);
   if ((await desk.locator('#customers-body tbody tr:not([hidden])').count()) !== 0) problems.push('desk: the top search does not filter customers.');
-  if (!/^No customers match$/.test(await desk.locator('#customers-body .pg .count').innerText())) problems.push('desk: the customers pager keeps counting rows the search hid.');
+  if (!(await desk.locator('#customers-body [data-none]').isVisible())) problems.push('desk: the customers list says nothing when the search hides every row.');
   if (!(await desk.locator('[data-view="customers"] .fchip').innerText()).includes('zzzz-no-match')) problems.push('desk: the search shows no chip on the page it filters.');
   await desk.locator('[data-view="customers"] [data-clear-search]').click();
   if ((await desk.locator('#top-search').inputValue()) !== '' || (await desk.locator('#customers-body tbody tr:not([hidden])').count()) === 0) problems.push('desk: the search chip does not clear the search.');
@@ -217,6 +224,13 @@ try {
   await desk.locator('#payments-body tbody tr:has(.xb)').first().locator('td').nth(1).click();
   if ((await desk.locator('#payments-body .xb[aria-expanded="true"]').count()) === 0) problems.push('desk: a click anywhere on a payment row does not open its detail.');
   await go('home');
+  if (await desk.locator('.top #wal').isVisible()) problems.push('desk: Install wallet shows on Home, where no wallet action exists.');
+  await desk.locator('#home-body .tryit').waitFor({ timeout: 15_000 }).catch(() => { problems.push('desk: Home shows no Try it panel to a first-time visitor.'); });
+  await desk.locator('#home-body [data-try-dismiss]').click();
+  if ((await desk.locator('#home-body .tryit').count()) !== 0 || (await desk.evaluate(() => localStorage.getItem('inflowtrace-try-dismissed'))) === null) problems.push('desk: dismissing Try it does not keep it dismissed.');
+  await go('sandbox');
+  if (await desk.locator('.top #wal').isVisible()) problems.push('desk: Install wallet shows in Sandbox, where no wallet is needed.');
+  await go('unmatched');
   const install = desk.locator('.top a#connect', { hasText: 'Install wallet' });
   await install.waitFor({ state: 'visible', timeout: 30_000 });
   if ((await install.getAttribute('href')) !== 'https://www.freighter.app') problems.push('desk: Install wallet does not link to Freighter.');
@@ -260,6 +274,8 @@ try {
   await slow.locator('#home-body .skel').first().waitFor();
   for (const id of ['#payments-body', '#customers-body', '#treasury-body', '#strays-open', '#sandbox-desk']) if ((await slow.locator(`${id} .skel`).count()) === 0) problems.push(`desk: ${id} shows no skeleton rows while loading.`);
   if (/\d/.test(await slow.locator('#home-body').innerText()) || (await slow.locator('#updated').innerText()) !== '') problems.push('desk: Home shows figures before live data arrives.');
+  await slow.waitForTimeout(3000);
+  if ((await slow.locator('#home-body').innerText()).includes('No deposits yet')) problems.push('desk: a Sandbox read draws an empty Home before the main read lands.');
   await slow.evaluate(() => { location.hash = '#unmatched'; });
   await slow.evaluate(() => { location.hash = '#payments'; });
   if ((await slow.locator('#payments-body .skel').count()) === 0 || (await slow.locator('#payments-body').innerText()).includes('No payments yet')) problems.push('desk: leaving a view during the first load replaces the Payments skeleton with zeros.');
@@ -274,6 +290,10 @@ try {
   if (/loading/i.test(await slow.locator('#status').innerText())) problems.push('desk: Unmatched still says it is loading after the live read failed.');
   await slow.locator('#sandbox-desk [data-retry]').waitFor({ state: 'attached', timeout: 60_000 }).catch(() => { problems.push('desk: a failed Sandbox read offers no Retry.'); });
   if ((await slow.locator('#sandbox-body .skel').count()) > 0) problems.push('desk: a failed Sandbox read leaves a skeleton.');
+  await slow.evaluate(() => { location.hash = '#sandbox'; });
+  if (await slow.locator('#sandbox-balance').isVisible()) problems.push('desk: a failed Sandbox read with no saved data draws an empty balance card.');
+  await slow.evaluate(() => { location.hash = '#home'; });
+  await slow.locator('[data-view="home"]').waitFor({ state: 'visible' });
   await slow.waitForFunction(() => (document.querySelector('#routes')?.textContent ?? '').includes('Unknown, live read failed'), undefined, { timeout: 60_000 }).catch(() => { problems.push('desk: Route health does not say the live read failed.'); });
   if ((await slow.locator('#routes li').evaluateAll((items) => items.slice(0, 2).some((item) => item.textContent.includes('No deliveries yet'))))) problems.push('desk: Route health says No deliveries yet for a network it could not read.');
   const routesText = await slow.locator('#routes').innerText();
@@ -337,7 +357,7 @@ try {
   await scrolled.close();
 
   const steady = await context.newPage();
-  await steady.goto(base);
+  await steady.goto(`${base}#unmatched`);
   const sendAt = async () => (await steady.locator('.tsend').boundingBox())?.x;
   const walletWidth = async () => (await steady.locator('#connect').boundingBox())?.width;
   const early = [await sendAt(), await walletWidth()];
@@ -379,7 +399,7 @@ try {
   await copy.click();
   if (!(await pay.locator('[data-copy] span', { hasText: 'Copied' }).first().waitFor({ timeout: 5000 }).then(() => true, () => false))) problems.push('pay: Copy does not say Copied.');
   if (copyWidth === undefined || Math.abs(copyWidth - ((await copy.boundingBox())?.width ?? 0)) > 0.5) problems.push('pay: the Copy button changes width when it says Copied.');
-  for (const bad of ['pay.html', 'pay.html?id=7', 'pay.html?id=7&amount=0.5', 'pay.html?id=999&amount=1', 'pay.html?id=7&amount=abc']) {
+  for (const bad of ['pay.html?id=7', 'pay.html?id=7&amount=0.5', 'pay.html?id=999&amount=1', 'pay.html?id=7&amount=abc']) {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (!(await refused.getByText('This link is not valid').isVisible()) || (await refused.locator('.left, [data-net], .big').count())) problems.push('pay: the link ' + bad + ' shows more than the one message.');
@@ -387,11 +407,14 @@ try {
     const card = await refused.locator('.co.inv .rin').boundingBox();
     const wide = refused.viewportSize()?.width ?? 0;
     if (!card || Math.abs(card.x + card.width / 2 - wide / 2) > 24) problems.push('pay: the link ' + bad + ' is not centred on a wide screen.');
-    if (!(await refused.getByRole('link', { name: 'Go back' }).isVisible())) problems.push('pay: the link ' + bad + ' gives no Go back.');
+    if ((await refused.getByRole('link', { name: 'Go back' }).count()) > 0) problems.push('pay: the link ' + bad + ' offers Go back when opened with no page before it.');
   }
+  const bare = await open('pay.html');
+  await bare.locator('.co.inv').waitFor();
+  if (!(await bare.getByText('Demo merchant checkout').isVisible()) || !(await bare.getByRole('link', { name: 'Back to the desk' }).isVisible())) problems.push('pay: the bare pay page is not the demo checkout with a link to the desk.');
   const [fresh] = await Promise.all([context.waitForEvent('page'), pay.evaluate((u) => window.open(u, '_blank', 'noopener'), base + 'pay.html?id=7')]);
   await fresh.locator('.co.inv').waitFor();
-  if ((await fresh.evaluate(() => history.length)) === 1 && (await fresh.locator('[data-back]').count()) > 0) problems.push('pay: a link opened in a fresh tab offers Go back with no page to go back to.');
+  if ((await fresh.locator('[data-back]').count()) > 0) problems.push('pay: a link opened in a fresh tab offers Go back with no page to go back to.');
   await fresh.close();
   await pay.setViewportSize({ width: 390, height: 844 });
   await pay.reload();

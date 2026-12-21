@@ -11,7 +11,7 @@ function desk(decision: Decision, overrides: Parameters<typeof fakeLive>[0] = {}
   const files = deskFiles(decision);
   const settleCredit = vi.fn(() => Promise.resolve('c'.repeat(64)));
   const live = fakeLive({ creditClient: () => ({ settleCredit }), preflight: () => approver.publicKey(), ...overrides });
-  const run = (args = ['approvals.json', '--stray', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json']) =>
+  const run = (args = ['approvals.json', '--tx', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json']) =>
     runCredit(args, (p) => files.get(p) ?? '', live);
   return { run, settleCredit };
 }
@@ -52,7 +52,7 @@ describe('inflowtrace credit', () => {
     expect(result.out).toBe('Credit failed: The treasury refused: the arrival was already settled.\nNothing else was sent.');
   });
 
-  it('exits 2 with the usage when the stray is missing', async () => {
+  it('exits 2 with the usage when the unmatched deposit is missing', async () => {
     expect(await desk(approval()).run(['approvals.json'])).toEqual({ code: 2, out: `Usage: ${CREDIT_USAGE}` });
   });
 });

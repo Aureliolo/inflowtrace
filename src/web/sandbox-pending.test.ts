@@ -76,4 +76,10 @@ describe('pollWhile', () => {
     await new Promise((resolve) => { setTimeout(resolve, 10); });
     expect(ticks).toBe(2);
   });
+
+  it('says a test payment arrives in about 2 minutes, as the dialog does', () => {
+    const html = pendingHtml(sent);
+    expect(html).toContain('It arrives in about 2 minutes.');
+    expect(html).not.toContain('5 minutes');
+  });
 });

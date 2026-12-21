@@ -65,7 +65,7 @@ const MAIL = 'mailto:billing@northwindsupply.example';
 
 const CONTACT = `Contact ${escapeHtml(MERCHANT_NAME)}`;
 
-const FOOT = `<span>Powered by Inflowtrace</span><a href="https://faucet.circle.com" target="_blank" rel="noreferrer noopener">Get test USDC</a><a href="${MAIL}">${CONTACT}</a>`;
+const FOOT = `<span>Powered by Inflowtrace. ${MERCHANT_NAME} is a demo merchant.</span><a href="https://faucet.circle.com" target="_blank" rel="noreferrer noopener">Get test USDC</a><a href="${MAIL}">${CONTACT}</a>`;
 
 const brand = (back: string): string => `<div class="bar-top">${back}<span class="logo" aria-hidden="true">${escapeHtml(MERCHANT_NAME.slice(0, 1))}</span><span class="bn">${escapeHtml(MERCHANT_NAME)}</span><span class="badge warn tm">${icon('flask')}Testnet</span></div>`;
 
@@ -94,13 +94,19 @@ const rounded = (units: bigint): string => amountView(formatRounded(units)).text
 
 const feeAmount = (fee: bigint, lead: string): string => (fee < CENTS ? 'Less than 0.01 USDC' : `${lead}${rounded(fee)} USDC`);
 
-const REASON = 'Taken from your payment for the fast transfer.';
+function feeNote(v: PayView, method: Method): string {
+  const line = (title: string, reason: string): string => `<p class="hint o-hint"><b>${title}.</b> ${reason}</p>`;
+  if (v.network === 'stellar') return line('No network fee', 'Stellar payments are credited in full.');
+  if (method === 'wallet') return line('Standard transfer', 'There is no network fee.');
+  return line('Fast transfer', 'The network fee is taken from your payment.');
+}
 
-function feeNote(v: PayView, method: Method, units: bigint): string {
-  const line = (value: string, reason: string): string => `<p class="hint o-hint"><b>Network fee: ${value}.</b> ${reason}</p>`;
-  if (v.network === 'stellar') return line('None', 'Stellar payments are credited in full.');
-  if (method === 'wallet') return line('None', `No fee. Paying from your wallet takes ${WALLET_WAIT}.`);
-  return v.feeBps === undefined ? line('Calculating', REASON) : line(feeAmount(feeOf(units, v.feeBps), v.feeCap ? 'Up to ' : 'About '), REASON);
+function planned(v: PayView, method: Method | 'wallet'): { fee: string; credited: string } {
+  const units = toStellarUnits(v.amount);
+  if (v.network === 'stellar' || method === 'wallet') return { fee: 'None', credited: usdc(grouped(units)) };
+  if (v.feeBps === undefined) return { fee: 'Calculating', credited: 'Calculating' };
+  const fee = feeOf(units, v.feeBps);
+  return { fee: usdc(`${v.feeCap ? 'Up to ' : ''}−${grouped(fee)}`), credited: usdc(`${v.feeCap ? 'At least ' : ''}${grouped(units - fee)}`) };
 }
 
 const viaWallet = (v: PayView): boolean => v.method === 'wallet' || v.sourceTx !== undefined || v.progress.stage === 'sent';
@@ -118,8 +124,8 @@ function summary(v: PayView): string {
       ? row('Credited', usdc(rounded(p.credited)), ' tot')
       : p.stage === 'underpaid'
         ? row('Remaining', usdc(formatRounded(p.remaining)), ' tot')
-        : row('Total', usdc(requested), ' tot');
-  const feeRow = paid && v.network !== 'stellar' ? row('Network fee', p.received > p.credited ? feeAmount(p.received - p.credited, '') : 'None') : '';
+        : row('To be credited', planned(v, viaWallet(v) ? 'wallet' : v.method).credited, ' tot');
+  const feeRow = paid ? (v.network === 'stellar' ? '' : row('Network fee', p.received > p.credited ? feeAmount(p.received - p.credited, '') : 'None')) : p.stage === 'waiting' ? row('Network fee', planned(v, v.method).fee) : '';
   return `<section class="left" aria-label="Order summary"><div class="lin">${brand(backLink(v.returnUrl, v.canBack))}
 <div><h1 class="label">${heading}</h1><div class="big${fit(big)}">${big}<small>USDC</small></div></div>
 <details class="sum"${v.phone ? '' : ' open'}><summary>${icon('chev')}Order details</summary>
@@ -156,7 +162,7 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
 <div class="kvl"><div class="kr"><div><span class="fl">Amount</span><span class="fv${fit(amount)}">${amount} <small>USDC</small></span></div>${copyButton(target.amount, 'Copy amount')}</div>
 <div class="kr"><div><span class="fl">Deposit address</span><span class="fv a${target.kind === 'evm' ? ' e' : ''}">${grouped4(target.address)}</span></div>${copyButton(target.address, 'Copy address')}</div></div></div>
 <div class="res warn o-warn" role="note">${icon('alert')}<span>${WARNINGS[v.network]}${target.kind === 'stellar' ? ` Works with Freighter. If your wallet rejects this address, use ${waiting ? '<a href="#" data-method="wallet">Connect wallet</a>' : 'Connect wallet'}.` : ''}</span></div>
-${feeNote(v, 'scan', toStellarUnits(target.amount))}<p class="hint o-hint">${FAUCETS[v.network]}</p>
+${feeNote(v, 'scan')}<p class="hint o-hint">${FAUCETS[v.network]}</p>
 ${waiting ? `<details class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl></details>` : ''}`;
 }
 
@@ -177,7 +183,7 @@ function walletPane(v: PayView): string {
   return `${w.missing ? alertNote('info', 'info', `<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.${network === 'stellar' ? ' <a href="https://www.freighter.app" target="_blank" rel="noreferrer noopener">Install Freighter</a>' : ''}`, 'note') : ''}${w.error ? alertNote('bad', 'x', escapeHtml(w.error)) : ''}${w.warning ? alertNote('warn', 'alert', escapeHtml(w.warning)) : ''}${w.stuck && w.busy ? alertNote('warn', 'alert', STUCK) : ''}
 ${w.missing ? '' : `<ol class="how">${list}</ol>
 <button class="pay" type="button" data-act="${w.connected ? 'pay' : 'connect'}"${w.busy ? ' disabled' : ''}>${w.busy ? '<span class="spin" aria-hidden="true"></span>' : icon('wallet')}${label}</button>`}
-${feeNote(v, 'wallet', toStellarUnits(v.amount))}<p class="hint">${FAUCETS[network]}</p><p class="hint">Payments cannot be undone once sent.</p>`;
+${feeNote(v, 'wallet')}<p class="hint">${FAUCETS[network]}</p><p class="hint">Payments cannot be undone once sent.</p>`;
 }
 
 function rest(v: PayView, remaining: bigint): string {
@@ -194,8 +200,7 @@ function picker(v: PayView, target: ScanTarget): string {
   const nets = NETWORKS.map((n) => `<button type="button" data-net="${n}" aria-pressed="${String(n === v.network)}"${open ? ' disabled' : ''}>${MARKS[n]}${networkLabel(n)}</button>`).join('');
   const tab = (id: Method, text: string, name: IconName): string =>
     `<button role="tab" type="button" data-method="${id}" aria-selected="${String(method === id)}" tabindex="${method === id ? '0' : '-1'}"${id === 'scan' && (open || target.kind === 'unavailable') ? ' disabled' : ''}>${icon(name)}${text}</button>`;
-  const order: Method[] = v.network === 'stellar' ? ['wallet', 'scan'] : ['scan', 'wallet'];
-  const tabs = order.map((id) => (id === 'scan' ? tab('scan', 'Scan or copy', 'qr') : tab('wallet', 'Connect wallet', 'wallet'))).join('');
+  const tabs = tab('scan', 'Scan or copy', 'qr') + tab('wallet', 'Connect wallet', 'wallet');
   const dropped = v.lost ? `${alertNote('bad', 'x', 'Your payment did not go through. You can pay again.')}<p class="muted">If your wallet sped up or replaced this payment, check it before paying again.</p>` : '';
   return `${dropped}<span class="label" id="pf">Pay from</span><div class="tabs" role="group" aria-labelledby="pf">${nets}</div>
 <div class="mt" role="tablist" aria-label="Payment method">${tabs}</div>
@@ -248,6 +253,12 @@ export function payHtml(v: PayView): string {
   const target = scanTarget(v.network, v.customerId, toStellarUnits(v.amount), v.config);
   const body = v.progress.stage === 'waiting' ? picker(v, target) : status(v);
   return `${summary(v)}<main class="right" id="main" aria-label="Payment"><div class="rin">${body}</div></main>${footer(FOOT)}`;
+}
+
+const EXAMPLE_LINK = 'pay.html?id=43&amount=2';
+
+export function demoHtml(): string {
+  return `<main class="right" id="main" aria-label="Payment"><div class="rin">${brand('')}<div class="stat"><div class="sh"><h2>Demo merchant checkout</h2></div><p class="muted">${MERCHANT_NAME} is a demo merchant. This is its checkout, run by Inflowtrace. A payment link carries a customer id and an amount.</p><div class="acts"><a class="btn primary" href="${escapeHtml(EXAMPLE_LINK)}">Pay 2 USDC as an example</a><a class="btn" href="./">Back to the desk</a></div></div></div></main>${footer('<span>Powered by Inflowtrace</span>')}`;
 }
 
 export function invalidHtml(reason: string, canBack: boolean): string {

@@ -10,7 +10,7 @@ import type { RpcFetch } from './scan/rpc.ts';
 import { realExec, setting, type Exec } from './stellar-cli.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
-const DEPLOYMENTS = 'docs/deployments.json';
+const DEPLOYMENTS = 'data/deployments.json';
 const DEPLOY_USAGE = 'inflowtrace deploy [--out <file>] [--force] [--customers <ids>] [--sandbox [--rotate-approver] [--approver-secret-file <file>]]';
 
 export interface Io {
@@ -128,8 +128,8 @@ async function fundApprover(io: Io, publicKey: string): Promise<void> {
 const secretOf = (io: Io, file: string | undefined): string | undefined => (file === undefined ? undefined : io.read(file));
 
 function refusePublicKey(io: Io, publicKey: string, record: Record<string, unknown>): void {
-  const listed = (JSON.parse(io.read(root('docs/approvers.json'))) as { approvers: { publicKey: string }[] }).approvers.map((a) => a.publicKey);
-  if ([record['deployer'], ...listed].includes(publicKey)) throw new Error('--approver-secret-file names a key that is public in docs/approvers.json or the main treasury. Use a key that is only for the sandbox.');
+  const listed = (JSON.parse(io.read(root('data/approvers.json'))) as { approvers: { publicKey: string }[] }).approvers.map((a) => a.publicKey);
+  if ([record['deployer'], ...listed].includes(publicKey)) throw new Error('--approver-secret-file names a key that is public in data/approvers.json or the main treasury. Use a key that is only for the sandbox.');
 }
 
 async function rotateSandbox(io: Io, target: string, secretFile: string | undefined): Promise<CliResult> {
@@ -186,7 +186,7 @@ const COMMANDS: Record<string, Command> = {
   },
   recover: {
     summary: 'Explain deposits that cannot be attributed, with ranked likely owners.',
-    options: ['<deposits.json>  The deposits to classify.', '<customers.json> The treasury and the customers, with integers as strings.', '--deployments <file>  The contract record whose treasury contracts count as the treasury\'s own accounts, and whose history names older deployments. Defaults to docs/deployments.json.', '--html <out.html>  Also write a self-contained review page.', '--decisions <out.json>  Also write the suggested decisions for approve to read.', '--approvals <file>  The approval record that approve wrote. Each stray shows as approved, invalid or not approved yet. Needs --approvers.', '--approvers <file>  The public keys that may approve.', '--csv <file>  Also write the valid approvals as CSV. Needs --approvals.'],
+    options: ['<deposits.json>  The deposits to classify.', '<customers.json> The treasury and the customers, with integers as strings.', '--deployments <file>  The contract record whose treasury contracts count as the treasury\'s own accounts, and whose history names older deployments. Defaults to data/deployments.json.', '--html <out.html>  Also write a self-contained review page.', '--decisions <out.json>  Also write the suggested decisions for approve to read.', '--approvals <file>  The approval record that approve wrote. Each unmatched deposit shows as approved, invalid or not approved yet. Needs --approvers.', '--approvers <file>  The public keys that may approve.', '--csv <file>  Also write the valid approvals as CSV. Needs --approvals.'],
     needsLive: false,
     usage: async () => (await import('./recovery/cli.ts')).RECOVER_USAGE,
     run: async (args, io) => {
@@ -201,7 +201,7 @@ const COMMANDS: Record<string, Command> = {
   },
   approve: {
     summary: 'Sign a suggested decision as a named approver. Reads STELLAR_APPROVER_SECRET.',
-    options: ['<decisions.json>  The suggestions that recover --decisions wrote.', '--stray <hash>  The deposit to approve.', '--decision <choice>  credit:<id>, refund or hold. Defaults to the suggestion.', '--approvers <file>  The public keys that may approve. Required. The tool ships no default list.', '--out <file>  Where the approval record goes. Defaults to approvals.json.', '--replace  Add a new approval for a stray that already has one. The earlier record stays in the file.'],
+    options: ['<decisions.json>  The suggestions that recover --decisions wrote.', '--tx <hash>  The deposit to approve.', '--decision <choice>  credit:<id>, refund or hold. Defaults to the suggestion.', '--approvers <file>  The public keys that may approve. Required. The tool ships no default list.', '--out <file>  Where the approval record goes. Defaults to approvals.json.', '--replace  Add a new approval for an unmatched deposit that already has one. The earlier record stays in the file.'],
     needsLive: false,
     usage: async () => (await import('./recovery/approve-cli.ts')).APPROVE_USAGE,
     run: async (args, io) => (await import('./recovery/approve-cli.ts')).runApprove(args, io),
@@ -228,7 +228,7 @@ const COMMANDS: Record<string, Command> = {
   },
   burn: {
     summary: 'Run the guard on a burn, then send it from the EVM chain.',
-    options: ['--chain <name>     The source chain.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '--amount <usdc>    Whole USDC, for example 12.5.', '--customer <id>    The customer who is paid.', '--customers <file>  The customers file. The guard refuses an id it does not list.', '--any-customer    Send for any id, with no issued-customer check. Unsafe.', '--allow-dust      Send below the 1 USDC minimum, to make a deliberate dust stray. Unsafe.', '--fast            Mint at Circle\'s fast finality. The amount is grossed up by Circle\'s fee so the customer receives at least what you asked.', '--dry-run         Run the guard only and send nothing.'],
+    options: ['--chain <name>     The source chain.', '--deployments <file>  The contract record to read. Defaults to data/deployments.json.', '--amount <usdc>    Whole USDC, for example 12.5.', '--customer <id>    The customer who is paid.', '--customers <file>  The customers file. The guard refuses an id it does not list.', '--any-customer    Send for any id, with no issued-customer check. Unsafe.', '--allow-dust      Send below the 1 USDC minimum, to make a deliberate dust deposit. Unsafe.', '--fast            Mint at Circle\'s fast finality. The amount is grossed up by Circle\'s fee so the customer receives at least what you asked.', '--dry-run         Run the guard only and send nothing.'],
     needsLive: true,
     usage: async () => (await import('./live/commands.ts')).BURN_USAGE,
     run: async (args, io) => {
@@ -243,7 +243,7 @@ const COMMANDS: Record<string, Command> = {
   },
   relay: {
     summary: 'Wait for Circle to attest a burn, then deliver it to the receiver once.',
-    options: ['--chain <name>  The chain the burn was sent on.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '<burnTxHash>   The hash that burn printed.'],
+    options: ['--chain <name>  The chain the burn was sent on.', '--deployments <file>  The contract record to read. Defaults to data/deployments.json.', '<burnTxHash>   The hash that burn printed.'],
     needsLive: true,
     usage: async () => (await import('./live/commands.ts')).RELAY_USAGE,
     run: async (args, io) => {
@@ -263,7 +263,7 @@ const COMMANDS: Record<string, Command> = {
       '--interval <seconds>  The wait between passes. Defaults to 30, at least 5.',
       '--state <file>  Where the next block to read and the burns still waiting are kept. Defaults to watch-state.json.',
       '--from-block <chain>:<block>  Where to start a chain that has no state yet. Without it a chain starts at its current block. Repeat for the other chain.',
-      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads STELLAR_IDENTITY, STELLAR_SECRET_KEY, EVM_RPC_URL_ETHEREUM_SEPOLIA and EVM_RPC_URL_BASE_SEPOLIA. A burn that another relayer received first is skipped.',
     ],
     needsLive: true,
@@ -279,14 +279,14 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   refund: {
-    summary: 'Run an approved refund: the treasury burns the stray on Stellar, then it is received on the source chain.',
+    summary: 'Run an approved refund: the treasury burns the unmatched deposit on Stellar, then it is received on the source chain.',
     options: [
       '<approvals.json>  The approval record that approve wrote.',
-      '--stray <hash>  The stray to refund. Its approval must be a refund signed by a listed approver.',
+      '--tx <hash>  The unmatched deposit to refund. Its approval must be a refund signed by a listed approver.',
       '--approvers <file>  The public keys that may approve. Required.',
       '--deposits <file>  The deposits file from scan. The approval must match the deposit it refunds.',
-      '--record <file>  The refund record, which stops a stray being refunded twice. Defaults to refunds.json.',
-      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      '--record <file>  The refund record, which stops an unmatched deposit being refunded twice. Defaults to refunds.json.',
+      '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as burn and relay do. The stellar key must be the approver who signed, and an approver on the treasury.',
     ],
     needsLive: true,
@@ -302,8 +302,8 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   'receive-refund': {
-    summary: 'Finish a refund that the stray desk started: attest the treasury\'s burn and receive it on the source chain.',
-    options: ['--chain <name>  The stray\'s source chain.', '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.', '<refundBurnTxHash>  The Stellar transaction the desk showed.', 'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as refund does.'],
+    summary: 'Finish a refund that the desk started: attest the treasury\'s burn and receive it on the source chain.',
+    options: ['--chain <name>  The unmatched deposit\'s source chain.', '--deployments <file>  The contract record to read. Defaults to data/deployments.json.', '<refundBurnTxHash>  The Stellar transaction the desk showed.', 'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as refund does.'],
     needsLive: true,
     usage: async () => (await import('./refund/receive.ts')).RECEIVE_REFUND_USAGE,
     run: async (args, io) => {
@@ -317,13 +317,13 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   credit: {
-    summary: 'Run an approved credit: the treasury books the stray to the customer on chain.',
+    summary: 'Run an approved credit: the treasury books the unmatched deposit to the customer on chain.',
     options: [
       '<approvals.json>  The approval record that approve wrote.',
-      '--stray <hash>  The stray to credit. Its approval must be a credit signed by a listed approver.',
+      '--tx <hash>  The unmatched deposit to credit. Its approval must be a credit signed by a listed approver.',
       '--approvers <file>  The public keys that may approve. Required.',
       '--deposits <file>  The deposits file from scan. The approval must match the deposit it credits.',
-      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads STELLAR_IDENTITY and STELLAR_SECRET_KEY. The stellar key must be the approver who signed, and an approver on the treasury.',
     ],
     needsLive: true,
@@ -339,12 +339,12 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   release: {
-    summary: 'Have the admin release one paid arrival or credited stray to an address.',
+    summary: 'Have the admin release one paid arrival or credited deposit to an address.',
     options: [
-      '--stray <hash>  The deposit to release, as the receive transaction hash.',
+      '--tx <hash>  The deposit to release, as the receive transaction hash.',
       '--deposits <file>  The deposits file from scan. The deposit must have an arrival.',
       '--to <address>  The Stellar address that is paid. Any G or C address.',
-      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads STELLAR_IDENTITY and STELLAR_SECRET_KEY. The stellar key must be the treasury admin.',
     ],
     needsLive: true,
@@ -366,7 +366,7 @@ const COMMANDS: Record<string, Command> = {
       '--deposits <file>  The deposits file from scan. The deposit must be in it, plain (no arrival), unsettled and at least the amount.',
       '--amount <usdc>  Whole USDC, for example 0.5. At most the unrecorded funds.',
       '--to <address>  The Stellar address that is paid. Any G or C address.',
-      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads STELLAR_IDENTITY and STELLAR_SECRET_KEY. The stellar key must be an approver on the treasury.',
     ],
     needsLive: true,
@@ -386,7 +386,7 @@ const COMMANDS: Record<string, Command> = {
     options: [
       '--customer <id>  The issued customer who is paid.',
       '--amount <usdc>  Whole USDC, for example 2.5. At least the treasury minimum.',
-      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads STELLAR_IDENTITY and STELLAR_SECRET_KEY. The stellar key pays and must hold the USDC.',
     ],
     needsLive: true,
@@ -407,7 +407,7 @@ const COMMANDS: Record<string, Command> = {
       '--out <deposits.json>  Where to write the deposits, in the format recover reads.',
       '--from-ledger <n>  Start at this ledger. Defaults to the oldest one the RPC holds.',
       '--merge  Keep the deposits already in the --out file that the RPC no longer holds.',
-      '--deployments <file>  The contract record to read. Defaults to docs/deployments.json.',
+      '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'The testnet RPC keeps about seven days of events, so keep the output file as your record.',
       'Reads STELLAR_RPC_URL.',
     ],
@@ -433,13 +433,13 @@ const COMMANDS: Record<string, Command> = {
   },
   demo: {
     summary: 'Replay the recorded testnet run from fixtures, with no keys.',
-    options: ['--live            Burn on Ethereum Sepolia for real. Needs keys and about 15 minutes.', '--record <file>  Save the live arrivals to a file.', '--html <out.html>  Also write the stray review page.'],
+    options: ['--live            Burn on Ethereum Sepolia for real. Needs keys and about 15 minutes.', '--record <file>  Save the live arrivals to a file.', '--html <out.html>  Also write the review page.'],
     needsLive: true,
     usage: async () => (await import('./demo/run.ts')).DEMO_USAGE,
-    run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), approvers: root('docs/approvers.json'), deployments: root(DEPLOYMENTS) }),
+    run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), approvers: root('data/approvers.json'), deployments: root(DEPLOYMENTS) }),
   },
   'deploy-factory': {
-    summary: 'Deploy the deposit factory of a network for the recorded receiver and record it in docs/deployments.json.',
+    summary: 'Deploy the deposit factory of a network for the recorded receiver and record it in data/deployments.json.',
     options: ['--network <ethereum-sepolia|base-sepolia>  Where to deploy. Defaults to ethereum-sepolia.', '--replace  Keep the old factory of that network in the history.', 'Needs npm run build:evm first. Reads EVM_PRIVATE_KEY and the network RPC, EVM_RPC_URL_ETHEREUM_SEPOLIA or EVM_RPC_URL_BASE_SEPOLIA.'],
     needsLive: false,
     usage: async () => (await import('./deposit/cli.ts')).DEPLOY_FACTORY_USAGE,
@@ -448,7 +448,7 @@ const COMMANDS: Record<string, Command> = {
   },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',
-    options: ['--out <file>  Write the record there instead of docs/deployments.json.', '--force       Overwrite an existing record.', '--sandbox     Add a second receiver and treasury, whose only approver is a fresh public testnet key kept in docs/sandbox-approver.json, to the existing record.', '--rotate-approver  With --sandbox: swap the sandbox approver for a new key.', '--approver-secret-file <file>  With --sandbox: use this key instead of a new one.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],
+    options: ['--out <file>  Write the record there instead of data/deployments.json.', '--force       Overwrite an existing record.', '--sandbox     Add a second receiver and treasury, whose only approver is a fresh public testnet key kept in data/sandbox-approver.json, to the existing record.', '--rotate-approver  With --sandbox: swap the sandbox approver for a new key.', '--approver-secret-file <file>  With --sandbox: use this key instead of a new one.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],
     needsLive: false,
     usage: () => Promise.resolve(DEPLOY_USAGE),
     run: (args, io) => runDeploy(args, io),

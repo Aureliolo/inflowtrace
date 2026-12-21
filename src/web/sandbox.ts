@@ -1,27 +1,28 @@
 import type { Treasury } from '../recovery/types.ts';
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
-import secretJson from '../../docs/sandbox-approver.json?raw';
+import secretJson from '../../data/sandbox-approver.json?raw';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
-import { REFUND_LEG_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
+import { REFUND_LEG_ENDPOINT, RELAY_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
+import type { DeskView } from './desk-model.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, countCreated, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, legMemory, countCreated, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { browserFetch, byId, control, rowsSkeletonHtml } from './shared.ts';
-import { HOLD_HINT, answerTestPayment, holdAfter, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml } from './test-payment.ts';
+import { HOLD_HINT, answerTestPayment, holdAfter, pokeRelay, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml } from './test-payment.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
-export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, sent: () => void = () => undefined): (() => Promise<void>) | undefined {
+export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, sent: () => void = () => undefined, onRead: (view: DeskView, shown: WebConfig) => void = () => undefined): (() => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
   app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
-  document.body.insertAdjacentHTML('beforeend', testPaymentDialog(config.deployments.sandbox.customerIds?.[0]));
+  document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
   const desk = byId('sandbox-desk');
   const dialog = control('test-payment-dialog', HTMLDialogElement);
   const customer = control('test-payment-customer', HTMLInputElement);
@@ -67,7 +68,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     const table = treasury;
     const waiting = arrived + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()), shown.customers)).join('');
     const open = pending.length > 0 || cards.some((c) => isOpenCard(c) || pinned.has(c.deposit.txHash));
-    const empty = open ? '' : `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><button class="btn primary" type="button" data-send-test>${icon('flask')}Send test payment</button></div>`;
+    const empty = open ? '' : `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b></div>`;
     desk.innerHTML = sandboxBodyHtml(waiting, empty, sandboxCardsHtml(cards, pinned, (item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash) })), credited);
     updateSend();
   }
@@ -82,6 +83,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       const read = await openSandboxStrays(browserFetch, config, lookup && { lookup });
       if (!read) return;
       shown = read.config;
+      onRead(read.view, read.config);
       if (!keepPinned) pinned.clear();
       cards = readAndTrack(cards ?? [], read.view.items, pinned, signedAt, legs, watcher.track, nowSeconds());
       treasury = read.view.treasury;
@@ -94,6 +96,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       }
       const held = await readBalance(browserFetch, TESTNET_RPC, read.config.deployments.usdc, read.config.deployments.treasury.id);
       credited = creditedHtml(read.view.items, held, shown.customers);
+      byId('sandbox-balance').hidden = false;
       byId('sandbox-balance').innerHTML = balanceHtml(held, balanceBreakdown(held, read.view.items));
       render();
     } catch {
@@ -102,7 +105,8 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
         desk.insertAdjacentHTML('afterbegin', `<div class="res warn offline" role="status">${staleNotice()}</div>`);
         return;
       }
-      byId('sandbox-balance').innerHTML = '<div class="kpi-h">Sandbox balance</div><div class="kpi-v">—</div>';
+      byId('sandbox-balance').hidden = true;
+      byId('sandbox-balance').replaceChildren();
       desk.innerHTML = `<div class="res warn offline" role="status">${offlineHtml('The live read failed, and the Sandbox has no saved data to show.')}</div>`;
     }
   }
@@ -153,6 +157,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
         sent();
         render();
         watcher.watch();
+        void pokeRelay((url, init) => fetch(url, init), RELAY_ENDPOINT, result.txHash, (ms) => new Promise((resolve) => { setTimeout(resolve, ms); })).then((done) => (done ? refresh(true) : undefined));
       }
       updateSend();
     });
@@ -166,6 +171,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     now: nowSeconds,
     wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
     render,
+    memory: legMemory(localStorage),
   });
   const { legs } = watcher;
 
@@ -190,11 +196,6 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   desk.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest('button') : null;
     if (!button) return;
-    if (button.dataset['sendTest'] !== undefined) {
-      dialog.showModal();
-      updateSend();
-      return;
-    }
     const pick = button.dataset['pick'];
     if (pick !== undefined) {
       chosen.set(pick, button.dataset['key'] ?? '');

@@ -1,6 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
-import { formatUsdc } from '../recovery/format.ts';
+import { formatUsdc } from '../recovery/usdc.ts';
 import { parseCustomerHook, parseHookData } from './hook.ts';
 
 export type Network = 'testnet' | 'mainnet';
@@ -144,7 +144,7 @@ function checkAmount(plan: BurnPlan): Refusal[] {
   } else if (BigInt((match[1] ?? '') + fraction.padEnd(STELLAR_DECIMALS, '0').slice(0, STELLAR_DECIMALS)) < MIN_ATTRIBUTABLE) {
     refusals.push({
       code: 'AMOUNT_BELOW_MINIMUM',
-      message: `The amount is below ${formatUsdc(MIN_ATTRIBUTABLE)} USDC, the smallest the stray desk attributes, so the deposit would be held for review.`,
+      message: `The amount is below ${formatUsdc(MIN_ATTRIBUTABLE)} USDC, the smallest the desk attributes, so the deposit would be held for review.`,
       fix: `Burn at least ${formatUsdc(MIN_ATTRIBUTABLE)} USDC.`,
     });
   }

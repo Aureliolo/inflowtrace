@@ -13,24 +13,24 @@ describe("README wasm verification", () => {
 });
 
 describe("README quick start", () => {
-  it("opens with the three minute path before any long section", () => {
-    const at = readme.indexOf("## Try it in three minutes");
+  it("opens with the quick path before any long section", () => {
+    const at = readme.indexOf("## Try it");
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(readme.indexOf("## How it works"));
     const block = readme.slice(at, readme.indexOf("## Run it locally"));
     expect(block).toContain("https://inflowtrace.pages.dev");
     expect(block).toContain("npm run demo");
     expect(block).toContain("https://inflowtrace.pages.dev/#sandbox");
-    expect(block).not.toContain("settle a stray yourself");
+    expect(block).not.toContain("settle an unmatched deposit yourself");
   });
 
-  it("runs the guard on the stranded plan inside the three minutes", () => {
-    const block = readme.slice(readme.indexOf("## Try it in three minutes"), readme.indexOf("## Run it locally"));
+  it("runs the guard on the stranded plan inside the quick path", () => {
+    const block = readme.slice(readme.indexOf("## Try it"), readme.indexOf("## Run it locally"));
     expect(block).toContain("npm run guard -- examples/plan-stranded.json");
   });
 
   it("limits the guard claim to an inbound burn plan and links the deployment doc", () => {
-    expect(readme).toContain("refuses an inbound burn plan that would strand");
+    expect(readme).toContain("refuses a cross-chain burn whose");
     expect(readme).toContain("[docs/deployment.md](docs/deployment.md)");
   });
 
@@ -39,9 +39,6 @@ describe("README quick start", () => {
     for (const doc of ["reference", "deployment", "market"]) expect(readme).toContain(`docs/${doc}.md`);
   });
 
-  it("names each newer rival in the comparison", () => {
-    for (const name of ["ClearRail", "Orbit Treasury Arena", "Scrub"]) expect(readme).toContain(`**${name}**`);
-  });
 });
 
 describe("receiver invariants spec", () => {

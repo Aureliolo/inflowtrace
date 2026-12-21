@@ -10,7 +10,7 @@ const rows: Row[] = [{ at: NOW - 60, usdc: 5_000_000n }, { at: NOW - 3 * 86_400,
 describe('search chip', () => {
   it('shows the active search with a clear button, escaped, and nothing for an empty search', () => {
     const html = searchChipHtml(' <b>4be2 ');
-    expect(html).toContain('Search:</span>&lt;b&gt;4be2<button type="button" class="fclear" data-clear-search aria-label="Clear search">');
+    expect(html).toContain('Search</span>&lt;b&gt;4be2<button type="button" class="fclear" data-clear-search aria-label="Clear search">');
     expect(searchChipHtml('  ')).toBe('');
   });
 });
@@ -37,7 +37,7 @@ describe('filter facets', () => {
 
   it('keeps the facet name on a picked chip and gives it one clear control', () => {
     const picked = chipsHtml(facets, { amount: 'mid' });
-    expect(picked.match(/class="fname">Amount:</g)).toHaveLength(1);
+    expect(picked.match(/class="fname">Amount</g)).toHaveLength(1);
     expect(picked.match(/data-clear="amount"/g)).toHaveLength(1);
     expect(picked).not.toContain('data-clear="date"');
     expect(chipsHtml(facets, {})).not.toContain('data-clear');

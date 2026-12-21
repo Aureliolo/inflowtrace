@@ -93,6 +93,18 @@ describe('the test payment send lock', () => {
     expect(await gate.claim(false)).toBe(true);
   });
 
+  it('serves visits and finds without the exclusive section and keeps writes inside it', async () => {
+    let exclusive = 0;
+    const object = new SendGateObject({ storage: storage(), blockConcurrencyWhile: (work) => ((exclusive += 1), work()) });
+    const gate = namespaceGate({ idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) });
+    await gate.find('tx');
+    await gate.visits('203.0.113.9');
+    expect(exclusive).toBe(0);
+    await gate.save('tx', 'ethereum-sepolia 0xab');
+    expect(exclusive).toBe(1);
+    expect(await gate.find('tx')).toBe('ethereum-sepolia 0xab');
+  });
+
   it('builds nothing until the gate is used', () => {
     const idFromName = vi.fn();
     namespaceGate({ idFromName, get: vi.fn() });
