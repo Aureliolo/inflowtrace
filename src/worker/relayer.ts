@@ -3,7 +3,7 @@ import customersJson from '../../test/fixtures/demo/customers.json' with { type:
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parseConfig, type WebConfig } from '../web/config.ts';
 import { expireStale, liveExpire, type ExpireDeps } from './expire.ts';
-import { liveStrays, type SharedStrays } from './strays.ts';
+import { liveStrays, type LiveStrays, type SharedStrays } from './strays.ts';
 import { firstRunOfHour, liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { watch, type WatchDeps, type WatchOptions } from '../watch/watch.ts';
 import { receiveAttested } from '../live/commands.ts';
@@ -100,7 +100,7 @@ export async function runScheduled(
   relay: (env: Env) => Promise<void> = (e) => relayOnce(e, namespaceGate(env.SEND_GATE), wireFor, record),
   refill: (env: Env, strays: SharedStrays) => RefillDeps = (e, strays) => liveRefill(e, strays, RECEIPT_TIMEOUT_MS),
   expire: (env: Env, strays: SharedStrays) => ExpireDeps = (e, strays) => liveExpire(configOf(record), e, strays),
-  hooks: (env: Env & Pick<Bindings, 'SEND_GATE'>) => WebhookDeps = (e) => liveWebhooks(configOf(record), e, e.SEND_GATE),
+  hooks: (env: Env & Pick<Bindings, 'SEND_GATE'>, strays: LiveStrays) => WebhookDeps = (e, scan) => liveWebhooks(e, e.SEND_GATE, scan),
 ): Promise<void> {
   const failures: Error[] = [];
   const gate = namespaceGate(env.SEND_GATE);
@@ -131,7 +131,7 @@ export async function runScheduled(
     async () => {
       if (!record.sandbox) return;
       try {
-        console.log(await deliverPending(hooks(env)));
+        console.log(await deliverPending(hooks(env, strays)));
       } catch (error) {
         throw new Error(`The webhook delivery failed: ${error instanceof Error ? error.name : 'Error'}`, { cause: error });
       }

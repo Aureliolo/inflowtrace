@@ -25,4 +25,4 @@ function row({ id, type, at, valid, body }: Delivery): string {
 }
 
 export const deliveriesHtml = (deliveries: readonly Delivery[]): string =>
-  `<details class="dt sec frame-sec"><summary>${icon('chev')}Webhook deliveries</summary>${deliveries.length === 0 ? '<p class="muted">No deliveries yet. The Worker sends the sandbox events, signed, on its five-minute run.</p>' : `<div class="hist">${deliveries.map(row).join('')}</div>`}</details>`;
+  `<details class="dt sec frame-sec"><summary>${icon('chev')}Webhook deliveries</summary>${deliveries.length === 0 ? '<p class="muted">No deliveries yet. The Worker sends the Test mode events, signed, on its five-minute run.</p>' : `<div class="hist">${deliveries.map(row).join('')}</div>`}</details>`;

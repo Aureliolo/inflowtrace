@@ -168,7 +168,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export function verify(secret, rawBody, header, toleranceSeconds = 300) {
   const parts = Object.fromEntries(header.split(',').map((part) => part.split('=')));
-  if (Math.abs(Date.now() / 1000 - Number(parts.t)) > toleranceSeconds) return false;
+  if (!/^\d+$/.test(parts.t ?? '') || Math.abs(Date.now() / 1000 - Number(parts.t)) > toleranceSeconds) return false;
   const expected = createHmac('sha256', secret).update(`${parts.t}.${rawBody}`).digest();
   const given = Buffer.from(parts.v1 ?? '', 'hex');
   return given.length === expected.length && timingSafeEqual(given, expected);
@@ -177,7 +177,7 @@ export function verify(secret, rawBody, header, toleranceSeconds = 300) {
 
 `verifySignature` in `src/webhook/sign.ts` is the same check for TypeScript and Workers, and it accepts several `v1` values for a secret rotation. Answer with any 2xx. A delivery that fails is tried again on the next five-minute run. The operator sets the secret and the endpoints as Worker secrets, as in [docs/deployment.md](docs/deployment.md).
 
-To see it with no key, open the Sandbox page and its "Webhook deliveries" section. The Worker sends the sandbox treasury's events to its own `/webhook-receiver` route, which verifies the signature and keeps the last ten. The page shows each event, its time, whether the signature was valid and the payload behind Details. The Worker reads the sandbox treasury only.
+To see it with no key, open the Test mode page and its "Webhook deliveries" section. The Worker sends the Test mode treasury's events to its own `/webhook-receiver` route, which verifies the signature and keeps the last ten. The page shows each event, its time, whether the signature was valid and the payload behind Details. The Worker reads the Test mode treasury only.
 
 ## What is not covered
 

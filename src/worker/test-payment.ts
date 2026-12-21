@@ -80,7 +80,8 @@ export async function readCapped(request: Request, max = MAX_BODY): Promise<stri
   if (Number(request.headers.get('content-length')) > max) return undefined;
   if (!request.body) return '';
   const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const decoder = new TextDecoder();
+  let text = '';
   let size = 0;
   for (let part = await reader.read(); !part.done; part = await reader.read()) {
     size += part.value.length;
@@ -88,9 +89,9 @@ export async function readCapped(request: Request, max = MAX_BODY): Promise<stri
       await reader.cancel();
       return undefined;
     }
-    chunks.push(part.value);
+    text += decoder.decode(part.value, { stream: true });
   }
-  return chunks.map((chunk) => new TextDecoder().decode(chunk, { stream: true })).join('');
+  return text + decoder.decode();
 }
 
 async function readId(request: Request): Promise<bigint | undefined | 'bad' | 'big'> {
