@@ -219,26 +219,26 @@
   ],
   "sandbox": {
     "network": "testnet",
-    "deployedAt": "2026-12-19T00:41:23.717Z",
+    "deployedAt": "2026-12-21T12:23:01.710Z",
     "deployer": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
     "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
     "transmitter": "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY",
     "treasury": {
-      "id": "CDZZCZSSMMNYYZQO43HLGBRBSHBZUSYMJ6NKML27KHJFGCYDU3OJWLS6",
-      "wasmHash": "1f5cb758b826b58cd62884c3e84909b1c3454dd37cb70ad17f2f19719d74a64c",
-      "deployTx": "5d2ef30937c5258ce1b4f564f985b1afa60ec6be30b9d47f767b605abaf084e0",
-      "uploadTx": "082bd22ace200a471cc89d8b1c50fdb3570c21bf06e66c3db5af4d792c6f41bf"
+      "id": "CC6DJ6CONMJXQ3NYNAUV2HHFJVAKQVHSEWMCDPSW36JOE654ZACCT4NL",
+      "wasmHash": "68a8038ab3dc23e6022a4cc823e6b80e79db6245239b32c0da486a687de450e0",
+      "uploadTx": "c44b74f784f54fc2088845fdebea55987493371c2324c0a987d2a0cdf8b46b0c",
+      "deployTx": "5423070efdf93163b58fc71afcb71e9f7dabfa8537744cee4e399a39471e3fdc"
     },
     "receiver": {
-      "id": "CBQJNK5LHCQNKDQK5IIV3TWRDZUPUHJE3WBRTM36DOEOIE2XJ7EI4L5P",
+      "id": "CCE4IRT25RF22B7SOSBCW65P3D2BAA23UNYWP3BF5MEWJLU54DZN7NCA",
       "wasmHash": "e2685a60c146cbb6c22a0fbfa37dde66083abdb84a0925d5e20424a52e67ac79",
-      "deployTx": "16a709caf1bf7f43421f8e344b216c5b4525d3ba9c77a405a27b9e85dcaab1cf",
-      "uploadTx": "2696a9086a864eebaa7e0d374fc56635d61d5a5c726aa80c07d68aeaade2b468"
+      "deployTx": "d336b942e4538467430bf62ab85f001d2949ef5a3b221369b4c4d99d3a04ace4"
     },
     "customerIds": [
       "7",
       "43"
-    ]
+    ],
+    "pqApprover": "cec606d352aba0650d219bc77c12af36b36f8089bee9720cb0cbf65e49c20dd8"
   },
   "opDepositFactory": {
     "address": "0xa9843ace49abee5d1ec1c292bab83e7ec7307914",
