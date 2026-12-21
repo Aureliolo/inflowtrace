@@ -7,6 +7,7 @@ import { actionsOf, outcomeHtml, suggestsFirst, type Outcome, type StrayAction }
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
+import { displayAddress } from '../recovery/address.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
 import { IRREVERSIBLE, PICK_HINT, amountBlock, amountText, customerLabel, customerName, customerOf, PQ_LABEL, decided, details, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution } from './stray-rows.ts';
@@ -395,10 +396,11 @@ function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string]
   const chain = chainOfDomain(item.deposit.sourceChain);
   const burned: [string, string] = ['Refund sent from Stellar', link(STELLAR_EXPLORER + leg.burn, shortId(leg.burn))];
   const { answer } = leg;
-  if (answer === undefined && leg.unavailable === true) return [burned, [`Arrival on ${name}`, 'Receipt status unavailable']];
+  const recipient = chain === undefined ? '' : ` Check the refunded USDC on ${link(`${new URL(CHAINS[chain].explorer).origin}/token/${CHAINS[chain].usdc}?a=${displayAddress(item.deposit.sender)}`, CHAINS[chain].explorerName)}.`;
+  if (answer === undefined && leg.unavailable === true) return [burned, [`Arrival on ${name}`, `Arrival could not be read just now. The Stellar transaction above shows the refund was sent.${recipient}`]];
   if (answer?.kind === 'foreign') return [burned, ['Refund receive', 'The relayer did not complete it, because the transfer does not match one payment to the refunded sender for this amount.']];
-  if (answer?.kind === 'received') return [burned, [`Arrived on ${name}`, answer.tx !== undefined && chain !== undefined ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx)) : 'Arrived']];
-  if (isDelayed(leg, now)) return [burned, [`Arrival on ${name}`, leg.checked === true ? 'Delayed past the expected 5 minutes. The relayer retries every 5 minutes, so check back shortly. The Stellar transaction above shows the refund was sent.' : 'Checking arrival']];
+  if (answer?.kind === 'received') return [burned, [`Arrived on ${name}`, answer.tx !== undefined && chain !== undefined ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx)) : `Arrived.${recipient}`]];
+  if (isDelayed(leg, now)) return [burned, [`Arrival on ${name}`, leg.checked === true ? `Delayed past the expected 5 minutes. The relayer retries every 5 minutes, so check back shortly. The Stellar transaction above shows the refund was sent.${recipient}` : 'Checking arrival']];
   return [burned, [`Arrival on ${name}`, `Arriving on ${name}, usually within 5 minutes`]];
 }
 
