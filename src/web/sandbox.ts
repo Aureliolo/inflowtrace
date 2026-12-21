@@ -7,13 +7,14 @@ import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
 import { perform, type StrayAction } from './actions.ts';
-import { REFUND_LEG_ENDPOINT, RELAY_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
+import { REFUND_LEG_ENDPOINT, RELAY_ENDPOINT, TEST_PAYMENT_ENDPOINT, WEBHOOKS_ENDPOINT, type WebConfig } from './config.ts';
 import type { DeskView } from './desk-model.ts';
 import type { IrisLookup } from './iris.ts';
 import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, legMemory, countCreated, isOpenCard, matchPending, pickedChoice, uncheckedPicks, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { browserFetch, byId, control, rowsSkeletonHtml } from './shared.ts';
+import { deliveriesHtml, readDeliveries } from './webhooks.ts';
 import { HOLD_HINT, answerTestPayment, holdAfter, pokeRelay, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml } from './test-payment.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
@@ -41,6 +42,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   let arrived = '';
   let cards: StrayItem[] | undefined;
   let credited = '';
+  let deliveries = '';
   let acting = false;
   let sending = false;
   let heldUntil = 0;
@@ -72,7 +74,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     const waiting = arrived + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()), shown.customers)).join('');
     const open = pending.length > 0 || cards.some((c) => isOpenCard(c) || pinned.has(c.deposit.txHash));
     const empty = open ? '' : `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b></div>`;
-    desk.innerHTML = sandboxBodyHtml(waiting, empty, sandboxCardsHtml(cards, pinned, (item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash) })), credited);
+    desk.innerHTML = sandboxBodyHtml(waiting, empty, sandboxCardsHtml(cards, pinned, (item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash) })), credited + deliveries);
     updateSend();
     for (const pick of uncheckedPicks(cards, pinned, trials, chosen, shown.customers)) void tryIt(pick);
   }
@@ -100,6 +102,8 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       }
       const held = await readBalance(browserFetch, TESTNET_RPC, read.config.deployments.usdc, read.config.deployments.treasury.id);
       credited = creditedHtml(read.view.items, held, shown.customers);
+      const hooks = await readDeliveries((url) => fetch(url), WEBHOOKS_ENDPOINT);
+      if (hooks) deliveries = deliveriesHtml(hooks);
       byId('sandbox-balance').hidden = false;
       byId('sandbox-balance').innerHTML = balanceHtml(held, balanceBreakdown(held, read.view.items));
       render();

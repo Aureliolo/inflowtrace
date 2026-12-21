@@ -1,0 +1,150 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { WebhookEvent } from '../webhook/events.ts';
+import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
+import { KEEP_DELIVERIES, SendLock, type Delivery } from './send-lock.ts';
+import { deliverPending, fetchDeliveries, fetchReceiver, MAX_BODY, MAX_ENDPOINTS, MAX_PER_RUN, operatorTargets, receiveWebhook, SANDBOX_SECRET, type Target, type WebhookDeps } from './webhooks.ts';
+
+const NOW = 1_800_000_000;
+const memory = (): SendLock => {
+  const map = new Map<string, unknown>();
+  return new SendLock({ get: (key) => Promise.resolve(map.get(key)), put: (key, value) => (map.set(key, value), Promise.resolve()) });
+};
+const event = (n: number): WebhookEvent => ({ id: `deposit.credited:${String(n)}`, type: 'deposit.credited', created: n, data: { txHash: String(n) } });
+const target = (post: Target['post'] = () => Promise.resolve(true), secret = 'whsec_op'): Target => ({ secret, post });
+const deps = (events: WebhookEvent[], targets: Target[], hooks = memory()): WebhookDeps => ({ events: () => Promise.resolve(events), hooks, targets, now: () => NOW });
+const post = async (body: string, over: { secret?: string; at?: number; headers?: Record<string, string> } = {}): Promise<Request> =>
+  new Request('https://worker.example/webhook-receiver', { method: 'POST', headers: { [SIGNATURE_HEADER]: await signPayload(over.secret ?? SANDBOX_SECRET, body, over.at ?? NOW), ...over.headers }, body });
+
+describe('delivering events', () => {
+  it('posts each new event once, signed for the target, oldest first', async () => {
+    const seen: { body: string; signature: string }[] = [];
+    const hooks = memory();
+    const run = deps([event(2), event(1)], [target((body, signature) => (seen.push({ body, signature }), Promise.resolve(true)))], hooks);
+    expect(await deliverPending(run)).toBe('Webhooks: delivered 2 of 2 events.');
+    expect(seen.map((s) => (JSON.parse(s.body) as WebhookEvent).id)).toEqual(['deposit.credited:1', 'deposit.credited:2']);
+    expect(await verifySignature('whsec_op', seen[0]?.body ?? '', seen[0]?.signature ?? '', NOW)).toBe(true);
+    expect(await deliverPending(run)).toBe('Webhooks: delivered 0 of 0 events.');
+    expect(seen).toHaveLength(2);
+  });
+
+  it('sends at most MAX_PER_RUN events in one run and the rest on the next', async () => {
+    const send = vi.fn(() => Promise.resolve(true));
+    const run = deps(Array.from({ length: MAX_PER_RUN + 2 }, (_, i) => event(i)), [target(send)]);
+    await deliverPending(run);
+    expect(send).toHaveBeenCalledTimes(MAX_PER_RUN);
+    await deliverPending(run);
+    expect(send).toHaveBeenCalledTimes(MAX_PER_RUN + 2);
+  });
+
+  it('keeps an event for the next run when a target refuses it or throws', async () => {
+    let up = false;
+    const run = deps([event(1)], [target(() => Promise.resolve(true)), target(() => (up ? Promise.resolve(true) : Promise.reject(new Error('down'))))]);
+    expect(await deliverPending(run)).toBe('Webhooks: delivered 0 of 1 events.');
+    up = true;
+    expect(await deliverPending(run)).toBe('Webhooks: delivered 1 of 1 events.');
+  });
+});
+
+describe('the built-in receiver', () => {
+  it('keeps a validly signed event as valid', async () => {
+    const hooks = memory();
+    const body = JSON.stringify(event(1));
+    const response = await receiveWebhook(await post(body), hooks, NOW);
+    expect(response.status).toBe(200);
+    expect(await hooks.deliveries()).toEqual([{ id: 'deposit.credited:1', type: 'deposit.credited', at: NOW, valid: true, body }]);
+  });
+
+  it('keeps a wrongly signed event, marked invalid, and answers 400', async () => {
+    const hooks = memory();
+    const response = await receiveWebhook(await post(JSON.stringify(event(1)), { secret: 'whsec_other' }), hooks, NOW);
+    expect(response.status).toBe(400);
+    expect((await hooks.deliveries())[0]).toMatchObject({ valid: false });
+  });
+
+  it('refuses a stale timestamp', async () => {
+    const hooks = memory();
+    expect((await receiveWebhook(await post(JSON.stringify(event(1)), { at: NOW - 3600 }), hooks, NOW)).status).toBe(400);
+  });
+
+  it('drops a repeat of a valid event id', async () => {
+    const hooks = memory();
+    const body = JSON.stringify(event(1));
+    await receiveWebhook(await post(body), hooks, NOW);
+    const again = await receiveWebhook(await post(body), hooks, NOW);
+    expect(await again.json()).toEqual({ valid: true, duplicate: true });
+    expect(await hooks.deliveries()).toHaveLength(1);
+  });
+
+  it('keeps only the newest few deliveries', async () => {
+    const hooks = memory();
+    for (let n = 0; n < KEEP_DELIVERIES + 3; n += 1) await receiveWebhook(await post(JSON.stringify(event(n))), hooks, NOW);
+    const kept = await hooks.deliveries();
+    expect(kept).toHaveLength(KEEP_DELIVERIES);
+    expect(kept[0]?.id).toBe(`deposit.credited:${String(KEEP_DELIVERIES + 2)}`);
+  });
+
+  it('refuses a body over the cap without keeping it', async () => {
+    const hooks = memory();
+    expect((await receiveWebhook(await post('x'.repeat(MAX_BODY + 1)), hooks, NOW)).status).toBe(413);
+    expect((await receiveWebhook(await post('{}', { headers: { 'content-length': String(MAX_BODY + 1) } }), hooks, NOW)).status).toBe(413);
+    expect(await hooks.deliveries()).toEqual([]);
+  });
+
+  it('keeps a body that is not JSON without an id', async () => {
+    const hooks = memory();
+    await receiveWebhook(await post('not json'), hooks, NOW);
+    expect((await hooks.deliveries())[0]).toMatchObject({ id: '', type: '', valid: true });
+  });
+});
+
+describe('the receiver and delivery routes', () => {
+  const allow = (ok = true) => () => Promise.resolve(ok);
+  const read = (init: RequestInit = {}) => new Request('https://worker.example/webhooks', init);
+
+  it('rate limits the receiver before it reads the body', async () => {
+    const hooks = memory();
+    expect((await fetchReceiver(await post('{}'), hooks, allow(false))).status).toBe(429);
+    expect(await hooks.deliveries()).toEqual([]);
+  });
+
+  it('answers only POST on the receiver', async () => {
+    expect((await fetchReceiver(new Request('https://worker.example/webhook-receiver'), memory(), allow())).status).toBe(404);
+  });
+
+  it('lists the kept deliveries to the desk origin only', async () => {
+    const hooks = memory();
+    const entry: Delivery = { id: 'a', type: 't', at: NOW, valid: true, body: '{}' };
+    await hooks.keep(entry);
+    const ok = await fetchDeliveries(read({ headers: { origin: 'https://inflowtrace.pages.dev' } }), hooks, allow());
+    expect(await ok.json()).toEqual([entry]);
+    expect(ok.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.pages.dev');
+    expect((await fetchDeliveries(read({ headers: { origin: 'https://evil.example' } }), hooks, allow())).status).toBe(403);
+    expect((await fetchDeliveries(read(), hooks, allow(false))).status).toBe(429);
+    expect((await fetchDeliveries(read({ method: 'POST' }), hooks, allow())).status).toBe(404);
+  });
+});
+
+describe('the operator endpoints', () => {
+  const urls = (list: string): Record<string, string> => ({ WEBHOOK_SECRET: 'whsec_op', WEBHOOK_URLS: list });
+
+  it('sends nothing without a secret', () => {
+    expect(operatorTargets({ WEBHOOK_URLS: 'https://hooks.example/a' })).toEqual([]);
+  });
+
+  it('keeps only https URLs, at most MAX_ENDPOINTS of them', () => {
+    const list = ['http://plain.example', 'not a url', ...Array.from({ length: MAX_ENDPOINTS + 1 }, (_, i) => `https://hooks.example/${String(i)}`)].join(', ');
+    expect(operatorTargets(urls(list))).toHaveLength(MAX_ENDPOINTS);
+  });
+
+  it('posts the body with the signature header, without following redirects', async () => {
+    const fetchFn = vi.fn(() => Promise.resolve(new Response('', { status: 202 })));
+    const [only] = operatorTargets(urls('https://hooks.example/a'), fetchFn);
+    expect(await only?.post('{}', 't=1,v1=ab', 1)).toBe(true);
+    expect(fetchFn).toHaveBeenCalledWith('https://hooks.example/a', expect.objectContaining({ method: 'POST', body: '{}', redirect: 'manual', headers: expect.objectContaining({ [SIGNATURE_HEADER]: 't=1,v1=ab' }) as object }));
+  });
+
+  it('counts a non-2xx answer as a failure', async () => {
+    const [only] = operatorTargets(urls('https://hooks.example/a'), (() => Promise.resolve(new Response('', { status: 500 }))));
+    expect(await only?.post('{}', 'x', 1)).toBe(false);
+  });
+});

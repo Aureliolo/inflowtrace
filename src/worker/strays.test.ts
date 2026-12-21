@@ -115,4 +115,12 @@ describe('the live strays', () => {
     await expect(liveStrays(withSandbox, {}, endless, 5).list()).rejects.toThrow('more than 5 requests');
     expect(requests).toBe(5);
   });
+
+  it('gives the whole desk from the same scan as the open strays', async () => {
+    calls.length = 0;
+    const shared = liveStrays(withSandbox, {}, read);
+    await shared.list();
+    await expect(shared.items()).resolves.toEqual([]);
+    expect(calls.filter((c) => c.body.includes('getHealth'))).toHaveLength(1);
+  });
 });
