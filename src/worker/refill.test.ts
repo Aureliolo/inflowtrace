@@ -77,7 +77,7 @@ describe('the sandbox refill', () => {
   });
 
   it('does not renew when the key holds under the test payment reserve', async () => {
-    const d = deps(1, 11_999_999n, 5 * 3600);
+    const d = deps(1, 13_999_999n, 5 * 3600);
     await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('under the test payment reserve');
     expect(d.send).not.toHaveBeenCalled();
   });
@@ -89,14 +89,14 @@ describe('the sandbox refill', () => {
   });
 
   it('sends nothing when the key holds under the test payment reserve', async () => {
-    const d = deps(0, 11_999_999n);
+    const d = deps(0, 13_999_999n);
     await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('under the test payment reserve');
     expect(d.send).not.toHaveBeenCalled();
   });
 
-  it('burns at most once in any hour of five-minute runs', async () => {
+  it('burns at most once in any hour of one-minute runs', async () => {
     const d = deps(0, 20_000_000n);
-    for (let run = 0; run < 12; run += 1) await refillSandbox(d, RECEIVER, FIRST_RUN + run * 300_000);
+    for (let run = 0; run < 60; run += 1) await refillSandbox(d, RECEIVER, FIRST_RUN + run * 60_000);
     expect(d.send).toHaveBeenCalledOnce();
   });
 

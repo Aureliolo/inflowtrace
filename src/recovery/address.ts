@@ -1,5 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { getAddress, isAddress } from 'viem';
+import { chainOfDomain } from '../burn/chains.ts';
 import type { SourceChain } from './types.ts';
 
 export type Destination = { kind: 'G' | 'C' } | { kind: 'M' | 'W'; id: bigint };
@@ -26,15 +27,13 @@ export function contractOf(address: string): string | null {
   return StrKey.isValidMuxedContract(address) ? StrKey.encodeContract(Buffer.from(StrKey.decodeMuxedContract(address).subarray(0, 32))) : null;
 }
 
-const EVM_DOMAINS: readonly number[] = [0, 6];
-
 export function isSupportedChain(chain: unknown): chain is SourceChain {
-  return chain === 'stellar' || (typeof chain === 'number' && EVM_DOMAINS.includes(chain));
+  return chain === 'stellar' || chainOfDomain(chain) !== undefined;
 }
 
 export function isValidSender(chain: SourceChain, sender: string): boolean {
   if (chain === 'stellar') return parseDestination(sender) !== null;
-  return EVM_DOMAINS.includes(chain) && /^0x[0-9a-fA-F]{40}$/.test(sender);
+  return chainOfDomain(chain) !== undefined && /^0x[0-9a-fA-F]{40}$/.test(sender);
 }
 
 export function displayAddress(address: string): string {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { uncheckedPicks, isLate, pendingHtml, pollWhile, sentNoteHtml, stillPending, type PendingPayment } from './sandbox-model.ts';
 import { stray } from './testing.ts';
 
-const sent: PendingPayment = { txHash: `0x${'ab'.repeat(32)}`, customerId: '7', outcome: 'paid', sentAt: 1_797_333_000 };
+const sent: PendingPayment = { txHash: `0x${'ab'.repeat(32)}`, customerId: '7', outcome: 'paid', amount: '1', sentAt: 1_797_333_000 };
 const landed = (overrides: Parameters<typeof stray>[0] = {}) => stray({ hookCustomerId: 7n, ledgerTime: sent.sentAt + 300, ...overrides }).deposit;
 
 describe('the pending test payment', () => {
@@ -26,6 +26,8 @@ describe('the pending test payment', () => {
     expect(pendingHtml(sent, false, [{ id: 7n, name: 'Bob' }] as never)).toContain('<div class="muted">Customer 7</div>');
     expect(pendingHtml({ ...sent, customerId: '888' })).toContain('<div class="muted">Unknown customer ID 888</div>');
     expect(pendingHtml(sent)).not.toContain('from the payment');
+    expect(pendingHtml(sent)).toContain('1.00<small>USDC');
+    expect(pendingHtml({ ...sent, amount: '1.35' })).toContain('1.35<small>USDC');
   });
 
   it('says it is taking longer than usual after 30 minutes, with the burn link', () => {

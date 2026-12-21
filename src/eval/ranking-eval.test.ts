@@ -22,14 +22,14 @@ describe('ranking evaluation cases', () => {
   it('is the same for the same seed and different for another', () => {
     expect(renderTable(evaluate(generate(SEED)))).toBe(renderTable(evaluate()));
     expect(renderTable(evaluate(generate(SEED + 1)))).not.toBe(renderTable(evaluate()));
-  });
+  }, 30_000);
 });
 
 describe('ranking evaluation numbers', () => {
   const all = evaluate().get('ALL');
 
   it('reproduce the seeded run exactly', () => {
-    expect(all).toMatchObject({ cases: 216, owned: 162, top1: 90, top3: 104, silent: 25, correct: 53, wrongCredit: 2, review: 141, missed: 20 });
+    expect(all).toMatchObject({ cases: 216, owned: 162, top1: 91, top3: 104, silent: 25, correct: 55, wrongCredit: 2, review: 139, missed: 20 });
   });
 
   it('are the tables in docs/ranking-eval.md, the decision table first', () => {

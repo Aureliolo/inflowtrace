@@ -120,6 +120,23 @@ describe('route health', () => {
     expect(stellar?.text).toBe(`Last delivery ${dateOf(NOW - 600)} UTC, 10 min ago.`);
   });
 
+  it('counts a delivery to the Test mode pair and marks it, so a route fed only by tests is not dead', () => {
+    const test = rowsOf([paid(NOW - 600, 5_000_000n)]);
+    const main = routes(rowsOf([]), { burns: [], failed: [] }, NOW, false, test).find((route) => route.name === 'Stellar');
+    expect(main?.state).toBe('ok');
+    expect(main?.text).toBe(`Last delivery ${dateOf(NOW - 600)} UTC, 10 min ago (Test mode).`);
+    const newer = routes(rows, { burns: [], failed: [] }, NOW, false, rowsOf([paid(NOW - 5 * DAY, 5_000_000n)])).find((route) => route.name === 'Stellar');
+    expect(newer?.text).not.toContain('Test mode');
+  });
+
+  it('gives each Review button its own deposit', () => {
+    const open = [1, 2].map((n) => stray({ ledgerTime: NOW - n * 1000, amount: 1_000_000n, txHash: String(n).repeat(64) }) as DeskItem);
+    const html = homeHtml(rowsOf(open), undefined, NOW, '7d');
+    const tx = [...html.matchAll(/data-review="([^"]+)"/g)].map((m) => m[1]);
+    expect(tx).toHaveLength(2);
+    expect(new Set(tx).size).toBe(2);
+  });
+
   it('shows a zero figure for In transit when nothing is on its way, and never the Idle strip', () => {
     const empty = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
     expect(empty).not.toContain('strip idle');
@@ -181,13 +198,13 @@ describe('home page', () => {
     const payout = plain({ ledgerTime: NOW - 50, amount: 40_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
     expect(html).toContain('<div class="kpi-c">1 arrival in the last 7 days</div>');
-    expect(html).toContain('Paid and unmatched arrivals that came through the receiver. Plain transfers to the treasury and payouts are not counted.');
+    expect(html).toContain('Paid and unmatched arrivals. Direct transfers and payouts are not counted.');
   });
 
   it('leaves a plain transfer to the treasury out of the count and the total', () => {
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), plain({ ledgerTime: NOW - 50, amount: 40_000_000n })]), undefined, NOW, '7d');
     expect(html).toContain('1 arrival in the last 7 days');
-    expect(html).toContain('Plain transfers to the treasury');
+    expect(html).toContain('Direct transfers and payouts');
   });
 
   it('reports the last deposit arrival, not the payout time, as the last delivery', () => {

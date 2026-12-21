@@ -84,27 +84,28 @@ const row = (label: string, value: string, extra = ''): string => `<div class="r
 
 const usdc = (text: string): string => `${text} USDC`;
 
-const grouped = (units: bigint): string => amountView(fromStellarUnits(units)).text;
-
 const shortId = (id: string): string => (id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id);
 
 const alertNote = (tone: string, name: IconName, html: string, role = 'alert'): string => `<div class="res ${tone}" role="${role}">${icon(name)}<span>${html}</span></div>`;
 
 const LEAVE = '<p class="muted">You can close this page. The credit happens without it.</p>';
 
+const plannedFee = (v: PayView): bigint | undefined => (v.feeBps === undefined ? undefined : feeOf(toStellarUnits(v.amount), v.feeBps));
+
 function feeNote(v: PayView, method: Method): string {
   const line = (title: string, reason: string): string => `<p class="hint o-hint"><b>${title}.</b> ${reason}</p>`;
   if (v.network === 'stellar') return line('No network fee', 'Stellar payments are credited in full.');
   if (method === 'wallet') return line('Standard transfer', 'There is no network fee.');
-  return line('Fast transfer', 'The network fee is taken from your payment.');
+  return line('Fast transfer', plannedFee(v) === 0n ? 'There is no network fee.' : 'The network fee is taken from your payment.');
 }
 
 function planned(v: PayView, method: Method | 'wallet'): { fee: string; credited: string } {
   const units = toStellarUnits(v.amount);
-  if (v.network === 'stellar' || method === 'wallet') return { fee: 'None', credited: usdc(grouped(units)) };
+  if (v.network === 'stellar' || method === 'wallet') return { fee: 'None', credited: usdc(exactText(units)) };
   if (v.feeBps === undefined) return { fee: 'Calculating', credited: 'Calculating' };
   const fee = feeOf(units, v.feeBps);
-  return { fee: usdc(`Up to −${grouped(fee)}`), credited: usdc(`At least ${grouped(units - fee)}`) };
+  if (fee === 0n) return { fee: 'None', credited: usdc(exactText(units)) };
+  return { fee: usdc(`Up to ${exactText(fee)}`), credited: usdc(`At least ${exactText(units - fee)}`) };
 }
 
 const viaWallet = (v: PayView): boolean => v.method === 'wallet' || v.sourceTx !== undefined || v.progress.stage === 'sent';
@@ -188,7 +189,7 @@ ${feeNote(v, 'wallet')}<p class="hint">${faucetOf(network)}</p><p class="hint">P
 function rest(v: PayView, remaining: bigint): string {
   const units = restToPay(remaining, v.config.treasury.minAmount, v.network);
   const target = scanTarget(v.network, v.customerId, units, v.config);
-  const why = units > remaining ? `<p class="hint">Send at least ${grouped(units)} USDC. Anything above what is still owed is credited too.</p>` : '';
+  const why = units > remaining ? `<p class="hint">Send at least ${exactText(units)} USDC. Anything above what is still owed is credited too.</p>` : '';
   if (target.kind !== 'unavailable') return why + scanPane(v, target, false);
   return `${why}<p class="hint">${escapeHtml(target.reason)}</p>${walletPane({ ...v, amount: fromStellarUnits(units) })}`;
 }
@@ -201,7 +202,7 @@ function picker(v: PayView, target: ScanTarget): string {
     `<button role="tab" type="button" data-method="${id}" aria-selected="${String(method === id)}" tabindex="${method === id ? '0' : '-1'}"${id === 'scan' && (open || target.kind === 'unavailable') ? ' disabled' : ''}>${icon(name)}${text}</button>`;
   const tabs = tab('scan', 'Scan or copy', 'qr') + tab('wallet', 'Connect wallet', 'wallet');
   const dropped = v.lost ? `${alertNote('bad', 'x', 'Your payment did not go through. You can pay again.')}<p class="muted">If your wallet sped up or replaced this payment, check it before paying again.</p>` : '';
-  return `${dropped}<span class="label" id="pf">Pay from</span><div class="tabs" role="group" aria-labelledby="pf">${nets}</div>
+  return `${dropped}<span class="label" id="pf">Pay from</span><div class="nets" role="group" aria-labelledby="pf">${nets}</div>
 <div class="mt" role="tablist" aria-label="Payment method">${tabs}</div>
 ${open ? `<p class="hint">${REQUEST_OPEN}</p>` : ''}${target.kind === 'unavailable' ? `<p class="hint">${escapeHtml(target.reason)}</p>` : ''}
 ${v.progress.stage === 'waiting' && v.progress.earlier ? `<div class="res info" role="note">${icon('info')}<span>A payment of ${formatUsdc(v.progress.earlier)} USDC for this customer arrived. It was sent before this link opened, so it is not counted here.</span></div>` : ''}
@@ -241,7 +242,7 @@ function status(v: PayView): string {
   const copy = inTransit && sourceTx ? `<button class="btn" type="button" data-copy="${escapeHtml(sourceTx)}" aria-label="Copy transaction ID">${icon('copy')}<span>Copy transaction ID</span></button>` : '';
   const links = credited ? `<div class="acts">${back}${viewTx}${source}</div>` : source || copy ? `<div class="acts">${source}${copy}</div>` : '';
   const ids: [string, string][] = [...(sourceTx ? [['Source transaction', sourceTx] as [string, string]] : []), ...(credited ? [['Stellar transaction', p.txHash] as [string, string]] : [])];
-  const exact = credited ? [...(p.burnKnown ? [['Paid, exact', p.received], ['Network fee, exact', p.received > p.credited ? p.received - p.credited : 0n]] : []), ['Credited, exact', p.credited]].map(([k, n]) => `<dt>${String(k)}</dt><dd>${grouped(n as bigint)} USDC</dd>`).join('') : '';
+  const exact = credited ? [...(p.burnKnown ? [['Paid, exact', p.received], ['Network fee, exact', p.received > p.credited ? p.received - p.credited : 0n]] : []), ['Credited, exact', p.credited]].map(([k, n]) => `<dt>${String(k)}</dt><dd>${exactText(n as bigint)} USDC</dd>`).join('') : '';
   const details = ids.length ? `<details class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary><dl class="kv">${exact}${ids.map(([k, id]) => `<dt>${k}</dt><dd>${escapeHtml(shortId(id))} ${copyButton(id, `Copy ${k.toLowerCase()}`)}</dd>`).join('')}</dl>${credited && network === 'stellar' ? '<p class="hint">The payment is matched to your account by the customer id in the address. It is not booked on chain.</p>' : ''}</details>` : '';
   return `<div class="stat"><div class="sh"><span class="badge-i ${head.tone}">${icon(head.icon)}</span><div><h2>${escapeHtml(head.title)}</h2><p class="muted">${escapeHtml(head.sub)}</p></div></div>${offline}${notes}${leave}${again}
 <ol class="steps">${timeline(p, network, v.openedAt, v.receivedAt, v.unfound, viaWallet(v)).map(stepHtml).join('')}</ol>${links}${close}${details}</div>`;

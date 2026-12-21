@@ -1,4 +1,3 @@
-import { Keypair } from '@stellar/stellar-sdk';
 import { CHAINS } from '../burn/chains.ts';
 import { planBurn } from '../burn/plan.ts';
 import { joinList } from '../recovery/format.ts';
@@ -14,7 +13,7 @@ import { readRefunds, type RefundRecord } from '../refund/refund.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { CliResult } from '../result.ts';
 import { renderPage } from './document.ts';
-import { demoApprovals, depositOf, deskItems, historyNote, parseArrivals, recording, summaryLine, tell, type DeskItem, type RecordedArrival } from './demo.ts';
+import { depositOf, deskItems, historyNote, parseArrivals, recording, summaryLine, tell, type DeskItem, type RecordedArrival } from './demo.ts';
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${String(n)} ${n === 1 ? one : many}`;
 
@@ -35,8 +34,6 @@ function note(approvals: readonly Decision[], demoKey: string, ran: string): str
   const byDemo = approvals.filter((a) => a.decidedBy === demoKey).length;
   return `The desk only suggests decisions. A named approver signs one with their own key. This run shows ${plural(approvals.length, 'approval')}: ${String(byDemo)} made with the demo approver key ${demoKey}, a demo key for testnet only, and ${String(approvals.length - byDemo)} by other approvers. Each is checked against the committed approvers list. ${ran}`;
 }
-
-const REPLAY_APPROVED_AT = new Date('2026-12-15T12:00:00Z');
 
 export const DEMO_USAGE = 'inflowtrace demo [--live] [--record <arrivals.json>] [--html <out.html>]';
 
@@ -113,16 +110,16 @@ export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
     if (options.record !== undefined) io.write(options.record, JSON.stringify(arrivals, null, 2) + '\n');
     const strays = live ? [] : parseDeposits(io.read(`${io.fixtures}/strays.json`));
     const head = live ? 'Live testnet run.' : 'Replay of a recorded testnet run. The arrivals with a burn and receive hash are real testnet transactions, the deposits marked hand-written are not.';
-    const signer = Keypair.fromSecret((JSON.parse(io.read(`${io.fixtures}/demo-approver.secret.json`)) as { secret: string }).secret);
+    const demoKey = (JSON.parse(io.read(`${io.fixtures}/demo-approver.public.json`)) as { publicKey: string }).publicKey;
     const approvers = parseApprovers(io.read(io.approvers));
     const refunds = live ? [] : readRefunds(io.read, `${io.fixtures}/refunds.json`);
     const record = parseDeployments(io.read(io.deployments));
     const base = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, approvers, refunds, deployments: treasuriesOf(record), depositFactories: depositFactoriesOf(record) };
     const signed = live ? [] : parseApprovals(io.read(`${io.fixtures}/approvals.json`));
-    const approvals = [...demoApprovals(deskItems(base), customers, signer, live ? io.now() : REPLAY_APPROVED_AT), ...refunds.map((r) => r.approval), ...signed];
+    const approvals = [...refunds.map((r) => r.approval), ...signed];
     const input = { ...base, approvals };
     const items = deskItems(input);
-    const intro = [head, note(approvals, signer.publicKey(), executed(items, refunds)), ...POLICY_NOTE.split('\n')];
+    const intro = [head, note(approvals, demoKey, executed(items, refunds)), ...POLICY_NOTE.split('\n')];
     if (options.html !== undefined) io.write(options.html, renderPage(items, treasury, intro));
     return { code: 0, out: `${intro[0] ?? ''}\n\n${intro[1] ?? ''}\n\n${POLICY_NOTE}\n\n${tell(input)}\n\n${historyNote(items)}\n${summaryLine(items)}` };
   } catch (error) {

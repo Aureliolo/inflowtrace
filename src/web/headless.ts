@@ -88,7 +88,32 @@ try {
   if (/never issued|hook/.test(reasons)) problems.push(`desk: the Home reason is not plain: ${reasons}`);
   if ((await desk.locator('#home-body').innerText()).includes('Only the last')) problems.push('desk: Home explains how the transit read works.');
   if ((await desk.locator('#routes').innerText()).includes('No recent delivery')) problems.push('desk: an idle route says No recent delivery.');
+  const reviewed = async (n: number): Promise<{ want: string; got: string; focused: boolean }> => {
+    await go('home');
+    const button = desk.locator('#home-body [data-review]').nth(n);
+    const want = (await button.getAttribute('data-review')) ?? '';
+    await button.click();
+    return desk.evaluate((tx) => {
+      const rows = [...document.querySelectorAll<HTMLElement>('#strays-open .row')];
+      const index = rows.findIndex((row) => row.hasAttribute('aria-current'));
+      const article = document.querySelectorAll<HTMLElement>('#strays-open .det-wrap > article')[index];
+      return { want: tx, got: article?.dataset['tx'] ?? '', focused: document.activeElement === rows[index] };
+    }, want);
+  };
+  const reviewCount = await desk.locator('#home-body [data-review]').count();
+  if (reviewCount < 2) problems.push('desk: Home shows fewer than two Review buttons to check.');
+  for (let n = 0; n < reviewCount; n += 1) {
+    const result = await reviewed(n);
+    if (result.got !== result.want || !result.focused) problems.push(`desk: Review ${String(n)} opens ${result.got} instead of ${result.want}.`);
+  }
   await go('unmatched');
+  await desk.selectOption('#strays-open select[data-facet="date"]', 'day');
+  for (let n = 0; n < reviewCount; n += 1) {
+    const result = await reviewed(n);
+    if (result.got !== result.want || !result.focused) problems.push(`desk: Review ${String(n)} with a Date filter set opens ${result.got} instead of ${result.want}.`);
+  }
+  await go('unmatched');
+  await desk.selectOption('#strays-open select[data-facet="date"]', '');
   const text = (await desk.locator('#app').textContent()) ?? '';
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by')) problems.push('desk: an approval was shown for an open deposit the file does not sign.');
   if ((await desk.locator('#strays-done td[data-label="Approved by"] .mono').count()) < 1) problems.push('desk: Resolved shows no approver for a settlement an approver signed.');
@@ -370,7 +395,7 @@ try {
 
   const payPath = 'pay.html?id=7&amount=2';
   const pay = await open(payPath);
-  await pay.locator('.tabs [data-net]').first().waitFor();
+  await pay.locator('.nets [data-net]').first().waitFor();
   const pageTitle = await pay.title();
   if (pageTitle !== 'Pay Northwind Supply') problems.push('pay: the title is "' + pageTitle + '".');
   if ((await pay.locator('main').count()) !== 1) problems.push('pay: the page has more or fewer than one main landmark.');
@@ -418,7 +443,7 @@ try {
   await fresh.close();
   await pay.setViewportSize({ width: 390, height: 844 });
   await pay.reload();
-  await pay.locator('.tabs [data-net]').first().waitFor();
+  await pay.locator('.nets [data-net]').first().waitFor();
   if (await pay.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('pay: the page scrolls sideways at 390 px wide.');
   const [big, kvl] = await Promise.all(['.big', '.kvl'].map((s) => pay.locator(s).first().boundingBox()));
   if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
@@ -469,13 +494,13 @@ try {
   const settle = async (shown?: () => Promise<boolean>): Promise<{ asked: boolean; shown: boolean }> => {
     chain.asked = 0;
     await pay.reload();
-    await pay.waitForFunction(() => document.querySelector('.stat, .tabs') !== null);
+    await pay.waitForFunction(() => document.querySelector('.stat, .nets') !== null);
     const asked = await within(() => chain.asked > 0 && Date.now() - chain.lastAt > 700, 20_000);
     return { asked, shown: shown ? await within(shown, 5000) : true };
   };
-  const stillSent = async (): Promise<boolean> => (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.tabs [data-net]').count()) === 0;
-  const lostShown = async (): Promise<boolean> => (await pay.getByText('Your payment did not go through. You can pay again.').isVisible()) && (await pay.locator('.tabs [data-net]').first().isVisible());
-  const unfoundShown = async (): Promise<boolean> => (await pay.getByText('We cannot find this payment.').isVisible()) && (await pay.getByText('Check your wallet before paying again.').isVisible()) && (await pay.locator('.tabs [data-net]').count()) === 0;
+  const stillSent = async (): Promise<boolean> => (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.nets [data-net]').count()) === 0;
+  const lostShown = async (): Promise<boolean> => (await pay.getByText('Your payment did not go through. You can pay again.').isVisible()) && (await pay.locator('.nets [data-net]').first().isVisible());
+  const unfoundShown = async (): Promise<boolean> => (await pay.getByText('We cannot find this payment.').isVisible()) && (await pay.getByText('Check your wallet before paying again.').isVisible()) && (await pay.locator('.nets [data-net]').count()) === 0;
   const min = 60_000;
   const cases: [string, 'none' | 'success' | 'failed' | 'down', number, number, object, 'sent' | 'unfound' | 'lost'][] = [
     ['a slow burn with no receipt', 'none', 5, 11 * min, {}, 'sent'],
@@ -505,7 +530,7 @@ try {
   if (!(await within(() => pay.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('inflowtrace-pay:') && (localStorage.getItem(key) ?? '').includes('"confirmed":true'))), 10_000))) problems.push('pay: a burn with a successful receipt is not marked confirmed.');
   chain.receipt = 'failed';
   chain.count = 9;
-  const kept = async (): Promise<boolean> => (await pay.locator('.tabs [data-net]').count()) === 0 && (await pay.locator('.stat').count()) > 0 && /Do not pay again|Credited|Payment received/.test(await pay.locator('.stat').innerText());
+  const kept = async (): Promise<boolean> => (await pay.locator('.nets [data-net]').count()) === 0 && (await pay.locator('.stat').count()) > 0 && /Do not pay again|Credited|Payment received/.test(await pay.locator('.stat').innerText());
   if (!(await settle(kept)).shown) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
   await pay.unroute('**/*');
   await seat(0);

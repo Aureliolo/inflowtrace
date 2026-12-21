@@ -2,6 +2,7 @@ import { parseDestination, sameAddress } from './address.ts';
 import type { Customer, Exception } from './types.ts';
 import { formatUsdc } from './format.ts';
 import { isOwnKey } from './own-keys.ts';
+import { MAX_FAST_BPS } from '../burn/fee.ts';
 
 export interface PastDeposit {
   readonly sender: string;
@@ -16,8 +17,11 @@ export interface Candidate {
   readonly kinds: readonly (keyof typeof SCORE)[];
 }
 
-export const SCORE = { exactId: 80, sender: 50, invoice: 30, usualAmount: 15, nearMemo: 20, nearId: 20 } as const;
+export const SCORE = { exactId: 80, sender: 50, invoice: 30, usualAmount: 15, nearMemo: 20, nearId: 40 } as const;
 const MIN_NEAR_LENGTH = 2;
+const BPS_DENOMINATOR = 10_000n;
+
+const withinFastFee = (paid: bigint, owed: bigint): boolean => paid > owed && (paid - owed) * BPS_DENOMINATOR <= owed * BigInt(MAX_FAST_BPS);
 
 export function nearMiss(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < MIN_NEAR_LENGTH) return false;
@@ -41,8 +45,11 @@ function evidenceFor(exception: Exception, customer: Customer, history: readonly
   if (seen) found.push({ kind: 'sender', score: SCORE.sender, text: 'The same sender address was seen before for this customer.' });
 
   const invoice = customer.openInvoices.find((i) => i.amount === deposit.amount);
+  const feeSurplus = invoice ? undefined : typeof deposit.sourceChain === 'number' ? customer.openInvoices.find((i) => withinFastFee(deposit.amount, i.amount)) : undefined;
   if (invoice) {
     found.push({ kind: 'invoice', score: SCORE.invoice, text: `The amount ${formatUsdc(deposit.amount)} equals open invoice ${invoice.reference}.` });
+  } else if (feeSurplus) {
+    found.push({ kind: 'invoice', score: SCORE.invoice, text: `The amount ${formatUsdc(deposit.amount)} is open invoice ${feeSurplus.reference} (${formatUsdc(feeSurplus.amount)}) plus at most the ${String(MAX_FAST_BPS)} basis points a fast transfer can add.` });
   } else if (customer.usualAmounts.includes(deposit.amount)) {
     found.push({ kind: 'usualAmount', score: SCORE.usualAmount, text: `The amount ${formatUsdc(deposit.amount)} is one this customer usually pays.` });
   }

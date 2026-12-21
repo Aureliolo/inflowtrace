@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { writeFileAtomic } from './atomic-write.ts';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { depositFactoriesOf, parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
 import type { RecoverContext } from './recovery/cli.ts';
@@ -11,7 +12,7 @@ import { realExec, setting, type Exec } from './stellar-cli.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const DEPLOYMENTS = 'data/deployments.json';
-const DEPLOY_USAGE = 'inflowtrace deploy [--out <file>] [--force] [--customers <ids>] [--sandbox [--rotate-approver] [--approver-secret-file <file>]]';
+const DEPLOY_USAGE = 'inflowtrace deploy [--out <file>] [--force] [--customers <ids>] [--sandbox [--rotate-approver] [--rotate-pq-approver] [--approver-secret-file <file>] [--approver-secret-out <file>] [--pq-secret-out <file>]]';
 
 export interface Io {
   read: (path: string) => string;
@@ -90,14 +91,16 @@ function treasuryContext(io: Io, path: string | undefined): RecoverContext {
 async function runDeploy(args: string[], io: Io): Promise<CliResult> {
   let options;
   try {
-    options = parse({ args, options: { force: { type: 'boolean' }, out: { type: 'string' }, customers: { type: 'string' }, sandbox: { type: 'boolean' }, 'rotate-approver': { type: 'boolean' }, 'approver-secret-file': { type: 'string' } } }).values;
+    options = parse({ args, options: { force: { type: 'boolean' }, out: { type: 'string' }, customers: { type: 'string' }, sandbox: { type: 'boolean' }, 'rotate-approver': { type: 'boolean' }, 'rotate-pq-approver': { type: 'boolean' }, 'approver-secret-file': { type: 'string' }, 'approver-secret-out': { type: 'string' }, 'pq-secret-out': { type: 'string' } } }).values;
   } catch (error) {
     return usageError(error, DEPLOY_USAGE);
   }
   const target = options.out ?? root(DEPLOYMENTS);
   if (options.sandbox) {
     const secretFile = options['approver-secret-file'];
-    return options['rotate-approver'] ? rotateSandbox(io, target, secretFile) : deploySandbox(io, target, options.out ?? DEPLOYMENTS, options.force === true, secretFile);
+    const out = { approver: options['approver-secret-out'], pq: options['pq-secret-out'] };
+    const rotate = { approver: options['rotate-approver'] === true, pq: options['rotate-pq-approver'] === true };
+    return rotate.approver || rotate.pq ? rotateSandbox(io, target, rotate, secretFile, out) : deploySandbox(io, target, options.out ?? DEPLOYMENTS, options.force === true, secretFile, out);
   }
   if (!options.force && recordExists(io, target)) {
     return { code: 1, out: `${options.out ?? DEPLOYMENTS} already exists. Pass --force to overwrite it or --out <file> to write elsewhere.` };
@@ -132,39 +135,82 @@ function refusePublicKey(io: Io, publicKey: string, record: Record<string, unkno
   if ([record['deployer'], ...listed].includes(publicKey)) throw new Error('--approver-secret-file names a key that is public in data/approvers.json or the main treasury. Use a key that is only for Test mode.');
 }
 
-async function rotateSandbox(io: Io, target: string, secretFile: string | undefined): Promise<CliResult> {
+interface SandboxOut {
+  approver: string | undefined;
+  pq: string | undefined;
+}
+
+function refuseInRepo(file: string, flag: string): void {
+  const relation = relative(root(''), resolve(file));
+  if (relation === '' || (relation.split(sep)[0] !== '..' && !isAbsolute(relation))) throw new Error(`${flag} must name a file outside the repository, so the secret is never committed.`);
+}
+
+function secretTarget(file: string | undefined, flag: string, needed: boolean): string | undefined {
+  if (file !== undefined) refuseInRepo(file, flag);
+  else if (needed) throw new Error(`${flag} <file> is needed. The new secret is kept only in that file, which must sit outside the repository.`);
+  return file;
+}
+
+const keepSecret = (io: Io, file: string | undefined, secret: string): void => {
+  if (file !== undefined) io.write(file, `${secret}\n`);
+};
+
+async function rotateSandbox(io: Io, target: string, rotate: { approver: boolean; pq: boolean }, secretFile: string | undefined, out: SandboxOut): Promise<CliResult> {
   try {
-    const { sandbox } = parseDeployments(io.read(target));
+    const raw = JSON.parse(io.read(target)) as Record<string, unknown>;
+    const { sandbox } = parseDeployments(JSON.stringify(raw));
     if (!sandbox) return { code: 1, out: 'The record has no Test mode pair. Run deploy --sandbox first.' };
-    const { newSandboxKey, SANDBOX_KEY_FILE } = await import('./deploy/sandbox-key.ts');
+    const approverOut = rotate.approver ? secretTarget(out.approver, '--approver-secret-out', secretFile === undefined) : undefined;
+    const pqOut = rotate.pq ? secretTarget(out.pq, '--pq-secret-out', true) : undefined;
+    const { newSandboxKey, newPqKey, publicKeyFile, PQ_NOTE, SANDBOX_KEY_FILE } = await import('./deploy/sandbox-key.ts');
     const { rotateApprover } = await import('./deploy/deploy.ts');
-    const old = JSON.parse(io.read(root(SANDBOX_KEY_FILE))) as { publicKey: string };
-    const key = newSandboxKey(secretOf(io, secretFile));
-    await fundApprover(io, key.publicKey);
-    rotateApprover(io.exec, io.env, root('contracts'), sandbox.treasury.id, key.publicKey, old.publicKey);
-    io.write(root(SANDBOX_KEY_FILE), JSON.stringify(key, null, 2) + '\n');
-    return { code: 0, out: `Test mode approver is now ${key.publicKey}\nwritten to ${SANDBOX_KEY_FILE}\nRun npm run deploy:web to publish it.` };
+    const { SANDBOX_PQ_KEY_FILE, pqKeyId } = await import('./refund/pq.ts');
+    const lines: string[] = [];
+    if (rotate.approver) {
+      const old = JSON.parse(io.read(root(SANDBOX_KEY_FILE))) as { publicKey: string };
+      const key = newSandboxKey(secretOf(io, secretFile));
+      await fundApprover(io, key.publicKey);
+      keepSecret(io, approverOut, key.secret);
+      rotateApprover(io.exec, io.env, root('contracts'), sandbox.treasury.id, key.publicKey, old.publicKey);
+      io.write(root(SANDBOX_KEY_FILE), publicKeyFile(key.publicKey));
+      lines.push(`Test mode approver is now ${key.publicKey}`);
+    }
+    if (rotate.pq) {
+      const old = JSON.parse(io.read(root(SANDBOX_PQ_KEY_FILE))) as { publicKey: string };
+      const key = newPqKey();
+      keepSecret(io, pqOut, key.secret);
+      rotateApprover(io.exec, io.env, root('contracts'), sandbox.treasury.id, key.publicKey, old.publicKey, true);
+      io.write(root(SANDBOX_PQ_KEY_FILE), publicKeyFile(key.publicKey, PQ_NOTE));
+      io.write(target, JSON.stringify({ ...raw, sandbox: { ...(raw['sandbox'] as object), pqApprover: pqKeyId(key.publicKey) } }, null, 2) + '\n');
+      lines.push(`Test mode post-quantum approver is now ${pqKeyId(key.publicKey)}`);
+    }
+    return { code: 0, out: `${lines.join('\n')}\nCommit the public files, set the Worker secrets and run npm run deploy:relayer and npm run deploy:web.` };
   } catch (error) {
     return { code: 1, out: `Rotation failed: ${error instanceof Error ? error.message : String(error)}` };
   }
 }
 
-async function deploySandbox(io: Io, target: string, shown: string, force: boolean, secretFile: string | undefined): Promise<CliResult> {
+async function deploySandbox(io: Io, target: string, shown: string, force: boolean, secretFile: string | undefined, out: SandboxOut): Promise<CliResult> {
   try {
     const raw = JSON.parse(io.read(target)) as Record<string, unknown>;
     if (raw['sandbox'] !== undefined && !force) return { code: 1, out: `${shown} already has a Test mode pair. Pass --force to replace it.` };
     parseDeployments(JSON.stringify(raw));
-    const { newSandboxKey, SANDBOX_KEY_FILE } = await import('./deploy/sandbox-key.ts');
+    const approverOut = secretTarget(out.approver, '--approver-secret-out', secretFile === undefined);
+    const pqOut = secretTarget(out.pq, '--pq-secret-out', true);
+    const { newSandboxKey, newPqKey, publicKeyFile, PQ_NOTE, SANDBOX_KEY_FILE } = await import('./deploy/sandbox-key.ts');
     const key = newSandboxKey(secretOf(io, secretFile));
     if (secretFile !== undefined) refusePublicKey(io, key.publicKey, raw);
     const { deploy } = await import('./deploy/deploy.ts');
     const { SANDBOX_PQ_KEY_FILE } = await import('./refund/pq.ts');
-    const pq = JSON.parse(io.read(root(SANDBOX_PQ_KEY_FILE))) as { publicKey: string };
-    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, SANDBOX_CUSTOMERS, key.publicKey, pq.publicKey);
+    const pq = newPqKey();
     await fundApprover(io, key.publicKey);
-    io.write(root(SANDBOX_KEY_FILE), JSON.stringify(key, null, 2) + '\n');
+    keepSecret(io, approverOut, key.secret);
+    keepSecret(io, pqOut, pq.secret);
+    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, SANDBOX_CUSTOMERS, key.publicKey, pq.publicKey);
+    io.write(root(SANDBOX_KEY_FILE), publicKeyFile(key.publicKey));
+    io.write(root(SANDBOX_PQ_KEY_FILE), publicKeyFile(pq.publicKey, PQ_NOTE));
     io.write(target, JSON.stringify({ ...raw, sandbox: fresh }, null, 2) + '\n');
-    return { code: 0, out: `Test mode receiver ${fresh.receiver.id}\nTest mode treasury ${fresh.treasury.id}\nwritten to ${shown}` };
+    return { code: 0, out: `Test mode receiver ${fresh.receiver.id}\nTest mode treasury ${fresh.treasury.id}\nwritten to ${shown}\nSet the Worker secrets TEST_MODE_APPROVER_SECRET and TEST_MODE_PQ_SECRET from the secret files.` };
   } catch (error) {
     return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
   }
@@ -465,7 +511,7 @@ const COMMANDS: Record<string, Command> = {
   },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',
-    options: ['--out <file>  Write the record there instead of data/deployments.json.', '--force       Overwrite an existing record.', '--sandbox     Add a Test mode receiver and treasury, whose only approver is a fresh public testnet key kept in data/sandbox-approver.json, to the existing record.', '--rotate-approver  With --sandbox: swap the Test mode approver for a new key.', '--approver-secret-file <file>  With --sandbox: use this key instead of a new one.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],
+    options: ['--out <file>  Write the record there instead of data/deployments.json.', '--force       Overwrite an existing record.', '--sandbox     Add a Test mode receiver and treasury to the existing record. Its approvers are a fresh Stellar key and a fresh post-quantum key. Only their public keys are kept, in data/sandbox-approver.json and data/sandbox-pq-approver.json.', '--rotate-approver  With --sandbox: swap the Test mode Stellar approver for a new key.', '--rotate-pq-approver  With --sandbox: swap the Test mode post-quantum approver for a new key.', '--approver-secret-file <file>  With --sandbox: use this Stellar key instead of a new one.', '--approver-secret-out <file>  With --sandbox: write the new Stellar secret there. The file must sit outside the repository.', '--pq-secret-out <file>  With --sandbox: write the new post-quantum secret there. The file must sit outside the repository.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],
     needsLive: false,
     usage: () => Promise.resolve(DEPLOY_USAGE),
     run: (args, io) => runDeploy(args, io),

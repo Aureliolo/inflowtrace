@@ -1,5 +1,4 @@
 .co{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr auto;min-height:100vh;min-height:100dvh}
-.co .tabs{border-bottom:0}
 .co .left{grid-column:1;grid-row:1;background:var(--bg);padding:var(--s6) 64px;display:flex;justify-content:flex-end;border-right:1px solid var(--border)}
 .co .right{grid-column:2;grid-row:1/span 2;background:var(--surface);padding:var(--s6) 64px;display:flex;justify-content:flex-start}
 .co .lin{width:100%;max-width:500px;display:flex;flex-direction:column;gap:var(--s5)}
@@ -22,10 +21,15 @@
 .co .sum summary{display:none}
 .co .lfoot{width:100%;max-width:500px;display:flex;gap:var(--s4);flex-wrap:wrap;font-size:var(--t-xs);color:var(--muted);padding-top:var(--s4);border-top:1px solid var(--border)}
 .co .lfoot a{color:var(--muted);font-weight:500;white-space:nowrap}
-.co .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:3px;height:44px;background:var(--neu-bg);border-radius:8px}
-.co .tabs button{display:flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:6px;background:transparent;color:var(--muted);font:600 var(--t-sm) var(--f);cursor:pointer;white-space:nowrap;padding:0 8px}
-.co .tabs button:hover{color:var(--head)}
-.co .tabs button[aria-selected=true]{background:var(--surface);color:var(--head);box-shadow:var(--shadow),0 0 0 1px var(--border)}
+.co .nets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s2)}
+.co .nets button{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px;border:1px solid var(--border-2);border-radius:var(--r);background:var(--surface);color:var(--head);font:600 var(--t-sm) var(--f);line-height:1.2;text-align:left;cursor:pointer}
+.co .nets button:hover{border-color:var(--muted)}
+.co .nets button[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.co .nets button:disabled{opacity:.45;cursor:not-allowed}
+.co .nets .mark{width:20px;height:20px;flex:none}
+@media (max-width:480px){
+.co .nets{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .co .pane{display:grid;gap:20px}
 .co .sg{display:grid;grid-template-columns:208px 1fr;gap:20px}
 .co .qr{width:208px;height:208px;background:var(--on-accent);border:1px solid var(--border-2);border-radius:var(--r);padding:8px}
@@ -101,18 +105,15 @@
 .co .big{font-size:36px}
 }
 @media (max-width:480px){
-.co .tabs button .ic{display:none}
 .co .sg .fs{gap:var(--s2)}
 }
 .co .left,.co .right{padding-top:var(--s5)}
 .co .lin{gap:var(--s4)}
-.co .tabs button[aria-pressed=true]{background:var(--surface);color:var(--head);box-shadow:var(--shadow),0 0 0 1px var(--border)}
-.co .tabs button .mark{width:16px;height:16px}
 .co .mt{display:flex;gap:var(--s5);border-bottom:1px solid var(--border-2)}
 .co .mt button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 0;font:600 var(--t-sm) var(--f);color:var(--muted);cursor:pointer;display:flex;gap:6px;align-items:center}
 .co .mt button:hover{color:var(--head)}
 .co .mt button[aria-selected=true]{color:var(--head);border-bottom-color:var(--accent)}
-.co .tabs button:disabled,.co .mt button:disabled{opacity:.45;cursor:not-allowed}
+.co .mt button:disabled{opacity:.45;cursor:not-allowed}
 .co .live{display:flex;justify-content:space-between;align-items:center;gap:var(--s3);padding:10px 0;border-top:1px solid var(--border-2);border-bottom:1px solid var(--border);font-size:var(--t-sm);color:var(--head);font-weight:600}
 .co .live .d{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ink);margin-right:8px;animation:pl 1.2s infinite}
 .co .live .clock{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
@@ -148,8 +149,6 @@
 .co.inv .right{padding-top:var(--s5)}
 }
 @media (max-width:480px){
-.co .tabs button .mark{display:none}
-.co .tabs button{font-size:var(--t-xs);padding:0 4px;white-space:normal;line-height:1.2}
 }
 .co .logo{background:var(--head);color:var(--surface);font-weight:700;font-size:15px}
 .co .bar-top{height:36px}
@@ -167,7 +166,6 @@
 .co .o-hint{margin-top:-8px}
 }
 
-.co .tabs button{margin-bottom:0}
 .co .row:hover{background:transparent}
 .co .stat{border-top:0;padding-top:0}
 .co .mark .fg{fill:var(--on-accent)}
