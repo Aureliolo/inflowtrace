@@ -14,6 +14,7 @@ import { FOREIGN, completeRefunds, liveRefundLegs, type RefundLegDeps } from './
 import { guarded, namespaceGate, namespaceHooks, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, type Gate, type GateNamespace, type SendGate } from './send-lock.ts';
 import { relayNow } from './relay-now.ts';
 import { DELIVERIES_PATH, RECEIVER_PATH, deliverPending, fetchDeliveries, fetchReceiver, liveWebhooks, type WebhookDeps } from './webhooks.ts';
+import { handleSettle, liveSettler, SETTLE_PATH } from './settle.ts';
 import { ALLOWED_ORIGIN, foreignOrigin, handleTestPayment, liveTestPayment, TEST_PATH, visitorKey, type TestPaymentDeps } from './test-payment.ts';
 
 export { SendGateObject };
@@ -22,12 +23,15 @@ export interface Env extends Record<string, string | undefined> {
   EVM_PRIVATE_KEY: string;
   STELLAR_SECRET_KEY: string;
   STELLAR_RPC_URL?: string;
+  TEST_MODE_APPROVER_SECRET?: string;
+  TEST_MODE_PQ_SECRET?: string;
 }
 
 export interface Bindings {
   SEND_GATE: GateNamespace;
   TEST_PAYMENT_LIMIT: { limit: (options: { key: string }) => Promise<{ success: boolean }> };
   REFUND_LEG_LIMIT: { limit: (options: { key: string }) => Promise<{ success: boolean }> };
+  SETTLE_LIMIT: { limit: (options: { key: string }) => Promise<{ success: boolean }> };
 }
 
 type Wire = (env: Env, target: Deployments) => WatchWiring;
@@ -185,6 +189,10 @@ export function fetchTestPayment(request: Request, env: Env, bindings: Bindings,
   if (sandbox && new URL(request.url).pathname === DELIVERIES_PATH) return fetchDeliveries(request, namespaceHooks(bindings.SEND_GATE), allowHooks);
   if (sandbox && new URL(request.url).pathname === RELAY_PATH) return fetchRelay(request, env, bindings, sandbox, wire, keepAlive);
   if (sandbox && new URL(request.url).pathname === LEG_PATH) return fetchRefundLeg(request, bindings);
+  if (sandbox && new URL(request.url).pathname === SETTLE_PATH) {
+    const config = parseConfig(JSON.stringify(record), JSON.stringify(customersJson));
+    return handleSettle(request, { strays: liveStrays(config, env).list, settler: liveSettler(env, sandbox.treasury.id, sandbox.pqApprover) }, { treasury: sandbox.treasury.id, issued: sandbox.customerIds ?? [], allow: async (key) => (await bindings.SETTLE_LIMIT.limit({ key })).success });
+  }
   if (!sandbox || new URL(request.url).pathname !== TEST_PATH) return Promise.resolve(new Response('Not found.', { status: 404 }));
   const live = (): TestPaymentDeps => liveTestPayment(env, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)));
   return handleTestPayment(request, live, {

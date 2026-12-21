@@ -1,5 +1,4 @@
 {
-  "note": "Public on purpose. Testnet only, never used for funds.",
-  "publicKey": "GAOSXZCL553AOUKGF2NLY6CFOHU5XGJSQ3BO5ENRCURPFB7GHKVELHZZ",
-  "secret": "SBUENSWJQ3GBFVBHU5ELK5EH7GG6TVX5DPAJJE3GUATMMBMMHYC2NIUA"
+  "note": "Test mode approver. Testnet only. Only the public key is kept here. The relayer Worker holds the secret.",
+  "publicKey": "GAOSXZCL553AOUKGF2NLY6CFOHU5XGJSQ3BO5ENRCURPFB7GHKVELHZZ"
 }
