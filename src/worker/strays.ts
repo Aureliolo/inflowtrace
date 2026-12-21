@@ -6,6 +6,8 @@ import { openSandboxStrays } from '../web/sandbox-model.ts';
 
 export const STRAY_SCAN_BUDGET = 30;
 
+export const STRAY_SCAN_LEDGERS = 4_320;
+
 export interface SharedStrays {
   list: () => Promise<StrayItem[]>;
   settled: (txHash: string) => void;
@@ -33,7 +35,7 @@ function budgeted(fetchFn: RpcFetch, max: number): RpcFetch {
   };
 }
 
-export function liveStrays(config: WebConfig, env: Record<string, string | undefined>, fetchFn: RpcFetch = (url, init) => fetch(url, init), budget?: number): SharedStrays {
+export function liveStrays(config: WebConfig, env: Record<string, string | undefined>, fetchFn: RpcFetch = (url, init) => fetch(url, init), budget?: number, recentLedgers?: number): SharedStrays {
   const rpcUrl = setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC;
-  return sharedStrays(async () => (await openSandboxStrays(budget === undefined ? fetchFn : budgeted(fetchFn, budget), config, undefined, rpcUrl))?.strays ?? []);
+  return sharedStrays(async () => (await openSandboxStrays(budget === undefined ? fetchFn : budgeted(fetchFn, budget), config, undefined, rpcUrl, recentLedgers))?.strays ?? []);
 }

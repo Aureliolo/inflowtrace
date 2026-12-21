@@ -41,9 +41,9 @@ export async function snapshotDesk(snapshot: readonly Deposit[], config: WebConf
   return { items: await arrange(deposits, config, signed), treasury: config.treasury, deposits, fromLedger: Math.min(...ledgers), latestLedger: Math.max(...ledgers), intro: [SNAPSHOT_NOTE], recordedOnly: true };
 }
 
-export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: string = TESTNET_RPC, signed?: Signed, snapshot: readonly Deposit[] = []): Promise<DeskView> {
+export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: string = TESTNET_RPC, signed?: Signed, snapshot: readonly Deposit[] = [], recentLedgers?: number): Promise<DeskView> {
   const { deployments, treasury } = config;
-  const read = await scan(fetchFn, { rpcUrl, usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id });
+  const read = await scan(fetchFn, { rpcUrl, usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id, recentLedgers });
   const deposits = mergeDeposits(snapshot, read.deposits);
   return {
     items: await arrange(deposits, config, signed),
