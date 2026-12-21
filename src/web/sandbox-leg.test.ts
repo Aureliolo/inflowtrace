@@ -49,7 +49,7 @@ describe('the refund legs on a settled sandbox card', () => {
 
   it('says Delayed with a next step once the expected time has passed and the route has been asked', () => {
     const html = panel({ ...leg, checked: true }, leg.sentAt + 1800);
-    expect(html).toContain('Delayed past the expected 5 minutes. The relayer retries every 5 minutes, so check back shortly.');
+    expect(html).toContain('Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly.');
     expect(historyPanel({ ...leg, checked: true }, leg.sentAt + 1800)).not.toContain('>Delayed</span>');
     expect(html).not.toContain('Arriving');
     expect(panel({ ...leg, checked: true }, leg.sentAt + 300)).toContain('Arriving on Ethereum Sepolia');
@@ -90,7 +90,7 @@ describe('the refund legs on a settled sandbox card', () => {
 });
 
 describe('the refund watcher', () => {
-  const sent: PendingPayment = { txHash: receive, customerId: '7', outcome: 'paid', sentAt: leg.sentAt };
+  const sent: PendingPayment = { txHash: receive, customerId: '7', outcome: 'paid', amount: '1', sentAt: leg.sentAt };
 
   it('polls while a payment or a leg waits and stops when both are done or late', () => {
     expect(shouldPoll([], [], leg.sentAt)).toBe(false);

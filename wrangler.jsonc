@@ -17,5 +17,5 @@
     { "name": "REFUND_LEG_LIMIT", "namespace_id": "2702", "simple": { "limit": 60, "period": 60 } },
     { "name": "SETTLE_LIMIT", "namespace_id": "2703", "simple": { "limit": 6, "period": 60 } }
   ],
-  "triggers": { "crons": ["*/5 * * * *"] }
+  "triggers": { "crons": ["* * * * *"] }
 }
