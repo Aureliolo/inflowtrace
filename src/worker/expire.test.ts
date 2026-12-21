@@ -1,6 +1,5 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import sandboxKey from '../../data/sandbox-approver.json' with { type: 'json' };
 import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
 import { sharedStrays } from './strays.ts';
 import { liveExpire, MAX_EXPIRED, STALE_SECONDS, expireStale, type ExpireDeps } from './expire.ts';
@@ -13,6 +12,8 @@ vi.mock('../refund/stellar.ts', async (original) => {
   return { ...real, createSettler: (...args: Parameters<typeof real.createSettler>) => (settler(...args), real.createSettler(...args)) };
 });
 
+const approver = Keypair.random();
+const env = { TEST_MODE_APPROVER_SECRET: approver.secret() };
 const NOW = 1_797_400_000;
 const tx = (c: string): string => c.repeat(64);
 const at = (age: number, c: string) => stray({ txHash: tx(c), ledgerTime: NOW - age });
@@ -84,7 +85,7 @@ describe('the live expiry', () => {
   it('expires a stray older than a day from the shared list', async () => {
     perform.mockResolvedValue({ ok: true, hash: 'h', url: 'u' });
     const shared = sharedStrays(() => Promise.resolve([old, fresh]));
-    await expireStale(liveExpire(withSandbox, {}, shared), NOW);
+    await expireStale(liveExpire(withSandbox, env, shared), NOW);
     expect(perform).toHaveBeenCalledTimes(1);
     expect(await shared.list()).toEqual([fresh]);
   });
@@ -92,18 +93,22 @@ describe('the live expiry', () => {
   it('keeps a stray in the shared list when its refund fails', async () => {
     perform.mockResolvedValue({ ok: false, message: 'no' });
     const shared = sharedStrays(() => Promise.resolve([old, fresh]));
-    await expireStale(liveExpire(withSandbox, {}, shared), NOW);
+    await expireStale(liveExpire(withSandbox, env, shared), NOW);
     expect(await shared.list()).toEqual([old, fresh]);
   });
 
-  it('signs with the public sandbox approver on the sandbox treasury', () => {
-    liveExpire(withSandbox, {}, sharedStrays(() => Promise.resolve([])));
+  it('signs with the Worker secret on the sandbox treasury', () => {
+    liveExpire(withSandbox, env, sharedStrays(() => Promise.resolve([])));
     const [options] = settler.mock.calls[0] as [{ treasury: string; signer: Keypair }];
     expect(options.treasury).toBe(sandboxId);
-    expect(options.signer.publicKey()).toBe(Keypair.fromSecret(sandboxKey.secret).publicKey());
+    expect(options.signer.publicKey()).toBe(approver.publicKey());
+  });
+
+  it('refuses to run when the Worker secret is not set', () => {
+    expect(() => liveExpire(withSandbox, {}, sharedStrays(() => Promise.resolve([])))).toThrow('TEST_MODE_APPROVER_SECRET is not set.');
   });
 
   it('refuses to run without a recorded sandbox', () => {
-    expect(() => liveExpire({ ...config, deployments: unsandboxed }, {}, sharedStrays(() => Promise.resolve([])))).toThrow('No sandbox is recorded.');
+    expect(() => liveExpire({ ...config, deployments: unsandboxed }, env, sharedStrays(() => Promise.resolve([])))).toThrow('No sandbox is recorded.');
   });
 });

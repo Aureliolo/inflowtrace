@@ -12,6 +12,8 @@ export const RELAY_ENDPOINT = 'https://inflowtrace-relayer.auroso.workers.dev/re
 
 export const WEBHOOKS_ENDPOINT = 'https://inflowtrace-relayer.auroso.workers.dev/webhooks';
 
+export const SETTLE_ENDPOINT = 'https://inflowtrace-relayer.auroso.workers.dev/settle';
+
 export const REFUND_LEG_ENDPOINT = 'https://inflowtrace-relayer.auroso.workers.dev/refund-leg';
 
 export interface WebConfig {
