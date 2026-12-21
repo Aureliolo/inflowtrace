@@ -2,7 +2,7 @@
 
 [![gate](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml/badge.svg)](https://github.com/Aureliolo/inflowtrace/actions/workflows/gate.yml)
 
-Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer, and gives every deposit that goes astray a reason, a likely owner and a refund or credit. It builds on three things that are new for Stellar in 2026: Circle CCTP V2, live on Stellar, CAP-84 muxed contract addresses (the W address) and signature checks for post-quantum keys inside contracts (CAP-87, ML-DSA-44).
+Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer, and gives every deposit that goes astray a reason, a likely owner and a refund or credit. It builds on three things that are new for Stellar in 2026: Circle CCTP V2 on Stellar, CAP-84 muxed contract addresses (the W address) and signature checks for post-quantum keys inside contracts (CAP-87, ML-DSA-44).
 
 It is for a business that takes USDC from five EVM testnets onto Stellar, such as an exchange, a wallet or an anchor that credits many customers from one Stellar account. Today a burn with a wrong recipient strands the money, and a deposit that arrives without a customer attached sits in the treasury until someone traces the sender by hand.
 
@@ -60,18 +60,17 @@ npm run demo -- --html desk.html
 npm run guard -- examples/plan.json
 ```
 
-- `npm test` runs the vitest suite alone, with no Rust needed. `npm run gate` runs every check. It needs Rust stable with `rustfmt`, `clippy` and the `wasm32v1-none` target, and `cargo-shear`, installed as shown below the list. `npm run build:contract` also needs the exact Rust and stellar CLI versions in [docs/deployment.md](docs/deployment.md).
+- `npm test` runs the vitest suite alone, with no Rust needed. `npm run gate` runs every check. It needs Rust stable with `rustfmt`, `clippy` and the `wasm32v1-none` target, and `cargo-shear`, installed as shown after this list. `npm run build:contract` also needs the exact Rust and stellar CLI versions in [docs/deployment.md](docs/deployment.md).
 - `npm run demo` replays a recorded testnet run: 5 paid arrivals and 8 unmatched deposits. The live desk reads the testnet and shows more paid arrivals, because it also holds every arrival since the recording, such as the hosted relayer delivery in [docs/deployment.md](docs/deployment.md), which the replay does not. Five of the unmatched deposits are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each unmatched deposit it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
 - `--html desk.html` writes the same desk as a local page you open in a browser. Git ignores that file.
+- The first guard plan is safe and exits 0. The second has an all-zero `destinationCaller`, so the guard prints `DESTINATION_CALLER_NOT_RECEIVER`, says how to fix it and exits 1.
 
 To install the Rust tooling for the gate:
 
 ```sh
 rustup toolchain install stable --profile minimal --component rustfmt --component clippy --target wasm32v1-none
-rustup default stable
 cargo install cargo-shear
 ```
-- The first guard plan is safe and exits 0. The second has an all-zero `destinationCaller`, so the guard prints `DESTINATION_CALLER_NOT_RECEIVER`, says how to fix it and exits 1.
 
 ## How it works
 

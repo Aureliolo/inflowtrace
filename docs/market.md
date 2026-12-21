@@ -23,6 +23,6 @@ What the public sources say about the problem today:
 
 On cost, a 1,000 USDC deposit recovered at Binance.US's 5% costs 50 USD and a few business days. Settling the same unmatched deposit here is 5 USD under the proposed price. The first is a fee charged to the depositor, and no source gives the staff cost of a manual trace, so the comparison is of price and not of effort.
 
-What the sources do not give: how many deposits arrive without a valid customer id, or what a manual trace costs in staff time. There are no public counts or posts of lost memo deposits on Stellar, so none is claimed. There is also no free public count of CCTP mints on Stellar mainnet that arrived without a valid customer id: a mint's customer id sits in hook data that only the receiving application can judge, since only it knows which ids it issued.
+What the sources do not give: how many deposits arrive without a valid customer id, or what a manual trace costs in staff time. No public count of lost memo deposits on Stellar was found, so none is claimed. There is also no free public count of CCTP mints on Stellar mainnet that arrived without a valid customer id: a mint's customer id sits in hook data that only the receiving application can judge, since only it knows which ids it issued.
 
 Evidence and estimate are kept apart. The fees, times and warnings above are quoted from the linked pages. The price at the top of this page and the 5 USD comparison are our proposal. How the Unmatched page and the guard answer the problem is in the [README](../README.md).
