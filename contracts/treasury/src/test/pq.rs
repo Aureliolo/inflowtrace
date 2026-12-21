@@ -11,9 +11,9 @@ use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
 use soroban_sdk::{Address, Bytes, BytesN, Env};
 use std::vec::Vec;
 
-const SEED: u8 = 5;
+pub(super) const SEED: u8 = 5;
 
-struct Approval {
+pub(super) struct Approval {
     contract: Address,
     seed: u8,
     action: u8,
@@ -21,13 +21,13 @@ struct Approval {
     target: Bytes,
 }
 
-fn key_of(env: &Env, seed: u8) -> PqKey {
+pub(super) fn key_of(env: &Env, seed: u8) -> PqKey {
     let signing = SigningKey::<MlDsa44>::from_seed(&[seed; 32].into());
     let encoded = signing.expanded_key().verifying_key().encode();
     BytesN::from_array(env, encoded.as_slice().try_into().unwrap())
 }
 
-fn sign(env: &Env, last: u8, a: &Approval) -> PqSignature {
+pub(super) fn sign(env: &Env, last: u8, a: &Approval) -> PqSignature {
     let message = approval_message(
         env,
         &a.contract,
@@ -46,7 +46,7 @@ fn sign(env: &Env, last: u8, a: &Approval) -> PqSignature {
     BytesN::from_array(env, signature.encode().as_slice().try_into().unwrap())
 }
 
-fn refund_of(f: &Fixture, amount: i128) -> Approval {
+pub(super) fn refund_of(f: &Fixture, amount: i128) -> Approval {
     Approval {
         contract: f.treasury.address.clone(),
         seed: SEED,
@@ -56,7 +56,7 @@ fn refund_of(f: &Fixture, amount: i128) -> Approval {
     }
 }
 
-fn credit_of(f: &Fixture, amount: i128, customer: u64) -> Approval {
+pub(super) fn credit_of(f: &Fixture, amount: i128, customer: u64) -> Approval {
     Approval {
         action: ACTION_CREDIT,
         target: Bytes::from_array(&f.env, &customer.to_be_bytes()),
@@ -64,13 +64,13 @@ fn credit_of(f: &Fixture, amount: i128, customer: u64) -> Approval {
     }
 }
 
-fn pq_refund(f: &Fixture, last: u8, key: &PqKey, signature: &PqSignature) -> Outcome {
+pub(super) fn pq_refund(f: &Fixture, last: u8, key: &PqKey, signature: &PqSignature) -> Outcome {
     f.treasury
         .try_settle_refund_pq(key, signature, &DOMAIN, &nonce(&f.env, last))
         .map(Result::unwrap)
 }
 
-fn pq_credit(f: &Fixture, last: u8, signature: &PqSignature, customer: u64) -> Outcome {
+pub(super) fn pq_credit(f: &Fixture, last: u8, signature: &PqSignature, customer: u64) -> Outcome {
     f.treasury
         .try_settle_credit_pq(
             &key_of(&f.env, SEED),

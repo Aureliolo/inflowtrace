@@ -12,5 +12,6 @@ crate-type = ["cdylib"]
 soroban-sdk = { workspace = true }
 
 [dev-dependencies]
+proptest = "=1.12.0"
 soroban-sdk = { workspace = true, features = ["testutils"] }
 ml-dsa = { version = "0.1.3", default-features = false, features = ["alloc"] }

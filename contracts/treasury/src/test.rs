@@ -209,6 +209,7 @@ impl Fixture {
 }
 
 mod pq;
+mod property;
 mod sequence;
 
 fn refused(error: Error) -> Outcome {
