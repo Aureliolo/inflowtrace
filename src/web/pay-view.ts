@@ -1,4 +1,4 @@
-import { CHAINS, STELLAR_EXPLORER } from '../burn/chains.ts';
+import { CHAINS, STELLAR_EXPLORER, type ChainName } from '../burn/chains.ts';
 import { escapeHtml } from '../demo/page.ts';
 import { formatRounded, formatUsdc } from '../recovery/format.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
@@ -52,23 +52,19 @@ const MARKS: Record<NetworkId, string> = {
   stellar: MARK('xlm', '<path class="fg" transform="translate(10 10) scale(1.7) translate(-10 -10.4)" d="m10 4.8.9 2.4 2.5.2-1.9 1.6.6 2.5-2.1-1.4-2.1 1.4.6-2.5-1.9-1.6 2.5-.2z"/>'),
 };
 
-const FAUCETS: Record<NetworkId, string> = {
-  'ethereum-sepolia': 'Your wallet also needs a little Sepolia ETH for gas. <a href="https://cloud.google.com/application/web3/faucet/ethereum/sepolia" target="_blank" rel="noreferrer noopener">Get Sepolia ETH</a>',
-  'base-sepolia': 'Your wallet also needs a little Base Sepolia ETH for gas. <a href="https://www.alchemy.com/faucets/base-sepolia" target="_blank" rel="noreferrer noopener">Get Base Sepolia ETH</a>',
-  'arbitrum-sepolia': 'Your wallet also needs a little Arbitrum Sepolia ETH for gas. <a href="https://www.alchemy.com/faucets/arbitrum-sepolia" target="_blank" rel="noreferrer noopener">Get Arbitrum Sepolia ETH</a>',
-  'op-sepolia': 'Your wallet also needs a little OP Sepolia ETH for gas. <a href="https://www.alchemy.com/faucets/optimism-sepolia" target="_blank" rel="noreferrer noopener">Get OP Sepolia ETH</a>',
-  'avalanche-fuji': 'Your wallet also needs a little Fuji AVAX for gas. <a href="https://core.app/tools/testnet-faucet/?subnet=c&token=c" target="_blank" rel="noreferrer noopener">Get Fuji AVAX</a>',
-  stellar: 'Your Stellar wallet must hold USDC and a little XLM. <a href="https://lab.stellar.org/account/create" target="_blank" rel="noreferrer noopener">Get test XLM</a>',
+const TAB = 'target="_blank" rel="noreferrer noopener"';
+const faucetNote = (token: string, url: string): string => `Your wallet also needs a little ${token} for gas. <a href="${url}" ${TAB}>Get ${token}</a>`;
+const EVM_FAUCETS: Record<ChainName, string> = {
+  'ethereum-sepolia': faucetNote('Sepolia ETH', 'https://cloud.google.com/application/web3/faucet/ethereum/sepolia'),
+  'base-sepolia': faucetNote('Base Sepolia ETH', 'https://www.alchemy.com/faucets/base-sepolia'),
+  'arbitrum-sepolia': faucetNote('Arbitrum Sepolia ETH', 'https://www.alchemy.com/faucets/arbitrum-sepolia'),
+  'op-sepolia': faucetNote('OP Sepolia ETH', 'https://www.alchemy.com/faucets/optimism-sepolia'),
+  'avalanche-fuji': faucetNote('Fuji AVAX', 'https://core.app/tools/testnet-faucet/?subnet=c&token=c'),
 };
-
-const WARNINGS: Record<NetworkId, string> = {
-  'ethereum-sepolia': '<b>Only USDC on Ethereum Sepolia.</b> Sending another token, or using another network, loses the funds.',
-  'base-sepolia': '<b>Only USDC on Base Sepolia.</b> Sending another token, or using another network, loses the funds.',
-  'arbitrum-sepolia': '<b>Only USDC on Arbitrum Sepolia.</b> Sending another token, or using another network, loses the funds.',
-  'op-sepolia': '<b>Only USDC on OP Sepolia.</b> Sending another token, or using another network, loses the funds.',
-  'avalanche-fuji': '<b>Only USDC on Avalanche Fuji.</b> Sending another token, or using another network, loses the funds.',
-  stellar: '<b>Only USDC on Stellar.</b> No memo needed.',
-};
+const faucetOf = (network: NetworkId): string =>
+  network === 'stellar' ? `Your Stellar wallet must hold USDC and a little XLM. <a href="https://lab.stellar.org/account/create" ${TAB}>Get test XLM</a>` : EVM_FAUCETS[network];
+const warningOf = (network: NetworkId): string =>
+  network === 'stellar' ? '<b>Only USDC on Stellar.</b> No memo needed.' : `<b>Only USDC on ${CHAINS[network].label}.</b> Sending another token, or using another network, loses the funds.`;
 
 const MAIL = 'mailto:billing@northwindsupply.example';
 
@@ -170,8 +166,8 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
 <div class="sg"><details class="qrd"${v.phone ? '' : ' open'}><summary>${icon('chev')}Show QR code</summary>${qrHtml(target.kind === 'evm' ? target.uri : target.address, `QR code for the ${label} payment`)}<p class="hint cap">Scan with your phone</p></details>
 <div class="kvl"><div class="kr"><div><span class="fl">Amount</span><span class="fv${fit(amount)}">${amount} <small>USDC</small></span></div>${copyButton(target.amount, 'Copy amount')}</div>
 <div class="kr"><div><span class="fl">Deposit address</span><span class="fv a${target.kind === 'evm' ? ' e' : ''}">${grouped4(target.address)}</span></div>${copyButton(target.address, 'Copy address')}</div></div></div>
-<div class="res warn o-warn" role="note">${icon('alert')}<span>${WARNINGS[v.network]}${target.kind === 'stellar' ? ` Works with Varial (formerly Freighter). If your wallet rejects this address, use ${waiting ? '<a href="#" data-method="wallet">Connect wallet</a>' : 'Connect wallet'}.` : ''}</span></div>
-${feeNote(v, 'scan')}<p class="hint o-hint">${FAUCETS[v.network]}</p>
+<div class="res warn o-warn" role="note">${icon('alert')}<span>${warningOf(v.network)}${target.kind === 'stellar' ? ` Works with Varial (formerly Freighter). If your wallet rejects this address, use ${waiting ? '<a href="#" data-method="wallet">Connect wallet</a>' : 'Connect wallet'}.` : ''}</span></div>
+${feeNote(v, 'scan')}<p class="hint o-hint">${faucetOf(v.network)}</p>
 ${waiting ? `<details class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl></details>` : ''}`;
 }
 
@@ -192,7 +188,7 @@ function walletPane(v: PayView): string {
   return `${w.missing ? alertNote('info', 'info', `<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.${network === 'stellar' ? ' <a href="https://varialwallet.com" target="_blank" rel="noreferrer noopener">Install Varial</a>' : ''}`, 'note') : ''}${w.error ? alertNote('bad', 'x', escapeHtml(w.error)) : ''}${w.warning ? alertNote('warn', 'alert', escapeHtml(w.warning)) : ''}${w.stuck && w.busy ? alertNote('warn', 'alert', STUCK) : ''}
 ${w.missing ? '' : `<ol class="how">${list}</ol>
 <button class="pay" type="button" data-act="${w.connected ? 'pay' : 'connect'}"${w.busy ? ' disabled' : ''}>${w.busy ? '<span class="spin" aria-hidden="true"></span>' : icon('wallet')}${label}</button>`}
-${feeNote(v, 'wallet')}<p class="hint">${FAUCETS[network]}</p><p class="hint">Payments cannot be undone once sent.</p>`;
+${feeNote(v, 'wallet')}<p class="hint">${faucetOf(network)}</p><p class="hint">Payments cannot be undone once sent.</p>`;
 }
 
 function rest(v: PayView, remaining: bigint): string {

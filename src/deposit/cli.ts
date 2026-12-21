@@ -2,7 +2,7 @@ import type { Deployments } from '../deploy/record.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { customerOf, parse, usageError } from '../live/args.ts';
 import { chainOf } from '../live/commands.ts';
-import { chainLabel } from '../recovery/format.ts';
+import { chainLabel, joinList } from '../recovery/format.ts';
 import type { CliResult } from '../result.ts';
 import { privateKeyToAccount } from 'viem/accounts';
 import { http } from 'viem';
@@ -13,7 +13,7 @@ import { depositAddress } from './address.ts';
 import { deployFactory, parseArtifact } from './deploy.ts';
 
 const CHAIN_NAMES = Object.keys(CHAINS).join('|');
-const WORKING = (Object.keys(CHAINS) as ChainName[]).map((name) => chainLabel(CHAINS[name].domain)).join(' and ');
+const WORKING = joinList((Object.keys(CHAINS) as ChainName[]).map((name) => chainLabel(CHAINS[name].domain)));
 
 export const wrongNetworkWarning = (chain: ChainName): string =>
   `Deposit addresses work on ${WORKING}. This one is for ${chainLabel(CHAINS[chain].domain)}, and USDC sent to it on any other network is not swept.`;

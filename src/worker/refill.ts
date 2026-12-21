@@ -3,8 +3,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { CHAINS } from '../burn/chains.ts';
 import { planBurn, type BurnCall } from '../burn/plan.ts';
 import { evmKey, submitBurn } from '../burn/send.ts';
-import { setting } from '../stellar-cli.ts';
-import { watchRpcName } from '../watch/wiring.ts';
+import { watchRpc } from '../watch/wiring.ts';
 import { MAX_OPEN_STRAYS, RENEW_AFTER_S, countCreated, createdBy } from '../web/sandbox-model.ts';
 import type { SharedStrays } from './strays.ts';
 
@@ -41,7 +40,7 @@ export async function refillSandbox(deps: RefillDeps, receiver: string, schedule
 
 export function liveRefill(env: Record<string, string | undefined>, strays: SharedStrays, receiptTimeoutMs?: number): RefillDeps {
   const account = privateKeyToAccount(evmKey(env));
-  const transport = http(setting(env, watchRpcName('ethereum-sepolia')));
+  const transport = http(watchRpc(env, 'ethereum-sepolia'));
   const { viemChain, usdc } = CHAINS['ethereum-sepolia'];
   return {
     openStrays: async () => countCreated(await strays.list(), Date.now() / 1000),

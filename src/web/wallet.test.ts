@@ -4,10 +4,12 @@ import { connect, isContract, useChain } from './wallet.ts';
 
 const ACCOUNT = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
 
-function wallet(answers: Record<string, () => unknown>): { provider: EIP1193Provider; methods: string[] } {
+function wallet(answers: Record<string, () => unknown>): { provider: EIP1193Provider; methods: string[]; params: unknown[] } {
   const methods: string[] = [];
-  const request = ({ method }: { method: string }): Promise<unknown> => {
+  const params: unknown[] = [];
+  const request = ({ method, params: sent }: { method: string; params?: unknown }): Promise<unknown> => {
     methods.push(method);
+    params.push(sent);
     const answer = answers[method];
     if (!answer) return Promise.reject(new Error(`unexpected ${method}`));
     try {
@@ -16,7 +18,7 @@ function wallet(answers: Record<string, () => unknown>): { provider: EIP1193Prov
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
   };
-  return { provider: { request } as unknown as EIP1193Provider, methods };
+  return { provider: { request } as unknown as EIP1193Provider, methods, params };
 }
 
 const unknownChain = (): never => {
@@ -44,16 +46,17 @@ describe('isContract', () => {
 });
 
 describe('useChain', () => {
-  it('switches the wallet to the chain', async () => {
-    const { provider, methods } = wallet({ wallet_switchEthereumChain: () => null });
-    await useChain(provider, 'base-sepolia');
-    expect(methods).toEqual(['wallet_switchEthereumChain']);
-  });
-
-  it.each(['arbitrum-sepolia', 'op-sepolia', 'avalanche-fuji'] as const)('switches the wallet to %s', async (name) => {
-    const { provider, methods } = wallet({ wallet_switchEthereumChain: () => null });
+  it.each([
+    ['ethereum-sepolia', '0xaa36a7'],
+    ['base-sepolia', '0x14a34'],
+    ['arbitrum-sepolia', '0x66eee'],
+    ['op-sepolia', '0xaa37dc'],
+    ['avalanche-fuji', '0xa869'],
+  ] as const)('switches the wallet to %s by its chain id', async (name, chainId) => {
+    const { provider, methods, params } = wallet({ wallet_switchEthereumChain: () => null });
     await useChain(provider, name);
     expect(methods).toEqual(['wallet_switchEthereumChain']);
+    expect(params).toEqual([[{ chainId }]]);
   });
 
   it('adds a chain the wallet does not know, then switches to it', async () => {

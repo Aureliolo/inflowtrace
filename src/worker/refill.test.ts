@@ -6,6 +6,7 @@ import type { BurnCall } from '../burn/plan.ts';
 import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { sharedStrays } from './strays.ts';
 import { stray } from '../web/testing.ts';
+import { CHAINS } from '../burn/chains.ts';
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
@@ -16,6 +17,20 @@ const idOf = ({ hookData }: { hookData: Hex }): bigint | undefined => parseCusto
 function deps(open: number, balance: bigint, newestAgeS?: number): RefillDeps & { send: ReturnType<typeof vi.fn> } {
   return { openStrays: () => Promise.resolve(open), newestOpenAt: () => Promise.resolve(newestAgeS === undefined ? undefined : FIRST_RUN / 1000 - newestAgeS), balance: () => Promise.resolve(balance), send: vi.fn(() => Promise.resolve(`0x${'ab'.repeat(32)}` as const)) };
 }
+
+describe('the live refill RPC', () => {
+  it('reads the chain table RPC when no setting names one', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', (input: unknown) => {
+      urls.push(input instanceof Request ? input.url : String(input));
+      return Promise.reject(new Error('stop'));
+    });
+    const live = liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, sharedStrays(() => Promise.resolve([])));
+    await live.balance().catch(() => undefined);
+    vi.unstubAllGlobals();
+    expect(urls[0]?.replace(/\/$/, '')).toBe(CHAINS['ethereum-sepolia'].rpc);
+  });
+});
 
 describe('the live refill cap', () => {
   it('counts the relayer burns and ignores the rest', async () => {
