@@ -87,6 +87,12 @@ describe('README shape', () => {
     expect(read('../docs/deployment.md')).toContain(cited);
   });
 
+  it('does not call the demo business a merchant on the pay page line', () => {
+    const line = readme.split('\n').find((l) => l.includes('Pay page:')) ?? '';
+    expect(line).toContain('Northwind Supply');
+    expect(line).not.toMatch(/merchant/i);
+  });
+
   it('names the pay page merchant, and the buttons it names exist on the desk', () => {
     expect(readme).toContain('Northwind Supply');
     for (const label of ['Check', 'Approve']) expect(read('./web/stray-rows.ts')).toContain(`>${label} ` + '${noun}<');
@@ -109,6 +115,16 @@ describe('README quality and comparison', () => {
   it('compares against named public repositories and says where the others lead', () => {
     for (const name of ['Landfall', 'Wharf', 'Waybill', 'Counterfoil', 'Doorbell', 'OrbitKit', 'Rillo']) expect(readme).toContain(`[${name}](https://github.com/`);
     expect(readme).toContain('lead on refund routes');
+  });
+
+  it('names the buyer, the issued pay link and the ranking figures from the evaluation', () => {
+    const market = read('../docs/market.md');
+    expect(readme).toContain('credits many customers from one Stellar account');
+    expect(market.split('\n')[2]).toContain('credits many customers from one Stellar account');
+    expect(readme).not.toContain('pay.html?id=7');
+    expect(readme).toContain('pay.html?id=43&amount=2');
+    expect(readme).toContain('the true owner is in the top three in 64% of owner cases (first in 56%)');
+    expect(readme).toContain('decided 75 itself, 53 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 141 to a person');
   });
 
   it('says what a production key setup would split', () => {

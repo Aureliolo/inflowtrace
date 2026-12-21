@@ -181,7 +181,7 @@ describe('pay page wallet request', () => {
 
   it('shows the demo checkout, not an error, for a link with no id and no amount', async () => {
     const page = await boot('');
-    expect(page.page()).toContain('Demo merchant checkout');
+    expect(page.page()).toContain('Demo business checkout');
     expect(page.page()).not.toContain('This link is not valid');
   });
 

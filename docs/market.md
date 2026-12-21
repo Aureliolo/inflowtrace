@@ -1,6 +1,6 @@
 # Who pays
 
-The buyer is the finance or operations lead of a business that takes USDC into Stellar from other chains, such as an exchange, a payroll provider or a marketplace. Today that person pays someone to trace each deposit that arrives without a customer, and each one costs support time and unhappy customers.
+The buyer is the finance or operations lead of a business that takes USDC into Stellar from other chains, such as an exchange, a wallet or an anchor that credits many customers from one Stellar account. Today that person pays someone to trace each deposit that arrives without a customer, and each one costs support time and unhappy customers.
 
 Pricing is a proposal, not a quote: 200 USD a month for the desk, 0.05 USD per attributed arrival and 5 USD per settled unmatched deposit.
 
