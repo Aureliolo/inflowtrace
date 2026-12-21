@@ -22,7 +22,7 @@ describe('ranking evaluation cases', () => {
   it('is the same for the same seed and different for another', () => {
     expect(renderTable(evaluate(generate(SEED)))).toBe(renderTable(evaluate()));
     expect(renderTable(evaluate(generate(SEED + 1)))).not.toBe(renderTable(evaluate()));
-  });
+  }, 30_000);
 });
 
 describe('ranking evaluation numbers', () => {

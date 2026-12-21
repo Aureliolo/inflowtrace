@@ -4,7 +4,7 @@ import { OWN_KEY_NOTE, OWN_KEYS, isOwnKey } from './own-keys.ts';
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
 describe('our own keys', () => {
-  it('include the relayer on both chains and the deployer', () => {
+  it('include the relayer and the deployer', () => {
     expect(OWN_KEYS).toContain(sandboxSender.address);
     expect(OWN_KEYS).toContain(sandboxSender.stellar);
     expect(OWN_KEYS.length).toBeGreaterThan(2);

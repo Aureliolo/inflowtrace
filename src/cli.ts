@@ -450,7 +450,7 @@ const COMMANDS: Record<string, Command> = {
   },
   deploy: {
     summary: 'Build and deploy the treasury and receiver contracts to testnet.',
-    options: ['--out <file>  Write the record there instead of data/deployments.json.', '--force       Overwrite an existing record.', '--sandbox     Add a Test mode receiver and treasury, whose only approver is a fresh public testnet key kept in data/sandbox-approver.json, to the existing record.', '--rotate-approver  With --sandbox: swap the Test mode approver for a new key.', '--approver-secret-file <file>  With --sandbox: use this key instead of a new one.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],
+    options: ['--out <file>  Write the record there instead of data/deployments.json.', '--force       Overwrite an existing record.', '--sandbox     Add a Test mode receiver and treasury, whose two approvers are a fresh public testnet key kept in data/sandbox-approver.json and a post-quantum key kept in data/sandbox-pq-approver.json, to the existing record.', '--rotate-approver  With --sandbox: swap the Test mode approver for a new key.', '--approver-secret-file <file>  With --sandbox: use this key instead of a new one.', 'Reads STELLAR_BIN and STELLAR_IDENTITY.'],
     needsLive: false,
     usage: () => Promise.resolve(DEPLOY_USAGE),
     run: (args, io) => runDeploy(args, io),
