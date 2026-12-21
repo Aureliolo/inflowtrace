@@ -76,15 +76,15 @@ export function visitorKey(ip: string): string {
 
 const refuse = (status: number, error: string, extra?: Record<string, string>): Response => reply(status, { error, ...(extra?.['retry-after'] && { retryAfter: Number(extra['retry-after']) }) }, extra);
 
-async function readCapped(request: Request): Promise<string | undefined> {
-  if (Number(request.headers.get('content-length')) > MAX_BODY) return undefined;
+export async function readCapped(request: Request, max = MAX_BODY): Promise<string | undefined> {
+  if (Number(request.headers.get('content-length')) > max) return undefined;
   if (!request.body) return '';
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (let part = await reader.read(); !part.done; part = await reader.read()) {
     size += part.value.length;
-    if (size > MAX_BODY) {
+    if (size > max) {
       await reader.cancel();
       return undefined;
     }

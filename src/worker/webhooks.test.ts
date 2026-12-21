@@ -10,7 +10,8 @@ const memory = (): SendLock => {
   return new SendLock({ get: (key) => Promise.resolve(map.get(key)), put: (key, value) => (map.set(key, value), Promise.resolve()) });
 };
 const event = (n: number): WebhookEvent => ({ id: `deposit.credited:${String(n)}`, type: 'deposit.credited', created: n, data: { txHash: String(n) } });
-const target = (post: Target['post'] = () => Promise.resolve(true), secret = 'whsec_op'): Target => ({ secret, post });
+let targetCount = 0;
+const target = (post: Target['post'] = () => Promise.resolve(true), secret = 'whsec_op'): Target => ({ key: `t${String((targetCount += 1))}`, secret, post });
 const deps = (events: WebhookEvent[], targets: Target[], hooks = memory()): WebhookDeps => ({ events: () => Promise.resolve(events), hooks, targets, now: () => NOW });
 const post = async (body: string, over: { secret?: string; at?: number; headers?: Record<string, string> } = {}): Promise<Request> =>
   new Request('https://worker.example/webhook-receiver', { method: 'POST', headers: { [SIGNATURE_HEADER]: await signPayload(over.secret ?? SANDBOX_SECRET, body, over.at ?? NOW), ...over.headers }, body });
@@ -39,9 +40,19 @@ describe('delivering events', () => {
   it('keeps an event for the next run when a target refuses it or throws', async () => {
     let up = false;
     const run = deps([event(1)], [target(() => Promise.resolve(true)), target(() => (up ? Promise.resolve(true) : Promise.reject(new Error('down'))))]);
-    expect(await deliverPending(run)).toBe('Webhooks: delivered 0 of 1 events.');
+    expect(await deliverPending(run)).toBe('Webhooks: delivered 1 of 2 events.');
     up = true;
     expect(await deliverPending(run)).toBe('Webhooks: delivered 1 of 1 events.');
+  });
+});
+
+describe('one dead target', () => {
+  it('never stops newer events reaching a healthy target', async () => {
+    const reached: string[] = [];
+    const healthy = target((body) => (reached.push((JSON.parse(body) as WebhookEvent).id), Promise.resolve(true)));
+    const run = deps(Array.from({ length: MAX_PER_RUN + 2 }, (_, i) => event(i)), [healthy, target(() => Promise.resolve(false))]);
+    for (let n = 0; n < 3; n += 1) await deliverPending(run);
+    expect(reached).toHaveLength(MAX_PER_RUN + 2);
   });
 });
 
@@ -88,6 +99,15 @@ describe('the built-in receiver', () => {
     expect((await receiveWebhook(await post('x'.repeat(MAX_BODY + 1)), hooks, NOW)).status).toBe(413);
     expect((await receiveWebhook(await post('{}', { headers: { 'content-length': String(MAX_BODY + 1) } }), hooks, NOW)).status).toBe(413);
     expect(await hooks.deliveries()).toEqual([]);
+  });
+
+  it('stops reading a chunked body with no content-length once it passes the cap', async () => {
+    let pulled = 0;
+    const chunk = new Uint8Array(1024);
+    const stream = new ReadableStream<Uint8Array>({ pull(c) { if (pulled >= 1024 * 1024) c.close(); else { pulled += chunk.length; c.enqueue(chunk); } } });
+    const request = new Request('https://worker.example/webhook-receiver', { method: 'POST', body: stream, duplex: 'half' } as RequestInit);
+    expect((await receiveWebhook(request, memory(), NOW)).status).toBe(413);
+    expect(pulled).toBeLessThan(MAX_BODY * 4);
   });
 
   it('keeps a body that is not JSON without an id', async () => {
