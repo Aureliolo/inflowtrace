@@ -146,7 +146,7 @@ try {
   const labelled = await desk.locator('#strays-done tbody tr').first().locator('td').evaluateAll((cells) => cells.filter((c) => getComputedStyle(c).display !== 'none').length);
   if (labelled < 6) problems.push('desk: Resolved hides approval facts at 390 px wide.');
   await desk.locator('[data-t="open"]').click();
-  await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren(`The Freighter account ${'GB6RFYBG'.repeat(7)} is not a listed approver. This desk only reads.`); });
+  await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren(`The Varial account ${'GB6RFYBG'.repeat(7)} is not a listed approver. This desk only reads.`); });
   if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('desk: a long wallet message scrolls the page sideways at 390 px wide.');
   await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren(); });
   await desk.locator('#menu').click();
@@ -233,9 +233,9 @@ try {
   await go('unmatched');
   const install = desk.locator('.top a#connect', { hasText: 'Install wallet' });
   await install.waitFor({ state: 'visible', timeout: 30_000 });
-  if ((await install.getAttribute('href')) !== 'https://www.freighter.app') problems.push('desk: Install wallet does not link to Freighter.');
+  if ((await install.getAttribute('href')) !== 'https://varialwallet.com') problems.push('desk: Install wallet does not link to Varial.');
   const before = await Promise.all([box('.top .search'), box('.top')]);
-  await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren('Freighter was not found in this browser. This desk only reads.'); });
+  await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren('Varial (formerly Freighter) was not found in this browser. This desk only reads.'); });
   const after = await Promise.all([box('.top .search'), box('.top'), box('#wallet-status')]);
   if (before[0]?.width !== after[0]?.width || before[1]?.height !== after[1]?.height || after[2] === null || (await desk.locator('.top #wallet-status').count()) !== 0) problems.push('desk: a wallet message moves the header instead of showing as a toast.');
   await desk.evaluate(() => { document.getElementById('wallet-status')?.replaceChildren(); });
@@ -362,7 +362,7 @@ try {
   const walletWidth = async () => (await steady.locator('#connect').boundingBox())?.width;
   const early = [await sendAt(), await walletWidth()];
   await steady.locator('.top a#connect', { hasText: 'Install wallet' }).waitFor({ timeout: 30_000 });
-  if (early[0] !== (await sendAt()) || early[1] !== (await walletWidth())) problems.push('desk: the wallet button changes width while Freighter is detected.');
+  if (early[0] !== (await sendAt()) || early[1] !== (await walletWidth())) problems.push('desk: the wallet button changes width while Varial is detected.');
   await steady.close();
 
   const skipped = await open('#main');
@@ -388,7 +388,7 @@ try {
   if (!w.startsWith('W') || w.length < 50) problems.push('pay: Stellar shows no W address.');
   await pay.locator('[data-method=wallet]').first().click();
   await pay.locator('button.pay').click();
-  if (!(await pay.locator('.res.info', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || (await pay.locator('button.pay').count()) > 0 || !(await pay.locator('a', { hasText: 'Install Freighter' }).first().isVisible())) problems.push('pay: Stellar without Freighter does not show the no-wallet state with an Install Freighter link.');
+  if (!(await pay.locator('.res.info', { hasText: 'No wallet found.' }).waitFor({ timeout: 5000 }).then(() => true, () => false)) || (await pay.locator('button.pay').count()) > 0 || !(await pay.locator('a', { hasText: 'Install Varial' }).first().isVisible())) problems.push('pay: Stellar without Varial does not show the no-wallet state with an Install Varial link.');
   await pay.locator('[data-net="ethereum-sepolia"]').click();
   await pay.locator('[data-method=wallet]').first().click();
   await pay.locator('button.pay').click();

@@ -356,7 +356,7 @@ export function refusalAdvice(code: string | undefined): string {
   }
 }
 
-export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Freighter'): string {
+export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Varial'): string {
   const seen = new Set<unknown>();
   for (let e: unknown = error; typeof e === 'object' && e !== null && !seen.has(e); e = asRecord(e).cause) {
     seen.add(e);
