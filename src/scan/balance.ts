@@ -1,7 +1,7 @@
 import { Address, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { rpcCall, type RpcFetch } from './rpc.ts';
 
-export async function readPersistent(fetchFn: RpcFetch, rpcUrl: string, contract: string, key: xdr.ScVal): Promise<unknown> {
+async function readPersistent(fetchFn: RpcFetch, rpcUrl: string, contract: string, key: xdr.ScVal): Promise<unknown> {
   const ledgerKey = xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(contract).toScAddress(), key, durability: xdr.ContractDataDurability.persistent }));
   const { entries } = (await rpcCall(fetchFn, rpcUrl, 'getLedgerEntries', { keys: [ledgerKey.toXdr('base64')] })) as { entries: { xdr: string }[] | null };
   const [entry] = entries ?? [];
