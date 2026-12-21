@@ -9,7 +9,7 @@ import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
-import { IRREVERSIBLE, PICK_HINT, amountBlock, amountText, customerLabel, customerName, customerOf, decided, keyOf, details, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution } from './stray-rows.ts';
+import { IRREVERSIBLE, PICK_HINT, amountBlock, amountText, customerLabel, customerName, customerOf, decided, details, keyOf, kvBlock, ownersBlock, reasonOf, reasonSentence, resolution } from './stray-rows.ts';
 
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
