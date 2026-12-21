@@ -307,6 +307,7 @@ describe('inflowtrace CLI', () => {
     const exec = vi.fn();
     const r = await run(['deploy', '--sandbox', '--rotate-approver'], io({ exec, read: () => JSON.stringify(DEPLOYMENTS) }));
     expect(r.code).toBe(1);
+    expect(r.out).toBe('The record has no Test mode pair. Run deploy --sandbox first.');
     expect(exec).not.toHaveBeenCalled();
   });
 
@@ -315,7 +316,7 @@ describe('inflowtrace CLI', () => {
     const fetch = vi.fn(() => Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({}) }));
     const r = await run(['deploy', '--sandbox'], io({ write, exec: deployExec, fetch, read: (path) => (path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : readFileSync(path, 'utf8')) }));
     expect(r.code).toBe(1);
-    expect(r.out).toContain('Friendbot');
+    expect(r.out).toContain('Friendbot could not fund the Test mode approver');
     expect(write).not.toHaveBeenCalled();
   });
 
