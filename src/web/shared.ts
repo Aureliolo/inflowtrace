@@ -52,6 +52,8 @@ const LOOKUP_MS = 4000;
 
 export const browserFetch: RpcFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(READ_MS) });
 
+export const browserGet = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(READ_MS) });
+
 export const irisFetch = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(LOOKUP_MS) });
 
 

@@ -27,7 +27,25 @@ interface RefundLog {
   save: (burnTx: string, entry: string) => Promise<void>;
 }
 
+export interface Delivery {
+  id: string;
+  type: string;
+  at: number;
+  valid: boolean;
+  body: string;
+}
+
+export interface HookLog {
+  deliveries: () => Promise<Delivery[]>;
+  keep: (entry: Delivery) => Promise<void>;
+  sent: () => Promise<string[]>;
+  mark: (ids: string[]) => Promise<void>;
+}
+
 export type Gate = SendGate & Visitors & RefundLog;
+
+export const KEEP_DELIVERIES = 10;
+export const KEEP_SENT = 800;
 
 export class SendBusy extends Error {
   override name = 'SendBusy';
@@ -51,7 +69,7 @@ export async function guarded<T>(gate: SendGate, work: () => Promise<T>, spaced 
   }
 }
 
-export class SendLock implements SendGate, Visitors, RefundLog {
+export class SendLock implements SendGate, Visitors, RefundLog, HookLog {
   private readonly storage: LockStorage;
   private readonly now: () => number;
 
@@ -93,6 +111,27 @@ export class SendLock implements SendGate, Visitors, RefundLog {
   save(burnTx: string, entry: string): Promise<void> {
     return this.storage.put(`refund:${burnTx}`, entry);
   }
+
+  private async list<T>(key: string): Promise<T[]> {
+    const stored = await this.storage.get(key);
+    return typeof stored === 'string' ? (JSON.parse(stored) as T[]) : [];
+  }
+
+  deliveries(): Promise<Delivery[]> {
+    return this.list<Delivery>('hook:recent');
+  }
+
+  async keep(entry: Delivery): Promise<void> {
+    await this.storage.put('hook:recent', JSON.stringify([entry, ...(await this.deliveries())].slice(0, KEEP_DELIVERIES)));
+  }
+
+  sent(): Promise<string[]> {
+    return this.list<string>('hook:sent');
+  }
+
+  async mark(ids: string[]): Promise<void> {
+    await this.storage.put('hook:sent', JSON.stringify([...(await this.sent()), ...ids].slice(-KEEP_SENT)));
+  }
 }
 
 export interface GateState {
@@ -119,6 +158,10 @@ export class SendGateObject {
     if (pathname === '/note') return run(() => this.lock.note(key));
     if (pathname === '/find') return this.lock.find(key).then((value) => Response.json(value ?? null));
     if (pathname === '/save') return run(() => this.lock.save(key, searchParams.get('entry') ?? ''));
+    if (pathname === '/deliveries') return this.lock.deliveries().then((value) => Response.json(value));
+    if (pathname === '/sent') return this.lock.sent().then((value) => Response.json(value));
+    if (pathname === '/keep') return request.json().then((entry) => run(() => this.lock.keep(entry as Delivery)));
+    if (pathname === '/mark') return request.json().then((ids) => run(() => this.lock.mark(ids as string[])));
     return run(async () => {
       await this.lock.release(searchParams.get('sent') === '1', owner);
       return true;
@@ -128,14 +171,30 @@ export class SendGateObject {
 
 export interface GateNamespace {
   idFromName: (name: string) => unknown;
-  get: (id: unknown) => { fetch: (url: string, init?: { method: string }) => Promise<Response> };
+  get: (id: unknown) => { fetch: (url: string, init?: { method: string; body?: string }) => Promise<Response> };
+}
+
+const caller = (namespace: GateNamespace) => async (path: string, params: Record<string, string> = {}, body?: unknown): Promise<unknown> => {
+  const stub = namespace.get(namespace.idFromName(LOCK_NAME));
+  return (await stub.fetch(`https://gate/${path}?${new URLSearchParams(params).toString()}`, { method: 'POST', ...(body !== undefined && { body: JSON.stringify(body) }) })).json();
+};
+
+export function namespaceHooks(namespace: GateNamespace): HookLog {
+  const call = caller(namespace);
+  return {
+    deliveries: async () => (await call('deliveries')) as Delivery[],
+    keep: async (entry) => {
+      await call('keep', {}, entry);
+    },
+    sent: async () => (await call('sent')) as string[],
+    mark: async (ids) => {
+      await call('mark', {}, ids);
+    },
+  };
 }
 
 export function namespaceGate(namespace: GateNamespace): Gate {
-  const call = async (path: string, params: Record<string, string> = {}): Promise<unknown> => {
-    const stub = namespace.get(namespace.idFromName(LOCK_NAME));
-    return (await stub.fetch(`https://gate/${path}?${new URLSearchParams(params).toString()}`, { method: 'POST' })).json();
-  };
+  const call = caller(namespace);
   return {
     claim: async (spaced = true, owner) => (await call('claim', { spaced: spaced ? '1' : '0', ...(owner && { owner }) })) === true,
     release: async (sent, owner) => {

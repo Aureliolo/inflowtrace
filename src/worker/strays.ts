@@ -1,3 +1,4 @@
+import type { DeskItem } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import { setting } from '../stellar-cli.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
@@ -35,7 +36,15 @@ function budgeted(fetchFn: RpcFetch, max: number): RpcFetch {
   };
 }
 
-export function liveStrays(config: WebConfig, env: Record<string, string | undefined>, fetchFn: RpcFetch = (url, init) => fetch(url, init), budget?: number, recentLedgers?: number): SharedStrays {
+export type LiveStrays = SharedStrays & { items: () => Promise<DeskItem[]> };
+
+export function liveStrays(config: WebConfig, env: Record<string, string | undefined>, fetchFn: RpcFetch = (url, init) => fetch(url, init), budget?: number, recentLedgers?: number): LiveStrays {
   const rpcUrl = setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC;
-  return sharedStrays(async () => (await openSandboxStrays(budget === undefined ? fetchFn : budgeted(fetchFn, budget), config, undefined, rpcUrl, recentLedgers))?.strays ?? []);
+  let desk: ReturnType<typeof openSandboxStrays> | undefined;
+  const read = (): ReturnType<typeof openSandboxStrays> =>
+    (desk ??= openSandboxStrays(budget === undefined ? fetchFn : budgeted(fetchFn, budget), config, undefined, rpcUrl, recentLedgers).catch((error: unknown) => {
+      desk = undefined;
+      throw error;
+    }));
+  return { ...sharedStrays(async () => (await read())?.strays ?? []), items: async () => (await read())?.view.items ?? [] };
 }

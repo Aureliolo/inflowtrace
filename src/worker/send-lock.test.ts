@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BurnSentError } from '../burn/send.ts';
-import { guarded, INFLIGHT_MS, namespaceGate, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, SendLock, VISITOR_DAILY } from './send-lock.ts';
+import { guarded, INFLIGHT_MS, KEEP_SENT, namespaceGate, namespaceHooks, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, SendLock, VISITOR_DAILY } from './send-lock.ts';
 
 function storage() {
   const map = new Map<string, unknown>();
@@ -166,5 +166,36 @@ describe('the shared send guard', () => {
     await lock.release(false);
     await guarded(lock, () => Promise.resolve(1), true);
     expect(await lock.claim()).toBe(false);
+  });
+});
+
+describe('the webhook log', () => {
+  const entry = (id: string, valid = true) => ({ id, type: 'deposit.credited', at: 1, valid, body: '{}' });
+
+  it('keeps every delivery, even a repeat of one id', async () => {
+    const lock = new SendLock(storage());
+    await lock.keep(entry('a'));
+    await lock.keep(entry('a'));
+    await lock.keep(entry('a', false));
+    expect(await lock.deliveries()).toHaveLength(3);
+  });
+
+  it('remembers only the newest sent ids', async () => {
+    const lock = new SendLock(storage());
+    await lock.mark(Array.from({ length: KEEP_SENT }, (_, i) => `old${String(i)}`));
+    await lock.mark(['new']);
+    const sent = await lock.sent();
+    expect(sent).toHaveLength(KEEP_SENT);
+    expect(sent.at(-1)).toBe('new');
+    expect(sent).not.toContain('old0');
+  });
+
+  it('reaches the same log through the Durable Object routes', async () => {
+    const gate = new SendGateObject({ storage: storage(), blockConcurrencyWhile: (work) => work() });
+    const hooks = namespaceHooks({ idFromName: () => 'id', get: () => ({ fetch: (url, init) => gate.fetch(new Request(url, init)) }) });
+    await hooks.keep(entry('a'));
+    await hooks.mark(['a']);
+    expect(await hooks.sent()).toEqual(['a']);
+    expect(await hooks.deliveries()).toEqual([entry('a')]);
   });
 });
