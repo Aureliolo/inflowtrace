@@ -8,11 +8,11 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "vitest run --dir src",
+    "test": "vitest run --dir src --maxWorkers=4",
     "gate:rust": "cargo fmt --all --manifest-path contracts/Cargo.toml --check && cargo clippy -j 4 --manifest-path contracts/Cargo.toml --all-targets -- -D warnings -W clippy::pedantic && cargo test -j 4 --manifest-path contracts/Cargo.toml && cargo shear contracts",
     "build:contract": "cd contracts && stellar contract build",
     "build:evm": "hardhat build",
-    "gate:ts": "tsc --noEmit && eslint src bin contracts/evm/test eslint.config.js hardhat.config.ts && vitest run --dir src && knip && npm run check:relayer",
+    "gate:ts": "tsc --noEmit && eslint src bin contracts/evm/test eslint.config.js hardhat.config.ts && vitest run --dir src --maxWorkers=4 && knip && npm run check:relayer",
     "gate:clones": "jscpd --baseline-from-ref main --fail-on-new-clones",
     "gate:evm": "solhint --config solhint.config.cjs --max-warnings 0 \"contracts/evm/**/*.sol\" && hardhat test nodejs",
     "postinstall": "node scripts/patch.js",
