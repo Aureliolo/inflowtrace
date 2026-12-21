@@ -17,11 +17,11 @@ const FALLBACK_CUSTOMER = 43n;
 
 export const MAX_OPEN_STRAYS = 2;
 
-export const SANDBOX_FULL = 'The sandbox already holds two open unmatched deposits, so it cannot take a payment to an unknown customer. Settle one of them first, or pay a listed customer.';
+export const SANDBOX_FULL = 'Test mode already holds two open unmatched deposits, so it cannot take a payment to an unknown customer. Settle one of them first, or pay a listed customer.';
 
-export const EMPTY_SANDBOX = 'No open sandbox deposit';
+export const EMPTY_SANDBOX = 'No open Test mode deposit';
 
-export const SANDBOX_DISABLED = 'The public sandbox key was disabled or ran out of test XLM. It is restored within a day.';
+export const SANDBOX_DISABLED = 'The public Test mode key was disabled or ran out of test XLM. It is restored within a day.';
 
 const DISABLED_KEY = /Account not found|not the one that must authori[sz]e|not an approver|Error\(Auth|insufficient|bad_auth|underfunded/i;
 
@@ -124,7 +124,7 @@ export function balanceBreakdown(balance: bigint, items: readonly DeskItem[]): s
 }
 
 export const balanceHtml = (units: bigint, breakdown = ''): string =>
-  `<div class="kpi-h">Sandbox balance</div><div class="kpi-v">${formatRounded(units)}<small>USDC</small></div><div class="kpi-c">Test treasury, separate from the main treasury</div>${breakdown === '' ? '' : `<div class="kpi-c">${escapeHtml(breakdown)}</div>`}`;
+  `<div class="kpi-h">Test mode balance</div><div class="kpi-v">${formatRounded(units)}<small>USDC</small></div><div class="kpi-c">Test treasury, separate from the main treasury</div>${breakdown === '' ? '' : `<div class="kpi-c">${escapeHtml(breakdown)}</div>`}`;
 
 export const sandboxBodyHtml = (waiting: string, empty: string, cards: string, credited: string): string => waiting + empty + cards + credited;
 
@@ -227,7 +227,7 @@ export const sentNoteHtml = (note: string, pending: readonly PendingPayment[], n
 
 export const pendingHtml = ({ txHash, customerId, outcome }: PendingPayment, late = false, customers: readonly Customer[] = []): string => {
   const burn = `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a>`;
-  const lands = outcome === 'paid' ? `It lands paid for ${escapeHtml(customerName(BigInt(customerId), customers))}.` : 'It lands in Sandbox unmatched.';
+  const lands = outcome === 'paid' ? `It lands paid for ${escapeHtml(customerName(BigInt(customerId), customers))}.` : 'It lands in Test mode unmatched.';
   const text = late ? `Taking longer than usual. Check the transfer ${burn} on Ethereum Sepolia. ${lands}` : `Sent from Ethereum Sepolia: ${burn}. It arrives in about 2 minutes. ${lands}`;
   return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">1.00<small>USDC</small></div><div class="muted">${escapeHtml(customerLabel(customerId, customers))}</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
 };
@@ -408,9 +408,19 @@ export interface PanelUi {
   fresh?: boolean;
 }
 
-function pickedChoice(item: StrayItem, chosen: ReadonlyMap<string, string> = new Map(), customers: readonly Customer[] = []): ReturnType<typeof sandboxChoices>[number] | undefined {
+export function pickedChoice(item: StrayItem, chosen: ReadonlyMap<string, string> = new Map(), customers: readonly Customer[] = []): ReturnType<typeof sandboxChoices>[number] | undefined {
   const choices = sandboxChoices(item, customers);
   return choices.find((c) => keyOf(c.action) === chosen.get(item.deposit.txHash)) ?? choices.find((c) => c.primary);
+}
+
+export function uncheckedPicks(cards: readonly StrayItem[], pinned: ReadonlyMap<string, unknown>, trials: ReadonlyMap<string, string>, chosen: ReadonlyMap<string, string>, customers: readonly Customer[]): { action: StrayAction; item: StrayItem }[] {
+  const out: { action: StrayAction; item: StrayItem }[] = [];
+  for (const item of cards) {
+    const tx = item.deposit.txHash;
+    const picked = isOpenCard(item) && !pinned.has(tx) && !trials.has(tx) ? pickedChoice(item, chosen, customers) : undefined;
+    if (picked) out.push({ action: picked.action, item });
+  }
+  return out;
 }
 
 function historyLine(item: StrayItem, done: NonNullable<Deposit['chain']>['settled'], customers: readonly Customer[]): string {
@@ -425,10 +435,9 @@ function openCard(item: StrayItem, treasury: Treasury, register: (action: StrayA
   const off = busy ? ' disabled' : '';
   const options = choices.map(({ action, label }) => `<button type="button" aria-pressed="${String(picked !== undefined && keyOf(picked.action) === keyOf(action))}" data-pick="${escapeHtml(item.deposit.txHash)}" data-key="${escapeHtml(keyOf(action))}"${off}>${escapeHtml(label)}</button>`).join('');
   const noun = picked?.action.kind ?? 'decision';
-  const check = picked === undefined ? ' disabled' : ` data-try="${register(picked.action)}"${off}`;
   const approve = picked === undefined ? ' disabled' : ` data-sandbox="${register(picked.action)}"${off}`;
   const tx = escapeHtml(item.deposit.txHash);
-  return `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div><div class="actcol"><div class="acts"><button type="button" class="btn chk"${check}>Check ${noun}</button><button type="button" class="btn primary"${approve}>Approve ${noun}</button></div><div class="hint">${picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div></div>
+  return `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div><div class="actcol"><div class="acts"><button type="button" class="btn primary"${approve}>Approve ${noun}</button></div><div class="hint">${picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div></div>
 ${reasonSentence(item)}<div class="trial" data-tx="${tx}" aria-live="polite">${ui.trials?.get(item.deposit.txHash) ?? ''}</div><div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>
 <div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options}</div></div>${ownersBlock(item, [], new Set(), ui.customers ?? [])}${kvBlock(item)}
 ${details(item)}</div>`;

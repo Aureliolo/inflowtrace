@@ -71,7 +71,7 @@ const VIEWS: readonly (readonly [string, string, IconName])[] = [
   ['payments', 'Payments', 'card'],
   ['unmatched', 'Unmatched', 'alert'],
   ['customers', 'Customers', 'wallet'],
-  ...(sandboxed ? [['sandbox', 'Sandbox', 'flask'] as const] : []),
+  ...(sandboxed ? [['sandbox', 'Test mode', 'flask'] as const] : []),
   ['treasury', 'Treasury', 'vault'],
 ];
 const counted = (id: string): string => (id === 'unmatched' ? `<span class="cnt" id="count-${id}"></span>` : '');
@@ -138,7 +138,7 @@ ${approvalImportHtml()}</div></div>
 <div id="customers-body">${listLoadingHtml()}</div>
 </div>
 
-${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Sandbox</h1></div><div id="sandbox-body"></div></div>` : ''}
+${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Test mode</h1></div><div id="sandbox-body"></div></div>` : ''}
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>

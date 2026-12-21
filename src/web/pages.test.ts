@@ -64,7 +64,7 @@ it('folds Send test payment to its icon on a phone and keeps the top bar buttons
   expect(css).toContain('.top .btn{flex:none}');
 });
 
-it('offers one Send test payment button on the Sandbox, in the top bar', () => {
+it('offers one Send test payment button on Test mode, in the top bar', () => {
   const desk = read('./desk.ts');
   expect(desk).not.toContain('data-send-test');
   expect(desk.match(/Send test payment<\/span>/g)).toHaveLength(1);

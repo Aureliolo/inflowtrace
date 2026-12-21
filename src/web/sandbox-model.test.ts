@@ -171,7 +171,7 @@ describe('the sandbox desk', () => {
     expect(choices[0]?.label).toBe('Refund sender');
     expect(choices[1]?.label).toMatch(/^Credit Customer \d+$/);
     expect(choices.map((c) => c.primary)).toEqual([false, false]);
-    expect(sandboxPanel(stray(), config.treasury, () => '1')).toContain('disabled>Check decision');
+    expect(sandboxPanel(stray(), config.treasury, () => '1')).toContain('disabled>Approve decision');
   });
 
   it('marks the refund when it is suggested, and the suggested customer when a credit is', () => {
@@ -193,7 +193,7 @@ describe('the sandbox desk', () => {
   it('offers nothing on a settled stray, and says so when no stray is open', () => {
     const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
     expect(sandboxChoices(done)).toEqual([]);
-    expect(EMPTY_SANDBOX).toBe('No open sandbox deposit');
+    expect(EMPTY_SANDBOX).toBe('No open Test mode deposit');
   });
 
   it('shows a stored result beside the buttons, and keeps it with no buttons once settled', () => {
@@ -211,7 +211,6 @@ describe('the sandbox desk', () => {
   it('disables the buttons of every card while a settle is still being read back', () => {
     const html = sandboxPanel(suggestedRefund(), config.treasury, () => '7', new Map(), false, true);
     expect(html).toMatch(/<button[^>]* data-sandbox="7" disabled>/);
-    expect(html).toMatch(/<button[^>]* data-try="7" disabled>/);
     expect(sandboxPanel(suggestedRefund(), config.treasury, () => '7')).not.toContain('disabled');
   });
 
@@ -222,7 +221,7 @@ describe('the sandbox desk', () => {
     expect(html).toMatch(/Approve refund<\/button><\/div><div class="hint">Settles on Stellar\. Cannot be undone\./);
     expect(html.match(/class="btn primary"/g)).toHaveLength(1);
     expect(html).not.toContain('for real');
-    expect(html).not.toMatch(/Reason code|Sandbox treasury|Read ledgers/);
+    expect(html).not.toMatch(/Reason code|Test mode treasury|Read ledgers/);
   });
 
   it('says to pick a decision, and not that it cannot be undone, while nothing is picked', () => {
@@ -412,9 +411,9 @@ describe('the sandbox decision flow', () => {
     expect(before).toMatch(new RegExp(`<div class="own"><b>[^]*?Customer ${String(first.customerId)}`));
   });
 
-  it('offers the pick, check and approve buttons and keeps the transaction behind Details', () => {
+  it('offers the pick and approve buttons, with no separate check, and keeps the transaction behind Details', () => {
     const html = sandboxPanel(stray({ hookCustomerId: 999n, amount: 20_000_000n }), config.treasury, () => '7');
-    expect(html).toContain('>Check refund</button>');
+    expect(html).not.toContain('>Check refund<');
     expect(html).toContain('>Approve refund</button>');
     expect(html.match(/data-pick=/g)).toHaveLength(2);
     expect(html).toMatch(/<details class="dt"><summary>.*Details<\/summary>.*Transaction/s);
@@ -423,16 +422,16 @@ describe('the sandbox decision flow', () => {
 
   it('follows the Unmatched order: amount and actions, the reason, the decision, the likely owners, the facts, then Details', () => {
     const html = sandboxPanel(stray({ hookCustomerId: 999n, amount: 20_000_000n }), config.treasury, () => '7');
-    const at = ['class="amt"', '>Check refund<', 'class="sentence"', '<h2>Decision</h2>', '<h2>Likely owners</h2>', '<dt>Sender</dt>', '<details'].map((part) => html.indexOf(part));
+    const at = ['class="amt"', '>Approve refund<', 'class="sentence"', '<h2>Decision</h2>', '<h2>Likely owners</h2>', '<dt>Sender</dt>', '<details'].map((part) => html.indexOf(part));
     expect(at.every((n) => n >= 0)).toBe(true);
     expect(at).toEqual([...at].sort((x, y) => x - y));
     expect(html).not.toContain('class="badge');
   });
 
-  it('names the check and approve buttons after the picked decision', () => {
+  it('names the approve button after the picked decision', () => {
     const item = stray();
     const html = sandboxPanel(item, config.treasury, () => '7', new Map(), false, false, undefined, 0, { chosen: new Map([[item.deposit.txHash, 'credit:43']]) });
-    expect(html).toContain('>Check credit</button>');
+    expect(html).not.toMatch(/Check credit|data-try/);
     expect(html).toContain('>Approve credit</button>');
     expect(html).toMatch(/aria-pressed="true"[^>]*data-key="credit:43"/);
   });

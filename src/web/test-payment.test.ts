@@ -69,7 +69,7 @@ describe('the test payment answer', () => {
     const fetchFn = answer(200, { txHash: '0xcd', customerId: '443', outcome: 'stray' });
     const html = await sendTestPayment(fetchFn, endpoint, undefined);
     expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{}' }));
-    expect(html).toContain('Sandbox unmatched');
+    expect(html).toContain('Test mode unmatched');
   });
 
   it('shows the refusal text as it is, escaped', async () => {
@@ -84,7 +84,7 @@ describe('the test payment answer', () => {
   it('says the payment may still be sending when the service cannot be reached', async () => {
     const html = await sendTestPayment(() => Promise.reject(new Error('dns')), endpoint, 7n);
     expect(html).toBe(`<span class="bad">${NO_ANSWER}</span>`);
-    expect(NO_ANSWER).toBe('The test payment service did not answer. It may still be sending. Check Sandbox in a few minutes before trying again.');
+    expect(NO_ANSWER).toBe('The test payment service did not answer. It may still be sending. Check Test mode in a few minutes before trying again.');
   });
 
   it('holds Send for ten minutes when the answer is lost or the burn may have gone out, and not for a plain refusal', async () => {
