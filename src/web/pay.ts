@@ -79,7 +79,7 @@ function start(customerId: string, amount: string): void {
   const refusedAt = refusal()?.at;
   if (localStorage.getItem(refusedKey) !== null && (typeof refusedAt !== 'number' || Date.now() - refusedAt > REFUSED_TTL_MS)) localStorage.removeItem(refusedKey);
 
-  const adviceFor = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Freighter'): string => (error instanceof RejectedError ? refusalAdvice(error.code) : walletAdvice(error, retry));
+  const adviceFor = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Varial'): string => (error instanceof RejectedError ? refusalAdvice(error.code) : walletAdvice(error, retry));
 
   const adopt = (): boolean => {
     const refused = refusal();
@@ -172,7 +172,7 @@ function start(customerId: string, amount: string): void {
     if (progress.stage !== 'credited' && progress.stage !== 'overpaid') timer = window.setTimeout(() => void poll(), POLL_MS);
   };
 
-  const fail = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Freighter'): void => {
+  const fail = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Varial'): void => {
     wallet = { ...wallet, busy: false, error: adviceFor(error, retry) };
     render();
   };
@@ -312,7 +312,7 @@ function start(customerId: string, amount: string): void {
         if (freighterMissing(error)) {
           wallet = { ...wallet, busy: false, missing: true };
           render();
-        } else fail(error, 'Connect Freighter');
+        } else fail(error, 'Connect Varial');
         return;
       }
       render();

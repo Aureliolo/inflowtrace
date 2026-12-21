@@ -74,7 +74,7 @@ describe('waiting view', () => {
 
   it('gives Stellar the W address and amount to scan and copy, with a note on wallet support and no SEP-7 link, since SEP-7 does not define the W form', () => {
     const html = payHtml(view({ network: 'stellar' }));
-    expect(html).toContain('Works with Freighter. If your wallet rejects this address, use <a href="#" data-method="wallet">Connect wallet</a>.');
+    expect(html).toContain('Works with Varial (formerly Freighter). If your wallet rejects this address, use <a href="#" data-method="wallet">Connect wallet</a>.');
     expect(html).not.toContain('web+stellar');
     expect(html).not.toContain('Open in wallet');
     expect(html).not.toContain('Payment link');
@@ -130,14 +130,14 @@ describe('wallet method', () => {
     expect(html).toContain('<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.');
     expect(html).not.toContain('data-act="connect"');
     expect(html).not.toContain('class="how"');
-    expect(html).toContain('https://www.freighter.app');
+    expect(html).toContain('https://varialwallet.com');
   });
 
-  it('lists the EVM steps and the Freighter steps', () => {
+  it('lists the EVM steps and the Varial steps', () => {
     const evm = payHtml(view({ method: 'wallet' }));
     for (const step of ['Connect your wallet', 'Approve USDC spending', 'Confirm payment', 'Payments cannot be undone once sent.']) expect(evm).toContain(step);
     const stellar = payHtml(view({ method: 'wallet', network: 'stellar' }));
-    expect(stellar).toContain('Connect Freighter');
+    expect(stellar).toContain('Connect Varial');
     expect(stellar).not.toContain('Approve USDC spending');
   });
 
@@ -176,7 +176,7 @@ describe('wallet method', () => {
     const html = payHtml(view({ method: 'wallet', wallet: { done: 0, busy: false, connected: false, missing: true } }));
     expect(html).toContain('<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.');
     expect(html).not.toContain('data-act="connect"');
-    expect(html).not.toContain('Install Freighter');
+    expect(html).not.toContain('Install Varial');
   });
 
   it('turns the button into Pay once connected', () => {
