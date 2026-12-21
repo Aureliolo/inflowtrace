@@ -90,7 +90,7 @@ describe('the refund legs on a settled sandbox card', () => {
 });
 
 describe('the refund watcher', () => {
-  const sent: PendingPayment = { txHash: receive, customerId: '7', outcome: 'paid', sentAt: leg.sentAt };
+  const sent: PendingPayment = { txHash: receive, customerId: '7', outcome: 'paid', amount: '1', sentAt: leg.sentAt };
 
   it('polls while a payment or a leg waits and stops when both are done or late', () => {
     expect(shouldPoll([], [], leg.sentAt)).toBe(false);
