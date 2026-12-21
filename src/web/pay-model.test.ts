@@ -302,6 +302,11 @@ describe('follow', () => {
     expect(follow(units('2'), MIN, seen({ arrivals: [arrival('1'), arrival('1')] }))).toMatchObject({ stage: 'credited', credited: units('2') });
   });
 
+  it('does not call a fee-sized excess more than requested', () => {
+    expect(follow(units('2'), MIN, seen({ burn: units('2.00008'), arrivals: [arrival('2.00004')] }))).toMatchObject({ stage: 'credited', received: units('2.00008'), credited: units('2.00004') });
+    expect(follow(units('2'), MIN, seen({ arrivals: [arrival('2.5')] })).stage).toBe('overpaid');
+  });
+
   it('does not count an arrival below the minimum as credited', () => {
     expect(follow(units('2'), MIN, seen({ arrivals: [arrival('0.5')] }))).toMatchObject({ stage: 'underpaid' });
   });
