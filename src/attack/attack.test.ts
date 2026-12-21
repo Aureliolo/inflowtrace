@@ -50,7 +50,7 @@ describe('plan', () => {
     const { attacks, skipped } = plan(pair({}), pair({ treasury: CONTRACT(3) }), key, true);
     expect(attacks.every((a) => /^(I|T)\d+$/u.test(a.invariant))).toBe(true);
     const names = attacks.map((a) => a.name).join('\n');
-    for (const part of ['not a listed approver', 'replayed', 'already refunded', 'already credited', 'nobody issued', 'unrecorded balance', 'someone other than the receiver', 'never signed', 'another deposit', 'another treasury', 'not listed']) expect(names).toContain(part);
+    for (const part of ['not a listed approver', 'replayed', 'already refunded', 'already credited', 'nobody issued', 'unrecorded balance', 'someone other than the receiver', 'never signed', 'another deposit', 'larger amount', 'another treasury', 'not listed']) expect(names).toContain(part);
     expect(skipped).toEqual([]);
   });
 
@@ -76,17 +76,31 @@ describe('plan', () => {
       return scValToNative(arg) as Uint8Array;
     };
     const control = signatureOf('as a control');
-    const message = approvalMessage({ networkPassphrase: Networks.TESTNET, treasury: CONTRACT(3), action: 'refund', domain: 0, nonce: NONCE(1), amount: 10_000_200n, target: Buffer.concat([Buffer.alloc(12), Buffer.from(SENDER.slice(2), 'hex')]) });
-    expect(ml_dsa44.verify(control, message, Buffer.from(key.publicKey, 'hex'), { context: new TextEncoder().encode('inflowtrace-approval-v1') })).toBe(true);
-    expect(signatureOf('another deposit')).not.toEqual(control);
-    expect(signatureOf('another treasury')).not.toEqual(control);
+    const context = new TextEncoder().encode('inflowtrace-approval-v1');
+    const fields = { networkPassphrase: Networks.TESTNET, treasury: CONTRACT(3), action: 'refund' as const, domain: 0, nonce: NONCE(1), amount: 10_000_200n, target: Buffer.concat([Buffer.alloc(12), Buffer.from(SENDER.slice(2), 'hex')]) };
+    expect(ml_dsa44.verify(control, approvalMessage(fields), Buffer.from(key.publicKey, 'hex'), { context })).toBe(true);
+    const verifies = (signature: Uint8Array, over: Partial<Parameters<typeof approvalMessage>[0]>): boolean => ml_dsa44.verify(signature, approvalMessage({ ...fields, ...over }), Buffer.from(key.publicKey, 'hex'), { context });
+    expect(verifies(signatureOf('another deposit'), {})).toBe(false);
+    expect(verifies(signatureOf('another deposit'), { nonce: '0x' + '01'.repeat(31) + '00' })).toBe(true);
+    expect(verifies(signatureOf('larger amount'), { amount: 10_000_201n })).toBe(true);
+    expect(verifies(signatureOf('larger amount'), {})).toBe(false);
+    expect(verifies(signatureOf('another treasury'), { treasury: CONTRACT(1) })).toBe(true);
+    expect(verifies(signatureOf('another treasury'), {})).toBe(false);
   });
 
   it('skips the signed attacks and says why when the Test mode pair has no open unmatched deposit', () => {
     const { attacks, skipped } = plan(pair({}), pair({ strays: [] }), key, true);
     expect(attacks.some((a) => a.name.includes('settle_refund_pq'))).toBe(false);
-    expect(skipped).toHaveLength(4);
+    expect(skipped).toHaveLength(5);
     expect(skipped[0]?.why).toContain('no open unmatched deposit');
+    expect(failed([], skipped)).toBe(true);
+  });
+
+  it('skips without failing and without crashing when the secret is not on this machine', () => {
+    const { attacks, skipped } = plan(pair({}), pair({}), { publicKey: key.publicKey }, true);
+    expect(attacks.some((a) => a.name.includes('settle_refund_pq'))).toBe(false);
+    expect(skipped[0]?.why).toContain('secret is not on this machine');
+    expect(failed([], skipped)).toBe(false);
   });
 
   it('skips the signed attacks when the key is not the listed one', () => {
@@ -144,7 +158,7 @@ describe('runAttacks', () => {
 describe('report', () => {
   it('prints one line per attack and a count', async () => {
     const results = await runAttacks([attack('Error(Contract, #1)'), attack('Error(Contract, #1)')], () => Promise.resolve({ error: 'Error(Contract, #1)' }));
-    const text = report(results, [{ name: 's', invariant: 'T15', why: 'no deposit' }]);
+    const text = report(results, [{ name: 's', invariant: 'T15', why: 'no deposit', blocking: true }]);
     expect(text.split('\n')).toHaveLength(5);
     expect(text).toContain('skipped');
     expect(text).toContain('2 refused, 0 accepted, 0 unexpected, 1 skipped.');

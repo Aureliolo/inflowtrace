@@ -26,6 +26,7 @@ export interface Skipped {
   name: string;
   invariant: string;
   why: string;
+  blocking: boolean;
 }
 
 export interface Held {
@@ -47,7 +48,7 @@ export interface Pair {
 
 export interface PqKey {
   publicKey: string;
-  secret: string;
+  secret?: string;
 }
 
 type Outcome = 'refused' | 'accepted' | 'unexpected' | 'control ok' | 'control failed';
@@ -105,7 +106,7 @@ function treasuryAttacks(pair: Pair, outsider: string): Attack[] {
     refused('settle_refund of a paid arrival', 'T6', settle('settle_refund', pair.approver, paid), 4),
     refused('settle_credit to a customer id nobody issued', 'T8', settle('settle_credit', pair.approver, stray, u64(NEVER_ISSUED)), 5),
     refused('release_paid of an unmatched deposit nobody credited', 'T1', { contract: pair.treasury, method: 'release_paid', args: [u32(stray.domain), bytes(stray.nonce), address(pair.approver)] }, 8),
-    refused('payout above the unrecorded balance, so no refund can exceed its deposit', 'T10', { contract: pair.treasury, method: 'release_unrecorded', args: [address(pair.approver), i128(HUGE), address(pair.approver), bytes(NEVER_ARRIVED)] }, 10),
+    refused('payout above the unrecorded balance, so an unrecorded payout cannot exceed what the treasury holds', 'T10', { contract: pair.treasury, method: 'release_unrecorded', args: [address(pair.approver), i128(HUGE), address(pair.approver), bytes(NEVER_ARRIVED)] }, 10),
     refused('payout of an amount below zero', 'T10', { contract: pair.treasury, method: 'release_unrecorded', args: [address(pair.approver), i128(-1n), address(pair.approver), bytes(NEVER_ARRIVED)] }, 9),
     { name: 'record_arrival called by someone other than the receiver', invariant: 'T10', call: { contract: pair.treasury, method: 'record_arrival', args: [i128(HUGE)], enforceAuth: true }, expect: 'Error(Auth' },
     refused('pay to a customer id nobody issued', 'I12', { contract: pair.receiver, method: 'pay', args: [address(outsider), u64(NEVER_ISSUED), i128(MIN_ATTRIBUTABLE)] }, 8),
@@ -128,7 +129,7 @@ function replayAttacks(pair: Pair): Attack[] {
 
 const refundFields = (pair: Pair, at: Held): ApprovalFields => ({ networkPassphrase: Networks.TESTNET, treasury: pair.treasury, action: 'refund', domain: at.domain, nonce: at.nonce, amount: at.amount, target: Buffer.concat([Buffer.alloc(12), Buffer.from(at.sender.replace(/^0x/, ''), 'hex')]) });
 
-const pqRefund = (pair: Pair, key: PqKey, at: Held, fields: ApprovalFields): Call => ({
+const pqRefund = (pair: Pair, key: Required<PqKey>, at: Held, fields: ApprovalFields): Call => ({
   contract: pair.treasury,
   method: 'settle_refund_pq',
   args: [bytes(key.publicKey), nativeToScVal(signApproval(key.secret, fields), { type: 'bytes' }), u32(at.domain), bytes(at.nonce)],
@@ -136,7 +137,7 @@ const pqRefund = (pair: Pair, key: PqKey, at: Held, fields: ApprovalFields): Cal
 
 const BAD_SIGNATURE = 'Error(Context, InvalidAction)';
 
-function strangerKey(): PqKey {
+function strangerKey(): Required<PqKey> {
   const seed = Buffer.from(crypto.getRandomValues(new Uint8Array(32)));
   return { secret: seed.toString('hex'), publicKey: Buffer.from(ml_dsa44.keygen(seed).publicKey).toString('hex') };
 }
@@ -145,22 +146,26 @@ const PQ = {
   control: { name: 'settle_refund_pq with a correct signature, as a control', invariant: 'T14' },
   stranger: { name: 'settle_refund_pq with a correct signature from a key that is not listed', invariant: 'T14' },
   deposit: { name: 'settle_refund_pq with a signature for another deposit', invariant: 'T15' },
+  amount: { name: 'settle_refund_pq with a signature for a larger amount than the arrival', invariant: 'T15' },
   treasury: { name: 'settle_refund_pq with a signature for another treasury', invariant: 'T15' },
 };
 
 function pqAttacks(elsewhere: string, sandbox: Pair, key: PqKey, listed: boolean): { attacks: Attack[]; skipped: Skipped[] } {
   const [open] = sandbox.strays;
-  const why = !listed ? 'the Test mode post-quantum key is not the one the Test mode treasury lists' : open === undefined ? 'the Test mode treasury has no open unmatched deposit right now' : undefined;
-  if (why !== undefined || open === undefined) return { attacks: [], skipped: Object.values(PQ).map((entry) => ({ ...entry, why: why ?? '' })) };
+  const cannot = !listed ? 'the Test mode post-quantum key is not the one the Test mode treasury lists' : key.secret === undefined ? 'the Test mode post-quantum secret is not on this machine' : undefined;
+  const why = cannot ?? (open === undefined ? 'the Test mode treasury has no open unmatched deposit right now' : undefined);
+  if (why !== undefined || open === undefined || key.secret === undefined) return { attacks: [], skipped: Object.values(PQ).map((entry) => ({ ...entry, why: why ?? '', blocking: cannot === undefined })) };
   const fields = refundFields(sandbox, open);
   const otherNonce = open.nonce.slice(0, -2) + (open.nonce.endsWith('00') ? '01' : '00');
-  const sign = (who: PqKey, changed: Partial<ApprovalFields>): Call => pqRefund(sandbox, who, open, { ...fields, ...changed });
+  const signer = { publicKey: key.publicKey, secret: key.secret };
+  const sign = (who: Required<PqKey>, changed: Partial<ApprovalFields>): Call => pqRefund(sandbox, who, open, { ...fields, ...changed });
   return {
     attacks: [
-      { ...PQ.control, call: sign(key, {}), expect: null },
+      { ...PQ.control, call: sign(signer, {}), expect: null },
       { ...PQ.stranger, call: sign(strangerKey(), {}), expect: 'Error(Contract, #12)' },
-      { ...PQ.deposit, call: sign(key, { nonce: otherNonce }), expect: BAD_SIGNATURE },
-      { ...PQ.treasury, call: sign(key, { treasury: elsewhere }), expect: BAD_SIGNATURE },
+      { ...PQ.deposit, call: sign(signer, { nonce: otherNonce }), expect: BAD_SIGNATURE },
+      { ...PQ.amount, call: sign(signer, { amount: open.amount + 1n }), expect: BAD_SIGNATURE },
+      { ...PQ.treasury, call: sign(signer, { treasury: elsewhere }), expect: BAD_SIGNATURE },
     ],
     skipped: [],
   };
@@ -185,7 +190,7 @@ export async function runAttacks(attacks: readonly Attack[], simulate: Simulate)
   return results;
 }
 
-export const failed = (results: readonly Result[]): boolean => results.some(({ outcome }) => outcome !== 'refused' && outcome !== 'control ok');
+export const failed = (results: readonly Result[], skipped: readonly Skipped[] = []): boolean => results.some(({ outcome }) => outcome !== 'refused' && outcome !== 'control ok') || skipped.some(({ blocking }) => blocking);
 
 export function report(results: readonly Result[], skipped: readonly Skipped[]): string {
   const width = Math.max(...results.map(({ outcome }) => outcome.length));
