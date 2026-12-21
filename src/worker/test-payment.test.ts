@@ -47,11 +47,24 @@ describe('the public test payment route', () => {
     expect(head).toHaveBeenCalledTimes(1);
   });
 
+  it('sends the first visit of the day to the id one edit from a customer for 1.35 USDC and the second to an id with no likely owner for 1 USDC', async () => {
+    const visits = vi.spyOn(config.gate, 'visits');
+    const idOf = async (count: number): Promise<Pick<TestPayment, 'customerId' | 'amount'>> => {
+      visits.mockResolvedValueOnce(count);
+      const { customerId, amount } = (await (await ask(deps())).json()) as TestPayment;
+      return { customerId, amount };
+    };
+    expect(await idOf(0)).toEqual({ customerId: '443', amount: '1.35' });
+    forgetLimit();
+    expect(await idOf(1)).toEqual({ customerId: '999', amount: '1' });
+    visits.mockRestore();
+  });
+
   it('burns 1 USDC fast to the sandbox receiver under the named id and says it lands paid', async () => {
     const d = deps();
     const response = await ask(d, '{"customerId":7}');
     expect(response.status).toBe(200);
-    expect((await response.json()) as TestPayment).toEqual({ txHash: HASH, customerId: '7', outcome: 'paid' });
+    expect((await response.json()) as TestPayment).toEqual({ txHash: HASH, customerId: '7', outcome: 'paid', amount: '1' });
     const [call] = d.send.mock.calls[0] as [BurnCall];
     expect(call).toMatchObject({ chain: 'ethereum-sepolia', minFinalityThreshold: 1000, mintRecipient: bytesToHex(StrKey.decodeContract(RECEIVER)) });
     expect(call.maxFee).toBeGreaterThan(0n);

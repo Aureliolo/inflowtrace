@@ -1,6 +1,6 @@
 # Contract invariants
 
-I1 to I14 are the receiver's. T1 to T13 are the treasury's. D1 to D4 are the deposit factory's on every source chain. S1 and S2 are the Test mode pair's.
+I1 to I14 are the receiver's. T1 to T16 are the treasury's. D1 to D4 are the deposit factory's on every source chain. S1 and S2 are the Test mode pair's.
 
 ## Receiver
 
@@ -49,5 +49,5 @@ All USDC of every arrival, paid or unmatched deposit, sits in the treasury. The 
 
 ## Test mode pair
 
-- S1 Nothing shared: the Test mode receiver and treasury are their own contracts. Their approvers are the public demo approver and, once redeployed from this source, the public post-quantum test key. The deployer is their admin and nothing else is shared with the main pair. Tests: `adds a sandbox pair approved only by the public demo key and leaves the main record as it was`, `lists only the given approver, and not the deployer, when one is named`.
-- S2 Bounded refill: the Worker sends at most one 1 USDC burn per hour to the Test mode receiver. It sends none while two unmatched deposits are open or while its key holds under 12 USDC, the reserve for a day of test payments. Tests: `burns at most once in any hour of five-minute runs`, `sends nothing when two strays are already open`, `sends nothing when the key holds under the test payment reserve`.
+- S1 Nothing shared: the Test mode receiver and treasury are their own contracts. Their approvers are fresh Test mode keys held as Worker secrets, and a post-quantum key. The deployer is their admin and nothing else is shared with the main pair. Tests: `adds a sandbox pair approved only by fresh keys, funds it, keeps the secrets outside the repo and only the public keys in it`, `lists only the given approver, and not the deployer, when one is named`.
+- S2 Bounded refill: the Worker sends at most one 1 USDC burn per hour to the Test mode receiver. It sends none while two unmatched deposits are open or while its key holds under 14 USDC, the reserve for a day of test payments. Tests: `burns at most once in any hour of one-minute runs`, `sends nothing when two strays are already open`, `sends nothing when the key holds under the test payment reserve`.

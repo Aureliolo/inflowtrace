@@ -75,11 +75,16 @@ export interface Route {
 
 const DOMAINS: readonly SourceChain[] = [...Object.values(CHAINS).map((chain) => chain.domain), 'stellar'];
 
-export function routes(rows: readonly PaymentRow[], transit: Transit | undefined, now: number, offline = false): Route[] {
+const newest = (landed: readonly PaymentRow[], domain: SourceChain): number => Math.max(0, ...landed.filter((row) => domain === 'stellar' || row.domain === domain).map((row) => row.time));
+
+export function routes(rows: readonly PaymentRow[], transit: Transit | undefined, now: number, offline = false, sandboxRows: readonly PaymentRow[] = []): Route[] {
   const landed = arrivedRows(rows).filter((row) => row.status !== 'Paid out');
+  const testLanded = arrivedRows(sandboxRows).filter((row) => row.status !== 'Paid out');
   return DOMAINS.map((domain) => {
-    const last = Math.max(0, ...landed.filter((row) => domain === 'stellar' || row.domain === domain).map((row) => row.time));
-    const lastText = last > 0 ? `Last delivery ${dateOf(last)} UTC, ${ageText(now - last)} ago.` : 'No deliveries yet.';
+    const main = newest(landed, domain);
+    const test = newest(testLanded, domain);
+    const last = Math.max(main, test);
+    const lastText = last > 0 ? `Last delivery ${dateOf(last)} UTC, ${ageText(now - last)} ago${test > main ? ' (Test mode)' : ''}.` : 'No deliveries yet.';
     const late = (transit?.burns ?? []).filter((burn) => burn.domain === domain && isDelayed(burn, now));
     const unread = offline || (typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain)));
     const name = chainLabel(domain);
@@ -106,7 +111,7 @@ function inflowPanel(all: readonly PaymentRow[], now: number, period: Period): s
   const bars = flow.bars.map((v, i) => `<div class="bk" data-tip="${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC">${v === 0n ? '' : `<div class="bar" style="height:${String((Number(v) / UNIT / peak) * 100)}%"></div>`}</div>`).join('');
   const half = String(Number((peak / 2).toFixed(2)));
   return `<section class="panel" aria-label="Inflow"><div class="ph"><h2>Inflow</h2><div class="seg" id="period" role="group" aria-label="Period">${PERIODS.map(([id, label]) => `<button type="button" data-per="${id}" aria-pressed="${String(id === period)}">${label}</button>`).join('')}</div></div>
-<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small></div><div class="kpi-c">${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'} ${span}${change}</div><div class="kpi-c">Paid and unmatched arrivals that came through the receiver. Plain transfers to the treasury and payouts are not counted.</div></div><div class="t"><div class="kpi-h">${flow.previousLabel}</div><b>${usdc(flow.previous)}</b></div></div>
+<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small></div><div class="kpi-c">${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'} ${span}${change}</div><div class="kpi-c">Paid and unmatched arrivals. Direct transfers and payouts are not counted.</div></div><div class="t"><div class="kpi-h">${flow.previousLabel}</div><b>${usdc(flow.previous)}</b></div></div>
 <div class="cbox"><div class="yl" aria-hidden="true"><span>${String(peak)}</span><span>${half}</span><span>0</span></div><div class="bars" role="img" aria-label="Inflow, ${name}, ${formatRounded(flow.total)} USDC">${bars}</div><div class="xl" aria-hidden="true">${flow.labels.map((l) => `<span>${l}</span>`).join('')}</div></div></section>`;
 }
 
@@ -118,7 +123,7 @@ function recentPanel(rows: readonly PaymentRow[]): string {
 function unmatchedPanel(rows: readonly PaymentRow[], now: number): string {
   const open = rows.filter((row) => row.status === 'Unmatched').toSorted((a, b) => a.time - b.time).slice(0, 3);
   if (open.length === 0) return '';
-  const list = open.map((row) => `<div class="ur"><div class="um"><b>${rowAmount(row)}</b><span class="muted"> · ${ageText(now - row.time)}</span><div class="muted">${escapeHtml(row.reason ?? '')}</div></div><button class="btn" type="button" data-go="unmatched">Review</button></div>`).join('');
+  const list = open.map((row) => `<div class="ur"><div class="um"><b>${rowAmount(row)}</b><span class="muted"> · ${ageText(now - row.time)}</span><div class="muted">${escapeHtml(row.reason ?? '')}</div></div><button class="btn" type="button" data-review="${escapeHtml(row.stellarTx ?? '')}">Review</button></div>`).join('');
   return `<section class="panel pu" aria-label="Oldest unmatched"><div class="ph"><h2>Oldest unmatched</h2><a href="#unmatched" data-go="unmatched">View all</a></div>${list}</section>`;
 }
 
@@ -170,7 +175,7 @@ export function homeHtml(rows: readonly PaymentRow[], transit: Transit | undefin
   const caption = offline ? IN_TRANSIT_UNKNOWN.replace(/\.$/, '') : transit === undefined ? 'Reading source networks' : allFailed ? 'No data' : t.waiting > 0 ? `${String(t.waiting)} ${t.waiting === 1 ? 'payment' : 'payments'} from other networks${t.delayed > 0 ? `, ${String(t.delayed)} delayed` : ''}` : 'No payments in transit';
   const empty = rows.length === 0;
   const strip = `<div class="strip" aria-label="Treasury summary"><section class="cell" aria-label="Treasury balance"><div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div>${offline ? `<div class="kpi-c">${asOfHtml(saved)}</div>` : ''}<div class="split-bar" role="img" aria-label="Matched and unmatched"><i style="width:${String(share)}%"></i><i style="width:${String(100 - share)}%"></i></div><div class="legend"><span>Matched <b>${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span>${t.received === t.paidOut ? '' : `<span>Other <b>${t.paidOut > t.received ? '−' : ''}${amountHtml(t.paidOut > t.received ? t.paidOut - t.received : t.received - t.paidOut)}</b></span>`}</div>${reconHtml(t.balance, chain)}</section><section class="cell" aria-label="In transit"><div class="kpi-h">In transit</div><div class="kpi-v">${offline ? '—' : transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`}</div><div class="kpi-c">${caption}</div></section></div>`;
-  const health = `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div><ul class="routes">${routes([...rows, ...sandboxRows], transit, now, offline).map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="sub">${r.text}</span></li>`).join('')}</ul></section>`;
+  const health = `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div><ul class="routes">${routes(rows, transit, now, offline, sandboxRows).map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="sub">${r.text}</span></li>`).join('')}</ul></section>`;
   const fresh = `<div class="res info fault" role="status">${icon('down')}<span><b>No deposits yet.</b> Share the pay page to receive the first one. <a href="pay.html">Open pay page</a></span></div>`;
   const grid = empty
     ? `<div class="hgrid solo"><div class="rcol">${health}</div></div>`

@@ -6,7 +6,7 @@ import { RejectedError } from '../relayer/stellar.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, arrivedHtml, matchPending, SANDBOX_DISABLED, balanceHtml, countCreated, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, sandboxBodyHtml, sandboxCardsHtml, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, emptyHtml, matchPending, SANDBOX_DISABLED, balanceHtml, countCreated, hasOpenWork, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, sandboxBodyHtml, sandboxCardsHtml, type Pins } from './sandbox-model.ts';
 import { formatRounded } from '../recovery/format.ts';
 import type { DeskItem } from '../demo/demo.ts';
 import { when } from '../demo/page.ts';
@@ -203,6 +203,21 @@ describe('the sandbox desk', () => {
     const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
     expect(sandboxChoices(done)).toEqual([]);
     expect(EMPTY_SANDBOX).toBe('No open Test mode deposit');
+  });
+
+  it('counts a card settled and pinned this visit as no open work, and a pending payment or an open card as work', () => {
+    const settled = stray({ txHash: tx('1') }, { kind: 'credit', customerId: '7', txHash: tx('b') });
+    const open = stray({ txHash: tx('2') });
+    const pins = new Map([[tx('1'), 'settled'], [tx('2'), 'settled']]);
+    expect(hasOpenWork(0, [settled], pins)).toBe(false);
+    expect(hasOpenWork(0, [open], pins)).toBe(false);
+    expect(hasOpenWork(0, [open], new Map())).toBe(true);
+    expect(hasOpenWork(1, [], new Map())).toBe(true);
+  });
+
+  it('points the empty state at the Send test payment button', () => {
+    expect(emptyHtml()).toContain(EMPTY_SANDBOX);
+    expect(emptyHtml()).toContain('Press "Send test payment" in the header');
   });
 
   it('shows a stored result beside the buttons, and keeps it with no buttons once settled', () => {
@@ -464,7 +479,7 @@ describe('the sandbox decision flow', () => {
 
 describe('the arrival of a test payment', () => {
   const sentAt = 1797333000;
-  const payment = { txHash: tx('e'), customerId: '7', outcome: 'paid' as const, sentAt };
+  const payment = { txHash: tx('e'), customerId: '7', outcome: 'paid' as const, amount: '1', sentAt };
   const landed = (id: bigint, c: string) => stray({ txHash: tx(c), hookCustomerId: id, ledgerTime: sentAt + 100, amount: 10_000_000n });
   const strayPayment = { ...payment, customerId: '999', outcome: 'stray' as const };
 

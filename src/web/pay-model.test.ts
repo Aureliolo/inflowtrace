@@ -4,7 +4,7 @@ import { muxedContractAddress } from '../strkey.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import type { Progress } from './pay-model.ts';
-import { amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, refusalAdvice, walletAdvice, type Arrival, type Session } from './pay-model.ts';
+import { exactText, amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, refusalAdvice, walletAdvice, type Arrival, type Session } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -180,6 +180,26 @@ describe('linkProblem', () => {
   it('compares the customer id by value, as the guard does', () => {
     expect(linkProblem({ customerId: `0${issued}`, amount: '2' }, config)).toBeUndefined();
     expect(linkProblem({ customerId: `${issued}x`, amount: '2' }, config)).toBe('The customer id in the link is not a whole number.');
+  });
+});
+
+describe('exactText', () => {
+  it('writes zero as a number, never as a validation message', () => {
+    expect(exactText(0n)).toBe('0.00');
+    expect(exactText(toStellarUnits('1234.5'))).toBe('1,234.50');
+  });
+});
+
+describe('credited timeline order', () => {
+  const done = { stage: 'credited', received: 1n, credited: 1n, at: 1000, txHash: 'x' } as const;
+  const times = (receivedAt: number): (number | undefined)[] => timeline(done, 'ethereum-sepolia', 1, receivedAt).map((s) => s.at);
+
+  it('leaves out a received time that this page saw after the credit', () => {
+    expect(times(5000)).toEqual([1, undefined, undefined, 1000]);
+  });
+
+  it('keeps a received time that is not after the credit', () => {
+    expect(times(900)).toEqual([1, 900, undefined, 1000]);
   });
 });
 

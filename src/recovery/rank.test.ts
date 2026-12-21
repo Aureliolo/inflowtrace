@@ -2,7 +2,10 @@ import fc from 'fast-check';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { describe, expect, it } from 'vitest';
+import customersJson from '../../test/fixtures/demo/customers.json' with { type: 'json' };
 import { classify } from './classify.ts';
+import { parseCustomers } from './load.ts';
+import { suggest } from './policy.ts';
 import { alice, bob, deposit, evmSender, muxedAccount, treasury } from './fixtures.ts';
 import { nearMiss, rankCandidates } from './rank.ts';
 import type { Customer, Deposit, Exception } from './types.ts';
@@ -33,6 +36,46 @@ describe('rankCandidates with our own keys', () => {
   it.each([[sandboxSender.address], [sandboxSender.address.toLowerCase()], [sandboxSender.stellar], [deployments.deployer]])('never takes %s for a customer wallet', (sender) => {
     const own: Customer = { ...alice, knownSenders: [sender] };
     expect(rankCandidates(exceptionOf({ sender }), [own], [{ sender, customerId: 258n }])).toEqual([]);
+  });
+});
+
+describe('rankCandidates for a Test mode payment from our own key', () => {
+  const { customers, treasury: demo } = parseCustomers(JSON.stringify(customersJson));
+  const paid = (hookCustomerId: bigint, amount: bigint): Exception => {
+    const result = classify(deposit({ sender: sandboxSender.address, hookCustomerId, amount, asset: demo.assets[0] ?? '' }), customers, demo);
+    if (result.status !== 'exception') throw new Error('fixture should be an exception');
+    return result;
+  };
+
+  it('ranks the customer one id edit away at 70 or more, with no word about the sender, and suggests the credit', () => {
+    const exception = paid(443n, 13_500_351n);
+    const [top] = rankCandidates(exception, customers, []);
+    expect(top).toMatchObject({ customerId: 43n, score: 70, kinds: ['invoice', 'nearId'] });
+    expect(top?.evidence.join(' ')).not.toContain('sender');
+    expect(suggest(exception, rankCandidates(exception, customers, []))).toEqual({ kind: 'credit', customerId: 43n });
+  });
+
+  it('names nobody for an id far from every customer, so it is refunded', () => {
+    const exception = paid(999n, 10_000_260n);
+    expect(rankCandidates(exception, customers, [])).toEqual([]);
+    expect(suggest(exception, [])).toEqual({ kind: 'refund' });
+  });
+});
+
+describe('rankCandidates amounts that a fast transfer can lift', () => {
+  const invoiced: Customer = { ...alice, usualAmounts: [], openInvoices: [{ amount: 10_000_000n, reference: 'INV-1' }] };
+  const evidence = (amount: bigint): readonly string[] => rankCandidates(exceptionOf({ amount }), [invoiced], [])[0]?.evidence ?? [];
+
+  it.each([[10_000_001n], [10_010_000n]])('counts %s as the invoice plus the fast fee margin', (amount) => {
+    expect(evidence(amount)[0]).toContain('is open invoice INV-1 (1.00) plus at most the 10 basis points a fast transfer can add');
+  });
+
+  it.each([[10_010_001n], [9_999_999n]])('does not count %s as the invoice', (amount) => {
+    expect(evidence(amount)).toEqual([]);
+  });
+
+  it('claims no fast transfer for a deposit that did not come by CCTP from an EVM chain', () => {
+    expect(rankCandidates(exceptionOf({ amount: 10_000_001n, sourceChain: 'stellar' }), [invoiced], [])).toEqual([]);
   });
 });
 

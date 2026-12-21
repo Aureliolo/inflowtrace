@@ -7,13 +7,13 @@ const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ 
 
 describe('requestTestPayment', () => {
   it('posts the id as a string and returns the burn', async () => {
-    const fetchFn = answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid' });
-    await expect(requestTestPayment(fetchFn, 'https://relayer.example/test-payment', 7n)).resolves.toEqual({ ok: true, txHash: '0xab', customerId: '7', outcome: 'paid' });
+    const fetchFn = answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid', amount: '1' });
+    await expect(requestTestPayment(fetchFn, 'https://relayer.example/test-payment', 7n)).resolves.toEqual({ ok: true, txHash: '0xab', customerId: '7', outcome: 'paid', amount: '1' });
     expect(fetchFn).toHaveBeenCalledWith('https://relayer.example/test-payment', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"customerId":"7"}' });
   });
 
   it('posts an empty object when no id is named', async () => {
-    const fetchFn = answer(200, { txHash: '0xab', customerId: '443', outcome: 'stray' });
+    const fetchFn = answer(200, { txHash: '0xab', customerId: '443', outcome: 'stray', amount: '1.35' });
     await requestTestPayment(fetchFn, 'https://relayer.example/test-payment');
     expect(fetchFn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ body: '{}' }));
   });
@@ -57,19 +57,20 @@ describe('the test payment answer', () => {
   const endpoint = 'https://relayer.example/test-payment';
 
   it('names customer 7 and links the burn on the Ethereum Sepolia explorer', async () => {
-    const fetchFn = answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid' });
+    const fetchFn = answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid', amount: '1' });
     const html = await sendTestPayment(fetchFn, endpoint, 7n);
     expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{"customerId":"7"}' }));
     expect(html).toContain('href="https://sepolia.etherscan.io/tx/0xab"');
-    expect(html).toContain('arrives in about 2 minutes');
+    expect(html).toContain('arrives in about 2 minutes, at least 1.00 USDC');
     expect(html).toContain('lands paid for customer 7');
   });
 
   it('sends no id for an unknown customer and says it lands as a stray', async () => {
-    const fetchFn = answer(200, { txHash: '0xcd', customerId: '443', outcome: 'stray' });
+    const fetchFn = answer(200, { txHash: '0xcd', customerId: '443', outcome: 'stray', amount: '1.35' });
     const html = await sendTestPayment(fetchFn, endpoint, undefined);
     expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{}' }));
     expect(html).toContain('Test mode unmatched');
+    expect(html).toContain('at least 1.35 USDC');
   });
 
   it('shows the refusal text as it is, escaped', async () => {
@@ -92,7 +93,7 @@ describe('the test payment answer', () => {
     expect(holdAfter(lost, 1000)).toBe(1000 + HOLD_MS);
     expect(holdAfter(await answerTestPayment(answer(502, { error: 'The test payment could not be sent right now.' }), endpoint, 7n), 1000)).toBe(1000 + HOLD_MS);
     for (const status of [409, 429, 503]) expect(holdAfter(await answerTestPayment(answer(status, { error: 'No.' }), endpoint, 7n), 1000)).toBeUndefined();
-    expect(holdAfter(await answerTestPayment(answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid' }), endpoint, 7n), 1000)).toBeUndefined();
+    expect(holdAfter(await answerTestPayment(answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid', amount: '1' }), endpoint, 7n), 1000)).toBeUndefined();
   });
 
   it.each([
@@ -116,7 +117,7 @@ describe('the test payment answer', () => {
     const dialog = testPaymentDialog('7');
     expect(dialog).toContain('id="test-payment-customer"');
     expect(dialog).toContain('<label for="test-payment-customer">Customer</label>');
-    expect(dialog).toContain('The amount is fixed at 1.00 USDC, sent from Ethereum Sepolia');
+    expect(dialog).toContain('The amount is 1.00 USDC, or 1.35 USDC for the first payment of the day to an unknown customer, sent from Ethereum Sepolia');
     expect(dialog).toContain('value="7"');
     expect(dialog.match(/class="hint"/g)).toHaveLength(2);
     expect(dialog).not.toContain('test-payment-block');

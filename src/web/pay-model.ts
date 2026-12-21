@@ -70,15 +70,19 @@ export interface AmountView {
   valid: boolean;
 }
 
+const grouped = (text: string): string => {
+  const [whole = '0', fraction = ''] = text.split('.');
+  return `${BigInt(whole).toLocaleString('en-US')}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`;
+};
+
 export function amountView(raw: string): AmountView {
   const text = raw.trim();
   if (/^-[0-9]*\.?[0-9]+$/.test(text) || (AMOUNT.test(text) && Number(text) === 0)) return { text: 'Amount must be above zero', valid: false };
   if (!AMOUNT.test(text)) return { text: 'Enter an amount', valid: false };
-  const [whole = '0', fraction = ''] = text.split('.');
-  return { text: `${BigInt(whole).toLocaleString('en-US')}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`, valid: true };
+  return { text: grouped(text), valid: true };
 }
 
-export const exactText = (units: bigint): string => amountView(fromStellarUnits(units)).text;
+export const exactText = (units: bigint): string => grouped(fromStellarUnits(units));
 
 export const customerLabel = (raw: string): string => {
   const id = raw.trim();
@@ -333,7 +337,7 @@ export function timeline(progress: Progress, network: NetworkId, openedAt: numbe
       : [{ state: arrived ? 'done' : stage === 'delayed' ? 'warn' : received ? 'active' : 'todo', label: 'Processing', detail: arrived ? 'Transfer completed' : stage === 'delayed' ? 'Transfer in progress' : `Sending to Stellar, ${viaWallet ? WALLET_WAIT : SCAN_WAIT}` }];
   return [
     { state: 'done', label: 'Link opened', at: openedAt },
-    { state: stage === 'underpaid' || (sent && unfound) ? 'warn' : received ? 'done' : sent ? 'active' : 'todo', label: sent ? 'Payment sent' : 'Payment received', ...(received && { detail }), ...(sent && { detail: `Sent from ${networkLabel(network)}, not arrived yet` }), ...((progress.stage === 'credited' || progress.stage === 'overpaid') && network === 'stellar' ? { at: progress.at } : receivedAt !== undefined && received && { at: receivedAt }) },
+    { state: stage === 'underpaid' || (sent && unfound) ? 'warn' : received ? 'done' : sent ? 'active' : 'todo', label: sent ? 'Payment sent' : 'Payment received', ...(received && { detail }), ...(sent && { detail: `Sent from ${networkLabel(network)}, not arrived yet` }), ...((progress.stage === 'credited' || progress.stage === 'overpaid') && network === 'stellar' ? { at: progress.at } : receivedAt !== undefined && received && !(arrived && receivedAt > progress.at) && { at: receivedAt }) },
     ...processing,
     { state: arrived ? 'done' : 'todo', label: 'Credited', ...(progress.stage === 'credited' || progress.stage === 'overpaid' ? { at: progress.at } : {}) },
   ];

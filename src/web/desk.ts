@@ -548,8 +548,36 @@ for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
     for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]')) panel.hidden = panel.dataset['tab'] !== tab.dataset['t'];
   });
 }
+function reviewSplit(tx: string): { split: Element | null; index: number } {
+  const split = byId('strays-open').querySelector('.split');
+  const index = split ? [...split.querySelectorAll<HTMLElement>('.det-wrap > article')].findIndex((article) => article.dataset['tx'] === tx) : -1;
+  return { split, index };
+}
+function review(tx: string): void {
+  go('unmatched', true);
+  document.querySelector<HTMLElement>('[data-t=open]')?.click();
+  let { split, index } = reviewSplit(tx);
+  if (index < 0 && Object.values(strayPicks).some((value) => value !== '') && current) {
+    for (const key of Object.keys(strayPicks)) strayPicks[key] = '';
+    show(current);
+    ({ split, index } = reviewSplit(tx));
+  }
+  if (!split || index < 0) return;
+  const row = split.querySelectorAll<HTMLElement>('.row')[index];
+  pick(split, index, true);
+  picked.set('strays-open', { tx, detail: true });
+  if (phone.matches) {
+    history.pushState({ stray: true }, '');
+    split.querySelector<HTMLElement>('.det-wrap > article:not([hidden]) [data-back]')?.focus();
+  } else row?.focus();
+}
 document.addEventListener('click', (event) => {
   const { target } = event;
+  const reviewing = target instanceof Element ? target.closest<HTMLElement>('[data-review]') : null;
+  if (reviewing) {
+    review(reviewing.dataset['review'] ?? '');
+    return;
+  }
   const go_ = target instanceof Element ? target.closest<HTMLElement>('[data-go]') : null;
   if (go_?.dataset['go']) {
     event.preventDefault();
