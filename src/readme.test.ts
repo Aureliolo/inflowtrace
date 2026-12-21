@@ -47,9 +47,10 @@ describe('README', () => {
     expect(readme).toContain(`last ${Number(base).toLocaleString('en-US')} blocks of Base Sepolia`);
   });
 
-  it('claims only the two unique features its comparison table supports', () => {
+  it('claims no uniqueness the comparison table does not support', () => {
     expect(readme).not.toMatch(/Four things only/u);
-    expect(readme).toMatch(/Two things only this entry does/u);
+    expect(readme).not.toMatch(/things only this entry does/u);
+    expect(readme).toMatch(/Two things this entry adds to what the entries in/u);
   });
 
   it('keeps the secret scan allowlist on the sandbox approver data file', () => {

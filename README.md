@@ -17,7 +17,7 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 
 ## What it does
 
-Two things only this entry does, among the entries read in [How it compares](#how-it-compares), and two more it shares with others:
+Two things this entry adds to what the entries in [How it compares](#how-it-compares) do, and two more it shares with others:
 
 - A plan guard that refuses a cross-chain burn whose `destinationCaller` or recipient would strand the mint, before anything is sent.
 - A typed reason and ranked likely owners, with the evidence, for every deposit that arrives with no valid customer. The desk calls such a deposit unmatched.
