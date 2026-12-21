@@ -16,7 +16,7 @@ import type { ReceiveClient } from '../relayer/deliver.ts';
 import { createPayClient, type PayClient } from '../relayer/stellar.ts';
 import type { DepositSweeps } from '../deposit/sweep.ts';
 import type { ChainReader } from '../watch/reader.ts';
-import { stellarAccess, watchWiring } from '../watch/wiring.ts';
+import { stellarAccess, watchRpc, watchWiring } from '../watch/wiring.ts';
 import { identitySecret, realExec, setting, type Exec } from '../stellar-cli.ts';
 
 export interface Live {
@@ -46,7 +46,7 @@ export function realLive(env: Record<string, string | undefined>, readFile: (pat
   return {
     deployments,
     sender: () => privateKeyToAccount(evmKey(env)).address,
-    sendBurn: (call) => sendBurn(call, { env, rpcUrl: setting(env, 'EVM_RPC_URL') }),
+    sendBurn: (call) => sendBurn(call, { env, rpcUrl: watchRpc(env, call.chain) }),
     attest: (chain, burnTx) =>
       waitForAttestation((url) => fetch(url), CHAINS[chain].domain, burnTx, { intervalMs: POLL_MS, timeoutMs: WAIT_MS }),
     ...watchWiring(env, deployments, stellar),
@@ -62,7 +62,7 @@ export function realLive(env: Record<string, string | undefined>, readFile: (pat
       return {
         ...settler(),
         attest: (burnTx) => waitForAttestation((url) => fetch(url), STELLAR_DOMAIN, burnTx, { intervalMs: POLL_MS, timeoutMs: WAIT_MS }),
-        receive: (chain, { message, attestation }) => receiveOnEvm(chain, message as Hex, attestation as Hex, { env, rpcUrl: setting(env, 'EVM_RPC_URL') }),
+        receive: (chain, { message, attestation }) => receiveOnEvm(chain, message as Hex, attestation as Hex, { env, rpcUrl: watchRpc(env, chain) }),
       };
     },
   };
