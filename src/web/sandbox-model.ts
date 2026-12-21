@@ -154,7 +154,15 @@ export function creditedHtml(items: readonly DeskItem[], balance?: bigint, custo
   return `<details class="dt sec frame-sec"><summary>${icon('chev')}Credited to customers</summary><dl class="kv cr">${rows.join('')}</dl></details>`;
 }
 
-export const countCreated = (strays: readonly StrayItem[]): number => strays.filter((item) => item.deposit.sender.toLowerCase() === sandboxSender.address.toLowerCase()).length;
+export const createdBy = (strays: readonly StrayItem[]): StrayItem[] => strays.filter((item) => item.deposit.sender.toLowerCase() === sandboxSender.address.toLowerCase());
+
+export const RENEW_AFTER_S = 4 * 3600;
+
+export function countCreated(strays: readonly StrayItem[], nowS: number): number {
+  const made = createdBy(strays);
+  const newest = Math.max(0, ...made.map((item) => item.deposit.ledgerTime));
+  return made.filter((item) => item.deposit.ledgerTime === newest || nowS - item.deposit.ledgerTime <= RENEW_AFTER_S).length;
+}
 
 export interface PendingPayment {
   txHash: string;

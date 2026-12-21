@@ -5,7 +5,7 @@ import { setting } from '../stellar-cli.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { actionsOf, perform, type Outcome } from '../web/actions.ts';
 import type { WebConfig } from '../web/config.ts';
-import { sandboxConfig } from '../web/sandbox-model.ts';
+import { isOpenCard, sandboxConfig } from '../web/sandbox-model.ts';
 import type { SharedStrays } from './strays.ts';
 import sandboxKey from '../../data/sandbox-approver.json' with { type: 'json' };
 
@@ -19,8 +19,10 @@ export interface ExpireDeps {
 
 export async function expireStale(deps: ExpireDeps, nowSeconds: number): Promise<string> {
   const stale = (await deps.strays())
-    .filter((item) => item.deposit.ledgerTime <= nowSeconds - STALE_SECONDS && actionsOf(item).some((a) => a.kind === 'refund'))
+    .filter(isOpenCard)
     .sort((x, y) => x.deposit.ledgerTime - y.deposit.ledgerTime)
+    .slice(0, -1)
+    .filter((item) => item.deposit.ledgerTime <= nowSeconds - STALE_SECONDS && actionsOf(item).some((a) => a.kind === 'refund'))
     .slice(0, MAX_EXPIRED);
   let refunded = 0;
   for (const item of stale) if ((await deps.refund(item)).ok) refunded += 1;
