@@ -393,13 +393,18 @@ describe('the sandbox desk', () => {
 
 describe('the sandbox decision flow', () => {
   it('shows the reason code and the likely owners on the card, as the main desk does', () => {
-    const html = sandboxPanel(stray({ hookCustomerId: 888n, amount: 20_000_000n }), config.treasury, () => '7', new Map(), false, false, undefined, 0, { customers: config.customers });
-    expect(html).toMatch(/<span class="chip">[A-Z_]+<\/span>/);
-    expect(html).toContain('<h2>Likely owners</h2>');
-    expect(html.slice(0, html.indexOf('<details'))).toContain('Likely owners');
+    const base = stray({ hookCustomerId: 43n });
+    const [first] = base.candidates;
+    if (first === undefined) throw new Error('expected a candidate');
+    const item = { ...base, candidates: [first] };
+    const html = sandboxPanel(item, config.treasury, () => '7', new Map(), false, false, undefined, 0, { customers: config.customers });
+    const before = html.slice(0, html.indexOf('<details'));
+    expect(before).toMatch(/<span class="chip">[A-Z_]+<\/span>/);
+    expect(before).toContain('<h2>Likely owners</h2>');
+    expect(before).toMatch(new RegExp(`<div class="own"><b>[^]*?Customer ${String(first.customerId)}`));
   });
 
-  it('shows amount, reason and the pick, check and approve buttons, with the rest behind Details', () => {
+  it('offers the pick, check and approve buttons and keeps the transaction behind Details', () => {
     const html = sandboxPanel(stray({ hookCustomerId: 999n, amount: 20_000_000n }), config.treasury, () => '7');
     expect(html).toContain('>Check refund</button>');
     expect(html).toContain('>Approve refund</button>');
@@ -408,9 +413,9 @@ describe('the sandbox decision flow', () => {
     expect(html.slice(0, html.indexOf('<details'))).toContain('<dt>Sender</dt>');
   });
 
-  it('follows the Unmatched order: amount and actions, then the decision, then the facts, then Details', () => {
+  it('follows the Unmatched order: amount and actions, the reason, the decision, the likely owners, the facts, then Details', () => {
     const html = sandboxPanel(stray({ hookCustomerId: 999n, amount: 20_000_000n }), config.treasury, () => '7');
-    const at = ['class="amt"', '>Check refund<', '<h2>Decision</h2>', '<dt>Sender</dt>', '<details'].map((part) => html.indexOf(part));
+    const at = ['class="amt"', '>Check refund<', 'class="sentence"', '<h2>Decision</h2>', '<h2>Likely owners</h2>', '<dt>Sender</dt>', '<details'].map((part) => html.indexOf(part));
     expect(at.every((n) => n >= 0)).toBe(true);
     expect(at).toEqual([...at].sort((x, y) => x - y));
     expect(html).not.toContain('class="badge');

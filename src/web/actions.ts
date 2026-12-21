@@ -14,7 +14,8 @@ export function actionsOf(item: StrayItem): StrayAction[] {
   const { deposit } = item;
   if ((item.state !== 'suggested' && item.state !== 'approved') || deposit.chain?.cctp === undefined || deposit.chain.settled !== undefined) return [];
   const preferred = item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
-  const credits = [...(preferred.kind === 'credit' ? [preferred.customerId] : []), ...item.candidates.map((c) => c.customerId)].map((customerId): StrayAction => ({ kind: 'credit', customerId }));
+  const listed = item.candidates.map((c) => c.customerId);
+  const credits = [...(preferred.kind === 'credit' && (item.approval?.signature === 'valid' || listed.includes(preferred.customerId)) ? [preferred.customerId] : []), ...listed].map((customerId): StrayAction => ({ kind: 'credit', customerId }));
   const refund: StrayAction[] = !item.viaDepositAddress && refundRefusal(deposit.sourceChain, deposit.sender, deposit.amount) === undefined ? [{ kind: 'refund' }] : [];
   const all = preferred.kind === 'refund' ? [...refund, ...credits] : [...credits, ...refund];
   return all.filter((a, i) => all.findIndex((b) => b.kind === a.kind && (a.kind !== 'credit' || (b.kind === 'credit' && b.customerId === a.customerId))) === i);

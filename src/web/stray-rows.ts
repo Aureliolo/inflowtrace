@@ -144,10 +144,8 @@ function decisionGroup(item: StrayItem, chosen: ReadonlyMap<string, string>, ref
   return `<div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options.join('')}</div>${[...new Set(hints)].map((h) => `<div class="hint">${escapeHtml(h)}</div>`).join('')}</div>`;
 }
 
-const MAX_OWNERS = 3;
-
 export function ownersBlock(item: StrayItem, earlier: readonly DeskItem[], refused: ReadonlySet<string>, customers: readonly Customer[]): string {
-  const rows = item.candidates.slice(0, MAX_OWNERS).map((c) => {
+  const rows = item.candidates.map((c) => {
     const strong = item.choice.kind === 'credit' && item.choice.customerId === c.customerId;
     const refusedHere = refused.has(refusedKey(item, `credit:${String(c.customerId)}`));
     const badge = refusedHere ? '<span class="badge bad">Credit refused</span>' : `<span class="badge${strong ? ' ok' : ''}">${strong ? 'Strong' : 'Possible'} match</span>`;
