@@ -1,13 +1,13 @@
 import { CHAINS, STELLAR_CONTRACT_EXPLORER } from '../burn/chains.ts';
 import { treasuriesOf, type Deployments } from '../deploy/record.ts';
 import { amountHtml } from '../demo/page.ts';
-import { chainLabel } from '../recovery/format.ts';
+import { chainLabel, joinList } from '../recovery/format.ts';
 import type { Treasury } from '../recovery/types.ts';
 import { icon } from './icons.ts';
 import { asOfHtml, dateOf, totals, type ChainBalance, type PaymentRow } from './payments.ts';
 import { copyHtml } from './shared.ts';
 
-const ACCEPTS = [...Object.values(CHAINS).map((chain) => chainLabel(chain.domain)), 'Stellar'].join(', ');
+const ACCEPTS = joinList([...Object.values(CHAINS).map((chain) => chainLabel(chain.domain)), 'Stellar']);
 
 const contractRow = ({ treasury }: { treasury: string }, i: number, chain: readonly ChainBalance[] | undefined): string => {
   const read = chain?.find((item) => item.treasury === treasury);

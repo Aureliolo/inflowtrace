@@ -22,8 +22,6 @@ export interface Env extends Record<string, string | undefined> {
   EVM_PRIVATE_KEY: string;
   STELLAR_SECRET_KEY: string;
   STELLAR_RPC_URL?: string;
-  EVM_RPC_URL_ETHEREUM_SEPOLIA?: string;
-  EVM_RPC_URL_BASE_SEPOLIA?: string;
 }
 
 export interface Bindings {
@@ -41,7 +39,7 @@ const wireFor: Wire = (env, target) => watchWiring(env, () => target, stellarAcc
 const MAX_BURNS = 10;
 const MIN_BURN = MIN_ATTRIBUTABLE / 10n;
 const LOOKBACK: Record<ChainName, bigint> = { 'ethereum-sepolia': 150n, 'base-sepolia': 9000n, 'arbitrum-sepolia': 30_000n, 'op-sepolia': 9000n, 'avalanche-fuji': 9000n };
-const LOG_RANGE = { 'base-sepolia': 10_000n, 'arbitrum-sepolia': 10_000n, 'op-sepolia': 10_000n, 'avalanche-fuji': 10_000n } as const;
+const LOG_RANGE = { 'base-sepolia': 10_000n } as const;
 
 const LEG_PATH = '/refund-leg';
 const RELAY_PATH = '/relay';

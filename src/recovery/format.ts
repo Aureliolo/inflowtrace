@@ -37,6 +37,8 @@ export function chainLabel(domain: SourceChain): string {
   return Object.values(CHAINS).find((chain) => chain.domain === domain)?.label ?? String(domain);
 }
 
+export const joinList = (items: readonly string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`);
+
 export function formatAmount(units: bigint): string {
   return `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;
 }

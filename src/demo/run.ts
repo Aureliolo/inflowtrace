@@ -1,6 +1,7 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { CHAINS } from '../burn/chains.ts';
 import { planBurn } from '../burn/plan.ts';
+import { joinList } from '../recovery/format.ts';
 import { checkBurn } from '../guard/check.ts';
 import { receiveAttested } from '../live/commands.ts';
 import { parse, usageError } from '../live/args.ts';
@@ -27,7 +28,7 @@ function executed(items: readonly DeskItem[], refunds: readonly RefundRecord[]):
     [of('payout'), 'unrecorded payout', 'unrecorded payouts'],
   ] as const;
   const named = parts.filter(([n]) => n > 0).map(([n, one, many]) => plural(n, one, many));
-  return named.length ? `${named.join(', ').replace(/, ([^,]*)$/, ' and $1')} were executed on testnet and are listed with their hashes.` : 'No refund or credit was executed on testnet.';
+  return named.length ? `${joinList(named)} were executed on testnet and are listed with their hashes.` : 'No refund or credit was executed on testnet.';
 }
 
 function note(approvals: readonly Decision[], demoKey: string, ran: string): string {

@@ -21,7 +21,7 @@ describe('inflowtrace deposit-address', () => {
   });
 
   it('names both working networks and the one the address is for', () => {
-    expect(runDepositAddress(['43'], () => both).out).toMatch(/work on Ethereum Sepolia and Base Sepolia and Arbitrum Sepolia and OP Sepolia and Avalanche Fuji\. This one is for Ethereum Sepolia.*any other network is not swept/);
+    expect(runDepositAddress(['43'], () => both).out).toMatch(/work on Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia and Avalanche Fuji\. This one is for Ethereum Sepolia.*any other network is not swept/);
     expect(runDepositAddress(['43', '--network', 'base-sepolia'], () => both).out).toContain('This one is for Base Sepolia');
   });
 
