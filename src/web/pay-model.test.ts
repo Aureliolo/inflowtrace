@@ -234,7 +234,8 @@ describe('scanTarget', () => {
     const target = scanTarget(chain, issued, units('2'), { ...config, deployments: { ...config.deployments, [field]: factory } });
     expect(target).toMatchObject({ kind: 'evm', chain, chainId });
     expect(target.kind === 'evm' && target.address).toBe(depositAddress(factory, customer));
-    expect(scanTarget(chain, issued, units('2'), config)).toMatchObject({ kind: 'unavailable' });
+    const without = Object.fromEntries(Object.entries(config.deployments).filter(([key]) => key !== field)) as typeof config.deployments;
+    expect(scanTarget(chain, issued, units('2'), { ...config, deployments: without })).toMatchObject({ kind: 'unavailable' });
   });
 
   it('offers no deposit address for an amount the factory would never sweep', () => {

@@ -7,12 +7,12 @@ describe('docs match the recorded deployments', () => {
   const record = read('data/deployments.json');
   const readme = read('README.md');
 
-  it('claims deposit addresses only where a factory is recorded', () => {
+  it('records a deposit factory on every source chain the docs offer addresses on', () => {
     for (const name of ['arbitrum', 'op', 'avalanche']) {
-      expect(record).not.toContain(`${name}DepositFactory`);
+      expect(record).toContain(`${name}DepositFactory`);
     }
-    expect(readme).toContain('wallet burns only');
-    expect(read('docs/reference.md')).toContain('take a wallet burn only');
+    expect(readme).toContain('each of the five EVM testnets');
+    expect(readme).not.toContain('wallet burn');
   });
 
   it('has no stale two-chain wording', () => {
