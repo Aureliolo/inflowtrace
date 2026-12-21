@@ -1,7 +1,7 @@
 import { setting } from '../stellar-cli.ts';
 import { eventsOf, type WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
-import { ALLOWED_ORIGIN, foreignOrigin, visitorKey } from './test-payment.ts';
+import { ALLOWED_ORIGIN, foreignOrigin, readCapped, visitorKey } from './test-payment.ts';
 import type { WebConfig } from '../web/config.ts';
 import { namespaceHooks, type Delivery, type GateNamespace, type HookLog } from './send-lock.ts';
 import { liveStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
@@ -15,6 +15,7 @@ export const MAX_BODY = 4096;
 const SEND_TIMEOUT_MS = 5000;
 
 export interface Target {
+  key: string;
   secret: string;
   post: (body: string, signature: string, nowSeconds: number) => Promise<boolean>;
 }
@@ -28,22 +29,27 @@ export interface WebhookDeps {
 
 export async function deliverPending(deps: WebhookDeps): Promise<string> {
   const sent = new Set(await deps.hooks.sent());
-  const due = (await deps.events()).filter((event) => !sent.has(event.id)).sort((x, y) => x.created - y.created).slice(0, MAX_PER_RUN);
+  const events = (await deps.events()).sort((x, y) => x.created - y.created);
   const done: string[] = [];
-  for (const event of due) {
-    const body = JSON.stringify(event);
-    const at = deps.now();
-    const answers = await Promise.all(deps.targets.map(async (target) => target.post(body, await signPayload(target.secret, body, at), at).catch(() => false)));
-    if (answers.every(Boolean)) done.push(event.id);
+  let due = 0;
+  for (const target of deps.targets) {
+    const pending = events.filter((event) => !sent.has(sentKey(target, event))).slice(0, MAX_PER_RUN);
+    due += pending.length;
+    for (const event of pending) {
+      const body = JSON.stringify(event);
+      const at = deps.now();
+      if (await target.post(body, await signPayload(target.secret, body, at), at).catch(() => false)) done.push(sentKey(target, event));
+    }
   }
   await deps.hooks.mark(done);
-  return `Webhooks: delivered ${String(done.length)} of ${String(due.length)} events.`;
+  return `Webhooks: delivered ${String(done.length)} of ${String(due)} events.`;
 }
 
+const sentKey = (target: Target, event: WebhookEvent): string => `${target.key}|${event.id}`;
+
 export async function receiveWebhook(request: Request, hooks: HookLog, nowSeconds: number): Promise<Response> {
-  if (Number(request.headers.get('content-length')) > MAX_BODY) return new Response('The body is too large.', { status: 413 });
-  const body = await request.text();
-  if (body.length > MAX_BODY) return new Response('The body is too large.', { status: 413 });
+  const body = await readCapped(request, MAX_BODY);
+  if (body === undefined) return new Response('The body is too large.', { status: 413 });
   const valid = await verifySignature(SANDBOX_SECRET, body, request.headers.get(SIGNATURE_HEADER) ?? '', nowSeconds);
   const { id, type } = parseEvent(body);
   const fresh = await hooks.keep({ id, type, at: nowSeconds, valid, body });
@@ -68,6 +74,7 @@ export function operatorTargets(env: Record<string, string | undefined>, fetchFn
     .filter((url) => URL.canParse(url) && new URL(url).protocol === 'https:')
     .slice(0, MAX_ENDPOINTS)
     .map((url) => ({
+      key: url,
       secret,
       post: async (body, signature) => (await fetchFn(url, { method: 'POST', headers: { 'content-type': 'application/json', [SIGNATURE_HEADER]: signature }, body, redirect: 'manual', signal: AbortSignal.timeout(SEND_TIMEOUT_MS) })).ok,
     }));
@@ -77,6 +84,7 @@ export function liveWebhooks(config: WebConfig, env: Record<string, string | und
   const hooks = namespaceHooks(namespace);
   const strays = liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS);
   const builtIn: Target = {
+    key: 'built-in',
     secret: SANDBOX_SECRET,
     post: async (body, signature, nowSeconds) => (await receiveWebhook(new Request(`https://worker.invalid${RECEIVER_PATH}`, { method: 'POST', headers: { [SIGNATURE_HEADER]: signature }, body }), hooks, nowSeconds)).ok,
   };
