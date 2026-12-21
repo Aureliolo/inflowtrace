@@ -1,83 +1,99 @@
 1
-00:00:00,300 --> 00:00:08,800
-A deposit with the wrong customer costs money. Binance.US charges 5%. Circle warns it can be permanently stuck.
+00:00:00,300 --> 00:00:06,000
+A deposit with a missing or wrong customer ID costs 5% to recover at Binance.US.
 
 2
-00:00:12,600 --> 00:00:21,970
-Test mode is a separate test treasury that signs with a public test key. The main desk needs a listed approver's wallet.
+00:00:06,000 --> 00:00:12,500
+For exchanges and payment firms that take USDC onto Stellar from Ethereum, Base, Arbitrum, OP and Avalanche.
 
 3
-00:00:21,970 --> 00:00:30,060
-A test deposit with no valid customer ID is waiting. The card shows its reason code and likely owners.
+00:00:12,500 --> 00:00:17,560
+Each customer has a pay page. It offers five EVM test networks and Stellar.
 
 4
-00:00:30,060 --> 00:00:38,940
-The sender is our own key, so we choose Refund sender. The desk checks it with the contract. Nothing is sent yet.
+00:00:17,560 --> 00:00:23,370
+Pick Ethereum Sepolia and the page shows a QR code and a deposit address, then waits.
 
 5
-00:00:38,940 --> 00:00:45,540
-We approve. Test mode signs the refund with its public test key.
+00:00:23,370 --> 00:00:29,820
+From the command line we pay 2 USDC for this customer, burned on Ethereum Sepolia.
 
 6
-00:00:45,540 --> 00:00:50,667
-The refund is now in History, with a link to its transaction.
+00:00:29,820 --> 00:00:33,990
+The page turns to Credited and lists each step.
 
 7
-00:00:50,667 --> 00:00:57,067
-The refund on stellar.expert: a successful transaction on the Stellar testnet.
+00:00:33,990 --> 00:00:41,590
+Before paying, our checker reads the transfer. This one would arrive with no customer, so it says no.
 
 8
-00:00:57,067 --> 00:01:04,377
-Test mode also has a post-quantum approver. Here we credit the deposit to the likely owner.
+00:00:41,590 --> 00:00:46,790
+On the main desk, Unmatched holds every deposit that names no valid customer.
 
 9
-00:01:04,377 --> 00:01:15,747
-We press Approve with the post-quantum key. The contract checks an ML-DSA-44 signature (CAP-87).
+00:00:46,790 --> 00:00:52,130
+Each one gets a reason. This one named customer ID 888, which was never issued.
 
 10
-00:01:15,747 --> 00:01:22,800
-History shows the credit, approved with a post-quantum key, and links to its transaction.
+00:00:52,130 --> 00:00:57,050
+It also lists the likely owner, Alice Ltd Customer 43, with the evidence.
 
 11
-00:01:22,800 --> 00:01:30,983
-The post-quantum approval on stellar.expert: a successful Stellar testnet transaction.
+00:00:57,080 --> 00:01:01,860
+Test mode is a separate test treasury. It signs with a public test key.
 
 12
-00:01:30,983 --> 00:01:37,563
-Each event is also delivered as a signed webhook. Test mode lists the deliveries.
+00:01:01,860 --> 00:01:07,840
+We send a new test deposit from Ethereum Sepolia, for a customer ID that does not exist.
 
 13
-00:01:37,563 --> 00:01:42,900
-Received, refunded and credited each show "Signature valid".
+00:01:07,840 --> 00:01:12,780
+It lands as another open deposit, with the reason and likely owner shown.
 
 14
-00:01:42,900 --> 00:01:47,770
-Unmatched holds the deposits that name no valid customer.
+00:01:12,780 --> 00:01:16,450
+No owner is certain, so we send it back.
 
 15
-00:01:47,770 --> 00:01:54,430
-Each deposit shows its reason. This one names customer ID 888, an ID never issued.
+00:01:16,450 --> 00:01:24,200
+The desk checks the refund first. We approve, and Test mode signs it.
 
 16
-00:01:54,430 --> 00:02:01,590
-It also lists the likely owner: Alice Ltd Customer 43. Approving needs a listed approver.
+00:01:24,200 --> 00:01:28,920
+The next deposit has a likely owner, so we credit it to that customer.
 
 17
-00:02:01,590 --> 00:02:07,820
-Each customer gets a pay page. It offers five EVM test networks and Stellar.
+00:01:28,920 --> 00:01:38,570
+This time we approve with the post-quantum key. The contract checks the signature itself.
 
 18
-00:02:07,820 --> 00:02:14,480
-Pick Arbitrum Sepolia and the customer gets their own deposit address and QR code.
+00:01:38,570 --> 00:01:43,780
+History lists the refund and the credit, each with a link to its transaction.
 
 19
-00:02:14,480 --> 00:02:21,200
-That address can only burn to our one receiver, so a deposit cannot be sent astray.
+00:01:43,870 --> 00:01:52,050
+On stellar.expert the transaction is a successful call to settle_credit_pq.
 
 20
-00:02:21,200 --> 00:02:29,210
-Before a burn is sent, the plan guard reads the plan. This one would let the deposit arrive with no customer, so it refuses.
+00:01:52,050 --> 00:01:58,674
+The second, long argument is the ML-DSA-44 signature, the post-quantum standard NIST published as FIPS 204.
 
 21
-00:02:29,210 --> 00:02:33,440
-A plan that names our receiver passes the guard.
+00:01:58,674 --> 00:02:01,150
+The contract checks it itself (CAP-87).
+
+22
+00:02:01,150 --> 00:02:07,020
+It means approvals stay safe even if quantum computers can forge today's keys.
+
+23
+00:02:08,370 --> 00:02:13,850
+Each event is also delivered as a signed webhook. Test mode lists the deliveries.
+
+24
+00:02:13,850 --> 00:02:17,840
+Received, refunded and credited each show "Signature valid".
+
+25
+00:02:17,840 --> 00:02:23,840
+Every unmatched deposit gets a reason, a likely owner and a refund or credit, settled on Stellar.

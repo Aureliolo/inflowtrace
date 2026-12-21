@@ -11,9 +11,9 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 - Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Customers, Test mode and Treasury.
 - Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 (testnet, customer 43 topping up its account at the demo business Northwind Supply, which credits many customers from one Stellar account). Pay from Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji or Stellar, by QR code and address or by wallet.
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
-- Demo video (2 min 37 s, with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)): [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), also served at [inflowtrace.pages.dev](https://inflowtrace.pages.dev/inflowtrace-demo.mp4). Its opening figures come from the [Binance.US deposit recovery fee](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool) and [Circle's CCTP on Stellar notes](https://developers.circle.com/cctp/references/stellar).
+- Demo video (2 min 24 s, with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)): [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), also served at [inflowtrace.pages.dev](https://inflowtrace.pages.dev/inflowtrace-demo.mp4). Its opening figure comes from the [Binance.US deposit recovery fee](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool).
 
-[![Still from the demo video: the Test mode History after a credit settled with the post-quantum key, each entry with a link to its transaction](docs/demo-thumb.png)](docs/inflowtrace-demo.mp4)
+[![Still from the demo video: the Test mode History with a refund and a credit settled with the post-quantum key, each entry with a link to its transaction](docs/demo-thumb.png)](docs/inflowtrace-demo.mp4)
 
 ![The Unmatched page of the live desk at inflowtrace.pages.dev in the light theme: three open unmatched deposits, the 1.10 USDC item for customer ID 888 selected with its reason (that ID was never issued), its likely owner Alice Ltd Customer 43 and the check result that 1.10 USDC would be booked to Customer 43](docs/desk.png)
 
