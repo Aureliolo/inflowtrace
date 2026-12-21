@@ -86,6 +86,10 @@ npm run deploy:relayer
 
 `WEBHOOK_SECRET` is the signing secret your receiver verifies with. `WEBHOOK_URLS` is up to three https URLs, comma separated. Other URLs are ignored. Nothing a visitor sends can add one. Placeholders are in `.env.example`. The receiver code is in the README.
 
+## Test mode pair with a post-quantum approver
+
+The treasury has no upgrade path, so the post-quantum approver ships as a new Test mode pair. `npm run build:contract` builds the wasm, then `inflowtrace deploy --sandbox --force` deploys the pair and lists two approvers: the public Stellar test key and the public ML-DSA-44 test key from `data/sandbox-pq-approver.json`. It records the id of the post-quantum key as `pqApprover` under `sandbox` in `data/deployments.json`, and the desk shows the post-quantum button only when that field is present. Publish with `npm run deploy:web`. The main pair is not touched.
+
 ## Keep the contracts alive
 
 Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of every receiver and treasury in `data/deployments.json` (current, previous and Test mode) by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them.

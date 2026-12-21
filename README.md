@@ -179,6 +179,12 @@ export function verify(secret, rawBody, header, toleranceSeconds = 300) {
 
 To see it with no key, open the Test mode page and its "Webhook deliveries" section. The Worker sends the Test mode treasury's events to its own `/webhook-receiver` route, which verifies the signature and keeps the last ten. The page shows each event, its time, whether the signature was valid and the payload behind Details. The Worker reads the Test mode treasury only.
 
+## Post-quantum approver on Test mode
+
+An approver can be an ML-DSA-44 key (FIPS 204) instead of a Stellar key. The treasury lists the key's SHA-256, and `settle_refund_pq` and `settle_credit_pq` settle an unmatched deposit when the host verifies the signature (CAP-87). Each key has a counter, so a signature works once. The rules are T14 to T16 in [docs/invariants.md](docs/invariants.md). Only the Test mode treasury lists such a key, a public testnet key kept in `data/sandbox-pq-approver.json`. The main treasury is unchanged.
+
+To try it, open the Test mode page, pick a decision and press "Approve refund with the post-quantum key" (or the credit). The browser signs the message with the public key, the Test mode Stellar key pays the fee, and the card links the transaction on stellar.expert. The desk marks the settlement as approved by a post-quantum key on Test mode and in History. This needs a Test mode pair made with `inflowtrace deploy --sandbox` from this source (see [docs/deployment.md](docs/deployment.md)). Until then the button is not shown.
+
 ## What is not covered
 
 - Testnet only. There is no mainnet deployment. The hosted desk and pay page read the testnet only.

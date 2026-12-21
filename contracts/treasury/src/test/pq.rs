@@ -271,3 +271,33 @@ fn nobody_but_the_admin_lists_a_post_quantum_key() {
     );
     treasury.add_pq_approver(&key_of(&env, SEED));
 }
+
+#[test]
+fn the_signed_message_matches_the_shared_fixture() {
+    let env = Env::default();
+    let passphrase = Bytes::from_slice(&env, b"Test SDF Network ; September 2015");
+    let network = env.crypto().sha256(&passphrase).to_array();
+    env.ledger().with_mut(|ledger| ledger.network_id = network);
+    let treasury = Address::from_str(
+        &env,
+        "CDFSV7A5XUTYWLEGFBGAUVTCM3TK4JDLKOAAF5YA2TMGSMMH63GS3RYS",
+    );
+    let message = approval_message(
+        &env,
+        &treasury,
+        ACTION_REFUND,
+        0,
+        &nonce(&env, 1),
+        1_500_000,
+        &Bytes::from(burner(&env)),
+        3,
+    );
+    let fixture = include_str!("../../../../test/fixtures/pq/approval-message.hex");
+    let expected: Vec<u8> = fixture
+        .trim()
+        .as_bytes()
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect();
+    assert_eq!(message.iter().collect::<Vec<u8>>(), expected);
+}

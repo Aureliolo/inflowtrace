@@ -158,7 +158,9 @@ async function deploySandbox(io: Io, target: string, shown: string, force: boole
     const key = newSandboxKey(secretOf(io, secretFile));
     if (secretFile !== undefined) refusePublicKey(io, key.publicKey, raw);
     const { deploy } = await import('./deploy/deploy.ts');
-    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, SANDBOX_CUSTOMERS, key.publicKey);
+    const { SANDBOX_PQ_KEY_FILE } = await import('./refund/pq.ts');
+    const pq = JSON.parse(io.read(root(SANDBOX_PQ_KEY_FILE))) as { publicKey: string };
+    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, SANDBOX_CUSTOMERS, key.publicKey, pq.publicKey);
     await fundApprover(io, key.publicKey);
     io.write(root(SANDBOX_KEY_FILE), JSON.stringify(key, null, 2) + '\n');
     io.write(target, JSON.stringify({ ...raw, sandbox: fresh }, null, 2) + '\n');
