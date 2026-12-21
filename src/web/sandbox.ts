@@ -10,7 +10,7 @@ import { perform, type StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, RELAY_ENDPOINT, TEST_PAYMENT_ENDPOINT, type WebConfig } from './config.ts';
 import type { DeskView } from './desk-model.ts';
 import type { IrisLookup } from './iris.ts';
-import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, legMemory, countCreated, isOpenCard, matchPending, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, legMemory, countCreated, isOpenCard, matchPending, pickedChoice, uncheckedPicks, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { browserFetch, byId, control, rowsSkeletonHtml } from './shared.ts';
@@ -21,7 +21,7 @@ const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisLookup, sent: () => void = () => undefined, onRead: (view: DeskView, shown: WebConfig) => void = () => undefined): (() => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   const signer = Keypair.fromSecret((JSON.parse(secretJson) as { secret: string }).secret);
-  app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Sandbox balance"><div class="kpi-h">Sandbox balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
+  app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Test mode balance"><div class="kpi-h">Test mode balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
   document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
   const desk = byId('sandbox-desk');
   const dialog = control('test-payment-dialog', HTMLDialogElement);
@@ -74,6 +74,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     const empty = open ? '' : `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b></div>`;
     desk.innerHTML = sandboxBodyHtml(waiting, empty, sandboxCardsHtml(cards, pinned, (item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash) })), credited);
     updateSend();
+    for (const pick of uncheckedPicks(cards, pinned, trials, chosen, shown.customers)) void tryIt(pick);
   }
 
   function say(tx: string, html: string): void {
@@ -110,7 +111,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       }
       byId('sandbox-balance').hidden = true;
       byId('sandbox-balance').replaceChildren();
-      desk.innerHTML = `<div class="res warn offline" role="status">${offlineHtml('The live read failed, and the Sandbox has no saved data to show.')}</div>`;
+      desk.innerHTML = `<div class="res warn offline" role="status">${offlineHtml('The live read failed, and Test mode has no saved data to show.')}</div>`;
     }
   }
 
@@ -205,11 +206,9 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       trials.delete(pick);
       runs.start(pick);
       render();
-      return;
-    }
-    const trial = actions.get(button.dataset['try'] ?? '');
-    if (trial) {
-      void tryIt(trial);
+      const item = cards?.find((c) => c.deposit.txHash === pick);
+      const picked = item && pickedChoice(item, chosen, shown.customers);
+      if (item && picked) void tryIt({ action: picked.action, item });
       return;
     }
     const entry = actions.get(button.dataset['sandbox'] ?? '');

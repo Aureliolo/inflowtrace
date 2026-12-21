@@ -164,7 +164,7 @@ function whyText(wallet: Wallet | undefined): string | undefined {
 
 const why = (text: string, extra = ''): string => `<div class="res warn why">${icon('lock')}<span>${escapeHtml(text)}${extra}</span></div>`;
 
-const SANDBOX_LINK = ' <a href="#sandbox" data-go="sandbox">Try it in the Sandbox</a>';
+const SANDBOX_LINK = ' <a href="#sandbox" data-go="sandbox">Try it in Test mode</a>';
 
 export const reasonSentence = ({ exception }: StrayItem): string => `<p class="sentence"><span class="chip">${escapeHtml(exception.reason)}</span> ${escapeHtml(exception.explanation)}</p>`;
 

@@ -1,6 +1,6 @@
 # Contract invariants
 
-I1 to I14 are the receiver's. T1 to T13 are the treasury's. D1 to D4 are the deposit factory's on Ethereum Sepolia and Base Sepolia. S1 and S2 are the sandbox pair's.
+I1 to I14 are the receiver's. T1 to T13 are the treasury's. D1 to D4 are the deposit factory's on Ethereum Sepolia and Base Sepolia. S1 and S2 are the Test mode pair's.
 
 ## Receiver
 
@@ -44,7 +44,7 @@ All USDC of every arrival, paid or unmatched deposit, sits in the treasury. The 
 - D3 Nobody redirects funds: a deposit contract obeys only its factory, and `sweep` is open to anyone but takes no destination argument. Test: `lets nobody but the factory move a deposit`.
 - D4 Bounded cost: the fee limit may not exceed 10 basis points, and a balance below the minimum is refused, so dust cannot be swept. This holds only when the deploy passes the minimum that clears the fee cap (`MIN_SWEEP`). `deploy-factory --replace` retires a factory deployed with a lower one. Tests: `refuses a fee limit above the cap and accepts the cap`, `refuses a balance below the minimum and leaves no contract behind`.
 
-## Sandbox pair
+## Test mode pair
 
-- S1 Nothing shared: the sandbox receiver and treasury are their own contracts. Their only approver is the public demo approver. The deployer is their admin and nothing else is shared with the main pair. Tests: `adds a sandbox pair approved only by the public demo key and leaves the main record as it was`, `lists only the given approver, and not the deployer, when one is named`.
-- S2 Bounded refill: the Worker sends at most one 1 USDC burn per hour to the sandbox receiver. It sends none while two unmatched deposits are open or while its key holds under 12 USDC, the reserve for a day of test payments. Tests: `burns at most once in any hour of five-minute runs`, `sends nothing when two strays are already open`, `sends nothing when the key holds under the test payment reserve`.
+- S1 Nothing shared: the Test mode receiver and treasury are their own contracts. Their only approver is the public demo approver. The deployer is their admin and nothing else is shared with the main pair. Tests: `adds a sandbox pair approved only by the public demo key and leaves the main record as it was`, `lists only the given approver, and not the deployer, when one is named`.
+- S2 Bounded refill: the Worker sends at most one 1 USDC burn per hour to the Test mode receiver. It sends none while two unmatched deposits are open or while its key holds under 12 USDC, the reserve for a day of test payments. Tests: `burns at most once in any hour of five-minute runs`, `sends nothing when two strays are already open`, `sends nothing when the key holds under the test payment reserve`.

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { run, type Io } from './cli.ts';
@@ -29,6 +29,15 @@ describe('text a user sees', { timeout: 30_000 }, () => {
     const page = written.get('desk.html') ?? '';
     expect(page).toContain('<title>Inflowtrace desk</title>');
     expect(visible(page)).not.toMatch(/stray/iu);
+  });
+
+  it('calls the second treasury page Test mode, never Sandbox, and keeps its old link', () => {
+    const web = fileURLToPath(new URL('./web/', import.meta.url));
+    for (const name of readdirSync(web).filter((n) => n.endsWith('.ts') && !n.endsWith('.test.ts'))) expect(readFileSync(web + name, 'utf8'), name).not.toMatch(/\bSandbox\b/u);
+    expect(readFileSync(web + 'desk.ts', 'utf8')).toContain("['sandbox', 'Test mode'");
+    const docs = fileURLToPath(new URL('../docs/', import.meta.url));
+    const prose = (text: string): string => text.replace(/```[\s\S]*?```|`[^`\n]*`|Iris sandbox|\/#sandbox/gu, '');
+    for (const path of [fileURLToPath(new URL('../README.md', import.meta.url)), ...readdirSync(docs).filter((n) => n.endsWith('.md')).map((n) => docs + n)]) expect(prose(readFileSync(path, 'utf8')), path).not.toMatch(/sandbox/iu);
   });
 
   it('never says stray in the help of any command', async () => {

@@ -54,7 +54,7 @@ export function walletLine(wallet: Wallet): string {
   }
 }
 
-const SANDBOX_HINT = 'To settle with no wallet, use the <a href="#sandbox" data-go="sandbox">Sandbox</a>.';
+const SANDBOX_HINT = 'To settle with no wallet, use <a href="#sandbox" data-go="sandbox">Test mode</a>.';
 
 const CONNECT_TITLE = 'Connect Varial to approve unmatched deposits as a listed approver. Nothing is sent without your signature.';
 

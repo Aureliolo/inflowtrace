@@ -330,7 +330,7 @@ describe('resolved table', () => {
     expect(openSplit([], panel())).toContain('No open deposits');
   });
 
-  it('keeps the details closed, shows the reason sentence by default and links the wallet box to the Sandbox', () => {
+  it('keeps the details closed, shows the reason sentence by default and links the wallet box to Test mode', () => {
     const html = detail(stray(), {});
     expect(html).toContain('<details class="dt">');
     expect(html).toContain('<p class="sentence">');
