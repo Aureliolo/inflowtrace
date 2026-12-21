@@ -17,7 +17,7 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 
 ## What it does
 
-Two things only this entry does, among the entries read in [How it compares](#how-it-compares), and two more it shares with others:
+Two things this entry adds to what the entries in [How it compares](#how-it-compares) do, and two more it shares with others:
 
 - A plan guard that refuses a cross-chain burn whose `destinationCaller` or recipient would strand the mint, before anything is sent.
 - A typed reason and ranked likely owners, with the evidence, for every deposit that arrives with no valid customer. The desk calls such a deposit unmatched.
@@ -32,7 +32,7 @@ The shared mechanism is a CCTP V2 mint into our receiver contract, booked in the
 2. Press "Send test payment". We send 1 test USDC from Ethereum Sepolia to the sandbox, and it arrives in about 2 minutes. The desk asks the relayer to deliver the burn at once, and the scheduled five-minute run is the fallback if that call does not land. Each visitor gets 2 a day. The dialog's default customer id was never issued, so it makes an unmatched deposit. The hourly refill leaves one of the two open slots free, so the default works unless another visitor has just used it. Id 7 or 43 makes a paid arrival.
 3. On an open unmatched deposit, pick Refund sender (suggested) or a credit, press "Check refund" (or "Check credit") to ask the live contract whether it would accept, then press "Approve refund" (or "Approve credit"). The public sandbox key signs it. Open the transaction link on stellar.expert.
 4. Open Home. The treasury balance says the books agree with the treasury USDC balance on chain. Payments holds the statement behind that figure.
-5. Open https://inflowtrace.pages.dev/pay.html?id=7&amount=2, choose a network and see the deposit address and QR code. Stellar also has "Connect wallet" (it works with Freighter), which books the payment on chain.
+5. Open https://inflowtrace.pages.dev/pay.html?id=7&amount=2, choose a network and see the deposit address and QR code. Stellar also has "Connect wallet" (it works with Varial, formerly Freighter), which books the payment on chain.
 6. Run the replay of a recorded testnet run on your machine, with Node 24 or newer and no keys:
 
 ```sh
@@ -93,10 +93,12 @@ Read from each project's public README. A dash means the README does not describ
 | [Waybill](https://github.com/Adriankf59/waybill) | Stellar payments to an address per order | Listed on the dashboard with the reason, and sent back | A merchant checkout with signed webhooks and a key that can only open invoices |
 | [Counterfoil](https://github.com/promptbiblejp/counterfoil) | Stellar payments to an address per invoice | Can only go back to its sender, and anyone can trigger that | Hash-chained books that anyone can re-check |
 | [Doorbell](https://github.com/Xclusivkhodes/doorbell) | Stellar payments to a W address per sub-account | An unknown sub-account id goes to the house account, with a quarantine | Per-customer rules and a post-quantum recovery key |
+| [ClearMux](https://cultonochieng.github.io/clearmux) | Stellar payments to W addresses | A W deposit whose routing checksum fails is quarantined on chain, and its owner can reclaim it or reattribute it | On-chain quarantine with self-service reclaim and reattribute |
+| [Waypoint](https://github.com/0xChintan/waypoint-stellar) | Stellar payments to merchants | Unmatched payments and overpaid excess go back to the sender after a grace period | Automatic refunds, a merchant SDK, signed webhooks and a timelocked contract factory |
 | [OrbitKit](https://github.com/CarolTea/OrbitKit_MVP) | CCTP V2 from Arc, Ethereum and Solana, into a wallet, a muxed account or a Soroban vault | – | An SDK, signed webhooks and a no-wallet checkout |
 | [Rillo](https://github.com/Boluson-sei/rillo) | CCTP V2 from Base, Ethereum, Arbitrum and Polygon testnets behind payment links | – | Payment links, a shop and split payouts in one transaction |
 
-Inflowtrace is the only one here that checks a burn plan before it is sent and that gives each unmatched deposit a typed reason and ranked likely owners. Landfall and others lead on refund routes, source chains and the payer-facing product. Inflowtrace refunds only to the burner and reaches two EVM chains.
+Other entries also hold, quarantine or refund deposits that match nothing, among them ClearMux, Waypoint, w-flow and Laci. What Inflowtrace adds can be checked in this repo: the guard checks a burn plan before the burn is sent, and each unmatched deposit gets a typed reason and ranked likely owners, measured in [docs/ranking-eval.md](docs/ranking-eval.md). Landfall and others lead on refund routes, source chains and the payer-facing product. Inflowtrace refunds only to the burner and reaches two EVM chains.
 
 ## Deposit addresses on Ethereum Sepolia and Base Sepolia
 
@@ -147,7 +149,7 @@ The desk has a Sandbox page. The sandbox is a second receiver and treasury on St
 A visitor sees the sandbox's open unmatched deposits with the same cards, reasons and likely owners as the main desk. Each has a choice of refund or credit, a "Check" button and an "Approve" button named for that choice, such as "Check refund" and "Approve refund". The browser signs `settle_refund` or `settle_credit` with the demo key, sends it, waits and shows the transaction on stellar.expert. A refund burns the USDC back through Circle CCTP. When fewer than two unmatched deposits are open, the scheduled Worker burns 1 USDC on Ethereum Sepolia to the sandbox receiver under an unissued customer id, at most once an hour and never from a key holding under 1 USDC. A visitor with no wallet can also start one 1 USDC test payment from Ethereum Sepolia through the Worker's `POST /test-payment` route, and the five-minute run relays it. The limits on test payments are in [docs/threat-model.md](docs/threat-model.md). Create the pair with `inflowtrace deploy --sandbox`.
 
 
-The owner ranking is measured on 216 synthetic unmatched deposits in [docs/ranking-eval.md](docs/ranking-eval.md). Run it with `npm run eval:ranking`.
+On 216 synthetic unmatched deposits the desk credited a wrong owner twice (under 1%), and it sends what it cannot decide to a person. How often the likely owner is among the top three candidates is measured in [docs/ranking-eval.md](docs/ranking-eval.md). Run it with `npm run eval:ranking`.
 
 ## What is not covered
 
