@@ -13,14 +13,16 @@ const HOUR = 3_600_000;
 const FIRST_RUN = 40 * HOUR;
 const idOf = ({ hookData }: { hookData: Hex }): bigint | undefined => parseCustomerHook(hexToBytes(hookData));
 
-function deps(open: number, balance: bigint): RefillDeps & { send: ReturnType<typeof vi.fn> } {
-  return { openStrays: () => Promise.resolve(open), balance: () => Promise.resolve(balance), send: vi.fn(() => Promise.resolve(`0x${'ab'.repeat(32)}` as const)) };
+function deps(open: number, balance: bigint, newestAgeS?: number): RefillDeps & { send: ReturnType<typeof vi.fn> } {
+  return { openStrays: () => Promise.resolve(open), newestOpenAt: () => Promise.resolve(newestAgeS === undefined ? undefined : FIRST_RUN / 1000 - newestAgeS), balance: () => Promise.resolve(balance), send: vi.fn(() => Promise.resolve(`0x${'ab'.repeat(32)}` as const)) };
 }
 
 describe('the live refill cap', () => {
   it('counts the relayer burns and ignores the rest', async () => {
     const strays = sharedStrays(() => Promise.resolve([stray({ sender: sandboxSender.address }), stray({ txHash: 'b'.repeat(64) })]));
-    expect(await liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, strays).openStrays()).toBe(1);
+    const live = liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, strays);
+    expect(await live.openStrays()).toBe(1);
+    expect(await live.newestOpenAt?.()).toBe(stray({ sender: sandboxSender.address }).deposit.ledgerTime);
   });
 });
 
@@ -37,6 +39,24 @@ describe('the sandbox refill', () => {
   it('keeps one slot free for a visitor: sends nothing when one stray is open', async () => {
     const d = deps(1, 20_000_000n);
     await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('1 open strays');
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it('renews a lone open deposit once it is older than 4 hours', async () => {
+    const d = deps(1, 20_000_000n, 4 * 3600 + 1);
+    await refillSandbox(d, RECEIVER, FIRST_RUN);
+    expect(d.send).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a lone open deposit that is 4 hours old or less', async () => {
+    const d = deps(1, 20_000_000n, 4 * 3600);
+    await refillSandbox(d, RECEIVER, FIRST_RUN);
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it('does not renew when the key holds under the test payment reserve', async () => {
+    const d = deps(1, 11_999_999n, 5 * 3600);
+    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('under the test payment reserve');
     expect(d.send).not.toHaveBeenCalled();
   });
 
