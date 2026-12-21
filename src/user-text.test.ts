@@ -40,6 +40,13 @@ describe('text a user sees', { timeout: 30_000 }, () => {
     for (const path of [fileURLToPath(new URL('../README.md', import.meta.url)), ...readdirSync(docs).filter((n) => n.endsWith('.md')).map((n) => docs + n)]) expect(prose(readFileSync(path, 'utf8')), path).not.toMatch(/sandbox/iu);
   });
 
+  it('says Test mode in the deploy usage and help prose, keeping the --sandbox flag', async () => {
+    const help = (await run(['deploy', '--help'], {} as Io)).out;
+    expect(help).toContain('--sandbox');
+    expect(help.replace(/--sandbox|sandbox-approver\.json/gu, '')).not.toMatch(/sandbox/iu);
+    expect(help).toContain('Test mode');
+  });
+
   it('never says stray in the help of any command', async () => {
     const io = {} as Io;
     const top = (await run(['--help'], io)).out;

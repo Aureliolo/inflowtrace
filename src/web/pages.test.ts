@@ -15,6 +15,11 @@ it('has a 404 page that links back to the desk and the pay page from any path de
   expect(read('../../vite.config.ts')).toContain('src/web/404.html');
 });
 
+it('links an icon that exists in the public folder from every page', () => {
+  for (const page of ['./index.html', './pay.html', './404.html']) expect(read(page)).toContain('<link rel="icon" type="image/svg+xml" href="./favicon.svg">');
+  expect(read('./public/favicon.svg')).toContain('<svg');
+});
+
 it('loads the design tokens in every page and defines light, dark and system themes', () => {
   for (const page of ['./index.html', './pay.html', './404.html']) expect(read(page)).toContain('<link rel="stylesheet" href="./tokens.css">');
   const tokens = read('./tokens.css');
