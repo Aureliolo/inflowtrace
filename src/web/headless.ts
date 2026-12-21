@@ -88,7 +88,32 @@ try {
   if (/never issued|hook/.test(reasons)) problems.push(`desk: the Home reason is not plain: ${reasons}`);
   if ((await desk.locator('#home-body').innerText()).includes('Only the last')) problems.push('desk: Home explains how the transit read works.');
   if ((await desk.locator('#routes').innerText()).includes('No recent delivery')) problems.push('desk: an idle route says No recent delivery.');
+  const reviewed = async (n: number): Promise<{ want: string; got: string; focused: boolean }> => {
+    await go('home');
+    const button = desk.locator('#home-body [data-review]').nth(n);
+    const want = (await button.getAttribute('data-review')) ?? '';
+    await button.click();
+    return desk.evaluate((tx) => {
+      const rows = [...document.querySelectorAll<HTMLElement>('#strays-open .row')];
+      const index = rows.findIndex((row) => row.hasAttribute('aria-current'));
+      const article = document.querySelectorAll<HTMLElement>('#strays-open .det-wrap > article')[index];
+      return { want: tx, got: article?.dataset['tx'] ?? '', focused: document.activeElement === rows[index] };
+    }, want);
+  };
+  const reviewCount = await desk.locator('#home-body [data-review]').count();
+  if (reviewCount < 2) problems.push('desk: Home shows fewer than two Review buttons to check.');
+  for (let n = 0; n < reviewCount; n += 1) {
+    const result = await reviewed(n);
+    if (result.got !== result.want || !result.focused) problems.push(`desk: Review ${String(n)} opens ${result.got} instead of ${result.want}.`);
+  }
   await go('unmatched');
+  await desk.selectOption('#strays-open select[data-facet="date"]', 'day');
+  for (let n = 0; n < reviewCount; n += 1) {
+    const result = await reviewed(n);
+    if (result.got !== result.want || !result.focused) problems.push(`desk: Review ${String(n)} with a Date filter set opens ${result.got} instead of ${result.want}.`);
+  }
+  await go('unmatched');
+  await desk.selectOption('#strays-open select[data-facet="date"]', '');
   const text = (await desk.locator('#app').textContent()) ?? '';
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by')) problems.push('desk: an approval was shown for an open deposit the file does not sign.');
   if ((await desk.locator('#strays-done td[data-label="Approved by"] .mono').count()) < 1) problems.push('desk: Resolved shows no approver for a settlement an approver signed.');

@@ -44,9 +44,8 @@ describe('customers list', () => {
     expect(bare).toContain('</svg>Customer 7</button>');
   });
 
-  it('labels the Ethereum Sepolia, Base Sepolia and Stellar W addresses of each customer, all different, and links the last to the treasury', () => {
-    for (const label of ['Ethereum Sepolia deposit address', 'Base Sepolia deposit address', 'Stellar W address']) expect(html).toContain(`<dt>${label}</dt>`);
-    for (const head of ['Ethereum Sepolia', 'Base Sepolia', 'Stellar W address']) expect(html).toContain(`<th class="hide-sm">${head}</th>`);
+  it('labels the Ethereum Sepolia, Base Sepolia and Stellar addresses of each customer, all different, and links the last to the treasury', () => {
+    for (const label of ['Ethereum Sepolia deposit address', 'Base Sepolia deposit address', 'Stellar address']) expect(html).toContain(`<dt>${label}</dt>`);
     const eth = depositAddress(depositFactoryOn(config.deployments, 'ethereum-sepolia') as never, 7n);
     const base = depositAddress(depositFactoryOn(config.deployments, 'base-sepolia') as never, 7n);
     expect(eth).not.toBe(base);
@@ -55,14 +54,23 @@ describe('customers list', () => {
     expect(html).toContain('<a href="#treasury" data-go="treasury">Routes into the treasury ');
   });
 
-  it('adds a column, a detail address and a copy button for each new network once its factory is recorded', () => {
+  it('adds a detail address and a copy button for each new network once its factory is recorded', () => {
     const more = customersHtml({ ...config.deployments, arbitrumDepositFactory: FACTORY, opDepositFactory: FACTORY, avalancheDepositFactory: FACTORY }, config.customers, rows);
     for (const label of ['Arbitrum Sepolia', 'OP Sepolia', 'Avalanche Fuji']) {
       expect(more).toContain(`<dt>${label} deposit address</dt>`);
-      expect(more).toContain(`<th class="hide-sm">${label}</th>`);
       expect(more).toContain(`aria-label="Copy ${label} deposit address"`);
     }
     expect(more).toContain(`data-copy="${depositAddress(FACTORY, 7n)}" aria-label="Copy Arbitrum Sepolia deposit address"`);
+  });
+
+  it('keeps four columns and the addresses in the detail row however many networks there are', () => {
+    const more = customersHtml({ ...config.deployments, arbitrumDepositFactory: FACTORY, opDepositFactory: FACTORY, avalancheDepositFactory: FACTORY }, config.customers, rows);
+    for (const out of [html, more]) {
+      expect(out.match(/<th[ >]/g)).toHaveLength(5);
+      expect(out).toContain('<th>ID</th>');
+      expect(out).toContain('<td colspan="5">');
+      expect(out).toContain('<td class="num">7</td>');
+    }
   });
 
   it('dates the totals when they come from saved data', () => {
