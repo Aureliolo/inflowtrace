@@ -1,95 +1,88 @@
 1
-00:00:00,000 --> 00:00:06,034
-A stray is USDC that reaches Stellar with no
-valid customer. This is the live desk.
+00:00:04,500 --> 00:00:10,810
+The Home page shows the treasury balance, and the books agree with the chain.
 
 2
-00:00:06,034 --> 00:00:13,734
-The sandbox desk holds a real open stray on Stellar
-testnet, with its reason, a likely owner and a decision.
+00:00:10,810 --> 00:00:15,680
+Unmatched holds the deposits that name no valid customer.
 
 3
-00:00:13,734 --> 00:00:20,834
-Its buttons settle it for real. The sandbox key is
-public on purpose, so any visitor can press one.
+00:00:15,680 --> 00:00:21,410
+This one names customer ID 888. Its reason: that ID was never issued.
 
 4
-00:00:20,834 --> 00:00:27,935
-Pressing credit signs with the public demo key and
-sends a real transaction to the Stellar testnet.
+00:00:21,410 --> 00:00:26,990
+The likely owner is Alice Ltd Customer 43, from 3 earlier payments.
 
 5
-00:00:28,435 --> 00:00:33,536
-Settled on chain. The result links the
-transaction on stellar.expert.
+00:00:26,990 --> 00:00:34,010
+We choose to credit Customer 43. The check shows what would be booked. Nothing is sent.
 
 6
-00:00:33,536 --> 00:00:39,902
-Every stray gets a typed reason. This one named
-unknown customer ID 888.
+00:00:34,010 --> 00:00:40,020
+Approving here needs a listed approver's wallet, so the button stays off.
 
 7
-00:00:39,902 --> 00:00:46,269
-Alice Ltd (id 43) ranks first as likely owner.
-Try this settlement simulates the credit.
+00:00:40,020 --> 00:00:47,390
+Each customer gets a pay page. On Ethereum or Base it gives a QR code and a deposit address.
 
 8
-00:00:46,269 --> 00:00:53,106
-The treasury contract checked it live on testnet: it
-would credit 1.100022 USDC to customer 43.
+00:00:47,390 --> 00:00:54,120
+That address can only burn to our one receiver, so a deposit cannot be sent astray.
 
 9
-00:00:53,106 --> 00:00:57,073
-The guard reads a burn plan
-before anything is sent.
+00:00:54,133 --> 00:01:02,143
+Before a burn is sent, the plan guard reads the plan. This one would strand the money, so it refuses.
 
 10
-00:00:57,073 --> 00:01:03,575
-It refuses a plan whose destination caller is all
-zeros, because the deposit would strand.
+00:01:02,143 --> 00:01:06,373
+A plan that names our receiver passes the guard.
 
 11
-00:01:03,575 --> 00:01:06,075
-The safe plan passes.
+00:01:06,430 --> 00:01:15,940
+The Sandbox is a separate test treasury that signs with a public test key. The main desk needs a listed approver's wallet.
 
 12
-00:01:06,075 --> 00:01:09,109
-This is the pay page, live on testnet.
+00:01:15,940 --> 00:01:20,450
+We send a test payment for Customer 7.
 
 13
-00:01:09,109 --> 00:01:11,809
-A customer is given their own id.
+00:01:20,450 --> 00:01:24,040
+We press Send payment. The send takes under a minute.
 
 14
-00:01:11,809 --> 00:01:15,643
-The page checks the burn plan with the same guard.
+00:01:25,050 --> 00:01:30,710
+Sent. It arrives on Stellar in about 2 minutes, paid for Customer 7.
 
 15
-00:01:15,643 --> 00:01:20,477
-An id that was never issued is
-refused before anything is signed.
+00:01:32,620 --> 00:01:40,210
+The payment has landed. The Sandbox balance is 6.00 USDC, and 6.00 of it is held for customers.
 
 16
-00:01:20,477 --> 00:01:25,043
-An issued id is accepted, and the
-wallet would sign the burn.
+00:01:40,210 --> 00:01:46,150
+Credited to customers lists it: 1.00 USDC, paid for Bob GmbH Customer 7.
 
 17
-00:01:25,043 --> 00:01:31,810
-Ethereum Sepolia burn 0xb8240fba...359476 for
-customer 7 reached Stellar as c29bd498...6198a5.
+00:01:45,933 --> 00:01:53,443
+A deposit names customer ID 888, which was never issued. We refund the sender.
 
 18
-00:01:31,810 --> 00:01:37,578
-The delivering account is the relayer, not
-the deployer. Nobody relays by hand.
+00:01:53,443 --> 00:01:58,383
+We choose Refund sender and check it. Nothing is sent yet.
 
 19
-00:01:37,578 --> 00:01:46,278
-A plain USDC transfer goes to a per-customer address on Ethereum
-Sepolia, then is swept into Stellar under the customer id.
+00:01:58,383 --> 00:02:03,903
+We approve. The Sandbox signs the refund with its public test key.
 
 20
-00:01:46,278 --> 00:01:54,411
-Inflowtrace is live at inflowtrace.pages.dev, on testnet
-only. The source is open at Aureliolo/inflowtrace.
+00:02:03,930 --> 00:02:09,080
+The refund is now in History, with a link to its transaction.
+
+21
+00:02:08,920 --> 00:02:15,290
+The refund on stellar.expert: successful. It called settle_refund on the Sandbox treasury contract.
+
+22
+00:02:15,290 --> 00:02:21,600
+The same contract. Its history lists the settle_refund call at the top.
+
