@@ -6,7 +6,7 @@ import { openSandboxStrays } from '../web/sandbox-model.ts';
 
 export const STRAY_SCAN_BUDGET = 30;
 
-export const STRAY_SCAN_LEDGERS = 34_560;
+export const STRAY_SCAN_LEDGERS = 4_320;
 
 export interface SharedStrays {
   list: () => Promise<StrayItem[]>;
