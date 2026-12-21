@@ -5,7 +5,7 @@ import { parse, usageError } from '../live/args.ts';
 import { receiveAttested } from '../live/commands.ts';
 import type { Live } from '../live/live.ts';
 import { notStarted, type CliResult } from '../result.ts';
-import { parseState, watch, type WatchOptions, type WatchState } from './watch.ts';
+import { parseState, watch, type WatchDeps, type WatchOptions, type WatchState } from './watch.ts';
 
 const CHAIN_LIST = Object.keys(CHAINS) as ChainName[];
 const CHAIN_NAMES = CHAIN_LIST.join('|');
@@ -70,7 +70,7 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
     if (deposits.some((sweeps) => sweeps.customerIds.length === 0)) say('The deployments file lists no issued customer ids, so no deposit address is swept.');
     const problems = await watch(
       {
-        readers: { 'ethereum-sepolia': live.burnReader('ethereum-sepolia'), 'base-sepolia': live.burnReader('base-sepolia') },
+        readers: Object.fromEntries(CHAIN_LIST.map((chain) => [chain, live.burnReader(chain)])) as WatchDeps['readers'],
         attestOnce: live.attestOnce,
         receive: (attestation) => receiveAttested(client, attestation),
         load: () => (existsSync(statePath) ? parseState(io.read(statePath)) : {}),

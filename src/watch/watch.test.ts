@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ChainName } from '../burn/chains.ts';
+import { CHAINS, type ChainName } from '../burn/chains.ts';
 import type { DeliverResult } from '../relayer/deliver.ts';
 import { MIN_SWEEP, type DepositSweeps } from '../deposit/sweep.ts';
 import type { Burn, ChainReader } from './reader.ts';
@@ -15,11 +15,13 @@ function reader(head: bigint, burns: Burn[]): ChainReader {
   return { head: () => Promise.resolve(head), burns: vi.fn((from: bigint, to: bigint) => Promise.resolve(burns.filter((b) => b.block >= from && b.block <= to))) };
 }
 
+const QUIET: WatchState = { 'arbitrum-sepolia': { next: '101', pending: [] }, 'op-sepolia': { next: '101', pending: [] }, 'avalanche-fuji': { next: '101', pending: [] } };
+
 function setup(over: Partial<WatchDeps> = {}, saved: WatchState = {}, burns: Partial<Record<ChainName, Burn[]>> = {}) {
   const lines: string[] = [];
-  let state = saved;
+  let state = { ...QUIET, ...saved };
   const deps: WatchDeps = {
-    readers: { 'ethereum-sepolia': reader(100n, burns['ethereum-sepolia'] ?? []), 'base-sepolia': reader(100n, burns['base-sepolia'] ?? []) },
+    readers: Object.fromEntries(Object.keys(CHAINS).map((chain) => [chain, reader(100n, burns[chain as ChainName] ?? [])])) as WatchDeps['readers'],
     attestOnce: vi.fn(() => Promise.resolve(attested(ATTESTATION))),
     receive: vi.fn(() => Promise.resolve(delivered)),
     load: () => state,

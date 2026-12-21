@@ -9,7 +9,7 @@ It is for a business that takes USDC from Ethereum and Base onto Stellar, such a
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only.
 
 - Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Customers, Sandbox and Treasury.
-- Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 (testnet, customer 43 topping up its account at the demo business Northwind Supply, which credits many customers from one Stellar account). Pay from Ethereum Sepolia, Base Sepolia or Stellar, by QR code and address or by wallet.
+- Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 (testnet, customer 43 topping up its account at the demo business Northwind Supply, which credits many customers from one Stellar account). Pay from Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji or Stellar, by QR code and address or by wallet.
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
 - Demo video (2 min 21 s, with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)): [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), also served at [inflowtrace.pages.dev](https://inflowtrace.pages.dev/inflowtrace-demo.mp4). Its opening figures come from the [Binance.US deposit recovery fee](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool) and [Circle's CCTP on Stellar notes](https://developers.circle.com/cctp/references/stellar).
 
@@ -89,7 +89,7 @@ Read from each project's public README. A dash means the README does not describ
 
 | | Money in | A deposit with no valid customer | Where it leads |
 | --- | --- | --- | --- |
-| Inflowtrace | CCTP V2 from Ethereum Sepolia and Base Sepolia, deposit addresses, Stellar payments through `pay` | A typed reason, ranked likely owners and an approver-signed refund to the burner on chain through CCTP, or a credit | The guard before the burn, the Unmatched desk, deposit addresses that only burn to our receiver |
+| Inflowtrace | CCTP V2 from five EVM testnets, deposit addresses, Stellar payments through `pay` | A typed reason, ranked likely owners and an approver-signed refund to the burner on chain through CCTP, or a credit | The guard before the burn, the Unmatched desk, deposit addresses that only burn to our receiver |
 | [Landfall](https://github.com/angelraph/landfall) | CCTP V2 with the invoice id in the hook data, a W address and an EVM deposit address per invoice | Overpayments become surplus and can be refunded on Stellar or burned back to the payer's own chain | Refunds to the payer's chain, an automatic relayer, a randomized invariant test |
 | [Wharf](https://github.com/gillardlogan/wharf-stellar) | Stellar payments to a W address per customer | Held as unattributed and refundable only to its sender | Atomic settlement across businesses, proof of reserves, owner locks and daily payout limits |
 | [Waybill](https://github.com/Adriankf59/waybill) | Stellar payments to an address per order | Listed on the dashboard with the reason, and sent back | A merchant checkout with signed webhooks and a key that can only open invoices |
@@ -102,16 +102,16 @@ Read from each project's public README. A dash means the README does not describ
 
 Other entries also hold, quarantine or refund deposits that match nothing, among them ClearMux, Waypoint, w-flow and Laci. What Inflowtrace adds can be checked in this repo: the guard checks a burn plan before the burn is sent, and each unmatched deposit gets a typed reason and ranked likely owners, measured in [docs/ranking-eval.md](docs/ranking-eval.md). Landfall and others lead on refund routes, source chains and the payer-facing product. Inflowtrace refunds only to the burner and reaches two EVM chains.
 
-## Deposit addresses on Ethereum Sepolia and Base Sepolia
+## Deposit addresses on the EVM testnets
 
-A customer can pay with a plain USDC transfer, such as an exchange withdrawal, and needs no CCTP knowledge. Each customer id has its own address on Ethereum Sepolia and its own on Base Sepolia, each from the deposit factory of that network.
+A customer can pay with a plain USDC transfer, such as an exchange withdrawal, and needs no CCTP knowledge. Each customer id has its own address on Ethereum Sepolia and its own on each other source chain, each from the deposit factory of that network.
 
-- The address is a CREATE2 address of the customer id, known before anything is deployed. `inflowtrace deposit-address <customerId>` prints the Ethereum Sepolia one, and `--network base-sepolia` the Base Sepolia one.
+- The address is a CREATE2 address of the customer id, known before anything is deployed. `inflowtrace deposit-address <customerId>` prints the Ethereum Sepolia one, and `--network base-sepolia`, `arbitrum-sepolia`, `op-sepolia` or `avalanche-fuji` the others.
 - A sweep burns the whole balance of the address through Circle's fast CCTP V2 route. The only destination is our receiver under that id, and the fee is capped at 10 basis points. Anyone may trigger a sweep, and no one can choose where the money goes (D1 to D4 in `docs/invariants.md`).
 - `inflowtrace watch` sweeps the address of each issued customer before it relays, so it needs `EVM_PRIVATE_KEY` and the RPC of each network with a recorded factory (`EVM_RPC_URL_ETHEREUM_SEPOLIA` and `EVM_RPC_URL_BASE_SEPOLIA`, or the public ones when empty). The Worker does the same on both networks. It then delivers the burn on Stellar.
 - Send more than the sweep minimum, 1.001002 USDC, so the arrival is not dust. A smaller balance is left in the address.
 - An address works only on the network it was printed for. USDC sent to it on the other network or any other network is not swept. `deposit-address` prints the same warning.
-- Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory` and `inflowtrace deploy-factory --network base-sepolia`. The factories of this entry are in [docs/deployment.md](docs/deployment.md).
+- Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory` and `inflowtrace deploy-factory --network <chain>` for each other chain. The factories of this entry are in [docs/deployment.md](docs/deployment.md).
 
 ```sh
 npx inflowtrace deposit-address 43

@@ -6,6 +6,7 @@ import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn } from '../deploy/record.ts';
 import { config, stray } from './testing.ts';
 
+const FACTORY = { address: '0xabababababababababababababababababababab', initCodeHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', deployTx: '0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef' } as const;
 const paid = { ...stray({ ledgerTime: 1_797_333_998, amount: 12_000_000n }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' } as unknown as DeskItem;
 const rows = paymentRows([paid], config.treasury, config.customers, undefined, 1_797_334_000);
 
@@ -52,6 +53,16 @@ describe('customers list', () => {
     expect(html).toContain(`data-copy="${eth}" aria-label="Copy Ethereum Sepolia deposit address"`);
     expect(html).toContain(`data-copy="${base}" aria-label="Copy Base Sepolia deposit address"`);
     expect(html).toContain('<a href="#treasury" data-go="treasury">Routes into the treasury ');
+  });
+
+  it('adds a column, a detail address and a copy button for each new network once its factory is recorded', () => {
+    const more = customersHtml({ ...config.deployments, arbitrumDepositFactory: FACTORY, opDepositFactory: FACTORY, avalancheDepositFactory: FACTORY }, config.customers, rows);
+    for (const label of ['Arbitrum Sepolia', 'OP Sepolia', 'Avalanche Fuji']) {
+      expect(more).toContain(`<dt>${label} deposit address</dt>`);
+      expect(more).toContain(`<th class="hide-sm">${label}</th>`);
+      expect(more).toContain(`aria-label="Copy ${label} deposit address"`);
+    }
+    expect(more).toContain(`data-copy="${depositAddress(FACTORY, 7n)}" aria-label="Copy Arbitrum Sepolia deposit address"`);
   });
 
   it('dates the totals when they come from saved data', () => {

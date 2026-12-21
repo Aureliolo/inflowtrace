@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { CHAINS } from '../burn/chains.ts';
 import { ARRIVAL_HASH, DEPLOYMENTS, fakeLive } from '../live/fake.ts';
 import { runWatch } from './cli.ts';
 import type { Burn } from './reader.ts';
@@ -18,17 +19,14 @@ const fresh = () => {
 describe('inflowtrace watch --once', () => {
   it('delivers a burn, saves the state and prints one line per change', async () => {
     const { statePath, io } = fresh();
-    const result = await runWatch(['--once', '--state', statePath, '--from-block', 'base-sepolia:50', '--from-block', 'ethereum-sepolia:50'], io, live());
+    const result = await runWatch(['--once', '--state', statePath, ...Object.keys(CHAINS).flatMap((chain) => ['--from-block', `${chain}:50`])], io, live());
     expect(result.code).toBe(0);
     expect(result.out.split('\n')).toEqual([
       `base-sepolia burn ${TX}: 1 USDC, customer 43, waiting for Circle`,
       expect.stringContaining(`base-sepolia burn ${TX}: arrived on Stellar`) as string,
     ]);
     expect(result.out).toContain(ARRIVAL_HASH);
-    expect(JSON.parse(readFileSync(statePath, 'utf8'))).toEqual({
-      'ethereum-sepolia': { next: '101', pending: [] },
-      'base-sepolia': { next: '101', pending: [] },
-    });
+    expect(JSON.parse(readFileSync(statePath, 'utf8'))).toEqual(Object.fromEntries(Object.keys(CHAINS).map((chain) => [chain, { next: '101', pending: [] }])));
   });
 
   it('checks the EVM key and hands the deposit addresses to the watch when a factory is recorded', async () => {
@@ -78,7 +76,7 @@ describe('inflowtrace watch --once', () => {
 
   it('names the burns still waiting for Circle instead of saying nothing waits', async () => {
     const { statePath, io } = fresh();
-    writeFileSync(statePath, JSON.stringify({ 'base-sepolia': { next: '101', pending: [TX] }, 'ethereum-sepolia': { next: '101', pending: [] } }));
+    writeFileSync(statePath, JSON.stringify({ ...Object.fromEntries(Object.keys(CHAINS).map((chain) => [chain, { next: '101', pending: [] }])), 'base-sepolia': { next: '101', pending: [TX] } }));
     const waiting = fakeLive({ attestOnce: () => Promise.resolve(undefined) });
     const result = await runWatch(['--once', '--state', statePath], io, waiting);
     expect(result).toEqual({ code: 0, out: `base-sepolia burn ${TX}: still waiting for Circle` });

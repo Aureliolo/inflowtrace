@@ -50,6 +50,12 @@ describe('useChain', () => {
     expect(methods).toEqual(['wallet_switchEthereumChain']);
   });
 
+  it.each(['arbitrum-sepolia', 'op-sepolia', 'avalanche-fuji'] as const)('switches the wallet to %s', async (name) => {
+    const { provider, methods } = wallet({ wallet_switchEthereumChain: () => null });
+    await useChain(provider, name);
+    expect(methods).toEqual(['wallet_switchEthereumChain']);
+  });
+
   it('adds a chain the wallet does not know, then switches to it', async () => {
     let known = false;
     const { provider, methods } = wallet({

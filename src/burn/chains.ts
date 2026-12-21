@@ -1,5 +1,5 @@
 import type { Hex } from 'viem';
-import { baseSepolia, sepolia } from 'viem/chains';
+import { arbitrumSepolia, avalancheFuji, baseSepolia, optimismSepolia, sepolia } from 'viem/chains';
 
 export const STELLAR_DOMAIN = 27;
 
@@ -10,27 +10,72 @@ export const STELLAR_CONTRACT_EXPLORER = 'https://stellar.expert/explorer/testne
 export const CHAINS = {
   'ethereum-sepolia': {
     viemChain: sepolia,
+    label: 'Ethereum Sepolia',
     domain: 0,
     usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
     tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
     messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
     explorer: 'https://sepolia.etherscan.io/tx/',
+    explorerName: 'Etherscan',
+    rpc: 'https://ethereum-sepolia-rpc.publicnode.com',
 
     logRange: 1000n,
     recentBlocks: 50n,
   },
   'base-sepolia': {
     viemChain: baseSepolia,
+    label: 'Base Sepolia',
     domain: 6,
     usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
     tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
     messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
     explorer: 'https://sepolia.basescan.org/tx/',
+    explorerName: 'BaseScan',
+    rpc: 'https://base-sepolia-rpc.publicnode.com',
     // The public RPC refuses eth_getLogs over 200 blocks.
     logRange: 200n,
     recentBlocks: 3000n,
   },
-} as const satisfies Record<string, { viemChain: object; domain: number; usdc: Hex; tokenMessenger: Hex; messageTransmitter: Hex; explorer: string; logRange: bigint; recentBlocks: bigint }>;
+  'arbitrum-sepolia': {
+    viemChain: arbitrumSepolia,
+    label: 'Arbitrum Sepolia',
+    domain: 3,
+    usdc: '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d',
+    tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
+    messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
+    explorer: 'https://sepolia.arbiscan.io/tx/',
+    explorerName: 'Arbiscan',
+    rpc: 'https://arbitrum-sepolia-rpc.publicnode.com',
+    logRange: 10_000n,
+    recentBlocks: 7200n,
+  },
+  'op-sepolia': {
+    viemChain: optimismSepolia,
+    label: 'OP Sepolia',
+    domain: 2,
+    usdc: '0x5fd84259d66Cd46123540766Be93DFE6D43130D7',
+    tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
+    messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
+    explorer: 'https://sepolia-optimism.etherscan.io/tx/',
+    explorerName: 'Etherscan',
+    rpc: 'https://optimism-sepolia-rpc.publicnode.com',
+    logRange: 10_000n,
+    recentBlocks: 900n,
+  },
+  'avalanche-fuji': {
+    viemChain: avalancheFuji,
+    label: 'Avalanche Fuji',
+    domain: 1,
+    usdc: '0x5425890298aed601595a70AB815c96711a31Bc65',
+    tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
+    messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
+    explorer: 'https://testnet.snowtrace.io/tx/',
+    explorerName: 'Snowtrace',
+    rpc: 'https://avalanche-fuji-c-chain-rpc.publicnode.com',
+    logRange: 10_000n,
+    recentBlocks: 900n,
+  },
+} as const satisfies Record<string, { viemChain: object; label: string; domain: number; usdc: Hex; tokenMessenger: Hex; messageTransmitter: Hex; explorer: string; explorerName: string; rpc: string; logRange: bigint; recentBlocks: bigint }>;
 
 export type ChainName = keyof typeof CHAINS;
 
