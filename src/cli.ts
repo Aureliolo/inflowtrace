@@ -433,6 +433,21 @@ const COMMANDS: Record<string, Command> = {
       });
     },
   },
+  attack: {
+    summary: 'Simulate attacks on the deployed treasury and receiver and check each is refused with the expected contract error. Nothing is submitted and no key is needed.',
+    options: ['--deployments <file>  The contract record to read. Defaults to data/deployments.json.', 'Reads STELLAR_RPC_URL.'],
+    needsLive: false,
+    usage: async () => (await import('./attack/cli.ts')).ATTACK_USAGE,
+    run: async (args, io) => {
+      const { runAttack, ATTACK_USAGE, realSimulate, scanDeposits } = await import('./attack/cli.ts');
+      try {
+        const { path, rest } = takeDeployments(args);
+        return await runAttack(rest, { read: io.read, deposits: scanDeposits(io.fetch), simulate: realSimulate, rpcUrl: setting(io.env, 'STELLAR_RPC_URL'), root, deploymentsPath: path ?? root(DEPLOYMENTS) });
+      } catch (error) {
+        return usageError(error, ATTACK_USAGE);
+      }
+    },
+  },
   demo: {
     summary: 'Replay the recorded testnet run from fixtures, with no keys.',
     options: ['--live            Burn on Ethereum Sepolia for real. Needs keys and about 15 minutes.', '--record <file>  Save the live arrivals to a file.', '--html <out.html>  Also write the review page.'],

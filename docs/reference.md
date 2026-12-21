@@ -17,6 +17,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `recover <deposits.json> <customers.json>` | The unmatched desk, as a page or files. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
 | `approve <decisions.json> --tx <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
 | `receive-refund --chain <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji> <refundBurnTxHash>` | Finishes a refund the desk started: attests the treasury's burn and receives it on the source chain. Reads the same keys as `refund`. |
+| `attack [--deployments <file>]` | Simulates attacks on the deployed treasury and receiver and checks each is refused with the expected contract error, naming the invariant it proves. Nothing is submitted and no key is needed. Exits 1 if an attack is accepted or fails another way. |
 | `refund` and `credit` | `<approvals.json> --tx <hash> --approvers <file> --deposits <scan.json>`. Settle an approved decision on chain. `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. |
 | `release --tx <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or a credited unmatched deposit, once. |
 | `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` | An approver pays out unrecorded funds for one deposit, once. |

@@ -201,6 +201,8 @@ To try it, open the Test mode page, pick a decision and press "Approve refund wi
 
 `npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, vitest, unused-code and duplicate checks. The contract rules are written down in [docs/invariants.md](docs/invariants.md) and named in tests. The treasury also has a seeded sequence test (`random_sequences_keep_the_treasury_invariants`). It runs 2,000 random steps over five seeds, including refused calls. It checks the balance and open total after every step, and every settlement and credit every 20 steps. A broken invariant prints the seed and step.
 
+Two more checks back the contract rules. `npm run attack` simulates attacks on the deployed testnet contracts (an unlisted approver, replayed and double settlements, a payout above the unrecorded balance, forged signatures and a forged receive). It submits nothing, needs no key, prints the error and the invariant for each, and exits 1 if one is accepted. A proptest in the treasury (`any_mix_of_settlement_routes_conserves_the_balance_and_settles_each_deposit_once`) shrinks random arrivals, refunds, credits and releases over both the Stellar and post-quantum approval routes to a minimal failing case.
+
 ## How AI was used
 
 The code was written by AI coding agents (Claude Code) under human direction. A person set the design and the invariants in `docs/invariants.md`. Separate agents reviewed the work, and a test gate (`npm run gate`) runs lint, types, tests and a duplicate check at their strictest before anything merges.

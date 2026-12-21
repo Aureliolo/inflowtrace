@@ -34,7 +34,7 @@ describe('inflowtrace CLI', () => {
     const r = await run([flag], io());
     expect(r.code).toBe(0);
     const lines = r.out.split('\n').filter((line) => /^ {2}\w+ {2,}\S/.test(line));
-    expect(lines.map((line) => line.trim().split(' ')[0])).toEqual(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'watch', 'refund', 'credit', 'release', 'payout', 'pay', 'scan', 'demo', 'deploy']);
+    expect(lines.map((line) => line.trim().split(' ')[0])).toEqual(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'watch', 'refund', 'credit', 'release', 'payout', 'pay', 'scan', 'attack', 'demo', 'deploy']);
     expect(lines.every((line) => line.endsWith('.'))).toBe(true);
   });
 
@@ -66,6 +66,7 @@ describe('inflowtrace CLI', () => {
     ['burn', 'inflowtrace burn [--deployments <file>] --chain <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji>', '--dry-run'],
     ['relay', 'inflowtrace relay [--deployments <file>] --chain <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji> <burnTxHash>', '<burnTxHash>'],
     ['scan', 'inflowtrace scan [--deployments <file>] [--from-ledger <n>] [--merge] --out <deposits.json>', 'seven days'],
+    ['attack', 'inflowtrace attack [--deployments <file>]', 'STELLAR_RPC_URL'],
     ['demo', 'inflowtrace demo [--live]', '--record <file>'],
     ['deploy', 'inflowtrace deploy', '--force'],
   ])('prints the usage and options of %s for --help', async (command, usage, option) => {
@@ -78,7 +79,7 @@ describe('inflowtrace CLI', () => {
     }
   }, 30_000);
 
-  it.each(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'scan', 'demo', 'deploy'])('lists every option of %s in its usage line', async (command) => {
+  it.each(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'scan', 'attack', 'demo', 'deploy'])('lists every option of %s in its usage line', async (command) => {
     const { out } = await run([command, '--help'], io());
     const [usage = '', ...rest] = out.split('\n');
     const options = rest.flatMap((line) => /^ {2}(--[a-z-]+)/.exec(line)?.slice(1) ?? []);
@@ -103,6 +104,7 @@ describe('inflowtrace CLI', () => {
     [['burn', '--verbose'], 'inflowtrace burn'],
     [['relay', '--verbose', BURN_TX], 'inflowtrace relay'],
     [['scan', '--verbose'], 'inflowtrace scan'],
+    [['attack', '--verbose'], 'inflowtrace attack'],
     [['demo', '--verbose'], 'inflowtrace demo'],
     [['deploy', '--verbose'], 'inflowtrace deploy'],
   ])('rejects an unknown flag for %j with the usage line', async (args, usage) => {
