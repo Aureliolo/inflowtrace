@@ -11,9 +11,9 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 - Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Customers, Sandbox and Treasury.
 - Pay page: https://inflowtrace.pages.dev/pay.html?id=7&amount=2 (testnet, customer 7 paying 2 USDC to the demo merchant Northwind Supply). Pay from Ethereum Sepolia, Base Sepolia or Stellar, by QR code and address or by wallet.
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
-- Demo video (2 min 4 s, with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)): [docs/inflowtrace-demo.mp4](https://inflowtrace.pages.dev/inflowtrace-demo.mp4)
+- Demo video (2 min 25 s, with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)): [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), also served at [inflowtrace.pages.dev](https://inflowtrace.pages.dev/inflowtrace-demo.mp4)
 
-[![Still from the demo video: the Sandbox after a test payment has landed paid for Customer 7](docs/demo-thumb.png)](https://inflowtrace.pages.dev/inflowtrace-demo.mp4)
+[![Still from the demo video: the Sandbox after a test payment has landed paid for Customer 7](docs/demo-thumb.png)](docs/inflowtrace-demo.mp4)
 
 ![The Unmatched page of the live desk at inflowtrace.pages.dev in the light theme: three open unmatched deposits, the 1.10 USDC item for customer ID 888 selected with its reason (that ID was never issued), its likely owner Alice Ltd Customer 43 and the check result that 1.10 USDC would be booked to Customer 43](docs/desk.png)
 

@@ -27,6 +27,11 @@ describe('docs/reference.md', () => {
 });
 
 describe('README', () => {
+  it('links the demo video as a file in the repo', () => {
+    expect(readme).toContain('](docs/inflowtrace-demo.mp4)');
+    expect(readme).not.toMatch(/\]\(https:\/\/inflowtrace\.pages\.dev\/inflowtrace-demo\.mp4\)\n\n!\[/u);
+  });
+
   it('links the pay page with a customer id and an amount', () => {
     const links = readme.match(/https:\/\/inflowtrace\.pages\.dev\/pay\.html\S*/gu) ?? [];
     expect(links.length).toBeGreaterThan(0);
