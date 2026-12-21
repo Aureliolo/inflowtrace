@@ -4,7 +4,7 @@ A deposit with the wrong customer costs money. Binance.US charges 5%. Circle war
 
 2
 00:00:12,230 --> 00:00:25,090
-Test mode is a separate test treasury that signs with a public test key. The main desk needs a listed approver's wallet.
+The Sandbox is a separate test treasury that signs with a public test key. The main desk needs a listed approver's wallet.
 
 3
 00:00:25,190 --> 00:00:27,490
@@ -20,7 +20,7 @@ Sent. It arrives on Stellar in about 2 minutes, paid for Customer 7.
 
 6
 00:00:38,220 --> 00:00:45,810
-The payment has landed. The Test mode balance is 6.00 USDC, and 6.00 of it is held for customers.
+The payment has landed. The Sandbox balance is 6.00 USDC, and 6.00 of it is held for customers.
 
 7
 00:00:45,810 --> 00:00:51,533
@@ -28,7 +28,7 @@ Credited to customers lists it: 1.00 USDC, paid for Bob GmbH Customer 7.
 
 8
 00:00:51,573 --> 00:00:59,793
-A deposit with no valid customer waits in Test mode. The card shows its reason code and likely owners.
+A deposit with no valid customer waits in the Sandbox. The card shows its reason code and likely owners.
 
 9
 00:00:59,793 --> 00:01:06,953
@@ -36,7 +36,7 @@ Alice Ltd Customer 43 is listed, but the sender is our own key, so we refund the
 
 10
 00:01:06,963 --> 00:01:12,473
-We approve. Test mode signs the refund with its public test key.
+We approve. The Sandbox signs the refund with its public test key.
 
 11
 00:01:13,983 --> 00:01:18,933
@@ -48,7 +48,7 @@ The refund on stellar.expert: a successful transaction on the Stellar testnet.
 
 13
 00:01:25,313 --> 00:01:31,613
-The Test mode treasury contract the refund invoked. Its history lists the call.
+The Sandbox treasury contract the refund invoked. Its history lists the call.
 
 14
 00:01:31,633 --> 00:01:36,503
