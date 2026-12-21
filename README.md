@@ -11,9 +11,11 @@ This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stella
 - Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Customers, Sandbox and Treasury.
 - Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 (testnet, customer 43 topping up its account at the demo business Northwind Supply, which credits many customers from one Stellar account). Pay from Ethereum Sepolia, Base Sepolia or Stellar, by QR code and address or by wallet.
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
-- Demo video: [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)
+- Demo video (2 min 25 s, with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)): [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), also served at [inflowtrace.pages.dev](https://inflowtrace.pages.dev/inflowtrace-demo.mp4)
 
-![The Unmatched page of the live desk at inflowtrace.pages.dev: two open deposits, 1.50 USDC with a suggested refund and 1.10 USDC that needs review, with the Check refund and Approve refund buttons](docs/stray-desk.png)
+[![Still from the demo video: the Sandbox after a test payment has landed paid for Customer 7](docs/demo-thumb.png)](docs/inflowtrace-demo.mp4)
+
+![The Unmatched page of the live desk at inflowtrace.pages.dev in the light theme: three open unmatched deposits, the 1.10 USDC item for customer ID 888 selected with its reason (that ID was never issued), its likely owner Alice Ltd Customer 43 and the check result that 1.10 USDC would be booked to Customer 43](docs/desk.png)
 
 ## What it does
 
@@ -180,3 +182,4 @@ Apache-2.0. See `LICENSE`.
 - [Circle CCTP V2](https://developers.circle.com/cctp) moves the USDC between chains.
 - [Stellar](https://stellar.org) and [Soroban](https://developers.stellar.org/docs/build/smart-contracts) host the receiver and the treasury, built with `soroban-sdk`.
 - `@stellar/stellar-sdk` and `@stellar/freighter-api` for Stellar, `viem` for Ethereum and Base, `uqr` for QR codes, and Cloudflare Workers and Pages for the relayer and the web app.
+- Music in the demo video: "Magic Space" by CodeManu, CC0 (public domain), from OpenGameArt: https://opengameart.org/content/magic-space
