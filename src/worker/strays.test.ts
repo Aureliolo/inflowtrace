@@ -1,7 +1,7 @@
-import { Account, Address, Asset, Keypair, Networks, Operation, TransactionBuilder, nativeToScVal } from '@stellar/stellar-sdk';
+import { Address, Keypair, nativeToScVal } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
-import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
+import { SANDBOX_TREASURY, config, envelopeFrom, stray, withSandboxTreasury } from '../web/testing.ts';
 import { liveStrays, sharedStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
 
 describe('the shared strays', () => {
@@ -78,12 +78,7 @@ describe('the live strays', () => {
     const LATEST = 1_000_000;
     const EVERY = 360;
     const payer = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
-    const envelopeXdr = new TransactionBuilder(new Account(payer, '1'), { fee: '100', networkPassphrase: Networks.TESTNET })
-      .addOperation(Operation.payment({ destination: payer, asset: Asset.native(), amount: '1' }))
-      .setTimeout(0)
-      .build()
-      .toEnvelope()
-      .toXdr('base64');
+    const envelopeXdr = envelopeFrom(payer);
     const eventAt = (ledger: number) => ({
       id: `${String(ledger).padStart(19, '0')}-0000000000`,
       ledger,
