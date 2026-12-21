@@ -305,7 +305,7 @@ async function settle({ action, item }: { action: StrayAction; item: StrayItem }
   if (wallet?.status !== 'approver' || acting) return;
   acting = true;
   const result = byId('action-result');
-  result.textContent = 'Waiting for Freighter. Check its window and sign the transaction.';
+  result.textContent = 'Waiting for Varial. Check its window and sign the transaction.';
   for (const button of document.querySelectorAll('#desk button')) if (button instanceof HTMLButtonElement) button.disabled = true;
   const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer: wallet.signer, networkPassphrase: TESTNET_PASSPHRASE, treasury: settlingTreasury(item.deposit, config.deployments) });
   const outcome = await perform(action, item, settler);
