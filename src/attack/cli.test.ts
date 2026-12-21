@@ -1,6 +1,8 @@
 import { Address } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
+import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { pairOf, plan, type Call } from './attack.ts';
+import { pqKeyId } from '../refund/pq.ts';
 import { runAttack, type AttackIo } from './cli.ts';
 import type { Deposit } from '../recovery/types.ts';
 
@@ -47,9 +49,36 @@ describe('runAttack', () => {
     const answering: AttackIo = { ...run, simulate: () => (call) => { calls.push(call); return Promise.resolve({ error: answers[calls.length - 1] ?? undefined }); } };
     const { code, out } = await runAttack([], answering);
     expect(out).toContain('simulated only');
-    expect(out).toContain('4 skipped');
+    expect(out).toContain('5 skipped');
     expect(out.split('\n').filter((line) => line.startsWith('refused'))).toHaveLength(planned.length);
     expect(code).toBe(0);
+  });
+
+  const seed = Buffer.alloc(32, 5).toString('hex');
+  const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex');
+  const listed = (secret?: string): AttackIo => {
+    const run = io(() => 'Error(Contract, #1)', world);
+    const read = (path: string): string => (path === 'deployments.json' ? JSON.stringify({ ...deployments, sandbox: { ...deployments.sandbox, pqApprover: pqKeyId(publicKey) } }) : path === 'data/sandbox-pq-approver.json' ? JSON.stringify({ publicKey, secret }) : run.read(path));
+    return { ...run, read };
+  };
+
+  it('runs the signed attacks through the listed key and expects each as planned', async () => {
+    const main = pairOf(world, { ...deployments, customerIds: ['7'] }, deployments.deployer);
+    const planned = plan(main, pairOf(world, { ...deployments.sandbox }, deployments.deployer), { publicKey, secret: seed }, true).attacks;
+    const calls: Call[] = [];
+    const run = listed(seed);
+    const { code, out } = await runAttack([], { ...run, simulate: () => (call) => { calls.push(call); return Promise.resolve({ error: planned[calls.length - 1]?.expect ?? undefined }); } });
+    expect(calls.filter((c) => c.method === 'settle_refund_pq')).toHaveLength(5);
+    expect(out).toContain('0 skipped');
+    expect(code).toBe(0);
+  });
+
+  it('does not crash when the listed key has no secret on this machine', async () => {
+    const { code, out } = await runAttack([], listed());
+    expect(out).not.toContain('Attack check failed');
+    expect(out).toContain('secret is not on this machine');
+    expect(out).toContain('5 skipped');
+    expect(code).toBeDefined();
   });
 
   it('exits 1 and names the attack when one is accepted', async () => {

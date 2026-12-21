@@ -50,7 +50,7 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
     const [main, test] = await Promise.all([pairFor(io, rpcUrl, record, record.deployer), pairFor(io, rpcUrl, sandbox, approver)]);
     const { attacks, skipped } = plan(main, test, key, pqApproverMatches(sandbox.pqApprover, key.publicKey));
     const results = await runAttacks(attacks, io.simulate(rpcUrl, record.deployer));
-    return { code: failed(results) ? 1 : 0, out: `Attacks against the testnet contracts, simulated only. Nothing is submitted.\n${report(results, skipped)}` };
+    return { code: failed(results, skipped) ? 1 : 0, out: `Attacks against the testnet contracts, simulated only. Nothing is submitted.\n${report(results, skipped)}` };
   } catch (error) {
     return { code: 1, out: `Attack check failed: ${error instanceof Error ? error.message : String(error)}` };
   }
