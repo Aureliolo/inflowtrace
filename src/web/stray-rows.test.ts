@@ -117,7 +117,7 @@ describe('unmatched status and reason', () => {
     const own = stray();
     const html = detail({ ...own, deposit: { ...own.deposit, sender: sandboxSender.address }, candidates: [] });
     expect(html).toContain('None found');
-    expect(html).toContain('one of our own keys');
+    expect(html).toContain('The sender is one of our own keys, so it does not point to a customer.');
     expect(detail({ ...stray(), candidates: [] })).not.toContain('our own keys');
   });
 
