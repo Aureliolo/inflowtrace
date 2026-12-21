@@ -144,8 +144,10 @@ function decisionGroup(item: StrayItem, chosen: ReadonlyMap<string, string>, ref
   return `<div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options.join('')}</div>${[...new Set(hints)].map((h) => `<div class="hint">${escapeHtml(h)}</div>`).join('')}</div>`;
 }
 
+const MAX_OWNERS = 3;
+
 export function ownersBlock(item: StrayItem, earlier: readonly DeskItem[], refused: ReadonlySet<string>, customers: readonly Customer[]): string {
-  const rows = item.candidates.map((c) => {
+  const rows = item.candidates.slice(0, MAX_OWNERS).map((c) => {
     const strong = item.choice.kind === 'credit' && item.choice.customerId === c.customerId;
     const refusedHere = refused.has(refusedKey(item, `credit:${String(c.customerId)}`));
     const badge = refusedHere ? '<span class="badge bad">Credit refused</span>' : `<span class="badge${strong ? ' ok' : ''}">${strong ? 'Strong' : 'Possible'} match</span>`;
@@ -166,7 +168,7 @@ const why = (text: string, extra = ''): string => `<div class="res warn why">${i
 
 const SANDBOX_LINK = ' <a href="#sandbox" data-go="sandbox">Try it in the Sandbox</a>';
 
-export const reasonSentence = ({ exception }: StrayItem): string => `<p class="sentence">${escapeHtml(exception.explanation)}</p>`;
+export const reasonSentence = ({ exception }: StrayItem): string => `<p class="sentence"><span class="chip">${escapeHtml(exception.reason)}</span> ${escapeHtml(exception.explanation)}</p>`;
 
 const kind = (action: StrayAction): string => action.kind;
 
@@ -200,7 +202,7 @@ function depositAddressLabel(deposit: Deposit): string {
   return id === null ? 'Deposit address' : `Deposit address for Customer ${String(id)}`;
 }
 
-function details(item: StrayItem): string {
+export function details(item: StrayItem): string {
   const { deposit } = item;
   const rows: [string, string][] = [
     ['Transaction', `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(deposit.txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(deposit.txHash))}</a>`],

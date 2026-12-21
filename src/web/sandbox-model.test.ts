@@ -392,13 +392,19 @@ describe('the sandbox desk', () => {
 
 
 describe('the sandbox decision flow', () => {
+  it('shows the reason code and the likely owners on the card, as the main desk does', () => {
+    const html = sandboxPanel(stray({ hookCustomerId: 888n, amount: 20_000_000n }), config.treasury, () => '7', new Map(), false, false, undefined, 0, { customers: config.customers });
+    expect(html).toMatch(/<span class="chip">[A-Z_]+<\/span>/);
+    expect(html).toContain('<h2>Likely owners</h2>');
+    expect(html.slice(0, html.indexOf('<details'))).toContain('Likely owners');
+  });
+
   it('shows amount, reason and the pick, check and approve buttons, with the rest behind Details', () => {
     const html = sandboxPanel(stray({ hookCustomerId: 999n, amount: 20_000_000n }), config.treasury, () => '7');
     expect(html).toContain('>Check refund</button>');
     expect(html).toContain('>Approve refund</button>');
     expect(html.match(/data-pick=/g)).toHaveLength(2);
-    expect(html).toMatch(/<details class="dt"><summary>.*Details<\/summary>.*Likely owners/s);
-    expect(html.slice(0, html.indexOf('<details'))).not.toMatch(/Likely owners/);
+    expect(html).toMatch(/<details class="dt"><summary>.*Details<\/summary>.*Transaction/s);
     expect(html.slice(0, html.indexOf('<details'))).toContain('<dt>Sender</dt>');
   });
 
