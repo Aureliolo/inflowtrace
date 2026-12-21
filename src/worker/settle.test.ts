@@ -66,6 +66,7 @@ describe('the settle route', () => {
     ['a refund that names a customer', { ...refund, customerId: '7' }, 400],
     ['a field the route does not know', { ...refund, to: 'GABC' }, 400],
     ['a hash that is not a hash', { ...refund, deposit: 'nope' }, 400],
+    ['a credit to an issued customer the desk does not offer', { ...refund, action: 'credit', customerId: '7' }, 409],
     ['a credit to a customer the treasury never issued', { ...refund, action: 'credit', customerId: '9' }, 409],
   ])('refuses %s', async (_name, body, status) => {
     const run = setup();
