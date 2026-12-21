@@ -289,6 +289,12 @@ describe('follow', () => {
     expect(follow(units('2'), MIN, seen({ held: units('2'), arrivals: [arrival('1.998998', 5)] }))).toEqual({ stage: 'credited', received: units('2'), credited: units('1.998998'), at: 5, txHash: 'abc' });
   });
 
+  it('does not claim the paid amount when the burn covers only part of the credited arrivals', () => {
+    const result = follow(units('2.5'), MIN, seen({ burn: units('1'), arrivals: [arrival('1.4985', 4), arrival('1', 5)] }));
+    expect(result).toMatchObject({ stage: 'credited', credited: units('2.4985') });
+    expect(result).not.toHaveProperty('burnKnown');
+  });
+
   it('is overpaid when more arrived than was requested', () => {
     expect(follow(units('2'), MIN, seen({ arrivals: [arrival('3.498998')] }))).toMatchObject({ stage: 'overpaid', credited: units('3.498998') });
     expect(follow(units('2'), MIN, seen({ held: units('3.5'), arrivals: [arrival('3.498998')] }))).toMatchObject({ stage: 'overpaid', received: units('3.5') });
@@ -300,6 +306,11 @@ describe('follow', () => {
 
   it('adds part payments up to the link amount', () => {
     expect(follow(units('2'), MIN, seen({ arrivals: [arrival('1'), arrival('1')] }))).toMatchObject({ stage: 'credited', credited: units('2') });
+  });
+
+  it('does not call a fee-sized excess more than requested', () => {
+    expect(follow(units('2'), MIN, seen({ burn: units('2.00008'), arrivals: [arrival('2.00004')] }))).toMatchObject({ stage: 'credited', received: units('2.00008'), credited: units('2.00004'), burnKnown: true });
+    expect(follow(units('2'), MIN, seen({ arrivals: [arrival('2.5')] })).stage).toBe('overpaid');
   });
 
   it('does not count an arrival below the minimum as credited', () => {
