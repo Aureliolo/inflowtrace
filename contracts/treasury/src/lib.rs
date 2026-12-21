@@ -4,9 +4,10 @@
 // The contract macros take owned arguments, so the entry points cannot borrow them.
 #![allow(clippy::needless_pass_by_value)]
 
+use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{
-    Address, BytesN, Env, contract, contractclient, contracterror, contractevent, contractimpl,
-    contracttype, panic_with_error, token,
+    Address, Bytes, BytesN, Env, contract, contractclient, contracterror, contractevent,
+    contractimpl, contracttype, panic_with_error, token,
 };
 
 #[contractclient(name = "MessengerClient")]
@@ -46,6 +47,8 @@ enum Key {
     Messenger,
     Receiver,
     Approver(Address),
+    PqApprover(BytesN<32>),
+    PqNonce(BytesN<32>),
     Issued(u64),
     Settled(u32, BytesN<32>),
     Credited(u64),
@@ -77,7 +80,16 @@ pub enum Error {
     NothingToPay = 9,
     ExceedsUnrecorded = 10,
     AlreadyPaidOut = 11,
+    NotPqApprover = 12,
+    BadPqNonce = 13,
 }
+
+pub type PqKey = BytesN<1312>;
+pub type PqSignature = BytesN<2420>;
+
+const PQ_CONTEXT: &[u8] = b"inflowtrace-approval-v1";
+const ACTION_REFUND: u8 = 1;
+const ACTION_CREDIT: u8 = 2;
 
 #[contractevent]
 pub struct Refunded {
@@ -86,6 +98,24 @@ pub struct Refunded {
     pub amount: i128,
     pub burner: BytesN<32>,
     pub approver: Address,
+}
+
+#[contractevent]
+pub struct RefundedPq {
+    pub source_domain: u32,
+    pub nonce: BytesN<32>,
+    pub amount: i128,
+    pub burner: BytesN<32>,
+    pub approver: BytesN<32>,
+}
+
+#[contractevent]
+pub struct CreditedPq {
+    pub source_domain: u32,
+    pub nonce: BytesN<32>,
+    pub amount: i128,
+    pub customer_id: u64,
+    pub approver: BytesN<32>,
 }
 
 #[contractevent]
@@ -198,13 +228,75 @@ fn require_approver(env: &Env, approver: &Address) {
     keep(env, &key);
 }
 
-fn open_stray(
+fn pq_id(env: &Env, key: &PqKey) -> BytesN<32> {
+    env.crypto().sha256(&Bytes::from(key.clone())).to_bytes()
+}
+
+#[must_use]
+pub fn approval_message(
     env: &Env,
-    approver: &Address,
+    contract: &Address,
+    action: u8,
     source_domain: u32,
     nonce: &BytesN<32>,
-) -> ArrivalRecord {
-    require_approver(env, approver);
+    amount: i128,
+    target: &Bytes,
+    approval_nonce: u64,
+) -> Bytes {
+    let mut message = Bytes::from(env.ledger().network_id());
+    message.append(&contract.clone().to_xdr(env));
+    message.push_back(action);
+    message.extend_from_array(&source_domain.to_be_bytes());
+    message.append(&Bytes::from(nonce.clone()));
+    message.extend_from_array(&amount.to_be_bytes());
+    message.append(target);
+    message.extend_from_array(&approval_nonce.to_be_bytes());
+    message
+}
+
+fn require_pq_approval(
+    env: &Env,
+    key: &PqKey,
+    signature: &PqSignature,
+    approval_nonce: u64,
+    action: u8,
+    (source_domain, nonce): (u32, &BytesN<32>),
+    amount: i128,
+    target: &Bytes,
+) -> BytesN<32> {
+    keep_instance(env);
+    let id = pq_id(env, key);
+    let listed = Key::PqApprover(id.clone());
+    if !env.storage().persistent().has(&listed) {
+        panic_with_error!(env, Error::NotPqApprover);
+    }
+    keep(env, &listed);
+    let counter = Key::PqNonce(id.clone());
+    let expected: u64 = env.storage().persistent().get(&counter).unwrap_or(0);
+    if approval_nonce != expected {
+        panic_with_error!(env, Error::BadPqNonce);
+    }
+    let message = approval_message(
+        env,
+        &env.current_contract_address(),
+        action,
+        source_domain,
+        nonce,
+        amount,
+        target,
+        approval_nonce,
+    );
+    env.crypto().ml_dsa_44_verify(
+        key,
+        &message,
+        signature,
+        &Bytes::from_slice(env, PQ_CONTEXT),
+    );
+    put(env, &counter, &(expected + 1));
+    id
+}
+
+fn open_stray(env: &Env, source_domain: u32, nonce: &BytesN<32>) -> ArrivalRecord {
     let arrival = open_arrival(env, source_domain, nonce);
     if paid_customer(env, &arrival).is_some() {
         panic_with_error!(env, Error::NotStray);
@@ -214,6 +306,47 @@ fn open_stray(
 
 fn settle(env: &Env, source_domain: u32, nonce: &BytesN<32>, how: &Settlement) {
     put(env, &Key::Settled(source_domain, nonce.clone()), how);
+}
+
+fn refund(env: &Env, source_domain: u32, nonce: &BytesN<32>, arrival: &ArrivalRecord) {
+    settle(env, source_domain, nonce, &Settlement::Refunded);
+    set_open_total(env, open_total(env) - arrival.amount);
+    let me = env.current_contract_address();
+    let usdc: Address = get(env, &Key::Usdc);
+    let messenger: Address = get(env, &Key::Messenger);
+    token::TokenClient::new(env, &usdc).approve(
+        &me,
+        &messenger,
+        &arrival.amount,
+        &env.ledger().sequence(),
+    );
+    MessengerClient::new(env, &messenger).deposit_for_burn(
+        &me,
+        &arrival.amount,
+        &source_domain,
+        &arrival.burner,
+        &usdc,
+        &BytesN::from_array(env, &[0; 32]),
+        &0,
+        &FINALITY_STANDARD,
+    );
+}
+
+fn credit(env: &Env, source_domain: u32, nonce: &BytesN<32>, customer_id: u64, amount: i128) {
+    let issued = Key::Issued(customer_id);
+    if !env.storage().persistent().has(&issued) {
+        panic_with_error!(env, Error::UnknownCustomer);
+    }
+    keep(env, &issued);
+    settle(
+        env,
+        source_domain,
+        nonce,
+        &Settlement::Credited(customer_id),
+    );
+    let total = Key::Credited(customer_id);
+    let credited: i128 = env.storage().persistent().get(&total).unwrap_or(0);
+    put(env, &total, &(credited + amount));
 }
 
 #[contract]
@@ -301,6 +434,18 @@ impl Treasury {
         env.storage().persistent().remove(&Key::Approver(approver));
     }
 
+    pub fn add_pq_approver(env: Env, key: PqKey) {
+        require_admin(&env);
+        put(&env, &Key::PqApprover(pq_id(&env, &key)), &true);
+    }
+
+    pub fn remove_pq_approver(env: Env, key: PqKey) {
+        require_admin(&env);
+        env.storage()
+            .persistent()
+            .remove(&Key::PqApprover(pq_id(&env, &key)));
+    }
+
     pub fn issue_customer(env: Env, customer_id: u64) {
         require_admin(&env);
         let key = Key::Issued(customer_id);
@@ -343,29 +488,40 @@ impl Treasury {
     }
 
     pub fn settle_refund(env: Env, approver: Address, source_domain: u32, nonce: BytesN<32>) {
-        let arrival = open_stray(&env, &approver, source_domain, &nonce);
-        settle(&env, source_domain, &nonce, &Settlement::Refunded);
-        set_open_total(&env, open_total(&env) - arrival.amount);
-        let me = env.current_contract_address();
-        let usdc: Address = get(&env, &Key::Usdc);
-        let messenger: Address = get(&env, &Key::Messenger);
-        token::TokenClient::new(&env, &usdc).approve(
-            &me,
-            &messenger,
-            &arrival.amount,
-            &env.ledger().sequence(),
-        );
-        MessengerClient::new(&env, &messenger).deposit_for_burn(
-            &me,
-            &arrival.amount,
-            &source_domain,
-            &arrival.burner,
-            &usdc,
-            &BytesN::from_array(&env, &[0; 32]),
-            &0,
-            &FINALITY_STANDARD,
-        );
+        require_approver(&env, &approver);
+        let arrival = open_stray(&env, source_domain, &nonce);
+        refund(&env, source_domain, &nonce, &arrival);
         Refunded {
+            source_domain,
+            nonce,
+            amount: arrival.amount,
+            burner: arrival.burner,
+            approver,
+        }
+        .publish(&env);
+    }
+
+    pub fn settle_refund_pq(
+        env: Env,
+        key: PqKey,
+        signature: PqSignature,
+        approval_nonce: u64,
+        source_domain: u32,
+        nonce: BytesN<32>,
+    ) {
+        let arrival = open_stray(&env, source_domain, &nonce);
+        let approver = require_pq_approval(
+            &env,
+            &key,
+            &signature,
+            approval_nonce,
+            ACTION_REFUND,
+            (source_domain, &nonce),
+            arrival.amount,
+            &Bytes::from(arrival.burner.clone()),
+        );
+        refund(&env, source_domain, &nonce, &arrival);
+        RefundedPq {
             source_domain,
             nonce,
             amount: arrival.amount,
@@ -382,22 +538,41 @@ impl Treasury {
         nonce: BytesN<32>,
         customer_id: u64,
     ) {
-        let arrival = open_stray(&env, &approver, source_domain, &nonce);
-        let issued = Key::Issued(customer_id);
-        if !env.storage().persistent().has(&issued) {
-            panic_with_error!(&env, Error::UnknownCustomer);
-        }
-        keep(&env, &issued);
-        settle(
-            &env,
-            source_domain,
-            &nonce,
-            &Settlement::Credited(customer_id),
-        );
-        let total = Key::Credited(customer_id);
-        let credited: i128 = env.storage().persistent().get(&total).unwrap_or(0);
-        put(&env, &total, &(credited + arrival.amount));
+        require_approver(&env, &approver);
+        let arrival = open_stray(&env, source_domain, &nonce);
+        credit(&env, source_domain, &nonce, customer_id, arrival.amount);
         Credited {
+            source_domain,
+            nonce,
+            amount: arrival.amount,
+            customer_id,
+            approver,
+        }
+        .publish(&env);
+    }
+
+    pub fn settle_credit_pq(
+        env: Env,
+        key: PqKey,
+        signature: PqSignature,
+        approval_nonce: u64,
+        source_domain: u32,
+        nonce: BytesN<32>,
+        customer_id: u64,
+    ) {
+        let arrival = open_stray(&env, source_domain, &nonce);
+        let approver = require_pq_approval(
+            &env,
+            &key,
+            &signature,
+            approval_nonce,
+            ACTION_CREDIT,
+            (source_domain, &nonce),
+            arrival.amount,
+            &Bytes::from_array(&env, &customer_id.to_be_bytes()),
+        );
+        credit(&env, source_domain, &nonce, customer_id, arrival.amount);
+        CreditedPq {
             source_domain,
             nonce,
             amount: arrival.amount,
