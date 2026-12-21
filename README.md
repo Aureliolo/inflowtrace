@@ -4,12 +4,12 @@
 
 Inflowtrace makes sure USDC sent to Stellar from another chain reaches the right customer, and gives every deposit that goes astray a reason, a likely owner and a refund or credit.
 
-It is for a business that takes USDC from Ethereum and Base onto Stellar, such as an exchange, a payroll provider or a marketplace. Today a burn with a wrong recipient strands the money, and a deposit that arrives without a customer attached sits in the treasury until someone traces the sender by hand.
+It is for a business that takes USDC from Ethereum and Base onto Stellar, such as an exchange, a wallet or an anchor that credits many customers from one Stellar account. Today a burn with a wrong recipient strands the money, and a deposit that arrives without a customer attached sits in the treasury until someone traces the sender by hand.
 
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only.
 
 - Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Customers, Sandbox and Treasury.
-- Pay page: https://inflowtrace.pages.dev/pay.html?id=7&amount=2 (testnet, customer 7 paying 2 USDC to the demo merchant Northwind Supply). Pay from Ethereum Sepolia, Base Sepolia or Stellar, by QR code and address or by wallet.
+- Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 (testnet, customer 43 paying 2 USDC to the demo merchant Northwind Supply). Pay from Ethereum Sepolia, Base Sepolia or Stellar, by QR code and address or by wallet.
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
 - Demo video: [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)
 
@@ -32,7 +32,7 @@ The shared mechanism is a CCTP V2 mint into our receiver contract, booked in the
 2. Press "Send test payment". We send 1 test USDC from Ethereum Sepolia to the sandbox, and it arrives in about 2 minutes. The desk asks the relayer to deliver the burn at once, and the scheduled five-minute run is the fallback if that call does not land. Each visitor gets 2 a day. The dialog's default customer id was never issued, so it makes an unmatched deposit. The hourly refill leaves one of the two open slots free, so the default works unless another visitor has just used it. Id 7 or 43 makes a paid arrival.
 3. On an open unmatched deposit, pick Refund sender (suggested) or a credit, press "Check refund" (or "Check credit") to ask the live contract whether it would accept, then press "Approve refund" (or "Approve credit"). The public sandbox key signs it. Open the transaction link on stellar.expert.
 4. Open Home. The treasury balance says the books agree with the treasury USDC balance on chain. Payments holds the statement behind that figure.
-5. Open https://inflowtrace.pages.dev/pay.html?id=7&amount=2, choose a network and see the deposit address and QR code. Stellar also has "Connect wallet" (it works with Varial, formerly Freighter), which books the payment on chain.
+5. Open https://inflowtrace.pages.dev/pay.html?id=43&amount=2, choose a network and see the deposit address and QR code. Stellar also has "Connect wallet" (it works with Varial, formerly Freighter), which books the payment on chain.
 6. Run the replay of a recorded testnet run on your machine, with Node 24 or newer and no keys:
 
 ```sh
@@ -149,7 +149,7 @@ The desk has a Sandbox page. The sandbox is a second receiver and treasury on St
 A visitor sees the sandbox's open unmatched deposits with the same cards, reasons and likely owners as the main desk. Each has a choice of refund or credit, a "Check" button and an "Approve" button named for that choice, such as "Check refund" and "Approve refund". The browser signs `settle_refund` or `settle_credit` with the demo key, sends it, waits and shows the transaction on stellar.expert. A refund burns the USDC back through Circle CCTP. When fewer than two unmatched deposits are open, the scheduled Worker burns 1 USDC on Ethereum Sepolia to the sandbox receiver under an unissued customer id, at most once an hour and never from a key holding under 1 USDC. A visitor with no wallet can also start one 1 USDC test payment from Ethereum Sepolia through the Worker's `POST /test-payment` route, and the five-minute run relays it. The limits on test payments are in [docs/threat-model.md](docs/threat-model.md). Create the pair with `inflowtrace deploy --sandbox`.
 
 
-On 216 synthetic unmatched deposits the desk credited a wrong owner twice (under 1%), and it sends what it cannot decide to a person. How often the likely owner is among the top three candidates is measured in [docs/ranking-eval.md](docs/ranking-eval.md). Run it with `npm run eval:ranking`.
+On 216 seeded unmatched deposits the true owner is in the top three in 64% of owner cases (first in 56%). The desk decided 75 itself, 53 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 141 to a person. Details are in [docs/ranking-eval.md](docs/ranking-eval.md). Run it with `npm run eval:ranking`.
 
 ## What is not covered
 
