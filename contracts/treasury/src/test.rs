@@ -208,6 +208,7 @@ impl Fixture {
     }
 }
 
+mod pq;
 mod sequence;
 
 fn refused(error: Error) -> Outcome {
