@@ -59,7 +59,7 @@ Sent. It arrives on Stellar in about 2 minutes, paid for Customer 7.
 The payment has landed. The Sandbox balance is 6.00 USDC, and 6.00 of it is held for customers.
 
 16
-00:01:40,210 --> 00:01:46,150
+00:01:40,210 --> 00:01:45,900
 Credited to customers lists it: 1.00 USDC, paid for Bob GmbH Customer 7.
 
 17
@@ -75,7 +75,7 @@ We choose Refund sender and check it. Nothing is sent yet.
 We approve. The Sandbox signs the refund with its public test key.
 
 20
-00:02:03,930 --> 00:02:09,080
+00:02:03,930 --> 00:02:08,900
 The refund is now in History, with a link to its transaction.
 
 21
