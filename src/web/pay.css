@@ -173,6 +173,9 @@
 .co .mark .fg{fill:var(--on-accent)}
 .co .mark.eth .bg{fill:var(--eth)}
 .co .mark.base .bg{fill:var(--base)}
+.co .mark.arb .bg{fill:var(--arb)}
+.co .mark.op .bg{fill:var(--op)}
+.co .mark.avax .bg{fill:var(--avax)}
 .co .mark.xlm .bg{fill:var(--head)}
 .co .mark.xlm .fg{fill:var(--surface)}
 .co .how li.done .n{background:var(--green);border-color:var(--green);color:var(--on-accent)}

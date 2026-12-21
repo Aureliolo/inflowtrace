@@ -25,6 +25,19 @@ describe('inflowtrace deploy-factory', () => {
     expect(written[0]).toContain('baseDepositFactory');
   });
 
+  it.each([
+    ['arbitrum-sepolia', 'EVM_RPC_URL_ARBITRUM_SEPOLIA', 'arbitrumDepositFactory'],
+    ['op-sepolia', 'EVM_RPC_URL_OP_SEPOLIA', 'opDepositFactory'],
+    ['avalanche-fuji', 'EVM_RPC_URL_AVALANCHE_FUJI', 'avalancheDepositFactory'],
+  ])('deploys on %s through %s and records %s', async (network, setting, field) => {
+    const urls = stubRpc();
+    const written: string[] = [];
+    const io = { read: (path: string) => (path === 'artifact' ? artifact : JSON.stringify(DEPLOYMENTS)), write: (_path: string, text: string) => void written.push(text), env: { ...env, [setting]: 'http://chain.invalid' } };
+    expect((await runDeployFactory(['--network', network], io, { deployments: 'deployments', artifact: 'artifact' })).code).toBe(0);
+    expect(new Set(urls.map((url) => new URL(url).hostname))).toEqual(new Set(['chain.invalid']));
+    expect(written[0]).toContain(field);
+  });
+
   it('defaults to Ethereum Sepolia', async () => {
     const urls = stubRpc();
     const { result, written } = run([]);

@@ -7,8 +7,7 @@ import type { CliResult } from '../result.ts';
 import { privateKeyToAccount } from 'viem/accounts';
 import { http } from 'viem';
 import { evmKey } from '../burn/send.ts';
-import { setting } from '../stellar-cli.ts';
-import { watchRpcName } from '../watch/wiring.ts';
+import { watchRpc } from '../watch/wiring.ts';
 import { depositFactoryOn, parseDeployments } from '../deploy/record.ts';
 import { depositAddress } from './address.ts';
 import { deployFactory, parseArtifact } from './deploy.ts';
@@ -42,7 +41,7 @@ export async function runDeployFactory(
       parseDeployments(io.read(paths.deployments)),
       parseArtifact(io.read(paths.artifact)),
       privateKeyToAccount(evmKey(io.env)),
-      http(setting(io.env, watchRpcName(network))),
+      http(watchRpc(io.env, network)),
       replace,
       network,
     );

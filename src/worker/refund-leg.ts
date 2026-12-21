@@ -11,7 +11,7 @@ import { isStellarBurn } from '../scan/message.ts';
 import { rpcCall, TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import { fetchEvents, settlement } from '../scan/scan.ts';
 import { setting } from '../stellar-cli.ts';
-import { watchRpcName } from '../watch/wiring.ts';
+import { watchRpc } from '../watch/wiring.ts';
 import { guarded, SendBusy, type Gate } from './send-lock.ts';
 
 export const MAX_LEGS = 2;
@@ -83,7 +83,7 @@ export function liveRefundLegs(env: Record<string, string | undefined>, treasury
   const rpcFetch: RpcFetch = (url, init) => fetch(url, init);
   const rpcUrl = setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC;
   const key = (): ReturnType<typeof privateKeyToAccount> => privateKeyToAccount(evmKey(env));
-  const client = (chain: ChainName) => createPublicClient({ chain: CHAINS[chain].viemChain, transport: http(setting(env, watchRpcName(chain))) });
+  const client = (chain: ChainName) => createPublicClient({ chain: CHAINS[chain].viemChain, transport: http(watchRpc(env, chain)) });
   return {
     refunds: async () => {
       const health = (await rpcCall(rpcFetch, rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
@@ -104,6 +104,6 @@ export function liveRefundLegs(env: Record<string, string | undefined>, treasury
     },
     received: async (chain, message) => (await client(chain).readContract({ address: CHAINS[chain].messageTransmitter, abi: usedNonces, functionName: 'usedNonces', args: [`0x${message.slice(26, 90)}`] })) !== 0n,
     funded: (chain) => hasGas(client(chain), key().address),
-    receive: (chain, { message, attestation }) => receiveOnEvm(chain, message as Hex, attestation as Hex, { env, rpcUrl: setting(env, watchRpcName(chain)) }),
+    receive: (chain, { message, attestation }) => receiveOnEvm(chain, message as Hex, attestation as Hex, { env, rpcUrl: watchRpc(env, chain) }),
   };
 }

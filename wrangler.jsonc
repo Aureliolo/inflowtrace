@@ -6,10 +6,13 @@
   // The workers.dev URL serves only POST /test-payment, POST /relay, GET /refund-leg, POST /webhook-receiver and GET /webhooks, answers CORS for the Pages origin alone and sends nothing else.
   "workers_dev": true,
   "preview_urls": false,
-  // Each run reads about 30 minutes of Ethereum Sepolia blocks and about 5 hours of Base Sepolia blocks. The default Ethereum and Base Sepolia RPCs refuse Cloudflare addresses, hence the settings.
+  // Each run reads about 30 minutes of Ethereum Sepolia blocks and about 5 hours of Base Sepolia blocks, and about a day of Arbitrum Sepolia, 3 hours of OP Sepolia and 3 hours of Avalanche Fuji. The default Ethereum and Base Sepolia RPCs refuse Cloudflare addresses, hence the settings.
   "vars": {
     "EVM_RPC_URL_ETHEREUM_SEPOLIA": "https://ethereum-sepolia-rpc.publicnode.com",
-    "EVM_RPC_URL_BASE_SEPOLIA": "https://base-sepolia-rpc.publicnode.com"
+    "EVM_RPC_URL_BASE_SEPOLIA": "https://base-sepolia-rpc.publicnode.com",
+    "EVM_RPC_URL_ARBITRUM_SEPOLIA": "https://arbitrum-sepolia-rpc.publicnode.com",
+    "EVM_RPC_URL_OP_SEPOLIA": "https://optimism-sepolia-rpc.publicnode.com",
+    "EVM_RPC_URL_AVALANCHE_FUJI": "https://avalanche-fuji-c-chain-rpc.publicnode.com"
   },
   "durable_objects": { "bindings": [{ "name": "SEND_GATE", "class_name": "SendGateObject" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SendGateObject"] }],

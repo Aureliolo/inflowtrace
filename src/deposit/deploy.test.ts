@@ -58,6 +58,21 @@ describe('deployFactory', () => {
     expect(args).toEqual([getAddress('0x036CbD53842c5426634e7929541eC2318f3dCF7e'), getAddress('0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'), 27, receiverBytes32(DEPLOYMENTS.receiver.id), 10n, MIN_SWEEP]);
   });
 
+  it.each([
+    ['arbitrum-sepolia', 'arbitrumDepositFactory', 421614, '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d'],
+    ['op-sepolia', 'opDepositFactory', 11155420, '0x5fd84259d66Cd46123540766Be93DFE6D43130D7'],
+    ['avalanche-fuji', 'avalancheDepositFactory', 43113, '0x5425890298aed601595a70AB815c96711a31Bc65'],
+  ] as const)('deploys on %s with its USDC and records it in %s', async (network, field, chainId, usdc) => {
+    const { transport, sent } = chain();
+    const record = await deployFactory(DEPLOYMENTS, artifact, account, transport, false, network);
+    expect(record[field]).toEqual({ address: FACTORY, initCodeHash: INIT, deployTx: HASH });
+    expect(record.depositFactory).toBeUndefined();
+    expect(parseTransaction(sent[0] ?? '0x').chainId).toBe(chainId);
+    const data = parseTransaction(sent[0] ?? '0x').data ?? '0x';
+    expect(decodeAbiParameters(ctor, `0x${data.slice(6)}`)[0]).toBe(getAddress(usdc));
+    expect(depositFactoriesOf(record).map((x) => x.address)).toEqual([FACTORY]);
+  });
+
   it('replaces only the Base Sepolia factory and keeps just that one old factory in the history', async () => {
     const eth = { address: getAddress(`0x${'34'.repeat(20)}`), initCodeHash: INIT, deployTx: HASH };
     const oldBase = { address: getAddress(`0x${'56'.repeat(20)}`), initCodeHash: INIT, deployTx: HASH };
