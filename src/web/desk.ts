@@ -548,14 +548,23 @@ for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
     for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]')) panel.hidden = panel.dataset['tab'] !== tab.dataset['t'];
   });
 }
+function reviewSplit(tx: string): { split: Element | null; index: number } {
+  const split = byId('strays-open').querySelector('.split');
+  const index = split ? [...split.querySelectorAll<HTMLElement>('.det-wrap > article')].findIndex((article) => article.dataset['tx'] === tx) : -1;
+  return { split, index };
+}
 function review(tx: string): void {
   go('unmatched', true);
   document.querySelector<HTMLElement>('[data-t=open]')?.click();
-  const split = byId('strays-open').querySelector('.split');
-  if (!split) return;
-  const index = [...split.querySelectorAll<HTMLElement>('.det-wrap > article')].findIndex((article) => article.dataset['tx'] === tx);
-  const row = split.querySelectorAll<HTMLElement>('.row')[Math.max(index, 0)];
-  pick(split, Math.max(index, 0), true);
+  let { split, index } = reviewSplit(tx);
+  if (index < 0 && Object.values(strayPicks).some((value) => value !== '') && current) {
+    for (const key of Object.keys(strayPicks)) strayPicks[key] = '';
+    show(current);
+    ({ split, index } = reviewSplit(tx));
+  }
+  if (!split || index < 0) return;
+  const row = split.querySelectorAll<HTMLElement>('.row')[index];
+  pick(split, index, true);
   picked.set('strays-open', { tx, detail: true });
   if (phone.matches) {
     history.pushState({ stray: true }, '');
