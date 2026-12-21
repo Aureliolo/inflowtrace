@@ -76,6 +76,11 @@ describe('the test payment answer', () => {
     expect(await sendTestPayment(answer(429, { error: 'Slow down <now>.' }), endpoint, 7n)).toBe('<span class="bad">Slow down &lt;now&gt;.</span>');
   });
 
+  it('shows the worker 502 text instead of the no-answer text', async () => {
+    const text = 'The test payment could not be sent right now. Try again later.';
+    expect(await sendTestPayment(answer(502, { error: text }), endpoint, 7n)).toBe(`<span class="bad">${text}</span>`);
+  });
+
   it('says the payment may still be sending when the service cannot be reached', async () => {
     const html = await sendTestPayment(() => Promise.reject(new Error('dns')), endpoint, 7n);
     expect(html).toBe(`<span class="bad">${NO_ANSWER}</span>`);
