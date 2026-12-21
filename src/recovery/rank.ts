@@ -45,7 +45,7 @@ function evidenceFor(exception: Exception, customer: Customer, history: readonly
   if (seen) found.push({ kind: 'sender', score: SCORE.sender, text: 'The same sender address was seen before for this customer.' });
 
   const invoice = customer.openInvoices.find((i) => i.amount === deposit.amount);
-  const feeSurplus = invoice ? undefined : customer.openInvoices.find((i) => withinFastFee(deposit.amount, i.amount));
+  const feeSurplus = invoice ? undefined : typeof deposit.sourceChain === 'number' ? customer.openInvoices.find((i) => withinFastFee(deposit.amount, i.amount)) : undefined;
   if (invoice) {
     found.push({ kind: 'invoice', score: SCORE.invoice, text: `The amount ${formatUsdc(deposit.amount)} equals open invoice ${invoice.reference}.` });
   } else if (feeSurplus) {

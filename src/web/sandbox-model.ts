@@ -48,6 +48,8 @@ export function sandboxConfig({ deployments, customers, treasury }: WebConfig): 
 
 export const isOpenCard = (card: StrayItem): boolean => card.deposit.chain?.settled === undefined;
 
+export const hasOpenWork = (pendingCount: number, cards: readonly StrayItem[], pinned: ReadonlyMap<string, unknown>): boolean => pendingCount > 0 || cards.some((c) => isOpenCard(c) && !pinned.has(c.deposit.txHash));
+
 export const isOpenStray = (item: DeskItem): item is StrayItem => item.status === 'stray' && isOpenCard(item);
 
 export async function openSandboxStrays(fetchFn: RpcFetch, config: WebConfig, signed?: Signed, rpcUrl?: string, recentLedgers?: number): Promise<{ view: DeskView; strays: StrayItem[]; config: WebConfig } | undefined> {

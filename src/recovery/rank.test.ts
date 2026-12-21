@@ -73,6 +73,10 @@ describe('rankCandidates amounts that a fast transfer can lift', () => {
   it.each([[10_010_001n], [9_999_999n]])('does not count %s as the invoice', (amount) => {
     expect(evidence(amount)).toEqual([]);
   });
+
+  it('claims no fast transfer for a deposit that did not come by CCTP from an EVM chain', () => {
+    expect(rankCandidates(exceptionOf({ amount: 10_000_001n, sourceChain: 'stellar' }), [invoiced], [])).toEqual([]);
+  });
 });
 
 describe('rankCandidates', () => {

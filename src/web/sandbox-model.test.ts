@@ -6,7 +6,7 @@ import { RejectedError } from '../relayer/stellar.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 import { plainSettleError } from '../refund/stellar.ts';
-import { EMPTY_SANDBOX, arrivedHtml, emptyHtml, matchPending, SANDBOX_DISABLED, balanceHtml, countCreated, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, sandboxBodyHtml, sandboxCardsHtml, type Pins } from './sandbox-model.ts';
+import { EMPTY_SANDBOX, arrivedHtml, emptyHtml, matchPending, SANDBOX_DISABLED, balanceHtml, countCreated, hasOpenWork, isOpenStray, openSandboxStrays, pinAfterSettle, sandboxCards, sandboxChoices, sandboxConfig, sandboxOutcome, sandboxPanel, sandboxResult, readCards, balanceBreakdown, creditedHtml, sandboxBodyHtml, sandboxCardsHtml, type Pins } from './sandbox-model.ts';
 import { formatRounded } from '../recovery/format.ts';
 import type { DeskItem } from '../demo/demo.ts';
 import { when } from '../demo/page.ts';
@@ -203,6 +203,16 @@ describe('the sandbox desk', () => {
     const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
     expect(sandboxChoices(done)).toEqual([]);
     expect(EMPTY_SANDBOX).toBe('No open Test mode deposit');
+  });
+
+  it('counts a card settled and pinned this visit as no open work, and a pending payment or an open card as work', () => {
+    const settled = stray({ txHash: tx('1') }, { kind: 'credit', customerId: '7', txHash: tx('b') });
+    const open = stray({ txHash: tx('2') });
+    const pins = new Map([[tx('1'), 'settled'], [tx('2'), 'settled']]);
+    expect(hasOpenWork(0, [settled], pins)).toBe(false);
+    expect(hasOpenWork(0, [open], pins)).toBe(false);
+    expect(hasOpenWork(0, [open], new Map())).toBe(true);
+    expect(hasOpenWork(1, [], new Map())).toBe(true);
   });
 
   it('points the empty state at the Send test payment button', () => {

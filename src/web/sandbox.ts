@@ -11,7 +11,7 @@ import { perform, type StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, RELAY_ENDPOINT, TEST_PAYMENT_ENDPOINT, WEBHOOKS_ENDPOINT, type WebConfig } from './config.ts';
 import type { DeskView } from './desk-model.ts';
 import type { IrisLookup } from './iris.ts';
-import { arrivedHtml, emptyHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, legMemory, countCreated, isOpenCard, matchPending, pickedChoice, uncheckedPicks, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { arrivedHtml, emptyHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, legMemory, countCreated, isOpenCard, hasOpenWork, matchPending, pickedChoice, uncheckedPicks, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { browserFetch, browserGet, byId, control, rowsSkeletonHtml } from './shared.ts';
@@ -73,7 +73,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     actions.clear();
     const table = treasury;
     const waiting = arrived + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()), shown.customers)).join('');
-    const open = pending.length > 0 || cards.some((c) => isOpenCard(c) && !pinned.has(c.deposit.txHash));
+    const open = hasOpenWork(pending.length, cards, pinned);
     const empty = open ? '' : emptyHtml();
     desk.innerHTML = sandboxBodyHtml(waiting, empty, sandboxCardsHtml(cards, pinned, (item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash), postQuantum: pqApproverMatches(shown.deployments.pqApprover, sandboxPqKey.publicKey) })), credited + deliveries);
     updateSend();
