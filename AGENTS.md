@@ -5,7 +5,7 @@ USDC from another chain to Stellar, with a guard, an arrival path and a desk for
 ## Where things are
 - `contracts/`: the Soroban receiver and treasury and the EVM deposit factory. `docs/invariants.md` holds their rules.
 - `src/`: the CLI, the web app (`src/web`) and the Worker (`src/worker`).
-- `.betterleaks.toml`: the allowlist the global pre-commit secret scan reads for the public sandbox key, fixtures and chain constants.
+- `.betterleaks.toml`: the allowlist for the betterleaks secret scanner (not part of the gate): the public sandbox keys, fixtures and chain constants.
 - `docs/`: reference, deployment, market and threat model.
 - `data/`: the JSON the code reads, such as `deployments.json`.
 

@@ -3,7 +3,6 @@
     "src/main.ts",
     "src/web/desk.ts",
     "src/web/pay.ts",
-    "src/ttl/main.ts",
     "src/guard/index.ts"
   ],
   "project": [
@@ -11,6 +10,9 @@
   ],
   "ignore": [
     "dist/**"
+  ],
+  "ignoreDependencies": [
+    "patch-package"
   ],
   "ignoreBinaries": [
     "stellar"
