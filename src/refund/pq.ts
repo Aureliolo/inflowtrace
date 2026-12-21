@@ -35,6 +35,9 @@ export const approvalMessage = (f: ApprovalFields): Buffer =>
 export const signApproval = (secret: string, fields: ApprovalFields): Buffer =>
   Buffer.from(ml_dsa44.sign(approvalMessage(fields), ml_dsa44.keygen(Buffer.from(secret, 'hex')).secretKey, { context: CONTEXT }));
 
+export const verifyApproval = (publicKey: string, fields: ApprovalFields, signature: string): boolean =>
+  ml_dsa44.verify(Buffer.from(signature, 'hex'), approvalMessage(fields), Buffer.from(publicKey, 'hex'), { context: CONTEXT });
+
 export interface PqSettlerOptions extends StellarAccess {
   treasury: string;
   key: SandboxPqKey;
