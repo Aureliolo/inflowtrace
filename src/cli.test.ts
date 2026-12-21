@@ -3,10 +3,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { run, type Io } from './cli.ts';
 import { DEPLOYMENTS, fakeLive } from './live/fake.ts';
+import { pqKeyId } from './refund/pq.ts';
 
 function io(overrides: Partial<Io> = {}): Io {
   return {
@@ -239,66 +241,129 @@ describe('inflowtrace CLI', () => {
     expect(written.history[0]?.sandbox).toBeUndefined();
   });
 
-  it('adds a sandbox pair approved only by a fresh key, funds it, writes the key file and leaves the main record as it was', async () => {
+  const OUT = { approver: join(tmpdir(), 'inflowtrace-approver.txt'), pq: join(tmpdir(), 'inflowtrace-pq.txt') };
+  const OUT_ARGS = ['--approver-secret-out', OUT.approver, '--pq-secret-out', OUT.pq];
+  const ok = () => vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }));
+  const written = (write: ReturnType<typeof vi.fn>, path: string): string => String(write.mock.calls.find(([p]) => String(p).endsWith(path))?.[1]);
+
+  it('adds a sandbox pair approved only by fresh keys, funds it, keeps the secrets outside the repo and only the public keys in it', async () => {
     const write = vi.fn();
     const exec = vi.fn((command: string, args: string[]) => deployExec(command, args));
     const main = JSON.stringify(DEPLOYMENTS);
-    const fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }));
-    const r = await run(['deploy', '--sandbox'], io({ write, exec, fetch, read: (path) => (path.endsWith('deployments.json') ? main : readFileSync(path, 'utf8')) }));
+    const fetch = ok();
+    const r = await run(['deploy', '--sandbox', ...OUT_ARGS], io({ write, exec, fetch, read: (path) => (path.endsWith('deployments.json') ? main : readFileSync(path, 'utf8')) }));
     expect(r.code).toBe(0);
-    const keyWrite = write.mock.calls.find(([path]) => String(path).endsWith('sandbox-approver.json'));
-    const key = JSON.parse(keyWrite?.[1] as string) as { publicKey: string; secret: string };
-    expect(key.secret).toMatch(/^S[A-Z2-7]{55}$/);
-    expect(fetch).toHaveBeenCalledWith(`https://friendbot.stellar.org/?addr=${key.publicKey}`, expect.objectContaining({ method: 'POST' }));
-    const written = JSON.parse(write.mock.calls.find(([path]) => String(path).endsWith('deployments.json'))?.[1] as string) as { treasury: unknown; history?: unknown; sandbox: { customerIds: string[] } };
-    expect(written.treasury).toEqual(DEPLOYMENTS.treasury);
-    expect(written.history).toBeUndefined();
-    expect(written.sandbox.customerIds).toEqual(['7', '43']);
-    const approvers = exec.mock.calls.filter(([, args]) => args.includes('add_approver')).map(([, args]) => args.at(-1));
-    expect(approvers).toEqual([key.publicKey]);
-    const pqKeys = exec.mock.calls.filter(([, args]) => args.includes('add_pq_approver')).map(([, args]) => args.at(-1));
-    expect(pqKeys).toEqual([(JSON.parse(readFileSync('data/sandbox-pq-approver.json', 'utf8')) as { publicKey: string }).publicKey]);
-    expect(written.sandbox).toHaveProperty('pqApprover');
+    const secret = written(write, 'inflowtrace-approver.txt').trim();
+    const pair = Keypair.fromSecret(secret);
+    const key = JSON.parse(written(write, 'sandbox-approver.json')) as Record<string, string>;
+    expect(key['publicKey']).toBe(pair.publicKey());
+    const pqSecret = written(write, 'inflowtrace-pq.txt').trim();
+    expect(pqSecret).toMatch(/^[0-9a-f]{64}$/);
+    const pq = JSON.parse(written(write, 'sandbox-pq-approver.json')) as Record<string, string>;
+    expect(Buffer.from(ml_dsa44.keygen(Buffer.from(pqSecret, 'hex')).publicKey).toString('hex')).toBe(pq['publicKey']);
+    for (const file of [key, pq]) expect(Object.keys(file).sort()).toEqual(['note', 'publicKey']);
+    expect(write.mock.calls.filter(([path]) => !String(path).startsWith(tmpdir())).join('\n')).not.toContain(secret);
+    expect(fetch).toHaveBeenCalledWith(`https://friendbot.stellar.org/?addr=${pair.publicKey()}`, expect.objectContaining({ method: 'POST' }));
+    const record = JSON.parse(written(write, 'deployments.json')) as { treasury: unknown; history?: unknown; sandbox: { customerIds: string[]; pqApprover: string } };
+    expect(record.treasury).toEqual(DEPLOYMENTS.treasury);
+    expect(record.history).toBeUndefined();
+    expect(record.sandbox.customerIds).toEqual(['7', '43']);
+    expect(exec.mock.calls.filter(([, args]) => args.includes('add_approver')).map(([, args]) => args.at(-1))).toEqual([pair.publicKey()]);
+    expect(exec.mock.calls.filter(([, args]) => args.includes('add_pq_approver')).map(([, args]) => args.at(-1))).toEqual([pq['publicKey']]);
+    expect(record.sandbox.pqApprover).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('rotates the sandbox approver: funds a new key, adds it, removes the old one, rewrites the key file', async () => {
+  it('rotates the sandbox approver: funds a new key, keeps its secret outside the repo, adds it, removes the old one, rewrites the public file', async () => {
     const write = vi.fn();
     const exec = vi.fn((command: string, args: string[]) => deployExec(command, args));
-    const fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }));
-    const old = JSON.stringify({ publicKey: 'GOLD' });
+    const fetch = ok();
     const record = JSON.stringify({ ...DEPLOYMENTS, sandbox: DEPLOYMENTS });
-    const r = await run(['deploy', '--sandbox', '--rotate-approver'], io({ write, exec, fetch, read: (path) => (path.endsWith('deployments.json') ? record : old) }));
+    const r = await run(['deploy', '--sandbox', '--rotate-approver', '--approver-secret-out', OUT.approver], io({ write, exec, fetch, read: (path) => (path.endsWith('deployments.json') ? record : JSON.stringify({ publicKey: 'GOLD' })) }));
     expect(r.code).toBe(0);
-    const key = JSON.parse(write.mock.calls[0]?.[1] as string) as { publicKey: string };
-    expect(String(write.mock.calls[0]?.[0])).toMatch(/sandbox-approver\.json$/);
+    const key = JSON.parse(written(write, 'sandbox-approver.json')) as { publicKey: string };
+    expect(Keypair.fromSecret(written(write, 'inflowtrace-approver.txt').trim()).publicKey()).toBe(key.publicKey);
+    expect(write).toHaveBeenCalledTimes(2);
     expect(fetch).toHaveBeenCalledWith(`https://friendbot.stellar.org/?addr=${key.publicKey}`, expect.objectContaining({ method: 'POST' }));
     const calls = exec.mock.calls.map(([, args]) => args.slice(-3).join(' '));
     expect(calls).toEqual([`add_approver --approver ${key.publicKey}`, 'remove_approver --approver GOLD']);
     expect(exec.mock.calls[0]?.[1]).toContain(DEPLOYMENTS.treasury.id);
   });
 
-  it('uses the key from --approver-secret-file for the sandbox approver', async () => {
+  it('rotates the sandbox post-quantum approver: adds the new key, removes the old one, records the new key id', async () => {
     const write = vi.fn();
-    const fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }));
-    const pair = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9));
-    const secret = pair.secret();
-    const read = (path: string): string => (path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : path === 'k.txt' ? `${secret}\n` : readFileSync(path, 'utf8'));
-    const r = await run(['deploy', '--sandbox', '--approver-secret-file', 'k.txt'], io({ write, exec: deployExec, fetch, read }));
+    const exec = vi.fn((command: string, args: string[]) => deployExec(command, args));
+    const record = JSON.stringify({ ...DEPLOYMENTS, sandbox: { ...DEPLOYMENTS, pqApprover: '0'.repeat(64) } });
+    const r = await run(['deploy', '--sandbox', '--rotate-pq-approver', '--pq-secret-out', OUT.pq], io({ write, exec, fetch: ok(), read: (path) => (path.endsWith('deployments.json') ? record : JSON.stringify({ publicKey: 'OLDKEY' })) }));
     expect(r.code).toBe(0);
-    const key = JSON.parse(write.mock.calls.find(([path]) => String(path).endsWith('sandbox-approver.json'))?.[1] as string) as { publicKey: string; secret: string };
-    expect(key).toMatchObject({ secret, publicKey: pair.publicKey() });
+    const pq = JSON.parse(written(write, 'sandbox-pq-approver.json')) as { publicKey: string };
+    const secret = written(write, 'inflowtrace-pq.txt').trim();
+    expect(Buffer.from(ml_dsa44.keygen(Buffer.from(secret, 'hex')).publicKey).toString('hex')).toBe(pq.publicKey);
+    expect(exec.mock.calls.map(([, args]) => args.slice(-3).join(' '))).toEqual([`add_pq_approver --key ${pq.publicKey}`, 'remove_pq_approver --key OLDKEY']);
+    const after = JSON.parse(written(write, 'deployments.json')) as { sandbox: { pqApprover: string }; treasury: unknown };
+    expect(after.sandbox.pqApprover).toBe(pqKeyId(pq.publicKey));
+    expect(after.treasury).toEqual(DEPLOYMENTS.treasury);
+  });
+
+  it('uses the key from --approver-secret-file for the sandbox approver and needs no secret file for it', async () => {
+    const write = vi.fn();
+    const pair = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9));
+    const read = (path: string): string => (path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : path === 'k.txt' ? `${pair.secret()}\n` : readFileSync(path, 'utf8'));
+    const r = await run(['deploy', '--sandbox', '--approver-secret-file', 'k.txt', '--pq-secret-out', OUT.pq], io({ write, exec: deployExec, fetch: ok(), read }));
+    expect(r.code).toBe(0);
+    expect(JSON.parse(written(write, 'sandbox-approver.json'))).toMatchObject({ publicKey: pair.publicKey() });
+    expect(write.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith(tmpdir()))).toEqual([OUT.pq]);
   });
 
   it.each([
-    ['a key listed in data/approvers.json', (): string => (JSON.parse(readFileSync(fileURLToPath(new URL('../test/fixtures/demo/demo-approver.secret.json', import.meta.url)), 'utf8')) as { secret: string }).secret, DEPLOYMENTS],
-    ['the deployer', (): string => Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8)).secret(), { ...DEPLOYMENTS, deployer: Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8)).publicKey() }],
-  ])('refuses --approver-secret-file naming %s', async (_name, secretOf, record) => {
+    ['a key listed in data/approvers.json', (publicKey: string): string => JSON.stringify({ approvers: [{ publicKey }] }), DEPLOYMENTS],
+    ['the deployer', (): string => JSON.stringify({ approvers: [] }), { ...DEPLOYMENTS, deployer: Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8)).publicKey() }],
+  ])('refuses --approver-secret-file naming %s', async (_name, approvers, record) => {
     const write = vi.fn();
     const exec = vi.fn();
-    const read = (path: string): string => (path.endsWith('deployments.json') ? JSON.stringify(record) : path === 'k.txt' ? secretOf() : readFileSync(path, 'utf8'));
-    const r = await run(['deploy', '--sandbox', '--approver-secret-file', 'k.txt'], io({ write, exec, read }));
+    const pair = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8));
+    const read = (path: string): string => (path.endsWith('deployments.json') ? JSON.stringify(record) : path.endsWith('approvers.json') ? approvers(pair.publicKey()) : path === 'k.txt' ? pair.secret() : readFileSync(path, 'utf8'));
+    const r = await run(['deploy', '--sandbox', '--approver-secret-file', 'k.txt', '--pq-secret-out', OUT.pq], io({ write, exec, read }));
     expect(r.code).toBe(1);
     expect(r.out).toContain('public');
+    expect(exec).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['deploy', ['--sandbox'], ['--approver-secret-out', 'repo', '--pq-secret-out', OUT.pq], '--approver-secret-out'],
+    ['deploy', ['--sandbox'], ['--approver-secret-out', OUT.approver, '--pq-secret-out', 'repo'], '--pq-secret-out'],
+    ['rotate', ['--sandbox', '--rotate-approver'], ['--approver-secret-out', 'repo'], '--approver-secret-out'],
+    ['rotate', ['--sandbox', '--rotate-pq-approver'], ['--pq-secret-out', 'repo'], '--pq-secret-out'],
+  ])('refuses a secret file inside the repository on %s (%s %s)', async (_name, mode, args, flag) => {
+    const inside = fileURLToPath(new URL('../secret.txt', import.meta.url));
+    const write = vi.fn();
+    const exec = vi.fn();
+    const record = JSON.stringify({ ...DEPLOYMENTS, ...(mode.includes('--rotate-approver') || mode.includes('--rotate-pq-approver') ? { sandbox: DEPLOYMENTS } : {}) });
+    const r = await run(['deploy', ...mode, ...args.map((a) => (a === 'repo' ? inside : a))], io({ write, exec, fetch: ok(), read: (path) => (path.endsWith('deployments.json') ? record : readFileSync(path, 'utf8')) }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(flag);
+    expect(r.out).toContain('outside the repository');
+    expect(exec).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('refuses a secret file in a folder of the repository, whatever the path is written like', async () => {
+    const tricky = join(fileURLToPath(new URL('../data', import.meta.url)), '..', 'data', 'k.txt');
+    const r = await run(['deploy', '--sandbox', '--approver-secret-out', tricky, '--pq-secret-out', OUT.pq], io({ write: vi.fn(), exec: vi.fn(), fetch: ok(), read: (path) => (path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : readFileSync(path, 'utf8')) }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('outside the repository');
+  });
+
+  it('asks for a secret file before it makes a key, and runs nothing without one', async () => {
+    const exec = vi.fn();
+    const write = vi.fn();
+    const read = (path: string): string => (path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : readFileSync(path, 'utf8'));
+    const noApprover = await run(['deploy', '--sandbox', '--pq-secret-out', OUT.pq], io({ write, exec, read }));
+    expect(noApprover.out).toContain('--approver-secret-out <file> is needed');
+    const noPq = await run(['deploy', '--sandbox', '--approver-secret-out', OUT.approver], io({ write, exec, read }));
+    expect(noPq.out).toContain('--pq-secret-out <file> is needed');
+    const rotate = await run(['deploy', '--sandbox', '--rotate-pq-approver'], io({ write, exec, read: () => JSON.stringify({ ...DEPLOYMENTS, sandbox: DEPLOYMENTS }) }));
+    expect(rotate.out).toContain('--pq-secret-out <file> is needed');
     expect(exec).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
   });
@@ -314,7 +379,7 @@ describe('inflowtrace CLI', () => {
   it('writes nothing when friendbot cannot fund the sandbox approver', async () => {
     const write = vi.fn();
     const fetch = vi.fn(() => Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({}) }));
-    const r = await run(['deploy', '--sandbox'], io({ write, exec: deployExec, fetch, read: (path) => (path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : readFileSync(path, 'utf8')) }));
+    const r = await run(['deploy', '--sandbox', ...OUT_ARGS], io({ write, exec: deployExec, fetch, read: (path) => (path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : readFileSync(path, 'utf8')) }));
     expect(r.code).toBe(1);
     expect(r.out).toContain('Friendbot could not fund the Test mode approver');
     expect(write).not.toHaveBeenCalled();
