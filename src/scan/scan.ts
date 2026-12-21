@@ -132,10 +132,13 @@ export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string;
     const { deposit, amount, approver, to } = scValToNative(scVal(event.value)) as { deposit: Uint8Array; amount: bigint; approver: string; to?: string };
     return { key: Buffer.from(deposit).toString('hex'), settled: { kind: 'payout', txHash: event.txHash, ...onChain(event, amount, approver, to) } };
   }
-  if (name !== 'refunded' && name !== 'credited' && name !== 'released') return undefined;
-  const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint; amount: bigint; approver?: string; to?: string };
-  const proof = onChain(event, data.amount, data.approver, name === 'released' ? data.to : undefined);
-  const settled: Settled = name === 'refunded' ? { kind: 'refund', txHash: event.txHash, ...proof } : { kind: name === 'credited' ? 'credit' : 'release', txHash: event.txHash, customerId: String(data.customer_id), ...proof };
+  const postQuantum = typeof name === 'string' && name.endsWith('_pq');
+  const what = postQuantum ? name.slice(0, -3) : name;
+  if (what !== 'refunded' && what !== 'credited' && what !== 'released') return undefined;
+  const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint; amount: bigint; approver?: string | Uint8Array; to?: string };
+  const approver = data.approver instanceof Uint8Array ? Buffer.from(data.approver).toString('hex') : data.approver;
+  const proof = { ...onChain(event, data.amount, approver, what === 'released' ? data.to : undefined), ...(postQuantum && { postQuantum: true as const }) };
+  const settled: Settled = what === 'refunded' ? { kind: 'refund', txHash: event.txHash, ...proof } : { kind: what === 'credited' ? 'credit' : 'release', txHash: event.txHash, customerId: String(data.customer_id), ...proof };
   return { key: `${String(data.source_domain)}:0x${Buffer.from(data.nonce).toString('hex')}`, settled };
 }
 

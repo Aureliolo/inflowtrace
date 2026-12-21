@@ -23,6 +23,7 @@ export interface Deployments extends Partial<Record<FactoryField, DepositFactory
   treasury: DeployedContract;
   receiver: DeployedContract;
   customerIds?: string[];
+  pqApprover?: string;
   note?: string;
   history?: Omit<Deployments, 'history' | 'sandbox'>[];
   sandbox?: Omit<Deployments, 'history' | 'sandbox'>;
@@ -65,6 +66,8 @@ export function parseDeployments(json: string): Deployments {
   if (customerIds !== undefined && (!Array.isArray(customerIds) || !customerIds.every((id) => typeof id === 'string' && /^[0-9]+$/.test(id)))) {
     throw new Error('customerIds must be a list of whole-number strings.');
   }
+  const { pqApprover } = raw;
+  if (pqApprover !== undefined && (typeof pqApprover !== 'string' || !/^[0-9a-f]{64}$/.test(pqApprover))) throw new Error('pqApprover must be the SHA-256 of the key, in lower-case hex.');
   const { history } = raw;
   if (history !== undefined && !Array.isArray(history)) throw new Error('history must be a list of earlier deployments.');
   const earlier = (history as unknown[] | undefined)?.map((old) => {
@@ -84,5 +87,5 @@ export function parseDeployments(json: string): Deployments {
   });
   const { note } = raw;
   if (note !== undefined && typeof note !== 'string') throw new Error('note must be a string.');
-  return { network, deployedAt, deployer, usdc, transmitter, ...(note !== undefined && { note }), treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...Object.fromEntries(factories), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }), ...(sandbox && { sandbox }) };
+  return { network, deployedAt, deployer, usdc, transmitter, ...(note !== undefined && { note }), treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...Object.fromEntries(factories), ...(pqApprover !== undefined && { pqApprover }), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }), ...(sandbox && { sandbox }) };
 }
