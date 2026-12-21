@@ -1,3 +1,4 @@
+import { Account, Address, Asset, Keypair, Networks, Operation, TransactionBuilder, nativeToScVal } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
@@ -71,6 +72,37 @@ describe('the live strays', () => {
     };
     await expect(liveStrays(withSandbox, {}, history, STRAY_SCAN_BUDGET).list()).rejects.toThrow('more than 30 requests');
     await expect(liveStrays(withSandbox, {}, history, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS).list()).resolves.toEqual([]);
+  });
+
+  it('keeps the test payment scan inside the budget when deposits arrive faster than the live sandbox gets them', async () => {
+    const LATEST = 1_000_000;
+    const EVERY = 360;
+    const payer = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
+    const envelopeXdr = new TransactionBuilder(new Account(payer, '1'), { fee: '100', networkPassphrase: Networks.TESTNET })
+      .addOperation(Operation.payment({ destination: payer, asset: Asset.native(), amount: '1' }))
+      .setTimeout(0)
+      .build()
+      .toEnvelope()
+      .toXdr('base64');
+    const eventAt = (ledger: number) => ({
+      id: `${String(ledger).padStart(19, '0')}-0000000000`,
+      ledger,
+      ledgerClosedAt: '2026-12-15T12:00:00Z',
+      txHash: String(ledger).padStart(64, '0'),
+      contractId: config.deployments.usdc,
+      topic: [nativeToScVal('transfer', { type: 'symbol' }), new Address(payer).toScVal(), new Address(sandboxId).toScVal(), nativeToScVal('USDC:G', { type: 'string' })].map((t) => t.toXdr('base64')),
+      value: nativeToScVal(1_0000000n, { type: 'i128' }).toXdr('base64'),
+    });
+    const history: RpcFetch = (_url, init) => {
+      const { method, params } = JSON.parse(init.body) as { method: string; params?: { startLedger?: number; pagination?: { cursor?: string } } };
+      const at = params?.startLedger ?? Number(BigInt(params?.pagination?.cursor?.split('-')[0] ?? 0) >> 32n);
+      const next = Math.min(at + 2000, LATEST);
+      const events = Array.from({ length: Math.ceil(2000 / EVERY) }, (_, i) => (Math.floor(at / EVERY) + i) * EVERY).filter((l) => l >= at && l < next).map(eventAt);
+      const result = method === 'getHealth' ? { oldestLedger: 10, latestLedger: LATEST } : method === 'getTransaction' ? { envelopeXdr } : { events, cursor: `${String(next * 2 ** 32)}-0`, latestLedger: LATEST };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+    };
+    await expect(liveStrays(withSandbox, {}, history, STRAY_SCAN_BUDGET).list()).rejects.toThrow('more than 30 requests');
+    await expect(liveStrays(withSandbox, {}, history, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS).list()).resolves.toBeDefined();
   });
 
   it('stops a scan that needs more requests than its budget', async () => {
