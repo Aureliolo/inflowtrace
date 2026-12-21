@@ -8,7 +8,7 @@ const NEW = [
 ] as const;
 
 describe('chainOfDomain', () => {
-  it('names the two EVM source chains by CCTP domain', () => {
+  it('names Ethereum Sepolia and Base Sepolia by CCTP domain', () => {
     expect(chainOfDomain(0)).toBe('ethereum-sepolia');
     expect(chainOfDomain(6)).toBe('base-sepolia');
   });

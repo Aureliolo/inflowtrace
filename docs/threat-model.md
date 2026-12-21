@@ -24,7 +24,7 @@ Any address in the treasury's approver set. Today that is the deployer. `data/ap
 
 `data/sandbox-approver.json`, secret included and bundled into the desk (`src/web/sandbox.ts`). It is public on purpose.
 
-- Can: settle unmatched deposits on the Test mode treasury, which is its only approver, so that any visitor can try a real settlement. It can also pay out the Test mode treasury's unrecorded balance, which is normally zero.
+- Can: settle unmatched deposits on the Test mode treasury, which is one of its two approvers (the other is the post-quantum key), so that any visitor can try a real settlement. It can also pay out the Test mode treasury's unrecorded balance, which is normally zero.
 - Cannot: touch the main treasury, whose approver set does not list it (`only_a_listed_approver_settles`, S1 in the invariants). Release a credit, issue ids or change the approver set, which need the admin. Take more than Test mode holds, which is a few 1 USDC test burns.
 - If it leaks: it already has. Someone may disable it, and then the desk says so and `inflowtrace deploy --sandbox --rotate-approver` replaces it.
 - Mainnet: no equivalent. Test mode is testnet only.
@@ -33,7 +33,7 @@ Any address in the treasury's approver set. Today that is the deployer. `data/ap
 
 `EVM_PRIVATE_KEY`, a Worker secret (`src/worker/relayer.ts`).
 
-- Can: pay gas for `sweep` on the deposit factory, which anyone may call and which takes no destination (D3). Burn USDC it holds from Ethereum Sepolia to the Test mode receiver, 1 USDC on the first run of each hour, never while two unmatched deposits are open and never when its balance is under 1 USDC (`refillSandbox`, S2). Also burn 1 USDC fast from Ethereum Sepolia to the Test mode receiver when a visitor posts to the Worker's `/test-payment` route, within the limits below (`handleTestPayment`). It spends that USDC and the gas, and nothing else.
+- Can: pay gas for `sweep` on the deposit factory, which anyone may call and which takes no destination (D3). Burn USDC it holds from Ethereum Sepolia to the Test mode receiver for the hourly refill (`refillSandbox`, S2), under the rules in "Cost ceiling" below. Also burn 1 USDC fast from Ethereum Sepolia to the Test mode receiver when a visitor posts to the Worker's `/test-payment` route, within the limits below (`handleTestPayment`). It spends that USDC and the gas, and nothing else.
 - Cannot: change where a sweep goes, since the factory's settings are immutable and the deposit contract obeys only its factory (`NotFactory`, D2). Hold any role on a treasury or receiver.
 - If it leaks: the holder owns whatever USDC and ETH the address holds, and nothing else. The Worker's own limits do not bind a thief. Keep a small float. Recovery is a new key and `wrangler secret put`.
 - Mainnet: the key would hold real gas money. Keep the USDC refill out of it, since Test mode does not exist there.
@@ -75,7 +75,7 @@ Keys. The Worker can reach only the two secrets above. The EVM key can spend its
 Cost ceiling. The most the Worker can spend in a day is set by its limits and not by traffic:
 
 - test payments: at most 10 a day across all visitors and one every 10 minutes, each 1 USDC of testnet USDC plus testnet gas
-- the Test mode refill: at most 24 burns of 1 USDC a day, only when no Test mode-sent unmatched deposit is open or the only one open is more than 4 hours old, and never while two are open
+- the Test mode refill, whose rules are set out here and nowhere else: on the first run of each hour it burns 1 USDC from Ethereum Sepolia to the Test mode receiver, at most 24 burns a day, only when no Test mode-sent unmatched deposit is open or the only one open is more than 4 hours old, and never while two are open
 - refund receives: at most 2 per run, and only for refunds the treasury actually burned
 
 So the spend is testnet funds only, about 34 USDC a day at the very most, and the keys hold a small float. The one cost that traffic can raise is Cloudflare's own billing for requests and Durable Object calls. The rate limit blocks one address, and many addresses can still send requests. Set a Cloudflare billing notification on the account that hosts the Worker, with a low threshold, and check it when the Worker is deployed. This is a setting in Cloudflare and cannot be checked from the repo.
@@ -93,13 +93,13 @@ A Cloudflare API token on the machine that runs `npm run deploy:web`. It is not 
 
 ## Public routes and abuse
 
-The site is static pages. There is no server code of ours besides the Worker, no database and no login, and no secret in the bundle except the public Test mode key. The Worker has two public routes, described above. Its `POST /test-payment` limits are below.
+The site is static pages. There is no server code of ours besides the Worker, no database and no login, and no secret in the bundle except the public Test mode key. The Worker has five public routes, described above: `POST /test-payment`, `POST /webhook-receiver`, `GET /webhooks`, `GET /refund-leg` and `POST /relay`. Its `POST /test-payment` limits are below.
 
 A stranger can:
 
 - Load the desk and the pay page. They call Stellar testnet RPC and Circle's Iris sandbox from the browser, and a heavy visitor is limited by those services' own rate limits. Iris answers are cached in sessionStorage.
 - Pick a decision on a Test mode deposit. The desk checks it at once. It is a simulation and sends nothing (`simulate.ts`).
-- Settle Test mode unmatched deposits with the public key, as above. They spend a few testnet USDC at most, and the refill adds at most one 1 USDC burn an hour, only when none is open or the only one open is more than 4 hours old.
+- Settle Test mode unmatched deposits with the public key, as above. They spend a few testnet USDC at most, and the refill is capped as set out in "Cost ceiling".
 - On chain: call `receive` with a real attested message. It moves the minted USDC to the treasury under the id in the message, and only that (I2, I7). Call the receiver's `sweep`, which pays the treasury (I2). Call the factory's `sweep`, which burns to our receiver, fees capped at 10 basis points, under the minimum refused (D2, D4). Burn USDC to our receiver under an unissued id, no id or under the minimum: that makes an unmatched deposit, which the desk shows and an approver settles. Unmatched deposits are the abuse case. A flood of dust costs the sender USDC and gas, and a dust unmatched deposit leaves only by refund, or by an approver's credit and the admin's release (T1, T6).
 
 - Ask the Worker for a test payment (`src/worker/test-payment.ts`). It signs a fast burn of exactly 1 USDC to the Test mode receiver with the relayer EVM key, under the id the visitor names or an unissued one, and answers with the burn hash and whether it will land paid or as an unmatched deposit. The key stays in the one Worker, so there is no second copy. The route answers CORS for `https://inflowtrace.pages.dev` only and refuses any other Origin. A script that sends no Origin is still limited, since every limit is checked on the server:
