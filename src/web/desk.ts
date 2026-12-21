@@ -548,8 +548,27 @@ for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
     for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]')) panel.hidden = panel.dataset['tab'] !== tab.dataset['t'];
   });
 }
+function review(tx: string): void {
+  go('unmatched', true);
+  document.querySelector<HTMLElement>('[data-t=open]')?.click();
+  const split = byId('strays-open').querySelector('.split');
+  if (!split) return;
+  const index = [...split.querySelectorAll<HTMLElement>('.det-wrap > article')].findIndex((article) => article.dataset['tx'] === tx);
+  const row = split.querySelectorAll<HTMLElement>('.row')[Math.max(index, 0)];
+  pick(split, Math.max(index, 0), true);
+  picked.set('strays-open', { tx, detail: true });
+  if (phone.matches) {
+    history.pushState({ stray: true }, '');
+    split.querySelector<HTMLElement>('.det-wrap > article:not([hidden]) [data-back]')?.focus();
+  } else row?.focus();
+}
 document.addEventListener('click', (event) => {
   const { target } = event;
+  const reviewing = target instanceof Element ? target.closest<HTMLElement>('[data-review]') : null;
+  if (reviewing) {
+    review(reviewing.dataset['review'] ?? '');
+    return;
+  }
   const go_ = target instanceof Element ? target.closest<HTMLElement>('[data-go]') : null;
   if (go_?.dataset['go']) {
     event.preventDefault();

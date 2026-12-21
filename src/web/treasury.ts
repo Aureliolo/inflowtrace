@@ -21,6 +21,6 @@ export function treasuryList(deployments: Deployments, { minAmount }: Treasury, 
   const ids: readonly (readonly [label: string, value: string])[] = [['Treasury contract', deployedTreasury.id], ['Receiver contract', receiver.id], ['USDC token', usdc]];
   const idRows = ids.map(([label, value]) => `<dt>${label}</dt><dd class="addr">${copyHtml(value, `${label.toLowerCase()} ID`)}</dd>`).join('');
   return `<div class="card"><div class="det"><div class="kpi-h">${icon('vault')}Balance ${asOfHtml(saved)}</div><div class="kpi-v">${amountHtml(totals(rows).balance)}<small>USDC</small></div>
-<dl class="kv cols"><dt>Network</dt><dd>Stellar testnet</dd><dt>Accepts</dt><dd>${ACCEPTS}</dd><dt>Minimum deposit</dt><dd>${amountHtml(minAmount)} USDC</dd><dt>Current contract deployed (UTC)</dt><dd>${dateOf(Date.parse(deployedAt) / 1000)}</dd>${treasuriesOf(deployments).filter((item, i) => i === 0 || chain?.some(({ treasury }) => treasury === item.treasury)).map((item, i) => contractRow(item, i, chain)).join('')}</dl>
+<dl class="kv cols"><dt>Network</dt><dd>Stellar testnet</dd><dt>Accepts</dt><dd>${ACCEPTS}</dd><dt>Minimum deposit</dt><dd>${amountHtml(minAmount)} USDC</dd><dt>Deployed (UTC)</dt><dd>${dateOf(Date.parse(deployedAt) / 1000)}</dd>${treasuriesOf(deployments).filter((item, i) => i === 0 || chain?.some(({ treasury }) => treasury === item.treasury)).map((item, i) => contractRow(item, i, chain)).join('')}</dl>
 <details class="dt"><summary>${icon('chev')}Contract IDs</summary><dl class="kv">${idRows}</dl></details></div></div>`;
 }
