@@ -44,10 +44,10 @@ export const isOpenCard = (card: StrayItem): boolean => card.deposit.chain?.sett
 
 export const isOpenStray = (item: DeskItem): item is StrayItem => item.status === 'stray' && isOpenCard(item);
 
-export async function openSandboxStrays(fetchFn: RpcFetch, config: WebConfig, signed?: Signed, rpcUrl?: string): Promise<{ view: DeskView; strays: StrayItem[]; config: WebConfig } | undefined> {
+export async function openSandboxStrays(fetchFn: RpcFetch, config: WebConfig, signed?: Signed, rpcUrl?: string, recentLedgers?: number): Promise<{ view: DeskView; strays: StrayItem[]; config: WebConfig } | undefined> {
   const sandbox = sandboxConfig(config);
   if (!sandbox) return undefined;
-  const view = await loadDesk(fetchFn, sandbox, rpcUrl, signed);
+  const view = await loadDesk(fetchFn, sandbox, rpcUrl, signed, [], recentLedgers);
   return { view, strays: view.items.filter(isOpenStray), config: sandbox };
 }
 
