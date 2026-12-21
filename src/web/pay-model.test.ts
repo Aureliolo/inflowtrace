@@ -42,7 +42,7 @@ describe('planPayment', () => {
   });
 
   it('refuses a chain the product does not take', () => {
-    expect(planPayment({ ...input, chain: 'solana' }, config)).toEqual({ ok: false, reasons: ['Pick Ethereum Sepolia or Base Sepolia.'] });
+    expect(planPayment({ ...input, chain: 'solana' }, config)).toEqual({ ok: false, reasons: ['Pick Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia or Avalanche Fuji.'] });
   });
 });
 
@@ -223,6 +223,18 @@ describe('scanTarget', () => {
 
   it('shows the recorded Base deposit address for customer 43', () => {
     expect(scanTarget('base-sepolia', '43', units('2'), config)).toMatchObject({ kind: 'evm', chain: 'base-sepolia', chainId: 84532, address: '0x09D0Ba28Dd259421EBF787608A13a700e6C7e496' });
+  });
+
+  it.each([
+    ['arbitrum-sepolia', 'arbitrumDepositFactory', 421614],
+    ['op-sepolia', 'opDepositFactory', 11155420],
+    ['avalanche-fuji', 'avalancheDepositFactory', 43113],
+  ] as const)('shows the %s deposit address from its own factory, with its chain id in the QR link', (chain, field, chainId) => {
+    const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const;
+    const target = scanTarget(chain, issued, units('2'), { ...config, deployments: { ...config.deployments, [field]: factory } });
+    expect(target).toMatchObject({ kind: 'evm', chain, chainId });
+    expect(target.kind === 'evm' && target.address).toBe(depositAddress(factory, customer));
+    expect(scanTarget(chain, issued, units('2'), config)).toMatchObject({ kind: 'unavailable' });
   });
 
   it('offers no deposit address for an amount the factory would never sweep', () => {

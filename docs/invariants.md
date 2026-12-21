@@ -1,6 +1,6 @@
 # Contract invariants
 
-I1 to I14 are the receiver's. T1 to T13 are the treasury's. D1 to D4 are the deposit factory's on Ethereum Sepolia and Base Sepolia. S1 and S2 are the sandbox pair's.
+I1 to I14 are the receiver's. T1 to T13 are the treasury's. D1 to D4 are the deposit factory's on every source chain. S1 and S2 are the sandbox pair's.
 
 ## Receiver
 
@@ -37,7 +37,7 @@ All USDC of every arrival, paid or unmatched deposit, sits in the treasury. The 
 - T12 Once-only state survives archival: the treasury extends the TTL of every persistent entry it writes or checks (settled, issued, approver, paid-out and credited totals) and of its instance storage to the ledger maximum, as the receiver does for its arrivals. Tests: `a_settled_arrival_is_still_settled_after_the_default_ttl`, `an_issued_id_stays_issued_after_the_default_ttl`, `a_paid_out_deposit_and_an_approver_survive_the_default_ttl`.
 - T13 Bookable is a read: `bookable(customer_id, amount)` says whether a payment of that amount to that customer would be a paid arrival by T6, which is an id issued in an earlier ledger and an amount at or above the minimum. It moves nothing and only extends the TTL of the issued entry. The receiver asks it before it books a payment (I12). Test: `bookable_needs_an_id_issued_in_an_earlier_ledger_and_the_minimum`. A payment booked under domain 27 is released like any paid arrival (T1, T8). Test: `a_booked_stellar_payment_is_released_like_a_paid_arrival`, which also checks that `release_unrecorded` cannot reach a booked payment and that the open total falls once it is released.
 
-## Deposit factory (Ethereum Sepolia and Base Sepolia)
+## Deposit factory (every source chain)
 
 - D1 One address per customer: `addressOf(id)` is the CREATE2 address of the id, known before anything is deployed, and the off-chain computation matches it. Test: `gives an address before deployment that the off-chain computation matches`.
 - D2 Fixed route: `sweep` burns the whole balance through `depositForBurnWithHook` to the receiver as both mint recipient and destination caller, on the Stellar domain, with the 8-byte id as hook data. Every setting is immutable. Tests: `burns the full balance to our receiver under the customer id`, `refuses settings that would strand funds`.

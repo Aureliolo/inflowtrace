@@ -94,6 +94,23 @@ describe('waiting view', () => {
     expect(html).toContain('Get Base Sepolia ETH');
   });
 
+  it.each([
+    ['arbitrum-sepolia', 'Arbitrum Sepolia', 'Arbiscan', 'alchemy.com/faucets/arbitrum-sepolia'],
+    ['op-sepolia', 'OP Sepolia', 'Etherscan', 'alchemy.com/faucets/optimism-sepolia'],
+    ['avalanche-fuji', 'Avalanche Fuji', 'Snowtrace', 'core.app/tools/testnet-faucet'],
+  ] as const)('offers %s like Base, with its deposit address, faucet and explorer name', (network, label, explorer, faucet) => {
+    const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const;
+    const deployments = { ...config.deployments, arbitrumDepositFactory: factory, opDepositFactory: factory, avalancheDepositFactory: factory };
+    const html = payHtml(view({ network, config: { ...config, deployments } }));
+    expect(html).toContain(depositAddress(factory, BigInt(customerId)));
+    expect(html).not.toMatch(/data-method="scan"[^>]* disabled/);
+    expect(html).toContain(`data-net="${network}"`);
+    expect(html).toContain(label);
+    expect(html).toContain(faucet);
+    expect(payHtml(view({ network, config: { ...config, deployments }, sourceTx: '0xabc', sentAt: 1, progress: { stage: 'sent', sent: toStellarUnits('2') } }))).toContain(explorer);
+    expect(payHtml(view({ network }))).toContain(`${label} has no deposit address yet. Use Connect wallet.`);
+  });
+
   it('gives Base only Connect wallet when the record has no Base factory', () => {
     const deployments = Object.fromEntries(Object.entries(config.deployments).filter(([key]) => key !== 'baseDepositFactory')) as typeof config.deployments;
     const html = payHtml(view({ network: 'base-sepolia', config: { ...config, deployments } }));
@@ -150,8 +167,8 @@ describe('wallet method', () => {
   it('disables the scan tab and the network buttons with a reason while a wallet request is open', () => {
     const open = payHtml(view({ method: 'wallet', wallet: { done: 1, busy: true, paying: true, connected: true, missing: false } }));
     expect(open).toContain('Finish or reject the request in your wallet first.');
-    expect(count(open, 'data-net=')).toBe(3);
-    expect(count(open, 'aria-pressed="true" disabled') + count(open, 'aria-pressed="false" disabled')).toBe(3);
+    expect(count(open, 'data-net=')).toBe(6);
+    expect(count(open, 'aria-pressed="true" disabled') + count(open, 'aria-pressed="false" disabled')).toBe(6);
     expect(open).toMatch(/data-method="scan"[^>]* disabled/);
     const idle = payHtml(view({ method: 'wallet', wallet: { done: 1, busy: false, connected: true, missing: false } }));
     expect(idle).not.toContain('Finish or reject');
@@ -391,7 +408,7 @@ describe('what the payer sees in each method', () => {
     const factory = config.deployments.depositFactory;
     if (!factory) throw new Error('fixture has no factory');
     const html = payHtml(view({ offline: true }));
-    expect(count(html, 'data-net=')).toBe(3);
+    expect(count(html, 'data-net=')).toBe(6);
     expect(html).toContain('Cannot check for payments right now.');
     expect(html).not.toContain('Waiting for payment');
     for (const kept of ['class="qr"', 'aria-label="Copy address"', 'data-copy="' + depositAddress(factory, BigInt(customerId)) + '"']) expect(html).toContain(kept);
@@ -594,7 +611,7 @@ describe('polling and the wallet', () => {
     expect(html).not.toContain('Waiting for payment');
     expect(html).toContain('<div class="live" role="status">');
     expect(html).toContain('Cannot check for payments right now.');
-    expect(count(html, 'data-net=')).toBe(3);
+    expect(count(html, 'data-net=')).toBe(6);
     expect(html).toContain('role="tab"');
     expect(html).toContain('<div class="qr"');
     expect(html).toContain('aria-label="Copy address"');

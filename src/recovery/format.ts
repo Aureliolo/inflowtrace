@@ -34,8 +34,7 @@ export const hash6 = (text: string): string => {
 
 export function chainLabel(domain: SourceChain): string {
   if (domain === 'stellar') return 'Stellar';
-  const name = Object.entries(CHAINS).find(([, chain]) => chain.domain === domain)?.[0];
-  return name === undefined ? String(domain) : name.replace(/(^|-)(\w)/g, (_, gap: string, letter: string) => `${gap && ' '}${letter.toUpperCase()}`);
+  return Object.values(CHAINS).find((chain) => chain.domain === domain)?.label ?? String(domain);
 }
 
 export function formatAmount(units: bigint): string {

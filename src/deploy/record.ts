@@ -10,7 +10,11 @@ export interface DeployedContract {
   deployTx: string;
 }
 
-export interface Deployments {
+export const FACTORY_FIELD = { 'ethereum-sepolia': 'depositFactory', 'base-sepolia': 'baseDepositFactory', 'arbitrum-sepolia': 'arbitrumDepositFactory', 'op-sepolia': 'opDepositFactory', 'avalanche-fuji': 'avalancheDepositFactory' } as const satisfies Record<ChainName, string>;
+
+type FactoryField = (typeof FACTORY_FIELD)[ChainName];
+
+export interface Deployments extends Partial<Record<FactoryField, DepositFactory>> {
   network: 'testnet';
   deployedAt: string;
   deployer: string;
@@ -19,8 +23,6 @@ export interface Deployments {
   treasury: DeployedContract;
   receiver: DeployedContract;
   customerIds?: string[];
-  depositFactory?: DepositFactory;
-  baseDepositFactory?: DepositFactory;
   note?: string;
   history?: Omit<Deployments, 'history' | 'sandbox'>[];
   sandbox?: Omit<Deployments, 'history' | 'sandbox'>;
@@ -39,12 +41,10 @@ function contract(value: unknown, what: string): DeployedContract {
 export const treasuriesOf = (record: Deployments): { treasury: string; deployedAt: string }[] =>
   [record, ...(record.history ?? []).toReversed()].map((x) => ({ treasury: x.treasury.id, deployedAt: x.deployedAt })).filter((x, i, all) => all.findIndex((y) => y.treasury === x.treasury) === i);
 
-export const FACTORY_FIELD = { 'ethereum-sepolia': 'depositFactory', 'base-sepolia': 'baseDepositFactory' } as const satisfies Record<ChainName, 'depositFactory' | 'baseDepositFactory'>;
-
 export const depositFactoryOn = (record: Deployments, chain: ChainName): DepositFactory | undefined => record[FACTORY_FIELD[chain]];
 
 export const depositFactoriesOf = (record: Deployments): DepositFactory[] =>
-  [record, ...(record.history ?? []).toReversed()].flatMap((x) => [x.depositFactory, x.baseDepositFactory].flatMap((f) => f ?? []));
+  [record, ...(record.history ?? []).toReversed()].flatMap((x) => Object.values(FACTORY_FIELD).flatMap((field) => x[field] ?? []));
 
 function factory(value: unknown, field: string): DepositFactory | undefined {
   if (value === undefined) return undefined;
@@ -78,9 +78,11 @@ export function parseDeployments(json: string): Deployments {
     delete sandbox.history;
     delete sandbox.sandbox;
   }
-  const depositFactory = factory(raw['depositFactory'], 'depositFactory');
-  const baseDepositFactory = factory(raw['baseDepositFactory'], 'baseDepositFactory');
+  const factories = Object.values(FACTORY_FIELD).flatMap((field) => {
+    const parsed = factory(raw[field], field);
+    return parsed ? [[field, parsed] as const] : [];
+  });
   const { note } = raw;
   if (note !== undefined && typeof note !== 'string') throw new Error('note must be a string.');
-  return { network, deployedAt, deployer, usdc, transmitter, ...(note !== undefined && { note }), treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...(depositFactory && { depositFactory }), ...(baseDepositFactory && { baseDepositFactory }), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }), ...(sandbox && { sandbox }) };
+  return { network, deployedAt, deployer, usdc, transmitter, ...(note !== undefined && { note }), treasury: contract(raw['treasury'], 'treasury'), receiver: contract(raw['receiver'], 'receiver'), ...Object.fromEntries(factories), ...(customerIds && { customerIds: customerIds as string[] }), ...(earlier && { history: earlier }), ...(sandbox && { sandbox }) };
 }
