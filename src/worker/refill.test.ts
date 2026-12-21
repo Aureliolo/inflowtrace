@@ -24,6 +24,13 @@ describe('the live refill cap', () => {
     expect(await live.openStrays()).toBe(1);
     expect(await live.newestOpenAt?.()).toBe(stray({ sender: sandboxSender.address }).deposit.ledgerTime);
   });
+
+  it('leaves a visitor slot once a renewal burn has landed beside the old deposit', async () => {
+    const now = Date.now() / 1000;
+    const strays = sharedStrays(() => Promise.resolve([stray({ sender: sandboxSender.address, ledgerTime: now - 4.5 * 3600 }), stray({ txHash: 'b'.repeat(64), sender: sandboxSender.address, ledgerTime: now - 600 })]));
+    const live = liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, strays);
+    expect(await live.openStrays()).toBe(1);
+  });
 });
 
 describe('the sandbox refill', () => {

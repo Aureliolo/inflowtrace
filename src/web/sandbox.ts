@@ -56,7 +56,10 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const choice = (): bigint | undefined => testCustomer(customer.value, config.deployments.sandbox?.customerIds ?? []);
 
   function updateSend(): void {
-    const open = cards && countCreated(cards.filter((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)));
+    const open = cards && countCreated(
+      cards.filter((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)),
+      Date.now() / 1000,
+    );
     const held = Date.now() < heldUntil;
     hint.textContent = held ? HOLD_HINT : testPaymentHint(open, choice());
     send.disabled = sending || held || testPaymentBlock(open, choice()) !== undefined;

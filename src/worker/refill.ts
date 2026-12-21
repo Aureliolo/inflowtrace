@@ -5,7 +5,7 @@ import { planBurn, type BurnCall } from '../burn/plan.ts';
 import { evmKey, submitBurn } from '../burn/send.ts';
 import { setting } from '../stellar-cli.ts';
 import { watchRpcName } from '../watch/wiring.ts';
-import { MAX_OPEN_STRAYS, countCreated, createdBy } from '../web/sandbox-model.ts';
+import { MAX_OPEN_STRAYS, RENEW_AFTER_S, countCreated, createdBy } from '../web/sandbox-model.ts';
 import type { SharedStrays } from './strays.ts';
 
 const REFILL_AMOUNT = '1';
@@ -14,7 +14,6 @@ const REFILL_UNITS = 1_000_000n;
 const TEST_PAYMENT_RESERVE = BigInt(DAY_LIMIT) * 1_100_000n;
 const HOUR_MS = 3_600_000;
 const CRON_MS = 300_000;
-const RENEW_AFTER_S = 4 * 3600;
 export const STRAY_IDS = [443n, 888n, 999n];
 const erc20 = parseAbi(['function balanceOf(address account) view returns (uint256)']);
 
@@ -45,7 +44,7 @@ export function liveRefill(env: Record<string, string | undefined>, strays: Shar
   const transport = http(setting(env, watchRpcName('ethereum-sepolia')));
   const { viemChain, usdc } = CHAINS['ethereum-sepolia'];
   return {
-    openStrays: async () => countCreated(await strays.list()),
+    openStrays: async () => countCreated(await strays.list(), Date.now() / 1000),
     newestOpenAt: async () => Math.max(0, ...createdBy(await strays.list()).map((item) => item.deposit.ledgerTime)) || undefined,
     balance: () => createPublicClient({ chain: viemChain, transport }).readContract({ address: usdc, abi: erc20, functionName: 'balanceOf', args: [account.address] }),
     send: (call) => submitBurn(call, account, { transport, receiptTimeoutMs }),
