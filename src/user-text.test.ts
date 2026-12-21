@@ -43,7 +43,7 @@ describe('text a user sees', { timeout: 30_000 }, () => {
   it('says Test mode in the deploy usage and help prose, keeping the --sandbox flag', async () => {
     const help = (await run(['deploy', '--help'], {} as Io)).out;
     expect(help).toContain('--sandbox');
-    expect(help.replace(/--sandbox|sandbox-approver\.json/gu, '')).not.toMatch(/sandbox/iu);
+    expect(help.replace(/--sandbox|sandbox(?:-pq)?-approver\.json/gu, '')).not.toMatch(/sandbox/iu);
     expect(help).toContain('Test mode');
   });
 
