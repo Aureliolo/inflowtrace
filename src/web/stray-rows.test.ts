@@ -121,6 +121,21 @@ describe('unmatched status and reason', () => {
     expect(detail({ ...stray(), candidates: [] })).not.toContain('our own keys');
   });
 
+  it('lists at most three likely owners in rank order', () => {
+    const base = stray({ hookCustomerId: 43n });
+    const [first] = base.candidates;
+    if (!first) throw new Error('expected a candidate');
+    const many = [9n, 8n, 7n, 6n].map((customerId, i) => ({ ...first, customerId, score: 90 - i }));
+    const html = detail({ ...base, candidates: many });
+    const owners = [...html.matchAll(/<div class="own"><b>.*?Customer (\d+)/g)].map((m) => m[1]);
+    expect(owners).toEqual(['9', '8', '7']);
+  });
+
+  it('shows the typed reason code beside the sentence', () => {
+    const item = stray({ hookCustomerId: 999n });
+    expect(reasonSentence(item)).toContain(`<span class="chip">${item.exception.reason}</span>`);
+  });
+
   it('says None found when there is no likely owner', () => {
     expect(detail({ ...stray(), candidates: [] })).toContain('None found');
   });
@@ -194,7 +209,7 @@ describe('unmatched approval flow', () => {
     const before = html.slice(0, html.indexOf('<details'));
     const inside = html.slice(html.indexOf('<details'));
     expect(html.match(/<details/g)).toHaveLength(1);
-    expect(before).not.toContain(item.exception.reason);
+    expect(before).toContain(`<span class="chip">${item.exception.reason}</span>`);
     expect(before).not.toContain(item.deposit.destination);
     expect(inside).not.toContain(item.exception.reason);
     expect(inside).toContain('Treasury');
