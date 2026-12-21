@@ -22,11 +22,11 @@ Any address in the treasury's approver set. Today that is the deployer. `data/ap
 
 ## Public Test mode approver key
 
-`data/sandbox-approver.json`, secret included and bundled into the desk (`src/web/sandbox.ts`). It is public on purpose.
+`TEST_MODE_APPROVER_SECRET` and `TEST_MODE_PQ_SECRET`, Worker secrets. Only the public keys are in `data/sandbox-approver.json` and `data/sandbox-pq-approver.json`, which the desk bundles. The Worker signs with them only for a valid call to `POST /settle` (`src/worker/settle.ts`), and for the hourly expiry.
 
 - Can: settle unmatched deposits on the Test mode treasury, which is its only approver, so that any visitor can try a real settlement. It can also pay out the Test mode treasury's unrecorded balance, which is normally zero.
 - Cannot: touch the main treasury, whose approver set does not list it (`only_a_listed_approver_settles`, S1 in the invariants). Release a credit, issue ids or change the approver set, which need the admin. Take more than Test mode holds, which is a few 1 USDC test burns.
-- If it leaks: it already has. Someone may disable it, and then the desk says so and `inflowtrace deploy --sandbox --rotate-approver` replaces it.
+- If it leaks: it holds only testnet rights on the Test mode treasury. Replace it with `inflowtrace deploy --sandbox --rotate-approver --rotate-pq-approver`, then `wrangler secret put` both names. Someone may disable it, and then the desk says so.
 - Mainnet: no equivalent. Test mode is testnet only.
 
 ## The relayer's EVM key
@@ -93,13 +93,13 @@ A Cloudflare API token on the machine that runs `npm run deploy:web`. It is not 
 
 ## Public routes and abuse
 
-The site is static pages. There is no server code of ours besides the Worker, no database and no login, and no secret in the bundle except the public Test mode key. The Worker has two public routes, described above. Its `POST /test-payment` limits are below.
+The site is static pages. There is no server code of ours besides the Worker, no database and no login, and no secret in the bundle. A test fails if a secret appears in committed JSON or in a file the desk bundles. The Worker has public routes, described above, among them `POST /settle`. Its `POST /test-payment` limits are below.
 
 A stranger can:
 
 - Load the desk and the pay page. They call Stellar testnet RPC and Circle's Iris sandbox from the browser, and a heavy visitor is limited by those services' own rate limits. Iris answers are cached in sessionStorage.
 - Pick a decision on a Test mode deposit. The desk checks it at once. It is a simulation and sends nothing (`simulate.ts`).
-- Settle Test mode unmatched deposits with the public key, as above. They spend a few testnet USDC at most, and the refill adds at most one 1 USDC burn an hour, only when none is open or the only one open is more than 4 hours old.
+- Settle Test mode unmatched deposits through `POST /settle`, which accepts only the Test mode treasury, an open unmatched deposit and an action the desk offers, and is limited per visitor by `SETTLE_LIMIT` (6 a minute). They spend a few testnet USDC at most, and the refill adds at most one 1 USDC burn an hour, only when none is open or the only one open is more than 4 hours old.
 - On chain: call `receive` with a real attested message. It moves the minted USDC to the treasury under the id in the message, and only that (I2, I7). Call the receiver's `sweep`, which pays the treasury (I2). Call the factory's `sweep`, which burns to our receiver, fees capped at 10 basis points, under the minimum refused (D2, D4). Burn USDC to our receiver under an unissued id, no id or under the minimum: that makes an unmatched deposit, which the desk shows and an approver settles. Unmatched deposits are the abuse case. A flood of dust costs the sender USDC and gas, and a dust unmatched deposit leaves only by refund, or by an approver's credit and the admin's release (T1, T6).
 
 - Ask the Worker for a test payment (`src/worker/test-payment.ts`). It signs a fast burn of exactly 1 USDC to the Test mode receiver with the relayer EVM key, under the id the visitor names or an unissued one, and answers with the burn hash and whether it will land paid or as an unmatched deposit. The key stays in the one Worker, so there is no second copy. The route answers CORS for `https://inflowtrace.pages.dev` only and refuses any other Origin. A script that sends no Origin is still limited, since every limit is checked on the server:
