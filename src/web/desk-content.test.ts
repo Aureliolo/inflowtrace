@@ -175,6 +175,7 @@ describe('treasury list', () => {
     const html = treasuryList(config.deployments, config.treasury, rows, undefined, [{ treasury: current?.treasury ?? '', balance: 60_000_000n }, { treasury: previous?.treasury ?? '', balance: 223_000_000n }]);
     expect(html).toContain('<dt>Current contract</dt><dd><span title="6.00">6.00</span> USDC <a href="https://stellar.expert/explorer/testnet/contract/' + (current?.treasury ?? '') + '"');
     expect(html).toContain('<dt>Previous contract</dt><dd><span title="22.30">22.30</span> USDC <a href="https://stellar.expert/explorer/testnet/contract/' + (previous?.treasury ?? '') + '"');
+    expect(html).toContain('The treasury from before the redeploy. It keeps the balance it booked and takes no new arrivals.');
     expect(treasuryList({ ...config.deployments, history: [] }, config.treasury)).not.toContain('Previous contract');
   });
 
