@@ -487,6 +487,17 @@ describe('the webhook routes and step', () => {
     log.mockRestore();
   });
 
+  it('hands the webhook step the scan the refill and expiry already use', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const seen: unknown[] = [];
+    const refill = (_env: unknown, strays: unknown) => (seen.push(strays), { openStrays: () => Promise.resolve(2), balance: () => Promise.resolve(0n), send: vi.fn() });
+    const hooks = (_env: unknown, strays: unknown) => (seen.push(strays), noHooks());
+    await runScheduled(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry, hooks);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toBe(seen[0]);
+    log.mockRestore();
+  });
+
   it('skips delivery when no sandbox is recorded', async () => {
     const events = vi.fn(() => Promise.resolve([]));
     await runScheduled(withGate(), 0, main(), () => Promise.resolve(), () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }), noExpiry, () => ({ events, hooks: memory(), targets: [], now: () => 0 }));

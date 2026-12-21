@@ -2,8 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseDeployments } from '../deploy/record.ts';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import { runScheduled } from './relayer.ts';
-import { SendLock } from './send-lock.ts';
-import { RECEIPT_TIMEOUT_MS } from './send-lock.ts';
+import { RECEIPT_TIMEOUT_MS, SendLock } from './send-lock.ts';
 
 const live = vi.hoisted(() => vi.fn());
 vi.mock('./refill.ts', async (original) => ({ ...(await original<typeof import('./refill.ts')>()), liveRefill: live }));

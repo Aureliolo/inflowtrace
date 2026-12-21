@@ -37,7 +37,7 @@ export interface Delivery {
 
 export interface HookLog {
   deliveries: () => Promise<Delivery[]>;
-  keep: (entry: Delivery) => Promise<boolean>;
+  keep: (entry: Delivery) => Promise<void>;
   sent: () => Promise<string[]>;
   mark: (ids: string[]) => Promise<void>;
 }
@@ -45,7 +45,7 @@ export interface HookLog {
 export type Gate = SendGate & Visitors & RefundLog;
 
 export const KEEP_DELIVERIES = 10;
-export const KEEP_SENT = 200;
+export const KEEP_SENT = 800;
 
 export class SendBusy extends Error {
   override name = 'SendBusy';
@@ -121,11 +121,8 @@ export class SendLock implements SendGate, Visitors, RefundLog, HookLog {
     return this.list<Delivery>('hook:recent');
   }
 
-  async keep(entry: Delivery): Promise<boolean> {
-    const recent = await this.deliveries();
-    if (entry.valid && recent.some((old) => old.valid && old.id === entry.id)) return false;
-    await this.storage.put('hook:recent', JSON.stringify([entry, ...recent].slice(0, KEEP_DELIVERIES)));
-    return true;
+  async keep(entry: Delivery): Promise<void> {
+    await this.storage.put('hook:recent', JSON.stringify([entry, ...(await this.deliveries())].slice(0, KEEP_DELIVERIES)));
   }
 
   sent(): Promise<string[]> {
@@ -186,7 +183,9 @@ export function namespaceHooks(namespace: GateNamespace): HookLog {
   const call = caller(namespace);
   return {
     deliveries: async () => (await call('deliveries')) as Delivery[],
-    keep: async (entry) => (await call('keep', {}, entry)) === true,
+    keep: async (entry) => {
+      await call('keep', {}, entry);
+    },
     sent: async () => (await call('sent')) as string[],
     mark: async (ids) => {
       await call('mark', {}, ids);

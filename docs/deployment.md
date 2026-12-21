@@ -73,7 +73,7 @@ The offline replay holds the five real unmatched deposits above that were burned
 
 ## Webhooks
 
-The five-minute run sends the sandbox treasury's events to the Worker's own `/webhook-receiver` route, which needs nothing set. To send them to your own system as well, set two Worker secrets and deploy:
+The five-minute run sends the Test mode treasury's events to the Worker's own `/webhook-receiver` route, which needs nothing set. To send them to your own system as well, set two Worker secrets and deploy:
 
 ```sh
 npx wrangler secret put WEBHOOK_SECRET

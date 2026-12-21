@@ -172,12 +172,11 @@ describe('the shared send guard', () => {
 describe('the webhook log', () => {
   const entry = (id: string, valid = true) => ({ id, type: 'deposit.credited', at: 1, valid, body: '{}' });
 
-  it('keeps a valid id once and every invalid delivery', async () => {
+  it('keeps every delivery, even a repeat of one id', async () => {
     const lock = new SendLock(storage());
-    expect(await lock.keep(entry('a'))).toBe(true);
-    expect(await lock.keep(entry('a'))).toBe(false);
-    expect(await lock.keep(entry('a', false))).toBe(true);
-    expect(await lock.keep(entry('a', false))).toBe(true);
+    await lock.keep(entry('a'));
+    await lock.keep(entry('a'));
+    await lock.keep(entry('a', false));
     expect(await lock.deliveries()).toHaveLength(3);
   });
 
@@ -194,8 +193,7 @@ describe('the webhook log', () => {
   it('reaches the same log through the Durable Object routes', async () => {
     const gate = new SendGateObject({ storage: storage(), blockConcurrencyWhile: (work) => work() });
     const hooks = namespaceHooks({ idFromName: () => 'id', get: () => ({ fetch: (url, init) => gate.fetch(new Request(url, init)) }) });
-    expect(await hooks.keep(entry('a'))).toBe(true);
-    expect(await hooks.keep(entry('a'))).toBe(false);
+    await hooks.keep(entry('a'));
     await hooks.mark(['a']);
     expect(await hooks.sent()).toEqual(['a']);
     expect(await hooks.deliveries()).toEqual([entry('a')]);

@@ -13,7 +13,7 @@ import type { IrisLookup } from './iris.ts';
 import { EMPTY_SANDBOX, arrivedHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, legMemory, countCreated, isOpenCard, matchPending, pickedChoice, uncheckedPicks, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
-import { browserFetch, byId, control, rowsSkeletonHtml } from './shared.ts';
+import { browserFetch, browserGet, byId, control, rowsSkeletonHtml } from './shared.ts';
 import { deliveriesHtml, readDeliveries } from './webhooks.ts';
 import { HOLD_HINT, answerTestPayment, holdAfter, pokeRelay, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml } from './test-payment.ts';
 
@@ -102,11 +102,14 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       }
       const held = await readBalance(browserFetch, TESTNET_RPC, read.config.deployments.usdc, read.config.deployments.treasury.id);
       credited = creditedHtml(read.view.items, held, shown.customers);
-      const hooks = await readDeliveries((url) => fetch(url), WEBHOOKS_ENDPOINT);
-      if (hooks) deliveries = deliveriesHtml(hooks);
       byId('sandbox-balance').hidden = false;
       byId('sandbox-balance').innerHTML = balanceHtml(held, balanceBreakdown(held, read.view.items));
       render();
+      void readDeliveries(browserGet, WEBHOOKS_ENDPOINT).then((hooks) => {
+        if (!hooks) return;
+        deliveries = deliveriesHtml(hooks);
+        render();
+      });
     } catch {
       if (cards && treasury) {
         render();

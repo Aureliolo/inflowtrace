@@ -2,9 +2,8 @@ import { setting } from '../stellar-cli.ts';
 import { eventsOf, type WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
 import { ALLOWED_ORIGIN, foreignOrigin, readCapped, visitorKey } from './test-payment.ts';
-import type { WebConfig } from '../web/config.ts';
 import { namespaceHooks, type Delivery, type GateNamespace, type HookLog } from './send-lock.ts';
-import { liveStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
+import type { LiveStrays } from './strays.ts';
 
 export const RECEIVER_PATH = '/webhook-receiver';
 export const DELIVERIES_PATH = '/webhooks';
@@ -52,8 +51,8 @@ export async function receiveWebhook(request: Request, hooks: HookLog, nowSecond
   if (body === undefined) return new Response('The body is too large.', { status: 413 });
   const valid = await verifySignature(SANDBOX_SECRET, body, request.headers.get(SIGNATURE_HEADER) ?? '', nowSeconds);
   const { id, type } = parseEvent(body);
-  const fresh = await hooks.keep({ id, type, at: nowSeconds, valid, body });
-  return Response.json({ valid, duplicate: valid && !fresh }, { status: valid ? 200 : 400 });
+  await hooks.keep({ id, type, at: nowSeconds, valid, body });
+  return Response.json({ valid }, { status: valid ? 200 : 400 });
 }
 
 function parseEvent(body: string): Pick<Delivery, 'id' | 'type'> {
@@ -80,9 +79,8 @@ export function operatorTargets(env: Record<string, string | undefined>, fetchFn
     }));
 }
 
-export function liveWebhooks(config: WebConfig, env: Record<string, string | undefined>, namespace: GateNamespace): WebhookDeps {
+export function liveWebhooks(env: Record<string, string | undefined>, namespace: GateNamespace, strays: Pick<LiveStrays, 'items'>): WebhookDeps {
   const hooks = namespaceHooks(namespace);
-  const strays = liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS);
   const builtIn: Target = {
     key: 'built-in',
     secret: SANDBOX_SECRET,

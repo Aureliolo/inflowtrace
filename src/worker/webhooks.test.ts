@@ -77,13 +77,39 @@ describe('the built-in receiver', () => {
     expect((await receiveWebhook(await post(JSON.stringify(event(1)), { at: NOW - 3600 }), hooks, NOW)).status).toBe(400);
   });
 
-  it('drops a repeat of a valid event id', async () => {
+  it('shows a repeat of a valid event id, so a forged copy cannot hide the real delivery', async () => {
     const hooks = memory();
     const body = JSON.stringify(event(1));
     await receiveWebhook(await post(body), hooks, NOW);
     const again = await receiveWebhook(await post(body), hooks, NOW);
-    expect(await again.json()).toEqual({ valid: true, duplicate: true });
-    expect(await hooks.deliveries()).toHaveLength(1);
+    expect(await again.json()).toEqual({ valid: true });
+    expect(await hooks.deliveries()).toHaveLength(2);
+  });
+
+  it('reads a signed body whose multi-byte character is split across chunks', async () => {
+    const body = JSON.stringify({ ...event(1), data: { memo: 'caf' + String.fromCodePoint(0xe9) } });
+    const bytes = new TextEncoder().encode(body);
+    const cut = bytes.indexOf(0xc3) + 1;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, cut));
+        controller.enqueue(bytes.slice(cut));
+        controller.close();
+      },
+    });
+    const request = new Request('https://worker.example/webhook-receiver', { method: 'POST', body: stream, duplex: 'half', headers: { [SIGNATURE_HEADER]: await signPayload(SANDBOX_SECRET, body, NOW) } } as RequestInit);
+    expect((await receiveWebhook(request, memory(), NOW)).status).toBe(200);
+  });
+
+  it('sends nothing again once each of 4 targets has 60 events', async () => {
+    const hooks = memory();
+    let sends = 0;
+    const targets = Array.from({ length: 4 }, () => target(() => ((sends += 1), Promise.resolve(true))));
+    const events = Array.from({ length: 60 }, (_, n) => event(n));
+    for (let n = 0; n < 30; n += 1) await deliverPending(deps(events, targets, hooks));
+    sends = 0;
+    await deliverPending(deps(events, targets, hooks));
+    expect(sends).toBe(0);
   });
 
   it('keeps only the newest few deliveries', async () => {
