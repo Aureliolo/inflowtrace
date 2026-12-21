@@ -21,6 +21,7 @@ const view = (over: Partial<PayView> = {}): PayView => ({
   ...over,
 });
 const credited = (over: Partial<Extract<Progress, { credited: bigint }>> = {}): Progress => ({ stage: 'credited', received: toStellarUnits('2'), credited: 19_989_980n, at: 0, txHash: 'stellartx', ...over });
+const rows = (html: string): string[] => [...html.matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/g)].map((m) => `${m[1] ?? ''}=${m[2] ?? ''}`);
 const count = (html: string, text: string): number => html.split(text).length - 1;
 
 describe('credited row in transit', () => {
@@ -274,6 +275,16 @@ describe('following the money', () => {
     expect(html).toContain('<b>You sent 3.50 USDC and 2.00 USDC was requested.</b> The whole amount, less the network fee, is credited.');
   });
 
+  it('tells one story when the fee is smaller than the estimate', () => {
+    const progress = credited({ received: 20_000_800n, credited: 20_000_400n });
+    const html = payHtml(view({ sourceTx: '0xabc', progress }));
+    expect(html).toContain('<h2>Credited</h2>');
+    expect(html).not.toContain('more than requested');
+    expect(html).toContain('This account was credited 2.00004 USDC.');
+    expect(rows(html)).toEqual(expect.arrayContaining(['Paid=2.00008 USDC', 'Network fee=0.00004 USDC', 'Credited=2.00004 USDC']));
+    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ received: 20_000_400n, credited: 20_000_400n }) })))).toEqual(expect.arrayContaining(['Network fee=None', 'Credited=2.00004 USDC']));
+  });
+
   it('warns against paying again when delayed', () => {
     const html = payHtml(view({ progress: { stage: 'delayed', received: toStellarUnits('2') }, receivedAt: 0, sourceTx: '0xabc' }));
     expect(html).toContain('<h2>Delayed</h2>');
@@ -353,8 +364,6 @@ describe('page frame', () => {
 });
 
 describe('order summary', () => {
-  const rows = (html: string): string[] => [...html.matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/g)].map((m) => `${m[1] ?? ''}=${m[2] ?? ''}`);
-
   it('uses its own table class, not the desk card', () => {
     const html = payHtml(view());
     expect(html).toContain('<dl class="ot">');
@@ -363,23 +372,23 @@ describe('order summary', () => {
 
   it('shows the measured fee and the amount to be credited on the fast route, and no created time', () => {
     const scan = rows(payHtml(view({ feeBps: 5.01 })));
-    expect(scan).toEqual(['Description=Amount', 'Account top-up=2.00 USDC', 'Network fee=−0.001002 USDC', 'To be credited=1.998998 USDC', 'Reference=Customer ' + customerId]);
+    expect(scan).toEqual(['Description=Amount', 'Account top-up=2.00 USDC', 'Network fee=Up to −0.001002 USDC', 'To be credited=At least 1.998998 USDC', 'Reference=Customer ' + customerId]);
     expect(rows(payHtml(view({ feeBps: 5.01, network: 'base-sepolia' })))).toEqual(scan);
     expect(payHtml(view())).not.toContain('Created');
   });
 
   it('says Calculating until the rate arrives and bounds both figures when only the cap is known', () => {
     expect(rows(payHtml(view()))).toEqual(expect.arrayContaining(['Network fee=Calculating', 'To be credited=Calculating']));
-    expect(rows(payHtml(view({ feeBps: 10, feeCap: true })))).toEqual(expect.arrayContaining(['Network fee=Up to −0.002 USDC', 'To be credited=At least 1.998 USDC']));
+    expect(rows(payHtml(view({ feeBps: 10 })))).toEqual(expect.arrayContaining(['Network fee=Up to −0.002 USDC', 'To be credited=At least 1.998 USDC']));
   });
 
   it('shows no fee and the full amount on the standard route and on Stellar', () => {
     for (const html of [payHtml(view({ method: 'wallet' })), payHtml(view({ network: 'stellar' }))]) expect(rows(html)).toEqual(expect.arrayContaining(['Network fee=None', 'To be credited=2.00 USDC']));
   });
 
-  it('shows paid, fee and credited in two decimals with the exact figures in Details, and no fee for a plain Stellar payment', () => {
-    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited() })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=Less than 0.01 USDC', 'Credited=2.00 USDC', 'Paid, exact=2.00 USDC', 'Network fee, exact=0.001002 USDC', 'Credited, exact=1.998998 USDC']));
-    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ credited: 18_950_000n }) })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=0.11 USDC', 'Credited=1.90 USDC', 'Network fee, exact=0.105 USDC']));
+  it('shows paid, fee and credited at one precision with the exact figures in Details, and no fee for a plain Stellar payment', () => {
+    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited() })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=0.001002 USDC', 'Credited=1.998998 USDC', 'Paid, exact=2.00 USDC', 'Network fee, exact=0.001002 USDC', 'Credited, exact=1.998998 USDC']));
+    expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ credited: 18_950_000n }) })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=0.105 USDC', 'Credited=1.895 USDC', 'Network fee, exact=0.105 USDC']));
     expect(payHtml(view({ network: 'stellar', progress: credited() }))).not.toContain('<dt>Network fee</dt>');
   });
 });

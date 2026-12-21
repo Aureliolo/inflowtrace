@@ -12,9 +12,9 @@ describe('our own keys', () => {
   it('match the relayer that signed the recorded deliveries', () => {
     expect(JSON.stringify(snapshot)).toContain(sandboxSender.stellar);
   });
-  it('name the payment sender as Test mode, never sandbox', () => {
-    expect(OWN_KEY_NOTE).toContain('Test mode payment sender');
-    expect(OWN_KEY_NOTE).not.toMatch(/sandbox/iu);
+  it('stays one short plain sentence, never naming sandbox or internal keys', () => {
+    expect(OWN_KEY_NOTE.length).toBeLessThan(80);
+    expect(OWN_KEY_NOTE).not.toMatch(/sandbox|relayer|deployer/iu);
   });
   it('do not match a stranger', () => {
     expect(isOwnKey(`0x${'12'.repeat(20)}`)).toBe(false);

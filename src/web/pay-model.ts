@@ -78,6 +78,8 @@ export function amountView(raw: string): AmountView {
   return { text: `${BigInt(whole).toLocaleString('en-US')}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`, valid: true };
 }
 
+export const exactText = (units: bigint): string => amountView(fromStellarUnits(units)).text;
+
 export const customerLabel = (raw: string): string => {
   const id = raw.trim();
   return `Customer ${WHOLE_ID.test(id) ? BigInt(id).toString() : id || 'unknown'}`;
@@ -176,7 +178,7 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
   if (last) {
     const paid = total(credited.map((a) => a.amount));
     if (paid + feeAllowance(requested) < requested) return { stage: 'underpaid', received: paid, remaining: requested - paid, ...(paid + (seen.burn ?? 0n) + feeAllowance(requested) >= requested && { sent: true as const }) };
-    return { stage: received > requested ? 'overpaid' : 'credited', received, credited: paid, at: last.at, txHash: last.txHash };
+    return { stage: received > requested + feeAllowance(requested) ? 'overpaid' : 'credited', received, credited: paid, at: last.at, txHash: last.txHash };
   }
   if (seen.burn !== undefined && seen.burn > 0n && seen.held === 0n && seen.arrivals.length === 0) return { stage: 'sent', sent: seen.burn };
   if (received === 0n) return seen.earlier ? { stage: 'waiting', earlier: seen.earlier } : { stage: 'waiting' };
@@ -301,7 +303,7 @@ export function headline(progress: Progress, requested: bigint, network: Network
     case 'credited':
     case 'overpaid': {
       const more = progress.stage === 'overpaid' ? ', more than requested' : '';
-      return { tone: 'ok', icon: 'check', title: `Credited${more}`, sub: network === 'stellar' ? `${amountView(fromStellarUnits(progress.credited)).text} USDC reached your ${MERCHANT_NAME} account. You can close this page.` : `This account was credited ${amountView(fromStellarUnits(progress.credited)).text} USDC.` };
+      return { tone: 'ok', icon: 'check', title: `Credited${more}`, sub: network === 'stellar' ? `${exactText(progress.credited)} USDC reached your ${MERCHANT_NAME} account. You can close this page.` : `This account was credited ${exactText(progress.credited)} USDC.` };
     }
   }
 }
