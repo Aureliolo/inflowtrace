@@ -40,9 +40,9 @@ describe('actionsOf, from a deposit address', () => {
 });
 
 describe('actionsOf with candidates and an approval', () => {
-  it('puts the approved credit first, once, and every candidate after it', () => {
+  it('puts the approved credit first, once, and every other candidate after it', () => {
     const base = stray();
-    const candidates = [{ customerId: 7n, label: 'Seven' }, { customerId: 43n, label: 'Forty-three' }] as unknown as StrayItem['candidates'];
+    const candidates = [{ customerId: 7n, label: 'Seven' }, { customerId: 258n, label: 'Two-fifty-eight' }, { customerId: 43n, label: 'Forty-three' }] as unknown as StrayItem['candidates'];
     const item: StrayItem = { ...base, choice: { kind: 'credit', customerId: 7n }, candidates, approval: { signature: 'valid', choice: { kind: 'credit', customerId: 258n } } as unknown as StrayItem['approval'] };
     expect(actionsOf(item)).toEqual([{ kind: 'credit', customerId: 258n }, { kind: 'credit', customerId: 7n }, { kind: 'credit', customerId: 43n }, { kind: 'refund' }]);
   });

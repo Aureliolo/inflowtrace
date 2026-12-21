@@ -121,14 +121,21 @@ describe('unmatched status and reason', () => {
     expect(detail({ ...stray(), candidates: [] })).not.toContain('our own keys');
   });
 
-  it('lists at most three likely owners in rank order', () => {
+  it('lists one row per candidate, in the order the ranking gave', () => {
     const base = stray({ hookCustomerId: 43n });
     const [first] = base.candidates;
     if (!first) throw new Error('expected a candidate');
-    const many = [9n, 8n, 7n, 6n].map((customerId, i) => ({ ...first, customerId, score: 90 - i }));
-    const html = detail({ ...base, candidates: many });
+    const ranked = [7n, 9n, 8n].map((customerId, i) => ({ ...first, customerId, score: 50 + i }));
+    const html = detail({ ...base, candidates: ranked });
     const owners = [...html.matchAll(/<div class="own"><b>.*?Customer (\d+)/g)].map((m) => m[1]);
-    expect(owners).toEqual(['9', '8', '7']);
+    expect(owners).toEqual(['7', '9', '8']);
+  });
+
+  it('never offers a credit to an owner the card does not list', () => {
+    const base = stray({ hookCustomerId: 43n });
+    const unlisted = { ...withChoice(base, { kind: 'credit', customerId: 999n }), candidates: base.candidates.slice(0, 1) };
+    const ids = actionsOf(unlisted).flatMap((a) => (a.kind === 'credit' ? [a.customerId] : []));
+    expect(ids).toEqual(unlisted.candidates.map((c) => c.customerId));
   });
 
   it('shows the typed reason code beside the sentence', () => {
