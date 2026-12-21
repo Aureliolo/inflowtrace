@@ -178,7 +178,7 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
   if (last) {
     const paid = total(credited.map((a) => a.amount));
     if (paid + feeAllowance(requested) < requested) return { stage: 'underpaid', received: paid, remaining: requested - paid, ...(paid + (seen.burn ?? 0n) + feeAllowance(requested) >= requested && { sent: true as const }) };
-    return { stage: received > requested + feeAllowance(requested) ? 'overpaid' : 'credited', received, credited: paid, at: last.at, txHash: last.txHash, ...(seen.burn !== undefined && { burnKnown: true as const }) };
+    return { stage: received > requested + feeAllowance(requested) ? 'overpaid' : 'credited', received, credited: paid, at: last.at, txHash: last.txHash, ...(seen.burn !== undefined && seen.burn >= paid && { burnKnown: true as const }) };
   }
   if (seen.burn !== undefined && seen.burn > 0n && seen.held === 0n && seen.arrivals.length === 0) return { stage: 'sent', sent: seen.burn };
   if (received === 0n) return seen.earlier ? { stage: 'waiting', earlier: seen.earlier } : { stage: 'waiting' };
