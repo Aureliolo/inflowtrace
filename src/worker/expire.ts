@@ -19,8 +19,10 @@ export interface ExpireDeps {
 
 export async function expireStale(deps: ExpireDeps, nowSeconds: number): Promise<string> {
   const stale = (await deps.strays())
-    .filter((item) => item.deposit.ledgerTime <= nowSeconds - STALE_SECONDS && actionsOf(item).some((a) => a.kind === 'refund'))
+    .filter((item) => actionsOf(item).some((a) => a.kind === 'refund'))
     .sort((x, y) => x.deposit.ledgerTime - y.deposit.ledgerTime)
+    .slice(0, -1)
+    .filter((item) => item.deposit.ledgerTime <= nowSeconds - STALE_SECONDS)
     .slice(0, MAX_EXPIRED);
   let refunded = 0;
   for (const item of stale) if ((await deps.refund(item)).ok) refunded += 1;
