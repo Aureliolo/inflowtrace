@@ -51,7 +51,7 @@ describe('comparison window', () => {
     expect(flow.total).toBe(15_000_000n);
     expect(flow.previous).toBe(189_000_000n);
     expect(flow.change).toBe(-92);
-    expect(homeHtml(rows, undefined, NOW, '3d')).toContain('1 payment, down 92%');
+    expect(homeHtml(rows, undefined, NOW, '3d')).toContain('1 arrival in the last 3 days, down 92%');
   });
 });
 
@@ -180,7 +180,14 @@ describe('home page', () => {
   it('keeps a payout out of the inflow', () => {
     const payout = plain({ ledgerTime: NOW - 50, amount: 40_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
-    expect(html).toContain('<div class="kpi-c">1 payment</div>');
+    expect(html).toContain('<div class="kpi-c">1 arrival in the last 7 days</div>');
+    expect(html).toContain('Paid and unmatched arrivals that came through the receiver. Plain transfers to the treasury and payouts are not counted.');
+  });
+
+  it('leaves a plain transfer to the treasury out of the count and the total', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), plain({ ledgerTime: NOW - 50, amount: 40_000_000n })]), undefined, NOW, '7d');
+    expect(html).toContain('1 arrival in the last 7 days');
+    expect(html).toContain('Plain transfers to the treasury');
   });
 
   it('reports the last deposit arrival, not the payout time, as the last delivery', () => {
@@ -245,12 +252,12 @@ describe('home page', () => {
 
   it('shows the trend against a previous period that had nothing', () => {
     const solo = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
-    expect(solo).toContain('<div class="kpi-c">1 payment</div>');
+    expect(solo).toContain('<div class="kpi-c">1 arrival in the last 7 days</div>');
     expect(solo).toContain('Previous 7 days');
     expect(solo).toContain('<b><span title="0.00">0.00</span> USDC</b>');
     expect(solo).not.toContain('up from');
     const more = homeHtml(rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]), undefined, NOW, '3d');
-    expect(more).toContain('1 payment, up 200%');
+    expect(more).toContain('1 arrival in the last 3 days, up 200%');
   });
 });
 

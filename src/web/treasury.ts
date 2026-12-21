@@ -12,7 +12,8 @@ const ACCEPTS = [...Object.values(CHAINS).map((chain) => chainLabel(chain.domain
 const contractRow = ({ treasury }: { treasury: string }, i: number, chain: readonly ChainBalance[] | undefined): string => {
   const read = chain?.find((item) => item.treasury === treasury);
   const amount = read === undefined ? '' : `${amountHtml(read.balance)} USDC `;
-  return `<dt>${i === 0 ? 'Current' : 'Previous'} contract</dt><dd>${amount}<a href="${STELLAR_CONTRACT_EXPLORER}${treasury}" target="_blank" rel="noreferrer noopener">${icon('ext')}Explorer</a></dd>`;
+  const note = i === 0 ? '' : '<div class="kpi-c">The treasury from before the redeploy. It keeps the balance it booked and takes no new arrivals.</div>';
+  return `<dt>${i === 0 ? 'Current' : 'Previous'} contract</dt><dd>${amount}<a href="${STELLAR_CONTRACT_EXPLORER}${treasury}" target="_blank" rel="noreferrer noopener">${icon('ext')}Explorer</a>${note}</dd>`;
 };
 
 export function treasuryList(deployments: Deployments, { minAmount }: Treasury, rows: readonly PaymentRow[] = [], saved?: number, chain?: readonly ChainBalance[]): string {
