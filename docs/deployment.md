@@ -54,11 +54,11 @@ The same Worker path is proven from Base Sepolia too. Customer 7 burned 1.000156
 
 The current main treasury books a plain Stellar payment on chain too. A payment of 1 USDC from the deployer account to customer 43 went through the receiver's `pay` in [`af622d3c...b7b0`](https://stellar.expert/explorer/testnet/tx/af622d3c9a9627bd27634cc42967be7719439094e48fedbfdb0607cfa123b7b0) and the desk reads it as a paid arrival of customer 43. The treasury minimum is 1 USDC, so a smaller payment is refused.
 
-The sandbox treasury also books a plain Stellar payment on chain.
+The Test mode treasury also books a plain Stellar payment on chain.
 
 | What | Burn | Stellar testnet |
 | --- | --- | --- |
-| Plain Stellar payment: 1 USDC from a Stellar account to customer 7 of the sandbox treasury, booked on chain as a paid arrival through the receiver's `pay`. A payment to the never-issued id 999 was refused and nothing was sent |  | [pay `0c8c3d6f...24592d`](https://stellar.expert/explorer/testnet/tx/0c8c3d6f9bf4396af4ed4d56222faaec303b230db6e7256b9186715dd824592d) |
+| Plain Stellar payment: 1 USDC from a Stellar account to customer 7 of the Test mode treasury, booked on chain as a paid arrival through the receiver's `pay`. A payment to the never-issued id 999 was refused and nothing was sent |  | [pay `0c8c3d6f...24592d`](https://stellar.expert/explorer/testnet/tx/0c8c3d6f9bf4396af4ed4d56222faaec303b230db6e7256b9186715dd824592d) |
 
 Two more real unmatched deposits are left open on purpose. They are not in the offline replay.
 
@@ -73,7 +73,7 @@ The offline replay holds the five real unmatched deposits above that were burned
 
 ## Keep the contracts alive
 
-Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of every receiver and treasury in `data/deployments.json` (current, previous and sandbox) by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them.
+Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of every receiver and treasury in `data/deployments.json` (current, previous and Test mode) by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them.
 
 ## Verify the contract wasm
 
@@ -96,6 +96,6 @@ sha256sum treasury.wasm receiver.wasm
 
 - Put the `stellar` binary on `PATH`, or run `./stellar` from the folder it was unpacked in. Use one of the two install lines, not both. A `RUSTC_WRAPPER` such as sccache must be installed or unset.
 - The build prints a `Wasm Hash` for each contract. It is the same SHA-256 that `sha256sum` gives and that the network stores.
-- The main pair and the sandbox pair are both built from the current source. The treasury hash is `1f5cb758...d74a64c` and the receiver hash is `e2685a60...e67ac79`. They match the rebuild and the fetched wasm of both pairs. Fetch the sandbox pair the same way with the ids in `data/deployments.json`.
+- The main pair and the Test mode pair are both built from the current source. The treasury hash is `1f5cb758...d74a64c` and the receiver hash is `e2685a60...e67ac79`. They match the rebuild and the fetched wasm of both pairs. Fetch the Test mode pair the same way with the ids in `data/deployments.json`.
 - The earlier main pairs in the history were built from older source, so their hashes differ. Each recorded hash can be checked the same way.
 - `data/deployments.json` holds each id, wasm hash and the upload and deploy transactions, which you can open on stellar.expert.

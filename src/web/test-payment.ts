@@ -12,13 +12,13 @@ export type Fetch = (url: string, init: { method: 'POST'; headers: Record<string
 
 export type TestPaymentResult = ({ ok: true } & TestPayment) | { ok: false; status: number; message: string; retryAfter?: number };
 
-export const NO_ANSWER = 'The test payment service did not answer. It may still be sending. Check Sandbox in a few minutes before trying again.';
+export const NO_ANSWER = 'The test payment service did not answer. It may still be sending. Check Test mode in a few minutes before trying again.';
 
 export const HOLD_MS = 600_000;
 
 export const holdAfter = (result: TestPaymentResult, now: number): number | undefined => (!result.ok && (result.status === 0 || result.status === 502) ? now + HOLD_MS : undefined);
 
-export const HOLD_HINT = 'A test payment may still be sending. Send stays off for 10 minutes so a second one is not made by mistake. Check Sandbox first.';
+export const HOLD_HINT = 'A test payment may still be sending. Send stays off for 10 minutes so a second one is not made by mistake. Check Test mode first.';
 
 export async function requestTestPayment(fetchFn: Fetch, endpoint: string, customerId?: bigint): Promise<TestPaymentResult> {
   const body = JSON.stringify(customerId === undefined ? {} : { customerId: String(customerId) });
@@ -43,7 +43,7 @@ export async function pokeRelay(fetchFn: Fetch, endpoint: string, txHash: string
   return false;
 }
 
-export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Sandbox unmatched.';
+export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Test mode unmatched.';
 
 export const testPaymentBlock = (open: number | undefined, customerId: bigint | undefined): string | undefined => (open !== undefined && open >= MAX_OPEN_STRAYS && customerId === undefined ? SANDBOX_FULL : undefined);
 
@@ -69,7 +69,7 @@ function wait(seconds: number): string {
 
 export function testPaymentHtml(result: TestPaymentResult): string {
   if (!result.ok) return `<span class="bad">${escapeHtml(result.status === 429 && result.retryAfter ? `${result.message} Try again in ${wait(result.retryAfter)}.` : result.message)}</span>`;
-  const lands = result.outcome === 'paid' ? `It lands paid for customer ${escapeHtml(result.customerId)}.` : 'It lands in Sandbox unmatched.';
+  const lands = result.outcome === 'paid' ? `It lands paid for customer ${escapeHtml(result.customerId)}.` : 'It lands in Test mode unmatched.';
   return `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" rel="noreferrer">Sent from Ethereum Sepolia</a>. It arrives in about 2 minutes, at least 1.00 USDC after the bridge fee. ${lands}`;
 }
 

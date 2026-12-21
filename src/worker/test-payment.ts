@@ -175,7 +175,7 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   const gapEnd = newest === undefined ? 0n : newest + GAP_BLOCKS;
   if (freeing !== undefined) return limit('The daily limit of test payments is used up.', wait(gapEnd > freeing + DAY_BLOCKS + 1n ? gapEnd : freeing + DAY_BLOCKS + 1n));
   if (newest !== undefined && newest + GAP_BLOCKS > head) return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
-  if ((await deps.balance()) < MIN_BALANCE) return remember(503, 'The sandbox wallet is low on test USDC, so test payments are paused.', '60');
+  if ((await deps.balance()) < MIN_BALANCE) return remember(503, 'The Test mode wallet is low on test USDC, so test payments are paused.', '60');
   if (!issued.includes(customerId) && (await deps.openStrays()) >= MAX_OPEN_STRAYS) return remember(409, SANDBOX_FULL, '60', true);
   const { amount, maxFee } = grossUp(AMOUNT_UNITS, await deps.feeBps());
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: formatUnits(amount, USDC_DECIMALS), receiver, customerId, fast: true, maxFee });

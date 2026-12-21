@@ -159,7 +159,7 @@ const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined)
 export const TRY_KEY = 'inflowtrace-try-dismissed';
 
 function tryItHtml(): string {
-  return `<section class="panel tryit" aria-label="Try it"><div class="ph"><h2>Try it</h2><button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('x')}</button></div><ol><li><button class="lnk" type="button" data-try-send>Send a test payment</button></li><li><a href="#sandbox" data-go="sandbox">Settle it in Sandbox</a></li><li><a href="pay.html?id=43&amp;amount=2">Open a pay page</a></li></ol></section>`;
+  return `<section class="panel tryit" aria-label="Try it"><div class="ph"><h2>Try it</h2><button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('x')}</button></div><ol><li><button class="lnk" type="button" data-try-send>Send a test payment</button></li><li><a href="#sandbox" data-go="sandbox">Settle it in Test mode</a></li><li><a href="pay.html?id=43&amp;amount=2">Open a pay page</a></li></ol></section>`;
 }
 
 export function homeHtml(rows: readonly PaymentRow[], transit: Transit | undefined, now: number, period: Period, offline = false, chain?: readonly ChainBalance[], saved?: number, guide = false, sandboxRows: readonly PaymentRow[] = []): string {
