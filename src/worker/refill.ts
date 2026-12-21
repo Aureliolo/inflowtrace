@@ -5,7 +5,7 @@ import { planBurn, type BurnCall } from '../burn/plan.ts';
 import { evmKey, submitBurn } from '../burn/send.ts';
 import { setting } from '../stellar-cli.ts';
 import { watchRpcName } from '../watch/wiring.ts';
-import { MAX_OPEN_STRAYS, countCreated } from '../web/sandbox-model.ts';
+import { MAX_OPEN_STRAYS, RENEW_AFTER_S, countCreated, createdBy } from '../web/sandbox-model.ts';
 import type { SharedStrays } from './strays.ts';
 
 const REFILL_AMOUNT = '1';
@@ -19,6 +19,7 @@ const erc20 = parseAbi(['function balanceOf(address account) view returns (uint2
 
 export interface RefillDeps {
   openStrays: () => Promise<number>;
+  newestOpenAt?: () => Promise<number | undefined>;
   balance: () => Promise<bigint>;
   send: (call: BurnCall) => Promise<Hex>;
 }
@@ -28,7 +29,9 @@ export const firstRunOfHour = (scheduledTime: number): boolean => scheduledTime 
 export async function refillSandbox(deps: RefillDeps, receiver: string, scheduledTime: number): Promise<string> {
   if (!firstRunOfHour(scheduledTime)) return 'Sandbox refill: waiting for the first run of the hour.';
   const open = await deps.openStrays();
-  if (open >= MAX_OPEN_STRAYS - 1) return `Sandbox refill: ${String(open)} open strays, one slot stays free for visitors, nothing to send.`;
+  const newest = open === 1 ? await deps.newestOpenAt?.() : undefined;
+  const renew = newest !== undefined && scheduledTime / 1000 - newest > RENEW_AFTER_S;
+  if (open >= MAX_OPEN_STRAYS || (open >= 1 && !renew)) return `Sandbox refill: ${String(open)} open strays, one slot stays free for visitors, nothing to send.`;
   if ((await deps.balance()) < TEST_PAYMENT_RESERVE + REFILL_UNITS) return 'Sandbox refill: the key holds under the test payment reserve, nothing sent.';
   const customerId = STRAY_IDS[Math.floor(scheduledTime / HOUR_MS) % STRAY_IDS.length] ?? 0n;
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: REFILL_AMOUNT, receiver, customerId });
@@ -41,7 +44,8 @@ export function liveRefill(env: Record<string, string | undefined>, strays: Shar
   const transport = http(setting(env, watchRpcName('ethereum-sepolia')));
   const { viemChain, usdc } = CHAINS['ethereum-sepolia'];
   return {
-    openStrays: async () => countCreated(await strays.list()),
+    openStrays: async () => countCreated(await strays.list(), Date.now() / 1000),
+    newestOpenAt: async () => Math.max(0, ...createdBy(await strays.list()).map((item) => item.deposit.ledgerTime)) || undefined,
     balance: () => createPublicClient({ chain: viemChain, transport }).readContract({ address: usdc, abi: erc20, functionName: 'balanceOf', args: [account.address] }),
     send: (call) => submitBurn(call, account, { transport, receiptTimeoutMs }),
   };

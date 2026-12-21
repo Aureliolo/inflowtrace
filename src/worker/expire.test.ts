@@ -21,29 +21,49 @@ function deps(strays: ReturnType<typeof stray>[]): ExpireDeps & { refund: Return
   return { strays: () => Promise.resolve(strays), refund: vi.fn(() => Promise.resolve({ ok: true as const, hash: 'h', url: 'u' })) };
 }
 
+const refundedHashes = (run: ReturnType<typeof deps>): string[] => run.refund.mock.calls.map(([item]) => (item as ReturnType<typeof stray>).deposit.txHash);
+
 describe('the sandbox expiry', () => {
   it('refunds only unmatched deposits older than an hour', async () => {
     const run = deps([at(STALE_SECONDS + 1, 'a'), at(STALE_SECONDS - 60, 'b'), at(10, 'c')]);
     await expireStale(run, NOW);
-    expect(run.refund.mock.calls.map(([item]) => (item as ReturnType<typeof stray>).deposit.txHash)).toEqual([tx('a')]);
+    expect(refundedHashes(run)).toEqual([tx('a')]);
   });
 
   it('refunds no more than the bound per run, oldest first', async () => {
     const run = deps(['1', '2', '3', '4', '5'].map((c, n) => at(STALE_SECONDS + 100 * (n + 1), c)));
     const line = await expireStale(run, NOW);
     expect(run.refund).toHaveBeenCalledTimes(MAX_EXPIRED);
-    expect(run.refund.mock.calls.map(([item]) => (item as ReturnType<typeof stray>).deposit.txHash)).toEqual([tx('5'), tx('4')]);
+    expect(refundedHashes(run)).toEqual([tx('5'), tx('4')]);
     expect(line).toBe('Sandbox expiry: refunded 2 of 2 unmatched deposits older than an hour.');
   });
 
+  it('keeps the only open deposit however old it is', async () => {
+    const run = deps([at(STALE_SECONDS * 5, 'a')]);
+    await expireStale(run, NOW);
+    expect(run.refund).not.toHaveBeenCalled();
+  });
+
+  it('refunds only the older of two stale deposits', async () => {
+    const run = deps([at(STALE_SECONDS + 10, 'a'), at(STALE_SECONDS + 500, 'b')]);
+    await expireStale(run, NOW);
+    expect(refundedHashes(run)).toEqual([tx('b')]);
+  });
+
+  it('counts a newer deposit that cannot be refunded as the newest open one', async () => {
+    const run = deps([at(STALE_SECONDS + 500, 'a'), stray({ txHash: tx('n'), ledgerTime: NOW - STALE_SECONDS - 10, sender: 'not an address' })]);
+    await expireStale(run, NOW);
+    expect(refundedHashes(run)).toEqual([tx('a')]);
+  });
+
   it('skips a deposit that cannot be refunded', async () => {
-    const run = deps([stray({ txHash: tx('d'), ledgerTime: NOW - STALE_SECONDS - 1, sender: 'not an address' })]);
+    const run = deps([stray({ txHash: tx('d'), ledgerTime: NOW - STALE_SECONDS - 1, sender: 'not an address' }), at(10, 'f')]);
     await expireStale(run, NOW);
     expect(run.refund).not.toHaveBeenCalled();
   });
 
   it('counts only the refunds that went through', async () => {
-    const run = deps([at(STALE_SECONDS + 1, 'a')]);
+    const run = deps([at(STALE_SECONDS + 1, 'a'), at(10, 'b')]);
     run.refund.mockResolvedValueOnce({ ok: false, message: 'no' });
     expect(await expireStale(run, NOW)).toContain('refunded 0 of 1');
   });
@@ -55,6 +75,7 @@ describe('the live expiry', () => {
   const unsandboxed = { ...config.deployments };
   delete unsandboxed.sandbox;
   const old = at(STALE_SECONDS * 30, 'e');
+  const fresh = at(10, 'f');
   beforeEach(() => {
     settler.mockClear();
     perform.mockReset();
@@ -62,17 +83,17 @@ describe('the live expiry', () => {
 
   it('expires a stray older than a day from the shared list', async () => {
     perform.mockResolvedValue({ ok: true, hash: 'h', url: 'u' });
-    const shared = sharedStrays(() => Promise.resolve([old]));
+    const shared = sharedStrays(() => Promise.resolve([old, fresh]));
     await expireStale(liveExpire(withSandbox, {}, shared), NOW);
     expect(perform).toHaveBeenCalledTimes(1);
-    expect(await shared.list()).toEqual([]);
+    expect(await shared.list()).toEqual([fresh]);
   });
 
   it('keeps a stray in the shared list when its refund fails', async () => {
     perform.mockResolvedValue({ ok: false, message: 'no' });
-    const shared = sharedStrays(() => Promise.resolve([old]));
+    const shared = sharedStrays(() => Promise.resolve([old, fresh]));
     await expireStale(liveExpire(withSandbox, {}, shared), NOW);
-    expect(await shared.list()).toEqual([old]);
+    expect(await shared.list()).toEqual([old, fresh]);
   });
 
   it('signs with the public sandbox approver on the sandbox treasury', () => {

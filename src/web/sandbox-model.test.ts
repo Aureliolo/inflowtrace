@@ -338,7 +338,15 @@ describe('the sandbox desk', () => {
       const made = stray({ sender: sandboxSender.address });
       const lower = stray({ txHash: tx('b'), sender: sandboxSender.address.toLowerCase() });
       const outside = stray({ txHash: tx('c') });
-      expect(countCreated([made, lower, outside])).toBe(2);
+      expect(countCreated([made, lower, outside], made.deposit.ledgerTime)).toBe(2);
+    });
+
+    it('ignores a deposit over 4 hours old once a newer one has landed, so the renewal leaves a free slot', () => {
+      const old = stray({ sender: sandboxSender.address, ledgerTime: 1_000_000 });
+      const fresh = stray({ txHash: tx('b'), sender: sandboxSender.address, ledgerTime: 1_000_000 + 4 * 3600 + 1200 });
+      expect(countCreated([old, fresh], 1_000_000 + 4 * 3600 + 1300)).toBe(1);
+      expect(countCreated([old], 1_000_000 + 4 * 3600 + 1300)).toBe(1);
+      expect(countCreated([old, fresh], 1_000_000 + 4 * 3600)).toBe(2);
     });
   });
 
