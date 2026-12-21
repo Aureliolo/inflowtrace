@@ -9,7 +9,7 @@ It is for a business that takes USDC from Ethereum and Base onto Stellar, such a
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only.
 
 - Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Customers, Sandbox and Treasury.
-- Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 (testnet, customer 43 paying 2 USDC to the demo merchant Northwind Supply). Pay from Ethereum Sepolia, Base Sepolia or Stellar, by QR code and address or by wallet.
+- Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 (testnet, customer 43 topping up its account at the demo business Northwind Supply, which credits many customers from one Stellar account). Pay from Ethereum Sepolia, Base Sepolia or Stellar, by QR code and address or by wallet.
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
 - Demo video: [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)
 

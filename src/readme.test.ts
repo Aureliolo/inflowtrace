@@ -87,6 +87,12 @@ describe('README shape', () => {
     expect(read('../docs/deployment.md')).toContain(cited);
   });
 
+  it('does not call the demo business a merchant on the pay page line', () => {
+    const line = readme.split('\n').find((l) => l.includes('Pay page:')) ?? '';
+    expect(line).toContain('Northwind Supply');
+    expect(line).not.toMatch(/merchant/i);
+  });
+
   it('names the pay page merchant, and the buttons it names exist on the desk', () => {
     expect(readme).toContain('Northwind Supply');
     for (const label of ['Check', 'Approve']) expect(read('./web/stray-rows.ts')).toContain(`>${label} ` + '${noun}<');

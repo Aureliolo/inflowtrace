@@ -65,7 +65,7 @@ const MAIL = 'mailto:billing@northwindsupply.example';
 
 const CONTACT = `Contact ${escapeHtml(MERCHANT_NAME)}`;
 
-const FOOT = `<span>Powered by Inflowtrace. ${MERCHANT_NAME} is a demo merchant.</span><a href="https://faucet.circle.com" target="_blank" rel="noreferrer noopener">Get test USDC</a><a href="${MAIL}">${CONTACT}</a>`;
+const FOOT = `<span>Powered by Inflowtrace. ${MERCHANT_NAME} is a demo business.</span><a href="https://faucet.circle.com" target="_blank" rel="noreferrer noopener">Get test USDC</a><a href="${MAIL}">${CONTACT}</a>`;
 
 const brand = (back: string): string => `<div class="bar-top">${back}<span class="logo" aria-hidden="true">${escapeHtml(MERCHANT_NAME.slice(0, 1))}</span><span class="bn">${escapeHtml(MERCHANT_NAME)}</span><span class="badge warn tm">${icon('flask')}Testnet</span></div>`;
 
@@ -258,7 +258,7 @@ export function payHtml(v: PayView): string {
 const EXAMPLE_LINK = 'pay.html?id=43&amount=2';
 
 export function demoHtml(): string {
-  return `<main class="right" id="main" aria-label="Payment"><div class="rin">${brand('')}<div class="stat"><div class="sh"><h2>Demo merchant checkout</h2></div><p class="muted">${MERCHANT_NAME} is a demo merchant. This is its checkout, run by Inflowtrace. A payment link carries a customer id and an amount.</p><div class="acts"><a class="btn primary" href="${escapeHtml(EXAMPLE_LINK)}">Pay 2 USDC as an example</a><a class="btn" href="./">Back to the desk</a></div></div></div></main>${footer('<span>Powered by Inflowtrace</span>')}`;
+  return `<main class="right" id="main" aria-label="Payment"><div class="rin">${brand('')}<div class="stat"><div class="sh"><h2>Demo business checkout</h2></div><p class="muted">${MERCHANT_NAME} is a demo business. This is its checkout, run by Inflowtrace. A payment link carries a customer id and an amount.</p><div class="acts"><a class="btn primary" href="${escapeHtml(EXAMPLE_LINK)}">Pay 2 USDC as an example</a><a class="btn" href="./">Back to the desk</a></div></div></div></main>${footer('<span>Powered by Inflowtrace</span>')}`;
 }
 
 export function invalidHtml(reason: string, canBack: boolean): string {

@@ -411,7 +411,7 @@ try {
   }
   const bare = await open('pay.html');
   await bare.locator('.co.inv').waitFor();
-  if (!(await bare.getByText('Demo merchant checkout').isVisible()) || !(await bare.getByRole('link', { name: 'Back to the desk' }).isVisible())) problems.push('pay: the bare pay page is not the demo checkout with a link to the desk.');
+  if (!(await bare.getByText('Demo business checkout').isVisible()) || !(await bare.getByRole('link', { name: 'Back to the desk' }).isVisible())) problems.push('pay: the bare pay page is not the demo checkout with a link to the desk.');
   const [fresh] = await Promise.all([context.waitForEvent('page'), pay.evaluate((u) => window.open(u, '_blank', 'noopener'), base + 'pay.html?id=7')]);
   await fresh.locator('.co.inv').waitFor();
   if ((await fresh.locator('[data-back]').count()) > 0) problems.push('pay: a link opened in a fresh tab offers Go back with no page to go back to.');
