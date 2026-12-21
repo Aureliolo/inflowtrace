@@ -144,6 +144,13 @@ describe('scan with synthetic RPC answers', () => {
       expect(credited?.chain.settled).toEqual({ kind: 'credit', txHash: '3'.padStart(64, '0'), customerId: '43', ...pq });
     });
 
+    it('ignores a released_pq event, which the treasury never emits', async () => {
+      const data = nativeToScVal({ amount: 9n, approver: Buffer.alloc(32, 7), nonce: NONCE, source_domain: 0, to: 'x' }, { type: { amount: ['symbol', 'i128'], approver: ['symbol', 'bytes'], nonce: ['symbol', 'bytes'], source_domain: ['symbol', 'u32'], to: ['symbol', 'string'] } });
+      const event = { ...transferEvent(2, target.treasury, data), contractId: target.treasury, topic: [nativeToScVal('released_pq', { type: 'symbol' }).toXdr('base64')] };
+      const [deposit] = await scanned([event]);
+      expect(deposit?.chain.settled).toBeUndefined();
+    });
+
     it('marks a credited deposit with the customer it went to', async () => {
       const [deposit] = await scanned([settleEvent(3, 'credited', { customer_id: 43n })]);
       expect(deposit?.chain.settled).toEqual({ kind: 'credit', txHash: '3'.padStart(64, '0'), customerId: '43', ...proof });

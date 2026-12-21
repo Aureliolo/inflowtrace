@@ -46,11 +46,13 @@ const CONTRACT_REFUSALS: Record<string, string> = {
   '9': 'the amount must be more than zero',
   '10': 'the amount is more than the unrecorded funds',
   '11': 'that deposit was already paid out',
+  '12': 'the post-quantum key is not listed on the treasury',
 };
 
 export function plainSettleError(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   const code = /Error\(Contract, #(\d+)\)/.exec(text)?.[1];
+  if (text.includes('Error(Crypto')) return 'The treasury refused: the post-quantum signature does not match this deposit and decision.';
   if (text.includes('Error(Auth')) return 'The treasury refused: the stellar key in use is not the one that must authorise this call.';
   const reason = code === undefined ? undefined : CONTRACT_REFUSALS[code];
   return reason === undefined ? text : `The treasury refused: ${reason}.`;

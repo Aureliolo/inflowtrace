@@ -48,7 +48,6 @@ enum Key {
     Receiver,
     Approver(Address),
     PqApprover(BytesN<32>),
-    PqNonce(BytesN<32>),
     Issued(u64),
     Settled(u32, BytesN<32>),
     Credited(u64),
@@ -81,7 +80,6 @@ pub enum Error {
     ExceedsUnrecorded = 10,
     AlreadyPaidOut = 11,
     NotPqApprover = 12,
-    BadPqNonce = 13,
 }
 
 pub type PqKey = BytesN<1312>;
@@ -241,7 +239,6 @@ pub fn approval_message(
     nonce: &BytesN<32>,
     amount: i128,
     target: &Bytes,
-    approval_nonce: u64,
 ) -> Bytes {
     let mut message = Bytes::from(env.ledger().network_id());
     message.append(&contract.clone().to_xdr(env));
@@ -250,7 +247,6 @@ pub fn approval_message(
     message.append(&Bytes::from(nonce.clone()));
     message.extend_from_array(&amount.to_be_bytes());
     message.append(target);
-    message.extend_from_array(&approval_nonce.to_be_bytes());
     message
 }
 
@@ -258,7 +254,6 @@ fn require_pq_approval(
     env: &Env,
     key: &PqKey,
     signature: &PqSignature,
-    approval_nonce: u64,
     action: u8,
     (source_domain, nonce): (u32, &BytesN<32>),
     amount: i128,
@@ -271,11 +266,6 @@ fn require_pq_approval(
         panic_with_error!(env, Error::NotPqApprover);
     }
     keep(env, &listed);
-    let counter = Key::PqNonce(id.clone());
-    let expected: u64 = env.storage().persistent().get(&counter).unwrap_or(0);
-    if approval_nonce != expected {
-        panic_with_error!(env, Error::BadPqNonce);
-    }
     let message = approval_message(
         env,
         &env.current_contract_address(),
@@ -284,7 +274,6 @@ fn require_pq_approval(
         nonce,
         amount,
         target,
-        approval_nonce,
     );
     env.crypto().ml_dsa_44_verify(
         key,
@@ -292,7 +281,6 @@ fn require_pq_approval(
         signature,
         &Bytes::from_slice(env, PQ_CONTEXT),
     );
-    put(env, &counter, &(expected + 1));
     id
 }
 
@@ -505,7 +493,6 @@ impl Treasury {
         env: Env,
         key: PqKey,
         signature: PqSignature,
-        approval_nonce: u64,
         source_domain: u32,
         nonce: BytesN<32>,
     ) {
@@ -514,7 +501,6 @@ impl Treasury {
             &env,
             &key,
             &signature,
-            approval_nonce,
             ACTION_REFUND,
             (source_domain, &nonce),
             arrival.amount,
@@ -555,7 +541,6 @@ impl Treasury {
         env: Env,
         key: PqKey,
         signature: PqSignature,
-        approval_nonce: u64,
         source_domain: u32,
         nonce: BytesN<32>,
         customer_id: u64,
@@ -565,7 +550,6 @@ impl Treasury {
             &env,
             &key,
             &signature,
-            approval_nonce,
             ACTION_CREDIT,
             (source_domain, &nonce),
             arrival.amount,

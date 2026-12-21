@@ -88,7 +88,7 @@ npm run deploy:relayer
 
 ## Test mode pair with a post-quantum approver
 
-The treasury has no upgrade path, so the post-quantum approver ships as a new Test mode pair. `npm run build:contract` builds the wasm, then `inflowtrace deploy --sandbox --force` deploys the pair and lists two approvers: the public Stellar test key and the public ML-DSA-44 test key from `data/sandbox-pq-approver.json`. It records the id of the post-quantum key as `pqApprover` under `sandbox` in `data/deployments.json`, and the desk shows the post-quantum button only when that field is present. Publish with `npm run deploy:web`. The main pair is not touched.
+The treasury has no upgrade path, so the post-quantum approver ships as a new Test mode pair. `npm run build:contract` builds the wasm, then `inflowtrace deploy --sandbox --force` deploys the pair and lists two approvers: the public Stellar test key and the public ML-DSA-44 test key from `data/sandbox-pq-approver.json`. It records the id of the post-quantum key as `pqApprover` under `sandbox` in `data/deployments.json`, and the desk shows the post-quantum button only when that field is present. Publish with `npm run deploy:web` and `npm run deploy:relayer`. The Worker bundles `data/deployments.json`, so until the relayer is deployed it keeps burning to, relaying for and expiring on the old Test mode pair. The main pair is not touched.
 
 ## Keep the contracts alive
 
@@ -115,6 +115,7 @@ sha256sum treasury.wasm receiver.wasm
 
 - Put the `stellar` binary on `PATH`, or run `./stellar` from the folder it was unpacked in. Use one of the two install lines, not both. A `RUSTC_WRAPPER` such as sccache must be installed or unset.
 - The build prints a `Wasm Hash` for each contract. It is the same SHA-256 that `sha256sum` gives and that the network stores.
-- The main pair and the Test mode pair are both built from the current source. The treasury hash is `1f5cb758...d74a64c` and the receiver hash is `e2685a60...e67ac79`. They match the rebuild and the fetched wasm of both pairs. Fetch the Test mode pair the same way with the ids in `data/deployments.json`.
+- The main pair keeps the treasury it was deployed with. It was built from the source at commit `956f6a3`, the last commit on `contracts/treasury` before the post-quantum approver, and its treasury hash is `1f5cb758...d74a64c`. To reproduce it, check out `956f6a3` and rebuild. The current source builds a different treasury, since it adds the post-quantum entry points, and the main pair is not redeployed. The receiver is the same in both, with hash `e2685a60...e67ac79`.
+- The Test mode pair runs the current treasury source, and its wasm hash is in `data/deployments.json`. Fetch it the same way with the ids in that file.
 - The earlier main pairs in the history were built from older source, so their hashes differ. Each recorded hash can be checked the same way.
 - `data/deployments.json` holds each id, wasm hash and the upload and deploy transactions, which you can open on stellar.expert.

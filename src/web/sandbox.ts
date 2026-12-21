@@ -3,7 +3,7 @@ import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import secretJson from '../../data/sandbox-approver.json?raw';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'json' };
-import { createPqSettler } from '../refund/pq.ts';
+import { createPqSettler, pqApproverMatches } from '../refund/pq.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
@@ -76,7 +76,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     const waiting = arrived + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()), shown.customers)).join('');
     const open = pending.length > 0 || cards.some((c) => isOpenCard(c) || pinned.has(c.deposit.txHash));
     const empty = open ? '' : `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b></div>`;
-    desk.innerHTML = sandboxBodyHtml(waiting, empty, sandboxCardsHtml(cards, pinned, (item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash), postQuantum: shown.deployments.pqApprover !== undefined })), credited + deliveries);
+    desk.innerHTML = sandboxBodyHtml(waiting, empty, sandboxCardsHtml(cards, pinned, (item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash), postQuantum: pqApproverMatches(shown.deployments.pqApprover, sandboxPqKey.publicKey) })), credited + deliveries);
     updateSend();
     for (const pick of uncheckedPicks(cards, pinned, trials, chosen, shown.customers)) void tryIt(pick);
   }
@@ -131,7 +131,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     say(tx, 'Signing and sending. This takes a few seconds.');
     for (const button of desk.querySelectorAll('button')) button.disabled = true;
     const access = { server: new rpc.Server(TESTNET_RPC), signer, networkPassphrase: Networks.TESTNET, treasury: shown.deployments.treasury.id };
-    const settler = postQuantum ? createPqSettler({ ...access, fetchFn: browserFetch, rpcUrl: TESTNET_RPC, key: sandboxPqKey, amount: item.deposit.amount, burner: item.deposit.sender }) : createSettler(access);
+    const settler = postQuantum ? createPqSettler({ ...access, key: sandboxPqKey, amount: item.deposit.amount, burner: item.deposit.sender }) : createSettler(access);
     const outcome = sandboxOutcome(await perform(action, item, settler));
     say(tx, sandboxResult(action, outcome, shown.customers, postQuantum));
     if (action.kind === 'refund') noteRefund(tx, outcome, signedAt, watcher.track, nowSeconds());

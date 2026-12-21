@@ -132,7 +132,7 @@ export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string;
     const { deposit, amount, approver, to } = scValToNative(scVal(event.value)) as { deposit: Uint8Array; amount: bigint; approver: string; to?: string };
     return { key: Buffer.from(deposit).toString('hex'), settled: { kind: 'payout', txHash: event.txHash, ...onChain(event, amount, approver, to) } };
   }
-  const postQuantum = typeof name === 'string' && name.endsWith('_pq');
+  const postQuantum = name === 'refunded_pq' || name === 'credited_pq';
   const what = postQuantum ? name.slice(0, -3) : name;
   if (what !== 'refunded' && what !== 'credited' && what !== 'released') return undefined;
   const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint; amount: bigint; approver?: string | Uint8Array; to?: string };
