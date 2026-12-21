@@ -2,6 +2,22 @@
   "approvals": [
     {
       "kind": "credit",
+      "txHash": "5555555555555555555555555555555555555555555555555555555555555555",
+      "customerId": "7",
+      "refundTo": null,
+      "sourceChain": 6,
+      "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+      "amount": "2500000000",
+      "reason": "PLAIN_TREASURY_ADDRESS",
+      "candidates": [
+        "7"
+      ],
+      "decidedBy": "GBTBUHPSMZ4XN5RJDKJWFPNHS3KFEVGCG3FUOUYWTG5QVYS5Q5GIVAH3",
+      "decidedAt": "2026-12-15T12:00:00.000Z",
+      "signature": "56lZP55jo//+U87kQyjhTwljJQze0uvpTSbAP4vm8MdTeC2q73DVhJcArJZ/bEDHq5QV4oYkhSLybiRjz3csCA=="
+    },
+    {
+      "kind": "credit",
       "txHash": "82b17a8bd50912e56d6b5fa26212a1d1888bc858dc19c88b4fc6c11b398bd8e0",
       "customerId": "43",
       "refundTo": null,
