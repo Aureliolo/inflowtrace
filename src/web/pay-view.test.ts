@@ -379,14 +379,22 @@ describe('order summary', () => {
 
   it('shows the measured fee and the amount to be credited on the fast route, and no created time', () => {
     const scan = rows(payHtml(view({ feeBps: 5.01 })));
-    expect(scan).toEqual(['Description=Amount', 'Account top-up=2.00 USDC', 'Network fee=Up to −0.001002 USDC', 'To be credited=At least 1.998998 USDC', 'Reference=Customer ' + customerId]);
+    expect(scan).toEqual(['Description=Amount', 'Account top-up=2.00 USDC', 'Network fee=Up to 0.001002 USDC', 'To be credited=At least 1.998998 USDC', 'Reference=Customer ' + customerId]);
     expect(rows(payHtml(view({ feeBps: 5.01, network: 'base-sepolia' })))).toEqual(scan);
     expect(payHtml(view())).not.toContain('Created');
   });
 
   it('says Calculating until the rate arrives and bounds both figures when only the cap is known', () => {
     expect(rows(payHtml(view()))).toEqual(expect.arrayContaining(['Network fee=Calculating', 'To be credited=Calculating']));
-    expect(rows(payHtml(view({ feeBps: 10 })))).toEqual(expect.arrayContaining(['Network fee=Up to −0.002 USDC', 'To be credited=At least 1.998 USDC']));
+    expect(rows(payHtml(view({ feeBps: 10 })))).toEqual(expect.arrayContaining(['Network fee=Up to 0.002 USDC', 'To be credited=At least 1.998 USDC']));
+  });
+
+  it('reads a zero fee as no fee, with the full amount and no fee note', () => {
+    const html = payHtml(view({ feeBps: 0, network: 'avalanche-fuji' }));
+    expect(rows(html)).toEqual(expect.arrayContaining(['Network fee=None', 'To be credited=2.00 USDC']));
+    expect(html).not.toContain('Amount must be above zero');
+    expect(html).not.toContain('taken from your payment');
+    expect(html).toContain('There is no network fee.');
   });
 
   it('shows no fee and the full amount on the standard route and on Stellar', () => {
@@ -397,6 +405,15 @@ describe('order summary', () => {
     expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited() })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=0.001002 USDC', 'Credited=1.998998 USDC', 'Paid, exact=2.00 USDC', 'Network fee, exact=0.001002 USDC', 'Credited, exact=1.998998 USDC']));
     expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ credited: 18_950_000n }) })))).toEqual(expect.arrayContaining(['Paid=2.00 USDC', 'Network fee=0.105 USDC', 'Credited=1.895 USDC', 'Network fee, exact=0.105 USDC']));
     expect(payHtml(view({ network: 'stellar', progress: credited() }))).not.toContain('<dt>Network fee</dt>');
+  });
+});
+
+describe('network picker', () => {
+  it('offers every network as a labelled choice box in a group', () => {
+    const html = payHtml(view());
+    expect(html).toContain('<div class="nets" role="group" aria-labelledby="pf">');
+    expect(html).not.toContain('class="tabs"');
+    expect(count(html, 'aria-pressed="true"')).toBe(1);
   });
 });
 

@@ -170,7 +170,7 @@ describe('pay page wallet request', () => {
   it('shows the fee cap once the rate cannot be read, never Calculating for good', async () => {
     const page = await boot();
     await page.wait(0);
-    expect(page.page()).toContain('<dt>Network fee</dt><dd>Up to −');
+    expect(page.page()).toContain('<dt>Network fee</dt><dd>Up to ');
     expect(page.page()).not.toContain('Calculating');
   });
 
