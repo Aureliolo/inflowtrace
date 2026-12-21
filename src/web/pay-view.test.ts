@@ -20,7 +20,7 @@ const view = (over: Partial<PayView> = {}): PayView => ({
   canBack: true,
   ...over,
 });
-const credited = (over: Partial<Extract<Progress, { credited: bigint }>> = {}): Progress => ({ stage: 'credited', received: toStellarUnits('2'), credited: 19_989_980n, at: 0, txHash: 'stellartx', ...over });
+const credited = (over: Partial<Extract<Progress, { credited: bigint }>> = {}): Progress => ({ stage: 'credited', received: toStellarUnits('2'), credited: 19_989_980n, at: 0, txHash: 'stellartx', burnKnown: true, ...over });
 const rows = (html: string): string[] => [...html.matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/g)].map((m) => `${m[1] ?? ''}=${m[2] ?? ''}`);
 const count = (html: string, text: string): number => html.split(text).length - 1;
 
@@ -283,6 +283,13 @@ describe('following the money', () => {
     expect(html).toContain('This account was credited 2.00004 USDC.');
     expect(rows(html)).toEqual(expect.arrayContaining(['Paid=2.00008 USDC', 'Network fee=0.00004 USDC', 'Credited=2.00004 USDC']));
     expect(rows(payHtml(view({ sourceTx: '0xabc', progress: credited({ received: 20_000_400n, credited: 20_000_400n }) })))).toEqual(expect.arrayContaining(['Network fee=None', 'Credited=2.00004 USDC']));
+  });
+
+  it('shows only the credited amount when the burn is not known here', () => {
+    const unknown: Progress = { stage: 'credited', received: toStellarUnits('2'), credited: 19_989_980n, at: 0, txHash: 'stellartx' };
+    const shown = rows(payHtml(view({ progress: unknown })));
+    expect(shown).toContain('Credited=1.998998 USDC');
+    expect(shown.filter((r) => r.startsWith('Paid') || r.startsWith('Network fee'))).toEqual([]);
   });
 
   it('warns against paying again when delayed', () => {

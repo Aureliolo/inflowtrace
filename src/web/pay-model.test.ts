@@ -303,7 +303,7 @@ describe('follow', () => {
   });
 
   it('does not call a fee-sized excess more than requested', () => {
-    expect(follow(units('2'), MIN, seen({ burn: units('2.00008'), arrivals: [arrival('2.00004')] }))).toMatchObject({ stage: 'credited', received: units('2.00008'), credited: units('2.00004') });
+    expect(follow(units('2'), MIN, seen({ burn: units('2.00008'), arrivals: [arrival('2.00004')] }))).toMatchObject({ stage: 'credited', received: units('2.00008'), credited: units('2.00004'), burnKnown: true });
     expect(follow(units('2'), MIN, seen({ arrivals: [arrival('2.5')] })).stage).toBe('overpaid');
   });
 
