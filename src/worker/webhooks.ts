@@ -32,7 +32,9 @@ export async function deliverPending(deps: WebhookDeps): Promise<string> {
   const done: string[] = [];
   let due = 0;
   for (const target of deps.targets) {
-    const pending = events.filter((event) => !sent.has(sentKey(target, event))).slice(0, MAX_PER_RUN);
+    const waiting = events.filter((event) => !sent.has(sentKey(target, event)));
+    const start = waiting.length > MAX_PER_RUN ? (Math.floor(deps.now() / 60) * MAX_PER_RUN) % waiting.length : 0;
+    const pending = [...waiting.slice(start), ...waiting.slice(0, start)].slice(0, MAX_PER_RUN);
     due += pending.length;
     for (const event of pending) {
       const body = JSON.stringify(event);
