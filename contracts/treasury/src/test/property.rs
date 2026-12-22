@@ -1,0 +1,200 @@
+extern crate std;
+
+use super::pq::{SEED, credit_of, key_of, pq_credit, pq_refund, refund_of, sign};
+use super::{DOMAIN, Fixture, MINIMUM, nonce};
+use crate::{Key, Settlement};
+use proptest::prelude::*;
+use soroban_sdk::testutils::Address as _;
+use soroban_sdk::{Address, token};
+use std::vec::Vec;
+
+const OPENING: i128 = 1_000;
+const ISSUED: u64 = 43;
+const UNISSUED: u64 = 44;
+const NEVER_ARRIVED: u8 = 255;
+
+#[derive(Clone, Copy, Debug)]
+enum Route {
+    Refund,
+    Credit(u64),
+    RefundPq,
+    CreditPq(u64),
+}
+
+#[derive(Clone, Debug)]
+enum Op {
+    Arrive { amount: i128, customer: Option<u64> },
+    Settle { pick: usize, route: Route },
+    Release { pick: usize },
+}
+
+struct Entry {
+    amount: i128,
+    customer: Option<u64>,
+    state: Option<Settlement>,
+}
+
+impl Entry {
+    fn paid(&self) -> bool {
+        self.amount >= MINIMUM && self.customer == Some(ISSUED)
+    }
+
+    fn open(&self) -> bool {
+        matches!(self.state, None | Some(Settlement::Credited(_)))
+    }
+}
+
+fn route() -> impl Strategy<Value = Route> {
+    let customer = prop_oneof![Just(ISSUED), Just(UNISSUED)];
+    prop_oneof![
+        Just(Route::Refund),
+        customer.clone().prop_map(Route::Credit),
+        Just(Route::RefundPq),
+        customer.prop_map(Route::CreditPq),
+    ]
+}
+
+fn op() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        (
+            1i128..300,
+            prop_oneof![Just(None), Just(Some(ISSUED)), Just(Some(UNISSUED))]
+        )
+            .prop_map(|(amount, customer)| Op::Arrive { amount, customer }),
+        (any::<usize>(), route()).prop_map(|(pick, route)| Op::Settle { pick, route }),
+        any::<usize>().prop_map(|pick| Op::Release { pick }),
+    ]
+}
+
+fn last_of(entries: &[Entry], pick: usize) -> (u8, Option<usize>) {
+    let at = pick % (entries.len() + 1);
+    if at == entries.len() {
+        (NEVER_ARRIVED, None)
+    } else {
+        (u8::try_from(at + 1).unwrap(), Some(at))
+    }
+}
+
+fn settle(
+    f: &Fixture,
+    entries: &[Entry],
+    pick: usize,
+    route: Route,
+) -> (bool, Option<usize>, bool) {
+    let (last, at) = last_of(entries, pick);
+    let amount = at.map_or(1, |i| entries[i].amount);
+    let key = key_of(&f.env, SEED);
+    let outcome = match route {
+        Route::Refund => f.refund(last),
+        Route::Credit(customer) => f.credit(last, customer),
+        Route::RefundPq => pq_refund(f, last, &key, &sign(&f.env, last, &refund_of(f, amount))),
+        Route::CreditPq(customer) => pq_credit(
+            f,
+            last,
+            &sign(&f.env, last, &credit_of(f, amount, customer)),
+            customer,
+        ),
+    };
+    let customer_ok = !matches!(route, Route::Credit(c) | Route::CreditPq(c) if c != ISSUED);
+    let predicted =
+        customer_ok && at.is_some_and(|i| entries[i].state.is_none() && !entries[i].paid());
+    (outcome.is_ok(), at, predicted)
+}
+
+fn check(f: &Fixture, entries: &[Entry], burned: i128, released: i128) {
+    let open: i128 = entries.iter().filter(|e| e.open()).map(|e| e.amount).sum();
+    let minted: i128 = entries.iter().map(|e| e.amount).sum();
+    let balance = f.balance(&f.treasury.address);
+    assert_eq!(
+        balance,
+        OPENING + open,
+        "balance is the opening float plus the open total"
+    );
+    assert_eq!(
+        balance,
+        OPENING + minted - burned - released,
+        "balance is what came in minus what went out"
+    );
+    let stored: i128 = f
+        .env
+        .as_contract(&f.treasury.address, || {
+            f.env.storage().instance().get(&Key::Open)
+        })
+        .unwrap_or(0);
+    assert_eq!(stored, open, "stored open total");
+    assert_eq!(f.balance(&f.messenger.address), burned, "burned");
+    let credited: i128 = entries
+        .iter()
+        .filter(|e| matches!(e.state, Some(Settlement::Credited(_))))
+        .map(|e| e.amount)
+        .sum();
+    assert_eq!(f.treasury.credited(&ISSUED), credited, "credited total");
+    for (i, entry) in entries.iter().enumerate() {
+        let last = u8::try_from(i + 1).unwrap();
+        assert_eq!(
+            f.treasury.settlement(&DOMAIN, &nonce(&f.env, last)),
+            entry.state,
+            "settlement of {last}"
+        );
+    }
+}
+
+fn play(ops: &[Op]) {
+    let f = Fixture::new();
+    f.treasury.add_pq_approver(&key_of(&f.env, SEED));
+    let mut entries: Vec<Entry> = Vec::new();
+    let (mut burned, mut released) = (0, 0);
+    for op in ops {
+        match *op {
+            Op::Arrive { amount, customer } => {
+                token::StellarAssetClient::new(&f.env, &f.usdc).mint(&f.treasury.address, &amount);
+                f.arrive(u8::try_from(entries.len() + 1).unwrap(), amount, customer);
+                entries.push(Entry {
+                    amount,
+                    customer,
+                    state: None,
+                });
+            }
+            Op::Settle { pick, route } => {
+                let (ok, at, predicted) = settle(&f, &entries, pick, route);
+                assert_eq!(ok, predicted, "{op:?}");
+                if let (true, Some(i)) = (ok, at) {
+                    entries[i].state = Some(match route {
+                        Route::Refund | Route::RefundPq => Settlement::Refunded,
+                        Route::Credit(c) | Route::CreditPq(c) => Settlement::Credited(c),
+                    });
+                    if matches!(route, Route::Refund | Route::RefundPq) {
+                        burned += entries[i].amount;
+                    }
+                }
+            }
+            Op::Release { pick } => {
+                let (last, at) = last_of(&entries, pick);
+                let predicted = at.is_some_and(|i| match entries[i].state {
+                    None => entries[i].paid(),
+                    Some(Settlement::Credited(_)) => true,
+                    Some(_) => false,
+                });
+                let to = Address::generate(&f.env);
+                let ok = f.release(last, &to).is_ok();
+                assert_eq!(ok, predicted, "{op:?}");
+                if let (true, Some(i)) = (ok, at) {
+                    entries[i].state = Some(Settlement::Released);
+                    released += entries[i].amount;
+                }
+            }
+        }
+        check(&f, &entries, burned, released);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    #[test]
+    fn any_mix_of_settlement_routes_conserves_the_balance_and_settles_each_deposit_once(
+        ops in proptest::collection::vec(op(), 1..14)
+    ) {
+        play(&ops);
+    }
+}

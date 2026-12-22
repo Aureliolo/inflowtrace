@@ -357,7 +357,6 @@ describe('headline', () => {
     expect(headline({ stage: 'delayed', received: requested }, requested, 'base-sepolia')?.sub).toBe('Received, not yet credited.');
   });
 
-
   it('says a sent payment is arriving and not yet received', () => {
     expect(headline({ stage: 'sent', sent: requested }, requested, 'base-sepolia')).toMatchObject({ icon: 'clock', title: 'Payment sent', sub: '2.00 USDC was sent from Base Sepolia and is arriving on Stellar.' });
     expect(headline({ stage: 'sent', sent: requested }, requested, 'stellar')).toMatchObject({ title: 'Payment sent', sub: '2.00 USDC is on its way.' });

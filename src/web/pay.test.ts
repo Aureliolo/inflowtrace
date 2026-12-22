@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from './testing.ts';
 
-const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false, offlineOn: undefined as string | undefined, gate: undefined as Promise<void> | undefined, release: undefined as (() => void) | undefined, hangConnect: false, rejectStellar: undefined as ((error: unknown) => void) | undefined }));
+const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false, offlineOn: undefined as string | undefined, gate: undefined as Promise<void> | undefined, release: undefined as (() => void) | undefined, hangConnect: false, connects: 0, answer: undefined as ((account: string) => void) | undefined, refuse: undefined as ((error: unknown) => void) | undefined, rejectStellar: undefined as ((error: unknown) => void) | undefined }));
 
 vi.mock('@stellar/freighter-api', () => ({}));
-vi.mock('./wallet.ts', () => ({ connect: () => (hold.hangConnect ? new Promise<string>(() => undefined) : Promise.resolve('0x' + '22'.repeat(20))), isContract: () => Promise.resolve(false), useChain: () => Promise.resolve() }));
+vi.mock('./wallet.ts', () => ({ connect: () => {
+  hold.connects += 1;
+  return hold.hangConnect ? new Promise<string>((ok, no) => { hold.answer = ok; hold.refuse = no; }) : Promise.resolve('0x' + '22'.repeat(20));
+}, isContract: () => Promise.resolve(false), useChain: () => Promise.resolve() }));
 vi.mock('../burn/fee.ts', async (original) => ({ ...(await original<object>()), fetchFastFeeBps: () => Promise.reject(new Error('no fee')) }));
 vi.mock('../burn/send.ts', async (original) => ({
   ...(await original<object>()),
@@ -104,6 +107,9 @@ beforeEach(() => {
   hold.gate = undefined;
   hold.release = undefined;
   hold.hangConnect = false;
+  hold.connects = 0;
+  hold.answer = undefined;
+  hold.refuse = undefined;
   hold.rejectStellar = undefined;
 });
 
@@ -225,7 +231,7 @@ describe('pay page Stellar request', () => {
     await page.wait(0);
     expect(page.page()).not.toContain('Do not pay again');
     expect(page.page()).toContain('data-act="pay"');
-    expect(page.page()).not.toMatch(/data-act="pay"[^>]* disabled/);
+    expect(page.page()).not.toMatch(/data-act="pay"[^>]* aria-disabled/);
     expect(page.page()).toContain('class="res bad"');
     const again = await boot();
     expect(again.page()).not.toContain('Do not pay again');
@@ -310,12 +316,75 @@ describe('pay page wallet connect', () => {
     await page.press({ method: 'wallet' });
     await page.press({ act: 'connect' });
     expect(page.page()).toContain('Confirm the request in your wallet');
-    expect(page.page()).toContain('data-act="connect" disabled');
+    expect(page.page()).toContain('data-act="connect" aria-disabled="true"');
     await page.wait(60_000);
     expect(page.page()).toContain('Your wallet did not answer. Press Connect wallet to try again.');
-    expect(page.page()).not.toContain('data-act="connect" disabled');
+    expect(page.page()).not.toContain('data-act="connect" aria-disabled');
     expect(page.page()).not.toMatch(/data-method="scan"[^>]* disabled/);
     expect(page.page()).not.toMatch(/data-net="[^"]*"[^>]* disabled/);
+  });
+});
+
+describe('pay page connect that is no longer current', () => {
+  const account = '0x' + '22'.repeat(20);
+  const hung = async (): Promise<Tab> => {
+    hold.hangConnect = true;
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    return page;
+  };
+  const moveToStellar = async (page: Tab): Promise<void> => {
+    await page.press({ net: 'stellar' });
+    await page.press({ method: 'wallet' });
+  };
+
+  it('leaves an open Stellar payment alone when it is never answered or then refused', async () => {
+    const page = await hung();
+    await page.wait(20_000);
+    await moveToStellar(page);
+    await page.press({ act: 'connect' });
+    await page.press({ act: 'pay' });
+    await page.wait(41_000);
+    hold.refuse?.(new Error('User rejected the request'));
+    await page.wait(0);
+    expect(page.page()).toContain('data-act="pay" aria-disabled="true"');
+    expect(page.page()).not.toContain('class="res bad"');
+    await page.wait(19_000);
+    expect(page.page()).toContain('Still waiting on your wallet.');
+  });
+
+  it('does not mark Stellar connected when it answers after the switch', async () => {
+    const page = await hung();
+    await moveToStellar(page);
+    hold.answer?.(account);
+    await page.wait(0);
+    expect(page.page()).toContain('data-act="connect"');
+    expect(page.page()).not.toContain('data-act="pay"');
+  });
+
+  it('still connects when the current one answers after a minute', async () => {
+    const page = await hung();
+    await page.wait(61_000);
+    hold.answer?.(account);
+    await page.wait(0);
+    expect(page.page()).toContain('data-act="pay"');
+    expect(page.page()).not.toContain('Your wallet did not answer');
+  });
+});
+
+describe('pay page wallet button focus', () => {
+  it('keeps focus on the button through the busy redraw and starts no second connect', async () => {
+    hold.hangConnect = true;
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    const focus = vi.fn();
+    vi.stubGlobal('document', { referrer: '', activeElement: new FakeElement({ act: 'connect' }), querySelector: (selector: string) => (selector === '[data-act]' ? { focus } : null) });
+    await page.press({ act: 'connect' });
+    expect(focus).toHaveBeenCalled();
+    expect(page.page()).not.toMatch(/data-act="connect"[^>]* disabled/);
+    await page.press({ act: 'connect' });
+    expect(hold.connects).toBe(1);
   });
 });
 
