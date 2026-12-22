@@ -171,6 +171,7 @@ async function rotateSandbox(io: Io, target: string, rotate: { approver: boolean
     if (rotate.approver) {
       const old = JSON.parse(io.read(root(SANDBOX_KEY_FILE))) as { publicKey: string };
       const key = newSandboxKey(secretOf(io, secretFile));
+      if (secretFile !== undefined) refusePublicKey(io, key.publicKey, raw);
       await fundApprover(io, key.publicKey);
       keepSecret(io, approverOut, key.secret);
       rotateApprover(io.exec, io.env, root('contracts'), sandbox.treasury.id, key.publicKey, old.publicKey);

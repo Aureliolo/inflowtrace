@@ -6,6 +6,12 @@ const invariants = readFileSync(new URL("../docs/invariants.md", import.meta.url
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
 const deployment = readFileSync(new URL("../docs/deployment.md", import.meta.url), "utf8");
 
+function quickPath(): string {
+  const end = readme.indexOf("## How to run");
+  expect(end).toBeGreaterThan(0);
+  return readme.slice(readme.indexOf("## Try it"), end);
+}
+
 describe("README wasm verification", () => {
   it("names the exact toolchain that the wasm hash depends on", () => {
     expect(deployment).toMatch(/exactly stellar CLI 30\.0\.1, Rust 1\.99\.1/);
@@ -17,7 +23,7 @@ describe("README quick start", () => {
     const at = readme.indexOf("## Try it");
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(readme.indexOf("## How it works"));
-    const block = readme.slice(at, readme.indexOf("## Run it locally"));
+    const block = quickPath();
     expect(block).toContain("https://inflowtrace.pages.dev");
     expect(block).toContain("npm run demo");
     expect(block).toContain("https://inflowtrace.pages.dev/#sandbox");
@@ -25,7 +31,7 @@ describe("README quick start", () => {
   });
 
   it("runs the guard on the stranded plan inside the quick path", () => {
-    const block = readme.slice(readme.indexOf("## Try it"), readme.indexOf("## Run it locally"));
+    const block = quickPath();
     expect(block).toContain("npm run guard -- examples/plan-stranded.json");
   });
 
