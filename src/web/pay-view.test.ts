@@ -203,6 +203,23 @@ describe('wallet method', () => {
   });
 });
 
+describe('an amount only the wallet can pay', () => {
+  it('matches the fee and the time on the whole page to the wallet route', () => {
+    const html = payHtml(view({ amount: '1.0005', feeBps: 1.3 }));
+    expect(html).toContain('An amount under 1.001002 USDC can only be paid with Connect wallet.');
+    expect(rows(html)).toEqual(expect.arrayContaining(['Network fee=None', 'To be credited=1.0005 USDC']));
+    expect(html).toContain('receives it, about 15 to 20 minutes.');
+    expect(html).not.toContain('usually under 5 minutes');
+  });
+});
+
+describe('after the credit', () => {
+  it('drops what happens next, and keeps it until then', () => {
+    expect(payHtml(view())).toContain('What happens next');
+    expect(payHtml(view({ progress: credited(), sourceTx: '0xabc', sentAt: 0 }))).not.toContain('What happens next');
+  });
+});
+
 describe('following the money', () => {
   it('shows a received payment and the steps', () => {
     const html = payHtml(view({ sourceTx: '0xabc', progress: { stage: 'received', received: toStellarUnits('2') } }));
@@ -293,7 +310,7 @@ describe('following the money', () => {
   });
 
   it('warns against paying again when delayed', () => {
-    const html = payHtml(view({ progress: { stage: 'delayed', received: toStellarUnits('2') }, receivedAt: 0, sourceTx: '0xabc' }));
+    const html = payHtml(view({ progress: { stage: 'delayed', received: toStellarUnits('2') }, sourceTx: '0xabc' }));
     expect(html).toContain('<h2>Delayed</h2>');
     expect(html).toContain('<b>Do not pay again.</b> It is credited automatically once the transfer clears.');
     expect(html).toContain('Copy transaction ID');
@@ -308,10 +325,12 @@ describe('invalid link', () => {
   it('shows only the brand and one message', () => {
     const html = invalidHtml('The link has no customer id.', true);
     expect(html).toContain('This link is not valid');
-    expect(html).toContain('The link has no customer id. It cannot take payments. Ask the sender for the correct link.');
+    expect(html).toContain('The link has no customer id. This page cannot take the payment. Ask the sender for a new link.');
     expect(html).toContain(MERCHANT_NAME);
     expect(html).not.toContain('Pay from');
     expect(count(html, '<main')).toBe(1);
+    expect(html).toContain('<a class="btn" href="./">See the demo desk</a>');
+    expect(html).not.toContain('mailto:');
   });
 });
 
@@ -331,11 +350,11 @@ describe('the bare pay page', () => {
 });
 
 describe('invalid link, more', () => {
-  it('says why, escapes the reason and offers Go back and Contact, with no back arrow and no faucet', () => {
+  it('says why, escapes the reason and offers Go back and the demo desk, with no back arrow and no faucet', () => {
     const html = invalidHtml('<b>x</b>', true);
     expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
     expect(html).toContain('<a class="btn primary" href="#" data-back>Go back</a>');
-    expect(html).toContain('>Contact ' + MERCHANT_NAME + '</a>');
+    expect(html).toContain('>See the demo desk</a>');
     expect(html).not.toContain('class="backb"');
     expect(html).not.toContain('Get test USDC');
     expect(invalidHtml('x', false)).not.toContain('Go back');
@@ -418,7 +437,7 @@ describe('network picker', () => {
 });
 
 describe('the transfer note inside each method', () => {
-  const note = (html: string): string => (/<p class="hint o-hint"><b>([^<]*)<\/b> ([^<]*)<\/p>/.exec(html))?.slice(1, 3).join(' | ') ?? '';
+  const note = (html: string): string => (/<p class="hint(?: o-hint)?"><b>([^<]*)<\/b> ([^<.]*\.)/.exec(html))?.slice(1, 3).join(' | ') ?? '';
 
   it('names the fast transfer on the scan route and the standard transfer on the wallet route, with no time', () => {
     expect(note(payHtml(view()))).toBe('Fast transfer. | The network fee is taken from your payment.');
@@ -481,8 +500,7 @@ describe('what the payer sees in each method', () => {
     expect(payHtml(view({ method: 'wallet' }))).toContain(MERCHANT_NAME + ' receives it, about 15 to 20 minutes.');
     expect(payHtml(view({ progress: { stage: 'sent', sent: toStellarUnits('2') }, sourceTx: '0xabc' }))).toContain('From Ethereum Sepolia it takes about 15 to 20 minutes.');
     const done = payHtml(view({ sourceTx: '0xabc', progress: credited() }));
-    expect(done).toContain(MERCHANT_NAME + ' received it.');
-    expect(done).not.toContain('minutes</li>');
+    expect(done).not.toContain('What happens next');
     expect(html).toContain('This page confirms when it is credited.');
     expect(html).not.toContain('Circle moves it to Stellar, usually');
     expect(payHtml(view({ network: 'stellar' }))).toContain(MERCHANT_NAME + ' receives it, usually within seconds.');
@@ -693,7 +711,7 @@ describe('address groups', () => {
 describe('the invalid link page', () => {
   it('shows the reason it was given and no Go back without a page to go back to', () => {
     const html = invalidHtml('The amount in the link is below the 1.00 USDC minimum.', false);
-    expect(html).toContain('The amount in the link is below the 1.00 USDC minimum. It cannot take payments.');
+    expect(html).toContain('The amount in the link is below the 1.00 USDC minimum. This page cannot take the payment.');
     expect(html).not.toContain('data-back');
   });
 });

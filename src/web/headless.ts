@@ -403,10 +403,15 @@ try {
   if (!/^0x[0-9a-fA-F]{40}$/.exec(await pay.locator('.kvl .fv.a').first().innerText())) problems.push('pay: Ethereum Sepolia shows no deposit address.');
   if (!(await pay.locator('.qr svg').isVisible())) problems.push('pay: the QR code is not shown on a desktop.');
   if (!(await pay.locator('.live', { hasText: 'Waiting for payment' }).isVisible())) problems.push('pay: the page does not say it is waiting for payment.');
-  if (await pay.locator('a[href="./"]').count()) problems.push('pay: the pay page links back to the desk.');
+  if ((await pay.locator('.lfoot a[href="./"]').count()) !== 1) problems.push('pay: the footer has no way back to the demo desk.');
+  const lines = await pay.locator('.kvl .fv.a span').evaluateAll((spans) => Object.values(Object.groupBy(spans, (s) => String(Math.round(s.getBoundingClientRect().top)))).map((line) => line?.length ?? 0));
+  if (lines.length !== 2 || Math.max(...lines) - Math.min(...lines) > 1) problems.push(`pay: the address does not break into two even lines (${lines.join(', ')}).`);
   await pay.locator('[data-net="base-sepolia"]').click();
   if (!/^0x[0-9a-fA-F]{40}$/.exec(await pay.locator('.kvl .fv.a').first().innerText())) problems.push('pay: Base Sepolia shows no deposit address.');
   if (await pay.locator('[role=tab][data-method=scan]').isDisabled()) problems.push('pay: Base does not offer Scan or copy.');
+  await pay.locator('.more summary').click();
+  const edges = await pay.locator('.more .cp').evaluateAll((buttons) => buttons.map((b) => Math.round(b.getBoundingClientRect().right)));
+  if (edges.length < 2 || new Set(edges).size !== 1) problems.push(`pay: the Details copy buttons are not in one column (${edges.join(', ')}).`);
   await pay.locator('[data-net="stellar"]').click();
   await pay.locator('[role=tab][data-method=scan]').click();
   const w = (await pay.locator('.kvl .fv.a').first().innerText()).trim();
@@ -428,12 +433,14 @@ try {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (!(await refused.getByText('This link is not valid').isVisible()) || (await refused.locator('.left, [data-net], .big').count())) problems.push('pay: the link ' + bad + ' shows more than the one message.');
-    if (!/\S[^\n]*\. It cannot take payments/.test(await refused.locator('.stat .muted').innerText())) problems.push('pay: the link ' + bad + ' gives no reason.');
+    if (!/\S[^\n]*\. This page cannot take the payment/.test(await refused.locator('.stat .muted').innerText())) problems.push('pay: the link ' + bad + ' gives no reason.');
     const card = await refused.locator('.co.inv .rin').boundingBox();
     const wide = refused.viewportSize()?.width ?? 0;
     if (!card || Math.abs(card.x + card.width / 2 - wide / 2) > 24) problems.push('pay: the link ' + bad + ' is not centred on a wide screen.');
     if ((await refused.getByRole('link', { name: 'Go back' }).count()) > 0) problems.push('pay: the link ' + bad + ' offers Go back when opened with no page before it.');
   }
+  const missing = await open('404.html');
+  if (!(await missing.locator('.co.inv .bn', { hasText: 'Inflowtrace' }).isVisible()) || !(await missing.getByRole('link', { name: 'Go to the desk' }).isVisible())) problems.push('404: the page lacks the brand or the way to the desk.');
   const bare = await open('pay.html');
   await bare.locator('.co.inv').waitFor();
   if (!(await bare.getByText('Demo business checkout').isVisible()) || !(await bare.getByRole('link', { name: 'Back to the desk' }).isVisible())) problems.push('pay: the bare pay page is not the demo checkout with a link to the desk.');

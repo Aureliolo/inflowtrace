@@ -304,13 +304,16 @@ describe('pay page refusal text', () => {
 });
 
 describe('pay page wallet connect', () => {
-  it('keeps the scan tab usable and says it is still waiting when a connect never answers', async () => {
+  it('shows a busy button at once, and returns to normal when a connect never answers', async () => {
     hold.hangConnect = true;
     const page = await boot();
     await page.press({ method: 'wallet' });
     await page.press({ act: 'connect' });
+    expect(page.page()).toContain('Confirm the request in your wallet');
+    expect(page.page()).toContain('data-act="connect" disabled');
     await page.wait(60_000);
-    expect(page.page()).toContain('Still waiting on your wallet.');
+    expect(page.page()).toContain('Your wallet did not answer. Press Connect wallet to try again.');
+    expect(page.page()).not.toContain('data-act="connect" disabled');
     expect(page.page()).not.toMatch(/data-method="scan"[^>]* disabled/);
     expect(page.page()).not.toMatch(/data-net="[^"]*"[^>]* disabled/);
   });
