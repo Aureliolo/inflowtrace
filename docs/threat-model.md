@@ -40,7 +40,7 @@ Any address in the treasury's approver set. Today that is the deployer. `data/ap
 
 ## The relayer's Stellar account
 
-`STELLAR_SECRET_KEY`, a Worker secret. It signs `receive` and pays its fee.
+`STELLAR_SECRET_KEY`, a Worker secret. It signs `receive` and pays its fee. While Stellar's storage fee is too large for a transaction's own fee field, one delivery may cost up to 2,000 XLM.
 
 - Can: submit attested CCTP messages to the receiver. That call is open to anyone (`receive`, I7), so this account has no extra right.
 - Cannot: choose the amount, the customer id or the destination. They come from the attested message and the minted balance (I3, I7, I9). Replay a message (I4). Act on either treasury, because it is not an admin or approver. The CLI settles with the same variable name, so the Worker's secret must be its own account, never the deployer or an approver.
@@ -78,7 +78,7 @@ Cost ceiling. The most the Worker can spend in a day is set by its limits and no
 - the Test mode refill: on the first run of each hour it burns 1 USDC from Ethereum Sepolia to the Test mode receiver, at most 24 burns a day, only when no Test mode-sent unmatched deposit is open or the only one open is more than 4 hours old, and never while two are open
 - refund receives: at most 2 per run, and only for refunds the treasury actually burned
 
-So the spend is testnet funds only, about 38 USDC a day at the very most, and the keys hold a small float. The one cost that traffic can raise is Cloudflare's own billing for requests and Durable Object calls. The rate limit blocks one address, and many addresses can still send requests. Set a Cloudflare billing notification on the account that hosts the Worker, with a low threshold, and check it when the Worker is deployed. This is a setting in Cloudflare and cannot be checked from the repo.
+So the spend is testnet funds only, and the USDC is about 38 a day at the very most. XLM has no daily limit. Each fee-bump transaction costs at most 2,000 XLM and is refused if it would leave the signing account under 2,000 XLM, so high storage fees stop deliveries and settlements before the account is empty. The floor does not apply to transactions whose fee fits their own fee field. The keys hold a small float. The one cost that traffic can raise is Cloudflare's own billing for requests and Durable Object calls. The rate limit blocks one address, and many addresses can still send requests. Set a Cloudflare billing notification on the account that hosts the Worker, with a low threshold, and check it when the Worker is deployed. This is a setting in Cloudflare and cannot be checked from the repo.
 
 Mainnet: use a separate Cloudflare account, an alert on the schedule failing and a spend cap on the plan.
 
