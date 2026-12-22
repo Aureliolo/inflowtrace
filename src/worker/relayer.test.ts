@@ -9,7 +9,7 @@ import type { WatchWiring } from '../watch/wiring.ts';
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import sender from '../../data/sandbox-sender.json' with { type: 'json' };
-import relayer, { fetchTestPayment, relayOnce, runScheduled, type Env } from './relayer.ts';
+import relayer, { fetchPublic, relayOnce, runScheduled, type Env } from './relayer.ts';
 import type { RefundLegDeps } from './refund-leg.ts';
 import { namespaceGate, SendGateObject, SendLock, type Gate, type GateNamespace } from './send-lock.ts';
 import { memoryStorage } from './testing.ts';
@@ -41,7 +41,7 @@ const withSandbox = (): Deployments => {
 describe('the refund leg route', () => {
   const ask = (tx: string, over: { method?: string; limit?: boolean; paymentLimit?: boolean; saved?: string; origin?: string } = {}) => {
     const found = { ...bindings, SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(over.saved ?? null)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: over.paymentLimit ?? true }) }, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
-    return fetchTestPayment(new Request(`https://relayer.example/refund-leg?tx=${tx}`, { method: over.method ?? 'GET', ...(over.origin && { headers: { origin: over.origin } }) }), env, found, withSandbox());
+    return fetchPublic(new Request(`https://relayer.example/refund-leg?tx=${tx}`, { method: over.method ?? 'GET', ...(over.origin && { headers: { origin: over.origin } }) }), env, found, withSandbox());
   };
   const hash = 'ab'.repeat(32);
 
@@ -91,11 +91,11 @@ const ownMessage = (): string => {
 describe('the relay route', () => {
   const hash = `0x${'ab'.repeat(32)}`;
   const receive = vi.fn().mockResolvedValue({ hash: 'h', events: [] });
-  const wire = (() => ({ attestOnce: () => Promise.resolve({ attestations: [{ message: ownMessage(), attestation: '0x02' }], refused: 0 }), receiveClient: () => ({ receive }) })) as unknown as Parameters<typeof fetchTestPayment>[5];
+  const wire = (() => ({ attestOnce: () => Promise.resolve({ attestations: [{ message: ownMessage(), attestation: '0x02' }], refused: 0 }), receiveClient: () => ({ receive }) })) as unknown as Parameters<typeof fetchPublic>[5];
   const call = (query: string, over: { method?: string; origin?: string; limit?: boolean; keepAlive?: (work: Promise<unknown>) => void; wire?: typeof wire } = {}) => {
     const gate = { idFromName: () => 'id', get: () => ({ fetch: (url: string) => Promise.resolve(Response.json(url.includes('/find') ? null : true)) }) };
     const found = { ...bindings, SEND_GATE: gate, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
-    return fetchTestPayment(new Request(`https://relayer.example/relay?${query}`, { method: over.method ?? 'POST', ...(over.origin && { headers: { origin: over.origin } }) }), env, found, withSandbox(), over.keepAlive, over.wire ?? wire);
+    return fetchPublic(new Request(`https://relayer.example/relay?${query}`, { method: over.method ?? 'POST', ...(over.origin && { headers: { origin: over.origin } }) }), env, found, withSandbox(), over.keepAlive, over.wire ?? wire);
   };
 
   it('refuses any origin but the desk and accepts the desk or none', async () => {
@@ -139,20 +139,20 @@ describe('the worker fetch route', () => {
 
   it('builds nothing for a preflight even with no secrets set', async () => {
     const preflight = new Request('https://relayer.example/test-payment', { method: 'OPTIONS', headers: { origin: 'https://inflowtrace.pages.dev' } });
-    expect((await fetchTestPayment(preflight, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(204);
+    expect((await fetchPublic(preflight, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(204);
   });
 
   it('answers a plain 503 for a POST when the key is missing', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const request = new Request('https://relayer.example/test-payment', { method: 'POST', body: '{}', headers: { origin: 'https://inflowtrace.pages.dev' } });
-    expect((await fetchTestPayment(request, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(503);
+    expect((await fetchPublic(request, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(503);
     log.mockRestore();
   });
 
   it('answers 404 with no sandbox recorded and for any other path', async () => {
     const post = (path: string) => new Request(`https://relayer.example${path}`, { method: 'POST', body: '{}' });
-    expect((await fetchTestPayment(post('/test-payment'), env, bindings, main())).status).toBe(404);
-    expect((await fetchTestPayment(post('/'), env, bindings, withSandbox())).status).toBe(404);
+    expect((await fetchPublic(post('/test-payment'), env, bindings, main())).status).toBe(404);
+    expect((await fetchPublic(post('/'), env, bindings, withSandbox())).status).toBe(404);
   });
 });
 
@@ -672,7 +672,7 @@ describe('burns the scan window has left behind', () => {
 });
 
 describe('the webhook routes and step', () => {
-  const ask = (path: string, record: Deployments, init: RequestInit = {}) => fetchTestPayment(new Request(`https://relayer.example${path}`, init), env, bindings, record);
+  const ask = (path: string, record: Deployments, init: RequestInit = {}) => fetchPublic(new Request(`https://relayer.example${path}`, init), env, bindings, record);
 
   it('serves the receiver and the delivery list on a sandbox Worker only', async () => {
     expect((await ask('/webhooks', withSandbox())).status).toBe(200);
