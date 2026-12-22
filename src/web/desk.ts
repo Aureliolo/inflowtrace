@@ -88,7 +88,7 @@ byId('app').innerHTML = `${ICONS}
 <nav class="menu" aria-label="Main">
 ${VIEWS.map(([id, label, glyph]) => `<button type="button" data-go="${id}">${icon(glyph)}${label}${counted(id)}</button>`).join('\n')}
 <h4>Public</h4>
-<a href="pay.html?id=43&amp;amount=2">${icon('ext')}Pay page</a>
+<a href="pay.html?id=43&amp;amount=2">${icon('card')}Pay page</a>
 </nav>
 ${THEME_SWITCH}
 </div></aside>

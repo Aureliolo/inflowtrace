@@ -59,7 +59,7 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const feeBps = fees.get(network) ?? (capped.has(network) ? MAX_FAST_BPS : undefined);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(unreadable.has(network) && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }), });
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(unreadable.has(network) && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }), });
     if (html === shown) return;
     shown = html;
     const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
@@ -291,22 +291,21 @@ function start(customerId: string, amount: string): void {
     }
   };
 
-  const connectWallet = async (): Promise<void> => {
-    startStuck();
-    try {
-      await connectInner();
-    } finally {
-      stopStuck();
-      render();
-    }
+  const answerWithin = <T>(request: Promise<T>): Promise<T> => {
+    let timeout: number | undefined;
+    const silence = new Promise<never>((_, reject) => {
+      timeout = window.setTimeout(() => { reject(new Error('Your wallet did not answer')); }, STUCK_MS);
+    });
+    return Promise.race([request, silence]).finally(() => { window.clearTimeout(timeout); });
   };
 
-  const connectInner = async (): Promise<void> => {
+  const connectWallet = async (): Promise<void> => {
     if (adopt()) return;
     wallet = { ...wallet, busy: true, error: '' };
+    render();
     if (network === 'stellar') {
       try {
-        stellarAccount = await connectFreighter(freighter);
+        stellarAccount = await answerWithin(connectFreighter(freighter));
         wallet = { ...wallet, busy: false, connected: true, done: 1 };
       } catch (error) {
         if (freighterMissing(error)) {
@@ -325,8 +324,8 @@ function start(customerId: string, amount: string): void {
       return;
     }
     try {
-      evmAccount = await connect(ethereum);
-      const contract = await isContract(ethereum, evmAccount).catch(() => false);
+      evmAccount = await answerWithin(connect(ethereum));
+      const contract = await answerWithin(isContract(ethereum, evmAccount)).catch(() => false);
       wallet = { done: 1, busy: false, connected: true, missing: false, ...(contract && { warning: `${evmAccount} is a contract. A refund is sent back to the paying address, so it would land at this contract and may be stuck.` }) };
     } catch (error) {
       fail(error, 'Connect wallet');
