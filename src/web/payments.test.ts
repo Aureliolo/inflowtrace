@@ -96,8 +96,17 @@ describe('payments table', () => {
     const rows = paymentRows([paid(T - 100, 10_000_000n), plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T })], config.treasury, config.customers, undefined, T);
     const html = paymentsHtml(rows);
     const labels = [...html.matchAll(/<th scope="row">([^<]*)<\/th>/g)].map((match) => match[1]);
-    expect(labels).toEqual(['Matched to customers', 'Unmatched', 'Received outside a recorded deposit', 'Paid out', 'Balance']);
+    expect(labels).toEqual(['Matched to customers', 'Unmatched', 'Transfer with no payment record', 'Paid out', 'Balance']);
     expect(html).toContain('<tr class="net"><th scope="row">Balance</th>');
+  });
+
+  it('says the totals cover all payments once a filter or search hides rows, and offers to clear a search', () => {
+    const rows = paymentRows([paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    expect(paymentsHtml(rows)).not.toContain('Totals cover all payments.');
+    const searched = paymentsHtml(rows, { query: 'zzz', picks: {}, page: 0 }, T);
+    expect(searched).toContain('Totals cover all payments.');
+    expect(searched).toContain('data-clear-search');
+    expect(searched.indexOf('zzz')).toBeGreaterThan(searched.indexOf('class="stmt"'));
   });
 
   it('states the reconciliation in the table only, with no sentence repeating its figures', () => {
@@ -195,7 +204,7 @@ describe('payments table', () => {
   it('records a payout as money out against the plain transfer that funded it', () => {
     const payout = plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T + 40 });
     const rows = paymentRows([payout], config.treasury, config.customers, undefined, T);
-    expect(rows.map((row) => [row.status, row.customer, row.time])).toEqual([['Paid out', 'Unrecorded funds paid out', T + 40], ['Received', 'Received outside a recorded deposit', T - 5]]);
+    expect(rows.map((row) => [row.status, row.customer, row.time])).toEqual([['Paid out', 'Unrecorded funds paid out', T + 40], ['Received', 'Transfer with no payment record', T - 5]]);
     expect(totals(rows)).toMatchObject({ other: 5_000_000n, outgoing: 5_000_000n, balance: 0n });
   });
 

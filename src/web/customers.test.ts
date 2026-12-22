@@ -35,7 +35,7 @@ describe('customers list', () => {
   });
 
   it('carries a hidden No customers match line for a search that hides every row', () => {
-    expect(html).toContain('<div class="empty" data-none hidden><b>No customers match</b></div>');
+    expect(html).toContain('<div class="empty" data-none hidden><b>No customers match</b><button class="btn" type="button" data-clear-search>Clear search</button></div>');
   });
 
   it('shows the name with the customer ID as secondary text, and Customer N where there is no name', () => {
@@ -63,13 +63,13 @@ describe('customers list', () => {
     expect(more).toContain(`data-copy="${depositAddress(FACTORY, 7n)}" aria-label="Copy Arbitrum Sepolia deposit address"`);
   });
 
-  it('keeps four columns and the addresses in the detail row however many networks there are', () => {
+  it('keeps four columns, no separate ID, and the addresses in the detail row however many networks there are', () => {
     const more = customersHtml({ ...config.deployments, arbitrumDepositFactory: FACTORY, opDepositFactory: FACTORY, avalancheDepositFactory: FACTORY }, config.customers, rows);
     for (const out of [html, more]) {
-      expect(out.match(/<th[ >]/g)).toHaveLength(5);
-      expect(out).toContain('<th>ID</th>');
-      expect(out).toContain('<td colspan="5">');
-      expect(out).toContain('<td class="num">7</td>');
+      expect(out.match(/<th[ >]/g)).toHaveLength(4);
+      expect(out).not.toContain('<th>ID</th>');
+      expect(out).toContain('<td colspan="4">');
+      expect(out).not.toContain('<td class="num">7</td>');
     }
   });
 

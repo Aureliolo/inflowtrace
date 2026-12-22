@@ -7,6 +7,9 @@ import { parseCctpMessage, type CctpMessage } from './message.ts';
 import { rpcCall, type RpcFetch } from './rpc.ts';
 
 const PAGE = 200;
+// getEvents looks at no more than this many ledgers in one call.
+const SPAN = 10_000;
+const PARALLEL = 4;
 // The oldest ledgers are dropped while a scan runs, so the default start keeps clear of them.
 const RETENTION_MARGIN = 100;
 
@@ -60,19 +63,33 @@ function filters({ usdc, treasury, receiver }: ScanTarget): object[] {
   ];
 }
 
-export async function fetchEvents(fetchFn: RpcFetch, rpcUrl: string, filter: object[], startLedger: number): Promise<RawEvent[]> {
+async function inBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
+  const done: R[] = [];
+  for (let at = 0; at < items.length; at += PARALLEL) done.push(...(await Promise.all(items.slice(at, at + PARALLEL).map(run))));
+  return done;
+}
+
+export async function fetchEvents(fetchFn: RpcFetch, rpcUrl: string, filter: object[], startLedger: number, latestLedger = startLedger): Promise<RawEvent[]> {
   const found = new Map<string, RawEvent>();
-  let cursor: string | undefined;
-  for (;;) {
-    const pagination = { limit: PAGE, ...(cursor && { cursor }) };
-    const params = { filters: filter, pagination, ...(cursor === undefined && { startLedger }) };
-    const page = (await rpcCall(fetchFn, rpcUrl, 'getEvents', params)) as { events: RawEvent[]; cursor: string; latestLedger: number };
-    for (const event of page.events) found.set(event.id, event);
-    // The RPC looks at a limited span of ledgers per call, so an empty page only ends the scan once its cursor has reached the latest ledger.
-    const reached = BigInt(page.cursor.split('-')[0] ?? 0) >> 32n >= BigInt(page.latestLedger);
-    if ((page.events.length === 0 && reached) || page.cursor === cursor) return [...found.values()].sort((a, b) => a.id.localeCompare(b.id));
-    cursor = page.cursor;
-  }
+  const starts = [startLedger];
+  for (let start = startLedger + SPAN; start <= latestLedger; start += SPAN) starts.push(start);
+  const ranges = starts.map((from, i) => ({ from, to: starts[i + 1] }));
+  await inBatches(ranges, async ({ from, to }) => {
+    let cursor: string | undefined;
+    for (;;) {
+      const pagination = { limit: PAGE, ...(cursor && { cursor }) };
+      // The RPC refuses a ledger range together with a cursor.
+      const params = { filters: filter, pagination, ...(cursor === undefined && { startLedger: from, ...(to !== undefined && { endLedger: to }) }) };
+      const page = (await rpcCall(fetchFn, rpcUrl, 'getEvents', params)) as { events: RawEvent[]; cursor: string; latestLedger: number };
+      for (const event of page.events) found.set(event.id, event);
+      // The RPC looks at a limited span of ledgers per call, so an empty page only ends the scan once its cursor has reached the latest ledger.
+      const at = BigInt(page.cursor.split('-')[0] ?? 0) >> 32n;
+      const reached = to === undefined ? page.events.length === 0 && at >= BigInt(page.latestLedger) : page.events.length < PAGE && at >= BigInt(to - 1);
+      if (reached || page.cursor === cursor) return;
+      cursor = page.cursor;
+    }
+  });
+  return [...found.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 function memoOf(tx: Transaction): Memo | null {
@@ -148,8 +165,9 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
   const facts = new Map<string, Promise<TxFacts>>();
   const deposits: ScannedDeposit[] = [];
   const settlements = new Map<string, Settled>();
-  const events = await fetchEvents(fetchFn, target.rpcUrl, filters(target), fromLedger);
+  const events = await fetchEvents(fetchFn, target.rpcUrl, filters(target), fromLedger, health.latestLedger);
   const booked = bookedPayments(events, target.receiver);
+  const moves: { event: RawEvent; transfer: NonNullable<ReturnType<typeof mintFrom>> }[] = [];
   for (const event of events) {
     if (event.contractId === target.receiver) continue;
     const topics = event.topic.map(scVal);
@@ -162,10 +180,14 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
       continue;
     }
     const transfer = transferFrom(topics, scVal(event.value)) ?? mintFrom(topics, scVal(event.value));
-    if (!transfer) continue;
-    const known = facts.get(event.txHash) ?? txFacts(fetchFn, target, event.txHash);
-    facts.set(event.txHash, known);
-    const { memo, message: received, source } = await known;
+    if (transfer) moves.push({ event, transfer });
+  }
+  const read = await inBatches(moves, async (move) => {
+    const known = facts.get(move.event.txHash) ?? txFacts(fetchFn, target, move.event.txHash);
+    facts.set(move.event.txHash, known);
+    return { ...move, ...(await known) };
+  });
+  for (const { event, transfer, memo, message: received, source } of read) {
     // The message belongs only to the transfer the receiver's receive made into the treasury. A sweep or any other transfer in the transaction never carries it.
     const toTreasury = transfer.to === target.treasury || (transfer.toMuxedId !== undefined && transfer.to === encodeMuxedContractAddress(target.treasury, String(transfer.toMuxedId)));
     const message = transfer.from === target.receiver && toTreasury ? received : undefined;

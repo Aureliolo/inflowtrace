@@ -72,7 +72,8 @@ function settledRecord(value: unknown): Settled {
   const approver = s['approver'] === undefined ? undefined : text(s['approver'], 'settled approver');
   const at = s['at'] === undefined ? undefined : ledgerTime(s['at']);
   const amount = s['amount'] === undefined ? undefined : big(s['amount'], 'settled amount');
-  return { kind, ...(s['postQuantum'] === true && { postQuantum: true as const }), txHash: text(s['txHash'], 'settled txHash'), ...(customerId !== undefined && { customerId: String(customerId) }), ...(creditTx !== undefined && { creditTx }), ...(approver !== undefined && { approver }), ...(at !== undefined && { at }), ...(amount !== undefined && { amount }) };
+  const to = s['to'] === undefined ? undefined : text(s['to'], 'settled to');
+  return { kind, ...(to !== undefined && { to }), ...(s['postQuantum'] === true && { postQuantum: true as const }), txHash: text(s['txHash'], 'settled txHash'), ...(customerId !== undefined && { customerId: String(customerId) }), ...(creditTx !== undefined && { creditTx }), ...(approver !== undefined && { approver }), ...(at !== undefined && { at }), ...(amount !== undefined && { amount }) };
 }
 
 function customer(value: unknown): Customer {
