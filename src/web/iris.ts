@@ -21,7 +21,7 @@ const BACKOFF_MS = [600, 1800];
 const PARALLEL_LOOKUPS = 3;
 
 // A rate-limited Iris answers 429 without CORS headers, so the browser reports a thrown fetch and no status.
-export function pacedFetch<A extends unknown[], R extends { status: number }>(fetchFn: (...args: A) => Promise<R>, { limit = PARALLEL_LOOKUPS, waits = BACKOFF_MS }: { limit?: number; waits?: readonly number[] } = {}): (...args: A) => Promise<R> {
+export function pacedFetch<A extends unknown[], R extends { status: number }>(fetchFn: (...args: A) => Promise<R>, { limit = PARALLEL_LOOKUPS, waits = BACKOFF_MS, retryTimeouts = true }: { limit?: number; waits?: readonly number[]; retryTimeouts?: boolean } = {}): (...args: A) => Promise<R> {
   let open = 0;
   const queue: (() => void)[] = [];
   const slot = async (): Promise<void> => {
@@ -41,7 +41,7 @@ export function pacedFetch<A extends unknown[], R extends { status: number }>(fe
           const response = await fetchFn(...args);
           if (response.status !== 429 || wait === undefined) return response;
         } catch (error) {
-          if (wait === undefined) throw error;
+          if (wait === undefined || (!retryTimeouts && error instanceof Error && error.name === 'TimeoutError')) throw error;
         }
         await new Promise((resolve) => setTimeout(resolve, wait));
       }

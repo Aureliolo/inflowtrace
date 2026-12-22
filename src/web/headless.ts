@@ -224,6 +224,10 @@ try {
   await go('payments');
   const heights = await desk.locator('#payments-body tbody tr:not(.ex)').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
   if (heights.length === 0 || heights.some((height) => height > 90)) problems.push('desk: a payment is not a compact row at 390 px wide.');
+  await desk.setViewportSize({ width: 320, height: 844 });
+  const overflow = await desk.evaluate(() => (document.documentElement.scrollWidth > window.innerWidth ? [...document.querySelectorAll('[data-view="payments"] *')].filter((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5).map((el) => `${el.tagName}.${el.className.toString()} ${String(Math.round(el.getBoundingClientRect().right))} ${(el.textContent ?? '').slice(0, 30)}`).slice(0, 12).join(' / ') : ''));
+  if (overflow !== '') problems.push(`desk: Payments scrolls sideways at 320 px wide. ${overflow}`);
+  await desk.setViewportSize({ width: 390, height: 844 });
   const wrapped = await desk.locator('#payments-body tbody .badge').evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height > 30).map((el) => el.outerHTML));
   if (wrapped.length > 0) problems.push(`desk: a status badge wraps at 390 px wide: ${wrapped[0] ?? ''}`);
   await desk.locator('#payments-body .xb').first().click();
@@ -381,8 +385,23 @@ try {
   await stalled.route((url) => !url.href.startsWith(base), () => new Promise<void>(() => undefined));
   await stalled.goto(base);
   await stalled.locator('[data-view="home"] .offline', { hasText: 'Saved data, last deposit' }).waitFor({ state: 'attached', timeout: 2000 }).catch(() => { problems.push('desk: a stalled live read does not show saved data at once.'); });
-  await stalled.waitForFunction(() => document.querySelectorAll('#home-body .skel').length === 0, undefined, { timeout: 25_000 }).catch(() => { problems.push('desk: a stalled source-chain read leaves skeletons on Home after 25 s.'); });
+  await stalled.locator('[data-view="home"] .offline', { hasText: 'Last saved data' }).waitFor({ state: 'attached', timeout: 15_000 }).catch(() => { problems.push('desk: a stalled live read does not end as failed within 15 s.'); });
+  if (!(await stalled.locator('#updated').innerText()).startsWith('Last saved data')) problems.push('desk: a stalled live read does not label the saved data in the title row.');
+  await stalled.waitForFunction(() => document.querySelectorAll('#home-body .skel').length === 0, undefined, { timeout: 10_000 }).catch(() => { problems.push('desk: a stalled source-chain read leaves skeletons on Home.'); });
   await phoneContext.close();
+
+  const reopened = await context.newPage();
+  reopened.on('dialog', (dialog) => void dialog.accept());
+  await reopened.route((url) => !url.href.startsWith(base), () => new Promise<void>(() => undefined));
+  await reopened.goto(base + '#unmatched');
+  await reopened.locator('[data-view="unmatched"] .offline', { hasText: 'Saved data from' }).waitFor({ state: 'attached', timeout: 5000 }).catch(() => { problems.push('desk: a kept read is not shown at once.'); });
+  if ((await reopened.locator('#strays-open [data-action], #strays-open [data-try]').count()) > 0) problems.push('desk: a money action is offered from a kept read.');
+  await reopened.locator('#sandbox-balance .kpi-v').waitFor({ state: 'attached', timeout: 5000 }).catch(() => { problems.push('desk: a kept Test mode read is not shown.'); });
+  if ((await reopened.locator('#sandbox-balance .asof').count()) !== 1) problems.push('desk: the kept Test mode balance has no saved mark.');
+  await reopened.evaluate(() => { location.hash = '#payments'; });
+  const [exported] = await Promise.all([reopened.waitForEvent('download'), reopened.locator('#export').click()]);
+  if (exported.suggestedFilename() !== 'payments-saved.csv') problems.push(`desk: a CSV of saved data is named ${exported.suggestedFilename()}.`);
+  await reopened.close();
 
   const scrolled = await context.newPage();
   await scrolled.setViewportSize({ width: 390, height: 844 });

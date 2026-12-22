@@ -470,7 +470,7 @@ byId('export').addEventListener('click', () => {
   if (warning !== undefined && !window.confirm(warning)) return;
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([paymentsCsv(filterPayments(rows, paying, shownAt))], { type: 'text/csv' }));
-  link.download = 'payments.csv';
+  link.download = savedAt() === undefined ? 'payments.csv' : 'payments-saved.csv';
   link.click();
   URL.revokeObjectURL(link.href);
 });

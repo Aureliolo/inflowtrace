@@ -88,7 +88,7 @@ export function routes(rows: readonly PaymentRow[], transit: Transit | undefined
     const late = (transit?.burns ?? []).filter((burn) => burn.domain === domain && isDelayed(burn, now));
     const unread = offline || (typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain)));
     const name = chainLabel(domain);
-    if (unread) return { name, state: transit === undefined && !offline ? 'wait' : 'none', text: 'Unknown, live read failed.' };
+    if (unread) return { name, state: transit === undefined && !offline ? 'wait' : 'none', text: transit === undefined && !offline ? 'Still checking.' : 'Unknown, live read failed.' };
     if (late.length > 0) return { name, state: 'warn', text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${CLEARS} ${lastText}` };
     return { name, state: last === 0 ? 'empty' : now - last <= FRESH_WITHIN ? 'ok' : 'idle', text: lastText };
   });

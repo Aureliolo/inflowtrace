@@ -343,7 +343,7 @@ tr:has(.xb){cursor:pointer}
 .cust td,.cust th{overflow-wrap:normal;white-space:nowrap}
 .cust td:first-child{white-space:normal}
 .stmt{width:min(100%,440px);border-collapse:separate;border-spacing:0;margin:0 0 var(--s3);border:1px solid var(--border);border-radius:8px;background:var(--surface);overflow:hidden}
-.stmt th{font-weight:400;color:var(--text);border-bottom:1px solid var(--border);padding:6px var(--s4)}
+.stmt th{white-space:normal;font-weight:400;color:var(--text);border-bottom:1px solid var(--border);padding:6px var(--s4)}
 .stmt td{padding:6px var(--s4);text-align:right;font-variant-numeric:tabular-nums}
 .stmt .net th,.stmt .net td{font-weight:600;color:var(--head);border-top:1px solid var(--border-2);border-bottom:0}
 .dir{display:inline-flex;align-items:center;gap:4px;color:var(--muted)}

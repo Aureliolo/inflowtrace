@@ -56,6 +56,11 @@ describe('comparison window', () => {
 });
 
 describe('route health', () => {
+  it('says it is still checking while a source network read runs', () => {
+    expect(routes(rowsOf([]), undefined, NOW)[0]?.text).toBe('Still checking.');
+    expect(routes(rowsOf([]), undefined, NOW, true)[0]?.text).toBe('Unknown, live read failed.');
+  });
+
   const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
 
   it('says Delayed with how long, Operational with the last delivery, and No data where nothing was read', () => {

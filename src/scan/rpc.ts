@@ -1,5 +1,8 @@
 export const TESTNET_RPC = 'https://soroban-testnet.stellar.org';
 
+// The public RPC is shared, so reads queue behind one small cap and ask a refused one once more. A timed out one is not asked again.
+export const RPC_PACE = { limit: 6, waits: [1000], retryTimeouts: false };
+
 interface RpcResponse {
   ok: boolean;
   status: number;

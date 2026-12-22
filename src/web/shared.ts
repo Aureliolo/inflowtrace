@@ -1,5 +1,5 @@
 import { escapeHtml } from '../demo/page.ts';
-import type { RpcFetch } from '../scan/rpc.ts';
+import { RPC_PACE, type RpcFetch } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
 import { pacedFetch } from './iris.ts';
 
@@ -53,8 +53,7 @@ const LOOKUP_MS = 4000;
 
 export const browserFetch: RpcFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(READ_MS) });
 
-// The public RPC is shared, so the desk's reads queue behind one small cap and ask a refused one once more.
-export const rpcFetch: RpcFetch = pacedFetch(browserFetch, { limit: 6, waits: [1000] });
+export const rpcFetch: RpcFetch = pacedFetch(browserFetch, RPC_PACE);
 
 export const browserGet = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(READ_MS) });
 
