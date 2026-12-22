@@ -48,6 +48,8 @@ function start(customerId: string, amount: string): void {
   let lost = false;
   const unreadable = new Set<NetworkId>();
   let paymentOpen = false;
+  let attempts = 0;
+  let networkChanges = 0;
   let stuckTimer: number | undefined;
   let stuck = false;
   let shown = '';
@@ -59,12 +61,14 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const feeBps = fees.get(network) ?? (capped.has(network) ? MAX_FAST_BPS : undefined);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(session?.receivedAt !== undefined && { receivedAt: session.receivedAt }), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(unreadable.has(network) && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }), });
+    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(unreadable.has(network) && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }), });
     if (html === shown) return;
     shown = html;
-    const focus = document.activeElement instanceof HTMLElement ? (document.activeElement.dataset['net'] ?? document.activeElement.dataset['method']) : undefined;
+    const held = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : undefined;
+    const focus = held?.['net'] ?? held?.['method'];
+    const selector = held?.['act'] ? '[data-act]' : focus && `[data-net="${focus}"],[data-method="${focus}"]`;
     app.innerHTML = `${ICONS}<div class="co">${html}</div>`;
-    if (focus) document.querySelector<HTMLElement>(`[data-net="${focus}"],[data-method="${focus}"]`)?.focus();
+    if (selector) document.querySelector<HTMLElement>(selector)?.focus();
   };
 
   const refusal = (): { tx?: unknown; at?: unknown; error?: unknown } | undefined => {
@@ -96,6 +100,10 @@ function start(customerId: string, amount: string): void {
     if (onDisk && !sent && onDisk.tx !== refused?.tx) {
       sent = onDisk;
       lost = false;
+      if (network !== onDisk.network) {
+        networkChanges += 1;
+        wallet = { done: 0, busy: paymentOpen, paying: paymentOpen, connected: false, missing: false };
+      }
       network = onDisk.network;
       session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
       if (progress.stage === 'waiting') progress = { stage: 'sent', sent: onDisk.units };
@@ -291,52 +299,59 @@ function start(customerId: string, amount: string): void {
     }
   };
 
-  const connectWallet = async (): Promise<void> => {
-    startStuck();
-    try {
-      await connectInner();
-    } finally {
-      stopStuck();
-      render();
-    }
+  const answerWithin = <T>(request: Promise<T>): Promise<T> => {
+    let timeout: number | undefined;
+    const silence = new Promise<never>((_, reject) => {
+      timeout = window.setTimeout(() => { reject(new Error('Your wallet did not answer')); }, STUCK_MS);
+    });
+    return Promise.race([request, silence]).finally(() => { window.clearTimeout(timeout); });
   };
 
-  const connectInner = async (): Promise<void> => {
-    if (adopt()) return;
+  const connectWallet = async (): Promise<void> => {
+    if (wallet.busy || adopt()) return;
+    const attempt = ++attempts;
+    const startedOn = networkChanges;
+    const outdated = (): boolean => startedOn !== networkChanges || wallet.connected;
+    const superseded = (): boolean => outdated() || attempt !== attempts;
+    const stellar = network === 'stellar';
+    const retry = stellar ? 'Connect Varial' : 'Connect wallet';
     wallet = { ...wallet, busy: true, error: '' };
-    if (network === 'stellar') {
-      try {
-        stellarAccount = await connectFreighter(freighter);
-        wallet = { ...wallet, busy: false, connected: true, done: 1 };
-      } catch (error) {
-        if (freighterMissing(error)) {
-          wallet = { ...wallet, busy: false, missing: true };
-          render();
-        } else fail(error, 'Connect Varial');
+    render();
+    const { ethereum } = window;
+    const silence = window.setTimeout(() => {
+      if (!superseded()) fail(new Error('Your wallet did not answer'), retry);
+    }, STUCK_MS);
+    try {
+      if (stellar) {
+        const account = await connectFreighter(freighter);
+        if (outdated()) return;
+        stellarAccount = account;
+        wallet = { done: 1, busy: false, connected: true, missing: false };
+      } else if (ethereum) {
+        const account = await connect(ethereum);
+        window.clearTimeout(silence);
+        if (outdated()) return;
+        const contract = await answerWithin(isContract(ethereum, account)).catch(() => false);
+        if (outdated()) return;
+        evmAccount = account;
+        wallet = { done: 1, busy: false, connected: true, missing: false, ...(contract && { warning: `${account} is a contract. A refund is sent back to the paying address, so it would land at this contract and may be stuck.` }) };
+      } else wallet = { ...wallet, busy: false, missing: true };
+    } catch (error) {
+      if (superseded()) return;
+      if (!stellar || !freighterMissing(error)) {
+        fail(error, retry);
         return;
       }
-      render();
-      return;
-    }
-    const { ethereum } = window;
-    if (!ethereum) {
       wallet = { ...wallet, busy: false, missing: true };
-      render();
-      return;
-    }
-    try {
-      evmAccount = await connect(ethereum);
-      const contract = await isContract(ethereum, evmAccount).catch(() => false);
-      wallet = { done: 1, busy: false, connected: true, missing: false, ...(contract && { warning: `${evmAccount} is a contract. A refund is sent back to the paying address, so it would land at this contract and may be stuck.` }) };
-    } catch (error) {
-      fail(error, 'Connect wallet');
-      return;
+    } finally {
+      window.clearTimeout(silence);
     }
     render();
   };
 
   const select = (next: NetworkId): void => {
     if (next === network || paymentOpen) return;
+    networkChanges += 1;
     network = next;
     method = 'scan';
     wallet = { done: 0, busy: false, connected: false, missing: false };
