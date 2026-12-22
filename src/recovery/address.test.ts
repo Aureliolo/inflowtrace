@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayAddress, isSupportedChain } from './address.ts';
+import { displayAddress, isSupportedChain, isValidSender } from './address.ts';
 
 describe('displayAddress', () => {
   it('prints an EVM address in EIP-55 checksum case whatever case it arrives in', () => {
@@ -9,6 +9,17 @@ describe('displayAddress', () => {
   });
   it('leaves a Stellar address as it is', () => {
     expect(displayAddress('GDKUEB62DFEXPXHUNLN75QV4FZ23KLK2RJBBQT7N7XAAAJHQ4PUNUPKW')).toBe('GDKUEB62DFEXPXHUNLN75QV4FZ23KLK2RJBBQT7N7XAAAJHQ4PUNUPKW');
+  });
+});
+
+describe('isValidSender', () => {
+  it.each([
+    ['OP Sepolia', 2],
+    ['Avalanche Fuji', 1],
+    ['Arbitrum Sepolia', 3],
+  ] as const)('takes an EVM address and no Stellar one as a %s sender', (_, domain) => {
+    expect(isValidSender(domain, '0x9ef2513068b57e791e193d9bb176216ca7182fc6')).toBe(true);
+    expect(isValidSender(domain, 'GDKUEB62DFEXPXHUNLN75QV4FZ23KLK2RJBBQT7N7XAAAJHQ4PUNUPKW')).toBe(false);
   });
 });
 

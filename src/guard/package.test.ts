@@ -45,7 +45,7 @@ describe('the guard as a package', () => {
     }
   }, 120_000);
 
-  it('refuses a stranded plan when imported by its package name, as the README shows', () => {
+  it('refuses an unsafe plan when imported by its package name, as the README shows', () => {
     expect(example).toContain("from 'inflowtrace/guard'");
     expect(run(example)).toBe('DESTINATION_CALLER_NOT_RECEIVER');
   });
