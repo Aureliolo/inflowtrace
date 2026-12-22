@@ -8,4 +8,4 @@ const demoVideo: Plugin = {
   },
 };
 
-export default defineConfig({ root: 'src/web', base: './', plugins: [demoVideo], build: { outDir: '../../dist-web', emptyOutDir: true, target: 'es2024', rollupOptions: { input: ['src/web/index.html', 'src/web/pay.html', 'src/web/404.html'] } } });
+export default defineConfig({ root: 'src/web', base: './', plugins: [demoVideo], build: { outDir: '../../dist-web', emptyOutDir: true, target: 'es2024', rolldownOptions: { input: ['src/web/index.html', 'src/web/pay.html', 'src/web/404.html'] } } });
