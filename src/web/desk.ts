@@ -11,7 +11,7 @@ import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { approvalImportHtml, outcomeHtml, perform, type StrayAction } from './actions.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, recordedAt, recordedNotice, staleNotice, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, isSaved, keepDesk, loadDesk, recordedAt, recordedNotice, savedDesk, savedNote, staleNotice, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
@@ -30,7 +30,7 @@ import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { mountSandbox } from './sandbox.ts';
 import { keyOf, openView, resolvedTable, visibleOpen, type Panel } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
-import { THEME_SWITCH, browserFetch, byId, debounce, irisFetch, control, initCopy, initExpand, initTheme, listLoadingHtml } from './shared.ts';
+import { THEME_SWITCH, rpcFetch, byId, debounce, irisFetch, control, initCopy, initExpand, initTheme, listLoadingHtml } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const lookup = cachedLookup(irisLookup(pacedFetch(irisFetch)), localStorage);
@@ -84,7 +84,7 @@ byId('app').innerHTML = `${ICONS}
 <div class="app">
 <aside class="side" id="side" aria-label="Sidebar"><div class="side-in">
 <button class="btn icb sclose" type="button" id="menu-close" aria-label="Close menu">${icon('x')}</button>
-<div class="acct"><span class="logo">${icon('down')}</span><span>Inflowtrace<small>Treasury</small></span></div>
+<div class="acct"><span class="logo">${icon('down')}</span><span>Inflowtrace<small>Demo business</small></span></div>
 <nav class="menu" aria-label="Main">
 ${VIEWS.map(([id, label, glyph]) => `<button type="button" data-go="${id}">${icon(glyph)}${label}${counted(id)}</button>`).join('\n')}
 <h4>Public</h4>
@@ -105,6 +105,7 @@ ${sandboxed ? `<button class="btn tsend" type="button" aria-label="Send test pay
 
 <div data-view="home">
 <div class="titlerow"><h1>Home</h1><span class="upd" id="updated"></span></div>
+<p class="muted lead">Inflowtrace matches each USDC payment to a customer and holds the rest for review. The figures belong to a demo business.</p>
 <div class="res warn offline" data-offline role="status"></div>
 <div id="home-body">${homeLoadingHtml()}</div>
 </div>
@@ -128,7 +129,6 @@ ${approvalImportHtml()}</div></div>
 <div data-view="payments">
 <div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">${icon('out')}Export</button></div></div>
 <div class="res warn offline" data-offline role="status"></div>
-<div data-search-chip></div>
 <div id="payments-body">${listLoadingHtml()}</div>
 </div>
 
@@ -143,6 +143,7 @@ ${sandboxed ? `<div data-view="sandbox"><div class="titlerow"><h1>Test mode</h1>
 
 <div data-view="treasury">
 <div class="titlerow"><h1>Treasury</h1></div>
+<div class="res warn offline" data-offline role="status"></div>
 <div id="treasury-body">${listLoadingHtml()}</div>
 </div>
 
@@ -212,7 +213,7 @@ function show(next: DeskView): void {
   actions.clear();
   forgetChanged(trials, trialStates, next.items.filter((i): i is StrayItem => i.status === 'stray'));
   runs.keepOnly(trials);
-  const panel: Panel = { treasury: next.treasury, earlier: [...paid, ...done], customers: config.customers, wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined), chosen, refused, trials, register, ...(sandboxed && { sandbox: true }) };
+  const panel: Panel = { treasury: next.treasury, earlier: [...paid, ...done], customers: config.customers, wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined), chosen, refused, trials, register, ...(sandboxed && { sandbox: true }), ...(isSaved(next) && { saved: true }) };
   byId('strays-open').innerHTML = openView(open, panel, strayPicks, shownAt);
   byId('strays-done').innerHTML = resolvedTable(done, next.treasury, config.customers, approvers);
   arrangeSplits();
@@ -225,7 +226,12 @@ function show(next: DeskView): void {
 }
 
 function showOffline(next: DeskView): void {
-  for (const slot of document.querySelectorAll('[data-offline]')) slot.innerHTML = next.recordedOnly === true ? recordedNotice(next) : failed ? staleNotice(readAt) : '';
+  const notice = !failed ? (isSaved(next) ? savedNote(next) : '') : next.recordedOnly === true ? recordedNotice(next) : staleNotice(savedAt());
+  for (const slot of document.querySelectorAll('[data-offline]')) {
+    slot.classList.toggle('warn', failed);
+    slot.classList.toggle('info', !failed);
+    slot.innerHTML = notice;
+  }
 }
 
 function showRows(next: DeskView): void {
@@ -233,14 +239,14 @@ function showRows(next: DeskView): void {
   rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
   showPayments();
   byId('customers-body').innerHTML = customersHtml(deployments, config.customers, rows, savedAt());
-  byId('treasury-body').innerHTML = treasuryList(deployments, config.treasury, rows, savedAt(), chainBalance);
+  byId('treasury-body').innerHTML = treasuryList(deployments, config.treasury, rows, savedAt(), chainBalance, booked);
   showHome();
   applySearch();
 }
 
 function showPayments(): void {
   paying.query = control('top-search', HTMLInputElement).value;
-  paying.saved = savedAt();
+  paying.saved = failed ? savedAt() : undefined;
   byId('payments-body').innerHTML = paymentsHtml(rows, paying, shownAt);
 }
 
@@ -249,17 +255,21 @@ let chainBalance: readonly ChainBalance[] | undefined;
 const booked = bookedTreasuries(snapshot, config.deployments);
 
 const readChain = (): Promise<ChainBalance[] | undefined> =>
-  Promise.all(booked.map(async (treasury) => ({ treasury, balance: await readBalance(browserFetch, TESTNET_RPC, config.deployments.usdc, treasury) }))).catch(() => undefined);
+  Promise.all(booked.map(async (treasury) => ({ treasury, balance: await readBalance(rpcFetch, TESTNET_RPC, config.deployments.usdc, treasury) }))).catch(() => undefined);
 
 const sumOf = (chain: readonly ChainBalance[]): bigint => chain.reduce((sum, { balance }) => sum + balance, 0n);
 
 const booksOf = (view: DeskView): bigint => totals(paymentRows(view.items, view.treasury, config.customers, undefined, 0)).balance;
 
-const savedAt = (): number | undefined => (failed ? (current?.recordedOnly === true ? recordedAt(current) : readAt) : undefined);
+function savedAt(): number | undefined {
+  if (current && isSaved(current)) return current.recordedOnly === true ? recordedAt(current) : current.savedAt;
+  return failed ? readAt : undefined;
+}
 
 function showHome(): void {
-  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed, chainBalance, savedAt(), sandboxed && localStorage.getItem(TRY_KEY) === null, sandboxRows);
-  byId('updated').innerHTML = `${icon('clock')}${current?.recordedOnly === true ? recordedText(recordedAt(current)) : updatedText(readAt)}`;
+  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed, chainBalance, failed ? savedAt() : undefined, sandboxed && localStorage.getItem(TRY_KEY) === null, sandboxRows);
+  const updated = current && isSaved(current) ? (failed ? recordedText(savedAt() ?? 0) : '') : updatedText(readAt);
+  byId('updated').innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
 }
 
 function applySearch(): void {
@@ -347,13 +357,14 @@ async function refresh(): Promise<void> {
   for (const element of document.querySelectorAll('.trial')) element.innerHTML = '';
   try {
     const version = approvalsVersion;
-    const readBoth = () => Promise.all([loadDesk(browserFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
+    const readBoth = () => Promise.all([loadDesk(rpcFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
     let [read, chain] = await readBoth();
     if (chain !== undefined && booksOf(read) !== sumOf(chain)) [read, chain] = await readBoth();
     chainBalance = chain;
     readAt = Math.floor(Date.now() / 1000);
     current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
+    keepDesk(localStorage, config, read, readAt);
     show(current);
     void readSources(current.items);
   } catch {
@@ -368,6 +379,12 @@ async function refresh(): Promise<void> {
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
     void readSources(current.items);
   }
+}
+
+async function showSaved(): Promise<void> {
+  const signed = { approvals, approvers };
+  current = (await savedDesk(localStorage, config, signed))?.view ?? (await snapshotDesk(snapshot, config, signed));
+  show(current);
 }
 
 async function retry(): Promise<void> {
@@ -387,12 +404,15 @@ async function loadApprovals(): Promise<void> {
     approvalsVersion += 1;
     const before = current?.items ?? [];
     if (current) {
-      current = { ...current, items: await arrange(current.deposits, config, { approvals, approvers, lookup }) };
+      current = { ...current, items: await arrange(current.deposits, config, { approvals, approvers, ...(!isSaved(current) && { lookup }) }) };
       show(current);
     }
+    note.className = 'res';
     note.textContent = approvalsNote(file.name, approvals, before, current?.items ?? []);
   } catch (error) {
-    note.innerHTML = `<span class="bad">That is not an approvals file: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
+    console.warn(error);
+    note.className = 'res warn';
+    note.textContent = 'That is not an approvals file. Choose the JSON file that the command line tool saved.';
   }
 }
 
@@ -450,7 +470,7 @@ byId('export').addEventListener('click', () => {
   if (warning !== undefined && !window.confirm(warning)) return;
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([paymentsCsv(filterPayments(rows, paying, shownAt))], { type: 'text/csv' }));
-  link.download = 'payments.csv';
+  link.download = savedAt() === undefined ? 'payments.csv' : 'payments-saved.csv';
   link.click();
   URL.revokeObjectURL(link.href);
 });
@@ -544,6 +564,7 @@ document.addEventListener('click', ({ target }) => {
 });
 for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
   tab.addEventListener('click', () => {
+    byId('approvals-status').replaceChildren();
     for (const other of document.querySelectorAll<HTMLElement>('[data-t]')) other.setAttribute('aria-selected', String(other === tab));
     for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]')) panel.hidden = panel.dataset['tab'] !== tab.dataset['t'];
   });
@@ -589,7 +610,7 @@ window.addEventListener('hashchange', () => {
 });
 go(location.hash.slice(1) || 'home');
 showWallet();
-void refresh();
+void showSaved().then(refresh);
 freighter.isConnected().then((reply) => { noFreighter = !reply.isConnected; }, () => { noFreighter = true; }).finally(() => {
   showWallet();
   if (current) show(current);

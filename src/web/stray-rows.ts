@@ -16,6 +16,7 @@ import { OWN_KEY_NOTE, isOwnKey } from '../recovery/own-keys.ts';
 
 export const IRREVERSIBLE = 'Settles on Stellar. Cannot be undone.';
 export const PICK_HINT = 'Pick a decision to check it.';
+export const SAVED_HINT = 'Needs a live read from the testnet.';
 
 export const keyOf = (action: StrayAction): string => (action.kind === 'refund' ? 'refund' : `credit:${String(action.customerId)}`);
 
@@ -101,6 +102,7 @@ export interface Panel {
   refused: ReadonlySet<string>;
   trials: ReadonlyMap<string, string>;
   sandbox?: boolean;
+  saved?: true;
   register: (item: StrayItem) => (action: StrayAction) => string;
 }
 
@@ -168,18 +170,18 @@ export const PQ_LABEL = 'Post-quantum key';
 
 const SANDBOX_LINK = ' <a href="#sandbox" data-go="sandbox">Try it in Test mode</a>';
 
-export const reasonSentence = ({ exception }: StrayItem): string => `<p class="sentence"><span class="chip">${escapeHtml(exception.reason)}</span> ${escapeHtml(exception.explanation)}</p>`;
+export const reasonSentence = ({ exception }: StrayItem): string => `<p class="sentence">${escapeHtml(exception.explanation)}</p>`;
 
 const kind = (action: StrayAction): string => action.kind;
 
 function actionColumn(item: StrayItem, panel: Panel, selected: StrayAction | undefined): { column: string; reason: string | undefined } {
-  const { wallet } = panel;
+  const { wallet, saved } = panel;
   const reason = whyText(wallet);
   const noun = selected === undefined ? 'decision' : kind(selected);
   const register = panel.register(item);
-  const check = selected === undefined ? '' : ` data-try="${register(selected)}"`;
-  const approve = selected === undefined || wallet?.status !== 'approver' ? '' : ` data-action="${register(selected)}"`;
-  const column = `<div class="actcol"><div class="acts"><button class="btn chk" type="button"${check}${selected === undefined ? ' disabled' : ''}>Check ${noun}</button><button class="btn primary w pri" type="button"${approve}${approve === '' ? ' disabled' : ''}>Approve ${noun}</button></div><div class="hint">${selected === undefined ? PICK_HINT : IRREVERSIBLE}</div></div>`;
+  const check = selected === undefined || saved ? '' : ` data-try="${register(selected)}"`;
+  const approve = selected === undefined || saved || wallet?.status !== 'approver' ? '' : ` data-action="${register(selected)}"`;
+  const column = `<div class="actcol"><div class="acts"><button class="btn chk" type="button"${check}${check === '' ? ' disabled' : ''}>Check ${noun}</button><button class="btn primary w pri" type="button"${approve}${approve === '' ? ' disabled' : ''}>Approve ${noun}</button></div><div class="hint">${saved ? SAVED_HINT : selected === undefined ? PICK_HINT : IRREVERSIBLE}</div></div>`;
   return { column, reason };
 }
 
@@ -290,14 +292,22 @@ function approvalOf(item: StrayItem, approvers: readonly Approver[]): { by: stri
   return item.approval?.signature === 'valid' ? { by: item.approval.by, ...named(item.approval.decision.decidedBy), short: shortId(item.approval.decision.decidedBy), at: approvedWhen(item.approval.at) } : undefined;
 }
 
+const settledTime = ({ deposit }: StrayItem): number => deposit.chain?.settled?.at ?? deposit.ledgerTime;
+
 export function resolvedTable(items: readonly StrayItem[], treasury: Treasury, customers: readonly Customer[], approvers: readonly Approver[]): string {
   if (items.length === 0) return `<div class="card"><div class="empty">${icon('check')}<b>Nothing resolved yet</b></div></div>`;
-  const rows = items.map((item) => {
+  const newest = items.toSorted((a, b) => settledTime(b) - settledTime(a));
+  const rows = newest.map((item, i) => {
     const approval = approvalOf(item, approvers);
     const tx = item.deposit.chain?.settled?.txHash;
     const link = tx === undefined ? EMPTY : `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
     const approver = approval ? `${item.deposit.chain?.settled?.postQuantum === true ? `${PQ_LABEL} ` : ''}${approval.name === undefined ? '' : `${escapeHtml(approval.name)} `}<span class="mono muted" title="${escapeHtml(approval.by)}">${escapeHtml(approval.short)}</span>` : item.deposit.chain?.settled?.kind === 'release' ? 'Not recorded on chain' : EMPTY;
-    return `<tr><td data-label="Amount"><b>${escapeHtml(moneyText(settledAmount(item.deposit), item.deposit.chain?.settled?.kind === 'payout' ? 0n : treasury.minAmount))} USDC</b></td><td data-label="Resolution">${resolution(item)}${escapeHtml(resolutionParty(item, customers))}</td><td data-label="Memo customer">${escapeHtml(memoCustomer(item, customers))}</td><td data-label="Approved by">${approver}</td><td data-label="Approved at (UTC)">${approval ? escapeHtml(approval.at) : EMPTY}</td><td data-label="Payout tx">${link}</td></tr>`;
+    const amount = `${escapeHtml(moneyText(settledAmount(item.deposit), item.deposit.chain?.settled?.kind === 'payout' ? 0n : treasury.minAmount))} USDC`;
+    const what = `${resolution(item)}${escapeHtml(resolutionParty(item, customers))}`;
+    const id = `r${String(i)}`;
+    const facts: readonly (readonly [label: string, value: string])[] = [['Named customer', escapeHtml(memoCustomer(item, customers))], ['Approved by', approver], ['Approved at (UTC)', approval ? escapeHtml(approval.at) : EMPTY], ['Payout', link]];
+    const day = when({ ledgerTime: settledTime(item) });
+    return `<tr><td data-label="Amount"><b class="hide-sm">${amount}</b><button class="xb show-sm" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}<span class="num">${amount}</span></button><div class="show-sm muted sm">${day}</div></td><td data-label="Resolution">${what}</td>${facts.map(([label, value]) => `<td class="hide-sm" data-label="${label}">${value}</td>`).join('')}</tr><tr class="ex" id="${id}" hidden><td colspan="6"><dl class="kv">${facts.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('')}</dl></td></tr>`;
   });
-  return `<div class="tbl"><div class="table-wrap"><table class="resolved"><thead><tr><th>Amount</th><th>Resolution</th><th>Memo customer</th><th>Approved by</th><th>Approved at (UTC)</th><th>Payout tx</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`;
+  return `<div class="tbl"><div class="table-wrap"><table class="resolved"><thead><tr><th>Amount</th><th>Resolution</th><th class="hide-sm">Named customer</th><th class="hide-sm">Approved by</th><th class="hide-sm">Approved at (UTC)</th><th class="hide-sm">Payout</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`;
 }

@@ -138,9 +138,9 @@ describe('unmatched status and reason', () => {
     expect(ids).toEqual(unlisted.candidates.map((c) => c.customerId));
   });
 
-  it('shows the typed reason code beside the sentence', () => {
+  it('gives the sentence without the internal reason code', () => {
     const item = stray({ hookCustomerId: 999n });
-    expect(reasonSentence(item)).toContain(`<span class="chip">${item.exception.reason}</span>`);
+    expect(reasonSentence(item)).not.toContain(item.exception.reason);
   });
 
   it('says None found when there is no likely owner', () => {
@@ -211,12 +211,19 @@ describe('unmatched approval flow', () => {
     expect(html).toContain('Approve refund');
   });
 
+  it('offers neither Check nor Approve from saved data', () => {
+    const html = detail(withChoice(item, { kind: 'refund' }), { wallet: approver, saved: true });
+    expect(html).not.toMatch(/data-try=|data-action=/);
+    expect(html).toContain('Needs a live read from the testnet.');
+    expect(detail(withChoice(item, { kind: 'refund' }), { wallet: approver })).toMatch(/data-action=/);
+  });
+
   it('keeps internals behind one Details disclosure', () => {
     const html = detail(item);
     const before = html.slice(0, html.indexOf('<details'));
     const inside = html.slice(html.indexOf('<details'));
     expect(html.match(/<details/g)).toHaveLength(1);
-    expect(before).toContain(`<span class="chip">${item.exception.reason}</span>`);
+    expect(html).not.toContain(`<span class="chip">${item.exception.reason}</span>`);
     expect(before).not.toContain(item.deposit.destination);
     expect(inside).not.toContain(item.exception.reason);
     expect(inside).toContain('Treasury');
@@ -245,9 +252,9 @@ describe('resolved table', () => {
     const done = stray({ hookCustomerId: 999n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const approval = { signature: 'valid' as const, by: 'Treasury approver (GCQ4EXAMPLE...M7ZA)', decision: { decidedBy: 'GCQ4EXAMPLEKEYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM7ZA' }, at: '2026-12-19T09:38:00Z', verdict: 'refund', choice: { kind: 'refund' as const } };
     const html = resolvedTable([{ ...done, approval } as typeof done], config.treasury, config.customers, []);
-    for (const head of ['Amount', 'Resolution', 'Memo customer', 'Approved by', 'Approved at (UTC)', 'Payout tx']) expect(html).toContain(`>${head}</th>`);
+    for (const head of ['Amount', 'Resolution', 'Named customer', 'Approved by', 'Approved at (UTC)', 'Payout']) expect(html).toContain(`>${head}</th>`);
     expect(html).toContain('Refunded');
-    expect(html).toContain('data-label="Memo customer">Unknown customer ID 999<');
+    expect(html).toContain('data-label="Named customer">Unknown customer ID 999<');
     expect(html).toContain('GCQ4…M7ZA');
     expect(html).not.toContain('Treasu...');
     expect(html).toContain(approvedWhen(approval.at));
@@ -269,10 +276,18 @@ describe('resolved table', () => {
     expect(resolvedTable([signed], config.treasury, config.customers, [])).not.toContain('Treasury approver');
   });
 
-  it('shows all six labelled fields on a phone, none hidden or run together', () => {
+  it('folds each record into a compact row on a phone, with the other facts one tap away', () => {
     const html = resolvedTable([stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers, []);
-    expect(html).not.toMatch(/hide-sm|show-sm/);
-    expect([...html.matchAll(/<td data-label="([^"]+)"/g)].map((m) => m[1])).toEqual(['Amount', 'Resolution', 'Memo customer', 'Approved by', 'Approved at (UTC)', 'Payout tx']);
+    expect([...html.matchAll(/<td class="hide-sm" data-label="([^"]+)"/g)].map((m) => m[1])).toEqual(['Named customer', 'Approved by', 'Approved at (UTC)', 'Payout']);
+    expect(html).toContain('aria-controls="r0"');
+    const detailRow = html.slice(html.indexOf('<tr class="ex" id="r0" hidden>'));
+    expect([...detailRow.matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => m[1])).toEqual(['Named customer', 'Approved by', 'Approved at (UTC)', 'Payout']);
+  });
+
+  it('lists the newest resolved record first', () => {
+    const done = (amount: bigint, at: number) => stray({ amount }, { kind: 'refund', txHash: 'b'.repeat(64), at });
+    const html = resolvedTable([done(10_000_000n, 1_797_000_000), done(30_000_000n, 1_797_300_000), done(20_000_000n, 1_797_100_000)], config.treasury, config.customers, []);
+    expect([...html.matchAll(/<b class="hide-sm">([^<]+)<\/b>/g)].map((m) => m[1])).toEqual(['3.00 USDC', '2.00 USDC', '1.00 USDC']);
   });
 
   it('uses one badge tone for Credited in the resolved list and in the status badge', () => {
@@ -310,13 +325,13 @@ describe('resolved table', () => {
     const never = stray({ hookCustomerId: 777n }, { kind: 'credit', txHash: 'd'.repeat(64), customerId: '777' });
     const payout = stray({ amount: 20_000_000n }, { kind: 'payout', txHash: 'e'.repeat(64), amount: 5_000_000n });
     const html = resolvedTable([credited, never, payout], config.treasury, config.customers, []);
-    expect(html).toContain('data-label="Memo customer">Unknown customer ID 777<');
+    expect(html).toContain('data-label="Named customer">Unknown customer ID 777<');
     expect(html).toContain('Credited</span> to Alice Ltd Customer 43</td>');
     expect(html).toContain('Credited</span> to Unknown customer ID 777</td>');
     expect(html).toContain('Paid out</span></td>');
     expect(resolvedTable([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers, [])).toMatch(/Refunded<\/span> to sender 0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}<\/td>/);
-    expect(html).toContain('data-label="Memo customer">—<');
-    expect(html).toContain('<b>0.50 USDC</b>');
+    expect(html).toContain('data-label="Named customer">—<');
+    expect(html).toContain('<b class="hide-sm">0.50 USDC</b>');
   });
 
   it('says a release has no approver recorded on chain, and shows the credit approver when the chain has one', () => {
@@ -328,7 +343,7 @@ describe('resolved table', () => {
 
   it('shows an amount under the minimum with four decimals', () => {
     const dust = stray({ amount: 9_999_000n }, { kind: 'refund', txHash: 'b'.repeat(64) });
-    expect(resolvedTable([dust], config.treasury, config.customers, [])).toContain('<b>0.9999 USDC</b>');
+    expect(resolvedTable([dust], config.treasury, config.customers, [])).toContain('<b class="hide-sm">0.9999 USDC</b>');
   });
 
   it('says so when nothing is resolved', () => {
