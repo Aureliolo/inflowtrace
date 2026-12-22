@@ -6,7 +6,7 @@ import type { BurnCall } from '../burn/plan.ts';
 import { parseCustomerHook } from '../guard/hook.ts';
 import { SANDBOX_FULL } from '../web/sandbox-model.ts';
 import { SendLock } from './send-lock.ts';
-import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, readSpans, TEST_PATH, visitorKey, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
+import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, readSpans, TEST_PATH, visitorKey, type Availability, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const HEAD = 10_000n;
@@ -24,7 +24,7 @@ function deps(over: Partial<TestPaymentDeps> = {}): Deps {
     head: () => Promise.resolve(HEAD),
     visitorBurns: () => Promise.resolve([]),
     feeBps: () => Promise.resolve(1.3),
-    balance: () => Promise.resolve(5_000_000n),
+    balance: () => Promise.resolve(50_000_000n),
     openStrays: () => Promise.resolve(0),
     send: vi.fn(() => Promise.resolve(HASH)),
     ...over,
@@ -110,7 +110,7 @@ describe('the public test payment route', () => {
 
   it('refuses other methods and other paths', async () => {
     const d = deps();
-    expect((await handleTestPayment(new Request(`https://relayer.example${TEST_PATH}`), d, config)).status).toBe(405);
+    expect((await handleTestPayment(new Request(`https://relayer.example${TEST_PATH}`, { method: 'PUT' }), d, config)).status).toBe(405);
     expect((await handleTestPayment(new Request('https://relayer.example/other', { method: 'POST', body: '{}' }), d, config)).status).toBe(404);
     expect(d.send).not.toHaveBeenCalled();
   });
@@ -162,7 +162,7 @@ describe('the public test payment route', () => {
   });
 
   it('tells a visitor the true wait from the oldest burn for the daily limit', async () => {
-    const burns = Array.from({ length: 10 }, (_, i) => HEAD - 7000n + BigInt(i) * 60n);
+    const burns = Array.from({ length: 20 }, (_, i) => HEAD - 7000n + BigInt(i) * 60n);
     const response = await ask(deps({ visitorBurns: () => Promise.resolve(burns) }));
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe(String(201 * 12));
@@ -170,7 +170,7 @@ describe('the public test payment route', () => {
   });
 
   it('tells a visitor the later of the daily and the 10 minute end when both apply', async () => {
-    const burns = [HEAD - 7200n, ...Array.from({ length: 8 }, (_, i) => HEAD - 3000n + BigInt(i) * 60n), HEAD - 10n];
+    const burns = [HEAD - 7200n, ...Array.from({ length: 18 }, (_, i) => HEAD - 3000n + BigInt(i) * 60n), HEAD - 10n];
     const response = await ask(deps({ visitorBurns: () => Promise.resolve(burns) }));
     expect(response.headers.get('retry-after')).toBe(String(40 * 12));
   });
@@ -193,7 +193,7 @@ describe('the public test payment route', () => {
   });
 
   it('waits for the burn that brings the daily count under the limit', async () => {
-    const burns = Array.from({ length: 11 }, (_, i) => HEAD - 7000n + BigInt(i) * 60n);
+    const burns = Array.from({ length: 21 }, (_, i) => HEAD - 7000n + BigInt(i) * 60n);
     const response = await ask(deps({ visitorBurns: () => Promise.resolve(burns) }));
     expect(response.headers.get('retry-after')).toBe(String(261 * 12));
   });
@@ -214,9 +214,9 @@ describe('the public test payment route', () => {
     expect((await ask(spent)).status).toBe(200);
   });
 
-  it('refuses the 11th burn in a rolling 24 hours with 429', async () => {
+  it('refuses the 21st burn in a rolling 24 hours with 429', async () => {
     const calls: [bigint, bigint][] = [];
-    const nineteen = Array.from({ length: 9 }, (_, i) => HEAD - 100n - BigInt(i));
+    const nineteen = Array.from({ length: 19 }, (_, i) => HEAD - 100n - BigInt(i));
     const ok = deps({ visitorBurns: (from, to) => {
         calls.push([from, to]);
         return Promise.resolve(nineteen);
@@ -231,12 +231,12 @@ describe('the public test payment route', () => {
     expect(full.send).not.toHaveBeenCalled();
   });
 
-  it('refuses with 503 when the wallet holds under 3 USDC', async () => {
-    const low = deps({ balance: () => Promise.resolve(2_999_999n) });
+  it('pauses test payments under 26 USDC, which keeps a day of hourly refills', async () => {
+    const low = deps({ balance: () => Promise.resolve(25_999_999n) });
     expect((await ask(low)).status).toBe(503);
     expect(low.send).not.toHaveBeenCalled();
     forgetLimit();
-    expect((await ask(deps({ balance: () => Promise.resolve(3_000_000n) }))).status).toBe(200);
+    expect((await ask(deps({ balance: () => Promise.resolve(26_000_000n) }))).status).toBe(200);
   });
 
   it('makes a fixed number of upstream calls per send and no stray scan for an issued customer', async () => {
@@ -245,7 +245,7 @@ describe('the public test payment route', () => {
       calls += 1;
       return Promise.resolve(value);
     };
-    const counted = deps({ head: count(HEAD), visitorBurns: count([]), feeBps: count(1.3), balance: count(5_000_000n), openStrays: vi.fn(count(0)) });
+    const counted = deps({ head: count(HEAD), visitorBurns: count([]), feeBps: count(1.3), balance: count(50_000_000n), openStrays: vi.fn(count(0)) });
     expect((await ask(counted, '{"customerId":7}')).status).toBe(200);
     expect(counted.openStrays).not.toHaveBeenCalled();
     expect(calls).toBe(4);
@@ -392,6 +392,55 @@ describe('the public test payment route', () => {
     expect((await ask(broken)).status).toBe(502);
     log.mockRestore();
     expect((await ask(deps())).status).toBe(200);
+  });
+});
+
+describe('asking whether a test payment can be sent', () => {
+  beforeEach(() => {
+    forgetLimit();
+  });
+
+  const look = async (d: Deps, over: Partial<typeof config> = {}): Promise<Availability> =>
+    (await (await handleTestPayment(new Request(`https://relayer.example${TEST_PATH}`), d, { ...config, ...over })).json()) as Availability;
+
+  it('answers without sending and reads the chain once a minute', async () => {
+    const head = vi.fn(() => Promise.resolve(HEAD));
+    const d = deps({ head });
+    for (let i = 0; i < 4; i++) expect(await look(d)).toEqual({ customerId: '443' });
+    expect(head).toHaveBeenCalledTimes(1);
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the gap', { visitorBurns: () => Promise.resolve([HEAD - 20n]) }, { status: 429, error: 'One test payment every 10 minutes.', retryAfter: 360 }],
+    ['the shared limit', { visitorBurns: () => Promise.resolve(Array.from({ length: 20 }, (_, i) => HEAD - 7000n + BigInt(i) * 60n)) }, { status: 429, error: 'The daily limit of test payments is used up.', retryAfter: 2412 }],
+    ['a low wallet', { balance: () => Promise.resolve(0n) }, { status: 503, error: 'The Test mode wallet is low on test USDC, so test payments are paused.', retryAfter: 60 }],
+    ['two open deposits', { openStrays: () => Promise.resolve(2) }, { status: 409, error: SANDBOX_FULL, retryAfter: 60 }],
+  ])('names %s and its wait', async (_name, over, refused) => {
+    expect((await look(deps(over))).refused).toEqual(refused);
+  });
+
+  it("names the visitor's own limit with no chain read", async () => {
+    const head = vi.fn(() => Promise.resolve(HEAD));
+    const answer = await look(deps({ head }), { gate: { ...config.gate, visits: vi.fn(() => Promise.resolve(2)) } });
+    expect(answer.refused?.error).toBe('Each visitor can send 2 test payments a day.');
+    expect(answer.refused?.retryAfter).toBeGreaterThan(0);
+    expect(head).not.toHaveBeenCalled();
+  });
+
+  it('counts against its own allowance, so asking never uses up the sends', async () => {
+    const allow = vi.fn(() => Promise.resolve(true));
+    await look(deps(), { allow });
+    expect(allow).toHaveBeenCalledWith('check:unknown');
+  });
+
+  it('forgets a clear answer once a payment is sent', async () => {
+    const head = vi.fn(() => Promise.resolve(HEAD));
+    const d = deps({ head });
+    await look(d);
+    await ask(d);
+    await look(d);
+    expect(head).toHaveBeenCalledTimes(3);
   });
 });
 

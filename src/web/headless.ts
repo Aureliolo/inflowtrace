@@ -68,7 +68,7 @@ try {
   const homeText = await desk.locator('#home-body').innerText();
   for (const part of ['Treasury balance', 'In transit', 'Route health']) if (!homeText.includes(part)) problems.push(`desk: Home does not show ${part}.`);
   if ((await desk.locator('nav, #home-body, #payments-body, #customers-body, [data-view="treasury"]').allInnerTexts()).join(' ').toLowerCase().includes('stray')) problems.push('desk: the interface says stray.');
-  await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
+  await desk.locator('#approvals-status', { hasText: 'Read 3 approval records' }).waitFor();
   await desk.evaluate(() => {
     const target = document.querySelector('#strays-open');
     const seen = { count: 0 };
@@ -193,7 +193,7 @@ try {
   await go('home');
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   if (!desk.url().endsWith('#home')) problems.push('desk: opening Send test payment moves the view behind the dialog.');
-  await desk.route('**/test-payment', (route) => route.fulfill(route.request().method() === 'OPTIONS' ? { status: 204, headers: cors } : { status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid' }) }));
+  await desk.route('**/test-payment', (route) => route.fulfill(route.request().method() === 'OPTIONS' ? { status: 204, headers: cors } : { status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid', amount: '1' }) }));
   await desk.locator('#test-payment-customer').fill('7');
   await desk.locator('#test-payment-send').click();
   await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => { problems.push('desk: sending a test payment does not move the desk to Test mode.'); });
@@ -201,7 +201,15 @@ try {
   await go('sandbox');
   if ((await desk.locator('[data-view="sandbox"] > p').count()) > 0) problems.push('desk: Test mode has an intro line under its title.');
   if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1) problems.push('desk: there is not exactly one Send test payment button.');
+  let asked = 0;
+  await desk.route('**/test-payment', (route) => route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ customerId: '443', ...(asked++ === 0 && { refused: { status: 429, error: 'One test payment every 10 minutes.', retryAfter: 3 } }) }) }));
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await desk.locator('#test-payment-wait', { hasText: 'You can send in 0 min' }).waitFor({ timeout: 5000 }).catch(() => { problems.push('desk: a refused test payment does not show its wait before the press.'); });
+  if (!(await desk.locator('#test-payment-send').isDisabled())) problems.push('desk: Send stays on while a test payment would be refused.');
+  await desk.locator('#test-payment-send:enabled').waitFor({ timeout: 10_000 }).catch(() => { problems.push('desk: Send does not come back when the wait ends.'); });
+  await desk.unroute('**/test-payment');
+  await desk.locator('#test-payment-customer').fill('abc');
+  if (!(await desk.locator('#test-payment-send').isDisabled())) problems.push('desk: a customer ID that is not a number can be sent.');
   await desk.locator('#test-payment-customer').fill('9');
   if (!(await desk.locator('#test-payment-hint').isVisible())) problems.push('desk: an unknown customer in the test payment does not say it lands in Test mode unmatched.');
   await desk.locator('#test-payment-cancel').click();

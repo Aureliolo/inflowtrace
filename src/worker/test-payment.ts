@@ -8,7 +8,7 @@ import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
 import { watchRpc } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { MAX_OPEN_STRAYS, SANDBOX_FULL } from '../web/sandbox-model.ts';
-import { DAY_LIMIT, liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
+import { DAY_LIMIT, liveRefill, REFILL_RESERVE, STRAY_IDS, type RefillDeps } from './refill.ts';
 import { liveStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
 import { guarded, burnWasSent, RECEIPT_TIMEOUT_MS, SendBusy, VISITOR_DAILY, type SendGate, type Visitors } from './send-lock.ts';
 
@@ -17,7 +17,7 @@ export const TEST_PATH = '/test-payment';
 
 const AMOUNT_UNITS = 1_000_000n;
 const INVOICE_UNITS = 1_350_000n;
-const MIN_BALANCE = 3_000_000n;
+const MIN_BALANCE = REFILL_RESERVE + 2_000_000n;
 const GAP_BLOCKS = 50n;
 const DAY_BLOCKS = 7200n;
 const BLOCK_SECONDS = 12n;
@@ -46,14 +46,21 @@ export interface TestPaymentConfig {
   keepAlive?: (work: Promise<unknown>) => void;
 }
 
+export interface Availability {
+  customerId: string;
+  refused?: { status: number; error: string; retryAfter?: number };
+}
+
+let clearUntil = 0;
 let limited: { until: number; end: number; error: string; status: number; strayOnly: boolean } | undefined;
 const LIMIT_CACHE_MS = 60_000;
 
 export function forgetLimit(): void {
   limited = undefined;
+  clearUntil = 0;
 }
 
-const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type', vary: 'Origin' };
+const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', vary: 'Origin' };
 
 export function reply(status: number, body: object | undefined, extra: Record<string, string> = {}): Response {
   return new Response(body && JSON.stringify(body), { status, headers: { ...headers, ...(body && { 'content-type': 'application/json' }), ...extra } });
@@ -124,27 +131,55 @@ export async function handleTestPayment(request: Request, makeDeps: TestPaymentD
   }
 }
 
-async function route(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued, gate, allow, keepAlive }: TestPaymentConfig): Promise<Response> {
-  if (new URL(request.url).pathname !== TEST_PATH) return refuse(404, 'Not found.');
-  if (foreignOrigin(request)) return refuse(403, 'This origin may not ask for a test payment.');
-  if (request.method === 'OPTIONS') return reply(204, undefined);
-  if (request.method !== 'POST') return refuse(405, 'Use POST.', { allow: 'POST, OPTIONS' });
-  const parsed = await readId(request);
-  if (parsed === 'big') return refuse(413, 'The request body is too large.');
-  if (parsed === 'bad') return refuse(400, 'Send {} or {"customerId": <whole number below 2^64>} and nothing else.');
-  const visitor = visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
-  if (!(await allow(visitor))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
-  const visits = await gate.visits(visitor);
-  if (visits >= VISITOR_DAILY) return refuse(429, `Each visitor can send ${String(VISITOR_DAILY)} test payments a day.`, { 'retry-after': String(DAY_SECONDS - (Math.floor(Date.now() / 1000) % DAY_SECONDS)) });
-  const customerId = parsed ?? STRAY_IDS[visits === 0 ? 0 : STRAY_IDS.length - 1] ?? 0n;
-  if (limited && Date.now() < limited.until && !(limited.strayOnly && issued.includes(customerId))) return refuse(limited.status, limited.error, { 'retry-after': String(Math.ceil((limited.end - Date.now()) / 1000)) });
-  let deps: TestPaymentDeps;
+const nextStray = (visits: number): bigint => STRAY_IDS[visits === 0 ? 0 : STRAY_IDS.length - 1] ?? 0n;
+
+const spent = (): Response => refuse(429, `Each visitor can send ${String(VISITOR_DAILY)} test payments a day.`, { 'retry-after': String(DAY_SECONDS - (Math.floor(Date.now() / 1000) % DAY_SECONDS)) });
+
+const remembered = (stray: boolean): Response | undefined =>
+  limited && Date.now() < limited.until && !(limited.strayOnly && !stray) ? refuse(limited.status, limited.error, { 'retry-after': String(Math.ceil((limited.end - Date.now()) / 1000)) }) : undefined;
+
+function build(makeDeps: TestPaymentDeps | (() => TestPaymentDeps)): TestPaymentDeps | Response {
   try {
-    deps = typeof makeDeps === 'function' ? makeDeps() : makeDeps;
+    return typeof makeDeps === 'function' ? makeDeps() : makeDeps;
   } catch {
     console.error('Test payment is not configured.');
     return refuse(503, 'Test payments are unavailable.');
   }
+}
+
+async function availability(makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { gate, allow }: TestPaymentConfig, visitor: string): Promise<Response> {
+  if (!(await allow(`check:${visitor}`))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
+  const visits = await gate.visits(visitor);
+  let refusal = visits >= VISITOR_DAILY ? spent() : remembered(true);
+  if (!refusal && Date.now() >= clearUntil) {
+    const deps = build(makeDeps);
+    if (deps instanceof Response) return deps;
+    refusal = (await sharedRefusal(deps)) ?? (await fullRefusal(deps));
+    if (!refusal) clearUntil = Date.now() + LIMIT_CACHE_MS;
+  }
+  const body: Availability = { customerId: String(nextStray(visits)), ...(refusal && { refused: { status: refusal.status, ...((await refusal.json()) as { error: string; retryAfter?: number }) } }) };
+  return reply(200, body, { 'cache-control': 'no-store' });
+}
+
+async function route(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), config: TestPaymentConfig): Promise<Response> {
+  const { receiver, issued, gate, allow, keepAlive } = config;
+  if (new URL(request.url).pathname !== TEST_PATH) return refuse(404, 'Not found.');
+  if (foreignOrigin(request)) return refuse(403, 'This origin may not ask for a test payment.');
+  if (request.method === 'OPTIONS') return reply(204, undefined);
+  const visitor = visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
+  if (request.method === 'GET') return availability(makeDeps, config, visitor);
+  if (request.method !== 'POST') return refuse(405, 'Use GET or POST.', { allow: 'GET, POST, OPTIONS' });
+  const parsed = await readId(request);
+  if (parsed === 'big') return refuse(413, 'The request body is too large.');
+  if (parsed === 'bad') return refuse(400, 'Send {} or {"customerId": <whole number below 2^64>} and nothing else.');
+  if (!(await allow(visitor))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
+  const visits = await gate.visits(visitor);
+  if (visits >= VISITOR_DAILY) return spent();
+  const customerId = parsed ?? nextStray(visits);
+  const cached = remembered(!issued.includes(customerId));
+  if (cached) return cached;
+  const deps = build(makeDeps);
+  if (deps instanceof Response) return deps;
   const work = attempt(deps, receiver, issued, customerId, gate, visitor);
   keepAlive?.(work);
   return work;
@@ -162,13 +197,14 @@ async function attempt(deps: TestPaymentDeps, receiver: string, issued: readonly
 function remember(status: number, error: string, retryAfter: string, strayOnly = false): Response {
   const now = Date.now();
   const end = now + Number(retryAfter) * 1000;
+  clearUntil = 0;
   limited = { until: Math.min(end, now + LIMIT_CACHE_MS), end, error, status, strayOnly };
   return refuse(status, error, { 'retry-after': retryAfter });
 }
 
 const limit = (error: string, retryAfter: string): Response => remember(429, error, retryAfter);
 
-async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate & Visitors, visitor: string): Promise<Response> {
+async function sharedRefusal(deps: TestPaymentDeps): Promise<Response | undefined> {
   const head = await deps.head();
   const blocks = await deps.visitorBurns(head > DAY_BLOCKS ? head - DAY_BLOCKS : 0n, head);
   const wait = (until: bigint): string => String((until > head ? until - head : 1n) * BLOCK_SECONDS);
@@ -179,7 +215,16 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   if (freeing !== undefined) return limit('The daily limit of test payments is used up.', wait(gapEnd > freeing + DAY_BLOCKS + 1n ? gapEnd : freeing + DAY_BLOCKS + 1n));
   if (newest !== undefined && newest + GAP_BLOCKS > head) return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
   if ((await deps.balance()) < MIN_BALANCE) return remember(503, 'The Test mode wallet is low on test USDC, so test payments are paused.', '60');
-  if (!issued.includes(customerId) && (await deps.openStrays()) >= MAX_OPEN_STRAYS) return remember(409, SANDBOX_FULL, '60', true);
+  return undefined;
+}
+
+async function fullRefusal(deps: TestPaymentDeps): Promise<Response | undefined> {
+  return (await deps.openStrays()) >= MAX_OPEN_STRAYS ? remember(409, SANDBOX_FULL, '60', true) : undefined;
+}
+
+async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate & Visitors, visitor: string): Promise<Response> {
+  const refused = (await sharedRefusal(deps)) ?? (issued.includes(customerId) ? undefined : await fullRefusal(deps));
+  if (refused) return refused;
   const units = customerId === STRAY_IDS[0] ? INVOICE_UNITS : AMOUNT_UNITS;
   const { amount, maxFee } = grossUp(units, await deps.feeBps());
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: formatUnits(amount, USDC_DECIMALS), receiver, customerId, fast: true, maxFee });
@@ -193,6 +238,7 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
     throw error;
   }
   await gate.note(visitor).catch(() => undefined);
+  clearUntil = 0;
   const body: TestPayment = { txHash, customerId: String(customerId), outcome: issued.includes(customerId) ? 'paid' : 'stray', amount: formatUnits(units, USDC_DECIMALS) };
   return reply(200, body);
 }
