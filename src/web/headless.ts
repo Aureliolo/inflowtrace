@@ -225,8 +225,7 @@ try {
   const heights = await desk.locator('#payments-body tbody tr:not(.ex)').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
   if (heights.length === 0 || heights.some((height) => height > 90)) problems.push('desk: a payment is not a compact row at 390 px wide.');
   await desk.setViewportSize({ width: 320, height: 844 });
-  const overflow = await desk.evaluate(() => (document.documentElement.scrollWidth > window.innerWidth ? [...document.querySelectorAll('[data-view="payments"] *')].filter((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5).map((el) => `${el.tagName}.${el.className.toString()} ${String(Math.round(el.getBoundingClientRect().right))} ${(el.textContent ?? '').slice(0, 30)}`).slice(0, 12).join(' / ') : ''));
-  if (overflow !== '') problems.push(`desk: Payments scrolls sideways at 320 px wide. ${overflow}`);
+  if (await desk.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) problems.push('desk: Payments scrolls sideways at 320 px wide.');
   await desk.setViewportSize({ width: 390, height: 844 });
   const wrapped = await desk.locator('#payments-body tbody .badge').evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height > 30).map((el) => el.outerHTML));
   if (wrapped.length > 0) problems.push(`desk: a status badge wraps at 390 px wide: ${wrapped[0] ?? ''}`);

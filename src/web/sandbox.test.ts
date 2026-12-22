@@ -16,7 +16,7 @@ class FakeElement {
   insertAdjacentHTML(_where: string, html: string): void { this.innerHTML = html + this.innerHTML; }
   querySelectorAll(): FakeElement[] { return []; }
   replaceChildren(): void { this.innerHTML = ''; }
-  closest(): FakeElement { return this; }
+  closest(): this { return this; }
 }
 
 function mount(fetchFn: () => Promise<unknown>) {
