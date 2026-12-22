@@ -45,6 +45,14 @@ it('has one main landmark on the desk and on the pay page', () => {
   expect(read('./pay.ts')).not.toContain('<main');
 });
 
+it('gives a shared link a preview on both pages, with an image the build emits', () => {
+  for (const page of ['./index.html', './pay.html']) {
+    for (const tag of ['og:title', 'og:description', 'og:image', 'twitter:card', 'twitter:title', 'twitter:image']) expect(read(page)).toContain(`="${tag}" content="`);
+    expect(read(page)).toContain('content="https://inflowtrace.pages.dev/desk.png"');
+  }
+  expect(read('../../vite.config.ts')).toContain("'desk.png'");
+});
+
 it('titles the desk page', () => {
   expect(read('./index.html')).toContain('<title>Inflowtrace desk</title>');
 });
