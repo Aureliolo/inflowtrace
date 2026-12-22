@@ -68,7 +68,7 @@ try {
   const homeText = await desk.locator('#home-body').innerText();
   for (const part of ['Treasury balance', 'In transit', 'Route health']) if (!homeText.includes(part)) problems.push(`desk: Home does not show ${part}.`);
   if ((await desk.locator('nav, #home-body, #payments-body, #customers-body, [data-view="treasury"]').allInnerTexts()).join(' ').toLowerCase().includes('stray')) problems.push('desk: the interface says stray.');
-  await desk.locator('#approvals-status', { hasText: 'Read 2 approval records' }).waitFor();
+  await desk.locator('#approvals-status', { hasText: 'Read 3 approval records' }).waitFor();
   await desk.evaluate(() => {
     const target = document.querySelector('#strays-open');
     const seen = { count: 0 };
