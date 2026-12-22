@@ -191,7 +191,7 @@ export function verify(secret, rawBody, header, toleranceSeconds = 300) {
 }
 ```
 
-`verifySignature` in `src/webhook/sign.ts` is the same check for TypeScript and Workers, and it accepts several `v1` values for a secret rotation. Answer with any 2xx. A delivery that fails is tried again on the next one-minute run. The operator sets the secret and the endpoints as Worker secrets, as in [docs/deployment.md](docs/deployment.md).
+`verifySignature` in `src/webhook/sign.ts` is the same check for TypeScript and Workers, and it accepts several `v1` values for a secret rotation. Answer with any 2xx. A delivery that fails is tried again on a later run. An event is dropped after about 6 hours. The operator sets the secret and the endpoints as Worker secrets, as in [docs/deployment.md](docs/deployment.md).
 
 To see it with no key, open the Test mode page and its "Webhook deliveries" section. The Worker sends the Test mode treasury's events to its own `/webhook-receiver` route, which verifies the signature and keeps the last ten. The page shows each event, its time, whether the signature was valid and the payload behind Details. The Worker reads the Test mode treasury only.
 
