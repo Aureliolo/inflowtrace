@@ -1,4 +1,4 @@
-import { Account, Address, Keypair, Networks, Operation, Asset, TransactionBuilder, nativeToScVal } from '@stellar/stellar-sdk';
+import { Address, Keypair, nativeToScVal } from '@stellar/stellar-sdk';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
@@ -9,7 +9,7 @@ import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import { recordedText } from './home.ts';
 import { approvalsNote, arrange, failureLine, loadDesk, recordedNotice, staleNotice, snapshotDesk, statusLine, viewOf } from './desk-model.ts';
-import { config, stray } from './testing.ts';
+import { config, envelopeFrom, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
 const asset = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
@@ -23,12 +23,7 @@ const event = {
   topic: [nativeToScVal('transfer', { type: 'symbol' }), new Address(payer).toScVal(), new Address(config.deployments.treasury.id).toScVal(), nativeToScVal(asset, { type: 'string' })].map((t) => t.toXdr('base64')),
   value: nativeToScVal(250_0000000n, { type: 'i128' }).toXdr('base64'),
 };
-const envelopeXdr = new TransactionBuilder(new Account(payer, '1'), { fee: '100', networkPassphrase: Networks.TESTNET })
-  .addOperation(Operation.payment({ destination: payer, asset: Asset.native(), amount: '1' }))
-  .setTimeout(0)
-  .build()
-  .toEnvelope()
-  .toXdr('base64');
+const envelopeXdr = envelopeFrom(payer);
 
 function testnet(): { fetchFn: RpcFetch; urls: string[] } {
   const urls: string[] = [];
