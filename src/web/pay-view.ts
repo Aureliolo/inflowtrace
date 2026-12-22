@@ -64,11 +64,7 @@ const faucetOf = (network: NetworkId): string =>
 const warningOf = (network: NetworkId): string =>
   network === 'stellar' ? '<b>Only USDC on Stellar.</b> No memo needed.' : `<b>Only USDC on ${CHAINS[network].label}.</b> Sending another token, or using another network, loses the funds.`;
 
-const MAIL = 'mailto:billing@northwindsupply.example';
-
-const CONTACT = `Contact ${escapeHtml(MERCHANT_NAME)}`;
-
-const FOOT = `<span>Powered by Inflowtrace. ${MERCHANT_NAME} is a demo business.</span><a href="https://faucet.circle.com" target="_blank" rel="noreferrer noopener">Get test USDC</a><a href="${MAIL}">${CONTACT}</a><a href="./">See the demo desk</a>`;
+const FOOT = `<span>Powered by Inflowtrace. ${MERCHANT_NAME} is a demo business.</span><a href="https://faucet.circle.com" target="_blank" rel="noreferrer noopener">Get test USDC</a><a href="./">See the demo desk</a>`;
 
 const brand = (back: string): string => `<div class="bar-top">${back}<span class="logo" aria-hidden="true">${escapeHtml(MERCHANT_NAME.slice(0, 1))}</span><span class="bn">${escapeHtml(MERCHANT_NAME)}</span><span class="badge warn tm">${icon('flask')}Testnet</span></div>`;
 
@@ -181,7 +177,7 @@ function walletPane(v: PayView): string {
   }).join('');
   return `${w.missing ? alertNote('info', 'info', `<b>No wallet found.</b> Pay by <a href="#" data-method="scan">scan or copy</a> instead.${network === 'stellar' ? ' <a href="https://varialwallet.com" target="_blank" rel="noreferrer noopener">Install Varial</a>' : ''}`, 'note') : ''}${w.error ? alertNote('bad', 'x', escapeHtml(w.error)) : ''}${w.warning ? alertNote('warn', 'alert', escapeHtml(w.warning)) : ''}${w.stuck && w.busy ? alertNote('warn', 'alert', STUCK) : ''}
 ${w.missing ? '' : `<ol class="how">${list}</ol>
-<button class="pay" type="button" data-act="${w.connected ? 'pay' : 'connect'}"${w.busy ? ' disabled' : ''}>${w.busy ? '<span class="spin" aria-hidden="true"></span>' : icon('wallet')}${label}</button>`}
+<button class="pay" type="button" data-act="${w.connected ? 'pay' : 'connect'}"${w.busy ? ' aria-disabled="true"' : ''}>${w.busy ? '<span class="spin" aria-hidden="true"></span>' : icon('wallet')}${label}</button>`}
 <p class="hint">${feeNote(v, 'wallet')} ${faucetOf(network)} Payments cannot be undone once sent.</p>`;
 }
 

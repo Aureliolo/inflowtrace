@@ -366,10 +366,11 @@ describe('invalid link, more', () => {
 });
 
 describe('page frame', () => {
-  it('has a back arrow beside the merchant and the three footer links', () => {
+  it('has a back arrow beside the merchant, two footer links and no mail link', () => {
     const html = payHtml(view());
     expect(html).toContain('<a class="backb" href="#" data-back aria-label="Back">');
-    for (const text of ['Powered by Inflowtrace', '>Get test USDC</a>', '>Contact ' + MERCHANT_NAME + '</a>']) expect(html).toContain(text);
+    for (const text of ['Powered by Inflowtrace', '>Get test USDC</a>', '>See the demo desk</a>']) expect(html).toContain(text);
+    expect(html).not.toContain('mailto:');
   });
 
   it('links the back arrow to the return link when there is one, with or without history', () => {
@@ -674,7 +675,7 @@ describe('polling and the wallet', () => {
     expect(html).toContain('class="spin"');
     expect(html).toContain('Confirm the request in your wallet');
     expect(html).not.toContain('cancel');
-    expect(html).toMatch(/<button class="pay" type="button" data-act="connect" disabled>/);
+    expect(html).toMatch(/<button class="pay" type="button" data-act="connect" aria-disabled="true">/);
   });
 
   it('tells the payer they can leave while it is received or delayed', () => {
