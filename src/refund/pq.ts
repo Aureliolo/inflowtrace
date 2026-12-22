@@ -32,6 +32,12 @@ export interface ApprovalFields {
 export const approvalMessage = (f: ApprovalFields): Buffer =>
   Buffer.concat([hash(Buffer.from(f.networkPassphrase)), new Address(f.treasury).toScVal().toXdr(), Buffer.from([ACTION[f.action]]), be(BigInt(f.domain), 4), Buffer.from(f.nonce.replace(/^0x/, ''), 'hex'), be(f.amount, 16), f.target]);
 
+export const signApproval = (secret: string, fields: ApprovalFields): Buffer =>
+  Buffer.from(ml_dsa44.sign(approvalMessage(fields), ml_dsa44.keygen(Buffer.from(secret, 'hex')).secretKey, { context: CONTEXT }));
+
+export const verifyApproval = (publicKey: string, fields: ApprovalFields, signature: string): boolean =>
+  ml_dsa44.verify(Buffer.from(signature, 'hex'), approvalMessage(fields), Buffer.from(publicKey, 'hex'), { context: CONTEXT });
+
 export interface PqSettlerOptions extends StellarAccess {
   treasury: string;
   key: SandboxPqKey;
@@ -43,9 +49,8 @@ export function createPqSettler(options: PqSettlerOptions): Pick<Settler, 'settl
   const { treasury, key, amount, networkPassphrase } = options;
   const publicKey = Buffer.from(key.publicKey, 'hex');
   const settle = async (method: string, action: keyof typeof ACTION, domain: number, nonce: string, target: Buffer, extra: xdr.ScVal[], onSigned?: (hash: string, expires: number) => void): Promise<string> => {
-    const message = approvalMessage({ networkPassphrase, treasury, action, domain, nonce, amount, target });
-    const signature = ml_dsa44.sign(message, ml_dsa44.keygen(Buffer.from(key.secret, 'hex')).secretKey, { context: CONTEXT });
-    const args = [nativeToScVal(publicKey, { type: 'bytes' }), nativeToScVal(Buffer.from(signature), { type: 'bytes' }), nativeToScVal(domain, { type: 'u32' }), nativeToScVal(Buffer.from(nonce.replace(/^0x/, ''), 'hex'), { type: 'bytes' }), ...extra];
+    const signature = signApproval(key.secret, { networkPassphrase, treasury, action, domain, nonce, amount, target });
+    const args = [nativeToScVal(publicKey, { type: 'bytes' }), nativeToScVal(signature, { type: 'bytes' }), nativeToScVal(domain, { type: 'u32' }), nativeToScVal(Buffer.from(nonce.replace(/^0x/, ''), 'hex'), { type: 'bytes' }), ...extra];
     return (await invoke(options, treasury, method, args, onSigned)).hash;
   };
   return {
