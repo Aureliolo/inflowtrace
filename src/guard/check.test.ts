@@ -136,6 +136,14 @@ describe('checkBurn on the inflowtrace route', () => {
     expect(codes(goodOwn({ mintRecipient: forwarder('testnet') }), own)).toEqual(['MINT_RECIPIENT_NOT_RECEIVER']);
   });
 
+  it('says where the USDC goes when mintRecipient is wrong, all zeros included', () => {
+    for (const mintRecipient of [new Uint8Array(32), new Uint8Array(32).fill(7)]) {
+      const [refusal] = checkBurn(goodOwn({ mintRecipient }), own).refusals;
+      expect(refusal?.message).toContain('the USDC would not reach it and can be stuck for good');
+      expect(refusal?.message).not.toMatch(/spend the message|anyone could deliver/);
+    }
+  });
+
   it('refuses a route whose receiver is the Circle forwarder', () => {
     for (const network of ['testnet', 'mainnet'] as const) {
       const bytes = forwarder(network);

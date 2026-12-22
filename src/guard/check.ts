@@ -90,6 +90,9 @@ function forwarderMismatch(field: string, value: Uint8Array, network: Network): 
 function receiverMismatch(field: string, value: Uint8Array, receiver: Uint8Array): string | undefined {
   if (sameBytes(value, receiver)) return undefined;
   const base = `${field} must be the Inflowtrace receiver contract as 32 bytes.`;
+  if (field === 'mintRecipient') {
+    return `${base} CCTP on Stellar reads it as a contract address and the receiver takes only its own, so the USDC would not reach it and can be stuck for good.`;
+  }
   return value.length > 0 && value.every((b) => b === 0)
     ? `${base} It is all zeros, so anyone could deliver the message and the deposit would arrive unattributed.`
     : `${base} Anything else lets someone else spend the message.`;
