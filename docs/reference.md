@@ -37,7 +37,7 @@ Copy `.env.example` to `.env` and fill it in. `EVM_PRIVATE_KEY` is a Sepolia key
 npx inflowtrace burn --chain ethereum-sepolia --amount 1 --customer 43 --fast
 npx inflowtrace watch
 npx inflowtrace scan --out scan.json
-npx inflowtrace recover scan.json test/fixtures/demo/customers.json --html scan.html
+npx inflowtrace recover scan.json data/customers.json --html scan.html
 ```
 
 A scheduled Cloudflare Worker, `inflowtrace-relayer`, runs every minute and does what `inflowtrace watch --once` does. It finds new burns on Ethereum, Base, Arbitrum, OP and Avalanche Fuji testnets that name our receiver, delivers them to Stellar, and sweeps the deposit addresses of the issued customers. When Stellar's storage fee is too large for a transaction's own fee field, a delivery or settlement signed with a key goes out in a fee-bump transaction, up to 2,000 XLM each, and only while the account keeps at least 2,000 XLM afterwards. A wallet cannot send one. It keeps only a small send lock, counters and the burns still to finish in one Durable Object, described in [docs/threat-model.md](threat-model.md). Each run reads a recent window of blocks on each chain and takes only the newest burns, as [the README](../README.md#what-is-not-covered) says. The receiver skips what it already holds. It skips the deposit sweeps while its key holds under 0.005 ETH. It uses its own testnet keys, held as Worker secrets, and has no admin rights. Deploy it with `npm run deploy:relayer`. A burn it saw but could not finish is retried for 24 hours. One it never saw, or one under 1 USDC, is relayed by hand with `inflowtrace relay`. It serves the Test mode pair too and keeps it stocked, as [the cost ceiling](threat-model.md#the-hosted-worker) sets out.

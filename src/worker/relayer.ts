@@ -1,5 +1,5 @@
 import deployments from '../../data/deployments.json' with { type: 'json' };
-import customersJson from '../../test/fixtures/demo/customers.json' with { type: 'json' };
+import customersJson from '../../data/customers.json' with { type: 'json' };
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parseConfig, type WebConfig } from '../web/config.ts';
 import { expireStale, liveExpire, type ExpireDeps } from './expire.ts';
@@ -273,7 +273,7 @@ async function fetchRelay(request: Request, env: Env, bindings: Bindings, sandbo
   }
 }
 
-export function fetchTestPayment(request: Request, env: Env, bindings: Bindings, record: Deployments = recorded(), keepAlive?: (work: Promise<unknown>) => void, wire: Wire = wireFor): Promise<Response> {
+export function fetchPublic(request: Request, env: Env, bindings: Bindings, record: Deployments = recorded(), keepAlive?: (work: Promise<unknown>) => void, wire: Wire = wireFor): Promise<Response> {
   const { sandbox } = record;
   const allowHooks = async (key: string): Promise<boolean> => (await bindings.REFUND_LEG_LIMIT.limit({ key })).success;
   if (sandbox && new URL(request.url).pathname === RECEIVER_PATH) return fetchReceiver(request, namespaceHooks(bindings.SEND_GATE), allowHooks);
@@ -296,7 +296,7 @@ export function fetchTestPayment(request: Request, env: Env, bindings: Bindings,
 }
 
 export default {
-  fetch: (request: Request, env: Env & Bindings, ctx?: { waitUntil: (work: Promise<unknown>) => void }): Promise<Response> => fetchTestPayment(request, env, env, recorded(), ctx && ((work) => {
+  fetch: (request: Request, env: Env & Bindings, ctx?: { waitUntil: (work: Promise<unknown>) => void }): Promise<Response> => fetchPublic(request, env, env, recorded(), ctx && ((work) => {
       ctx.waitUntil(work);
     })),
   scheduled: (controller: { scheduledTime: number }, env: Env & Bindings): Promise<void> => runScheduled(env, controller.scheduledTime),
