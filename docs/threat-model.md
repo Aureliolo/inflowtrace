@@ -33,7 +33,7 @@ Any address in the treasury's approver set. Today that is the deployer. `data/ap
 
 `EVM_PRIVATE_KEY`, a Worker secret (`src/worker/relayer.ts`).
 
-- Can: pay gas for `sweep` on the deposit factory, which anyone may call and which takes no destination (D3). Burn USDC it holds from Ethereum Sepolia to the Test mode receiver for the hourly refill (`refillSandbox`, S2), under the rules in "Cost ceiling" below. Also burn 1 USDC fast from Ethereum Sepolia to the Test mode receiver when a visitor posts to the Worker's `/test-payment` route, within the limits below (`handleTestPayment`). It spends that USDC and the gas, and nothing else.
+- Can: pay gas for `sweep` on the deposit factory, which anyone may call and which takes no destination (D3). Burn USDC it holds from Ethereum Sepolia to the Test mode receiver for the hourly refill (`refillSandbox`, S2), under the rules in "Cost ceiling" below. Also burn 1 USDC, or 1.35 USDC for id 443, fast from Ethereum Sepolia to the Test mode receiver when a visitor posts to the Worker's `/test-payment` route, within the limits below (`handleTestPayment`). It spends that USDC and the gas, and nothing else.
 - Cannot: change where a sweep goes, since the factory's settings are immutable and the deposit contract obeys only its factory (`NotFactory`, D2). Hold any role on a treasury or receiver.
 - If it leaks: the holder owns whatever USDC and ETH the address holds, and nothing else. The Worker's own limits do not bind a thief. Keep a small float. Recovery is a new key and `wrangler secret put`.
 - Mainnet: the key would hold real gas money. Keep the USDC refill out of it, since Test mode does not exist there.
@@ -49,7 +49,7 @@ Any address in the treasury's approver set. Today that is the deployer. `data/ap
 
 ## The hosted Worker
 
-`inflowtrace-relayer` is one Cloudflare Worker with a `scheduled` handler and a `fetch` handler. `workers_dev` is on, so its address is public, and `preview_urls` is off. It holds the two secrets above and the RPC URLs in `wrangler.jsonc`, which are public and carry no key.
+`inflowtrace-relayer` is one Cloudflare Worker with a `scheduled` handler and a `fetch` handler. `workers_dev` is on, so its address is public, and `preview_urls` is off. It holds the two relayer secrets above, the two Test mode approver secrets and the RPC URLs in `wrangler.jsonc`, which are public and carry no key.
 
 Public routes. A few do anything and every other path gets 404:
 
@@ -66,19 +66,19 @@ State. The Worker keeps a little state in one SQLite-backed Durable Object (`SEN
 
 None of it holds a key. The webhook records hold the Test mode events, which are public testnet data, and a request body of at most 4 KB. Losing it resets the counts and the lock. The chain-side limits below do not depend on it.
 
-Keys. The Worker can reach only the two secrets above. The EVM key can spend its own USDC and gas on the five EVM testnets. The Stellar key can submit receives and spend its own XLM. Neither holds a role on a treasury.
+Keys. The Worker holds four secrets: the two relayer keys and the two Test mode approver keys. The EVM key can spend its own USDC and gas on the five EVM testnets. The Stellar key can submit receives and spend its own XLM. Neither of these holds a role on a treasury. The two Test mode keys are approvers on the Test mode treasury only.
 
 - Can: read recent blocks on the five EVM chains, relay and sweep every minute, finish refund receives on the source chain, run the Test mode refill, refund up to 2 Test mode unmatched deposits older than an hour in the first run of each hour, signed with the Test mode key and never touching the newest open one, so one stays ready to settle, and sign the test payment burn with the relayer EVM key. How far back each run reads is in [the README](../README.md#what-is-not-covered).
 - Cannot: be made to do anything else by a request. Each run of the schedule takes only the newest burns of at least the 1 USDC minimum, with the cap given in [the README](../README.md#what-is-not-covered), so a flood of dust burns cannot stall it. It finishes at most 2 refund receives and looks at no more than 20 open ones. It runs the refill first. It skips the deposit sweeps while the relayer key holds under 0.005 ETH. Its log lines carry error names only, never an RPC URL or request body. The refill burns only on a run scheduled in the first minute of an hour, and the send lock stops a second send while one is in flight.
-- If it leaks: secrets are write-only in Cloudflare, but anyone who can deploy a Worker to the account can read them by deploying code. That is the two keys above. Rotate both.
+- If it leaks: secrets are write-only in Cloudflare, but anyone who can deploy a Worker to the account can read them by deploying code. That is all four keys above. Rotate the two relayer keys, and replace both approvers on the Test mode treasury.
 
 Cost ceiling. The most the Worker can spend in a day is set by its limits and not by traffic:
 
-- test payments: at most 10 a day across all visitors and one every 10 minutes, each 1 USDC of testnet USDC plus testnet gas
+- test payments: at most 10 a day across all visitors and one every 10 minutes, each 1 USDC of testnet USDC, or 1.35 for id 443, plus testnet gas
 - the Test mode refill: on the first run of each hour it burns 1 USDC from Ethereum Sepolia to the Test mode receiver, at most 24 burns a day, only when no Test mode-sent unmatched deposit is open or the only one open is more than 4 hours old, and never while two are open
 - refund receives: at most 2 per run, and only for refunds the treasury actually burned
 
-So the spend is testnet funds only, about 34 USDC a day at the very most, and the keys hold a small float. The one cost that traffic can raise is Cloudflare's own billing for requests and Durable Object calls. The rate limit blocks one address, and many addresses can still send requests. Set a Cloudflare billing notification on the account that hosts the Worker, with a low threshold, and check it when the Worker is deployed. This is a setting in Cloudflare and cannot be checked from the repo.
+So the spend is testnet funds only, about 38 USDC a day at the very most, and the keys hold a small float. The one cost that traffic can raise is Cloudflare's own billing for requests and Durable Object calls. The rate limit blocks one address, and many addresses can still send requests. Set a Cloudflare billing notification on the account that hosts the Worker, with a low threshold, and check it when the Worker is deployed. This is a setting in Cloudflare and cannot be checked from the repo.
 
 Mainnet: use a separate Cloudflare account, an alert on the schedule failing and a spend cap on the plan.
 
@@ -102,7 +102,7 @@ A stranger can:
 - Settle Test mode unmatched deposits through `POST /settle`, which accepts only the Test mode treasury, an open unmatched deposit and an action the desk offers, and is limited per visitor by `SETTLE_LIMIT` (6 a minute). They spend a few testnet USDC at most, and the refill is capped as set out in "Cost ceiling".
 - On chain: call `receive` with a real attested message. It moves the minted USDC to the treasury under the id in the message, and only that (I2, I7). Call the receiver's `sweep`, which pays the treasury (I2). Call the factory's `sweep`, which burns to our receiver, fees capped at 10 basis points, under the minimum refused (D2, D4). Burn USDC to our receiver under an unissued id, no id or under the minimum: that makes an unmatched deposit, which the desk shows and an approver settles. Unmatched deposits are the abuse case. A flood of dust costs the sender USDC and gas, and a dust unmatched deposit leaves only by refund, or by an approver's credit and the admin's release (T1, T6).
 
-- Ask the Worker for a test payment (`src/worker/test-payment.ts`). It signs a fast burn of exactly 1 USDC to the Test mode receiver with the relayer EVM key, under the id the visitor names or an unissued one, and answers with the burn hash and whether it will land paid or as an unmatched deposit. The key stays in the one Worker, so there is no second copy. The route answers CORS for `https://inflowtrace.pages.dev` only and refuses any other Origin. A script that sends no Origin is still limited, since every limit is checked on the server:
+- Ask the Worker for a test payment (`src/worker/test-payment.ts`). It signs a fast burn of 1 USDC, or 1.35 USDC for id 443, to the Test mode receiver with the relayer EVM key, under the id the visitor names or an unissued one, and answers with the burn hash and whether it will land paid or as an unmatched deposit. The key stays in the one Worker, so there is no second copy. The route answers CORS for `https://inflowtrace.pages.dev` only and refuses any other Origin. A script that sends no Origin is still limited, since every limit is checked on the server:
   - A Workers Rate Limiting binding allows three requests a minute per `cf-connecting-ip`, checked before any chain read. Over it gets 429.
   - `GET /refund-leg` has its own binding, `REFUND_LEG_LIMIT`, at 60 reads a minute per address, so the desk's reads on load never use up the test-payment allowance. A read costs one Durable Object lookup and no chain call, no signature and no paid call. A finished leg carries a one-hour cache header, but Cloudflare does not cache Worker responses at the edge on workers.dev, so only the visitor's own browser reuses it and every other read reaches the Durable Object.
   - `POST /relay?chain=&tx=` lets the desk relay its own test payment without waiting for the one-minute schedule. It shares the 60-a-minute binding, takes only a burn hash, and relays only a burn whose mint recipient is the Test mode receiver, since that is all the attestation check accepts. A call costs one free Circle read. The one paid step, the Stellar receive, runs once per burn, recorded in the Durable Object, and a repeat by the schedule is refused by the transmitter as already used.
