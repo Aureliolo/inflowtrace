@@ -58,7 +58,7 @@ interface Finding<C extends string> {
 }
 
 type Refusal = Finding<RefusalCode>;
-export type Warning = Finding<'TRUSTLINE_REQUIRED'>;
+export type Warning = Finding<'TRUSTLINE_REQUIRED' | 'ISSUED_IDS_NOT_GIVEN'>;
 
 export interface CheckResult {
   ok: boolean;
@@ -76,6 +76,17 @@ export function checkTrustline(recipient: string, hasTrustline: boolean | undefi
         : 'The recipient account may have no USDC trustline.',
     fix: 'Add a USDC trustline to the account before the mint, or route the deposit through the receiver contract.',
   };
+}
+
+function uncheckedCustomer(plan: BurnPlan, customerId: bigint | undefined): Warning[] {
+  if (plan.issuedCustomerIds || customerId === undefined) return [];
+  return [
+    {
+      code: 'ISSUED_IDS_NOT_GIVEN',
+      message: `The guard could not check that customer id ${String(customerId)} was issued.`,
+      fix: 'Pass issuedCustomerIds with the ids you have issued.',
+    },
+  ];
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -162,7 +173,7 @@ function checkAmount(plan: BurnPlan): Refusal[] {
   return refusals;
 }
 
-function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string } {
+function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; customerId?: bigint | undefined } {
   const parsed = parseHookData(plan.hookData);
   if (!parsed.ok) {
     return {
@@ -200,7 +211,7 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string } 
       unknownCustomer(customerId === undefined ? 'The hook carries no customer id.' : `Customer id ${String(customerId)} has not been issued.`),
     );
   }
-  return { refusals, recipient };
+  return { refusals, recipient, customerId };
 }
 
 export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
@@ -229,7 +240,7 @@ export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
   refusals.push(...checkAmount(plan));
   if (route.kind === 'inflowtrace') {
     refusals.push(...checkReceiverRoute(plan, route.receiver));
-    return { ok: refusals.length === 0, refusals, warnings: [] };
+    return { ok: refusals.length === 0, refusals, warnings: uncheckedCustomer(plan, parseCustomerHook(plan.hookData)) };
   }
   const fields = [
     ['mintRecipient', plan.mintRecipient, 'MINT_RECIPIENT_NOT_FORWARDER'],
@@ -242,5 +253,6 @@ export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
   const hook = checkHook(plan);
   refusals.push(...hook.refusals);
   const warning = hook.recipient === undefined ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
-  return { ok: refusals.length === 0, refusals, warnings: warning ? [warning] : [] };
+  const warnings = [...uncheckedCustomer(plan, hook.customerId), ...(warning ? [warning] : [])];
+  return { ok: refusals.length === 0, refusals, warnings };
 }

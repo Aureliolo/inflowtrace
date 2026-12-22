@@ -54,6 +54,11 @@ describe('the guard as a package', () => {
     expect(run(example.replace('destinationCaller: new Uint8Array(32)', 'destinationCaller: receiverBytes'))).toBe('safe to burn');
   });
 
+  it('warns in the README example once the issued ids are left out', () => {
+    const unlisted = example.replace('issuedCustomerIds: [7n, 43n, 258n],', '');
+    expect(run(unlisted)).toContain('could not check that customer id 43 was issued');
+  });
+
   it('exposes only the guard subpath, so the CLI and web app stay out of reach', () => {
     const source = "import('inflowtrace/guard').then(() => import('inflowtrace')).catch((e) => console.log(e.code));";
     expect(run(source)).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED');
