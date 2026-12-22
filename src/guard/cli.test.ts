@@ -31,7 +31,7 @@ describe('guard CLI', () => {
     expect(runGuard(['check', 'examples/plan.json'], read).code).toBe(0);
     const stranded = runGuard(['check', 'examples/plan-stranded.json'], read);
     expect(stranded.code).toBe(1);
-    expect(stranded.out).not.toContain('MINT_RECIPIENT_NOT_RECEIVER');
+    expect(stranded.out.match(/[A-Z]+(_[A-Z]+)+/g)).toEqual(['MINT_RECIPIENT_NOT_RECEIVER']);
   });
 
   it('prints ok and exits 0', () => {
