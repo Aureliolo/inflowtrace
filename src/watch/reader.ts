@@ -14,6 +14,7 @@ export interface Burn {
   block: bigint;
   amount: bigint;
   customerId?: bigint;
+  sender?: string;
 }
 
 export interface ChainReader {
@@ -41,7 +42,7 @@ export function evmReader(name: ChainName, receiver: Hex, options: { rpcUrl?: st
         })
         .map(({ args, transactionHash, blockNumber }) => {
           const customerId = parseCustomerHook(hexToBytes(args.hookData ?? '0x'));
-          return { tx: transactionHash, block: blockNumber, amount: args.amount ?? 0n, ...(customerId !== undefined && { customerId }) };
+          return { tx: transactionHash, block: blockNumber, amount: args.amount ?? 0n, ...(customerId !== undefined && { customerId }), ...(args.depositor !== undefined && { sender: args.depositor }) };
         });
     },
   };
