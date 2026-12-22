@@ -113,7 +113,8 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     const { history, sandbox, ...previous } = earlierDeployment(io, target);
     const record = 'network' in previous ? { ...fresh, history: [...(history ?? []), previous], ...(sandbox && { sandbox }) } : fresh;
     io.write(target, JSON.stringify(record, null, 2) + '\n');
-    return { code: 0, out: `receiver ${record.receiver.id}\ntreasury ${record.treasury.id}\nwritten to ${options.out ?? DEPLOYMENTS}` };
+    const stale = 'network' in previous ? '\nThe attack check still names the old main pair. Put its new deposits in data/attack-deposits.json, then run inflowtrace deploy --sandbox --rotate-pq-approver --pq-secret-out <file> to rewrite data/attack-signatures.json.' : '';
+    return { code: 0, out: `receiver ${record.receiver.id}\ntreasury ${record.treasury.id}\nwritten to ${options.out ?? DEPLOYMENTS}${stale}` };
   } catch (error) {
     return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
   }

@@ -20,6 +20,7 @@ export interface Attack {
   invariant: string;
   call: Call;
   expect: string;
+  accepted?: string;
 }
 
 export interface Skipped {
@@ -41,6 +42,8 @@ export interface MainPair {
   paid: Pinned;
   refunded: Pinned;
   credited: Pinned;
+  balance: bigint;
+  forged: { message: string; attestation: string };
 }
 
 export interface Held extends Pinned {
@@ -99,11 +102,14 @@ function treasuryAttacks(pair: MainPair, outsider: string): Attack[] {
     refused('settle_refund of a paid arrival', 'T6', settle('settle_refund', pair.approver, paid), 4),
     refused('settle_credit to a customer id nobody issued', 'T8', settle('settle_credit', pair.approver, open, u64(NEVER_ISSUED)), 5),
     refused('release_paid of an unmatched deposit nobody credited', 'T1', { contract: pair.treasury, method: 'release_paid', args: [u32(open.domain), bytes(open.nonce), address(pair.approver)] }, 8),
-    refused('payout above the unrecorded balance, so an unrecorded payout cannot exceed what the treasury holds', 'T10', { contract: pair.treasury, method: 'release_unrecorded', args: [address(pair.approver), i128(HUGE), address(pair.approver), bytes(NEVER_ARRIVED)] }, 10),
+    {
+      ...refused('payout of the whole treasury balance, which holds more than the unrecorded balance', 'T10', { contract: pair.treasury, method: 'release_unrecorded', args: [address(pair.approver), i128(pair.balance), address(pair.approver), bytes(NEVER_ARRIVED)] }, 10),
+      accepted: 'no error. Either the whole balance is unrecorded, so this attack proves nothing, or the treasury has lost its cap',
+    },
     refused('payout of an amount below zero', 'T10', { contract: pair.treasury, method: 'release_unrecorded', args: [address(pair.approver), i128(-1n), address(pair.approver), bytes(NEVER_ARRIVED)] }, 9),
     { name: 'record_arrival called by someone other than the receiver', invariant: 'T10', call: { contract: pair.treasury, method: 'record_arrival', args: [i128(HUGE)], enforceAuth: true }, expect: 'Error(Auth' },
     refused('pay to a customer id nobody issued', 'I12', { contract: pair.receiver, method: 'pay', args: [address(outsider), u64(NEVER_ISSUED), i128(MIN_ATTRIBUTABLE)] }, 8),
-    { name: 'receive with a message and attestation the CCTP transmitter never signed', invariant: 'I7', call: { contract: pair.receiver, method: 'receive', args: [bytes('00'.repeat(148)), bytes('00'.repeat(65))] }, expect: 'Error(Contract, #6000)' },
+    { name: 'receive of a delivered message with its nonce changed and its real attestation', invariant: 'I7', call: { contract: pair.receiver, method: 'receive', args: [bytes(pair.forged.message), bytes(pair.forged.attestation)] }, expect: 'Error(Contract, #6002)' },
   ];
 }
 
@@ -143,7 +149,7 @@ const PQ = {
 
 function pqAttacks({ treasury, open }: TestPair, key: PqKey, signatures: Signatures): { attacks: Attack[]; skipped: Skipped[] } {
   if (open === undefined) {
-    const why = 'could not run, since the Test mode treasury has no open unmatched deposit right now. Try again in a few minutes';
+    const why = 'could not run, since the Test mode treasury has no open unmatched deposit right now. Press "Send test payment" on https://inflowtrace.pages.dev with the default customer id, wait about two minutes and run this again. The hourly refill also makes one on its own, which can take over an hour';
     return { attacks: [], skipped: Object.values(PQ).map((entry) => ({ ...entry, why })) };
   }
   const listed = (signature: string): Call => pqRefund(treasury, key.publicKey, Buffer.from(signature, 'hex'), open);
@@ -163,16 +169,16 @@ export function plan(main: MainPair, test: TestPair, key: PqKey, signatures: Sig
   return { attacks: [...treasuryAttacks(main, outsider), ...replayAttacks(main), ...pq.attacks], skipped: pq.skipped };
 }
 
-export const PROVED_IN_RUST = `Both committed signatures verify against the listed key for their own message: deposit ${MADE_UP.nonce.slice(0, 10)}... of source domain ${String(MADE_UP.domain)}, which is not on chain. The correct-signature control and the larger-amount attack need the secret. The Rust tests a_listed_post_quantum_key_refunds_with_a_signature and a_signature_for_another_deposit_amount_or_customer_is_refused in contracts/treasury/src/test/pq.rs prove them.`;
+export const PROVED_IN_RUST = `Both committed signatures verify against the listed key for their own message: deposit ${MADE_UP.nonce.slice(0, 10)}... of source domain ${String(MADE_UP.domain)}, which is not on chain. The correct-signature control and the larger-amount attack need the secret. The Rust tests a_listed_post_quantum_key_refunds_with_a_signature and a_signature_for_another_deposit_amount_or_customer_is_refused in contracts/treasury/src/test/pq.rs prove them. The other-treasury signature also differs in deposit, so a_signature_for_another_contract_is_refused there is what proves the treasury binding.`;
 
 const reason = (error: string): string => /Error\([^)]*\)/.exec(error)?.[0] ?? error.split('\n')[0] ?? error;
 
 export async function runAttacks(attacks: readonly Attack[], simulate: Simulate): Promise<Result[]> {
   const results: Result[] = [];
-  for (const { name, invariant, call, expect } of attacks) {
+  for (const { name, invariant, call, expect, accepted = 'no error' } of attacks) {
     const { error } = await simulate(call);
     const outcome: Outcome = error === undefined ? 'accepted' : error.includes(expect) ? 'refused' : 'unexpected';
-    results.push({ name, invariant, outcome, detail: error === undefined ? 'no error' : reason(error) });
+    results.push({ name, invariant, outcome, detail: error === undefined ? accepted : reason(error) });
   }
   return results;
 }

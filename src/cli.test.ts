@@ -233,6 +233,8 @@ describe('inflowtrace CLI', () => {
     expect(r.code).toBe(0);
     const written = JSON.parse(write.mock.calls[0]?.[1] as string) as { history: { treasury: { id: string } }[] };
     expect(written.history).toMatchObject([{ treasury: { id: DEPLOYMENTS.treasury.id } }]);
+    expect(r.out).toContain('data/attack-deposits.json');
+    expect(r.out).toContain('inflowtrace deploy --sandbox --rotate-pq-approver');
   });
 
   it('carries the sandbox pair over to the new record and keeps it out of the history', async () => {

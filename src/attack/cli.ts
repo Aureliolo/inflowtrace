@@ -75,7 +75,9 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
     if (!pqApproverMatches(sandbox.pqApprover, key.publicKey)) throw new Error(`The key in ${SANDBOX_PQ_KEY_FILE} is not the post-quantum key the record lists for the Test mode treasury.`);
     const signatures = verifiedSignatures(io.read(io.root(SIGNATURE_FILE)), key.publicKey, sandbox.treasury.id, record.treasury.id);
     const simulate = io.simulate(rpcUrl, record.deployer);
-    const main: MainPair = { ...(JSON.parse(io.read(io.root(PINNED_FILE))) as Pick<MainPair, Role>), treasury: record.treasury.id, receiver: record.receiver.id, approver: record.deployer };
+    const balance = (await simulate({ contract: record.usdc, method: 'balance', args: [nativeToScVal(record.treasury.id, { type: 'address' })] })).value;
+    if (typeof balance !== 'bigint') throw new Error('The balance of the main treasury cannot be read.');
+    const main: MainPair = { ...(JSON.parse(io.read(io.root(PINNED_FILE))) as Pick<MainPair, Role | 'forged'>), balance, treasury: record.treasury.id, receiver: record.receiver.id, approver: record.deployer };
     await checkPinned(simulate, main);
     await checkMadeUp(simulate, [sandbox.receiver.id, record.receiver.id]);
     const open = openDeposit(await io.deposits(rpcUrl, sandbox), sandbox.customerIds ?? []);
