@@ -49,6 +49,7 @@ function start(customerId: string, amount: string): void {
   const unreadable = new Set<NetworkId>();
   let paymentOpen = false;
   let attempts = 0;
+  let networkChanges = 0;
   let stuckTimer: number | undefined;
   let stuck = false;
   let shown = '';
@@ -99,6 +100,10 @@ function start(customerId: string, amount: string): void {
     if (onDisk && !sent && onDisk.tx !== refused?.tx) {
       sent = onDisk;
       lost = false;
+      if (network !== onDisk.network) {
+        networkChanges += 1;
+        wallet = { done: 0, busy: paymentOpen, paying: paymentOpen, connected: false, missing: false };
+      }
       network = onDisk.network;
       session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
       if (progress.stage === 'waiting') progress = { stage: 'sent', sent: onDisk.units };
@@ -305,31 +310,34 @@ function start(customerId: string, amount: string): void {
   const connectWallet = async (): Promise<void> => {
     if (wallet.busy || adopt()) return;
     const attempt = ++attempts;
+    const startedOn = networkChanges;
+    const outdated = (): boolean => startedOn !== networkChanges || wallet.connected;
+    const superseded = (): boolean => outdated() || attempt !== attempts;
     const stellar = network === 'stellar';
     const retry = stellar ? 'Connect Varial' : 'Connect wallet';
     wallet = { ...wallet, busy: true, error: '' };
     render();
     const { ethereum } = window;
     const silence = window.setTimeout(() => {
-      if (attempt === attempts) fail(new Error('Your wallet did not answer'), retry);
+      if (!superseded()) fail(new Error('Your wallet did not answer'), retry);
     }, STUCK_MS);
     try {
       if (stellar) {
         const account = await connectFreighter(freighter);
-        if (attempt !== attempts) return;
+        if (outdated()) return;
         stellarAccount = account;
         wallet = { done: 1, busy: false, connected: true, missing: false };
       } else if (ethereum) {
         const account = await connect(ethereum);
         window.clearTimeout(silence);
-        if (attempt !== attempts) return;
+        if (outdated()) return;
         const contract = await answerWithin(isContract(ethereum, account)).catch(() => false);
-        if (attempt !== attempts) return;
+        if (outdated()) return;
         evmAccount = account;
         wallet = { done: 1, busy: false, connected: true, missing: false, ...(contract && { warning: `${account} is a contract. A refund is sent back to the paying address, so it would land at this contract and may be stuck.` }) };
       } else wallet = { ...wallet, busy: false, missing: true };
     } catch (error) {
-      if (attempt !== attempts) return;
+      if (superseded()) return;
       if (!stellar || !freighterMissing(error)) {
         fail(error, retry);
         return;
@@ -343,7 +351,7 @@ function start(customerId: string, amount: string): void {
 
   const select = (next: NetworkId): void => {
     if (next === network || paymentOpen) return;
-    attempts += 1;
+    networkChanges += 1;
     network = next;
     method = 'scan';
     wallet = { done: 0, busy: false, connected: false, missing: false };
