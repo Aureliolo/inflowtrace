@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from './testing.ts';
 
-const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false, offlineOn: undefined as string | undefined, gate: undefined as Promise<void> | undefined, release: undefined as (() => void) | undefined, hangConnect: false, connects: 0, answer: undefined as ((account: string) => void) | undefined, refuse: undefined as ((error: unknown) => void) | undefined, rejectStellar: undefined as ((error: unknown) => void) | undefined }));
+const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false, offlineOn: undefined as string | undefined, gate: undefined as Promise<void> | undefined, release: undefined as (() => void) | undefined, hangConnect: false, hangFreighter: false, answerStellar: undefined as ((account: string) => void) | undefined, contract: undefined as Promise<boolean> | undefined, connects: 0, answer: undefined as ((account: string) => void) | undefined, refuse: undefined as ((error: unknown) => void) | undefined, rejectStellar: undefined as ((error: unknown) => void) | undefined }));
 
 vi.mock('@stellar/freighter-api', () => ({}));
 vi.mock('./wallet.ts', () => ({ connect: () => {
   hold.connects += 1;
   return hold.hangConnect ? new Promise<string>((ok, no) => { hold.answer = ok; hold.refuse = no; }) : Promise.resolve('0x' + '22'.repeat(20));
-}, isContract: () => Promise.resolve(false), useChain: () => Promise.resolve() }));
+}, isContract: () => hold.contract ?? Promise.resolve(false), useChain: () => Promise.resolve() }));
 vi.mock('../burn/fee.ts', async (original) => ({ ...(await original<object>()), fetchFastFeeBps: () => Promise.reject(new Error('no fee')) }));
 vi.mock('../burn/send.ts', async (original) => ({
   ...(await original<object>()),
@@ -19,7 +19,7 @@ vi.mock('../burn/send.ts', async (original) => ({
 }));
 vi.mock('./pay-stellar.ts', async (original) => ({
   ...(await original<object>()),
-  connectFreighter: () => Promise.resolve('G' + 'A'.repeat(55)),
+  connectFreighter: () => (hold.hangFreighter ? new Promise<string>((ok) => { hold.answerStellar = ok; }) : Promise.resolve('G' + 'A'.repeat(55))),
   payViaReceiver: (_f: unknown, _t: unknown, _s: unknown, onSigned: typeof hold.signed) => {
     hold.requests.push('stellar');
     hold.signed = onSigned;
@@ -107,6 +107,9 @@ beforeEach(() => {
   hold.gate = undefined;
   hold.release = undefined;
   hold.hangConnect = false;
+  hold.hangFreighter = false;
+  hold.answerStellar = undefined;
+  hold.contract = undefined;
   hold.connects = 0;
   hold.answer = undefined;
   hold.refuse = undefined;
@@ -370,6 +373,87 @@ describe('pay page connect that is no longer current', () => {
     await page.wait(0);
     expect(page.page()).toContain('data-act="pay"');
     expect(page.page()).not.toContain('Your wallet did not answer');
+  });
+
+  it('accepts the first approval after Connect is pressed again and the wallet refuses the second request', async () => {
+    const page = await hung();
+    const approveFirst = hold.answer;
+    await page.wait(60_000);
+    await page.press({ act: 'connect' });
+    hold.refuse?.(new Error('A request is already open'));
+    await page.wait(0);
+    approveFirst?.(account);
+    await page.wait(0);
+    expect(page.page()).toContain('data-act="pay"');
+    expect(page.page()).not.toContain('class="res bad"');
+  });
+
+  it('accepts the first Stellar approval while a second request is still open', async () => {
+    hold.hangFreighter = true;
+    const page = await boot();
+    await moveToStellar(page);
+    await page.press({ act: 'connect' });
+    const approveFirst = hold.answerStellar;
+    await page.wait(60_000);
+    await page.press({ act: 'connect' });
+    approveFirst?.('G' + 'A'.repeat(55));
+    await page.wait(0);
+    expect(page.page()).toContain('data-act="pay"');
+    await page.wait(60_000);
+    expect(page.page()).not.toContain('class="res bad"');
+  });
+
+  it('keeps the newer account when an older request is approved after it', async () => {
+    hold.contract = Promise.resolve(true);
+    const page = await hung();
+    const approveFirst = hold.answer;
+    await page.wait(60_000);
+    await page.press({ act: 'connect' });
+    hold.answer?.('0x' + '33'.repeat(20));
+    await page.wait(0);
+    approveFirst?.(account);
+    await page.wait(0);
+    expect(page.page()).toContain('0x' + '33'.repeat(20) + ' is a contract');
+  });
+
+  it('does not mark Ethereum connected when Stellar answers after the switch', async () => {
+    hold.hangFreighter = true;
+    const page = await boot();
+    await moveToStellar(page);
+    await page.press({ act: 'connect' });
+    await page.press({ net: 'ethereum-sepolia' });
+    await page.press({ method: 'wallet' });
+    hold.answerStellar?.('G' + 'A'.repeat(55));
+    await page.wait(0);
+    expect(page.page()).toContain('data-act="connect"');
+  });
+
+  it('does not mark Stellar connected when the network is switched during the contract check', async () => {
+    let checked: (contract: boolean) => void = () => undefined;
+    hold.contract = new Promise((ok) => { checked = ok; });
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    await moveToStellar(page);
+    checked(false);
+    await page.wait(0);
+    expect(page.page()).toContain('data-act="connect"');
+  });
+
+  it('does not mark Stellar connected when another tab moves this one there during a connect', async () => {
+    const first = await hung();
+    const second = await openRequest('stellar');
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    await second.wait(0);
+    await first.storage();
+    hold.answer?.(account);
+    await first.wait(0);
+    hold.rejectStellar?.(new Error('Stellar rejected the transaction cdcd (txBadSeq)'));
+    await second.wait(0);
+    await first.storage();
+    expect(first.page()).toContain('data-net="stellar" aria-pressed="true"');
+    expect(first.page()).toContain('data-act="connect"');
+    expect(first.page()).not.toContain('data-act="pay"');
   });
 });
 
