@@ -63,8 +63,9 @@ State. The Worker keeps a little state in one SQLite-backed Durable Object (`SEN
 - a count of test payments per visitor and UTC day, under `visitor:<key>`
 - the last ten webhook deliveries and the last 800 sent keys (an event id for each target, room for 200 events across 4 targets), under `hook:recent` and `hook:sent`
 - one record per refund burn, under `refund:<burn hash>`, holding the chain and the receive hash, or a marker that the refund is not one it may finish
+- the burns it saw but could not finish, at most 5 per chain, under `pending:<treasury>`, each dropped once delivered or after 24 hours, and under `pending:unmatched:<treasury>`, which of them are the Worker's own that will land unmatched
 
-None of it holds a key. The webhook records hold the Test mode events, which are public testnet data, and a request body of at most 4 KB. Losing it resets the counts and the lock. The chain-side limits below do not depend on it.
+None of it holds a key. The webhook records hold the Test mode events, which are public testnet data, and a request body of at most 4 KB. Losing it resets the counts and the lock and forgets the unfinished burns. The chain-side limits below do not depend on it.
 
 Keys. The Worker holds four secrets: the two relayer keys and the two Test mode approver keys. The EVM key can spend its own USDC and gas on the five EVM testnets. The Stellar key can submit receives and spend its own XLM. Neither of these holds a role on a treasury. The two Test mode keys are approvers on the Test mode treasury only.
 
@@ -75,7 +76,7 @@ Keys. The Worker holds four secrets: the two relayer keys and the two Test mode 
 Cost ceiling. The most the Worker can spend in a day is set by its limits and not by traffic:
 
 - test payments: at most 10 a day across all visitors and one every 10 minutes, each 1 USDC of testnet USDC, or 1.35 for id 443, plus testnet gas
-- the Test mode refill: on the first run of each hour it burns 1 USDC from Ethereum Sepolia to the Test mode receiver, at most 24 burns a day, only when no Test mode-sent unmatched deposit is open or the only one open is more than 4 hours old, and never while two are open
+- the Test mode refill: on the first run of each hour it burns 1 USDC from Ethereum Sepolia to the Test mode receiver, at most 24 burns a day, only when no Test mode-sent unmatched deposit is open or the only one open is more than 4 hours old, and never while two are open, while an earlier one of its own has not arrived yet, or while the list of unfinished burns cannot be read
 - refund receives: at most 2 per run, and only for refunds the treasury actually burned
 
 So the spend is testnet funds only, and the USDC is about 38 a day at the very most. XLM has no daily limit. Each fee-bump transaction costs at most 2,000 XLM and is refused if it would leave the signing account under 2,000 XLM, so high storage fees stop deliveries and settlements before the account is empty. The floor does not apply to transactions whose fee fits their own fee field. The keys hold a small float. The one cost that traffic can raise is Cloudflare's own billing for requests and Durable Object calls. The rate limit blocks one address, and many addresses can still send requests. Set a Cloudflare billing notification on the account that hosts the Worker, with a low threshold, and check it when the Worker is deployed. This is a setting in Cloudflare and cannot be checked from the repo.

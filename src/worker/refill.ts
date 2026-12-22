@@ -19,6 +19,7 @@ const erc20 = parseAbi(['function balanceOf(address account) view returns (uint2
 export interface RefillDeps {
   openStrays: () => Promise<number>;
   newestOpenAt?: () => Promise<number | undefined>;
+  unarrived?: () => Promise<boolean>;
   balance: () => Promise<bigint>;
   send: (call: BurnCall) => Promise<Hex>;
 }
@@ -26,16 +27,17 @@ export interface RefillDeps {
 export const firstRunOfHour = (scheduledTime: number): boolean => scheduledTime % HOUR_MS < CRON_MS;
 
 export async function refillSandbox(deps: RefillDeps, receiver: string, scheduledTime: number): Promise<string> {
-  if (!firstRunOfHour(scheduledTime)) return 'Sandbox refill: waiting for the first run of the hour.';
+  if (!firstRunOfHour(scheduledTime)) return 'Test mode refill: waiting for the first run of the hour.';
+  if (await deps.unarrived?.()) return 'Test mode refill: an earlier payment has not arrived yet, nothing to send.';
   const open = await deps.openStrays();
   const newest = open === 1 ? await deps.newestOpenAt?.() : undefined;
   const renew = newest !== undefined && scheduledTime / 1000 - newest > RENEW_AFTER_S;
-  if (open >= MAX_OPEN_STRAYS || (open >= 1 && !renew)) return `Sandbox refill: ${String(open)} open strays, one slot stays free for visitors, nothing to send.`;
-  if ((await deps.balance()) < TEST_PAYMENT_RESERVE + REFILL_UNITS) return 'Sandbox refill: the key holds under the test payment reserve, nothing sent.';
+  if (open >= MAX_OPEN_STRAYS || (open >= 1 && !renew)) return `Test mode refill: ${String(open)} open strays, one slot stays free for visitors, nothing to send.`;
+  if ((await deps.balance()) < TEST_PAYMENT_RESERVE + REFILL_UNITS) return 'Test mode refill: the key holds under the test payment reserve, nothing sent.';
   const customerId = STRAY_IDS[Math.floor(scheduledTime / HOUR_MS) % STRAY_IDS.length] ?? 0n;
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: REFILL_AMOUNT, receiver, customerId });
   if (!plan.ok) throw new Error('The guard refused the sandbox refill burn.');
-  return `Sandbox refill: burned ${REFILL_AMOUNT} USDC for hook id ${String(customerId)} in ${await deps.send(plan.call)}.`;
+  return `Test mode refill: burned ${REFILL_AMOUNT} USDC for hook id ${String(customerId)} in ${await deps.send(plan.call)}.`;
 }
 
 export function liveRefill(env: Record<string, string | undefined>, strays: SharedStrays, receiptTimeoutMs?: number): RefillDeps {
