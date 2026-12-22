@@ -51,15 +51,17 @@ describe('the live strays', () => {
     expect(new Set(calls.map((c) => c.url))).toEqual(new Set(['https://stellar.test']));
   });
 
-  it('fits a scan of the size the live sandbox needs inside the send budget', async () => {
+  it('fits a scan of the whole ledger span the RPC keeps inside the send budget', async () => {
+    const LATEST = 120_000;
     let requests = 0;
     const live: RpcFetch = (_url, init) => {
       requests += 1;
-      const result = init.body.includes('getHealth') ? { oldestLedger: 10, latestLedger: 1e9 } : { events: [], cursor: `${String(Math.min(requests, 24) * 2 ** 32)}-0`, latestLedger: 1e9 };
+      const { params } = JSON.parse(init.body) as { params?: { endLedger?: number } };
+      const result = init.body.includes('getHealth') ? { oldestLedger: 10, latestLedger: LATEST } : { events: [], cursor: `${String(BigInt(params?.endLedger ?? LATEST + 1) - 1n << 32n)}-0`, latestLedger: LATEST };
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
     };
     await expect(liveStrays(withSandbox, {}, live, STRAY_SCAN_BUDGET).list()).resolves.toEqual([]);
-    expect(requests).toBeGreaterThanOrEqual(24);
+    expect(requests).toBe(13);
   });
 
   it('keeps the scan the test payment makes inside the budget however long the sandbox history is', async () => {

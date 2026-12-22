@@ -92,6 +92,24 @@ describe('fetchEvents', () => {
     expect(most).toBe(3);
     expect(events.map((event) => event.id)).toEqual(['000100', '010100', '020100']);
   });
+
+  it('pages through a bounded range by its cursor until the cursor reaches the end of the range', async () => {
+    const pages = [{ count: 200, at: 5_000 }, { count: 1, at: 7_000 }, { count: 1, at: 10_099 }];
+    const cursors: (string | undefined)[] = [];
+    let made = 0;
+    const fetchFn: RpcFetch = (_url, init) => {
+      const { startLedger, pagination } = (JSON.parse(init.body) as { params: { startLedger?: number; pagination: { cursor?: string } } }).params;
+      const last = startLedger === 10_100;
+      if (!last) cursors.push(pagination.cursor);
+      const page = last ? { count: 0, at: 10_101 } : (pages[cursors.length - 1] ?? { count: 0, at: 10_099 });
+      const events = Array.from({ length: page.count }, () => ({ id: String((made += 1)).padStart(6, '0') }));
+      const result = last && pagination.cursor === undefined ? { events: [], cursor: cursorAt(10_101), latestLedger: 10_100 } : { events, cursor: cursorAt(page.at), latestLedger: 10_100 };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+    };
+    const events = await fetchEvents(fetchFn, target.rpcUrl, [], 100, 10_100);
+    expect(cursors).toEqual([undefined, cursorAt(5_000), cursorAt(7_000)]);
+    expect(events).toHaveLength(202);
+  });
 });
 
 describe('scan with synthetic RPC answers', () => {
