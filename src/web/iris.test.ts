@@ -78,7 +78,7 @@ describe('pacedFetch', () => {
     const limited = vi.fn<FetchFn>(() => reply(429));
     expect((await pacedFetch(limited, { waits: [1] })('u')).status).toBe(429);
     expect(limited).toHaveBeenCalledTimes(2);
-    await expect(pacedFetch(() => Promise.reject(new TypeError('Failed to fetch')), { waits: [1] })('u')).rejects.toThrow('Failed to fetch');
+    await expect(pacedFetch(vi.fn<FetchFn>().mockRejectedValue(new TypeError('Failed to fetch')), { waits: [1] })('u')).rejects.toThrow('Failed to fetch');
   });
 });
 

@@ -173,10 +173,15 @@ describe('treasury list', () => {
   it('splits the balance by contract, each with an explorer link', () => {
     const [current, previous] = treasuriesOf(config.deployments);
     const html = treasuryList(config.deployments, config.treasury, rows, undefined, [{ treasury: current?.treasury ?? '', balance: 60_000_000n }, { treasury: previous?.treasury ?? '', balance: 223_000_000n }]);
-    expect(html).toContain('<dt>Current contract</dt><dd><span title="6.00">6.00</span> USDC <a href="https://stellar.expert/explorer/testnet/contract/' + (current?.treasury ?? '') + '"');
-    expect(html).toContain('<dt>Previous contract</dt><dd><span title="22.30">22.30</span> USDC <a href="https://stellar.expert/explorer/testnet/contract/' + (previous?.treasury ?? '') + '"');
-    expect(html).toContain('The treasury from before the redeploy. It keeps the balance it booked and takes no new arrivals.');
+    expect(html).toContain('<dt>Current contract</dt><dd><span title="6.00">6.00</span> USDC <a class="ext" href="https://stellar.expert/explorer/testnet/contract/' + (current?.treasury ?? '') + '"');
+    expect(html).toContain('<dt>Previous contract</dt><dd><span title="22.30">22.30</span> USDC <a class="ext" href="https://stellar.expert/explorer/testnet/contract/' + (previous?.treasury ?? '') + '"');
+    expect(html).toContain('The older treasury keeps its balance. New payments go to the current one.');
     expect(treasuryList({ ...config.deployments, history: [] }, config.treasury)).not.toContain('Previous contract');
+  });
+
+  it('keeps the previous contract listed when the chain read fails', () => {
+    const [, previous] = treasuriesOf(config.deployments);
+    expect(treasuryList(config.deployments, config.treasury, rows, undefined, undefined, [previous?.treasury ?? ''])).toContain('Previous contract');
   });
 
   it('shows the balance with a vault icon and no second movements table', () => {

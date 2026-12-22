@@ -6,7 +6,7 @@ import { classify } from '../recovery/classify.ts';
 import { mergeDeposits, parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { RpcFetch } from './rpc.ts';
 import { deposit } from '../recovery/fixtures.ts';
-import { depositsJson, scan, type ScanTarget } from './scan.ts';
+import { depositsJson, fetchEvents, scan, type ScanTarget } from './scan.ts';
 
 const contractId = (byte: number): string => StrKey.encodeContract(Buffer.alloc(32, byte));
 const target: ScanTarget = { rpcUrl: 'https://rpc.test', usdc: contractId(1), treasury: contractId(2), receiver: contractId(3) };
@@ -71,6 +71,28 @@ function burnMessage(spoil: (message: Buffer) => unknown = () => undefined): Buf
 }
 const receiveCall = (message: Buffer) => new Contract(target.receiver).call('receive', nativeToScVal(message, { type: 'bytes' }), nativeToScVal(Buffer.alloc(1), { type: 'bytes' }));
 const payment = Operation.payment({ destination: payer, asset: Asset.native(), amount: '1' });
+
+describe('fetchEvents', () => {
+  it('asks for a long window as ledger ranges side by side, and merges them in order', async () => {
+    const asked: [number, number | undefined][] = [];
+    let open = 0;
+    let most = 0;
+    const fetchFn: RpcFetch = async (_url, init) => {
+      const { startLedger, endLedger } = (JSON.parse(init.body) as { params: { startLedger: number; endLedger?: number } }).params;
+      asked.push([startLedger, endLedger]);
+      most = Math.max(most, (open += 1));
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      open -= 1;
+      const events = [{ id: String(startLedger).padStart(6, '0') }];
+      return { ok: true, status: 200, json: () => Promise.resolve({ result: { events, cursor: cursorAt((endLedger ?? 25_001) - 1), latestLedger: 25_000 } }) };
+    };
+    const onlyStarts = (url: string, init: Parameters<RpcFetch>[1]) => ((JSON.parse(init.body) as { params: { startLedger?: number } }).params.startLedger === undefined ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: { events: [], cursor: cursorAt(25_001), latestLedger: 25_000 } }) }) : fetchFn(url, init));
+    const events = await fetchEvents(onlyStarts, target.rpcUrl, [], 100, 25_000);
+    expect(asked).toEqual([[100, 10_100], [10_100, 20_100], [20_100, undefined]]);
+    expect(most).toBe(3);
+    expect(events.map((event) => event.id)).toEqual(['000100', '010100', '020100']);
+  });
+});
 
 describe('scan with synthetic RPC answers', () => {
   it('reads a direct deposit with its memo, from the paying account on Stellar', async () => {
@@ -342,7 +364,8 @@ describe('scan with synthetic RPC answers', () => {
 });
 
 describe('scan of recorded testnet answers', () => {
-  const recorded = JSON.parse(readFileSync(new URL('../../test/fixtures/scan/rpc.json', import.meta.url), 'utf8')) as Recorded[];
+  const answers = JSON.parse(readFileSync(new URL('../../test/fixtures/scan/rpc.json', import.meta.url), 'utf8')) as Recorded[];
+  const recorded = answers.map((answer) => (answer.method === 'getHealth' ? health(995, 1000) : answer));
   const customers = parseCustomers(readFileSync(new URL('../../test/fixtures/demo/customers.json', import.meta.url), 'utf8'));
   const deployments = (JSON.parse(readFileSync(new URL('../../data/deployments.json', import.meta.url), 'utf8')) as { history: { usdc: string; treasury: { id: string }; receiver: { id: string } }[] }).history[0] ?? { usdc: '', treasury: { id: '' }, receiver: { id: '' } };
   const real: ScanTarget = { rpcUrl: 'https://rpc.test', usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id };

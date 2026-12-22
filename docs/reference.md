@@ -53,7 +53,7 @@ The live desk can also settle unmatched deposits. Press "Connect wallet" and Var
 
 The pay page offers six networks: Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji and Stellar. Each shows the amount, the customer's deposit address (a W address on Stellar) and a QR code to scan or copy. Or connect a wallet. An EVM wallet (any EIP-1193 wallet) runs the same guard as `burn`, signs the burn and the page follows Circle's attestation. On Stellar, Varial signs a call to the receiver's `pay`, which books the payment on chain. A plain transfer to the copied Stellar address skips `pay`. Stellar payments arrive in seconds. The page does not deliver the attested burn itself. The hosted relayer does, within about 5 minutes on testnet, and `inflowtrace relay` delivers an older burn by hand.
 
-The pages are hosted on Cloudflare Pages at https://inflowtrace.pages.dev, deployed with `npm run deploy:web`. The desk embeds the snapshot, so it shows the open unmatched deposits after the RPC window has passed. To run them locally:
+The pages are hosted on Cloudflare Pages at https://inflowtrace.pages.dev, deployed with `npm run deploy:web`. The desk embeds the snapshot, so it shows the open unmatched deposits after the RPC window has passed. While a live read runs, the desk shows the last read this browser kept, or the snapshot, marked as saved, and offers no approval or check until the read lands. To run them locally:
 
 ```sh
 npm run build:web
