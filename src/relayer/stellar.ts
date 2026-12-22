@@ -7,7 +7,7 @@ export interface RemoteSigner {
 }
 
 export interface StellarAccess {
-  server: Pick<rpc.Server, 'getAccount' | 'prepareTransaction' | 'simulateTransaction' | 'sendTransaction' | 'pollTransaction'>;
+  server: Pick<rpc.Server, 'getAccount' | 'getAccountEntry' | 'prepareTransaction' | 'simulateTransaction' | 'sendTransaction' | 'pollTransaction'>;
   signer: Keypair | RemoteSigner;
   networkPassphrase: string;
 }
@@ -34,6 +34,7 @@ export interface StellarOptions extends StellarAccess {
 }
 
 const MAX_FEE_XLM = 2000;
+const MIN_LEFT_XLM = 2000;
 const STROOPS_PER_XLM = 10_000_000;
 
 const inXlm = (stroops: string): string => Math.ceil(Number(stroops) / STROOPS_PER_XLM).toLocaleString('en-GB');
@@ -53,6 +54,10 @@ async function feeBumped(server: StellarAccess['server'], signer: Keypair, netwo
   const bump = TransactionBuilder.buildFeeBumpTransaction(signer, '1000', inner, networkPassphrase);
   if (Number(bump.fee) > MAX_FEE_XLM * STROOPS_PER_XLM) {
     throw new Error(`Stellar's storage fee for this is ${inXlm(bump.fee)} XLM right now, above our limit of ${MAX_FEE_XLM.toLocaleString('en-GB')} XLM. Nothing was sent.`);
+  }
+  const { balance } = await server.getAccountEntry(signer.publicKey());
+  if (balance - BigInt(bump.fee) < BigInt(MIN_LEFT_XLM * STROOPS_PER_XLM)) {
+    throw new Error(`Paying Stellar's fee of ${inXlm(bump.fee)} XLM would leave this account under the ${MIN_LEFT_XLM.toLocaleString('en-GB')} XLM it keeps back for later sends. Nothing was sent.`);
   }
   bump.sign(signer);
   return bump;
