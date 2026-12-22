@@ -3,7 +3,7 @@
   "main": "src/worker/relayer.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  // The workers.dev URL serves only POST /test-payment, POST /relay, POST /settle, GET /refund-leg, POST /webhook-receiver and GET /webhooks, answers CORS for the Pages origin alone and sends nothing else.
+  // The workers.dev URL serves only GET and POST /test-payment, POST /relay, POST /settle, GET /refund-leg, POST /webhook-receiver and GET /webhooks, answers CORS for the Pages origin alone and sends nothing else.
   "workers_dev": true,
   "preview_urls": false,
   // Each run reads about 30 minutes of Ethereum Sepolia blocks, 5 hours of Base Sepolia, 2.3 hours of Arbitrum Sepolia, 5 hours of OP Sepolia and 4.6 hours of Avalanche Fuji. The RPCs are the ones in src/burn/chains.ts.

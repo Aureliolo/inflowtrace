@@ -16,7 +16,7 @@ import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { browserFetch, browserGet, byId, control, rowsSkeletonHtml } from './shared.ts';
 import { requestSettlement } from './settle.ts';
 import { deliveriesHtml, readDeliveries } from './webhooks.ts';
-import { HOLD_HINT, answerTestPayment, holdAfter, pokeRelay, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml } from './test-payment.ts';
+import { HOLD_HINT, answerTestPayment, checkTestPayment, holdAfter, pokeRelay, testAmount, testCountdown, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, testRefusal } from './test-payment.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
@@ -29,6 +29,10 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const customer = control('test-payment-customer', HTMLInputElement);
   const send = control('test-payment-send', HTMLButtonElement);
   const hint = byId('test-payment-hint');
+  let availability: Awaited<ReturnType<typeof checkTestPayment>>;
+  let freeAt: number | undefined;
+  let ticking: ReturnType<typeof setInterval> | undefined;
+  let typed = false;
   const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
   const results = new Map<string, string>();
   const chosen = new Map<string, string>();
@@ -55,7 +59,8 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     return id;
   };
 
-  const choice = (): bigint | undefined => testCustomer(customer.value, config.deployments.sandbox?.customerIds ?? []);
+  const known = config.deployments.sandbox.customerIds ?? [];
+  const choice = (): bigint | undefined => testCustomer(customer.value, known);
 
   function updateSend(): void {
     const open = cards && countCreated(
@@ -63,8 +68,15 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       Date.now() / 1000,
     );
     const held = Date.now() < heldUntil;
-    hint.textContent = held ? HOLD_HINT : testPaymentHint(open, choice());
-    send.disabled = sending || held || testPaymentBlock(open, choice()) !== undefined;
+    const id = choice();
+    const stray = id !== undefined && !known.includes(String(id));
+    const refusal = testRefusal(availability?.refused, stray, cards?.some((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)) ?? false);
+    const refused = byId('test-payment-refused');
+    if (refused.dataset['html'] !== refusal) refused.innerHTML = refused.dataset['html'] = refusal;
+    byId('test-payment-wait').textContent = refusal !== '' && freeAt !== undefined ? testCountdown(Math.max(0, Math.ceil((freeAt - Date.now()) / 1000))) : '';
+    byId('test-payment-amount').textContent = testAmount(id);
+    hint.textContent = held ? HOLD_HINT : refusal === '' ? testPaymentHint(open, id, stray) : '';
+    send.disabled = sending || held || id === undefined || refusal !== '' || testPaymentBlock(open, stray) !== undefined;
   }
 
   function render(): void {
@@ -139,9 +151,38 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     render();
   }
 
-  for (const open of document.querySelectorAll('.tsend')) open.addEventListener('click', () => { dialog.showModal(); updateSend(); });
+  function checkAgain(): void {
+    availability = undefined;
+    freeAt = undefined;
+    updateSend();
+    void checkTestPayment(browserGet, TEST_PAYMENT_ENDPOINT).then((answer) => {
+      availability = answer;
+      const wait = answer?.refused?.status === 429 ? answer.refused.retryAfter : undefined;
+      freeAt = wait === undefined ? undefined : Date.now() + wait * 1000;
+      if (answer && !typed) customer.value = answer.customerId;
+      updateSend();
+    });
+  }
+
+  for (const open of document.querySelectorAll('.tsend')) {
+    open.addEventListener('click', () => {
+      if (!sending) byId('test-payment-result').textContent = '';
+      dialog.showModal();
+      checkAgain();
+      clearInterval(ticking);
+      ticking = setInterval(() => {
+        if (freeAt !== undefined && Date.now() >= freeAt) checkAgain();
+        else updateSend();
+      }, 1000);
+    });
+  }
+  dialog.addEventListener('close', () => { clearInterval(ticking); });
+  byId('test-payment-refused').addEventListener('click', ({ target }) => { if (target instanceof HTMLAnchorElement) dialog.close(); });
   byId('test-payment-cancel').addEventListener('click', () => { dialog.close(); });
-  customer.addEventListener('input', updateSend);
+  customer.addEventListener('input', () => {
+    typed = true;
+    updateSend();
+  });
   byId('test-payment-form').addEventListener('submit', (event) => {
     event.preventDefault();
     if (send.disabled) return;

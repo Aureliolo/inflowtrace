@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { HOLD_MS, NO_ANSWER, holdAfter, answerTestPayment, pokeRelay, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, TEST_CUSTOMER, type Fetch } from './test-payment.ts';
+import { BAD_ID, checkTestPayment, testAmount, testCountdown, testRefusal, HOLD_MS, NO_ANSWER, holdAfter, answerTestPayment, pokeRelay, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, TEST_CUSTOMER, type Fetch } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -30,24 +30,24 @@ describe('requestTestPayment', () => {
 
 describe('testPaymentHint', () => {
   it('shows one hint at a time, the full-sandbox reason first', () => {
-    expect(testPaymentHint(2, undefined)).toBe(SANDBOX_FULL);
-    expect(testPaymentHint(1, undefined)).toBe(NO_SUCH_CUSTOMER);
-    expect(testPaymentHint(undefined, undefined)).toBe(NO_SUCH_CUSTOMER);
-    expect(testPaymentHint(2, 7n)).toBe('');
-    expect(testPaymentHint(0, 7n)).toBe('');
+    expect(testPaymentHint(2, 888n, true)).toBe(SANDBOX_FULL);
+    expect(testPaymentHint(1, 888n, true)).toBe(NO_SUCH_CUSTOMER);
+    expect(testPaymentHint(undefined, undefined, false)).toBe(BAD_ID);
+    expect(testPaymentHint(2, 7n, false)).toBe('');
+    expect(testPaymentHint(0, 7n, false)).toBe('');
   });
 });
 
 describe('testPaymentBlock', () => {
   it('refuses a stray-making payment while two strays are open, and says why', () => {
-    expect(testPaymentBlock(2, undefined)).toBe(SANDBOX_FULL);
-    expect(testPaymentBlock(3, undefined)).toBe(SANDBOX_FULL);
+    expect(testPaymentBlock(2, true)).toBe(SANDBOX_FULL);
+    expect(testPaymentBlock(3, true)).toBe(SANDBOX_FULL);
   });
 
   it('allows a payment for an issued customer at the cap, and any payment below it or before the read', () => {
-    expect(testPaymentBlock(2, 7n)).toBeUndefined();
-    expect(testPaymentBlock(1, undefined)).toBeUndefined();
-    expect(testPaymentBlock(undefined, undefined)).toBeUndefined();
+    expect(testPaymentBlock(2, false)).toBeUndefined();
+    expect(testPaymentBlock(1, true)).toBeUndefined();
+    expect(testPaymentBlock(undefined, true)).toBeUndefined();
   });
 });
 
@@ -65,7 +65,7 @@ describe('the test payment answer', () => {
     expect(html).toContain('lands paid for customer 7');
   });
 
-  it('sends no id for an unknown customer and says it lands as a stray', async () => {
+  it('sends no id when none is named and says it lands as a stray', async () => {
     const fetchFn = answer(200, { txHash: '0xcd', customerId: '443', outcome: 'stray', amount: '1.35' });
     const html = await sendTestPayment(fetchFn, endpoint, undefined);
     expect(fetchFn).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: '{}' }));
@@ -116,10 +116,11 @@ describe('the test payment answer', () => {
   it('asks who it is for with a customer number, and sends an unknown customer for any other number', () => {
     const dialog = testPaymentDialog('7');
     expect(dialog).toContain('id="test-payment-customer"');
-    expect(dialog).toContain('<label for="test-payment-customer">Customer</label>');
-    expect(dialog).toContain('The amount is 1.00 USDC, or 1.35 USDC for the first payment of the day to an unknown customer, sent from Ethereum Sepolia');
+    expect(dialog).toContain('<label for="test-payment-customer">Customer ID</label>');
+    expect(dialog).toContain('Sends 1.00 USDC from Ethereum Sepolia.');
+    expect(dialog).toContain('You can send 2 test payments a day.');
     expect(dialog).toContain('value="7"');
-    expect(dialog.match(/class="hint"/g)).toHaveLength(2);
+    expect(dialog.match(/class="hint"/g)).toHaveLength(4);
     expect(dialog).not.toContain('test-payment-block');
     expect(dialog).toContain('aria-live="polite"');
     const known = ['7', '43', '258'];
@@ -127,7 +128,36 @@ describe('the test payment answer', () => {
     expect(testCustomer('43', known)).toBe(43n);
     expect(testCustomer('', known)).toBe(7n);
     expect(testCustomer('', [])).toBeUndefined();
-    expect(testCustomer('9', known)).toBeUndefined();
+    expect(testCustomer('888', known)).toBe(888n);
+    for (const bad of ['abc', '-1', '1.5', '18446744073709551616']) expect(testCustomer(bad, known)).toBeUndefined();
+  });
+
+  it('names the amount for what is typed', () => {
+    expect(testAmount(443n)).toBe('Sends 1.35 USDC from Ethereum Sepolia.');
+    expect(testAmount(888n)).toBe('Sends 1.00 USDC from Ethereum Sepolia.');
+    expect(testAmount(undefined)).toBe('');
+  });
+});
+
+describe('asking before the press', () => {
+  const full = { status: 409, error: SANDBOX_FULL };
+
+  it('reads the answer, and stays quiet when the check fails', async () => {
+    await expect(checkTestPayment(answer(200, { customerId: '999' }), 'https://r.example/test-payment')).resolves.toEqual({ customerId: '999' });
+    await expect(checkTestPayment(answer(429, { error: 'Too many requests.' }), 'https://r.example/test-payment')).resolves.toBeUndefined();
+    await expect(checkTestPayment(() => Promise.reject(new Error('dns')), 'https://r.example/test-payment')).resolves.toBeUndefined();
+  });
+
+  it('says why, points to an open deposit, and lets an issued customer past two open ones', () => {
+    expect(testRefusal(full, true, true)).toContain(`${SANDBOX_FULL}</span> <a href="#sandbox">Settle the open deposit in Test mode</a>`);
+    expect(testRefusal(full, true, false)).not.toContain('<a ');
+    expect(testRefusal(full, false, true)).toBe('');
+    expect(testRefusal(undefined, true, true)).toBe('');
+  });
+
+  it('counts the wait down', () => {
+    expect(testCountdown(599)).toBe('You can send in 9 min 59 s.');
+    expect(testCountdown(16_236)).toBe('You can send in 4 h 30 min.');
   });
 });
 
