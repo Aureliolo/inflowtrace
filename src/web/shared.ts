@@ -1,6 +1,7 @@
 import { escapeHtml } from '../demo/page.ts';
-import type { RpcFetch } from '../scan/rpc.ts';
+import { RPC_PACE, type RpcFetch } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
+import { pacedFetch } from './iris.ts';
 
 const THEMES = ['light', 'dark', 'system'] as const;
 type Theme = (typeof THEMES)[number];
@@ -51,6 +52,8 @@ const READ_MS = 10_000;
 const LOOKUP_MS = 4000;
 
 export const browserFetch: RpcFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(READ_MS) });
+
+export const rpcFetch: RpcFetch = pacedFetch(browserFetch, RPC_PACE);
 
 export const browserGet = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(READ_MS) });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
 import { ageText, homeHtml, homeLoadingHtml, inflow, routes } from './home.ts';
-import { dateOf, paymentRows } from './payments.ts';
+import { paymentRows } from './payments.ts';
 import { listLoadingHtml } from './shared.ts';
 import { config, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
@@ -56,6 +56,11 @@ describe('comparison window', () => {
 });
 
 describe('route health', () => {
+  it('says it is still checking while a source network read runs', () => {
+    expect(routes(rowsOf([]), undefined, NOW)[0]?.text).toBe('Still checking.');
+    expect(routes(rowsOf([]), undefined, NOW, true)[0]?.text).toBe('Unknown, live read failed.');
+  });
+
   const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
 
   it('says Delayed with how long, Operational with the last delivery, and No data where nothing was read', () => {
@@ -86,18 +91,18 @@ describe('route health', () => {
   it('says Recent delivery only for a delivery within a day, and Idle with its age for an older one', () => {
     const old = routes(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW);
     expect(old[0]?.state).toBe('idle');
-    expect(old[0]?.text).toMatch(/^Last delivery .* UTC, 3 days ago\.$/);
+    expect(old[0]?.text).toBe('Last delivery 3 days ago.');
     const html = homeHtml(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
     expect(html).not.toContain('Operational');
     expect(html).toContain('>Idle</span>');
     const fresh = routes(rows, { burns: [], failed: [] }, NOW);
     expect(fresh[5]?.state).toBe('ok');
-    expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d')).toContain('Recent delivery');
+    expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d')).toContain('Last 24 hours');
   });
 
   it('counts a delivery to the sandbox treasury toward route health', () => {
     const html = homeHtml(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d', false, undefined, undefined, false, rowsOf([paid(NOW - 100, 10_000_000n)]));
-    expect(html).toContain('Recent delivery');
+    expect(html).toContain('Last 24 hours');
   });
 
   it('shows the Try it panel with three numbered steps only when asked', () => {
@@ -117,14 +122,14 @@ describe('route health', () => {
   it('takes the Stellar last delivery from the latest arrival on any route', () => {
     const base = plain({ ledgerTime: NOW - 600, amount: 5_000_000n, sourceChain: 6 }, { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '7' });
     const stellar = routes(rowsOf([base, paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW).find((route) => route.name === 'Stellar');
-    expect(stellar?.text).toBe(`Last delivery ${dateOf(NOW - 600)} UTC, 10 min ago.`);
+    expect(stellar?.text).toBe('Last delivery 10 min ago.');
   });
 
   it('counts a delivery to the Test mode pair and marks it, so a route fed only by tests is not dead', () => {
     const test = rowsOf([paid(NOW - 600, 5_000_000n)]);
     const main = routes(rowsOf([]), { burns: [], failed: [] }, NOW, false, test).find((route) => route.name === 'Stellar');
     expect(main?.state).toBe('ok');
-    expect(main?.text).toBe(`Last delivery ${dateOf(NOW - 600)} UTC, 10 min ago (Test mode).`);
+    expect(main?.text).toBe('Last delivery 10 min ago (Test\xa0mode).');
     const newer = routes(rows, { burns: [], failed: [] }, NOW, false, rowsOf([paid(NOW - 5 * DAY, 5_000_000n)])).find((route) => route.name === 'Stellar');
     expect(newer?.text).not.toContain('Test mode');
   });
@@ -210,20 +215,20 @@ describe('home page', () => {
   it('reports the last deposit arrival, not the payout time, as the last delivery', () => {
     const payout = plain({ ledgerTime: NOW - 600, amount: 5_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n, at: NOW - 60 });
     const text = routes(rowsOf([payout]), { burns: [], failed: [] }, NOW).map((route) => route.text).join(' ');
-    expect(text).toContain(`Last delivery ${new Date((NOW - 600) * 1000).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' })}`);
-    expect(text).not.toContain(new Date((NOW - 60) * 1000).toISOString().slice(11, 16));
+    expect(text).toContain('Last delivery 10 min ago');
+    expect(text).not.toContain('Last delivery 1 min ago');
   });
 
   it('says the books agree only when they equal the chain balance, otherwise shows both and the gap', () => {
     const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
     const on = (...balances: bigint[]) => balances.map((balance, i) => ({ treasury: `C${String(i)}`, balance }));
-    expect(homeHtml(rows, undefined, NOW, '7d', false, on(10_000_000n))).toContain('Agrees with the treasury contract on chain.');
-    expect(homeHtml(rows, undefined, NOW, '7d', false, on(6_000_000n, 4_000_000n))).toContain('Agrees with the current and previous contracts on chain.');
+    expect(homeHtml(rows, undefined, NOW, '7d', false, on(10_000_000n))).toContain('Matches the balance held on Stellar.');
+    expect(homeHtml(rows, undefined, NOW, '7d', false, on(6_000_000n, 4_000_000n))).toContain('Matches the balance held on Stellar.');
     const off = homeHtml(rows, undefined, NOW, '7d', false, on(8_500_000n));
-    expect(off).not.toContain('Agrees');
+    expect(off).not.toContain('Matches the balance');
     expect(off).toContain('Books <span title="1.00">1.00</span> USDC, chain <span title="0.85">0.85</span> USDC, difference <span title="0.15">0.15</span> USDC.');
     expect(homeHtml(rows, undefined, NOW, '7d', false, [{ treasury: 'C0', balance: 12_000_000n }])).toContain('difference −');
-    expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Agrees');
+    expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Matches the balance');
   });
 
   it('draws no bar for an empty day or hour', () => {

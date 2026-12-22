@@ -44,6 +44,13 @@ describe('inflowtrace scan', () => {
     expect(write).toHaveBeenCalledWith('d.json', depositsJson([kept]));
   });
 
+  it('asks a refused call once more, as the desk does', async () => {
+    let calls = 0;
+    const answers = [{ result: { oldestLedger: 500, latestLedger: 1000 } }, { result: { events: [], cursor: `${(1000n << 32n).toString().padStart(19, '0')}-0000000000`, latestLedger: 1000 } }];
+    const fetch: ScanIo['fetch'] = () => ((calls += 1) === 1 ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(answers.shift()) }));
+    expect(await runScan(['--out', 'd.json'], io({ fetch }))).toMatchObject({ code: 0 });
+  });
+
   it('exits 1 and writes nothing when the RPC fails', async () => {
     const write = vi.fn();
     const result = await runScan(['--out', 'd.json'], io({ write }));

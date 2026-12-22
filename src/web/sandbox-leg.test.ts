@@ -40,7 +40,7 @@ describe('the refund legs on a settled sandbox card', () => {
     }
     const unread = panel({ ...leg, unavailable: true });
     expect(unread).not.toContain('unavailable');
-    expect(unread).toContain('Arrival could not be read just now. The Stellar transaction above shows the refund was sent.');
+    expect(unread).toContain('Arrival could not be read just now. The refund was sent.');
     expect(unread).toMatch(/href="https:\/\/sepolia\.etherscan\.io\/token\/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\?a=0x9eF2513068b57e791e193D9bB176216cA7182Fc6"[^>]*>Etherscan<\/a>/);
     expect(panel({ ...leg, checked: true }, leg.sentAt + 1800)).toMatch(/sepolia\.etherscan\.io\/token\/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\?a=0x/);
     expect(panel({ ...leg, answer: { kind: 'received' } })).toMatch(/Arrived\.[^<]*<a href="https:\/\/sepolia\.etherscan\.io\/token\/0x/);

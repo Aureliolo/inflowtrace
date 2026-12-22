@@ -82,7 +82,7 @@ describe('the sandbox cards after a settlement', () => {
 
   it('offers approval with the post-quantum key beside Approve only when the pair lists one, and says so in the result and the history line', () => {
     const open = (postQuantum: boolean): string => sandboxPanel(stray(), config.treasury, () => '4', new Map(), false, false, undefined, 0, { postQuantum, chosen: new Map([[stray().deposit.txHash, 'refund']]) });
-    expect(open(true)).toMatch(/<button type="button" class="btn" data-sandbox="4" data-pq="true">Approve refund with the post-quantum key<\/button>/);
+    expect(open(true)).toMatch(/<button type="button" class="btn" data-sandbox="4" data-pq="true">Approve with post-quantum key<\/button>/);
     expect(open(false)).not.toContain('data-pq');
     expect(sandboxResult({ kind: 'refund' }, { ok: true, hash: 'r', url: 'https://x.example/r' }, [], true)).toContain('Refund sent, approved with the post-quantum key. <a');
     const done = stray({}, { kind: 'refund', txHash: tx('b'), postQuantum: true });
@@ -217,7 +217,8 @@ describe('the sandbox desk', () => {
 
   it('points the empty state at the Send test payment button', () => {
     expect(emptyHtml()).toContain(EMPTY_SANDBOX);
-    expect(emptyHtml()).toContain('Press "Send test payment" in the header');
+    expect(emptyHtml()).toContain('arrives about once an hour');
+    expect(emptyHtml()).toContain('press "Send test payment", the flask button at the top');
   });
 
   it('shows a stored result beside the buttons, and keeps it with no buttons once settled', () => {
@@ -257,15 +258,16 @@ describe('the sandbox desk', () => {
   it('shows the amount, the memo customer and the resolution once settled', () => {
     const done = stray({ hookCustomerId: 999n, amount: 20_000_000n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const html = sandboxPanel(done, config.treasury, () => '7', new Map([[done.deposit.txHash, 'Refund sent.']]), true);
-    for (const row of ['Amount</dt><dd><b>2.00 USDC', 'Memo customer</dt><dd>Unknown customer ID 999', 'Refunded']) expect(html).toContain(row);
+    for (const row of ['2.00 USDC', 'Named customer</dt><dd>Unknown customer ID 999', 'Refunded']) expect(html).toContain(row);
+    for (const repeated of ['Amount</dt>', 'Resolution</dt>', 'Resolved</dt>']) expect(html).not.toContain(repeated);
   });
 
   it('shows the resolved time of a payout from its event, or says it is not recorded, never the deposit time', () => {
     const payout = (at?: number) => stray({ ledgerTime: 1_797_333_000 }, { kind: 'payout', txHash: tx('b'), ...(at !== undefined && { at }) });
     const recorded = sandboxPanel(payout(1_797_340_200), config.treasury, () => '0', new Map(), true);
-    expect(recorded).toContain(`Resolved</dt><dd>${when({ ledgerTime: 1_797_340_200 })} UTC</dd>`);
-    expect(recorded).not.toContain(`Resolved</dt><dd>${when({ ledgerTime: 1_797_333_000 })}`);
-    expect(sandboxPanel(payout(), config.treasury, () => '0', new Map(), true)).toContain('Resolved</dt><dd>Not recorded on chain</dd>');
+    expect(recorded).toContain(`<span>${when({ ledgerTime: 1_797_340_200 })} UTC</span>`);
+    expect(recorded).not.toContain(`<span>${when({ ledgerTime: 1_797_333_000 })} UTC</span>`);
+    expect(sandboxPanel(payout(), config.treasury, () => '0', new Map(), true)).toContain('<span>Time not recorded</span>');
   });
 
   it('shows Sender, Network and Received on an open card without opening Details', () => {
@@ -430,9 +432,16 @@ describe('the sandbox decision flow', () => {
     const item = { ...base, candidates: [first] };
     const html = sandboxPanel(item, config.treasury, () => '7', new Map(), false, false, undefined, 0, { customers: config.customers });
     const before = html.slice(0, html.indexOf('<details'));
-    expect(before).toMatch(/<span class="chip">[A-Z_]+<\/span>/);
+    expect(before).not.toMatch(/<span class="chip">[A-Z_]+<\/span>/);
     expect(before).toContain('<h2>Likely owners</h2>');
     expect(before).toMatch(new RegExp(`<div class="own"><b>[^]*?Customer ${String(first.customerId)}`));
+  });
+
+  it('offers no approval from saved data', () => {
+    const item = stray({ hookCustomerId: 999n, amount: 20_000_000n });
+    const html = sandboxPanel(item, config.treasury, () => '7', new Map(), false, false, undefined, 0, { saved: true, chosen: new Map([[item.deposit.txHash, 'refund']]) });
+    expect(html).not.toContain('data-sandbox="7"');
+    expect(html).toContain('Needs a live read from the testnet.');
   });
 
   it('offers the pick and approve buttons, with no separate check, and keeps the transaction behind Details', () => {
@@ -537,6 +546,6 @@ describe('settling several cards in one visit', () => {
     const cards = readCards([], [done('1', 100, 5000), done('2', 200, 1000)], new Map());
     expect(ids(cards)).toEqual(['1', '2']);
     const html = sandboxPanel(done('1', 100, 1_797_333_000), config.treasury, () => '0');
-    expect(html).toMatch(/Resolved<\/dt><dd>\d+ \w+, \d\d:\d\d UTC/);
+    expect(html).toMatch(/<span>\d+ \w+, \d\d:\d\d UTC<\/span>/);
   });
 });

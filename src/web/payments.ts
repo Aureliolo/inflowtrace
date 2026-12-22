@@ -6,7 +6,7 @@ import { contractOf, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
 import { chainLabel, formatExact, moneyText, underMinimum } from '../recovery/format.ts';
 import type { Customer, SourceChain, Treasury } from '../recovery/types.ts';
-import { amountFacet, applyFacets, chipsHtml, dateFacet, idQuery, type Facet, type Picks } from './filters.ts';
+import { amountFacet, applyFacets, chipsHtml, dateFacet, idQuery, searchChipHtml, type Facet, type Picks } from './filters.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
 import { PAYOUT_LABEL, customerCell, reasonOf, who } from './stray-rows.ts';
@@ -32,7 +32,7 @@ export function settlingTreasury(deposit: { destination: string }, deployments: 
   return own?.treasury ?? deployments.treasury.id;
 }
 
-const RECEIVED_LABEL = 'Received outside a recorded deposit';
+const RECEIVED_LABEL = 'Transfer with no payment record';
 
 export interface PaymentRow {
   status: PaymentStatus;
@@ -173,7 +173,8 @@ function paymentRow(move: Movement, i: number): string {
   const stellar = row.stellarTx === undefined ? '<span class="muted">Not yet on Stellar</span>' : stellarLink(row.stellarTx);
   const party = counterpartyOf(move);
   const paidTo = out && row.recipient !== undefined ? `<dt>Paid to</dt><dd class="mono">${escapeHtml(row.recipient)}</dd>` : '';
-  const sender = row.sender === undefined ? '' : `<dt>${row.status === 'Paid out' ? 'Funded by' : 'Sender'}</dt><dd class="mono">${escapeHtml(row.sender)}</dd>`;
+  const senderLabel = row.status === 'Paid out' ? 'Funded by' : out && row.status === 'Refunded' && row.recipient === undefined ? 'Refunded to' : 'Sender';
+  const sender = row.sender === undefined ? '' : `<dt>${senderLabel}</dt><dd class="mono">${escapeHtml(row.sender)}</dd>`;
   const refund = row.refundTx === undefined ? '' : `<dt>${row.status === 'Paid out' ? 'Payout' : row.status === 'Released' ? 'Release payout' : 'Refund payout'}</dt><dd>${stellarLink(row.refundTx)}</dd>`;
   const stamp = dateOf(at);
   const shownParty = party === undefined ? '—' : party === row.customer ? escapeHtml(party) : `<span class="mono">${escapeHtml(shortId(party))}</span>`;
@@ -233,7 +234,8 @@ export function paymentsHtml(rows: readonly PaymentRow[], state: PaymentsState =
   const t = totals(rows);
   const line = (label: string, value: string, total = false): string => `<tr${total ? ' class="net"' : ''}><th scope="row">${label}</th><td class="num">${value}</td></tr>`;
   const statement = `<table class="stmt" aria-label="Reconciliation"><tbody>${line('Matched to customers', usdc(t.credited))}${line('Unmatched', usdc(t.unmatched))}${t.received > 0n ? line(RECEIVED_LABEL, usdc(t.received)) : ''}${t.paidOut > 0n ? line('Paid out', `−${usdc(t.paidOut)}`) : ''}${line('Balance', usdc(t.balance), true)}</tbody></table>`;
-  const recon = `${statement}${state.saved === undefined ? '' : `<p class="recon">${asOfHtml(state.saved)} ${IN_TRANSIT_UNKNOWN}</p>`}`;
+  const filtered = rows.length > 0 && filterPayments(rows, state, now).length < rows.length;
+  const recon = `${statement}${filtered ? '<p class="recon">Totals cover all payments.</p>' : ''}${state.saved === undefined ? '' : `<p class="recon">${asOfHtml(state.saved)} ${IN_TRANSIT_UNKNOWN}</p>`}`;
   if (rows.length === 0) return `${recon}<div class="tbl"><div class="empty">${icon('card')}<b>No payments yet</b></div></div>`;
   const matches = filterPayments(rows, state, now);
   const shownMoves = movements(matches);
@@ -241,8 +243,8 @@ export function paymentsHtml(rows: readonly PaymentRow[], state: PaymentsState =
   const page = Math.min(state.page, pages - 1);
   const first = page * PAGE_SIZE;
   const shown = shownMoves.slice(first, first + PAGE_SIZE);
-  const chips = chipsHtml(paymentFacets, state.picks);
-  const table = shown.length === 0 ? '<div class="empty"><b>No payments match</b></div>' : `<table><thead><tr><th>Amount</th><th class="hide-sm">Direction</th><th>Status</th><th>Customer</th><th class="hide-sm">Counterparty</th><th class="hide-sm">Network</th><th class="hide-sm">Date (UTC)</th></tr></thead><tbody>${shown.map(paymentRow).join('')}</tbody></table>`;
+  const chips = `${searchChipHtml(state.query)}${chipsHtml(paymentFacets, state.picks)}`;
+  const table = shown.length === 0 ? `<div class="empty"><b>No payments match</b>${state.query.trim() === '' ? '<span>Clear a filter above to see more.</span>' : '<button class="btn" type="button" data-clear-search>Clear search</button>'}</div>` : `<table><thead><tr><th>Amount</th><th class="hide-sm">Direction</th><th>Status</th><th>Customer</th><th class="hide-sm">Counterparty</th><th class="hide-sm">Network</th><th class="hide-sm">Date (UTC)</th></tr></thead><tbody>${shown.map(paymentRow).join('')}</tbody></table>`;
   const range = shownMoves.length === 0 ? '0' : `${String(first + 1)}-${String(first + shown.length)}`;
   const pager = shownMoves.length === 0 ? '' : `<div class="pg"><span>Showing ${range} of ${String(shownMoves.length)}</span><span class="acts"><button class="btn" type="button" data-ppage="-1"${page === 0 ? ' disabled' : ''}>Previous</button><button class="btn" type="button" data-ppage="1"${page >= pages - 1 ? ' disabled' : ''}>Next</button></span></div>`;
   return `${recon}${chips}<div class="tbl">${table}${pager}</div>`;
