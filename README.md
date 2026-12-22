@@ -152,12 +152,14 @@ const receiverBytes = Buffer.from('e9d4500487d81899ce56f3427e399e47ea9b07be9e423
 const plan = {
   sourceDomain: 0, destinationDomain: 27, sourceDecimals: 6, network: 'testnet', amount: '25',
   mintRecipient: receiverBytes, destinationCaller: new Uint8Array(32), hookData: buildCustomerHook(43n),
+  issuedCustomerIds: [7n, 43n, 258n],
 };
-const { ok, refusals } = checkBurn(plan, { kind: 'inflowtrace', receiver });
+const { ok, refusals, warnings } = checkBurn(plan, { kind: 'inflowtrace', receiver });
 console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
+for (const w of warnings) console.log(w.message);
 ```
 
-This prints `DESTINATION_CALLER_NOT_RECEIVER`, because the all-zero `destinationCaller` would let anyone deliver the message. Set it to `receiverBytes` and it prints `safe to burn`. The test `src/guard/package.test.ts` runs this block as written.
+This prints `DESTINATION_CALLER_NOT_RECEIVER`, because the all-zero `destinationCaller` would let anyone deliver the message. Set it to `receiverBytes` and it prints `safe to burn`. Without `issuedCustomerIds` the guard only warns that it could not check the id. The test `src/guard/package.test.ts` runs this block as written.
 
 ## Settle an unmatched deposit yourself
 
