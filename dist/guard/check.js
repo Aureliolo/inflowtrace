@@ -21,6 +21,17 @@ export function checkTrustline(recipient, hasTrustline) {
         fix: 'Add a USDC trustline to the account before the mint, or route the deposit through the receiver contract.',
     };
 }
+function uncheckedCustomer(plan, customerId) {
+    if (plan.issuedCustomerIds || customerId === undefined)
+        return [];
+    return [
+        {
+            code: 'ISSUED_IDS_NOT_GIVEN',
+            message: `The guard could not check that customer id ${String(customerId)} was issued.`,
+            fix: 'Pass issuedCustomerIds with the ids you have issued.',
+        },
+    ];
+}
 const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 function forwarderMismatch(field, value, network) {
     const expected = StrKey.decodeContract(FORWARDERS[network]);
@@ -138,7 +149,7 @@ function checkHook(plan) {
     if (plan.issuedCustomerIds && (customerId === undefined || !plan.issuedCustomerIds.includes(customerId))) {
         refusals.push(unknownCustomer(customerId === undefined ? 'The hook carries no customer id.' : `Customer id ${String(customerId)} has not been issued.`));
     }
-    return { refusals, recipient };
+    return { refusals, recipient, customerId };
 }
 export function checkBurn(plan, route) {
     const refusals = [];
@@ -166,7 +177,7 @@ export function checkBurn(plan, route) {
     refusals.push(...checkAmount(plan));
     if (route.kind === 'inflowtrace') {
         refusals.push(...checkReceiverRoute(plan, route.receiver));
-        return { ok: refusals.length === 0, refusals, warnings: [] };
+        return { ok: refusals.length === 0, refusals, warnings: uncheckedCustomer(plan, parseCustomerHook(plan.hookData)) };
     }
     const fields = [
         ['mintRecipient', plan.mintRecipient, 'MINT_RECIPIENT_NOT_FORWARDER'],
@@ -180,5 +191,6 @@ export function checkBurn(plan, route) {
     const hook = checkHook(plan);
     refusals.push(...hook.refusals);
     const warning = hook.recipient === undefined ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
-    return { ok: refusals.length === 0, refusals, warnings: warning ? [warning] : [] };
+    const warnings = [...uncheckedCustomer(plan, hook.customerId), ...(warning ? [warning] : [])];
+    return { ok: refusals.length === 0, refusals, warnings };
 }

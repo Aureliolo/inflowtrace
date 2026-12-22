@@ -39,8 +39,16 @@ function parsePlan(json: string): { plan: BurnPlan; route: Route } {
   return { plan, route: parseRoute(raw['route']) };
 }
 
+function verdict({ ok, warnings }: CheckResult): string {
+  if (!ok) return 'Refused: do not send this burn.';
+  if (warnings.length === 0) return 'Ok: the burn is safe to send.';
+  return warnings.length === 1
+    ? 'Passed with a warning: read it before you send this burn.'
+    : 'Passed with warnings: read them before you send this burn.';
+}
+
 function formatResult(result: CheckResult): string {
-  const lines = result.ok ? ['Ok: the burn is safe to send.'] : ['Refused: do not send this burn.'];
+  const lines = [verdict(result)];
   for (const r of result.refusals) lines.push(`- ${r.code}: ${r.message} Fix: ${r.fix}`);
   for (const w of result.warnings) lines.push(`- warning ${w.code}: ${w.message} Fix: ${w.fix}`);
   return lines.join('\n');
