@@ -20,10 +20,11 @@ const deposit = (n: number, customer: bigint): Deposit =>
   ({ txHash: '', ledgerTime: 0, sourceChain: 0, sender, amount: 10_000_200n, asset: '', destination: '', memo: null, hookCustomerId: customer, chain: { network: 'testnet', ledger: 1, eventId: '', cctp: { sourceDomain: 0, nonce: nonce(n), sender } } });
 
 const pinned = { open: { domain: 0, nonce: nonce(1) }, paid: { domain: 0, nonce: nonce(2) }, refunded: { domain: 2, nonce: nonce(3) }, credited: { domain: 0, nonce: nonce(4) } };
+const forged = { message: '0xabcd', attestation: '0x1234' };
 const files: Record<string, string> = {
   'deployments.json': JSON.stringify(deployments),
   'data/sandbox-pq-approver.json': JSON.stringify({ publicKey }),
-  'data/attack-deposits.json': JSON.stringify(pinned),
+  'data/attack-deposits.json': JSON.stringify({ ...pinned, forged }),
   'data/attack-signatures.json': signatureFile(seed, id(3), id(1)),
 };
 
@@ -35,16 +36,21 @@ interface World {
   open?: Deposit[];
   onChain?: string[];
   settled?: Record<string, unknown>;
+  balance?: unknown;
   change?: Record<string, string>;
 }
 
-const expected = ['#1', '#1', '#2', '#4', '#5', '#8', '#10', '#9', 'Auth', '#8', '#6000', '#3', '#3', '#3', '#3', '#12'].map((code) => (code === 'Auth' ? 'Error(Auth, InvalidAction)' : `Error(Contract, ${code})`));
+const expected = ['#1', '#1', '#2', '#4', '#5', '#8', '#10', '#9', 'Auth', '#8', '#6002', '#3', '#3', '#3', '#3', '#12'].map((code) => (code === 'Auth' ? 'Error(Auth, InvalidAction)' : `Error(Contract, ${code})`));
 const refusals = [...expected, 'Error(Crypto, InvalidInput)', 'Error(Crypto, InvalidInput)'];
 
-const io = ({ answer = (_call, i) => refusals[i], open = [deposit(5, 99n)], onChain = arrivals, settled = settlements, change = {} }: World = {}): AttackIo & { calls: Call[]; reads: Call[] } => {
+const io = ({ answer = (_call, i) => refusals[i], open = [deposit(5, 99n)], onChain = arrivals, settled = settlements, balance = 154_997_400n, change = {} }: World = {}): AttackIo & { calls: Call[]; reads: Call[] } => {
   const calls: Call[] = [];
   const reads: Call[] = [];
   const simulate: Simulate = (call) => {
+    if (call.method === 'balance') {
+      reads.push(call);
+      return Promise.resolve({ error: undefined, value: balance });
+    }
     if (call.method === 'arrival' || call.method === 'settlement') {
       reads.push(call);
       const [, arg] = call.args;
@@ -86,6 +92,12 @@ describe('runAttack', () => {
     expect(run.reads.filter((c) => c.method === 'arrival').map((c) => c.contract)).toEqual([id(2), id(2), id(2), id(2), id(4), id(2)]);
   });
 
+  it('says the payout attack proves nothing when the whole balance is paid out', async () => {
+    const { code, out } = await runAttack([], io({ answer: (call, i) => (call.method === 'release_unrecorded' && i === 6 ? undefined : refusals[i]) }));
+    expect(out).toContain('Either the whole balance is unrecorded');
+    expect(code).toBe(1);
+  });
+
   it('needs no scan of the main pair', async () => {
     const seen: string[] = [];
     const run = io();
@@ -101,7 +113,7 @@ describe('runAttack', () => {
 
   it('exits 1 and says to try again when no Test mode deposit is open', async () => {
     const { code, out } = await runAttack([], io({ open: [] }));
-    expect(out).toContain('Try again in a few minutes');
+    expect(out).toContain('Press "Send test payment"');
     expect(out).toContain('15 refused, 0 accepted, 0 unexpected, 3 skipped.');
     expect(code).toBe(1);
   });
@@ -112,6 +124,7 @@ describe('runAttack', () => {
     ['the made-up deposit exists', { onChain: [...arrivals, MADE_UP.nonce] }, 'made-up deposit'],
     ['the signatures do not verify', { change: { 'data/attack-signatures.json': signatureFile('06'.repeat(32), id(3), id(1)) } }, 'does not verify against the listed post-quantum key'],
     ['the public key is not the listed one', { change: { 'data/sandbox-pq-approver.json': JSON.stringify({ publicKey: 'ab' }) } }, 'is not the post-quantum key the record lists'],
+    ['the treasury balance cannot be read', { balance: null }, 'balance of the main treasury cannot be read'],
     ['there is no Test mode pair', { change: { 'deployments.json': JSON.stringify({ ...deployments, sandbox: undefined }) } }, 'no Test mode pair'],
   ] as [string, World, string][])('exits 1 when %s', async (_name, world, message) => {
     const { code, out } = await runAttack([], io(world));

@@ -15,7 +15,7 @@ const deposit = (n: number, amount: bigint, customer: bigint | null, settled?: '
   ({ txHash: '', ledgerTime: 0, sourceChain: 0, sender: SENDER, amount, asset: '', destination: '', memo: null, hookCustomerId: customer, chain: { network: 'testnet', ledger: 1, eventId: '', cctp: { sourceDomain: domain, nonce: NONCE(n), sender: SENDER }, ...(settled && { settled: { kind: settled, txHash: '' } }) } }) satisfies Deposit;
 
 const at = (n: number) => ({ domain: 0, nonce: NONCE(n) });
-const main: MainPair = { treasury: CONTRACT(1), receiver: CONTRACT(2), approver: CONTRACT(9), open: at(1), paid: at(2), refunded: at(3), credited: at(4) };
+const main: MainPair = { treasury: CONTRACT(1), receiver: CONTRACT(2), approver: CONTRACT(9), open: at(1), paid: at(2), refunded: at(3), credited: at(4), balance: 154_997_400n, forged: { message: '0xabcd', attestation: '0x1234' } };
 const test_: TestPair = { treasury: CONTRACT(3), open: { ...at(5), amount: 10_000_200n, sender: SENDER } };
 
 const seed = Buffer.alloc(32, 5).toString('hex');
@@ -63,7 +63,7 @@ describe('plan', () => {
     const { attacks, skipped } = plan(main, test_, { publicKey }, signatures);
     expect(attacks.every((a) => /^(I|T)\d+$/u.test(a.invariant))).toBe(true);
     const names = attacks.map((a) => a.name).join('\n');
-    for (const part of ['not a listed approver', 'replayed', 'already refunded', 'already credited', 'nobody issued', 'unrecorded balance', 'someone other than the receiver', 'never signed', 'another, made-up deposit', 'another treasury', 'not listed']) expect(names).toContain(part);
+    for (const part of ['not a listed approver', 'replayed', 'already refunded', 'already credited', 'nobody issued', 'whole treasury balance', 'someone other than the receiver', 'nonce changed', 'another, made-up deposit', 'another treasury', 'not listed']) expect(names).toContain(part);
     expect(names).not.toMatch(/control|larger amount/u);
     expect(skipped).toEqual([]);
   });
@@ -73,8 +73,20 @@ describe('plan', () => {
     const target = (name: string): string | undefined => attacks.find((a) => a.name.includes(name))?.call.contract;
     expect(target('not a listed approver')).toBe(CONTRACT(1));
     expect(target('replayed')).toBe(CONTRACT(1));
-    expect(target('never signed')).toBe(CONTRACT(2));
+    expect(target('nonce changed')).toBe(CONTRACT(2));
     expect(target('not listed')).toBe(CONTRACT(3));
+  });
+
+  it('asks the main treasury for its whole balance, which the token alone would allow', () => {
+    const payout = plan(main, test_, { publicKey }, signatures).attacks.find((a) => a.name.includes('whole treasury balance'));
+    expect(payout?.call.args.slice(1, 2).map((value) => scValToNative(value) as unknown)).toEqual([154_997_400n]);
+    expect(payout?.expect).toBe('Error(Contract, #10)');
+  });
+
+  it('presents the committed changed message and its attestation and expects the signer check to refuse it', () => {
+    const forged = plan(main, test_, { publicKey }, signatures).attacks.find((a) => a.call.method === 'receive');
+    expect(forged?.call.args.map((value) => Buffer.from(scValToNative(value) as Uint8Array).toString('hex'))).toEqual(['abcd', '1234']);
+    expect(forged?.expect).toBe('Error(Contract, #6002)');
   });
 
   it('simulates record_arrival with auth enforced and every other call with auth recorded', () => {
@@ -100,7 +112,9 @@ describe('plan', () => {
     const { attacks, skipped } = plan(main, { treasury: CONTRACT(3), open: undefined }, { publicKey }, signatures);
     expect(attacks.some((a) => a.name.includes('settle_refund_pq'))).toBe(false);
     expect(skipped).toHaveLength(3);
-    expect(skipped[0]?.why).toContain('Try again in a few minutes');
+    expect(skipped[0]?.why).toContain('Press "Send test payment" on https://inflowtrace.pages.dev');
+    expect(skipped[0]?.why).toContain('over an hour');
+    expect(skipped[0]?.why).not.toContain('few minutes');
     expect(failed([], skipped)).toBe(true);
   });
 });
