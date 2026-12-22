@@ -505,7 +505,7 @@ const COMMANDS: Record<string, Command> = {
     options: ['--live            Burn on Ethereum Sepolia for real. Needs keys and about 15 minutes.', '--record <file>  Save the live arrivals to a file.', '--html <out.html>  Also write the review page.'],
     needsLive: true,
     usage: async () => (await import('./demo/run.ts')).DEMO_USAGE,
-    run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), approvers: root('data/approvers.json'), deployments: root(DEPLOYMENTS) }),
+    run: async (args, io) => (await import('./demo/run.ts')).runDemo(args, { ...io, fixtures: root('test/fixtures/demo'), customers: root('data/customers.json'), approvers: root('data/approvers.json'), deployments: root(DEPLOYMENTS) }),
   },
   'deploy-factory': {
     summary: 'Deploy the deposit factory of a network for the recorded receiver and record it in data/deployments.json.',

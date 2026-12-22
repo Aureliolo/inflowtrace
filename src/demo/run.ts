@@ -47,6 +47,7 @@ export interface DemoIo {
   write: (path: string, text: string) => void;
   live: () => Live;
   fixtures: string;
+  customers: string;
   approvers: string;
   deployments: string;
   now: () => Date;
@@ -104,7 +105,7 @@ export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
     return usageError(error, DEMO_USAGE);
   }
   try {
-    const { customers, treasury } = parseCustomers(io.read(`${io.fixtures}/customers.json`));
+    const { customers, treasury } = parseCustomers(io.read(io.customers));
     const live = options.live === true;
     const arrivals = live ? await liveArrivals(io.live(), io.say, io.now()) : parseArrivals(io.read(`${io.fixtures}/arrivals.json`));
     if (options.record !== undefined) io.write(options.record, JSON.stringify(arrivals, null, 2) + '\n');

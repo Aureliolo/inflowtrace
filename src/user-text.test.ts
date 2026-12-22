@@ -15,6 +15,7 @@ describe('text a user sees', { timeout: 30_000 }, () => {
     write,
     live: () => fakeLive(),
     fixtures,
+    customers: data('customers.json'),
     approvers: data('approvers.json'),
     deployments: data('deployments.json'),
     now: () => new Date('2026-12-15T12:00:00Z'),

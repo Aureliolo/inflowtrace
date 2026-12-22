@@ -393,7 +393,7 @@ describe('scan with synthetic RPC answers', () => {
 describe('scan of recorded testnet answers', () => {
   const answers = JSON.parse(readFileSync(new URL('../../test/fixtures/scan/rpc.json', import.meta.url), 'utf8')) as Recorded[];
   const recorded = answers.map((answer) => (answer.method === 'getHealth' ? health(995, 1000) : answer));
-  const customers = parseCustomers(readFileSync(new URL('../../test/fixtures/demo/customers.json', import.meta.url), 'utf8'));
+  const customers = parseCustomers(readFileSync(new URL('../../data/customers.json', import.meta.url), 'utf8'));
   const deployments = (JSON.parse(readFileSync(new URL('../../data/deployments.json', import.meta.url), 'utf8')) as { history: { usdc: string; treasury: { id: string }; receiver: { id: string } }[] }).history[0] ?? { usdc: '', treasury: { id: '' }, receiver: { id: '' } };
   const real: ScanTarget = { rpcUrl: 'https://rpc.test', usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id };
 

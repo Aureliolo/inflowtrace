@@ -2,7 +2,7 @@ import './polyfill.ts';
 import * as freighter from '@stellar/freighter-api';
 import { Networks, rpc } from '@stellar/stellar-sdk';
 import { custom, type Address } from 'viem';
-import customersJson from '../../test/fixtures/demo/customers.json?raw';
+import customersJson from '../../data/customers.json?raw';
 import deploymentsJson from '../../data/deployments.json?raw';
 import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
 import { fetchFastFeeBps, MAX_FAST_BPS } from '../burn/fee.ts';
