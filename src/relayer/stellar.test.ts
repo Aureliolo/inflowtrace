@@ -1,6 +1,6 @@
-import { Account, Address, Keypair, Networks, scValToNative, type Transaction, type rpc, type xdr } from '@stellar/stellar-sdk';
-import { describe, expect, it } from 'vitest';
-import { createPayClient } from './stellar.ts';
+import { Account, Address, Contract, FeeBumpTransaction, Keypair, Networks, SorobanDataBuilder, rpc, scValToNative, xdr, type Transaction } from '@stellar/stellar-sdk';
+import { describe, expect, it, vi } from 'vitest';
+import { createPayClient, invoke, RejectedError, type StellarAccess } from './stellar.ts';
 
 const signer = Keypair.random();
 const RECEIVER = 'CDLNHKGQTXR2P4A4GR5IG4UIXIHJ7D5U4AGEGNH3ORQ2G72PSQMD3CXF';
@@ -33,5 +33,125 @@ describe('createPayClient', () => {
     const failure = await createPayClient({ server, signer, networkPassphrase: Networks.TESTNET, receiver: RECEIVER }).pay(43n, 25_000_000n).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toMatch(/^Stellar rejected the transaction [0-9a-f]{64}$/);
+  });
+});
+
+const HIGH_FEE = 9_300_000_000n;
+
+const AUTH = new xdr.SorobanAuthorizationEntry({
+  credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
+  rootInvocation: new xdr.SorobanAuthorizedInvocation({
+    function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(new xdr.InvokeContractArgs({ contractAddress: new Address(RECEIVER).toScAddress(), functionName: 'receive', args: [] })),
+    subInvocations: [],
+  }),
+});
+const FOOTPRINT = new Contract(RECEIVER).getFootprint();
+
+function testnet(resourceFee: bigint, sendStatus = 'PENDING', balance = 100_000_000_000n) {
+  const server = new rpc.Server('https://rpc.test');
+  const sent: (Transaction | FeeBumpTransaction)[] = [];
+  vi.spyOn(server, 'getAccount').mockResolvedValue(new Account(signer.publicKey(), '1'));
+  const simulate = vi.spyOn(server, 'simulateTransaction').mockImplementation(() =>
+    Promise.resolve({ _parsed: true, id: '1', latestLedger: 1, events: [], minResourceFee: String(resourceFee), result: { auth: [AUTH], retval: null }, transactionData: new SorobanDataBuilder().setReadOnly([FOOTPRINT]).setResources(123, 456, 789).setResourceFee(resourceFee) } as unknown as rpc.Api.SimulateTransactionSuccessResponse),
+  );
+  vi.spyOn(server, 'getAccountEntry').mockResolvedValue({ balance } as unknown as xdr.AccountEntry);
+  vi.spyOn(server, 'sendTransaction').mockImplementation((tx) => {
+    sent.push(tx);
+    const errorResult = sendStatus === 'ERROR' ? { result: { type: 'txInsufficientBalance' } } : undefined;
+    return Promise.resolve({ status: sendStatus, hash: Buffer.from(tx.hash()).toString('hex'), errorResult } as unknown as rpc.Api.SendTransactionResponse);
+  });
+  vi.spyOn(server, 'pollTransaction').mockResolvedValue({ status: 'SUCCESS', events: { contractEventsXdr: [[]] } } as unknown as rpc.Api.GetTransactionResponse);
+  return { server, sent, simulate };
+}
+
+const call = (server: StellarAccess['server'], by: StellarAccess['signer'] = signer, onSigned?: (hash: string, expires: number) => void) =>
+  invoke({ server, signer: by, networkPassphrase: Networks.TESTNET }, RECEIVER, 'receive', [], onSigned);
+
+const signedBy = (tx: Transaction | FeeBumpTransaction): boolean => tx.signatures.length === 1 && signer.verify(tx.hash(), tx.signatures[0]?.signature ?? Buffer.alloc(0));
+
+describe('a storage fee above uint32', () => {
+  it('goes out as a fee bump with inner fee 0, the real resource fee and both signatures', async () => {
+    const { server, sent } = testnet(HIGH_FEE);
+    const onSigned = vi.fn();
+    const { hash } = await call(server, signer, onSigned);
+    const [bump] = sent;
+    if (!(bump instanceof FeeBumpTransaction)) throw new Error('not a fee bump');
+    const inner = bump.innerTransaction;
+    const envelope = inner.toEnvelope();
+    if (envelope.type !== 'envelopeTypeTx' || envelope.value.tx.ext.type !== 'sorobanData') throw new Error('no Soroban data');
+    expect(inner.fee).toBe('0');
+    expect(envelope.value.tx.ext.value.resourceFee).toBe(HIGH_FEE);
+    expect(bump.fee).toBe(String(HIGH_FEE + 2000n));
+    expect(signedBy(inner) && signedBy(bump)).toBe(true);
+    expect(hash).toBe(Buffer.from(bump.hash()).toString('hex'));
+    expect(onSigned).toHaveBeenCalledWith(hash, Number(inner.timeBounds?.maxTime));
+  });
+
+  it('carries the simulated auth, footprint and resources into the inner transaction', async () => {
+    const { server, sent } = testnet(HIGH_FEE);
+    await call(server);
+    const [bump] = sent;
+    if (!(bump instanceof FeeBumpTransaction)) throw new Error('not a fee bump');
+    const envelope = bump.innerTransaction.toEnvelope();
+    const [op] = bump.innerTransaction.operations;
+    if (envelope.type !== 'envelopeTypeTx' || envelope.value.tx.ext.type !== 'sorobanData' || op?.type !== 'invokeHostFunction') throw new Error('not a Soroban call');
+    const { resources } = envelope.value.tx.ext.value;
+    expect(op.auth?.map((entry) => entry.toXdr('base64'))).toEqual([AUTH.toXdr('base64')]);
+    expect(resources.footprint.readOnly.map((key) => key.toXdr('base64'))).toEqual([FOOTPRINT.toXdr('base64')]);
+    expect([resources.instructions, resources.diskReadBytes, resources.writeBytes]).toEqual([123, 456, 789]);
+  });
+
+  it('passes on the error of a failed second simulation', async () => {
+    const { server, sent, simulate } = testnet(HIGH_FEE);
+    const first = simulate.getMockImplementation();
+    if (!first) throw new Error('no simulation');
+    simulate.mockImplementationOnce(first).mockResolvedValueOnce({ _parsed: true, id: '1', latestLedger: 1, events: [], error: 'Error(Contract, #6)' });
+    await expect(call(server)).rejects.toThrow('Error(Contract, #6)');
+    expect(sent).toEqual([]);
+  });
+
+  it('sends nothing that would leave the account under 2,000 XLM', async () => {
+    const { server, sent } = testnet(HIGH_FEE, 'PENDING', HIGH_FEE + 2000n + 19_999_999_999n);
+    const onSigned = vi.fn();
+    await expect(call(server, signer, onSigned)).rejects.toThrow("Paying Stellar's fee of 931 XLM would leave this account under the 2,000 XLM it keeps back for later sends. Nothing was sent.");
+    expect(sent).toEqual([]);
+    expect(onSigned).not.toHaveBeenCalled();
+  });
+
+  it('sends when exactly 2,000 XLM stays behind', async () => {
+    const { server, sent } = testnet(HIGH_FEE, 'PENDING', HIGH_FEE + 2000n + 20_000_000_000n);
+    await call(server);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('sends nothing above 2,000 XLM', async () => {
+    const { server, sent } = testnet(20_000_000_000n);
+    const onSigned = vi.fn();
+    await expect(call(server, signer, onSigned)).rejects.toThrow("Stellar's storage fee for this is 2,001 XLM right now, above our limit of 2,000 XLM. Nothing was sent.");
+    expect(sent).toEqual([]);
+    expect(onSigned).not.toHaveBeenCalled();
+  });
+
+  it('tells a wallet signer it cannot send this', async () => {
+    const { server, sent } = testnet(HIGH_FEE);
+    const signTransaction = vi.fn();
+    await expect(call(server, { publicKey: () => signer.publicKey(), signTransaction })).rejects.toThrow("Stellar's storage fee is too high right now for a wallet to send this. Try again later.");
+    expect(signTransaction).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+  });
+
+  it('says in words that the account cannot pay, and keeps the code', async () => {
+    const { server } = testnet(HIGH_FEE, 'ERROR');
+    const failure = await call(server).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(RejectedError);
+    expect(failure).toMatchObject({ code: 'txInsufficientBalance', message: "The account does not hold enough XLM to pay Stellar's fee of 931 XLM. Nothing was sent." });
+  });
+
+  it('leaves a fee that fits on the normal path', async () => {
+    const { server, sent, simulate } = testnet(1_000_000n);
+    await call(server);
+    expect(sent[0]).not.toBeInstanceOf(FeeBumpTransaction);
+    expect(sent[0]?.fee).toBe('2000000');
+    expect(simulate).toHaveBeenCalledTimes(1);
   });
 });
