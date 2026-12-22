@@ -5,13 +5,13 @@ import { parseConfig, type WebConfig } from '../web/config.ts';
 import { expireStale, liveExpire, type ExpireDeps } from './expire.ts';
 import { liveStrays, type LiveStrays, type SharedStrays } from './strays.ts';
 import { firstRunOfHour, liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
-import { watch, type WatchDeps, type WatchOptions } from '../watch/watch.ts';
+import { GIVE_UP_MS, parseState, watch, type WatchDeps, type WatchOptions, type WatchState } from '../watch/watch.ts';
 import { receiveAttested } from '../live/commands.ts';
 import { stellarAccess, watchWiring, type WatchWiring } from '../watch/wiring.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { FOREIGN, completeRefunds, liveRefundLegs, type RefundLegDeps } from './refund-leg.ts';
-import { guarded, namespaceGate, namespaceHooks, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, type Gate, type GateNamespace, type SendGate } from './send-lock.ts';
+import { guarded, namespaceGate, namespaceHooks, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, type Gate, type GateNamespace } from './send-lock.ts';
 import { relayNow } from './relay-now.ts';
 import { DELIVERIES_PATH, RECEIVER_PATH, deliverPending, fetchDeliveries, fetchReceiver, liveWebhooks, type WebhookDeps } from './webhooks.ts';
 import { handleSettle, liveSettler, SETTLE_PATH } from './settle.ts';
@@ -44,6 +44,8 @@ const MAX_BURNS = 10;
 const MIN_BURN = MIN_ATTRIBUTABLE / 10n;
 const LOOKBACK: Record<ChainName, bigint> = { 'ethereum-sepolia': 150n, 'base-sepolia': 9000n, 'arbitrum-sepolia': 30_000n, 'op-sepolia': 9000n, 'avalanche-fuji': 9000n };
 const LOG_RANGE = { 'base-sepolia': 10_000n } as const;
+const MAX_PENDING = 5;
+const NO_SCAN = 2n ** 64n;
 
 const LEG_PATH = '/refund-leg';
 const RELAY_PATH = '/relay';
@@ -52,7 +54,7 @@ const BURN_TX = /^0x[0-9a-f]{64}$/;
 export async function relayOnce(env: Env, gate: Gate, wire: Wire = wireFor, record: Deployments = recorded(), legs: (target: Deployments) => RefundLegDeps = (target) => liveRefundLegs(env, target.treasury.id)): Promise<void> {
   let problems = 0;
   for (const target of [record, ...(record.sandbox ? [record.sandbox] : [])]) {
-    problems += await relayTarget(wire(env, target), gate);
+    problems += await relayTarget(wire(env, target), gate, target.treasury.id);
     problems += await completeRefunds(legs(target), gate, (line) => {
       console.log(line);
     }).catch((error: unknown) => {
@@ -63,7 +65,39 @@ export async function relayOnce(env: Env, gate: Gate, wire: Wire = wireFor, reco
   if (problems > 0) throw new Error(`The relayer met ${String(problems)} problem${problems === 1 ? '' : 's'}. See the log lines above.`);
 }
 
-async function relayTarget(wiring: WatchWiring, gate: SendGate): Promise<number> {
+const errorName = (error: unknown): string => (error instanceof Error ? error.name : 'Error');
+
+function readPending(text: string | undefined): WatchState {
+  try {
+    return parseState(text ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
+function newestPending(state: WatchState): string {
+  return JSON.stringify(
+    Object.fromEntries(
+      (Object.keys(CHAINS) as ChainName[]).flatMap((chain) => {
+        const { pending = [], since = {} } = state[chain] ?? {};
+        const kept = [...pending].sort((a, b) => (since[b] ?? 0) - (since[a] ?? 0)).slice(0, MAX_PENDING);
+        return kept.length > 0 ? [[chain, { next: '0', pending: kept, since: Object.fromEntries(kept.map((tx) => [tx, since[tx] ?? 0])) }]] : [];
+      }),
+    ),
+  );
+}
+
+async function unarrived(gate: Gate, treasury: string): Promise<boolean> {
+  try {
+    const state = readPending(await gate.pending(treasury));
+    return Object.values(state).some(({ pending, since }) => pending.some((tx) => Date.now() - (since?.[tx] ?? Date.now()) <= GIVE_UP_MS));
+  } catch (error) {
+    console.log(`pending burns: ${errorName(error)}`);
+    return true;
+  }
+}
+
+async function relayTarget(wiring: WatchWiring, gate: Gate, treasury: string): Promise<number> {
   const client = wiring.receiveClient();
   const chains = Object.keys(CHAINS) as ChainName[];
   const sweeps = chains.flatMap((chain) => wiring.depositSweeps(chain) ?? []).map((sweeps) => ({ ...sweeps, sweep: (id: bigint) => guarded(gate, () => sweeps.sweep(id)), postponed: (error: unknown) => error instanceof SendBusy }));
@@ -77,11 +111,17 @@ async function relayTarget(wiring: WatchWiring, gate: SendGate): Promise<number>
       }),
     ),
   ) as NonNullable<WatchOptions['fromBlock']>;
+  const stored = await gate.pending(treasury).then(readPending, (error: unknown) => {
+    console.log(`pending burns: ${errorName(error)}`);
+    return undefined;
+  });
+  const before = newestPending(stored ?? {});
+  const state: WatchState = Object.fromEntries(Object.entries(stored ?? {}).map(([chain, entry]) => [chain, { ...entry, next: String(fromBlock[chain as ChainName] ?? NO_SCAN) }]));
   const deps: WatchDeps = {
     readers,
     attestOnce: wiring.attestOnce,
     receive: (attestation) => receiveAttested(client, attestation),
-    load: () => ({}),
+    load: () => state,
     save: () => undefined,
     say: (line) => {
       console.log(line);
@@ -90,7 +130,14 @@ async function relayTarget(wiring: WatchWiring, gate: SendGate): Promise<number>
     sleep: () => Promise.resolve(),
     now: () => Date.now(),
   };
-  return watch(deps, { once: true, intervalMs: 0, fromBlock, logRange: LOG_RANGE, minAmount: MIN_BURN, maxBurns: MAX_BURNS, errorNamesOnly: true });
+  const problems = await watch(deps, { once: true, intervalMs: 0, fromBlock, logRange: LOG_RANGE, minAmount: MIN_BURN, maxBurns: MAX_BURNS, errorNamesOnly: true });
+  const after = newestPending(state);
+  if (stored && after !== before) {
+    await gate.remember(treasury, after).catch((error: unknown) => {
+      console.log(`pending burns: ${errorName(error)}`);
+    });
+  }
+  return problems;
 }
 
 const configOf = (record: Deployments): WebConfig => parseConfig(JSON.stringify(record), JSON.stringify(customersJson));
@@ -119,7 +166,7 @@ export async function runScheduled(
     async () => {
       const { sandbox } = record;
       if (!sandbox) return;
-      const deps = refill(env, strays);
+      const deps = { ...refill(env, strays), unarrived: () => unarrived(gate, sandbox.treasury.id) };
       try {
         console.log(await refillSandbox({ ...deps, send: (call) => guarded(gate, () => deps.send(call)) }, sandbox.receiver.id, scheduledTime));
       } catch (error) {

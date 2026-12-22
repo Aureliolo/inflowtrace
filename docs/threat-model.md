@@ -63,8 +63,9 @@ State. The Worker keeps a little state in one SQLite-backed Durable Object (`SEN
 - a count of test payments per visitor and UTC day, under `visitor:<key>`
 - the last ten webhook deliveries and the last 800 sent keys (an event id for each target, room for 200 events across 4 targets), under `hook:recent` and `hook:sent`
 - one record per refund burn, under `refund:<burn hash>`, holding the chain and the receive hash, or a marker that the refund is not one it may finish
+- the burns it saw but could not finish, at most 5 per chain, under `pending:<treasury>`, each dropped once delivered or after 24 hours
 
-None of it holds a key. The webhook records hold the Test mode events, which are public testnet data, and a request body of at most 4 KB. Losing it resets the counts and the lock. The chain-side limits below do not depend on it.
+None of it holds a key. The webhook records hold the Test mode events, which are public testnet data, and a request body of at most 4 KB. Losing it resets the counts and the lock and forgets the unfinished burns. The chain-side limits below do not depend on it.
 
 Keys. The Worker holds four secrets: the two relayer keys and the two Test mode approver keys. The EVM key can spend its own USDC and gas on the five EVM testnets. The Stellar key can submit receives and spend its own XLM. Neither of these holds a role on a treasury. The two Test mode keys are approvers on the Test mode treasury only.
 

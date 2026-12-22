@@ -19,6 +19,7 @@ const erc20 = parseAbi(['function balanceOf(address account) view returns (uint2
 export interface RefillDeps {
   openStrays: () => Promise<number>;
   newestOpenAt?: () => Promise<number | undefined>;
+  unarrived?: () => Promise<boolean>;
   balance: () => Promise<bigint>;
   send: (call: BurnCall) => Promise<Hex>;
 }
@@ -27,6 +28,7 @@ export const firstRunOfHour = (scheduledTime: number): boolean => scheduledTime 
 
 export async function refillSandbox(deps: RefillDeps, receiver: string, scheduledTime: number): Promise<string> {
   if (!firstRunOfHour(scheduledTime)) return 'Sandbox refill: waiting for the first run of the hour.';
+  if (await deps.unarrived?.()) return 'Test mode refill: an earlier payment has not arrived yet, nothing to send.';
   const open = await deps.openStrays();
   const newest = open === 1 ? await deps.newestOpenAt?.() : undefined;
   const renew = newest !== undefined && scheduledTime / 1000 - newest > RENEW_AFTER_S;

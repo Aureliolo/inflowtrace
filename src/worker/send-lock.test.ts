@@ -1,16 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BurnSentError } from '../burn/send.ts';
 import { guarded, INFLIGHT_MS, KEEP_SENT, namespaceGate, namespaceHooks, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, SendLock, VISITOR_DAILY } from './send-lock.ts';
-
-function storage() {
-  const map = new Map<string, unknown>();
-  return { get: (key: string) => Promise.resolve(map.get(key)), put: (key: string, value: number | string) => (map.set(key, value), Promise.resolve()) };
-}
+import { memoryStorage } from './testing.ts';
 
 describe('the test payment send lock', () => {
   it('refuses a second claim while a send is in flight and allows one after the worst send time', async () => {
     let now = 1_000_000;
-    const lock = new SendLock(storage(), () => now);
+    const lock = new SendLock(memoryStorage(), () => now);
     expect(await lock.claim()).toBe(true);
     expect(await lock.claim()).toBe(false);
     now += INFLIGHT_MS - 1;
@@ -20,7 +16,7 @@ describe('the test payment send lock', () => {
   });
 
   it('frees the flag after a send that did not happen, so the next claim passes at once', async () => {
-    const lock = new SendLock(storage(), () => 5_000_000);
+    const lock = new SendLock(memoryStorage(), () => 5_000_000);
     expect(await lock.claim()).toBe(true);
     await lock.release(false);
     expect(await lock.claim()).toBe(true);
@@ -28,7 +24,7 @@ describe('the test payment send lock', () => {
 
   it('refuses a claim within a minute of a send and allows one after', async () => {
     let now = 5_000_000;
-    const lock = new SendLock(storage(), () => now);
+    const lock = new SendLock(memoryStorage(), () => now);
     await lock.claim();
     await lock.release(true);
     now += 59_999;
@@ -38,7 +34,7 @@ describe('the test payment send lock', () => {
   });
 
   it('lets an unspaced claim through inside the gap, so the cron is not held up by a visitor send', async () => {
-    const lock = new SendLock(storage(), () => 5_000_000);
+    const lock = new SendLock(memoryStorage(), () => 5_000_000);
     await lock.claim();
     await lock.release(true);
     expect(await lock.claim()).toBe(false);
@@ -48,7 +44,7 @@ describe('the test payment send lock', () => {
 
   it('counts visits per visitor and day', async () => {
     let now = 10 * 86_400_000;
-    const lock = new SendLock(storage(), () => now);
+    const lock = new SendLock(memoryStorage(), () => now);
     expect(await lock.visits('a')).toBe(0);
     for (let i = 0; i < VISITOR_DAILY; i++) await lock.note('a');
     expect(await lock.visits('a')).toBe(VISITOR_DAILY);
@@ -58,10 +54,19 @@ describe('the test payment send lock', () => {
   });
 
   it('keeps the receive record of a refund burn', async () => {
-    const lock = new SendLock(storage());
+    const lock = new SendLock(memoryStorage());
     expect(await lock.find('tx')).toBeUndefined();
     await lock.save('tx', 'base-sepolia 0xab');
     expect(await lock.find('tx')).toBe('base-sepolia 0xab');
+  });
+
+  it('keeps one list of pending burns for each treasury, through the shared object', async () => {
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    const gate = namespaceGate({ idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) });
+    expect(await gate.pending('CA')).toBeUndefined();
+    await gate.remember('CA', '{"a":1}');
+    expect(await gate.pending('CA')).toBe('{"a":1}');
+    expect(await gate.pending('CB')).toBeUndefined();
   });
 
   it('times out receipt waits before the flag expires', () => {
@@ -69,7 +74,7 @@ describe('the test payment send lock', () => {
   });
 
   it('serves claim and release through one object and reaches it by one fixed name', async () => {
-    const object = new SendGateObject({ storage: storage(), blockConcurrencyWhile: (work) => work() });
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
     const names: string[] = [];
     const gate = namespaceGate({
       idFromName: (name) => (names.push(name), name),
@@ -83,7 +88,7 @@ describe('the test payment send lock', () => {
   });
 
   it('serves visits, notes and the refund record through the same object', async () => {
-    const object = new SendGateObject({ storage: storage(), blockConcurrencyWhile: (work) => work() });
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
     const gate = namespaceGate({ idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) });
     await gate.note('203.0.113.9');
     expect(await gate.visits('203.0.113.9')).toBe(1);
@@ -95,7 +100,7 @@ describe('the test payment send lock', () => {
 
   it('serves visits and finds without the exclusive section and keeps writes inside it', async () => {
     let exclusive = 0;
-    const object = new SendGateObject({ storage: storage(), blockConcurrencyWhile: (work) => ((exclusive += 1), work()) });
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => ((exclusive += 1), work()) });
     const gate = namespaceGate({ idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) });
     await gate.find('tx');
     await gate.visits('203.0.113.9');
@@ -114,13 +119,13 @@ describe('the test payment send lock', () => {
 
 describe('the shared send guard', () => {
   it('claims, runs and frees the flag unsent, even when the send throws', async () => {
-    const lock = new SendLock(storage(), () => 5_000_000);
+    const lock = new SendLock(memoryStorage(), () => 5_000_000);
     await expect(guarded(lock, () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
     expect(await lock.claim(false)).toBe(true);
   });
 
   it('refuses with SendBusy while another sender holds the key, and runs nothing', async () => {
-    const lock = new SendLock(storage(), () => 5_000_000);
+    const lock = new SendLock(memoryStorage(), () => 5_000_000);
     await lock.claim(false);
     const work = vi.fn(() => Promise.resolve(1));
     await expect(guarded(lock, work)).rejects.toBeInstanceOf(SendBusy);
@@ -129,7 +134,7 @@ describe('the shared send guard', () => {
 
   it('does not let a late release of one sender free the flag of the next', async () => {
     let now = 5_000_000;
-    const lock = new SendLock(storage(), () => now);
+    const lock = new SendLock(memoryStorage(), () => now);
     await lock.claim(false, 'first');
     now += INFLIGHT_MS;
     await lock.claim(false, 'second');
@@ -140,7 +145,7 @@ describe('the shared send guard', () => {
   });
 
   it('passes the owner through the shared object, so a stale release frees nothing', async () => {
-    const object = new SendGateObject({ storage: storage(), blockConcurrencyWhile: (work) => work() });
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
     const gate = namespaceGate({ idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) });
     expect(await gate.claim(false, 'a')).toBe(true);
     await gate.release(false, 'b');
@@ -150,7 +155,7 @@ describe('the shared send guard', () => {
   });
 
   it('starts the visitor gap for a spaced send that failed after the burn was broadcast, but not for another failure', async () => {
-    const lock = new SendLock(storage(), () => 5_000_000);
+    const lock = new SendLock(memoryStorage(), () => 5_000_000);
     const timeout = new BurnSentError('rpc failed');
     await expect(guarded(lock, () => Promise.reject(new Error('boom')), true)).rejects.toThrow('boom');
     expect(await lock.claim()).toBe(true);
@@ -160,7 +165,7 @@ describe('the shared send guard', () => {
   });
 
   it('starts the visitor gap only for a spaced send that went through', async () => {
-    const lock = new SendLock(storage(), () => 5_000_000);
+    const lock = new SendLock(memoryStorage(), () => 5_000_000);
     await guarded(lock, () => Promise.resolve(1));
     expect(await lock.claim()).toBe(true);
     await lock.release(false);
@@ -173,7 +178,7 @@ describe('the webhook log', () => {
   const entry = (id: string, valid = true) => ({ id, type: 'deposit.credited', at: 1, valid, body: '{}' });
 
   it('keeps every delivery, even a repeat of one id', async () => {
-    const lock = new SendLock(storage());
+    const lock = new SendLock(memoryStorage());
     await lock.keep(entry('a'));
     await lock.keep(entry('a'));
     await lock.keep(entry('a', false));
@@ -181,7 +186,7 @@ describe('the webhook log', () => {
   });
 
   it('remembers only the newest sent ids', async () => {
-    const lock = new SendLock(storage());
+    const lock = new SendLock(memoryStorage());
     await lock.mark(Array.from({ length: KEEP_SENT }, (_, i) => `old${String(i)}`));
     await lock.mark(['new']);
     const sent = await lock.sent();
@@ -191,7 +196,7 @@ describe('the webhook log', () => {
   });
 
   it('reaches the same log through the Durable Object routes', async () => {
-    const gate = new SendGateObject({ storage: storage(), blockConcurrencyWhile: (work) => work() });
+    const gate = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
     const hooks = namespaceHooks({ idFromName: () => 'id', get: () => ({ fetch: (url, init) => gate.fetch(new Request(url, init)) }) });
     await hooks.keep(entry('a'));
     await hooks.mark(['a']);
