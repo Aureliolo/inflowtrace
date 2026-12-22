@@ -14,6 +14,9 @@ import { FOREIGN, completeRefunds, liveRefundLegs, type RefundLegDeps } from './
 import { guarded, namespaceGate, namespaceHooks, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, type Gate, type GateNamespace } from './send-lock.ts';
 import { relayNow } from './relay-now.ts';
 import { DELIVERIES_PATH, RECEIVER_PATH, deliverPending, fetchDeliveries, fetchReceiver, liveWebhooks, type WebhookDeps } from './webhooks.ts';
+import ownSender from '../../data/sandbox-sender.json' with { type: 'json' };
+import { sameAddress } from '../recovery/address.ts';
+import type { Burn } from '../watch/reader.ts';
 import { handleSettle, liveSettler, SETTLE_PATH } from './settle.ts';
 import { ALLOWED_ORIGIN, foreignOrigin, handleTestPayment, liveTestPayment, TEST_PATH, visitorKey, type TestPaymentDeps } from './test-payment.ts';
 
@@ -54,7 +57,7 @@ const BURN_TX = /^0x[0-9a-f]{64}$/;
 export async function relayOnce(env: Env, gate: Gate, wire: Wire = wireFor, record: Deployments = recorded(), legs: (target: Deployments) => RefundLegDeps = (target) => liveRefundLegs(env, target.treasury.id)): Promise<void> {
   let problems = 0;
   for (const target of [record, ...(record.sandbox ? [record.sandbox] : [])]) {
-    problems += await relayTarget(wire(env, target), gate, target.treasury.id);
+    problems += await relayTarget(wire(env, target), gate, target);
     problems += await completeRefunds(legs(target), gate, (line) => {
       console.log(line);
     }).catch((error: unknown) => {
@@ -75,12 +78,26 @@ function readPending(text: string | undefined): WatchState {
   }
 }
 
-function newestPending(state: WatchState): string {
+function readList(text: string | undefined): string[] {
+  try {
+    const list: unknown = JSON.parse(text ?? '[]');
+    return Array.isArray(list) ? list.filter((tx) => typeof tx === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+const unmatchedKey = (treasury: string): string => `unmatched:${treasury}`;
+
+const ownUnmatched = (burn: Burn, issued: readonly string[]): boolean => burn.sender !== undefined && sameAddress(burn.sender, ownSender.address) && !issued.includes(String(burn.customerId));
+
+function newestPending(state: WatchState, stored: WatchState): string {
   return JSON.stringify(
     Object.fromEntries(
       (Object.keys(CHAINS) as ChainName[]).flatMap((chain) => {
         const { pending = [], since = {} } = state[chain] ?? {};
-        const kept = [...pending].sort((a, b) => (since[b] ?? 0) - (since[a] ?? 0)).slice(0, MAX_PENDING);
+        const old = new Set(stored[chain]?.pending);
+        const kept = [...pending].sort((a, b) => Number(old.has(b)) - Number(old.has(a)) || (since[b] ?? 0) - (since[a] ?? 0)).slice(0, MAX_PENDING);
         return kept.length > 0 ? [[chain, { next: '0', pending: kept, since: Object.fromEntries(kept.map((tx) => [tx, since[tx] ?? 0])) }]] : [];
       }),
     ),
@@ -90,18 +107,32 @@ function newestPending(state: WatchState): string {
 async function unarrived(gate: Gate, treasury: string): Promise<boolean> {
   try {
     const state = readPending(await gate.pending(treasury));
-    return Object.values(state).some(({ pending, since }) => pending.some((tx) => Date.now() - (since?.[tx] ?? Date.now()) <= GIVE_UP_MS));
+    const own = new Set(readList(await gate.pending(unmatchedKey(treasury))));
+    return Object.values(state).some(({ pending, since }) => pending.some((tx) => own.has(tx) && Date.now() - (since?.[tx] ?? Date.now()) <= GIVE_UP_MS));
   } catch (error) {
     console.log(`pending burns: ${errorName(error)}`);
     return true;
   }
 }
 
-async function relayTarget(wiring: WatchWiring, gate: Gate, treasury: string): Promise<number> {
+async function relayTarget(wiring: WatchWiring, gate: Gate, target: Deployments): Promise<number> {
+  const treasury = target.treasury.id;
+  const mine: string[] = [];
+  const reading = (chain: ChainName): WatchDeps['readers'][ChainName] => {
+    const reader = wiring.burnReader(chain);
+    return {
+      head: () => reader.head(),
+      burns: async (from, to) => {
+        const found = await reader.burns(from, to);
+        mine.push(...found.filter((burn) => ownUnmatched(burn, target.customerIds ?? [])).map((burn) => burn.tx));
+        return found;
+      },
+    };
+  };
   const client = wiring.receiveClient();
   const chains = Object.keys(CHAINS) as ChainName[];
   const sweeps = chains.flatMap((chain) => wiring.depositSweeps(chain) ?? []).map((sweeps) => ({ ...sweeps, sweep: (id: bigint) => guarded(gate, () => sweeps.sweep(id)), postponed: (error: unknown) => error instanceof SendBusy }));
-  const readers = Object.fromEntries(chains.map((chain) => [chain, wiring.burnReader(chain)])) as WatchDeps['readers'];
+  const readers = Object.fromEntries(chains.map((chain) => [chain, reading(chain)])) as WatchDeps['readers'];
   const fromBlock = Object.fromEntries(
     await Promise.all(
       chains.map(async (chain) => {
@@ -115,7 +146,7 @@ async function relayTarget(wiring: WatchWiring, gate: Gate, treasury: string): P
     console.log(`pending burns: ${errorName(error)}`);
     return undefined;
   });
-  const before = newestPending(stored ?? {});
+  const before = newestPending(stored ?? {}, stored ?? {});
   const state: WatchState = Object.fromEntries(Object.entries(stored ?? {}).map(([chain, entry]) => [chain, { ...entry, next: String(fromBlock[chain as ChainName] ?? NO_SCAN) }]));
   const deps: WatchDeps = {
     readers,
@@ -131,11 +162,24 @@ async function relayTarget(wiring: WatchWiring, gate: Gate, treasury: string): P
     now: () => Date.now(),
   };
   const problems = await watch(deps, { once: true, intervalMs: 0, fromBlock, logRange: LOG_RANGE, minAmount: MIN_BURN, maxBurns: MAX_BURNS, errorNamesOnly: true });
-  const after = newestPending(state);
-  if (stored && after !== before) {
-    await gate.remember(treasury, after).catch((error: unknown) => {
+  const after = newestPending(state, stored ?? {});
+  const write = (key: string, list: string): Promise<void> =>
+    gate.remember(key, list).catch((error: unknown) => {
       console.log(`pending burns: ${errorName(error)}`);
     });
+  if (stored) {
+    if (after !== before) await write(treasury, after);
+    await gate.pending(unmatchedKey(treasury)).then(
+      async (text) => {
+        const waiting = new Set(Object.values(readPending(after)).flatMap(({ pending }) => pending));
+        const known = readList(text);
+        const own = [...new Set([...known, ...mine])].filter((tx) => waiting.has(tx));
+        if (JSON.stringify(own) !== JSON.stringify(known)) await write(unmatchedKey(treasury), JSON.stringify(own));
+      },
+      (error: unknown) => {
+        console.log(`pending burns: ${errorName(error)}`);
+      },
+    );
   }
   return problems;
 }

@@ -546,14 +546,14 @@ describe('burns the scan window has left behind', () => {
     log.mockRestore();
   });
 
-  it('remembers only the 5 newest burns of a chain', async () => {
+  it('keeps at most 5 burns of a chain, never pushing out a stored one', async () => {
     const log = quiet();
     const gate = memory();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
     await pass(gate, [burn(1), burn(2)], unattested);
     clock.mockReturnValue(2_000);
     await pass(gate, [3, 4, 5, 6].map(burn), unattested);
-    expect((await list(gate))['ethereum-sepolia']?.pending).toEqual([3, 4, 5, 6, 1].map(tx));
+    expect((await list(gate))['ethereum-sepolia']?.pending).toEqual([1, 2, 3, 4, 5].map(tx));
     clock.mockRestore();
     log.mockRestore();
   });
@@ -609,6 +609,7 @@ describe('burns the scan window has left behind', () => {
     const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
     const hour = () => run(withGate(namespace), 0, record, () => Promise.resolve(), refill, noExpiry);
     const remember = (since: number) => namespaceGate(namespace).remember(treasury, JSON.stringify({ 'ethereum-sepolia': { next: '0', pending: [tx(1)], since: { [tx(1)]: since } } }));
+    await namespaceGate(namespace).remember(`unmatched:${treasury}`, JSON.stringify([tx(1)]));
     await remember(Date.now() - 60_000);
     await hour();
     expect(log.mock.calls.flat().join('\n')).toContain('an earlier payment has not arrived yet');
@@ -621,6 +622,39 @@ describe('burns the scan window has left behind', () => {
     await hour();
     expect(send).toHaveBeenCalledOnce();
     clock.mockRestore();
+    log.mockRestore();
+  });
+
+  it('still retries an older burn after a failed run full of newer delivered ones', async () => {
+    const log = quiet();
+    const gate = memory();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    await pass(gate, [burn(9)], unattested);
+    clock.mockReturnValue(2_000);
+    await expect(pass(gate, [1, 2, 3, 4, 5].map(burn), () => Promise.reject(new Error('503')))).rejects.toThrow('problem');
+    const asked = vi.fn(unattested);
+    await pass(gate, [], asked);
+    expect(asked).toHaveBeenCalledWith('ethereum-sepolia', tx(9));
+    clock.mockRestore();
+    log.mockRestore();
+  });
+
+  it.each([
+    { name: 'a stranger burn', from: '0x1111111111111111111111111111111111111111', customerId: 999n, sends: 1 },
+    { name: 'our own payment to a listed customer', from: sender.address, customerId: undefined, sends: 1 },
+    { name: 'our own unmatched deposit', from: sender.address, customerId: 999n, sends: 0 },
+  ])('holds the refill back only for what will land unmatched: $name', async ({ from, customerId, sends }) => {
+    const log = quiet();
+    const record = withSandbox();
+    const listed = BigInt(record.sandbox?.customerIds?.[0] ?? '0');
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    const namespace: GateNamespace = { idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) };
+    const reader: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([{ ...burn(1), sender: from, customerId: customerId ?? listed }]) };
+    const wired: WatchWiring = { ...wiring([], arrival).wire(), attestOnce: unattested, burnReader: () => reader };
+    await relay(() => wired, record, namespaceGate(namespace));
+    const send = vi.fn(() => Promise.resolve(tx(9)));
+    await run(withGate(namespace), 0, record, () => Promise.resolve(), () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send }), noExpiry);
+    expect(send).toHaveBeenCalledTimes(sends);
     log.mockRestore();
   });
 
