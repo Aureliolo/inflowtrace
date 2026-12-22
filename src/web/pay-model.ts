@@ -50,16 +50,19 @@ export function parsePayLink(search: string, pageHost: string): PayLink {
 
 const AMOUNT = /^[0-9]+(\.[0-9]{1,6})?$/;
 const WHOLE_ID = /^[0-9]{1,20}$/;
+const MAX_USDC = 10_000_000n;
 
 export function linkProblem({ customerId, amount }: PayLink, config: WebConfig): string | undefined {
-  if (customerId === undefined) return 'The link has no customer id.';
-  if (!WHOLE_ID.test(customerId)) return 'The customer id in the link is not a whole number.';
-  if (!(config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId))) return 'No customer has the id in the link.';
+  if (customerId === undefined) return 'The link has no customer ID.';
+  if (!/^[0-9]+$/.test(customerId)) return 'The customer ID in the link is not a whole number.';
+  if (!WHOLE_ID.test(customerId) || BigInt(customerId) > U64_MAX) return 'The customer ID in the link is too long.';
+  if (!(config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId))) return 'No customer has the ID in the link.';
   if (amount === undefined) return 'The link has no amount.';
   if (/^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$/.test(amount)) return 'Write the amount without thousands separators.';
   if (/^[0-9]+,[0-9]{1,2}$/.test(amount)) return 'Use a dot for decimals, for example 2.50.';
   if (/^[0-9]+\.[0-9]{7,}$/.test(amount)) return 'The amount has more than 6 decimal places.';
   if (!AMOUNT.test(amount) || Number(amount) <= 0) return 'The amount in the link is not a positive number of USDC.';
+  if (toStellarUnits(amount) > toStellarUnits(String(MAX_USDC))) return `The amount in the link is above the ${MAX_USDC.toLocaleString('en-US')} USDC this page accepts.`;
   if (toStellarUnits(amount) < config.treasury.minAmount) return `The amount in the link is below the ${formatRounded(config.treasury.minAmount)} USDC minimum.`;
   const plans = (Object.keys(CHAINS) as ChainName[]).map((chain) => planPayment({ chain, amount, customerId }, config));
   return plans.some((plan) => plan.ok) ? undefined : 'No network can take this payment.';
@@ -94,7 +97,7 @@ const NETWORK_CHOICES = new Intl.ListFormat('en-GB', { type: 'disjunction' }).fo
 export function planPayment({ chain, amount, customerId }: PaymentInput, { deployments }: WebConfig): PaymentPlan {
   const refused = (...reasons: string[]): PaymentPlan => ({ ok: false, reasons });
   if (!(chain in CHAINS)) return refused(`Pick ${NETWORK_CHOICES}.`);
-  if (!WHOLE_ID.test(customerId) || BigInt(customerId) > U64_MAX) return refused('The customer id must be a whole number that fits in 64 bits.');
+  if (!WHOLE_ID.test(customerId) || BigInt(customerId) > U64_MAX) return refused('The customer ID must be a whole number that fits in 64 bits.');
   const plan = planBurn({
     chain: chain as ChainName,
     amount,
@@ -141,7 +144,7 @@ export function scanTarget(network: NetworkId, customerId: string, units: bigint
     return { kind: 'stellar', address, amount };
   }
   const address = depositAddressOf(deployments, network, id);
-  if (units < MIN_SWEEP * STELLAR_SCALE) return { kind: 'unavailable', reason: `A deposit address is moved on only from ${formatUnits(MIN_SWEEP, USDC_DECIMALS)} USDC. Use Connect wallet.` };
+  if (units < MIN_SWEEP * STELLAR_SCALE) return { kind: 'unavailable', reason: `An amount under ${formatUnits(MIN_SWEEP, USDC_DECIMALS)} USDC can only be paid with Connect wallet.` };
   if (!address) return { kind: 'unavailable', reason: `${chainLabel(network)} has no deposit address yet. Use Connect wallet.` };
   const { usdc, viemChain } = CHAINS[network];
   return { kind: 'evm', chain: network, address, amount, usdc, chainId: viemChain.id, uri: `ethereum:${usdc}@${String(viemChain.id)}/transfer?address=${address}&uint256=${String(units / STELLAR_SCALE)}` };
@@ -297,13 +300,13 @@ export const feeOf = (requested: bigint, bps: number): bigint => {
   return (requested * ppm + 999_999n) / 1_000_000n;
 };
 
-export function headline(progress: Progress, requested: bigint, network: NetworkId, receivedAt?: number): Headline | undefined {
+export function headline(progress: Progress, requested: bigint, network: NetworkId): Headline | undefined {
   switch (progress.stage) {
     case 'waiting': return undefined;
     case 'sent': return { tone: 'ok', icon: 'clock', title: 'Payment sent', sub: network === 'stellar' ? `${formatRounded(progress.sent)} USDC is on its way.` : `${formatRounded(progress.sent)} USDC was sent from ${networkLabel(network)} and is arriving on Stellar.` };
     case 'received': return { tone: 'ok', icon: 'check', title: 'Payment received', sub: `${formatRounded(progress.received)} USDC arrived on ${networkLabel(network)}. It is being moved to your account.` };
     case 'underpaid': return progress.sent ? { tone: 'ok', icon: 'clock', title: 'Payment sent', sub: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC is credited so far.` } : { tone: 'warn', icon: 'alert', title: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC received`, sub: 'Pay the rest with the options below.' };
-    case 'delayed': return { tone: 'warn', icon: 'clock', title: 'Delayed', sub: receivedAt === undefined ? `Received, not yet credited.` : `Received at ${clockTime(receivedAt)}, not yet credited.` };
+    case 'delayed': return { tone: 'warn', icon: 'clock', title: 'Delayed', sub: 'Received, not yet credited.' };
     case 'credited':
     case 'overpaid': {
       const more = progress.stage === 'overpaid' ? ', more than requested' : '';
@@ -325,7 +328,7 @@ export const WALLET_WAIT = 'about 15 to 20 minutes';
 
 export const SCAN_WAIT = 'usually under 5 minutes';
 
-export function timeline(progress: Progress, network: NetworkId, openedAt: number, receivedAt?: number, unfound?: boolean, viaWallet = false): StepView[] {
+export function timeline(progress: Progress, network: NetworkId, openedAt: number, unfound?: boolean, viaWallet = false): StepView[] {
   const stage = progress.stage;
   const arrived = stage === 'credited' || stage === 'overpaid';
   const sent = stage === 'sent';
@@ -336,8 +339,8 @@ export function timeline(progress: Progress, network: NetworkId, openedAt: numbe
       ? []
       : [{ state: arrived ? 'done' : stage === 'delayed' ? 'warn' : received ? 'active' : 'todo', label: 'Processing', detail: arrived ? 'Transfer completed' : stage === 'delayed' ? 'Transfer in progress' : `Sending to Stellar, ${viaWallet ? WALLET_WAIT : SCAN_WAIT}` }];
   return [
-    { state: 'done', label: 'Link opened', at: openedAt },
-    { state: stage === 'underpaid' || (sent && unfound) ? 'warn' : received ? 'done' : sent ? 'active' : 'todo', label: sent ? 'Payment sent' : 'Payment received', ...(received && { detail }), ...(sent && { detail: `Sent from ${networkLabel(network)}, not arrived yet` }), ...((progress.stage === 'credited' || progress.stage === 'overpaid') && network === 'stellar' ? { at: progress.at } : receivedAt !== undefined && received && !(arrived && receivedAt > progress.at) && { at: receivedAt }) },
+    { state: 'done', label: 'Link opened', ...(!((progress.stage === 'credited' || progress.stage === 'overpaid') && openedAt > progress.at) && { at: openedAt }) },
+    { state: stage === 'underpaid' || (sent && unfound) ? 'warn' : received ? 'done' : sent ? 'active' : 'todo', label: sent ? 'Payment sent' : 'Payment received', ...(received && { detail }), ...(sent && { detail: `Sent from ${networkLabel(network)}, not arrived yet` }), ...((progress.stage === 'credited' || progress.stage === 'overpaid') && network === 'stellar' && { at: progress.at }) },
     ...processing,
     { state: arrived ? 'done' : 'todo', label: 'Credited', ...(progress.stage === 'credited' || progress.stage === 'overpaid' ? { at: progress.at } : {}) },
   ];
