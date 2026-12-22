@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { Account, Address, Contract, Keypair, Memo, Networks, StrKey, TransactionBuilder, nativeToScVal, encodeMuxedContractAddress, Operation, Asset } from '@stellar/stellar-sdk';
+import { Account, Address, Contract, Keypair, Memo, Networks, StrKey, TransactionBuilder, nativeToScVal, encodeMuxedContractAddress, Operation, Asset, type Transaction } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { isValidSender } from '../recovery/address.ts';
 import { classify } from '../recovery/classify.ts';
@@ -182,6 +182,15 @@ describe('scan with synthetic RPC answers', () => {
       expect(refunded?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0'), ...pq });
       const [credited] = await scanned([pqEvent(3, 'credited_pq', { customer_id: 43n })]);
       expect(credited?.chain.settled).toEqual({ kind: 'credit', txHash: '3'.padStart(64, '0'), customerId: '43', ...pq });
+    });
+
+    it('reads the settlement, its approver and the delivery from fee-bumped transactions', async () => {
+      const inner = TransactionBuilder.fromXdr(envelope(receiveCall(message())), Networks.TESTNET) as Transaction;
+      const bumped = TransactionBuilder.buildFeeBumpTransaction(Keypair.random(), '1000', inner, Networks.TESTNET).toEnvelope().toXdr('base64');
+      const { fetchFn } = replay([health(10), eventsPage([transferEvent(1, target.treasury, amount(9n), target.receiver), settleEvent(2, 'refunded', {})], 1000), eventsPage([], 1000), transaction(bumped)]);
+      const [deposit] = (await scan(fetchFn, target)).deposits;
+      expect(deposit?.chain.cctp).toMatchObject({ sender: BURNER, deliveredBy: payer });
+      expect(deposit?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0'), ...proof });
     });
 
     it('ignores a released_pq event, which the treasury never emits', async () => {

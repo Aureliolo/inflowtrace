@@ -41,6 +41,8 @@ export async function trySettlement(action: StrayAction, item: StrayItem, server
         simulated = await track(() => server.simulateTransaction(tx));
         throw stop;
       },
+      simulateTransaction: refuse,
+      getAccountEntry: refuse,
       sendTransaction: refuse,
       pollTransaction: refuse,
       getTransaction: refuse,
