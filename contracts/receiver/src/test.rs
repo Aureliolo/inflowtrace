@@ -516,7 +516,24 @@ fn the_treasury_must_be_a_contract() {
 #[test]
 fn the_contract_has_no_upgrade_path() {
     let source = include_str!("lib.rs");
-    assert!(!source.contains(&["update_current_", "contract_wasm"].concat()));
+    assert!(!source.contains("update_current_contract_wasm"));
+    assert_eq!(source.matches("#[contractimpl").count(), 1);
+    let public: std::vec::Vec<&str> = source
+        .lines()
+        .filter_map(|line| line.strip_prefix("    pub fn "))
+        .filter_map(|rest| rest.split(['(', '<']).next())
+        .collect();
+    assert_eq!(
+        public,
+        [
+            "__constructor",
+            "receive",
+            "pay",
+            "arrival",
+            "sweep",
+            "w_for"
+        ]
+    );
 }
 
 #[contract]
@@ -627,6 +644,9 @@ fn pay_refuses_a_customer_the_treasury_did_not_issue() {
     assert_eq!(f.balance(&payer), 500);
     assert_eq!(f.balance(&f.treasury), 0);
     assert_eq!(f.client().arrival(&27, &counter_nonce(&f, 0)), None);
+
+    f.client().pay(&payer, &ISSUED, &300);
+    assert!(f.client().arrival(&27, &counter_nonce(&f, 0)).is_some());
 }
 
 #[test]

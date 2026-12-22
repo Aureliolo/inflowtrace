@@ -335,6 +335,21 @@ describe('inflowtrace CLI', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it('refuses --approver-secret-file naming the deployer when it rotates the sandbox approver', async () => {
+    const write = vi.fn();
+    const exec = vi.fn();
+    const fetch = ok();
+    const pair = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8));
+    const record = JSON.stringify({ ...DEPLOYMENTS, deployer: pair.publicKey(), sandbox: DEPLOYMENTS });
+    const read = (path: string): string => (path.endsWith('deployments.json') ? record : path.endsWith('approvers.json') ? JSON.stringify({ approvers: [] }) : path === 'k.txt' ? pair.secret() : JSON.stringify({ publicKey: 'GOLD' }));
+    const r = await run(['deploy', '--sandbox', '--rotate-approver', '--approver-secret-file', 'k.txt'], io({ write, exec, fetch, read }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('public');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(exec).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['deploy', ['--sandbox'], ['--approver-secret-out', 'repo', '--pq-secret-out', OUT.pq], '--approver-secret-out'],
     ['deploy', ['--sandbox'], ['--approver-secret-out', OUT.approver, '--pq-secret-out', 'repo'], '--pq-secret-out'],

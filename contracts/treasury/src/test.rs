@@ -1,3 +1,5 @@
+extern crate std;
+
 use super::{
     ArrivalRecord, Credited, Error, Key, PaidOut, Refunded, Released, Settlement, Treasury,
     TreasuryClient,
@@ -816,7 +818,47 @@ fn a_credit_names_an_issued_customer() {
 #[test]
 fn the_treasury_has_no_open_withdraw() {
     let source = include_str!("lib.rs");
-    assert!(!source.contains(&["pub fn with", "draw"].concat()));
+    assert!(!source.contains("update_current_contract_wasm"));
+    assert_eq!(source.matches("#[contractimpl").count(), 1);
+    let public: std::vec::Vec<&str> = source
+        .lines()
+        .filter_map(|line| line.strip_prefix("    pub fn "))
+        .filter_map(|rest| rest.split(['(', '<']).next())
+        .collect();
+    assert_eq!(
+        public,
+        [
+            "__constructor",
+            "bind_receiver",
+            "record_arrival",
+            "bookable",
+            "release_unrecorded",
+            "add_approver",
+            "remove_approver",
+            "add_pq_approver",
+            "remove_pq_approver",
+            "issue_customer",
+            "release_paid",
+            "settle_refund",
+            "settle_refund_pq",
+            "settle_credit",
+            "settle_credit_pq",
+            "settlement",
+            "credited",
+        ]
+    );
+}
+
+#[test]
+fn the_arrival_record_matches_the_receivers() {
+    fn fields(source: &str) -> &str {
+        let (_, rest) = source.split_once("pub struct ArrivalRecord {").unwrap();
+        rest.split_once('}').unwrap().0
+    }
+    assert_eq!(
+        fields(include_str!("lib.rs")),
+        fields(include_str!("../../receiver/src/lib.rs"))
+    );
 }
 
 #[test]
