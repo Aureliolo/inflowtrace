@@ -36,7 +36,7 @@ About two minutes later, the page shows Credited.
 
 10
 00:00:45,890 --> 00:00:54,520
-Real approvals sign with the treasurer's wallet. Test mode signs with a demo key published in the repo, so anyone can try it.
+Real approvals sign with the treasurer's wallet. Test mode signs on our server, so anyone can try it without a wallet.
 
 11
 00:00:54,520 --> 00:00:57,620
