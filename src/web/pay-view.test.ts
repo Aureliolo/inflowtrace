@@ -34,7 +34,7 @@ describe('credited row in transit', () => {
 
 describe('waiting view', () => {
   it('says before payment how a Stellar transfer to the address is credited', () => {
-    const note = 'Credited from the address you pay. To have the receiver contract book it on chain, pay with a wallet.';
+    const note = 'Your customer number is part of this address. Pay with a wallet to also record the payment in our contract.';
     const html = payHtml(view({ network: 'stellar' }));
     expect(html.indexOf(note)).toBeGreaterThan(html.indexOf('Deposit address'));
     expect(payHtml(view())).not.toContain(note);
