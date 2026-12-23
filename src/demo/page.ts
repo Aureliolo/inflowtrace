@@ -28,8 +28,17 @@ function links(item: DeskItem): string {
     ? item.links.map((l) => [l.label, l.value] as const)
     : [['Deposit hash', item.deposit.txHash] as const];
   const shownLinks = item.links.filter((l) => !SCANNED_LABELS.has(l.label));
-  return `${item.links.length ? (shownLinks.length ? `<ul>${shownLinks.map(link).join('')}</ul>` : '') : `<p class="muted">${escapeHtml(HAND_WRITTEN)}</p>`}
-<details class="full"><summary>Full values</summary>${full.map(([label, value]) => `<code class="hash">${escapeHtml(label)}: ${escapeHtml(value)}</code>`).join('')}</details>`;
+  return (
+    (item.links.length
+      ? shownLinks.length
+        ? `<ul>${shownLinks.map(link).join('')}</ul>`
+        : ''
+      : `<p class="muted">${escapeHtml(HAND_WRITTEN)}</p>`) +
+    `
+<details class="full"><summary>Full values</summary>` +
+    full.map(([label, value]) => `<code class="hash">${escapeHtml(label)}: ${escapeHtml(value)}</code>`).join('') +
+    `</details>`
+  );
 }
 
 const deployment = (item: DeskItem): string =>
@@ -141,7 +150,10 @@ const strayAmount = ({ deposit, exception }: StrayItem): string =>
 
 const owner = (c: StrayItem['candidates'][number], named: bigint | undefined): string => {
   const strong = c.score >= CREDIT_AT && c.customerId === named;
-  return `<li><b>${escapeHtml(c.label)}</b> (id ${String(c.customerId)}) <span class="badge${strong ? ' ok' : ''}">${strong ? 'Strong' : 'Possible'} match</span> ${escapeHtml(c.evidence.join(' '))}</li>`;
+  return (
+    `<li><b>${escapeHtml(c.label)}</b> (id ${String(c.customerId)}) <span class="badge${strong ? ' ok' : ''}">` +
+    `${strong ? 'Strong' : 'Possible'} match</span> ${escapeHtml(c.evidence.join(' '))}</li>`
+  );
 };
 
 function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => string): string {
@@ -156,21 +168,33 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
     ? ''
     : approval
       ? approval.signature === 'valid'
-        ? `<p>Approved by ${escapeHtml(approval.by)} at ${escapeHtml(approval.at)}. Signature valid.</p>\n<p>Approved decision: ${escapeHtml(approval.verdict)}.</p>`
-        : `<p><span class="bad">${approval.signature === 'unlisted' ? 'Signed by a key not on the approvers list.' : 'Signature does not match.'}</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
+        ? `<p>Approved by ${escapeHtml(approval.by)} at ${escapeHtml(approval.at)}. Signature valid.</p>\n` +
+          `<p>Approved decision: ${escapeHtml(approval.verdict)}.</p>`
+        : `<p><span class="bad">` +
+          (approval.signature === 'unlisted'
+            ? 'Signed by a key not on the approvers list.'
+            : 'Signature does not match.') +
+          `</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
       : '<p class="muted">Not approved yet.</p>';
   const changedText = decidedDifferently(item);
   const kind = shownKind(item);
-  return `<article class="stray ${kind} ${state}" data-kind="${filterKind(item)}" data-tx="${escapeHtml(d.txHash)}">
-<div class="det-h"><h3 class="amt">${strayAmount(item)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</h3>${badge(item)}</div>
+  return (
+    `<article class="stray ${kind} ${state}" data-kind="${filterKind(item)}" data-tx="${escapeHtml(d.txHash)}">
+<div class="det-h"><h3 class="amt">` +
+    `${strayAmount(item)} ${assetLabel(d.asset, treasury, item.links.length === 0)}</h3>${badge(item)}</div>
 ${settled ? `<p>${settledText(settled, approval)}</p>\n` : ''}<p class="lead">${escapeHtml(e.explanation)}</p>
 <dl class="kv sec"><dt>From</dt><dd>${escapeHtml(item.sender)}</dd>${deployment(item)}${memo(item)}</dl>
 <h4>Likely owners</h4>
 ${owners}
 ${links(item)}
-<p class="decision">${changedText === null ? `${settled ? 'Suggested at the time' : 'Suggested decision'}: ${escapeHtml(item.verdict)}.` : escapeHtml(changedText)} Today the desk suggests ${escapeHtml(item.verdict)}.</p>
+<p class="decision">` +
+    (changedText === null
+      ? `${settled ? 'Suggested at the time' : 'Suggested decision'}: ${escapeHtml(item.verdict)}.`
+      : escapeHtml(changedText)) +
+    ` Today the desk suggests ${escapeHtml(item.verdict)}.</p>
 ${approved}
-${extra(item)}</article>`;
+${extra(item)}</article>`
+  );
 }
 
 export const when = ({ ledgerTime }: { ledgerTime: number }): string =>
@@ -198,16 +222,27 @@ export function paidTable(items: readonly (DeskItem & { status: 'paid' })[]): st
     .sort((a, b) => b.deposit.ledgerTime - a.deposit.ledgerTime)
     .map(
       (i) =>
-        `<tr><td class="when" data-label="Date">${when(i.deposit)}</td><td data-label="Amount">${amountHtml(i.deposit.amount)}</td><td data-label="Status"><span class="badge ok">Paid</span></td><td data-label="Customer">${escapeHtml(i.customer)} (${String(i.customerId)})</td><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="Attributed by">${escapeHtml(viaWords(i.via))}</td><td data-label="Chain record">${chainCell(i)}</td>${named ? `<td data-label="Deployment">${escapeHtml(i.deployment ?? '')}</td>` : ''}</tr>`,
+        `<tr><td class="when" data-label="Date">${when(i.deposit)}</td><td data-label="Amount">` +
+        `${amountHtml(i.deposit.amount)}</td><td data-label="Status"><span class="badge ok">Paid</span></td>` +
+        `<td data-label="Customer">${escapeHtml(i.customer)} (${String(i.customerId)})</td><td data-label="From">` +
+        `${escapeHtml(i.sender)}</td><td data-label="Attributed by">${escapeHtml(viaWords(i.via))}</td>` +
+        `<td data-label="Chain record">${chainCell(i)}</td>` +
+        (named ? `<td data-label="Deployment">${escapeHtml(i.deployment ?? '')}</td>` : '') +
+        `</tr>`,
     );
-  return `<div class="table-wrap"><table class="ledger"><thead><tr><th>Date</th><th>Amount (USDC)</th><th>Status</th><th>Customer</th><th>From</th><th>Attributed by</th><th>Chain record</th>${named ? '<th>Deployment</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  return (
+    `<div class="table-wrap"><table class="ledger"><thead><tr><th>Date</th><th>Amount (USDC)</th><th>Status</th>` +
+    `<th>Customer</th><th>From</th><th>Attributed by</th><th>Chain record</th>${named ? '<th>Deployment</th>' : ''}` +
+    `</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
+  );
 }
 
 export function ownTable(items: readonly (DeskItem & { status: 'own' })[]): string {
   if (!items.length) return '';
   const rows = items.map(
     (i) =>
-      `<tr><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="Amount">${amountHtml(i.deposit.amount)}</td><td data-label="Chain record">${chainCell(i)}</td></tr>`,
+      `<tr><td data-label="From">${escapeHtml(i.sender)}</td><td data-label="Amount">${amountHtml(i.deposit.amount)}` +
+      `</td><td data-label="Chain record">${chainCell(i)}</td></tr>`,
   );
   return `<h2>Treasury's own transfers</h2>
 <p class="muted">Moves between the treasury's own accounts. They are not deposits and need no decision.</p>
@@ -245,7 +280,9 @@ function totalsHtml(items: readonly DeskItem[], treasury: Treasury): string {
   const inState = (state: DeskState): StrayItem[] => open.filter((i) => i.state === state);
   const only = (kind: string): StrayItem[] => inState('suggested').filter((i) => i.choice.kind === kind);
   const total = (cls: string, name: string, list: readonly DeskItem[]): string =>
-    `<div class="total ${cls}"><span>${name}</span><b>${String(list.length)}</b><span class="muted" title="${formatUsdc(sum(list, treasury))} USDC">${formatRounded(sum(list, treasury))} USDC</span></div>`;
+    `<div class="total ${cls}"><span>${name}</span><b>${String(list.length)}</b>` +
+    `<span class="muted" title="${formatUsdc(sum(list, treasury))} USDC">` +
+    `${formatRounded(sum(list, treasury))} USDC</span></div>`;
   const tiles = [
     total('paid', 'Paid', paid),
     total('credit', 'To credit', only('credit')),
