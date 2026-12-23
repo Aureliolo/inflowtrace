@@ -1,0 +1,115 @@
+time_utc,exchange,asset,amount,sent_from,transaction
+2026-12-16T00:08:34Z,SideShift,USDC,3,other,https://stellar.expert/explorer/public/tx/b54d1dbc977a1e1a15da43667c63d5e3eb8ba83441dd436d045428656e850f15
+2026-12-16T05:44:02Z,MEXC,XLM,998.9001166,other,https://stellar.expert/explorer/public/tx/e85e88161794371f402ba87f373d3e70965379e3827df316bb0cc7d0eebf6e43
+2026-12-16T06:16:38Z,Coinbase,XLM,31.8179803,other,https://stellar.expert/explorer/public/tx/2510b296cfd563a57697ae4b81977fea9ad5825af485d2455f4aa5a164850480
+2026-12-16T07:39:28Z,Binance,USDC,1,other,https://stellar.expert/explorer/public/tx/e6aafca6cd4e9ef72f8ba7a9b10f0ecab941addf8f9987b930c64925fc6a75d9
+2026-12-16T07:47:08Z,Binance,XLM,12.8907184,other,https://stellar.expert/explorer/public/tx/a0b6ee60b98bc1a8ec32d87b2dd387049182c35dbda47579a00223d4a10ef25c
+2026-12-16T09:49:29Z,Coinbase,XLM,102.296,Binance,https://stellar.expert/explorer/public/tx/ab6ff349d24190a086cd9d8d548ad14c117068b1d657af79fae248f3953c98d0
+2026-12-16T10:33:55Z,Coinbase,XLM,50.9999945,other,https://stellar.expert/explorer/public/tx/30bdb6806c8d4ae1519c4a2f2be705ccd57e4383025e6bfb77a7aafb7c80e23f
+2026-12-16T13:10:54Z,Binance,XLM,17.98,repeat sender,https://stellar.expert/explorer/public/tx/8f008d5c4959826dd83108dec68ee2d694827b4b74c6e3fd4ed04cb02d417a64
+2026-12-16T13:46:34Z,Coinbase,XLM,43.5714659,other,https://stellar.expert/explorer/public/tx/b4be888fd24d992542e0f15945745972bb7175f60713aeb16546792c8262ff81
+2026-12-16T13:49:59Z,Binance,XLM,20.273618,repeat sender,https://stellar.expert/explorer/public/tx/43745d83f9e8daa7b435d9b93c52f500e78a51061bc142d542dea2208924a44a
+2026-12-16T16:14:10Z,Binance,XLM,20.3303464,repeat sender,https://stellar.expert/explorer/public/tx/02b602e56090e6e49724bb33c3f0641303010c92ac3dab9fcb570106fc77b918
+2026-12-16T16:48:55Z,Binance,USDC,4000,other,https://stellar.expert/explorer/public/tx/4128ef9a311ba8a1c095bd5a8b91a2fa14924c2ef10f4b56eb0e4e958544dcf2
+2026-12-16T17:18:51Z,Bitstamp,USDC,926.3266366,Binance,https://stellar.expert/explorer/public/tx/2c5deaa087546603db2d77a229738c5b9c4e652dc0260d710e7b3f4428466a16
+2026-12-16T18:33:02Z,Bitpanda,XLM,448.899,other,https://stellar.expert/explorer/public/tx/1d80b5192b4321eabe82dc66cda2e71ef360230dfd30d54d2c5d09416f048d1f
+2026-12-16T18:47:12Z,Binance,XLM,21.4126142,repeat sender,https://stellar.expert/explorer/public/tx/860c7bb7381ecd420b975bb048c0783a451690432de24ec74b5715981d8bc22f
+2026-12-16T18:55:02Z,Binance,XLM,25.2490099,other,https://stellar.expert/explorer/public/tx/c6c3941077998f4c7a60335fb625b285bb8ad38b7dc3caca1924888ae3635d95
+2026-12-16T19:13:17Z,MEXC,XLM,2980.086,Binance,https://stellar.expert/explorer/public/tx/7ec95f4f6f86ecc13f66fbb42616ff7ba73d32c98fc1a12503c63df848707475
+2026-12-16T19:47:47Z,Kraken,XLM,24,other,https://stellar.expert/explorer/public/tx/192d3e6597ed8ce58a71ec9d7fc7009be61459ec7199aafd2caeaf91ffca3ec2
+2026-12-16T20:09:53Z,Coinbase,XLM,1748.9999175,other,https://stellar.expert/explorer/public/tx/5e1648db99e2b019bdef733d221bd811b746e9c8c90f66446d380dcb7631a535
+2026-12-16T20:14:28Z,Bitpanda,XLM,93.8235929,other,https://stellar.expert/explorer/public/tx/7656ed359b68afbb15d8cd9167de39e2443f6eaed4eeff5eb3032493118759b7
+2026-12-16T20:43:48Z,Binance,XLM,20,repeat sender,https://stellar.expert/explorer/public/tx/ec596b55f5739f25a93c5411ed3a95e34cf78a0148dcc99801ad830a9d82390f
+2026-12-16T21:24:28Z,Coinbase,XLM,69.6271551,other,https://stellar.expert/explorer/public/tx/cbe0c612ea10aef445d47e3a2f499c54b6874b3cb4bc16475fb99c62d99e5bee
+2026-12-16T22:11:08Z,GateIO,XLM,116.0656191,Binance,https://stellar.expert/explorer/public/tx/bede719a0af925fd6049dbd4495ec75579e75a46a47fc7ae2f5da8e76961737c
+2026-12-16T23:47:29Z,Kraken,XLM,44000,other,https://stellar.expert/explorer/public/tx/231783b24897f49f2a861c7f33c42e5ff4bda89ff78cf194363bda5548779916
+2026-12-17T01:04:25Z,Binance,XLM,20.5182448,repeat sender,https://stellar.expert/explorer/public/tx/2a10b53cfe060fd1340bfd727e602db2fe86928fd6447de91ef3db33337687f3
+2026-12-17T01:45:15Z,Binance,XLM,17.0819877,repeat sender,https://stellar.expert/explorer/public/tx/df0c0999beb654ee042919a2feaf99d3ede5f2316a34f6408c21730cebf38594
+2026-12-17T05:58:17Z,Binance,USDC,4.003619,other,https://stellar.expert/explorer/public/tx/baf2c51febda1c02cf99b71bebcb0788fef16244657e33ec6191e533475bb9b4
+2026-12-17T10:17:58Z,Coinbase,XLM,3027.088372,Binance,https://stellar.expert/explorer/public/tx/43ac64a225c0080708b41e9d828e1074acf4d98c26e12c146b726c6735c2222a
+2026-12-17T10:55:19Z,Binance,XLM,19.012767,repeat sender,https://stellar.expert/explorer/public/tx/eb34da8cd7a62d07c39c6d967f00e74438441693fa5891ec9b8c474bfba66863
+2026-12-17T11:20:39Z,Kraken,XLM,43.4364236,Binance,https://stellar.expert/explorer/public/tx/1bf11c7ff6cb5829e74484b6e095107a0a42f48e8f151ff559cc017e4e783c2b
+2026-12-17T12:49:50Z,Binance,USDC,5.04,other,https://stellar.expert/explorer/public/tx/15ed2050bfd7e9491ad1ecb190e0196cc0beeddba7f2dc8798c9008dcf4bb268
+2026-12-17T15:07:26Z,Binance,XLM,376.7535085,other,https://stellar.expert/explorer/public/tx/1d1cfdccb55ff1459a0b11b5dc57a23256b01f6b225defdd5413c2df004b831c
+2026-12-17T16:02:28Z,Binance,XLM,16.7,repeat sender,https://stellar.expert/explorer/public/tx/679db99ee8c1dfcd8a4b1c89bb372711e6c38afef8011dc6f7b085bee734232c
+2026-12-17T16:05:38Z,Coinbase,XLM,3388.9210743,Binance,https://stellar.expert/explorer/public/tx/a8a0cb29c83782f92015e8d22165424d1a5c4cfcf1a07201ced0d11a5872f99b
+2026-12-17T17:17:53Z,Binance,XLM,50.21,other,https://stellar.expert/explorer/public/tx/ba4427829d9e32010f8e67f65c613d5d43ed67a8369476957859eac15398784b
+2026-12-17T17:21:58Z,Binance,XLM,16.3989691,repeat sender,https://stellar.expert/explorer/public/tx/308577a1c1f17260609d6177b0fc9e822b7e5bb33d5049e5ac666f689d968ece
+2026-12-17T17:30:03Z,Binance,XLM,16.4281069,repeat sender,https://stellar.expert/explorer/public/tx/486c5829204aead12ac19be420546b451b77e4b42c58190c6654805183b4d3d6
+2026-12-17T17:53:49Z,Bitpanda,XLM,1499.996,Binance,https://stellar.expert/explorer/public/tx/436fcc6d12e9d8104c1fd991ddece8de108f22bcdfd5da7175644814fc85ed6d
+2026-12-17T19:11:56Z,Binance,XLM,16.2849907,repeat sender,https://stellar.expert/explorer/public/tx/eb799b6d176b071104282fe4dc50a92a61f9461e8b1bb0a6355fb743110e9b15
+2026-12-17T19:43:26Z,Kraken,XLM,751.5336964,Binance,https://stellar.expert/explorer/public/tx/75bb8faea2bbd8d904b6330c70a7a268c482a4215dc86b6918ca9de786c97ee2
+2026-12-17T19:56:36Z,Bitpanda,XLM,4999.996,Binance,https://stellar.expert/explorer/public/tx/152a70cde33ccf810cf1ec6ff1acc7e16195bb210401ed0c87e2d2e87419b8a1
+2026-12-17T20:01:41Z,Binance,XLM,16.36,repeat sender,https://stellar.expert/explorer/public/tx/d3f57d47a2103407f04866185f1696a387455a461b5145b5a4718ef0e78273fa
+2026-12-17T22:38:20Z,Binance,USDC,14646,other,https://stellar.expert/explorer/public/tx/8994ce939019fe319cc9cc1dc9980a83cf8450a047977ce03a705eb0b0e20bbd
+2026-12-17T23:05:56Z,Binance,XLM,16,repeat sender,https://stellar.expert/explorer/public/tx/d22fd6d401e7b104570a1f2ae12e0b13be6b9436ff5c41e6fc07968081ff0d9d
+2026-12-18T03:03:58Z,Binance,XLM,689.8887762,other,https://stellar.expert/explorer/public/tx/15813ec130895b26a9df31b3adcf0f1ceac16fb81182dd38c1cad3ac0ff22fcf
+2026-12-18T04:10:38Z,MEXC,XLM,15.4997749,other,https://stellar.expert/explorer/public/tx/07b93e2e25f443812131e81f976084431fc103129e637e374cb7dc48395a56bd
+2026-12-18T04:16:38Z,Binance,XLM,18.78,repeat sender,https://stellar.expert/explorer/public/tx/91ff36947d57d0a1b1f7990560076e38eb3cc14a8779373da12ace7eabae0620
+2026-12-18T09:51:56Z,Binance,XLM,16.8748677,repeat sender,https://stellar.expert/explorer/public/tx/146b965ff03ece11781964ef6c336baa235d32a7f1dc408a7c3456fe12fdbf4c
+2026-12-18T10:28:37Z,Binance,USDC,11,other,https://stellar.expert/explorer/public/tx/8b41aa2d3ff4d09556ca7f91b9707981179521d4fc511b85ee646248dd21f617
+2026-12-18T10:30:47Z,Coinbase,XLM,100.3628797,Binance,https://stellar.expert/explorer/public/tx/1ea974850215eccd11428b4ab25f101c2968188ea67cd52b5cb3a7984efec28b
+2026-12-18T11:26:23Z,Binance,XLM,18.8787789,repeat sender,https://stellar.expert/explorer/public/tx/19e0eb7666783bc2cff48523aa40dd323c9893dff88a3975bc6dec1112cd64ba
+2026-12-18T12:33:49Z,Coinbase,XLM,618.9207404,Binance,https://stellar.expert/explorer/public/tx/ac3d0c41b6959fe7a7723c41a04f34c1b6a53fbe23da12dd67c457641e5ba967
+2026-12-18T13:30:35Z,Binance,USDC,5,other,https://stellar.expert/explorer/public/tx/f24ef4474bccda77af520ba4735900f99dade7df0e306cc3b8231cc98461ed61
+2026-12-18T13:36:30Z,Binance,XLM,17.162971,repeat sender,https://stellar.expert/explorer/public/tx/9edddb794d6e83fb0d8235c1f4b4855e88446c7799a23bf778e77a8fcaddb20f
+2026-12-18T14:33:06Z,Kraken,XLM,139.996,Binance,https://stellar.expert/explorer/public/tx/c0821c6fba3c04c0987534bbc9116b65c4cdbae615c00df20b80e3b3081dc43f
+2026-12-18T17:36:45Z,Binance,XLM,16.6415888,repeat sender,https://stellar.expert/explorer/public/tx/e2037a3a80a056f532da01b6a795dcaf0fdeb72432eea9411a507e0094f100ab
+2026-12-18T17:45:25Z,Binance,USDC,172.9925,other,https://stellar.expert/explorer/public/tx/8463884bcf0151776fffd3e292fc7959d35b472221fcbf3957ffe8e2c8d28674
+2026-12-18T18:53:46Z,Binance,XLM,41.7501345,repeat sender,https://stellar.expert/explorer/public/tx/e18eef0890515bd5c6c2b1bc375869ae401e219419fb91647b486fd3ce60fa2d
+2026-12-18T19:45:51Z,Binance,XLM,19.9745186,repeat sender,https://stellar.expert/explorer/public/tx/0eccad623b55e644b8cb5a7124d26a2d40ae8c5c294079729f1872d49964f06f
+2026-12-18T20:59:42Z,Binance,XLM,65.7,repeat sender,https://stellar.expert/explorer/public/tx/eb16f1227c2c768dc90b9fdc67546bc92981ab8da4d61c8d266a121cf23f0491
+2026-12-18T22:01:42Z,Binance,XLM,1156.84909,other,https://stellar.expert/explorer/public/tx/0d0c302aa23779008763b5bd5a18ec6e05d907e0749ce096d858ba35557343a9
+2026-12-18T23:43:45Z,Bitpanda,XLM,418.3883373,other,https://stellar.expert/explorer/public/tx/c55718a6b145b6ce1c571075b30638df1de9a80742616610781fa17f2d69fc9d
+2026-12-19T00:10:40Z,Coinbase,XLM,50.4475395,Binance,https://stellar.expert/explorer/public/tx/22f3d5713441c5dbcb5461baf898d85f16109c81938cb519e7f19b6959dbc83a
+2026-12-19T00:50:45Z,Binance,USDC,100,other,https://stellar.expert/explorer/public/tx/178b6803a92f385552e3ae256f8f50fed6c0e863453da520571349e88f2d84e5
+2026-12-19T00:52:30Z,Binance,USDC,498.7589652,other,https://stellar.expert/explorer/public/tx/67272a47984e3cf004e1d1c147252fdf877d9a822bdf4da0d61768610b48898f
+2026-12-19T01:48:11Z,Binance,XLM,443.1041172,other,https://stellar.expert/explorer/public/tx/10628c8a73100fead3479103e52e91d963960394c07c0a0d973b1b7b05b5c3d6
+2026-12-19T02:02:36Z,Binance,USDC,1.9987135,other,https://stellar.expert/explorer/public/tx/78e1b24126f738561d74d681d50f50b41d62828373f34fcc27457f195bcbd747
+2026-12-19T06:58:58Z,Kraken,XLM,98.99999,other,https://stellar.expert/explorer/public/tx/4f67a437e68cab2833653da3908e2ad72a37f5850d7256e08feca6e3492f489c
+2026-12-19T09:33:24Z,Kraken,XLM,11244.2338,other,https://stellar.expert/explorer/public/tx/4207716fd6c8b82f8be3814925bf029c006ec765a4d3b8968df2ffb538d28aac
+2026-12-19T10:41:44Z,Binance,XLM,375.4196644,other,https://stellar.expert/explorer/public/tx/dceb40e2ddd1b50645f069a0b121b6d94825ec0fd83667cfdae6f0e4b3754efd
+2026-12-19T12:42:35Z,Binance,XLM,27.4814771,other,https://stellar.expert/explorer/public/tx/7270e68b7cade2ce2d7c8707995f9ea2e41cc4c636888aec6f3cb488a90a04e0
+2026-12-19T13:01:46Z,Binance,XLM,180,other,https://stellar.expert/explorer/public/tx/e3fe17a2995a30a74ca95e673ac994c935f3d81645ad26dd8d32ea4f8b5213fa
+2026-12-19T13:58:51Z,Coinbase,XLM,230.77655,Binance,https://stellar.expert/explorer/public/tx/d6827afdb619dc22b26437390ad121dc48c511a299ac78276649135e35c36ade
+2026-12-19T14:40:11Z,Binance,XLM,17.0629,repeat sender,https://stellar.expert/explorer/public/tx/a93325ecab1bfa7998c5ebe8e55f30af0fc3e0987c6fda28f40f37b92cda5fab
+2026-12-19T14:47:26Z,Binance,USDC,13,other,https://stellar.expert/explorer/public/tx/f1dac00240686388eebd95c24b5ff4ba639c40fb1ac9be3772d1eb572be661a3
+2026-12-19T14:59:46Z,Coinbase,XLM,102.7743475,Binance,https://stellar.expert/explorer/public/tx/82d11bb77664bc659e3ccc42983cbe7abf74694a6960ec15d6c622d1d311ba7d
+2026-12-19T15:27:31Z,SideShift,USDC,11.33,other,https://stellar.expert/explorer/public/tx/cec13925d6a09366d88da2666727e92a581dde8f328788ec9194bca2a39944db
+2026-12-19T17:13:28Z,Kraken,XLM,22.7732,Binance,https://stellar.expert/explorer/public/tx/3f5a993cc0d711858da88ba577615a4e434c1edee325279c77670c2ccd72d901
+2026-12-19T17:56:08Z,Kraken,XLM,9.996,Binance,https://stellar.expert/explorer/public/tx/89b5f30d8bf0e4ef833a7010fe8a49f35191383d72369002c02471bfa441efa8
+2026-12-19T18:44:58Z,Coinbase,USDC,1,Binance,https://stellar.expert/explorer/public/tx/b6944d6b2206917cefebbd7037e2423d39d354d6cba6dff68466bb3de9e0a4d8
+2026-12-19T19:27:14Z,Binance,XLM,19.5522156,repeat sender,https://stellar.expert/explorer/public/tx/e26ed18f310951f3c9dc21db81de04781eb085fd702a5d46a094c4687639a68d
+2026-12-19T21:43:09Z,Kraken,XLM,129.5697353,Binance,https://stellar.expert/explorer/public/tx/94b6abd6e9b596be67816549809ddaf48e1b1732e75a03502589dd774f088392
+2026-12-19T22:08:40Z,Binance,XLM,19.4295122,repeat sender,https://stellar.expert/explorer/public/tx/7f268be8a853a647906f6259763a8c5d5e0fbd50b54cc1a84d0556f4ec3a46a1
+2026-12-20T00:12:10Z,Binance,USDC,1.0036916,Binance,https://stellar.expert/explorer/public/tx/abecdedbca61ffa868a0c0fce386e1c6a592a3c53baea0d5740a758bb172b27d
+2026-12-20T01:14:36Z,Coinbase,USDC,1,other,https://stellar.expert/explorer/public/tx/dab10b19ea3ef87ecc4817e78c60cff7f87322e85c1ee9f6ec1bdbf5a02c854b
+2026-12-20T03:37:52Z,Binance,XLM,46.185882,repeat sender,https://stellar.expert/explorer/public/tx/832ea683b9cb59b5fca0eb7cd148dac4a38162be42e4490fbd713889738e8d65
+2026-12-20T13:25:01Z,Binance,XLM,98.9999973,other,https://stellar.expert/explorer/public/tx/79ba38019c3e44606993a4918c28c006f1d0d054aa5f1f46077c69d1bceffc71
+2026-12-20T14:32:22Z,Binance,XLM,1.98,other,https://stellar.expert/explorer/public/tx/853d11dd1f0cb854c8be394dce8f15d0a996e1ad1b8a91fc0f1ba30cf67b459e
+2026-12-20T19:07:04Z,Kraken,XLM,1151.259,Binance,https://stellar.expert/explorer/public/tx/bd8da5d982862ce86e21a34d721d6b4e950bc3d313684c2327d57d07ddd38c55
+2026-12-20T20:51:01Z,GateIO,XLM,474.5001345,other,https://stellar.expert/explorer/public/tx/7f333e8699c697790e0679fc4c1a8ae07cf0445bc1815475e085de142a84340f
+2026-12-20T22:52:36Z,Binance,XLM,684.7586799,other,https://stellar.expert/explorer/public/tx/d4b77a04872101bc48c68856ac0aea539d572611cd7fe2ccbd2c6d2a37d06cd2
+2026-12-21T01:46:52Z,Binance,XLM,16.4086908,repeat sender,https://stellar.expert/explorer/public/tx/1196fc5dbf19e543302f83266b5be80b9b81618756478022efcc651e346a0fec
+2026-12-21T02:14:02Z,Binance,XLM,8.7781037,other,https://stellar.expert/explorer/public/tx/1842dfe0ac01fd2f76dc4b39268c1af1734cebd19797d08cc97058014d08af70
+2026-12-21T12:47:36Z,Coinbase,XLM,234.5485587,other,https://stellar.expert/explorer/public/tx/46069f4744729e443e8a59adc5adbbdf997fd3bd0f8c95b4c2d2240791d0f13d
+2026-12-21T15:14:13Z,Binance,XLM,24.09,other,https://stellar.expert/explorer/public/tx/093cee80ee8d3d8aa91cf817c48a4e265641ea18350d447347bce53e91df29ee
+2026-12-21T16:33:38Z,Kraken,XLM,1081.3373032,Binance,https://stellar.expert/explorer/public/tx/b631424bee68cba1c10eae5db79821412a72f970cd98bd51a815a9d53950d578
+2026-12-21T16:59:04Z,Binance,XLM,20.9125119,repeat sender,https://stellar.expert/explorer/public/tx/2fa641481bd1b42119dc75ba068ee0316c5107ec6855c4e164ec9b0a7d275232
+2026-12-21T18:29:50Z,Kraken,XLM,7.996,Binance,https://stellar.expert/explorer/public/tx/442de60b7400dd513ab1a5b6221fb8f205bb3c9f048859f76306048a8a75f163
+2026-12-21T20:54:41Z,Binance,XLM,260.9975268,other,https://stellar.expert/explorer/public/tx/775d34f63e7d0db7fdd23fecd3184899f8ae37ccf62fbdc27b89aead1ac8d6a7
+2026-12-21T22:04:47Z,Kraken,XLM,7.996,Binance,https://stellar.expert/explorer/public/tx/08ac8389fe8c851350f967726dc8c3edba7e3566f4c159db037a8b70d552a377
+2026-12-21T23:40:37Z,Kraken,XLM,484.608,Binance,https://stellar.expert/explorer/public/tx/b2830c93670863fbaa60e2155627da1d37b13c0c641700a5fce29a2c488416ff
+2026-12-21T23:56:02Z,Binance,XLM,104.99819,other,https://stellar.expert/explorer/public/tx/20dd2c16ab38f5db467aac5c9932605e6b6760a316efeff8c342e0eb5422d34d
+2026-12-22T00:26:38Z,Bitpanda,XLM,110.4180663,Binance,https://stellar.expert/explorer/public/tx/d203cbc69080cca56f91b0f40a59b76d5c9126e55a79843e885ba70733d4a974
+2026-12-22T05:49:45Z,Binance,XLM,2.3869635,other,https://stellar.expert/explorer/public/tx/c9d7020dc0aa62ce257099aa90171dd2f637672f431375bd37d22f2af8796924
+2026-12-22T09:14:37Z,Bitpanda,XLM,9249.197279,other,https://stellar.expert/explorer/public/tx/c540f348440196887968e8d1cbe0018daf272722abcd2f605bbb2a64ecb38ae1
+2026-12-22T11:23:13Z,Binance,XLM,11.1289937,other,https://stellar.expert/explorer/public/tx/e56d9ad989b47907797dd49f1a820a64afc317aa8af2e0d8db47b939f60640b6
+2026-12-22T12:28:03Z,Coinbase,XLM,24999.0020678,other,https://stellar.expert/explorer/public/tx/3efc099d76cafd143f948e47514f62ecec542e0ade4d798abb0c30635e719657
+2026-12-22T15:48:50Z,Binance,XLM,201.5601241,other,https://stellar.expert/explorer/public/tx/6c5a3f7a59c7a3aa7f769bea2014c4656b436af291535a8efef724c3a42ebcb8
+2026-12-22T15:51:00Z,Coinbase,XLM,90.0138621,other,https://stellar.expert/explorer/public/tx/9b19fecc19f8c1791eb709bcfa0808935516dd7020cd4b77c30a910426616f46
+2026-12-22T16:46:35Z,Binance,USDC,1.5,other,https://stellar.expert/explorer/public/tx/94791451fc9463345ed12ecac8ae20b4fd3caf98868eb44ffffd374245e1310e
+2026-12-22T17:39:15Z,Binance,XLM,1268.6905301,other,https://stellar.expert/explorer/public/tx/485a38487223444a1bd6e6531aa8faf17cc541c1419906663b0188c3ae945ddb
+2026-12-22T19:41:31Z,Binance,USDC,19.7523262,other,https://stellar.expert/explorer/public/tx/c7591bb234e4f7e1792ab94a4a24815b044bdba0fa938724e79b72c00c065a95
+2026-12-22T20:37:37Z,Coinbase,XLM,211.996,Binance,https://stellar.expert/explorer/public/tx/4d60d712459963634b53e0bc49ea794166183be477bcc6b7f4fc72a4d2833e2b
+2026-12-22T22:08:37Z,Kraken,XLM,18.0866402,other,https://stellar.expert/explorer/public/tx/125e3b58eac2f681ae5df3e2350713c70f908e96154fc466ca530571851ad166
