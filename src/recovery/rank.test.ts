@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { describe, expect, it } from 'vitest';
@@ -186,26 +186,27 @@ const depositArb = fc.record({
 });
 
 describe('ranking properties', () => {
-  it('is deterministic, whatever order the customers come in', () => {
+  const forAnyRanking = (check: (customers: Customer[], exception: Exception) => void): Promise<void> =>
     fc.assert(
       fc.property(fc.uniqueArray(customerArb, { selector: (c) => c.id }), depositArb, (customers, changes) => {
-        const exception: Exception = { deposit: deposit(changes), reason: 'NO_MEMO', explanation: '' };
-        const first = rankCandidates(exception, customers, []);
-        expect(rankCandidates(exception, customers, [])).toEqual(first);
-        expect(rankCandidates(exception, [...customers].reverse(), [])).toEqual(first);
+        check(customers, { deposit: deposit(changes), reason: 'NO_MEMO', explanation: '' });
       }),
     );
+
+  it('is deterministic, whatever order the customers come in', async () => {
+    await forAnyRanking((customers, exception) => {
+      const first = rankCandidates(exception, customers, []);
+      expect(rankCandidates(exception, customers, [])).toEqual(first);
+      expect(rankCandidates(exception, [...customers].reverse(), [])).toEqual(first);
+    });
   });
-  it('gives every candidate a positive score and evidence', () => {
-    fc.assert(
-      fc.property(fc.uniqueArray(customerArb, { selector: (c) => c.id }), depositArb, (customers, changes) => {
-        const exception: Exception = { deposit: deposit(changes), reason: 'NO_MEMO', explanation: '' };
-        for (const c of rankCandidates(exception, customers, [])) {
-          expect(c.score).toBeGreaterThan(0);
-          expect(c.evidence.length).toBeGreaterThan(0);
-        }
-      }),
-    );
+  it('gives every candidate a positive score and evidence', async () => {
+    await forAnyRanking((customers, exception) => {
+      for (const c of rankCandidates(exception, customers, [])) {
+        expect(c.score).toBeGreaterThan(0);
+        expect(c.evidence.length).toBeGreaterThan(0);
+      }
+    });
   });
 });
 
