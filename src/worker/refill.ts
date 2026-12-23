@@ -8,10 +8,10 @@ import { MAX_OPEN_STRAYS, RENEW_AFTER_S, countCreated, createdBy } from '../web/
 import type { SharedStrays } from './strays.ts';
 
 const REFILL_AMOUNT = '1';
-export const DAY_LIMIT = 10;
+export const DAY_LIMIT = 20;
 const REFILL_UNITS = 1_000_000n;
+export const REFILL_RESERVE = 24n * REFILL_UNITS;
 const APPROVAL_UNITS = 50_000_000n;
-const TEST_PAYMENT_RESERVE = BigInt(DAY_LIMIT) * 1_400_000n;
 const HOUR_MS = 3_600_000;
 const CRON_MS = 60_000;
 export const STRAY_IDS = [443n, 888n, 999n];
@@ -35,8 +35,7 @@ export async function refillSandbox(deps: RefillDeps, receiver: string, schedule
   const renew = newest !== undefined && scheduledTime / 1000 - newest > RENEW_AFTER_S;
   if (open >= MAX_OPEN_STRAYS || (open >= 1 && !renew))
     return `Test mode refill: ${String(open)} open strays, one slot stays free for visitors, nothing to send.`;
-  if ((await deps.balance()) < TEST_PAYMENT_RESERVE + REFILL_UNITS)
-    return 'Test mode refill: the key holds under the test payment reserve, nothing sent.';
+  if ((await deps.balance()) < REFILL_UNITS) return 'Test mode refill: the key holds under 1 USDC, nothing sent.';
   const customerId = STRAY_IDS[Math.floor(scheduledTime / HOUR_MS) % STRAY_IDS.length] ?? 0n;
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: REFILL_AMOUNT, receiver, customerId });
   if (!plan.ok) throw new Error('The guard refused the sandbox refill burn.');

@@ -28,7 +28,6 @@ import {
   creditedHtml,
   isLate,
   legMemory,
-  countCreated,
   isOpenCard,
   hasOpenWork,
   matchPending,
@@ -56,13 +55,17 @@ import { deliveriesHtml, readDeliveries } from './webhooks.ts';
 import {
   HOLD_HINT,
   answerTestPayment,
+  checkTestPayment,
   holdAfter,
   pokeRelay,
+  testAmount,
+  testCountdown,
   testCustomer,
-  testPaymentBlock,
   testPaymentDialog,
   testPaymentHint,
   testPaymentHtml,
+  testRefusal,
+  type Check,
 } from './test-payment.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
@@ -85,6 +88,11 @@ export function mountSandbox(
   const customer = control('test-payment-customer', HTMLInputElement);
   const send = control('test-payment-send', HTMLButtonElement);
   const hint = byId('test-payment-hint');
+  let availability: Check | undefined;
+  let freeAt: number | undefined;
+  let checks = 0;
+  let ticking: ReturnType<typeof setInterval> | undefined;
+  let typed = false;
   const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
   const results = new Map<string, string>();
   const chosen = new Map<string, string>();
@@ -118,19 +126,27 @@ export function mountSandbox(
       return id;
     };
 
-  const choice = (): bigint | undefined => testCustomer(customer.value, config.deployments.sandbox?.customerIds ?? []);
+  const known = config.deployments.sandbox.customerIds ?? [];
+  const choice = (): bigint | undefined => testCustomer(customer.value, known);
 
   function updateSend(): void {
-    const open = saved
-      ? undefined
-      : cards &&
-        countCreated(
-          cards.filter((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)),
-          Date.now() / 1000,
-        );
     const held = Date.now() < heldUntil;
-    hint.textContent = held ? HOLD_HINT : testPaymentHint(open, choice());
-    send.disabled = sending || held || testPaymentBlock(open, choice()) !== undefined;
+    const id = choice();
+    const stray = id !== undefined && !known.includes(String(id));
+    const refusal = testRefusal(
+      availability?.refused,
+      stray,
+      cards?.some((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)) ?? false,
+    );
+    const refused = byId('test-payment-refused');
+    if (refused.dataset['html'] !== refusal) refused.innerHTML = refused.dataset['html'] = refusal;
+    byId('test-payment-wait').textContent =
+      refusal !== '' && freeAt !== undefined && availability?.refused?.status === 429
+        ? testCountdown(Math.max(0, Math.ceil((freeAt - Date.now()) / 1000)))
+        : '';
+    byId('test-payment-amount').textContent = testAmount(id);
+    hint.textContent = held ? HOLD_HINT : refusal === '' ? testPaymentHint(id, stray) : '';
+    send.disabled = sending || held || availability === undefined || id === undefined || refusal !== '';
   }
 
   function render(): void {
@@ -283,15 +299,46 @@ export function mountSandbox(
     render();
   }
 
-  for (const open of document.querySelectorAll('.tsend'))
-    open.addEventListener('click', () => {
-      dialog.showModal();
+  function checkAgain(): void {
+    freeAt = undefined;
+    updateSend();
+    const turn = ++checks;
+    void checkTestPayment(browserGet, TEST_PAYMENT_ENDPOINT).then((answer) => {
+      if (turn !== checks) return;
+      availability = answer;
+      const wait = answer.refused?.retryAfter;
+      freeAt = wait === undefined ? undefined : Date.now() + wait * 1000;
+      if (answer.customerId !== undefined && !typed) customer.value = answer.customerId;
       updateSend();
     });
+  }
+
+  for (const open of document.querySelectorAll('.tsend')) {
+    open.addEventListener('click', () => {
+      if (!sending) byId('test-payment-result').textContent = '';
+      dialog.showModal();
+      availability = undefined;
+      checkAgain();
+      clearInterval(ticking);
+      ticking = setInterval(() => {
+        if (freeAt !== undefined && Date.now() >= freeAt) checkAgain();
+        else updateSend();
+      }, 1000);
+    });
+  }
+  dialog.addEventListener('close', () => {
+    clearInterval(ticking);
+  });
+  byId('test-payment-refused').addEventListener('click', ({ target }) => {
+    if (target instanceof HTMLAnchorElement) dialog.close();
+  });
   byId('test-payment-cancel').addEventListener('click', () => {
     dialog.close();
   });
-  customer.addEventListener('input', updateSend);
+  customer.addEventListener('input', () => {
+    typed = true;
+    updateSend();
+  });
   byId('test-payment-form').addEventListener('submit', (event) => {
     event.preventDefault();
     if (send.disabled) return;

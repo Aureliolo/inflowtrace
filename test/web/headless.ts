@@ -1,4 +1,16 @@
-import { Address, nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import {
+  Account,
+  Address,
+  Contract,
+  Networks,
+  StrKey,
+  TransactionBuilder,
+  nativeToScVal,
+  xdr,
+} from '@stellar/stellar-sdk';
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
+import { CHAINS, USDC_ASSET } from '../../src/burn/chains.ts';
+import { STELLAR_TOKEN_MESSENGER_MINTER } from '../../src/scan/message.ts';
 import { chromium } from 'playwright';
 import { config } from '../../src/web/testing.ts';
 import { preview } from 'vite';
@@ -334,20 +346,48 @@ try {
   if ((await desk.locator('#side nav a[href^="pay.html"]').getAttribute('href')) !== 'pay.html?id=43&amount=2')
     problems.push('desk: the sidebar Pay page link is not the demo pay page.');
   await go('home');
+  const answers = (status: number, body: object) => ({
+    status,
+    headers: cors,
+    contentType: 'application/json',
+    body: JSON.stringify(body),
+  });
+  let looks = 0;
+  await desk.route('**/test-payment', (route) => {
+    const method = route.request().method();
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (method === 'POST')
+      return route.fulfill(
+        answers(200, { txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid', amount: '1' }),
+      );
+    return route.fulfill(
+      answers(200, {
+        customerId: '999',
+        ...(looks++ === 0 && { refused: { status: 409, error: 'Two unmatched deposits are open.', retryAfter: 3 } }),
+      }),
+    );
+  });
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   if (!desk.url().endsWith('#home')) problems.push('desk: opening Send test payment moves the view behind the dialog.');
-  await desk.route('**/test-payment', (route) =>
-    route.fulfill(
-      route.request().method() === 'OPTIONS'
-        ? { status: 204, headers: cors }
-        : {
-            status: 200,
-            headers: cors,
-            contentType: 'application/json',
-            body: JSON.stringify({ txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid', amount: '1.00' }),
-          },
-    ),
-  );
+  await desk
+    .locator('#test-payment-refused', { hasText: 'Two unmatched deposits are open.' })
+    .waitFor({ timeout: 5000 })
+    .catch(() => {
+      problems.push('desk: a full Test mode does not refuse the test payment.');
+    });
+  if (!(await desk.locator('#test-payment-send').isDisabled()))
+    problems.push('desk: Send stays on while Test mode is full.');
+  await desk
+    .locator('#test-payment-send:enabled')
+    .waitFor({ timeout: 10_000 })
+    .catch(() => {
+      problems.push('desk: Send does not come back after Test mode has room again.');
+    });
+  if (
+    (await desk.locator('#test-payment-customer').inputValue()) !== '999' ||
+    !(await desk.locator('#test-payment-amount').innerText()).includes('1.00 USDC')
+  )
+    problems.push('desk: the test payment does not take the customer ID and amount the Worker offers.');
   await desk.locator('#test-payment-customer').fill('7');
   await desk.locator('#test-payment-send').click();
   await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => {
@@ -359,13 +399,140 @@ try {
     problems.push('desk: Test mode has an intro line under its title.');
   if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1)
     problems.push('desk: there is not exactly one Send test payment button.');
+  let asked = 0;
+  await desk.route('**/test-payment', (route) =>
+    route.fulfill({
+      status: 200,
+      headers: cors,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        customerId: '443',
+        ...(asked++ === 0 && { refused: { status: 429, error: 'One test payment every 10 minutes.', retryAfter: 3 } }),
+      }),
+    }),
+  );
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await desk
+    .locator('#test-payment-wait', { hasText: 'You can send in 0 min' })
+    .waitFor({ timeout: 5000 })
+    .catch(() => {
+      problems.push('desk: a refused test payment does not show its wait before the press.');
+    });
+  if (!(await desk.locator('#test-payment-send').isDisabled()))
+    problems.push('desk: Send stays on while a test payment would be refused.');
+  await desk
+    .locator('#test-payment-send:enabled')
+    .waitFor({ timeout: 10_000 })
+    .catch(() => {
+      problems.push('desk: Send does not come back when the wait ends.');
+    });
+  await desk.unroute('**/test-payment');
+  await desk.locator('#test-payment-customer').fill('abc');
+  if (!(await desk.locator('#test-payment-send').isDisabled()))
+    problems.push('desk: a customer ID that is not a number can be sent.');
   await desk.locator('#test-payment-customer').fill('9');
   if (!(await desk.locator('#test-payment-hint').isVisible()))
     problems.push('desk: an unknown customer in the test payment does not say it lands in Test mode unmatched.');
   await desk.locator('#test-payment-cancel').click();
   if (await desk.locator('#test-payment-dialog').evaluate((d) => (d as HTMLDialogElement).open))
     problems.push('desk: Cancel does not close the test payment dialog.');
+  let answerLate = (): void => undefined;
+  const firstCheck = new Promise<void>((resolve) => {
+    answerLate = resolve;
+  });
+  let waiting = 0;
+  await desk.route('**/test-payment', async (route) => {
+    if (waiting++ > 0)
+      return route.fulfill(
+        answers(200, {
+          customerId: '999',
+          refused: { status: 429, error: 'One test payment every 10 minutes.', retryAfter: 600 },
+        }),
+      );
+    await firstCheck;
+    return route.fulfill(answers(200, { customerId: '999' }));
+  });
+  await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  if (!(await desk.locator('#test-payment-send').isDisabled()))
+    problems.push('desk: Send is on before the check has answered.');
+  await desk.locator('#test-payment-cancel').click();
+  await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await desk
+    .locator('#test-payment-refused', { hasText: 'One test payment every 10 minutes.' })
+    .waitFor({ timeout: 5000 })
+    .catch(() => {
+      problems.push('desk: a newer refusal is not shown before the press.');
+    });
+  const late = desk.waitForResponse('**/test-payment');
+  answerLate();
+  await late;
+  await desk.waitForTimeout(500);
+  if (!(await desk.locator('#test-payment-send').isDisabled()))
+    problems.push('desk: a late older answer replaces a newer refusal.');
+  await desk.locator('#test-payment-cancel').click();
+  await desk.unroute('**/test-payment');
+  const { sandbox } = config.deployments;
+  if (!sandbox) throw new Error('The deployments record no Test mode pair.');
+  const sc = (value: string, type: 'symbol' | 'string'): string => nativeToScVal(value, { type }).toXdr('base64');
+  const at = (id: string): string => new Address(id).toScVal().toXdr('base64');
+  const opened = [1, 2].map((n) => ({
+    id: `000000000000000000${String(n)}-0000000000`,
+    contractId: sandbox.usdc,
+    ledger: LEDGER - n,
+    ledgerClosedAt: new Date(Date.now() - n * 60_000).toISOString(),
+    txHash: String(n).repeat(64),
+    topic: [sc('transfer', 'symbol'), at(sandbox.receiver.id), at(sandbox.treasury.id), sc(USDC_ASSET, 'string')],
+    value: nativeToScVal(10_000_000n, { type: 'i128' }).toXdr('base64'),
+  }));
+  const burnEnvelope = (nonce: number): string => {
+    const message = Buffer.alloc(376);
+    message.fill(nonce, 12, 44);
+    message.set(Buffer.from(CHAINS['ethereum-sepolia'].tokenMessenger.slice(2), 'hex'), 56);
+    message.set(STELLAR_TOKEN_MESSENGER_MINTER, 76);
+    message.set(StrKey.decodeContract(sandbox.receiver.id), 184);
+    message.set(Buffer.from(sandboxSender.address.slice(2), 'hex'), 260);
+    return new TransactionBuilder(new Account(sandboxSender.stellar, '1'), {
+      fee: '100',
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(new Contract(sandbox.receiver.id).call('receive', nativeToScVal(message, { type: 'bytes' })))
+      .setTimeout(0)
+      .build()
+      .toEnvelope()
+      .toXdr('base64');
+  };
+  const stale = await context.newPage();
+  await stale.route('https://soroban-testnet.stellar.org/**', (route) => {
+    const body = route.request().postData() ?? '';
+    const reply = (result: object) =>
+      route.fulfill(answers(200, { jsonrpc: '2.0', id: Number(/"id":(\d+)/.exec(body)?.[1] ?? 1), result }));
+    if (body.includes('"getTransaction"'))
+      return reply({ envelopeXdr: burnEnvelope(body.includes('1'.repeat(64)) ? 1 : 2) });
+    if (body.includes('"getEvents"') && body.includes(at(sandbox.treasury.id)))
+      return reply({
+        events: opened,
+        cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`,
+        latestLedger: LEDGER,
+      });
+    return route.fallback();
+  });
+  await stale.route('**/test-payment', (route) => route.fulfill(answers(200, { customerId: '999' })));
+  await stale.goto(base + '#sandbox');
+  await stale
+    .waitForFunction(() => document.querySelectorAll('#sandbox-desk .det').length === 2, undefined, {
+      timeout: 60_000,
+    })
+    .catch(() => {
+      problems.push('desk: Test mode does not show two open deposits.');
+    });
+  await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await stale
+    .locator('#test-payment-send:enabled')
+    .waitFor({ timeout: 5000 })
+    .catch(() => {
+      problems.push("desk: the page's older cards keep Send off after the check says clear.");
+    });
+  await stale.close();
   await desk
     .locator('#sandbox-balance .kpi-c', { hasText: 'Test treasury, separate from the main treasury' })
     .waitFor({ timeout: 120_000 })
