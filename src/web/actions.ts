@@ -6,7 +6,11 @@ import { RejectedError } from '../relayer/stellar.ts';
 import { plainSettleError, type Settler } from '../refund/stellar.ts';
 
 export const approvalImportHtml = (): string =>
-  `<details class="menu-pop"><summary class="btn">Import approval file</summary><div class="pop"><label class="btn file">${icon('up')}Choose approval file<input id="approvals" type="file" accept="application/json,.json" aria-label="Signed approval file"></label><p class="muted">Load an approval that an approver signed on their own device. The file is read in this browser and never uploaded.</p></div></details>`;
+  `<details class="menu-pop"><summary class="btn">Import approval file</summary><div class="pop">` +
+  `<label class="btn file">${icon('up')}Choose approval file<input id="approvals" type="file" ` +
+  `accept="application/json,.json" aria-label="Signed approval file"></label>` +
+  `<p class="muted">Load an approval that an approver signed on their own device. ` +
+  `The file is read in this browser and never uploaded.</p></div></details>`;
 
 export type StrayAction = { kind: 'refund' } | { kind: 'credit'; customerId: bigint };
 
@@ -84,7 +88,15 @@ export function outcomeHtml(outcome: Outcome, headline = 'Settled on chain.'): s
     if (outcome.signed === undefined)
       return `<span class="bad">Nothing was sent: ${escapeHtml(outcome.message)}</span>`;
     const { url } = outcome.signed;
-    return `<span><span class="bad">The transaction was signed and may have been sent, so its result is unknown: ${escapeHtml(outcome.message)}</span> <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">Check it on stellar.expert</a> before trying again.</span>`;
+    return (
+      `<span><span class="bad">The transaction was signed and may have been sent, so its result is unknown: ` +
+      escapeHtml(outcome.message) +
+      `</span> <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">Check it on stellar.expert</a> before ` +
+      `trying again.</span>`
+    );
   }
-  return `<span>${escapeHtml(headline)} <a href="${escapeHtml(outcome.url)}" target="_blank" rel="noreferrer">Open the transaction on stellar.expert</a></span>`;
+  return (
+    `<span>${escapeHtml(headline)} <a href="${escapeHtml(outcome.url)}" target="_blank" rel="noreferrer">Open the ` +
+    `transaction on stellar.expert</a></span>`
+  );
 }

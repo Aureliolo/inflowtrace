@@ -6,7 +6,13 @@ import { pacedFetch } from './iris.ts';
 const THEMES = ['light', 'dark', 'system'] as const;
 type Theme = (typeof THEMES)[number];
 
-export const THEME_SWITCH = `<div class="themes"><span>Theme</span><div class="seg" id="theme" role="group" aria-label="Theme">${THEMES.map((t) => `<button type="button" data-theme="${t}" aria-pressed="false">${t[0]?.toUpperCase() ?? ''}${t.slice(1)}</button>`).join('')}</div></div>`;
+export const THEME_SWITCH =
+  `<div class="themes"><span>Theme</span><div class="seg" id="theme" role="group" aria-label="Theme">` +
+  THEMES.map(
+    (t) =>
+      `<button type="button" data-theme="${t}" aria-pressed="false">${t[0]?.toUpperCase() ?? ''}${t.slice(1)}</button>`,
+  ).join('') +
+  `</div></div>`;
 
 const isTheme = (value: string | null): value is Theme => THEMES.some((t) => t === value);
 
@@ -29,7 +35,9 @@ export function initTheme(): void {
 const ROW_WIDTHS = [100, 80, 60, 90];
 
 export const rowsSkeletonHtml = (): string =>
-  `<div class="rows-skel" role="status"><span class="sr">Loading live data from the testnet.</span>${ROW_WIDTHS.map((width) => `<div class="skel" style="width:${String(width)}%"></div>`).join('')}</div>`;
+  `<div class="rows-skel" role="status"><span class="sr">Loading live data from the testnet.</span>` +
+  ROW_WIDTHS.map((width) => `<div class="skel" style="width:${String(width)}%"></div>`).join('') +
+  `</div>`;
 
 export const listLoadingHtml = (): string => `<div class="tbl">${rowsSkeletonHtml()}</div>`;
 
@@ -62,7 +70,9 @@ export const browserGet = (url: string): Promise<Response> => fetch(url, { signa
 export const irisFetch = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(LOOKUP_MS) });
 
 export const copyHtml = (value: string, what: string): string =>
-  `<span class="mono">${escapeHtml(value)}</span><button class="btn icb" type="button" data-copy="${escapeHtml(value)}" aria-label="Copy ${what}">${icon('copy')}</button>`;
+  `<span class="mono">${escapeHtml(value)}</span>` +
+  `<button class="btn icb" type="button" data-copy="${escapeHtml(value)}" aria-label="Copy ${what}">${icon('copy')}` +
+  `</button>`;
 
 export function debounce(run: () => void, ms: number): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;

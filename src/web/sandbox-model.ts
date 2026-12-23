@@ -38,7 +38,8 @@ const FALLBACK_CUSTOMER = 43n;
 export const MAX_OPEN_STRAYS = 2;
 
 export const SANDBOX_FULL =
-  'Test mode already holds two open unmatched deposits, so it cannot take a payment to an unknown customer. Settle one of them first, or pay a listed customer.';
+  'Test mode already holds two open unmatched deposits, so it cannot take a payment to an unknown customer. ' +
+  'Settle one of them first, or pay a listed customer.';
 
 export const EMPTY_SANDBOX = 'No open Test mode deposit';
 
@@ -211,7 +212,9 @@ export function balanceBreakdown(balance: bigint, items: readonly DeskItem[]): s
 }
 
 export const balanceHtml = (units: bigint, breakdown = ''): string =>
-  `<div class="kpi-h">Test mode balance</div><div class="kpi-v">${formatRounded(units)}<small>USDC</small></div><div class="kpi-c">Test treasury, separate from the main treasury</div>${breakdown === '' ? '' : `<div class="kpi-c">${escapeHtml(breakdown)}</div>`}`;
+  `<div class="kpi-h">Test mode balance</div><div class="kpi-v">${formatRounded(units)}<small>USDC</small></div>` +
+  `<div class="kpi-c">Test treasury, separate from the main treasury</div>` +
+  (breakdown === '' ? '' : `<div class="kpi-c">${escapeHtml(breakdown)}</div>`);
 
 export const sandboxBodyHtml = (waiting: string, empty: string, cards: string, credited: string): string =>
   waiting + empty + cards + credited;
@@ -329,7 +332,8 @@ export function arrivedHtml(
   const html =
     lines.length === 0
       ? ''
-      : `<div class="res ${held ? 'warn' : 'ok'}" role="status" aria-live="polite">${icon(held ? 'alert' : 'check')}<span>Arrived. ${lines.join(' ')}</span></div>`;
+      : `<div class="res ${held ? 'warn' : 'ok'}" role="status" aria-live="polite">${icon(held ? 'alert' : 'check')}` +
+        `<span>Arrived. ${lines.join(' ')}</span></div>`;
   return { html, fresh: arrived.map((a) => a.tx) };
 }
 
@@ -368,7 +372,9 @@ export const pendingHtml = (
   late = false,
   customers: readonly Customer[] = [],
 ): string => {
-  const burn = `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(txHash))}</a>`;
+  const burn =
+    `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">` +
+    `${escapeHtml(shortId(txHash))}</a>`;
   const lands =
     outcome === 'paid'
       ? `It lands paid for ${escapeHtml(customerName(BigInt(customerId), customers))}.`
@@ -376,7 +382,13 @@ export const pendingHtml = (
   const text = late
     ? `Taking longer than usual. Check the transfer ${burn} on Ethereum Sepolia. ${lands}`
     : `Sent from Ethereum Sepolia: ${burn}. It arrives in about 2 minutes. ${lands}`;
-  return `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">${usdcText(amount)}<small>USDC</small></div><div class="muted">${escapeHtml(customerLabel(customerId, customers))}</div></div><span class="badge info">${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">${icon('info')}<span>${text}</span></div></div>`;
+  return (
+    `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">` +
+    `${usdcText(amount)}<small>USDC</small></div><div class="muted">` +
+    `${escapeHtml(customerLabel(customerId, customers))}</div></div><span class="badge info">` +
+    `${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">` +
+    `${icon('info')}<span>${text}</span></div></div>`
+  );
 };
 
 export type LegAnswer =
@@ -594,7 +606,12 @@ function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string]
   const recipient =
     chain === undefined
       ? ''
-      : ` Check the refunded USDC on ${link(`${new URL(CHAINS[chain].explorer).origin}/token/${CHAINS[chain].usdc}?a=${displayAddress(item.deposit.sender)}`, CHAINS[chain].explorerName)}.`;
+      : ` Check the refunded USDC on ` +
+        link(
+          `${new URL(CHAINS[chain].explorer).origin}/token/${CHAINS[chain].usdc}?a=${displayAddress(item.deposit.sender)}`,
+          CHAINS[chain].explorerName,
+        ) +
+        `.`;
   if (answer === undefined && leg.unavailable === true)
     return [burned, [`Arrival on ${name}`, `Arrival could not be read just now. The refund was sent.${recipient}`]];
   if (answer?.kind === 'foreign')
@@ -621,7 +638,8 @@ function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string]
       [
         `Arrival on ${name}`,
         leg.checked === true
-          ? `Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. The Stellar transaction above shows the refund was sent.${recipient}`
+          ? `Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. ` +
+            `The Stellar transaction above shows the refund was sent.${recipient}`
           : 'Checking arrival',
       ],
     ];
@@ -692,16 +710,31 @@ function openCard(
   const options = choices
     .map(
       ({ action, label }) =>
-        `<button type="button" aria-pressed="${String(picked !== undefined && keyOf(picked.action) === keyOf(action))}" data-pick="${escapeHtml(item.deposit.txHash)}" data-key="${escapeHtml(keyOf(action))}"${off}>${escapeHtml(label)}</button>`,
+        `<button type="button" aria-pressed="${String(picked !== undefined && keyOf(picked.action) === keyOf(action))}" ` +
+        `data-pick="${escapeHtml(item.deposit.txHash)}" data-key="${escapeHtml(keyOf(action))}"${off}>` +
+        `${escapeHtml(label)}</button>`,
     )
     .join('');
   const noun = picked?.action.kind ?? 'decision';
   const approve = picked === undefined || ui.saved ? ' disabled' : ` data-sandbox="${register(picked.action)}"${off}`;
   const tx = escapeHtml(item.deposit.txHash);
-  return `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div><div class="actcol"><div class="acts"><button type="button" class="btn primary"${approve}>Approve ${noun}</button>${ui.postQuantum === true ? `<button type="button" class="btn"${approve} data-pq="true">Approve with ${PQ_LABEL.toLowerCase()}</button>` : ''}</div><div class="hint">${ui.saved ? SAVED_HINT : picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div></div>
-${reasonSentence(item)}<div class="trial" data-tx="${tx}" aria-live="polite">${ui.trials?.get(item.deposit.txHash) ?? ''}</div><div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>
-<div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options}</div></div>${ownersBlock(item, [], new Set(), ui.customers ?? [])}${kvBlock(item)}
-${details(item)}</div>`;
+  return (
+    `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}` +
+    `<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div>` +
+    `<div class="actcol"><div class="acts"><button type="button" class="btn primary"${approve}>Approve ${noun}` +
+    `</button>` +
+    (ui.postQuantum === true
+      ? `<button type="button" class="btn"${approve} data-pq="true">Approve with ${PQ_LABEL.toLowerCase()}</button>`
+      : '') +
+    `</div><div class="hint">${ui.saved ? SAVED_HINT : picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div>` +
+    `</div>
+${reasonSentence(item)}<div class="trial" data-tx="${tx}" aria-live="polite">` +
+    `${ui.trials?.get(item.deposit.txHash) ?? ''}</div><div class="res" data-tx="${tx}" aria-live="polite">` +
+    `${result ?? ''}</div>
+<div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options}</div></div>` +
+    `${ownersBlock(item, [], new Set(), ui.customers ?? [])}${kvBlock(item)}
+${details(item)}</div>`
+  );
 }
 
 export function sandboxCardsHtml(
@@ -746,7 +779,9 @@ export function sandboxPanel(
   const res =
     resolved === undefined
       ? `${head}<div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>`
-      : `${head}<div class="sub"><span>${historyLine(item, resolved, ui.customers ?? [])}</span><span>${resolved.at === undefined ? 'Time not recorded' : `${when({ ledgerTime: resolved.at })} UTC`}</span></div>`;
+      : `${head}<div class="sub"><span>${historyLine(item, resolved, ui.customers ?? [])}</span><span>` +
+        (resolved.at === undefined ? 'Time not recorded' : `${when({ ledgerTime: resolved.at })} UTC`) +
+        `</span></div>`;
   const arrives =
     arrival === undefined ? '' : `<div class="sub"><span>${arrival[0]}</span><span>${arrival[1]}</span></div>`;
   const rows: [string, string][] = [
@@ -754,5 +789,9 @@ export function sandboxPanel(
     ['Received', `${when(item.deposit)} UTC`],
     ...(leg ? legRows(item, leg, now) : []),
   ];
-  return `<div class="det hist-row${ui.fresh ? ' fresh' : ''}" data-tx="${tx}">${res}${arrives}<details class="dt"><summary>${icon('chev')}Details</summary><dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details></div>`;
+  return (
+    `<div class="det hist-row${ui.fresh ? ' fresh' : ''}" data-tx="${tx}">${res}${arrives}<details class="dt">` +
+    `<summary>${icon('chev')}Details</summary><dl class="kv">` +
+    `${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details></div>`
+  );
 }

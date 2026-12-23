@@ -18,7 +18,11 @@ const contractRow = (
   const amount = read === undefined ? '' : `${amountHtml(read.balance)} USDC `;
   const note =
     i === 0 ? '' : '<div class="kpi-c">The older treasury keeps its balance. New payments go to the current one.</div>';
-  return `<dt>${i === 0 ? 'Current' : 'Previous'} contract</dt><dd>${amount}<a class="ext" href="${STELLAR_CONTRACT_EXPLORER}${treasury}" target="_blank" rel="noreferrer noopener">${icon('ext')}Explorer</a>${note}</dd>`;
+  return (
+    `<dt>${i === 0 ? 'Current' : 'Previous'} contract</dt><dd>${amount}` +
+    `<a class="ext" href="${STELLAR_CONTRACT_EXPLORER}${treasury}" target="_blank" rel="noreferrer noopener">` +
+    `${icon('ext')}Explorer</a>${note}</dd>`
+  );
 };
 
 export function treasuryList(
@@ -38,15 +42,21 @@ export function treasuryList(
   const idRows = ids
     .map(([label, value]) => `<dt>${label}</dt><dd class="addr">${copyHtml(value, `${label.toLowerCase()} ID`)}</dd>`)
     .join('');
-  return `<div class="card"><div class="det"><div class="kpi-h">${icon('vault')}Balance ${asOfHtml(saved)}</div><div class="kpi-v">${amountHtml(totals(rows).balance)}<small>USDC</small></div>
-<dl class="kv cols"><dt>Network</dt><dd>Stellar testnet</dd><dt>Accepts</dt><dd>${ACCEPTS}</dd><dt>Minimum deposit</dt><dd>${amountHtml(minAmount)} USDC</dd><dt>Deployed (UTC)</dt><dd>${dateOf(Date.parse(deployedAt) / 1000)}</dd>${treasuriesOf(
-    deployments,
-  )
-    .filter(
-      (item, i) =>
-        i === 0 || booked.includes(item.treasury) || chain?.some(({ treasury }) => treasury === item.treasury),
-    )
-    .map((item, i) => contractRow(item, i, chain))
-    .join('')}</dl>
-<details class="dt"><summary>${icon('chev')}Contract IDs</summary><dl class="kv">${idRows}</dl></details></div></div>`;
+  return (
+    `<div class="card"><div class="det"><div class="kpi-h">${icon('vault')}Balance ${asOfHtml(saved)}</div>` +
+    `<div class="kpi-v">${amountHtml(totals(rows).balance)}<small>USDC</small></div>
+<dl class="kv cols"><dt>Network</dt><dd>Stellar testnet</dd><dt>Accepts</dt><dd>${ACCEPTS}</dd>` +
+    `<dt>Minimum deposit</dt><dd>${amountHtml(minAmount)} USDC</dd><dt>Deployed (UTC)</dt><dd>` +
+    `${dateOf(Date.parse(deployedAt) / 1000)}</dd>` +
+    treasuriesOf(deployments)
+      .filter(
+        (item, i) =>
+          i === 0 || booked.includes(item.treasury) || chain?.some(({ treasury }) => treasury === item.treasury),
+      )
+      .map((item, i) => contractRow(item, i, chain))
+      .join('') +
+    `</dl>
+<details class="dt"><summary>${icon('chev')}Contract IDs</summary><dl class="kv">${idRows}</dl></details></div>` +
+    `</div>`
+  );
 }
