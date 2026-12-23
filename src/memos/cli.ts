@@ -5,7 +5,7 @@ import { formatUsdc } from '../recovery/usdc.ts';
 import type { CliResult } from '../result.ts';
 import { check, total, type Tally } from './check.ts';
 import { horizon, NETWORKS, type HorizonIo, type Network, type Payment } from './horizon.ts';
-import { ANSWERS, evidence, ownerOf, type Owner } from './owner.ts';
+import { ANSWERS, evidence, historyOf, ownerOf, printable, type Owner } from './owner.ts';
 
 export const MEMOS_USAGE =
   'inflowtrace memos <G address> [more addresses] [--from <date>] [--to <date>] [--check-from <date>] [--testnet] [--json]';
@@ -81,7 +81,7 @@ function listText(rows: readonly Row[], from: string, to: string): string {
   );
   return [
     ...lines,
-    `${String(rows.length)} deposits with no memo from ${day(from)} up to ${day(to)}: ${totals.join(', ')}.`,
+    `${String(rows.length)} ${rows.length === 1 ? 'deposit' : 'deposits'} with no memo from ${day(from)} up to ${day(to)}: ${totals.join(', ')}.`,
   ].join('\n');
 }
 
@@ -109,19 +109,16 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
   for (const account of accounts) {
     const all = await ledger.deposits(account, account, { cursor, since: from });
     if (all === undefined) throw new Error(`There is no account ${account} on this network.`);
-    const deposits = all.filter((deposit) => deposit.time < to);
+    const deposits = all.payments;
     if (checkFrom !== undefined) {
-      tallies.push({ account, ...check(deposits, account, checkFrom) });
+      tallies.push({ account, ...check(deposits, checkFrom) });
       continue;
     }
     for (const deposit of deposits.filter((d) => d.memo === null)) {
-      const sent = await ledger.deposits(deposit.sender, account, {
-        cursor: deposit.token,
-        maxPages: SENDER_PAGES,
-        sender: deposit.sender,
-      });
-      const memos = (sent ?? []).flatMap(({ memo }) => memo ?? []);
-      rows.push({ account, deposit, ...ownerOf(deposit, account, memos) });
+      const sent = await ledger.deposits(deposit.sender, account, { cursor: deposit.token, maxPages: SENDER_PAGES });
+      const window = deposits.filter((d) => d.sender === deposit.sender && d.token < deposit.token);
+      const history = historyOf([...window, ...(sent?.payments ?? [])]);
+      rows.push({ account, deposit, ...ownerOf(history, sent === undefined ? from : sent.cutOffAt) });
     }
   }
   if (checkFrom !== undefined) {
@@ -143,7 +140,7 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
     ...owner,
     transaction: deposit.hash,
   }));
-  return JSON.stringify({ from, to, deposits }, null, 2);
+  return printable(JSON.stringify({ from, to, deposits }, null, 2));
 }
 
 export async function runMemos(args: string[], io: HorizonIo): Promise<CliResult> {

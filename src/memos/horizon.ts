@@ -128,10 +128,11 @@ export function horizon(network: Network, io: HorizonIo) {
   async function deposits(
     of: string,
     to: string,
-    { cursor, since = '', maxPages = Number.POSITIVE_INFINITY, sender }: ReadOptions,
-  ): Promise<Payment[] | undefined> {
+    { cursor, since = '', maxPages = Number.POSITIVE_INFINITY }: ReadOptions,
+  ): Promise<Read | undefined> {
     const found: Payment[] = [];
     let next = cursor;
+    let cutOffAt: string | undefined;
     for (let page = 1; page <= maxPages; page += 1) {
       const body = (await get(
         `/accounts/${of}/payments?order=desc&limit=${String(PAGE)}&join=transactions` +
@@ -142,15 +143,17 @@ export function horizon(network: Network, io: HorizonIo) {
       for (const op of records) {
         if (op.created_at < since) break;
         const deposit = depositOf(op, to, network);
-        if (deposit && (sender === undefined || deposit.sender === sender)) found.push(deposit);
+        if (deposit) found.push(deposit);
       }
       const last = records.at(-1);
+      cutOffAt = undefined;
       if (records.length < PAGE || last === undefined || last.created_at < since) break;
+      cutOffAt = last.created_at;
       next = BigInt(last.paging_token);
       if (page > FEW_PAGES && page % PROGRESS_EVERY === 0)
         io.say(`Read ${String(page)} pages of ${of}, back to ${last.created_at}.`);
     }
-    return found.reverse();
+    return { payments: found.reverse(), cutOffAt };
   }
 
   return { cursorAt, deposits };
@@ -160,5 +163,9 @@ interface ReadOptions {
   cursor: bigint | undefined;
   since?: string;
   maxPages?: number;
-  sender?: string;
+}
+
+interface Read {
+  payments: Payment[];
+  cutOffAt: string | undefined;
 }
