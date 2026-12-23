@@ -154,14 +154,16 @@ describe('the shared send guard', () => {
     expect(await gate.claim(false, 'c')).toBe(true);
   });
 
-  it('starts the visitor gap for a spaced send that failed after the burn was broadcast, but not for another failure', async () => {
-    const lock = new SendLock(memoryStorage(), () => 5_000_000);
+  it.each([true, false])('keeps the flag until it runs out when a burn may be out (spaced %s)', async (spaced) => {
+    let now = 5_000_000;
+    const lock = new SendLock(memoryStorage(), () => now);
     const timeout = new BurnSentError('rpc failed');
-    await expect(guarded(lock, () => Promise.reject(new Error('boom')), true)).rejects.toThrow('boom');
-    expect(await lock.claim()).toBe(true);
-    await lock.release(false);
-    await expect(guarded(lock, () => Promise.reject(timeout), true)).rejects.toBe(timeout);
-    expect(await lock.claim()).toBe(false);
+    await expect(guarded(lock, () => Promise.reject(new Error('boom')), spaced)).rejects.toThrow('boom');
+    await expect(guarded(lock, () => Promise.reject(timeout), spaced)).rejects.toBe(timeout);
+    now += INFLIGHT_MS - 1;
+    expect(await lock.claim(false)).toBe(false);
+    now += 1;
+    expect(await lock.claim(false)).toBe(true);
   });
 
   it('starts the visitor gap only for a spaced send that went through', async () => {
