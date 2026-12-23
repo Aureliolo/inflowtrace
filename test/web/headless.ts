@@ -532,6 +532,26 @@ try {
     .catch(() => {
       problems.push("desk: the page's older cards keep Send off after the check says clear.");
     });
+  await stale.locator('#test-payment-cancel').click();
+  await stale.route('**/test-payment', (route) =>
+    route.fulfill(
+      answers(200, {
+        customerId: '999',
+        refused: { status: 429, error: 'Each visitor can send 2 test payments a day.', retryAfter: 600 },
+      }),
+    ),
+  );
+  await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  const flows = await stale.locator('#test-payment-refused a').evaluate((link) => {
+    const stop = document.createRange();
+    if (link.nextSibling) {
+      stop.setStart(link.nextSibling, 0);
+      stop.setEnd(link.nextSibling, 1);
+    }
+    const [end, dot] = [[...link.getClientRects()].at(-1), stop.getBoundingClientRect()];
+    return end !== undefined && Math.abs(dot.left - end.right) <= 1 && Math.abs(dot.top - end.top) <= 2;
+  });
+  if (!flows) problems.push('desk: a refusal with a link is split into columns.');
   await stale.close();
   await desk
     .locator('#sandbox-balance .kpi-c', { hasText: 'Test treasury, separate from the main treasury' })
