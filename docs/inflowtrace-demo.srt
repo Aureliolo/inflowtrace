@@ -92,4 +92,4 @@ Received, refunded and credited each show "Signature valid".
 
 24
 00:02:06,400 --> 00:02:12,400
-Every unmatched deposit gets a reason, a likely owner where one exists, and a refund or credit, settled on Stellar.
+Every unmatched deposit gets a reason. An approver refunds or credits it, settled on Stellar.
