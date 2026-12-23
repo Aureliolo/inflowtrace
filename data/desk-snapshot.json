@@ -230,6 +230,7 @@
         "kind": "release",
         "txHash": "07b5805c64c0de46b7eadd7e44e82bd48b797f60479774d07a63d642a74ae9ea",
         "customerId": "43",
+        "to": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
         "creditTx": "4d0422292ad2041b6c32664688a3dedf1f9393163fdcedd544868c90729cac75",
         "approver": "GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY",
         "at": 1797452569,

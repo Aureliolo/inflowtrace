@@ -24,7 +24,7 @@ export type SettledKind = (typeof SETTLED_KINDS)[number];
 export const SETTLED_DONE = {
   refund: 'refunded on chain',
   credit: 'credited on chain',
-  release: 'released to the customer',
+  release: 'released',
   payout: 'paid out',
 } as const;
 

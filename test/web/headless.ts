@@ -514,8 +514,8 @@ try {
     problems.push('desk: the irreversible warning is not under the approve button.');
   if ((await detail.locator('.actcol .hint').innerText()) !== 'Settles on Stellar. Cannot be undone.')
     problems.push('desk: the irreversible warning has other words.');
-  if (!(await banner.innerText()).startsWith('Install a wallet to approve.'))
-    problems.push('desk: with no wallet installed the reason does not say Install a wallet.');
+  if (!(await banner.innerText()).startsWith('Only the listed approver can approve here.'))
+    problems.push('desk: with no wallet installed the reason does not name the listed approver.');
   if ((await desk.locator('.titlerow #approvals').count()) !== 1 || (await desk.locator('details.dt').count()) < 1)
     problems.push('desk: Import approval file or the Details disclosure is missing.');
   if (

@@ -77,6 +77,17 @@ describe('comparison window', () => {
   });
 });
 
+describe('saved data window', () => {
+  it('counts from the date of the saved data, not from today', () => {
+    const rows = rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]);
+    const later = NOW + 3 * DAY;
+    expect(homeHtml(rows, undefined, later, '3d', false, undefined, NOW)).toContain(
+      '1 arrival in the last 3 days, up 200%',
+    );
+    expect(homeHtml(rows, undefined, later, '3d')).toContain('0 arrivals in the last 3 days, down 100%');
+  });
+});
+
 describe('route health', () => {
   it('says it is still checking while a source network read runs', () => {
     expect(routes(rowsOf([]), undefined, NOW)[0]?.text).toBe('Still checking.');

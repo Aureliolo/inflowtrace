@@ -381,7 +381,7 @@ function showHome(): void {
     period,
     failed,
     chainBalance,
-    failed ? savedAt() : undefined,
+    savedAt(),
     sandboxed && localStorage.getItem(TRY_KEY) === null,
     sandboxRows,
   );
