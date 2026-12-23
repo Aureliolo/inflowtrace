@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { StrKey } from '@stellar/stellar-sdk/base';
-import { bytesToHex, hexToBytes, type Hex } from 'viem';
+import { bytesToHex, decodeFunctionData, hexToBytes, parseAbi, parseTransaction, toHex, type Hex } from 'viem';
 import { parseCustomerHook } from '../guard/hook.ts';
-import type { BurnCall } from '../burn/plan.ts';
+import { planBurn, type BurnCall } from '../burn/plan.ts';
 import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { sharedStrays } from './strays.ts';
 import { stray } from '../web/testing.ts';
@@ -29,6 +29,35 @@ describe('the live refill RPC', () => {
     await live.balance().catch(() => undefined);
     vi.unstubAllGlobals();
     expect(urls[0]?.replace(/\/$/, '')).toBe(CHAINS['ethereum-sepolia'].rpc);
+  });
+});
+
+describe('the live refill approval', () => {
+  it('approves 50 USDC for the TokenMessenger when the allowance is short', async () => {
+    const sent: Hex[] = [];
+    const hash = `0x${'ab'.repeat(32)}`;
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const { id, method, params } = (await new Request(input, init).json()) as { id: number; method: string; params?: unknown[] };
+      if (method === 'eth_sendRawTransaction') sent.push(params?.[0] as Hex);
+      const results: Record<string, unknown> = {
+        eth_chainId: '0xaa36a7',
+        eth_call: toHex(sent.length === 0 ? 0n : 50_000_000n, { size: 32 }),
+        eth_getTransactionCount: '0x0',
+        eth_estimateGas: '0x30d40',
+        eth_maxPriorityFeePerGas: '0x1',
+        eth_getBlockByNumber: { number: '0x1', baseFeePerGas: '0x1', timestamp: '0x1', transactions: [] },
+        eth_sendRawTransaction: hash,
+        eth_getTransactionReceipt: { status: '0x1', blockNumber: '0x1', transactionHash: hash, logs: [] },
+        eth_blockNumber: '0x2',
+      };
+      return Response.json({ jsonrpc: '2.0', id, ...(method in results ? { result: results[method] } : { error: { code: -32601, message: 'unknown method' } }) });
+    });
+    const plan = planBurn({ chain: 'ethereum-sepolia', amount: '1', receiver: RECEIVER, customerId: 1n });
+    if (!plan.ok) throw new Error('plan refused');
+    await liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, sharedStrays(() => Promise.resolve([]))).send(plan.call);
+    vi.unstubAllGlobals();
+    const approve = decodeFunctionData({ abi: parseAbi(['function approve(address spender, uint256 amount)']), data: parseTransaction(sent[0] ?? '0x').data ?? '0x' });
+    expect(approve.args).toEqual([CHAINS['ethereum-sepolia'].tokenMessenger, 50_000_000n]);
   });
 });
 
