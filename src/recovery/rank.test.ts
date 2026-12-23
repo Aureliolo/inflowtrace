@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { describe, expect, it } from 'vitest';
-import customersJson from '../../test/fixtures/demo/customers.json' with { type: 'json' };
+import customersJson from '../../data/customers.json' with { type: 'json' };
 import { classify } from './classify.ts';
 import { parseCustomers } from './load.ts';
 import { suggest } from './policy.ts';

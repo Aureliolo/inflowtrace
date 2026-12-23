@@ -14,6 +14,7 @@ import { runDemo } from './run.ts';
 import { readRefunds } from '../refund/refund.ts';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/demo', import.meta.url));
+const customersPath = fileURLToPath(new URL('../../data/customers.json', import.meta.url));
 const approvers = fileURLToPath(new URL('../../data/approvers.json', import.meta.url));
 const deployments = fileURLToPath(new URL('../../data/deployments.json', import.meta.url));
 const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
@@ -33,6 +34,7 @@ async function demoPage(read = (path: string): string => readFileSync(path, 'utf
     write,
     live: () => fakeLive(),
     fixtures,
+    customers: customersPath,
     approvers,
     deployments,
     now: () => new Date('2026-12-15T12:00:00Z'),
@@ -91,7 +93,7 @@ describe('review page', () => {
 
   it('flags a refund that ran without a valid approval, never as calmly done', () => {
     const read = (path: string): string => readFileSync(path, 'utf8');
-    const { customers, treasury: desk } = parseCustomers(read(`${fixtures}/customers.json`));
+    const { customers, treasury: desk } = parseCustomers(read(customersPath));
     const refunds = readRefunds(read, `${fixtures}/refunds.json`);
     const unsettled = new Set(refunds.map((r) => r.stray));
     const deposits = [...parseArrivals(read(`${fixtures}/arrivals.json`)).map(depositOf), ...parseDeposits(read(`${fixtures}/strays.json`))].map((d) => {
@@ -113,7 +115,7 @@ describe('review page', () => {
 
   it('prints each deposit\'s full hash, the one approve --tx needs', () => {
     const read = (path: string): string => readFileSync(path, 'utf8');
-    const { customers, treasury: desk } = parseCustomers(read(`${fixtures}/customers.json`));
+    const { customers, treasury: desk } = parseCustomers(read(customersPath));
     const deposits = parseDeposits(read(`${fixtures}/strays.json`));
     const items = deskItems({ deposits, records: [], customers, treasury: desk, approvers: [], refunds: [] });
     const strays = items.filter((i) => i.status === 'stray');
@@ -254,7 +256,7 @@ describe('review page', () => {
   });
 
   it('shows an approval by a key that is not on the approvers list as invalid, never as approved', () => {
-    const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
+    const customers = parseCustomers(readFileSync(customersPath, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
     const approvals = demoApprovals(deskItems({ deposits, records: [], ...customers }), customers.customers, Keypair.random(), new Date('2026-12-15T12:00:00Z'));
     const page = renderPage(deskItems({ deposits, records: [], ...customers, approvals, approvers: [] }), customers.treasury, []);

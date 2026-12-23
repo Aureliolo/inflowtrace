@@ -7,89 +7,89 @@ A deposit sent without a customer ID costs 5% to recover at Binance.US.
 For exchanges and payment firms that take USDC onto Stellar from Ethereum, Base, Arbitrum, OP and Avalanche.
 
 3
-00:00:11,500 --> 00:00:18,410
+00:00:11,500 --> 00:00:18,433
 Before a burn is sent, the plan guard reads the plan. This one would strand the money, so it refuses.
 
 4
-00:00:18,410 --> 00:00:23,620
+00:00:18,433 --> 00:00:23,633
 On the main desk, Unmatched holds every deposit that names no valid customer.
 
 5
-00:00:23,620 --> 00:00:28,970
+00:00:23,633 --> 00:00:28,973
 Each one gets a reason. This one named customer ID 888, which was never issued.
 
 6
-00:00:28,970 --> 00:00:33,880
+00:00:28,973 --> 00:00:33,867
 It also lists the likely owner, Alice Ltd Customer 43, with the evidence.
 
 7
-00:00:33,880 --> 00:00:38,800
+00:00:33,867 --> 00:00:38,900
 Pick Ethereum Sepolia and the page shows a QR code and a deposit address.
 
 8
-00:00:38,800 --> 00:00:42,900
+00:00:38,900 --> 00:00:42,600
 We pay from the command line.
 
 9
-00:00:42,900 --> 00:00:45,890
+00:00:42,600 --> 00:00:47,133
 About two minutes later, the page shows Credited.
 
 10
-00:00:45,890 --> 00:00:54,520
-Real approvals sign with the treasurer's wallet. Test mode signs on our server, so anyone can try it without a wallet.
+00:00:47,133 --> 00:00:55,503
+On the main desk, only a listed approver can sign. Test mode signs on our server, so anyone can try it without a wallet.
 
 11
-00:00:54,520 --> 00:00:57,620
+00:00:55,503 --> 00:00:59,433
 A new test deposit, sent from Ethereum Sepolia, arrives.
 
 12
-00:00:57,620 --> 00:01:02,690
+00:00:59,433 --> 00:01:04,503
 The deposit lands as an open item, with the reason it could not be matched.
 
 13
-00:01:02,690 --> 00:01:05,620
+00:01:04,503 --> 00:01:07,483
 Here we choose to send it back to the sender.
 
 14
-00:01:05,620 --> 00:01:12,270
+00:01:07,483 --> 00:01:14,163
 The desk checks the refund first. We approve, and Test mode signs it.
 
 15
-00:01:12,270 --> 00:01:18,190
-The next deposit has a likely owner. The amount 1.00 is one this customer usually pays.
+00:01:14,163 --> 00:01:22,503
+The next deposit has a likely owner. The amount fits an open invoice, and ID 443 is one digit away from customer 43.
 
 16
-00:01:18,190 --> 00:01:21,370
+00:01:22,503 --> 00:01:25,313
 So we credit it to that customer.
 
 17
-00:01:21,370 --> 00:01:29,400
+00:01:25,313 --> 00:01:33,323
 This time we approve with the post-quantum key. The contract checks the signature itself.
 
 18
-00:01:29,400 --> 00:01:33,890
+00:01:33,323 --> 00:01:37,800
 History lists every decision, each with a link to its transaction.
 
 19
-00:01:33,890 --> 00:01:37,910
+00:01:37,800 --> 00:01:42,920
 A successful call to settle_credit_pq.
 
 20
-00:01:37,910 --> 00:01:43,960
+00:01:42,920 --> 00:01:48,890
 Argument 2 is a post-quantum ML-DSA-44 signature, checked by the contract.
 
 21
-00:01:43,960 --> 00:01:48,850
-The deposit arrived for customer 888. The contract credited customer 43.
+00:01:48,890 --> 00:01:55,467
+The deposit arrived for customer 443, which was never issued. The contract credited customer 43.
 
 22
-00:01:48,850 --> 00:01:54,340
+00:01:55,467 --> 00:02:02,357
 Each event is also delivered as a signed webhook. Test mode lists the deliveries.
 
 23
-00:01:54,340 --> 00:01:58,330
+00:02:02,357 --> 00:02:06,400
 Received, refunded and credited each show "Signature valid".
 
 24
-00:01:58,330 --> 00:02:04,330
-Every unmatched deposit gets a reason, a likely owner and a refund or credit, settled on Stellar.
+00:02:06,400 --> 00:02:12,400
+Every unmatched deposit gets a reason. An approver refunds or credits it, settled on Stellar.

@@ -5,7 +5,7 @@ import { scan, type ScannedDeposit } from '../scan/scan.ts';
 import type { WebConfig } from './config.ts';
 import { rpc } from '@stellar/stellar-sdk';
 import { arrivalsOf, attribute, depositAddressOf, follow, type NetworkId, type Progress, type Sent, type Session, type SourceReport } from './pay-model.ts';
-import { browserFetch } from './shared.ts';
+import { browserFetch, rpcFetch } from './shared.ts';
 
 const balanceAbi = parseAbi(['function balanceOf(address account) view returns (uint256)']);
 const STELLAR_SCALE = 10n;
@@ -87,7 +87,7 @@ export function readsOf({ deployments }: WebConfig, customerId: bigint): Reads {
       const client = createPublicClient({ chain: chain.viemChain, transport: http() });
       return (await client.readContract({ address: chain.usdc, abi: balanceAbi, functionName: 'balanceOf', args: [address] })) * STELLAR_SCALE;
     },
-    deposits: async (fromLedger) => (await scan(browserFetch, { rpcUrl: TESTNET_RPC, usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id, fromLedger })).deposits,
+    deposits: async (fromLedger) => (await scan(rpcFetch, { rpcUrl: TESTNET_RPC, usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id, fromLedger })).deposits,
   };
 }
 

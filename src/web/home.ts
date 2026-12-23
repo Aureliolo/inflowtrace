@@ -84,17 +84,17 @@ export function routes(rows: readonly PaymentRow[], transit: Transit | undefined
     const main = newest(landed, domain);
     const test = newest(testLanded, domain);
     const last = Math.max(main, test);
-    const lastText = last > 0 ? `Last delivery ${dateOf(last)} UTC, ${ageText(now - last)} ago${test > main ? ' (Test mode)' : ''}.` : 'No deliveries yet.';
+    const lastText = last > 0 ? `Last delivery ${ageText(now - last)} ago${test > main ? ' (Test\xa0mode)' : ''}.` : 'No deliveries yet.';
     const late = (transit?.burns ?? []).filter((burn) => burn.domain === domain && isDelayed(burn, now));
     const unread = offline || (typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain)));
     const name = chainLabel(domain);
-    if (unread) return { name, state: transit === undefined && !offline ? 'wait' : 'none', text: 'Unknown, live read failed.' };
+    if (unread) return { name, state: transit === undefined && !offline ? 'wait' : 'none', text: transit === undefined && !offline ? 'Still checking.' : 'Unknown, live read failed.' };
     if (late.length > 0) return { name, state: 'warn', text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${CLEARS} ${lastText}` };
     return { name, state: last === 0 ? 'empty' : now - last <= FRESH_WITHIN ? 'ok' : 'idle', text: lastText };
   });
 }
 
-const BADGE = { ok: `<span class="badge ok">${icon('check')}Recent delivery</span>`, idle: '<span class="badge">Idle</span>', warn: `<span class="badge warn">${icon('alert')}Delayed</span>`, none: '<span class="badge">Unknown</span>', empty: '<span class="badge">No deliveries</span>', wait: '<span class="skel" style="width:96px;height:20px"></span>' };
+const BADGE = { ok: `<span class="badge ok">${icon('check')}Last 24 hours</span>`, idle: '<span class="badge">Idle</span>', warn: `<span class="badge warn">${icon('alert')}Delayed</span>`, none: '<span class="badge">Unknown</span>', empty: '<span class="badge">No deliveries</span>', wait: '<span class="skel" style="width:96px;height:20px"></span>' };
 
 const niceMax = (value: number): number => {
   if (value <= 0) return 1;
@@ -156,7 +156,7 @@ export function homeLoadingHtml(): string {
 const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined): string => {
   if (balances === undefined) return '';
   const chain = balances.reduce((sum, { balance }) => sum + balance, 0n);
-  if (books === chain) return `<div class="kpi-c">Agrees with the ${balances.length > 1 ? 'current and previous contracts' : 'treasury contract'} on chain.</div>`;
+  if (books === chain) return `<div class="kpi-c">Matches the balance held on Stellar.</div>`;
   const gap = books - chain;
   return `<div class="kpi-c bad">Books ${usdc(books)}, chain ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
 };
@@ -164,7 +164,7 @@ const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined)
 export const TRY_KEY = 'inflowtrace-try-dismissed';
 
 function tryItHtml(): string {
-  return `<section class="panel tryit" aria-label="Try it"><div class="ph"><h2>Try it</h2><button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('x')}</button></div><ol><li><button class="lnk" type="button" data-try-send>Send a test payment</button></li><li><a href="#sandbox" data-go="sandbox">Settle it in Test mode</a></li><li><a href="pay.html?id=43&amp;amount=2">Open a pay page</a></li></ol></section>`;
+  return `<section class="panel tryit" aria-label="Try it"><h2>Try it</h2><ol><li><button class="lnk" type="button" data-try-send>Send a test payment</button></li><li><a href="#sandbox" data-go="sandbox">Settle it in Test mode</a></li><li><a href="pay.html?id=43&amp;amount=2">Open a pay page</a></li></ol><button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('x')}</button></section>`;
 }
 
 export function homeHtml(rows: readonly PaymentRow[], transit: Transit | undefined, now: number, period: Period, offline = false, chain?: readonly ChainBalance[], saved?: number, guide = false, sandboxRows: readonly PaymentRow[] = []): string {

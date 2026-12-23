@@ -2,7 +2,8 @@ import type { Deployments } from '../deploy/record.ts';
 import { parse, usageError } from '../live/args.ts';
 import { mergeDeposits, parseDeposits } from '../recovery/load.ts';
 import type { CliResult } from '../result.ts';
-import { TESTNET_RPC, type RpcFetch } from './rpc.ts';
+import { pacedFetch } from '../web/iris.ts';
+import { RPC_PACE, TESTNET_RPC, type RpcFetch } from './rpc.ts';
 import { depositsJson, scan } from './scan.ts';
 
 export const SCAN_USAGE = 'inflowtrace scan [--deployments <file>] [--from-ledger <n>] [--merge] --out <deposits.json>';
@@ -32,7 +33,7 @@ export async function runScan(args: string[], io: ScanIo): Promise<CliResult> {
   }
   try {
     const { treasury, receiver, usdc } = io.deployments();
-    const result = await scan(io.fetch, { rpcUrl: io.rpcUrl ?? TESTNET_RPC, usdc, treasury: treasury.id, receiver: receiver.id, fromLedger });
+    const result = await scan(pacedFetch(io.fetch, RPC_PACE), { rpcUrl: io.rpcUrl ?? TESTNET_RPC, usdc, treasury: treasury.id, receiver: receiver.id, fromLedger });
     const recorded = merge ? io.read(out) : undefined;
     const deposits = recorded === undefined ? result.deposits : mergeDeposits(parseDeposits(recorded), result.deposits);
     io.write(out, depositsJson(deposits));

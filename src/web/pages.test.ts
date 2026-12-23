@@ -45,6 +45,14 @@ it('has one main landmark on the desk and on the pay page', () => {
   expect(read('./pay.ts')).not.toContain('<main');
 });
 
+it('gives a shared link a preview on both pages, with an image the build emits', () => {
+  for (const page of ['./index.html', './pay.html']) {
+    for (const tag of ['og:title', 'og:description', 'og:image', 'twitter:card', 'twitter:title', 'twitter:image']) expect(read(page)).toContain(`="${tag}" content="`);
+    expect(read(page)).toContain('content="https://inflowtrace.pages.dev/desk.png"');
+  }
+  expect(read('../../vite.config.ts')).toContain("'desk.png'");
+});
+
 it('titles the desk page', () => {
   expect(read('./index.html')).toContain('<title>Inflowtrace desk</title>');
 });
@@ -75,6 +83,6 @@ it('offers one Send test payment button on Test mode, in the top bar', () => {
   expect(desk.match(/Send test payment<\/span>/g)).toHaveLength(1);
 });
 
-it('draws a one-option decision as plain text, not a pressed segment', () => {
-  expect(read('./styles.css')).toContain('.opt:has(>button:only-child[aria-pressed=true]){border:0;background:none}');
+it('keeps the frame on a one-option decision, so it does not read as a link', () => {
+  expect(read('./styles.css')).not.toContain('button:only-child');
 });

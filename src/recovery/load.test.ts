@@ -22,6 +22,11 @@ describe('parseDeposits', () => {
 });
 
 describe('parseDeposits settled', () => {
+  it('keeps where a payout went', () => {
+    const chain = { network: 'testnet', ledger: 1, eventId: 'e' };
+    expect(parseDeposits(file({ chain: { ...chain, settled: { kind: 'payout', txHash: 'h', to: 'GDEST' } } }))[0]?.chain?.settled).toMatchObject({ to: 'GDEST' });
+  });
+
   const chain = { network: 'testnet', ledger: 1, eventId: 'e' };
   it('reads how the treasury settled an unmatched deposit', () => {
     const settled = { kind: 'credit', txHash: 'h', customerId: '43' };

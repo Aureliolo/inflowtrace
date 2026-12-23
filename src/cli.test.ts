@@ -8,6 +8,7 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { run, type Io } from './cli.ts';
 import { DEPLOYMENTS, fakeLive } from './live/fake.ts';
+import { verifiedSignatures } from './attack/signatures.ts';
 import { pqKeyId } from './refund/pq.ts';
 
 function io(overrides: Partial<Io> = {}): Io {
@@ -36,7 +37,7 @@ describe('inflowtrace CLI', () => {
     const r = await run([flag], io());
     expect(r.code).toBe(0);
     const lines = r.out.split('\n').filter((line) => /^ {2}\w+ {2,}\S/.test(line));
-    expect(lines.map((line) => line.trim().split(' ')[0])).toEqual(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'watch', 'refund', 'credit', 'release', 'payout', 'pay', 'scan', 'demo', 'deploy']);
+    expect(lines.map((line) => line.trim().split(' ')[0])).toEqual(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'watch', 'refund', 'credit', 'release', 'payout', 'pay', 'scan', 'attack', 'demo', 'deploy']);
     expect(lines.every((line) => line.endsWith('.'))).toBe(true);
   });
 
@@ -68,6 +69,7 @@ describe('inflowtrace CLI', () => {
     ['burn', 'inflowtrace burn [--deployments <file>] --chain <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji>', '--dry-run'],
     ['relay', 'inflowtrace relay [--deployments <file>] --chain <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji> <burnTxHash>', '<burnTxHash>'],
     ['scan', 'inflowtrace scan [--deployments <file>] [--from-ledger <n>] [--merge] --out <deposits.json>', 'seven days'],
+    ['attack', 'inflowtrace attack [--deployments <file>]', 'STELLAR_RPC_URL'],
     ['demo', 'inflowtrace demo [--live]', '--record <file>'],
     ['deploy', 'inflowtrace deploy', '--force'],
   ])('prints the usage and options of %s for --help', async (command, usage, option) => {
@@ -80,7 +82,7 @@ describe('inflowtrace CLI', () => {
     }
   }, 30_000);
 
-  it.each(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'scan', 'demo', 'deploy'])('lists every option of %s in its usage line', async (command) => {
+  it.each(['guard', 'recover', 'approve', 'w', 'burn', 'relay', 'scan', 'attack', 'demo', 'deploy'])('lists every option of %s in its usage line', async (command) => {
     const { out } = await run([command, '--help'], io());
     const [usage = '', ...rest] = out.split('\n');
     const options = rest.flatMap((line) => /^ {2}(--[a-z-]+)/.exec(line)?.slice(1) ?? []);
@@ -105,6 +107,7 @@ describe('inflowtrace CLI', () => {
     [['burn', '--verbose'], 'inflowtrace burn'],
     [['relay', '--verbose', BURN_TX], 'inflowtrace relay'],
     [['scan', '--verbose'], 'inflowtrace scan'],
+    [['attack', '--verbose'], 'inflowtrace attack'],
     [['demo', '--verbose'], 'inflowtrace demo'],
     [['deploy', '--verbose'], 'inflowtrace deploy'],
   ])('rejects an unknown flag for %j with the usage line', async (args, usage) => {
@@ -230,6 +233,8 @@ describe('inflowtrace CLI', () => {
     expect(r.code).toBe(0);
     const written = JSON.parse(write.mock.calls[0]?.[1] as string) as { history: { treasury: { id: string } }[] };
     expect(written.history).toMatchObject([{ treasury: { id: DEPLOYMENTS.treasury.id } }]);
+    expect(r.out).toContain('data/attack-deposits.json');
+    expect(r.out).toContain('inflowtrace deploy --sandbox --rotate-pq-approver');
   });
 
   it('carries the sandbox pair over to the new record and keeps it out of the history', async () => {
@@ -302,6 +307,7 @@ describe('inflowtrace CLI', () => {
     const after = JSON.parse(written(write, 'deployments.json')) as { sandbox: { pqApprover: string }; treasury: unknown };
     expect(after.sandbox.pqApprover).toBe(pqKeyId(pq.publicKey));
     expect(after.treasury).toEqual(DEPLOYMENTS.treasury);
+    expect(() => verifiedSignatures(written(write, 'attack-signatures.json'), pq.publicKey, DEPLOYMENTS.treasury.id, DEPLOYMENTS.treasury.id)).not.toThrow();
   });
 
   it('uses the key from --approver-secret-file for the sandbox approver and needs no secret file for it', async () => {
@@ -325,6 +331,21 @@ describe('inflowtrace CLI', () => {
     const r = await run(['deploy', '--sandbox', '--approver-secret-file', 'k.txt', '--pq-secret-out', OUT.pq], io({ write, exec, read }));
     expect(r.code).toBe(1);
     expect(r.out).toContain('public');
+    expect(exec).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('refuses --approver-secret-file naming the deployer when it rotates the sandbox approver', async () => {
+    const write = vi.fn();
+    const exec = vi.fn();
+    const fetch = ok();
+    const pair = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 8));
+    const record = JSON.stringify({ ...DEPLOYMENTS, deployer: pair.publicKey(), sandbox: DEPLOYMENTS });
+    const read = (path: string): string => (path.endsWith('deployments.json') ? record : path.endsWith('approvers.json') ? JSON.stringify({ approvers: [] }) : path === 'k.txt' ? pair.secret() : JSON.stringify({ publicKey: 'GOLD' }));
+    const r = await run(['deploy', '--sandbox', '--rotate-approver', '--approver-secret-file', 'k.txt'], io({ write, exec, fetch, read }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('public');
+    expect(fetch).not.toHaveBeenCalled();
     expect(exec).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
   });

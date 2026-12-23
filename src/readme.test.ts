@@ -52,6 +52,12 @@ describe('README', () => {
     expect(readme).toContain(`last ${Number(base).toLocaleString('en-US')} blocks of Base Sepolia`);
   });
 
+  it('says what OrbitKit checks before the burn and what it does not', () => {
+    const row = readme.split('\n').find((line) => line.startsWith('| [OrbitKit]')) ?? '';
+    expect(row).toContain('Before the burn it checks the trustline or the vault and router, and the fee, not the caller or customer ID');
+    expect(readme.length).toBeLessThan(30_000);
+  });
+
   it('claims no uniqueness the comparison table does not support', () => {
     expect(readme).not.toMatch(/Four things only/u);
     expect(readme).not.toMatch(/things only this entry does/u);
@@ -71,6 +77,25 @@ describe('README', () => {
   it('puts the books-agree line on Home and promises no wait inside a short time', () => {
     expect(readme).toMatch(/Open Home\. The treasury balance says the books agree/u);
     expect(readme).not.toMatch(/in three minutes/u);
+  });
+});
+
+describe('attack check claims', () => {
+  it('names Rust tests that exist for what the live check cannot show', () => {
+    const paragraph = readme.split('\n').find((line) => line.includes('npm run attack')) ?? '';
+    const tests = read('../contracts/treasury/src/test/pq.rs');
+    for (const name of ['a_listed_post_quantum_key_refunds_with_a_signature', 'a_signature_for_another_deposit_amount_or_customer_is_refused', 'a_signature_for_another_contract_is_refused']) {
+      expect(paragraph).toContain(name);
+      expect(tests).toContain(`fn ${name}(`);
+    }
+  });
+});
+
+describe('attack check advice', () => {
+  it('says how to make a Test mode deposit when none is open', () => {
+    const paragraph = readme.split('\n').find((line) => line.includes('npm run attack')) ?? '';
+    expect(paragraph).toContain('press "Send test payment" on https://inflowtrace.pages.dev');
+    expect(paragraph).not.toContain('few minutes');
   });
 });
 

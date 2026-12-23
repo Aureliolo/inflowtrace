@@ -1,4 +1,4 @@
-import { createPublicClient, createWalletClient, http, parseAbi, type Account, type Address, type Hex, type Transport } from 'viem';
+import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, parseAbi, type Account, type Address, type Chain, type Hex, type Transport } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { CHAINS } from './chains.ts';
 import type { BurnCall } from './plan.ts';
@@ -28,11 +28,13 @@ export interface SubmitOptions {
   transport: Transport;
   pollMs?: number | undefined;
   receiptTimeoutMs?: number | undefined;
+  approveAmount?: bigint | undefined;
   onStep?: ((step: 'approve' | 'burn', hash: Hex) => void) | undefined;
   onAllowance?: ((enough: boolean) => void) | undefined;
 }
 
 const ALLOWANCE_READS = 20;
+const BURN_TRIES = 4;
 
 export function evmKey(env: Record<string, string | undefined>): Hex {
   const key = env['EVM_PRIVATE_KEY'];
@@ -43,37 +45,62 @@ export function evmKey(env: Record<string, string | undefined>): Hex {
 export async function submitBurn(call: BurnCall, account: Account | Address, options: SubmitOptions): Promise<Hex> {
   const owner = typeof account === 'string' ? account : account.address;
   const chain = CHAINS[call.chain];
+  const viemChain: Chain = chain.viemChain;
   const { transport } = options;
   const publicClient = createPublicClient({ chain: chain.viemChain, transport });
-  const wallet = createWalletClient({ account, chain: chain.viemChain, transport });
+  const wallet = createWalletClient({ account, chain: viemChain, transport });
 
+  const pause = () => new Promise((resolve) => setTimeout(resolve, options.pollMs ?? 2000));
   const readAllowance = () =>
     publicClient.readContract({ address: chain.usdc, abi: erc20, functionName: 'allowance', args: [owner, chain.tokenMessenger] });
   const enough = (await readAllowance()) >= call.amount;
   options.onAllowance?.(enough);
+  const local = typeof account !== 'string' && account.type === 'local';
+  const pendingCount = () => publicClient.getTransactionCount({ address: owner, blockTag: 'pending' });
+  let approvalNonce: number | undefined;
   if (!enough) {
+    approvalNonce = local ? await pendingCount() : undefined;
     const approval = await wallet.writeContract({
       address: chain.usdc,
       abi: erc20,
       functionName: 'approve',
-      args: [chain.tokenMessenger, call.amount],
+      args: [chain.tokenMessenger, options.approveAmount !== undefined && options.approveAmount > call.amount ? options.approveAmount : call.amount],
+      ...(approvalNonce !== undefined && { nonce: approvalNonce }),
     });
     options.onStep?.('approve', approval);
     await publicClient.waitForTransactionReceipt({ hash: approval, timeout: options.receiptTimeoutMs });
     // A load-balanced RPC can answer the next simulation from a node that has not seen the approval yet.
     for (let read = 0; (await readAllowance()) < call.amount; read += 1) {
       if (read === ALLOWANCE_READS) throw new Error('The approval was mined but the RPC still shows no allowance.');
-      await new Promise((resolve) => setTimeout(resolve, options.pollMs ?? 2000));
+      await pause();
     }
   }
-  const { request } = await publicClient.simulateContract({
-    account,
-    address: chain.tokenMessenger,
+  const burn = {
     abi: tokenMessenger,
     functionName: 'depositForBurnWithHook',
     args: [call.amount, call.destinationDomain, call.mintRecipient, call.burnToken, call.destinationCaller, call.maxFee, call.minFinalityThreshold, call.hookData],
-  });
-  const hash = await wallet.writeContract(request);
+  } as const;
+  let hash: Hex;
+  for (let tries = 1; ; tries += 1) {
+    let walletAsked = false;
+    try {
+      const { request } = await publicClient.simulateContract({ account, address: chain.tokenMessenger, ...burn });
+      if (!local) {
+        walletAsked = true;
+        hash = await wallet.writeContract(request);
+      } else {
+        const nonce = approvalNonce === undefined ? undefined : Math.max(await pendingCount(), approvalNonce + 1);
+        const signed = await wallet.signTransaction(await wallet.prepareTransactionRequest({ account, to: chain.tokenMessenger, data: encodeFunctionData(burn), ...(nonce !== undefined && { nonce }) }));
+        hash = await publicClient.sendRawTransaction({ serializedTransaction: signed }).catch((cause: unknown) => {
+          throw new BurnSentError(`The burn transaction ${keccak256(signed)} may have been sent: ${cause instanceof Error ? cause.message : 'unknown error'}`, { cause });
+        });
+      }
+      break;
+    } catch (error) {
+      if (enough || walletAsked || error instanceof BurnSentError || tries === BURN_TRIES) throw error;
+      await pause();
+    }
+  }
   options.onStep?.('burn', hash);
   const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: options.receiptTimeoutMs }).catch((cause: unknown) => {
     throw new BurnSentError(`The burn transaction ${hash} was sent but its receipt could not be read: ${cause instanceof Error ? cause.message : 'unknown error'}`, { cause });

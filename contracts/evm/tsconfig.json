@@ -1,0 +1,4 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["test", "artifacts/**/*.d.ts", "../../hardhat.config.ts"]
+}

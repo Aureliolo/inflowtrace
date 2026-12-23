@@ -34,7 +34,7 @@ const goodOwn = (over: Partial<BurnPlan> = {}): BurnPlan =>
 
 describe('checkBurn', () => {
   it('accepts a correct plan on both networks', () => {
-    expect(checkBurn(good(), fwd)).toEqual({ ok: true, refusals: [], warnings: [] });
+    expect(checkBurn(good({ issuedCustomerIds: [7n] }), fwd)).toEqual({ ok: true, refusals: [], warnings: [] });
     const main = good({ network: 'mainnet', mintRecipient: forwarder('mainnet'), destinationCaller: forwarder('mainnet') });
     expect(checkBurn(main, fwd).ok).toBe(true);
   });
@@ -129,11 +129,35 @@ describe('checkBurn', () => {
 
 describe('checkBurn on the inflowtrace route', () => {
   it('accepts a plan that mints into the receiver with a bare customer id', () => {
-    expect(checkBurn(goodOwn(), own)).toEqual({ ok: true, refusals: [], warnings: [] });
+    expect(checkBurn(goodOwn({ issuedCustomerIds: [7n] }), own)).toEqual({ ok: true, refusals: [], warnings: [] });
+  });
+
+  it('warns that it could not check the customer id when no list is given, without refusing', () => {
+    const result = checkBurn(goodOwn(), own);
+    expect(result.ok).toBe(true);
+    expect(result.warnings).toEqual([
+      {
+        code: 'ISSUED_IDS_NOT_GIVEN',
+        message: 'The guard could not check that customer id 7 was issued.',
+        fix: 'Pass issuedCustomerIds with the ids you have issued.',
+      },
+    ]);
+  });
+
+  it('does not warn about issued ids when the hook holds no customer id', () => {
+    expect(checkBurn(goodOwn({ hookData: new Uint8Array(3) }), own).warnings).toEqual([]);
   });
 
   it('refuses MINT_RECIPIENT_NOT_RECEIVER, including the forwarder', () => {
     expect(codes(goodOwn({ mintRecipient: forwarder('testnet') }), own)).toEqual(['MINT_RECIPIENT_NOT_RECEIVER']);
+  });
+
+  it('says where the USDC goes when mintRecipient is wrong, all zeros included', () => {
+    for (const mintRecipient of [new Uint8Array(32), new Uint8Array(32).fill(7)]) {
+      const [refusal] = checkBurn(goodOwn({ mintRecipient }), own).refusals;
+      expect(refusal?.message).toContain('the USDC would not reach it and can be stuck for good');
+      expect(refusal?.message).not.toMatch(/spend the message|anyone could deliver/);
+    }
   });
 
   it('refuses a route whose receiver is the Circle forwarder', () => {
@@ -170,6 +194,18 @@ describe('checkBurn on the inflowtrace route', () => {
     expect(codes(goodOwn({ destinationDomain: 6 }), own)).toEqual(['DESTINATION_NOT_STELLAR']);
     expect(codes(goodOwn({ amount: '0' }), own)).toEqual(['AMOUNT_ZERO']);
     expect(codes(goodOwn({ amount: '1.1234567' }), own)).toEqual(['AMOUNT_PRECISION']);
+  });
+});
+
+describe('issued ids on the forwarder route', () => {
+  const warned = (plan: BurnPlan): string[] => checkBurn(plan, fwd).warnings.map((w) => w.code);
+
+  it('warns when the hook carries a customer id and no list is given', () => {
+    expect(warned(good())).toEqual(['ISSUED_IDS_NOT_GIVEN']);
+  });
+
+  it('stays quiet when the hook carries no customer id', () => {
+    expect(warned(good({ hookData: buildHookData({ recipient: C }) }))).toEqual([]);
   });
 });
 

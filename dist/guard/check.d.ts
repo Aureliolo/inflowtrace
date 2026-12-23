@@ -25,7 +25,7 @@ interface Finding<C extends string> {
     fix: string;
 }
 type Refusal = Finding<RefusalCode>;
-export type Warning = Finding<'TRUSTLINE_REQUIRED'>;
+export type Warning = Finding<'TRUSTLINE_REQUIRED' | 'ISSUED_IDS_NOT_GIVEN'>;
 export interface CheckResult {
     ok: boolean;
     refusals: Refusal[];

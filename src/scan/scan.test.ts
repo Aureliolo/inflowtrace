@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { Account, Address, Contract, Keypair, Memo, Networks, StrKey, TransactionBuilder, nativeToScVal, encodeMuxedContractAddress, Operation, Asset } from '@stellar/stellar-sdk';
+import { Account, Address, Contract, Keypair, Memo, Networks, StrKey, TransactionBuilder, nativeToScVal, encodeMuxedContractAddress, Operation, Asset, type Transaction } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { isValidSender } from '../recovery/address.ts';
 import { classify } from '../recovery/classify.ts';
 import { mergeDeposits, parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { RpcFetch } from './rpc.ts';
 import { deposit } from '../recovery/fixtures.ts';
-import { depositsJson, scan, type ScanTarget } from './scan.ts';
+import { depositsJson, fetchEvents, scan, type ScanTarget } from './scan.ts';
 
 const contractId = (byte: number): string => StrKey.encodeContract(Buffer.alloc(32, byte));
 const target: ScanTarget = { rpcUrl: 'https://rpc.test', usdc: contractId(1), treasury: contractId(2), receiver: contractId(3) };
@@ -71,6 +71,46 @@ function burnMessage(spoil: (message: Buffer) => unknown = () => undefined): Buf
 }
 const receiveCall = (message: Buffer) => new Contract(target.receiver).call('receive', nativeToScVal(message, { type: 'bytes' }), nativeToScVal(Buffer.alloc(1), { type: 'bytes' }));
 const payment = Operation.payment({ destination: payer, asset: Asset.native(), amount: '1' });
+
+describe('fetchEvents', () => {
+  it('asks for a long window as ledger ranges side by side, and merges them in order', async () => {
+    const asked: [number, number | undefined][] = [];
+    let open = 0;
+    let most = 0;
+    const fetchFn: RpcFetch = async (_url, init) => {
+      const { startLedger, endLedger } = (JSON.parse(init.body) as { params: { startLedger: number; endLedger?: number } }).params;
+      asked.push([startLedger, endLedger]);
+      most = Math.max(most, (open += 1));
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      open -= 1;
+      const events = [{ id: String(startLedger).padStart(6, '0') }];
+      return { ok: true, status: 200, json: () => Promise.resolve({ result: { events, cursor: cursorAt((endLedger ?? 25_001) - 1), latestLedger: 25_000 } }) };
+    };
+    const onlyStarts = (url: string, init: Parameters<RpcFetch>[1]) => ((JSON.parse(init.body) as { params: { startLedger?: number } }).params.startLedger === undefined ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: { events: [], cursor: cursorAt(25_001), latestLedger: 25_000 } }) }) : fetchFn(url, init));
+    const events = await fetchEvents(onlyStarts, target.rpcUrl, [], 100, 25_000);
+    expect(asked).toEqual([[100, 10_100], [10_100, 20_100], [20_100, undefined]]);
+    expect(most).toBe(3);
+    expect(events.map((event) => event.id)).toEqual(['000100', '010100', '020100']);
+  });
+
+  it('pages through a bounded range by its cursor until the cursor reaches the end of the range', async () => {
+    const pages = [{ count: 200, at: 5_000 }, { count: 1, at: 7_000 }, { count: 1, at: 10_099 }];
+    const cursors: (string | undefined)[] = [];
+    let made = 0;
+    const fetchFn: RpcFetch = (_url, init) => {
+      const { startLedger, pagination } = (JSON.parse(init.body) as { params: { startLedger?: number; pagination: { cursor?: string } } }).params;
+      const last = startLedger === 10_100;
+      if (!last) cursors.push(pagination.cursor);
+      const page = last ? { count: 0, at: 10_101 } : (pages[cursors.length - 1] ?? { count: 0, at: 10_099 });
+      const events = Array.from({ length: page.count }, () => ({ id: String((made += 1)).padStart(6, '0') }));
+      const result = last && pagination.cursor === undefined ? { events: [], cursor: cursorAt(10_101), latestLedger: 10_100 } : { events, cursor: cursorAt(page.at), latestLedger: 10_100 };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+    };
+    const events = await fetchEvents(fetchFn, target.rpcUrl, [], 100, 10_100);
+    expect(cursors).toEqual([undefined, cursorAt(5_000), cursorAt(7_000)]);
+    expect(events).toHaveLength(202);
+  });
+});
 
 describe('scan with synthetic RPC answers', () => {
   it('reads a direct deposit with its memo, from the paying account on Stellar', async () => {
@@ -142,6 +182,15 @@ describe('scan with synthetic RPC answers', () => {
       expect(refunded?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0'), ...pq });
       const [credited] = await scanned([pqEvent(3, 'credited_pq', { customer_id: 43n })]);
       expect(credited?.chain.settled).toEqual({ kind: 'credit', txHash: '3'.padStart(64, '0'), customerId: '43', ...pq });
+    });
+
+    it('reads the settlement, its approver and the delivery from fee-bumped transactions', async () => {
+      const inner = TransactionBuilder.fromXdr(envelope(receiveCall(message())), Networks.TESTNET) as Transaction;
+      const bumped = TransactionBuilder.buildFeeBumpTransaction(Keypair.random(), '1000', inner, Networks.TESTNET).toEnvelope().toXdr('base64');
+      const { fetchFn } = replay([health(10), eventsPage([transferEvent(1, target.treasury, amount(9n), target.receiver), settleEvent(2, 'refunded', {})], 1000), eventsPage([], 1000), transaction(bumped)]);
+      const [deposit] = (await scan(fetchFn, target)).deposits;
+      expect(deposit?.chain.cctp).toMatchObject({ sender: BURNER, deliveredBy: payer });
+      expect(deposit?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0'), ...proof });
     });
 
     it('ignores a released_pq event, which the treasury never emits', async () => {
@@ -342,8 +391,9 @@ describe('scan with synthetic RPC answers', () => {
 });
 
 describe('scan of recorded testnet answers', () => {
-  const recorded = JSON.parse(readFileSync(new URL('../../test/fixtures/scan/rpc.json', import.meta.url), 'utf8')) as Recorded[];
-  const customers = parseCustomers(readFileSync(new URL('../../test/fixtures/demo/customers.json', import.meta.url), 'utf8'));
+  const answers = JSON.parse(readFileSync(new URL('../../test/fixtures/scan/rpc.json', import.meta.url), 'utf8')) as Recorded[];
+  const recorded = answers.map((answer) => (answer.method === 'getHealth' ? health(995, 1000) : answer));
+  const customers = parseCustomers(readFileSync(new URL('../../data/customers.json', import.meta.url), 'utf8'));
   const deployments = (JSON.parse(readFileSync(new URL('../../data/deployments.json', import.meta.url), 'utf8')) as { history: { usdc: string; treasury: { id: string }; receiver: { id: string } }[] }).history[0] ?? { usdc: '', treasury: { id: '' }, receiver: { id: '' } };
   const real: ScanTarget = { rpcUrl: 'https://rpc.test', usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id };
 

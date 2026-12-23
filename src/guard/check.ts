@@ -58,7 +58,7 @@ interface Finding<C extends string> {
 }
 
 type Refusal = Finding<RefusalCode>;
-export type Warning = Finding<'TRUSTLINE_REQUIRED'>;
+export type Warning = Finding<'TRUSTLINE_REQUIRED' | 'ISSUED_IDS_NOT_GIVEN'>;
 
 export interface CheckResult {
   ok: boolean;
@@ -78,6 +78,17 @@ export function checkTrustline(recipient: string, hasTrustline: boolean | undefi
   };
 }
 
+function uncheckedCustomer(plan: BurnPlan, customerId: bigint | undefined): Warning[] {
+  if (plan.issuedCustomerIds || customerId === undefined) return [];
+  return [
+    {
+      code: 'ISSUED_IDS_NOT_GIVEN',
+      message: `The guard could not check that customer id ${String(customerId)} was issued.`,
+      fix: 'Pass issuedCustomerIds with the ids you have issued.',
+    },
+  ];
+}
+
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 
 function forwarderMismatch(field: string, value: Uint8Array, network: Network): string | undefined {
@@ -90,6 +101,9 @@ function forwarderMismatch(field: string, value: Uint8Array, network: Network): 
 function receiverMismatch(field: string, value: Uint8Array, receiver: Uint8Array): string | undefined {
   if (sameBytes(value, receiver)) return undefined;
   const base = `${field} must be the Inflowtrace receiver contract as 32 bytes.`;
+  if (field === 'mintRecipient') {
+    return `${base} CCTP on Stellar reads it as a contract address and the receiver takes only its own, so the USDC would not reach it and can be stuck for good.`;
+  }
   return value.length > 0 && value.every((b) => b === 0)
     ? `${base} It is all zeros, so anyone could deliver the message and the deposit would arrive unattributed.`
     : `${base} Anything else lets someone else spend the message.`;
@@ -159,7 +173,7 @@ function checkAmount(plan: BurnPlan): Refusal[] {
   return refusals;
 }
 
-function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string } {
+function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; customerId?: bigint | undefined } {
   const parsed = parseHookData(plan.hookData);
   if (!parsed.ok) {
     return {
@@ -197,7 +211,7 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string } 
       unknownCustomer(customerId === undefined ? 'The hook carries no customer id.' : `Customer id ${String(customerId)} has not been issued.`),
     );
   }
-  return { refusals, recipient };
+  return { refusals, recipient, customerId };
 }
 
 export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
@@ -226,7 +240,7 @@ export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
   refusals.push(...checkAmount(plan));
   if (route.kind === 'inflowtrace') {
     refusals.push(...checkReceiverRoute(plan, route.receiver));
-    return { ok: refusals.length === 0, refusals, warnings: [] };
+    return { ok: refusals.length === 0, refusals, warnings: uncheckedCustomer(plan, parseCustomerHook(plan.hookData)) };
   }
   const fields = [
     ['mintRecipient', plan.mintRecipient, 'MINT_RECIPIENT_NOT_FORWARDER'],
@@ -239,5 +253,6 @@ export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
   const hook = checkHook(plan);
   refusals.push(...hook.refusals);
   const warning = hook.recipient === undefined ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
-  return { ok: refusals.length === 0, refusals, warnings: warning ? [warning] : [] };
+  const warnings = [...uncheckedCustomer(plan, hook.customerId), ...(warning ? [warning] : [])];
+  return { ok: refusals.length === 0, refusals, warnings };
 }

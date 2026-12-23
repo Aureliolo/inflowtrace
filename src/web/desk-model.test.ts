@@ -8,7 +8,7 @@ import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import { recordedText } from './home.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, recordedNotice, staleNotice, snapshotDesk, statusLine, viewOf } from './desk-model.ts';
+import { approvalsNote, arrange, failureLine, loadDesk, recordedNotice, staleNotice, snapshotDesk, statusLine, viewOf, keepDesk, savedDesk, savedNote, isSaved } from './desk-model.ts';
 import { config, envelopeFrom, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -175,5 +175,39 @@ describe('approvalsNote', () => {
 
   it('says plainly when no record touches a stray on the desk', () => {
     expect(approvalsNote('a.json', [{ txHash: 'unknown' }], [open], [open])).toContain('None of them changes an unmatched deposit on this desk.');
+  });
+});
+
+describe('saved reads', () => {
+  const memory = () => {
+    const map = new Map<string, string>();
+    return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => {
+      map.set(k, v);
+    } };
+  };
+
+  it('keeps the last good read and gives it back labelled as saved, with no live status line', async () => {
+    const view = await loadDesk(testnet().fetchFn, config);
+    const store = memory();
+    expect(await savedDesk(store, config)).toBeUndefined();
+    keepDesk(store, config, view, 1_797_336_000, 5n);
+    const saved = await savedDesk(store, config);
+    expect(saved?.held).toBe(5n);
+    expect(saved?.view.deposits).toEqual(view.deposits);
+    expect(saved?.view.items).toHaveLength(view.items.length);
+    if (saved === undefined) throw new Error('expected a saved read');
+    expect(isSaved(saved.view)).toBe(true);
+    expect(isSaved(view)).toBe(false);
+    expect(savedNote(saved.view)).toContain('Saved data from 15 Dec, 12:00 UTC. Updating.');
+    expect(statusLine(saved.view, 1_797_336_000)).toBe('');
+  });
+
+  it('ignores a store that is full or holds something else', async () => {
+    const view = await loadDesk(testnet().fetchFn, config);
+    const full = { getItem: () => 'not json', setItem: () => { throw new Error('full'); } };
+    expect(() => {
+      keepDesk(full, config, view, 1);
+    }).not.toThrow();
+    expect(await savedDesk(full, config)).toBeUndefined();
   });
 });

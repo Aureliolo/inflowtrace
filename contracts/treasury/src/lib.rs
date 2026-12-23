@@ -149,7 +149,6 @@ fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key) 
 }
 
 /// Stores a persistent entry and keeps it alive as long as the ledger allows, as the receiver does for its arrivals.
-/// An archived once-only marker would read as absent and let a second settlement through.
 fn put<V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key, value: &V) {
     env.storage().persistent().set(key, value);
     keep(env, key);

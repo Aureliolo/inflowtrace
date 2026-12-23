@@ -27,6 +27,11 @@ interface RefundLog {
   save: (burnTx: string, entry: string) => Promise<void>;
 }
 
+interface PendingLog {
+  pending: (treasury: string) => Promise<string | undefined>;
+  remember: (treasury: string, list: string) => Promise<void>;
+}
+
 export interface Delivery {
   id: string;
   type: string;
@@ -42,7 +47,7 @@ export interface HookLog {
   mark: (ids: string[]) => Promise<void>;
 }
 
-export type Gate = SendGate & Visitors & RefundLog;
+export type Gate = SendGate & Visitors & RefundLog & PendingLog;
 
 export const KEEP_DELIVERIES = 10;
 export const KEEP_SENT = 800;
@@ -57,19 +62,20 @@ export async function guarded<T>(gate: SendGate, work: () => Promise<T>, spaced 
   const owner = crypto.randomUUID();
   if (!(await gate.claim(spaced, owner))) throw new SendBusy('Another send holds the relayer key.');
   let sent = false;
+  let unknown = false;
   try {
     const result = await work();
     sent = spaced;
     return result;
   } catch (error) {
-    sent = spaced && burnWasSent(error);
+    unknown = burnWasSent(error);
     throw error;
   } finally {
-    await gate.release(sent, owner).catch(() => undefined);
+    if (!unknown) await gate.release(sent, owner).catch(() => undefined);
   }
 }
 
-export class SendLock implements SendGate, Visitors, RefundLog, HookLog {
+export class SendLock implements SendGate, Visitors, RefundLog, PendingLog, HookLog {
   private readonly storage: LockStorage;
   private readonly now: () => number;
 
@@ -110,6 +116,15 @@ export class SendLock implements SendGate, Visitors, RefundLog, HookLog {
 
   save(burnTx: string, entry: string): Promise<void> {
     return this.storage.put(`refund:${burnTx}`, entry);
+  }
+
+  async pending(treasury: string): Promise<string | undefined> {
+    const stored = await this.storage.get(`pending:${treasury}`);
+    return typeof stored === 'string' ? stored : undefined;
+  }
+
+  remember(treasury: string, list: string): Promise<void> {
+    return this.storage.put(`pending:${treasury}`, list);
   }
 
   private async list<T>(key: string): Promise<T[]> {
@@ -158,6 +173,8 @@ export class SendGateObject {
     if (pathname === '/note') return run(() => this.lock.note(key));
     if (pathname === '/find') return this.lock.find(key).then((value) => Response.json(value ?? null));
     if (pathname === '/save') return run(() => this.lock.save(key, searchParams.get('entry') ?? ''));
+    if (pathname === '/pending') return this.lock.pending(key).then((value) => Response.json(value ?? null));
+    if (pathname === '/remember') return request.json().then((list) => run(() => this.lock.remember(key, list as string)));
     if (pathname === '/deliveries') return this.lock.deliveries().then((value) => Response.json(value));
     if (pathname === '/sent') return this.lock.sent().then((value) => Response.json(value));
     if (pathname === '/keep') return request.json().then((entry) => run(() => this.lock.keep(entry as Delivery)));
@@ -210,6 +227,13 @@ export function namespaceGate(namespace: GateNamespace): Gate {
     },
     save: async (burnTx, entry) => {
       await call('save', { key: burnTx, entry });
+    },
+    pending: async (treasury) => {
+      const found = await call('pending', { key: treasury });
+      return typeof found === 'string' ? found : undefined;
+    },
+    remember: async (treasury, list) => {
+      await call('remember', { key: treasury }, list);
     },
   };
 }
