@@ -109,16 +109,17 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
   for (const account of accounts) {
     const all = await ledger.deposits(account, account, { cursor, since: from });
     if (all === undefined) throw new Error(`There is no account ${account} on this network.`);
-    const deposits = all.payments;
+    const deposits = all.payments.filter((deposit) => deposit.time < to);
     if (checkFrom !== undefined) {
       tallies.push({ account, ...check(deposits, checkFrom) });
       continue;
     }
     for (const deposit of deposits.filter((d) => d.memo === null)) {
       const sent = await ledger.deposits(deposit.sender, account, { cursor: deposit.token, maxPages: SENDER_PAGES });
-      const window = deposits.filter((d) => d.sender === deposit.sender && d.token < deposit.token);
-      const history = historyOf([...window, ...(sent?.payments ?? [])]);
-      rows.push({ account, deposit, ...ownerOf(history, sent === undefined ? from : sent.cutOffAt) });
+      const window = deposits.filter((d) => d.token < deposit.token);
+      const seen = [...window, ...(sent?.payments ?? [])].filter((d) => d.sender === deposit.sender);
+      const cutOffAt = sent === undefined ? from : sent.opened ? undefined : (sent.oldestAt ?? deposit.time);
+      rows.push({ account, deposit, ...ownerOf(historyOf(seen), cutOffAt) });
     }
   }
   if (checkFrom !== undefined) {

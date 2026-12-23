@@ -40,6 +40,7 @@ interface Operation {
   transaction_successful: boolean;
   created_at: string;
   transaction_hash: string;
+  account?: string;
   from?: string;
   to?: string;
   to_muxed?: string;
@@ -58,7 +59,13 @@ const PROGRESS_EVERY = 5;
 const PAYMENT_TYPES = new Set(['payment', 'path_payment_strict_send', 'path_payment_strict_receive']);
 
 function depositOf(op: Operation, account: string, network: Network): Payment | undefined {
-  if (!op.transaction_successful || !PAYMENT_TYPES.has(op.type) || op.to !== account || op.to_muxed !== undefined)
+  if (
+    !op.transaction_successful ||
+    !PAYMENT_TYPES.has(op.type) ||
+    op.to !== account ||
+    op.from === account ||
+    op.to_muxed !== undefined
+  )
     return undefined;
   const asset =
     op.asset_type === 'native'
@@ -132,7 +139,7 @@ export function horizon(network: Network, io: HorizonIo) {
   ): Promise<Read | undefined> {
     const found: Payment[] = [];
     let next = cursor;
-    let cutOffAt: string | undefined;
+    let oldest: Operation | undefined;
     for (let page = 1; page <= maxPages; page += 1) {
       const body = (await get(
         `/accounts/${of}/payments?order=desc&limit=${String(PAGE)}&join=transactions` +
@@ -146,14 +153,15 @@ export function horizon(network: Network, io: HorizonIo) {
         if (deposit) found.push(deposit);
       }
       const last = records.at(-1);
-      cutOffAt = undefined;
+      oldest = last ?? oldest;
       if (records.length < PAGE || last === undefined || last.created_at < since) break;
-      cutOffAt = last.created_at;
       next = BigInt(last.paging_token);
       if (page > FEW_PAGES && page % PROGRESS_EVERY === 0)
         io.say(`Read ${String(page)} pages of ${of}, back to ${last.created_at}.`);
     }
-    return { payments: found.reverse(), cutOffAt };
+    // Horizon keeps about a year, so pages that run out may stop short of the account's start.
+    const opened = oldest?.type === 'create_account' && oldest.account === of;
+    return { payments: found.reverse(), opened, oldestAt: oldest?.created_at };
   }
 
   return { cursorAt, deposits };
@@ -167,5 +175,6 @@ interface ReadOptions {
 
 interface Read {
   payments: Payment[];
-  cutOffAt: string | undefined;
+  opened: boolean;
+  oldestAt: string | undefined;
 }

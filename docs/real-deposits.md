@@ -14,8 +14,10 @@ A pooled account names its customers by memo. When a deposit arrives with no mem
 Real deposits with a memo show whether the answer is right, because the memo is known. The command hides it, asks for the owner and compares.
 
 - 76 exchange, wallet and custodian accounts on Stellar mainnet, the ones in [the market count](market.md#how-often-it-happens-on-mainnet).
-- Every deposit of at least 1 XLM or 1 USDC with a text or id memo from 20 to 22 December 2026 (UTC): 10,152 in total.
+- Every deposit of at least 1 XLM or 1 USDC with a text or id memo from 20 to 22 December 2026 (UTC): 10,148 in total.
 - The history is the same sender's earlier deposits from 16 December on, never later ones and never from the deposit's own transaction.
+- The check reads only the week, never the sender's full history. In it, likely owner means four or more earlier deposits in the week, all with one memo.
+- An account's payments to itself are left out.
 - We saw the whole week when we set the bar of four, so this is not a blind test.
 - Payments between listed accounts are in the test, although the market count leaves them out.
 
@@ -31,9 +33,9 @@ The command needs no key and only reads. It asks Horizon about one request a sec
 
 ## Results
 
-A likely owner was right 661 times out of 669. These answers came from 100 distinct senders. A possible owner was right 422 times out of 570.
+A likely owner was right 657 times out of 665. These answers came from 100 distinct senders. A possible owner was right 422 times out of 570.
 
-119 of the 669 likely answers are for payments from one listed account to another: 117 right and 2 wrong. Without all payments between listed accounts, 9,762 deposits remain. There a likely owner was right 544 times out of 550, and a possible owner 402 times out of 548.
+115 of the 665 likely answers are for payments from one listed account to another: 113 right and 2 wrong. Without all payments between listed accounts, 9,762 deposits remain. There a likely owner was right 544 times out of 550, and a possible owner 402 times out of 548.
 
 | Exchange | Account | Checked | Likely right | Likely wrong | Possible right | Possible wrong | Shared sender | Unknown sender |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -44,7 +46,7 @@ A likely owner was right 661 times out of 669. These answers came from 100 disti
 | GateIO | `GBC6NRTTQLRCABQHIR5J4R4YDJWFWRAO4ZRQIM2SVI5GSIZ2HZ42RINW` | 249 | 79 | 1 | 30 | 9 | 94 | 36 |
 | ChangeHero | `GCMUIH5THNEHBN6D26HVBCDWGYSX3D42D2CCTERNJLMRFFR2YI7H3IXJ` | 212 | 22 | 0 | 2 | 29 | 37 | 122 |
 | Coinbase | `GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37` | 157 | 3 | 1 | 30 | 5 | 69 | 49 |
-| Bitstamp | `GDBK3AHPQ7AO2U7JYEBFGJ2PBDVVFANHH4NQANDX6Q4GZ266WZ3IOIXN` | 84 | 33 | 0 | 12 | 1 | 34 | 4 |
+| Bitstamp | `GDBK3AHPQ7AO2U7JYEBFGJ2PBDVVFANHH4NQANDX6Q4GZ266WZ3IOIXN` | 80 | 29 | 0 | 12 | 1 | 34 | 4 |
 | IndoDax | `GC4KAS6W2YCGJGLP633A6F6AKTCV4WSLMTMIQRSEQE5QRRVKSX7THV6S` | 79 | 1 | 1 | 34 | 1 | 15 | 27 |
 | Kraken | `GAQZU7Y7GB3E4XOA3ZXEZDOTIEIWQRYOAIVJ6STY2YTUQAGZL3GYJCXG` | 65 | 61 | 0 | 3 | 0 | 0 | 1 |
 | Bitpanda | `GABRNO3RCFT5VS3JZ5K6A5PBVI47BKKNO6SH3XFQQHIPCW5AWIU3F4SL` | 60 | 0 | 0 | 8 | 2 | 26 | 24 |
@@ -67,14 +69,14 @@ A likely owner was right 661 times out of 669. These answers came from 100 disti
 | CEX.IO | `GB3RMPTL47E4ULVANHBNCXSXM2ZA5JFY5ISDRERPCXNJUDEO73QFZUNK` | 2 | 0 | 0 | 0 | 1 | 1 | 0 |
 | Upbit | `GCZLCMUM4Q4H324CTT3753P6656CYR4KPLHYFPGYPGE6JVHONGLNRDI5` | 2 | 0 | 0 | 0 | 1 | 0 | 1 |
 | 47 accounts that named no owner | | 12 | 0 | 0 | 0 | 0 | 7 | 5 |
-| **Total** | | **10,152** | **661** | **8** | **422** | **148** | **7,852** | **1,061** |
+| **Total** | | **10,148** | **657** | **8** | **422** | **148** | **7,852** | **1,061** |
 
-Two simple rules on the same 10,152 deposits:
+Two simple rules on the same 10,148 deposits:
 
 | Rule | Right | Wrong | No answer |
 | --- | ---: | ---: | ---: |
-| The sender's last memo | 1,675 | 7,416 | 1,061 |
-| Refund everything | 0 | 10,152 | 0 |
+| The sender's last memo | 1,671 | 7,416 | 1,061 |
+| Refund everything | 0 | 10,148 | 0 |
 
 Refunding is never right here, because every one of these deposits had an owner.
 
@@ -90,22 +92,22 @@ GA6SXIZIKLJHCZI2KEOBEUUOFMM4JUPPM2UTWX6STAWT25JWIEUFIMFF GACIQZ6GM22K2TH7BABPTLS
 
 | Likely owner | Possible owner | Shared sender | Unknown sender |
 | ---: | ---: | ---: | ---: |
-| 5 | 9 | 66 | 34 |
+| 4 | 10 | 66 | 34 |
 
 ```sh
 npx inflowtrace memos <address> --from 2026-12-16 --to 2026-12-23
 ```
 
-The command reads the account's own deposits from `--from` on and up to 1,000 earlier payments of each sender. For 66 of the 114 that did not reach the sender's first payment, and the answer says so.
+The command reads the account's own deposits from `--from` on and up to 1,000 earlier payments of each sender. Horizon keeps about 13 months, so an older sender's history counts as cut off. For 77 of the 114 the read did not reach the sender's first payment, and the answer says so.
 
 For these exchanges the command also lists 8 more deposits that the file leaves out. Seven carry an empty text memo, which names nobody, and one was sent by one listed account to another. For all of these deposits nobody outside the exchange knows the owner, so the answers cannot be checked.
 
 ## What this does not show
 
-- An owner is named for only a small share of deposits. A likely owner covers 669 of 10,152.
+- An owner is named for only a small share of deposits. A likely owner covers 665 of 10,148.
 - Most deposits come from senders that pay for many accounts, such as another exchange. The command names nobody when it has seen more than one memo. When a history was cut off it may have seen only one, so it answers possible owner at most.
-- The same senders repeat, so the likely answers are not 669 independent trials.
+- The same senders repeat, so the likely answers are not 665 independent trials.
 - The memo is what the sender wrote. It is not proof of who owns the money.
 - A deposit that lost its memo may differ from one that has it, so the rates above may not carry over.
-- The test looks back at most seven days. The list also reads the sender's own history, however old, and that was not measured.
+- The test looks back at most seven days. The list also reads the sender's own history, as far back as Horizon keeps it, and that was not measured.
 - It is one week in December 2026.
