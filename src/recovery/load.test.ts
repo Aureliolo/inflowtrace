@@ -4,7 +4,20 @@ import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { evmSender } from './fixtures.ts';
 
 const file = (changes: Record<string, unknown>): string =>
-  JSON.stringify([{ txHash: 't', ledgerTime: 1, sourceChain: 6, sender: evmSender, amount: '1', asset: 'x', destination: 'x', memo: null, hookCustomerId: null, ...changes }]);
+  JSON.stringify([
+    {
+      txHash: 't',
+      ledgerTime: 1,
+      sourceChain: 6,
+      sender: evmSender,
+      amount: '1',
+      asset: 'x',
+      destination: 'x',
+      memo: null,
+      hookCustomerId: null,
+      ...changes,
+    },
+  ]);
 
 describe('parseDeposits', () => {
   it('refuses an integer given as a JSON number', () => {
@@ -24,7 +37,10 @@ describe('parseDeposits', () => {
 describe('parseDeposits settled', () => {
   it('keeps where a payout went', () => {
     const chain = { network: 'testnet', ledger: 1, eventId: 'e' };
-    expect(parseDeposits(file({ chain: { ...chain, settled: { kind: 'payout', txHash: 'h', to: 'GDEST' } } }))[0]?.chain?.settled).toMatchObject({ to: 'GDEST' });
+    expect(
+      parseDeposits(file({ chain: { ...chain, settled: { kind: 'payout', txHash: 'h', to: 'GDEST' } } }))[0]?.chain
+        ?.settled,
+    ).toMatchObject({ to: 'GDEST' });
   });
 
   const chain = { network: 'testnet', ledger: 1, eventId: 'e' };
@@ -32,7 +48,10 @@ describe('parseDeposits settled', () => {
     const settled = { kind: 'credit', txHash: 'h', customerId: '43' };
     expect(parseDeposits(file({ chain: { ...chain, settled } }))[0]?.chain?.settled).toEqual(settled);
     for (const kind of ['refund', 'release', 'payout']) {
-      expect(parseDeposits(file({ chain: { ...chain, settled: { kind, txHash: 'h' } } }))[0]?.chain?.settled).toEqual({ kind, txHash: 'h' });
+      expect(parseDeposits(file({ chain: { ...chain, settled: { kind, txHash: 'h' } } }))[0]?.chain?.settled).toEqual({
+        kind,
+        txHash: 'h',
+      });
     }
   });
   it('reads that a post-quantum key approved it', () => {
@@ -48,10 +67,15 @@ describe('parseDeposits settled', () => {
   });
   it('reads who settled it, when, and the amount the event moved', () => {
     const settled = { kind: 'payout', txHash: 'h', approver: 'GAPPROVER', at: 1_797_336_000, amount: '5000000' };
-    expect(parseDeposits(file({ chain: { ...chain, settled } }))[0]?.chain?.settled).toEqual({ ...settled, amount: 5_000_000n });
+    expect(parseDeposits(file({ chain: { ...chain, settled } }))[0]?.chain?.settled).toEqual({
+      ...settled,
+      amount: 5_000_000n,
+    });
   });
   it('refuses a settled kind that is neither', () => {
-    expect(() => parseDeposits(file({ chain: { ...chain, settled: { kind: 'hold', txHash: 'h' } } }))).toThrow(/"refund", "credit", "release" or "payout"/);
+    expect(() => parseDeposits(file({ chain: { ...chain, settled: { kind: 'hold', txHash: 'h' } } }))).toThrow(
+      /"refund", "credit", "release" or "payout"/,
+    );
   });
 });
 

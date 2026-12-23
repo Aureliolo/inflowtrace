@@ -6,10 +6,13 @@ import type { Customer, Deposit, Exception, Memo, Reason, Treasury } from './typ
 const HOOK_BYTES = 8;
 
 export type Classification =
-  | { status: 'attributed'; customerId: bigint; via: 'hook' | 'muxed' | 'memo' }
-  | ({ status: 'exception' } & Exception);
+  { status: 'attributed'; customerId: bigint; via: 'hook' | 'muxed' | 'memo' } | ({ status: 'exception' } & Exception);
 
-function attribute(customerId: bigint | undefined, via: 'hook' | 'muxed' | 'memo', otherwise: Reason): Classification | Reason {
+function attribute(
+  customerId: bigint | undefined,
+  via: 'hook' | 'muxed' | 'memo',
+  otherwise: Reason,
+): Classification | Reason {
   return customerId === undefined ? otherwise : { status: 'attributed', customerId, via };
 }
 
@@ -25,7 +28,8 @@ function fromMemo(memo: Memo, customers: readonly Customer[]): Classification | 
 
 function route(deposit: Deposit, customers: readonly Customer[]): Classification | Reason {
   const known = (id: bigint | null) => customers.find((c) => c.id === id)?.id;
-  if (deposit.hookCustomerId !== null) return attribute(known(deposit.hookCustomerId), 'hook', 'HOOK_RECIPIENT_INVALID');
+  if (deposit.hookCustomerId !== null)
+    return attribute(known(deposit.hookCustomerId), 'hook', 'HOOK_RECIPIENT_INVALID');
   const destination = parseDestination(deposit.destination);
   if (destination && 'id' in destination) return attribute(known(destination.id), 'muxed', 'UNKNOWN_MUXED_ID');
   if (deposit.memo) return fromMemo(deposit.memo, customers);
@@ -59,17 +63,18 @@ function withNamedId(reason: Reason, deposit: Deposit, routed: Classification | 
   if (id === null) return REASONS[reason];
   const text = NAMED_ID_TEXT[reason]?.(id);
   if (text) return text;
-  return typeof routed === 'string' ? `${REASONS[reason]} It named unknown customer ID ${String(id)}.` : REASONS[reason];
+  return typeof routed === 'string'
+    ? `${REASONS[reason]} It named unknown customer ID ${String(id)}.`
+    : REASONS[reason];
 }
 
 export function classify(deposit: Deposit, customers: readonly Customer[], treasury: Treasury): Classification {
   const routed = route(deposit, customers);
-  const verdict =
-    !treasury.assets.includes(deposit.asset)
-      ? 'WRONG_ASSET'
-      : deposit.amount < treasury.minAmount && routed !== 'PLAIN_TREASURY_ADDRESS'
-        ? 'AMOUNT_DUST'
-        : routed;
+  const verdict = !treasury.assets.includes(deposit.asset)
+    ? 'WRONG_ASSET'
+    : deposit.amount < treasury.minAmount && routed !== 'PLAIN_TREASURY_ADDRESS'
+      ? 'AMOUNT_DUST'
+      : routed;
   if (typeof verdict === 'object') return verdict;
   const explanation =
     verdict === 'AMOUNT_DUST'
@@ -77,5 +82,11 @@ export function classify(deposit: Deposit, customers: readonly Customer[], treas
       : verdict === 'HOOK_MALFORMED'
         ? `${REASONS[verdict]} It was ${String(hookBytes(deposit))} bytes, not ${String(HOOK_BYTES)}.`
         : withNamedId(verdict, deposit, routed);
-  return { status: 'exception', deposit, reason: verdict, explanation, ...(deposit.amount < treasury.minAmount && { belowMinimum: true }) };
+  return {
+    status: 'exception',
+    deposit,
+    reason: verdict,
+    explanation,
+    ...(deposit.amount < treasury.minAmount && { belowMinimum: true }),
+  };
 }

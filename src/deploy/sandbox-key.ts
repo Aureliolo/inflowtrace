@@ -11,9 +11,11 @@ export interface SandboxKey {
 
 const NOTE = 'Test mode approver. Testnet only. Only the public key is kept here. The relayer Worker holds the secret.';
 
-export const PQ_NOTE = 'Test mode post-quantum approver (ML-DSA-44). Testnet only. Only the public key is kept here. The relayer Worker holds the secret.';
+export const PQ_NOTE =
+  'Test mode post-quantum approver (ML-DSA-44). Testnet only. Only the public key is kept here. The relayer Worker holds the secret.';
 
-export const publicKeyFile = (publicKey: string, note = NOTE): string => JSON.stringify({ note, publicKey }, null, 2) + '\n';
+export const publicKeyFile = (publicKey: string, note = NOTE): string =>
+  JSON.stringify({ note, publicKey }, null, 2) + '\n';
 
 export function newSandboxKey(secretFile?: string): SandboxKey {
   const text = secretFile?.trim();

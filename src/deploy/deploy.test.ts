@@ -28,7 +28,10 @@ function fakeStellar(options: { identityExists: boolean; link?: boolean }) {
     }
     if (a === 'contract' && b === 'upload') {
       uploads += 1;
-      return { stdout: `${'0'.repeat(63)}${String(uploads)}\n`, stderr: options.link === false ? '' : link(String(uploads).repeat(64)) };
+      return {
+        stdout: `${'0'.repeat(63)}${String(uploads)}\n`,
+        stderr: options.link === false ? '' : link(String(uploads).repeat(64)),
+      };
     }
     if (a === 'contract' && b === 'deploy') {
       deploys += 1;
@@ -58,8 +61,12 @@ describe('deploy', () => {
     expect(calls[7]?.join(' ')).toContain(`bind_receiver --receiver ${RECEIVER}`);
     expect(calls[8]?.join(' ')).toContain(`add_approver --approver ${DEPLOYER}`);
     const receiverDeploy = calls[6]?.join(' ') ?? '';
-    expect(receiverDeploy).toContain(`--treasury ${TREASURY} --usdc ${TESTNET_USDC} --transmitter ${TESTNET_TRANSMITTER}`);
-    expect(calls[4]?.join(' ')).toContain(`--admin ${DEPLOYER} --usdc ${TESTNET_USDC} --messenger ${TESTNET_MESSENGER} --min_attributed ${MIN_ATTRIBUTABLE.toString()}`);
+    expect(receiverDeploy).toContain(
+      `--treasury ${TREASURY} --usdc ${TESTNET_USDC} --transmitter ${TESTNET_TRANSMITTER}`,
+    );
+    expect(calls[4]?.join(' ')).toContain(
+      `--admin ${DEPLOYER} --usdc ${TESTNET_USDC} --messenger ${TESTNET_MESSENGER} --min_attributed ${MIN_ATTRIBUTABLE.toString()}`,
+    );
     expect(record).toEqual({
       network: 'testnet',
       deployedAt: '2026-12-15T10:00:00.000Z',
@@ -75,7 +82,9 @@ describe('deploy', () => {
   it('lists a post-quantum approver on the treasury and records the id of its key', () => {
     const { exec, calls } = fakeStellar({ identityExists: true });
     const record = deploy(exec, {}, '/contracts', () => new Date(), [], undefined, 'ab'.repeat(1312));
-    expect(calls.filter((c) => c.includes('add_pq_approver')).map((c) => c.slice(-2))).toEqual([['--key', 'ab'.repeat(1312)]]);
+    expect(calls.filter((c) => c.includes('add_pq_approver')).map((c) => c.slice(-2))).toEqual([
+      ['--key', 'ab'.repeat(1312)],
+    ]);
     expect(record.pqApprover).toMatch(/^[0-9a-f]{64}$/);
     expect(parseDeployments(JSON.stringify(record))).toEqual(record);
     expect(() => parseDeployments(JSON.stringify({ ...record, pqApprover: 'abc' }))).toThrow('pqApprover');
@@ -84,7 +93,10 @@ describe('deploy', () => {
   it('issues each customer id on the treasury and records them', () => {
     const { exec, calls } = fakeStellar({ identityExists: true });
     const record = deploy(exec, {}, '/contracts', () => new Date(), ['7', '43']);
-    expect(calls.filter((c) => c.includes('issue_customer')).map((c) => c.slice(-2).join(' '))).toEqual(['--customer_id 7', '--customer_id 43']);
+    expect(calls.filter((c) => c.includes('issue_customer')).map((c) => c.slice(-2).join(' '))).toEqual([
+      '--customer_id 7',
+      '--customer_id 43',
+    ]);
     expect(record.customerIds).toEqual(['7', '43']);
   });
 
@@ -107,7 +119,9 @@ describe('deploy', () => {
   it('creates and funds the identity when the CLI has none, and runs from PATH when STELLAR_BIN is unset', () => {
     const { exec, calls } = fakeStellar({ identityExists: false });
     deploy(exec, {}, '/contracts', () => new Date());
-    expect(calls.map((c) => c.join(' ')).find((c) => c.includes('keys generate'))).toBe('stellar keys generate inflowtrace-testnet --fund --network testnet');
+    expect(calls.map((c) => c.join(' ')).find((c) => c.includes('keys generate'))).toBe(
+      'stellar keys generate inflowtrace-testnet --fund --network testnet',
+    );
   });
 
   it('stamps the record after the last transaction, not before the first', () => {
@@ -147,7 +161,15 @@ describe('stellar CLI lookup', () => {
 
 describe('parseDeployments', () => {
   it('keeps the issued customer ids and rejects a malformed list', () => {
-    const base = { network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: contractOf(TREASURY), receiver: contractOf(RECEIVER) };
+    const base = {
+      network: 'testnet',
+      deployedAt: 'x',
+      deployer: 'x',
+      usdc: 'x',
+      transmitter: 'x',
+      treasury: contractOf(TREASURY),
+      receiver: contractOf(RECEIVER),
+    };
     expect(parseDeployments(JSON.stringify({ ...base, customerIds: ['7', '43'] })).customerIds).toEqual(['7', '43']);
     expect(parseDeployments(JSON.stringify(base)).customerIds).toBeUndefined();
     expect(() => parseDeployments(JSON.stringify({ ...base, customerIds: ['-1'] }))).toThrow(/customerIds/);
@@ -155,41 +177,111 @@ describe('parseDeployments', () => {
   });
 
   it('keeps a deposit factory, lists every factory newest first and rejects a malformed one', () => {
-    const factory = { address: '0xabababababababababababababababababababab', initCodeHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', deployTx: '0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef' };
+    const factory = {
+      address: '0xabababababababababababababababababababab',
+      initCodeHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd',
+      deployTx: '0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef',
+    };
     const older = { ...factory, address: '0x1212121212121212121212121212121212121212' };
-    const base = { network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: contractOf(TREASURY), receiver: contractOf(RECEIVER) };
-    const record = parseDeployments(JSON.stringify({ ...base, depositFactory: factory, history: [{ ...base, depositFactory: older }, base] }));
+    const base = {
+      network: 'testnet',
+      deployedAt: 'x',
+      deployer: 'x',
+      usdc: 'x',
+      transmitter: 'x',
+      treasury: contractOf(TREASURY),
+      receiver: contractOf(RECEIVER),
+    };
+    const record = parseDeployments(
+      JSON.stringify({ ...base, depositFactory: factory, history: [{ ...base, depositFactory: older }, base] }),
+    );
     expect(record.depositFactory).toEqual(factory);
     expect(depositFactoriesOf(record)).toEqual([factory, older]);
     expect(parseDeployments(JSON.stringify(base)).depositFactory).toBeUndefined();
-    expect(() => parseDeployments(JSON.stringify({ ...base, depositFactory: { ...factory, initCodeHash: '0x12' } }))).toThrow(/depositFactory/);
+    expect(() =>
+      parseDeployments(JSON.stringify({ ...base, depositFactory: { ...factory, initCodeHash: '0x12' } })),
+    ).toThrow(/depositFactory/);
     expect(() => parseDeployments(JSON.stringify({ ...base, depositFactory: null }))).toThrow(/depositFactory/);
   });
 
   it('keeps one factory per network, reads each by chain and rejects a malformed Base Sepolia one', () => {
-    const factory = { address: '0xabababababababababababababababababababab', initCodeHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd', deployTx: '0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef' };
+    const factory = {
+      address: '0xabababababababababababababababababababab',
+      initCodeHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd',
+      deployTx: '0xefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef',
+    };
     const onBase = { ...factory, address: '0x1212121212121212121212121212121212121212' };
-    const base = { network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: contractOf(TREASURY), receiver: contractOf(RECEIVER) };
-    const record = parseDeployments(JSON.stringify({ ...base, depositFactory: factory, baseDepositFactory: onBase, history: [{ ...base, baseDepositFactory: { ...onBase, address: '0x3434343434343434343434343434343434343434' } }] }));
+    const base = {
+      network: 'testnet',
+      deployedAt: 'x',
+      deployer: 'x',
+      usdc: 'x',
+      transmitter: 'x',
+      treasury: contractOf(TREASURY),
+      receiver: contractOf(RECEIVER),
+    };
+    const record = parseDeployments(
+      JSON.stringify({
+        ...base,
+        depositFactory: factory,
+        baseDepositFactory: onBase,
+        history: [
+          { ...base, baseDepositFactory: { ...onBase, address: '0x3434343434343434343434343434343434343434' } },
+        ],
+      }),
+    );
     expect(depositFactoryOn(record, 'ethereum-sepolia')).toEqual(factory);
     expect(depositFactoryOn(record, 'base-sepolia')).toEqual(onBase);
     expect(depositFactoriesOf(record)).toHaveLength(3);
-    expect(depositFactoryOn(parseDeployments(JSON.stringify({ ...base, depositFactory: factory })), 'base-sepolia')).toBeUndefined();
-    expect(() => parseDeployments(JSON.stringify({ ...base, baseDepositFactory: { ...onBase, deployTx: '0x12' } }))).toThrow(/baseDepositFactory/);
+    expect(
+      depositFactoryOn(parseDeployments(JSON.stringify({ ...base, depositFactory: factory })), 'base-sepolia'),
+    ).toBeUndefined();
+    expect(() =>
+      parseDeployments(JSON.stringify({ ...base, baseDepositFactory: { ...onBase, deployTx: '0x12' } })),
+    ).toThrow(/baseDepositFactory/);
   });
 
   it('keeps a sandbox pair without its own history or sandbox, and none when absent', () => {
-    const base = { network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: contractOf(TREASURY), receiver: contractOf(RECEIVER) };
-    const pair = { ...base, treasury: contractOf(RECEIVER), receiver: contractOf(TREASURY), customerIds: ['7', '43'], sandbox: base, history: [base] };
+    const base = {
+      network: 'testnet',
+      deployedAt: 'x',
+      deployer: 'x',
+      usdc: 'x',
+      transmitter: 'x',
+      treasury: contractOf(TREASURY),
+      receiver: contractOf(RECEIVER),
+    };
+    const pair = {
+      ...base,
+      treasury: contractOf(RECEIVER),
+      receiver: contractOf(TREASURY),
+      customerIds: ['7', '43'],
+      sandbox: base,
+      history: [base],
+    };
     const record = parseDeployments(JSON.stringify({ ...base, sandbox: pair }));
     expect(record.sandbox).toMatchObject({ treasury: { id: RECEIVER }, customerIds: ['7', '43'] });
     expect(record.sandbox).not.toHaveProperty('sandbox');
     expect(record.sandbox).not.toHaveProperty('history');
     expect(parseDeployments(JSON.stringify(base)).sandbox).toBeUndefined();
-    expect(() => parseDeployments(JSON.stringify({ ...base, sandbox: { ...base, treasury: { id: 'nope' } } }))).toThrow(/treasury.id/);
+    expect(() => parseDeployments(JSON.stringify({ ...base, sandbox: { ...base, treasury: { id: 'nope' } } }))).toThrow(
+      /treasury.id/,
+    );
   });
 
   it('rejects a record whose contract id is not a contract address', () => {
-    expect(() => parseDeployments(JSON.stringify({ network: 'testnet', deployedAt: 'x', deployer: 'x', usdc: 'x', transmitter: 'x', treasury: { id: 'nope' }, receiver: {} }))).toThrow(/treasury.id/);
+    expect(() =>
+      parseDeployments(
+        JSON.stringify({
+          network: 'testnet',
+          deployedAt: 'x',
+          deployer: 'x',
+          usdc: 'x',
+          transmitter: 'x',
+          treasury: { id: 'nope' },
+          receiver: {},
+        }),
+      ),
+    ).toThrow(/treasury.id/);
   });
 });

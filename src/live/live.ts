@@ -39,7 +39,12 @@ export interface Live {
 const POLL_MS = 15_000;
 const WAIT_MS = 45 * 60_000;
 
-export function realLive(env: Record<string, string | undefined>, readFile: (path: string) => string, deploymentsPath: string, exec: Exec = realExec): Live {
+export function realLive(
+  env: Record<string, string | undefined>,
+  readFile: (path: string) => string,
+  deploymentsPath: string,
+  exec: Exec = realExec,
+): Live {
   const deployments = (): Deployments => parseDeployments(readFile(deploymentsPath));
   const stellar = stellarAccess(env, () => setting(env, 'STELLAR_SECRET_KEY') ?? identitySecret(exec, env));
   const settler = () => createSettler({ ...stellar(), treasury: deployments().treasury.id });
@@ -48,7 +53,10 @@ export function realLive(env: Record<string, string | undefined>, readFile: (pat
     sender: () => privateKeyToAccount(evmKey(env)).address,
     sendBurn: (call) => sendBurn(call, { env, rpcUrl: watchRpc(env, call.chain) }),
     attest: (chain, burnTx) =>
-      waitForAttestation((url) => fetch(url), CHAINS[chain].domain, burnTx, { intervalMs: POLL_MS, timeoutMs: WAIT_MS }),
+      waitForAttestation((url) => fetch(url), CHAINS[chain].domain, burnTx, {
+        intervalMs: POLL_MS,
+        timeoutMs: WAIT_MS,
+      }),
     ...watchWiring(env, deployments, stellar),
     fastFeeBps: (chain) => fetchFastFeeBps((url) => fetch(url), CHAINS[chain].domain, STELLAR_DOMAIN),
     creditClient: settler,
@@ -61,8 +69,10 @@ export function realLive(env: Record<string, string | undefined>, readFile: (pat
     refundClient: () => {
       return {
         ...settler(),
-        attest: (burnTx) => waitForAttestation((url) => fetch(url), STELLAR_DOMAIN, burnTx, { intervalMs: POLL_MS, timeoutMs: WAIT_MS }),
-        receive: (chain, { message, attestation }) => receiveOnEvm(chain, message as Hex, attestation as Hex, { env, rpcUrl: watchRpc(env, chain) }),
+        attest: (burnTx) =>
+          waitForAttestation((url) => fetch(url), STELLAR_DOMAIN, burnTx, { intervalMs: POLL_MS, timeoutMs: WAIT_MS }),
+        receive: (chain, { message, attestation }) =>
+          receiveOnEvm(chain, message as Hex, attestation as Hex, { env, rpcUrl: watchRpc(env, chain) }),
       };
     },
   };

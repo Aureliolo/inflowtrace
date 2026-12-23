@@ -22,15 +22,29 @@ describe('amounts', () => {
 });
 
 describe('payments', () => {
-  const paid = (ledgerTime: number, via: string) => ({ ...stray({ ledgerTime, amount: BigInt(ledgerTime % 1000) * 10_000_000n }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via }) as unknown as Parameters<typeof paidTable>[0][number];
+  const paid = (ledgerTime: number, via: string) =>
+    ({
+      ...stray({ ledgerTime, amount: BigInt(ledgerTime % 1000) * 10_000_000n }),
+      status: 'paid',
+      customerId: 7n,
+      customer: 'Bob GmbH',
+      via,
+    }) as unknown as Parameters<typeof paidTable>[0][number];
 
   it('lists the newest payment first', () => {
     const html = paidTable([paid(1_797_000_001, 'hook'), paid(1_797_000_003, 'hook'), paid(1_797_000_002, 'hook')]);
-    expect([...html.matchAll(/data-label="Amount"><span title="([^"]+)"/g)].map((m) => Number(m[1]))).toEqual([3, 2, 1]);
+    expect([...html.matchAll(/data-label="Amount"><span title="([^"]+)"/g)].map((m) => Number(m[1]))).toEqual([
+      3, 2, 1,
+    ]);
   });
 
   it('says how a payment was attributed in plain words', () => {
-    const html = paidTable([paid(1_797_000_000, 'hook'), paid(1_797_000_001, 'hook, via deposit address'), paid(1_797_000_002, 'memo'), paid(1_797_000_003, 'muxed')]);
+    const html = paidTable([
+      paid(1_797_000_000, 'hook'),
+      paid(1_797_000_001, 'hook, via deposit address'),
+      paid(1_797_000_002, 'memo'),
+      paid(1_797_000_003, 'muxed'),
+    ]);
     expect(html).toContain('Customer id in the transfer');
     expect(html).toContain('>Deposit address<');
     expect(html).toContain('Memo on the transfer');
@@ -40,13 +54,15 @@ describe('payments', () => {
 
   it('marks the table so the phone shows each payment as a compact card', () => {
     expect(paidTable([paid(1_797_000_000, 'hook')])).toContain('<table class="ledger">');
-    expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain('.ledger tr{display:grid');
+    expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain('.ledger tr {\n    display: grid');
   });
 });
 
 describe('the card headings', () => {
   it('keeps a gap between a heading icon and its label', () => {
-    expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain('.kpi-h .ic{margin-right:var(--s2)');
+    expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain(
+      '.kpi-h .ic {\n  margin-right: var(--s2)',
+    );
   });
 });
 
@@ -63,7 +79,12 @@ describe('a stray held for its amount', () => {
 describe('stray owners', () => {
   it('names a strong or a possible match instead of a score', () => {
     const item = { ...stray({ hookCustomerId: 43n }), choice: { kind: 'credit' as const, customerId: 43n } };
-    const html = strayCards([{ ...item, candidates: item.candidates.map((c) => ({ ...c, score: 100 })) }], config.treasury, () => '', 'none');
+    const html = strayCards(
+      [{ ...item, candidates: item.candidates.map((c) => ({ ...c, score: 100 })) }],
+      config.treasury,
+      () => '',
+      'none',
+    );
     expect(html).toMatch(/<span class="badge ok">Strong match<\/span>/);
     expect(html).not.toMatch(/score \d/);
   });
@@ -77,7 +98,12 @@ describe('stray owners', () => {
     const named = strayCards([{ ...item, candidates: [strong, other] }], config.treasury, () => '', 'none');
     expect(named.match(/Strong match/g)).toHaveLength(1);
     expect(named).toContain('Other Ltd</b> (id 99) <span class="badge">Possible match');
-    const held = strayCards([{ ...item, choice: { kind: 'hold' as const }, candidates: [strong, other] }], config.treasury, () => '', 'none');
+    const held = strayCards(
+      [{ ...item, choice: { kind: 'hold' as const }, candidates: [strong, other] }],
+      config.treasury,
+      () => '',
+      'none',
+    );
     expect(held).not.toContain('Strong match');
   });
 });
@@ -85,23 +111,46 @@ describe('stray owners', () => {
 describe('stray approver', () => {
   it('names the approver on a settled stray when a valid approval record exists', () => {
     const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
-    const approval = { signature: 'valid' as const, by: 'Ada', at: '2026-12-01', verdict: 'refund', choice: { kind: 'refund' as const } };
-    expect(strayCards([{ ...done, approval } as typeof done], config.treasury, () => '', 'none')).toContain('Refunded on chain by the treasury. Approved by Ada.');
+    const approval = {
+      signature: 'valid' as const,
+      by: 'Ada',
+      at: '2026-12-01',
+      verdict: 'refund',
+      choice: { kind: 'refund' as const },
+    };
+    expect(strayCards([{ ...done, approval } as typeof done], config.treasury, () => '', 'none')).toContain(
+      'Refunded on chain by the treasury. Approved by Ada.',
+    );
     expect(strayCards([done], config.treasury, () => '', 'none')).not.toContain('Approved by');
   });
 
   it('does not name the approver when the signed choice differs from the settlement', () => {
     const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
-    const approval = { signature: 'valid' as const, by: 'Ada', at: '2026-12-01', verdict: 'credit 99', choice: { kind: 'credit' as const, customerId: 99n } };
-    expect(strayCards([{ ...done, approval } as typeof done], config.treasury, () => '', 'none')).not.toContain('Approved by Ada');
+    const approval = {
+      signature: 'valid' as const,
+      by: 'Ada',
+      at: '2026-12-01',
+      verdict: 'credit 99',
+      choice: { kind: 'credit' as const, customerId: 99n },
+    };
+    expect(strayCards([{ ...done, approval } as typeof done], config.treasury, () => '', 'none')).not.toContain(
+      'Approved by Ada',
+    );
     const hold = { ...approval, verdict: 'hold', choice: { kind: 'hold' as const } };
     const paid = stray({}, { kind: 'payout', txHash: 'c'.repeat(64) });
-    expect(strayCards([{ ...paid, approval: hold } as typeof paid], config.treasury, () => '', 'none')).not.toContain('Approved by Ada');
+    expect(strayCards([{ ...paid, approval: hold } as typeof paid], config.treasury, () => '', 'none')).not.toContain(
+      'Approved by Ada',
+    );
   });
 });
 
 describe('settled stray', () => {
-  const html = strayCards([stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, () => '', 'none');
+  const html = strayCards(
+    [stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) })],
+    config.treasury,
+    () => '',
+    'none',
+  );
   const detail = html.slice(html.indexOf('<article'));
 
   it('says what was done before anything else and labels the old suggestion', () => {
@@ -112,8 +161,18 @@ describe('settled stray', () => {
   });
 
   it('says what the desk suggested then and now when the decision followed an older ranking', () => {
-    const done = { ...stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) }), choice: { kind: 'credit' as const, customerId: 43n }, verdict: 'credit customer 43 (Alice Ltd)' };
-    const approval = { signature: 'valid' as const, by: 'Ada', at: '2026-12-16T20:17:03.670Z', verdict: 'refund to 0x1 on Ethereum Sepolia', choice: { kind: 'refund' as const } };
+    const done = {
+      ...stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) }),
+      choice: { kind: 'credit' as const, customerId: 43n },
+      verdict: 'credit customer 43 (Alice Ltd)',
+    };
+    const approval = {
+      signature: 'valid' as const,
+      by: 'Ada',
+      at: '2026-12-16T20:17:03.670Z',
+      verdict: 'refund to 0x1 on Ethereum Sepolia',
+      choice: { kind: 'refund' as const },
+    };
     const html = strayCards([{ ...done, approval } as typeof done], config.treasury, () => '', 'none');
     expect(html).toContain('Decided on 2026-12-16: refund. Today the desk suggests credit customer 43 (Alice Ltd).');
     expect(html).not.toContain('overrode');
@@ -149,13 +208,21 @@ describe('payments table', () => {
 });
 
 describe('treasury list', () => {
-  const paid = { ...stray({ ledgerTime: 1_797_333_998, amount: 12_000_000n }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' } as unknown as DeskItem;
+  const paid = {
+    ...stray({ ledgerTime: 1_797_333_998, amount: 12_000_000n }),
+    status: 'paid',
+    customerId: 7n,
+    customer: 'Bob GmbH',
+    via: 'hook',
+  } as unknown as DeskItem;
   const rows = paymentRows([paid], config.treasury, config.customers, undefined, 1_797_334_000);
 
   it('shows the network, accepted networks, smallest amount and deploy date', () => {
     const html = treasuryList(config.deployments, config.treasury);
     expect(html).toContain('<dt>Network</dt><dd>Stellar testnet</dd>');
-    expect(html).toContain('<dt>Accepts</dt><dd>Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji and Stellar</dd>');
+    expect(html).toContain(
+      '<dt>Accepts</dt><dd>Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji and Stellar</dd>',
+    );
     expect(html).toContain('<dt>Minimum deposit</dt>');
     expect(html).toContain('<dt>Deployed (UTC)</dt><dd>20 Dec, 18:49</dd>');
     expect(html).not.toContain('History');
@@ -172,16 +239,29 @@ describe('treasury list', () => {
 
   it('splits the balance by contract, each with an explorer link', () => {
     const [current, previous] = treasuriesOf(config.deployments);
-    const html = treasuryList(config.deployments, config.treasury, rows, undefined, [{ treasury: current?.treasury ?? '', balance: 60_000_000n }, { treasury: previous?.treasury ?? '', balance: 223_000_000n }]);
-    expect(html).toContain('<dt>Current contract</dt><dd><span title="6.00">6.00</span> USDC <a class="ext" href="https://stellar.expert/explorer/testnet/contract/' + (current?.treasury ?? '') + '"');
-    expect(html).toContain('<dt>Previous contract</dt><dd><span title="22.30">22.30</span> USDC <a class="ext" href="https://stellar.expert/explorer/testnet/contract/' + (previous?.treasury ?? '') + '"');
+    const html = treasuryList(config.deployments, config.treasury, rows, undefined, [
+      { treasury: current?.treasury ?? '', balance: 60_000_000n },
+      { treasury: previous?.treasury ?? '', balance: 223_000_000n },
+    ]);
+    expect(html).toContain(
+      '<dt>Current contract</dt><dd><span title="6.00">6.00</span> USDC <a class="ext" href="https://stellar.expert/explorer/testnet/contract/' +
+        (current?.treasury ?? '') +
+        '"',
+    );
+    expect(html).toContain(
+      '<dt>Previous contract</dt><dd><span title="22.30">22.30</span> USDC <a class="ext" href="https://stellar.expert/explorer/testnet/contract/' +
+        (previous?.treasury ?? '') +
+        '"',
+    );
     expect(html).toContain('The older treasury keeps its balance. New payments go to the current one.');
     expect(treasuryList({ ...config.deployments, history: [] }, config.treasury)).not.toContain('Previous contract');
   });
 
   it('keeps the previous contract listed when the chain read fails', () => {
     const [, previous] = treasuriesOf(config.deployments);
-    expect(treasuryList(config.deployments, config.treasury, rows, undefined, undefined, [previous?.treasury ?? ''])).toContain('Previous contract');
+    expect(
+      treasuryList(config.deployments, config.treasury, rows, undefined, undefined, [previous?.treasury ?? '']),
+    ).toContain('Previous contract');
   });
 
   it('shows the balance with a vault icon and no second movements table', () => {

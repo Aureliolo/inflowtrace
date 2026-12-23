@@ -8,7 +8,19 @@ const prose = (text: string): string => text.replace(/`[^`]*`|\]\([^)]*\)|https?
 
 describe('docs/reference.md', () => {
   it('names only options some command reads', () => {
-    const dirs = ['recovery', 'refund', 'relayer', 'watch', 'scan', 'deposit', 'ttl', 'deploy', 'demo', 'burn', 'guard'];
+    const dirs = [
+      'recovery',
+      'refund',
+      'relayer',
+      'watch',
+      'scan',
+      'deposit',
+      'ttl',
+      'deploy',
+      'demo',
+      'burn',
+      'guard',
+    ];
     const code = [
       read('./cli.ts'),
       ...dirs.flatMap((dir) =>
@@ -45,7 +57,7 @@ describe('README', () => {
   });
 
   it('states the relayer read window of each chain as the Worker sets it', () => {
-    const windows = /'ethereum-sepolia': (\d+)n, 'base-sepolia': (\d+)n/u.exec(read('./worker/relayer.ts'));
+    const windows = /'ethereum-sepolia': (\d+)n,\s*'base-sepolia': (\d+)n/u.exec(read('./worker/relayer.ts'));
     expect(windows).not.toBeNull();
     const [, ethereum = '', base = ''] = windows ?? [];
     expect(readme).toContain(`last ${ethereum} blocks of Ethereum Sepolia`);
@@ -54,7 +66,9 @@ describe('README', () => {
 
   it('says what OrbitKit checks before the burn and what it does not', () => {
     const row = readme.split('\n').find((line) => line.startsWith('| [OrbitKit]')) ?? '';
-    expect(row).toContain('Before the burn it checks the trustline or the vault and router, and the fee, not the caller or customer ID');
+    expect(row).toContain(
+      'Before the burn it checks the trustline or the vault and router, and the fee, not the caller or customer ID',
+    );
     expect(readme.length).toBeLessThan(30_000);
   });
 
@@ -84,7 +98,11 @@ describe('attack check claims', () => {
   it('names Rust tests that exist for what the live check cannot show', () => {
     const paragraph = readme.split('\n').find((line) => line.includes('npm run attack')) ?? '';
     const tests = read('../contracts/treasury/src/test/pq.rs');
-    for (const name of ['a_listed_post_quantum_key_refunds_with_a_signature', 'a_signature_for_another_deposit_amount_or_customer_is_refused', 'a_signature_for_another_contract_is_refused']) {
+    for (const name of [
+      'a_listed_post_quantum_key_refunds_with_a_signature',
+      'a_signature_for_another_deposit_amount_or_customer_is_refused',
+      'a_signature_for_another_contract_is_refused',
+    ]) {
       expect(paragraph).toContain(name);
       expect(tests).toContain(`fn ${name}(`);
     }
@@ -113,7 +131,9 @@ describe('README shape', () => {
   });
 
   it('cites a deposit-address transfer that docs/deployment.md records', () => {
-    const cited = /sepolia\.etherscan\.io\/tx\/(0x[0-9a-f]{64})/u.exec(readme.slice(readme.indexOf('## Deposit addresses')))?.[1] ?? '';
+    const cited =
+      /sepolia\.etherscan\.io\/tx\/(0x[0-9a-f]{64})/u.exec(readme.slice(readme.indexOf('## Deposit addresses')))?.[1] ??
+      '';
     expect(read('../docs/deployment.md')).toContain(cited);
   });
 
@@ -143,7 +163,8 @@ describe('README quality and comparison', () => {
   });
 
   it('compares against named public repositories and says where the others lead', () => {
-    for (const name of ['Landfall', 'Wharf', 'Waybill', 'Counterfoil', 'Doorbell', 'OrbitKit', 'Rillo']) expect(readme).toContain(`[${name}](https://github.com/`);
+    for (const name of ['Landfall', 'Wharf', 'Waybill', 'Counterfoil', 'Doorbell', 'OrbitKit', 'Rillo'])
+      expect(readme).toContain(`[${name}](https://github.com/`);
     expect(readme).toContain('lead on refund routes');
   });
 
@@ -154,7 +175,9 @@ describe('README quality and comparison', () => {
     expect(readme).not.toContain('pay.html?id=7');
     expect(readme).toContain('pay.html?id=43&amount=2');
     expect(readme).toContain('the true owner is in the top three in 64% of owner cases (first in 56%)');
-    expect(readme).toContain('decided 77 itself, 55 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 139 to a person');
+    expect(readme).toContain(
+      'decided 77 itself, 55 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 139 to a person',
+    );
   });
 
   it('says what a production key setup would split', () => {
@@ -163,7 +186,13 @@ describe('README quality and comparison', () => {
 });
 
 describe('docs', () => {
-  const names = ['../README.md', '../AGENTS.md', ...readdirSync(new URL('../docs/', import.meta.url)).filter((n) => n.endsWith('.md')).map((n) => `../docs/${n}`)];
+  const names = [
+    '../README.md',
+    '../AGENTS.md',
+    ...readdirSync(new URL('../docs/', import.meta.url))
+      .filter((n) => n.endsWith('.md'))
+      .map((n) => `../docs/${n}`),
+  ];
 
   it.each(names)('%s calls an arrival with no valid customer unmatched, never a stray, outside code', (name) => {
     expect(prose(read(name))).not.toMatch(/\bstrays?\b/iu);
@@ -174,8 +203,11 @@ describe('docs', () => {
   });
 
   it('asks Renovate for Conventional Commits and vulnerability alerts', () => {
-    const config = JSON.parse(read('../renovate.json')) as { extends: string[]; vulnerabilityAlerts: { enabled: boolean } };
-    expect(config.extends).toContain(':semanticPrefixFixDepsChoreOthers');
+    const config = JSON.parse(read('../renovate.json')) as {
+      extends: string[];
+      vulnerabilityAlerts: { enabled: boolean };
+    };
+    expect(config.extends).toContain(':semanticCommits');
     expect(config.vulnerabilityAlerts.enabled).toBe(true);
   });
 });

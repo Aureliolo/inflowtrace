@@ -31,7 +31,13 @@ describe('decide', () => {
   it('records a signed credit', () => {
     const { exception, context } = setup({ sender: evmSender });
     const decision = decide(exception, { kind: 'credit', customerId: 258n }, context);
-    expect(decision).toMatchObject({ kind: 'credit', customerId: 258n, refundTo: null, amount: 100_0000000n, reason: 'NO_MEMO' });
+    expect(decision).toMatchObject({
+      kind: 'credit',
+      customerId: 258n,
+      refundTo: null,
+      amount: 100_0000000n,
+      reason: 'NO_MEMO',
+    });
     expect(decision.candidates).toEqual([258n]);
     expect(verify(decision, signer.publicKey())).toBe(true);
   });
@@ -110,15 +116,44 @@ describe('exportDecisions', () => {
   });
   it('keeps every signed field, so a row verifies on its own', () => {
     const { exception, context } = setup({ sender: evmSender });
-    const decision = decide(exception, { kind: 'credit', customerId: 258n }, { ...context, candidates: [...context.candidates, ...context.candidates] });
-    const [txHash, kind, customerId, refundTo, chainName, asset, shown, reason, candidates, decidedBy, decidedAt, signature] = exportDecisions([decision]).split('\n')[1]?.split(',') ?? [];
+    const decision = decide(
+      exception,
+      { kind: 'credit', customerId: 258n },
+      { ...context, candidates: [...context.candidates, ...context.candidates] },
+    );
+    const [
+      txHash,
+      kind,
+      customerId,
+      refundTo,
+      chainName,
+      asset,
+      shown,
+      reason,
+      candidates,
+      decidedBy,
+      decidedAt,
+      signature,
+    ] = exportDecisions([decision]).split('\n')[1]?.split(',') ?? [];
     const parsed = {
-      txHash, kind, customerId: customerId ? BigInt(customerId) : null, refundTo: refundTo === '' ? null : refundTo, sourceChain: chainName === 'Base Sepolia' ? decision.sourceChain : -1, asset,
-      amount: BigInt(Math.round(Number(shown) * 1e7)), reason, candidates: (candidates ?? '').split(';').map(BigInt), decidedBy, decidedAt, signature,
+      txHash,
+      kind,
+      customerId: customerId ? BigInt(customerId) : null,
+      refundTo: refundTo === '' ? null : refundTo,
+      sourceChain: chainName === 'Base Sepolia' ? decision.sourceChain : -1,
+      asset,
+      amount: BigInt(Math.round(Number(shown) * 1e7)),
+      reason,
+      candidates: (candidates ?? '').split(';').map(BigInt),
+      decidedBy,
+      decidedAt,
+      signature,
     } as Decision;
     expect(verify(parsed, signer.publicKey())).toBe(true);
   });
   it('writes only the header for no decisions', () => {
-    expect(exportDecisions([])).toBe('txHash,kind,customerId,refundTo,sourceChain,asset,amount,reason,candidates,decidedBy,decidedAt,signature\n');
+    expect(exportDecisions([])).toBe(
+      'txHash,kind,customerId,refundTo,sourceChain,asset,amount,reason,candidates,decidedBy,decidedAt,signature\n',
+    );
   });
 });

@@ -4,7 +4,8 @@ import { isValidSender } from './address.ts';
 import type { Candidate } from './rank.ts';
 import type { Customer, Exception, Reason, SourceChain } from './types.ts';
 
-export type Choice = { kind: 'credit'; customerId: bigint } | { kind: 'refund' } | { kind: 'hold' } | { kind: 'review' };
+export type Choice =
+  { kind: 'credit'; customerId: bigint } | { kind: 'refund' } | { kind: 'hold' } | { kind: 'review' };
 
 export interface Decision {
   readonly kind: Choice['kind'];
@@ -59,7 +60,9 @@ export function refundRefusal(sourceChain: SourceChain, refundTo: string | null,
   if (chainOfDomain(sourceChain) === undefined || refundTo === null || !isValidSender(sourceChain, refundTo)) {
     return 'The deposit did not come from a chain CCTP can refund to, or the refund address is not valid there.';
   }
-  return amount <= 0n || amount % CCTP_STEP !== 0n ? 'The amount is zero or has a seventh decimal that CCTP cannot carry.' : undefined;
+  return amount <= 0n || amount % CCTP_STEP !== 0n
+    ? 'The amount is zero or has a seventh decimal that CCTP cannot carry.'
+    : undefined;
 }
 
 export function propose(stray: Stray, choice: Choice, customerIds: readonly bigint[]): Payload {
@@ -67,7 +70,9 @@ export function propose(stray: Stray, choice: Choice, customerIds: readonly bigi
     throw new DecisionRefused(`Customer ${String(choice.customerId)} does not exist, so it cannot be credited.`);
   }
   if (choice.kind === 'refund' && !isValidSender(stray.sourceChain, stray.sender)) {
-    throw new DecisionRefused(`Sender "${stray.sender}" is not a valid address on its source chain, so it cannot be refunded.`);
+    throw new DecisionRefused(
+      `Sender "${stray.sender}" is not a valid address on its source chain, so it cannot be refunded.`,
+    );
   }
   return {
     kind: choice.kind,
@@ -90,7 +95,14 @@ export function sign(proposal: Payload, by: Pick<DecideContext, 'decidedBy' | 'd
 export function decide(exception: Exception, choice: Choice, context: DecideContext): Decision {
   const { deposit, reason } = exception;
   const stray: Stray = { ...deposit, reason, candidates: context.candidates.map((c) => c.customerId) };
-  return sign(propose(stray, choice, context.customers.map((c) => c.id)), context);
+  return sign(
+    propose(
+      stray,
+      choice,
+      context.customers.map((c) => c.id),
+    ),
+    context,
+  );
 }
 
 export function verify(decision: Decision, publicKey: string): boolean {

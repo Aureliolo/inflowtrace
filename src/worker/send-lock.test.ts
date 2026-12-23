@@ -1,6 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BurnSentError } from '../burn/send.ts';
-import { guarded, INFLIGHT_MS, KEEP_SENT, namespaceGate, namespaceHooks, RECEIPT_TIMEOUT_MS, SendBusy, SendGateObject, SendLock, VISITOR_DAILY } from './send-lock.ts';
+import {
+  guarded,
+  INFLIGHT_MS,
+  KEEP_SENT,
+  namespaceGate,
+  namespaceHooks,
+  RECEIPT_TIMEOUT_MS,
+  SendBusy,
+  SendGateObject,
+  SendLock,
+  VISITOR_DAILY,
+} from './send-lock.ts';
 import { memoryStorage } from './testing.ts';
 
 describe('the test payment send lock', () => {
@@ -62,7 +73,10 @@ describe('the test payment send lock', () => {
 
   it('keeps one list of pending burns for each treasury, through the shared object', async () => {
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    const gate = namespaceGate({ idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) });
+    const gate = namespaceGate({
+      idFromName: (name) => name,
+      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
+    });
     expect(await gate.pending('CA')).toBeUndefined();
     await gate.remember('CA', '{"a":1}');
     expect(await gate.pending('CA')).toBe('{"a":1}');
@@ -89,7 +103,10 @@ describe('the test payment send lock', () => {
 
   it('serves visits, notes and the refund record through the same object', async () => {
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    const gate = namespaceGate({ idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) });
+    const gate = namespaceGate({
+      idFromName: (name) => name,
+      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
+    });
     await gate.note('203.0.113.9');
     expect(await gate.visits('203.0.113.9')).toBe(1);
     expect(await gate.find('tx')).toBeUndefined();
@@ -100,8 +117,14 @@ describe('the test payment send lock', () => {
 
   it('serves visits and finds without the exclusive section and keeps writes inside it', async () => {
     let exclusive = 0;
-    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => ((exclusive += 1), work()) });
-    const gate = namespaceGate({ idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) });
+    const object = new SendGateObject({
+      storage: memoryStorage(),
+      blockConcurrencyWhile: (work) => ((exclusive += 1), work()),
+    });
+    const gate = namespaceGate({
+      idFromName: (name) => name,
+      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
+    });
     await gate.find('tx');
     await gate.visits('203.0.113.9');
     expect(exclusive).toBe(0);
@@ -146,7 +169,10 @@ describe('the shared send guard', () => {
 
   it('passes the owner through the shared object, so a stale release frees nothing', async () => {
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    const gate = namespaceGate({ idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) });
+    const gate = namespaceGate({
+      idFromName: (name) => name,
+      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
+    });
     expect(await gate.claim(false, 'a')).toBe(true);
     await gate.release(false, 'b');
     expect(await gate.claim(false, 'c')).toBe(false);
@@ -199,7 +225,10 @@ describe('the webhook log', () => {
 
   it('reaches the same log through the Durable Object routes', async () => {
     const gate = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    const hooks = namespaceHooks({ idFromName: () => 'id', get: () => ({ fetch: (url, init) => gate.fetch(new Request(url, init)) }) });
+    const hooks = namespaceHooks({
+      idFromName: () => 'id',
+      get: () => ({ fetch: (url, init) => gate.fetch(new Request(url, init)) }),
+    });
     await hooks.keep(entry('a'));
     await hooks.mark(['a']);
     expect(await hooks.sent()).toEqual(['a']);

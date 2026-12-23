@@ -6,7 +6,10 @@ import { NODE_STUBS, receiptOf } from './rpc-stubs.ts';
 import { evmSweeps, MIN_SWEEP, MIN_SWEEP_GAS } from './sweep.ts';
 
 const HASH = `0x${'ab'.repeat(32)}` as const;
-const factory = { address: getAddress('0xabababababababababababababababababababab'), initCodeHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd' } as const;
+const factory = {
+  address: getAddress('0xabababababababababababababababababababab'),
+  initCodeHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd',
+} as const;
 const account = privateKeyToAccount('0x0123456789012345678901234567890123456789012345678901234567890123');
 const factoryAbi = parseAbi(['function sweep(uint64 customerId) returns (uint256 amount)']);
 
@@ -31,7 +34,8 @@ function fakeChain(balance: bigint, status = '0x1', eth = 10n ** 18n) {
   return { transport, calls, sent };
 }
 
-const sweeps = (chain: ReturnType<typeof fakeChain>) => evmSweeps({ chain: 'ethereum-sepolia', factory, customerIds: [43n], account, transport: chain.transport });
+const sweeps = (chain: ReturnType<typeof fakeChain>) =>
+  evmSweeps({ chain: 'ethereum-sepolia', factory, customerIds: [43n], account, transport: chain.transport });
 
 describe('MIN_SWEEP', () => {
   it('leaves at least the desk minimum after the largest fast fee, and not one unit less would', () => {
@@ -42,7 +46,7 @@ describe('MIN_SWEEP', () => {
 });
 
 describe('evmSweeps', () => {
-  it('reads the USDC balance of the customer\'s own deposit address', async () => {
+  it("reads the USDC balance of the customer's own deposit address", async () => {
     const chain = fakeChain(5_000_000n);
     await expect(sweeps(chain).balance(43n)).resolves.toBe(5_000_000n);
     expect(chain.calls[0]?.data.toLowerCase()).toContain(depositAddress(factory, 43n).slice(2).toLowerCase());
@@ -55,7 +59,10 @@ describe('evmSweeps', () => {
     const [raw] = chain.sent;
     const tx = parseTransaction(raw ?? '0x');
     expect(tx.to?.toLowerCase()).toBe(factory.address.toLowerCase());
-    expect(decodeFunctionData({ abi: factoryAbi, data: tx.data ?? '0x' })).toEqual({ functionName: 'sweep', args: [43n] });
+    expect(decodeFunctionData({ abi: factoryAbi, data: tx.data ?? '0x' })).toEqual({
+      functionName: 'sweep',
+      args: [43n],
+    });
   });
 
   it('reports enough gas at the floor and not one wei under it', async () => {

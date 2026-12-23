@@ -12,7 +12,10 @@ function setup(settle: 'success' | 'failed' | 'unknown' = 'success', overrides: 
     attest: vi.fn(() => Promise.resolve({ message: '0x0102', attestation: '0x03' })),
     receive: vi.fn(() => Promise.resolve(`0x${'e'.repeat(64)}`)),
   };
-  return { client, run: (args: string[]) => runReceiveRefund(args, fakeLive({ refundClient: () => client, ...overrides })) };
+  return {
+    client,
+    run: (args: string[]) => runReceiveRefund(args, fakeLive({ refundClient: () => client, ...overrides })),
+  };
 }
 
 describe('inflowtrace receive-refund', () => {
@@ -20,7 +23,10 @@ describe('inflowtrace receive-refund', () => {
     const { client, run } = setup();
     const result = await run(['--chain', 'ethereum-sepolia', BURN]);
     expect(result.code).toBe(0);
-    expect(client.receive).toHaveBeenCalledExactlyOnceWith('ethereum-sepolia', { message: '0x0102', attestation: '0x03' });
+    expect(client.receive).toHaveBeenCalledExactlyOnceWith('ethereum-sepolia', {
+      message: '0x0102',
+      attestation: '0x03',
+    });
     expect(result.out).toContain(`https://sepolia.etherscan.io/tx/0x${'e'.repeat(64)}`);
   });
 
@@ -32,7 +38,11 @@ describe('inflowtrace receive-refund', () => {
 
   it('gives the usage for a missing or malformed hash or an unknown chain', async () => {
     const { run } = setup();
-    for (const args of [['--chain', 'base-sepolia'], ['--chain', 'base-sepolia', '0xabc'], ['--chain', 'mainnet', BURN]]) {
+    for (const args of [
+      ['--chain', 'base-sepolia'],
+      ['--chain', 'base-sepolia', '0xabc'],
+      ['--chain', 'mainnet', BURN],
+    ]) {
       const result = await run(args);
       expect(result.code).toBe(2);
       expect(result.out).toContain(RECEIVE_REFUND_USAGE);
@@ -40,7 +50,11 @@ describe('inflowtrace receive-refund', () => {
   });
 
   it('stops before sending when a key is missing', async () => {
-    const { client, run } = setup('success', { preflight: () => { throw new Error('EVM_PRIVATE_KEY is not set.'); } });
+    const { client, run } = setup('success', {
+      preflight: () => {
+        throw new Error('EVM_PRIVATE_KEY is not set.');
+      },
+    });
     expect((await run(['--chain', 'base-sepolia', BURN])).out).toContain('Cannot start: EVM_PRIVATE_KEY is not set.');
     expect(client.settle).not.toHaveBeenCalled();
   });
