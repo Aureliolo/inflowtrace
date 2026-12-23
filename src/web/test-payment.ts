@@ -130,7 +130,7 @@ export const testRefusal = (refused: Availability['refused'], stray: boolean, ha
   if (!refused || (refused.status === 409 && !stray)) return '';
   const why = `<span class="bad">${escapeHtml(refused.error)}</span>`;
   return hasOpen
-    ? `${why} <a href="#sandbox">Settle the open deposit in Test mode</a>. You send nothing for that.`
+    ? `<span>${why} <a href="#sandbox">Settle the open deposit in Test mode</a>. You send nothing for that.</span>`
     : why;
 };
 
