@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { REASONS } from '../recovery/types.ts';
 import { CASES_PER_REASON, SEED, generate } from './ranking-cases.ts';
-import { evaluate, renderDecisionTable, renderTable } from './ranking-eval.ts';
+import { evaluate, renderBaseline, renderDecisionTable, renderTable } from './ranking-eval.ts';
 
 const doc = readFileSync(new URL('../../docs/ranking-eval.md', import.meta.url), 'utf8');
 
@@ -37,6 +37,12 @@ describe('ranking evaluation numbers', () => {
     expect(doc).toContain(renderDecisionTable(tallies));
     expect(doc).toContain(renderTable(tallies));
     expect(doc.indexOf(renderDecisionTable(tallies))).toBeLessThan(doc.indexOf(renderTable(tallies)));
+  });
+
+  it('shows the refund-every-deposit baseline beside the desk', () => {
+    const line = renderBaseline(evaluate());
+    expect(line).toContain('right in 54 of 216 cases and would refund 162');
+    expect(doc).toContain(line);
   });
 
   it('leads the doc with the safety result', () => {

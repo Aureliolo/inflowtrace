@@ -155,7 +155,7 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
   return `${waiting ? live : ''}
 <div class="sg"><details class="qrd"${v.phone ? '' : ' open'}><summary>${icon('chev')}Show QR code</summary>${qrHtml(target.kind === 'evm' ? target.uri : target.address, `QR code for the ${label} payment`)}<p class="hint cap">Scan with your phone</p></details>
 <div class="kvl"><div class="kr"><div><span class="fl">Amount</span><span class="fv${fit(amount)}">${amount} <small>USDC</small></span></div>${copyButton(target.amount, 'Copy amount')}</div>
-<div class="kr ad"><div><span class="fl">Deposit address</span><span class="fv a${target.kind === 'evm' ? ' e' : ''}">${grouped4(target.address)}</span></div>${copyButton(target.address, 'Copy address')}</div></div></div>
+<div class="kr ad"><div><span class="fl">Deposit address</span><span class="fv a${target.kind === 'evm' ? ' e' : ''}">${grouped4(target.address)}</span>${target.kind === 'stellar' ? '<p class="hint">Your customer number is part of this address. Pay with a wallet to also record the payment in our contract.</p>' : ''}</div>${copyButton(target.address, 'Copy address')}</div></div></div>
 <div class="res warn o-warn" role="note">${icon('alert')}<span>${warningOf(v.network)}${target.kind === 'stellar' ? ` Works with Varial (formerly Freighter). If your wallet rejects this address, use ${waiting ? '<a href="#" data-method="wallet">Connect wallet</a>' : 'Connect wallet'}.` : ''}</span></div>
 <p class="hint o-hint">${feeNote(v, 'scan')} ${faucetOf(v.network)}</p>
 ${waiting ? `<details class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl></details>` : ''}`;

@@ -43,6 +43,8 @@ A named candidate below the threshold is shown to a person, never credited.
 | AMOUNT_DUST | 24 | 0 | 0 | 24 | 0 |
 | All reasons | 216 | 55 | 2 | 139 | 20 |
 
+The simplest baseline, refund every deposit, would be right in 54 of 216 cases and would refund 162 deposits that have an owner. The desk is right in 55, leaves 139 to a person and refunds 20 such deposits.
+
 The ranking behind it, per reason. Top-1 and top-3 count owner cases only. Silent counts no-owner cases only.
 
 | Reason | Cases (owner/none) | Ranking top-1 % | Ranking top-3 % | Silent when no owner % | Refund only top-1 % | exactId alone top-1/top-3 % | sender alone top-1/top-3 % | invoice alone top-1/top-3 % | usualAmount alone top-1/top-3 % | nearMemo alone top-1/top-3 % | nearId alone top-1/top-3 % |
