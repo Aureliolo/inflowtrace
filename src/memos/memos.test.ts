@@ -26,17 +26,20 @@ interface Sent {
   tx?: string;
 }
 
+const opened = (account: string): Sent => ({ type: 'create_account', from: ERIN, to: account, day: 1 });
+
 function operation(sent: Sent, index: number) {
   const { from = ALICE, to = DESK, amount = '5.0000000', day = 20, memo, asset, issuer = ISSUER } = sent;
   return {
     paging_token: String((BigInt(day) << 32n) + BigInt(index)),
     type: sent.type ?? 'payment',
     transaction_successful: sent.failed !== true,
-    created_at: `2026-12-${String(day)}T${sent.at ?? '10:00:00'}Z`,
+    created_at: `2026-12-${String(day).padStart(2, '0')}T${sent.at ?? '10:00:00'}Z`,
     transaction_hash: sent.tx ?? `tx${String(index)}`,
     from,
     to,
     ...(sent.muxed && { to_muxed: 'M' }),
+    ...(sent.type === 'create_account' && { account: to }),
     amount,
     ...(asset === undefined
       ? { asset_type: 'native' }
@@ -102,7 +105,7 @@ describe('what the sender history can carry', () => {
   const old = earlier(ALICE, ['a', 'a', 'a', 'a']);
 
   it('reads five pages of the sender back', async () => {
-    const [found] = await listed([...old, ...noise(995), {}]);
+    const [found] = await listed([opened(ALICE), ...old, ...noise(995), {}]);
     expect(found).toMatchObject({ answer: 'likely', owner: 'a', earlier: 4 });
     expect(found).not.toHaveProperty('historyCutOffAt');
   });
@@ -138,6 +141,34 @@ describe('what the sender history can carry', () => {
     });
   });
 
+  it('takes pages that run out before the account was opened as cut off', async () => {
+    const [found] = await listed([...old, {}]);
+    expect(found).toMatchObject({ answer: 'possible', owner: 'a', historyCutOffAt: '2026-12-10T10:00:00Z' });
+  });
+
+  it('takes an account it opened for another as no start of its own history', async () => {
+    const [found] = await listed([{ type: 'create_account', from: ALICE, to: BOB, day: 1 }, ...old, {}]);
+    expect(found).toMatchObject({ answer: 'possible', historyCutOffAt: '2026-12-01T10:00:00Z' });
+  });
+
+  it("leaves the account's payments to itself out of the list and the history", async () => {
+    const found = await listed([opened(DESK), ...earlier(BOB, ['b', 'b', 'b', 'b'], 17), { from: DESK }]);
+    expect(found).toEqual([]);
+  });
+
+  it('counts no memoed payment to itself', async () => {
+    const { out } = await runMemos(
+      [DESK, '--check-from', '2026-12-20', '--json'],
+      ledger([{ from: DESK, memo: 'a' }]).io,
+    );
+    expect(JSON.parse(out)).toMatchObject({ total: { checked: 0 } });
+  });
+
+  it("keeps other senders' memos out of a sender's history", async () => {
+    const [found] = await listed([...earlier(BOB, ['b', 'b', 'b', 'b'], 17), {}]);
+    expect(found).toMatchObject({ answer: 'unknown', earlier: 0, memos: 0 });
+  });
+
   it('counts transactions, not the payments in them', async () => {
     const [found] = await listed([...[1, 2, 3, 4].map(() => ({ memo: 'a', day: 17, tx: 'one' })), {}]);
     expect(found).toMatchObject({ answer: 'possible', earlier: 1 });
@@ -146,7 +177,7 @@ describe('what the sender history can carry', () => {
   it('answers for a sender that is one of our own keys', async () => {
     const own = OWN_KEYS.find((key) => key.startsWith('G'));
     if (own === undefined) throw new Error('no Stellar own key');
-    const [found] = await listed([...earlier(own, ['a', 'a', 'a', 'a'], 17), { from: own }]);
+    const [found] = await listed([opened(own), ...earlier(own, ['a', 'a', 'a', 'a'], 17), { from: own }]);
     expect(found).toMatchObject({ answer: 'likely', owner: 'a' });
   });
 
@@ -180,6 +211,7 @@ describe('what the sender history can carry', () => {
 describe('memos lists deposits with no memo', () => {
   it('gives each of the four answers', async () => {
     const sent: Sent[] = [
+      opened(ALICE),
       ...earlier(ALICE, ['a', 'a', 'a', 'a']),
       ...earlier(BOB, ['b', 'b', 'b']),
       ...earlier(CAROL, ['c', 'd']),
@@ -199,13 +231,18 @@ describe('memos lists deposits with no memo', () => {
   it('says it in words with the totals', async () => {
     const { code, out } = await runMemos(
       [DESK],
-      ledger([...earlier(BOB, ['77']), { from: BOB, amount: '12.5000000', asset: 'USDC' }, { from: CAROL }]).io,
+      ledger([
+        opened(BOB),
+        ...earlier(BOB, ['77']),
+        { from: BOB, amount: '12.5000000', asset: 'USDC' },
+        { from: CAROL },
+      ]).io,
     );
     expect(code).toBe(0);
     expect(out).toContain(`12.50 USDC  from ${BOB.slice(0, 10)}`);
     expect(out).toContain('possible owner: 1 earlier deposit from this sender, with memo "77". A person confirms.');
     expect(out).toContain('unknown sender: No earlier deposit from this sender was seen.');
-    expect(out).toContain('transaction tx1');
+    expect(out).toContain('transaction tx2');
     expect(out).toContain('2 deposits with no memo from 2026-12-16 up to 2026-12-23: likely owner 0, possible owner 1');
   });
 
@@ -252,6 +289,14 @@ describe('memos lists deposits with no memo', () => {
     expect(urls).toContain(
       `https://horizon.stellar.org/accounts/${DESK}/payments?order=desc&limit=200&join=transactions&cursor=${String(21n << 32n)}`,
     );
+  });
+
+  it('lists nothing at or after --to when --to is past the newest ledger', async () => {
+    const { io } = ledger([{ day: 29 }, { day: 30, at: '00:00:00' }]);
+    const { out } = await runMemos([DESK, '--from', '2026-12-20', '--to', '2026-12-30', '--json'], io);
+    expect((JSON.parse(out) as { deposits: { transaction: string }[] }).deposits).toMatchObject([
+      { transaction: 'tx0' },
+    ]);
   });
 
   it('shows progress on a long read but keeps the JSON clean', async () => {
