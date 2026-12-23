@@ -65,7 +65,7 @@ describe('a failure between the approval and the burn', () => {
   const burn = (chain: ReturnType<typeof fakeChain>) => sendBurn(call, { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport, pollMs: 0 });
 
   it.each(['simulate', 'estimate'] as const)('tries the burn again after a failed %s', async (step) => {
-    const chain = failingChain({ [step]: { times: 2, message: 'execution reverted' } });
+    const chain = failingChain({ [step]: { times: 4, message: 'execution reverted' } });
     await expect(burn(chain)).resolves.toBe(HASH);
     expect(chain.sent).toHaveLength(2);
   });
@@ -80,6 +80,12 @@ describe('a failure between the approval and the burn', () => {
     const chain = fakeChain(0n, '0xaa36a7', 0, '0x1', true, {}, { before: 5, after });
     await burn(chain);
     expect(chain.sent.map((raw) => parseTransaction(raw).nonce)).toEqual([5, nonce]);
+  });
+
+  it.each(['simulate', 'estimate'] as const)('does not try again after a failed %s when no approval was sent', async (step) => {
+    const chain = fakeChain(call.amount, '0xaa36a7', 0, '0x1', true, { [step]: { times: 4, message: 'execution reverted' } });
+    await expect(burn(chain)).rejects.toThrow();
+    expect(chain.sent).toHaveLength(0);
   });
 
   it('gives up after a few tries with nothing sent', async () => {
