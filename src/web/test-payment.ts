@@ -10,37 +10,74 @@ interface FetchResponse {
   status: number;
   json(): Promise<unknown>;
 }
-export type Fetch = (url: string, init: { method: 'POST'; headers: Record<string, string>; body: string }) => Promise<FetchResponse>;
+export type Fetch = (
+  url: string,
+  init: { method: 'POST'; headers: Record<string, string>; body: string },
+) => Promise<FetchResponse>;
 
-export type TestPaymentResult = ({ ok: true } & TestPayment) | { ok: false; status: number; message: string; retryAfter?: number; nothingSent?: boolean };
+export type TestPaymentResult =
+  | ({ ok: true } & TestPayment)
+  | { ok: false; status: number; message: string; retryAfter?: number; nothingSent?: boolean };
 
 export const HOLD_MS = 600_000;
 
 const NO_ANSWER = 'The test payment service did not answer.';
 
-const mayBeSending = (result: TestPaymentResult): boolean => !result.ok && (result.status === 502 ? result.nothingSent !== true : result.message === NO_ANSWER && (result.status < 300 || result.status >= 500));
+const mayBeSending = (result: TestPaymentResult): boolean =>
+  !result.ok &&
+  (result.status === 502
+    ? result.nothingSent !== true
+    : result.message === NO_ANSWER && (result.status < 300 || result.status >= 500));
 
-export const holdAfter = (result: TestPaymentResult, now: number): number | undefined => (mayBeSending(result) ? now + HOLD_MS : undefined);
+export const holdAfter = (result: TestPaymentResult, now: number): number | undefined =>
+  mayBeSending(result) ? now + HOLD_MS : undefined;
 
-export const HOLD_HINT = 'A test payment may still be sending. Send stays off for 10 minutes so a second one is not made by mistake. Check Test mode first.';
+export const HOLD_HINT =
+  'A test payment may still be sending. Send stays off for 10 minutes so a second one is not made by mistake. Check Test mode first.';
 
-export async function requestTestPayment(fetchFn: Fetch, endpoint: string, customerId?: bigint): Promise<TestPaymentResult> {
+export async function requestTestPayment(
+  fetchFn: Fetch,
+  endpoint: string,
+  customerId?: bigint,
+): Promise<TestPaymentResult> {
   const body = JSON.stringify(customerId === undefined ? {} : { customerId: String(customerId) });
   const response = await fetchFn(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
-  const answer = (await response.json().catch(() => ({}))) as Partial<TestPayment> & { error?: string; retryAfter?: number; nothingSent?: boolean };
-  if (response.ok && answer.txHash && answer.customerId && answer.outcome && answer.amount) return { ok: true, txHash: answer.txHash, customerId: answer.customerId, outcome: answer.outcome, amount: answer.amount };
-  return { ok: false, status: response.status, message: answer.error ?? NO_ANSWER, ...(typeof answer.retryAfter === 'number' && { retryAfter: answer.retryAfter }), ...(answer.nothingSent === true && { nothingSent: true }) };
+  const answer = (await response.json().catch(() => ({}))) as Partial<TestPayment> & {
+    error?: string;
+    retryAfter?: number;
+    nothingSent?: boolean;
+  };
+  if (response.ok && answer.txHash && answer.customerId && answer.outcome && answer.amount)
+    return {
+      ok: true,
+      txHash: answer.txHash,
+      customerId: answer.customerId,
+      outcome: answer.outcome,
+      amount: answer.amount,
+    };
+  return {
+    ok: false,
+    status: response.status,
+    message: answer.error ?? NO_ANSWER,
+    ...(typeof answer.retryAfter === 'number' && { retryAfter: answer.retryAfter }),
+    ...(answer.nothingSent === true && { nothingSent: true }),
+  };
 }
 
 export type Check = Partial<Pick<Availability, 'customerId'>> & Pick<Availability, 'refused'>;
 
 export const UNCHECKED = 'The test payment service could not be asked. The desk asks again in a minute.';
 
-export async function checkTestPayment(getFn: (url: string) => Promise<Pick<FetchResponse, 'ok' | 'status' | 'json'>>, endpoint: string): Promise<Check> {
+export async function checkTestPayment(
+  getFn: (url: string) => Promise<Pick<FetchResponse, 'ok' | 'status' | 'json'>>,
+  endpoint: string,
+): Promise<Check> {
   try {
     const response = await getFn(endpoint);
     const body = (await response.json()) as Availability & { error?: string; retryAfter?: number };
-    return response.ok ? body : { refused: { status: response.status, error: body.error ?? UNCHECKED, retryAfter: body.retryAfter ?? 60 } };
+    return response.ok
+      ? body
+      : { refused: { status: response.status, error: body.error ?? UNCHECKED, retryAfter: body.retryAfter ?? 60 } };
   } catch {
     return { refused: { status: 0, error: UNCHECKED, retryAfter: 60 } };
   }
@@ -50,10 +87,19 @@ const RELAY_TRIES = 12;
 
 const RELAY_EVERY_MS = 10_000;
 
-export async function pokeRelay(fetchFn: Fetch, endpoint: string, txHash: string, pause: (ms: number) => Promise<void>): Promise<boolean> {
+export async function pokeRelay(
+  fetchFn: Fetch,
+  endpoint: string,
+  txHash: string,
+  pause: (ms: number) => Promise<void>,
+): Promise<boolean> {
   for (let tried = 0; tried < RELAY_TRIES; tried += 1) {
     await pause(RELAY_EVERY_MS);
-    const response = await fetchFn(`${endpoint}?chain=ethereum-sepolia&tx=${txHash}`, { method: 'POST', headers: {}, body: '' }).catch(() => undefined);
+    const response = await fetchFn(`${endpoint}?chain=ethereum-sepolia&tx=${txHash}`, {
+      method: 'POST',
+      headers: {},
+      body: '',
+    }).catch(() => undefined);
     const answer = (await response?.json().catch(() => ({}))) as { done?: boolean } | undefined;
     if (answer?.done === true) return true;
     if (response !== undefined && !response.ok) return false;
@@ -67,21 +113,28 @@ export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Test mode unmatched.
 
 export const BAD_ID = 'Type the customer ID as a whole number.';
 
-export const testPaymentBlock = (open: number | undefined, stray: boolean): string | undefined => (open !== undefined && open >= MAX_OPEN_STRAYS && stray ? SANDBOX_FULL : undefined);
+export const testPaymentBlock = (open: number | undefined, stray: boolean): string | undefined =>
+  open !== undefined && open >= MAX_OPEN_STRAYS && stray ? SANDBOX_FULL : undefined;
 
-export const testPaymentHint = (open: number | undefined, customerId: bigint | undefined, stray: boolean): string => (customerId === undefined ? BAD_ID : (testPaymentBlock(open, stray) ?? (stray ? NO_SUCH_CUSTOMER : '')));
+export const testPaymentHint = (open: number | undefined, customerId: bigint | undefined, stray: boolean): string =>
+  customerId === undefined ? BAD_ID : (testPaymentBlock(open, stray) ?? (stray ? NO_SUCH_CUSTOMER : ''));
 
 export const testCustomer = (text: string, known: readonly string[]): bigint | undefined => {
   const id = text.trim() === '' ? (known[0] ?? '') : text.trim();
   return /^\d{1,20}$/.test(id) && BigInt(id) < 1n << 64n ? BigInt(id) : undefined;
 };
 
-export const testAmount = (customerId: bigint | undefined): string => (customerId === undefined ? '' : `Sends ${usdcText(formatUnits(customerId === BigInt(TEST_CUSTOMER) ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS, USDC_DECIMALS))} USDC from Ethereum Sepolia.`);
+export const testAmount = (customerId: bigint | undefined): string =>
+  customerId === undefined
+    ? ''
+    : `Sends ${usdcText(formatUnits(customerId === BigInt(TEST_CUSTOMER) ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS, USDC_DECIMALS))} USDC from Ethereum Sepolia.`;
 
 export const testRefusal = (refused: Availability['refused'], stray: boolean, hasOpen: boolean): string => {
   if (!refused || (refused.status === 409 && !stray)) return '';
   const why = `<span class="bad">${escapeHtml(refused.error)}</span>`;
-  return hasOpen ? `${why} <a href="#sandbox">Settle the open deposit in Test mode</a>. You send nothing for that.` : why;
+  return hasOpen
+    ? `${why} <a href="#sandbox">Settle the open deposit in Test mode</a>. You send nothing for that.`
+    : why;
 };
 
 export function testCountdown(seconds: number): string {
@@ -91,7 +144,9 @@ export function testCountdown(seconds: number): string {
 
 export const TEST_CUSTOMER = '443';
 
-export const testPaymentDialog = (customerId = TEST_CUSTOMER): string => `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title"><form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
+export const testPaymentDialog = (
+  customerId = TEST_CUSTOMER,
+): string => `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title"><form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
 <div class="fld"><label for="test-payment-customer">Customer ID</label><input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off"><div class="hint" id="test-payment-hint" role="status"></div></div>
 <div class="hint" id="test-payment-amount">${testAmount(testCustomer(customerId, []))}</div>
 <div class="hint">You can send ${String(VISITOR_DAILY)} test payments a day.</div>
@@ -100,16 +155,29 @@ export const testPaymentDialog = (customerId = TEST_CUSTOMER): string => `<dialo
 <div class="dfoot"><button class="btn" type="button" id="test-payment-cancel">Cancel</button><button class="btn primary" type="submit" id="test-payment-send">Send payment</button></div></form></dialog>`;
 
 function wait(seconds: number): string {
-  const [count, unit] = seconds >= 3600 ? [Math.ceil(seconds / 3600), 'hour'] : [Math.max(1, Math.ceil(seconds / 60)), 'minute'];
+  const [count, unit] =
+    seconds >= 3600 ? [Math.ceil(seconds / 3600), 'hour'] : [Math.max(1, Math.ceil(seconds / 60)), 'minute'];
   return `${String(count)} ${unit}${count === 1 ? '' : 's'}`;
 }
 
 export function testPaymentHtml(result: TestPaymentResult): string {
   if (mayBeSending(result)) return '';
-  if (!result.ok) return `<span class="bad">${escapeHtml(result.status === 429 && result.retryAfter ? `${result.message} Try again in ${wait(result.retryAfter)}.` : result.message)}</span>`;
-  const lands = result.outcome === 'paid' ? `It lands paid for customer ${escapeHtml(result.customerId)}.` : 'It lands in Test mode unmatched.';
+  if (!result.ok)
+    return `<span class="bad">${escapeHtml(result.status === 429 && result.retryAfter ? `${result.message} Try again in ${wait(result.retryAfter)}.` : result.message)}</span>`;
+  const lands =
+    result.outcome === 'paid'
+      ? `It lands paid for customer ${escapeHtml(result.customerId)}.`
+      : 'It lands in Test mode unmatched.';
   return `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" rel="noreferrer">Sent from Ethereum Sepolia</a>. It arrives in about 2 minutes, at least ${usdcText(result.amount)} USDC after the bridge fee. ${lands}`;
 }
 
-export const answerTestPayment = (fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<TestPaymentResult> =>
-  requestTestPayment(fetchFn, endpoint, customerId).catch((): TestPaymentResult => ({ ok: false, status: 0, message: NO_ANSWER }));
+export const answerTestPayment = (
+  fetchFn: Fetch,
+  endpoint: string,
+  customerId: bigint | undefined,
+): Promise<TestPaymentResult> =>
+  requestTestPayment(fetchFn, endpoint, customerId).catch((): TestPaymentResult => ({
+    ok: false,
+    status: 0,
+    message: NO_ANSWER,
+  }));
