@@ -20,6 +20,7 @@ describe('docs/reference.md', () => {
       'demo',
       'burn',
       'guard',
+      'memos',
     ];
     const code = [
       read('./cli.ts'),
