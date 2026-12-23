@@ -13,10 +13,17 @@ const INIT = `0x${'cd'.repeat(32)}` as const;
 const FACTORY = getAddress(`0x${'12'.repeat(20)}`);
 const account = privateKeyToAccount('0x0123456789012345678901234567890123456789012345678901234567890123');
 const ctor = [
-  { name: 'usdc', type: 'address' }, { name: 'messenger', type: 'address' }, { name: 'domain', type: 'uint32' },
-  { name: 'receiver', type: 'bytes32' }, { name: 'bps', type: 'uint256' }, { name: 'min', type: 'uint256' },
+  { name: 'usdc', type: 'address' },
+  { name: 'messenger', type: 'address' },
+  { name: 'domain', type: 'uint32' },
+  { name: 'receiver', type: 'bytes32' },
+  { name: 'bps', type: 'uint256' },
+  { name: 'min', type: 'uint256' },
 ] as const;
-const artifact = { abi: [{ type: 'constructor', inputs: ctor, stateMutability: 'nonpayable' }] as const, bytecode: '0x6000' as Hex };
+const artifact = {
+  abi: [{ type: 'constructor', inputs: ctor, stateMutability: 'nonpayable' }] as const,
+  bytecode: '0x6000' as Hex,
+};
 
 function chain(status = '0x1') {
   const sent: Hex[] = [];
@@ -43,19 +50,40 @@ describe('deployFactory', () => {
     expect(parseTransaction(sent[0] ?? '0x').chainId).toBe(11155111);
     const data = parseTransaction(sent[0] ?? '0x').data ?? '0x';
     const args = decodeAbiParameters(ctor, `0x${data.slice(6)}`);
-    expect(args).toEqual([getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'), getAddress('0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'), 27, receiverBytes32(DEPLOYMENTS.receiver.id), 10n, MIN_SWEEP]);
+    expect(args).toEqual([
+      getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'),
+      getAddress('0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'),
+      27,
+      receiverBytes32(DEPLOYMENTS.receiver.id),
+      10n,
+      MIN_SWEEP,
+    ]);
   });
 
   it('deploys on Base Sepolia with the Base USDC and records it apart from the Ethereum Sepolia factory', async () => {
     const { transport, sent } = chain();
     const old = { address: getAddress(`0x${'34'.repeat(20)}`), initCodeHash: INIT, deployTx: HASH };
-    const record = await deployFactory({ ...DEPLOYMENTS, depositFactory: old }, artifact, account, transport, false, 'base-sepolia');
+    const record = await deployFactory(
+      { ...DEPLOYMENTS, depositFactory: old },
+      artifact,
+      account,
+      transport,
+      false,
+      'base-sepolia',
+    );
     expect(record.depositFactory).toEqual(old);
     expect(record.baseDepositFactory).toEqual({ address: FACTORY, initCodeHash: INIT, deployTx: HASH });
     expect(parseTransaction(sent[0] ?? '0x').chainId).toBe(84532);
     const data = parseTransaction(sent[0] ?? '0x').data ?? '0x';
     const args = decodeAbiParameters(ctor, `0x${data.slice(6)}`);
-    expect(args).toEqual([getAddress('0x036CbD53842c5426634e7929541eC2318f3dCF7e'), getAddress('0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'), 27, receiverBytes32(DEPLOYMENTS.receiver.id), 10n, MIN_SWEEP]);
+    expect(args).toEqual([
+      getAddress('0x036CbD53842c5426634e7929541eC2318f3dCF7e'),
+      getAddress('0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA'),
+      27,
+      receiverBytes32(DEPLOYMENTS.receiver.id),
+      10n,
+      MIN_SWEEP,
+    ]);
   });
 
   it.each([
@@ -77,7 +105,9 @@ describe('deployFactory', () => {
     const eth = { address: getAddress(`0x${'34'.repeat(20)}`), initCodeHash: INIT, deployTx: HASH };
     const oldBase = { address: getAddress(`0x${'56'.repeat(20)}`), initCodeHash: INIT, deployTx: HASH };
     const recorded = { ...DEPLOYMENTS, depositFactory: eth, baseDepositFactory: oldBase };
-    await expect(deployFactory(recorded, artifact, account, chain().transport, false, 'base-sepolia')).rejects.toThrow('already recorded on base-sepolia');
+    await expect(deployFactory(recorded, artifact, account, chain().transport, false, 'base-sepolia')).rejects.toThrow(
+      'already recorded on base-sepolia',
+    );
     const record = await deployFactory(recorded, artifact, account, chain().transport, true, 'base-sepolia');
     expect(record.depositFactory).toEqual(eth);
     expect(record.baseDepositFactory?.address).toBe(FACTORY);
@@ -98,7 +128,9 @@ describe('deployFactory', () => {
   });
 
   it('throws when the deploy is mined as a failure', async () => {
-    await expect(deployFactory(DEPLOYMENTS, artifact, account, chain('0x0').transport)).rejects.toThrow('did not succeed');
+    await expect(deployFactory(DEPLOYMENTS, artifact, account, chain('0x0').transport)).rejects.toThrow(
+      'did not succeed',
+    );
   });
 });
 

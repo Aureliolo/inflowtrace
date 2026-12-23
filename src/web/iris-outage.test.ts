@@ -15,21 +15,37 @@ const now = 1_700_100_000;
 
 const reader = (burns: { tx: Hex; block: bigint }[]): TimedReader => ({
   head: () => Promise.resolve(5000n),
-  burns: (from, to) => Promise.resolve(burns.filter((b) => b.block >= from && b.block <= to).map((b) => ({ tx: b.tx, block: b.block, amount: 2_000_000n }))),
+  burns: (from, to) =>
+    Promise.resolve(
+      burns
+        .filter((b) => b.block >= from && b.block <= to)
+        .map((b) => ({ tx: b.tx, block: b.block, amount: 2_000_000n })),
+    ),
   time: () => Promise.resolve(now - 60),
 });
 const idle = { 'arbitrum-sepolia': reader([]), 'op-sepolia': reader([]), 'avalanche-fuji': reader([]) };
 const readers = { ...idle, 'ethereum-sepolia': reader([{ tx: arrivedTx, block: 4900n }]), 'base-sepolia': reader([]) };
 const down: IrisLookup = () => Promise.reject(new IrisUnavailable('429'));
-const up: IrisLookup = (_domain, query) => Promise.resolve('transactionHash' in query && query.transactionHash === arrivedTx ? { destinationMintTxHash: mint } : undefined);
+const up: IrisLookup = (_domain, query) =>
+  Promise.resolve(
+    'transactionHash' in query && query.transactionHash === arrivedTx ? { destinationMintTxHash: mint } : undefined,
+  );
 
 function booked() {
-  const chain = { network: 'testnet' as const, ledger: 1, eventId: '1-0', cctp: { sourceDomain: 0, nonce: '0xabc', sender: 's' } };
+  const chain = {
+    network: 'testnet' as const,
+    ledger: 1,
+    eventId: '1-0',
+    cctp: { sourceDomain: 0, nonce: '0xabc', sender: 's' },
+  };
   return deskItems({ deposits: [deposit({ sourceChain: 0, chain })], records: [], customers: [alice, bob], treasury });
 }
 
 async function desk(lookup: IrisLookup, burnTx?: Hex) {
-  const items = await addSourceLinks(booked(), burnTx === undefined ? lookup : () => Promise.resolve({ sourceTxHash: burnTx }));
+  const items = await addSourceLinks(
+    booked(),
+    burnTx === undefined ? lookup : () => Promise.resolve({ sourceTxHash: burnTx }),
+  );
   const transit = await readTransit(readers, arrivedVia(items, lookup));
   const rows = paymentRows(items, treasury, [alice, bob], transit, now);
   return { transit, rows, home: homeHtml(rows, transit, now, '7d'), routes: routes(rows, transit, now) };

@@ -11,15 +11,51 @@ const WASM_DIR = 'target/wasm32v1-none/release';
 
 const txOf = (stderr: string): string | undefined => /\/tx\/([0-9a-f]{64})/.exec(stderr)?.[1];
 
-export function rotateApprover(exec: Exec, env: Record<string, string | undefined>, contractsDir: string, treasuryId: string, add: string, remove: string, postQuantum = false): void {
+export function rotateApprover(
+  exec: Exec,
+  env: Record<string, string | undefined>,
+  contractsDir: string,
+  treasuryId: string,
+  add: string,
+  remove: string,
+  postQuantum = false,
+): void {
   const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
   const [suffix, flag] = postQuantum ? ['pq_approver', '--key'] : ['approver', '--approver'];
-  for (const [verb, approver] of [['add', add], ['remove', remove]] as const) {
-    exec(stellarBin(env), ['contract', 'invoke', '--id', treasuryId, '--source', identity, '--network', 'testnet', '--', `${verb}_${suffix}`, flag, approver], contractsDir);
+  for (const [verb, approver] of [
+    ['add', add],
+    ['remove', remove],
+  ] as const) {
+    exec(
+      stellarBin(env),
+      [
+        'contract',
+        'invoke',
+        '--id',
+        treasuryId,
+        '--source',
+        identity,
+        '--network',
+        'testnet',
+        '--',
+        `${verb}_${suffix}`,
+        flag,
+        approver,
+      ],
+      contractsDir,
+    );
   }
 }
 
-export function deploy(exec: Exec, env: Record<string, string | undefined>, contractsDir: string, now: () => Date, customerIds: readonly string[] = [], approver?: string, pqApprover?: string): Deployments {
+export function deploy(
+  exec: Exec,
+  env: Record<string, string | undefined>,
+  contractsDir: string,
+  now: () => Date,
+  customerIds: readonly string[] = [],
+  approver?: string,
+  pqApprover?: string,
+): Deployments {
   const stellar = stellarBin(env);
   const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
   const stellarCmd = (...args: string[]) => exec(stellar, args, contractsDir);
@@ -42,8 +78,24 @@ export function deploy(exec: Exec, env: Record<string, string | undefined>, cont
     if (!deployTx) throw new Error('The stellar CLI printed no transaction link for the deploy.');
     return { id: created.stdout.trim(), wasmHash, ...(uploadTx && { uploadTx }), deployTx };
   };
-  const treasury = publish('treasury', ['--admin', deployer, '--usdc', TESTNET_USDC, '--messenger', TESTNET_MESSENGER, '--min_attributed', MIN_ATTRIBUTABLE.toString()]);
-  const receiver = publish('receiver', ['--treasury', treasury.id, '--usdc', TESTNET_USDC, '--transmitter', TESTNET_TRANSMITTER]);
+  const treasury = publish('treasury', [
+    '--admin',
+    deployer,
+    '--usdc',
+    TESTNET_USDC,
+    '--messenger',
+    TESTNET_MESSENGER,
+    '--min_attributed',
+    MIN_ATTRIBUTABLE.toString(),
+  ]);
+  const receiver = publish('receiver', [
+    '--treasury',
+    treasury.id,
+    '--usdc',
+    TESTNET_USDC,
+    '--transmitter',
+    TESTNET_TRANSMITTER,
+  ]);
   const call = (...args: string[]) => stellarCmd('contract', 'invoke', '--id', treasury.id, ...source, '--', ...args);
   call('bind_receiver', '--receiver', receiver.id);
   call('add_approver', '--approver', approver ?? deployer);

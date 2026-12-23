@@ -1,14 +1,43 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from './testing.ts';
 
-const hold = vi.hoisted(() => ({ requests: [] as string[], burn: undefined as { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined, signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined, offline: false, offlineOn: undefined as string | undefined, gate: undefined as Promise<void> | undefined, release: undefined as (() => void) | undefined, hangConnect: false, hangFreighter: false, answerStellar: undefined as ((account: string) => void) | undefined, contract: undefined as Promise<boolean> | undefined, connects: 0, answer: undefined as ((account: string) => void) | undefined, refuse: undefined as ((error: unknown) => void) | undefined, rejectStellar: undefined as ((error: unknown) => void) | undefined }));
+const hold = vi.hoisted(() => ({
+  requests: [] as string[],
+  burn: undefined as
+    { onStep?: (step: 'approve' | 'burn', hash: string) => void; onAllowance?: (enough: boolean) => void } | undefined,
+  signed: undefined as ((signed: { hash: string; expires: number }) => void) | undefined,
+  offline: false,
+  offlineOn: undefined as string | undefined,
+  gate: undefined as Promise<void> | undefined,
+  release: undefined as (() => void) | undefined,
+  hangConnect: false,
+  hangFreighter: false,
+  answerStellar: undefined as ((account: string) => void) | undefined,
+  contract: undefined as Promise<boolean> | undefined,
+  connects: 0,
+  answer: undefined as ((account: string) => void) | undefined,
+  refuse: undefined as ((error: unknown) => void) | undefined,
+  rejectStellar: undefined as ((error: unknown) => void) | undefined,
+}));
 
 vi.mock('@stellar/freighter-api', () => ({}));
-vi.mock('./wallet.ts', () => ({ connect: () => {
-  hold.connects += 1;
-  return hold.hangConnect ? new Promise<string>((ok, no) => { hold.answer = ok; hold.refuse = no; }) : Promise.resolve('0x' + '22'.repeat(20));
-}, isContract: () => hold.contract ?? Promise.resolve(false), useChain: () => Promise.resolve() }));
-vi.mock('../burn/fee.ts', async (original) => ({ ...(await original<object>()), fetchFastFeeBps: () => Promise.reject(new Error('no fee')) }));
+vi.mock('./wallet.ts', () => ({
+  connect: () => {
+    hold.connects += 1;
+    return hold.hangConnect
+      ? new Promise<string>((ok, no) => {
+          hold.answer = ok;
+          hold.refuse = no;
+        })
+      : Promise.resolve('0x' + '22'.repeat(20));
+  },
+  isContract: () => hold.contract ?? Promise.resolve(false),
+  useChain: () => Promise.resolve(),
+}));
+vi.mock('../burn/fee.ts', async (original) => ({
+  ...(await original<object>()),
+  fetchFastFeeBps: () => Promise.reject(new Error('no fee')),
+}));
 vi.mock('../burn/send.ts', async (original) => ({
   ...(await original<object>()),
   submitBurn: (_call: unknown, _account: unknown, options: typeof hold.burn) => {
@@ -19,7 +48,12 @@ vi.mock('../burn/send.ts', async (original) => ({
 }));
 vi.mock('./pay-stellar.ts', async (original) => ({
   ...(await original<object>()),
-  connectFreighter: () => (hold.hangFreighter ? new Promise<string>((ok) => { hold.answerStellar = ok; }) : Promise.resolve('G' + 'A'.repeat(55))),
+  connectFreighter: () =>
+    hold.hangFreighter
+      ? new Promise<string>((ok) => {
+          hold.answerStellar = ok;
+        })
+      : Promise.resolve('G' + 'A'.repeat(55)),
   payViaReceiver: (_f: unknown, _t: unknown, _s: unknown, onSigned: typeof hold.signed) => {
     hold.requests.push('stellar');
     hold.signed = onSigned;
@@ -32,7 +66,14 @@ vi.mock('./pay-follow.ts', () => ({
   readsOf: () => ({ latestLedger: () => Promise.resolve(100), source: () => Promise.resolve({ state: 'pending' }) }),
   walletNonce: () => Promise.resolve(undefined),
   pollOnce: (_reads: unknown, want: { burn?: bigint; network: string }, previous: object | undefined) =>
-    (hold.gate ?? Promise.resolve()).then(() => hold.offline && (hold.offlineOn === undefined || hold.offlineOn === want.network) ? undefined : { session: { openedAt: 1, held: 0n, base: 0n, ledger: 100, ...previous }, progress: want.burn === undefined ? { stage: 'waiting' } : { stage: 'sent', sent: want.burn } }),
+    (hold.gate ?? Promise.resolve()).then(() =>
+      hold.offline && (hold.offlineOn === undefined || hold.offlineOn === want.network)
+        ? undefined
+        : {
+            session: { openedAt: 1, held: 0n, base: 0n, ledger: 100, ...previous },
+            progress: want.burn === undefined ? { stage: 'waiting' } : { stage: 'sent', sent: want.burn },
+          },
+    ),
 }));
 
 class FakeElement {
@@ -59,15 +100,37 @@ interface Tab {
 async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promise<Tab> {
   const listeners = new Map<string, (event: unknown) => void>();
   const windowListeners = new Map<string, (event: unknown) => void>();
-  const app = { innerHTML: '', addEventListener: (name: string, fn: (event: unknown) => void) => listeners.set(name, fn) };
+  const app = {
+    innerHTML: '',
+    addEventListener: (name: string, fn: (event: unknown) => void) => listeners.set(name, fn),
+  };
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('location', { search, hostname: 'inflowtrace.pages.dev' });
   vi.stubGlobal('history', { length: 2 });
-  vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) });
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => store.set(key, value),
+    removeItem: (key: string) => store.delete(key),
+  });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined }));
-  vi.stubGlobal('document', { title: '', referrer, activeElement: null, documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener: () => undefined, getElementById: (id: string) => (id === 'app' ? app : null) });
-  vi.stubGlobal('window', { ethereum: {}, addEventListener: (name: string, fn: (event: unknown) => void) => windowListeners.set(name, fn), setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms), clearTimeout: (id: number) => { globalThis.clearTimeout(id); } });
+  vi.stubGlobal('document', {
+    title: '',
+    referrer,
+    activeElement: null,
+    documentElement: { dataset: {} },
+    querySelectorAll: () => [],
+    addEventListener: () => undefined,
+    getElementById: (id: string) => (id === 'app' ? app : null),
+  });
+  vi.stubGlobal('window', {
+    ethereum: {},
+    addEventListener: (name: string, fn: (event: unknown) => void) => windowListeners.set(name, fn),
+    setTimeout: (fn: () => void, ms: number) => globalThis.setTimeout(fn, ms),
+    clearTimeout: (id: number) => {
+      globalThis.clearTimeout(id);
+    },
+  });
   vi.resetModules();
   await import('./pay.ts');
   const wait = async (ms: number): Promise<void> => {
@@ -257,7 +320,9 @@ describe('pay page Stellar refusal in two tabs', () => {
       expect(tab.page()).not.toContain('Do not pay again');
       expect(tab.page()).toContain('class="res bad"');
     }
-    const [saved] = [...store.entries()].filter(([name]) => name.startsWith('inflowtrace-pay:') && !name.endsWith(':refused'));
+    const [saved] = [...store.entries()].filter(
+      ([name]) => name.startsWith('inflowtrace-pay:') && !name.endsWith(':refused'),
+    );
     expect(JSON.parse(saved?.[1] ?? '{}')).not.toHaveProperty('sent');
   });
 });
@@ -274,12 +339,15 @@ describe('pay page refused marker', () => {
     expect(store.has(marker)).toBe(true);
   });
 
-  it.each([['not json'], ['null'], ['[]'], [JSON.stringify({ tx: 'cd'.repeat(32), error: 'no time' })]])('drops an unreadable or timeless marker %s and still renders', async (raw) => {
-    store.set(marker, raw);
-    const page = await boot();
-    expect(store.has(marker)).toBe(false);
-    expect(page.page()).toContain('data-net=');
-  });
+  it.each([['not json'], ['null'], ['[]'], [JSON.stringify({ tx: 'cd'.repeat(32), error: 'no time' })]])(
+    'drops an unreadable or timeless marker %s and still renders',
+    async (raw) => {
+      store.set(marker, raw);
+      const page = await boot();
+      expect(store.has(marker)).toBe(false);
+      expect(page.page()).toContain('data-net=');
+    },
+  );
 
   it('writes the time into the marker when a signed payment is refused', async () => {
     const page = await openRequest('stellar');
@@ -291,7 +359,11 @@ describe('pay page refused marker', () => {
 });
 
 describe('pay page refusal text', () => {
-  const refusal = async (code: string): Promise<Error> => new (await import('../relayer/stellar.ts')).RejectedError(`Stellar rejected the transaction ${'cd'.repeat(32)} (${code})`, code);
+  const refusal = async (code: string): Promise<Error> =>
+    new (await import('../relayer/stellar.ts')).RejectedError(
+      `Stellar rejected the transaction ${'cd'.repeat(32)} (${code})`,
+      code,
+    );
 
   it('shows a plain sentence for a relayer refusal, with no hash and no code', async () => {
     const page = await openRequest('stellar');
@@ -430,7 +502,9 @@ describe('pay page connect that is no longer current', () => {
 
   it('does not mark Stellar connected when the network is switched during the contract check', async () => {
     let checked: (contract: boolean) => void = () => undefined;
-    hold.contract = new Promise((ok) => { checked = ok; });
+    hold.contract = new Promise((ok) => {
+      checked = ok;
+    });
     const page = await boot();
     await page.press({ method: 'wallet' });
     await page.press({ act: 'connect' });
@@ -463,7 +537,11 @@ describe('pay page wallet button focus', () => {
     const page = await boot();
     await page.press({ method: 'wallet' });
     const focus = vi.fn();
-    vi.stubGlobal('document', { referrer: '', activeElement: new FakeElement({ act: 'connect' }), querySelector: (selector: string) => (selector === '[data-act]' ? { focus } : null) });
+    vi.stubGlobal('document', {
+      referrer: '',
+      activeElement: new FakeElement({ act: 'connect' }),
+      querySelector: (selector: string) => (selector === '[data-act]' ? { focus } : null),
+    });
     await page.press({ act: 'connect' });
     expect(focus).toHaveBeenCalled();
     expect(page.page()).not.toMatch(/data-act="connect"[^>]* disabled/);
@@ -548,7 +626,21 @@ describe('pay page in two tabs', () => {
 
   it('offers payment again, not a stored record, when the record is dated in the future', async () => {
     const key = `inflowtrace-pay:${config.deployments.treasury.id}:${customerId}:2`;
-    store.set(key, JSON.stringify({ openedAt: 1, held: '0', base: '0', sent: { tx: 'ff'.repeat(32), network: 'stellar', units: '20000000', at: Date.now() + 10 * 365 * 86_400_000, confirmed: true } }));
+    store.set(
+      key,
+      JSON.stringify({
+        openedAt: 1,
+        held: '0',
+        base: '0',
+        sent: {
+          tx: 'ff'.repeat(32),
+          network: 'stellar',
+          units: '20000000',
+          at: Date.now() + 10 * 365 * 86_400_000,
+          confirmed: true,
+        },
+      }),
+    );
     const page = await boot();
     expect(page.page()).toContain('data-net=');
     expect(page.page()).not.toContain('Do not pay again');

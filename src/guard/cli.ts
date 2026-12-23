@@ -3,14 +3,16 @@ import type { CliResult } from '../result.ts';
 import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.ts';
 
 const hex = (value: unknown, field: string): Uint8Array => {
-  if (typeof value !== 'string' || !/^(?:0x)?(?:[0-9a-f]{2})*$/i.test(value)) throw new TypeError(`The ${field} must be a hex string`);
+  if (typeof value !== 'string' || !/^(?:0x)?(?:[0-9a-f]{2})*$/i.test(value))
+    throw new TypeError(`The ${field} must be a hex string`);
   return Uint8Array.from(Buffer.from(value.replace(/^0x/i, ''), 'hex'));
 };
 
 function parseRoute(value: unknown): Route {
   const route = value as { kind?: unknown; receiver?: unknown } | null;
   if (route?.kind === 'forwarder') return { kind: 'forwarder' };
-  if (route?.kind === 'inflowtrace' && typeof route.receiver === 'string') return { kind: 'inflowtrace', receiver: route.receiver };
+  if (route?.kind === 'inflowtrace' && typeof route.receiver === 'string')
+    return { kind: 'inflowtrace', receiver: route.receiver };
   throw new TypeError('The route must be {"kind":"forwarder"} or {"kind":"inflowtrace","receiver":"<C address>"}');
 }
 
@@ -63,7 +65,10 @@ export function runGuard(args: string[], readFile: (path: string) => string): Cl
   } catch (error) {
     return usageError(error, GUARD_USAGE);
   }
-  const { values: { json }, positionals: [sub, path, ...extra] } = parsed;
+  const {
+    values: { json },
+    positionals: [sub, path, ...extra],
+  } = parsed;
   if (sub !== 'check' || path === undefined || extra.length > 0) return { code: 2, out: `Usage: ${GUARD_USAGE}` };
   try {
     const { plan, route } = parsePlan(readFile(path));

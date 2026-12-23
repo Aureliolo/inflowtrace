@@ -4,7 +4,34 @@ import { muxedContractAddress } from '../strkey.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import type { Progress } from './pay-model.ts';
-import { exactText, amountView, arrivalsOf, attribute, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, refusalAdvice, walletAdvice, type Arrival, type Session } from './pay-model.ts';
+import {
+  exactText,
+  amountView,
+  arrivalsOf,
+  attribute,
+  customerLabel,
+  follow,
+  SESSION_TTL_MS,
+  burnFailureShown,
+  feeOf,
+  headline,
+  linkProblem,
+  loadSession,
+  parsePayLink,
+  planPayment,
+  saveSession,
+  scanTarget,
+  restToPay,
+  sessionKey,
+  timeline,
+  toStellarUnits,
+  judgeSent,
+  sourceMatches,
+  refusalAdvice,
+  walletAdvice,
+  type Arrival,
+  type Session,
+} from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -13,7 +40,12 @@ const input = { chain: 'ethereum-sepolia', amount: '1', customerId: issued };
 describe('planPayment', () => {
   it('builds the burn the burn command builds for an issued customer', () => {
     const plan = planPayment(input, config);
-    expect(plan.ok && plan.call).toMatchObject({ chain: 'ethereum-sepolia', amount: 1_000_000n, destinationDomain: 27, minFinalityThreshold: 2000 });
+    expect(plan.ok && plan.call).toMatchObject({
+      chain: 'ethereum-sepolia',
+      amount: 1_000_000n,
+      destinationDomain: 27,
+      minFinalityThreshold: 2000,
+    });
   });
 
   it('refuses a customer id that was never issued, naming the reason', () => {
@@ -35,14 +67,20 @@ describe('planPayment', () => {
     expect(planPayment({ ...input, amount }, config).ok).toBe(false);
   });
 
-  it.each(['', '-1', '1.5', 'seven', '18446744073709551616'])('refuses the customer id "%s" before it can reach the hook', (customerId) => {
-    const plan = planPayment({ ...input, customerId }, config);
-    expect(plan).toMatchObject({ ok: false });
-    expect(!plan.ok && plan.reasons).toHaveLength(1);
-  });
+  it.each(['', '-1', '1.5', 'seven', '18446744073709551616'])(
+    'refuses the customer id "%s" before it can reach the hook',
+    (customerId) => {
+      const plan = planPayment({ ...input, customerId }, config);
+      expect(plan).toMatchObject({ ok: false });
+      expect(!plan.ok && plan.reasons).toHaveLength(1);
+    },
+  );
 
   it('refuses a chain the product does not take', () => {
-    expect(planPayment({ ...input, chain: 'solana' }, config)).toEqual({ ok: false, reasons: ['Pick Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia or Avalanche Fuji.'] });
+    expect(planPayment({ ...input, chain: 'solana' }, config)).toEqual({
+      ok: false,
+      reasons: ['Pick Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia or Avalanche Fuji.'],
+    });
   });
 });
 
@@ -69,23 +107,38 @@ describe('refusalAdvice', () => {
 
 describe('walletAdvice', () => {
   it('turns a simulation failure for a missing trustline or too little USDC into a plain sentence', () => {
-    expect(walletAdvice(new Error('HostError: Error(Contract, #13)\n\nEvent log'), 'Pay')).toBe('Your wallet cannot hold USDC yet. Add USDC in your wallet, then press Pay.');
-    expect(walletAdvice(new Error('HostError: Error(Contract, #10)\n\nEvent log'), 'Pay')).toBe('Your wallet holds too little USDC for this payment.');
-    expect(walletAdvice(new Error('HostError: Error(Contract, #4)'), 'Pay')).toBe('HostError: Error(Contract, #4). Press Pay to try again.');
+    expect(walletAdvice(new Error('HostError: Error(Contract, #13)\n\nEvent log'), 'Pay')).toBe(
+      'Your wallet cannot hold USDC yet. Add USDC in your wallet, then press Pay.',
+    );
+    expect(walletAdvice(new Error('HostError: Error(Contract, #10)\n\nEvent log'), 'Pay')).toBe(
+      'Your wallet holds too little USDC for this payment.',
+    );
+    expect(walletAdvice(new Error('HostError: Error(Contract, #4)'), 'Pay')).toBe(
+      'HostError: Error(Contract, #4). Press Pay to try again.',
+    );
   });
 
   it('turns a refusal, even one wrapped by viem, into one sentence with the next step', () => {
-    const wrapped = Object.assign(new Error('Contract Call: ... Docs: https://viem.sh Version: viem@2'), { cause: Object.assign(new Error('User rejected the request.'), { code: 4001 }) });
+    const wrapped = Object.assign(new Error('Contract Call: ... Docs: https://viem.sh Version: viem@2'), {
+      cause: Object.assign(new Error('User rejected the request.'), { code: 4001 }),
+    });
     expect(walletAdvice(wrapped, 'Pay')).toBe('The wallet refused the request. Press Pay to try again.');
-    expect(walletAdvice(Object.assign(new Error('x'), { name: 'UserRejectedRequestError' }), 'Connect wallet')).toBe('The wallet refused the request. Press Connect wallet to try again.');
+    expect(walletAdvice(Object.assign(new Error('x'), { name: 'UserRejectedRequestError' }), 'Connect wallet')).toBe(
+      'The wallet refused the request. Press Connect wallet to try again.',
+    );
   });
 
   it('names the Varial button when that is the one to press again', () => {
-    expect(walletAdvice(Object.assign(new Error('x'), { code: 4001 }), 'Connect Varial')).toBe('The wallet refused the request. Press Connect Varial to try again.');
+    expect(walletAdvice(Object.assign(new Error('x'), { code: 4001 }), 'Connect Varial')).toBe(
+      'The wallet refused the request. Press Connect Varial to try again.',
+    );
   });
 
   it('keeps only the short message of any other error', () => {
-    const error = Object.assign(new Error('The contract function "burn" reverted.\n\nContract Call:\n  from: 0x1\nVersion: viem@2.58.13'), { shortMessage: 'The contract function "burn" reverted.' });
+    const error = Object.assign(
+      new Error('The contract function "burn" reverted.\n\nContract Call:\n  from: 0x1\nVersion: viem@2.58.13'),
+      { shortMessage: 'The contract function "burn" reverted.' },
+    );
     expect(walletAdvice(error, 'Pay')).toBe('The contract function "burn" reverted. Press Pay to try again.');
     expect(walletAdvice(new Error('Line one.\nDetails: more'), 'Pay')).toBe('Line one. Press Pay to try again.');
   });
@@ -98,7 +151,8 @@ describe('judgeSent', () => {
   it('clears a send at once only on a definite failure', () => {
     expect(judgeSent(sent, { state: 'failed' }, 1).lost).toBe(true);
     expect(judgeSent(sent, { state: 'dropped' }, 1).lost).toBe(true);
-    for (const state of ['pending', 'error', 'success'] as const) expect(judgeSent(sent, { state }, 99 * min).lost).toBe(false);
+    for (const state of ['pending', 'error', 'success'] as const)
+      expect(judgeSent(sent, { state }, 99 * min).lost).toBe(false);
   });
 
   it('never clears a send that was seen to succeed', () => {
@@ -127,12 +181,21 @@ describe('judgeSent', () => {
 
   it('shows success for a send that was unfound and then mined', () => {
     const unfound = { ...sent, suspectAt: 0, unfoundAt: min };
-    expect(judgeSent(unfound, { state: 'success' }, 2 * min)).toEqual({ sent: { ...sent, confirmed: true }, lost: false });
+    expect(judgeSent(unfound, { state: 'success' }, 2 * min)).toEqual({
+      sent: { ...sent, confirmed: true },
+      lost: false,
+    });
   });
 });
 
 describe('sourceMatches', () => {
-  const credited = { stage: 'credited', received: units('2'), credited: units('1.998998'), at: 0, txHash: 'x' } as const;
+  const credited = {
+    stage: 'credited',
+    received: units('2'),
+    credited: units('1.998998'),
+    at: 0,
+    txHash: 'x',
+  } as const;
   it('matches an arrival that came after this page sent and refuses an earlier one or no send', () => {
     expect(sourceMatches(credited, 0)).toBe(true);
     expect(sourceMatches({ ...credited, at: 5_000 }, 6_000)).toBe(false);
@@ -152,11 +215,26 @@ describe('parsePayLink', () => {
   });
 
   it('accepts a return address only on the allowed hosts, over https or on localhost', () => {
-    const link = (url: string, host = 'inflowtrace.pages.dev'): unknown => parsePayLink('?id=1&amount=2&return=' + encodeURIComponent(url), host);
-    expect(link('https://inflowtrace.pages.dev/#payments')).toEqual({ customerId: '1', amount: '2', returnUrl: 'https://inflowtrace.pages.dev/#payments' });
+    const link = (url: string, host = 'inflowtrace.pages.dev'): unknown =>
+      parsePayLink('?id=1&amount=2&return=' + encodeURIComponent(url), host);
+    expect(link('https://inflowtrace.pages.dev/#payments')).toEqual({
+      customerId: '1',
+      amount: '2',
+      returnUrl: 'https://inflowtrace.pages.dev/#payments',
+    });
     expect(link('http://localhost:5173/done', 'localhost')).toMatchObject({ returnUrl: 'http://localhost:5173/done' });
-    for (const local of ['http://localhost:5173/done', 'http://127.0.0.1/', 'http://127.1/', 'http://2130706433/']) expect(link(local)).toEqual({ customerId: '1', amount: '2' });
-    for (const bad of ['https://shop.example/done', 'https://inflowtrace.pages.dev.evil.example/', 'http://inflowtrace.pages.dev/', 'https://u:p@inflowtrace.pages.dev', 'javascript:alert(1)', '/relative', 'data:text/html,x']) expect(link(bad)).toEqual({ customerId: '1', amount: '2' });
+    for (const local of ['http://localhost:5173/done', 'http://127.0.0.1/', 'http://127.1/', 'http://2130706433/'])
+      expect(link(local)).toEqual({ customerId: '1', amount: '2' });
+    for (const bad of [
+      'https://shop.example/done',
+      'https://inflowtrace.pages.dev.evil.example/',
+      'http://inflowtrace.pages.dev/',
+      'https://u:p@inflowtrace.pages.dev',
+      'javascript:alert(1)',
+      '/relative',
+      'data:text/html,x',
+    ])
+      expect(link(bad)).toEqual({ customerId: '1', amount: '2' });
   });
 });
 
@@ -167,22 +245,41 @@ describe('linkProblem', () => {
 
   it('says which part of the link failed', () => {
     expect(linkProblem({}, config)).toBe('The link has no customer ID.');
-    expect(linkProblem({ customerId: 'abc', amount: '2' }, config)).toBe('The customer ID in the link is not a whole number.');
+    expect(linkProblem({ customerId: 'abc', amount: '2' }, config)).toBe(
+      'The customer ID in the link is not a whole number.',
+    );
     expect(linkProblem({ customerId: '999999', amount: '2.5' }, config)).toBe('No customer has the ID in the link.');
-    for (const long of ['9'.repeat(21), '18446744073709551616']) expect(linkProblem({ customerId: long, amount: '2' }, config)).toBe('The customer ID in the link is too long.');
+    for (const long of ['9'.repeat(21), '18446744073709551616'])
+      expect(linkProblem({ customerId: long, amount: '2' }, config)).toBe('The customer ID in the link is too long.');
     expect(linkProblem({ customerId: issued }, config)).toBe('The link has no amount.');
-    for (const amount of ['-5', '0', 'abc']) expect(linkProblem({ customerId: issued, amount }, config)).toBe('The amount in the link is not a positive number of USDC.');
-    expect(linkProblem({ customerId: issued, amount: '2,50' }, config)).toBe('Use a dot for decimals, for example 2.50.');
-    for (const amount of ['1,000', '1,234,567.5']) expect(linkProblem({ customerId: issued, amount }, config)).toBe('Write the amount without thousands separators.');
-    expect(linkProblem({ customerId: issued, amount: '2.1234567' }, config)).toBe('The amount has more than 6 decimal places.');
-    expect(linkProblem({ customerId: issued, amount: '0.5' }, config)).toBe('The amount in the link is below the 1.00 USDC minimum.');
+    for (const amount of ['-5', '0', 'abc'])
+      expect(linkProblem({ customerId: issued, amount }, config)).toBe(
+        'The amount in the link is not a positive number of USDC.',
+      );
+    expect(linkProblem({ customerId: issued, amount: '2,50' }, config)).toBe(
+      'Use a dot for decimals, for example 2.50.',
+    );
+    for (const amount of ['1,000', '1,234,567.5'])
+      expect(linkProblem({ customerId: issued, amount }, config)).toBe(
+        'Write the amount without thousands separators.',
+      );
+    expect(linkProblem({ customerId: issued, amount: '2.1234567' }, config)).toBe(
+      'The amount has more than 6 decimal places.',
+    );
+    expect(linkProblem({ customerId: issued, amount: '0.5' }, config)).toBe(
+      'The amount in the link is below the 1.00 USDC minimum.',
+    );
     expect(linkProblem({ customerId: issued, amount: '10000000' }, config)).toBeUndefined();
-    expect(linkProblem({ customerId: issued, amount: '99999999999' }, config)).toBe('The amount in the link is above the 10,000,000 USDC this page accepts.');
+    expect(linkProblem({ customerId: issued, amount: '99999999999' }, config)).toBe(
+      'The amount in the link is above the 10,000,000 USDC this page accepts.',
+    );
   });
 
   it('compares the customer id by value, as the guard does', () => {
     expect(linkProblem({ customerId: `0${issued}`, amount: '2' }, config)).toBeUndefined();
-    expect(linkProblem({ customerId: `${issued}x`, amount: '2' }, config)).toBe('The customer ID in the link is not a whole number.');
+    expect(linkProblem({ customerId: `${issued}x`, amount: '2' }, config)).toBe(
+      'The customer ID in the link is not a whole number.',
+    );
   });
 });
 
@@ -195,7 +292,8 @@ describe('exactText', () => {
 
 describe('credited timeline order', () => {
   const done = { stage: 'credited', received: 1n, credited: 1n, at: 1000, txHash: 'x' } as const;
-  const times = (openedAt: number): (number | undefined)[] => timeline(done, 'ethereum-sepolia', openedAt).map((s) => s.at);
+  const times = (openedAt: number): (number | undefined)[] =>
+    timeline(done, 'ethereum-sepolia', openedAt).map((s) => s.at);
 
   it('shows only the chain time of the credit, never a time this page saw the money', () => {
     expect(times(1)).toEqual([1, undefined, undefined, 1000]);
@@ -207,7 +305,16 @@ describe('credited timeline order', () => {
 });
 
 describe('amountView', () => {
-  it.each([['1', '1.00'], ['2.5', '2.50'], ['0.05', '0.05'], ['2.345', '2.345'], ['1.100022', '1.100022'], ['1.999', '1.999'], ['2.10', '2.10'], ['1234', '1,234.00']])('shows "%s" as %s', (raw, shown) => {
+  it.each([
+    ['1', '1.00'],
+    ['2.5', '2.50'],
+    ['0.05', '0.05'],
+    ['2.345', '2.345'],
+    ['1.100022', '1.100022'],
+    ['1.999', '1.999'],
+    ['2.10', '2.10'],
+    ['1234', '1,234.00'],
+  ])('shows "%s" as %s', (raw, shown) => {
     expect(amountView(raw)).toMatchObject({ text: shown, valid: true });
   });
 
@@ -220,16 +327,23 @@ describe('amountView', () => {
   });
 });
 
-it.each([['0.001', '0.001'], ['0.004999', '0.004999']])('does not round the valid amount "%s" to 0.00', (raw, shown) => {
+it.each([
+  ['0.001', '0.001'],
+  ['0.004999', '0.004999'],
+])('does not round the valid amount "%s" to 0.00', (raw, shown) => {
   expect(amountView(raw)).toMatchObject({ text: shown, valid: true });
 });
 
 describe('customerLabel', () => {
-  it.each([['07', 'Customer 7'], [' 7 ', 'Customer 7'], ['', 'Customer unknown'], ['x', 'Customer x']])('shows "%s" as %s', (raw, shown) => {
+  it.each([
+    ['07', 'Customer 7'],
+    [' 7 ', 'Customer 7'],
+    ['', 'Customer unknown'],
+    ['x', 'Customer x'],
+  ])('shows "%s" as %s', (raw, shown) => {
     expect(customerLabel(raw)).toBe(shown);
   });
 });
-
 
 const units = (amount: string): bigint => toStellarUnits(amount);
 const customer = BigInt(issued);
@@ -241,46 +355,84 @@ describe('scanTarget', () => {
     expect(factory).toBeDefined();
     expect(target).toMatchObject({ kind: 'evm', chain: 'ethereum-sepolia', amount: '2', chainId: 11155111 });
     expect(target.kind === 'evm' && target.address).toBe(factory && depositAddress(factory, customer));
-    expect(target.kind === 'evm' && target.uri).toMatch(/^ethereum:0x[0-9a-fA-F]{40}@11155111\/transfer\?address=0x[0-9a-fA-F]{40}&uint256=2000000$/);
+    expect(target.kind === 'evm' && target.uri).toMatch(
+      /^ethereum:0x[0-9a-fA-F]{40}@11155111\/transfer\?address=0x[0-9a-fA-F]{40}&uint256=2000000$/,
+    );
   });
 
   it('shows the recorded Base deposit address for customer 43', () => {
-    expect(scanTarget('base-sepolia', '43', units('2'), config)).toMatchObject({ kind: 'evm', chain: 'base-sepolia', chainId: 84532, address: '0x09D0Ba28Dd259421EBF787608A13a700e6C7e496' });
+    expect(scanTarget('base-sepolia', '43', units('2'), config)).toMatchObject({
+      kind: 'evm',
+      chain: 'base-sepolia',
+      chainId: 84532,
+      address: '0x09D0Ba28Dd259421EBF787608A13a700e6C7e496',
+    });
   });
 
   it.each([
     ['arbitrum-sepolia', 'arbitrumDepositFactory', 421614],
     ['op-sepolia', 'opDepositFactory', 11155420],
     ['avalanche-fuji', 'avalancheDepositFactory', 43113],
-  ] as const)('shows the %s deposit address from its own factory, with its chain id in the QR link', (chain, field, chainId) => {
-    const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const;
-    const target = scanTarget(chain, issued, units('2'), { ...config, deployments: { ...config.deployments, [field]: factory } });
-    expect(target).toMatchObject({ kind: 'evm', chain, chainId });
-    expect(target.kind === 'evm' && target.address).toBe(depositAddress(factory, customer));
-    const without = Object.fromEntries(Object.entries(config.deployments).filter(([key]) => key !== field)) as typeof config.deployments;
-    expect(scanTarget(chain, issued, units('2'), { ...config, deployments: without })).toMatchObject({ kind: 'unavailable' });
-  });
+  ] as const)(
+    'shows the %s deposit address from its own factory, with its chain id in the QR link',
+    (chain, field, chainId) => {
+      const factory = {
+        address: `0x${'ab'.repeat(20)}`,
+        initCodeHash: `0x${'cd'.repeat(32)}`,
+        deployTx: `0x${'ef'.repeat(32)}`,
+      } as const;
+      const target = scanTarget(chain, issued, units('2'), {
+        ...config,
+        deployments: { ...config.deployments, [field]: factory },
+      });
+      expect(target).toMatchObject({ kind: 'evm', chain, chainId });
+      expect(target.kind === 'evm' && target.address).toBe(depositAddress(factory, customer));
+      const without = Object.fromEntries(
+        Object.entries(config.deployments).filter(([key]) => key !== field),
+      ) as typeof config.deployments;
+      expect(scanTarget(chain, issued, units('2'), { ...config, deployments: without })).toMatchObject({
+        kind: 'unavailable',
+      });
+    },
+  );
 
   it('offers no deposit address for an amount the factory would never sweep', () => {
     const target = scanTarget('ethereum-sepolia', issued, units('1.001001'), config);
-    expect(target).toEqual({ kind: 'unavailable', reason: 'An amount under 1.001002 USDC can only be paid with Connect wallet.' });
+    expect(target).toEqual({
+      kind: 'unavailable',
+      reason: 'An amount under 1.001002 USDC can only be paid with Connect wallet.',
+    });
     expect(scanTarget('ethereum-sepolia', issued, units('1.001002'), config).kind).toBe('evm');
     expect(scanTarget('stellar', issued, units('1'), config).kind).toBe('stellar');
   });
 
   it('offers Base only when the record carries a Base factory', () => {
-    const rest = Object.fromEntries(Object.entries(config.deployments).filter(([key]) => key !== 'baseDepositFactory')) as typeof config.deployments;
-    expect(scanTarget('base-sepolia', issued, units('2'), { ...config, deployments: rest })).toEqual({ kind: 'unavailable', reason: 'Base Sepolia has no deposit address yet. Use Connect wallet.' });
+    const rest = Object.fromEntries(
+      Object.entries(config.deployments).filter(([key]) => key !== 'baseDepositFactory'),
+    ) as typeof config.deployments;
+    expect(scanTarget('base-sepolia', issued, units('2'), { ...config, deployments: rest })).toEqual({
+      kind: 'unavailable',
+      reason: 'Base Sepolia has no deposit address yet. Use Connect wallet.',
+    });
   });
 
   it('gives Stellar the customer W address and the amount, with no SEP-7 link', () => {
     const target = scanTarget('stellar', issued, units('1.5'), config);
-    expect(target).toEqual({ kind: 'stellar', address: muxedContractAddress(config.deployments.treasury.id, customer), amount: '1.5' });
+    expect(target).toEqual({
+      kind: 'stellar',
+      address: muxedContractAddress(config.deployments.treasury.id, customer),
+      amount: '1.5',
+    });
   });
 });
 
 const arrival = (amount: string, at = 1000): Arrival => ({ amount: units(amount), txHash: 'abc', at });
-const seen = (over: Partial<Parameters<typeof follow>[2]> = {}): Parameters<typeof follow>[2] => ({ held: 0n, arrivals: [], now: 0, ...over });
+const seen = (over: Partial<Parameters<typeof follow>[2]> = {}): Parameters<typeof follow>[2] => ({
+  held: 0n,
+  arrivals: [],
+  now: 0,
+  ...over,
+});
 const MIN = 10_000_000n;
 
 describe('follow', () => {
@@ -304,35 +456,71 @@ describe('follow', () => {
   });
 
   it('is underpaid below the minimum and says what is left to pay', () => {
-    expect(follow(units('2'), MIN, seen({ held: units('1.5') }))).toEqual({ stage: 'underpaid', received: units('1.5'), remaining: units('0.5') });
-    expect(follow(units('2'), MIN, seen({ held: units('0.75') }))).toEqual({ stage: 'underpaid', received: units('0.75'), remaining: units('1.25') });
+    expect(follow(units('2'), MIN, seen({ held: units('1.5') }))).toEqual({
+      stage: 'underpaid',
+      received: units('1.5'),
+      remaining: units('0.5'),
+    });
+    expect(follow(units('2'), MIN, seen({ held: units('0.75') }))).toEqual({
+      stage: 'underpaid',
+      received: units('0.75'),
+      remaining: units('1.25'),
+    });
   });
 
   it('is credited when the arrival reaches the treasury', () => {
-    expect(follow(units('2'), MIN, seen({ held: units('2'), arrivals: [arrival('1.998998', 5)] }))).toEqual({ stage: 'credited', received: units('2'), credited: units('1.998998'), at: 5, txHash: 'abc' });
+    expect(follow(units('2'), MIN, seen({ held: units('2'), arrivals: [arrival('1.998998', 5)] }))).toEqual({
+      stage: 'credited',
+      received: units('2'),
+      credited: units('1.998998'),
+      at: 5,
+      txHash: 'abc',
+    });
   });
 
   it('does not claim the paid amount when the burn covers only part of the credited arrivals', () => {
-    const result = follow(units('2.5'), MIN, seen({ burn: units('1'), arrivals: [arrival('1.4985', 4), arrival('1', 5)] }));
+    const result = follow(
+      units('2.5'),
+      MIN,
+      seen({ burn: units('1'), arrivals: [arrival('1.4985', 4), arrival('1', 5)] }),
+    );
     expect(result).toMatchObject({ stage: 'credited', credited: units('2.4985') });
     expect(result).not.toHaveProperty('burnKnown');
   });
 
   it('is overpaid when more arrived than was requested', () => {
-    expect(follow(units('2'), MIN, seen({ arrivals: [arrival('3.498998')] }))).toMatchObject({ stage: 'overpaid', credited: units('3.498998') });
-    expect(follow(units('2'), MIN, seen({ held: units('3.5'), arrivals: [arrival('3.498998')] }))).toMatchObject({ stage: 'overpaid', received: units('3.5') });
+    expect(follow(units('2'), MIN, seen({ arrivals: [arrival('3.498998')] }))).toMatchObject({
+      stage: 'overpaid',
+      credited: units('3.498998'),
+    });
+    expect(follow(units('2'), MIN, seen({ held: units('3.5'), arrivals: [arrival('3.498998')] }))).toMatchObject({
+      stage: 'overpaid',
+      received: units('3.5'),
+    });
   });
 
   it('is underpaid, with the rest owed, when a credited arrival is below the link amount', () => {
-    expect(follow(units('2'), MIN, seen({ arrivals: [arrival('1')] }))).toEqual({ stage: 'underpaid', received: units('1'), remaining: units('1') });
+    expect(follow(units('2'), MIN, seen({ arrivals: [arrival('1')] }))).toEqual({
+      stage: 'underpaid',
+      received: units('1'),
+      remaining: units('1'),
+    });
   });
 
   it('adds part payments up to the link amount', () => {
-    expect(follow(units('2'), MIN, seen({ arrivals: [arrival('1'), arrival('1')] }))).toMatchObject({ stage: 'credited', credited: units('2') });
+    expect(follow(units('2'), MIN, seen({ arrivals: [arrival('1'), arrival('1')] }))).toMatchObject({
+      stage: 'credited',
+      credited: units('2'),
+    });
   });
 
   it('does not call a fee-sized excess more than requested', () => {
-    expect(follow(units('2'), MIN, seen({ burn: units('2.00008'), arrivals: [arrival('2.00004')] }))).toMatchObject({ stage: 'credited', received: units('2.00008'), credited: units('2.00004'), burnKnown: true });
+    expect(follow(units('2'), MIN, seen({ burn: units('2.00008'), arrivals: [arrival('2.00004')] }))).toMatchObject({
+      stage: 'credited',
+      received: units('2.00008'),
+      credited: units('2.00004'),
+      burnKnown: true,
+    });
     expect(follow(units('2'), MIN, seen({ arrivals: [arrival('2.5')] })).stage).toBe('overpaid');
   });
 
@@ -344,27 +532,70 @@ describe('follow', () => {
 describe('headline', () => {
   const requested = units('2');
   it.each([
-    [{ stage: 'received', received: units('2') }, 'ethereum-sepolia', 'Payment received', '2.00 USDC arrived on Ethereum Sepolia. It is being moved to your account.'],
-    [{ stage: 'underpaid', received: units('0.75'), remaining: units('1.25') }, 'ethereum-sepolia', '0.75 of 2.00 USDC received', 'Pay the rest with the options below.'],
-    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'stellar', 'Credited', '1.998998 USDC reached your Northwind Supply account. You can close this page.'],
-    [{ stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' }, 'ethereum-sepolia', 'Credited', 'This account was credited 1.998998 USDC.'],
-    [{ stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' }, 'stellar', 'Credited, more than requested', '3.498998 USDC reached your Northwind Supply account. You can close this page.'],
+    [
+      { stage: 'received', received: units('2') },
+      'ethereum-sepolia',
+      'Payment received',
+      '2.00 USDC arrived on Ethereum Sepolia. It is being moved to your account.',
+    ],
+    [
+      { stage: 'underpaid', received: units('0.75'), remaining: units('1.25') },
+      'ethereum-sepolia',
+      '0.75 of 2.00 USDC received',
+      'Pay the rest with the options below.',
+    ],
+    [
+      { stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' },
+      'stellar',
+      'Credited',
+      '1.998998 USDC reached your Northwind Supply account. You can close this page.',
+    ],
+    [
+      { stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' },
+      'ethereum-sepolia',
+      'Credited',
+      'This account was credited 1.998998 USDC.',
+    ],
+    [
+      { stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' },
+      'stellar',
+      'Credited, more than requested',
+      '3.498998 USDC reached your Northwind Supply account. You can close this page.',
+    ],
   ] as const)('words case %#', (progress, network, title, sub) => {
     expect(headline(progress, requested, network)).toMatchObject({ title, sub });
   });
 
   it('shows no time for a delayed payment, since no chain time is known', () => {
-    expect(headline({ stage: 'delayed', received: requested }, requested, 'base-sepolia')?.sub).toBe('Received, not yet credited.');
+    expect(headline({ stage: 'delayed', received: requested }, requested, 'base-sepolia')?.sub).toBe(
+      'Received, not yet credited.',
+    );
   });
 
   it('says a sent payment is arriving and not yet received', () => {
-    expect(headline({ stage: 'sent', sent: requested }, requested, 'base-sepolia')).toMatchObject({ icon: 'clock', title: 'Payment sent', sub: '2.00 USDC was sent from Base Sepolia and is arriving on Stellar.' });
-    expect(headline({ stage: 'sent', sent: requested }, requested, 'stellar')).toMatchObject({ title: 'Payment sent', sub: '2.00 USDC is on its way.' });
+    expect(headline({ stage: 'sent', sent: requested }, requested, 'base-sepolia')).toMatchObject({
+      icon: 'clock',
+      title: 'Payment sent',
+      sub: '2.00 USDC was sent from Base Sepolia and is arriving on Stellar.',
+    });
+    expect(headline({ stage: 'sent', sent: requested }, requested, 'stellar')).toMatchObject({
+      title: 'Payment sent',
+      sub: '2.00 USDC is on its way.',
+    });
   });
 
   it('words any arrival for the customer as paid, with no doubt', () => {
-    const credited = { stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' } as const;
-    expect(headline(credited, requested, 'ethereum-sepolia')).toMatchObject({ title: 'Credited', sub: 'This account was credited 1.998998 USDC.' });
+    const credited = {
+      stage: 'credited',
+      received: requested,
+      credited: units('1.998998'),
+      at: 0,
+      txHash: 'x',
+    } as const;
+    expect(headline(credited, requested, 'ethereum-sepolia')).toMatchObject({
+      title: 'Credited',
+      sub: 'This account was credited 1.998998 USDC.',
+    });
     expect(headline({ stage: 'received', received: requested }, requested, 'stellar')?.title).toBe('Payment received');
   });
 
@@ -385,9 +616,18 @@ describe('fee', () => {
 describe('timeline', () => {
   const labels = (steps: ReturnType<typeof timeline>): string[] => steps.map((s) => s.label + ':' + s.state);
   it('lists the link, the payment, the move to Stellar and the credit', () => {
-    expect(labels(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1))).toEqual(['Link opened:done', 'Payment received:done', 'Processing:active', 'Credited:todo']);
-    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1)[2]?.detail).toBe('Sending to Stellar, usually under 5 minutes');
-    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1, false, true)[2]?.detail).toBe('Sending to Stellar, about 15 to 20 minutes');
+    expect(labels(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1))).toEqual([
+      'Link opened:done',
+      'Payment received:done',
+      'Processing:active',
+      'Credited:todo',
+    ]);
+    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1)[2]?.detail).toBe(
+      'Sending to Stellar, usually under 5 minutes',
+    );
+    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1, false, true)[2]?.detail).toBe(
+      'Sending to Stellar, about 15 to 20 minutes',
+    );
     expect(labels(timeline({ stage: 'delayed', received: 1n }, 'base-sepolia', 1))).toContain('Processing:warn');
   });
 
@@ -397,22 +637,46 @@ describe('timeline', () => {
   });
 
   it('holds a sent payment as active and keeps the later steps open', () => {
-    expect(labels(timeline({ stage: 'sent', sent: 1n }, 'ethereum-sepolia', 1))).toEqual(['Link opened:done', 'Payment sent:active', 'Processing:todo', 'Credited:todo']);
+    expect(labels(timeline({ stage: 'sent', sent: 1n }, 'ethereum-sepolia', 1))).toEqual([
+      'Link opened:done',
+      'Payment sent:active',
+      'Processing:todo',
+      'Credited:todo',
+    ]);
   });
 
   it('skips the move for a direct Stellar payment and for an underpayment', () => {
     const done = { stage: 'credited', received: 1n, credited: 1n, at: 9, txHash: 'x' } as const;
-    expect(labels(timeline(done, 'stellar', 1))).toEqual(['Link opened:done', 'Payment received:done', 'Credited:done']);
-    expect(labels(timeline({ stage: 'underpaid', received: 1n, remaining: 1n }, 'ethereum-sepolia', 1))).toEqual(['Link opened:done', 'Payment received:warn', 'Credited:todo']);
+    expect(labels(timeline(done, 'stellar', 1))).toEqual([
+      'Link opened:done',
+      'Payment received:done',
+      'Credited:done',
+    ]);
+    expect(labels(timeline({ stage: 'underpaid', received: 1n, remaining: 1n }, 'ethereum-sepolia', 1))).toEqual([
+      'Link opened:done',
+      'Payment received:warn',
+      'Credited:todo',
+    ]);
   });
 });
 
 describe('sessions', () => {
   const store = (): Storage & { data: Map<string, string> } => {
     const data = new Map<string, string>();
-    return { data, getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) } as Storage & { data: Map<string, string> };
+    return {
+      data,
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+    } as Storage & { data: Map<string, string> };
   };
-  const session: Session = { ledger: 12, openedAt: 5, receivedAt: 9, network: 'stellar', held: 2_000_000n, base: 500_000n };
+  const session: Session = {
+    ledger: 12,
+    openedAt: 5,
+    receivedAt: 9,
+    network: 'stellar',
+    held: 2_000_000n,
+    base: 500_000n,
+  };
 
   it('keeps a session per link through a reload', () => {
     const s = store();
@@ -433,7 +697,11 @@ describe('sessions', () => {
 
   it('keeps a sent record for an hour from the send, not from the link opening', () => {
     const s = store();
-    const sent = { ...session, openedAt: 0, sent: { tx: '0xabc', network: 'base-sepolia' as const, units: 20_000_000n, at: 50 * 60_000 } };
+    const sent = {
+      ...session,
+      openedAt: 0,
+      sent: { tx: '0xabc', network: 'base-sepolia' as const, units: 20_000_000n, at: 50 * 60_000 },
+    };
     saveSession(s, 'k', sent);
     expect(loadSession(s, 'k', 61 * 60_000)?.sent).toEqual(sent.sent);
     expect(loadSession(s, 'k', 50 * 60_000 + SESSION_TTL_MS)?.sent).toEqual(sent.sent);
@@ -450,27 +718,54 @@ describe('sessions', () => {
 
   it('keeps a send saved before the first ledger read, with no ledger yet', () => {
     const s = store();
-    saveSession(s, 'k', { openedAt: 1, held: 0n, base: 0n, sent: { tx: '0xabc', network: 'base-sepolia', units: 1n, at: 2 } });
+    saveSession(s, 'k', {
+      openedAt: 1,
+      held: 0n,
+      base: 0n,
+      sent: { tx: '0xabc', network: 'base-sepolia', units: 1n, at: 2 },
+    });
     expect(loadSession(s, 'k', 3)).toMatchObject({ openedAt: 1, sent: { tx: '0xabc', at: 2 } });
     expect(loadSession(s, 'k', 3)?.ledger).toBeUndefined();
   });
 
   it('keeps a record from an earlier build with no send time for an hour from the load', () => {
     const s = store();
-    s.setItem('k', '{"ledger":1,"openedAt":1,"held":"0","base":"0","sent":{"tx":"0xabc","network":"base-sepolia","units":"5"}}');
-    expect(loadSession(s, 'k', 5 * 60_000)?.sent).toEqual({ tx: '0xabc', network: 'base-sepolia', units: 5n, at: 5 * 60_000 });
+    s.setItem(
+      'k',
+      '{"ledger":1,"openedAt":1,"held":"0","base":"0","sent":{"tx":"0xabc","network":"base-sepolia","units":"5"}}',
+    );
+    expect(loadSession(s, 'k', 5 * 60_000)?.sent).toEqual({
+      tx: '0xabc',
+      network: 'base-sepolia',
+      units: 5n,
+      at: 5 * 60_000,
+    });
   });
 
   it('keeps the send time and the check state a record already has', () => {
     const s = store();
-    const sent = { tx: '0xabc', network: 'base-sepolia' as const, units: 5n, at: 7, from: '0xfrom', nonce: 3, expires: 99, confirmed: true as const, suspectAt: 3, unfoundAt: 4 };
+    const sent = {
+      tx: '0xabc',
+      network: 'base-sepolia' as const,
+      units: 5n,
+      at: 7,
+      from: '0xfrom',
+      nonce: 3,
+      expires: 99,
+      confirmed: true as const,
+      suspectAt: 3,
+      unfoundAt: 4,
+    };
     saveSession(s, 'k', { ...session, sent });
     expect(loadSession(s, 'k', 8)?.sent).toEqual(sent);
   });
 
   it('ignores a damaged sent record and keeps the rest', () => {
     const s = store();
-    s.setItem('k', '{"ledger":1,"openedAt":1,"held":"0","base":"0","sent":{"tx":"0xabc","network":"mars","units":"5"}}');
+    s.setItem(
+      'k',
+      '{"ledger":1,"openedAt":1,"held":"0","base":"0","sent":{"tx":"0xabc","network":"mars","units":"5"}}',
+    );
     expect(loadSession(s, 'k', 2)).toEqual({ ledger: 1, openedAt: 1, held: 0n, base: 0n });
   });
 
@@ -481,7 +776,13 @@ describe('sessions', () => {
     expect(loadSession(s, 'k', session.openedAt + SESSION_TTL_MS + 1)).toBeUndefined();
   });
 
-  it.each(['not json', '{"ledger":"x"}', '{"ledger":1,"openedAt":1,"held":"-1","base":"0"}', '{"ledger":1,"openedAt":1,"held":"1"}', 'null'])('ignores the damaged record %s', (raw) => {
+  it.each([
+    'not json',
+    '{"ledger":"x"}',
+    '{"ledger":1,"openedAt":1,"held":"-1","base":"0"}',
+    '{"ledger":1,"openedAt":1,"held":"1"}',
+    'null',
+  ])('ignores the damaged record %s', (raw) => {
     const s = store();
     s.setItem('k', raw);
     expect(loadSession(s, 'k', 2)).toBeUndefined();
@@ -490,10 +791,10 @@ describe('sessions', () => {
 
 describe('arrivalsOf', () => {
   it('keeps only this customer and turns ledger seconds into milliseconds', () => {
-    const deposit = (hookCustomerId: bigint): ScannedDeposit => ({ hookCustomerId, ledgerTime: 100, txHash: 'h', amount: units('1') }) as ScannedDeposit;
+    const deposit = (hookCustomerId: bigint): ScannedDeposit =>
+      ({ hookCustomerId, ledgerTime: 100, txHash: 'h', amount: units('1') }) as ScannedDeposit;
     expect(arrivalsOf([deposit(7n), deposit(8n)], 7n)).toEqual([{ amount: units('1'), txHash: 'h', at: 100_000 }]);
   });
-
 });
 
 describe('attribute', () => {
@@ -504,15 +805,22 @@ describe('attribute', () => {
   });
 
   it('keeps an arrival the balance held at open cannot explain', () => {
-    expect(attribute([a('4.995', 'e'), a('2', 'm')], units('5'))).toEqual({ mine: [a('2', 'm')], earlier: units('4.995') });
+    expect(attribute([a('4.995', 'e'), a('2', 'm')], units('5'))).toEqual({
+      mine: [a('2', 'm')],
+      earlier: units('4.995'),
+    });
     expect(attribute([a('2', 'm')], 0n)).toEqual({ mine: [a('2', 'm')], earlier: 0n });
   });
 });
 
 describe('the rest of a part payment', () => {
   it('treats a held amount within the bridge fee of the request as received, never part paid', () => {
-    expect(follow(toStellarUnits('2'), 10_000_000n, { held: toStellarUnits('1.9995'), arrivals: [], now: 0 }).stage).toBe('received');
-    expect(follow(toStellarUnits('2'), 10_000_000n, { held: toStellarUnits('1.5'), arrivals: [], now: 0 }).stage).toBe('underpaid');
+    expect(
+      follow(toStellarUnits('2'), 10_000_000n, { held: toStellarUnits('1.9995'), arrivals: [], now: 0 }).stage,
+    ).toBe('received');
+    expect(follow(toStellarUnits('2'), 10_000_000n, { held: toStellarUnits('1.5'), arrivals: [], now: 0 }).stage).toBe(
+      'underpaid',
+    );
   });
   it('marks an unfound sent step in the warning colour', () => {
     expect(timeline({ stage: 'sent', sent: 1n }, 'ethereum-sepolia', 1, true)[1]?.state).toBe('warn');
@@ -523,7 +831,13 @@ describe('the rest of a part payment', () => {
     expect(restToPay(toStellarUnits('0.5'), 10_000_000n, 'stellar')).toBe(10_000_000n);
   });
   it('formats the credited sum like every other amount', () => {
-    const progress: Progress = { stage: 'credited', received: 1n, credited: toStellarUnits('12344.444333'), at: 1, txHash: 't' };
+    const progress: Progress = {
+      stage: 'credited',
+      received: 1n,
+      credited: toStellarUnits('12344.444333'),
+      at: 1,
+      txHash: 't',
+    };
     expect(headline(progress, 1n, 'ethereum-sepolia')?.sub).toBe('This account was credited 12,344.444333 USDC.');
   });
 });

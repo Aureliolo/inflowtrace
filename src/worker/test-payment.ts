@@ -10,7 +10,15 @@ import type { WebConfig } from '../web/config.ts';
 import { MAX_OPEN_STRAYS, SANDBOX_FULL } from '../web/sandbox-model.ts';
 import { DAY_LIMIT, liveRefill, STRAY_IDS, type RefillDeps } from './refill.ts';
 import { liveStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
-import { guarded, burnWasSent, RECEIPT_TIMEOUT_MS, SendBusy, VISITOR_DAILY, type SendGate, type Visitors } from './send-lock.ts';
+import {
+  guarded,
+  burnWasSent,
+  RECEIPT_TIMEOUT_MS,
+  SendBusy,
+  VISITOR_DAILY,
+  type SendGate,
+  type Visitors,
+} from './send-lock.ts';
 
 export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
 export const TEST_PATH = '/test-payment';
@@ -53,10 +61,18 @@ export function forgetLimit(): void {
   limited = undefined;
 }
 
-const headers = { 'access-control-allow-origin': ALLOWED_ORIGIN, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type', vary: 'Origin' };
+const headers = {
+  'access-control-allow-origin': ALLOWED_ORIGIN,
+  'access-control-allow-methods': 'POST, OPTIONS',
+  'access-control-allow-headers': 'content-type',
+  vary: 'Origin',
+};
 
 export function reply(status: number, body: object | undefined, extra: Record<string, string> = {}): Response {
-  return new Response(body && JSON.stringify(body), { status, headers: { ...headers, ...(body && { 'content-type': 'application/json' }), ...extra } });
+  return new Response(body && JSON.stringify(body), {
+    status,
+    headers: { ...headers, ...(body && { 'content-type': 'application/json' }), ...extra },
+  });
 }
 
 export const foreignOrigin = (request: Request): boolean => {
@@ -73,11 +89,18 @@ export function visitorKey(ip: string): string {
   const [head = '', tail] = ip.split('::');
   const first = head === '' ? [] : head.split(':');
   const rest = tail === undefined || tail === '' ? [] : tail.split(':');
-  const groups = tail === undefined ? first : [...first, ...Array<string>(Math.max(0, 8 - first.length - rest.length)).fill('0'), ...rest];
-  return groups.slice(0, 4).map((group) => group.toLowerCase().padStart(4, '0')).join(':');
+  const groups =
+    tail === undefined
+      ? first
+      : [...first, ...Array<string>(Math.max(0, 8 - first.length - rest.length)).fill('0'), ...rest];
+  return groups
+    .slice(0, 4)
+    .map((group) => group.toLowerCase().padStart(4, '0'))
+    .join(':');
 }
 
-export const refuse = (status: number, error: string, extra?: Record<string, string>): Response => reply(status, { error, ...(extra?.['retry-after'] && { retryAfter: Number(extra['retry-after']) }) }, extra);
+export const refuse = (status: number, error: string, extra?: Record<string, string>): Response =>
+  reply(status, { error, ...(extra?.['retry-after'] && { retryAfter: Number(extra['retry-after']) }) }, extra);
 
 export async function readCapped(request: Request, max = MAX_BODY): Promise<string | undefined> {
   if (Number(request.headers.get('content-length')) > max) return undefined;
@@ -117,7 +140,11 @@ async function readId(request: Request): Promise<bigint | undefined | 'bad' | 'b
   return 'bad';
 }
 
-export async function handleTestPayment(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), config: TestPaymentConfig): Promise<Response> {
+export async function handleTestPayment(
+  request: Request,
+  makeDeps: TestPaymentDeps | (() => TestPaymentDeps),
+  config: TestPaymentConfig,
+): Promise<Response> {
   try {
     return await route(request, makeDeps, config);
   } catch (error) {
@@ -126,7 +153,11 @@ export async function handleTestPayment(request: Request, makeDeps: TestPaymentD
   }
 }
 
-async function route(request: Request, makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { receiver, issued, gate, allow, keepAlive }: TestPaymentConfig): Promise<Response> {
+async function route(
+  request: Request,
+  makeDeps: TestPaymentDeps | (() => TestPaymentDeps),
+  { receiver, issued, gate, allow, keepAlive }: TestPaymentConfig,
+): Promise<Response> {
   if (new URL(request.url).pathname !== TEST_PATH) return refuse(404, 'Not found.');
   if (foreignOrigin(request)) return refuse(403, 'This origin may not ask for a test payment.');
   if (request.method === 'OPTIONS') return reply(204, undefined);
@@ -137,9 +168,15 @@ async function route(request: Request, makeDeps: TestPaymentDeps | (() => TestPa
   const visitor = visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
   if (!(await allow(visitor))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
   const visits = await gate.visits(visitor);
-  if (visits >= VISITOR_DAILY) return refuse(429, `Each visitor can send ${String(VISITOR_DAILY)} test payments a day.`, { 'retry-after': String(DAY_SECONDS - (Math.floor(Date.now() / 1000) % DAY_SECONDS)) });
+  if (visits >= VISITOR_DAILY)
+    return refuse(429, `Each visitor can send ${String(VISITOR_DAILY)} test payments a day.`, {
+      'retry-after': String(DAY_SECONDS - (Math.floor(Date.now() / 1000) % DAY_SECONDS)),
+    });
   const customerId = parsed ?? STRAY_IDS[visits === 0 ? 0 : STRAY_IDS.length - 1] ?? 0n;
-  if (limited && Date.now() < limited.until && !(limited.strayOnly && issued.includes(customerId))) return refuse(limited.status, limited.error, { 'retry-after': String(Math.ceil((limited.end - Date.now()) / 1000)) });
+  if (limited && Date.now() < limited.until && !(limited.strayOnly && issued.includes(customerId)))
+    return refuse(limited.status, limited.error, {
+      'retry-after': String(Math.ceil((limited.end - Date.now()) / 1000)),
+    });
   let deps: TestPaymentDeps;
   try {
     deps = typeof makeDeps === 'function' ? makeDeps() : makeDeps;
@@ -152,7 +189,14 @@ async function route(request: Request, makeDeps: TestPaymentDeps | (() => TestPa
   return work;
 }
 
-async function attempt(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate & Visitors, visitor: string): Promise<Response> {
+async function attempt(
+  deps: TestPaymentDeps,
+  receiver: string,
+  issued: readonly bigint[],
+  customerId: bigint,
+  gate: SendGate & Visitors,
+  visitor: string,
+): Promise<Response> {
   try {
     return await send(deps, receiver, issued, customerId, gate, visitor);
   } catch (error) {
@@ -171,7 +215,14 @@ function remember(status: number, error: string, retryAfter: string, strayOnly =
 
 const limit = (error: string, retryAfter: string): Response => remember(429, error, retryAfter);
 
-async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate & Visitors, visitor: string): Promise<Response> {
+async function send(
+  deps: TestPaymentDeps,
+  receiver: string,
+  issued: readonly bigint[],
+  customerId: bigint,
+  gate: SendGate & Visitors,
+  visitor: string,
+): Promise<Response> {
   const head = await deps.head();
   const blocks = await deps.visitorBurns(head > DAY_BLOCKS ? head - DAY_BLOCKS : 0n, head);
   const wait = (until: bigint): string => String((until > head ? until - head : 1n) * BLOCK_SECONDS);
@@ -179,13 +230,27 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
   const newest = sorted.at(-1);
   const freeing = sorted[sorted.length - DAY_LIMIT];
   const gapEnd = newest === undefined ? 0n : newest + GAP_BLOCKS;
-  if (freeing !== undefined) return limit('The daily limit of test payments is used up.', wait(gapEnd > freeing + DAY_BLOCKS + 1n ? gapEnd : freeing + DAY_BLOCKS + 1n));
-  if (newest !== undefined && newest + GAP_BLOCKS > head) return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
-  if ((await deps.balance()) < MIN_BALANCE) return remember(503, 'The Test mode wallet is low on test USDC, so test payments are paused.', '60');
-  if (!issued.includes(customerId) && (await deps.openStrays()) >= MAX_OPEN_STRAYS) return remember(409, SANDBOX_FULL, '60', true);
+  if (freeing !== undefined)
+    return limit(
+      'The daily limit of test payments is used up.',
+      wait(gapEnd > freeing + DAY_BLOCKS + 1n ? gapEnd : freeing + DAY_BLOCKS + 1n),
+    );
+  if (newest !== undefined && newest + GAP_BLOCKS > head)
+    return limit('One test payment every 10 minutes.', wait(newest + GAP_BLOCKS));
+  if ((await deps.balance()) < MIN_BALANCE)
+    return remember(503, 'The Test mode wallet is low on test USDC, so test payments are paused.', '60');
+  if (!issued.includes(customerId) && (await deps.openStrays()) >= MAX_OPEN_STRAYS)
+    return remember(409, SANDBOX_FULL, '60', true);
   const units = customerId === STRAY_IDS[0] ? INVOICE_UNITS : AMOUNT_UNITS;
   const { amount, maxFee } = grossUp(units, await deps.feeBps());
-  const plan = planBurn({ chain: 'ethereum-sepolia', amount: formatUnits(amount, USDC_DECIMALS), receiver, customerId, fast: true, maxFee });
+  const plan = planBurn({
+    chain: 'ethereum-sepolia',
+    amount: formatUnits(amount, USDC_DECIMALS),
+    receiver,
+    customerId,
+    fast: true,
+    maxFee,
+  });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
   let txHash: Hex;
   try {
@@ -196,13 +261,23 @@ async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bi
     throw error;
   }
   await gate.note(visitor).catch(() => undefined);
-  const body: TestPayment = { txHash, customerId: String(customerId), outcome: issued.includes(customerId) ? 'paid' : 'stray', amount: formatUnits(units, USDC_DECIMALS) };
+  const body: TestPayment = {
+    txHash,
+    customerId: String(customerId),
+    outcome: issued.includes(customerId) ? 'paid' : 'stray',
+    amount: formatUnits(units, USDC_DECIMALS),
+  };
   return reply(200, body);
 }
 
 const RETRY_MS = 1000;
 
-export async function readSpans(from: bigint, to: bigint, range: bigint, read: (fromBlock: bigint, toBlock: bigint) => Promise<bigint[]>): Promise<bigint[]> {
+export async function readSpans(
+  from: bigint,
+  to: bigint,
+  range: bigint,
+  read: (fromBlock: bigint, toBlock: bigint) => Promise<bigint[]>,
+): Promise<bigint[]> {
   const blocks: bigint[] = [];
   for (let start = from; start <= to; start += range) {
     const end = start + range - 1n < to ? start + range - 1n : to;
@@ -218,7 +293,11 @@ export async function readSpans(from: bigint, to: bigint, range: bigint, read: (
 }
 
 export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
-  const refill = liveRefill(env, liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS), RECEIPT_TIMEOUT_MS);
+  const refill = liveRefill(
+    env,
+    liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS),
+    RECEIPT_TIMEOUT_MS,
+  );
   const { viemChain, tokenMessenger, logRange } = CHAINS['ethereum-sepolia'];
   const client = createPublicClient({ chain: viemChain, transport: http(watchRpc(env, 'ethereum-sepolia')) });
   const depositor = privateKeyToAccount(evmKey(env)).address;
@@ -228,7 +307,15 @@ export function liveTestPayment(env: Record<string, string | undefined>, config:
     feeBps: () => fetchFastFeeBps((url) => fetch(url), CHAINS['ethereum-sepolia'].domain, STELLAR_DOMAIN),
     visitorBurns: (from, to) =>
       readSpans(from, to, logRange, async (fromBlock, toBlock) =>
-        (await client.getLogs({ address: tokenMessenger, event: DEPOSIT_FOR_BURN, args: { depositor, minFinalityThreshold: FAST_FINALITY }, fromBlock, toBlock })).map((log) => log.blockNumber),
+        (
+          await client.getLogs({
+            address: tokenMessenger,
+            event: DEPOSIT_FOR_BURN,
+            args: { depositor, minFinalityThreshold: FAST_FINALITY },
+            fromBlock,
+            toBlock,
+          })
+        ).map((log) => log.blockNumber),
       ),
   };
 }

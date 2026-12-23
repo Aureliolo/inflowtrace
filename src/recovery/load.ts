@@ -1,11 +1,21 @@
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { isSupportedChain } from './address.ts';
-import { SETTLED_KINDS, type ChainRecord, type Customer, type Deposit, type Memo, type Settled, type SourceChain, type Treasury } from './types.ts';
+import {
+  SETTLED_KINDS,
+  type ChainRecord,
+  type Customer,
+  type Deposit,
+  type Memo,
+  type Settled,
+  type SourceChain,
+  type Treasury,
+} from './types.ts';
 
 type Fields = Record<string, unknown>;
 
 export function fields(value: unknown, what: string): Fields {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${what} must be an object.`);
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw new Error(`${what} must be an object.`);
   return value as Fields;
 }
 
@@ -29,7 +39,8 @@ export function big(value: unknown, what: string): bigint {
 }
 
 function ledgerTime(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('ledgerTime must be a whole number.');
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+    throw new Error('ledgerTime must be a whole number.');
   return value;
 }
 
@@ -42,7 +53,8 @@ function memo(value: unknown): Memo | null {
   if (value === null || value === undefined) return null;
   const m = fields(value, 'memo');
   const type = text(m['type'], 'memo type');
-  if (type !== 'text' && type !== 'id' && type !== 'hash' && type !== 'return') throw new Error(`Unknown memo type "${type}".`);
+  if (type !== 'text' && type !== 'id' && type !== 'hash' && type !== 'return')
+    throw new Error(`Unknown memo type "${type}".`);
   return { type, value: text(m['value'], 'memo value') };
 }
 
@@ -59,8 +71,19 @@ function chainRecord(value: unknown): ChainRecord | undefined {
   const sourceDomain = ledgerTime(cctp['sourceDomain']);
   const hookLength = cctp['hookLength'] === undefined ? {} : { hookLength: ledgerTime(cctp['hookLength']) };
   const burnTx = cctp['burnTx'] === undefined ? {} : { burnTx: text(cctp['burnTx'], 'cctp burnTx') };
-  const deliveredBy = cctp['deliveredBy'] === undefined ? {} : { deliveredBy: text(cctp['deliveredBy'], 'cctp deliveredBy') };
-  return { ...base, cctp: { sourceDomain, nonce: text(cctp['nonce'], 'cctp nonce'), sender: text(cctp['sender'], 'cctp sender'), ...hookLength, ...burnTx, ...deliveredBy } };
+  const deliveredBy =
+    cctp['deliveredBy'] === undefined ? {} : { deliveredBy: text(cctp['deliveredBy'], 'cctp deliveredBy') };
+  return {
+    ...base,
+    cctp: {
+      sourceDomain,
+      nonce: text(cctp['nonce'], 'cctp nonce'),
+      sender: text(cctp['sender'], 'cctp sender'),
+      ...hookLength,
+      ...burnTx,
+      ...deliveredBy,
+    },
+  };
 }
 
 function settledRecord(value: unknown): Settled {
@@ -73,7 +96,17 @@ function settledRecord(value: unknown): Settled {
   const at = s['at'] === undefined ? undefined : ledgerTime(s['at']);
   const amount = s['amount'] === undefined ? undefined : big(s['amount'], 'settled amount');
   const to = s['to'] === undefined ? undefined : text(s['to'], 'settled to');
-  return { kind, ...(to !== undefined && { to }), ...(s['postQuantum'] === true && { postQuantum: true as const }), txHash: text(s['txHash'], 'settled txHash'), ...(customerId !== undefined && { customerId: String(customerId) }), ...(creditTx !== undefined && { creditTx }), ...(approver !== undefined && { approver }), ...(at !== undefined && { at }), ...(amount !== undefined && { amount }) };
+  return {
+    kind,
+    ...(to !== undefined && { to }),
+    ...(s['postQuantum'] === true && { postQuantum: true as const }),
+    txHash: text(s['txHash'], 'settled txHash'),
+    ...(customerId !== undefined && { customerId: String(customerId) }),
+    ...(creditTx !== undefined && { creditTx }),
+    ...(approver !== undefined && { approver }),
+    ...(at !== undefined && { at }),
+    ...(amount !== undefined && { amount }),
+  };
 }
 
 function customer(value: unknown): Customer {
@@ -85,7 +118,10 @@ function customer(value: unknown): Customer {
     usualAmounts: list(c['usualAmounts'], 'usualAmounts').map((a) => big(a, 'amount')),
     openInvoices: list(c['openInvoices'], 'openInvoices').map((i) => {
       const invoice = fields(i, 'invoice');
-      return { amount: big(invoice['amount'], 'invoice amount'), reference: text(invoice['reference'], 'invoice reference') };
+      return {
+        amount: big(invoice['amount'], 'invoice amount'),
+        reference: text(invoice['reference'], 'invoice reference'),
+      };
     }),
   };
 }
@@ -123,10 +159,15 @@ export function parseCustomers(json: string): { customers: Customer[]; treasury:
   const file = fields(JSON.parse(json), 'The customers file');
   const treasury = fields(file['treasury'], 'treasury');
   if (treasury['minAmount'] !== undefined && big(treasury['minAmount'], 'treasury minAmount') !== MIN_ATTRIBUTABLE) {
-    throw new Error(`treasury minAmount is fixed at ${MIN_ATTRIBUTABLE.toString()}, the same minimum the burn guard enforces. Remove it from the customers file.`);
+    throw new Error(
+      `treasury minAmount is fixed at ${MIN_ATTRIBUTABLE.toString()}, the same minimum the burn guard enforces. Remove it from the customers file.`,
+    );
   }
   return {
     customers: list(file['customers'], 'customers').map(customer),
-    treasury: { assets: list(treasury['assets'], 'treasury assets').map((a) => text(a, 'treasury asset')), minAmount: MIN_ATTRIBUTABLE },
+    treasury: {
+      assets: list(treasury['assets'], 'treasury assets').map((a) => text(a, 'treasury asset')),
+      minAmount: MIN_ATTRIBUTABLE,
+    },
   };
 }

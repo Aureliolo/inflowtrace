@@ -3,7 +3,8 @@ import { icon } from './icons.ts';
 
 export type Picks = Record<string, string>;
 
-export const idQuery = (needle: string): string | undefined => (/^\d+$/.test(needle) ? String(BigInt(needle)) : undefined);
+export const idQuery = (needle: string): string | undefined =>
+  /^\d+$/.test(needle) ? String(BigInt(needle)) : undefined;
 
 export interface Facet<T> {
   id: string;
@@ -43,7 +44,11 @@ export const amountFacet = <T>(amount: (row: T) => bigint): Facet<T> => ({
 
 export const searchChipHtml = (query: string): string => {
   const text = query.trim();
-  return text === '' ? '' : `<div class="chips"><div class="fchip" data-on="true"><span class="fname">Search</span>${escapeHtml(text)}<button type="button" class="fclear" data-clear-search aria-label="Clear search">${icon('x')}</button></div></div>`;
+  return text === ''
+    ? ''
+    : `<div class="chips"><div class="fchip" data-on="true"><span class="fname">Search</span>${escapeHtml(text)}` +
+        `<button type="button" class="fclear" data-clear-search aria-label="Clear search">${icon('x')}</button></div>` +
+        `</div>`;
 };
 
 export const applyFacets = <T>(rows: readonly T[], facets: readonly Facet<T>[], picks: Picks, now: number): T[] =>
@@ -53,10 +58,19 @@ export const chipsHtml = <T>(facets: readonly Facet<T>[], picks: Picks): string 
   `<div class="chips" role="group" aria-label="Filters">${facets
     .map((facet) => {
       const picked = picks[facet.id] ?? '';
-      const options = facet.options.map(([value, text]) => `<option value="${escapeHtml(value)}"${value === picked ? ' selected' : ''}>${escapeHtml(text)}</option>`);
+      const options = facet.options.map(
+        ([value, text]) =>
+          `<option value="${escapeHtml(value)}"${value === picked ? ' selected' : ''}>${escapeHtml(text)}</option>`,
+      );
       const on = picked !== '';
       const name = on ? `<span class="fname">${facet.label}</span>` : icon('plus');
-      const clear = on ? `<button type="button" class="fclear" data-clear="${facet.id}" aria-label="Clear ${facet.label.toLowerCase()} filter">${icon('x')}</button>` : '';
-      return `<div class="fchip" data-on="${String(on)}"><label>${name}<select data-facet="${facet.id}" aria-label="Filter by ${facet.label.toLowerCase()}"><option value="">${facet.label}</option>${options.join('')}</select></label>${clear}</div>`;
+      const clear = on
+        ? `<button type="button" class="fclear" data-clear="${facet.id}" aria-label="Clear ${facet.label.toLowerCase()} filter">${icon('x')}</button>`
+        : '';
+      return (
+        `<div class="fchip" data-on="${String(on)}"><label>${name}` +
+        `<select data-facet="${facet.id}" aria-label="Filter by ${facet.label.toLowerCase()}"><option value="">` +
+        `${facet.label}</option>${options.join('')}</select></label>${clear}</div>`
+      );
     })
     .join('')}</div>`;

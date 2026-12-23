@@ -12,15 +12,26 @@ export interface FastBurnAmounts {
   maxFee: bigint;
 }
 
-export async function fetchFastFeeBps(fetchFn: FetchFn, sourceDomain: number, destinationDomain: number, baseUrl = IRIS_SANDBOX): Promise<number> {
+export async function fetchFastFeeBps(
+  fetchFn: FetchFn,
+  sourceDomain: number,
+  destinationDomain: number,
+  baseUrl = IRIS_SANDBOX,
+): Promise<number> {
   const route = `${String(sourceDomain)}/${String(destinationDomain)}`;
   const response = await fetchFn(`${baseUrl}/v2/burn/USDC/fees/${route}`);
   if (!response.ok) throw new Error(`Iris answered ${String(response.status)} for the fast transfer fee of ${route}.`);
   const body = await response.json();
-  const entry = (Array.isArray(body) ? body : []).find((item) => (item as { finalityThreshold?: unknown } | null)?.finalityThreshold === FAST_FINALITY) as { minimumFee?: unknown } | undefined;
+  const entry = (Array.isArray(body) ? body : []).find(
+    (item) => (item as { finalityThreshold?: unknown } | null)?.finalityThreshold === FAST_FINALITY,
+  ) as { minimumFee?: unknown } | undefined;
   const bps = entry?.minimumFee;
-  if (typeof bps !== 'number' || !Number.isFinite(bps) || bps < 0) throw new Error(`Circle offers no fast transfer fee for ${route}. Send without --fast.`);
-  if (bps > MAX_FAST_BPS) throw new Error(`Refused: Circle asks ${String(bps)} basis points for a fast transfer, above the ${String(MAX_FAST_BPS)} this tool pays. Send without --fast.`);
+  if (typeof bps !== 'number' || !Number.isFinite(bps) || bps < 0)
+    throw new Error(`Circle offers no fast transfer fee for ${route}. Send without --fast.`);
+  if (bps > MAX_FAST_BPS)
+    throw new Error(
+      `Refused: Circle asks ${String(bps)} basis points for a fast transfer, above the ${String(MAX_FAST_BPS)} this tool pays. Send without --fast.`,
+    );
   return bps;
 }
 

@@ -15,15 +15,36 @@ import { namespaceGate, SendGateObject, SendLock, type Gate, type GateNamespace 
 import { memoryStorage } from './testing.ts';
 import { xdr } from '@stellar/stellar-sdk';
 
-const bindings = { SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) }, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: true }) }, SETTLE_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
+const bindings = {
+  SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) },
+  TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+  REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+  SETTLE_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+};
 const env: Env = { EVM_PRIVATE_KEY: '0x01', STELLAR_SECRET_KEY: 'S' };
-const withGate = (SEND_GATE: GateNamespace = bindings.SEND_GATE) => ({ ...env, SEND_GATE }) as unknown as Parameters<typeof runScheduled>[0];
+const withGate = (SEND_GATE: GateNamespace = bindings.SEND_GATE) =>
+  ({ ...env, SEND_GATE }) as unknown as Parameters<typeof runScheduled>[0];
 const memory = (): SendLock => new SendLock(memoryStorage());
-const noLegs: RefundLegDeps = { refunds: () => Promise.resolve([]), attest: () => Promise.resolve(undefined), received: () => Promise.resolve(false), funded: () => Promise.resolve(true), receive: () => Promise.reject(new Error('no legs expected')) };
-const relay = (wire: Parameters<typeof relayOnce>[2], record: Deployments, gate: Gate = memory(), legs: RefundLegDeps = noLegs) => relayOnce(env, gate, wire, record, () => legs);
+const noLegs: RefundLegDeps = {
+  refunds: () => Promise.resolve([]),
+  attest: () => Promise.resolve(undefined),
+  received: () => Promise.resolve(false),
+  funded: () => Promise.resolve(true),
+  receive: () => Promise.reject(new Error('no legs expected')),
+};
+const relay = (
+  wire: Parameters<typeof relayOnce>[2],
+  record: Deployments,
+  gate: Gate = memory(),
+  legs: RefundLegDeps = noLegs,
+) => relayOnce(env, gate, wire, record, () => legs);
 const noHooks = () => ({ events: () => Promise.resolve([]), hooks: memory(), targets: [], now: () => 0 });
-const run = (...args: Parameters<typeof runScheduled>) => runScheduled(args[0], args[1], args[2], args[3], args[4], args[5], noHooks);
-const noExpiry = () => ({ strays: () => Promise.resolve([]), refund: () => Promise.reject(new Error('no expiry expected')) });
+const run = (...args: Parameters<typeof runScheduled>) =>
+  runScheduled(args[0], args[1], args[2], args[3], args[4], args[5], noHooks);
+const noExpiry = () => ({
+  strays: () => Promise.resolve([]),
+  refund: () => Promise.reject(new Error('no expiry expected')),
+});
 const tx = (n: number) => `0x${String(n).repeat(64)}` as const;
 const burn = (n: number): Burn => ({ tx: tx(n), block: 90n, amount: MIN_ATTRIBUTABLE / 10n, customerId: 7n });
 const ATTESTED = { attestations: [{ message: '0x0102', attestation: '0x03' }], refused: 0 };
@@ -36,25 +57,56 @@ const main = (): Deployments => {
 const withSandbox = (): Deployments => {
   const pair = main();
   delete pair.history;
-  return { ...main(), sandbox: { ...pair, receiver: { ...pair.receiver, id: 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X' } } };
+  return {
+    ...main(),
+    sandbox: {
+      ...pair,
+      receiver: { ...pair.receiver, id: 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X' },
+    },
+  };
 };
 describe('the refund leg route', () => {
-  const ask = (tx: string, over: { method?: string; limit?: boolean; paymentLimit?: boolean; saved?: string; origin?: string } = {}) => {
-    const found = { ...bindings, SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(over.saved ?? null)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: over.paymentLimit ?? true }) }, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
-    return fetchPublic(new Request(`https://relayer.example/refund-leg?tx=${tx}`, { method: over.method ?? 'GET', ...(over.origin && { headers: { origin: over.origin } }) }), env, found, withSandbox());
+  const ask = (
+    tx: string,
+    over: { method?: string; limit?: boolean; paymentLimit?: boolean; saved?: string; origin?: string } = {},
+  ) => {
+    const found = {
+      ...bindings,
+      SEND_GATE: {
+        idFromName: () => 'id',
+        get: () => ({ fetch: () => Promise.resolve(Response.json(over.saved ?? null)) }),
+      },
+      TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: over.paymentLimit ?? true }) },
+      REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) },
+    };
+    return fetchPublic(
+      new Request(`https://relayer.example/refund-leg?tx=${tx}`, {
+        method: over.method ?? 'GET',
+        ...(over.origin && { headers: { origin: over.origin } }),
+      }),
+      env,
+      found,
+      withSandbox(),
+    );
   };
   const hash = 'ab'.repeat(32);
 
   it('refuses any origin but the desk', async () => {
     expect((await ask(hash, { saved: `base-sepolia ${tx(8)}`, origin: 'https://evil.example' })).status).toBe(403);
-    expect((await ask(hash, { saved: `base-sepolia ${tx(8)}`, origin: 'https://inflowtrace.pages.dev' })).status).toBe(200);
+    expect((await ask(hash, { saved: `base-sepolia ${tx(8)}`, origin: 'https://inflowtrace.pages.dev' })).status).toBe(
+      200,
+    );
   });
 
   it('gives the source chain transaction of a completed refund, with its explorer link', async () => {
     const response = await ask(hash, { saved: `base-sepolia ${tx(8)}` });
     expect(response.status).toBe(200);
     expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.pages.dev');
-    expect(await response.json()).toMatchObject({ chain: 'base-sepolia', receiveTx: tx(8), url: expect.stringContaining(tx(8)) as string });
+    expect(await response.json()).toMatchObject({
+      chain: 'base-sepolia',
+      receiveTx: tx(8),
+      url: expect.stringContaining(tx(8)) as string,
+    });
   });
 
   it('says so when the refund was refused as foreign', async () => {
@@ -71,7 +123,9 @@ describe('the refund leg route', () => {
   });
 
   it('lets a finished leg be cached and never an unfinished one', async () => {
-    expect((await ask(hash, { saved: `base-sepolia ${tx(8)}` })).headers.get('cache-control')).toContain('max-age=3600');
+    expect((await ask(hash, { saved: `base-sepolia ${tx(8)}` })).headers.get('cache-control')).toContain(
+      'max-age=3600',
+    );
     expect((await ask(hash, { saved: 'base-sepolia' })).headers.get('cache-control')).toBe('no-store');
   });
 
@@ -91,16 +145,47 @@ const ownMessage = (): string => {
 describe('the relay route', () => {
   const hash = `0x${'ab'.repeat(32)}`;
   const receive = vi.fn().mockResolvedValue({ hash: 'h', events: [] });
-  const wire = (() => ({ attestOnce: () => Promise.resolve({ attestations: [{ message: ownMessage(), attestation: '0x02' }], refused: 0 }), receiveClient: () => ({ receive }) })) as unknown as Parameters<typeof fetchPublic>[5];
-  const call = (query: string, over: { method?: string; origin?: string; limit?: boolean; keepAlive?: (work: Promise<unknown>) => void; wire?: typeof wire } = {}) => {
-    const gate = { idFromName: () => 'id', get: () => ({ fetch: (url: string) => Promise.resolve(Response.json(url.includes('/find') ? null : true)) }) };
-    const found = { ...bindings, SEND_GATE: gate, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
-    return fetchPublic(new Request(`https://relayer.example/relay?${query}`, { method: over.method ?? 'POST', ...(over.origin && { headers: { origin: over.origin } }) }), env, found, withSandbox(), over.keepAlive, over.wire ?? wire);
+  const wire = (() => ({
+    attestOnce: () => Promise.resolve({ attestations: [{ message: ownMessage(), attestation: '0x02' }], refused: 0 }),
+    receiveClient: () => ({ receive }),
+  })) as unknown as Parameters<typeof fetchPublic>[5];
+  const call = (
+    query: string,
+    over: {
+      method?: string;
+      origin?: string;
+      limit?: boolean;
+      keepAlive?: (work: Promise<unknown>) => void;
+      wire?: typeof wire;
+    } = {},
+  ) => {
+    const gate = {
+      idFromName: () => 'id',
+      get: () => ({ fetch: (url: string) => Promise.resolve(Response.json(url.includes('/find') ? null : true)) }),
+    };
+    const found = {
+      ...bindings,
+      SEND_GATE: gate,
+      REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) },
+    };
+    return fetchPublic(
+      new Request(`https://relayer.example/relay?${query}`, {
+        method: over.method ?? 'POST',
+        ...(over.origin && { headers: { origin: over.origin } }),
+      }),
+      env,
+      found,
+      withSandbox(),
+      over.keepAlive,
+      over.wire ?? wire,
+    );
   };
 
   it('refuses any origin but the desk and accepts the desk or none', async () => {
     expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { origin: 'https://evil.example' })).status).toBe(403);
-    expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { origin: 'https://inflowtrace.pages.dev' })).status).toBe(200);
+    expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { origin: 'https://inflowtrace.pages.dev' })).status).toBe(
+      200,
+    );
     expect((await call(`chain=ethereum-sepolia&tx=${hash}`)).status).toBe(200);
   });
 
@@ -121,7 +206,10 @@ describe('the relay route', () => {
 
   it('hands the relay work to keepAlive so a dropped request still releases the send gate', async () => {
     const keepAlive = vi.fn();
-    const stuck = (() => ({ attestOnce: () => new Promise(() => undefined), receiveClient: () => ({ receive }) })) as unknown as typeof wire;
+    const stuck = (() => ({
+      attestOnce: () => new Promise(() => undefined),
+      receiveClient: () => ({ receive }),
+    })) as unknown as typeof wire;
     void call(`chain=ethereum-sepolia&tx=${tx(5)}`, { keepAlive, wire: stuck });
     await Promise.resolve();
     expect(keepAlive).toHaveBeenCalledTimes(1);
@@ -130,7 +218,10 @@ describe('the relay route', () => {
 
 describe('the worker fetch route', () => {
   it('answers a preflight when the runtime passes a context as the third argument', async () => {
-    const preflight = new Request('https://relayer.example/test-payment', { method: 'OPTIONS', headers: { origin: 'https://inflowtrace.pages.dev' } });
+    const preflight = new Request('https://relayer.example/test-payment', {
+      method: 'OPTIONS',
+      headers: { origin: 'https://inflowtrace.pages.dev' },
+    });
     const key = `0x${'11'.repeat(32)}`;
     const ctx = { waitUntil: () => undefined };
     const call = relayer.fetch as unknown as (r: Request, e: Env, c: unknown) => Promise<Response>;
@@ -138,14 +229,25 @@ describe('the worker fetch route', () => {
   });
 
   it('builds nothing for a preflight even with no secrets set', async () => {
-    const preflight = new Request('https://relayer.example/test-payment', { method: 'OPTIONS', headers: { origin: 'https://inflowtrace.pages.dev' } });
-    expect((await fetchPublic(preflight, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(204);
+    const preflight = new Request('https://relayer.example/test-payment', {
+      method: 'OPTIONS',
+      headers: { origin: 'https://inflowtrace.pages.dev' },
+    });
+    expect(
+      (await fetchPublic(preflight, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status,
+    ).toBe(204);
   });
 
   it('answers a plain 503 for a POST when the key is missing', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const request = new Request('https://relayer.example/test-payment', { method: 'POST', body: '{}', headers: { origin: 'https://inflowtrace.pages.dev' } });
-    expect((await fetchPublic(request, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(503);
+    const request = new Request('https://relayer.example/test-payment', {
+      method: 'POST',
+      body: '{}',
+      headers: { origin: 'https://inflowtrace.pages.dev' },
+    });
+    expect(
+      (await fetchPublic(request, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status,
+    ).toBe(503);
     log.mockRestore();
   });
 
@@ -158,8 +260,16 @@ describe('the worker fetch route', () => {
 
 const ALREADY = new Error('HostError: Error(Contract, #6908)');
 
-function wiring(burns: Burn[], receive: () => Promise<{ hash: string; events: xdr.ContractEvent[] }>, deposits?: DepositSweeps | DepositSweeps[], onRead: (from: bigint) => void = () => undefined) {
-  const reader: ChainReader = { head: () => Promise.resolve(HEAD), burns: (from) => (onRead(from), Promise.resolve(burns)) };
+function wiring(
+  burns: Burn[],
+  receive: () => Promise<{ hash: string; events: xdr.ContractEvent[] }>,
+  deposits?: DepositSweeps | DepositSweeps[],
+  onRead: (from: bigint) => void = () => undefined,
+) {
+  const reader: ChainReader = {
+    head: () => Promise.resolve(HEAD),
+    burns: (from) => (onRead(from), Promise.resolve(burns)),
+  };
   const wire: WatchWiring = {
     attestOnce: vi.fn(() => Promise.resolve(ATTESTED)),
     burnReader: () => reader,
@@ -168,13 +278,14 @@ function wiring(burns: Burn[], receive: () => Promise<{ hash: string; events: xd
   };
   return { wire: () => wire };
 }
-const arrival = () => Promise.resolve({ hash: ARRIVAL_HASH, events: ARRIVAL_EVENTS.map((e) => xdr.ContractEvent.fromXdr(e, 'base64')) });
+const arrival = () =>
+  Promise.resolve({ hash: ARRIVAL_HASH, events: ARRIVAL_EVENTS.map((e) => xdr.ContractEvent.fromXdr(e, 'base64')) });
 
 describe('the scheduled relayer', () => {
   it('relays a new burn into Stellar with no saved state', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     let calls = 0;
-    const { wire } = wiring([burn(1)], () => (calls += 1, arrival()));
+    const { wire } = wiring([burn(1)], () => ((calls += 1), arrival()));
     await relay(wire, main());
     expect(calls).toBe(5);
     expect(log.mock.calls.flat().join('\n')).toContain(`arrived on Stellar`);
@@ -191,20 +302,26 @@ describe('the scheduled relayer', () => {
     log.mockRestore();
   });
 
-  it.each(['arbitrum-sepolia', 'op-sepolia', 'avalanche-fuji'] as const)('relays a burn that only %s holds, under its own name', async (chain) => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const idle: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([]) };
-    const holder: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([burn(1)]) };
-    const { wire } = wiring([], arrival);
-    await relay(() => ({ ...wire(), burnReader: (name) => (name === chain ? holder : idle) }), main());
-    expect(log.mock.calls.flat().join('\n')).toContain(`${chain} burn ${tx(1)}: arrived on Stellar`);
-    log.mockRestore();
-  });
+  it.each(['arbitrum-sepolia', 'op-sepolia', 'avalanche-fuji'] as const)(
+    'relays a burn that only %s holds, under its own name',
+    async (chain) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const idle: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([]) };
+      const holder: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([burn(1)]) };
+      const { wire } = wiring([], arrival);
+      await relay(() => ({ ...wire(), burnReader: (name) => (name === chain ? holder : idle) }), main());
+      expect(log.mock.calls.flat().join('\n')).toContain(`${chain} burn ${tx(1)}: arrived on Stellar`);
+      log.mockRestore();
+    },
+  );
 
   it('reads each new chain over its own look-back, in ranges its public RPC accepts', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const reads: Record<string, [bigint, bigint][]> = {};
-    const reader = (name: string): ChainReader => ({ head: () => Promise.resolve(100_000n), burns: (from, to) => ((reads[name] ??= []).push([from, to]), Promise.resolve([])) });
+    const reader = (name: string): ChainReader => ({
+      head: () => Promise.resolve(100_000n),
+      burns: (from, to) => ((reads[name] ??= []).push([from, to]), Promise.resolve([])),
+    });
     const { wire } = wiring([], arrival);
     await relay(() => ({ ...wire(), burnReader: reader }), main());
     expect(reads['ethereum-sepolia']?.[0]?.[0]).toBe(99_850n);
@@ -221,9 +338,19 @@ describe('the scheduled relayer', () => {
   it('reads Base Sepolia in wide ranges, so half an hour of its fast blocks is one request', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const spans: bigint[] = [];
-    const reader: ChainReader = { head: () => Promise.resolve(20_000n), burns: (from, to) => (spans.push(to - from + 1n), Promise.resolve([])) };
+    const reader: ChainReader = {
+      head: () => Promise.resolve(20_000n),
+      burns: (from, to) => (spans.push(to - from + 1n), Promise.resolve([])),
+    };
     const { wire } = wiring([], arrival);
-    await relay(() => ({ ...wire(), burnReader: (chain) => (chain === 'base-sepolia' ? reader : { head: () => Promise.resolve(0n), burns: () => Promise.resolve([]) }) }), main());
+    await relay(
+      () => ({
+        ...wire(),
+        burnReader: (chain) =>
+          chain === 'base-sepolia' ? reader : { head: () => Promise.resolve(0n), burns: () => Promise.resolve([]) },
+      }),
+      main(),
+    );
     expect(spans.reduce((a, b) => (b > a ? b : a))).toBe(9001n);
     log.mockRestore();
   });
@@ -239,7 +366,12 @@ describe('the scheduled relayer', () => {
   it('sweeps a funded deposit address of an issued customer', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const sweep = vi.fn(() => Promise.resolve(tx(5)));
-    const deposits: DepositSweeps = { chain: 'ethereum-sepolia', customerIds: [7n], balance: () => Promise.resolve(MIN_SWEEP), sweep };
+    const deposits: DepositSweeps = {
+      chain: 'ethereum-sepolia',
+      customerIds: [7n],
+      balance: () => Promise.resolve(MIN_SWEEP),
+      sweep,
+    };
     const { wire } = wiring([], arrival, deposits);
     await relay(wire, main());
     expect(sweep).toHaveBeenCalledExactlyOnceWith(7n);
@@ -261,21 +393,34 @@ describe('the scheduled relayer', () => {
     log.mockRestore();
   });
 
-  it.each(['arbitrum-sepolia', 'op-sepolia', 'avalanche-fuji'] as const)('sweeps a funded deposit address on %s', async (chain) => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const sweep = vi.fn(() => Promise.resolve(tx(6)));
-    const { wire } = wiring([], arrival, { chain, customerIds: [7n], balance: () => Promise.resolve(MIN_SWEEP), sweep });
-    await relay(wire, main());
-    expect(sweep).toHaveBeenCalledExactlyOnceWith(7n);
-    log.mockRestore();
-  });
+  it.each(['arbitrum-sepolia', 'op-sepolia', 'avalanche-fuji'] as const)(
+    'sweeps a funded deposit address on %s',
+    async (chain) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const sweep = vi.fn(() => Promise.resolve(tx(6)));
+      const { wire } = wiring([], arrival, {
+        chain,
+        customerIds: [7n],
+        balance: () => Promise.resolve(MIN_SWEEP),
+        sweep,
+      });
+      await relay(wire, main());
+      expect(sweep).toHaveBeenCalledExactlyOnceWith(7n);
+      log.mockRestore();
+    },
+  );
 
   it('sweeps through the shared send lock and frees it again', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const lock = memory();
     const claim = vi.spyOn(lock, 'claim');
     const sweep = vi.fn(() => Promise.resolve(tx(5)));
-    const { wire } = wiring([], arrival, { chain: 'ethereum-sepolia', customerIds: [7n], balance: () => Promise.resolve(MIN_SWEEP), sweep });
+    const { wire } = wiring([], arrival, {
+      chain: 'ethereum-sepolia',
+      customerIds: [7n],
+      balance: () => Promise.resolve(MIN_SWEEP),
+      sweep,
+    });
     await relay(wire, main(), lock);
     expect(claim).toHaveBeenCalledWith(false, expect.any(String));
     expect(await lock.claim(false)).toBe(true);
@@ -287,7 +432,12 @@ describe('the scheduled relayer', () => {
     const lock = memory();
     await lock.claim();
     const sweep = vi.fn(() => Promise.resolve(tx(5)));
-    const { wire } = wiring([], arrival, { chain: 'ethereum-sepolia', customerIds: [7n], balance: () => Promise.resolve(MIN_SWEEP), sweep });
+    const { wire } = wiring([], arrival, {
+      chain: 'ethereum-sepolia',
+      customerIds: [7n],
+      balance: () => Promise.resolve(MIN_SWEEP),
+      sweep,
+    });
     await expect(relay(wire, main(), lock)).resolves.toBeUndefined();
     expect(sweep).not.toHaveBeenCalled();
     expect(log.mock.calls.flat().join('\n')).toContain('sweeps postponed');
@@ -297,7 +447,15 @@ describe('the scheduled relayer', () => {
   it('completes a refund on its source chain in the same run, for each recorded treasury', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const receive = vi.fn(() => Promise.resolve(tx(8)));
-    const legs: RefundLegDeps = { ...noLegs, refunds: () => Promise.resolve([{ burnTx: 'a'.repeat(64), chain: 'base-sepolia', burner: `0x${'00'.repeat(32)}`, amount: 1n }]), attest: () => Promise.resolve({ message: '0x01', attestation: '0x02' }), receive };
+    const legs: RefundLegDeps = {
+      ...noLegs,
+      refunds: () =>
+        Promise.resolve([
+          { burnTx: 'a'.repeat(64), chain: 'base-sepolia', burner: `0x${'00'.repeat(32)}`, amount: 1n },
+        ]),
+      attest: () => Promise.resolve({ message: '0x01', attestation: '0x02' }),
+      receive,
+    };
     const { wire } = wiring([], arrival);
     const lock = memory();
     await relayOnce(env, lock, wire, main(), () => legs);
@@ -308,7 +466,10 @@ describe('the scheduled relayer', () => {
 
   it('fails the run when the refund legs cannot be read, by name only', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const legs: RefundLegDeps = { ...noLegs, refunds: () => Promise.reject(new TypeError('https://rpc.example/key123')) };
+    const legs: RefundLegDeps = {
+      ...noLegs,
+      refunds: () => Promise.reject(new TypeError('https://rpc.example/key123')),
+    };
     const { wire } = wiring([], arrival);
     const error = await relayOnce(env, memory(), wire, main(), () => legs).catch((e: unknown) => e as Error);
     expect(String(error)).toContain('1 problem');
@@ -327,7 +488,10 @@ describe('the scheduled relayer', () => {
 
   it('handles at most ten burns of a chain in one run', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const wired = wiring(Array.from({ length: 15 }, (_, n) => ({ ...burn(n + 1), block: BigInt(100 + n) })), arrival);
+    const wired = wiring(
+      Array.from({ length: 15 }, (_, n) => ({ ...burn(n + 1), block: BigInt(100 + n) })),
+      arrival,
+    );
     await relay(wired.wire, main());
     expect(vi.mocked(wired.wire().attestOnce)).toHaveBeenCalledTimes(50);
     log.mockRestore();
@@ -347,7 +511,10 @@ describe('the scheduled relayer', () => {
 
   it('logs only the error name of a head failure', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const reader: ChainReader = { head: () => Promise.reject(new TypeError('https://rpc.example/key123')), burns: () => Promise.resolve([]) };
+    const reader: ChainReader = {
+      head: () => Promise.reject(new TypeError('https://rpc.example/key123')),
+      burns: () => Promise.resolve([]),
+    };
     const base = wiring([], arrival).wire();
     const error = await relay(() => ({ ...base, burnReader: () => reader }), main()).catch((e: unknown) => e as Error);
     expect(String(error)).not.toContain('key123');
@@ -356,11 +523,20 @@ describe('the scheduled relayer', () => {
 
   it('keeps relaying the other chain and the sandbox when one head read rejects, and fails the run by name', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const bad: ChainReader = { head: () => Promise.reject(new TypeError('https://rpc.example/key123')), burns: () => Promise.resolve([]) };
+    const bad: ChainReader = {
+      head: () => Promise.reject(new TypeError('https://rpc.example/key123')),
+      burns: () => Promise.resolve([]),
+    };
     const { wire } = wiring([burn(1)], arrival);
     const targets: string[] = [];
     const record = withSandbox();
-    const error = await relay((_env, target) => (targets.push(target.receiver.id), { ...wire(), burnReader: (chain) => (chain === 'ethereum-sepolia' ? bad : wire().burnReader(chain)) }), record).catch((e: unknown) => e as Error);
+    const error = await relay(
+      (_env, target) => (
+        targets.push(target.receiver.id),
+        { ...wire(), burnReader: (chain) => (chain === 'ethereum-sepolia' ? bad : wire().burnReader(chain)) }
+      ),
+      record,
+    ).catch((e: unknown) => e as Error);
     if (!(error instanceof Error)) throw new Error('expected a rejection');
     expect(targets).toEqual([record.receiver.id, record.sandbox?.receiver.id]);
     expect(error.message).toBe('The relayer met 2 problems. See the log lines above.');
@@ -408,12 +584,18 @@ describe('the scheduled relayer', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const send = vi.fn(() => Promise.resolve(tx(9)));
     const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
-    await expect(run(withGate(), 0, withSandbox(), () => Promise.reject(new Error('rpc down')), refill, noExpiry)).rejects.toThrow('rpc down');
+    await expect(
+      run(withGate(), 0, withSandbox(), () => Promise.reject(new Error('rpc down')), refill, noExpiry),
+    ).rejects.toThrow('rpc down');
     expect(send).toHaveBeenCalledOnce();
     log.mockRestore();
   });
 
-  const refilling = (order: string[]) => () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send: vi.fn(() => (order.push('refill'), Promise.resolve(tx(9)))) });
+  const refilling = (order: string[]) => () => ({
+    openStrays: () => Promise.resolve(0),
+    balance: () => Promise.resolve(20_000_000n),
+    send: vi.fn(() => (order.push('refill'), Promise.resolve(tx(9)))),
+  });
 
   it('refills before it relays, so a stuck relay cannot starve the refill', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -427,7 +609,15 @@ describe('the scheduled relayer', () => {
   it('refills through the shared send lock', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const claimed: boolean[] = [];
-    const open = { idFromName: () => 'id', get: () => ({ fetch: (url: string) => (url.includes('/claim') && claimed.push(url.includes('spaced=0')), Promise.resolve(Response.json(true))) }) };
+    const open = {
+      idFromName: () => 'id',
+      get: () => ({
+        fetch: (url: string) => (
+          url.includes('/claim') && claimed.push(url.includes('spaced=0')),
+          Promise.resolve(Response.json(true))
+        ),
+      }),
+    };
     const send = vi.fn(() => Promise.resolve(tx(9)));
     const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
     await run(withGate(open), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry);
@@ -441,15 +631,23 @@ describe('the scheduled relayer', () => {
     const busy = { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(false)) }) };
     const send = vi.fn(() => Promise.resolve(tx(9)));
     const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
-    await expect(run(withGate(busy), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry)).resolves.toBeUndefined();
+    await expect(
+      run(withGate(busy), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry),
+    ).resolves.toBeUndefined();
     expect(send).not.toHaveBeenCalled();
     expect(log.mock.calls.flat().join('\n')).toContain('another send holds the relayer key');
     log.mockRestore();
   });
 
   it('names only the error when the refill fails', async () => {
-    const refill = () => ({ openStrays: () => Promise.reject(new TypeError('https://rpc.example/key123')), balance: () => Promise.resolve(0n), send: vi.fn() });
-    await expect(run(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry)).rejects.toThrow(/^The sandbox refill failed: TypeError$/);
+    const refill = () => ({
+      openStrays: () => Promise.reject(new TypeError('https://rpc.example/key123')),
+      balance: () => Promise.resolve(0n),
+      send: vi.fn(),
+    });
+    await expect(run(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry)).rejects.toThrow(
+      /^The sandbox refill failed: TypeError$/,
+    );
   });
 
   it('expires old sandbox strays before the refill and the relay, and only when a sandbox is recorded', async () => {
@@ -468,8 +666,14 @@ describe('the scheduled relayer', () => {
   it('gives the refill and the expiry one shared set of strays', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const seen: unknown[] = [];
-    const refill = (_env: unknown, strays: unknown) => (seen.push(strays), { openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() });
-    const expire = (_env: unknown, strays: unknown) => (seen.push(strays), { strays: () => Promise.resolve([]), refund: vi.fn() });
+    const refill = (_env: unknown, strays: unknown) => (
+      seen.push(strays),
+      { openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }
+    );
+    const expire = (_env: unknown, strays: unknown) => (
+      seen.push(strays),
+      { strays: () => Promise.resolve([]), refund: vi.fn() }
+    );
     await run(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, expire);
     expect(seen).toHaveLength(2);
     expect(seen[0]).toBe(seen[1]);
@@ -478,17 +682,36 @@ describe('the scheduled relayer', () => {
 
   it('expires only on the first run of the hour', async () => {
     const expire = vi.fn(() => ({ strays: () => Promise.resolve([]), refund: vi.fn() }));
-    await run(withGate(), 10 * 60_000, withSandbox(), () => Promise.resolve(), () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }), expire);
+    await run(
+      withGate(),
+      10 * 60_000,
+      withSandbox(),
+      () => Promise.resolve(),
+      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }),
+      expire,
+    );
     expect(expire).not.toHaveBeenCalled();
-    await run(withGate(), 3_600_000, withSandbox(), () => Promise.resolve(), () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }), expire);
+    await run(
+      withGate(),
+      3_600_000,
+      withSandbox(),
+      () => Promise.resolve(),
+      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }),
+      expire,
+    );
     expect(expire).toHaveBeenCalledTimes(1);
   });
 
   it('names only the error when the expiry fails, and still relays', async () => {
     const relay = vi.fn(() => Promise.resolve());
     const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() });
-    const expire = () => ({ strays: () => Promise.reject(new TypeError('https://rpc.example/key123')), refund: vi.fn() });
-    await expect(run(withGate(), 0, withSandbox(), relay, refill, expire)).rejects.toThrow(/^The sandbox expiry failed: TypeError$/);
+    const expire = () => ({
+      strays: () => Promise.reject(new TypeError('https://rpc.example/key123')),
+      refund: vi.fn(),
+    });
+    await expect(run(withGate(), 0, withSandbox(), relay, refill, expire)).rejects.toThrow(
+      /^The sandbox expiry failed: TypeError$/,
+    );
     expect(relay).toHaveBeenCalledTimes(1);
   });
 
@@ -505,12 +728,18 @@ describe('the scheduled relayer', () => {
 
 describe('burns the scan window has left behind', () => {
   const unattested = () => Promise.resolve(undefined);
-  const list = async (gate: Gate) => JSON.parse((await gate.pending(main().treasury.id)) ?? '{}') as Record<string, { pending: string[] }>;
+  const list = async (gate: Gate) =>
+    JSON.parse((await gate.pending(main().treasury.id)) ?? '{}') as Record<string, { pending: string[] }>;
   const pass = async (gate: Gate, burns: Burn[], attestOnce: WatchWiring['attestOnce']) => {
     const receive = vi.fn(arrival);
     const reader: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve(burns) };
     const idle: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([]) };
-    const wired: WatchWiring = { ...wiring([], arrival).wire(), attestOnce, burnReader: (chain) => (chain === 'ethereum-sepolia' ? reader : idle), receiveClient: () => ({ receive }) };
+    const wired: WatchWiring = {
+      ...wiring([], arrival).wire(),
+      attestOnce,
+      burnReader: (chain) => (chain === 'ethereum-sepolia' ? reader : idle),
+      receiveClient: () => ({ receive }),
+    };
     await relay(() => wired, main(), gate);
     return receive;
   };
@@ -573,8 +802,15 @@ describe('burns the scan window has left behind', () => {
     const gate = memory();
     await pass(gate, [burn(1)], unattested);
     const receive = vi.fn(arrival);
-    const reader: ChainReader = { head: vi.fn().mockRejectedValueOnce(new Error('rpc down')).mockResolvedValue(HEAD), burns: () => Promise.resolve([]) };
-    await relay(() => ({ ...wiring([], arrival).wire(), burnReader: () => reader, receiveClient: () => ({ receive }) }), main(), gate);
+    const reader: ChainReader = {
+      head: vi.fn().mockRejectedValueOnce(new Error('rpc down')).mockResolvedValue(HEAD),
+      burns: () => Promise.resolve([]),
+    };
+    await relay(
+      () => ({ ...wiring([], arrival).wire(), burnReader: () => reader, receiveClient: () => ({ receive }) }),
+      main(),
+      gate,
+    );
     expect(receive).toHaveBeenCalledOnce();
     log.mockRestore();
   });
@@ -592,7 +828,9 @@ describe('burns the scan window has left behind', () => {
     const gate = memory();
     const refused = () => Promise.reject(new Error('Total fee 4300000000 exceeds the maximum uint32 value'));
     const reader: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([burn(1)]) };
-    await expect(relay(() => ({ ...wiring([], refused).wire(), burnReader: () => reader }), main(), gate)).rejects.toThrow('problem');
+    await expect(
+      relay(() => ({ ...wiring([], refused).wire(), burnReader: () => reader }), main(), gate),
+    ).rejects.toThrow('problem');
     expect((await list(gate))['ethereum-sepolia']?.pending).toEqual([tx(1)]);
     log.mockRestore();
   });
@@ -604,11 +842,23 @@ describe('burns the scan window has left behind', () => {
     const treasury = record.sandbox?.treasury.id ?? '';
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
     let broken = false;
-    const namespace: GateNamespace = { idFromName: (name) => name, get: () => ({ fetch: (url, init) => (broken && url.includes('/pending') ? Promise.reject(new TypeError('key123')) : object.fetch(new Request(url, init))) }) };
+    const namespace: GateNamespace = {
+      idFromName: (name) => name,
+      get: () => ({
+        fetch: (url, init) =>
+          broken && url.includes('/pending')
+            ? Promise.reject(new TypeError('key123'))
+            : object.fetch(new Request(url, init)),
+      }),
+    };
     const send = vi.fn(() => Promise.resolve(tx(9)));
     const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
     const hour = () => run(withGate(namespace), 0, record, () => Promise.resolve(), refill, noExpiry);
-    const remember = (since: number) => namespaceGate(namespace).remember(treasury, JSON.stringify({ 'ethereum-sepolia': { next: '0', pending: [tx(1)], since: { [tx(1)]: since } } }));
+    const remember = (since: number) =>
+      namespaceGate(namespace).remember(
+        treasury,
+        JSON.stringify({ 'ethereum-sepolia': { next: '0', pending: [tx(1)], since: { [tx(1)]: since } } }),
+      );
     await namespaceGate(namespace).remember(`unmatched:${treasury}`, JSON.stringify([tx(1)]));
     await remember(Date.now() - 60_000);
     await hour();
@@ -631,7 +881,9 @@ describe('burns the scan window has left behind', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
     await pass(gate, [burn(9)], unattested);
     clock.mockReturnValue(2_000);
-    await expect(pass(gate, [1, 2, 3, 4, 5].map(burn), () => Promise.reject(new Error('503')))).rejects.toThrow('problem');
+    await expect(pass(gate, [1, 2, 3, 4, 5].map(burn), () => Promise.reject(new Error('503')))).rejects.toThrow(
+      'problem',
+    );
     const asked = vi.fn(unattested);
     await pass(gate, [], asked);
     expect(asked).toHaveBeenCalledWith('ethereum-sepolia', tx(9));
@@ -648,31 +900,48 @@ describe('burns the scan window has left behind', () => {
     const record = withSandbox();
     const listed = BigInt(record.sandbox?.customerIds?.[0] ?? '0');
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    const namespace: GateNamespace = { idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) };
-    const reader: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([{ ...burn(1), sender: from, customerId: customerId ?? listed }]) };
+    const namespace: GateNamespace = {
+      idFromName: (name) => name,
+      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
+    };
+    const reader: ChainReader = {
+      head: () => Promise.resolve(HEAD),
+      burns: () => Promise.resolve([{ ...burn(1), sender: from, customerId: customerId ?? listed }]),
+    };
     const wired: WatchWiring = { ...wiring([], arrival).wire(), attestOnce: unattested, burnReader: () => reader };
     await relay(() => wired, record, namespaceGate(namespace));
     const send = vi.fn(() => Promise.resolve(tx(9)));
-    await run(withGate(namespace), 0, record, () => Promise.resolve(), () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send }), noExpiry);
+    await run(
+      withGate(namespace),
+      0,
+      record,
+      () => Promise.resolve(),
+      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send }),
+      noExpiry,
+    );
     expect(send).toHaveBeenCalledTimes(sends);
     log.mockRestore();
   });
 
-  it.each(['pending', 'remember'] as const)('relays on while the store cannot %s, naming only the error', async (method) => {
-    const log = quiet();
-    const gate = memory();
-    vi.spyOn(gate, method).mockRejectedValue(new TypeError('https://store.example/key123'));
-    const attest = method === 'pending' ? () => Promise.resolve(ATTESTED as never) : unattested;
-    await expect(pass(gate, [burn(1)], attest)).resolves.toBeDefined();
-    const lines = log.mock.calls.flat().join('\n');
-    expect(lines).toContain('pending burns: TypeError');
-    expect(lines).not.toContain('key123');
-    log.mockRestore();
-  });
+  it.each(['pending', 'remember'] as const)(
+    'relays on while the store cannot %s, naming only the error',
+    async (method) => {
+      const log = quiet();
+      const gate = memory();
+      vi.spyOn(gate, method).mockRejectedValue(new TypeError('https://store.example/key123'));
+      const attest = method === 'pending' ? () => Promise.resolve(ATTESTED as never) : unattested;
+      await expect(pass(gate, [burn(1)], attest)).resolves.toBeDefined();
+      const lines = log.mock.calls.flat().join('\n');
+      expect(lines).toContain('pending burns: TypeError');
+      expect(lines).not.toContain('key123');
+      log.mockRestore();
+    },
+  );
 });
 
 describe('the webhook routes and step', () => {
-  const ask = (path: string, record: Deployments, init: RequestInit = {}) => fetchPublic(new Request(`https://relayer.example${path}`, init), env, bindings, record);
+  const ask = (path: string, record: Deployments, init: RequestInit = {}) =>
+    fetchPublic(new Request(`https://relayer.example${path}`, init), env, bindings, record);
 
   it('serves the receiver and the delivery list on a sandbox Worker only', async () => {
     expect((await ask('/webhooks', withSandbox())).status).toBe(200);
@@ -684,8 +953,23 @@ describe('the webhook routes and step', () => {
   it('delivers the sandbox events in the scheduled run and still relays when delivery fails', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const order: string[] = [];
-    const hooks = () => ({ events: () => Promise.reject(new TypeError('rpc down')), hooks: memory(), targets: [], now: () => 0 });
-    await expect(runScheduled(withGate(), 0, withSandbox(), () => (order.push('relay'), Promise.resolve()), () => ({ openStrays: () => Promise.resolve(2), balance: () => Promise.resolve(0n), send: vi.fn() }), noExpiry, hooks)).rejects.toThrow(/^The webhook delivery failed: TypeError$/);
+    const hooks = () => ({
+      events: () => Promise.reject(new TypeError('rpc down')),
+      hooks: memory(),
+      targets: [],
+      now: () => 0,
+    });
+    await expect(
+      runScheduled(
+        withGate(),
+        0,
+        withSandbox(),
+        () => (order.push('relay'), Promise.resolve()),
+        () => ({ openStrays: () => Promise.resolve(2), balance: () => Promise.resolve(0n), send: vi.fn() }),
+        noExpiry,
+        hooks,
+      ),
+    ).rejects.toThrow(/^The webhook delivery failed: TypeError$/);
     expect(order).toEqual(['relay']);
     log.mockRestore();
   });
@@ -693,7 +977,10 @@ describe('the webhook routes and step', () => {
   it('hands the webhook step the scan the refill and expiry already use', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const seen: unknown[] = [];
-    const refill = (_env: unknown, strays: unknown) => (seen.push(strays), { openStrays: () => Promise.resolve(2), balance: () => Promise.resolve(0n), send: vi.fn() });
+    const refill = (_env: unknown, strays: unknown) => (
+      seen.push(strays),
+      { openStrays: () => Promise.resolve(2), balance: () => Promise.resolve(0n), send: vi.fn() }
+    );
     const hooks = (_env: unknown, strays: unknown) => (seen.push(strays), noHooks());
     await runScheduled(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry, hooks);
     expect(seen).toHaveLength(2);
@@ -703,7 +990,15 @@ describe('the webhook routes and step', () => {
 
   it('skips delivery when no sandbox is recorded', async () => {
     const events = vi.fn(() => Promise.resolve([]));
-    await runScheduled(withGate(), 0, main(), () => Promise.resolve(), () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }), noExpiry, () => ({ events, hooks: memory(), targets: [], now: () => 0 }));
+    await runScheduled(
+      withGate(),
+      0,
+      main(),
+      () => Promise.resolve(),
+      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }),
+      noExpiry,
+      () => ({ events, hooks: memory(), targets: [], now: () => 0 }),
+    );
     expect(events).not.toHaveBeenCalled();
   });
 });

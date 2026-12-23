@@ -24,7 +24,9 @@ export function parseDestination(address: string): Destination | null {
 
 export function contractOf(address: string): string | null {
   if (StrKey.isValidContract(address)) return address;
-  return StrKey.isValidMuxedContract(address) ? StrKey.encodeContract(Buffer.from(StrKey.decodeMuxedContract(address).subarray(0, 32))) : null;
+  return StrKey.isValidMuxedContract(address)
+    ? StrKey.encodeContract(Buffer.from(StrKey.decodeMuxedContract(address).subarray(0, 32)))
+    : null;
 }
 
 export function isSupportedChain(chain: unknown): chain is SourceChain {

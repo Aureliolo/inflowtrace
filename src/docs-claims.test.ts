@@ -16,7 +16,14 @@ describe('docs match the recorded deployments', () => {
   });
 
   it('has no stale two-chain wording', () => {
-    for (const stale of ['reaches two EVM chains', 'Ethereum and Base onto', 'on both networks', 'Ethereum Sepolia or Base Sepolia goes', 'burn on Ethereum or Base', 'does the same on both']) {
+    for (const stale of [
+      'reaches two EVM chains',
+      'Ethereum and Base onto',
+      'on both networks',
+      'Ethereum Sepolia or Base Sepolia goes',
+      'burn on Ethereum or Base',
+      'does the same on both',
+    ]) {
       expect(readme).not.toContain(stale);
     }
   });
@@ -33,7 +40,15 @@ describe('docs agree with each other and the code', () => {
     const last = Math.max(...[...invariants.matchAll(/^- T(\d+) /gmu)].map((m) => Number(m[1])));
     expect(invariants).toContain(`T1 to T${String(last)} are the treasury's`);
     const threats = read('docs/threat-model.md');
-    const served = [...new Set(readdirSync(new URL('../src/worker/', import.meta.url)).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).flatMap((f) => [...read(`src/worker/${f}`).matchAll(/const \w+_PATH = '(\/[\w-]+)'/gu)].map((m) => m[1] ?? '')))];
+    const served = [
+      ...new Set(
+        readdirSync(new URL('../src/worker/', import.meta.url))
+          .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+          .flatMap((f) =>
+            [...read(`src/worker/${f}`).matchAll(/const \w+_PATH = '(\/[\w-]+)'/gu)].map((m) => m[1] ?? ''),
+          ),
+      ),
+    ];
     const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
     expect(threats).toContain(`${words[served.length] ?? ''} public routes`);
     const listed = threats.slice(threats.indexOf('\nPublic routes.'), threats.indexOf('\nState.'));
@@ -48,7 +63,12 @@ describe('docs agree with each other and the code', () => {
 
   it('points the README threat-model links at headings that exist', () => {
     const threats = read('docs/threat-model.md');
-    const slugs = [...threats.matchAll(/^#+ (.+)$/gmu)].map((m) => (m[1] ?? '').toLowerCase().replaceAll(/[^\w\s-]/gu, '').replaceAll(' ', '-'));
+    const slugs = [...threats.matchAll(/^#+ (.+)$/gmu)].map((m) =>
+      (m[1] ?? '')
+        .toLowerCase()
+        .replaceAll(/[^\w\s-]/gu, '')
+        .replaceAll(' ', '-'),
+    );
     const linked = [...read('README.md').matchAll(/docs\/threat-model\.md#([\w-]+)/gu)].map((m) => m[1] ?? '');
     expect(linked.length).toBeGreaterThan(0);
     for (const slug of linked) expect(slugs).toContain(slug);
@@ -56,14 +76,18 @@ describe('docs agree with each other and the code', () => {
   });
 
   it('points the secret scan allowlist at files that exist', () => {
-    const paths = [...read('.betterleaks.toml').matchAll(/\(\?:\^\|\/\)([\w./\\-]+?)\$?`/gu)].map((m) => m[1]?.replaceAll('\\', '') ?? '');
+    const paths = [...read('.betterleaks.toml').matchAll(/\(\?:\^\|\/\)([\w./\\-]+?)\$?`/gu)].map(
+      (m) => m[1]?.replaceAll('\\', '') ?? '',
+    );
     expect(paths).toContain('data/deployments.json');
-    for (const path of paths.filter((p) => p.endsWith('.json') || p.endsWith('.ts'))) expect(() => read(path), path).not.toThrow();
+    for (const path of paths.filter((p) => p.endsWith('.json') || p.endsWith('.ts')))
+      expect(() => read(path), path).not.toThrow();
   });
 
   it('has a How to run heading and compares the four closest CCTP entries', () => {
     const readme = read('README.md');
     expect(readme).toContain('\n## How to run\n');
-    for (const name of ['ClearRail', 'Grubstake', 'Orbitra', 'Scrub']) expect(readme).toContain(`[${name}](https://github.com/`);
+    for (const name of ['ClearRail', 'Grubstake', 'Orbitra', 'Scrub'])
+      expect(readme).toContain(`[${name}](https://github.com/`);
   });
 });

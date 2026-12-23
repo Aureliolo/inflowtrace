@@ -58,7 +58,10 @@ function edit(rng: Rng, text: string): string {
   if (kind === 0) return text.slice(0, at) + digit(rng) + text.slice(at + 1);
   if (kind === 1) return text.slice(0, at) + text.slice(at + 1);
   if (kind === 2) return text.slice(0, at) + digit(rng) + text.slice(at);
-  if (kind === 3) return at + 1 < text.length ? text.slice(0, at) + (text[at + 1] ?? '') + (text[at] ?? '') + text.slice(at + 2) : text;
+  if (kind === 3)
+    return at + 1 < text.length
+      ? text.slice(0, at) + (text[at + 1] ?? '') + (text[at] ?? '') + text.slice(at + 2)
+      : text;
   const other = (at + 1 + rng.int(text.length - 1)) % text.length;
   const chars = Array.from(text);
   chars[at] = digit(rng);
@@ -72,10 +75,21 @@ function makeWorld(rng: Rng): Pick<World, 'customers' | 'history'> {
   const senders: string[] = [];
   let invoices = 0;
   const customers = [...ids].map((id, index): Customer => {
-    const sender = rng.chance(0.7) ? [senders.length > 0 && rng.chance(0.15) ? rng.pick(senders) : freshSender(rng)] : [];
+    const sender = rng.chance(0.7)
+      ? [senders.length > 0 && rng.chance(0.15) ? rng.pick(senders) : freshSender(rng)]
+      : [];
     senders.push(...sender);
-    const openInvoices = Array.from({ length: rng.int(3) }, () => ({ amount: rng.pick(POOL), reference: `INV-${String(1000 + invoices++)}` }));
-    return { id, label: `Customer ${String(index + 1)}`, knownSenders: sender, usualAmounts: Array.from({ length: rng.int(3) }, () => rng.pick(POOL)), openInvoices };
+    const openInvoices = Array.from({ length: rng.int(3) }, () => ({
+      amount: rng.pick(POOL),
+      reference: `INV-${String(1000 + invoices++)}`,
+    }));
+    return {
+      id,
+      label: `Customer ${String(index + 1)}`,
+      knownSenders: sender,
+      usualAmounts: Array.from({ length: rng.int(3) }, () => rng.pick(POOL)),
+      openInvoices,
+    };
   });
   const history = customers.flatMap((c) => [
     ...c.knownSenders.flatMap((sender) => Array.from({ length: rng.int(3) }, () => ({ sender, customerId: c.id }))),
@@ -107,7 +121,9 @@ function amountFor(draw: Draw, owner: Customer | null, dust: boolean): bigint {
   if (owner !== null && roll < 0.55 && owner.usualAmounts.length > 0) return rng.pick(owner.usualAmounts);
   if (roll < 0.65) return rng.pick(POOL);
   const decoy = rng.pick(customers).openInvoices[0];
-  return decoy !== undefined && roll < 0.7 ? decoy.amount : UNIT * BigInt(1 + rng.int(3000)) + BigInt(rng.int(100) * 100_000);
+  return decoy !== undefined && roll < 0.7
+    ? decoy.amount
+    : UNIT * BigInt(1 + rng.int(3000)) + BigInt(rng.int(100) * 100_000);
 }
 
 function unknownId(draw: Draw, owner: Customer | null): string {
@@ -121,7 +137,11 @@ function unknownId(draw: Draw, owner: Customer | null): string {
 
 function build(reason: Reason, draw: Draw, owner: Customer | null): Deposit {
   const { rng } = draw;
-  const base = { sender: senderFor(draw, owner), amount: amountFor(draw, owner, reason === 'AMOUNT_DUST'), txHash: `eval-${hex(rng, 12)}` };
+  const base = {
+    sender: senderFor(draw, owner),
+    amount: amountFor(draw, owner, reason === 'AMOUNT_DUST'),
+    txHash: `eval-${hex(rng, 12)}`,
+  };
   const named = (id: string): Partial<Deposit> => ({ hookCustomerId: BigInt(id) });
   switch (reason) {
     case 'NO_MEMO':
@@ -135,13 +155,20 @@ function build(reason: Reason, draw: Draw, owner: Customer | null): Deposit {
       return deposit({ ...base, memo });
     }
     case 'MEMO_WRONG_TYPE': {
-      const memo: Memo = owner !== null && rng.chance(0.6) ? { type: 'text', value: String(owner.id) } : { type: rng.pick(['hash', 'return'] as const), value: hex(rng, 64) };
+      const memo: Memo =
+        owner !== null && rng.chance(0.6)
+          ? { type: 'text', value: String(owner.id) }
+          : { type: rng.pick(['hash', 'return'] as const), value: hex(rng, 64) };
       return deposit({ ...base, memo });
     }
     case 'UNKNOWN_MUXED_ID':
       return deposit({ ...base, destination: muxedAccount(BigInt(unknownId(draw, owner))) });
     case 'WRONG_ASSET':
-      return deposit({ ...base, asset: 'EURC:other', destination: owner !== null && rng.chance(0.5) ? muxedAccount(owner.id) : account });
+      return deposit({
+        ...base,
+        asset: 'EURC:other',
+        destination: owner !== null && rng.chance(0.5) ? muxedAccount(owner.id) : account,
+      });
     case 'PLAIN_TREASURY_ADDRESS':
       return deposit({ ...base, destination: contract });
     case 'HOOK_MALFORMED':
@@ -163,7 +190,8 @@ export function generate(seed: number = SEED): World {
       for (;;) {
         const made = build(reason, draw, owner);
         const result = classify(made, customers, treasury);
-        if (result.status === 'exception' && result.reason === reason) return { reason, deposit: made, owner: owner?.id ?? null };
+        if (result.status === 'exception' && result.reason === reason)
+          return { reason, deposit: made, owner: owner?.id ?? null };
       }
     }),
   );

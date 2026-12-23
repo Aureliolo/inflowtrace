@@ -10,14 +10,42 @@ const event = parseAbiItem(
 const DEPOSITOR = '0x9ef2513068b57e791e193d9bb176216ca7182fc6';
 const ZERO = `0x${'00'.repeat(32)}` as const;
 
-function log(n: number, mintRecipient: Hex, destinationDomain: number, hookData: Hex, destinationCaller: Hex = mintRecipient) {
-  const topics = encodeEventTopics({ abi: [event], eventName: 'DepositForBurn', args: { burnToken: CHAINS['base-sepolia'].usdc, depositor: DEPOSITOR, minFinalityThreshold: 1000 } });
+function log(
+  n: number,
+  mintRecipient: Hex,
+  destinationDomain: number,
+  hookData: Hex,
+  destinationCaller: Hex = mintRecipient,
+) {
+  const topics = encodeEventTopics({
+    abi: [event],
+    eventName: 'DepositForBurn',
+    args: { burnToken: CHAINS['base-sepolia'].usdc, depositor: DEPOSITOR, minFinalityThreshold: 1000 },
+  });
   const data = encodeAbiParameters(
-    [{ type: 'uint256' }, { type: 'bytes32' }, { type: 'uint32' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }, { type: 'bytes' }],
+    [
+      { type: 'uint256' },
+      { type: 'bytes32' },
+      { type: 'uint32' },
+      { type: 'bytes32' },
+      { type: 'bytes32' },
+      { type: 'uint256' },
+      { type: 'bytes' },
+    ],
     [1_000_130n, mintRecipient, destinationDomain, ZERO, destinationCaller, 157n, hookData],
   );
   const hash = `0x${String(n).repeat(64)}`;
-  return { address: CHAINS['base-sepolia'].tokenMessenger, topics, data, blockNumber: toHex(n), blockHash: hash, transactionHash: hash, transactionIndex: '0x0', logIndex: '0x0', removed: false };
+  return {
+    address: CHAINS['base-sepolia'].tokenMessenger,
+    topics,
+    data,
+    blockNumber: toHex(n),
+    blockHash: hash,
+    transactionHash: hash,
+    transactionIndex: '0x0',
+    logIndex: '0x0',
+    removed: false,
+  };
 }
 
 describe('evmReader', () => {
@@ -33,9 +61,18 @@ describe('evmReader', () => {
   const params: unknown[] = [];
   const transport = custom({
     request({ method, params: p }: { method: string; params?: unknown }) {
-      if (method === 'eth_getLogs') { params.push(p); return Promise.resolve(logs); }
+      if (method === 'eth_getLogs') {
+        params.push(p);
+        return Promise.resolve(logs);
+      }
       if (method === 'eth_blockNumber') return Promise.resolve('0x64');
-      if (method === 'eth_getBlockByNumber') return Promise.resolve({ number: '0x5', hash: `0x${'5'.repeat(64)}`, timestamp: '0x6580f9d0', transactions: [] });
+      if (method === 'eth_getBlockByNumber')
+        return Promise.resolve({
+          number: '0x5',
+          hash: `0x${'5'.repeat(64)}`,
+          timestamp: '0x6580f9d0',
+          transactions: [],
+        });
       return Promise.reject(new Error(`unexpected ${method}`));
     },
   });
@@ -48,7 +85,9 @@ describe('evmReader', () => {
       { tx: `0x${'4'.repeat(64)}`, block: 4n, amount: 1_000_130n, customerId: undefined },
       { tx: `0x${'6'.repeat(64)}`, block: 6n, amount: 1_000_130n, customerId: 43n },
     ]);
-    expect(params[0]).toEqual([expect.objectContaining({ address: CHAINS['base-sepolia'].tokenMessenger, fromBlock: '0x1', toBlock: '0x9' })]);
+    expect(params[0]).toEqual([
+      expect.objectContaining({ address: CHAINS['base-sepolia'].tokenMessenger, fromBlock: '0x1', toBlock: '0x9' }),
+    ]);
     await expect(reader.head()).resolves.toBe(100n);
   });
 
