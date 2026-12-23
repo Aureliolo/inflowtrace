@@ -21,7 +21,12 @@ export interface Customer {
 export const SETTLED_KINDS = ['refund', 'credit', 'release', 'payout'] as const;
 export type SettledKind = (typeof SETTLED_KINDS)[number];
 
-export const SETTLED_DONE = { refund: 'refunded on chain', credit: 'credited on chain', release: 'released to the customer', payout: 'paid out' } as const;
+export const SETTLED_DONE = {
+  refund: 'refunded on chain',
+  credit: 'credited on chain',
+  release: 'released to the customer',
+  payout: 'paid out',
+} as const;
 
 export interface Settled {
   kind: SettledKind;
@@ -39,7 +44,14 @@ export interface ChainRecord {
   network: 'testnet';
   ledger: number;
   eventId: string;
-  cctp?: { sourceDomain: number; nonce: string; sender: string; hookLength?: number; burnTx?: string; deliveredBy?: string };
+  cctp?: {
+    sourceDomain: number;
+    nonce: string;
+    sender: string;
+    hookLength?: number;
+    burnTx?: string;
+    deliveredBy?: string;
+  };
   settled?: Settled;
 }
 
@@ -70,7 +82,8 @@ export const REASONS = {
   UNKNOWN_MUXED_ID: 'The deposit went to a muxed address whose id we never issued.',
   WRONG_ASSET: 'The deposit is not in the asset we accept, so it cannot be credited as it stands.',
   PLAIN_TREASURY_ADDRESS: 'The deposit went to the bare contract address with no customer id attached.',
-  HOOK_MALFORMED: 'The customer ID in the payment is not 8 bytes, so the receiver sent the deposit to the bare contract address.',
+  HOOK_MALFORMED:
+    'The customer ID in the payment is not 8 bytes, so the receiver sent the deposit to the bare contract address.',
   HOOK_RECIPIENT_INVALID: 'The payment named a recipient that is not one of our customers.',
   AMOUNT_DUST: 'The amount is below the minimum we attribute, so it is held for review.',
 } as const;

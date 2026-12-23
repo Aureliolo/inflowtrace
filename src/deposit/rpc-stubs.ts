@@ -8,6 +8,18 @@ export const NODE_STUBS: Record<string, unknown> = {
 };
 
 export const receiptOf = (hash: string, status: string, contractAddress: string | null = null): unknown => ({
-  transactionHash: hash, status, blockNumber: '0x1', blockHash: hash, transactionIndex: '0x0', from: '0x0', to: null,
-  cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x0', type: '0x2', contractAddress,
+  transactionHash: hash,
+  status,
+  blockNumber: '0x1',
+  blockHash: hash,
+  transactionIndex: '0x0',
+  from: '0x0',
+  to: null,
+  cumulativeGasUsed: '0x1',
+  gasUsed: '0x1',
+  effectiveGasPrice: '0x1',
+  logs: [],
+  logsBloom: '0x0',
+  type: '0x2',
+  contractAddress,
 });

@@ -75,7 +75,22 @@ export const CHAINS = {
     logRange: 10_000n,
     recentBlocks: 900n,
   },
-} as const satisfies Record<string, { viemChain: object; label: string; domain: number; usdc: Hex; tokenMessenger: Hex; messageTransmitter: Hex; explorer: string; explorerName: string; rpc: string; logRange: bigint; recentBlocks: bigint }>;
+} as const satisfies Record<
+  string,
+  {
+    viemChain: object;
+    label: string;
+    domain: number;
+    usdc: Hex;
+    tokenMessenger: Hex;
+    messageTransmitter: Hex;
+    explorer: string;
+    explorerName: string;
+    rpc: string;
+    logRange: bigint;
+    recentBlocks: bigint;
+  }
+>;
 
 export type ChainName = keyof typeof CHAINS;
 
@@ -86,4 +101,5 @@ export function chainOfDomain(domain: unknown): ChainName | undefined {
 export const USDC_DECIMALS = 6;
 export const STELLAR_DECIMALS = 7;
 
-export const toCctpAmount = (stellarAmount: bigint): bigint => stellarAmount / 10n ** BigInt(STELLAR_DECIMALS - USDC_DECIMALS);
+export const toCctpAmount = (stellarAmount: bigint): bigint =>
+  stellarAmount / 10n ** BigInt(STELLAR_DECIMALS - USDC_DECIMALS);

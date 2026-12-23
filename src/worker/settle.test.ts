@@ -12,10 +12,24 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
   const settleRefund = vi.fn(() => Promise.resolve('refundhash'));
   const settleCredit = vi.fn(() => Promise.resolve('credithash'));
   const strays = vi.fn(() => Promise.resolve(over.strays ?? [open]));
-  const settler = vi.fn((): ReturnType<SettleDeps['settler']> => (over.settler === false ? undefined : { settleRefund, settleCredit }));
-  const config: SettleConfig = { treasury: TREASURY, issued: ['7', '43'], allow: () => Promise.resolve(over.allowed ?? true) };
+  const settler = vi.fn((): ReturnType<SettleDeps['settler']> =>
+    over.settler === false ? undefined : { settleRefund, settleCredit },
+  );
+  const config: SettleConfig = {
+    treasury: TREASURY,
+    issued: ['7', '43'],
+    allow: () => Promise.resolve(over.allowed ?? true),
+  };
   const ask = (body: object | string, headers: Record<string, string> = {}, method = 'POST'): Promise<Response> =>
-    handleSettle(new Request('https://relayer.example/settle', { method, headers, ...(method === 'POST' && { body: typeof body === 'string' ? body : JSON.stringify(body) }) }), { strays, settler }, config);
+    handleSettle(
+      new Request('https://relayer.example/settle', {
+        method,
+        headers,
+        ...(method === 'POST' && { body: typeof body === 'string' ? body : JSON.stringify(body) }),
+      }),
+      { strays, settler },
+      config,
+    );
   return { ask, strays, settler, settleRefund, settleCredit };
 }
 
@@ -118,7 +132,9 @@ describe('the live settler', () => {
   });
 
   it('uses the post-quantum key only when the treasury lists it', () => {
-    expect(liveSettler({ TEST_MODE_APPROVER_SECRET: approver.secret() }, TREASURY, pqKeyId(publicKey))(open, true)).toBeUndefined();
+    expect(
+      liveSettler({ TEST_MODE_APPROVER_SECRET: approver.secret() }, TREASURY, pqKeyId(publicKey))(open, true),
+    ).toBeUndefined();
     expect(liveSettler(env, TREASURY, '0'.repeat(64))(open, true)).toBeUndefined();
     expect(liveSettler(env, TREASURY, undefined)(open, true)).toBeUndefined();
     expect(liveSettler(env, TREASURY, pqKeyId(publicKey))(open, true)).toBeDefined();

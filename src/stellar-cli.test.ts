@@ -19,7 +19,9 @@ describe('identitySecret', () => {
     const exec = () => {
       throw new Error('stellar keys failed');
     };
-    expect(() => identitySecret(exec, {})).toThrow('The stellar key "inflowtrace-testnet" could not be read. Create it with "stellar keys generate inflowtrace-testnet --fund --network testnet"');
+    expect(() => identitySecret(exec, {})).toThrow(
+      'The stellar key "inflowtrace-testnet" could not be read. Create it with "stellar keys generate inflowtrace-testnet --fund --network testnet"',
+    );
   });
   it('lets a missing CLI through as it is', () => {
     const exec = () => {

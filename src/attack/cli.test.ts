@@ -11,15 +11,43 @@ const id = (n: number): string => Address.contract(Buffer.alloc(32, n)).toString
 const nonce = (n: number): string => '0x' + n.toString(16).padStart(2, '0').repeat(32);
 const sender = '0x9a1462A5d83306881beDd4ef96329d53fbdbEAa3';
 const contract = (n: number) => ({ id: id(n), wasmHash: 'a', deployTx: 'b' });
-const pair = (n: number, extra: object = {}) => ({ usdc: id(8), transmitter: id(7), treasury: contract(n), receiver: contract(n + 1), customerIds: ['7'], ...extra });
+const pair = (n: number, extra: object = {}) => ({
+  usdc: id(8),
+  transmitter: id(7),
+  treasury: contract(n),
+  receiver: contract(n + 1),
+  customerIds: ['7'],
+  ...extra,
+});
 const seed = Buffer.alloc(32, 5).toString('hex');
 const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex');
-const deployments = { network: 'testnet', deployedAt: 'now', deployer: 'GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY', ...pair(1), sandbox: { network: 'testnet', deployedAt: 'now', deployer: 'x', ...pair(3), pqApprover: pqKeyId(publicKey) } };
+const deployments = {
+  network: 'testnet',
+  deployedAt: 'now',
+  deployer: 'GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY',
+  ...pair(1),
+  sandbox: { network: 'testnet', deployedAt: 'now', deployer: 'x', ...pair(3), pqApprover: pqKeyId(publicKey) },
+};
 
-const deposit = (n: number, customer: bigint): Deposit =>
-  ({ txHash: '', ledgerTime: 0, sourceChain: 0, sender, amount: 10_000_200n, asset: '', destination: '', memo: null, hookCustomerId: customer, chain: { network: 'testnet', ledger: 1, eventId: '', cctp: { sourceDomain: 0, nonce: nonce(n), sender } } });
+const deposit = (n: number, customer: bigint): Deposit => ({
+  txHash: '',
+  ledgerTime: 0,
+  sourceChain: 0,
+  sender,
+  amount: 10_000_200n,
+  asset: '',
+  destination: '',
+  memo: null,
+  hookCustomerId: customer,
+  chain: { network: 'testnet', ledger: 1, eventId: '', cctp: { sourceDomain: 0, nonce: nonce(n), sender } },
+});
 
-const pinned = { open: { domain: 0, nonce: nonce(1) }, paid: { domain: 0, nonce: nonce(2) }, refunded: { domain: 2, nonce: nonce(3) }, credited: { domain: 0, nonce: nonce(4) } };
+const pinned = {
+  open: { domain: 0, nonce: nonce(1) },
+  paid: { domain: 0, nonce: nonce(2) },
+  refunded: { domain: 2, nonce: nonce(3) },
+  credited: { domain: 0, nonce: nonce(4) },
+};
 const forged = { message: '0xabcd', attestation: '0x1234' };
 const files: Record<string, string> = {
   'deployments.json': JSON.stringify(deployments),
@@ -40,10 +68,34 @@ interface World {
   change?: Record<string, string>;
 }
 
-const expected = ['#1', '#1', '#2', '#4', '#5', '#8', '#10', '#9', 'Auth', '#8', '#6002', '#3', '#3', '#3', '#3', '#12'].map((code) => (code === 'Auth' ? 'Error(Auth, InvalidAction)' : `Error(Contract, ${code})`));
+const expected = [
+  '#1',
+  '#1',
+  '#2',
+  '#4',
+  '#5',
+  '#8',
+  '#10',
+  '#9',
+  'Auth',
+  '#8',
+  '#6002',
+  '#3',
+  '#3',
+  '#3',
+  '#3',
+  '#12',
+].map((code) => (code === 'Auth' ? 'Error(Auth, InvalidAction)' : `Error(Contract, ${code})`));
 const refusals = [...expected, 'Error(Crypto, InvalidInput)', 'Error(Crypto, InvalidInput)'];
 
-const io = ({ answer = (_call, i) => refusals[i], open = [deposit(5, 99n)], onChain = arrivals, settled = settlements, balance = 154_997_400n, change = {} }: World = {}): AttackIo & { calls: Call[]; reads: Call[] } => {
+const io = ({
+  answer = (_call, i) => refusals[i],
+  open = [deposit(5, 99n)],
+  onChain = arrivals,
+  settled = settlements,
+  balance = 154_997_400n,
+  change = {},
+}: World = {}): AttackIo & { calls: Call[]; reads: Call[] } => {
   const calls: Call[] = [];
   const reads: Call[] = [];
   const simulate: Simulate = (call) => {
@@ -56,7 +108,8 @@ const io = ({ answer = (_call, i) => refusals[i], open = [deposit(5, 99n)], onCh
       const [, arg] = call.args;
       if (arg === undefined) throw new Error(call.method);
       const key = '0x' + Buffer.from(scValToNative(arg) as Uint8Array).toString('hex');
-      const value = call.method === 'arrival' ? (onChain.includes(key) ? { amount: 1n } : null) : (settled[key] ?? null);
+      const value =
+        call.method === 'arrival' ? (onChain.includes(key) ? { amount: 1n } : null) : (settled[key] ?? null);
       return Promise.resolve({ error: undefined, value });
     }
     calls.push(call);
@@ -88,12 +141,27 @@ describe('runAttack', () => {
   it('reads the pinned deposits from the main contracts and checks the made-up one is absent', async () => {
     const run = io();
     await runAttack([], run);
-    expect(run.reads.filter((c) => c.method === 'settlement').map((c) => c.contract)).toEqual([id(1), id(1), id(1), id(1)]);
-    expect(run.reads.filter((c) => c.method === 'arrival').map((c) => c.contract)).toEqual([id(2), id(2), id(2), id(2), id(4), id(2)]);
+    expect(run.reads.filter((c) => c.method === 'settlement').map((c) => c.contract)).toEqual([
+      id(1),
+      id(1),
+      id(1),
+      id(1),
+    ]);
+    expect(run.reads.filter((c) => c.method === 'arrival').map((c) => c.contract)).toEqual([
+      id(2),
+      id(2),
+      id(2),
+      id(2),
+      id(4),
+      id(2),
+    ]);
   });
 
   it('says the payout attack proves nothing when the whole balance is paid out', async () => {
-    const { code, out } = await runAttack([], io({ answer: (call, i) => (call.method === 'release_unrecorded' && i === 6 ? undefined : refusals[i]) }));
+    const { code, out } = await runAttack(
+      [],
+      io({ answer: (call, i) => (call.method === 'release_unrecorded' && i === 6 ? undefined : refusals[i]) }),
+    );
     expect(out).toContain('Either the whole balance is unrecorded');
     expect(code).toBe(1);
   });
@@ -101,7 +169,13 @@ describe('runAttack', () => {
   it('needs no scan of the main pair', async () => {
     const seen: string[] = [];
     const run = io();
-    await runAttack([], { ...run, deposits: (_url, record) => { seen.push(record.treasury.id); return Promise.resolve([deposit(5, 99n)]); } });
+    await runAttack([], {
+      ...run,
+      deposits: (_url, record) => {
+        seen.push(record.treasury.id);
+        return Promise.resolve([deposit(5, 99n)]);
+      },
+    });
     expect(seen).toEqual([id(3)]);
   });
 
@@ -119,13 +193,29 @@ describe('runAttack', () => {
   });
 
   it.each([
-    ['a pinned deposit is not on chain', { onChain: arrivals.slice(1) }, 'open deposit in data/attack-deposits.json is not recorded'],
+    [
+      'a pinned deposit is not on chain',
+      { onChain: arrivals.slice(1) },
+      'open deposit in data/attack-deposits.json is not recorded',
+    ],
     ['a pinned deposit changed state', { settled: {} }, 'no longer refunded'],
     ['the made-up deposit exists', { onChain: [...arrivals, MADE_UP.nonce] }, 'made-up deposit'],
-    ['the signatures do not verify', { change: { 'data/attack-signatures.json': signatureFile('06'.repeat(32), id(3), id(1)) } }, 'does not verify against the listed post-quantum key'],
-    ['the public key is not the listed one', { change: { 'data/sandbox-pq-approver.json': JSON.stringify({ publicKey: 'ab' }) } }, 'is not the post-quantum key the record lists'],
+    [
+      'the signatures do not verify',
+      { change: { 'data/attack-signatures.json': signatureFile('06'.repeat(32), id(3), id(1)) } },
+      'does not verify against the listed post-quantum key',
+    ],
+    [
+      'the public key is not the listed one',
+      { change: { 'data/sandbox-pq-approver.json': JSON.stringify({ publicKey: 'ab' }) } },
+      'is not the post-quantum key the record lists',
+    ],
     ['the treasury balance cannot be read', { balance: null }, 'balance of the main treasury cannot be read'],
-    ['there is no Test mode pair', { change: { 'deployments.json': JSON.stringify({ ...deployments, sandbox: undefined }) } }, 'no Test mode pair'],
+    [
+      'there is no Test mode pair',
+      { change: { 'deployments.json': JSON.stringify({ ...deployments, sandbox: undefined }) } },
+      'no Test mode pair',
+    ],
   ] as [string, World, string][])('exits 1 when %s', async (_name, world, message) => {
     const { code, out } = await runAttack([], io(world));
     expect(out).toContain(message);

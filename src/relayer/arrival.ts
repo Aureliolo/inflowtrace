@@ -26,10 +26,13 @@ function arrivalOf(from: string, to: unknown, asset: unknown, data: xdr.ScVal): 
   if (typeof value === 'bigint') return { from, asset, amount: value, to };
   const { amount, to_muxed_id: id } = value as { amount: bigint; to_muxed_id?: bigint | string };
   if (typeof id === 'string') return { from, asset, amount, to, toMuxedText: id };
-  return id === undefined ? { from, asset, amount, to } : { from, asset, amount, to: encodeMuxedContractAddress(to, String(id)), toMuxedId: id };
+  return id === undefined
+    ? { from, asset, amount, to }
+    : { from, asset, amount, to: encodeMuxedContractAddress(to, String(id)), toMuxedId: id };
 }
 
-const transferOf = (event: xdr.ContractEvent): Arrival | undefined => transferFrom(event.body.v0.topics, event.body.v0.data);
+const transferOf = (event: xdr.ContractEvent): Arrival | undefined =>
+  transferFrom(event.body.v0.topics, event.body.v0.data);
 
 export function decodeArrival(events: readonly xdr.ContractEvent[]): Arrival | undefined {
   return events.map(transferOf).findLast((arrival) => arrival !== undefined);

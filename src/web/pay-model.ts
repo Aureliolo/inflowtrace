@@ -33,7 +33,8 @@ const returnUrlOf = (raw: string | undefined, pageHost: string): string | undefi
   try {
     const url = new URL(raw ?? '');
     const local = LOCAL_HOSTS.has(url.hostname);
-    const safe = (url.protocol === 'https:' || (local && url.protocol === 'http:')) && url.username === '' && url.password === '';
+    const safe =
+      (url.protocol === 'https:' || (local && url.protocol === 'http:')) && url.username === '' && url.password === '';
     return safe && RETURN_HOSTS.includes(url.hostname) && (!local || LOCAL_HOSTS.has(pageHost)) ? url.href : undefined;
   } catch {
     return undefined;
@@ -56,14 +57,17 @@ export function linkProblem({ customerId, amount }: PayLink, config: WebConfig):
   if (customerId === undefined) return 'The link has no customer ID.';
   if (!/^[0-9]+$/.test(customerId)) return 'The customer ID in the link is not a whole number.';
   if (!WHOLE_ID.test(customerId) || BigInt(customerId) > U64_MAX) return 'The customer ID in the link is too long.';
-  if (!(config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId))) return 'No customer has the ID in the link.';
+  if (!(config.deployments.customerIds ?? []).some((id) => BigInt(id) === BigInt(customerId)))
+    return 'No customer has the ID in the link.';
   if (amount === undefined) return 'The link has no amount.';
   if (/^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$/.test(amount)) return 'Write the amount without thousands separators.';
   if (/^[0-9]+,[0-9]{1,2}$/.test(amount)) return 'Use a dot for decimals, for example 2.50.';
   if (/^[0-9]+\.[0-9]{7,}$/.test(amount)) return 'The amount has more than 6 decimal places.';
   if (!AMOUNT.test(amount) || Number(amount) <= 0) return 'The amount in the link is not a positive number of USDC.';
-  if (toStellarUnits(amount) > toStellarUnits(String(MAX_USDC))) return `The amount in the link is above the ${MAX_USDC.toLocaleString('en-US')} USDC this page accepts.`;
-  if (toStellarUnits(amount) < config.treasury.minAmount) return `The amount in the link is below the ${formatRounded(config.treasury.minAmount)} USDC minimum.`;
+  if (toStellarUnits(amount) > toStellarUnits(String(MAX_USDC)))
+    return `The amount in the link is above the ${MAX_USDC.toLocaleString('en-US')} USDC this page accepts.`;
+  if (toStellarUnits(amount) < config.treasury.minAmount)
+    return `The amount in the link is below the ${formatRounded(config.treasury.minAmount)} USDC minimum.`;
   const plans = (Object.keys(CHAINS) as ChainName[]).map((chain) => planPayment({ chain, amount, customerId }, config));
   return plans.some((plan) => plan.ok) ? undefined : 'No network can take this payment.';
 }
@@ -80,7 +84,8 @@ const grouped = (text: string): string => {
 
 export function amountView(raw: string): AmountView {
   const text = raw.trim();
-  if (/^-[0-9]*\.?[0-9]+$/.test(text) || (AMOUNT.test(text) && Number(text) === 0)) return { text: 'Amount must be above zero', valid: false };
+  if (/^-[0-9]*\.?[0-9]+$/.test(text) || (AMOUNT.test(text) && Number(text) === 0))
+    return { text: 'Amount must be above zero', valid: false };
   if (!AMOUNT.test(text)) return { text: 'Enter an amount', valid: false };
   return { text: grouped(text), valid: true };
 }
@@ -92,12 +97,15 @@ export const customerLabel = (raw: string): string => {
   return `Customer ${WHOLE_ID.test(id) ? BigInt(id).toString() : id || 'unknown'}`;
 };
 
-const NETWORK_CHOICES = new Intl.ListFormat('en-GB', { type: 'disjunction' }).format(Object.values(CHAINS).map((chain) => chain.label));
+const NETWORK_CHOICES = new Intl.ListFormat('en-GB', { type: 'disjunction' }).format(
+  Object.values(CHAINS).map((chain) => chain.label),
+);
 
 export function planPayment({ chain, amount, customerId }: PaymentInput, { deployments }: WebConfig): PaymentPlan {
   const refused = (...reasons: string[]): PaymentPlan => ({ ok: false, reasons });
   if (!(chain in CHAINS)) return refused(`Pick ${NETWORK_CHOICES}.`);
-  if (!WHOLE_ID.test(customerId) || BigInt(customerId) > U64_MAX) return refused('The customer ID must be a whole number that fits in 64 bits.');
+  if (!WHOLE_ID.test(customerId) || BigInt(customerId) > U64_MAX)
+    return refused('The customer ID must be a whole number that fits in 64 bits.');
   const plan = planBurn({
     chain: chain as ChainName,
     amount,
@@ -136,7 +144,12 @@ export function depositAddressOf(deployments: Deployments, chain: ChainName, cus
   return factory && depositAddress(factory, customerId);
 }
 
-export function scanTarget(network: NetworkId, customerId: string, units: bigint, { deployments }: WebConfig): ScanTarget {
+export function scanTarget(
+  network: NetworkId,
+  customerId: string,
+  units: bigint,
+  { deployments }: WebConfig,
+): ScanTarget {
   const amount = fromStellarUnits(units);
   const id = BigInt(customerId);
   if (network === 'stellar') {
@@ -144,10 +157,23 @@ export function scanTarget(network: NetworkId, customerId: string, units: bigint
     return { kind: 'stellar', address, amount };
   }
   const address = depositAddressOf(deployments, network, id);
-  if (units < MIN_SWEEP * STELLAR_SCALE) return { kind: 'unavailable', reason: `An amount under ${formatUnits(MIN_SWEEP, USDC_DECIMALS)} USDC can only be paid with Connect wallet.` };
-  if (!address) return { kind: 'unavailable', reason: `${chainLabel(network)} has no deposit address yet. Use Connect wallet.` };
+  if (units < MIN_SWEEP * STELLAR_SCALE)
+    return {
+      kind: 'unavailable',
+      reason: `An amount under ${formatUnits(MIN_SWEEP, USDC_DECIMALS)} USDC can only be paid with Connect wallet.`,
+    };
+  if (!address)
+    return { kind: 'unavailable', reason: `${chainLabel(network)} has no deposit address yet. Use Connect wallet.` };
   const { usdc, viemChain } = CHAINS[network];
-  return { kind: 'evm', chain: network, address, amount, usdc, chainId: viemChain.id, uri: `ethereum:${usdc}@${String(viemChain.id)}/transfer?address=${address}&uint256=${String(units / STELLAR_SCALE)}` };
+  return {
+    kind: 'evm',
+    chain: network,
+    address,
+    amount,
+    usdc,
+    chainId: viemChain.id,
+    uri: `ethereum:${usdc}@${String(viemChain.id)}/transfer?address=${address}&uint256=${String(units / STELLAR_SCALE)}`,
+  };
 }
 
 const DELAYED_AFTER_MS = 15 * 60_000;
@@ -172,7 +198,14 @@ export type Progress =
   | { stage: 'sent'; sent: bigint }
   | { stage: 'received' | 'delayed'; received: bigint }
   | { stage: 'underpaid'; received: bigint; remaining: bigint; sent?: true }
-  | { stage: 'credited' | 'overpaid'; received: bigint; credited: bigint; at: number; txHash: string; burnKnown?: true };
+  | {
+      stage: 'credited' | 'overpaid';
+      received: bigint;
+      credited: bigint;
+      at: number;
+      txHash: string;
+      burnKnown?: true;
+    };
 
 const total = (amounts: readonly bigint[]): bigint => amounts.reduce((sum, amount) => sum + amount, 0n);
 
@@ -180,17 +213,37 @@ const feeAllowance = (requested: bigint): bigint => (requested * BigInt(MAX_FAST
 
 export function follow(requested: bigint, minimum: bigint, seen: Observed): Progress {
   const credited = seen.arrivals.filter((a) => a.amount >= minimum);
-  const received = [seen.held, seen.burn ?? 0n, total(seen.arrivals.map((a) => a.amount))].reduce((a, b) => (b > a ? b : a));
+  const received = [seen.held, seen.burn ?? 0n, total(seen.arrivals.map((a) => a.amount))].reduce((a, b) =>
+    b > a ? b : a,
+  );
   const last = credited.at(-1);
   if (last) {
     const paid = total(credited.map((a) => a.amount));
-    if (paid + feeAllowance(requested) < requested) return { stage: 'underpaid', received: paid, remaining: requested - paid, ...(paid + (seen.burn ?? 0n) + feeAllowance(requested) >= requested && { sent: true as const }) };
-    return { stage: received > requested + feeAllowance(requested) ? 'overpaid' : 'credited', received, credited: paid, at: last.at, txHash: last.txHash, ...(seen.burn !== undefined && seen.burn >= paid && { burnKnown: true as const }) };
+    if (paid + feeAllowance(requested) < requested)
+      return {
+        stage: 'underpaid',
+        received: paid,
+        remaining: requested - paid,
+        ...(paid + (seen.burn ?? 0n) + feeAllowance(requested) >= requested && { sent: true as const }),
+      };
+    return {
+      stage: received > requested + feeAllowance(requested) ? 'overpaid' : 'credited',
+      received,
+      credited: paid,
+      at: last.at,
+      txHash: last.txHash,
+      ...(seen.burn !== undefined && seen.burn >= paid && { burnKnown: true as const }),
+    };
   }
-  if (seen.burn !== undefined && seen.burn > 0n && seen.held === 0n && seen.arrivals.length === 0) return { stage: 'sent', sent: seen.burn };
+  if (seen.burn !== undefined && seen.burn > 0n && seen.held === 0n && seen.arrivals.length === 0)
+    return { stage: 'sent', sent: seen.burn };
   if (received === 0n) return seen.earlier ? { stage: 'waiting', earlier: seen.earlier } : { stage: 'waiting' };
-  if (received + feeAllowance(requested) < requested) return { stage: 'underpaid', received, remaining: requested - received };
-  return { stage: seen.receivedAt !== undefined && seen.now - seen.receivedAt > DELAYED_AFTER_MS ? 'delayed' : 'received', received };
+  if (received + feeAllowance(requested) < requested)
+    return { stage: 'underpaid', received, remaining: requested - received };
+  return {
+    stage: seen.receivedAt !== undefined && seen.now - seen.receivedAt > DELAYED_AFTER_MS ? 'delayed' : 'received',
+    received,
+  };
 }
 
 export interface Session {
@@ -231,42 +284,118 @@ const WATCH_MS = 10 * 60_000;
 export function judgeSent(sent: Sent, report: SourceReport, now: number): { sent: Sent; lost: boolean } {
   if (sent.confirmed) return { sent, lost: false };
   const { suspectAt, unfoundAt, ...rest } = sent;
-  const learned: Sent = { ...rest, ...(report.from !== undefined && { from: report.from }), ...(report.nonce !== undefined && { nonce: report.nonce }) };
+  const learned: Sent = {
+    ...rest,
+    ...(report.from !== undefined && { from: report.from }),
+    ...(report.nonce !== undefined && { nonce: report.nonce }),
+  };
   if (report.state === 'success') return { sent: { ...learned, confirmed: true }, lost: false };
   if (report.state === 'failed' || report.state === 'dropped') return { sent: learned, lost: true };
   const first = report.state === 'missing' ? (suspectAt ?? now) : report.state === 'error' ? suspectAt : undefined;
-  const unfound = unfoundAt ?? (report.state === 'missing' && first !== undefined && now - first >= DROP_CONFIRM_MS ? now : undefined);
-  const next: Sent = { ...learned, ...(first !== undefined && { suspectAt: first }), ...(unfound !== undefined && { unfoundAt: unfound }) };
+  const unfound =
+    unfoundAt ??
+    (report.state === 'missing' && first !== undefined && now - first >= DROP_CONFIRM_MS ? now : undefined);
+  const next: Sent = {
+    ...learned,
+    ...(first !== undefined && { suspectAt: first }),
+    ...(unfound !== undefined && { unfoundAt: unfound }),
+  };
   return { sent: next, lost: unfound !== undefined && now - unfound >= WATCH_MS };
 }
 
-const isNetwork = (value: unknown): value is NetworkId => typeof value === 'string' && (NETWORKS as readonly string[]).includes(value);
+const isNetwork = (value: unknown): value is NetworkId =>
+  typeof value === 'string' && (NETWORKS as readonly string[]).includes(value);
 
 export const SESSION_TTL_MS = 60 * 60_000;
 
-export const sessionKey = (treasury: string, customerId: string, amount: string): string => `inflowtrace-pay:${treasury}:${customerId}:${amount}`;
+export const sessionKey = (treasury: string, customerId: string, amount: string): string =>
+  `inflowtrace-pay:${treasury}:${customerId}:${amount}`;
 
 export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: number): Session | undefined {
   try {
-    const raw = JSON.parse(store.getItem(key) ?? 'null') as { ledger?: unknown; openedAt?: unknown; receivedAt?: unknown; network?: unknown; held?: unknown; base?: unknown; baseNetwork?: unknown; sent?: { tx?: unknown; network?: unknown; units?: unknown; at?: unknown; from?: unknown; nonce?: unknown; expires?: unknown; confirmed?: unknown; suspectAt?: unknown; unfoundAt?: unknown } } | null;
+    const raw = JSON.parse(store.getItem(key) ?? 'null') as {
+      ledger?: unknown;
+      openedAt?: unknown;
+      receivedAt?: unknown;
+      network?: unknown;
+      held?: unknown;
+      base?: unknown;
+      baseNetwork?: unknown;
+      sent?: {
+        tx?: unknown;
+        network?: unknown;
+        units?: unknown;
+        at?: unknown;
+        from?: unknown;
+        nonce?: unknown;
+        expires?: unknown;
+        confirmed?: unknown;
+        suspectAt?: unknown;
+        unfoundAt?: unknown;
+      };
+    } | null;
     const digits = /^[0-9]+$/;
     if (!raw || typeof raw.openedAt !== 'number' || raw.openedAt > now) return undefined;
-    const sent = raw.sent && typeof raw.sent.tx === 'string' && isNetwork(raw.sent.network) && typeof raw.sent.units === 'string' && digits.test(raw.sent.units) ? { tx: raw.sent.tx, network: raw.sent.network, units: BigInt(raw.sent.units), at: typeof raw.sent.at === 'number' ? raw.sent.at : now, ...(typeof raw.sent.from === 'string' && { from: raw.sent.from }), ...(typeof raw.sent.nonce === 'number' && { nonce: raw.sent.nonce }), ...(typeof raw.sent.expires === 'number' && { expires: raw.sent.expires }), ...(raw.sent.confirmed === true && { confirmed: true as const }), ...(typeof raw.sent.suspectAt === 'number' && { suspectAt: raw.sent.suspectAt }), ...(typeof raw.sent.unfoundAt === 'number' && { unfoundAt: raw.sent.unfoundAt }) } : undefined;
+    const sent =
+      raw.sent &&
+      typeof raw.sent.tx === 'string' &&
+      isNetwork(raw.sent.network) &&
+      typeof raw.sent.units === 'string' &&
+      digits.test(raw.sent.units)
+        ? {
+            tx: raw.sent.tx,
+            network: raw.sent.network,
+            units: BigInt(raw.sent.units),
+            at: typeof raw.sent.at === 'number' ? raw.sent.at : now,
+            ...(typeof raw.sent.from === 'string' && { from: raw.sent.from }),
+            ...(typeof raw.sent.nonce === 'number' && { nonce: raw.sent.nonce }),
+            ...(typeof raw.sent.expires === 'number' && { expires: raw.sent.expires }),
+            ...(raw.sent.confirmed === true && { confirmed: true as const }),
+            ...(typeof raw.sent.suspectAt === 'number' && { suspectAt: raw.sent.suspectAt }),
+            ...(typeof raw.sent.unfoundAt === 'number' && { unfoundAt: raw.sent.unfoundAt }),
+          }
+        : undefined;
     if (sent && sent.at > now) return undefined;
-    if (now - (sent?.at ?? raw.openedAt) > SESSION_TTL_MS || (typeof raw.ledger !== 'number' && !sent)) return undefined;
-    if (typeof raw.held !== 'string' || !digits.test(raw.held) || typeof raw.base !== 'string' || !digits.test(raw.base)) return undefined;
-    return { ...(typeof raw.ledger === 'number' && { ledger: raw.ledger }), openedAt: raw.openedAt, held: BigInt(raw.held), base: BigInt(raw.base), ...(typeof raw.receivedAt === 'number' && { receivedAt: raw.receivedAt }), ...(isNetwork(raw.network) && { network: raw.network }), ...(isNetwork(raw.baseNetwork) && { baseNetwork: raw.baseNetwork }), ...(sent && { sent }) };
+    if (now - (sent?.at ?? raw.openedAt) > SESSION_TTL_MS || (typeof raw.ledger !== 'number' && !sent))
+      return undefined;
+    if (
+      typeof raw.held !== 'string' ||
+      !digits.test(raw.held) ||
+      typeof raw.base !== 'string' ||
+      !digits.test(raw.base)
+    )
+      return undefined;
+    return {
+      ...(typeof raw.ledger === 'number' && { ledger: raw.ledger }),
+      openedAt: raw.openedAt,
+      held: BigInt(raw.held),
+      base: BigInt(raw.base),
+      ...(typeof raw.receivedAt === 'number' && { receivedAt: raw.receivedAt }),
+      ...(isNetwork(raw.network) && { network: raw.network }),
+      ...(isNetwork(raw.baseNetwork) && { baseNetwork: raw.baseNetwork }),
+      ...(sent && { sent }),
+    };
   } catch {
     return undefined;
   }
 }
 
 export const saveSession = (store: Pick<Storage, 'setItem'>, key: string, session: Session): void => {
-  store.setItem(key, JSON.stringify({ ...session, held: session.held.toString(), base: session.base.toString(), ...(session.sent && { sent: { ...session.sent, units: session.sent.units.toString() } }) }));
+  store.setItem(
+    key,
+    JSON.stringify({
+      ...session,
+      held: session.held.toString(),
+      base: session.base.toString(),
+      ...(session.sent && { sent: { ...session.sent, units: session.sent.units.toString() } }),
+    }),
+  );
 };
 
 export const arrivalsOf = (deposits: readonly ScannedDeposit[], customerId: bigint): Arrival[] =>
-  deposits.filter((d) => d.hookCustomerId === customerId).map((d) => ({ amount: d.amount, txHash: d.txHash, at: d.ledgerTime * 1000 }));
+  deposits
+    .filter((d) => d.hookCustomerId === customerId)
+    .map((d) => ({ amount: d.amount, txHash: d.txHash, at: d.ledgerTime * 1000 }));
 
 export function attribute(arrivals: readonly Arrival[], pending: bigint): { mine: Arrival[]; earlier: bigint } {
   const mine: Arrival[] = [];
@@ -302,20 +431,59 @@ export const feeOf = (requested: bigint, bps: number): bigint => {
 
 export function headline(progress: Progress, requested: bigint, network: NetworkId): Headline | undefined {
   switch (progress.stage) {
-    case 'waiting': return undefined;
-    case 'sent': return { tone: 'ok', icon: 'clock', title: 'Payment sent', sub: network === 'stellar' ? `${formatRounded(progress.sent)} USDC is on its way.` : `${formatRounded(progress.sent)} USDC was sent from ${networkLabel(network)} and is arriving on Stellar.` };
-    case 'received': return { tone: 'ok', icon: 'check', title: 'Payment received', sub: `${formatRounded(progress.received)} USDC arrived on ${networkLabel(network)}. It is being moved to your account.` };
-    case 'underpaid': return progress.sent ? { tone: 'ok', icon: 'clock', title: 'Payment sent', sub: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC is credited so far.` } : { tone: 'warn', icon: 'alert', title: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC received`, sub: 'Pay the rest with the options below.' };
-    case 'delayed': return { tone: 'warn', icon: 'clock', title: 'Delayed', sub: 'Received, not yet credited.' };
+    case 'waiting':
+      return undefined;
+    case 'sent':
+      return {
+        tone: 'ok',
+        icon: 'clock',
+        title: 'Payment sent',
+        sub:
+          network === 'stellar'
+            ? `${formatRounded(progress.sent)} USDC is on its way.`
+            : `${formatRounded(progress.sent)} USDC was sent from ${networkLabel(network)} and is arriving on Stellar.`,
+      };
+    case 'received':
+      return {
+        tone: 'ok',
+        icon: 'check',
+        title: 'Payment received',
+        sub: `${formatRounded(progress.received)} USDC arrived on ${networkLabel(network)}. It is being moved to your account.`,
+      };
+    case 'underpaid':
+      return progress.sent
+        ? {
+            tone: 'ok',
+            icon: 'clock',
+            title: 'Payment sent',
+            sub: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC is credited so far.`,
+          }
+        : {
+            tone: 'warn',
+            icon: 'alert',
+            title: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC received`,
+            sub: 'Pay the rest with the options below.',
+          };
+    case 'delayed':
+      return { tone: 'warn', icon: 'clock', title: 'Delayed', sub: 'Received, not yet credited.' };
     case 'credited':
     case 'overpaid': {
       const more = progress.stage === 'overpaid' ? ', more than requested' : '';
-      return { tone: 'ok', icon: 'check', title: `Credited${more}`, sub: network === 'stellar' ? `${exactText(progress.credited)} USDC reached your ${MERCHANT_NAME} account. You can close this page.` : `This account was credited ${exactText(progress.credited)} USDC.` };
+      return {
+        tone: 'ok',
+        icon: 'check',
+        title: `Credited${more}`,
+        sub:
+          network === 'stellar'
+            ? `${exactText(progress.credited)} USDC reached your ${MERCHANT_NAME} account. You can close this page.`
+            : `This account was credited ${exactText(progress.credited)} USDC.`,
+      };
     }
   }
 }
 
-export const sourceMatches = (progress: Progress, sentAt: number | undefined): boolean => (progress.stage !== 'credited' && progress.stage !== 'overpaid') || (sentAt !== undefined && progress.at >= sentAt);
+export const sourceMatches = (progress: Progress, sentAt: number | undefined): boolean =>
+  (progress.stage !== 'credited' && progress.stage !== 'overpaid') || (sentAt !== undefined && progress.at >= sentAt);
 
 export interface StepView {
   state: 'done' | 'active' | 'warn' | 'todo';
@@ -328,25 +496,64 @@ export const WALLET_WAIT = 'about 15 to 20 minutes';
 
 export const SCAN_WAIT = 'usually under 5 minutes';
 
-export function timeline(progress: Progress, network: NetworkId, openedAt: number, unfound?: boolean, viaWallet = false): StepView[] {
+export function timeline(
+  progress: Progress,
+  network: NetworkId,
+  openedAt: number,
+  unfound?: boolean,
+  viaWallet = false,
+): StepView[] {
   const stage = progress.stage;
   const arrived = stage === 'credited' || stage === 'overpaid';
   const sent = stage === 'sent';
   const received = stage !== 'waiting' && !sent;
-  const detail = progress.stage === 'underpaid' ? `${formatRounded(progress.received)} USDC, not yet credited` : progress.stage === 'overpaid' ? `${formatRounded(progress.received)} USDC on ${networkLabel(network)}` : networkLabel(network);
+  const detail =
+    progress.stage === 'underpaid'
+      ? `${formatRounded(progress.received)} USDC, not yet credited`
+      : progress.stage === 'overpaid'
+        ? `${formatRounded(progress.received)} USDC on ${networkLabel(network)}`
+        : networkLabel(network);
   const processing: StepView[] =
     network === 'stellar' || stage === 'underpaid'
       ? []
-      : [{ state: arrived ? 'done' : stage === 'delayed' ? 'warn' : received ? 'active' : 'todo', label: 'Processing', detail: arrived ? 'Transfer completed' : stage === 'delayed' ? 'Transfer in progress' : `Sending to Stellar, ${viaWallet ? WALLET_WAIT : SCAN_WAIT}` }];
+      : [
+          {
+            state: arrived ? 'done' : stage === 'delayed' ? 'warn' : received ? 'active' : 'todo',
+            label: 'Processing',
+            detail: arrived
+              ? 'Transfer completed'
+              : stage === 'delayed'
+                ? 'Transfer in progress'
+                : `Sending to Stellar, ${viaWallet ? WALLET_WAIT : SCAN_WAIT}`,
+          },
+        ];
   return [
-    { state: 'done', label: 'Link opened', ...(!((progress.stage === 'credited' || progress.stage === 'overpaid') && openedAt > progress.at) && { at: openedAt }) },
-    { state: stage === 'underpaid' || (sent && unfound) ? 'warn' : received ? 'done' : sent ? 'active' : 'todo', label: sent ? 'Payment sent' : 'Payment received', ...(received && { detail }), ...(sent && { detail: `Sent from ${networkLabel(network)}, not arrived yet` }), ...((progress.stage === 'credited' || progress.stage === 'overpaid') && network === 'stellar' && { at: progress.at }) },
+    {
+      state: 'done',
+      label: 'Link opened',
+      ...(!((progress.stage === 'credited' || progress.stage === 'overpaid') && openedAt > progress.at) && {
+        at: openedAt,
+      }),
+    },
+    {
+      state: stage === 'underpaid' || (sent && unfound) ? 'warn' : received ? 'done' : sent ? 'active' : 'todo',
+      label: sent ? 'Payment sent' : 'Payment received',
+      ...(received && { detail }),
+      ...(sent && { detail: `Sent from ${networkLabel(network)}, not arrived yet` }),
+      ...((progress.stage === 'credited' || progress.stage === 'overpaid') &&
+        network === 'stellar' && { at: progress.at }),
+    },
     ...processing,
-    { state: arrived ? 'done' : 'todo', label: 'Credited', ...(progress.stage === 'credited' || progress.stage === 'overpaid' ? { at: progress.at } : {}) },
+    {
+      state: arrived ? 'done' : 'todo',
+      label: 'Credited',
+      ...(progress.stage === 'credited' || progress.stage === 'overpaid' ? { at: progress.at } : {}),
+    },
   ];
 }
 
-const asRecord = (value: unknown): { code?: unknown; name?: unknown; cause?: unknown } => (typeof value === 'object' && value !== null ? value : {});
+const asRecord = (value: unknown): { code?: unknown; name?: unknown; cause?: unknown } =>
+  typeof value === 'object' && value !== null ? value : {};
 
 export const burnFailureShown = (error: unknown, sent: boolean): boolean => !sent || error instanceof BurnRevertedError;
 
@@ -360,8 +567,10 @@ export function refusalAdvice(code: string | undefined): string {
   switch (code) {
     case 'txInsufficientBalance':
     case 'txNoAccount':
-    case 'opNoAccount': return 'Your wallet needs a little XLM to pay the network fee.';
-    default: return RETRY;
+    case 'opNoAccount':
+      return 'Your wallet needs a little XLM to pay the network fee.';
+    default:
+      return RETRY;
   }
 }
 
@@ -369,7 +578,8 @@ export function walletAdvice(error: unknown, retry: 'Pay' | 'Connect wallet' | '
   const seen = new Set<unknown>();
   for (let e: unknown = error; typeof e === 'object' && e !== null && !seen.has(e); e = asRecord(e).cause) {
     seen.add(e);
-    if (asRecord(e).code === 4001 || asRecord(e).name === 'UserRejectedRequestError') return `The wallet refused the request. Press ${retry} to try again.`;
+    if (asRecord(e).code === 4001 || asRecord(e).name === 'UserRejectedRequestError')
+      return `The wallet refused the request. Press ${retry} to try again.`;
   }
   const { shortMessage } = error as { shortMessage?: unknown };
   const text = typeof shortMessage === 'string' ? shortMessage : error instanceof Error ? error.message : String(error);

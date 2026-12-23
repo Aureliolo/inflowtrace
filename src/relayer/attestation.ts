@@ -26,7 +26,8 @@ export interface Attestation {
   attestation: string;
 }
 
-export const attestationUrl = (sourceDomain: number, txHash: string, baseUrl: string = IRIS_SANDBOX): string => `${baseUrl}/v2/messages/${String(sourceDomain)}?transactionHash=${txHash}`;
+export const attestationUrl = (sourceDomain: number, txHash: string, baseUrl: string = IRIS_SANDBOX): string =>
+  `${baseUrl}/v2/messages/${String(sourceDomain)}?transactionHash=${txHash}`;
 
 export class AttestationTimeout extends Error {
   override name = 'AttestationTimeout';
@@ -42,17 +43,29 @@ function readComplete(body: unknown): Attestation | undefined {
   const first: unknown = Array.isArray(messages) ? messages[0] : undefined;
   if (typeof first !== 'object' || first === null) return undefined;
   const { status, message, attestation } = first as Record<string, unknown>;
-  return status === 'complete' && typeof message === 'string' && typeof attestation === 'string' ? { message, attestation } : undefined;
+  return status === 'complete' && typeof message === 'string' && typeof attestation === 'string'
+    ? { message, attestation }
+    : undefined;
 }
 
-async function fetchMessages(fetchFn: FetchFn, sourceDomain: number, txHash: string, baseUrl: string): Promise<unknown> {
+async function fetchMessages(
+  fetchFn: FetchFn,
+  sourceDomain: number,
+  txHash: string,
+  baseUrl: string,
+): Promise<unknown> {
   const response = await fetchFn(attestationUrl(sourceDomain, txHash, baseUrl));
   if (response.ok) return response.json();
   if (response.status !== 404) throw new Error(`Iris answered ${String(response.status)}`);
   return undefined;
 }
 
-export async function checkAttestation(fetchFn: FetchFn, sourceDomain: number, txHash: string, baseUrl = IRIS_SANDBOX): Promise<Attestation | undefined> {
+export async function checkAttestation(
+  fetchFn: FetchFn,
+  sourceDomain: number,
+  txHash: string,
+  baseUrl = IRIS_SANDBOX,
+): Promise<Attestation | undefined> {
   const body = await fetchMessages(fetchFn, sourceDomain, txHash, baseUrl);
   return body === undefined ? undefined : readComplete(body);
 }
@@ -71,8 +84,18 @@ export interface Classified {
   listed: number;
 }
 
-export async function classifyAttestations(fetchFn: FetchFn, sourceDomain: number, txHash: string, destinationDomain: number, receiver: string, baseUrl = IRIS_SANDBOX, isBurn: (bytes: Uint8Array) => boolean = isUsdcBurn): Promise<Classified | undefined> {
-  const messages = ((await fetchMessages(fetchFn, sourceDomain, txHash, baseUrl)) as { messages?: unknown } | null | undefined)?.messages;
+export async function classifyAttestations(
+  fetchFn: FetchFn,
+  sourceDomain: number,
+  txHash: string,
+  destinationDomain: number,
+  receiver: string,
+  baseUrl = IRIS_SANDBOX,
+  isBurn: (bytes: Uint8Array) => boolean = isUsdcBurn,
+): Promise<Classified | undefined> {
+  const messages = (
+    (await fetchMessages(fetchFn, sourceDomain, txHash, baseUrl)) as { messages?: unknown } | null | undefined
+  )?.messages;
   const mine = receiver.toLowerCase();
   const items = Array.isArray(messages) ? messages : [];
   const bytesOf = (item: unknown): Buffer | undefined => {
@@ -88,20 +111,40 @@ export async function classifyAttestations(fetchFn: FetchFn, sourceDomain: numbe
     if (route?.destinationDomain !== destinationDomain) continue;
     if (!isBurn(bytes)) {
       if (route.destinationCaller === mine) refused += 1;
-    } else if (route.mintRecipient === mine && (route.destinationCaller === mine || route.destinationCaller === ZERO_BYTES32)) {
+    } else if (
+      route.mintRecipient === mine &&
+      (route.destinationCaller === mine || route.destinationCaller === ZERO_BYTES32)
+    ) {
       ours.push(item);
     }
   }
-  return { done: ours.flatMap((item) => readComplete({ messages: [item] }) ?? []), ours: ours.length, refused, listed: items.length };
+  return {
+    done: ours.flatMap((item) => readComplete({ messages: [item] }) ?? []),
+    ours: ours.length,
+    refused,
+    listed: items.length,
+  };
 }
 
-export async function checkAttestationsTo(fetchFn: FetchFn, sourceDomain: number, txHash: string, destinationDomain: number, receiver: string, baseUrl = IRIS_SANDBOX): Promise<Attested | undefined> {
+export async function checkAttestationsTo(
+  fetchFn: FetchFn,
+  sourceDomain: number,
+  txHash: string,
+  destinationDomain: number,
+  receiver: string,
+  baseUrl = IRIS_SANDBOX,
+): Promise<Attested | undefined> {
   const found = await classifyAttestations(fetchFn, sourceDomain, txHash, destinationDomain, receiver, baseUrl);
   if (!found || found.done.length !== found.ours || (found.done.length === 0 && found.refused === 0)) return undefined;
   return { attestations: found.done, refused: found.refused };
 }
 
-export async function waitForAttestation(fetchFn: FetchFn, sourceDomain: number, txHash: string, options: WaitOptions): Promise<Attestation> {
+export async function waitForAttestation(
+  fetchFn: FetchFn,
+  sourceDomain: number,
+  txHash: string,
+  options: WaitOptions,
+): Promise<Attestation> {
   const clock = options.clock ?? realClock;
   const deadline = clock.now() + options.timeoutMs;
   for (;;) {

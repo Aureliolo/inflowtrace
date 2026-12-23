@@ -3,13 +3,8 @@
     "target": "ES2024",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": [
-      "ES2024",
-      "DOM"
-    ],
-    "types": [
-      "node"
-    ],
+    "lib": ["ES2024", "DOM"],
+    "types": ["node"],
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "strict": true,
@@ -27,10 +22,5 @@
     "isolatedModules": true,
     "skipLibCheck": true
   },
-  "include": [
-    "src",
-    "test",
-    "*.config.ts",
-    "*.config.js"
-  ]
+  "include": ["src", "test", "*.config.ts", "*.config.js"]
 }

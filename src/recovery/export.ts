@@ -1,7 +1,20 @@
 import type { Decision } from './decide.ts';
 import { chainLabel, formatUsdc } from './format.ts';
 
-const HEADER = ['txHash', 'kind', 'customerId', 'refundTo', 'sourceChain', 'asset', 'amount', 'reason', 'candidates', 'decidedBy', 'decidedAt', 'signature'];
+const HEADER = [
+  'txHash',
+  'kind',
+  'customerId',
+  'refundTo',
+  'sourceChain',
+  'asset',
+  'amount',
+  'reason',
+  'candidates',
+  'decidedBy',
+  'decidedAt',
+  'signature',
+];
 
 function cell(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;

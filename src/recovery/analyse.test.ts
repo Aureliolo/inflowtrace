@@ -5,21 +5,45 @@ import type { Deposit } from './types.ts';
 
 const invoiceAmount = 1200_0000000n;
 const credited = (kind: 'credit' | 'release'): Deposit =>
-  deposit({ txHash: 'paid', amount: invoiceAmount, sender: evmSender, chain: { network: 'testnet', ledger: 1, eventId: 'e', settled: { kind, txHash: 's', customerId: String(alice.id) } } });
+  deposit({
+    txHash: 'paid',
+    amount: invoiceAmount,
+    sender: evmSender,
+    chain: {
+      network: 'testnet',
+      ledger: 1,
+      eventId: 'e',
+      settled: { kind, txHash: 's', customerId: String(alice.id) },
+    },
+  });
 const stray = deposit({ txHash: 'stray', amount: invoiceAmount, sender: evmSender });
 
 function kindsOfStray(deposits: Deposit[]): readonly string[] {
-  const item = analyse(deposits, [alice], treasury).find((a) => a.status === 'exception' && a.exception.deposit.txHash === 'stray');
+  const item = analyse(deposits, [alice], treasury).find(
+    (a) => a.status === 'exception' && a.exception.deposit.txHash === 'stray',
+  );
   return item?.status === 'exception' ? (item.candidates[0]?.kinds ?? []) : [];
 }
 
 const payment = (ledger?: number): Deposit =>
-  deposit({ txHash: 'payment', sender: evmSender, destination: muxedAccount(bob.id), ...(ledger !== undefined && { chain: { network: 'testnet', ledger, eventId: 'p' } }) });
+  deposit({
+    txHash: 'payment',
+    sender: evmSender,
+    destination: muxedAccount(bob.id),
+    ...(ledger !== undefined && { chain: { network: 'testnet', ledger, eventId: 'p' } }),
+  });
 const senderKinds = (deposits: Deposit[]): string[] => {
-  const item = analyse(deposits, [bob], treasury).find((a) => a.status === 'exception' && a.exception.deposit.txHash === 'stray');
+  const item = analyse(deposits, [bob], treasury).find(
+    (a) => a.status === 'exception' && a.exception.deposit.txHash === 'stray',
+  );
   return item?.status === 'exception' ? item.candidates.flatMap((c) => c.kinds) : [];
 };
-const sentStray = (ledger?: number): Deposit => deposit({ txHash: 'stray', sender: evmSender, ...(ledger !== undefined && { chain: { network: 'testnet', ledger, eventId: 's' } }) });
+const sentStray = (ledger?: number): Deposit =>
+  deposit({
+    txHash: 'stray',
+    sender: evmSender,
+    ...(ledger !== undefined && { chain: { network: 'testnet', ledger, eventId: 's' } }),
+  });
 
 describe('analyse', () => {
   it('ignores a sender match from a payment that arrived after the unmatched deposit', () => {
@@ -41,7 +65,14 @@ describe('analyse', () => {
   });
 
   it('stays fast with many strays', () => {
-    const many = Array.from({ length: 1500 }, (_, i) => deposit({ txHash: `s${String(i)}`, sender: evmSender, amount: BigInt(i + 1), chain: { network: 'testnet', ledger: i + 1, eventId: `e${String(i)}` } }));
+    const many = Array.from({ length: 1500 }, (_, i) =>
+      deposit({
+        txHash: `s${String(i)}`,
+        sender: evmSender,
+        amount: BigInt(i + 1),
+        chain: { network: 'testnet', ledger: i + 1, eventId: `e${String(i)}` },
+      }),
+    );
     const start = process.cpuUsage();
     analyse(many, [alice], treasury);
     expect(process.cpuUsage(start).user).toBeLessThan(5_000_000);
@@ -57,7 +88,10 @@ describe('analyse', () => {
     expect(item?.status === 'exception' ? item.candidates[0]?.kinds : []).toContain('invoice');
   });
 
-  it.each(['credit', 'release'] as const)('does not match an unmatched deposit to an invoice a settled %s already paid', (kind) => {
-    expect(kindsOfStray([credited(kind), stray])).not.toContain('invoice');
-  });
+  it.each(['credit', 'release'] as const)(
+    'does not match an unmatched deposit to an invoice a settled %s already paid',
+    (kind) => {
+      expect(kindsOfStray([credited(kind), stray])).not.toContain('invoice');
+    },
+  );
 });

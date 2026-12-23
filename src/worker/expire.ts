@@ -21,19 +21,31 @@ export async function expireStale(deps: ExpireDeps, nowSeconds: number): Promise
     .filter(isOpenCard)
     .sort((x, y) => x.deposit.ledgerTime - y.deposit.ledgerTime)
     .slice(0, -1)
-    .filter((item) => item.deposit.ledgerTime <= nowSeconds - STALE_SECONDS && actionsOf(item).some((a) => a.kind === 'refund'))
+    .filter(
+      (item) =>
+        item.deposit.ledgerTime <= nowSeconds - STALE_SECONDS && actionsOf(item).some((a) => a.kind === 'refund'),
+    )
     .slice(0, MAX_EXPIRED);
   let refunded = 0;
   for (const item of stale) if ((await deps.refund(item)).ok) refunded += 1;
   return `Sandbox expiry: refunded ${String(refunded)} of ${String(stale.length)} unmatched deposits older than an hour.`;
 }
 
-export function liveExpire(config: WebConfig, env: Record<string, string | undefined>, strays: SharedStrays): ExpireDeps {
+export function liveExpire(
+  config: WebConfig,
+  env: Record<string, string | undefined>,
+  strays: SharedStrays,
+): ExpireDeps {
   const sandbox = sandboxConfig(config);
   if (!sandbox) throw new Error('No sandbox is recorded.');
   const secret = setting(env, 'TEST_MODE_APPROVER_SECRET');
   if (secret === undefined) throw new Error('TEST_MODE_APPROVER_SECRET is not set.');
-  const settler = createSettler({ server: new rpc.Server(setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC), signer: Keypair.fromSecret(secret), networkPassphrase: Networks.TESTNET, treasury: sandbox.deployments.treasury.id });
+  const settler = createSettler({
+    server: new rpc.Server(setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC),
+    signer: Keypair.fromSecret(secret),
+    networkPassphrase: Networks.TESTNET,
+    treasury: sandbox.deployments.treasury.id,
+  });
   return {
     strays: strays.list,
     refund: async (item) => {

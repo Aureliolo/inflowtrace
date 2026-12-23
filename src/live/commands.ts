@@ -22,7 +22,8 @@ export function chainOf(name: string | undefined): ChainName {
   throw new Error(`The chain must be one of ${CHAIN_NAMES}.`);
 }
 
-const UNKNOWN_CUSTOMERS = 'Refused: the guard cannot tell whether this customer id was issued. Pass --customers <customers.json>, record customerIds in the deployment record, or pass --any-customer to send for any id (unsafe: the deposit may arrive unattributed).';
+const UNKNOWN_CUSTOMERS =
+  'Refused: the guard cannot tell whether this customer id was issued. Pass --customers <customers.json>, record customerIds in the deployment record, or pass --any-customer to send for any id (unsafe: the deposit may arrive unattributed).';
 
 const refusedText = (refusals: { code: string; message: string; fix: string }[]): string =>
   ['Refused: do not send this burn.', ...refusals.map((r) => `- ${r.code}: ${r.message} Fix: ${r.fix}`)].join('\n');
@@ -45,10 +46,20 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
     if (values.amount === undefined) throw new Error('The amount is required.');
     const deployments = live.deployments();
     const fromFile = (path: string): bigint[] => parseCustomers(readFile(path)).customers.map((c) => c.id);
-    const issuedCustomerIds = values['any-customer'] ? undefined : values.customers === undefined ? deployments.customerIds?.map(BigInt) : fromFile(values.customers);
+    const issuedCustomerIds = values['any-customer']
+      ? undefined
+      : values.customers === undefined
+        ? deployments.customerIds?.map(BigInt)
+        : fromFile(values.customers);
     const chain = chainOf(values.chain);
     let fast: FastBurnAmounts | undefined;
-    const request = { chain, receiver: deployments.receiver.id, customerId: customerOf(values.customer), ...(issuedCustomerIds && { issuedCustomerIds }), ...(values['allow-dust'] && { allowDust: true }) };
+    const request = {
+      chain,
+      receiver: deployments.receiver.id,
+      customerId: customerOf(values.customer),
+      ...(issuedCustomerIds && { issuedCustomerIds }),
+      ...(values['allow-dust'] && { allowDust: true }),
+    };
     if (values.fast) {
       const typed = planBurn({ ...request, amount: values.amount });
       if (!typed.ok) return { code: 1, out: refusedText(typed.result.refusals) };
@@ -67,14 +78,24 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
     if (!plan.ok) return { code: 1, out: refusedText(plan.result.refusals) };
     if (issuedCustomerIds === undefined && !values['any-customer']) return { code: 1, out: UNKNOWN_CUSTOMERS };
     const { call } = plan;
-    const speed = fast ? `Fast transfer: burning ${formatUnits(call.amount, USDC_DECIMALS)} USDC with a fee limit of ${formatUnits(call.maxFee, USDC_DECIMALS)} so at least ${values.amount} arrives.\n` : '';
-    const unsafe = issuedCustomerIds === undefined ? '!!! UNSAFE: --any-customer skips the issued-customer check.\n' : '';
-    const dust = values['allow-dust'] ? '!!! UNSAFE: --allow-dust skips the minimum amount, so the deposit will be held for review.\n' : '';
+    const speed = fast
+      ? `Fast transfer: burning ${formatUnits(call.amount, USDC_DECIMALS)} USDC with a fee limit of ${formatUnits(call.maxFee, USDC_DECIMALS)} so at least ${values.amount} arrives.\n`
+      : '';
+    const unsafe =
+      issuedCustomerIds === undefined ? '!!! UNSAFE: --any-customer skips the issued-customer check.\n' : '';
+    const dust = values['allow-dust']
+      ? '!!! UNSAFE: --allow-dust skips the minimum amount, so the deposit will be held for review.\n'
+      : '';
     const notes = speed + unsafe + dust;
     if (values['dry-run']) {
-      return { code: 0, out: `${notes}Ok: the guard accepts this burn. Dry run, nothing sent.\nhookData ${call.hookData} to receiver ${call.mintRecipient}` };
+      return {
+        code: 0,
+        out: `${notes}Ok: the guard accepts this burn. Dry run, nothing sent.\nhookData ${call.hookData} to receiver ${call.mintRecipient}`,
+      };
     }
-    const hash = await live.sendBurn(call).catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
+    const hash = await live
+      .sendBurn(call)
+      .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
     return hash instanceof Error
       ? { code: 1, out: hash.message }
       : { code: 0, out: `${notes}Burn sent: ${hash}\nNext: inflowtrace relay --chain ${call.chain} ${hash}` };
@@ -91,9 +112,12 @@ export function receiveAttested(client: ReceiveClient, attestation: Attestation)
 
 function describeDelivery(delivery: DeliverResult): CliResult {
   if (delivery.status === 'failed') return { code: 1, out: `Delivery failed: ${delivery.error}` };
-  if (delivery.status === 'already-delivered') return { code: 0, out: 'Already delivered: this burn was received before and nothing moved again.' };
+  if (delivery.status === 'already-delivered')
+    return { code: 0, out: 'Already delivered: this burn was received before and nothing moved again.' };
   const { arrival } = delivery;
-  const where = arrival ? `${formatAmount(arrival.amount)} USDC to ${arrival.to}${arrival.toMuxedId === undefined ? ' (no customer id, plain treasury)' : ` (customer ${String(arrival.toMuxedId)})`}` : 'no USDC transfer found in the events';
+  const where = arrival
+    ? `${formatAmount(arrival.amount)} USDC to ${arrival.to}${arrival.toMuxedId === undefined ? ' (no customer id, plain treasury)' : ` (customer ${String(arrival.toMuxedId)})`}`
+    : 'no USDC transfer found in the events';
   return { code: 0, out: `Arrived: ${where}\nStellar transaction ${delivery.hash}` };
 }
 
@@ -103,7 +127,8 @@ export async function runRelay(args: string[], live: Live): Promise<CliResult> {
   try {
     const { values, positionals } = parse({ args, options: { chain: { type: 'string' } }, allowPositionals: true });
     if (positionals[0] === undefined) throw new Error('The burn transaction hash is required.');
-    if (!/^0x[0-9a-fA-F]{64}$/.test(positionals[0])) throw new Error('The burn transaction hash must be 0x followed by 64 hex digits.');
+    if (!/^0x[0-9a-fA-F]{64}$/.test(positionals[0]))
+      throw new Error('The burn transaction hash must be 0x followed by 64 hex digits.');
     burnTx = positionals[0];
     chain = chainOf(values.chain);
   } catch (error) {

@@ -6,21 +6,57 @@ import { NONCE, STRAY, deskFiles, signedApproval } from './testing.ts';
 
 const TO = Keypair.random().publicKey();
 const DEPOSIT = 'ab'.repeat(32);
-const PLAIN = { txHash: DEPOSIT, ledgerTime: 1797333998, sourceChain: 'stellar', sender: 'S', amount: '5000000', asset: 'A', destination: 'D', memo: null, hookCustomerId: null, chain: { network: 'testnet', ledger: 1, eventId: 'e' } };
+const PLAIN = {
+  txHash: DEPOSIT,
+  ledgerTime: 1797333998,
+  sourceChain: 'stellar',
+  sender: 'S',
+  amount: '5000000',
+  asset: 'A',
+  destination: 'D',
+  memo: null,
+  hookCustomerId: null,
+  chain: { network: 'testnet', ledger: 1, eventId: 'e' },
+};
 const plainFile = (over: object = {}) => new Map([['deposits.json', JSON.stringify([{ ...PLAIN, ...over }])]]);
-const missingKey = { preflight: () => { throw new Error('The program "stellar" was not found.'); } };
+const missingKey = {
+  preflight: () => {
+    throw new Error('The program "stellar" was not found.');
+  },
+};
 
-function releasing(overrides: Parameters<typeof fakeLive>[0] = {}, releasePaid = vi.fn(() => Promise.resolve('d'.repeat(64)))) {
+function releasing(
+  overrides: Parameters<typeof fakeLive>[0] = {},
+  releasePaid = vi.fn(() => Promise.resolve('d'.repeat(64))),
+) {
   const files = deskFiles(signedApproval('credit'));
   const live = fakeLive({ releaseClient: () => ({ releasePaid, releaseUnrecorded: vi.fn() }), ...overrides });
-  const run = (args = ['--tx', STRAY, '--deposits', 'deposits.json', '--to', TO]) => runRelease(args, (p) => files.get(p) ?? '', live);
+  const run = (args = ['--tx', STRAY, '--deposits', 'deposits.json', '--to', TO]) =>
+    runRelease(args, (p) => files.get(p) ?? '', live);
   return { run, releasePaid };
 }
 
-function paying(overrides: Parameters<typeof fakeLive>[0] = {}, releaseUnrecorded = vi.fn(() => Promise.resolve('e'.repeat(64))), fileOver: object = {}) {
+function paying(
+  overrides: Parameters<typeof fakeLive>[0] = {},
+  releaseUnrecorded = vi.fn(() => Promise.resolve('e'.repeat(64))),
+  fileOver: object = {},
+) {
   const live = fakeLive({ releaseClient: () => ({ releasePaid: vi.fn(), releaseUnrecorded }), ...overrides });
   const files = plainFile(fileOver);
-  const run = (args = ['--deposit', DEPOSIT, '--deposits', 'deposits.json', '--deposits', 'deposits.json', '--amount', '0.5', '--to', TO]) => runPayout(args, (p) => files.get(p) ?? '[]', live);
+  const run = (
+    args = [
+      '--deposit',
+      DEPOSIT,
+      '--deposits',
+      'deposits.json',
+      '--deposits',
+      'deposits.json',
+      '--amount',
+      '0.5',
+      '--to',
+      TO,
+    ],
+  ) => runPayout(args, (p) => files.get(p) ?? '[]', live);
   return { run, releaseUnrecorded };
 }
 
@@ -35,20 +71,33 @@ describe('inflowtrace release', () => {
   });
 
   it('shows a refusal of the contract as a plain sentence', async () => {
-    const { run } = releasing({}, vi.fn(() => Promise.reject(new Error('Error(Contract, #8)'))));
-    expect(await run()).toEqual({ code: 1, out: 'Release failed: The treasury refused: the arrival is neither a paid arrival nor a credited deposit.\nNothing else was sent.' });
+    const { run } = releasing(
+      {},
+      vi.fn(() => Promise.reject(new Error('Error(Contract, #8)'))),
+    );
+    expect(await run()).toEqual({
+      code: 1,
+      out: 'Release failed: The treasury refused: the arrival is neither a paid arrival nor a credited deposit.\nNothing else was sent.',
+    });
   });
 
   it('stops with a plain message when the stellar CLI or key is missing', async () => {
     const { run, releasePaid } = releasing(missingKey);
-    expect(await run()).toEqual({ code: 1, out: 'Cannot start: The program "stellar" was not found.\nNothing was run.' });
+    expect(await run()).toEqual({
+      code: 1,
+      out: 'Cannot start: The program "stellar" was not found.\nNothing was run.',
+    });
     expect(releasePaid).not.toHaveBeenCalled();
   });
 
   it('refuses a deposit that is not in the file and an address that is not one', async () => {
     const { run, releasePaid } = releasing();
-    expect((await run(['--tx', 'f'.repeat(64), '--deposits', 'deposits.json', '--to', TO])).out).toBe(`Refused: no deposit ${'f'.repeat(64)} in deposits.json.`);
-    expect((await run(['--tx', STRAY, '--deposits', 'deposits.json', '--to', 'nowhere'])).out).toBe('Refused: nowhere is not a Stellar address.');
+    expect((await run(['--tx', 'f'.repeat(64), '--deposits', 'deposits.json', '--to', TO])).out).toBe(
+      `Refused: no deposit ${'f'.repeat(64)} in deposits.json.`,
+    );
+    expect((await run(['--tx', STRAY, '--deposits', 'deposits.json', '--to', 'nowhere'])).out).toBe(
+      'Refused: nowhere is not a Stellar address.',
+    );
     expect(releasePaid).not.toHaveBeenCalled();
   });
 
@@ -68,21 +117,42 @@ describe('inflowtrace payout', () => {
   });
 
   it('shows a deposit that was already paid out as a plain sentence', async () => {
-    const { run } = paying({}, vi.fn(() => Promise.reject(new Error('Error(Contract, #11)'))));
-    expect(await run()).toEqual({ code: 1, out: 'Payout failed: The treasury refused: that deposit was already paid out.\nNothing else was sent.' });
+    const { run } = paying(
+      {},
+      vi.fn(() => Promise.reject(new Error('Error(Contract, #11)'))),
+    );
+    expect(await run()).toEqual({
+      code: 1,
+      out: 'Payout failed: The treasury refused: that deposit was already paid out.\nNothing else was sent.',
+    });
   });
 
   it('stops with a plain message when the stellar CLI or key is missing', async () => {
     const { run, releaseUnrecorded } = paying(missingKey);
-    expect(await run()).toEqual({ code: 1, out: 'Cannot start: The program "stellar" was not found.\nNothing was run.' });
+    expect(await run()).toEqual({
+      code: 1,
+      out: 'Cannot start: The program "stellar" was not found.\nNothing was run.',
+    });
     expect(releaseUnrecorded).not.toHaveBeenCalled();
   });
 
   it.each([
-    [['--deposit', 'abc', '--deposits', 'deposits.json', '--amount', '1', '--to', TO], 'Refused: the deposit must be a transaction hash of 64 hex digits.'],
-    [['--deposit', DEPOSIT, '--deposits', 'deposits.json', '--amount', '0', '--to', TO], 'Refused: the amount must be more than zero, in whole USDC with up to 7 decimals.'],
-    [['--deposit', DEPOSIT, '--deposits', 'deposits.json', '--amount', '-1', '--to', TO], 'Refused: the amount must be more than zero, in whole USDC with up to 7 decimals.'],
-    [['--deposit', DEPOSIT, '--deposits', 'deposits.json', '--amount', '1', '--to', 'nowhere'], 'Refused: nowhere is not a Stellar address.'],
+    [
+      ['--deposit', 'abc', '--deposits', 'deposits.json', '--amount', '1', '--to', TO],
+      'Refused: the deposit must be a transaction hash of 64 hex digits.',
+    ],
+    [
+      ['--deposit', DEPOSIT, '--deposits', 'deposits.json', '--amount', '0', '--to', TO],
+      'Refused: the amount must be more than zero, in whole USDC with up to 7 decimals.',
+    ],
+    [
+      ['--deposit', DEPOSIT, '--deposits', 'deposits.json', '--amount', '-1', '--to', TO],
+      'Refused: the amount must be more than zero, in whole USDC with up to 7 decimals.',
+    ],
+    [
+      ['--deposit', DEPOSIT, '--deposits', 'deposits.json', '--amount', '1', '--to', 'nowhere'],
+      'Refused: nowhere is not a Stellar address.',
+    ],
   ])('refuses %j before sending anything', async (args, out) => {
     const { run, releaseUnrecorded } = paying();
     expect(await run(args)).toEqual({ code: 1, out });
@@ -90,10 +160,30 @@ describe('inflowtrace payout', () => {
   });
 
   it.each([
-    ['one that is in no file', '0.5', { txHash: 'cd'.repeat(32) }, 'Refused: no deposit ' + DEPOSIT + ' in deposits.json.'],
-    ['a CCTP arrival', '0.5', { chain: { ...PLAIN.chain, cctp: { sourceDomain: 0, nonce: NONCE, sender: 'x' } } }, 'Refused: the deposit has a CCTP arrival, so release or refund it instead.'],
-    ['one already settled', '0.5', { chain: { ...PLAIN.chain, settled: { kind: 'payout', txHash: 'f'.repeat(64) } } }, 'Refused: the deposit was already settled (payout).'],
-    ['more than the deposit', '5', { amount: '4000000' }, 'Refused: the amount is more than the deposit of 0.4000000 USDC.'],
+    [
+      'one that is in no file',
+      '0.5',
+      { txHash: 'cd'.repeat(32) },
+      'Refused: no deposit ' + DEPOSIT + ' in deposits.json.',
+    ],
+    [
+      'a CCTP arrival',
+      '0.5',
+      { chain: { ...PLAIN.chain, cctp: { sourceDomain: 0, nonce: NONCE, sender: 'x' } } },
+      'Refused: the deposit has a CCTP arrival, so release or refund it instead.',
+    ],
+    [
+      'one already settled',
+      '0.5',
+      { chain: { ...PLAIN.chain, settled: { kind: 'payout', txHash: 'f'.repeat(64) } } },
+      'Refused: the deposit was already settled (payout).',
+    ],
+    [
+      'more than the deposit',
+      '5',
+      { amount: '4000000' },
+      'Refused: the amount is more than the deposit of 0.4000000 USDC.',
+    ],
   ])('refuses a payout for %s', async (_name, amountArg, fileOver, out) => {
     const { run, releaseUnrecorded } = paying({}, undefined, fileOver);
     const args = ['--deposit', DEPOSIT, '--deposits', 'deposits.json', '--amount', amountArg, '--to', TO];
@@ -102,6 +192,9 @@ describe('inflowtrace payout', () => {
   });
 
   it('exits 2 with the usage when an option is missing', async () => {
-    expect(await paying().run(['--deposit', DEPOSIT, '--deposits', 'deposits.json'])).toEqual({ code: 2, out: `Usage: ${PAYOUT_USAGE}` });
+    expect(await paying().run(['--deposit', DEPOSIT, '--deposits', 'deposits.json'])).toEqual({
+      code: 2,
+      out: `Usage: ${PAYOUT_USAGE}`,
+    });
   });
 });

@@ -1,4 +1,14 @@
-import { Account, Address, Keypair, Networks, TransactionBuilder, scValToNative, type Transaction, type xdr, type rpc } from '@stellar/stellar-sdk';
+import {
+  Account,
+  Address,
+  Keypair,
+  Networks,
+  TransactionBuilder,
+  scValToNative,
+  type Transaction,
+  type xdr,
+  type rpc,
+} from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { createSettler } from '../refund/stellar.ts';
 import { connectApprover, connectButton, walletHtml, walletLine, type Freighter } from './freighter.ts';
@@ -28,7 +38,15 @@ function fake(account: Keypair, overrides: Partial<Freighter> = {}, signTransact
 describe('connectButton', () => {
   it('says Can approve with the short address for an approver, and offers to connect otherwise', () => {
     const address = `G${'A'.repeat(51)}WXYZ`;
-    const html = connectButton({ status: 'approver', address, name: 'T', signer: { publicKey: () => address, signTransaction: () => Promise.reject(new Error('unused')) } }, false);
+    const html = connectButton(
+      {
+        status: 'approver',
+        address,
+        name: 'T',
+        signer: { publicKey: () => address, signTransaction: () => Promise.reject(new Error('unused')) },
+      },
+      false,
+    );
     expect(html).toContain('Can approve');
     expect(html).toContain('GAAA…WXYZ');
     expect(connectButton(undefined, false)).toContain('Connect wallet');
@@ -72,9 +90,13 @@ describe('connectApprover', () => {
     for (const freighter of [absent, broken]) {
       const wallet = await connectApprover(freighter, approvers, Networks.TESTNET);
       expect(wallet).toEqual({ status: 'missing' });
-      expect(walletLine(wallet)).toContain('Varial (formerly Freighter) was not found in this browser. This desk only reads.');
+      expect(walletLine(wallet)).toContain(
+        'Varial (formerly Freighter) was not found in this browser. This desk only reads.',
+      );
       expect(walletLine(wallet)).not.toContain('command line');
-      expect(walletHtml(wallet, true)).toMatch(/connect again\. To settle with no wallet, use <a href="#sandbox" data-go="sandbox">Test mode<\/a>\.$/);
+      expect(walletHtml(wallet, true)).toMatch(
+        /connect again\. To settle with no wallet, use <a href="#sandbox" data-go="sandbox">Test mode<\/a>\.$/,
+      );
       expect(walletHtml(wallet, false)).not.toContain('Test mode');
     }
   });
@@ -86,7 +108,9 @@ describe('connectApprover', () => {
   });
 
   it('keeps the desk read-only when the user refuses access', async () => {
-    const refusing = fake(approverKey, { requestAccess: () => Promise.resolve({ address: '', error: { message: 'The user rejected this request.' } }) });
+    const refusing = fake(approverKey, {
+      requestAccess: () => Promise.resolve({ address: '', error: { message: 'The user rejected this request.' } }),
+    });
     const wallet = await connectApprover(refusing, approvers, Networks.TESTNET);
     expect(wallet).toEqual({ status: 'refused', reason: 'The user rejected this request.' });
   });
@@ -98,12 +122,23 @@ describe('the Freighter signer', () => {
     const server = {
       getAccount: () => Promise.resolve(new Account(approverKey.publicKey(), '1')),
       prepareTransaction: (tx: unknown) => Promise.resolve(tx),
-      sendTransaction: (tx: Transaction) => { sent.push(tx); return Promise.resolve({ status: 'PENDING', hash: 'h'.repeat(64) }); },
+      sendTransaction: (tx: Transaction) => {
+        sent.push(tx);
+        return Promise.resolve({ status: 'PENDING', hash: 'h'.repeat(64) });
+      },
       pollTransaction: () => Promise.resolve({ status: 'SUCCESS', events: { contractEventsXdr: [[]] } }),
     } as unknown as rpc.Server;
     return connectApprover(freighter, approvers, Networks.TESTNET).then((wallet) => {
       if (wallet.status !== 'approver') throw new Error('expected an approver');
-      return { sent, settle: createSettler({ server, signer: wallet.signer, networkPassphrase: Networks.TESTNET, treasury: TREASURY }) };
+      return {
+        sent,
+        settle: createSettler({
+          server,
+          signer: wallet.signer,
+          networkPassphrase: Networks.TESTNET,
+          treasury: TREASURY,
+        }),
+      };
     });
   }
 
@@ -116,13 +151,23 @@ describe('the Freighter signer', () => {
     const call = op.func.value as xdr.InvokeContractArgs;
     expect(Address.fromScAddress(call.contractAddress).toString()).toBe(TREASURY);
     expect(call.functionName.toString()).toBe('settle_credit');
-    expect(call.args.map((a) => scValToNative(a) as unknown)).toEqual([approverKey.publicKey(), 0, new Uint8Array(32).fill(0x12), 43n]);
+    expect(call.args.map((a) => scValToNative(a) as unknown)).toEqual([
+      approverKey.publicKey(),
+      0,
+      new Uint8Array(32).fill(0x12),
+      43n,
+    ]);
     expect(sent[0]?.signatures).toHaveLength(1);
-    expect(sign).toHaveBeenCalledExactlyOnceWith(expect.any(String), { networkPassphrase: Networks.TESTNET, address: approverKey.publicKey() });
+    expect(sign).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      networkPassphrase: Networks.TESTNET,
+      address: approverKey.publicKey(),
+    });
   });
 
   it('sends nothing when the user declines to sign', async () => {
-    const declining = fake(approverKey, { signTransaction: () => Promise.resolve({ signedTxXdr: '', error: { message: 'The user declined to sign.' } }) });
+    const declining = fake(approverKey, {
+      signTransaction: () => Promise.resolve({ signedTxXdr: '', error: { message: 'The user declined to sign.' } }),
+    });
     const { sent, settle } = await settler(declining);
     await expect(settle.settleRefund(0, NONCE)).rejects.toThrow('The user declined to sign.');
     expect(sent).toHaveLength(0);

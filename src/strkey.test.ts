@@ -9,7 +9,14 @@ describe('strkey', () => {
     expect(muxedContractAddress(CONTRACT, id)).toBe(encodeMuxedContractAddress(CONTRACT, String(id)));
   });
   it('agrees with the SDK on which contract addresses are valid', () => {
-    const bad = [CONTRACT.slice(0, -1) + 'A', CONTRACT.toLowerCase(), 'C', '', StrKey.encodeEd25519PublicKey(Buffer.alloc(32)), CONTRACT + 'A'];
+    const bad = [
+      CONTRACT.slice(0, -1) + 'A',
+      CONTRACT.toLowerCase(),
+      'C',
+      '',
+      StrKey.encodeEd25519PublicKey(Buffer.alloc(32)),
+      CONTRACT + 'A',
+    ];
     for (const address of [CONTRACT, ...bad]) expect(isValidContract(address)).toBe(StrKey.isValidContract(address));
     expect(isValidContract(CONTRACT)).toBe(true);
   });

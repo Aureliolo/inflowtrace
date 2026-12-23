@@ -2,7 +2,10 @@ import { escapeHtml, when } from '../demo/page.ts';
 import type { Delivery } from '../worker/send-lock.ts';
 import { icon } from './icons.ts';
 
-export async function readDeliveries(fetchFn: (url: string) => Promise<Response>, endpoint: string): Promise<Delivery[] | undefined> {
+export async function readDeliveries(
+  fetchFn: (url: string) => Promise<Response>,
+  endpoint: string,
+): Promise<Delivery[] | undefined> {
   try {
     const response = await fetchFn(endpoint);
     return response.ok ? ((await response.json()) as Delivery[]) : undefined;
@@ -20,9 +23,20 @@ function pretty(body: string): string {
 }
 
 function row({ id, type, at, valid, body }: Delivery): string {
-  const badge = valid ? '<span class="badge ok">Signature valid</span>' : '<span class="badge bad">Signature invalid</span>';
-  return `<div class="det hist-row"><div class="hist-h"><span class="amt">${escapeHtml(type === '' ? 'Unreadable event' : type)}</span>${badge}</div><div class="sub"><span>${escapeHtml(id)}</span><span>${when({ ledgerTime: at })} UTC</span></div><details class="dt"><summary>${icon('chev')}Details</summary><pre>${escapeHtml(pretty(body))}</pre></details></div>`;
+  const badge = valid
+    ? '<span class="badge ok">Signature valid</span>'
+    : '<span class="badge bad">Signature invalid</span>';
+  return (
+    `<div class="det hist-row"><div class="hist-h"><span class="amt">` +
+    `${escapeHtml(type === '' ? 'Unreadable event' : type)}</span>${badge}</div><div class="sub"><span>` +
+    `${escapeHtml(id)}</span><span>${when({ ledgerTime: at })} UTC</span></div><details class="dt"><summary>` +
+    `${icon('chev')}Details</summary><pre>${escapeHtml(pretty(body))}</pre></details></div>`
+  );
 }
 
 export const deliveriesHtml = (deliveries: readonly Delivery[]): string =>
-  `<details class="dt sec frame-sec"><summary>${icon('chev')}Webhook deliveries</summary>${deliveries.length === 0 ? '<p class="muted">No deliveries yet. The Worker sends the Test mode events, signed, on its one-minute run.</p>' : `<div class="hist">${deliveries.map(row).join('')}</div>`}</details>`;
+  `<details class="dt sec frame-sec"><summary>${icon('chev')}Webhook deliveries</summary>` +
+  (deliveries.length === 0
+    ? '<p class="muted">No deliveries yet. The Worker sends the Test mode events, signed, on its one-minute run.</p>'
+    : `<div class="hist">${deliveries.map(row).join('')}</div>`) +
+  `</details>`;

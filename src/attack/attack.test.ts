@@ -11,20 +11,66 @@ const CONTRACT = (n: number): string => Address.contract(Buffer.alloc(32, n)).to
 const NONCE = (n: number): string => '0x' + n.toString(16).padStart(2, '0').repeat(32);
 const SENDER = '0x9a1462A5d83306881beDd4ef96329d53fbdbEAa3';
 
-const deposit = (n: number, amount: bigint, customer: bigint | null, settled?: 'refund' | 'credit', domain = 0): Deposit =>
-  ({ txHash: '', ledgerTime: 0, sourceChain: 0, sender: SENDER, amount, asset: '', destination: '', memo: null, hookCustomerId: customer, chain: { network: 'testnet', ledger: 1, eventId: '', cctp: { sourceDomain: domain, nonce: NONCE(n), sender: SENDER }, ...(settled && { settled: { kind: settled, txHash: '' } }) } }) satisfies Deposit;
+const deposit = (
+  n: number,
+  amount: bigint,
+  customer: bigint | null,
+  settled?: 'refund' | 'credit',
+  domain = 0,
+): Deposit =>
+  ({
+    txHash: '',
+    ledgerTime: 0,
+    sourceChain: 0,
+    sender: SENDER,
+    amount,
+    asset: '',
+    destination: '',
+    memo: null,
+    hookCustomerId: customer,
+    chain: {
+      network: 'testnet',
+      ledger: 1,
+      eventId: '',
+      cctp: { sourceDomain: domain, nonce: NONCE(n), sender: SENDER },
+      ...(settled && { settled: { kind: settled, txHash: '' } }),
+    },
+  }) satisfies Deposit;
 
 const at = (n: number) => ({ domain: 0, nonce: NONCE(n) });
-const main: MainPair = { treasury: CONTRACT(1), receiver: CONTRACT(2), approver: CONTRACT(9), open: at(1), paid: at(2), refunded: at(3), credited: at(4), balance: 154_997_400n, forged: { message: '0xabcd', attestation: '0x1234' } };
+const main: MainPair = {
+  treasury: CONTRACT(1),
+  receiver: CONTRACT(2),
+  approver: CONTRACT(9),
+  open: at(1),
+  paid: at(2),
+  refunded: at(3),
+  credited: at(4),
+  balance: 154_997_400n,
+  forged: { message: '0xabcd', attestation: '0x1234' },
+};
 const test_: TestPair = { treasury: CONTRACT(3), open: { ...at(5), amount: 10_000_200n, sender: SENDER } };
 
 const seed = Buffer.alloc(32, 5).toString('hex');
 const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex');
-const signatures = verifiedSignatures(signatureFile(seed, CONTRACT(3), CONTRACT(1)), publicKey, CONTRACT(3), CONTRACT(1));
+const signatures = verifiedSignatures(
+  signatureFile(seed, CONTRACT(3), CONTRACT(1)),
+  publicKey,
+  CONTRACT(3),
+  CONTRACT(1),
+);
 
 describe('openDeposit', () => {
   it('takes the first unsettled, unpaid CCTP deposit', () => {
-    const found = openDeposit([deposit(1, 10_000_200n, 7n), deposit(2, 10_000_200n, 99n, 'refund'), deposit(3, 10_000_000n, 99n, undefined, 27), deposit(4, 5n, 7n)], ['7']);
+    const found = openDeposit(
+      [
+        deposit(1, 10_000_200n, 7n),
+        deposit(2, 10_000_200n, 99n, 'refund'),
+        deposit(3, 10_000_000n, 99n, undefined, 27),
+        deposit(4, 5n, 7n),
+      ],
+      ['7'],
+    );
     expect(found?.nonce).toBe(NONCE(4));
   });
 
@@ -44,17 +90,24 @@ describe('signatures', () => {
   it('says so when the file does not verify against the listed key', () => {
     const other = Buffer.from(ml_dsa44.keygen(Buffer.alloc(32, 6)).publicKey).toString('hex');
     const text = signatureFile(seed, CONTRACT(3), CONTRACT(1));
-    expect(() => verifiedSignatures(text, other, CONTRACT(3), CONTRACT(1))).toThrow('does not verify against the listed post-quantum key');
+    expect(() => verifiedSignatures(text, other, CONTRACT(3), CONTRACT(1))).toThrow(
+      'does not verify against the listed post-quantum key',
+    );
     expect(() => verifiedSignatures(text, publicKey, CONTRACT(4), CONTRACT(1))).toThrow('does not verify');
     expect(() => verifiedSignatures('{}', publicKey, CONTRACT(3), CONTRACT(1))).toThrow('does not verify');
   });
 
   it('keeps the committed signatures valid for the listed key and the recorded pairs', () => {
     const json = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
-    const record = JSON.parse(json('data/deployments.json')) as { treasury: { id: string }; sandbox: { treasury: { id: string }; pqApprover: string } };
+    const record = JSON.parse(json('data/deployments.json')) as {
+      treasury: { id: string };
+      sandbox: { treasury: { id: string }; pqApprover: string };
+    };
     const listed = (JSON.parse(json('data/sandbox-pq-approver.json')) as { publicKey: string }).publicKey;
     expect(pqApproverMatches(record.sandbox.pqApprover, listed)).toBe(true);
-    expect(() => verifiedSignatures(json('data/attack-signatures.json'), listed, record.sandbox.treasury.id, record.treasury.id)).not.toThrow();
+    expect(() =>
+      verifiedSignatures(json('data/attack-signatures.json'), listed, record.sandbox.treasury.id, record.treasury.id),
+    ).not.toThrow();
   });
 });
 
@@ -63,7 +116,20 @@ describe('plan', () => {
     const { attacks, skipped } = plan(main, test_, { publicKey }, signatures);
     expect(attacks.every((a) => /^(I|T)\d+$/u.test(a.invariant))).toBe(true);
     const names = attacks.map((a) => a.name).join('\n');
-    for (const part of ['not a listed approver', 'replayed', 'already refunded', 'already credited', 'nobody issued', 'whole treasury balance', 'someone other than the receiver', 'nonce changed', 'another, made-up deposit', 'another treasury', 'not listed']) expect(names).toContain(part);
+    for (const part of [
+      'not a listed approver',
+      'replayed',
+      'already refunded',
+      'already credited',
+      'nobody issued',
+      'whole treasury balance',
+      'someone other than the receiver',
+      'nonce changed',
+      'another, made-up deposit',
+      'another treasury',
+      'not listed',
+    ])
+      expect(names).toContain(part);
     expect(names).not.toMatch(/control|larger amount/u);
     expect(skipped).toEqual([]);
   });
@@ -78,14 +144,19 @@ describe('plan', () => {
   });
 
   it('asks the main treasury for its whole balance, which the token alone would allow', () => {
-    const payout = plan(main, test_, { publicKey }, signatures).attacks.find((a) => a.name.includes('whole treasury balance'));
+    const payout = plan(main, test_, { publicKey }, signatures).attacks.find((a) =>
+      a.name.includes('whole treasury balance'),
+    );
     expect(payout?.call.args.slice(1, 2).map((value) => scValToNative(value) as unknown)).toEqual([154_997_400n]);
     expect(payout?.expect).toBe('Error(Contract, #10)');
   });
 
   it('presents the committed changed message and its attestation and expects the signer check to refuse it', () => {
     const forged = plan(main, test_, { publicKey }, signatures).attacks.find((a) => a.call.method === 'receive');
-    expect(forged?.call.args.map((value) => Buffer.from(scValToNative(value) as Uint8Array).toString('hex'))).toEqual(['abcd', '1234']);
+    expect(forged?.call.args.map((value) => Buffer.from(scValToNative(value) as Uint8Array).toString('hex'))).toEqual([
+      'abcd',
+      '1234',
+    ]);
     expect(forged?.expect).toBe('Error(Contract, #6002)');
   });
 
@@ -119,11 +190,18 @@ describe('plan', () => {
   });
 });
 
-const attack = (expect: string): Attack => ({ name: 'n', invariant: 'T1', call: { contract: CONTRACT(1), method: 'm', args: [] }, expect });
+const attack = (expect: string): Attack => ({
+  name: 'n',
+  invariant: 'T1',
+  call: { contract: CONTRACT(1), method: 'm', args: [] },
+  expect,
+});
 
 describe('runAttacks', () => {
   it('marks an attack refused when the error holds the expected code', async () => {
-    const results = await runAttacks([attack('Error(Contract, #1)')], () => Promise.resolve({ error: 'HostError: Error(Contract, #1)\n\nEvent log' }));
+    const results = await runAttacks([attack('Error(Contract, #1)')], () =>
+      Promise.resolve({ error: 'HostError: Error(Contract, #1)\n\nEvent log' }),
+    );
     expect(results[0]).toMatchObject({ outcome: 'refused', detail: 'Error(Contract, #1)' });
     expect(failed(results)).toBe(false);
   });
@@ -135,24 +213,34 @@ describe('runAttacks', () => {
   });
 
   it('marks an attack unexpected when another error comes back', async () => {
-    const results = await runAttacks([attack('Error(Contract, #1)')], () => Promise.resolve({ error: 'Error(Contract, #2)' }));
+    const results = await runAttacks([attack('Error(Contract, #1)')], () =>
+      Promise.resolve({ error: 'Error(Contract, #2)' }),
+    );
     expect(results[0]?.outcome).toBe('unexpected');
     expect(failed(results)).toBe(true);
   });
 
   it('passes the call to the simulator and runs the attacks in order', async () => {
     const seen: string[] = [];
-    await runAttacks([{ ...attack('x'), call: { ...attack('x').call, method: 'a' } }, { ...attack('x'), call: { ...attack('x').call, method: 'b' } }], (call) => {
-      seen.push(call.method);
-      return Promise.resolve({ error: 'x' });
-    });
+    await runAttacks(
+      [
+        { ...attack('x'), call: { ...attack('x').call, method: 'a' } },
+        { ...attack('x'), call: { ...attack('x').call, method: 'b' } },
+      ],
+      (call) => {
+        seen.push(call.method);
+        return Promise.resolve({ error: 'x' });
+      },
+    );
     expect(seen).toEqual(['a', 'b']);
   });
 });
 
 describe('report', () => {
   it('prints one line per attack and a count', async () => {
-    const results = await runAttacks([attack('Error(Contract, #1)'), attack('Error(Contract, #1)')], () => Promise.resolve({ error: 'Error(Contract, #1)' }));
+    const results = await runAttacks([attack('Error(Contract, #1)'), attack('Error(Contract, #1)')], () =>
+      Promise.resolve({ error: 'Error(Contract, #1)' }),
+    );
     const text = report(results, [{ name: 's', invariant: 'T15', why: 'no deposit' }]);
     expect(text.split('\n')).toHaveLength(5);
     expect(text).toContain('skipped');

@@ -3,22 +3,47 @@ import { deskItems, type DeskItem } from '../demo/demo.ts';
 import { alice, bob, deposit, treasury } from '../recovery/fixtures.ts';
 import type { Settled } from '../recovery/types.ts';
 import type { FetchFn } from '../relayer/attestation.ts';
-import { IrisUnavailable, addSourceLinks, arrivedVia, cachedLookup, irisLookup, pacedFetch, type IrisLookup } from './iris.ts';
+import {
+  IrisUnavailable,
+  addSourceLinks,
+  arrivedVia,
+  cachedLookup,
+  irisLookup,
+  pacedFetch,
+  type IrisLookup,
+} from './iris.ts';
 
 const burn = `0x${'12'.repeat(32)}`;
 const mint = `0x${'34'.repeat(32)}`;
-const answer = (body: unknown, ok = true): FetchFn => vi.fn(() => Promise.resolve({ ok, status: ok ? 200 : 404, json: () => Promise.resolve(body) }));
+const answer = (body: unknown, ok = true): FetchFn =>
+  vi.fn(() => Promise.resolve({ ok, status: ok ? 200 : 404, json: () => Promise.resolve(body) }));
 
 function items(settled?: Settled): DeskItem[] {
-  const chain = { network: 'testnet' as const, ledger: 1, eventId: '1-0', cctp: { sourceDomain: 0, nonce: '0xabc', sender: 's' }, ...(settled && { settled }) };
+  const chain = {
+    network: 'testnet' as const,
+    ledger: 1,
+    eventId: '1-0',
+    cctp: { sourceDomain: 0, nonce: '0xabc', sender: 's' },
+    ...(settled && { settled }),
+  };
   return deskItems({ deposits: [deposit({ sourceChain: 0, chain })], records: [], customers: [alice, bob], treasury });
 }
 const labels = (list: DeskItem[]): string[] => (list[0]?.links ?? []).map((l) => l.label);
 
 describe('addSourceLinks for a booked Stellar payment', () => {
   it('asks Iris for no source burn, since a Stellar payment has none', async () => {
-    const chain = { network: 'testnet' as const, ledger: 1, eventId: '1-0', cctp: { sourceDomain: 27, nonce: '0xabc', sender: 's' } };
-    const list = deskItems({ deposits: [deposit({ sourceChain: 'stellar', chain })], records: [], customers: [alice, bob], treasury });
+    const chain = {
+      network: 'testnet' as const,
+      ledger: 1,
+      eventId: '1-0',
+      cctp: { sourceDomain: 27, nonce: '0xabc', sender: 's' },
+    };
+    const list = deskItems({
+      deposits: [deposit({ sourceChain: 'stellar', chain })],
+      records: [],
+      customers: [alice, bob],
+      treasury,
+    });
     const lookup = vi.fn<IrisLookup>(() => Promise.resolve(undefined));
     expect(await addSourceLinks(list, lookup)).toEqual(list);
     expect(lookup).not.toHaveBeenCalled();
@@ -27,31 +52,45 @@ describe('addSourceLinks for a booked Stellar payment', () => {
 
 describe('irisLookup', () => {
   it('asks Iris for a nonce on the source domain and reads the source burn', async () => {
-    const fetchFn = answer({ sourceTxHash: burn, messages: [{ eventNonce: '1', decodedMessage: { destinationDomain: 27 } }] });
-    expect(await irisLookup(fetchFn, 'https://iris.test')(0, { nonce: '0xabc' })).toEqual({ sourceTxHash: burn, destinationDomain: 27 });
+    const fetchFn = answer({
+      sourceTxHash: burn,
+      messages: [{ eventNonce: '1', decodedMessage: { destinationDomain: 27 } }],
+    });
+    expect(await irisLookup(fetchFn, 'https://iris.test')(0, { nonce: '0xabc' })).toEqual({
+      sourceTxHash: burn,
+      destinationDomain: 27,
+    });
     expect(fetchFn).toHaveBeenCalledWith('https://iris.test/v2/messages/0?nonce=0xabc');
   });
 
   it('asks Iris for a transaction hash and reads the mint', async () => {
     const fetchFn = answer({ messages: [{ destinationMintTxHash: mint, decodedMessage: { destinationDomain: 0 } }] });
-    expect(await irisLookup(fetchFn, 'https://iris.test')(27, { transactionHash: 'ab' })).toEqual({ destinationMintTxHash: mint, destinationDomain: 0 });
+    expect(await irisLookup(fetchFn, 'https://iris.test')(27, { transactionHash: 'ab' })).toEqual({
+      destinationMintTxHash: mint,
+      destinationDomain: 0,
+    });
     expect(fetchFn).toHaveBeenCalledWith('https://iris.test/v2/messages/27?transactionHash=ab');
   });
 
   it('reads an empty answer and a 404 as not found', async () => {
-    expect(await irisLookup(answer({ messages: [{ destinationMintTxHash: '0x' }] }))(0, { nonce: 'n' })).toBeUndefined();
+    expect(
+      await irisLookup(answer({ messages: [{ destinationMintTxHash: '0x' }] }))(0, { nonce: 'n' }),
+    ).toBeUndefined();
     expect(await irisLookup(answer({}, false))(0, { nonce: 'n' })).toBeUndefined();
   });
 
   it('throws for a refusal and a network failure, which say nothing about the burn', async () => {
     const refused: FetchFn = () => Promise.resolve({ ok: false, status: 429, json: () => Promise.resolve({}) });
     await expect(irisLookup(refused)(0, { nonce: 'n' })).rejects.toBeInstanceOf(IrisUnavailable);
-    await expect(irisLookup(() => Promise.reject(new Error('offline')))(0, { nonce: 'n' })).rejects.toBeInstanceOf(IrisUnavailable);
+    await expect(irisLookup(() => Promise.reject(new Error('offline')))(0, { nonce: 'n' })).rejects.toBeInstanceOf(
+      IrisUnavailable,
+    );
   });
 });
 
 describe('pacedFetch', () => {
-  const reply = (status: number): ReturnType<FetchFn> => Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve({}) });
+  const reply = (status: number): ReturnType<FetchFn> =>
+    Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve({}) });
 
   it('never has more than its limit of requests open', async () => {
     let open = 0;
@@ -69,7 +108,11 @@ describe('pacedFetch', () => {
   });
 
   it('tries again after a 429 and after a refusal the browser reports as a thrown fetch', async () => {
-    const fetchFn = vi.fn<FetchFn>().mockResolvedValueOnce(await reply(429)).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(await reply(200));
+    const fetchFn = vi
+      .fn<FetchFn>()
+      .mockResolvedValueOnce(await reply(429))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue(await reply(200));
     expect((await pacedFetch(fetchFn, { waits: [1, 1] })('u')).status).toBe(200);
     expect(fetchFn).toHaveBeenCalledTimes(3);
   });
@@ -78,7 +121,9 @@ describe('pacedFetch', () => {
     const limited = vi.fn<FetchFn>(() => reply(429));
     expect((await pacedFetch(limited, { waits: [1] })('u')).status).toBe(429);
     expect(limited).toHaveBeenCalledTimes(2);
-    await expect(pacedFetch(vi.fn<FetchFn>().mockRejectedValue(new TypeError('Failed to fetch')), { waits: [1] })('u')).rejects.toThrow('Failed to fetch');
+    await expect(
+      pacedFetch(vi.fn<FetchFn>().mockRejectedValue(new TypeError('Failed to fetch')), { waits: [1] })('u'),
+    ).rejects.toThrow('Failed to fetch');
   });
 });
 
@@ -98,7 +143,10 @@ describe('cachedLookup', () => {
   });
 
   it('shares one request between identical lookups at once and caches nothing for a failure', async () => {
-    const inner = vi.fn<IrisLookup>().mockRejectedValueOnce(new IrisUnavailable('429')).mockResolvedValue({ sourceTxHash: burn });
+    const inner = vi
+      .fn<IrisLookup>()
+      .mockRejectedValueOnce(new IrisUnavailable('429'))
+      .mockResolvedValue({ sourceTxHash: burn });
     const lookup = cachedLookup(inner, memory());
     const [a, b] = await Promise.allSettled([lookup(0, { nonce: 'n' }), lookup(0, { nonce: 'n' })]);
     expect([a.status, b.status]).toEqual(['rejected', 'rejected']);
@@ -108,7 +156,10 @@ describe('cachedLookup', () => {
   });
 
   it('keeps a refund only once its mint is known', async () => {
-    const inner = vi.fn<IrisLookup>().mockResolvedValueOnce({ sourceTxHash: burn }).mockResolvedValue({ destinationMintTxHash: mint });
+    const inner = vi
+      .fn<IrisLookup>()
+      .mockResolvedValueOnce({ sourceTxHash: burn })
+      .mockResolvedValue({ destinationMintTxHash: mint });
     const lookup = cachedLookup(inner, memory());
     await lookup(27, { transactionHash: 't' });
     await lookup(27, { transactionHash: 't' });
@@ -118,7 +169,8 @@ describe('cachedLookup', () => {
 });
 
 describe('arrivedVia', () => {
-  const linked = async (): Promise<DeskItem[]> => addSourceLinks(items(), () => Promise.resolve({ sourceTxHash: burn }));
+  const linked = async (): Promise<DeskItem[]> =>
+    addSourceLinks(items(), () => Promise.resolve({ sourceTxHash: burn }));
 
   it('says arrived for a burn the desk already links, without asking Iris', async () => {
     const lookup = vi.fn<IrisLookup>();
@@ -136,7 +188,11 @@ describe('arrivedVia', () => {
 describe('addSourceLinks', () => {
   it('links the source burn on its explorer ahead of the receive', async () => {
     const [item] = await addSourceLinks(items(), () => Promise.resolve({ sourceTxHash: burn }));
-    expect(item?.links[0]).toEqual({ label: 'Sent from Ethereum Sepolia', value: burn, url: `https://sepolia.etherscan.io/tx/${burn}` });
+    expect(item?.links[0]).toEqual({
+      label: 'Sent from Ethereum Sepolia',
+      value: burn,
+      url: `https://sepolia.etherscan.io/tx/${burn}`,
+    });
   });
 
   it('says the source burn is not found yet when Iris has nothing', async () => {
@@ -146,9 +202,17 @@ describe('addSourceLinks', () => {
 
   it('links the refund receive on the source chain, or says it is not found yet', async () => {
     const settled: Settled = { kind: 'refund', txHash: 'cd'.repeat(32) };
-    const found = await addSourceLinks(items(settled), (domain) => Promise.resolve(domain === 27 ? { destinationMintTxHash: mint, destinationDomain: 0 } : { sourceTxHash: burn }));
-    expect(found[0]?.links.at(-1)).toEqual({ label: 'Refund receive on Ethereum Sepolia', value: mint, url: `https://sepolia.etherscan.io/tx/${mint}` });
-    const missing = await addSourceLinks(items(settled), (domain) => Promise.resolve(domain === 27 ? undefined : { sourceTxHash: burn }));
+    const found = await addSourceLinks(items(settled), (domain) =>
+      Promise.resolve(domain === 27 ? { destinationMintTxHash: mint, destinationDomain: 0 } : { sourceTxHash: burn }),
+    );
+    expect(found[0]?.links.at(-1)).toEqual({
+      label: 'Refund receive on Ethereum Sepolia',
+      value: mint,
+      url: `https://sepolia.etherscan.io/tx/${mint}`,
+    });
+    const missing = await addSourceLinks(items(settled), (domain) =>
+      Promise.resolve(domain === 27 ? undefined : { sourceTxHash: burn }),
+    );
     expect(missing[0]?.links.at(-1)).toEqual({ label: 'Refund receive', value: 'not found yet' });
   });
 

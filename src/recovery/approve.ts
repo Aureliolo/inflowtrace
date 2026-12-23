@@ -8,28 +8,39 @@ interface Suggestion {
   readonly suggested: Choice;
 }
 
-export const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n';
+export const json = (value: unknown): string =>
+  JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n';
 
 export function suggestionsJson(items: readonly DeskItem[], customerIds: readonly bigint[]): string {
-  const settled = items.flatMap((item) => (item.status === 'stray' && (item.state === 'done' || item.state === 'alert') ? [{ txHash: item.deposit.txHash, kind: item.deposit.chain?.settled?.kind ?? 'refund' }] : []));
+  const settled = items.flatMap((item) =>
+    item.status === 'stray' && (item.state === 'done' || item.state === 'alert')
+      ? [{ txHash: item.deposit.txHash, kind: item.deposit.chain?.settled?.kind ?? 'refund' }]
+      : [],
+  );
   const strays = items.flatMap((item) =>
     item.status === 'stray' && item.state !== 'done' && item.state !== 'alert'
-      ? [{
-          txHash: item.deposit.txHash,
-          sender: item.deposit.sender,
-          sourceChain: item.deposit.sourceChain,
-          asset: item.deposit.asset,
-          amount: item.deposit.amount,
-          reason: item.exception.reason,
-          candidates: item.candidates.map((c) => c.customerId),
-          suggested: item.choice,
-        }]
+      ? [
+          {
+            txHash: item.deposit.txHash,
+            sender: item.deposit.sender,
+            sourceChain: item.deposit.sourceChain,
+            asset: item.deposit.asset,
+            amount: item.deposit.amount,
+            reason: item.exception.reason,
+            candidates: item.candidates.map((c) => c.customerId),
+            suggested: item.choice,
+          },
+        ]
       : [],
   );
   return json({ customerIds, strays, settled });
 }
 
-export function parseSuggestions(source: string): { customerIds: bigint[]; strays: Suggestion[]; settled: { txHash: string; kind: SettledKind }[] } {
+export function parseSuggestions(source: string): {
+  customerIds: bigint[];
+  strays: Suggestion[];
+  settled: { txHash: string; kind: SettledKind }[];
+} {
   const file = fields(JSON.parse(source), 'The decisions file');
   const reasons = Object.keys(REASONS);
   return {
@@ -56,7 +67,10 @@ export function parseSuggestions(source: string): { customerIds: bigint[]; stray
           reason: reason as Reason,
           candidates: list(s['candidates'], 'candidates').map((id) => big(id, 'candidate')),
         },
-        suggested: kind === 'credit' ? { kind, customerId: big(suggested['customerId'], 'customerId') } : { kind: kind === 'refund' || kind === 'hold' ? kind : 'review' },
+        suggested:
+          kind === 'credit'
+            ? { kind, customerId: big(suggested['customerId'], 'customerId') }
+            : { kind: kind === 'refund' || kind === 'hold' ? kind : 'review' },
       };
     }),
   };

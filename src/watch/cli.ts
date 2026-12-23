@@ -42,11 +42,18 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
   try {
     const { values } = parse({
       args,
-      options: { once: { type: 'boolean' }, interval: { type: 'string' }, state: { type: 'string' }, 'from-block': { type: 'string', multiple: true } },
+      options: {
+        once: { type: 'boolean' },
+        interval: { type: 'string' },
+        state: { type: 'string' },
+        'from-block': { type: 'string', multiple: true },
+      },
     });
     const seconds = values.interval === undefined ? DEFAULT_INTERVAL_S : Number(values.interval);
     if (!Number.isInteger(seconds) || seconds < MIN_INTERVAL_S || seconds > MAX_INTERVAL_S) {
-      throw new Error(`--interval must be a whole number of seconds from ${String(MIN_INTERVAL_S)} to ${String(MAX_INTERVAL_S)}.`);
+      throw new Error(
+        `--interval must be a whole number of seconds from ${String(MIN_INTERVAL_S)} to ${String(MAX_INTERVAL_S)}.`,
+      );
     }
     options = { once: values.once === true, intervalMs: seconds * 1000, fromBlock: fromBlocks(values['from-block']) };
     statePath = values.state ?? DEFAULT_STATE;
@@ -67,7 +74,8 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
   try {
     const client = live.receiveClient();
     const deposits = CHAIN_LIST.flatMap((chain) => live.depositSweeps(chain) ?? []);
-    if (deposits.some((sweeps) => sweeps.customerIds.length === 0)) say('The deployments file lists no issued customer ids, so no deposit address is swept.');
+    if (deposits.some((sweeps) => sweeps.customerIds.length === 0))
+      say('The deployments file lists no issued customer ids, so no deposit address is swept.');
     const problems = await watch(
       {
         readers: Object.fromEntries(CHAIN_LIST.map((chain) => [chain, live.burnReader(chain)])) as WatchDeps['readers'],
@@ -85,9 +93,14 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
       },
       options,
     );
-    const waiting = Object.entries(latest).flatMap(([chain, saved]) => saved.pending.map((tx) => `${chain} burn ${tx}: still waiting for Circle`));
+    const waiting = Object.entries(latest).flatMap(([chain, saved]) =>
+      saved.pending.map((tx) => `${chain} burn ${tx}: still waiting for Circle`),
+    );
     const unreported = waiting.filter((line) => !lines.some((seen) => seen.includes(line.split(' ')[2] ?? line)));
-    const summary = unreported.length === 0 && lines.every((line) => line.includes(START_MARKER)) ? ['No burns to our receiver are waiting.'] : unreported;
+    const summary =
+      unreported.length === 0 && lines.every((line) => line.includes(START_MARKER))
+        ? ['No burns to our receiver are waiting.']
+        : unreported;
     return { code: problems === 0 ? 0 : 1, out: [...lines, ...summary].join('\n') };
   } catch (error) {
     return { code: 1, out: error instanceof Error ? error.message : String(error) };

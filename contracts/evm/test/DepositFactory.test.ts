@@ -21,13 +21,25 @@ async function setup(maxFeeBps = 10n) {
   if (payer === undefined || stranger === undefined) throw new Error('The test network gave no wallets.');
   const usdc = await viem.deployContract('MockUsdc');
   const messenger = await viem.deployContract('MockTokenMessenger');
-  const factory = await viem.deployContract('DepositFactory', [usdc.address, messenger.address, STELLAR_DOMAIN, RECEIVER, maxFeeBps, MIN_AMOUNT]);
+  const factory = await viem.deployContract('DepositFactory', [
+    usdc.address,
+    messenger.address,
+    STELLAR_DOMAIN,
+    RECEIVER,
+    maxFeeBps,
+    MIN_AMOUNT,
+  ]);
   const initCodeHash = await factory.read.DEPOSIT_INIT_CODE_HASH();
   const sweep = async (id: bigint, from = stranger) => {
     const hash = await factory.write.sweep([id], { account: from.account });
     await client.waitForTransactionReceipt({ hash });
     const { blockHash } = await client.getTransactionReceipt({ hash });
-    const burns = await client.getContractEvents({ address: messenger.address, abi: [BURN], eventName: 'Burn', blockHash });
+    const burns = await client.getContractEvents({
+      address: messenger.address,
+      abi: [BURN],
+      eventName: 'Burn',
+      blockHash,
+    });
     assert.equal(burns.length, 1);
     return burns.map((burn) => burn.args);
   };
@@ -51,17 +63,19 @@ describe('DepositFactory', () => {
     const { factory, usdc, messenger, sweep } = await setup();
     const address = await factory.read.addressOf([43n]);
     await usdc.write.mint([address, 5_000_000n]);
-    assert.deepEqual(await sweep(43n), [{
-      amount: 5_000_000n,
-      depositor: address,
-      destinationDomain: STELLAR_DOMAIN,
-      mintRecipient: RECEIVER,
-      burnToken: getAddress(usdc.address),
-      destinationCaller: RECEIVER,
-      maxFee: 5000n,
-      minFinalityThreshold: FAST,
-      hookData: bytesToHex(buildCustomerHook(43n)),
-    }]);
+    assert.deepEqual(await sweep(43n), [
+      {
+        amount: 5_000_000n,
+        depositor: address,
+        destinationDomain: STELLAR_DOMAIN,
+        mintRecipient: RECEIVER,
+        burnToken: getAddress(usdc.address),
+        destinationCaller: RECEIVER,
+        maxFee: 5000n,
+        minFinalityThreshold: FAST,
+        hookData: bytesToHex(buildCustomerHook(43n)),
+      },
+    ]);
     assert.equal(await usdc.read.balanceOf([address]), 0n);
     assert.equal(await usdc.read.balanceOf([messenger.address]), 5_000_000n);
   });
@@ -93,8 +107,28 @@ describe('DepositFactory', () => {
 
   it('refuses settings that would strand funds', async () => {
     const { viem, usdc, messenger } = await setup();
-    await assert.rejects(viem.deployContract('DepositFactory', [usdc.address, messenger.address, STELLAR_DOMAIN, pad('0x00', { size: 32 }), 10n, MIN_AMOUNT]), /ZeroSetting/);
-    await assert.rejects(viem.deployContract('DepositFactory', [zeroAddress, messenger.address, STELLAR_DOMAIN, RECEIVER, 10n, MIN_AMOUNT]), /ZeroSetting/);
+    await assert.rejects(
+      viem.deployContract('DepositFactory', [
+        usdc.address,
+        messenger.address,
+        STELLAR_DOMAIN,
+        pad('0x00', { size: 32 }),
+        10n,
+        MIN_AMOUNT,
+      ]),
+      /ZeroSetting/,
+    );
+    await assert.rejects(
+      viem.deployContract('DepositFactory', [
+        zeroAddress,
+        messenger.address,
+        STELLAR_DOMAIN,
+        RECEIVER,
+        10n,
+        MIN_AMOUNT,
+      ]),
+      /ZeroSetting/,
+    );
   });
 
   it('lets nobody but the factory move a deposit', async () => {
@@ -106,7 +140,10 @@ describe('DepositFactory', () => {
     const deposit = await viem.getContractAt('Deposit', address);
     const attacker: Address = stranger.account.address;
     await assert.rejects(
-      deposit.write.burn([usdc.address, messenger.address, STELLAR_DOMAIN, pad(attacker, { size: 32 }), 5_000_000n, 0n, '0x'], { account: stranger.account }),
+      deposit.write.burn(
+        [usdc.address, messenger.address, STELLAR_DOMAIN, pad(attacker, { size: 32 }), 5_000_000n, 0n, '0x'],
+        { account: stranger.account },
+      ),
       /NotFactory/,
     );
     assert.equal(await usdc.read.balanceOf([address]), 5_000_000n);
@@ -116,20 +153,24 @@ describe('DepositFactory', () => {
   it('keeps every customer under their own id for any id and amount', async () => {
     const { factory, initCodeHash, usdc, sweep } = await setup();
     await fc.assert(
-      fc.asyncProperty(fc.bigInt({ min: 0n, max: 2n ** 64n - 1n }), fc.bigInt({ min: MIN_AMOUNT, max: 10n ** 12n }), async (id, amount) => {
-        const address = await factory.read.addressOf([id]);
-        assert.equal(address, depositAddress({ address: factory.address, initCodeHash }, id));
-        await usdc.write.mint([address, amount]);
-        const [burn] = await sweep(id);
-        assert.ok(burn);
-        assert.equal(burn.amount, amount);
-        assert.equal(burn.depositor, address);
-        assert.equal(burn.mintRecipient, RECEIVER);
-        assert.equal(burn.destinationCaller, RECEIVER);
-        assert.equal(burn.hookData, bytesToHex(buildCustomerHook(id)));
-        assert.equal(burn.maxFee, (amount * 10n) / 10_000n);
-        assert.equal(await usdc.read.balanceOf([address]), 0n);
-      }),
+      fc.asyncProperty(
+        fc.bigInt({ min: 0n, max: 2n ** 64n - 1n }),
+        fc.bigInt({ min: MIN_AMOUNT, max: 10n ** 12n }),
+        async (id, amount) => {
+          const address = await factory.read.addressOf([id]);
+          assert.equal(address, depositAddress({ address: factory.address, initCodeHash }, id));
+          await usdc.write.mint([address, amount]);
+          const [burn] = await sweep(id);
+          assert.ok(burn);
+          assert.equal(burn.amount, amount);
+          assert.equal(burn.depositor, address);
+          assert.equal(burn.mintRecipient, RECEIVER);
+          assert.equal(burn.destinationCaller, RECEIVER);
+          assert.equal(burn.hookData, bytesToHex(buildCustomerHook(id)));
+          assert.equal(burn.maxFee, (amount * 10n) / 10_000n);
+          assert.equal(await usdc.read.balanceOf([address]), 0n);
+        },
+      ),
       { numRuns: 25 },
     );
   });

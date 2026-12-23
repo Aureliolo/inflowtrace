@@ -14,7 +14,10 @@ const SENDER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
 export const NONCE = `0x${'12'.repeat(32)}`;
 
 export function plain(overrides: Partial<Deposit> = {}, settled?: NonNullable<Deposit['chain']>['settled']): StrayItem {
-  return stray({ chain: { network: 'testnet', ledger: 1, eventId: 'e', ...(settled ? { settled } : {}) }, ...overrides });
+  return stray({
+    chain: { network: 'testnet', ledger: 1, eventId: 'e', ...(settled ? { settled } : {}) },
+    ...overrides,
+  });
 }
 
 export function stray(overrides: Partial<Deposit> = {}, settled?: NonNullable<Deposit['chain']>['settled']): StrayItem {
@@ -28,10 +31,21 @@ export function stray(overrides: Partial<Deposit> = {}, settled?: NonNullable<De
     destination: config.deployments.treasury.id,
     memo: null,
     hookCustomerId: null,
-    chain: { network: 'testnet', ledger: 1, eventId: 'e', cctp: { sourceDomain: 0, nonce: NONCE, sender: SENDER }, ...(settled ? { settled } : {}) },
+    chain: {
+      network: 'testnet',
+      ledger: 1,
+      eventId: 'e',
+      cctp: { sourceDomain: 0, nonce: NONCE, sender: SENDER },
+      ...(settled ? { settled } : {}),
+    },
     ...overrides,
   };
-  const [item] = deskItems({ deposits: [deposit], records: [], customers: config.customers, treasury: config.treasury });
+  const [item] = deskItems({
+    deposits: [deposit],
+    records: [],
+    customers: config.customers,
+    treasury: config.treasury,
+  });
   if (item?.status !== 'stray') throw new Error('expected a stray');
   return item;
 }
@@ -48,7 +62,13 @@ export function withSandboxTreasury(id: string): WebConfig {
   const pair = { ...config.deployments };
   delete pair.history;
   delete pair.sandbox;
-  return { ...config, deployments: { ...config.deployments, sandbox: { ...pair, treasury: { ...pair.treasury, id }, customerIds: ['7'] } } };
+  return {
+    ...config,
+    deployments: {
+      ...config.deployments,
+      sandbox: { ...pair, treasury: { ...pair.treasury, id }, customerIds: ['7'] },
+    },
+  };
 }
 
 export const SANDBOX_TREASURY = StrKey.encodeContract(Buffer.alloc(32, 7));

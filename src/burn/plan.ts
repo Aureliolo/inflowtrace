@@ -37,18 +37,23 @@ export function planBurn(request: BurnRequest): BurnPlanResult {
   const receiverBytes = StrKey.decodeContract(request.receiver);
   const receiver = bytesToHex(receiverBytes);
   const hookData = buildCustomerHook(request.customerId);
-  const result = checkBurn({
-    sourceDomain: chain.domain,
-    destinationDomain: STELLAR_DOMAIN,
-    mintRecipient: receiverBytes,
-    destinationCaller: receiverBytes,
-    amount: request.amount,
-    sourceDecimals: USDC_DECIMALS,
-    hookData,
-    network: 'testnet',
-    ...(request.issuedCustomerIds && { issuedCustomerIds: request.issuedCustomerIds }),
-  }, { kind: 'inflowtrace', receiver: request.receiver });
-  const refusals = request.allowDust ? result.refusals.filter((r) => r.code !== 'AMOUNT_BELOW_MINIMUM') : result.refusals;
+  const result = checkBurn(
+    {
+      sourceDomain: chain.domain,
+      destinationDomain: STELLAR_DOMAIN,
+      mintRecipient: receiverBytes,
+      destinationCaller: receiverBytes,
+      amount: request.amount,
+      sourceDecimals: USDC_DECIMALS,
+      hookData,
+      network: 'testnet',
+      ...(request.issuedCustomerIds && { issuedCustomerIds: request.issuedCustomerIds }),
+    },
+    { kind: 'inflowtrace', receiver: request.receiver },
+  );
+  const refusals = request.allowDust
+    ? result.refusals.filter((r) => r.code !== 'AMOUNT_BELOW_MINIMUM')
+    : result.refusals;
   if (refusals.length > 0) return { ok: false, result: { ...result, ok: false, refusals } };
   return {
     ok: true,

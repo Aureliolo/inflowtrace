@@ -17,9 +17,13 @@ const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 
 export const watchRpcName = (chain: ChainName): string => `EVM_RPC_URL_${chain.toUpperCase().replaceAll('-', '_')}`;
 
-export const watchRpc = (env: Record<string, string | undefined>, chain: ChainName): string => setting(env, watchRpcName(chain)) ?? CHAINS[chain].rpc;
+export const watchRpc = (env: Record<string, string | undefined>, chain: ChainName): string =>
+  setting(env, watchRpcName(chain)) ?? CHAINS[chain].rpc;
 
-export function stellarAccess(env: Record<string, string | undefined>, secret: () => string): () => StellarAccess & { server: rpc.Server } {
+export function stellarAccess(
+  env: Record<string, string | undefined>,
+  secret: () => string,
+): () => StellarAccess & { server: rpc.Server } {
   let signer: Keypair | undefined;
   return () => ({
     server: new rpc.Server(setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC),
@@ -30,10 +34,22 @@ export function stellarAccess(env: Record<string, string | undefined>, secret: (
 
 export type WatchWiring = Pick<Live, 'attestOnce' | 'burnReader' | 'depositSweeps' | 'receiveClient'>;
 
-export function watchWiring(env: Record<string, string | undefined>, deployments: () => Deployments, stellar: () => StellarAccess): WatchWiring {
+export function watchWiring(
+  env: Record<string, string | undefined>,
+  deployments: () => Deployments,
+  stellar: () => StellarAccess,
+): WatchWiring {
   return {
-    attestOnce: (chain, burnTx) => checkAttestationsTo((url) => fetch(url), CHAINS[chain].domain, burnTx, STELLAR_DOMAIN, receiverBytes32(deployments().receiver.id)),
-    burnReader: (chain) => evmReader(chain, receiverBytes32(deployments().receiver.id), { rpcUrl: watchRpc(env, chain) }),
+    attestOnce: (chain, burnTx) =>
+      checkAttestationsTo(
+        (url) => fetch(url),
+        CHAINS[chain].domain,
+        burnTx,
+        STELLAR_DOMAIN,
+        receiverBytes32(deployments().receiver.id),
+      ),
+    burnReader: (chain) =>
+      evmReader(chain, receiverBytes32(deployments().receiver.id), { rpcUrl: watchRpc(env, chain) }),
     depositSweeps: (chain) => {
       const record = deployments();
       const factory = depositFactoryOn(record, chain);

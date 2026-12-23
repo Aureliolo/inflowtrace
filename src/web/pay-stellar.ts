@@ -21,13 +21,24 @@ export interface ReceiverPayment {
   units: bigint;
 }
 
-export async function payViaReceiver(freighter: Freighter, { from, receiver, customerId, units }: ReceiverPayment, { server, networkPassphrase }: Pick<StellarAccess, 'server' | 'networkPassphrase'>, onSigned?: (signed: Signed) => void): Promise<string> {
+export async function payViaReceiver(
+  freighter: Freighter,
+  { from, receiver, customerId, units }: ReceiverPayment,
+  { server, networkPassphrase }: Pick<StellarAccess, 'server' | 'networkPassphrase'>,
+  onSigned?: (signed: Signed) => void,
+): Promise<string> {
   let signed: Signed | undefined;
   try {
-    const { hash } = await invoke({ server, networkPassphrase, signer: signerOf(freighter, from, networkPassphrase) }, receiver, 'pay', [new Address(from).toScVal(), nativeToScVal(customerId, { type: 'u64' }), nativeToScVal(units, { type: 'i128' })], (hash, expires) => {
-      signed = { hash, expires };
-      onSigned?.(signed);
-    });
+    const { hash } = await invoke(
+      { server, networkPassphrase, signer: signerOf(freighter, from, networkPassphrase) },
+      receiver,
+      'pay',
+      [new Address(from).toScVal(), nativeToScVal(customerId, { type: 'u64' }), nativeToScVal(units, { type: 'i128' })],
+      (hash, expires) => {
+        signed = { hash, expires };
+        onSigned?.(signed);
+      },
+    );
     return hash;
   } catch (error) {
     if (signed && !(error instanceof RejectedError)) throw new UnconfirmedError(signed, error);
@@ -51,10 +62,13 @@ export class UnconfirmedError extends Error {
 
 const LEDGER_LAG_SECONDS = 30;
 
-export async function sentOutcome(server: Pick<rpc.Server, 'getTransaction'>, { hash, expires }: Signed, nowSeconds: number): Promise<'success' | 'failed' | 'expired' | 'pending'> {
+export async function sentOutcome(
+  server: Pick<rpc.Server, 'getTransaction'>,
+  { hash, expires }: Signed,
+  nowSeconds: number,
+): Promise<'success' | 'failed' | 'expired' | 'pending'> {
   const found = await server.getTransaction(hash);
   if (found.status === rpc.Api.GetTransactionStatus.SUCCESS) return 'success';
   if (found.status === rpc.Api.GetTransactionStatus.FAILED) return 'failed';
   return nowSeconds > expires + LEDGER_LAG_SECONDS ? 'expired' : 'pending';
 }
-

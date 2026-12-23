@@ -24,10 +24,23 @@ export interface Tally {
   alone: Record<keyof typeof SCORE, { top1: number; top3: number }>;
 }
 
-const empty = (): Tally => ({ cases: 0, owned: 0, top1: 0, top3: 0, silent: 0, correct: 0, wrongCredit: 0, review: 0, missed: 0, alone: Object.fromEntries(RULES.map((r) => [r, { top1: 0, top3: 0 }])) as Tally['alone'] });
+const empty = (): Tally => ({
+  cases: 0,
+  owned: 0,
+  top1: 0,
+  top3: 0,
+  silent: 0,
+  correct: 0,
+  wrongCredit: 0,
+  review: 0,
+  missed: 0,
+  alone: Object.fromEntries(RULES.map((r) => [r, { top1: 0, top3: 0 }])) as Tally['alone'],
+});
 
-const hit = (ranked: readonly Candidate[], owner: bigint, k: number): number => (ranked.slice(0, k).some((c) => c.customerId === owner) ? 1 : 0);
-const byId = (a: Candidate, b: Candidate): number => (a.customerId < b.customerId ? -1 : a.customerId > b.customerId ? 1 : 0);
+const hit = (ranked: readonly Candidate[], owner: bigint, k: number): number =>
+  ranked.slice(0, k).some((c) => c.customerId === owner) ? 1 : 0;
+const byId = (a: Candidate, b: Candidate): number =>
+  a.customerId < b.customerId ? -1 : a.customerId > b.customerId ? 1 : 0;
 
 function score(tally: Tally, test: EvalCase, world: World): void {
   const result = classify(test.deposit, world.customers, treasury);
@@ -60,7 +73,9 @@ function score(tally: Tally, test: EvalCase, world: World): void {
 }
 
 export function evaluate(world: World = generate()): Map<Reason | 'ALL', Tally> {
-  const tallies = new Map<Reason | 'ALL', Tally>([...(Object.keys(REASONS) as Reason[]), 'ALL' as const].map((r) => [r, empty()]));
+  const tallies = new Map<Reason | 'ALL', Tally>(
+    [...(Object.keys(REASONS) as Reason[]), 'ALL' as const].map((r) => [r, empty()]),
+  );
   for (const test of world.cases) {
     for (const key of [test.reason, 'ALL' as const]) {
       const tally = tallies.get(key);
@@ -74,8 +89,22 @@ const row = (cells: readonly string[]): string => `| ${cells.join(' | ')} |`;
 const label = (reason: Reason | 'ALL'): string => (reason === 'ALL' ? 'All reasons' : reason);
 
 export function renderDecisionTable(tallies: ReadonlyMap<Reason | 'ALL', Tally>): string {
-  const head = ['Reason', 'Cases', 'Correct decisions', 'Wrong credits', 'Sent to review', 'Refunded though an owner existed'];
-  const rows = [...tallies].map(([reason, t]) => [label(reason), String(t.cases), String(t.correct), String(t.wrongCredit), String(t.review), String(t.missed)]);
+  const head = [
+    'Reason',
+    'Cases',
+    'Correct decisions',
+    'Wrong credits',
+    'Sent to review',
+    'Refunded though an owner existed',
+  ];
+  const rows = [...tallies].map(([reason, t]) => [
+    label(reason),
+    String(t.cases),
+    String(t.correct),
+    String(t.wrongCredit),
+    String(t.review),
+    String(t.missed),
+  ]);
   return [head, head.map(() => '---'), ...rows].map(row).join('\n');
 }
 
@@ -87,7 +116,15 @@ export function renderBaseline(tallies: ReadonlyMap<Reason | 'ALL', Tally>): str
 const pct = (n: number, of: number): string => (of === 0 ? '-' : String(Math.round((100 * n) / of)));
 
 export function renderTable(tallies: ReadonlyMap<Reason | 'ALL', Tally>): string {
-  const head = ['Reason', 'Cases (owner/none)', 'Ranking top-1 %', 'Ranking top-3 %', 'Silent when no owner %', 'Refund only top-1 %', ...RULES.map((r) => `${r} alone top-1/top-3 %`)];
+  const head = [
+    'Reason',
+    'Cases (owner/none)',
+    'Ranking top-1 %',
+    'Ranking top-3 %',
+    'Silent when no owner %',
+    'Refund only top-1 %',
+    ...RULES.map((r) => `${r} alone top-1/top-3 %`),
+  ];
   const rows = [...tallies].map(([reason, t]) => [
     reason === 'ALL' ? 'All reasons' : reason,
     `${String(t.cases)} (${String(t.owned)}/${String(t.cases - t.owned)})`,

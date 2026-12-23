@@ -8,7 +8,10 @@ interface RpcResponse {
   status: number;
   json(): Promise<unknown>;
 }
-export type RpcFetch = (url: string, init: { method: 'POST'; headers: Record<string, string>; body: string }) => Promise<RpcResponse>;
+export type RpcFetch = (
+  url: string,
+  init: { method: 'POST'; headers: Record<string, string>; body: string },
+) => Promise<RpcResponse>;
 
 export async function rpcCall(fetchFn: RpcFetch, url: string, method: string, params?: object): Promise<unknown> {
   const response = await fetchFn(url, {

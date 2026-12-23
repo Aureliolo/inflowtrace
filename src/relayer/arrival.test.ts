@@ -17,6 +17,8 @@ describe('decodeArrival', () => {
   });
 
   it('ignores events that are not a USDC transfer', () => {
-    expect(decodeArrival(events.filter((e) => !e.body.v0.topics.some((t) => scValToNative(t) === 'transfer')))).toBeUndefined();
+    expect(
+      decodeArrival(events.filter((e) => !e.body.v0.topics.some((t) => scValToNative(t) === 'transfer'))),
+    ).toBeUndefined();
   });
 });

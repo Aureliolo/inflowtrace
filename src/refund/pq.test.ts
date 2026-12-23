@@ -11,7 +11,10 @@ const NONCE = `0x${'00'.repeat(31)}01`;
 const BURNER = `0x${'09'.repeat(20)}`;
 const CONTEXT = new TextEncoder().encode('inflowtrace-approval-v1');
 const seed = randomBytes(32);
-const testKey = { publicKey: Buffer.from(ml_dsa44.keygen(seed).publicKey).toString('hex'), secret: seed.toString('hex') };
+const testKey = {
+  publicKey: Buffer.from(ml_dsa44.keygen(seed).publicKey).toString('hex'),
+  secret: seed.toString('hex'),
+};
 const fixture = readFileSync(new URL('../../test/fixtures/pq/approval-message.hex', import.meta.url), 'utf8').trim();
 
 function setup() {
@@ -20,12 +23,25 @@ function setup() {
   const server = {
     getAccount: () => Promise.resolve(new Account(signer.publicKey(), '1')),
     prepareTransaction: (tx: Transaction) => Promise.resolve(tx),
-    sendTransaction: (tx: Transaction) => (sent.push(tx), Promise.resolve({ status: 'PENDING', hash: 'ab'.repeat(32) })),
+    sendTransaction: (tx: Transaction) => (
+      sent.push(tx),
+      Promise.resolve({ status: 'PENDING', hash: 'ab'.repeat(32) })
+    ),
     pollTransaction: () => Promise.resolve({ status: 'SUCCESS', events: { contractEventsXdr: [] } }),
   } as unknown as PqSettlerOptions['server'];
-  const settler = createPqSettler({ server, signer, networkPassphrase: Networks.TESTNET, treasury: TREASURY, key: testKey, amount: 1_500_000n, burner: BURNER });
+  const settler = createPqSettler({
+    server,
+    signer,
+    networkPassphrase: Networks.TESTNET,
+    treasury: TREASURY,
+    key: testKey,
+    amount: 1_500_000n,
+    burner: BURNER,
+  });
   const call = (): { name: string; args: unknown[] } => {
-    const { func } = sent[0]?.operations[0] as unknown as { func: { invokeContract: { functionName: string | Uint8Array; args: xdr.ScVal[] } } };
+    const { func } = sent[0]?.operations[0] as unknown as {
+      func: { invokeContract: { functionName: string | Uint8Array; args: xdr.ScVal[] } };
+    };
     const { functionName, args } = func.invokeContract;
     return { name: functionName.toString(), args: args.map((a) => scValToNative(a) as unknown) };
   };
@@ -34,8 +50,13 @@ function setup() {
 
 describe('the post-quantum approval', () => {
   it('verifies the signature the treasury test feeds the host', () => {
-    const read = (name: string): Uint8Array => Uint8Array.from(Buffer.from(readFileSync(new URL(`../../test/fixtures/pq/${name}.hex`, import.meta.url), 'utf8').trim(), 'hex'));
-    expect(ml_dsa44.verify(read('desk-signature'), read('approval-message'), read('desk-public-key'), { context: CONTEXT })).toBe(true);
+    const read = (name: string): Uint8Array =>
+      Uint8Array.from(
+        Buffer.from(readFileSync(new URL(`../../test/fixtures/pq/${name}.hex`, import.meta.url), 'utf8').trim(), 'hex'),
+      );
+    expect(
+      ml_dsa44.verify(read('desk-signature'), read('approval-message'), read('desk-public-key'), { context: CONTEXT }),
+    ).toBe(true);
   });
 
   it('shows the post-quantum button only when the deployed key id is the key file', () => {
@@ -45,7 +66,15 @@ describe('the post-quantum approval', () => {
   });
 
   it('builds the message bytes the treasury contract builds for one fixed case', () => {
-    const message = approvalMessage({ networkPassphrase: Networks.TESTNET, treasury: TREASURY, action: 'refund', domain: 0, nonce: NONCE, amount: 1_500_000n, target: Buffer.alloc(32, 9) });
+    const message = approvalMessage({
+      networkPassphrase: Networks.TESTNET,
+      treasury: TREASURY,
+      action: 'refund',
+      domain: 0,
+      nonce: NONCE,
+      amount: 1_500_000n,
+      target: Buffer.alloc(32, 9),
+    });
     expect(message.toString('hex')).toBe(fixture);
   });
 
@@ -61,8 +90,20 @@ describe('the post-quantum approval', () => {
     const { name, args } = call();
     expect(name).toBe('settle_refund_pq');
     expect(args.slice(2)).toEqual([0, Uint8Array.from(Buffer.from(NONCE.slice(2), 'hex'))]);
-    const message = approvalMessage({ networkPassphrase: Networks.TESTNET, treasury: TREASURY, action: 'refund', domain: 0, nonce: NONCE, amount: 1_500_000n, target: Buffer.concat([Buffer.alloc(12), Buffer.alloc(20, 9)]) });
-    expect(ml_dsa44.verify(args[1] as Uint8Array, message, Uint8Array.from(Buffer.from(testKey.publicKey, 'hex')), { context: CONTEXT })).toBe(true);
+    const message = approvalMessage({
+      networkPassphrase: Networks.TESTNET,
+      treasury: TREASURY,
+      action: 'refund',
+      domain: 0,
+      nonce: NONCE,
+      amount: 1_500_000n,
+      target: Buffer.concat([Buffer.alloc(12), Buffer.alloc(20, 9)]),
+    });
+    expect(
+      ml_dsa44.verify(args[1] as Uint8Array, message, Uint8Array.from(Buffer.from(testKey.publicKey, 'hex')), {
+        context: CONTEXT,
+      }),
+    ).toBe(true);
   });
 
   it('signs a credit for a customer', async () => {
@@ -71,7 +112,19 @@ describe('the post-quantum approval', () => {
     const { name, args } = call();
     expect(name).toBe('settle_credit_pq');
     expect(args[4]).toBe(43n);
-    const message = approvalMessage({ networkPassphrase: Networks.TESTNET, treasury: TREASURY, action: 'credit', domain: 0, nonce: NONCE, amount: 1_500_000n, target: Buffer.from('000000000000002b', 'hex') });
-    expect(ml_dsa44.verify(args[1] as Uint8Array, message, Uint8Array.from(Buffer.from(testKey.publicKey, 'hex')), { context: CONTEXT })).toBe(true);
+    const message = approvalMessage({
+      networkPassphrase: Networks.TESTNET,
+      treasury: TREASURY,
+      action: 'credit',
+      domain: 0,
+      nonce: NONCE,
+      amount: 1_500_000n,
+      target: Buffer.from('000000000000002b', 'hex'),
+    });
+    expect(
+      ml_dsa44.verify(args[1] as Uint8Array, message, Uint8Array.from(Buffer.from(testKey.publicKey, 'hex')), {
+        context: CONTEXT,
+      }),
+    ).toBe(true);
   });
 });
