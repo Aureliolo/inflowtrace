@@ -33,6 +33,13 @@ describe('credited row in transit', () => {
 });
 
 describe('waiting view', () => {
+  it('says before payment how a Stellar transfer to the address is credited', () => {
+    const note = 'Credited from the address you pay. To have the receiver contract book it on chain, pay with a wallet.';
+    const html = payHtml(view({ network: 'stellar' }));
+    expect(html.indexOf(note)).toBeGreaterThan(html.indexOf('Deposit address'));
+    expect(payHtml(view())).not.toContain(note);
+  });
+
   it('shows the merchant, the amount and the footer', () => {
     const html = payHtml(view());
     expect(html).toContain('Top up your ' + MERCHANT_NAME + ' account');
@@ -134,7 +141,7 @@ describe('Stellar address', () => {
     const address = muxedContractAddress(config.deployments.treasury.id, BigInt(customerId));
     const html = payHtml(view({ network: 'stellar' }));
     expect(html).toContain('<span class="fv a"><span>' + address.slice(0, 4) + '</span><span>');
-    expect((/<span class="fv a">(.*?)<\/span><\/div>/.exec(html))?.[1]?.replace(/<\/?span>/g, '')).toBe(address);
+    expect((/<span class="fv a">(.*?)<\/span><p class="hint">/.exec(html))?.[1]?.replace(/<\/?span>/g, '')).toBe(address);
     expect(html).toContain('data-copy="' + address + '"');
   });
 

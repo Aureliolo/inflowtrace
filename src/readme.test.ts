@@ -52,6 +52,12 @@ describe('README', () => {
     expect(readme).toContain(`last ${Number(base).toLocaleString('en-US')} blocks of Base Sepolia`);
   });
 
+  it('says what OrbitKit checks before the burn and what it does not', () => {
+    const row = readme.split('\n').find((line) => line.startsWith('| [OrbitKit]')) ?? '';
+    expect(row).toContain('Before the burn it checks the trustline or the vault and router, and the fee, not the caller or customer ID');
+    expect(readme.length).toBeLessThan(30_000);
+  });
+
   it('claims no uniqueness the comparison table does not support', () => {
     expect(readme).not.toMatch(/Four things only/u);
     expect(readme).not.toMatch(/things only this entry does/u);

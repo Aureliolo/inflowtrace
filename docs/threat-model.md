@@ -8,7 +8,7 @@ One Stellar key, recorded as `deployer` in `data/deployments.json`. It is the ad
 
 - Can: add and remove approvers, issue customer ids and bind the receiver once (`add_approver`, `remove_approver`, `issue_customer`, `bind_receiver`, all behind `require_admin`). Release one paid or credited arrival once to an address it names (`release_paid`). As the listed approver it can also refund and credit unmatched deposits and pay out unrecorded funds (`require_approver`).
 - Cannot: upgrade or replace either contract, since neither calls `update_current_contract_wasm`. Change the receiver, the USDC token or the CCTP messenger once set (`ReceiverAlreadyBound`, constructor only). Release an unmatched deposit that was not credited or a refunded arrival (`NotPaid`, `AlreadySettled`). Settle one arrival twice (`AlreadySettled`). Change the receiver contract, which has no admin at all.
-- If it leaks: the holder can release every paid and credited arrival not yet released to an address they name (`release_paid`), which is the customers' money and the bulk of the treasury. They can also add themselves as approver (`add_approver`) and pay out all unrecorded funds (`release_unrecorded` up to balance minus the open total). Funds already refunded or released are gone and cannot be touched. Removing an approver does not help, since the admin can list any address again and the admin cannot be changed. Recovery is to deploy a new pair and move customers to it.
+- If it leaks: the holder can release every paid and credited arrival not yet released to an address they name (`release_paid`), which is the customers' money and the bulk of the treasury. They can also add themselves as approver (`add_approver`) and pay out all unrecorded funds (`release_unrecorded` up to balance minus the open total). Funds already refunded or released are gone and cannot be touched. Removing an approver does not help, since the admin can list any address again and the admin cannot be changed. Recovery is to deploy a new pair and move customers to it. A new pair needs new deposit factories, so every customer's EVM deposit address changes, and the watcher reads only the current ones. Anyone can still sweep USDC sent to an old address later, but it goes to the old receiver, where someone must deliver it by hand into the old treasury, which the old admin key still controls.
 - Mainnet: make the admin a multisig account, keep it out of the approver set (the contract does not require them to be the same) and rotate approvers with `remove_approver`.
 
 ## The approver
@@ -51,11 +51,13 @@ Any address in the treasury's approver set. Today that is the deployer. `data/ap
 
 `inflowtrace-relayer` is one Cloudflare Worker with a `scheduled` handler and a `fetch` handler. `workers_dev` is on, so its address is public, and `preview_urls` is off. It holds the two relayer secrets above, the two Test mode approver secrets and the RPC URLs in `wrangler.jsonc`, which are public and carry no key.
 
-Public routes. A few do anything and every other path gets 404:
+Public routes. There are six public routes and every other path gets 404:
 
 - `POST /test-payment` signs one test burn for a visitor. Its limits are under "Public routes and abuse".
 - `POST /webhook-receiver` and `GET /webhooks` are the Test mode webhook receiver and its list of the last ten deliveries. They are described under "Public routes and abuse".
 - `GET /refund-leg?tx=<64 hex>` is read only. It tells the desk whether the Worker has finished the receive on the source chain for a refund the treasury burned, and gives the receive transaction. It signs nothing and sends nothing. It reads the Worker's own record, answers CORS for the Pages origin only, and is rate limited by caller address like the other route. The same refund legs are finished by the schedule, not by this route.
+- `POST /settle` settles one open unmatched deposit on the Test mode treasury with the Test mode approver keys. Its limits are under "Public routes and abuse".
+- `POST /relay?chain=&tx=` relays the desk's own test payment without waiting for the schedule. Its limits are under "Public routes and abuse".
 
 State. The Worker keeps a little state in one SQLite-backed Durable Object (`SEND_GATE`) and nothing else:
 
