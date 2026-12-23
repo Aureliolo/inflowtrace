@@ -62,15 +62,16 @@ export async function guarded<T>(gate: SendGate, work: () => Promise<T>, spaced 
   const owner = crypto.randomUUID();
   if (!(await gate.claim(spaced, owner))) throw new SendBusy('Another send holds the relayer key.');
   let sent = false;
+  let unknown = false;
   try {
     const result = await work();
     sent = spaced;
     return result;
   } catch (error) {
-    sent = spaced && burnWasSent(error);
+    unknown = burnWasSent(error);
     throw error;
   } finally {
-    await gate.release(sent, owner).catch(() => undefined);
+    if (!unknown) await gate.release(sent, owner).catch(() => undefined);
   }
 }
 

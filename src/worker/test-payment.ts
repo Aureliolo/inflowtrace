@@ -66,6 +66,8 @@ export const foreignOrigin = (request: Request): boolean => {
 
 const DAY_SECONDS = 86_400;
 
+const nothingSent = (error: string): Response => reply(502, { error, nothingSent: true });
+
 export function visitorKey(ip: string): string {
   if (!ip.includes(':') || ip.includes('.')) return ip;
   const [head = '', tail] = ip.split('::');
@@ -120,7 +122,7 @@ export async function handleTestPayment(request: Request, makeDeps: TestPaymentD
     return await route(request, makeDeps, config);
   } catch (error) {
     console.error(`Test payment request failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
-    return refuse(502, 'The test payment service hit an error before it sent anything. Try again later.');
+    return nothingSent('The test payment service hit an error before it sent anything. Try again later.');
   }
 }
 
@@ -155,7 +157,8 @@ async function attempt(deps: TestPaymentDeps, receiver: string, issued: readonly
     return await send(deps, receiver, issued, customerId, gate, visitor);
   } catch (error) {
     console.error(`Test payment failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
-    return refuse(502, 'The test payment could not be sent right now. Try again later.');
+    if (burnWasSent(error)) return refuse(502, 'The test payment may still be sending.');
+    return nothingSent('The test payment could not be sent, so nothing was sent. Try again later.');
   }
 }
 
