@@ -16,7 +16,9 @@ export type Analysed =
 function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly Deposit[]): Customer[] {
   const paid = earlier.flatMap((d) => {
     const s = d.chain?.settled;
-    return (s?.kind === 'credit' || s?.kind === 'release') && s.customerId !== undefined ? [{ customerId: s.customerId, amount: d.amount }] : [];
+    return (s?.kind === 'credit' || s?.kind === 'release') && s.customerId !== undefined
+      ? [{ customerId: s.customerId, amount: d.amount }]
+      : [];
   });
   return customers.map((c) => {
     const left = [...c.openInvoices];
@@ -41,14 +43,29 @@ function arrivedBefore(deposits: readonly Deposit[], at: number): Set<number> {
 
 export function analyse(deposits: readonly Deposit[], customers: readonly Customer[], treasury: Treasury): Analysed[] {
   const own = new Set(treasury.ownAccounts);
-  const results = deposits.map((deposit) => ({ deposit, result: own.has(deposit.sender) && !deposit.chain?.settled ? ({ status: 'own' } as const) : classify(deposit, customers, treasury) }));
+  const results = deposits.map((deposit) => ({
+    deposit,
+    result:
+      own.has(deposit.sender) && !deposit.chain?.settled
+        ? ({ status: 'own' } as const)
+        : classify(deposit, customers, treasury),
+  }));
   const history = (before: ReadonlySet<number>): PastDeposit[] =>
-    results.flatMap(({ deposit, result }, i) => (before.has(i) && result.status === 'attributed' ? [{ sender: deposit.sender, customerId: result.customerId }] : []));
+    results.flatMap(({ deposit, result }, i) =>
+      before.has(i) && result.status === 'attributed'
+        ? [{ sender: deposit.sender, customerId: result.customerId }]
+        : [],
+    );
   return results.map(({ deposit, result }, at): Analysed => {
     if (result.status === 'own') return { status: 'own', deposit };
-    if (result.status === 'attributed') return { status: 'attributed', deposit, customerId: result.customerId, via: result.via };
+    if (result.status === 'attributed')
+      return { status: 'attributed', deposit, customerId: result.customerId, via: result.via };
     const before = arrivedBefore(deposits, at);
     const earlier = deposits.filter((_, i) => before.has(i));
-    return { status: 'exception', exception: result, candidates: rankCandidates(result, withoutPaidInvoices(customers, earlier), history(before)).slice(0, TOP) };
+    return {
+      status: 'exception',
+      exception: result,
+      candidates: rankCandidates(result, withoutPaidInvoices(customers, earlier), history(before)).slice(0, TOP),
+    };
   });
 }

@@ -3,7 +3,17 @@ import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  { ignores: ['node_modules/**', 'coverage/**', 'contracts/receiver/**', 'contracts/treasury/**', 'contracts/target/**', 'contracts/evm/artifacts/**', 'contracts/evm/cache/**'] },
+  {
+    ignores: [
+      'node_modules/**',
+      'coverage/**',
+      'contracts/receiver/**',
+      'contracts/treasury/**',
+      'contracts/target/**',
+      'contracts/evm/artifacts/**',
+      'contracts/evm/cache/**',
+    ],
+  },
   eslint.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,
@@ -14,7 +24,10 @@ export default defineConfig(
   },
   {
     languageOptions: {
-      parserOptions: { projectService: { allowDefaultProject: ['*.js', 'bin/*.js'] }, tsconfigRootDir: import.meta.dirname },
+      parserOptions: {
+        projectService: { allowDefaultProject: ['*.js', 'bin/*.js'] },
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
   },
 );

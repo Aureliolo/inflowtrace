@@ -5,7 +5,10 @@ import { signPayload, TOLERANCE_SECONDS, verifySignature } from './sign.ts';
 const secret = 'whsec_test';
 const body = '{"id":"evt_1","type":"deposit.credited"}';
 const now = 1_800_000_000;
-const mac = (t: number, text: string, key = secret): string => createHmac('sha256', key).update(`${String(t)}.${text}`).digest('hex');
+const mac = (t: number, text: string, key = secret): string =>
+  createHmac('sha256', key)
+    .update(`${String(t)}.${text}`)
+    .digest('hex');
 
 describe('signing a webhook', () => {
   it('signs the timestamp and the raw body as t=<seconds>,v1=<hex>', async () => {
@@ -42,10 +45,20 @@ describe('verifying a webhook', () => {
   });
 
   it('accepts any one of several v1 signatures, as during a secret rotation', async () => {
-    expect(await verifySignature(secret, body, `t=${String(now)},v1=${mac(now, body, 'old')},v1=${mac(now, body)}`, now)).toBe(true);
+    expect(
+      await verifySignature(secret, body, `t=${String(now)},v1=${mac(now, body, 'old')},v1=${mac(now, body)}`, now),
+    ).toBe(true);
   });
 
-  it.each(['', 'garbage', `t=${String(now)}`, `v1=${mac(now, body)}`, `t=abc,v1=${mac(now, body)}`, `t=${String(now)},v1=zz`, `t=${String(now)},v1=${mac(now, body).toUpperCase()}`])('refuses the malformed header %j', async (header) => {
+  it.each([
+    '',
+    'garbage',
+    `t=${String(now)}`,
+    `v1=${mac(now, body)}`,
+    `t=abc,v1=${mac(now, body)}`,
+    `t=${String(now)},v1=zz`,
+    `t=${String(now)},v1=${mac(now, body).toUpperCase()}`,
+  ])('refuses the malformed header %j', async (header) => {
     expect(await verifySignature(secret, body, header, now)).toBe(false);
   });
 });

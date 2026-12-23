@@ -7,7 +7,11 @@ const LITERAL = /'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
 
 describe('wallet name in user-facing copy', () => {
   it('never says Freighter in web copy without Varial beside it', () => {
-    const offenders = sources.flatMap((name) => (readFileSync(new URL(name, webDir), 'utf8').match(LITERAL) ?? []).filter((text) => /\bFreighter\b/.test(text) && !text.includes('Varial')).map((text) => `${name}: ${text}`));
+    const offenders = sources.flatMap((name) =>
+      (readFileSync(new URL(name, webDir), 'utf8').match(LITERAL) ?? [])
+        .filter((text) => /\bFreighter\b/.test(text) && !text.includes('Varial'))
+        .map((text) => `${name}: ${text}`),
+    );
     expect(offenders).toEqual([]);
   });
 

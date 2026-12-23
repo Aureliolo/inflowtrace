@@ -6,14 +6,24 @@ import { contractOf, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
 import { chainLabel, formatExact, moneyText, underMinimum } from '../recovery/format.ts';
 import type { Customer, SourceChain, Treasury } from '../recovery/types.ts';
-import { amountFacet, applyFacets, chipsHtml, dateFacet, idQuery, searchChipHtml, type Facet, type Picks } from './filters.ts';
+import {
+  amountFacet,
+  applyFacets,
+  chipsHtml,
+  dateFacet,
+  idQuery,
+  searchChipHtml,
+  type Facet,
+  type Picks,
+} from './filters.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
 import { PAYOUT_LABEL, customerCell, reasonOf, who } from './stray-rows.ts';
 import { shortId } from './shared.ts';
 import { isDelayed, type Transit } from './transit.ts';
 
-export type PaymentStatus = 'Matched' | 'Credited' | 'Unmatched' | 'Refunded' | 'Released' | 'Paid out' | 'Received' | 'In transit' | 'Delayed';
+export type PaymentStatus =
+  'Matched' | 'Credited' | 'Unmatched' | 'Refunded' | 'Released' | 'Paid out' | 'Received' | 'In transit' | 'Delayed';
 
 export interface ChainBalance {
   treasury: string;
@@ -68,27 +78,86 @@ export const statusBadge = (status: PaymentStatus): string => BADGES[status];
 const OPEN: ReadonlySet<PaymentStatus> = new Set(['In transit', 'Delayed']);
 export const arrivedRows = (rows: readonly PaymentRow[]): PaymentRow[] => rows.filter((row) => !OPEN.has(row.status));
 
-const unrecordedDeposit = (item: DeskItem): boolean => item.status !== 'paid' && item.deposit.chain?.cctp === undefined && namedId(item.deposit) === null;
+const unrecordedDeposit = (item: DeskItem): boolean =>
+  item.status !== 'paid' && item.deposit.chain?.cctp === undefined && namedId(item.deposit) === null;
 
 function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treasury): PaymentRow[] {
   if (item.status === 'own') return [];
   const { deposit } = item;
-  const base = { amount: deposit.amount, sender: displayAddress(deposit.sender), domain: deposit.sourceChain, time: deposit.ledgerTime, stellarTx: deposit.txHash, ...(deposit.chain?.cctp?.burnTx !== undefined && { sourceTx: deposit.chain.cctp.burnTx }), ...(unrecordedDeposit(item) && { unrecorded: true as const }) };
+  const base = {
+    amount: deposit.amount,
+    sender: displayAddress(deposit.sender),
+    domain: deposit.sourceChain,
+    time: deposit.ledgerTime,
+    stellarTx: deposit.txHash,
+    ...(deposit.chain?.cctp?.burnTx !== undefined && { sourceTx: deposit.chain.cctp.burnTx }),
+    ...(unrecordedDeposit(item) && { unrecorded: true as const }),
+  };
   const settled = deposit.chain?.settled;
-  const below = settled?.kind !== 'payout' && deposit.amount < treasury.minAmount ? { belowMinimum: true as const } : {};
-  const out: PaymentRow[] = settled?.kind === 'payout' ? [{ ...base, amount: settled.amount ?? deposit.amount, time: settled.at ?? base.time, status: 'Paid out', customer: PAYOUT_LABEL, refundTx: settled.txHash, ...(settled.to !== undefined && { recipient: settled.to }) }] : [];
-  const moved = settled === undefined ? {} : { ...(settled.at !== undefined && { outAt: settled.at }), refundTx: settled.txHash, ...(settled.to !== undefined && { recipient: settled.to }) };
-  if (item.status === 'paid' && settled?.kind === 'release') return [{ ...base, ...below, status: 'Released', ...who(item.customerId, customers), ...moved }];
-  if (item.status === 'paid') return [...out, { ...base, ...below, status: 'Matched', ...who(item.customerId, customers) }];
-  if (settled === undefined) return [{ ...base, ...below, status: 'Unmatched', ...who(namedId(deposit), customers), reason: reasonOf(item, treasury) }];
+  const below =
+    settled?.kind !== 'payout' && deposit.amount < treasury.minAmount ? { belowMinimum: true as const } : {};
+  const out: PaymentRow[] =
+    settled?.kind === 'payout'
+      ? [
+          {
+            ...base,
+            amount: settled.amount ?? deposit.amount,
+            time: settled.at ?? base.time,
+            status: 'Paid out',
+            customer: PAYOUT_LABEL,
+            refundTx: settled.txHash,
+            ...(settled.to !== undefined && { recipient: settled.to }),
+          },
+        ]
+      : [];
+  const moved =
+    settled === undefined
+      ? {}
+      : {
+          ...(settled.at !== undefined && { outAt: settled.at }),
+          refundTx: settled.txHash,
+          ...(settled.to !== undefined && { recipient: settled.to }),
+        };
+  if (item.status === 'paid' && settled?.kind === 'release')
+    return [{ ...base, ...below, status: 'Released', ...who(item.customerId, customers), ...moved }];
+  if (item.status === 'paid')
+    return [...out, { ...base, ...below, status: 'Matched', ...who(item.customerId, customers) }];
+  if (settled === undefined)
+    return [
+      { ...base, ...below, status: 'Unmatched', ...who(namedId(deposit), customers), reason: reasonOf(item, treasury) },
+    ];
   if (settled.kind === 'payout') return [...out, { ...base, status: 'Received', customer: RECEIVED_LABEL }];
-  if (settled.kind === 'credit') return [{ ...base, status: 'Credited', ...who(settled.customerId ?? namedId(deposit), customers), ...below }];
-  return [{ ...base, status: settled.kind === 'release' ? 'Released' : 'Refunded', ...who(settled.customerId ?? namedId(deposit), customers), ...moved, ...below }];
+  if (settled.kind === 'credit')
+    return [{ ...base, status: 'Credited', ...who(settled.customerId ?? namedId(deposit), customers), ...below }];
+  return [
+    {
+      ...base,
+      status: settled.kind === 'release' ? 'Released' : 'Refunded',
+      ...who(settled.customerId ?? namedId(deposit), customers),
+      ...moved,
+      ...below,
+    },
+  ];
 }
 
-export function paymentRows(items: readonly DeskItem[], treasury: Treasury, customers: readonly Customer[], transit: Transit | undefined, now: number): PaymentRow[] {
-  const landed = items.filter((item) => treasury.assets.includes(item.deposit.asset)).flatMap((item) => arrived(item, customers, treasury));
-  const waiting = (transit?.burns ?? []).map((burn): PaymentRow => ({ status: isDelayed(burn, now) ? 'Delayed' : 'In transit', amount: burn.amount * BURN_TO_STELLAR, domain: burn.domain, time: burn.time, sourceTx: burn.tx, ...who(burn.customerId, customers) }));
+export function paymentRows(
+  items: readonly DeskItem[],
+  treasury: Treasury,
+  customers: readonly Customer[],
+  transit: Transit | undefined,
+  now: number,
+): PaymentRow[] {
+  const landed = items
+    .filter((item) => treasury.assets.includes(item.deposit.asset))
+    .flatMap((item) => arrived(item, customers, treasury));
+  const waiting = (transit?.burns ?? []).map((burn): PaymentRow => ({
+    status: isDelayed(burn, now) ? 'Delayed' : 'In transit',
+    amount: burn.amount * BURN_TO_STELLAR,
+    domain: burn.domain,
+    time: burn.time,
+    sourceTx: burn.tx,
+    ...who(burn.customerId, customers),
+  }));
   return [...landed, ...waiting].sort((a, b) => b.time - a.time);
 }
 
@@ -109,8 +178,12 @@ export interface Totals {
 const INCOMING: readonly PaymentStatus[] = ['Matched', 'Credited', 'Unmatched', 'Refunded', 'Released', 'Received'];
 
 export function totals(rows: readonly PaymentRow[]): Totals {
-  const sum = (keep: (row: PaymentRow) => boolean): bigint => rows.filter(keep).reduce((total, row) => total + row.amount, 0n);
-  const status = (...statuses: PaymentStatus[]) => (row: PaymentRow): boolean => statuses.includes(row.status);
+  const sum = (keep: (row: PaymentRow) => boolean): bigint =>
+    rows.filter(keep).reduce((total, row) => total + row.amount, 0n);
+  const status =
+    (...statuses: PaymentStatus[]) =>
+    (row: PaymentRow): boolean =>
+      statuses.includes(row.status);
   const credited = sum(status('Matched', 'Credited'));
   const unmatched = sum(status('Unmatched'));
   const received = sum(status('Received'));
@@ -131,11 +204,15 @@ export function totals(rows: readonly PaymentRow[]): Totals {
 }
 
 export const usdc = (units: bigint): string => `${amountHtml(units)} USDC`;
-export const rowAmount = (row: PaymentRow, out: boolean = row.status === 'Paid out'): string => `${out ? '−' : ''}${row.belowMinimum === true ? `${underMinimum(row.amount)} USDC` : usdc(row.amount)}`;
-const stellarLink = (tx: string): string => `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
+export const rowAmount = (row: PaymentRow, out: boolean = row.status === 'Paid out'): string =>
+  `${out ? '−' : ''}${row.belowMinimum === true ? `${underMinimum(row.amount)} USDC` : usdc(row.amount)}`;
+const stellarLink = (tx: string): string =>
+  `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
 export const dateOf = (time: number): string => when({ ledgerTime: time });
-export const dayOf = (time: number): string => new Date(time * 1000).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
-export const asOfHtml = (time: number | undefined): string => (time === undefined || time <= 0 ? '' : `<span class="asof">As of ${dayOf(time)}</span>`);
+export const dayOf = (time: number): string =>
+  new Date(time * 1000).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+export const asOfHtml = (time: number | undefined): string =>
+  time === undefined || time <= 0 ? '' : `<span class="asof">As of ${dayOf(time)}</span>`;
 export const IN_TRANSIT_UNKNOWN = 'In transit unknown, live read failed.';
 
 interface Movement {
@@ -149,7 +226,10 @@ function movements(rows: readonly PaymentRow[]): Movement[] {
   const legs = (row: PaymentRow): Movement[] => {
     if (OPEN.has(row.status)) return [{ row, direction: 'Pending', at: row.time, tx: row.stellarTx }];
     if (row.status === 'Paid out') return [{ row, direction: 'Out', at: row.time, tx: row.refundTx }];
-    const leaving: Movement[] = row.status === 'Refunded' || row.status === 'Released' ? [{ row, direction: 'Out', at: row.outAt ?? row.time, tx: row.refundTx }] : [];
+    const leaving: Movement[] =
+      row.status === 'Refunded' || row.status === 'Released'
+        ? [{ row, direction: 'Out', at: row.outAt ?? row.time, tx: row.refundTx }]
+        : [];
     return [{ row, direction: 'In', at: row.time, tx: row.stellarTx }, ...leaving];
   };
   return rows.flatMap(legs).toSorted((a, b) => b.at - a.at);
@@ -159,9 +239,12 @@ const counterpartyOf = ({ row, direction }: Movement): string | undefined => {
   return direction === 'Out' && row.status !== 'Refunded' ? row.recipient : row.sender;
 };
 
-const shownAmount = (row: PaymentRow): string => moneyText(row.amount, row.belowMinimum === true ? row.amount + 1n : 0n);
-const amountMatches = (row: PaymentRow, needle: string): boolean => (needle.includes('.') ? shownAmount(row).includes(needle) : shownAmount(row).split('.')[0] === needle);
-const searchText = (row: PaymentRow): string => [row.customer, row.name ?? '', shownAmount(row), chainLabel(row.domain), row.sender ?? '', row.status].join(' ');
+const shownAmount = (row: PaymentRow): string =>
+  moneyText(row.amount, row.belowMinimum === true ? row.amount + 1n : 0n);
+const amountMatches = (row: PaymentRow, needle: string): boolean =>
+  needle.includes('.') ? shownAmount(row).includes(needle) : shownAmount(row).split('.')[0] === needle;
+const searchText = (row: PaymentRow): string =>
+  [row.customer, row.name ?? '', shownAmount(row), chainLabel(row.domain), row.sender ?? '', row.status].join(' ');
 const HASH_MIN = 4;
 
 function paymentRow(move: Movement, i: number): string {
@@ -170,27 +253,63 @@ function paymentRow(move: Movement, i: number): string {
   const out = direction === 'Out';
   const network = chainLabel(row.domain);
   const search = searchText(row);
-  const stellar = row.stellarTx === undefined ? '<span class="muted">Not yet on Stellar</span>' : stellarLink(row.stellarTx);
+  const stellar =
+    row.stellarTx === undefined ? '<span class="muted">Not yet on Stellar</span>' : stellarLink(row.stellarTx);
   const party = counterpartyOf(move);
-  const paidTo = out && row.recipient !== undefined ? `<dt>Paid to</dt><dd class="mono">${escapeHtml(row.recipient)}</dd>` : '';
-  const senderLabel = row.status === 'Paid out' ? 'Funded by' : out && row.status === 'Refunded' && row.recipient === undefined ? 'Refunded to' : 'Sender';
-  const sender = row.sender === undefined ? '' : `<dt>${senderLabel}</dt><dd class="mono">${escapeHtml(row.sender)}</dd>`;
-  const refund = row.refundTx === undefined ? '' : `<dt>${row.status === 'Paid out' ? 'Payout' : row.status === 'Released' ? 'Release payout' : 'Refund payout'}</dt><dd>${stellarLink(row.refundTx)}</dd>`;
+  const paidTo =
+    out && row.recipient !== undefined ? `<dt>Paid to</dt><dd class="mono">${escapeHtml(row.recipient)}</dd>` : '';
+  const senderLabel =
+    row.status === 'Paid out'
+      ? 'Funded by'
+      : out && row.status === 'Refunded' && row.recipient === undefined
+        ? 'Refunded to'
+        : 'Sender';
+  const sender =
+    row.sender === undefined ? '' : `<dt>${senderLabel}</dt><dd class="mono">${escapeHtml(row.sender)}</dd>`;
+  const refund =
+    row.refundTx === undefined
+      ? ''
+      : `<dt>${row.status === 'Paid out' ? 'Payout' : row.status === 'Released' ? 'Release payout' : 'Refund payout'}</dt><dd>${stellarLink(row.refundTx)}</dd>`;
   const stamp = dateOf(at);
-  const shownParty = party === undefined ? '—' : party === row.customer ? escapeHtml(party) : `<span class="mono">${escapeHtml(shortId(party))}</span>`;
+  const shownParty =
+    party === undefined
+      ? '—'
+      : party === row.customer
+        ? escapeHtml(party)
+        : `<span class="mono">${escapeHtml(shortId(party))}</span>`;
   const arrow = `<span class="dir">${icon(out ? 'up' : direction === 'In' ? 'down' : 'clock')}${direction}</span>`;
   return `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td><button class="xb" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}<span class="num">${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${direction}, ${stamp}, ${network}</div></td><td class="hide-sm">${arrow}</td><td>${statusBadge(row.status)}</td><td>${customerCell(row)}</td><td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td></tr><tr class="ex" id="${id}" hidden><td colspan="7"><dl class="kv"><dt>Stellar transaction</dt><dd>${stellar}</dd>${refund}${paidTo}${sender}<dt>Network</dt><dd>${network}</dd><dt>${direction === 'In' ? 'Received' : 'Sent'}</dt><dd>${stamp} UTC</dd></dl></td></tr>`;
 }
 
 const PAGE_SIZE = 10;
-const STATUSES: readonly PaymentStatus[] = ['Matched', 'Credited', 'Unmatched', 'In transit', 'Delayed', 'Refunded', 'Released', 'Paid out', 'Received'];
+const STATUSES: readonly PaymentStatus[] = [
+  'Matched',
+  'Credited',
+  'Unmatched',
+  'In transit',
+  'Delayed',
+  'Refunded',
+  'Released',
+  'Paid out',
+  'Received',
+];
 const NETWORKS: readonly SourceChain[] = [...Object.values(CHAINS).map((chain) => chain.domain), 'stellar'];
 
 const paymentFacets: readonly Facet<PaymentRow>[] = [
   dateFacet((row) => row.time),
   amountFacet((row) => row.amount),
-  { id: 'status', label: 'Status', options: STATUSES.map((status) => [status, status]), matches: (row, value) => row.status === value },
-  { id: 'network', label: 'Network', options: NETWORKS.map((domain) => [String(domain), chainLabel(domain)]), matches: (row, value) => String(row.domain) === value },
+  {
+    id: 'status',
+    label: 'Status',
+    options: STATUSES.map((status) => [status, status]),
+    matches: (row, value) => row.status === value,
+  },
+  {
+    id: 'network',
+    label: 'Network',
+    options: NETWORKS.map((domain) => [String(domain), chainLabel(domain)]),
+    matches: (row, value) => String(row.domain) === value,
+  },
 ];
 
 export interface PaymentsState {
@@ -202,41 +321,84 @@ export interface PaymentsState {
 
 export const freshPayments: PaymentsState = { picks: {}, query: '', page: 0 };
 
-export const filterPayments = (rows: readonly PaymentRow[], { picks, query }: PaymentsState, now: number): PaymentRow[] => {
+export const filterPayments = (
+  rows: readonly PaymentRow[],
+  { picks, query }: PaymentsState,
+  now: number,
+): PaymentRow[] => {
   const needle = query.trim().toLowerCase();
   const id = idQuery(needle);
-  const own = (row: PaymentRow): boolean => (id === undefined ? searchText(row).toLowerCase().includes(needle) : row.customer.split(' ').at(-1) === id);
-  const match = (row: PaymentRow): boolean => own(row) || amountMatches(row, needle) || (needle.length >= HASH_MIN && [row.stellarTx, row.refundTx, row.sourceTx].some((tx) => tx?.toLowerCase().includes(needle) === true));
+  const own = (row: PaymentRow): boolean =>
+    id === undefined ? searchText(row).toLowerCase().includes(needle) : row.customer.split(' ').at(-1) === id;
+  const match = (row: PaymentRow): boolean =>
+    own(row) ||
+    amountMatches(row, needle) ||
+    (needle.length >= HASH_MIN &&
+      [row.stellarTx, row.refundTx, row.sourceTx].some((tx) => tx?.toLowerCase().includes(needle) === true));
   return applyFacets(rows, paymentFacets, picks, now).filter(match);
 };
 
 export function exportWarning(rows: readonly PaymentRow[], state: PaymentsState, now: number): string | undefined {
   const total = arrivedRows(rows).length;
   const shown = arrivedRows(filterPayments(rows, state, now)).length;
-  if (shown === 0) return 'No payments match the current search or filters, so the file would have no rows. Export it anyway?';
-  return shown < total ? `Only ${String(shown)} of ${String(total)} payments match the current search or filters. Export just those?` : undefined;
+  if (shown === 0)
+    return 'No payments match the current search or filters, so the file would have no rows. Export it anyway?';
+  return shown < total
+    ? `Only ${String(shown)} of ${String(total)} payments match the current search or filters. Export just those?`
+    : undefined;
 }
 
 const csvCell = (value: string): string => (/[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
 
 export function paymentsCsv(rows: readonly PaymentRow[]): string {
-  const head = ['Amount (USDC)', 'Exact amount (USDC)', 'Movement', 'Status', 'Customer', 'Counterparty', 'Network', 'Date (ISO 8601, UTC)', 'Stellar transaction'];
-  const shown = (row: PaymentRow): string => (row.belowMinimum === true ? underMinimum(row.amount) : moneyText(row.amount, 0n));
-  const lines = movements(rows).filter((move) => move.direction !== 'Pending').map((move) => {
-    const sign = move.direction === 'Out' ? '-' : '';
-    const { row } = move;
-    return [`${sign}${shown(row)}`, `${sign}${formatExact(row.amount)}`, move.direction, row.status, row.customer, counterpartyOf(move) ?? '', chainLabel(row.domain), new Date(move.at * 1000).toISOString(), move.tx ?? ''].map(csvCell).join(',');
-  });
+  const head = [
+    'Amount (USDC)',
+    'Exact amount (USDC)',
+    'Movement',
+    'Status',
+    'Customer',
+    'Counterparty',
+    'Network',
+    'Date (ISO 8601, UTC)',
+    'Stellar transaction',
+  ];
+  const shown = (row: PaymentRow): string =>
+    row.belowMinimum === true ? underMinimum(row.amount) : moneyText(row.amount, 0n);
+  const lines = movements(rows)
+    .filter((move) => move.direction !== 'Pending')
+    .map((move) => {
+      const sign = move.direction === 'Out' ? '-' : '';
+      const { row } = move;
+      return [
+        `${sign}${shown(row)}`,
+        `${sign}${formatExact(row.amount)}`,
+        move.direction,
+        row.status,
+        row.customer,
+        counterpartyOf(move) ?? '',
+        chainLabel(row.domain),
+        new Date(move.at * 1000).toISOString(),
+        move.tx ?? '',
+      ]
+        .map(csvCell)
+        .join(',');
+    });
   return [head.join(','), ...lines].join('\n');
 }
 
-export function paymentsHtml(rows: readonly PaymentRow[], state: PaymentsState = freshPayments, now: number = Math.floor(Date.now() / 1000)): string {
+export function paymentsHtml(
+  rows: readonly PaymentRow[],
+  state: PaymentsState = freshPayments,
+  now: number = Math.floor(Date.now() / 1000),
+): string {
   const t = totals(rows);
-  const line = (label: string, value: string, total = false): string => `<tr${total ? ' class="net"' : ''}><th scope="row">${label}</th><td class="num">${value}</td></tr>`;
+  const line = (label: string, value: string, total = false): string =>
+    `<tr${total ? ' class="net"' : ''}><th scope="row">${label}</th><td class="num">${value}</td></tr>`;
   const statement = `<table class="stmt" aria-label="Reconciliation"><tbody>${line('Matched to customers', usdc(t.credited))}${line('Unmatched', usdc(t.unmatched))}${t.received > 0n ? line(RECEIVED_LABEL, usdc(t.received)) : ''}${t.paidOut > 0n ? line('Paid out', `−${usdc(t.paidOut)}`) : ''}${line('Balance', usdc(t.balance), true)}</tbody></table>`;
   const filtered = rows.length > 0 && filterPayments(rows, state, now).length < rows.length;
   const recon = `${statement}${filtered ? '<p class="recon">Totals cover all payments.</p>' : ''}${state.saved === undefined ? '' : `<p class="recon">${asOfHtml(state.saved)} ${IN_TRANSIT_UNKNOWN}</p>`}`;
-  if (rows.length === 0) return `${recon}<div class="tbl"><div class="empty">${icon('card')}<b>No payments yet</b></div></div>`;
+  if (rows.length === 0)
+    return `${recon}<div class="tbl"><div class="empty">${icon('card')}<b>No payments yet</b></div></div>`;
   const matches = filterPayments(rows, state, now);
   const shownMoves = movements(matches);
   const pages = Math.max(1, Math.ceil(shownMoves.length / PAGE_SIZE));
@@ -244,8 +406,14 @@ export function paymentsHtml(rows: readonly PaymentRow[], state: PaymentsState =
   const first = page * PAGE_SIZE;
   const shown = shownMoves.slice(first, first + PAGE_SIZE);
   const chips = `${searchChipHtml(state.query)}${chipsHtml(paymentFacets, state.picks)}`;
-  const table = shown.length === 0 ? `<div class="empty"><b>No payments match</b>${state.query.trim() === '' ? '<span>Clear a filter above to see more.</span>' : '<button class="btn" type="button" data-clear-search>Clear search</button>'}</div>` : `<table><thead><tr><th>Amount</th><th class="hide-sm">Direction</th><th>Status</th><th>Customer</th><th class="hide-sm">Counterparty</th><th class="hide-sm">Network</th><th class="hide-sm">Date (UTC)</th></tr></thead><tbody>${shown.map(paymentRow).join('')}</tbody></table>`;
+  const table =
+    shown.length === 0
+      ? `<div class="empty"><b>No payments match</b>${state.query.trim() === '' ? '<span>Clear a filter above to see more.</span>' : '<button class="btn" type="button" data-clear-search>Clear search</button>'}</div>`
+      : `<table><thead><tr><th>Amount</th><th class="hide-sm">Direction</th><th>Status</th><th>Customer</th><th class="hide-sm">Counterparty</th><th class="hide-sm">Network</th><th class="hide-sm">Date (UTC)</th></tr></thead><tbody>${shown.map(paymentRow).join('')}</tbody></table>`;
   const range = shownMoves.length === 0 ? '0' : `${String(first + 1)}-${String(first + shown.length)}`;
-  const pager = shownMoves.length === 0 ? '' : `<div class="pg"><span>Showing ${range} of ${String(shownMoves.length)}</span><span class="acts"><button class="btn" type="button" data-ppage="-1"${page === 0 ? ' disabled' : ''}>Previous</button><button class="btn" type="button" data-ppage="1"${page >= pages - 1 ? ' disabled' : ''}>Next</button></span></div>`;
+  const pager =
+    shownMoves.length === 0
+      ? ''
+      : `<div class="pg"><span>Showing ${range} of ${String(shownMoves.length)}</span><span class="acts"><button class="btn" type="button" data-ppage="-1"${page === 0 ? ' disabled' : ''}>Previous</button><button class="btn" type="button" data-ppage="1"${page >= pages - 1 ? ' disabled' : ''}>Next</button></span></div>`;
   return `${recon}${chips}<div class="tbl">${table}${pager}</div>`;
 }

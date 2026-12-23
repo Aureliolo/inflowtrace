@@ -16,7 +16,11 @@ describe('deliver', () => {
   it('returns the hash and the decoded arrival on success', async () => {
     const client: ReceiveClient = { receive: () => Promise.resolve({ hash: fixture.hash, events }) };
     const result = await deliver(client, bytes, bytes);
-    expect(result).toMatchObject({ status: 'delivered', hash: fixture.hash, arrival: { amount: 10_000_000n, toMuxedId: 43n } });
+    expect(result).toMatchObject({
+      status: 'delivered',
+      hash: fixture.hash,
+      arrival: { amount: 10_000_000n, toMuxedId: 43n },
+    });
   });
 
   it('still reports delivered when no arrival event can be read', async () => {
@@ -31,11 +35,17 @@ describe('deliver', () => {
 
   it('treats any other error as a failure', async () => {
     const client: ReceiveClient = { receive: () => Promise.reject(new Error('HostError: Error(Contract, #6906)')) };
-    await expect(deliver(client, bytes, bytes)).resolves.toEqual({ status: 'failed', error: 'HostError: Error(Contract, #6906)' });
+    await expect(deliver(client, bytes, bytes)).resolves.toEqual({
+      status: 'failed',
+      error: 'HostError: Error(Contract, #6906)',
+    });
   });
 
   it('submits once per call, so a second run on the same burn moves nothing', async () => {
-    const receive = vi.fn().mockResolvedValueOnce({ hash: 'h', events }).mockRejectedValueOnce(new Error('Error(Contract, #6908)'));
+    const receive = vi
+      .fn()
+      .mockResolvedValueOnce({ hash: 'h', events })
+      .mockRejectedValueOnce(new Error('Error(Contract, #6908)'));
     const client = { receive } as ReceiveClient;
     expect((await deliver(client, bytes, bytes)).status).toBe('delivered');
     expect((await deliver(client, bytes, bytes)).status).toBe('already-delivered');
@@ -49,7 +59,10 @@ describe('createReceiveClient', () => {
     const server = {
       getAccount: () => Promise.resolve(new Account(signer.publicKey(), '1')),
       prepareTransaction: (tx: unknown) => (prepareError ? Promise.reject(prepareError) : Promise.resolve(tx)),
-      sendTransaction: (tx: unknown) => { sent.push(tx); return Promise.resolve({ status: 'PENDING', hash: 'abc' }); },
+      sendTransaction: (tx: unknown) => {
+        sent.push(tx);
+        return Promise.resolve({ status: 'PENDING', hash: 'abc' });
+      },
       pollTransaction: () => Promise.resolve({ status: 'SUCCESS', events: { contractEventsXdr: [events] } }),
     };
     return { server: server as unknown as rpc.Server, sent };
@@ -57,7 +70,12 @@ describe('createReceiveClient', () => {
 
   it('signs and sends one receive call and returns the events', async () => {
     const { server, sent } = fakeServer();
-    const client = createReceiveClient({ server, receiver: fixture.receiver, signer, networkPassphrase: Networks.TESTNET });
+    const client = createReceiveClient({
+      server,
+      receiver: fixture.receiver,
+      signer,
+      networkPassphrase: Networks.TESTNET,
+    });
     const result = await client.receive(bytes, bytes);
     expect(result).toEqual({ hash: 'abc', events });
     expect(sent).toHaveLength(1);
@@ -68,7 +86,12 @@ describe('createReceiveClient', () => {
 
   it('lets a simulation error reach deliver as already delivered', async () => {
     const { server, sent } = fakeServer(new Error('simulation failed: HostError: Error(Contract, #6908)'));
-    const client = createReceiveClient({ server, receiver: fixture.receiver, signer, networkPassphrase: Networks.TESTNET });
+    const client = createReceiveClient({
+      server,
+      receiver: fixture.receiver,
+      signer,
+      networkPassphrase: Networks.TESTNET,
+    });
     await expect(deliver(client, bytes, bytes)).resolves.toEqual({ status: 'already-delivered' });
     expect(sent).toHaveLength(0);
   });

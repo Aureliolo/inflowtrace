@@ -15,7 +15,12 @@ const FIRST_RUN = 40 * HOUR;
 const idOf = ({ hookData }: { hookData: Hex }): bigint | undefined => parseCustomerHook(hexToBytes(hookData));
 
 function deps(open: number, balance: bigint, newestAgeS?: number): RefillDeps & { send: ReturnType<typeof vi.fn> } {
-  return { openStrays: () => Promise.resolve(open), newestOpenAt: () => Promise.resolve(newestAgeS === undefined ? undefined : FIRST_RUN / 1000 - newestAgeS), balance: () => Promise.resolve(balance), send: vi.fn(() => Promise.resolve(`0x${'ab'.repeat(32)}` as const)) };
+  return {
+    openStrays: () => Promise.resolve(open),
+    newestOpenAt: () => Promise.resolve(newestAgeS === undefined ? undefined : FIRST_RUN / 1000 - newestAgeS),
+    balance: () => Promise.resolve(balance),
+    send: vi.fn(() => Promise.resolve(`0x${'ab'.repeat(32)}` as const)),
+  };
 }
 
 describe('the live refill RPC', () => {
@@ -25,7 +30,10 @@ describe('the live refill RPC', () => {
       urls.push(input instanceof Request ? input.url : String(input));
       return Promise.reject(new Error('stop'));
     });
-    const live = liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, sharedStrays(() => Promise.resolve([])));
+    const live = liveRefill(
+      { EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` },
+      sharedStrays(() => Promise.resolve([])),
+    );
     await live.balance().catch(() => undefined);
     vi.unstubAllGlobals();
     expect(urls[0]?.replace(/\/$/, '')).toBe(CHAINS['ethereum-sepolia'].rpc);
@@ -37,7 +45,11 @@ describe('the live refill approval', () => {
     const sent: Hex[] = [];
     const hash = `0x${'ab'.repeat(32)}`;
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
-      const { id, method, params } = (await new Request(input, init).json()) as { id: number; method: string; params?: unknown[] };
+      const { id, method, params } = (await new Request(input, init).json()) as {
+        id: number;
+        method: string;
+        params?: unknown[];
+      };
       if (method === 'eth_sendRawTransaction') sent.push(params?.[0] as Hex);
       const results: Record<string, unknown> = {
         eth_chainId: '0xaa36a7',
@@ -50,20 +62,32 @@ describe('the live refill approval', () => {
         eth_getTransactionReceipt: { status: '0x1', blockNumber: '0x1', transactionHash: hash, logs: [] },
         eth_blockNumber: '0x2',
       };
-      return Response.json({ jsonrpc: '2.0', id, ...(method in results ? { result: results[method] } : { error: { code: -32601, message: 'unknown method' } }) });
+      return Response.json({
+        jsonrpc: '2.0',
+        id,
+        ...(method in results ? { result: results[method] } : { error: { code: -32601, message: 'unknown method' } }),
+      });
     });
     const plan = planBurn({ chain: 'ethereum-sepolia', amount: '1', receiver: RECEIVER, customerId: 1n });
     if (!plan.ok) throw new Error('plan refused');
-    await liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, sharedStrays(() => Promise.resolve([]))).send(plan.call);
+    await liveRefill(
+      { EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` },
+      sharedStrays(() => Promise.resolve([])),
+    ).send(plan.call);
     vi.unstubAllGlobals();
-    const approve = decodeFunctionData({ abi: parseAbi(['function approve(address spender, uint256 amount)']), data: parseTransaction(sent[0] ?? '0x').data ?? '0x' });
+    const approve = decodeFunctionData({
+      abi: parseAbi(['function approve(address spender, uint256 amount)']),
+      data: parseTransaction(sent[0] ?? '0x').data ?? '0x',
+    });
     expect(approve.args).toEqual([CHAINS['ethereum-sepolia'].tokenMessenger, 50_000_000n]);
   });
 });
 
 describe('the live refill cap', () => {
   it('counts the relayer burns and ignores the rest', async () => {
-    const strays = sharedStrays(() => Promise.resolve([stray({ sender: sandboxSender.address }), stray({ txHash: 'b'.repeat(64) })]));
+    const strays = sharedStrays(() =>
+      Promise.resolve([stray({ sender: sandboxSender.address }), stray({ txHash: 'b'.repeat(64) })]),
+    );
     const live = liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, strays);
     expect(await live.openStrays()).toBe(1);
     expect(await live.newestOpenAt?.()).toBe(stray({ sender: sandboxSender.address }).deposit.ledgerTime);
@@ -71,7 +95,12 @@ describe('the live refill cap', () => {
 
   it('leaves a visitor slot once a renewal burn has landed beside the old deposit', async () => {
     const now = Date.now() / 1000;
-    const strays = sharedStrays(() => Promise.resolve([stray({ sender: sandboxSender.address, ledgerTime: now - 4.5 * 3600 }), stray({ txHash: 'b'.repeat(64), sender: sandboxSender.address, ledgerTime: now - 600 })]));
+    const strays = sharedStrays(() =>
+      Promise.resolve([
+        stray({ sender: sandboxSender.address, ledgerTime: now - 4.5 * 3600 }),
+        stray({ txHash: 'b'.repeat(64), sender: sandboxSender.address, ledgerTime: now - 600 }),
+      ]),
+    );
     const live = liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, strays);
     expect(await live.openStrays()).toBe(1);
   });
@@ -83,7 +112,11 @@ describe('the sandbox refill', () => {
     await refillSandbox(d, RECEIVER, FIRST_RUN);
     expect(d.send).toHaveBeenCalledOnce();
     const [call] = d.send.mock.calls[0] as [BurnCall];
-    expect(call).toMatchObject({ amount: 1_000_000n, chain: 'ethereum-sepolia', mintRecipient: bytesToHex(StrKey.decodeContract(RECEIVER)) });
+    expect(call).toMatchObject({
+      amount: 1_000_000n,
+      chain: 'ethereum-sepolia',
+      mintRecipient: bytesToHex(StrKey.decodeContract(RECEIVER)),
+    });
     expect([443n, 888n, 999n]).toContain(idOf(call));
   });
 

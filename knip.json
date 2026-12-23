@@ -1,20 +1,7 @@
 {
-  "entry": [
-    "src/main.ts",
-    "src/web/desk.ts",
-    "src/web/pay.ts",
-    "src/guard/index.ts"
-  ],
-  "project": [
-    "src/**/*.ts"
-  ],
-  "ignore": [
-    "dist/**"
-  ],
-  "ignoreDependencies": [
-    "patch-package"
-  ],
-  "ignoreBinaries": [
-    "stellar"
-  ]
+  "entry": ["src/main.ts", "src/web/desk.ts", "src/web/pay.ts", "src/guard/index.ts"],
+  "project": ["src/**/*.ts"],
+  "ignore": ["dist/**"],
+  "ignoreDependencies": ["patch-package"],
+  "ignoreBinaries": ["stellar"]
 }

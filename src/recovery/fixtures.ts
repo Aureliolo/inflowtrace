@@ -1,4 +1,10 @@
-import { Keypair, StrKey, encodeMuxedAccount, encodeMuxedAccountToAddress, encodeMuxedContractAddress } from '@stellar/stellar-sdk';
+import {
+  Keypair,
+  StrKey,
+  encodeMuxedAccount,
+  encodeMuxedAccountToAddress,
+  encodeMuxedContractAddress,
+} from '@stellar/stellar-sdk';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import type { Customer, Deposit, Treasury } from './types.ts';
 

@@ -29,22 +29,60 @@ export interface Signed {
   lookup?: IrisLookup;
 }
 
-export async function arrange(deposits: Deposit[], { customers, treasury, deployments }: WebConfig, { approvals = [], approvers = [], lookup }: Signed = {}): Promise<DeskItem[]> {
-  const items = deskItems({ deposits, records: [], customers, treasury, approvals, approvers, depositFactories: depositFactoriesOf(deployments) });
+export async function arrange(
+  deposits: Deposit[],
+  { customers, treasury, deployments }: WebConfig,
+  { approvals = [], approvers = [], lookup }: Signed = {},
+): Promise<DeskItem[]> {
+  const items = deskItems({
+    deposits,
+    records: [],
+    customers,
+    treasury,
+    approvals,
+    approvers,
+    depositFactories: depositFactoriesOf(deployments),
+  });
   return lookup ? addSourceLinks(items, lookup) : items;
 }
 
-const SNAPSHOT_NOTE = 'The RPC keeps about seven days of events, so older deposits come from a snapshot of the recorded run that the build embeds.';
+const SNAPSHOT_NOTE =
+  'The RPC keeps about seven days of events, so older deposits come from a snapshot of the recorded run that the build embeds.';
 
-export async function snapshotDesk(snapshot: readonly Deposit[], config: WebConfig, signed?: Signed): Promise<DeskView> {
+export async function snapshotDesk(
+  snapshot: readonly Deposit[],
+  config: WebConfig,
+  signed?: Signed,
+): Promise<DeskView> {
   const ledgers = snapshot.map((d) => d.chain?.ledger ?? 0);
   const deposits = [...snapshot];
-  return { items: await arrange(deposits, config, signed), treasury: config.treasury, deposits, fromLedger: Math.min(...ledgers), latestLedger: Math.max(...ledgers), intro: [SNAPSHOT_NOTE], recordedOnly: true };
+  return {
+    items: await arrange(deposits, config, signed),
+    treasury: config.treasury,
+    deposits,
+    fromLedger: Math.min(...ledgers),
+    latestLedger: Math.max(...ledgers),
+    intro: [SNAPSHOT_NOTE],
+    recordedOnly: true,
+  };
 }
 
-export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: string = TESTNET_RPC, signed?: Signed, snapshot: readonly Deposit[] = [], recentLedgers?: number): Promise<DeskView> {
+export async function loadDesk(
+  fetchFn: RpcFetch,
+  config: WebConfig,
+  rpcUrl: string = TESTNET_RPC,
+  signed?: Signed,
+  snapshot: readonly Deposit[] = [],
+  recentLedgers?: number,
+): Promise<DeskView> {
   const { deployments, treasury } = config;
-  const read = await scan(fetchFn, { rpcUrl, usdc: deployments.usdc, treasury: deployments.treasury.id, receiver: deployments.receiver.id, recentLedgers });
+  const read = await scan(fetchFn, {
+    rpcUrl,
+    usdc: deployments.usdc,
+    treasury: deployments.treasury.id,
+    receiver: deployments.receiver.id,
+    recentLedgers,
+  });
   const deposits = mergeDeposits(snapshot, read.deposits);
   return {
     items: await arrange(deposits, config, signed),
@@ -60,12 +98,15 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
   };
 }
 
-export const recordedAt = (view: Pick<DeskView, 'deposits'>): number => Math.max(0, ...view.deposits.map((d) => d.ledgerTime));
+export const recordedAt = (view: Pick<DeskView, 'deposits'>): number =>
+  Math.max(0, ...view.deposits.map((d) => d.ledgerTime));
 
-export const isSaved = (view: Pick<DeskView, 'recordedOnly' | 'savedAt'>): boolean => view.recordedOnly === true || view.savedAt !== undefined;
+export const isSaved = (view: Pick<DeskView, 'recordedOnly' | 'savedAt'>): boolean =>
+  view.recordedOnly === true || view.savedAt !== undefined;
 
 export function savedNote(view: Pick<DeskView, 'recordedOnly' | 'savedAt' | 'deposits'>): string {
-  const from = view.recordedOnly === true ? `, last deposit ${dateOf(recordedAt(view))}` : ` from ${dateOf(view.savedAt ?? 0)}`;
+  const from =
+    view.recordedOnly === true ? `, last deposit ${dateOf(recordedAt(view))}` : ` from ${dateOf(view.savedAt ?? 0)}`;
   return `${icon('clock')}<span>Saved data${from} UTC. Updating.</span>`;
 }
 
@@ -80,8 +121,21 @@ interface Kept {
 
 const keptKey = ({ deployments }: WebConfig): string => `desk-read:${deployments.treasury.id}`;
 
-export function keepDesk(store: KeyValueStore, config: WebConfig, { fromLedger, latestLedger, intro, deposits }: DeskView, readAt: number, held?: bigint): void {
-  const kept: Kept = { readAt, ...(held !== undefined && { held: String(held) }), fromLedger, latestLedger, intro, deposits: depositsJson(deposits) };
+export function keepDesk(
+  store: KeyValueStore,
+  config: WebConfig,
+  { fromLedger, latestLedger, intro, deposits }: DeskView,
+  readAt: number,
+  held?: bigint,
+): void {
+  const kept: Kept = {
+    readAt,
+    ...(held !== undefined && { held: String(held) }),
+    fromLedger,
+    latestLedger,
+    intro,
+    deposits: depositsJson(deposits),
+  };
   try {
     store.setItem(keptKey(config), JSON.stringify(kept));
   } catch {
@@ -89,13 +143,23 @@ export function keepDesk(store: KeyValueStore, config: WebConfig, { fromLedger, 
   }
 }
 
-export async function savedDesk(store: KeyValueStore, config: WebConfig, signed?: Omit<Signed, 'lookup'>): Promise<{ view: DeskView; held?: bigint } | undefined> {
+export async function savedDesk(
+  store: KeyValueStore,
+  config: WebConfig,
+  signed?: Omit<Signed, 'lookup'>,
+): Promise<{ view: DeskView; held?: bigint } | undefined> {
   try {
     const raw = store.getItem(keptKey(config));
     if (raw === null) return undefined;
     const { readAt, held, deposits: json, ...read } = JSON.parse(raw) as Kept;
     const deposits = parseDeposits(json);
-    const view = { ...read, deposits, items: await arrange(deposits, config, signed), treasury: config.treasury, savedAt: readAt };
+    const view = {
+      ...read,
+      deposits,
+      items: await arrange(deposits, config, signed),
+      treasury: config.treasury,
+      savedAt: readAt,
+    };
     return { view, ...(held !== undefined && { held: BigInt(held) }) };
   } catch {
     return undefined;
@@ -105,7 +169,8 @@ export async function savedDesk(store: KeyValueStore, config: WebConfig, signed?
 const recordedDay = (time: number): string => (time > 0 ? ` from ${dayOf(time)}` : '');
 const savedLine = (time: number): string => `The live read failed. Last saved data${recordedDay(time)}.`;
 
-export const offlineHtml = (message: string): string => `${icon('alert')}<span>${message}</span><button class="btn" type="button" data-retry>Retry</button>`;
+export const offlineHtml = (message: string): string =>
+  `${icon('alert')}<span>${message}</span><button class="btn" type="button" data-retry>Retry</button>`;
 export const staleNotice = (readAt = 0): string => offlineHtml(savedLine(readAt));
 
 export const recordedNotice = (view: Pick<DeskView, 'deposits'>): string => offlineHtml(savedLine(recordedAt(view)));
@@ -113,17 +178,36 @@ export const recordedNotice = (view: Pick<DeskView, 'deposits'>): string => offl
 export const viewOf = (hash: string, views: readonly string[]): string => (views.includes(hash) ? hash : 'home');
 export const failureLine = (shown: Pick<DeskView, 'recordedOnly'> | undefined): string => {
   if (shown === undefined) return 'The live read failed and the desk has no saved data to show.';
-  return shown.recordedOnly === true ? 'The live read failed.' : 'The live read failed, so the desk keeps what it read last.';
+  return shown.recordedOnly === true
+    ? 'The live read failed.'
+    : 'The live read failed, so the desk keeps what it read last.';
 };
 
-export function approvalsNote(name: string, records: readonly Pick<Decision, 'txHash'>[], before: readonly DeskItem[], after: readonly DeskItem[]): string {
+export function approvalsNote(
+  name: string,
+  records: readonly Pick<Decision, 'txHash'>[],
+  before: readonly DeskItem[],
+  after: readonly DeskItem[],
+): string {
   const head = `Read ${String(records.length)} approval records from ${name}. Each signature is checked here against the approvers list.`;
-  const look = (item: DeskItem): string => (item.status === 'stray' && item.state !== 'done' ? `${item.state}${item.approval?.signature ?? ''}${item.approval?.verdict ?? ''}` : '');
-  const changed = after.filter((item) => item.status === 'stray' && look(item) !== look(before.find((b) => b.deposit.txHash === item.deposit.txHash) ?? item)).length;
-  if (changed > 0) return `${head} ${String(changed)} ${changed === 1 ? 'unmatched deposit now shows an approval' : 'unmatched deposits now show approvals'}.`;
-  const settled = new Set(after.flatMap((item) => (item.status === 'stray' && item.state === 'done' ? [item.deposit.txHash] : [])));
-  if (records.length > 0 && records.every((r) => settled.has(r.txHash))) return `${head} Every record is for a deposit already resolved, so nothing changed.`;
+  const look = (item: DeskItem): string =>
+    item.status === 'stray' && item.state !== 'done'
+      ? `${item.state}${item.approval?.signature ?? ''}${item.approval?.verdict ?? ''}`
+      : '';
+  const changed = after.filter(
+    (item) =>
+      item.status === 'stray' &&
+      look(item) !== look(before.find((b) => b.deposit.txHash === item.deposit.txHash) ?? item),
+  ).length;
+  if (changed > 0)
+    return `${head} ${String(changed)} ${changed === 1 ? 'unmatched deposit now shows an approval' : 'unmatched deposits now show approvals'}.`;
+  const settled = new Set(
+    after.flatMap((item) => (item.status === 'stray' && item.state === 'done' ? [item.deposit.txHash] : [])),
+  );
+  if (records.length > 0 && records.every((r) => settled.has(r.txHash)))
+    return `${head} Every record is for a deposit already resolved, so nothing changed.`;
   return `${head} None of them changes an unmatched deposit on this desk.`;
 }
 
-export const statusLine = (view: DeskView, shownAt: number): string => (isSaved(view) ? '' : `${icon('clock')}${updatedText(shownAt)}`);
+export const statusLine = (view: DeskView, shownAt: number): string =>
+  isSaved(view) ? '' : `${icon('clock')}${updatedText(shownAt)}`;

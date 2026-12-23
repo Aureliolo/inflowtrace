@@ -35,7 +35,11 @@ const goodOwn = (over: Partial<BurnPlan> = {}): BurnPlan =>
 describe('checkBurn', () => {
   it('accepts a correct plan on both networks', () => {
     expect(checkBurn(good({ issuedCustomerIds: [7n] }), fwd)).toEqual({ ok: true, refusals: [], warnings: [] });
-    const main = good({ network: 'mainnet', mintRecipient: forwarder('mainnet'), destinationCaller: forwarder('mainnet') });
+    const main = good({
+      network: 'mainnet',
+      mintRecipient: forwarder('mainnet'),
+      destinationCaller: forwarder('mainnet'),
+    });
     expect(checkBurn(main, fwd).ok).toBe(true);
   });
 
@@ -60,9 +64,9 @@ describe('checkBurn', () => {
     const bad = G.slice(0, -1) + (G.endsWith('A') ? 'B' : 'A');
     expect(codes(good({ hookData: buildHookData({ recipient: bad }) }))).toEqual(['RECIPIENT_INVALID']);
     expect(codes(good({ hookData: buildHookData({ recipient: 'hello' }) }))).toEqual(['RECIPIENT_INVALID']);
-    expect(codes(good({ hookData: buildHookData({ recipient: StrKey.encodeSha256Hash(new Uint8Array(32)) }) }))).toEqual([
-      'RECIPIENT_INVALID',
-    ]);
+    expect(
+      codes(good({ hookData: buildHookData({ recipient: StrKey.encodeSha256Hash(new Uint8Array(32)) }) })),
+    ).toEqual(['RECIPIENT_INVALID']);
   });
 
   it('refuses HOOK_MALFORMED', () => {
@@ -86,12 +90,21 @@ describe('checkBurn', () => {
 
   it('refuses AMOUNT_PRECISION by source decimals', () => {
     expect(codes(good({ amount: '1.1234567' }))).toEqual(['AMOUNT_PRECISION']);
-    expect(codes(good({ amount: '1.1234567', sourceDecimals: 7 }))).toEqual(['SOURCE_DECIMALS_MISMATCH', 'AMOUNT_PRECISION']);
+    expect(codes(good({ amount: '1.1234567', sourceDecimals: 7 }))).toEqual([
+      'SOURCE_DECIMALS_MISMATCH',
+      'AMOUNT_PRECISION',
+    ]);
   });
 
   it('derives decimals from the source domain, never from the plan', () => {
-    expect(codes(good({ sourceDomain: 0, sourceDecimals: 7, amount: '1.1234567' }))).toEqual(['SOURCE_DECIMALS_MISMATCH', 'AMOUNT_PRECISION']);
-    expect(codes(good({ sourceDomain: 0, sourceDecimals: 18, amount: '1.123456789012345678' }))).toEqual(['SOURCE_DECIMALS_MISMATCH', 'AMOUNT_PRECISION']);
+    expect(codes(good({ sourceDomain: 0, sourceDecimals: 7, amount: '1.1234567' }))).toEqual([
+      'SOURCE_DECIMALS_MISMATCH',
+      'AMOUNT_PRECISION',
+    ]);
+    expect(codes(good({ sourceDomain: 0, sourceDecimals: 18, amount: '1.123456789012345678' }))).toEqual([
+      'SOURCE_DECIMALS_MISMATCH',
+      'AMOUNT_PRECISION',
+    ]);
   });
 
   it('refuses a Stellar source domain', () => {
@@ -99,11 +112,15 @@ describe('checkBurn', () => {
   });
 
   it('refuses a hook recipient equal to the forwarder', () => {
-    expect(codes(good({ hookData: buildHookData({ recipient: FORWARDERS.testnet, customerId: 7n }) }))).toEqual(['HOOK_RECIPIENT_IS_FORWARDER']);
+    expect(codes(good({ hookData: buildHookData({ recipient: FORWARDERS.testnet, customerId: 7n }) }))).toEqual([
+      'HOOK_RECIPIENT_IS_FORWARDER',
+    ]);
   });
 
   it('refuses a hook with no customer id when a list is given', () => {
-    expect(codes(good({ hookData: buildHookData({ recipient: C }), issuedCustomerIds: [7n] }))).toEqual(['UNKNOWN_CUSTOMER_ID']);
+    expect(codes(good({ hookData: buildHookData({ recipient: C }), issuedCustomerIds: [7n] }))).toEqual([
+      'UNKNOWN_CUSTOMER_ID',
+    ]);
   });
 
   it('refuses UNKNOWN_CUSTOMER_ID only when a list is given', () => {
@@ -169,7 +186,9 @@ describe('checkBurn on the inflowtrace route', () => {
   });
 
   it('refuses DESTINATION_CALLER_NOT_RECEIVER', () => {
-    expect(codes(goodOwn({ destinationCaller: forwarder('testnet') }), own)).toEqual(['DESTINATION_CALLER_NOT_RECEIVER']);
+    expect(codes(goodOwn({ destinationCaller: forwarder('testnet') }), own)).toEqual([
+      'DESTINATION_CALLER_NOT_RECEIVER',
+    ]);
   });
 
   it('refuses a zero destinationCaller and says anyone could deliver it unattributed', () => {
@@ -182,7 +201,9 @@ describe('checkBurn on the inflowtrace route', () => {
   it('refuses HOOK_NOT_CUSTOMER_ID unless the hook is exactly 8 bytes', () => {
     expect(codes(goodOwn({ hookData: new Uint8Array(7) }), own)).toEqual(['HOOK_NOT_CUSTOMER_ID']);
     expect(codes(goodOwn({ hookData: new Uint8Array(9) }), own)).toEqual(['HOOK_NOT_CUSTOMER_ID']);
-    expect(codes(goodOwn({ hookData: buildHookData({ recipient: C, customerId: 7n }) }), own)).toEqual(['HOOK_NOT_CUSTOMER_ID']);
+    expect(codes(goodOwn({ hookData: buildHookData({ recipient: C, customerId: 7n }) }), own)).toEqual([
+      'HOOK_NOT_CUSTOMER_ID',
+    ]);
   });
 
   it('refuses UNKNOWN_CUSTOMER_ID only when a list is given', () => {

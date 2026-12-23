@@ -24,7 +24,10 @@ describe('text a user sees', { timeout: 30_000 }, () => {
 
   it('never says stray in the demo output or the replay page, which call it an unmatched deposit', async () => {
     const written = new Map<string, string>();
-    const { out } = await runDemo(['--html', 'desk.html'], demoIo((path, text) => written.set(path, text)));
+    const { out } = await runDemo(
+      ['--html', 'desk.html'],
+      demoIo((path, text) => written.set(path, text)),
+    );
     expect(out).toContain('8 unmatched deposits');
     expect(out).not.toMatch(/stray/iu);
     const page = written.get('desk.html') ?? '';
@@ -34,11 +37,18 @@ describe('text a user sees', { timeout: 30_000 }, () => {
 
   it('calls the second treasury page Test mode, never Sandbox, and keeps its old link', () => {
     const web = fileURLToPath(new URL('./web/', import.meta.url));
-    for (const name of readdirSync(web).filter((n) => n.endsWith('.ts') && !n.endsWith('.test.ts'))) expect(readFileSync(web + name, 'utf8'), name).not.toMatch(/\bSandbox\b/u);
+    for (const name of readdirSync(web).filter((n) => n.endsWith('.ts') && !n.endsWith('.test.ts')))
+      expect(readFileSync(web + name, 'utf8'), name).not.toMatch(/\bSandbox\b/u);
     expect(readFileSync(web + 'desk.ts', 'utf8')).toContain("['sandbox', 'Test mode'");
     const docs = fileURLToPath(new URL('../docs/', import.meta.url));
     const prose = (text: string): string => text.replace(/```[\s\S]*?```|`[^`\n]*`|Iris sandbox|\/#sandbox/gu, '');
-    for (const path of [fileURLToPath(new URL('../README.md', import.meta.url)), ...readdirSync(docs).filter((n) => n.endsWith('.md')).map((n) => docs + n)]) expect(prose(readFileSync(path, 'utf8')), path).not.toMatch(/sandbox/iu);
+    for (const path of [
+      fileURLToPath(new URL('../README.md', import.meta.url)),
+      ...readdirSync(docs)
+        .filter((n) => n.endsWith('.md'))
+        .map((n) => docs + n),
+    ])
+      expect(prose(readFileSync(path, 'utf8')), path).not.toMatch(/sandbox/iu);
   });
 
   it('says Test mode in the deploy usage and help prose, keeping the --sandbox flag', async () => {
@@ -51,7 +61,9 @@ describe('text a user sees', { timeout: 30_000 }, () => {
   it('never says stray in the help of any command', async () => {
     const io = {} as Io;
     const top = (await run(['--help'], io)).out;
-    const commands = top.split('\n').flatMap((line) => (/^ {2}\w+ {2,}\S/u.test(line) ? [line.trim().split(' ')[0] ?? ''] : []));
+    const commands = top
+      .split('\n')
+      .flatMap((line) => (/^ {2}\w+ {2,}\S/u.test(line) ? [line.trim().split(' ')[0] ?? ''] : []));
     expect(commands.length).toBeGreaterThan(10);
     expect(top).not.toMatch(/stray/iu);
     for (const command of commands) expect((await run([command, '--help'], io)).out).not.toMatch(/stray/iu);

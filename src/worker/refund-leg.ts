@@ -83,27 +83,49 @@ export function liveRefundLegs(env: Record<string, string | undefined>, treasury
   const rpcFetch: RpcFetch = (url, init) => fetch(url, init);
   const rpcUrl = setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC;
   const key = (): ReturnType<typeof privateKeyToAccount> => privateKeyToAccount(evmKey(env));
-  const client = (chain: ChainName) => createPublicClient({ chain: CHAINS[chain].viemChain, transport: http(watchRpc(env, chain)) });
+  const client = (chain: ChainName) =>
+    createPublicClient({ chain: CHAINS[chain].viemChain, transport: http(watchRpc(env, chain)) });
   return {
     refunds: async () => {
       const health = (await rpcCall(rpcFetch, rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
       const from = Math.max(health.latestLedger - WINDOW_LEDGERS, health.oldestLedger + RETENTION_MARGIN);
       const events = await fetchEvents(rpcFetch, rpcUrl, [{ type: 'contract', contractIds: [treasury] }], from);
       return events.flatMap((event) => {
-        const found = settlement(event, event.topic.map((topic) => xdr.ScVal.fromXdr(topic, 'base64')));
+        const found = settlement(
+          event,
+          event.topic.map((topic) => xdr.ScVal.fromXdr(topic, 'base64')),
+        );
         const chain = chainOfDomain(Number(found?.key.split(':')[0]));
         if (found?.settled.kind !== 'refund' || !chain) return [];
-        const { burner, amount } = scValToNative(xdr.ScVal.fromXdr(event.value, 'base64')) as { burner: Uint8Array; amount: bigint };
+        const { burner, amount } = scValToNative(xdr.ScVal.fromXdr(event.value, 'base64')) as {
+          burner: Uint8Array;
+          amount: bigint;
+        };
         return [{ burnTx: event.txHash, chain, burner: `0x${Buffer.from(burner).toString('hex')}`, amount }];
       });
     },
     attest: async ({ burnTx, chain, burner, amount }) => {
-      const found = await classifyAttestations((url) => fetch(url), STELLAR_DOMAIN, burnTx, CHAINS[chain].domain, burner, undefined, (bytes) => isStellarBurn(bytes, chain, toCctpAmount(amount), StrKey.decodeContract(treasury)));
+      const found = await classifyAttestations(
+        (url) => fetch(url),
+        STELLAR_DOMAIN,
+        burnTx,
+        CHAINS[chain].domain,
+        burner,
+        undefined,
+        (bytes) => isStellarBurn(bytes, chain, toCctpAmount(amount), StrKey.decodeContract(treasury)),
+      );
       if (found === undefined || found.listed === 0) return undefined;
       return found.ours === 1 ? found.done[0] : FOREIGN;
     },
-    received: async (chain, message) => (await client(chain).readContract({ address: CHAINS[chain].messageTransmitter, abi: usedNonces, functionName: 'usedNonces', args: [`0x${message.slice(26, 90)}`] })) !== 0n,
+    received: async (chain, message) =>
+      (await client(chain).readContract({
+        address: CHAINS[chain].messageTransmitter,
+        abi: usedNonces,
+        functionName: 'usedNonces',
+        args: [`0x${message.slice(26, 90)}`],
+      })) !== 0n,
     funded: (chain) => hasGas(client(chain), key().address),
-    receive: (chain, { message, attestation }) => receiveOnEvm(chain, message as Hex, attestation as Hex, { env, rpcUrl: watchRpc(env, chain) }),
+    receive: (chain, { message, attestation }) =>
+      receiveOnEvm(chain, message as Hex, attestation as Hex, { env, rpcUrl: watchRpc(env, chain) }),
   };
 }

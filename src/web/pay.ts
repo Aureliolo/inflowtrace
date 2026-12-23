@@ -12,8 +12,34 @@ import { RejectedError } from '../relayer/stellar.ts';
 import { MERCHANT_NAME, parseConfig } from './config.ts';
 import { ICONS } from './icons.ts';
 import { pollOnce, readsOf, walletNonce, type Want } from './pay-follow.ts';
-import { burnFailureShown, fromStellarUnits, restToPay, linkProblem, refusalAdvice, judgeSent, loadSession, parsePayLink, planPayment, saveSession, scanTarget, sessionKey, toStellarUnits, walletAdvice, type NetworkId, type Progress, type Sent, type Session } from './pay-model.ts';
-import { connectFreighter, freighterMissing, payViaReceiver, sentOutcome, UnconfirmedError, type Signed } from './pay-stellar.ts';
+import {
+  burnFailureShown,
+  fromStellarUnits,
+  restToPay,
+  linkProblem,
+  refusalAdvice,
+  judgeSent,
+  loadSession,
+  parsePayLink,
+  planPayment,
+  saveSession,
+  scanTarget,
+  sessionKey,
+  toStellarUnits,
+  walletAdvice,
+  type NetworkId,
+  type Progress,
+  type Sent,
+  type Session,
+} from './pay-model.ts';
+import {
+  connectFreighter,
+  freighterMissing,
+  payViaReceiver,
+  sentOutcome,
+  UnconfirmedError,
+  type Signed,
+} from './pay-stellar.ts';
 import { demoHtml, invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
 import { byId, initTheme } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
@@ -61,7 +87,27 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const feeBps = fees.get(network) ?? (capped.has(network) ? MAX_FAST_BPS : undefined);
-    const html = payHtml({ config, phone: phoneQuery.matches, customerId, amount, network, method, wallet: { ...wallet, stuck }, progress, openedAt: session?.openedAt ?? Date.now(), ...(sent && { sourceTx: sent.tx, sentAt: sent.at, ...(sent.unfoundAt !== undefined && { unfound: true as const }) }), ...(lost && { lost }), ...(unreadable.has(network) && { offline: true as const }), ...(link.returnUrl && { returnUrl: link.returnUrl }), canBack: canGoBack(), ...(feeBps !== undefined && { feeBps }), });
+    const html = payHtml({
+      config,
+      phone: phoneQuery.matches,
+      customerId,
+      amount,
+      network,
+      method,
+      wallet: { ...wallet, stuck },
+      progress,
+      openedAt: session?.openedAt ?? Date.now(),
+      ...(sent && {
+        sourceTx: sent.tx,
+        sentAt: sent.at,
+        ...(sent.unfoundAt !== undefined && { unfound: true as const }),
+      }),
+      ...(lost && { lost }),
+      ...(unreadable.has(network) && { offline: true as const }),
+      ...(link.returnUrl && { returnUrl: link.returnUrl }),
+      canBack: canGoBack(),
+      ...(feeBps !== undefined && { feeBps }),
+    });
     if (html === shown) return;
     shown = html;
     const held = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : undefined;
@@ -81,9 +127,14 @@ function start(customerId: string, amount: string): void {
   };
 
   const refusedAt = refusal()?.at;
-  if (localStorage.getItem(refusedKey) !== null && (typeof refusedAt !== 'number' || Date.now() - refusedAt > REFUSED_TTL_MS)) localStorage.removeItem(refusedKey);
+  if (
+    localStorage.getItem(refusedKey) !== null &&
+    (typeof refusedAt !== 'number' || Date.now() - refusedAt > REFUSED_TTL_MS)
+  )
+    localStorage.removeItem(refusedKey);
 
-  const adviceFor = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Varial'): string => (error instanceof RejectedError ? refusalAdvice(error.code) : walletAdvice(error, retry));
+  const adviceFor = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Varial'): string =>
+    error instanceof RejectedError ? refusalAdvice(error.code) : walletAdvice(error, retry);
 
   const adopt = (): boolean => {
     const refused = refusal();
@@ -153,7 +204,8 @@ function start(customerId: string, amount: string): void {
     }, giveUp);
   };
 
-  const payUnits = (): bigint => (progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount, network) : requested);
+  const payUnits = (): bigint =>
+    progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount, network) : requested;
 
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
@@ -167,7 +219,13 @@ function start(customerId: string, amount: string): void {
         save();
       }
     }
-    const want: Want = { requested, minimum: config.treasury.minAmount, customerId: BigInt(customerId), network: session?.network ?? sent?.network ?? network, ...(sent && { burn: sent.units }) };
+    const want: Want = {
+      requested,
+      minimum: config.treasury.minAmount,
+      customerId: BigInt(customerId),
+      network: session?.network ?? sent?.network ?? network,
+      ...(sent && { burn: sent.units }),
+    };
     const polled = await pollOnce(reads, want, session, Date.now());
     if (polled?.progress) unreadable.delete(want.network);
     else unreadable.add(want.network);
@@ -177,7 +235,8 @@ function start(customerId: string, amount: string): void {
       if (polled.progress) progress = polled.progress;
     }
     render();
-    if (progress.stage !== 'credited' && progress.stage !== 'overpaid') timer = window.setTimeout(() => void poll(), POLL_MS);
+    if (progress.stage !== 'credited' && progress.stage !== 'overpaid')
+      timer = window.setTimeout(() => void poll(), POLL_MS);
   };
 
   const fail = (error: unknown, retry: 'Pay' | 'Connect wallet' | 'Connect Varial'): void => {
@@ -238,10 +297,13 @@ function start(customerId: string, amount: string): void {
         onStep: (step, hash) => {
           wallet = { ...wallet, done: step === 'approve' ? 2 : 3 };
           if (step === 'burn') {
-            remember({ tx: hash, network: paidOn, units: paying, ...(evmAccount && { from: evmAccount }) }, false, startLedger);
+            remember(
+              { tx: hash, network: paidOn, units: paying, ...(evmAccount && { from: evmAccount }) },
+              false,
+              startLedger,
+            );
             void learnNonce(ethereum, hash);
-          }
-          else render();
+          } else render();
         },
       });
       closeRequest();
@@ -264,7 +326,11 @@ function start(customerId: string, amount: string): void {
     if (outcome === 'success') void poll();
     else {
       remember(undefined);
-      wallet = { ...wallet, busy: false, error: `The payment ${outcome === 'failed' ? 'failed' : 'expired'} and no money moved. Press Pay to try again.` };
+      wallet = {
+        ...wallet,
+        busy: false,
+        error: `The payment ${outcome === 'failed' ? 'failed' : 'expired'} and no money moved. Press Pay to try again.`,
+      };
       render();
     }
   };
@@ -281,9 +347,19 @@ function start(customerId: string, amount: string): void {
       return;
     }
     try {
-      const tx = await payViaReceiver(freighter, { from: stellarAccount, receiver: config.deployments.receiver.id, customerId: BigInt(customerId), units: paying }, { server: stellarServer, networkPassphrase: Networks.TESTNET }, (signed) => {
-        remember({ tx: signed.hash, network: 'stellar', units: paying, expires: signed.expires }, false, startLedger);
-      });
+      const tx = await payViaReceiver(
+        freighter,
+        {
+          from: stellarAccount,
+          receiver: config.deployments.receiver.id,
+          customerId: BigInt(customerId),
+          units: paying,
+        },
+        { server: stellarServer, networkPassphrase: Networks.TESTNET },
+        (signed) => {
+          remember({ tx: signed.hash, network: 'stellar', units: paying, expires: signed.expires }, false, startLedger);
+        },
+      );
       closeRequest();
       wallet = { ...wallet, done: 2 };
       remember({ tx, network: 'stellar', units: paying, confirmed: true }, false, startLedger);
@@ -292,7 +368,11 @@ function start(customerId: string, amount: string): void {
       closeRequest();
       if (error instanceof UnconfirmedError) void watchStellar(error.signed);
       else {
-        if (sent) localStorage.setItem(refusedKey, JSON.stringify({ tx: sent.tx, at: Date.now(), error: adviceFor(error, 'Pay') }));
+        if (sent)
+          localStorage.setItem(
+            refusedKey,
+            JSON.stringify({ tx: sent.tx, at: Date.now(), error: adviceFor(error, 'Pay') }),
+          );
         remember(undefined);
         fail(error, 'Pay');
       }
@@ -302,9 +382,13 @@ function start(customerId: string, amount: string): void {
   const answerWithin = <T>(request: Promise<T>): Promise<T> => {
     let timeout: number | undefined;
     const silence = new Promise<never>((_, reject) => {
-      timeout = window.setTimeout(() => { reject(new Error('Your wallet did not answer')); }, STUCK_MS);
+      timeout = window.setTimeout(() => {
+        reject(new Error('Your wallet did not answer'));
+      }, STUCK_MS);
     });
-    return Promise.race([request, silence]).finally(() => { window.clearTimeout(timeout); });
+    return Promise.race([request, silence]).finally(() => {
+      window.clearTimeout(timeout);
+    });
   };
 
   const connectWallet = async (): Promise<void> => {
@@ -334,7 +418,15 @@ function start(customerId: string, amount: string): void {
         const contract = await answerWithin(isContract(ethereum, account)).catch(() => false);
         if (outdated()) return;
         evmAccount = account;
-        wallet = { done: 1, busy: false, connected: true, missing: false, ...(contract && { warning: `${account} is a contract. A refund is sent back to the paying address, so it would land at this contract and may be stuck.` }) };
+        wallet = {
+          done: 1,
+          busy: false,
+          connected: true,
+          missing: false,
+          ...(contract && {
+            warning: `${account} is a contract. A refund is sent back to the paying address, so it would land at this contract and may be stuck.`,
+          }),
+        };
       } else wallet = { ...wallet, busy: false, missing: true };
     } catch (error) {
       if (superseded()) return;
@@ -416,4 +508,5 @@ const canGoBack = (): boolean => history.length > 1 && document.referrer !== '';
 
 const problem = linkProblem(link, config);
 if (problem === undefined && link.customerId && link.amount) start(link.customerId, link.amount);
-else app.innerHTML = `${ICONS}<div class="co inv">${link.customerId === undefined && link.amount === undefined ? demoHtml() : invalidHtml(problem ?? 'The link is incomplete.', canGoBack())}</div>`;
+else
+  app.innerHTML = `${ICONS}<div class="co inv">${link.customerId === undefined && link.amount === undefined ? demoHtml() : invalidHtml(problem ?? 'The link is incomplete.', canGoBack())}</div>`;

@@ -13,7 +13,17 @@ import { readRefunds, type RefundRecord } from '../refund/refund.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import type { CliResult } from '../result.ts';
 import { renderPage } from './document.ts';
-import { depositOf, deskItems, historyNote, parseArrivals, recording, summaryLine, tell, type DeskItem, type RecordedArrival } from './demo.ts';
+import {
+  depositOf,
+  deskItems,
+  historyNote,
+  parseArrivals,
+  recording,
+  summaryLine,
+  tell,
+  type DeskItem,
+  type RecordedArrival,
+} from './demo.ts';
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${String(n)} ${n === 1 ? one : many}`;
 
@@ -21,13 +31,22 @@ function executed(items: readonly DeskItem[], refunds: readonly RefundRecord[]):
   const settled = items.flatMap((i) => (i.deposit.chain?.settled ? [i.deposit.chain.settled.kind] : []));
   const of = (kind: string): number => settled.filter((k) => k === kind).length;
   const parts = [
-    [of('refund') + refunds.filter((r) => !items.some((i) => i.deposit.txHash === r.stray && i.deposit.chain?.settled?.kind === 'refund')).length, 'refund', 'refunds'],
+    [
+      of('refund') +
+        refunds.filter(
+          (r) => !items.some((i) => i.deposit.txHash === r.stray && i.deposit.chain?.settled?.kind === 'refund'),
+        ).length,
+      'refund',
+      'refunds',
+    ],
     [of('credit'), 'credit', 'credits'],
     [of('release'), 'credit release', 'credit releases'],
     [of('payout'), 'unrecorded payout', 'unrecorded payouts'],
   ] as const;
   const named = parts.filter(([n]) => n > 0).map(([n, one, many]) => plural(n, one, many));
-  return named.length ? `${joinList(named)} were executed on testnet and are listed with their hashes.` : 'No refund or credit was executed on testnet.';
+  return named.length
+    ? `${joinList(named)} were executed on testnet and are listed with their hashes.`
+    : 'No refund or credit was executed on testnet.';
 }
 
 function note(approvals: readonly Decision[], demoKey: string, ran: string): string {
@@ -77,7 +96,9 @@ async function liveArrivals(live: Live, say: (line: string) => void, now: Date):
     },
     { kind: 'inflowtrace', receiver: receiver.id },
   );
-  say(`!!! GUARD BYPASSED FOR THIS DEMO STEP ONLY. The guard says: ${refused.refusals.map((r) => r.code).join(', ') || 'nothing'}.`);
+  say(
+    `!!! GUARD BYPASSED FOR THIS DEMO STEP ONLY. The guard says: ${refused.refusals.map((r) => r.code).join(', ') || 'nothing'}.`,
+  );
   say('!!! This burn is a deliberate unmatched deposit, made so the desk has a real one to explain.');
   const strayTx = await live.sendBurn(stray);
   say(`Unmatched burn sent on ${CHAIN}: ${strayTx}`);
@@ -90,9 +111,18 @@ async function liveArrivals(live: Live, say: (line: string) => void, now: Date):
     const client = recording(live.receiveClient());
     const delivery = await receiveAttested(client, attestation);
     const received = client.last();
-    if (delivery.status !== 'delivered' || !received) throw new Error(`Delivery of burn ${burns[i] ?? ''} did not complete.`);
+    if (delivery.status !== 'delivered' || !received)
+      throw new Error(`Delivery of burn ${burns[i] ?? ''} did not complete.`);
     say(`Delivered on Stellar: ${received.hash}`);
-    arrivals.push({ chain: CHAIN, sender, burnTx: burns[i] ?? '', ...attestation, receiveTx: received.hash, ledgerTime: Math.floor(now.getTime() / 1000), events: received.events });
+    arrivals.push({
+      chain: CHAIN,
+      sender,
+      burnTx: burns[i] ?? '',
+      ...attestation,
+      receiveTx: received.hash,
+      ledgerTime: Math.floor(now.getTime() / 1000),
+      events: received.events,
+    });
   }
   return arrivals;
 }
@@ -100,29 +130,49 @@ async function liveArrivals(live: Live, say: (line: string) => void, now: Date):
 export async function runDemo(args: string[], io: DemoIo): Promise<CliResult> {
   let options: { live?: boolean; record?: string; html?: string };
   try {
-    options = parse({ args, options: { live: { type: 'boolean' }, record: { type: 'string' }, html: { type: 'string' } } }).values;
+    options = parse({
+      args,
+      options: { live: { type: 'boolean' }, record: { type: 'string' }, html: { type: 'string' } },
+    }).values;
   } catch (error) {
     return usageError(error, DEMO_USAGE);
   }
   try {
     const { customers, treasury } = parseCustomers(io.read(io.customers));
     const live = options.live === true;
-    const arrivals = live ? await liveArrivals(io.live(), io.say, io.now()) : parseArrivals(io.read(`${io.fixtures}/arrivals.json`));
+    const arrivals = live
+      ? await liveArrivals(io.live(), io.say, io.now())
+      : parseArrivals(io.read(`${io.fixtures}/arrivals.json`));
     if (options.record !== undefined) io.write(options.record, JSON.stringify(arrivals, null, 2) + '\n');
     const strays = live ? [] : parseDeposits(io.read(`${io.fixtures}/strays.json`));
-    const head = live ? 'Live testnet run.' : 'Replay of a recorded testnet run. The arrivals with a burn and receive hash are real testnet transactions, the deposits marked hand-written are not.';
-    const demoKey = (JSON.parse(io.read(`${io.fixtures}/demo-approver.public.json`)) as { publicKey: string }).publicKey;
+    const head = live
+      ? 'Live testnet run.'
+      : 'Replay of a recorded testnet run. The arrivals with a burn and receive hash are real testnet transactions, the deposits marked hand-written are not.';
+    const demoKey = (JSON.parse(io.read(`${io.fixtures}/demo-approver.public.json`)) as { publicKey: string })
+      .publicKey;
     const approvers = parseApprovers(io.read(io.approvers));
     const refunds = live ? [] : readRefunds(io.read, `${io.fixtures}/refunds.json`);
     const record = parseDeployments(io.read(io.deployments));
-    const base = { deposits: [...arrivals.map(depositOf), ...strays], records: arrivals, customers, treasury, approvers, refunds, deployments: treasuriesOf(record), depositFactories: depositFactoriesOf(record) };
+    const base = {
+      deposits: [...arrivals.map(depositOf), ...strays],
+      records: arrivals,
+      customers,
+      treasury,
+      approvers,
+      refunds,
+      deployments: treasuriesOf(record),
+      depositFactories: depositFactoriesOf(record),
+    };
     const signed = live ? [] : parseApprovals(io.read(`${io.fixtures}/approvals.json`));
     const approvals = [...refunds.map((r) => r.approval), ...signed];
     const input = { ...base, approvals };
     const items = deskItems(input);
     const intro = [head, note(approvals, demoKey, executed(items, refunds)), ...POLICY_NOTE.split('\n')];
     if (options.html !== undefined) io.write(options.html, renderPage(items, treasury, intro));
-    return { code: 0, out: `${intro[0] ?? ''}\n\n${intro[1] ?? ''}\n\n${POLICY_NOTE}\n\n${tell(input)}\n\n${historyNote(items)}\n${summaryLine(items)}` };
+    return {
+      code: 0,
+      out: `${intro[0] ?? ''}\n\n${intro[1] ?? ''}\n\n${POLICY_NOTE}\n\n${tell(input)}\n\n${historyNote(items)}\n${summaryLine(items)}`,
+    };
   } catch (error) {
     return { code: 1, out: `demo failed: ${error instanceof Error ? error.message : String(error)}` };
   }

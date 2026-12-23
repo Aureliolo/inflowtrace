@@ -1,4 +1,16 @@
-import { createPublicClient, createWalletClient, encodeFunctionData, http, keccak256, parseAbi, type Account, type Address, type Chain, type Hex, type Transport } from 'viem';
+import {
+  createPublicClient,
+  createWalletClient,
+  encodeFunctionData,
+  http,
+  keccak256,
+  parseAbi,
+  type Account,
+  type Address,
+  type Chain,
+  type Hex,
+  type Transport,
+} from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { CHAINS } from './chains.ts';
 import type { BurnCall } from './plan.ts';
@@ -38,7 +50,8 @@ const BURN_TRIES = 4;
 
 export function evmKey(env: Record<string, string | undefined>): Hex {
   const key = env['EVM_PRIVATE_KEY'];
-  if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('EVM_PRIVATE_KEY must be set to a 0x-prefixed 32-byte hex key');
+  if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key))
+    throw new Error('EVM_PRIVATE_KEY must be set to a 0x-prefixed 32-byte hex key');
   return key as Hex;
 }
 
@@ -52,7 +65,12 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
 
   const pause = () => new Promise((resolve) => setTimeout(resolve, options.pollMs ?? 2000));
   const readAllowance = () =>
-    publicClient.readContract({ address: chain.usdc, abi: erc20, functionName: 'allowance', args: [owner, chain.tokenMessenger] });
+    publicClient.readContract({
+      address: chain.usdc,
+      abi: erc20,
+      functionName: 'allowance',
+      args: [owner, chain.tokenMessenger],
+    });
   const enough = (await readAllowance()) >= call.amount;
   options.onAllowance?.(enough);
   const local = typeof account !== 'string' && account.type === 'local';
@@ -64,7 +82,12 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
       address: chain.usdc,
       abi: erc20,
       functionName: 'approve',
-      args: [chain.tokenMessenger, options.approveAmount !== undefined && options.approveAmount > call.amount ? options.approveAmount : call.amount],
+      args: [
+        chain.tokenMessenger,
+        options.approveAmount !== undefined && options.approveAmount > call.amount
+          ? options.approveAmount
+          : call.amount,
+      ],
       ...(approvalNonce !== undefined && { nonce: approvalNonce }),
     });
     options.onStep?.('approve', approval);
@@ -78,7 +101,16 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
   const burn = {
     abi: tokenMessenger,
     functionName: 'depositForBurnWithHook',
-    args: [call.amount, call.destinationDomain, call.mintRecipient, call.burnToken, call.destinationCaller, call.maxFee, call.minFinalityThreshold, call.hookData],
+    args: [
+      call.amount,
+      call.destinationDomain,
+      call.mintRecipient,
+      call.burnToken,
+      call.destinationCaller,
+      call.maxFee,
+      call.minFinalityThreshold,
+      call.hookData,
+    ],
   } as const;
   let hash: Hex;
   for (let tries = 1; ; tries += 1) {
@@ -90,9 +122,19 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
         hash = await wallet.writeContract(request);
       } else {
         const nonce = approvalNonce === undefined ? undefined : Math.max(await pendingCount(), approvalNonce + 1);
-        const signed = await wallet.signTransaction(await wallet.prepareTransactionRequest({ account, to: chain.tokenMessenger, data: encodeFunctionData(burn), ...(nonce !== undefined && { nonce }) }));
+        const signed = await wallet.signTransaction(
+          await wallet.prepareTransactionRequest({
+            account,
+            to: chain.tokenMessenger,
+            data: encodeFunctionData(burn),
+            ...(nonce !== undefined && { nonce }),
+          }),
+        );
         hash = await publicClient.sendRawTransaction({ serializedTransaction: signed }).catch((cause: unknown) => {
-          throw new BurnSentError(`The burn transaction ${keccak256(signed)} may have been sent: ${cause instanceof Error ? cause.message : 'unknown error'}`, { cause });
+          throw new BurnSentError(
+            `The burn transaction ${keccak256(signed)} may have been sent: ${cause instanceof Error ? cause.message : 'unknown error'}`,
+            { cause },
+          );
         });
       }
       break;
@@ -102,9 +144,14 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
     }
   }
   options.onStep?.('burn', hash);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: options.receiptTimeoutMs }).catch((cause: unknown) => {
-    throw new BurnSentError(`The burn transaction ${hash} was sent but its receipt could not be read: ${cause instanceof Error ? cause.message : 'unknown error'}`, { cause });
-  });
+  const receipt = await publicClient
+    .waitForTransactionReceipt({ hash, timeout: options.receiptTimeoutMs })
+    .catch((cause: unknown) => {
+      throw new BurnSentError(
+        `The burn transaction ${hash} was sent but its receipt could not be read: ${cause instanceof Error ? cause.message : 'unknown error'}`,
+        { cause },
+      );
+    });
   if (receipt.status !== 'success') throw new BurnRevertedError(`The burn transaction ${hash} reverted.`);
   return hash;
 }

@@ -5,7 +5,13 @@ import type { Exception } from './types.ts';
 import { deposit } from './fixtures.ts';
 
 const exception = (reason: Exception['reason']): Exception => ({ deposit: deposit(), reason, explanation: '' });
-const candidate = (customerId: bigint, score: number, kinds: Candidate['kinds'] = ['invoice']): Candidate => ({ customerId, label: 'c', score, evidence: ['e'], kinds });
+const candidate = (customerId: bigint, score: number, kinds: Candidate['kinds'] = ['invoice']): Candidate => ({
+  customerId,
+  label: 'c',
+  score,
+  evidence: ['e'],
+  kinds,
+});
 
 describe('suggest', () => {
   it('holds a dust amount even when one owner is certain', () => {
@@ -15,7 +21,10 @@ describe('suggest', () => {
     expect(suggest(exception('WRONG_ASSET'), [candidate(1n, 100)])).toEqual({ kind: 'hold' });
   });
   it('credits a top score that clears the threshold with a clear lead', () => {
-    expect(suggest(exception('NO_MEMO'), [candidate(1n, 65), candidate(2n, 30)])).toEqual({ kind: 'credit', customerId: 1n });
+    expect(suggest(exception('NO_MEMO'), [candidate(1n, 65), candidate(2n, 30)])).toEqual({
+      kind: 'credit',
+      customerId: 1n,
+    });
   });
   it('sends a score below the threshold to review', () => {
     expect(suggest(exception('NO_MEMO'), [candidate(1n, 50)])).toEqual({ kind: 'review' });
@@ -24,7 +33,10 @@ describe('suggest', () => {
     expect(suggest(exception('NO_MEMO'), [candidate(1n, 70), candidate(2n, 51)])).toEqual({ kind: 'review' });
   });
   it('credits at exactly the threshold and margin', () => {
-    expect(suggest(exception('NO_MEMO'), [candidate(1n, 60), candidate(2n, 40)])).toEqual({ kind: 'credit', customerId: 1n });
+    expect(suggest(exception('NO_MEMO'), [candidate(1n, 60), candidate(2n, 40)])).toEqual({
+      kind: 'credit',
+      customerId: 1n,
+    });
   });
   it('sends a never-issued id to review when only the sender and a usual amount match', () => {
     for (const reason of ['HOOK_RECIPIENT_INVALID', 'UNKNOWN_MUXED_ID'] as const) {
@@ -32,16 +44,28 @@ describe('suggest', () => {
     }
   });
   it('credits a never-issued id when an open invoice backs the sender', () => {
-    expect(suggest(exception('HOOK_RECIPIENT_INVALID'), [candidate(1n, 80, ['sender', 'invoice'])])).toEqual({ kind: 'credit', customerId: 1n });
+    expect(suggest(exception('HOOK_RECIPIENT_INVALID'), [candidate(1n, 80, ['sender', 'invoice'])])).toEqual({
+      kind: 'credit',
+      customerId: 1n,
+    });
   });
   it('still credits another reason on the sender and a usual amount', () => {
-    expect(suggest(exception('NO_MEMO'), [candidate(1n, 65, ['sender', 'usualAmount'])])).toEqual({ kind: 'credit', customerId: 1n });
+    expect(suggest(exception('NO_MEMO'), [candidate(1n, 65, ['sender', 'usualAmount'])])).toEqual({
+      kind: 'credit',
+      customerId: 1n,
+    });
   });
   it('holds a below-minimum deposit to the plain address even when one owner is likely', () => {
-    expect(suggest({ ...exception('PLAIN_TREASURY_ADDRESS'), belowMinimum: true }, [candidate(1n, 65)])).toEqual({ kind: 'hold' });
+    expect(suggest({ ...exception('PLAIN_TREASURY_ADDRESS'), belowMinimum: true }, [candidate(1n, 65)])).toEqual({
+      kind: 'hold',
+    });
   });
   it('never refunds or credits a Stellar transfer to the plain address', () => {
-    const stray: Exception = { deposit: deposit({ sourceChain: 'stellar' }), reason: 'PLAIN_TREASURY_ADDRESS', explanation: '' };
+    const stray: Exception = {
+      deposit: deposit({ sourceChain: 'stellar' }),
+      reason: 'PLAIN_TREASURY_ADDRESS',
+      explanation: '',
+    };
     expect(suggest(stray, [])).toEqual({ kind: 'hold' });
     expect(suggest(stray, [candidate(1n, 65)])).toEqual({ kind: 'hold' });
   });

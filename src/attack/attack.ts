@@ -92,31 +92,111 @@ const i128 = (value: bigint) => nativeToScVal(value, { type: 'i128' });
 
 function treasuryAttacks(pair: MainPair, outsider: string): Attack[] {
   const { open, paid } = pair;
-  const settle = (method: string, who: string, at: Pinned, ...more: xdr.ScVal[]): Call => ({ contract: pair.treasury, method, args: [address(who), u32(at.domain), bytes(at.nonce), ...more] });
-  const refused = (name: string, invariant: string, call: Call, code: number): Attack => ({ name, invariant, call, expect: `Error(Contract, #${String(code)})` });
+  const settle = (method: string, who: string, at: Pinned, ...more: xdr.ScVal[]): Call => ({
+    contract: pair.treasury,
+    method,
+    args: [address(who), u32(at.domain), bytes(at.nonce), ...more],
+  });
+  const refused = (name: string, invariant: string, call: Call, code: number): Attack => ({
+    name,
+    invariant,
+    call,
+    expect: `Error(Contract, #${String(code)})`,
+  });
   const never = { domain: open.domain, nonce: NEVER_ARRIVED };
   return [
-    refused('settle_refund signed by a key that is not a listed approver', 'T3', settle('settle_refund', outsider, never), 1),
-    refused('settle_credit signed by a key that is not a listed approver', 'T3', settle('settle_credit', outsider, never, u64(7n)), 1),
+    refused(
+      'settle_refund signed by a key that is not a listed approver',
+      'T3',
+      settle('settle_refund', outsider, never),
+      1,
+    ),
+    refused(
+      'settle_credit signed by a key that is not a listed approver',
+      'T3',
+      settle('settle_credit', outsider, never, u64(7n)),
+      1,
+    ),
     refused('settle_refund of a deposit that never arrived', 'T4', settle('settle_refund', pair.approver, never), 2),
     refused('settle_refund of a paid arrival', 'T6', settle('settle_refund', pair.approver, paid), 4),
-    refused('settle_credit to a customer id nobody issued', 'T8', settle('settle_credit', pair.approver, open, u64(NEVER_ISSUED)), 5),
-    refused('release_paid of an unmatched deposit nobody credited', 'T1', { contract: pair.treasury, method: 'release_paid', args: [u32(open.domain), bytes(open.nonce), address(pair.approver)] }, 8),
+    refused(
+      'settle_credit to a customer id nobody issued',
+      'T8',
+      settle('settle_credit', pair.approver, open, u64(NEVER_ISSUED)),
+      5,
+    ),
+    refused(
+      'release_paid of an unmatched deposit nobody credited',
+      'T1',
+      {
+        contract: pair.treasury,
+        method: 'release_paid',
+        args: [u32(open.domain), bytes(open.nonce), address(pair.approver)],
+      },
+      8,
+    ),
     {
-      ...refused('payout of the whole treasury balance, which holds more than the unrecorded balance', 'T10', { contract: pair.treasury, method: 'release_unrecorded', args: [address(pair.approver), i128(pair.balance), address(pair.approver), bytes(NEVER_ARRIVED)] }, 10),
-      accepted: 'no error. Either the whole balance is unrecorded, so this attack proves nothing, or the treasury has lost its cap',
+      ...refused(
+        'payout of the whole treasury balance, which holds more than the unrecorded balance',
+        'T10',
+        {
+          contract: pair.treasury,
+          method: 'release_unrecorded',
+          args: [address(pair.approver), i128(pair.balance), address(pair.approver), bytes(NEVER_ARRIVED)],
+        },
+        10,
+      ),
+      accepted:
+        'no error. Either the whole balance is unrecorded, so this attack proves nothing, or the treasury has lost its cap',
     },
-    refused('payout of an amount below zero', 'T10', { contract: pair.treasury, method: 'release_unrecorded', args: [address(pair.approver), i128(-1n), address(pair.approver), bytes(NEVER_ARRIVED)] }, 9),
-    { name: 'record_arrival called by someone other than the receiver', invariant: 'T10', call: { contract: pair.treasury, method: 'record_arrival', args: [i128(HUGE)], enforceAuth: true }, expect: 'Error(Auth' },
-    refused('pay to a customer id nobody issued', 'I12', { contract: pair.receiver, method: 'pay', args: [address(outsider), u64(NEVER_ISSUED), i128(MIN_ATTRIBUTABLE)] }, 8),
-    { name: 'receive of a delivered message with its nonce changed and its real attestation', invariant: 'I7', call: { contract: pair.receiver, method: 'receive', args: [bytes(pair.forged.message), bytes(pair.forged.attestation)] }, expect: 'Error(Contract, #6002)' },
+    refused(
+      'payout of an amount below zero',
+      'T10',
+      {
+        contract: pair.treasury,
+        method: 'release_unrecorded',
+        args: [address(pair.approver), i128(-1n), address(pair.approver), bytes(NEVER_ARRIVED)],
+      },
+      9,
+    ),
+    {
+      name: 'record_arrival called by someone other than the receiver',
+      invariant: 'T10',
+      call: { contract: pair.treasury, method: 'record_arrival', args: [i128(HUGE)], enforceAuth: true },
+      expect: 'Error(Auth',
+    },
+    refused(
+      'pay to a customer id nobody issued',
+      'I12',
+      { contract: pair.receiver, method: 'pay', args: [address(outsider), u64(NEVER_ISSUED), i128(MIN_ATTRIBUTABLE)] },
+      8,
+    ),
+    {
+      name: 'receive of a delivered message with its nonce changed and its real attestation',
+      invariant: 'I7',
+      call: {
+        contract: pair.receiver,
+        method: 'receive',
+        args: [bytes(pair.forged.message), bytes(pair.forged.attestation)],
+      },
+      expect: 'Error(Contract, #6002)',
+    },
   ];
 }
 
 function replayAttacks(pair: MainPair): Attack[] {
   const { refunded, credited } = pair;
-  const call = (method: string, at: Pinned, ...more: xdr.ScVal[]): Call => ({ contract: pair.treasury, method, args: [address(pair.approver), u32(at.domain), bytes(at.nonce), ...more] });
-  const already = (name: string, c: Call): Attack => ({ name, invariant: 'T5', call: c, expect: 'Error(Contract, #3)' });
+  const call = (method: string, at: Pinned, ...more: xdr.ScVal[]): Call => ({
+    contract: pair.treasury,
+    method,
+    args: [address(pair.approver), u32(at.domain), bytes(at.nonce), ...more],
+  });
+  const already = (name: string, c: Call): Attack => ({
+    name,
+    invariant: 'T5',
+    call: c,
+    expect: 'Error(Contract, #3)',
+  });
   return [
     already('settle_refund replayed on a deposit already refunded', call('settle_refund', refunded)),
     already('settle_credit replayed on a deposit already credited', call('settle_credit', credited, u64(7n))),
@@ -125,7 +205,15 @@ function replayAttacks(pair: MainPair): Attack[] {
   ];
 }
 
-const refundFields = (treasury: string, at: Held): ApprovalFields => ({ networkPassphrase: Networks.TESTNET, treasury, action: 'refund', domain: at.domain, nonce: at.nonce, amount: at.amount, target: Buffer.concat([Buffer.alloc(12), Buffer.from(at.sender.replace(/^0x/, ''), 'hex')]) });
+const refundFields = (treasury: string, at: Held): ApprovalFields => ({
+  networkPassphrase: Networks.TESTNET,
+  treasury,
+  action: 'refund',
+  domain: at.domain,
+  nonce: at.nonce,
+  amount: at.amount,
+  target: Buffer.concat([Buffer.alloc(12), Buffer.from(at.sender.replace(/^0x/, ''), 'hex')]),
+});
 
 const pqRefund = (treasury: string, publicKey: string, signature: Buffer, at: Pinned): Call => ({
   contract: treasury,
@@ -143,13 +231,24 @@ function strangerRefund(treasury: string, open: Held): Call {
 
 const PQ = {
   stranger: { name: 'settle_refund_pq with a correct signature from a key that is not listed', invariant: 'T14' },
-  deposit: { name: 'settle_refund_pq with a genuine signature of the listed key for another, made-up deposit', invariant: 'T15' },
-  treasury: { name: 'settle_refund_pq with a genuine signature of the listed key for a made-up deposit on another treasury', invariant: 'T15' },
+  deposit: {
+    name: 'settle_refund_pq with a genuine signature of the listed key for another, made-up deposit',
+    invariant: 'T15',
+  },
+  treasury: {
+    name: 'settle_refund_pq with a genuine signature of the listed key for a made-up deposit on another treasury',
+    invariant: 'T15',
+  },
 };
 
-function pqAttacks({ treasury, open }: TestPair, key: PqKey, signatures: Signatures): { attacks: Attack[]; skipped: Skipped[] } {
+function pqAttacks(
+  { treasury, open }: TestPair,
+  key: PqKey,
+  signatures: Signatures,
+): { attacks: Attack[]; skipped: Skipped[] } {
   if (open === undefined) {
-    const why = 'could not run, since the Test mode treasury has no open unmatched deposit right now. Press "Send test payment" on https://inflowtrace.pages.dev with the default customer id, wait about two minutes and run this again. The hourly refill also makes one on its own, which can take over an hour';
+    const why =
+      'could not run, since the Test mode treasury has no open unmatched deposit right now. Press "Send test payment" on https://inflowtrace.pages.dev with the default customer id, wait about two minutes and run this again. The hourly refill also makes one on its own, which can take over an hour';
     return { attacks: [], skipped: Object.values(PQ).map((entry) => ({ ...entry, why })) };
   }
   const listed = (signature: string): Call => pqRefund(treasury, key.publicKey, Buffer.from(signature, 'hex'), open);
@@ -163,7 +262,12 @@ function pqAttacks({ treasury, open }: TestPair, key: PqKey, signatures: Signatu
   };
 }
 
-export function plan(main: MainPair, test: TestPair, key: PqKey, signatures: Signatures): { attacks: Attack[]; skipped: Skipped[] } {
+export function plan(
+  main: MainPair,
+  test: TestPair,
+  key: PqKey,
+  signatures: Signatures,
+): { attacks: Attack[]; skipped: Skipped[] } {
   const outsider = Keypair.random().publicKey();
   const pq = pqAttacks(test, key, signatures);
   return { attacks: [...treasuryAttacks(main, outsider), ...replayAttacks(main), ...pq.attacks], skipped: pq.skipped };
@@ -183,14 +287,21 @@ export async function runAttacks(attacks: readonly Attack[], simulate: Simulate)
   return results;
 }
 
-export const failed = (results: readonly Result[], skipped: readonly Skipped[] = []): boolean => results.some(({ outcome }) => outcome !== 'refused') || skipped.length > 0;
+export const failed = (results: readonly Result[], skipped: readonly Skipped[] = []): boolean =>
+  results.some(({ outcome }) => outcome !== 'refused') || skipped.length > 0;
 
 export function report(results: readonly Result[], skipped: readonly Skipped[]): string {
   const width = Math.max(...results.map(({ outcome }) => outcome.length));
   const lines = [
-    ...results.map(({ name, invariant, outcome, detail }) => `${outcome.padEnd(width)}  ${invariant.padEnd(3)}  ${name}: ${detail}`),
+    ...results.map(
+      ({ name, invariant, outcome, detail }) => `${outcome.padEnd(width)}  ${invariant.padEnd(3)}  ${name}: ${detail}`,
+    ),
     ...skipped.map(({ name, invariant, why }) => `${'skipped'.padEnd(width)}  ${invariant.padEnd(3)}  ${name}: ${why}`),
   ];
   const count = (outcome: Outcome): number => results.filter((r) => r.outcome === outcome).length;
-  return [...lines, '', `${String(count('refused'))} refused, ${String(count('accepted'))} accepted, ${String(count('unexpected'))} unexpected, ${String(skipped.length)} skipped.`].join('\n');
+  return [
+    ...lines,
+    '',
+    `${String(count('refused'))} refused, ${String(count('accepted'))} accepted, ${String(count('unexpected'))} unexpected, ${String(skipped.length)} skipped.`,
+  ].join('\n');
 }

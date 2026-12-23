@@ -11,7 +11,23 @@ import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { approvalImportHtml, outcomeHtml, perform, type StrayAction } from './actions.ts';
-import { approvalsNote, arrange, failureLine, isSaved, keepDesk, loadDesk, recordedAt, recordedNotice, savedDesk, savedNote, staleNotice, snapshotDesk, statusLine, viewOf, type DeskView } from './desk-model.ts';
+import {
+  approvalsNote,
+  arrange,
+  failureLine,
+  isSaved,
+  keepDesk,
+  loadDesk,
+  recordedAt,
+  recordedNotice,
+  savedDesk,
+  savedNote,
+  staleNotice,
+  snapshotDesk,
+  statusLine,
+  viewOf,
+  type DeskView,
+} from './desk-model.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
@@ -22,7 +38,20 @@ import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simul
 import type { StrayItem } from '../demo/page.ts';
 import { homeHtml, homeLoadingHtml, PERIODS, TRY_KEY, recordedText, updatedText, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
-import { exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, bookedTreasuries, settlingTreasury, totals, type ChainBalance, type PaymentRow, type PaymentsState } from './payments.ts';
+import {
+  exportWarning,
+  filterPayments,
+  freshPayments,
+  paymentRows,
+  paymentsCsv,
+  paymentsHtml,
+  bookedTreasuries,
+  settlingTreasury,
+  totals,
+  type ChainBalance,
+  type PaymentRow,
+  type PaymentsState,
+} from './payments.ts';
 import { idQuery, searchChipHtml, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts';
@@ -30,7 +59,18 @@ import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { mountSandbox } from './sandbox.ts';
 import { keyOf, openView, resolvedTable, visibleOpen, type Panel } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
-import { THEME_SWITCH, rpcFetch, byId, debounce, irisFetch, control, initCopy, initExpand, initTheme, listLoadingHtml } from './shared.ts';
+import {
+  THEME_SWITCH,
+  rpcFetch,
+  byId,
+  debounce,
+  irisFetch,
+  control,
+  initCopy,
+  initExpand,
+  initTheme,
+  listLoadingHtml,
+} from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const lookup = cachedLookup(irisLookup(pacedFetch(irisFetch)), localStorage);
@@ -53,7 +93,12 @@ let period: Period = '7d';
 const paying: PaymentsState = { ...freshPayments, picks: {} };
 const strayPicks: Picks = {};
 const receiver = receiverBytes32(config.deployments.receiver.id);
-const readers = Object.fromEntries((Object.keys(CHAINS) as ChainName[]).map((name) => [name, evmReader(name, receiver, { transport: sourceTransport(name) })])) as Record<ChainName, TimedReader>;
+const readers = Object.fromEntries(
+  (Object.keys(CHAINS) as ChainName[]).map((name) => [
+    name,
+    evmReader(name, receiver, { transport: sourceTransport(name) }),
+  ]),
+) as Record<ChainName, TimedReader>;
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
 const picked = new Map<string, { tx: string; detail: boolean }>();
@@ -153,17 +198,21 @@ initTheme();
 initCopy();
 initExpand();
 
-const register = (item: StrayItem) => (action: StrayAction): string => {
-  const id = String(actions.size);
-  actions.set(id, { action, item });
-  return id;
-};
+const register =
+  (item: StrayItem) =>
+  (action: StrayAction): string => {
+    const id = String(actions.size);
+    actions.set(id, { action, item });
+    return id;
+  };
 
 let view = 'home';
 function paint(): void {
   document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} - Inflowtrace desk`;
-  for (const section of document.querySelectorAll<HTMLElement>('[data-view]')) section.hidden = section.dataset['view'] !== view;
-  for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]')) button.toggleAttribute('aria-current', button.dataset['go'] === view);
+  for (const section of document.querySelectorAll<HTMLElement>('[data-view]'))
+    section.hidden = section.dataset['view'] !== view;
+  for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]'))
+    button.toggleAttribute('aria-current', button.dataset['go'] === view);
   byId('wal').hidden = view !== 'unmatched';
   setMenu(false);
 }
@@ -176,7 +225,10 @@ function setMenu(open: boolean): void {
 }
 function go(next: string, push = false): void {
   const before = view;
-  view = viewOf(next, VIEWS.map(([id]) => id));
+  view = viewOf(
+    next,
+    VIEWS.map(([id]) => id),
+  );
   paint();
   if (view !== before) window.scrollTo(0, 0);
   if (view !== before && view !== 'payments' && view !== 'customers') clearSearch();
@@ -201,7 +253,11 @@ function arrangeSplits(): void {
 
 function showList(split: Element): void {
   const id = split.parentElement?.id ?? '';
-  pick(split, [...split.querySelectorAll('.row')].findIndex((r) => r.hasAttribute('aria-current')), false);
+  pick(
+    split,
+    [...split.querySelectorAll('.row')].findIndex((r) => r.hasAttribute('aria-current')),
+    false,
+  );
   picked.set(id, { tx: picked.get(id)?.tx ?? '', detail: false });
   split.querySelector<HTMLElement>('.row[aria-current]')?.focus();
 }
@@ -211,9 +267,24 @@ const inDetail = (): boolean => (history.state as { stray?: boolean } | null)?.s
 function show(next: DeskView): void {
   const { paid, open, done } = groupDesk(next.items);
   actions.clear();
-  forgetChanged(trials, trialStates, next.items.filter((i): i is StrayItem => i.status === 'stray'));
+  forgetChanged(
+    trials,
+    trialStates,
+    next.items.filter((i): i is StrayItem => i.status === 'stray'),
+  );
   runs.keepOnly(trials);
-  const panel: Panel = { treasury: next.treasury, earlier: [...paid, ...done], customers: config.customers, wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined), chosen, refused, trials, register, ...(sandboxed && { sandbox: true }), ...(isSaved(next) && { saved: true }) };
+  const panel: Panel = {
+    treasury: next.treasury,
+    earlier: [...paid, ...done],
+    customers: config.customers,
+    wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined),
+    chosen,
+    refused,
+    trials,
+    register,
+    ...(sandboxed && { sandbox: true }),
+    ...(isSaved(next) && { saved: true }),
+  };
   byId('strays-open').innerHTML = openView(open, panel, strayPicks, shownAt);
   byId('strays-done').innerHTML = resolvedTable(done, next.treasury, config.customers, approvers);
   arrangeSplits();
@@ -226,7 +297,13 @@ function show(next: DeskView): void {
 }
 
 function showOffline(next: DeskView): void {
-  const notice = !failed ? (isSaved(next) ? savedNote(next) : '') : next.recordedOnly === true ? recordedNotice(next) : staleNotice(savedAt());
+  const notice = !failed
+    ? isSaved(next)
+      ? savedNote(next)
+      : ''
+    : next.recordedOnly === true
+      ? recordedNotice(next)
+      : staleNotice(savedAt());
   for (const slot of document.querySelectorAll('[data-offline]')) {
     slot.classList.toggle('warn', failed);
     slot.classList.toggle('info', !failed);
@@ -255,11 +332,17 @@ let chainBalance: readonly ChainBalance[] | undefined;
 const booked = bookedTreasuries(snapshot, config.deployments);
 
 const readChain = (): Promise<ChainBalance[] | undefined> =>
-  Promise.all(booked.map(async (treasury) => ({ treasury, balance: await readBalance(rpcFetch, TESTNET_RPC, config.deployments.usdc, treasury) }))).catch(() => undefined);
+  Promise.all(
+    booked.map(async (treasury) => ({
+      treasury,
+      balance: await readBalance(rpcFetch, TESTNET_RPC, config.deployments.usdc, treasury),
+    })),
+  ).catch(() => undefined);
 
 const sumOf = (chain: readonly ChainBalance[]): bigint => chain.reduce((sum, { balance }) => sum + balance, 0n);
 
-const booksOf = (view: DeskView): bigint => totals(paymentRows(view.items, view.treasury, config.customers, undefined, 0)).balance;
+const booksOf = (view: DeskView): bigint =>
+  totals(paymentRows(view.items, view.treasury, config.customers, undefined, 0)).balance;
 
 function savedAt(): number | undefined {
   if (current && isSaved(current)) return current.recordedOnly === true ? recordedAt(current) : current.savedAt;
@@ -267,7 +350,17 @@ function savedAt(): number | undefined {
 }
 
 function showHome(): void {
-  byId('home-body').innerHTML = homeHtml(rows, transit, shownAt, period, failed, chainBalance, failed ? savedAt() : undefined, sandboxed && localStorage.getItem(TRY_KEY) === null, sandboxRows);
+  byId('home-body').innerHTML = homeHtml(
+    rows,
+    transit,
+    shownAt,
+    period,
+    failed,
+    chainBalance,
+    failed ? savedAt() : undefined,
+    sandboxed && localStorage.getItem(TRY_KEY) === null,
+    sandboxRows,
+  );
   const updated = current && isSaved(current) ? (failed ? recordedText(savedAt() ?? 0) : '') : updatedText(readAt);
   byId('updated').innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
 }
@@ -279,11 +372,13 @@ function applySearch(): void {
   const id = idQuery(query);
   let shown = 0;
   for (const row of document.querySelectorAll<HTMLElement>('#customers-body tbody tr[data-search]')) {
-    const match = id === undefined ? (row.dataset['search'] ?? '').toLowerCase().includes(query) : row.dataset['cid'] === id;
+    const match =
+      id === undefined ? (row.dataset['search'] ?? '').toLowerCase().includes(query) : row.dataset['cid'] === id;
     if (match) shown += 1;
     const detail = row.nextElementSibling;
     row.hidden = !match;
-    if (detail instanceof HTMLElement) detail.hidden = !match || row.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';
+    if (detail instanceof HTMLElement)
+      detail.hidden = !match || row.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';
   }
   const none = document.querySelector<HTMLElement>('#customers-body [data-none]');
   if (none) none.hidden = shown !== 0;
@@ -297,9 +392,14 @@ async function readSources(items: DeskView['items']): Promise<void> {
 function showWallet(): void {
   const toast = byId('wallet-status');
   window.clearTimeout(toastTimer);
-  toast.innerHTML = wallet ? `<span>${walletHtml(wallet, sandboxed)}</span><button class="btn icb" type="button" data-toast-close aria-label="Dismiss">${icon('x')}</button>` : '';
+  toast.innerHTML = wallet
+    ? `<span>${walletHtml(wallet, sandboxed)}</span><button class="btn icb" type="button" data-toast-close aria-label="Dismiss">${icon('x')}</button>`
+    : '';
   byId('wal').innerHTML = connectButton(wallet, noFreighter);
-  if (wallet) toastTimer = window.setTimeout(() => { toast.replaceChildren(); }, TOAST_MS);
+  if (wallet)
+    toastTimer = window.setTimeout(() => {
+      toast.replaceChildren();
+    }, TOAST_MS);
 }
 
 async function connect(): Promise<void> {
@@ -317,8 +417,14 @@ async function settle({ action, item }: { action: StrayAction; item: StrayItem }
   acting = true;
   const result = byId('action-result');
   result.textContent = 'Waiting for Varial. Check its window and sign the transaction.';
-  for (const button of document.querySelectorAll('#desk button')) if (button instanceof HTMLButtonElement) button.disabled = true;
-  const settler = createSettler({ server: new rpc.Server(TESTNET_RPC), signer: wallet.signer, networkPassphrase: TESTNET_PASSPHRASE, treasury: settlingTreasury(item.deposit, config.deployments) });
+  for (const button of document.querySelectorAll('#desk button'))
+    if (button instanceof HTMLButtonElement) button.disabled = true;
+  const settler = createSettler({
+    server: new rpc.Server(TESTNET_RPC),
+    signer: wallet.signer,
+    networkPassphrase: TESTNET_PASSPHRASE,
+    treasury: settlingTreasury(item.deposit, config.deployments),
+  });
   const outcome = await perform(action, item, settler);
   result.innerHTML = outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : 'Credit booked.');
   acting = false;
@@ -327,7 +433,8 @@ async function settle({ action, item }: { action: StrayAction; item: StrayItem }
 
 function showTrial(tx: string, html: string): void {
   trials.set(tx, html);
-  for (const element of document.querySelectorAll<HTMLElement>('.trial')) if (element.dataset['tx'] === tx) element.innerHTML = html;
+  for (const element of document.querySelectorAll<HTMLElement>('.trial'))
+    if (element.dataset['tx'] === tx) element.innerHTML = html;
 }
 
 async function tryIt({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
@@ -338,7 +445,14 @@ async function tryIt({ action, item }: { action: StrayAction; item: StrayItem })
   const flag = `${tx}:${keyOf(action)}`;
   let html: string;
   try {
-    const result = await trySettlement(action, item, new rpc.Server(TESTNET_RPC), treasury, config.deployments.deployer, TESTNET_PASSPHRASE);
+    const result = await trySettlement(
+      action,
+      item,
+      new rpc.Server(TESTNET_RPC),
+      treasury,
+      config.deployments.deployer,
+      TESTNET_PASSPHRASE,
+    );
     html = simulationHtml(result);
     if (latest()) refused[!result.ok && result.unavailable !== true ? 'add' : 'delete'](flag);
   } catch (error) {
@@ -357,12 +471,16 @@ async function refresh(): Promise<void> {
   for (const element of document.querySelectorAll('.trial')) element.innerHTML = '';
   try {
     const version = approvalsVersion;
-    const readBoth = () => Promise.all([loadDesk(rpcFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
+    const readBoth = () =>
+      Promise.all([loadDesk(rpcFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
     let [read, chain] = await readBoth();
     if (chain !== undefined && booksOf(read) !== sumOf(chain)) [read, chain] = await readBoth();
     chainBalance = chain;
     readAt = Math.floor(Date.now() / 1000);
-    current = version === approvalsVersion ? read : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
+    current =
+      version === approvalsVersion
+        ? read
+        : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
     keepDesk(localStorage, config, read, readAt);
     show(current);
@@ -404,7 +522,10 @@ async function loadApprovals(): Promise<void> {
     approvalsVersion += 1;
     const before = current?.items ?? [];
     if (current) {
-      current = { ...current, items: await arrange(current.deposits, config, { approvals, approvers, ...(!isSaved(current) && { lookup }) }) };
+      current = {
+        ...current,
+        items: await arrange(current.deposits, config, { approvals, approvers, ...(!isSaved(current) && { lookup }) }),
+      };
       show(current);
     }
     note.className = 'res';
@@ -459,8 +580,12 @@ searchBox.addEventListener('keydown', ({ key }) => {
     setSearching(false);
   } else if (key === 'Escape') setSearching(false);
 });
-byId('search-open').addEventListener('click', () => { setSearching(!(topBar?.classList.contains('searching') ?? false)); });
-searchBox.addEventListener('blur', () => { if (searchBox.value === '') setSearching(false); });
+byId('search-open').addEventListener('click', () => {
+  setSearching(!(topBar?.classList.contains('searching') ?? false));
+});
+searchBox.addEventListener('blur', () => {
+  if (searchBox.value === '') setSearching(false);
+});
 document.addEventListener('click', ({ target }) => {
   if (target instanceof Element && target.closest('[data-clear-search]')) clearSearch();
 });
@@ -488,15 +613,21 @@ function wireFacets(id: string, picks: Picks, redraw: () => void): void {
     host.querySelector<HTMLElement>(`[data-facet="${facet}"]`)?.focus();
   };
   host.addEventListener('change', ({ target }) => {
-    if (target instanceof HTMLSelectElement && target.dataset['facet'] !== undefined) apply(target.dataset['facet'], target.value);
+    if (target instanceof HTMLSelectElement && target.dataset['facet'] !== undefined)
+      apply(target.dataset['facet'], target.value);
   });
   host.addEventListener('click', ({ target }) => {
     const facet = target instanceof Element ? target.closest<HTMLElement>('[data-clear]')?.dataset['clear'] : undefined;
     if (facet !== undefined) apply(facet, '');
   });
 }
-wireFacets('payments-body', paying.picks, () => { paying.page = 0; showPayments(); });
-wireFacets('strays-open', strayPicks, () => { if (current) show(current); });
+wireFacets('payments-body', paying.picks, () => {
+  paying.page = 0;
+  showPayments();
+});
+wireFacets('strays-open', strayPicks, () => {
+  if (current) show(current);
+});
 document.addEventListener('click', ({ target }) => {
   const choice = target instanceof Element ? target.closest<HTMLElement>('[data-per]')?.dataset['per'] : undefined;
   const next = PERIODS.find(([id]) => id === choice)?.[0];
@@ -505,7 +636,9 @@ document.addEventListener('click', ({ target }) => {
     showHome();
   }
 });
-byId('menu').addEventListener('click', () => { setMenu(!byId('side').classList.contains('open')); });
+byId('menu').addEventListener('click', () => {
+  setMenu(!byId('side').classList.contains('open'));
+});
 byId('menu-close').addEventListener('click', () => {
   setMenu(false);
   byId('menu').focus();
@@ -518,7 +651,9 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key !== 'Tab') return;
-  const items = [...byId('side').querySelectorAll<HTMLElement>('button, a[href], input')].filter((element) => element.offsetParent !== null);
+  const items = [...byId('side').querySelectorAll<HTMLElement>('button, a[href], input')].filter(
+    (element) => element.offsetParent !== null,
+  );
   const edge = items[event.shiftKey ? 0 : items.length - 1];
   if (document.activeElement === edge || !byId('side').contains(document.activeElement)) {
     event.preventDefault();
@@ -536,7 +671,10 @@ byId('desk').addEventListener('click', ({ target }) => {
     const index = Number(row.dataset['p']);
     pick(split, index, true);
     if (phone.matches) history[inDetail() ? 'replaceState' : 'pushState']({ stray: true }, '');
-    picked.set(split.parentElement?.id ?? '', { tx: split.querySelectorAll<HTMLElement>('.det-wrap > article')[index]?.dataset['tx'] ?? '', detail: true });
+    picked.set(split.parentElement?.id ?? '', {
+      tx: split.querySelectorAll<HTMLElement>('.det-wrap > article')[index]?.dataset['tx'] ?? '',
+      detail: true,
+    });
     return;
   }
   if (split && target.closest('[data-back]')) {
@@ -565,13 +703,19 @@ document.addEventListener('click', ({ target }) => {
 for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
   tab.addEventListener('click', () => {
     byId('approvals-status').replaceChildren();
-    for (const other of document.querySelectorAll<HTMLElement>('[data-t]')) other.setAttribute('aria-selected', String(other === tab));
-    for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]')) panel.hidden = panel.dataset['tab'] !== tab.dataset['t'];
+    for (const other of document.querySelectorAll<HTMLElement>('[data-t]'))
+      other.setAttribute('aria-selected', String(other === tab));
+    for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]'))
+      panel.hidden = panel.dataset['tab'] !== tab.dataset['t'];
   });
 }
 function reviewSplit(tx: string): { split: Element | null; index: number } {
   const split = byId('strays-open').querySelector('.split');
-  const index = split ? [...split.querySelectorAll<HTMLElement>('.det-wrap > article')].findIndex((article) => article.dataset['tx'] === tx) : -1;
+  const index = split
+    ? [...split.querySelectorAll<HTMLElement>('.det-wrap > article')].findIndex(
+        (article) => article.dataset['tx'] === tx,
+      )
+    : -1;
   return { split, index };
 }
 function review(tx: string): void {
@@ -611,11 +755,30 @@ window.addEventListener('hashchange', () => {
 go(location.hash.slice(1) || 'home');
 showWallet();
 void showSaved().then(refresh);
-freighter.isConnected().then((reply) => { noFreighter = !reply.isConnected; }, () => { noFreighter = true; }).finally(() => {
-  showWallet();
-  if (current) show(current);
-});
-if (sandboxed) sandboxRefresh = mountSandbox(byId('sandbox-body'), config, lookup, () => { go('sandbox', true); }, (read, shown) => {
-  sandboxRows = paymentRows(read.items, read.treasury, shown.customers, undefined, Math.floor(Date.now() / 1000));
-  if (current) showHome();
-});
+freighter
+  .isConnected()
+  .then(
+    (reply) => {
+      noFreighter = !reply.isConnected;
+    },
+    () => {
+      noFreighter = true;
+    },
+  )
+  .finally(() => {
+    showWallet();
+    if (current) show(current);
+  });
+if (sandboxed)
+  sandboxRefresh = mountSandbox(
+    byId('sandbox-body'),
+    config,
+    lookup,
+    () => {
+      go('sandbox', true);
+    },
+    (read, shown) => {
+      sandboxRows = paymentRows(read.items, read.treasury, shown.customers, undefined, Math.floor(Date.now() / 1000));
+      if (current) showHome();
+    },
+  );

@@ -12,10 +12,16 @@ const messageFrom = (sender: string): string => {
 const att: Attestation = { message: messageFrom(relayer.address), attestation: '0x03' };
 function memory(): Gate {
   const map = new Map<string, unknown>();
-  return new SendLock({ get: (key) => Promise.resolve(map.get(key)), put: (key, value) => (map.set(key, value), Promise.resolve()) });
+  return new SendLock({
+    get: (key) => Promise.resolve(map.get(key)),
+    put: (key, value) => (map.set(key, value), Promise.resolve()),
+  });
 }
 const tx = `0x${'a'.repeat(64)}`;
-const wiring = (attested: { attestations: Attestation[]; refused: number } | undefined, receive = vi.fn().mockResolvedValue({ hash: 'h', events: [] })) => ({
+const wiring = (
+  attested: { attestations: Attestation[]; refused: number } | undefined,
+  receive = vi.fn().mockResolvedValue({ hash: 'h', events: [] }),
+) => ({
   attestOnce: vi.fn().mockResolvedValue(attested),
   receiveClient: () => ({ receive }) as never,
   receive,
@@ -44,7 +50,10 @@ describe('relaying one burn now', () => {
   });
 
   it('never relays a burn from a stranger, whatever its amount', async () => {
-    const w = wiring({ attestations: [{ message: messageFrom(`0x${'12'.repeat(20)}`), attestation: '0x03' }], refused: 0 });
+    const w = wiring({
+      attestations: [{ message: messageFrom(`0x${'12'.repeat(20)}`), attestation: '0x03' }],
+      refused: 0,
+    });
     expect(await relayNow(w, memory(), 'ethereum-sepolia', tx)).toBe('done');
     expect(w.receive).not.toHaveBeenCalled();
   });

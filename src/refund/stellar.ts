@@ -17,15 +17,37 @@ export interface SettlerOptions extends StellarAccess {
 export function createSettler(options: SettlerOptions): Settler {
   const { server, signer, treasury } = options;
   const approver = (): xdr.ScVal => nativeToScVal(signer.publicKey(), { type: 'address' });
-  const arrival = (domain: number, nonce: string): xdr.ScVal[] => [nativeToScVal(domain, { type: 'u32' }), nativeToScVal(Buffer.from(nonce.replace(/^0x/, ''), 'hex'), { type: 'bytes' })];
+  const arrival = (domain: number, nonce: string): xdr.ScVal[] => [
+    nativeToScVal(domain, { type: 'u32' }),
+    nativeToScVal(Buffer.from(nonce.replace(/^0x/, ''), 'hex'), { type: 'bytes' }),
+  ];
   const stray = (domain: number, nonce: string): xdr.ScVal[] => [approver(), ...arrival(domain, nonce)];
   return {
-    settleRefund: async (domain, nonce, onSigned) => (await invoke(options, treasury, 'settle_refund', stray(domain, nonce), onSigned)).hash,
+    settleRefund: async (domain, nonce, onSigned) =>
+      (await invoke(options, treasury, 'settle_refund', stray(domain, nonce), onSigned)).hash,
     settleCredit: async (domain, nonce, customerId) =>
-      (await invoke(options, treasury, 'settle_credit', [...stray(domain, nonce), nativeToScVal(customerId, { type: 'u64' })])).hash,
-    releasePaid: async (domain, nonce, to) => (await invoke(options, treasury, 'release_paid', [...arrival(domain, nonce), nativeToScVal(to, { type: 'address' })])).hash,
+      (
+        await invoke(options, treasury, 'settle_credit', [
+          ...stray(domain, nonce),
+          nativeToScVal(customerId, { type: 'u64' }),
+        ])
+      ).hash,
+    releasePaid: async (domain, nonce, to) =>
+      (
+        await invoke(options, treasury, 'release_paid', [
+          ...arrival(domain, nonce),
+          nativeToScVal(to, { type: 'address' }),
+        ])
+      ).hash,
     releaseUnrecorded: async (amount, to, deposit) =>
-      (await invoke(options, treasury, 'release_unrecorded', [approver(), nativeToScVal(amount, { type: 'i128' }), nativeToScVal(to, { type: 'address' }), nativeToScVal(Buffer.from(deposit, 'hex'), { type: 'bytes' })])).hash,
+      (
+        await invoke(options, treasury, 'release_unrecorded', [
+          approver(),
+          nativeToScVal(amount, { type: 'i128' }),
+          nativeToScVal(to, { type: 'address' }),
+          nativeToScVal(Buffer.from(deposit, 'hex'), { type: 'bytes' }),
+        ])
+      ).hash,
     async settle(hash, expires) {
       const found = await server.getTransaction(hash);
       if (found.status === rpc.Api.GetTransactionStatus.SUCCESS) return 'success';
@@ -52,8 +74,10 @@ const CONTRACT_REFUSALS: Record<string, string> = {
 export function plainSettleError(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   const code = /Error\(Contract, #(\d+)\)/.exec(text)?.[1];
-  if (text.includes('Error(Crypto')) return 'The treasury refused: the post-quantum signature does not match this deposit and decision.';
-  if (text.includes('Error(Auth')) return 'The treasury refused: the stellar key in use is not the one that must authorise this call.';
+  if (text.includes('Error(Crypto'))
+    return 'The treasury refused: the post-quantum signature does not match this deposit and decision.';
+  if (text.includes('Error(Auth'))
+    return 'The treasury refused: the stellar key in use is not the one that must authorise this call.';
   const reason = code === undefined ? undefined : CONTRACT_REFUSALS[code];
   return reason === undefined ? text : `The treasury refused: ${reason}.`;
 }

@@ -8,7 +8,9 @@ describe('displayAddress', () => {
     expect(displayAddress(checksum)).toBe(checksum);
   });
   it('leaves a Stellar address as it is', () => {
-    expect(displayAddress('GDKUEB62DFEXPXHUNLN75QV4FZ23KLK2RJBBQT7N7XAAAJHQ4PUNUPKW')).toBe('GDKUEB62DFEXPXHUNLN75QV4FZ23KLK2RJBBQT7N7XAAAJHQ4PUNUPKW');
+    expect(displayAddress('GDKUEB62DFEXPXHUNLN75QV4FZ23KLK2RJBBQT7N7XAAAJHQ4PUNUPKW')).toBe(
+      'GDKUEB62DFEXPXHUNLN75QV4FZ23KLK2RJBBQT7N7XAAAJHQ4PUNUPKW',
+    );
   });
 });
 
