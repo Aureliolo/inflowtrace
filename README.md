@@ -127,7 +127,8 @@ A customer can pay with a plain USDC transfer, such as an exchange withdrawal, a
 - A sweep burns the whole balance of the address through Circle's fast CCTP V2 route. The only destination is our receiver under that id, and the fee is capped at 10 basis points. Anyone may trigger a sweep, and no one can choose where the money goes (D1 to D4 in `docs/invariants.md`).
 - `inflowtrace watch` sweeps the address of each issued customer before it relays, so it needs `EVM_PRIVATE_KEY` and the RPC of each network with a recorded factory (`EVM_RPC_URL_ETHEREUM_SEPOLIA`, `EVM_RPC_URL_BASE_SEPOLIA` and the three like them, or the public ones when empty). The Worker does the same on all five. It then delivers the burn on Stellar.
 - Send more than the sweep minimum, 1.001002 USDC, so the arrival is not dust. A smaller balance is left in the address.
-- An address works only on the network it was printed for. USDC sent to it on any other network is not swept.- Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory` and `inflowtrace deploy-factory --network <chain>` for each other chain. The factories of this entry are in [docs/deployment.md](docs/deployment.md).
+- An address works only on the network it was printed for. USDC sent to it on any other network is not swept.
+- Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory` and `inflowtrace deploy-factory --network <chain>` for each other chain. The factories of this entry are in [docs/deployment.md](docs/deployment.md).
 
 ```sh
 npx inflowtrace deposit-address 43

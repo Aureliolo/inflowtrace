@@ -43,7 +43,7 @@ A named candidate below the threshold is shown to a person, never credited.
 | AMOUNT_DUST | 24 | 0 | 0 | 24 | 0 |
 | All reasons | 216 | 55 | 2 | 139 | 20 |
 
-The simplest baseline, refund every deposit, would be right in 54 of 216 cases and would refund 162 deposits that have an owner. The desk is right in 55 and refunds 20 such deposits.
+The simplest baseline, refund every deposit, would be right in 54 of 216 cases and would refund 162 deposits that have an owner. The desk is right in 55, leaves 139 to a person and refunds 20 such deposits.
 
 The ranking behind it, per reason. Top-1 and top-3 count owner cases only. Silent counts no-owner cases only.
 
