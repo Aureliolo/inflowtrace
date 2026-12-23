@@ -356,7 +356,7 @@ export function homeHtml(
     `</div>`;
   const grid = empty
     ? `<div class="hgrid solo"><div class="rcol">${health}</div></div>`
-    : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, now, period)}${recentPanel(rows)}</div>` +
+    : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period)}${recentPanel(rows)}</div>` +
       `<div class="rcol">${unmatchedPanel(rows, now)}${health}</div></div>`;
   return `${delayedBanner(rows, now)}${guide ? tryItHtml() : ''}${empty ? fresh : ''}${strip}${grid}`;
 }

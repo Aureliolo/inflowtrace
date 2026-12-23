@@ -366,8 +366,14 @@ const SETTLED_LABEL = {
   payout: 'Unrecorded funds paid out by the treasury on Stellar',
 } as const;
 
-const doneLine = (settled: Settled | undefined): string =>
-  settled ? `Done: ${SETTLED_DONE[settled.kind]}.` : 'Done: the refund has run.';
+function doneLine(settled: Settled | undefined): string {
+  if (!settled) return 'Done: the refund has run.';
+  const paid =
+    settled.kind === 'release' && settled.to !== undefined
+      ? ` to ${hash6(settled.to)}, booked for customer ${settled.customerId ?? ''}`
+      : '';
+  return `Done: ${SETTLED_DONE[settled.kind]}${paid}.`;
+}
 
 function settledLine(settled: Settled): string {
   const customer = settled.customerId ?? '';
