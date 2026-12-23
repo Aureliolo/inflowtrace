@@ -1,6 +1,6 @@
 import { icon, type IconName } from './icons.ts';
 
-const RELEASED_HINT = 'Credited to the customer, then sent out of the treasury to them.';
+const RELEASED_HINT = 'Credited to the customer, then sent out of the treasury.';
 
 const badge = (tone: string, glyph: IconName, label: string, hint = ''): string =>
   `<span class="badge ${tone}"${hint === '' ? '' : ` title="${hint}"`}>${icon(glyph)}${label}</span>`;

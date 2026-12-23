@@ -1,0 +1,180 @@
+import { parseUnits } from 'viem';
+import { STELLAR_DECIMALS, USDC_ASSET } from '../burn/chains.ts';
+import { UNIT } from '../recovery/usdc.ts';
+
+export type GetFetch = (
+  url: string,
+  init: { method: 'GET'; headers: Record<string, string> },
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+export interface HorizonIo {
+  fetch: GetFetch;
+  now: () => Date;
+  sleep: (ms: number) => Promise<void>;
+  say: (line: string) => void;
+}
+
+export const NETWORKS = {
+  public: {
+    url: 'https://horizon.stellar.org',
+    usdcIssuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
+  },
+  testnet: { url: 'https://horizon-testnet.stellar.org', usdcIssuer: USDC_ASSET.slice('USDC:'.length) },
+} as const;
+
+export type Network = (typeof NETWORKS)[keyof typeof NETWORKS];
+
+export interface Payment {
+  readonly token: bigint;
+  readonly time: string;
+  readonly sender: string;
+  readonly amount: bigint;
+  readonly asset: 'XLM' | 'USDC';
+  readonly memo: string | null;
+  readonly hash: string;
+}
+
+interface Operation {
+  paging_token: string;
+  type: string;
+  transaction_successful: boolean;
+  created_at: string;
+  transaction_hash: string;
+  account?: string;
+  from?: string;
+  to?: string;
+  to_muxed?: string;
+  amount?: string;
+  asset_type?: string;
+  asset_code?: string;
+  asset_issuer?: string;
+  transaction: { memo_type: string; memo?: string };
+}
+
+const PAGE = 200;
+const PACE_MS = 1000;
+const WAITS_MS = [5000, 15_000, 60_000];
+const FEW_PAGES = 3;
+const PROGRESS_EVERY = 5;
+const PAYMENT_TYPES = new Set(['payment', 'path_payment_strict_send', 'path_payment_strict_receive']);
+
+function depositOf(op: Operation, account: string, network: Network): Payment | undefined {
+  if (
+    !op.transaction_successful ||
+    !PAYMENT_TYPES.has(op.type) ||
+    op.to !== account ||
+    op.from === account ||
+    op.to_muxed !== undefined
+  )
+    return undefined;
+  const asset =
+    op.asset_type === 'native'
+      ? 'XLM'
+      : op.asset_code === 'USDC' && op.asset_issuer === network.usdcIssuer
+        ? 'USDC'
+        : undefined;
+  if (asset === undefined || op.from === undefined || op.amount === undefined) return undefined;
+  const amount = parseUnits(op.amount, STELLAR_DECIMALS);
+  const { memo_type: type, memo = '' } = op.transaction;
+  if (amount < UNIT || type === 'hash' || type === 'return') return undefined;
+  return {
+    token: BigInt(op.paging_token),
+    time: op.created_at,
+    sender: op.from,
+    amount,
+    asset,
+    memo: (type === 'text' || type === 'id') && memo !== '' ? memo : null,
+    hash: op.transaction_hash,
+  };
+}
+
+export function horizon(network: Network, io: HorizonIo) {
+  let asked = Number.NEGATIVE_INFINITY;
+
+  async function get(path: string): Promise<unknown> {
+    for (let attempt = 0; ; attempt += 1) {
+      const pause = asked + PACE_MS - io.now().getTime();
+      if (pause > 0) await io.sleep(pause);
+      asked = io.now().getTime();
+      let failure: string;
+      try {
+        const response = await io.fetch(network.url + path, { method: 'GET', headers: {} });
+        if (response.ok) return await response.json();
+        if (response.status === 404 || response.status === 410) return undefined;
+        if (response.status !== 429 && response.status < 500)
+          throw new RangeError(`Horizon answered ${String(response.status)} to ${path}.`);
+        failure = `it answered ${String(response.status)}`;
+      } catch (error) {
+        if (error instanceof RangeError) throw error;
+        failure = error instanceof Error ? error.message : String(error);
+      }
+      const wait = WAITS_MS[attempt];
+      if (wait === undefined)
+        throw new Error(`Horizon gave no answer after ${String(attempt + 1)} tries, ${failure}. Try again later.`);
+      await io.sleep(wait);
+    }
+  }
+
+  async function cursorAt(time: string): Promise<bigint | undefined> {
+    const latest = (await get('/ledgers?order=desc&limit=1')) as {
+      _embedded: { records: { sequence: number; closed_at: string }[] };
+    };
+    const [newest] = latest._embedded.records;
+    if (newest === undefined || newest.closed_at < time) return undefined;
+    let low = 1;
+    let high = newest.sequence;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      const ledger = (await get(`/ledgers/${String(middle)}`)) as { closed_at: string } | undefined;
+      if (ledger === undefined || ledger.closed_at < time) low = middle + 1;
+      else high = middle;
+    }
+    return BigInt(low) << 32n;
+  }
+
+  async function deposits(
+    of: string,
+    to: string,
+    { cursor, since = '', maxPages = Number.POSITIVE_INFINITY }: ReadOptions,
+  ): Promise<Read | undefined> {
+    const found: Payment[] = [];
+    let next = cursor;
+    let oldest: Operation | undefined;
+    for (let page = 1; page <= maxPages; page += 1) {
+      const body = (await get(
+        `/accounts/${of}/payments?order=desc&limit=${String(PAGE)}&join=transactions` +
+          (next === undefined ? '' : `&cursor=${String(next)}`),
+      )) as { _embedded: { records: Operation[] } } | undefined;
+      if (body === undefined) return undefined;
+      const { records } = body._embedded;
+      for (const op of records) {
+        if (op.created_at < since) break;
+        const deposit = depositOf(op, to, network);
+        if (deposit) found.push(deposit);
+      }
+      const last = records.at(-1);
+      oldest = last ?? oldest;
+      if (records.length < PAGE || last === undefined || last.created_at < since) break;
+      next = BigInt(last.paging_token);
+      if (page > FEW_PAGES && page % PROGRESS_EVERY === 0)
+        io.say(`Read ${String(page)} pages of ${of}, back to ${last.created_at}.`);
+    }
+    // Horizon keeps about a year, so pages that run out may stop short of the account's start.
+    const opened = oldest?.type === 'create_account' && oldest.account === of;
+    return { payments: found.reverse(), opened, oldestAt: oldest?.created_at };
+  }
+
+  return { cursorAt, deposits };
+}
+
+interface ReadOptions {
+  cursor: bigint | undefined;
+  since?: string;
+  maxPages?: number;
+}
+
+interface Read {
+  payments: Payment[];
+  opened: boolean;
+  oldestAt: string | undefined;
+}

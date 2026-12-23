@@ -58,6 +58,7 @@ describe('inflowtrace CLI', () => {
       'pay',
       'scan',
       'attack',
+      'memos',
       'demo',
       'deploy',
     ]);

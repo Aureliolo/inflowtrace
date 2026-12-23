@@ -12,7 +12,7 @@ import { amountFacet, applyFacets, chipsHtml, dateFacet, type Facet, type Picks 
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
 import { refundRefusal } from '../recovery/decide.ts';
-import { OWN_KEY_NOTE, isOwnKey } from '../recovery/own-keys.ts';
+import { OWN_KEY_NOTE, isOwnAccount, isOwnKey } from '../recovery/own-keys.ts';
 
 export const IRREVERSIBLE = 'Settles on Stellar. Cannot be undone.';
 export const PICK_HINT = 'Pick a decision to check it.';
@@ -104,6 +104,7 @@ function earlierKind(item: DeskItem, customerId: bigint): 'credited' | 'released
   if (item.status === 'paid' && settled?.kind !== 'release')
     return item.customerId === customerId ? 'credited' : undefined;
   if (settled?.customerId !== String(customerId)) return undefined;
+  if (settled.kind === 'release' && settled.to !== undefined && isOwnAccount(settled.to)) return undefined;
   return settled.kind === 'credit' ? 'credited' : settled.kind === 'release' ? 'released' : undefined;
 }
 
@@ -122,7 +123,7 @@ function evidenceOf(
   if (earlier.length > 0) {
     const split = (['credited', 'released'] as const).flatMap((kind) => {
       const n = earlier.filter((k) => k === kind).length;
-      return n > 0 ? [`${String(n)} ${kind === 'released' ? 'sent out to the customer' : kind}`] : [];
+      return n > 0 ? [`${String(n)} ${kind}`] : [];
     });
     return (
       `${String(earlier.length)} earlier ${earlier.length === 1 ? 'payment' : 'payments'} to ` +
@@ -234,8 +235,8 @@ export function ownersBlock(
 
 function whyText(wallet: Wallet | undefined): string | undefined {
   if (wallet?.status === 'approver') return undefined;
-  if (wallet?.status === 'missing') return 'Install a wallet to approve.';
-  if (wallet?.status === 'outsider') return 'This account is not a listed approver.';
+  if (wallet?.status === 'missing' || wallet?.status === 'outsider')
+    return 'Only the listed approver can approve here.';
   return 'Connect a wallet to approve.';
 }
 
@@ -431,8 +432,12 @@ const EMPTY = '—';
 
 function resolutionParty(item: StrayItem, customers: readonly Customer[]): string {
   const settled = item.deposit.chain?.settled;
-  if (settled?.kind === 'credit' || settled?.kind === 'release')
-    return ` to ${customerLabel(settled.customerId ?? namedId(item.deposit), customers)}`;
+  if (settled?.kind === 'credit') return ` to ${customerLabel(settled.customerId ?? namedId(item.deposit), customers)}`;
+  if (settled?.kind === 'release') {
+    if (settled.to === undefined) return '';
+    const booked = customerLabel(settled.customerId ?? namedId(item.deposit), customers);
+    return ` to ${shortId(settled.to)} (booked for ${booked})`;
+  }
   return settled?.kind === 'payout' ? '' : ` to sender ${shortId(item.deposit.sender)}`;
 }
 

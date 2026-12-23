@@ -25,6 +25,7 @@ Two things this entry adds to what the entries in [How it compares](#how-it-comp
 
 - A plan guard that refuses a cross-chain burn whose `destinationCaller` or recipient would strand the mint, before anything is sent. It protects a sender that calls it, through our CLI or as a package in its own code.
 - Ranked likely owners, with the evidence, for a deposit that arrives with no valid customer. Each also gets a typed reason, as some of the others give. The desk calls such a deposit unmatched. It happens when a person mistypes or forgets a memo, or when a sender's own system writes a wrong ID or none. Our pay page and deposit addresses carry the ID for the payer, so they avoid it.
+- Also: `inflowtrace memos <G address>` lists the deposits a pooled Stellar account received with no memo, and whose each likely is by the sender's past payments. It only reads mainnet and needs no key. On 10,148 real mainnet deposits with the memo hidden, it named a likely owner for 665 and was right for 657 ([docs/real-deposits.md](docs/real-deposits.md)).
 - Also: a refund of an unmatched deposit that the treasury burns back to the original burner through CCTP, settled on chain after a listed approver signs.
 - Also: deposit addresses that a plain wallet or exchange can pay and that can only ever burn to one receiver.
 - Also: a post-quantum approver (ML-DSA-44) that can settle an unmatched deposit on Test mode only, where our server holds the key, and signed webhooks (HMAC-SHA256) that tell your own system about each event.
@@ -55,7 +56,7 @@ Everything else is below or in [docs/reference.md](docs/reference.md) (every com
 
 ## How to run
 
-You need Node 24 or newer. No keys and no network are needed for the replay. Steps 6 and 7 of [Try it](#try-it) install it and run the replay and the guard. Two more commands:
+You need Node 24 or newer. Steps 6 and 7 of [Try it](#try-it) install it and run the replay and the guard. Two more commands:
 
 ```sh
 npm run demo -- --html desk.html
@@ -165,11 +166,11 @@ This prints `DESTINATION_CALLER_NOT_RECEIVER`, because the all-zero `destination
 
 ## Settle an unmatched deposit yourself
 
-The desk has a Test mode page. Test mode is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `data/deployments.json`. Its approvers are a testnet key and a post-quantum testnet key (see below). The repository keeps only their public keys, in `data/sandbox-approver.json` and `data/sandbox-pq-approver.json`. The relayer Worker holds the secrets as Worker secrets and signs for a visitor, so anyone can settle there but no key is ever in the browser or the repository. If a key is disabled, the page says so, and [docs/deployment.md](docs/deployment.md) shows how to rotate it. The main treasury is not touched.
+The desk has a Test mode page. Test mode is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `data/deployments.json`. Its approvers are a testnet key and a post-quantum testnet key (see below). The repository keeps only their public keys, in `data/sandbox-approver.json` and `data/sandbox-pq-approver.json`. The relayer Worker holds the secrets as Worker secrets and signs for a visitor, so anyone can settle there but no key is ever in the browser or the repository. If a key is disabled, the page says so, and [docs/deployment.md](docs/deployment.md) shows how to rotate it.
 
-A visitor sees Test mode's open unmatched deposits with the same cards, reasons and likely owners as the main desk. Each has a choice of refund or credit and a button named for it, such as "Approve refund". Picking one checks it at once against the live contract, with nothing sent. The browser asks the Worker's `POST /settle` route. The Worker accepts only an open Test mode deposit and a choice the desk offers, within a per-visitor limit. It signs, sends the call and returns the hash. The hourly expiry and refill are set out in [the hosted Worker](docs/threat-model.md#the-hosted-worker), and the limits on test payments in [public routes and abuse](docs/threat-model.md#public-routes-and-abuse). Create the pair with `inflowtrace deploy --sandbox`.
+A visitor sees Test mode's open unmatched deposits with the same cards, reasons and likely owners as the main desk. Picking one checks it at once against the live contract, with nothing sent. The browser asks the Worker's `POST /settle` route. The Worker accepts only an open Test mode deposit and a choice the desk offers, within a per-visitor limit. It signs, sends the call and returns the hash. The hourly expiry and refill are set out in [the hosted Worker](docs/threat-model.md#the-hosted-worker), and the limits on test payments in [public routes and abuse](docs/threat-model.md#public-routes-and-abuse). Create the pair with `inflowtrace deploy --sandbox`.
 
-On 216 generated unmatched deposits, not real ones, the true owner is in the top three in 64% of owner cases (first in 56%). Where no owner exists, it names nobody in 46%. The desk decided 77 itself, 55 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 139 to a person. Details are in [docs/ranking-eval.md](docs/ranking-eval.md). Run it with `npm run eval:ranking`.
+On 216 generated unmatched deposits, not real ones, the true owner is in the top three in 64% of owner cases (first in 56%). Where no owner exists, it names nobody in 46%. The desk decided 77 itself, 55 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 139 to a person. Refunding every deposit would be right in 54. Details are in [docs/ranking-eval.md](docs/ranking-eval.md). Run it with `npm run eval:ranking`.
 
 ## Webhooks
 
@@ -195,20 +196,20 @@ export function verify(secret, rawBody, header, toleranceSeconds = 300) {
 
 `verifySignature` in `src/webhook/sign.ts` is the same check for TypeScript and Workers, and it accepts several `v1` values for a secret rotation. Answer with any 2xx. A delivery that fails is tried again on a later run. An event is dropped after about 6 hours. The operator sets the secret and the endpoints as Worker secrets, as in [docs/deployment.md](docs/deployment.md).
 
-To see it with no key, open the Test mode page and its "Webhook deliveries" section. The Worker sends the Test mode treasury's events to its own `/webhook-receiver` route, which verifies the signature and keeps the last ten. The page shows each event, its time, whether the signature was valid and the payload behind Details. The Worker reads the Test mode treasury only.
+To see it with no key, open the Test mode page and its "Webhook deliveries" section. The Worker sends the Test mode treasury's events to its own `/webhook-receiver` route, which verifies the signature and keeps the last ten. The page shows each event, its time, whether the signature was valid and the payload behind Details.
 
 ## Post-quantum approver on Test mode
 
 An approver can be an ML-DSA-44 key (FIPS 204) instead of a Stellar key. The treasury lists the key's SHA-256, and `settle_refund_pq` and `settle_credit_pq` settle an unmatched deposit when the host verifies the signature (CAP-87). Each signed message names one deposit, so a signature settles it once. The rules are T14 to T16 in [docs/invariants.md](docs/invariants.md). Only the Test mode treasury lists such a key. The Worker holds its secret.
 
-To try it, open the Test mode page, pick a decision and press "Approve with post-quantum key" (with "Refund sender" picked, or a credit). The Worker signs the message with its post-quantum secret and sends the public key, the Test mode Stellar key pays the fee, and the card links the transaction on stellar.expert. The desk marks the settlement as approved by a post-quantum key on Test mode and in History. To run your own, see [docs/deployment.md](docs/deployment.md). Without a Test mode pair the button is not shown.
+To try it, open the Test mode page, pick a decision and press "Approve with post-quantum key" (with "Refund sender" picked, or a credit). The Worker signs the message with its post-quantum secret and sends the public key, the Test mode Stellar key pays the fee, and the card links the transaction on stellar.expert. To run your own, see [docs/deployment.md](docs/deployment.md).
 
 ## What is not covered
 
-- Testnet only. There is no mainnet deployment. The hosted desk and pay page read the testnet only.
+- Testnet only. There is no mainnet deployment. The hosted desk and pay page read the testnet only. `inflowtrace memos` reads mainnet and sends nothing.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck. The pay page warns about this after connecting.
 - The hosted relayer (a scheduled Cloudflare Worker) reads only the last 150 blocks of Ethereum Sepolia (about 30 minutes), the last 9,000 blocks of Base Sepolia (about 5 hours) and as far back as 2 to 5 hours on the other three, and only the 10 newest burns of at least 1 USDC per chain. One it saw but could not finish is retried for 24 hours (at most 5 per chain). One never seen, such as during an outage, or smaller, needs `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
-- The pay page does not relay. The hosted relayer delivers within about 1 to 2 minutes of a fast transfer on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.
+- The hosted relayer delivers within about 1 to 2 minutes of a fast transfer on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
 - Three of the replay's eight unmatched deposits are hand-written, because testnet cannot make them cheaply.
 - On testnet one deployer key is both admin and approver. A production setup would keep the admin on a multisig account that is not in the approver set, and list more than one approver. The contract lists several approvers today, but it does not require two of them to agree on one decision: that agreement would be kept off chain. The contract sets no spending limit for an approver beyond the open total.
@@ -222,7 +223,7 @@ Two more checks back the contract rules. `npm run attack` simulates attacks on t
 
 ## How AI was used
 
-The code was written by AI coding agents (Claude Code) under human direction. A person set the design and the invariants in `docs/invariants.md`. Separate agents reviewed the work, and a test gate (`npm run gate`) runs lint, types, tests and a duplicate check at their strictest before anything merges.
+The code was written by AI coding agents (Claude Code) under human direction. A person set the design and the invariants in `docs/invariants.md`. Separate agents reviewed the work, and `npm run gate` passes before anything merges.
 
 ## Licence
 
