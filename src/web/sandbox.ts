@@ -80,7 +80,10 @@ export function mountSandbox(
   onRead: (view: DeskView, shown: WebConfig) => void = () => undefined,
 ): (() => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
-  app.innerHTML = `<section class="panel" id="sandbox-balance" aria-label="Test mode balance"><div class="kpi-h">Test mode balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div></section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
+  app.innerHTML =
+    `<section class="panel" id="sandbox-balance" aria-label="Test mode balance">` +
+    `<div class="kpi-h">Test mode balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div>` +
+    `</section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
   document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
   const desk = byId('sandbox-desk');
   const dialog = control('test-payment-dialog', HTMLDialogElement);

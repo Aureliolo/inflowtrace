@@ -2,15 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { amountFacet, applyFacets, chipsHtml, dateFacet, searchChipHtml, type Facet } from './filters.ts';
 import { shortId } from './shared.ts';
 
-interface Row { at: number; usdc: bigint }
+interface Row {
+  at: number;
+  usdc: bigint;
+}
 const NOW = 1_800_000_000;
 const facets: Facet<Row>[] = [dateFacet((r) => r.at), amountFacet((r) => r.usdc)];
-const rows: Row[] = [{ at: NOW - 60, usdc: 5_000_000n }, { at: NOW - 3 * 86_400, usdc: 50_000_000n }, { at: NOW - 20 * 86_400, usdc: 500_000_000n }];
+const rows: Row[] = [
+  { at: NOW - 60, usdc: 5_000_000n },
+  { at: NOW - 3 * 86_400, usdc: 50_000_000n },
+  { at: NOW - 20 * 86_400, usdc: 500_000_000n },
+];
 
 describe('search chip', () => {
   it('shows the active search with a clear button, escaped, and nothing for an empty search', () => {
     const html = searchChipHtml(' <b>4be2 ');
-    expect(html).toContain('Search</span>&lt;b&gt;4be2<button type="button" class="fclear" data-clear-search aria-label="Clear search">');
+    expect(html).toContain(
+      'Search</span>&lt;b&gt;4be2<button type="button" class="fclear" data-clear-search aria-label="Clear search">',
+    );
     expect(searchChipHtml('  ')).toBe('');
   });
 });

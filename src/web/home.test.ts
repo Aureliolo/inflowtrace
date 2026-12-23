@@ -9,12 +9,30 @@ import type { Transit } from './transit.ts';
 const DAY = 86_400;
 const NOW = 1_797_380_000;
 const MIDNIGHT = Math.floor(NOW / DAY) * DAY;
-const paid = (time: number, amount: bigint): DeskItem => ({ ...stray({ ledgerTime: time, amount }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' }) as unknown as DeskItem;
-const rowsOf = (items: DeskItem[], transit?: Transit) => paymentRows(items, config.treasury, config.customers, transit, NOW);
-const burn = (domain: number, time: number) => ({ tx: `0x${'cd'.repeat(32)}` as const, domain, amount: 6_500_000n, customerId: 7n, time });
+const paid = (time: number, amount: bigint): DeskItem =>
+  ({
+    ...stray({ ledgerTime: time, amount }),
+    status: 'paid',
+    customerId: 7n,
+    customer: 'Bob GmbH',
+    via: 'hook',
+  }) as unknown as DeskItem;
+const rowsOf = (items: DeskItem[], transit?: Transit) =>
+  paymentRows(items, config.treasury, config.customers, transit, NOW);
+const burn = (domain: number, time: number) => ({
+  tx: `0x${'cd'.repeat(32)}` as const,
+  domain,
+  amount: 6_500_000n,
+  customerId: 7n,
+  time,
+});
 
 describe('inflow', () => {
-  const rows = rowsOf([paid(MIDNIGHT + 100, 10_000_000n), paid(MIDNIGHT - 3600, 20_000_000n), paid(MIDNIGHT - 2 * DAY, 40_000_000n)]);
+  const rows = rowsOf([
+    paid(MIDNIGHT + 100, 10_000_000n),
+    paid(MIDNIGHT - 3600, 20_000_000n),
+    paid(MIDNIGHT - 2 * DAY, 40_000_000n),
+  ]);
 
   it('sums today per hour and compares with yesterday until the same time', () => {
     const flow = inflow(rows, NOW, 'today');
@@ -46,7 +64,11 @@ describe('comparison window', () => {
   });
 
   it('leaves no day between the current three days and the three before', () => {
-    const rows = rowsOf([paid(MIDNIGHT - 4 * DAY + 3600, 139_000_000n), paid(MIDNIGHT - 3 * DAY + 3600, 50_000_000n), paid(MIDNIGHT - DAY + 3600, 15_000_000n)]);
+    const rows = rowsOf([
+      paid(MIDNIGHT - 4 * DAY + 3600, 139_000_000n),
+      paid(MIDNIGHT - 3 * DAY + 3600, 50_000_000n),
+      paid(MIDNIGHT - DAY + 3600, 15_000_000n),
+    ]);
     const flow = inflow(rows, NOW, '3d');
     expect(flow.total).toBe(15_000_000n);
     expect(flow.previous).toBe(189_000_000n);
@@ -65,7 +87,14 @@ describe('route health', () => {
 
   it('says Delayed with how long, Operational with the last delivery, and No data where nothing was read', () => {
     const late = routes(rows, { burns: [burn(0, NOW - 4140)], failed: [6] }, NOW);
-    expect(late.map((r) => [r.name, r.state])).toEqual([['Ethereum Sepolia', 'warn'], ['Base Sepolia', 'none'], ['Arbitrum Sepolia', 'empty'], ['OP Sepolia', 'empty'], ['Avalanche Fuji', 'empty'], ['Stellar', 'ok']]);
+    expect(late.map((r) => [r.name, r.state])).toEqual([
+      ['Ethereum Sepolia', 'warn'],
+      ['Base Sepolia', 'none'],
+      ['Arbitrum Sepolia', 'empty'],
+      ['OP Sepolia', 'empty'],
+      ['Avalanche Fuji', 'empty'],
+      ['Stellar', 'ok'],
+    ]);
     expect(late[0]?.text).toMatch(/^Delayed 1 h 9 min\. Usually clears in 30 min\. /);
   });
 
@@ -101,7 +130,17 @@ describe('route health', () => {
   });
 
   it('counts a delivery to the sandbox treasury toward route health', () => {
-    const html = homeHtml(rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d', false, undefined, undefined, false, rowsOf([paid(NOW - 100, 10_000_000n)]));
+    const html = homeHtml(
+      rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]),
+      { burns: [], failed: [] },
+      NOW,
+      '7d',
+      false,
+      undefined,
+      undefined,
+      false,
+      rowsOf([paid(NOW - 100, 10_000_000n)]),
+    );
     expect(html).toContain('Last 24 hours');
   });
 
@@ -110,7 +149,9 @@ describe('route health', () => {
     const html = homeHtml(rows, undefined, NOW, '7d', false, undefined, undefined, true);
     expect(html).toContain('aria-label="Try it"');
     expect(html).toContain('data-try-dismiss');
-    expect(html.match(/<li><(button|a)[^>]*>(Send a test payment|Settle it in Test mode|Open a pay page)</g)).toHaveLength(3);
+    expect(
+      html.match(/<li><(button|a)[^>]*>(Send a test payment|Settle it in Test mode|Open a pay page)</g),
+    ).toHaveLength(3);
     expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Try it');
   });
 
@@ -120,22 +161,33 @@ describe('route health', () => {
   });
 
   it('takes the Stellar last delivery from the latest arrival on any route', () => {
-    const base = plain({ ledgerTime: NOW - 600, amount: 5_000_000n, sourceChain: 6 }, { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '7' });
-    const stellar = routes(rowsOf([base, paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW).find((route) => route.name === 'Stellar');
+    const base = plain(
+      { ledgerTime: NOW - 600, amount: 5_000_000n, sourceChain: 6 },
+      { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '7' },
+    );
+    const stellar = routes(rowsOf([base, paid(NOW - 3 * DAY, 10_000_000n)]), { burns: [], failed: [] }, NOW).find(
+      (route) => route.name === 'Stellar',
+    );
     expect(stellar?.text).toBe('Last delivery 10 min ago.');
   });
 
   it('counts a delivery to the Test mode pair and marks it, so a route fed only by tests is not dead', () => {
     const test = rowsOf([paid(NOW - 600, 5_000_000n)]);
-    const main = routes(rowsOf([]), { burns: [], failed: [] }, NOW, false, test).find((route) => route.name === 'Stellar');
+    const main = routes(rowsOf([]), { burns: [], failed: [] }, NOW, false, test).find(
+      (route) => route.name === 'Stellar',
+    );
     expect(main?.state).toBe('ok');
     expect(main?.text).toBe('Last delivery 10 min ago (Test\xa0mode).');
-    const newer = routes(rows, { burns: [], failed: [] }, NOW, false, rowsOf([paid(NOW - 5 * DAY, 5_000_000n)])).find((route) => route.name === 'Stellar');
+    const newer = routes(rows, { burns: [], failed: [] }, NOW, false, rowsOf([paid(NOW - 5 * DAY, 5_000_000n)])).find(
+      (route) => route.name === 'Stellar',
+    );
     expect(newer?.text).not.toContain('Test mode');
   });
 
   it('gives each Review button its own deposit', () => {
-    const open = [1, 2].map((n) => stray({ ledgerTime: NOW - n * 1000, amount: 1_000_000n, txHash: String(n).repeat(64) }) as DeskItem);
+    const open = [1, 2].map(
+      (n) => stray({ ledgerTime: NOW - n * 1000, amount: 1_000_000n, txHash: String(n).repeat(64) }) as DeskItem,
+    );
     const html = homeHtml(rowsOf(open), undefined, NOW, '7d');
     const tx = [...html.matchAll(/data-review="([^"]+)"/g)].map((m) => m[1]);
     expect(tx).toHaveLength(2);
@@ -145,7 +197,9 @@ describe('route health', () => {
   it('shows a zero figure for In transit when nothing is on its way, and never the Idle strip', () => {
     const empty = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), { burns: [], failed: [] }, NOW, '7d');
     expect(empty).not.toContain('strip idle');
-    expect(empty.slice(empty.indexOf('aria-label="In transit"'), empty.indexOf('class="hgrid"'))).toMatch(/class="kpi-v"><span title="0\.00">0\.00<\/span>/);
+    expect(empty.slice(empty.indexOf('aria-label="In transit"'), empty.indexOf('class="hgrid"'))).toMatch(
+      /class="kpi-v"><span title="0\.00">0\.00<\/span>/,
+    );
   });
 
   it('says No deliveries, not No data, when a read worked and found nothing', () => {
@@ -200,21 +254,34 @@ describe('home page', () => {
   });
 
   it('keeps a payout out of the inflow', () => {
-    const payout = plain({ ledgerTime: NOW - 50, amount: 40_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n });
+    const payout = plain(
+      { ledgerTime: NOW - 50, amount: 40_000_000n },
+      { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n },
+    );
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), payout]), undefined, NOW, '7d');
     expect(html).toContain('<div class="kpi-c">1 arrival in the last 7 days</div>');
     expect(html).toContain('Paid and unmatched arrivals. Direct transfers and payouts are not counted.');
   });
 
   it('leaves a plain transfer to the treasury out of the count and the total', () => {
-    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), plain({ ledgerTime: NOW - 50, amount: 40_000_000n })]), undefined, NOW, '7d');
+    const html = homeHtml(
+      rowsOf([paid(NOW - 100, 10_000_000n), plain({ ledgerTime: NOW - 50, amount: 40_000_000n })]),
+      undefined,
+      NOW,
+      '7d',
+    );
     expect(html).toContain('1 arrival in the last 7 days');
     expect(html).toContain('Direct transfers and payouts');
   });
 
   it('reports the last deposit arrival, not the payout time, as the last delivery', () => {
-    const payout = plain({ ledgerTime: NOW - 600, amount: 5_000_000n }, { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n, at: NOW - 60 });
-    const text = routes(rowsOf([payout]), { burns: [], failed: [] }, NOW).map((route) => route.text).join(' ');
+    const payout = plain(
+      { ledgerTime: NOW - 600, amount: 5_000_000n },
+      { kind: 'payout', txHash: 'bb'.repeat(32), amount: 5_000_000n, at: NOW - 60 },
+    );
+    const text = routes(rowsOf([payout]), { burns: [], failed: [] }, NOW)
+      .map((route) => route.text)
+      .join(' ');
     expect(text).toContain('Last delivery 10 min ago');
     expect(text).not.toContain('Last delivery 1 min ago');
   });
@@ -222,12 +289,20 @@ describe('home page', () => {
   it('says the books agree only when they equal the chain balance, otherwise shows both and the gap', () => {
     const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
     const on = (...balances: bigint[]) => balances.map((balance, i) => ({ treasury: `C${String(i)}`, balance }));
-    expect(homeHtml(rows, undefined, NOW, '7d', false, on(10_000_000n))).toContain('Matches the balance held on Stellar.');
-    expect(homeHtml(rows, undefined, NOW, '7d', false, on(6_000_000n, 4_000_000n))).toContain('Matches the balance held on Stellar.');
+    expect(homeHtml(rows, undefined, NOW, '7d', false, on(10_000_000n))).toContain(
+      'Matches the balance held on Stellar.',
+    );
+    expect(homeHtml(rows, undefined, NOW, '7d', false, on(6_000_000n, 4_000_000n))).toContain(
+      'Matches the balance held on Stellar.',
+    );
     const off = homeHtml(rows, undefined, NOW, '7d', false, on(8_500_000n));
     expect(off).not.toContain('Matches the balance');
-    expect(off).toContain('Books <span title="1.00">1.00</span> USDC, chain <span title="0.85">0.85</span> USDC, difference <span title="0.15">0.15</span> USDC.');
-    expect(homeHtml(rows, undefined, NOW, '7d', false, [{ treasury: 'C0', balance: 12_000_000n }])).toContain('difference −');
+    expect(off).toContain(
+      'Books <span title="1.00">1.00</span> USDC, chain <span title="0.85">0.85</span> USDC, difference <span title="0.15">0.15</span> USDC.',
+    );
+    expect(homeHtml(rows, undefined, NOW, '7d', false, [{ treasury: 'C0', balance: 12_000_000n }])).toContain(
+      'difference −',
+    );
     expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Matches the balance');
   });
 
@@ -241,12 +316,16 @@ describe('home page', () => {
     const html = homeHtml(rowsOf([paid(NOW - 100, 15_000_000n)]), undefined, NOW, '7d');
     expect(html).toContain('data-tip="16 Dec: 1.50 USDC"');
     expect(html).toContain('data-tip="10 Dec: 0.00 USDC"');
-    expect(homeHtml(rowsOf([paid(NOW - 100, 15_000_000n)]), undefined, NOW, 'today')).toContain('data-tip="16 Dec, 01:00: 0.00 USDC"');
+    expect(homeHtml(rowsOf([paid(NOW - 100, 15_000_000n)]), undefined, NOW, 'today')).toContain(
+      'data-tip="16 Dec, 01:00: 0.00 USDC"',
+    );
   });
 
   it('shows time and network under the customer in recent payments, for the phone', () => {
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
-    expect(html).toMatch(/<td>Bob GmbH <span class="muted">Customer 7<\/span><div class="show-sm muted sm">[^<]+, Ethereum Sepolia<\/div><\/td>/);
+    expect(html).toMatch(
+      /<td>Bob GmbH <span class="muted">Customer 7<\/span><div class="show-sm muted sm">[^<]+, Ethereum Sepolia<\/div><\/td>/,
+    );
   });
 
   it('says in plain words that live reads failed and dates every saved figure', () => {
@@ -269,7 +348,12 @@ describe('home page', () => {
   });
 
   it('writes ages the way the desk reads them', () => {
-    expect([ageText(86_400), ageText(90_000), ageText(4140), ageText(600)]).toEqual(['1 day', '1 day 1 hour', '1 h 9 min', '10 min']);
+    expect([ageText(86_400), ageText(90_000), ageText(4140), ageText(600)]).toEqual([
+      '1 day',
+      '1 day 1 hour',
+      '1 h 9 min',
+      '10 min',
+    ]);
   });
 
   it('shows the trend against a previous period that had nothing', () => {
@@ -278,7 +362,12 @@ describe('home page', () => {
     expect(solo).toContain('Previous 7 days');
     expect(solo).toContain('<b><span title="0.00">0.00</span> USDC</b>');
     expect(solo).not.toContain('up from');
-    const more = homeHtml(rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]), undefined, NOW, '3d');
+    const more = homeHtml(
+      rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]),
+      undefined,
+      NOW,
+      '3d',
+    );
     expect(more).toContain('1 arrival in the last 3 days, up 200%');
   });
 });
@@ -287,7 +376,8 @@ describe('loading state', () => {
   it('paints a skeleton, not No data or a dash or a zero, for what the source read has not told yet', () => {
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
     expect(html).not.toContain('—');
-    expect(html).toContain('class="skel"');  });
+    expect(html).toContain('class="skel"');
+  });
 
   it('paints the same skeleton rows in every list view while the live read runs', () => {
     const html = listLoadingHtml();

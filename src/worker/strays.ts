@@ -38,13 +38,28 @@ function budgeted(fetchFn: RpcFetch, max: number): RpcFetch {
 
 export type LiveStrays = SharedStrays & { items: () => Promise<DeskItem[]> };
 
-export function liveStrays(config: WebConfig, env: Record<string, string | undefined>, fetchFn: RpcFetch = (url, init) => fetch(url, init), budget?: number, recentLedgers?: number): LiveStrays {
+export function liveStrays(
+  config: WebConfig,
+  env: Record<string, string | undefined>,
+  fetchFn: RpcFetch = (url, init) => fetch(url, init),
+  budget?: number,
+  recentLedgers?: number,
+): LiveStrays {
   const rpcUrl = setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC;
   let desk: ReturnType<typeof openSandboxStrays> | undefined;
   const read = (): ReturnType<typeof openSandboxStrays> =>
-    (desk ??= openSandboxStrays(budget === undefined ? fetchFn : budgeted(fetchFn, budget), config, undefined, rpcUrl, recentLedgers).catch((error: unknown) => {
+    (desk ??= openSandboxStrays(
+      budget === undefined ? fetchFn : budgeted(fetchFn, budget),
+      config,
+      undefined,
+      rpcUrl,
+      recentLedgers,
+    ).catch((error: unknown) => {
       desk = undefined;
       throw error;
     }));
-  return { ...sharedStrays(async () => (await read())?.strays ?? []), items: async () => (await read())?.view.items ?? [] };
+  return {
+    ...sharedStrays(async () => (await read())?.strays ?? []),
+    items: async () => (await read())?.view.items ?? [],
+  };
 }

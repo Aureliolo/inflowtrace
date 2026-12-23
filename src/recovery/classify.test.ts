@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { classify } from './classify.ts';
 import { Asset, Networks } from '@stellar/stellar-sdk';
-import { account, alice, bob, contract, deposit, evmSender, muxedAccount, muxedContract, treasury } from './fixtures.ts';
+import {
+  account,
+  alice,
+  bob,
+  contract,
+  deposit,
+  evmSender,
+  muxedAccount,
+  muxedContract,
+  treasury,
+} from './fixtures.ts';
 import type { Deposit, Reason } from './types.ts';
 
 const customers = [alice, bob];
@@ -18,10 +28,18 @@ function expectReason(changes: Partial<Deposit>, reason: Reason): void {
 
 describe('attribution', () => {
   it('attributes an id memo that was issued', () => {
-    expect(run({ memo: { type: 'id', value: '258' } })).toEqual({ status: 'attributed', customerId: 258n, via: 'memo' });
+    expect(run({ memo: { type: 'id', value: '258' } })).toEqual({
+      status: 'attributed',
+      customerId: 258n,
+      via: 'memo',
+    });
   });
   it('attributes a text memo that is an open invoice reference', () => {
-    expect(run({ memo: { type: 'text', value: 'INV-1042' } })).toEqual({ status: 'attributed', customerId: 258n, via: 'memo' });
+    expect(run({ memo: { type: 'text', value: 'INV-1042' } })).toEqual({
+      status: 'attributed',
+      customerId: 258n,
+      via: 'memo',
+    });
   });
   it('attributes an M address with an issued id', () => {
     expect(run({ destination: muxedAccount(777n) })).toEqual({ status: 'attributed', customerId: 777n, via: 'muxed' });
@@ -80,18 +98,25 @@ describe('exception reasons', () => {
   });
   it('PLAIN_TREASURY_ADDRESS when the burn carried no hook at all', () => {
     const cctp = { sourceDomain: 0, nonce: '0x01', sender: evmSender, hookLength: 0 };
-    expectReason({ destination: contract, chain: { network: 'testnet', ledger: 1, eventId: 'e', cctp } }, 'PLAIN_TREASURY_ADDRESS');
+    expectReason(
+      { destination: contract, chain: { network: 'testnet', ledger: 1, eventId: 'e', cctp } },
+      'PLAIN_TREASURY_ADDRESS',
+    );
   });
   it('HOOK_RECIPIENT_INVALID for a hook naming nobody we issued', () => {
     expectReason({ hookCustomerId: 31337n }, 'HOOK_RECIPIENT_INVALID');
   });
   it('names the id a hook asked for in the reason text', () => {
     const result = run({ hookCustomerId: 443n });
-    expect(result.status === 'exception' && result.explanation).toBe('The payment named customer ID 443, which does not exist.');
+    expect(result.status === 'exception' && result.explanation).toBe(
+      'The payment named customer ID 443, which does not exist.',
+    );
   });
   it('names the id a muxed address carried in the reason text', () => {
     const result = run({ destination: muxedAccount(999n) });
-    expect(result.status === 'exception' && result.explanation).toBe('The deposit went to a muxed address carrying unknown customer ID 999.');
+    expect(result.status === 'exception' && result.explanation).toBe(
+      'The deposit went to a muxed address carrying unknown customer ID 999.',
+    );
   });
   it('names the id an id memo asked for in the reason text', () => {
     const result = run({ memo: { type: 'id', value: '259' } });
@@ -121,7 +146,9 @@ describe('exception reasons', () => {
   });
   it('keeps the plain dust wording when the dust reached no customer', () => {
     const result = run({ amount: treasury.minAmount - 1n });
-    expect(result.status === 'exception' && result.explanation).toBe('The amount is below the minimum we attribute, so it is held for review.');
+    expect(result.status === 'exception' && result.explanation).toBe(
+      'The amount is below the minimum we attribute, so it is held for review.',
+    );
   });
   it('accepts an amount exactly at the minimum', () => {
     expect(run({ amount: treasury.minAmount, memo: { type: 'id', value: '258' } }).status).toBe('attributed');

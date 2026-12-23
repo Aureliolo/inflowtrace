@@ -4,21 +4,53 @@ import { actionsOf } from './actions.ts';
 import type { Wallet } from './freighter.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
-import { IRREVERSIBLE, approvedWhen, openSplit, openView, reasonOf, reasonSentence, resolution, resolvedTable, statusOf, visibleOpen, type Panel } from './stray-rows.ts';
+import {
+  IRREVERSIBLE,
+  approvedWhen,
+  openSplit,
+  openView,
+  reasonOf,
+  reasonSentence,
+  resolution,
+  resolvedTable,
+  statusOf,
+  visibleOpen,
+  type Panel,
+} from './stray-rows.ts';
 import { deskItems, type DeskItem } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { config, stray } from './testing.ts';
 
-const approver: Wallet = { status: 'approver', address: 'G', name: 'Test', signer: { publicKey: () => 'G', signTransaction: () => Promise.reject(new Error('unused')) } };
-const panel = (over: Partial<Panel> = {}): Panel => ({ treasury: config.treasury, earlier: [], customers: config.customers, wallet: undefined, chosen: new Map(), refused: new Set(), trials: new Map(), register: () => () => '0', ...over });
-const detail = (item: StrayItem, over: Partial<Panel> = {}): string => openSplit([item], panel(over)).slice(openSplit([item], panel(over)).indexOf('<article'));
+const approver: Wallet = {
+  status: 'approver',
+  address: 'G',
+  name: 'Test',
+  signer: { publicKey: () => 'G', signTransaction: () => Promise.reject(new Error('unused')) },
+};
+const panel = (over: Partial<Panel> = {}): Panel => ({
+  treasury: config.treasury,
+  earlier: [],
+  customers: config.customers,
+  wallet: undefined,
+  chosen: new Map(),
+  refused: new Set(),
+  trials: new Map(),
+  register: () => () => '0',
+  ...over,
+});
+const detail = (item: StrayItem, over: Partial<Panel> = {}): string =>
+  openSplit([item], panel(over)).slice(openSplit([item], panel(over)).indexOf('<article'));
 const withChoice = (item: StrayItem, choice: StrayItem['choice']): StrayItem => ({ ...item, choice });
 
 describe('unmatched status and reason', () => {
   it('names the status after the preselected decision', () => {
     const item = stray({ hookCustomerId: 43n });
-    for (const [kind, label] of [['refund', 'Refund suggested'], ['hold', 'Needs review'], ['review', 'Needs review']] as const) {
+    for (const [kind, label] of [
+      ['refund', 'Refund suggested'],
+      ['hold', 'Needs review'],
+      ['review', 'Needs review'],
+    ] as const) {
       const shown = withChoice(item, { kind });
       expect(statusOf(shown).label).toBe(label);
       const html = detail(shown);
@@ -45,14 +77,27 @@ describe('unmatched status and reason', () => {
     if (!owner) throw new Error('expected a candidate');
     const sender = item.deposit.sender;
     const paidOf = (id: number): DeskItem => {
-      const deposit: Deposit = { ...item.deposit, txHash: String(id).repeat(64).slice(0, 64), sender, amount: 20_000_000n, hookCustomerId: owner.customerId };
-      const [paid] = deskItems({ deposits: [deposit], records: [], customers: config.customers, treasury: config.treasury });
+      const deposit: Deposit = {
+        ...item.deposit,
+        txHash: String(id).repeat(64).slice(0, 64),
+        sender,
+        amount: 20_000_000n,
+        hookCustomerId: owner.customerId,
+      };
+      const [paid] = deskItems({
+        deposits: [deposit],
+        records: [],
+        customers: config.customers,
+        treasury: config.treasury,
+      });
       if (paid?.status !== 'paid') throw new Error('expected a paid item');
       return paid;
     };
     const html = detail(item, { earlier: [paidOf(1), paidOf(2), paidOf(3)] });
     expect(html).toContain(`3 earlier payments to Alice Ltd Customer ${String(owner.customerId)}`);
-    expect(detail(item, { earlier: [paidOf(1)] })).toContain(`1 earlier payment to Alice Ltd Customer ${String(owner.customerId)}`);
+    expect(detail(item, { earlier: [paidOf(1)] })).toContain(
+      `1 earlier payment to Alice Ltd Customer ${String(owner.customerId)}`,
+    );
   });
 
   it('says which kind each earlier payment was, credited or released', () => {
@@ -60,13 +105,26 @@ describe('unmatched status and reason', () => {
     const [owner] = item.candidates;
     if (!owner) throw new Error('expected a candidate');
     const earlier = (id: number, settled?: NonNullable<Deposit['chain']>['settled']): DeskItem => {
-      const deposit: Deposit = { ...item.deposit, txHash: String(id).repeat(64).slice(0, 64), amount: 20_000_000n, hookCustomerId: owner.customerId, ...(settled && { chain: { network: 'testnet', ledger: 1, eventId: 'e', settled } }) };
-      const [made] = deskItems({ deposits: [deposit], records: [], customers: config.customers, treasury: config.treasury });
+      const deposit: Deposit = {
+        ...item.deposit,
+        txHash: String(id).repeat(64).slice(0, 64),
+        amount: 20_000_000n,
+        hookCustomerId: owner.customerId,
+        ...(settled && { chain: { network: 'testnet', ledger: 1, eventId: 'e', settled } }),
+      };
+      const [made] = deskItems({
+        deposits: [deposit],
+        records: [],
+        customers: config.customers,
+        treasury: config.treasury,
+      });
       if (made === undefined) throw new Error('expected an item');
       return made;
     };
     const released = earlier(3, { kind: 'release', txHash: 'ee'.repeat(32), customerId: String(owner.customerId) });
-    expect(detail(item, { earlier: [earlier(1), earlier(2), released] })).toContain(`3 earlier payments to Alice Ltd Customer ${String(owner.customerId)} (2 credited, 1 sent out to the customer)`);
+    expect(detail(item, { earlier: [earlier(1), earlier(2), released] })).toContain(
+      `3 earlier payments to Alice Ltd Customer ${String(owner.customerId)} (2 credited, 1 sent out to the customer)`,
+    );
   });
 
   it('names a known likely owner by company everywhere on the desk, as Payments does, and an unissued one by number', () => {
@@ -80,7 +138,9 @@ describe('unmatched status and reason', () => {
   it('words a release as a credit sent out to the customer, not as released', () => {
     const item = stray({ hookCustomerId: 43n });
     const released = stray({ txHash: 'e'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '43' });
-    const text = detail(item, { earlier: [{ ...released, deposit: { ...released.deposit, sender: item.deposit.sender } }] }).replace(/<[^>]*>/g, '');
+    const text = detail(item, {
+      earlier: [{ ...released, deposit: { ...released.deposit, sender: item.deposit.sender } }],
+    }).replace(/<[^>]*>/g, '');
     expect(text).toContain('1 earlier payment to Alice Ltd Customer 43 (1 sent out to the customer)');
     expect(text).not.toContain('1 released');
   });
@@ -103,13 +163,28 @@ describe('unmatched status and reason', () => {
     const [first] = base.candidates;
     if (first === undefined) throw new Error('no candidate');
     const second = { ...first, customerId: 7n };
-    const credit = detail({ ...withChoice(base, { kind: 'credit', customerId: 43n }), candidates: [{ ...first, score: 80 }, { ...second, score: 15 }] });
+    const credit = detail({
+      ...withChoice(base, { kind: 'credit', customerId: 43n }),
+      candidates: [
+        { ...first, score: 80 },
+        { ...second, score: 15 },
+      ],
+    });
     expect(credit).toContain('badge ok">Strong match<');
     expect(credit).toContain('badge">Possible match<');
     expect(credit).not.toMatch(/score \d/);
-    const close = detail({ ...withChoice(base, { kind: 'review' }), candidates: [{ ...first, score: 70 }, { ...second, score: 60 }] });
+    const close = detail({
+      ...withChoice(base, { kind: 'review' }),
+      candidates: [
+        { ...first, score: 70 },
+        { ...second, score: 60 },
+      ],
+    });
     expect(close).not.toContain('Strong match');
-    const neverIssued = detail({ ...withChoice(stray({ hookCustomerId: 777n }), { kind: 'review' }), candidates: [{ ...first, score: 65 }] });
+    const neverIssued = detail({
+      ...withChoice(stray({ hookCustomerId: 777n }), { kind: 'review' }),
+      candidates: [{ ...first, score: 65 }],
+    });
     expect(neverIssued).not.toContain('Strong match');
   });
 
@@ -133,7 +208,10 @@ describe('unmatched status and reason', () => {
 
   it('never offers a credit to an owner the card does not list', () => {
     const base = stray({ hookCustomerId: 43n });
-    const unlisted = { ...withChoice(base, { kind: 'credit', customerId: 999n }), candidates: base.candidates.slice(0, 1) };
+    const unlisted = {
+      ...withChoice(base, { kind: 'credit', customerId: 999n }),
+      candidates: base.candidates.slice(0, 1),
+    };
     const ids = actionsOf(unlisted).flatMap((a) => (a.kind === 'credit' ? [a.customerId] : []));
     expect(ids).toEqual(unlisted.candidates.map((c) => c.customerId));
   });
@@ -167,11 +245,17 @@ describe('unmatched approval flow', () => {
 
   it('puts the irreversible warning directly under the approve button', () => {
     const html = detail(item, { wallet: approver });
-    expect(html).toMatch(new RegExp(`Approve refund</button></div><div class="hint">${IRREVERSIBLE.replace('.', '\\.')}</div>`));
+    expect(html).toMatch(
+      new RegExp(`Approve refund</button></div><div class="hint">${IRREVERSIBLE.replace('.', '\\.')}</div>`),
+    );
   });
 
   it('says why before the press when there is no wallet, and leaves approve disabled', () => {
-    for (const [wallet, text] of [[undefined, 'Connect a wallet to approve.'], [{ status: 'missing' }, 'Install a wallet to approve.'], [{ status: 'outsider', address: 'G' }, 'This account is not a listed approver.']] as const) {
+    for (const [wallet, text] of [
+      [undefined, 'Connect a wallet to approve.'],
+      [{ status: 'missing' }, 'Install a wallet to approve.'],
+      [{ status: 'outsider', address: 'G' }, 'This account is not a listed approver.'],
+    ] as const) {
       const html = detail(item, { wallet });
       expect(html).toContain(text);
       expect(html).toMatch(/<button class="btn primary w pri" type="button" disabled>Approve refund/);
@@ -205,7 +289,13 @@ describe('unmatched approval flow', () => {
     const base = stray({ hookCustomerId: 43n });
     const [first] = base.candidates;
     if (first === undefined) throw new Error('no candidate');
-    const two = { ...withChoice(base, { kind: 'credit', customerId: 43n }), candidates: [{ ...first, score: 100 }, { ...first, customerId: 7n, label: 'Customer 7', score: 10 }] };
+    const two = {
+      ...withChoice(base, { kind: 'credit', customerId: 43n }),
+      candidates: [
+        { ...first, score: 100 },
+        { ...first, customerId: 7n, label: 'Customer 7', score: 10 },
+      ],
+    };
     const html = detail(two, { wallet: approver, refused: new Set([`${two.deposit.txHash}:credit:43`]) });
     expect(html).toMatch(/aria-pressed="true"[^>]*>Refund sender</);
     expect(html).toContain('Approve refund');
@@ -250,9 +340,17 @@ describe('deposit address label', () => {
 describe('resolved table', () => {
   it('shows customer, outcome, approver, time and payout transaction from the settlement record', () => {
     const done = stray({ hookCustomerId: 999n }, { kind: 'refund', txHash: 'b'.repeat(64) });
-    const approval = { signature: 'valid' as const, by: 'Treasury approver (GCQ4EXAMPLE...M7ZA)', decision: { decidedBy: 'GCQ4EXAMPLEKEYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM7ZA' }, at: '2026-12-19T09:38:00Z', verdict: 'refund', choice: { kind: 'refund' as const } };
+    const approval = {
+      signature: 'valid' as const,
+      by: 'Treasury approver (GCQ4EXAMPLE...M7ZA)',
+      decision: { decidedBy: 'GCQ4EXAMPLEKEYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM7ZA' },
+      at: '2026-12-19T09:38:00Z',
+      verdict: 'refund',
+      choice: { kind: 'refund' as const },
+    };
     const html = resolvedTable([{ ...done, approval } as typeof done], config.treasury, config.customers, []);
-    for (const head of ['Amount', 'Resolution', 'Named customer', 'Approved by', 'Approved at (UTC)', 'Payout']) expect(html).toContain(`>${head}</th>`);
+    for (const head of ['Amount', 'Resolution', 'Named customer', 'Approved by', 'Approved at (UTC)', 'Payout'])
+      expect(html).toContain(`>${head}</th>`);
     expect(html).toContain('Refunded');
     expect(html).toContain('data-label="Named customer">Unknown customer ID 999<');
     expect(html).toContain('GCQ4…M7ZA');
@@ -265,29 +363,60 @@ describe('resolved table', () => {
 
   it('marks a settlement that a post-quantum key approved', () => {
     const plain = { kind: 'refund' as const, txHash: 'b'.repeat(64), approver: 'ab'.repeat(32), at: 1_797_336_000 };
-    expect(resolvedTable([stray({}, { ...plain, postQuantum: true })], config.treasury, config.customers, [])).toContain('Post-quantum key <span class="mono muted"');
+    expect(
+      resolvedTable([stray({}, { ...plain, postQuantum: true })], config.treasury, config.customers, []),
+    ).toContain('Post-quantum key <span class="mono muted"');
     expect(resolvedTable([stray({}, plain)], config.treasury, config.customers, [])).not.toContain('Post-quantum key');
   });
 
   it('shows approver names beside the short key, and the key alone when no name is listed', () => {
     const G = `G${'A'.repeat(54)}Z`;
-    const signed = stray({ hookCustomerId: 43n }, { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43', approver: G, at: 1_797_336_000, amount: 10_000_000n });
-    expect(resolvedTable([signed], config.treasury, config.customers, [{ name: 'Treasury approver', publicKey: G }])).toContain(`Treasury approver <span class="mono muted" title="${G}">`);
+    const signed = stray(
+      { hookCustomerId: 43n },
+      { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43', approver: G, at: 1_797_336_000, amount: 10_000_000n },
+    );
+    expect(
+      resolvedTable([signed], config.treasury, config.customers, [{ name: 'Treasury approver', publicKey: G }]),
+    ).toContain(`Treasury approver <span class="mono muted" title="${G}">`);
     expect(resolvedTable([signed], config.treasury, config.customers, [])).not.toContain('Treasury approver');
   });
 
   it('folds each record into a compact row on a phone, with the other facts one tap away', () => {
-    const html = resolvedTable([stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers, []);
-    expect([...html.matchAll(/<td class="hide-sm" data-label="([^"]+)"/g)].map((m) => m[1])).toEqual(['Named customer', 'Approved by', 'Approved at (UTC)', 'Payout']);
+    const html = resolvedTable(
+      [stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) })],
+      config.treasury,
+      config.customers,
+      [],
+    );
+    expect([...html.matchAll(/<td class="hide-sm" data-label="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      'Named customer',
+      'Approved by',
+      'Approved at (UTC)',
+      'Payout',
+    ]);
     expect(html).toContain('aria-controls="r0"');
     const detailRow = html.slice(html.indexOf('<tr class="ex" id="r0" hidden>'));
-    expect([...detailRow.matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => m[1])).toEqual(['Named customer', 'Approved by', 'Approved at (UTC)', 'Payout']);
+    expect([...detailRow.matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => m[1])).toEqual([
+      'Named customer',
+      'Approved by',
+      'Approved at (UTC)',
+      'Payout',
+    ]);
   });
 
   it('lists the newest resolved record first', () => {
     const done = (amount: bigint, at: number) => stray({ amount }, { kind: 'refund', txHash: 'b'.repeat(64), at });
-    const html = resolvedTable([done(10_000_000n, 1_797_000_000), done(30_000_000n, 1_797_300_000), done(20_000_000n, 1_797_100_000)], config.treasury, config.customers, []);
-    expect([...html.matchAll(/<b class="hide-sm">([^<]+)<\/b>/g)].map((m) => m[1])).toEqual(['3.00 USDC', '2.00 USDC', '1.00 USDC']);
+    const html = resolvedTable(
+      [done(10_000_000n, 1_797_000_000), done(30_000_000n, 1_797_300_000), done(20_000_000n, 1_797_100_000)],
+      config.treasury,
+      config.customers,
+      [],
+    );
+    expect([...html.matchAll(/<b class="hide-sm">([^<]+)<\/b>/g)].map((m) => m[1])).toEqual([
+      '3.00 USDC',
+      '2.00 USDC',
+      '1.00 USDC',
+    ]);
   });
 
   it('uses one badge tone for Credited in the resolved list and in the status badge', () => {
@@ -309,12 +438,20 @@ describe('resolved table', () => {
 
   it('shows the approver and time from the chain event, and a dash when none is known', () => {
     const G = `G${'A'.repeat(54)}Z`;
-    const signed = stray({ hookCustomerId: 43n }, { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43', approver: G, at: 1_797_336_000, amount: 10_000_000n });
+    const signed = stray(
+      { hookCustomerId: 43n },
+      { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43', approver: G, at: 1_797_336_000, amount: 10_000_000n },
+    );
     const html = resolvedTable([signed], config.treasury, config.customers, []);
     expect(html).toContain(`data-label="Approved by"><span class="mono muted" title="${G}">`);
     expect(html).toContain('data-label="Approved at (UTC)">15 Dec, 12:00<');
     expect(html).not.toContain('Automatic');
-    const unknown = resolvedTable([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers, []);
+    const unknown = resolvedTable(
+      [stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })],
+      config.treasury,
+      config.customers,
+      [],
+    );
     expect(unknown).toContain('data-label="Approved by">—<');
     expect(unknown).toContain('data-label="Approved at (UTC)">—<');
     expect(unknown).not.toContain('Automatic');
@@ -329,21 +466,30 @@ describe('resolved table', () => {
     expect(html).toContain('Credited</span> to Alice Ltd Customer 43</td>');
     expect(html).toContain('Credited</span> to Unknown customer ID 777</td>');
     expect(html).toContain('Paid out</span></td>');
-    expect(resolvedTable([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers, [])).toMatch(/Refunded<\/span> to sender 0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}<\/td>/);
+    expect(
+      resolvedTable([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers, []),
+    ).toMatch(/Refunded<\/span> to sender 0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}<\/td>/);
     expect(html).toContain('data-label="Named customer">—<');
     expect(html).toContain('<b class="hide-sm">0.50 USDC</b>');
   });
 
   it('says a release has no approver recorded on chain, and shows the credit approver when the chain has one', () => {
     const none = stray({}, { kind: 'release', txHash: 'f'.repeat(64), customerId: '43', at: 1_797_336_000 });
-    expect(resolvedTable([none], config.treasury, config.customers, [])).toContain('data-label="Approved by">Not recorded on chain<');
-    const credited = stray({}, { kind: 'release', txHash: 'f'.repeat(64), customerId: '43', at: 1_797_336_000, approver: `G${'A'.repeat(54)}Z` });
+    expect(resolvedTable([none], config.treasury, config.customers, [])).toContain(
+      'data-label="Approved by">Not recorded on chain<',
+    );
+    const credited = stray(
+      {},
+      { kind: 'release', txHash: 'f'.repeat(64), customerId: '43', at: 1_797_336_000, approver: `G${'A'.repeat(54)}Z` },
+    );
     expect(resolvedTable([credited], config.treasury, config.customers, [])).not.toContain('Not recorded on chain');
   });
 
   it('shows an amount under the minimum with four decimals', () => {
     const dust = stray({ amount: 9_999_000n }, { kind: 'refund', txHash: 'b'.repeat(64) });
-    expect(resolvedTable([dust], config.treasury, config.customers, [])).toContain('<b class="hide-sm">0.9999 USDC</b>');
+    expect(resolvedTable([dust], config.treasury, config.customers, [])).toContain(
+      '<b class="hide-sm">0.9999 USDC</b>',
+    );
   });
 
   it('says so when nothing is resolved', () => {

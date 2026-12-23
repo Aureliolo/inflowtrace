@@ -11,7 +11,11 @@ const SANDBOX_TREASURY = 'CDZZCZSSMMNYYZQO43HLGBRBSHBZUSYMJ6NKML27KHJFGCYDU3OJWL
 const SANDBOX_RECEIVER = 'CBQJNK5LHCQNKDQK5IIV3TWRDZUPUHJE3WBRTM36DOEOIE2XJ7EI4L5P';
 const HASH = 'ab'.repeat(32);
 
-const current: Deployments = { ...DEPLOYMENTS, treasury: contract(DEPLOYMENTS.treasury.id, HASH), receiver: contract(DEPLOYMENTS.receiver.id, HASH) };
+const current: Deployments = {
+  ...DEPLOYMENTS,
+  treasury: contract(DEPLOYMENTS.treasury.id, HASH),
+  receiver: contract(DEPLOYMENTS.receiver.id, HASH),
+};
 
 const record: Deployments = {
   ...current,
@@ -22,12 +26,22 @@ const record: Deployments = {
 describe('targetsOf', () => {
   it('lists the receiver and treasury of the current, previous and sandbox pairs once each', () => {
     const ids = targetsOf(record).map((t) => t.id);
-    expect(ids).toEqual([DEPLOYMENTS.receiver.id, DEPLOYMENTS.treasury.id, OLD_RECEIVER, OLD_TREASURY, SANDBOX_RECEIVER, SANDBOX_TREASURY]);
+    expect(ids).toEqual([
+      DEPLOYMENTS.receiver.id,
+      DEPLOYMENTS.treasury.id,
+      OLD_RECEIVER,
+      OLD_TREASURY,
+      SANDBOX_RECEIVER,
+      SANDBOX_TREASURY,
+    ]);
   });
 });
 
 describe('extendAll', () => {
-  const answer = (entries: { key: string; liveUntilLedgerSeq?: number }[] | null): RpcFetch => () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: { entries } }) });
+  const answer =
+    (entries: { key: string; liveUntilLedgerSeq?: number }[] | null): RpcFetch =>
+    () =>
+      Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: { entries } }) });
 
   it('extends the instance and the code of every contract and reports both ledgers', async () => {
     const live = [100, 200];
@@ -41,7 +55,19 @@ describe('extendAll', () => {
     const rows = await extendAll(current, 3_000_000, { exec, fetch, env: {} });
     expect(rows).toHaveLength(2);
     expect(exec).toHaveBeenCalledTimes(4);
-    expect(exec).toHaveBeenCalledWith('stellar', ['contract', 'extend', '--id', DEPLOYMENTS.receiver.id, '--ledgers-to-extend', '3000000', '--ttl-ledger-only', '--network', 'testnet', '--source-account', 'inflowtrace-testnet']);
+    expect(exec).toHaveBeenCalledWith('stellar', [
+      'contract',
+      'extend',
+      '--id',
+      DEPLOYMENTS.receiver.id,
+      '--ledgers-to-extend',
+      '3000000',
+      '--ttl-ledger-only',
+      '--network',
+      'testnet',
+      '--source-account',
+      'inflowtrace-testnet',
+    ]);
     expect(exec).toHaveBeenCalledWith('stellar', expect.arrayContaining(['--wasm-hash', HASH]));
     expect(rows[0]?.instance).toEqual({ before: 100, after: 900 });
   });

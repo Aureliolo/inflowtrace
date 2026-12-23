@@ -6,10 +6,17 @@ import { receiveOnEvm } from '../refund/evm.ts';
 import { sendBurn } from '../burn/send.ts';
 import { realLive } from './live.ts';
 
-vi.mock('../burn/send.ts', async (importOriginal) => ({ ...(await importOriginal<typeof import('../burn/send.ts')>()), sendBurn: vi.fn(() => Promise.resolve('0x01')) }));
+vi.mock('../burn/send.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../burn/send.ts')>()),
+  sendBurn: vi.fn(() => Promise.resolve('0x01')),
+}));
 vi.mock('../refund/evm.ts', () => ({ receiveOnEvm: vi.fn(() => Promise.resolve('0x02')) }));
 
-const env = { EVM_RPC_URL_BASE_SEPOLIA: 'http://base.invalid', EVM_RPC_URL_OP_SEPOLIA: 'http://op.invalid', STELLAR_SECRET_KEY: Keypair.random().secret() };
+const env = {
+  EVM_RPC_URL_BASE_SEPOLIA: 'http://base.invalid',
+  EVM_RPC_URL_OP_SEPOLIA: 'http://op.invalid',
+  STELLAR_SECRET_KEY: Keypair.random().secret(),
+};
 const live = realLive(env, () => readFileSync('data/deployments.json', 'utf8'), 'data/deployments.json');
 
 describe('realLive', () => {

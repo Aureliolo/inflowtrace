@@ -6,14 +6,21 @@ import { pacedFetch } from './iris.ts';
 const THEMES = ['light', 'dark', 'system'] as const;
 type Theme = (typeof THEMES)[number];
 
-export const THEME_SWITCH = `<div class="themes"><span>Theme</span><div class="seg" id="theme" role="group" aria-label="Theme">${THEMES.map((t) => `<button type="button" data-theme="${t}" aria-pressed="false">${t[0]?.toUpperCase() ?? ''}${t.slice(1)}</button>`).join('')}</div></div>`;
+export const THEME_SWITCH =
+  `<div class="themes"><span>Theme</span><div class="seg" id="theme" role="group" aria-label="Theme">` +
+  THEMES.map(
+    (t) =>
+      `<button type="button" data-theme="${t}" aria-pressed="false">${t[0]?.toUpperCase() ?? ''}${t.slice(1)}</button>`,
+  ).join('') +
+  `</div></div>`;
 
 const isTheme = (value: string | null): value is Theme => THEMES.some((t) => t === value);
 
 export function initTheme(): void {
   const apply = (theme: Theme): void => {
     document.documentElement.dataset['theme'] = theme;
-    for (const button of document.querySelectorAll<HTMLElement>('#theme button')) button.setAttribute('aria-pressed', String(button.dataset['theme'] === theme));
+    for (const button of document.querySelectorAll<HTMLElement>('#theme button'))
+      button.setAttribute('aria-pressed', String(button.dataset['theme'] === theme));
   };
   const saved = localStorage.getItem('theme');
   apply(isTheme(saved) ? saved : 'system');
@@ -27,7 +34,10 @@ export function initTheme(): void {
 
 const ROW_WIDTHS = [100, 80, 60, 90];
 
-export const rowsSkeletonHtml = (): string => `<div class="rows-skel" role="status"><span class="sr">Loading live data from the testnet.</span>${ROW_WIDTHS.map((width) => `<div class="skel" style="width:${String(width)}%"></div>`).join('')}</div>`;
+export const rowsSkeletonHtml = (): string =>
+  `<div class="rows-skel" role="status"><span class="sr">Loading live data from the testnet.</span>` +
+  ROW_WIDTHS.map((width) => `<div class="skel" style="width:${String(width)}%"></div>`).join('') +
+  `</div>`;
 
 export const listLoadingHtml = (): string => `<div class="tbl">${rowsSkeletonHtml()}</div>`;
 
@@ -59,8 +69,10 @@ export const browserGet = (url: string): Promise<Response> => fetch(url, { signa
 
 export const irisFetch = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(LOOKUP_MS) });
 
-
-export const copyHtml = (value: string, what: string): string => `<span class="mono">${escapeHtml(value)}</span><button class="btn icb" type="button" data-copy="${escapeHtml(value)}" aria-label="Copy ${what}">${icon('copy')}</button>`;
+export const copyHtml = (value: string, what: string): string =>
+  `<span class="mono">${escapeHtml(value)}</span>` +
+  `<button class="btn icb" type="button" data-copy="${escapeHtml(value)}" aria-label="Copy ${what}">${icon('copy')}` +
+  `</button>`;
 
 export function debounce(run: () => void, ms: number): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -75,7 +87,9 @@ const INTERACTIVE = 'a, button, input, select, label, summary';
 export function initExpand(): void {
   document.addEventListener('click', ({ target }) => {
     const origin = target instanceof Element ? target : null;
-    const button = origin?.closest<HTMLElement>('.xb') ?? (origin?.closest(INTERACTIVE) ? null : (origin?.closest('tr')?.querySelector<HTMLElement>('.xb') ?? null));
+    const button =
+      origin?.closest<HTMLElement>('.xb') ??
+      (origin?.closest(INTERACTIVE) ? null : (origin?.closest('tr')?.querySelector<HTMLElement>('.xb') ?? null));
     const detail = document.getElementById(button?.getAttribute('aria-controls') ?? '');
     if (!button || !detail) return;
     const open = button.getAttribute('aria-expanded') !== 'true';
@@ -96,6 +110,13 @@ export function initCopy(): void {
         button.innerHTML = label;
       }, 1500);
     };
-    navigator.clipboard.writeText(button.dataset['copy'] ?? '').then(() => { say('Copied'); }, () => { say('Not copied'); });
+    navigator.clipboard.writeText(button.dataset['copy'] ?? '').then(
+      () => {
+        say('Copied');
+      },
+      () => {
+        say('Not copied');
+      },
+    );
   });
 }

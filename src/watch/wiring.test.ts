@@ -5,13 +5,30 @@ import { DEPLOYMENTS } from '../live/fake.ts';
 import { watchRpc, watchRpcName, watchWiring } from './wiring.ts';
 
 const KEY = `0x${'11'.repeat(32)}`;
-const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const;
-const wiringOf = (record: typeof DEPLOYMENTS) => watchWiring({ EVM_PRIVATE_KEY: KEY }, () => record, () => { throw new Error('no stellar'); });
+const factory = {
+  address: `0x${'ab'.repeat(20)}`,
+  initCodeHash: `0x${'cd'.repeat(32)}`,
+  deployTx: `0x${'ef'.repeat(32)}`,
+} as const;
+const wiringOf = (record: typeof DEPLOYMENTS) =>
+  watchWiring(
+    { EVM_PRIVATE_KEY: KEY },
+    () => record,
+    () => {
+      throw new Error('no stellar');
+    },
+  );
 
 describe('watchRpcName', () => {
   it('gives each chain its own setting, never the shared EVM_RPC_URL', () => {
     const names = (Object.keys(CHAINS) as ChainName[]).map(watchRpcName);
-    expect(names).toEqual(['EVM_RPC_URL_ETHEREUM_SEPOLIA', 'EVM_RPC_URL_BASE_SEPOLIA', 'EVM_RPC_URL_ARBITRUM_SEPOLIA', 'EVM_RPC_URL_OP_SEPOLIA', 'EVM_RPC_URL_AVALANCHE_FUJI']);
+    expect(names).toEqual([
+      'EVM_RPC_URL_ETHEREUM_SEPOLIA',
+      'EVM_RPC_URL_BASE_SEPOLIA',
+      'EVM_RPC_URL_ARBITRUM_SEPOLIA',
+      'EVM_RPC_URL_OP_SEPOLIA',
+      'EVM_RPC_URL_AVALANCHE_FUJI',
+    ]);
   });
 });
 
@@ -31,8 +48,18 @@ afterEach(() => {
 describe('depositSweeps', () => {
   it('sends each network its sweeps through the RPC of its own setting', async () => {
     const urls = stubRpc();
-    const env = { EVM_PRIVATE_KEY: KEY, EVM_RPC_URL_ETHEREUM_SEPOLIA: 'http://eth.invalid', EVM_RPC_URL_BASE_SEPOLIA: 'http://base.invalid' };
-    const wiring = watchWiring(env, () => ({ ...DEPLOYMENTS, depositFactory: factory, baseDepositFactory: factory }), () => { throw new Error('no stellar'); });
+    const env = {
+      EVM_PRIVATE_KEY: KEY,
+      EVM_RPC_URL_ETHEREUM_SEPOLIA: 'http://eth.invalid',
+      EVM_RPC_URL_BASE_SEPOLIA: 'http://base.invalid',
+    };
+    const wiring = watchWiring(
+      env,
+      () => ({ ...DEPLOYMENTS, depositFactory: factory, baseDepositFactory: factory }),
+      () => {
+        throw new Error('no stellar');
+      },
+    );
     await wiring.depositSweeps('base-sepolia')?.enoughGas?.();
     await wiring.depositSweeps('ethereum-sepolia')?.enoughGas?.();
     expect(urls.map((url) => new URL(url).hostname)).toEqual(['base.invalid', 'eth.invalid']);
@@ -44,6 +71,8 @@ describe('depositSweeps', () => {
     const base = wiring.depositSweeps('base-sepolia');
     expect(base?.chain).toBe('base-sepolia');
     expect(base?.customerIds).toEqual([7n, 43n]);
-    expect(wiringOf({ ...DEPLOYMENTS, depositFactory: factory }).depositSweeps('ethereum-sepolia')?.chain).toBe('ethereum-sepolia');
+    expect(wiringOf({ ...DEPLOYMENTS, depositFactory: factory }).depositSweeps('ethereum-sepolia')?.chain).toBe(
+      'ethereum-sepolia',
+    );
   });
 });

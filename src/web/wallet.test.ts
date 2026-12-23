@@ -4,7 +4,11 @@ import { connect, isContract, useChain } from './wallet.ts';
 
 const ACCOUNT = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
 
-function wallet(answers: Record<string, () => unknown>): { provider: EIP1193Provider; methods: string[]; params: unknown[] } {
+function wallet(answers: Record<string, () => unknown>): {
+  provider: EIP1193Provider;
+  methods: string[];
+  params: unknown[];
+} {
   const methods: string[] = [];
   const params: unknown[] = [];
   const request = ({ method, params: sent }: { method: string; params?: unknown }): Promise<unknown> => {
@@ -31,7 +35,9 @@ describe('connect', () => {
   });
 
   it('says so when the wallet gives none', async () => {
-    await expect(connect(wallet({ eth_requestAccounts: () => [] }).provider)).rejects.toThrow('The wallet gave no account.');
+    await expect(connect(wallet({ eth_requestAccounts: () => [] }).provider)).rejects.toThrow(
+      'The wallet gave no account.',
+    );
   });
 });
 

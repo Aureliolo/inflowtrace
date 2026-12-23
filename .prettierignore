@@ -1,0 +1,9 @@
+# Written by a tool
+package-lock.json
+contracts/evm/artifacts
+contracts/evm/cache
+test/fixtures
+
+# Not formatted
+*.md
+*.html

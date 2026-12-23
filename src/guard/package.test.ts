@@ -51,7 +51,9 @@ describe('the guard as a package', () => {
   });
 
   it('passes the same plan once destinationCaller is the receiver', () => {
-    expect(run(example.replace('destinationCaller: new Uint8Array(32)', 'destinationCaller: receiverBytes'))).toBe('safe to burn');
+    expect(run(example.replace('destinationCaller: new Uint8Array(32)', 'destinationCaller: receiverBytes'))).toBe(
+      'safe to burn',
+    );
   });
 
   it('warns in the README example once the issued ids are left out', () => {

@@ -39,7 +39,8 @@ export async function deliverPending(deps: WebhookDeps): Promise<string> {
     for (const event of pending) {
       const body = JSON.stringify(event);
       const at = deps.now();
-      if (await target.post(body, await signPayload(target.secret, body, at), at).catch(() => false)) done.push(sentKey(target, event));
+      if (await target.post(body, await signPayload(target.secret, body, at), at).catch(() => false))
+        done.push(sentKey(target, event));
     }
   }
   await deps.hooks.mark(done);
@@ -66,7 +67,10 @@ function parseEvent(body: string): Pick<Delivery, 'id' | 'type'> {
   }
 }
 
-export function operatorTargets(env: Record<string, string | undefined>, fetchFn: typeof fetch = (url, init) => fetch(url, init)): Target[] {
+export function operatorTargets(
+  env: Record<string, string | undefined>,
+  fetchFn: typeof fetch = (url, init) => fetch(url, init),
+): Target[] {
   const secret = setting(env, 'WEBHOOK_SECRET');
   if (secret === undefined) return [];
   return (setting(env, 'WEBHOOK_URLS') ?? '')
@@ -77,31 +81,71 @@ export function operatorTargets(env: Record<string, string | undefined>, fetchFn
     .map((url) => ({
       key: url,
       secret,
-      post: async (body, signature) => (await fetchFn(url, { method: 'POST', headers: { 'content-type': 'application/json', [SIGNATURE_HEADER]: signature }, body, redirect: 'manual', signal: AbortSignal.timeout(SEND_TIMEOUT_MS) })).ok,
+      post: async (body, signature) =>
+        (
+          await fetchFn(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', [SIGNATURE_HEADER]: signature },
+            body,
+            redirect: 'manual',
+            signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+          })
+        ).ok,
     }));
 }
 
-export function liveWebhooks(env: Record<string, string | undefined>, namespace: GateNamespace, strays: Pick<LiveStrays, 'items'>): WebhookDeps {
+export function liveWebhooks(
+  env: Record<string, string | undefined>,
+  namespace: GateNamespace,
+  strays: Pick<LiveStrays, 'items'>,
+): WebhookDeps {
   const hooks = namespaceHooks(namespace);
   const builtIn: Target = {
     key: 'built-in',
     secret: SANDBOX_SECRET,
-    post: async (body, signature, nowSeconds) => (await receiveWebhook(new Request(`https://worker.invalid${RECEIVER_PATH}`, { method: 'POST', headers: { [SIGNATURE_HEADER]: signature }, body }), hooks, nowSeconds)).ok,
+    post: async (body, signature, nowSeconds) =>
+      (
+        await receiveWebhook(
+          new Request(`https://worker.invalid${RECEIVER_PATH}`, {
+            method: 'POST',
+            headers: { [SIGNATURE_HEADER]: signature },
+            body,
+          }),
+          hooks,
+          nowSeconds,
+        )
+      ).ok,
   };
-  return { events: async () => eventsOf(await strays.items()), hooks, targets: [builtIn, ...operatorTargets(env)], now: () => Math.floor(Date.now() / 1000) };
+  return {
+    events: async () => eventsOf(await strays.items()),
+    hooks,
+    targets: [builtIn, ...operatorTargets(env)],
+    now: () => Math.floor(Date.now() / 1000),
+  };
 }
 
 const corsHeaders = { 'access-control-allow-origin': ALLOWED_ORIGIN, vary: 'Origin' };
 
-export async function fetchDeliveries(request: Request, hooks: HookLog, allow: (key: string) => Promise<boolean>): Promise<Response> {
-  if (foreignOrigin(request)) return new Response('This origin may not read deliveries.', { status: 403, headers: corsHeaders });
+export async function fetchDeliveries(
+  request: Request,
+  hooks: HookLog,
+  allow: (key: string) => Promise<boolean>,
+): Promise<Response> {
+  if (foreignOrigin(request))
+    return new Response('This origin may not read deliveries.', { status: 403, headers: corsHeaders });
   if (request.method !== 'GET') return new Response('Not found.', { status: 404, headers: corsHeaders });
-  if (!(await allow(`hooks:${visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')}`))) return new Response('Too many requests.', { status: 429, headers: corsHeaders });
+  if (!(await allow(`hooks:${visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')}`)))
+    return new Response('Too many requests.', { status: 429, headers: corsHeaders });
   return Response.json(await hooks.deliveries(), { headers: { ...corsHeaders, 'cache-control': 'no-store' } });
 }
 
-export async function fetchReceiver(request: Request, hooks: HookLog, allow: (key: string) => Promise<boolean>): Promise<Response> {
+export async function fetchReceiver(
+  request: Request,
+  hooks: HookLog,
+  allow: (key: string) => Promise<boolean>,
+): Promise<Response> {
   if (request.method !== 'POST') return new Response('Not found.', { status: 404 });
-  if (!(await allow(`hooks:${visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')}`))) return new Response('Too many requests.', { status: 429 });
+  if (!(await allow(`hooks:${visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')}`)))
+    return new Response('Too many requests.', { status: 429 });
   return receiveWebhook(request, hooks, Math.floor(Date.now() / 1000));
 }

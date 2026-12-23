@@ -35,16 +35,26 @@ export function fakeLive(overrides: Partial<Live> = {}): Live {
     sendBurn: vi.fn(() => Promise.resolve(`0x${String((burns += 1)).repeat(64)}` as const)),
     attest: vi.fn(() => Promise.resolve({ message: '0x0102', attestation: '0x03' })),
     receiveClient: () => ({
-      receive: vi.fn(() => Promise.resolve({ hash: ARRIVAL_HASH, events: ARRIVAL_EVENTS.map((e) => xdr.ContractEvent.fromXdr(e, 'base64')) })),
+      receive: vi.fn(() =>
+        Promise.resolve({
+          hash: ARRIVAL_HASH,
+          events: ARRIVAL_EVENTS.map((e) => xdr.ContractEvent.fromXdr(e, 'base64')),
+        }),
+      ),
     }),
     depositSweeps: () => undefined,
-    attestOnce: vi.fn(() => Promise.resolve({ attestations: [{ message: '0x0102', attestation: '0x03' }], refused: 0 })),
+    attestOnce: vi.fn(() =>
+      Promise.resolve({ attestations: [{ message: '0x0102', attestation: '0x03' }], refused: 0 }),
+    ),
     fastFeeBps: vi.fn(() => Promise.resolve(1.3)),
     burnReader: () => ({ head: () => Promise.resolve(0n), burns: () => Promise.resolve([]) }),
     preflight: () => APPROVER,
     creditClient: () => ({ settleCredit: vi.fn(() => Promise.resolve('c'.repeat(64))) }),
     payClient: () => ({ pay: vi.fn(() => Promise.resolve('f'.repeat(64))) }),
-    releaseClient: () => ({ releasePaid: vi.fn(() => Promise.resolve('d'.repeat(64))), releaseUnrecorded: vi.fn(() => Promise.resolve('e'.repeat(64))) }),
+    releaseClient: () => ({
+      releasePaid: vi.fn(() => Promise.resolve('d'.repeat(64))),
+      releaseUnrecorded: vi.fn(() => Promise.resolve('e'.repeat(64))),
+    }),
     refundClient: () => ({
       settle: vi.fn(() => Promise.resolve('success' as const)),
       settleRefund: vi.fn(() => Promise.resolve('b'.repeat(64))),

@@ -33,7 +33,12 @@ describe('nearMiss', () => {
 });
 
 describe('rankCandidates with our own keys', () => {
-  it.each([[sandboxSender.address], [sandboxSender.address.toLowerCase()], [sandboxSender.stellar], [deployments.deployer]])('never takes %s for a customer wallet', (sender) => {
+  it.each([
+    [sandboxSender.address],
+    [sandboxSender.address.toLowerCase()],
+    [sandboxSender.stellar],
+    [deployments.deployer],
+  ])('never takes %s for a customer wallet', (sender) => {
     const own: Customer = { ...alice, knownSenders: [sender] };
     expect(rankCandidates(exceptionOf({ sender }), [own], [{ sender, customerId: 258n }])).toEqual([]);
   });
@@ -42,7 +47,11 @@ describe('rankCandidates with our own keys', () => {
 describe('rankCandidates for a Test mode payment from our own key', () => {
   const { customers, treasury: demo } = parseCustomers(JSON.stringify(customersJson));
   const paid = (hookCustomerId: bigint, amount: bigint): Exception => {
-    const result = classify(deposit({ sender: sandboxSender.address, hookCustomerId, amount, asset: demo.assets[0] ?? '' }), customers, demo);
+    const result = classify(
+      deposit({ sender: sandboxSender.address, hookCustomerId, amount, asset: demo.assets[0] ?? '' }),
+      customers,
+      demo,
+    );
     if (result.status !== 'exception') throw new Error('fixture should be an exception');
     return result;
   };
@@ -63,11 +72,18 @@ describe('rankCandidates for a Test mode payment from our own key', () => {
 });
 
 describe('rankCandidates amounts that a fast transfer can lift', () => {
-  const invoiced: Customer = { ...alice, usualAmounts: [], openInvoices: [{ amount: 10_000_000n, reference: 'INV-1' }] };
-  const evidence = (amount: bigint): readonly string[] => rankCandidates(exceptionOf({ amount }), [invoiced], [])[0]?.evidence ?? [];
+  const invoiced: Customer = {
+    ...alice,
+    usualAmounts: [],
+    openInvoices: [{ amount: 10_000_000n, reference: 'INV-1' }],
+  };
+  const evidence = (amount: bigint): readonly string[] =>
+    rankCandidates(exceptionOf({ amount }), [invoiced], [])[0]?.evidence ?? [];
 
   it.each([[10_000_001n], [10_010_000n]])('counts %s as the invoice plus the fast fee margin', (amount) => {
-    expect(evidence(amount)[0]).toContain('is open invoice INV-1 (1.00) plus at most the 10 basis points a fast transfer can add');
+    expect(evidence(amount)[0]).toContain(
+      'is open invoice INV-1 (1.00) plus at most the 10 basis points a fast transfer can add',
+    );
   });
 
   it.each([[10_010_001n], [9_999_999n]])('does not count %s as the invoice', (amount) => {
@@ -113,22 +129,39 @@ describe('rankCandidates', () => {
     expect(rankCandidates(exceptionOf({}), [alice, bob], [])).toEqual([]);
   });
   it('ranks the customer a hook names exactly above one that only shared the sender', () => {
-    const ranked = rankCandidates(exceptionOf({ sender: evmSender, hookCustomerId: 777n, amount: treasury.minAmount - 1n }), [alice, bob], []);
-    expect(ranked.map((c) => [c.customerId, c.score])).toEqual([[777n, 80], [258n, 50]]);
+    const ranked = rankCandidates(
+      exceptionOf({ sender: evmSender, hookCustomerId: 777n, amount: treasury.minAmount - 1n }),
+      [alice, bob],
+      [],
+    );
+    expect(ranked.map((c) => [c.customerId, c.score])).toEqual([
+      [777n, 80],
+      [258n, 50],
+    ]);
     expect(ranked[0]?.evidence).toEqual(["The recipient id 777 is exactly this customer's issued id."]);
   });
   it('ranks the customer a muxed address names exactly first', () => {
-    const [top] = rankCandidates(exceptionOf({ sender: evmSender, destination: muxedAccount(777n), amount: treasury.minAmount - 1n }), [alice, bob], []);
+    const [top] = rankCandidates(
+      exceptionOf({ sender: evmSender, destination: muxedAccount(777n), amount: treasury.minAmount - 1n }),
+      [alice, bob],
+      [],
+    );
     expect(top?.customerId).toBe(777n);
   });
   it('says a sender shared by several customers does not say whose the deposit is', () => {
     const twin: Customer = { ...bob, id: 100n, knownSenders: [evmSender] };
     const ranked = rankCandidates(exceptionOf({ sender: evmSender }), [alice, twin], []);
-    for (const c of ranked) expect(c.evidence).toEqual(['The same sender address was seen before for 2 customers, so it does not say whose this is.']);
+    for (const c of ranked)
+      expect(c.evidence).toEqual([
+        'The same sender address was seen before for 2 customers, so it does not say whose this is.',
+      ]);
   });
   it('breaks a tie by the lower customer id', () => {
     const twin: Customer = { ...bob, id: 100n, knownSenders: [evmSender] };
-    expect(rankCandidates(exceptionOf({ sender: evmSender }), [alice, twin], []).map((c) => c.customerId)).toEqual([100n, 258n]);
+    expect(rankCandidates(exceptionOf({ sender: evmSender }), [alice, twin], []).map((c) => c.customerId)).toEqual([
+      100n,
+      258n,
+    ]);
   });
 });
 
@@ -138,12 +171,17 @@ const customerArb = fc.record({
   label: fc.constant('c'),
   knownSenders: fc.subarray(senders),
   usualAmounts: fc.array(fc.bigInt({ min: 1n, max: 5n }), { maxLength: 2 }),
-  openInvoices: fc.array(fc.record({ amount: fc.bigInt({ min: 1n, max: 5n }), reference: fc.stringMatching(/^INV-[0-9]{4}$/) }), { maxLength: 2 }),
+  openInvoices: fc.array(
+    fc.record({ amount: fc.bigInt({ min: 1n, max: 5n }), reference: fc.stringMatching(/^INV-[0-9]{4}$/) }),
+    { maxLength: 2 },
+  ),
 });
 const depositArb = fc.record({
   sender: fc.constantFrom(...senders),
   amount: fc.bigInt({ min: 1n, max: 5n }),
-  memo: fc.option(fc.record({ type: fc.constant('text' as const), value: fc.stringMatching(/^INV-[0-9]{4}$/) }), { nil: null }),
+  memo: fc.option(fc.record({ type: fc.constant('text' as const), value: fc.stringMatching(/^INV-[0-9]{4}$/) }), {
+    nil: null,
+  }),
   hookCustomerId: fc.option(fc.bigInt({ min: 100n, max: 999n }), { nil: null }),
 });
 

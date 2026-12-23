@@ -11,7 +11,9 @@ export class MissingProgramError extends Error {}
 export const realExec: Exec = (command, args, cwd) => {
   const done = spawnSync(command, args, { cwd, encoding: 'utf8' });
   if ((done.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
-    throw new MissingProgramError(`The program "${command}" was not found. Install it, or set STELLAR_BIN to its full path.`);
+    throw new MissingProgramError(
+      `The program "${command}" was not found. Install it, or set STELLAR_BIN to its full path.`,
+    );
   }
   if (done.error) throw done.error;
   if (done.status !== 0) throw new Error(`${command} ${args.slice(0, 2).join(' ')} failed: ${done.stderr.trim()}`);
@@ -35,6 +37,9 @@ export function identitySecret(exec: Exec, env: Record<string, string | undefine
     return exec(stellarBin(env), ['keys', 'secret', identity]).stdout.trim();
   } catch (error) {
     if (error instanceof MissingProgramError) throw error;
-    throw new Error(`The stellar key "${identity}" could not be read. Create it with "stellar keys generate ${identity} --fund --network testnet", or set STELLAR_IDENTITY to another key.`, { cause: error });
+    throw new Error(
+      `The stellar key "${identity}" could not be read. Create it with "stellar keys generate ${identity} --fund --network testnet", or set STELLAR_IDENTITY to another key.`,
+      { cause: error },
+    );
   }
 }

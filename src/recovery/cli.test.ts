@@ -3,13 +3,20 @@ import { depositAddress } from '../deposit/address.ts';
 import { RECOVER_USAGE, runRecover } from './cli.ts';
 import { account, alice, bob, deposit, evmSender, treasury } from './fixtures.ts';
 
-const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
+const json = (value: unknown): string =>
+  JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
 const customersFile = json({ treasury, customers: [alice, bob] });
 
 function recover(deposits: unknown[], extra: string[] = []): { out: string; files: Map<string, string>; code: number } {
   const files = new Map<string, string>();
   const input: Record<string, string> = { d: json(deposits), c: customersFile };
-  const r = runRecover(['d', 'c', ...extra], (path) => input[path] ?? '', (path, text) => { files.set(path, text); });
+  const r = runRecover(
+    ['d', 'c', ...extra],
+    (path) => input[path] ?? '',
+    (path, text) => {
+      files.set(path, text);
+    },
+  );
   return { out: r.out, files, code: r.code };
 }
 
@@ -26,14 +33,23 @@ describe('runRecover', () => {
     expect(out).not.toMatch(/Signature|Signed/i);
   });
   it('keeps the chain record a scan wrote, so the deposit shows its links and is never hand-written', () => {
-    const chain = { network: 'testnet', ledger: 77, eventId: '0000077-0000000001', cctp: { sourceDomain: 6, nonce: 'abc123', sender: evmSender } };
+    const chain = {
+      network: 'testnet',
+      ledger: 77,
+      eventId: '0000077-0000000001',
+      cctp: { sourceDomain: 6, nonce: 'abc123', sender: evmSender },
+    };
     const { out } = recover([deposit({ txHash: 'tx5', chain } as never)]);
     expect(out).toContain('Receive on Stellar: tx5 https://stellar.expert/explorer/testnet/tx/tx5');
     for (const line of ['Ledger: 77', 'Event: 77-1', 'CCTP nonce: abc123']) expect(out).toContain(line);
     expect(out).not.toMatch(/hand-written/i);
   });
   it('does not suggest a refund for an unmatched deposit from a deposit address, and says why', () => {
-    const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}`, deployTx: `0x${'ef'.repeat(32)}` } as const;
+    const factory = {
+      address: `0x${'ab'.repeat(20)}`,
+      initCodeHash: `0x${'cd'.repeat(32)}`,
+      deployTx: `0x${'ef'.repeat(32)}`,
+    } as const;
     const depositFactories = [factory];
     const stray = deposit({ sourceChain: 0, hookCustomerId: 999n, sender: depositAddress(factory, 999n) });
     const input: Record<string, string> = { d: json([stray]), c: customersFile };
@@ -51,11 +67,16 @@ describe('runRecover', () => {
   });
   it('prints the top three candidates', () => {
     const many = Array.from({ length: 4 }, (_, i) => ({ ...bob, id: BigInt(300 + i), knownSenders: [evmSender] }));
-    const files: Record<string, string> = { d: json([deposit({ sender: evmSender })]), c: json({ treasury, customers: [alice, ...many] }) };
+    const files: Record<string, string> = {
+      d: json([deposit({ sender: evmSender })]),
+      c: json({ treasury, customers: [alice, ...many] }),
+    };
     const { out } = runRecover(['d', 'c'], (p) => files[p] ?? '', vi.fn());
     const owners = out.split('\n').filter((line) => /^ {2}\d\. /.test(line));
     expect(owners).toHaveLength(3);
-    expect(owners[0]).toBe('  1. Alice Ltd (id 258), score 50: The same sender address was seen before for 5 customers, so it does not say whose this is.');
+    expect(owners[0]).toBe(
+      '  1. Alice Ltd (id 258), score 50: The same sender address was seen before for 5 customers, so it does not say whose this is.',
+    );
   });
   it('uses attributed deposits in the same file as history', () => {
     const paid = deposit({ txHash: 'tx0', sender: '0x' + '99'.repeat(20), memo: { type: 'id', value: '777' } });
@@ -84,11 +105,20 @@ describe('runRecover', () => {
     expect(files.get('out/desk.html')).toContain('Suggested decision');
   });
   it('writes the unsigned suggestions that approve reads', () => {
-    const { out, files } = recover([deposit({ sender: evmSender, amount: 250_0000000n }), deposit({ txHash: 'tx9' })], ['--decisions', 'decisions.json']);
+    const { out, files } = recover(
+      [deposit({ sender: evmSender, amount: 250_0000000n }), deposit({ txHash: 'tx9' })],
+      ['--decisions', 'decisions.json'],
+    );
     expect(out).toContain('Suggestions written to decisions.json');
-    const file = JSON.parse(files.get('decisions.json') ?? '') as { customerIds: string[]; strays: { txHash: string; suggested: { kind: string; customerId?: string } }[] };
+    const file = JSON.parse(files.get('decisions.json') ?? '') as {
+      customerIds: string[];
+      strays: { txHash: string; suggested: { kind: string; customerId?: string } }[];
+    };
     expect(file.customerIds).toEqual(['258', '777']);
-    expect(file.strays.map((s) => [s.txHash, s.suggested])).toEqual([['tx1', { kind: 'credit', customerId: '258' }], ['tx9', { kind: 'refund' }]]);
+    expect(file.strays.map((s) => [s.txHash, s.suggested])).toEqual([
+      ['tx1', { kind: 'credit', customerId: '258' }],
+      ['tx9', { kind: 'refund' }],
+    ]);
     expect(files.get('decisions.json')).not.toMatch(/signature|decidedBy/);
   });
 });

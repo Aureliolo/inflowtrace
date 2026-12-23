@@ -1,6 +1,6 @@
 import { Address, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { chromium } from 'playwright';
-import { config } from './testing.ts';
+import { config } from '../../src/web/testing.ts';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });

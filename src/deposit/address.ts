@@ -7,5 +7,9 @@ export interface DepositFactory {
 }
 
 export function depositAddress(factory: Pick<DepositFactory, 'address' | 'initCodeHash'>, customerId: bigint): Address {
-  return getCreate2Address({ from: factory.address, salt: pad(toHex(customerId), { size: 32 }), bytecodeHash: factory.initCodeHash });
+  return getCreate2Address({
+    from: factory.address,
+    salt: pad(toHex(customerId), { size: 32 }),
+    bytecodeHash: factory.initCodeHash,
+  });
 }

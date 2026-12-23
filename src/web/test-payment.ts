@@ -152,7 +152,8 @@ export const testPaymentDialog = (
 <div class="hint">You can send ${String(VISITOR_DAILY)} test payments a day.</div>
 <div class="res" id="test-payment-refused" role="status"></div><div class="hint" id="test-payment-wait"></div>
 <div class="res" id="test-payment-result" role="status" aria-live="polite"></div>
-<div class="dfoot"><button class="btn" type="button" id="test-payment-cancel">Cancel</button><button class="btn primary" type="submit" id="test-payment-send">Send payment</button></div></form></dialog>`;
+<div class="dfoot"><button class="btn" type="button" id="test-payment-cancel">Cancel</button>` +
+  `<button class="btn primary" type="submit" id="test-payment-send">Send payment</button></div></form></dialog>`;
 
 function wait(seconds: number): string {
   const [count, unit] =

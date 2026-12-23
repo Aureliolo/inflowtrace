@@ -6,7 +6,8 @@ import { deskItems } from './demo.ts';
 const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}` } as const;
 const desk = (deposits: ReturnType<typeof deposit>[], depositFactories: readonly (typeof factory)[] = [factory]) =>
   deskItems({ deposits, records: [], customers: [alice, bob], treasury, depositFactories });
-const fromAddress = (id: bigint) => deposit({ sourceChain: 0, sender: depositAddress(factory, id), hookCustomerId: id });
+const fromAddress = (id: bigint) =>
+  deposit({ sourceChain: 0, sender: depositAddress(factory, id), hookCustomerId: id });
 
 describe('a deposit that came through a deposit address', () => {
   it('shows a paid arrival as attributed via the deposit address', () => {
@@ -28,7 +29,9 @@ describe('a deposit that came through a deposit address', () => {
   it('is not suggested a refund when it is an unmatched deposit, and says why', () => {
     const [item] = desk([fromAddress(999n)]);
     expect(item).toMatchObject({ status: 'stray', choice: { kind: 'review' } });
-    expect(item?.status === 'stray' && item.exception.explanation).toContain('a refund would go back to the deposit contract and be swept again');
+    expect(item?.status === 'stray' && item.exception.explanation).toContain(
+      'a refund would go back to the deposit contract and be swept again',
+    );
   });
 
   it('would have been suggested a refund without the factory on record', () => {

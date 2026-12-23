@@ -4,8 +4,14 @@ import { config } from './testing.ts';
 import { pollOnce, readsOf, walletNonce, type Reads, type Want } from './pay-follow.ts';
 import { toStellarUnits, type NetworkId } from './pay-model.ts';
 
-const want: Want = { requested: toStellarUnits('2'), minimum: 10_000_000n, customerId: 7n, network: 'ethereum-sepolia' };
-const deposit = (hookCustomerId: bigint, amount: bigint): ScannedDeposit => ({ hookCustomerId, amount, txHash: 'tx', ledgerTime: 50 }) as ScannedDeposit;
+const want: Want = {
+  requested: toStellarUnits('2'),
+  minimum: 10_000_000n,
+  customerId: 7n,
+  network: 'ethereum-sepolia',
+};
+const deposit = (hookCustomerId: bigint, amount: bigint): ScannedDeposit =>
+  ({ hookCustomerId, amount, txHash: 'tx', ledgerTime: 50 }) as ScannedDeposit;
 
 const reads = (over: Partial<Reads> = {}): Reads => ({
   latestLedger: () => Promise.resolve(100),
@@ -17,8 +23,15 @@ const reads = (over: Partial<Reads> = {}): Reads => ({
 
 describe('readsOf', () => {
   it('asks a refused scan call once more, as the desk does', async () => {
-    const answers = [{ result: { oldestLedger: 500, latestLedger: 1000 } }, { result: { events: [], cursor: `${String(1000n << 32n)}-0`, latestLedger: 1000 } }];
-    const fetchFn = vi.fn(() => (fetchFn.mock.calls.length === 1 ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(answers.shift()) })));
+    const answers = [
+      { result: { oldestLedger: 500, latestLedger: 1000 } },
+      { result: { events: [], cursor: `${String(1000n << 32n)}-0`, latestLedger: 1000 } },
+    ];
+    const fetchFn = vi.fn(() =>
+      fetchFn.mock.calls.length === 1
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(answers.shift()) }),
+    );
     vi.stubGlobal('fetch', fetchFn);
     await expect(readsOf(config, 7n).deposits(600)).resolves.toEqual([]);
     vi.unstubAllGlobals();
@@ -26,7 +39,23 @@ describe('readsOf', () => {
 });
 
 describe('walletNonce', () => {
-  const tx = { hash: '0xabc', nonce: '0x5', from: '0x' + '2'.repeat(40), to: '0x' + '3'.repeat(40), value: '0x0', input: '0x', gas: '0x1', gasPrice: '0x1', type: '0x0', blockHash: null, blockNumber: null, transactionIndex: null, v: '0x1b', r: '0x1', s: '0x1' };
+  const tx = {
+    hash: '0xabc',
+    nonce: '0x5',
+    from: '0x' + '2'.repeat(40),
+    to: '0x' + '3'.repeat(40),
+    value: '0x0',
+    input: '0x',
+    gas: '0x1',
+    gasPrice: '0x1',
+    type: '0x0',
+    blockHash: null,
+    blockNumber: null,
+    transactionIndex: null,
+    v: '0x1b',
+    r: '0x1',
+    s: '0x1',
+  };
 
   it('reads the nonce of the send from the wallet', async () => {
     expect(await walletNonce({ request: () => Promise.resolve(tx) }, '0xabc')).toBe(5);
@@ -49,42 +78,72 @@ describe('pollOnce', () => {
 
   it('opens the session at the latest ledger and keeps waiting', async () => {
     const polled = await pollOnce(reads(), want, undefined, 1000);
-    expect(polled).toEqual({ session: { ledger: 100, openedAt: 1000, held: 0n, base: 0n, baseNetwork: 'ethereum-sepolia' }, progress: { stage: 'waiting' } });
+    expect(polled).toEqual({
+      session: { ledger: 100, openedAt: 1000, held: 0n, base: 0n, baseNetwork: 'ethereum-sepolia' },
+      progress: { stage: 'waiting' },
+    });
   });
 
   it('reads no further when the ledger cannot be read', async () => {
-    expect(await pollOnce(reads({ latestLedger: () => Promise.reject(new Error('down')) }), want, undefined, 1)).toBeUndefined();
+    expect(
+      await pollOnce(reads({ latestLedger: () => Promise.reject(new Error('down')) }), want, undefined, 1),
+    ).toBeUndefined();
   });
 
   it('marks the payment received and remembers when and where', async () => {
     const seen: NetworkId[] = [];
-    const polled = await pollOnce(reads({ held: (n) => (seen.push(n), Promise.resolve(toStellarUnits('2'))) }), want, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 2000);
+    const polled = await pollOnce(
+      reads({ held: (n) => (seen.push(n), Promise.resolve(toStellarUnits('2'))) }),
+      want,
+      { ledger: 100, openedAt: 1, held: 0n, base: 0n },
+      2000,
+    );
     expect(seen).toEqual(['ethereum-sepolia']);
     expect(polled?.progress).toMatchObject({ stage: 'received' });
     expect(polled?.session).toMatchObject({ receivedAt: 2000, network: 'ethereum-sepolia', held: toStellarUnits('2') });
   });
 
   it('keeps the peak balance after the factory sweeps the deposit address', async () => {
-    const first = await pollOnce(reads({ held: () => Promise.resolve(toStellarUnits('2')) }), want, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 2);
+    const first = await pollOnce(
+      reads({ held: () => Promise.resolve(toStellarUnits('2')) }),
+      want,
+      { ledger: 100, openedAt: 1, held: 0n, base: 0n },
+      2,
+    );
     const second = await pollOnce(reads(), want, first?.session, 3);
     expect(second?.session.held).toBe(toStellarUnits('2'));
     expect(second?.progress?.stage).toBe('received');
   });
 
   it('credits the customer arrival and ignores other customers', async () => {
-    const polled = await pollOnce(reads({ deposits: () => Promise.resolve([deposit(8n, 500_000_000n), deposit(7n, 19_989_980n)]) }), want, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 9);
+    const polled = await pollOnce(
+      reads({ deposits: () => Promise.resolve([deposit(8n, 500_000_000n), deposit(7n, 19_989_980n)]) }),
+      want,
+      { ledger: 100, openedAt: 1, held: 0n, base: 0n },
+      9,
+    );
     expect(polled?.progress).toMatchObject({ stage: 'credited', credited: 19_989_980n, at: 50_000 });
   });
 
   it('shows a wallet burn as sent, and does not stamp it as received', async () => {
-    const polled = await pollOnce(reads(), { ...want, burn: want.requested }, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 5);
+    const polled = await pollOnce(
+      reads(),
+      { ...want, burn: want.requested },
+      { ledger: 100, openedAt: 1, held: 0n, base: 0n },
+      5,
+    );
     expect(polled?.progress).toEqual({ stage: 'sent', sent: want.requested });
     expect(polled?.session.receivedAt).toBeUndefined();
   });
 
   it('keeps a restored burn as sent after a reload with a fresh page', async () => {
     const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: want.requested, at: 5 };
-    const polled = await pollOnce(reads(), { ...want, burn: sent.units }, { ledger: 100, openedAt: 1, held: 0n, base: 0n, sent }, 6);
+    const polled = await pollOnce(
+      reads(),
+      { ...want, burn: sent.units },
+      { ledger: 100, openedAt: 1, held: 0n, base: 0n, sent },
+      6,
+    );
     expect(polled?.progress?.stage).toBe('sent');
     expect(polled?.session.sent).toEqual(sent);
   });
@@ -98,41 +157,82 @@ describe('pollOnce', () => {
 
   it('reads from before the send when no ledger was saved, so a payment that landed since is seen', async () => {
     const sent = { tx: '0xabc', network: 'ethereum-sepolia' as const, units: want.requested, at: 0 };
-    const polled = await pollOnce(reads({ latestLedger: () => Promise.resolve(1000) }), { ...want, burn: sent.units }, { openedAt: 0, held: 0n, base: 0n, sent }, 100_000);
+    const polled = await pollOnce(
+      reads({ latestLedger: () => Promise.resolve(1000) }),
+      { ...want, burn: sent.units },
+      { openedAt: 0, held: 0n, base: 0n, sent },
+      100_000,
+    );
     expect(polled?.session.ledger).toBe(1000 - 20 - 12);
   });
 
   it('reads from the ledger saved at send time', async () => {
     let from = 0;
-    await pollOnce(reads({ deposits: (ledger) => ((from = ledger), Promise.resolve([])) }), want, { ledger: 40, openedAt: 0, held: 0n, base: 0n, sent: { tx: '0xabc', network: 'ethereum-sepolia', units: 1n, at: 0 } }, 100_000);
+    await pollOnce(
+      reads({ deposits: (ledger) => ((from = ledger), Promise.resolve([])) }),
+      want,
+      {
+        ledger: 40,
+        openedAt: 0,
+        held: 0n,
+        base: 0n,
+        sent: { tx: '0xabc', network: 'ethereum-sepolia', units: 1n, at: 0 },
+      },
+      100_000,
+    );
     expect(from).toBe(40);
   });
 
   it('does not count a balance that was already on the deposit address when the link opened', async () => {
-  const stale = reads({ held: () => Promise.resolve(toStellarUnits('5')) });
-  const opened = await pollOnce(stale, want, undefined, 2_000_000);
-  expect(opened?.progress).toEqual({ stage: 'waiting' });
-  const paid = await pollOnce(reads({ held: () => Promise.resolve(toStellarUnits('7')) }), want, opened?.session, 2_000_001);
-  expect(paid?.progress).toMatchObject({ stage: 'received', received: toStellarUnits('2') });
-});
+    const stale = reads({ held: () => Promise.resolve(toStellarUnits('5')) });
+    const opened = await pollOnce(stale, want, undefined, 2_000_000);
+    expect(opened?.progress).toEqual({ stage: 'waiting' });
+    const paid = await pollOnce(
+      reads({ held: () => Promise.resolve(toStellarUnits('7')) }),
+      want,
+      opened?.session,
+      2_000_001,
+    );
+    expect(paid?.progress).toMatchObject({ stage: 'received', received: toStellarUnits('2') });
+  });
 
-it('does not credit the link for an earlier payment that lands after it opens', async () => {
-  const earlier = { hookCustomerId: 7n, amount: toStellarUnits('4.995'), txHash: 'earlier', ledgerTime: 120 } as ScannedDeposit;
-  const opened = await pollOnce(reads({ held: () => Promise.resolve(toStellarUnits('5')) }), want, undefined, 1000);
-  const later = await pollOnce(reads({ deposits: () => Promise.resolve([earlier]) }), want, opened?.session, 130_000);
-  expect(later?.progress).toEqual({ stage: 'waiting', earlier: toStellarUnits('4.995') });
-});
+  it('does not credit the link for an earlier payment that lands after it opens', async () => {
+    const earlier = {
+      hookCustomerId: 7n,
+      amount: toStellarUnits('4.995'),
+      txHash: 'earlier',
+      ledgerTime: 120,
+    } as ScannedDeposit;
+    const opened = await pollOnce(reads({ held: () => Promise.resolve(toStellarUnits('5')) }), want, undefined, 1000);
+    const later = await pollOnce(reads({ deposits: () => Promise.resolve([earlier]) }), want, opened?.session, 130_000);
+    expect(later?.progress).toEqual({ stage: 'waiting', earlier: toStellarUnits('4.995') });
+  });
 
-it('counts a Stellar arrival whatever the browser clock says', async () => {
-  const stellar: Want = { ...want, network: 'stellar' };
-  const real = { hookCustomerId: 7n, amount: toStellarUnits('2'), txHash: 'real', ledgerTime: 1060 } as ScannedDeposit;
-  const opened = await pollOnce(reads(), stellar, undefined, 1_090_000);
-  const later = await pollOnce(reads({ deposits: () => Promise.resolve([real]) }), stellar, opened?.session, 1_150_000);
-  expect(later?.progress).toMatchObject({ stage: 'credited' });
-});
+  it('counts a Stellar arrival whatever the browser clock says', async () => {
+    const stellar: Want = { ...want, network: 'stellar' };
+    const real = {
+      hookCustomerId: 7n,
+      amount: toStellarUnits('2'),
+      txHash: 'real',
+      ledgerTime: 1060,
+    } as ScannedDeposit;
+    const opened = await pollOnce(reads(), stellar, undefined, 1_090_000);
+    const later = await pollOnce(
+      reads({ deposits: () => Promise.resolve([real]) }),
+      stellar,
+      opened?.session,
+      1_150_000,
+    );
+    expect(later?.progress).toMatchObject({ stage: 'credited' });
+  });
 
-it('keeps the last progress when the deposit read fails', async () => {
-    const polled = await pollOnce(reads({ deposits: () => Promise.reject(new Error('rpc')) }), want, { ledger: 100, openedAt: 1, held: 0n, base: 0n }, 5);
+  it('keeps the last progress when the deposit read fails', async () => {
+    const polled = await pollOnce(
+      reads({ deposits: () => Promise.reject(new Error('rpc')) }),
+      want,
+      { ledger: 100, openedAt: 1, held: 0n, base: 0n },
+      5,
+    );
     expect(polled?.progress).toBeUndefined();
     expect(polled?.session.ledger).toBe(100);
   });
@@ -141,7 +241,12 @@ it('keeps the last progress when the deposit read fails', async () => {
 it('does not set a Stellar scan payment aside because of a balance on the Ethereum address', async () => {
   const stellar: Want = { ...want, network: 'stellar' };
   const real = { hookCustomerId: 7n, amount: toStellarUnits('2'), txHash: 'real', ledgerTime: 1060 } as ScannedDeposit;
-  const opened = await pollOnce(reads({ held: (n: NetworkId) => Promise.resolve(n === 'stellar' ? 0n : toStellarUnits('5')) }), want, undefined, 1_000_000);
+  const opened = await pollOnce(
+    reads({ held: (n: NetworkId) => Promise.resolve(n === 'stellar' ? 0n : toStellarUnits('5')) }),
+    want,
+    undefined,
+    1_000_000,
+  );
   const later = await pollOnce(reads({ deposits: () => Promise.resolve([real]) }), stellar, opened?.session, 1_090_000);
   expect(later?.progress).toMatchObject({ stage: 'credited', credited: toStellarUnits('2') });
 });

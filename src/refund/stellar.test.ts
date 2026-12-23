@@ -1,4 +1,13 @@
-import { Account, Address, Keypair, Networks, xdr, scValToNative, type Transaction, type rpc } from '@stellar/stellar-sdk';
+import {
+  Account,
+  Address,
+  Keypair,
+  Networks,
+  xdr,
+  scValToNative,
+  type Transaction,
+  type rpc,
+} from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { createSettler, plainSettleError } from './stellar.ts';
 
@@ -12,7 +21,10 @@ function setup() {
     getAccount: () => Promise.resolve(new Account(signer.publicKey(), '1')),
     getLatestLedger: () => Promise.resolve({ sequence: 5000 }),
     prepareTransaction: (tx: unknown) => Promise.resolve(tx),
-    sendTransaction: (tx: Transaction) => { sent.push(tx); return Promise.resolve({ status: 'PENDING', hash: `hash${String(sent.length)}` }); },
+    sendTransaction: (tx: Transaction) => {
+      sent.push(tx);
+      return Promise.resolve({ status: 'PENDING', hash: `hash${String(sent.length)}` });
+    },
     pollTransaction: () => Promise.resolve({ status: 'SUCCESS', events: { contractEventsXdr: [[]] } }),
   } as unknown as rpc.Server;
   const refund = createSettler({ server, signer, networkPassphrase: Networks.TESTNET, treasury: TREASURY });
@@ -32,7 +44,12 @@ function setup() {
 
 describe('settle', () => {
   const settling = (found: object) => {
-    const refund = createSettler({ server: { getTransaction: () => Promise.resolve(found) } as unknown as rpc.Server, signer, networkPassphrase: Networks.TESTNET, treasury: TREASURY });
+    const refund = createSettler({
+      server: { getTransaction: () => Promise.resolve(found) } as unknown as rpc.Server,
+      signer,
+      networkPassphrase: Networks.TESTNET,
+      treasury: TREASURY,
+    });
     return (hash: string, expires: number) => refund.settle(hash, expires);
   };
 
@@ -45,11 +62,15 @@ describe('settle', () => {
   it('keeps a transaction unknown when the server may have forgotten the ledgers it could have landed in', async () => {
     const settle = settling({ status: 'NOT_FOUND', latestLedgerCloseTime: 2000, oldestLedgerCloseTime: 941 });
     await expect(settle('h', 1000)).resolves.toBe('unknown');
-    await expect(settling({ status: 'NOT_FOUND', latestLedgerCloseTime: 2000, oldestLedgerCloseTime: 940 })('h', 1000)).resolves.toBe('failed');
+    await expect(
+      settling({ status: 'NOT_FOUND', latestLedgerCloseTime: 2000, oldestLedgerCloseTime: 940 })('h', 1000),
+    ).resolves.toBe('failed');
   });
 
   it('never calls a transaction without an expiry failed', async () => {
-    await expect(settling({ status: 'NOT_FOUND', latestLedgerCloseTime: 2000, oldestLedgerCloseTime: 0 })('h', 0)).resolves.toBe('unknown');
+    await expect(
+      settling({ status: 'NOT_FOUND', latestLedgerCloseTime: 2000, oldestLedgerCloseTime: 0 })('h', 0),
+    ).resolves.toBe('unknown');
   });
 
   it('reads a landed transaction as success or failed', async () => {
@@ -62,9 +83,15 @@ describe('plainSettleError', () => {
   it.each([
     ['Error(Contract, #8)', 'The treasury refused: the arrival is neither a paid arrival nor a credited deposit.'],
     ['Error(Contract, #12)', 'The treasury refused: the post-quantum key is not listed on the treasury.'],
-    ['HostError: Error(Crypto, InvalidInput)', 'The treasury refused: the post-quantum signature does not match this deposit and decision.'],
+    [
+      'HostError: Error(Crypto, InvalidInput)',
+      'The treasury refused: the post-quantum signature does not match this deposit and decision.',
+    ],
     ['Error(Contract, #11)', 'The treasury refused: that deposit was already paid out.'],
-    ['HostError: Error(Auth, InvalidAction)', 'The treasury refused: the stellar key in use is not the one that must authorise this call.'],
+    [
+      'HostError: Error(Auth, InvalidAction)',
+      'The treasury refused: the stellar key in use is not the one that must authorise this call.',
+    ],
   ])('words %s as a sentence', (text, sentence) => {
     expect(plainSettleError(new Error(text))).toBe(sentence);
   });
@@ -83,26 +110,40 @@ describe('createSettler', () => {
     const { refund, call, sent } = setup();
     await expect(refund.settleRefund(6, NONCE)).resolves.toBe('hash1');
     expect(sent).toHaveLength(1);
-    expect(call(0)).toEqual({ type: 'invokeHostFunction', contract: TREASURY, method: 'settle_refund', args: [signer.publicKey(), 6, Uint8Array.from(Buffer.from('12'.repeat(32), 'hex'))] });
+    expect(call(0)).toEqual({
+      type: 'invokeHostFunction',
+      contract: TREASURY,
+      method: 'settle_refund',
+      args: [signer.publicKey(), 6, Uint8Array.from(Buffer.from('12'.repeat(32), 'hex'))],
+    });
   });
 
   it('calls settle_credit with the customer id as well', async () => {
     const { refund, call } = setup();
     await refund.settleCredit(0, NONCE, 43n);
-    expect(call(0)).toMatchObject({ method: 'settle_credit', args: [signer.publicKey(), 0, expect.any(Uint8Array), 43n] });
+    expect(call(0)).toMatchObject({
+      method: 'settle_credit',
+      args: [signer.publicKey(), 0, expect.any(Uint8Array), 43n],
+    });
   });
 
   it('calls release_paid with the arrival and the address to pay, and no approver', async () => {
     const { refund, call } = setup();
     const to = Keypair.random().publicKey();
     await refund.releasePaid(6, NONCE, to);
-    expect(call(0)).toMatchObject({ method: 'release_paid', args: [6, Uint8Array.from(Buffer.from('12'.repeat(32), 'hex')), to] });
+    expect(call(0)).toMatchObject({
+      method: 'release_paid',
+      args: [6, Uint8Array.from(Buffer.from('12'.repeat(32), 'hex')), to],
+    });
   });
 
   it('calls release_unrecorded with the approver, amount, address and deposit', async () => {
     const { refund, call } = setup();
     const to = Keypair.random().publicKey();
     await refund.releaseUnrecorded(5_000_000n, to, 'ab'.repeat(32));
-    expect(call(0)).toMatchObject({ method: 'release_unrecorded', args: [signer.publicKey(), 5_000_000n, to, Uint8Array.from(Buffer.from('ab'.repeat(32), 'hex'))] });
+    expect(call(0)).toMatchObject({
+      method: 'release_unrecorded',
+      args: [signer.publicKey(), 5_000_000n, to, Uint8Array.from(Buffer.from('ab'.repeat(32), 'hex'))],
+    });
   });
 });

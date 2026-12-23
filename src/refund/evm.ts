@@ -11,12 +11,23 @@ export interface ReceiveOptions {
   transport?: Transport;
 }
 
-export async function receiveOnEvm(chainName: ChainName, message: Hex, attestation: Hex, options: ReceiveOptions = {}): Promise<Hex> {
+export async function receiveOnEvm(
+  chainName: ChainName,
+  message: Hex,
+  attestation: Hex,
+  options: ReceiveOptions = {},
+): Promise<Hex> {
   const account = privateKeyToAccount(evmKey(options.env ?? process.env));
   const chain = CHAINS[chainName];
   const transport = options.transport ?? http(options.rpcUrl);
   const publicClient = createPublicClient({ chain: chain.viemChain, transport });
-  const { request } = await publicClient.simulateContract({ account, address: chain.messageTransmitter, abi: transmitter, functionName: 'receiveMessage', args: [message, attestation] });
+  const { request } = await publicClient.simulateContract({
+    account,
+    address: chain.messageTransmitter,
+    abi: transmitter,
+    functionName: 'receiveMessage',
+    args: [message, attestation],
+  });
   const hash = await createWalletClient({ account, chain: chain.viemChain, transport }).writeContract(request);
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== 'success') throw new Error(`The receive transaction ${hash} reverted.`);

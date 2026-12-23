@@ -213,7 +213,9 @@ export function balanceBreakdown(balance: bigint, items: readonly DeskItem[]): s
 }
 
 export const balanceHtml = (units: bigint, breakdown = ''): string =>
-  `<div class="kpi-h">Test mode balance</div><div class="kpi-v">${formatRounded(units)}<small>USDC</small></div><div class="kpi-c">Test treasury, separate from the main treasury</div>${breakdown === '' ? '' : `<div class="kpi-c">${escapeHtml(breakdown)}</div>`}`;
+  `<div class="kpi-h">Test mode balance</div><div class="kpi-v">${formatRounded(units)}<small>USDC</small></div>` +
+  `<div class="kpi-c">Test treasury, separate from the main treasury</div>` +
+  (breakdown === '' ? '' : `<div class="kpi-c">${escapeHtml(breakdown)}</div>`);
 
 export const sandboxBodyHtml = (waiting: string, empty: string, cards: string, credited: string): string =>
   waiting + empty + cards + credited;
@@ -700,10 +702,23 @@ function openCard(
   const noun = picked?.action.kind ?? 'decision';
   const approve = picked === undefined || ui.saved ? ' disabled' : ` data-sandbox="${register(picked.action)}"${off}`;
   const tx = escapeHtml(item.deposit.txHash);
-  return `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div><div class="actcol"><div class="acts"><button type="button" class="btn primary"${approve}>Approve ${noun}</button>${ui.postQuantum === true ? `<button type="button" class="btn"${approve} data-pq="true">Approve with ${PQ_LABEL.toLowerCase()}</button>` : ''}</div><div class="hint">${ui.saved ? SAVED_HINT : picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div></div>
-${reasonSentence(item)}<div class="trial" data-tx="${tx}" aria-live="polite">${ui.trials?.get(item.deposit.txHash) ?? ''}</div><div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>
-<div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options}</div></div>${ownersBlock(item, [], new Set(), ui.customers ?? [])}${kvBlock(item)}
-${details(item)}</div>`;
+  return (
+    `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}` +
+    `<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div>` +
+    `<div class="actcol"><div class="acts"><button type="button" class="btn primary"${approve}>Approve ${noun}` +
+    `</button>` +
+    (ui.postQuantum === true
+      ? `<button type="button" class="btn"${approve} data-pq="true">Approve with ${PQ_LABEL.toLowerCase()}</button>`
+      : '') +
+    `</div><div class="hint">${ui.saved ? SAVED_HINT : picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div>` +
+    `</div>
+${reasonSentence(item)}<div class="trial" data-tx="${tx}" aria-live="polite">` +
+    `${ui.trials?.get(item.deposit.txHash) ?? ''}</div><div class="res" data-tx="${tx}" aria-live="polite">` +
+    `${result ?? ''}</div>
+<div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options}</div></div>` +
+    `${ownersBlock(item, [], new Set(), ui.customers ?? [])}${kvBlock(item)}
+${details(item)}</div>`
+  );
 }
 
 export function sandboxCardsHtml(
