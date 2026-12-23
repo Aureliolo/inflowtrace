@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { buildCustomerHook, buildHookData, parseCustomerHook, parseHookData } from './hook.ts';
 
@@ -22,8 +22,8 @@ describe('hook data', () => {
     expect(() => buildHookData({ recipient: G, customerId: 1n << 64n })).toThrow(RangeError);
   });
 
-  it('round-trips any recipient text and u64 id', () => {
-    fc.assert(
+  it('round-trips any recipient text and u64 id', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ minLength: 1, maxLength: 80 }),
         fc.option(fc.bigInt({ min: 0n, max: (1n << 64n) - 1n }), { nil: undefined }),
@@ -50,8 +50,10 @@ describe('hook data', () => {
     expect(() => buildCustomerHook(1n << 64n)).toThrow(RangeError);
   });
 
-  it('never throws on arbitrary bytes', () => {
-    fc.assert(fc.property(fc.uint8Array({ maxLength: 120 }), (bytes) => typeof parseHookData(bytes).ok === 'boolean'));
+  it('never throws on arbitrary bytes', async () => {
+    await fc.assert(
+      fc.property(fc.uint8Array({ maxLength: 120 }), (bytes) => typeof parseHookData(bytes).ok === 'boolean'),
+    );
   });
 
   it.each([
