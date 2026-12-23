@@ -204,8 +204,10 @@ export function matchPending(pending: readonly PendingPayment[], deposits: reado
 export const stillPending = (pending: readonly PendingPayment[], deposits: readonly Deposit[]): PendingPayment[] =>
   matchPending(pending, deposits).filter((m) => m.deposit === undefined).map((m) => m.payment);
 
-export function arrivedHtml(matches: readonly Match[], items: readonly DeskItem[], treasury: Treasury, customers: readonly Customer[] = []): { html: string; fresh: string[] } {
-  const arrived = matches.flatMap(({ payment, deposit }) => (deposit === undefined ? [] : [{ payment, item: items.find((i) => i.deposit.txHash === deposit.txHash), tx: deposit.txHash }]));
+export function arrivedHtml(matches: readonly Match[], items: readonly DeskItem[], treasury: Treasury, customers: readonly Customer[] = [], pinned: ReadonlyMap<string, unknown> = new Map()): { html: string; fresh: string[] } {
+  const arrived = matches
+    .flatMap(({ payment, deposit }) => (deposit === undefined ? [] : [{ payment, item: items.find((i) => i.deposit.txHash === deposit.txHash), tx: deposit.txHash }]))
+    .filter(({ item, tx }) => item?.status !== 'stray' || (isOpenCard(item) && pinned.get(tx) !== 'settled'));
   const held = arrived.some(({ item }) => item?.status === 'stray');
   const lines = arrived.map(({ payment, item }) => (item?.status === 'stray' ? `Held for review: ${escapeHtml(amountText(item, treasury))}. ${escapeHtml(reasonOf(item, treasury))}.` : `Credited to ${escapeHtml(customerName(BigInt(payment.customerId), customers))}.`));
   const html = lines.length === 0 ? '' : `<div class="res ${held ? 'warn' : 'ok'}" role="status" aria-live="polite">${icon(held ? 'alert' : 'check')}<span>Arrived. ${lines.join(' ')}</span></div>`;

@@ -509,6 +509,15 @@ describe('the arrival of a test payment', () => {
     expect(html).not.toContain('res ok');
   });
 
+  it('drops the held banner once the deposit it names is settled', () => {
+    const item = landed(999n, 'f');
+    const settled = stray({ txHash: tx('f'), hookCustomerId: 999n, ledgerTime: sentAt + 100, amount: 10_000_000n }, { kind: 'refund', txHash: tx('b') });
+    const matches = matchPending([strayPayment], [item.deposit]);
+    expect(arrivedHtml(matches, [settled], config.treasury).html).toBe('');
+    expect(arrivedHtml(matches, [item], config.treasury, [], new Map([[tx('f'), 'settled']])).html).toBe('');
+    expect(arrivedHtml(matches, [item], config.treasury, [], new Map([[tx('f'), 'failed']])).html).toContain('Held for review');
+  });
+
   it('says nothing while nothing has arrived', () => {
     expect(arrivedHtml(matchPending([payment], []), [], config.treasury)).toEqual({ html: '', fresh: [] });
   });

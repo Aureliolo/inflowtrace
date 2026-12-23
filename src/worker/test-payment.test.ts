@@ -5,7 +5,7 @@ import { BurnSentError } from '../burn/send.ts';
 import type { BurnCall } from '../burn/plan.ts';
 import { parseCustomerHook } from '../guard/hook.ts';
 import { SANDBOX_FULL } from '../web/sandbox-model.ts';
-import { SendLock } from './send-lock.ts';
+import { INFLIGHT_MS, SendLock } from './send-lock.ts';
 import { ALLOWED_ORIGIN, forgetLimit, handleTestPayment, readSpans, TEST_PATH, visitorKey, type TestPayment, type TestPaymentDeps } from './test-payment.ts';
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
@@ -303,7 +303,7 @@ describe('the public test payment route', () => {
     expect(released).toEqual([false]);
   });
 
-  it('keeps the 60 s gap and counts the visitor after any failure once the burn was broadcast', async () => {
+  it('holds every visitor for 7 minutes and counts the sender once a burn may be out', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const store = new Map<string, unknown>();
     let now = 10 * 86_400_000;
@@ -312,10 +312,15 @@ describe('the public test payment route', () => {
     expect((await handleTestPayment(post('{}'), deps({ send: vi.fn(() => Promise.reject(timeout)) }), { ...config, gate })).status).toBe(502);
     expect(await gate.visits('unknown')).toBe(1);
     forgetLimit();
-    expect((await handleTestPayment(post('{}'), deps(), { ...config, gate })).status).toBe(429);
+    const second = vi.fn(() => Promise.resolve(HASH));
+    const other = () => post('{}', { headers: { 'cf-connecting-ip': '203.0.113.2' } });
     now += 61_000;
     forgetLimit();
-    expect((await handleTestPayment(post('{}'), deps(), { ...config, gate })).status).toBe(200);
+    expect((await handleTestPayment(other(), deps({ send: second }), { ...config, gate })).status).toBe(429);
+    expect(second).not.toHaveBeenCalled();
+    now += INFLIGHT_MS - 61_000;
+    forgetLimit();
+    expect((await handleTestPayment(other(), deps({ send: second }), { ...config, gate })).status).toBe(200);
     log.mockRestore();
   });
 
@@ -384,6 +389,18 @@ describe('the public test payment route', () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain('KEY123');
     log.mockRestore();
     expect((await ask(deps())).status).toBe(200);
+  });
+
+  it('says in a 502 whether nothing was sent', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const body = async (over: Parameters<typeof deps>[0]): Promise<unknown> => {
+      forgetLimit();
+      return (await ask(deps(over))).json();
+    };
+    expect(await body({ send: vi.fn(() => Promise.reject(new Error('boom'))) })).toMatchObject({ nothingSent: true });
+    expect(await body({ head: () => Promise.reject(new Error('rpc')) })).toMatchObject({ nothingSent: true });
+    expect(await body({ send: vi.fn(() => Promise.reject(new BurnSentError('lost'))) })).not.toHaveProperty('nothingSent');
+    log.mockRestore();
   });
 
   it('answers 502 when the burn itself fails and frees the lock', async () => {
