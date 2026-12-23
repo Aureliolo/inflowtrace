@@ -207,7 +207,7 @@ describe('docs', () => {
       extends: string[];
       vulnerabilityAlerts: { enabled: boolean };
     };
-    expect(config.extends).toContain(':semanticPrefixFixDepsChoreOthers');
+    expect(config.extends).toContain(':semanticCommits');
     expect(config.vulnerabilityAlerts.enabled).toBe(true);
   });
 });
