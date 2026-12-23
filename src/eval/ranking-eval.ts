@@ -81,7 +81,7 @@ export function renderDecisionTable(tallies: ReadonlyMap<Reason | 'ALL', Tally>)
 
 export function renderBaseline(tallies: ReadonlyMap<Reason | 'ALL', Tally>): string {
   const all = tallies.get('ALL') ?? empty();
-  return `The simplest baseline, refund every deposit, would be right in ${String(all.cases - all.owned)} of ${String(all.cases)} cases and would refund ${String(all.owned)} deposits that have an owner. The desk is right in ${String(all.correct)} and refunds ${String(all.missed)} such deposits.`;
+  return `The simplest baseline, refund every deposit, would be right in ${String(all.cases - all.owned)} of ${String(all.cases)} cases and would refund ${String(all.owned)} deposits that have an owner. The desk is right in ${String(all.correct)}, leaves ${String(all.review)} to a person and refunds ${String(all.missed)} such deposits.`;
 }
 
 const pct = (n: number, of: number): string => (of === 0 ? '-' : String(Math.round((100 * n) / of)));
