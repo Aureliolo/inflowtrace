@@ -94,13 +94,13 @@ describe('review page', () => {
     expect(state('suggested')).toMatch(/<span class="badge (info|warn|ok)">(Suggested|Held|Needs review)/);
     expect(state('approved')).toMatch(/<span class="badge ok">Approved /);
     expect(state('done')).toContain('<span class="badge info">Settled: refunded</span>');
-    expect(STYLE).toMatch(/\.cards \.stray\.approved\{border-color:var\(--ok\)/);
-    expect(STYLE).not.toMatch(/\.stray\.done \.amt\{/);
+    expect(STYLE).toMatch(/\.cards \.stray\.approved \{\s*border-color: var\(--ok\)/);
+    expect(STYLE).not.toMatch(/\.stray\.done \.amt \{/);
   });
 
   it('wraps the full hash values so they read whole, with no sideways scroll', () => {
-    const rule = /\.full code\{([^}]*)\}/.exec(STYLE)?.[1] ?? '';
-    expect(rule).toContain('overflow-wrap:anywhere');
+    const rule = /\.full code \{([^}]*)\}/.exec(STYLE)?.[1] ?? '';
+    expect(rule).toContain('overflow-wrap: anywhere');
     expect(rule).not.toMatch(/nowrap|overflow-x/);
   });
 
@@ -189,7 +189,7 @@ describe('review page', () => {
   it('labels every table cell so a narrow screen can stack the rows instead of scrolling', async () => {
     const page = await demoPage();
     expect(page).toContain('<td data-label="Chain record">');
-    expect(STYLE).not.toContain('min-width:560px');
+    expect(STYLE).not.toContain('min-width: 560px');
   });
 
   it('shows no tile for a state with no deposits', async () => {
@@ -200,7 +200,7 @@ describe('review page', () => {
   it('keeps an event id whole under full values, and keeps the table headings whole', async () => {
     const page = await demoPage();
     expect(page).toContain('<code class="hash">Event: 0026996601054621696-0000000007</code>');
-    expect(STYLE).toMatch(/th\{[^}]*white-space:nowrap/);
+    expect(STYLE).toMatch(/th \{[^}]*white-space: nowrap/);
   });
 
   it('sizes the tile row to its tiles, so no tile sits alone on a row', async () => {
@@ -210,8 +210,8 @@ describe('review page', () => {
         `<section class="totals" style="--n:${String(tiles)};--half:${String(Math.ceil(tiles / 2))}">`,
       );
     }
-    expect(STYLE).toContain('repeat(var(--half),1fr)');
-    expect(STYLE).toContain('.decision{margin-top:auto');
+    expect(STYLE).toContain('repeat(var(--half), 1fr)');
+    expect(STYLE).toContain('.decision {\n  margin-top: auto');
   });
 
   it('names the deployment on each card and paid row only when the deposits span two', async () => {
@@ -399,7 +399,7 @@ describe('review page', () => {
     expect(card).not.toContain('Reason: ');
     expect(card.indexOf('Ledger:')).toBeGreaterThan(card.indexOf('<details class="full">'));
     expect(card).not.toMatch(/<li>(Ledger|Event|CCTP nonce)/);
-    expect(STYLE).toMatch(/\.cards\{[^}]*align-items:start/);
+    expect(STYLE).toMatch(/\.cards \{[^}]*align-items: start/);
   });
 
   it('puts the tiles and cards before any explanation, and keeps hashes whole', async () => {
@@ -412,7 +412,7 @@ describe('review page', () => {
     expect(burn).not.toBe('');
     expect(page).toContain(`<span class="hash" title="${burn}">${burn.slice(0, 10)}...${burn.slice(-6)}</span>`);
     expect(page).toContain(`<code class="hash">Sent from Ethereum Sepolia: ${burn}</code>`);
-    expect(STYLE).toMatch(/\.hash\{[^}]*white-space:nowrap/);
+    expect(STYLE).toMatch(/\.hash \{[^}]*white-space: nowrap/);
   });
 
   it('lists the open strays before the done ones, and both before the paid arrivals', async () => {

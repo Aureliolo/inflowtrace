@@ -77,8 +77,8 @@ it('keeps the pay page free of inline styles and hard-coded colours', () => {
 
 it('folds Send test payment to its icon on a phone and keeps the top bar buttons square', () => {
   const css = read('./styles.css');
-  expect(css).toContain('.tsend{width:32px;padding:0}\n.tsend .tl{display:none}');
-  expect(css).toContain('.top .btn{flex:none}');
+  expect(css).toContain('.tsend {\n    width: 32px;\n    padding: 0;\n  }\n  .tsend .tl {\n    display: none;\n  }');
+  expect(css).toContain('.top .btn {\n    flex: none;\n  }');
 });
 
 it('offers one Send test payment button on Test mode, in the top bar', () => {

@@ -57,7 +57,7 @@ describe('README', () => {
   });
 
   it('states the relayer read window of each chain as the Worker sets it', () => {
-    const windows = /'ethereum-sepolia': (\d+)n, 'base-sepolia': (\d+)n/u.exec(read('./worker/relayer.ts'));
+    const windows = /'ethereum-sepolia': (\d+)n,\s*'base-sepolia': (\d+)n/u.exec(read('./worker/relayer.ts'));
     expect(windows).not.toBeNull();
     const [, ethereum = '', base = ''] = windows ?? [];
     expect(readme).toContain(`last ${ethereum} blocks of Ethereum Sepolia`);

@@ -54,14 +54,14 @@ describe('payments', () => {
 
   it('marks the table so the phone shows each payment as a compact card', () => {
     expect(paidTable([paid(1_797_000_000, 'hook')])).toContain('<table class="ledger">');
-    expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain('.ledger tr{display:grid');
+    expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain('.ledger tr {\n    display: grid');
   });
 });
 
 describe('the card headings', () => {
   it('keeps a gap between a heading icon and its label', () => {
     expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain(
-      '.kpi-h .ic{margin-right:var(--s2)',
+      '.kpi-h .ic {\n  margin-right: var(--s2)',
     );
   });
 });
