@@ -93,7 +93,9 @@ export async function loadDesk(
     intro: [
       `Read live from the Stellar testnet. Receiver ${deployments.receiver.id}. Treasury ${deployments.treasury.id}.`,
       SNAPSHOT_NOTE,
-      'It asks the Circle Iris sandbox for the sending transactions and keeps its answers in this browser tab. A listed approver can settle an unmatched deposit here through Varial (formerly Freighter). Otherwise the page only reads, and the command line tool does the same.',
+      'It asks the Circle Iris sandbox for the sending transactions and keeps its answers in this browser tab. ' +
+        'A listed approver can settle an unmatched deposit here through Varial (formerly Freighter). ' +
+        'Otherwise the page only reads, and the command line tool does the same.',
     ],
   };
 }

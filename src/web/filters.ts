@@ -46,7 +46,9 @@ export const searchChipHtml = (query: string): string => {
   const text = query.trim();
   return text === ''
     ? ''
-    : `<div class="chips"><div class="fchip" data-on="true"><span class="fname">Search</span>${escapeHtml(text)}<button type="button" class="fclear" data-clear-search aria-label="Clear search">${icon('x')}</button></div></div>`;
+    : `<div class="chips"><div class="fchip" data-on="true"><span class="fname">Search</span>${escapeHtml(text)}` +
+        `<button type="button" class="fclear" data-clear-search aria-label="Clear search">${icon('x')}</button></div>` +
+        `</div>`;
 };
 
 export const applyFacets = <T>(rows: readonly T[], facets: readonly Facet<T>[], picks: Picks, now: number): T[] =>
@@ -65,6 +67,10 @@ export const chipsHtml = <T>(facets: readonly Facet<T>[], picks: Picks): string 
       const clear = on
         ? `<button type="button" class="fclear" data-clear="${facet.id}" aria-label="Clear ${facet.label.toLowerCase()} filter">${icon('x')}</button>`
         : '';
-      return `<div class="fchip" data-on="${String(on)}"><label>${name}<select data-facet="${facet.id}" aria-label="Filter by ${facet.label.toLowerCase()}"><option value="">${facet.label}</option>${options.join('')}</select></label>${clear}</div>`;
+      return (
+        `<div class="fchip" data-on="${String(on)}"><label>${name}` +
+        `<select data-facet="${facet.id}" aria-label="Filter by ${facet.label.toLowerCase()}"><option value="">` +
+        `${facet.label}</option>${options.join('')}</select></label>${clear}</div>`
+      );
     })
     .join('')}</div>`;

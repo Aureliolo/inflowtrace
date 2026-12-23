@@ -269,7 +269,9 @@ function paymentRow(move: Movement, i: number): string {
   const refund =
     row.refundTx === undefined
       ? ''
-      : `<dt>${row.status === 'Paid out' ? 'Payout' : row.status === 'Released' ? 'Release payout' : 'Refund payout'}</dt><dd>${stellarLink(row.refundTx)}</dd>`;
+      : `<dt>` +
+        (row.status === 'Paid out' ? 'Payout' : row.status === 'Released' ? 'Release payout' : 'Refund payout') +
+        `</dt><dd>${stellarLink(row.refundTx)}</dd>`;
   const stamp = dateOf(at);
   const shownParty =
     party === undefined
@@ -278,7 +280,16 @@ function paymentRow(move: Movement, i: number): string {
         ? escapeHtml(party)
         : `<span class="mono">${escapeHtml(shortId(party))}</span>`;
   const arrow = `<span class="dir">${icon(out ? 'up' : direction === 'In' ? 'down' : 'clock')}${direction}</span>`;
-  return `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td><button class="xb" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}<span class="num">${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${direction}, ${stamp}, ${network}</div></td><td class="hide-sm">${arrow}</td><td>${statusBadge(row.status)}</td><td>${customerCell(row)}</td><td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td></tr><tr class="ex" id="${id}" hidden><td colspan="7"><dl class="kv"><dt>Stellar transaction</dt><dd>${stellar}</dd>${refund}${paidTo}${sender}<dt>Network</dt><dd>${network}</dd><dt>${direction === 'In' ? 'Received' : 'Sent'}</dt><dd>${stamp} UTC</dd></dl></td></tr>`;
+  return (
+    `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td>` +
+    `<button class="xb" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}<span class="num">` +
+    `${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${direction}, ${stamp}, ${network}</div>` +
+    `</td><td class="hide-sm">${arrow}</td><td>${statusBadge(row.status)}</td><td>${customerCell(row)}</td>` +
+    `<td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td>` +
+    `</tr><tr class="ex" id="${id}" hidden><td colspan="7"><dl class="kv"><dt>Stellar transaction</dt><dd>${stellar}` +
+    `</dd>${refund}${paidTo}${sender}<dt>Network</dt><dd>${network}</dd><dt>` +
+    `${direction === 'In' ? 'Received' : 'Sent'}</dt><dd>${stamp} UTC</dd></dl></td></tr>`
+  );
 }
 
 const PAGE_SIZE = 10;
@@ -394,9 +405,16 @@ export function paymentsHtml(
   const t = totals(rows);
   const line = (label: string, value: string, total = false): string =>
     `<tr${total ? ' class="net"' : ''}><th scope="row">${label}</th><td class="num">${value}</td></tr>`;
-  const statement = `<table class="stmt" aria-label="Reconciliation"><tbody>${line('Matched to customers', usdc(t.credited))}${line('Unmatched', usdc(t.unmatched))}${t.received > 0n ? line(RECEIVED_LABEL, usdc(t.received)) : ''}${t.paidOut > 0n ? line('Paid out', `−${usdc(t.paidOut)}`) : ''}${line('Balance', usdc(t.balance), true)}</tbody></table>`;
+  const statement =
+    `<table class="stmt" aria-label="Reconciliation"><tbody>` +
+    `${line('Matched to customers', usdc(t.credited))}${line('Unmatched', usdc(t.unmatched))}` +
+    (t.received > 0n ? line(RECEIVED_LABEL, usdc(t.received)) : '') +
+    `${t.paidOut > 0n ? line('Paid out', `−${usdc(t.paidOut)}`) : ''}${line('Balance', usdc(t.balance), true)}` +
+    `</tbody></table>`;
   const filtered = rows.length > 0 && filterPayments(rows, state, now).length < rows.length;
-  const recon = `${statement}${filtered ? '<p class="recon">Totals cover all payments.</p>' : ''}${state.saved === undefined ? '' : `<p class="recon">${asOfHtml(state.saved)} ${IN_TRANSIT_UNKNOWN}</p>`}`;
+  const recon =
+    `${statement}${filtered ? '<p class="recon">Totals cover all payments.</p>' : ''}` +
+    (state.saved === undefined ? '' : `<p class="recon">${asOfHtml(state.saved)} ${IN_TRANSIT_UNKNOWN}</p>`);
   if (rows.length === 0)
     return `${recon}<div class="tbl"><div class="empty">${icon('card')}<b>No payments yet</b></div></div>`;
   const matches = filterPayments(rows, state, now);
@@ -408,12 +426,21 @@ export function paymentsHtml(
   const chips = `${searchChipHtml(state.query)}${chipsHtml(paymentFacets, state.picks)}`;
   const table =
     shown.length === 0
-      ? `<div class="empty"><b>No payments match</b>${state.query.trim() === '' ? '<span>Clear a filter above to see more.</span>' : '<button class="btn" type="button" data-clear-search>Clear search</button>'}</div>`
-      : `<table><thead><tr><th>Amount</th><th class="hide-sm">Direction</th><th>Status</th><th>Customer</th><th class="hide-sm">Counterparty</th><th class="hide-sm">Network</th><th class="hide-sm">Date (UTC)</th></tr></thead><tbody>${shown.map(paymentRow).join('')}</tbody></table>`;
+      ? `<div class="empty"><b>No payments match</b>` +
+        (state.query.trim() === ''
+          ? '<span>Clear a filter above to see more.</span>'
+          : '<button class="btn" type="button" data-clear-search>Clear search</button>') +
+        `</div>`
+      : `<table><thead><tr><th>Amount</th><th class="hide-sm">Direction</th><th>Status</th><th>Customer</th>` +
+        `<th class="hide-sm">Counterparty</th><th class="hide-sm">Network</th><th class="hide-sm">Date (UTC)</th></tr>` +
+        `</thead><tbody>${shown.map(paymentRow).join('')}</tbody></table>`;
   const range = shownMoves.length === 0 ? '0' : `${String(first + 1)}-${String(first + shown.length)}`;
   const pager =
     shownMoves.length === 0
       ? ''
-      : `<div class="pg"><span>Showing ${range} of ${String(shownMoves.length)}</span><span class="acts"><button class="btn" type="button" data-ppage="-1"${page === 0 ? ' disabled' : ''}>Previous</button><button class="btn" type="button" data-ppage="1"${page >= pages - 1 ? ' disabled' : ''}>Next</button></span></div>`;
+      : `<div class="pg"><span>Showing ${range} of ${String(shownMoves.length)}</span><span class="acts">` +
+        `<button class="btn" type="button" data-ppage="-1"${page === 0 ? ' disabled' : ''}>Previous</button>` +
+        `<button class="btn" type="button" data-ppage="1"${page >= pages - 1 ? ' disabled' : ''}>Next</button></span>` +
+        `</div>`;
   return `${recon}${chips}<div class="tbl">${table}${pager}</div>`;
 }

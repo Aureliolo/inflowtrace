@@ -509,4 +509,9 @@ const canGoBack = (): boolean => history.length > 1 && document.referrer !== '';
 const problem = linkProblem(link, config);
 if (problem === undefined && link.customerId && link.amount) start(link.customerId, link.amount);
 else
-  app.innerHTML = `${ICONS}<div class="co inv">${link.customerId === undefined && link.amount === undefined ? demoHtml() : invalidHtml(problem ?? 'The link is incomplete.', canGoBack())}</div>`;
+  app.innerHTML =
+    `${ICONS}<div class="co inv">` +
+    (link.customerId === undefined && link.amount === undefined
+      ? demoHtml()
+      : invalidHtml(problem ?? 'The link is incomplete.', canGoBack())) +
+    `</div>`;
