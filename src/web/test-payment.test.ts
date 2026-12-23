@@ -218,7 +218,7 @@ describe('asking before the press', () => {
 
   it('says why, points to an open deposit, and lets an issued customer past two open ones', () => {
     expect(testRefusal(full, true, true)).toContain(
-      `${SANDBOX_FULL}</span> <a href="#sandbox">Settle the open deposit in Test mode</a>`,
+      `<span><span class="bad">${SANDBOX_FULL}</span> <a href="#sandbox">Settle the open deposit in Test mode</a>`,
     );
     expect(testRefusal(full, true, false)).not.toContain('<a ');
     expect(testRefusal(full, false, true)).toBe('');
