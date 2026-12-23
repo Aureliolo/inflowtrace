@@ -393,7 +393,6 @@ try {
   await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => {
     problems.push('desk: sending a test payment does not move the desk to Test mode.');
   });
-  await desk.unroute('**/test-payment');
   await go('sandbox');
   if ((await desk.locator('[data-view="sandbox"] > p').count()) > 0)
     problems.push('desk: Test mode has an intro line under its title.');
@@ -426,7 +425,6 @@ try {
     .catch(() => {
       problems.push('desk: Send does not come back when the wait ends.');
     });
-  await desk.unroute('**/test-payment');
   await desk.locator('#test-payment-customer').fill('abc');
   if (!(await desk.locator('#test-payment-send').isDisabled()))
     problems.push('desk: a customer ID that is not a number can be sent.');
@@ -470,7 +468,6 @@ try {
   if (!(await desk.locator('#test-payment-send').isDisabled()))
     problems.push('desk: a late older answer replaces a newer refusal.');
   await desk.locator('#test-payment-cancel').click();
-  await desk.unroute('**/test-payment');
   const { sandbox } = config.deployments;
   if (!sandbox) throw new Error('The deployments record no Test mode pair.');
   const sc = (value: string, type: 'symbol' | 'string'): string => nativeToScVal(value, { type }).toXdr('base64');
@@ -519,7 +516,7 @@ try {
   await stale.route('**/test-payment', (route) => route.fulfill(answers(200, { customerId: '999' })));
   await stale.goto(base + '#sandbox');
   await stale
-    .waitForFunction(() => document.querySelectorAll('#sandbox-desk .det').length === 2, undefined, {
+    .waitForFunction(() => document.querySelectorAll('#sandbox-desk .det:not(.hist-row)').length === 2, undefined, {
       timeout: 60_000,
     })
     .catch(() => {
@@ -636,6 +633,8 @@ try {
     });
   await go('payments');
   await desk.locator('#top-search').fill('zzzz-no-match');
+  const noMatch = desk.locator('#payments-body', { hasText: 'No payments match' });
+  await noMatch.waitFor();
   desk.once('dialog', (dialog) => {
     if (!dialog.message().startsWith('No payments match'))
       problems.push('desk: Export does not warn about an empty list.');
@@ -643,6 +642,7 @@ try {
   });
   await desk.locator('#export').click();
   await desk.locator('#top-search').fill('');
+  await noMatch.waitFor({ state: 'detached' });
   await go('home');
   await go('payments');
   await desk.locator('#payments-body tbody tr:has(.xb)').first().locator('td').nth(1).click();
@@ -1329,7 +1329,7 @@ try {
     (await pay.locator('.stat').count()) > 0 &&
     /Do not pay again|Credited|Payment received/.test(await pay.locator('.stat').innerText());
   if (!(await settle(kept)).shown) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
-  await pay.unroute('**/*');
+  chain.receipt = 'down';
   await seat(0);
   await pay.evaluate(() => {
     const key = Object.keys(localStorage).find((n) => n.startsWith('inflowtrace-pay:'));
