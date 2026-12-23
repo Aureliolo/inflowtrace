@@ -13,7 +13,8 @@ import { realExec, setting, type Exec } from './stellar-cli.ts';
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const DEPLOYMENTS = 'data/deployments.json';
 const DEPLOY_USAGE =
-  'inflowtrace deploy [--out <file>] [--force] [--customers <ids>] [--sandbox [--rotate-approver] [--rotate-pq-approver] [--approver-secret-file <file>] [--approver-secret-out <file>] [--pq-secret-out <file>]]';
+  'inflowtrace deploy [--out <file>] [--force] [--customers <ids>] [--sandbox [--rotate-approver] ' +
+  '[--rotate-pq-approver] [--approver-secret-file <file>] [--approver-secret-out <file>] [--pq-secret-out <file>]]';
 
 export interface Io {
   read: (path: string) => string;
@@ -144,7 +145,8 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     io.write(target, JSON.stringify(record, null, 2) + '\n');
     const stale =
       'network' in previous
-        ? '\nThe attack check still names the old main pair. Put its new deposits in data/attack-deposits.json, then run inflowtrace deploy --sandbox --rotate-pq-approver --pq-secret-out <file> to rewrite data/attack-signatures.json.'
+        ? '\nThe attack check still names the old main pair. Put its new deposits in data/attack-deposits.json, then run ' +
+          'inflowtrace deploy --sandbox --rotate-pq-approver --pq-secret-out <file> to rewrite data/attack-signatures.json.'
         : '';
     return {
       code: 0,
@@ -299,7 +301,9 @@ async function deploySandbox(
     io.write(target, JSON.stringify({ ...raw, sandbox: fresh }, null, 2) + '\n');
     return {
       code: 0,
-      out: `Test mode receiver ${fresh.receiver.id}\nTest mode treasury ${fresh.treasury.id}\nwritten to ${shown}\nSet the Worker secrets TEST_MODE_APPROVER_SECRET and TEST_MODE_PQ_SECRET from the secret files.`,
+      out:
+        `Test mode receiver ${fresh.receiver.id}\nTest mode treasury ${fresh.treasury.id}\nwritten to ${shown}\nSet the ` +
+        `Worker secrets TEST_MODE_APPROVER_SECRET and TEST_MODE_PQ_SECRET from the secret files.`,
     };
   } catch (error) {
     return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
@@ -330,7 +334,8 @@ const COMMANDS: Record<string, Command> = {
     options: [
       '<deposits.json>  The deposits to classify.',
       '<customers.json> The treasury and the customers, with integers as strings.',
-      "--deployments <file>  The contract record whose treasury contracts count as the treasury's own accounts, and whose history names older deployments. Defaults to data/deployments.json.",
+      "--deployments <file>  The contract record whose treasury contracts count as the treasury's own accounts, and " +
+        'whose history names older deployments. Defaults to data/deployments.json.',
       '--html <out.html>  Also write a self-contained review page.',
       '--decisions <out.json>  Also write the suggested decisions for approve to read.',
       '--approvals <file>  The approval record that approve wrote. Each unmatched deposit shows as approved, invalid or not approved yet. Needs --approvers.',
@@ -375,7 +380,8 @@ const COMMANDS: Record<string, Command> = {
   },
   'deposit-address': {
     summary:
-      'Print the deposit address of an issued customer on Ethereum Sepolia (default), Base Sepolia, Arbitrum Sepolia, OP Sepolia or Avalanche Fuji. A plain USDC transfer to it is swept to the treasury by watch.',
+      'Print the deposit address of an issued customer on Ethereum Sepolia (default), Base Sepolia, Arbitrum Sepolia, ' +
+      'OP Sepolia or Avalanche Fuji. A plain USDC transfer to it is swept to the treasury by watch.',
     options: [
       '<customerId>  An id issued on the treasury.',
       '--network <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji>  The network of the address. Defaults to ethereum-sepolia.',
@@ -439,9 +445,11 @@ const COMMANDS: Record<string, Command> = {
       '--once  Run one pass and exit. Without it the command keeps polling until stopped.',
       '--interval <seconds>  The wait between passes. Defaults to 30, at least 5.',
       '--state <file>  Where the next block to read and the burns still waiting are kept. Defaults to watch-state.json.',
-      '--from-block <chain>:<block>  Where to start a chain that has no state yet. Without it a chain starts at its current block. Repeat for each other chain.',
+      '--from-block <chain>:<block>  Where to start a chain that has no state yet. ' +
+        'Without it a chain starts at its current block. Repeat for each other chain.',
       '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
-      'Reads STELLAR_IDENTITY, STELLAR_SECRET_KEY, and one EVM_RPC_URL_<NETWORK> per source chain, such as EVM_RPC_URL_BASE_SEPOLIA. A burn that another relayer received first is skipped.',
+      'Reads STELLAR_IDENTITY, STELLAR_SECRET_KEY, and one EVM_RPC_URL_<NETWORK> per source chain, such as ' +
+        'EVM_RPC_URL_BASE_SEPOLIA. A burn that another relayer received first is skipped.',
     ],
     needsLive: true,
     usage: async () => (await import('./watch/cli.ts')).WATCH_USAGE,
@@ -469,7 +477,8 @@ const COMMANDS: Record<string, Command> = {
       '--deposits <file>  The deposits file from scan. The approval must match the deposit it refunds.',
       '--record <file>  The refund record, which stops an unmatched deposit being refunded twice. Defaults to refunds.json.',
       '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
-      'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as burn and relay do. The stellar key must be the approver who signed, and an approver on the treasury.',
+      'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as burn and relay do. ' +
+        'The stellar key must be the approver who signed, and an approver on the treasury.',
     ],
     needsLive: true,
     usage: async () => (await import('./refund/refund.ts')).REFUND_USAGE,
@@ -620,7 +629,8 @@ const COMMANDS: Record<string, Command> = {
   },
   attack: {
     summary:
-      'Simulate attacks on the deployed treasury and receiver and check each is refused with the expected contract error. Nothing is submitted and no key is needed.',
+      'Simulate attacks on the deployed treasury and receiver and check each is refused with the expected contract ' +
+      'error. Nothing is submitted and no key is needed.',
     options: [
       '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads STELLAR_RPC_URL.',
@@ -683,7 +693,9 @@ const COMMANDS: Record<string, Command> = {
     options: [
       '--out <file>  Write the record there instead of data/deployments.json.',
       '--force       Overwrite an existing record.',
-      '--sandbox     Add a Test mode receiver and treasury to the existing record. Its approvers are a fresh Stellar key and a fresh post-quantum key. Only their public keys are kept, in data/sandbox-approver.json and data/sandbox-pq-approver.json.',
+      '--sandbox     Add a Test mode receiver and treasury to the existing record. ' +
+        'Its approvers are a fresh Stellar key and a fresh post-quantum key. ' +
+        'Only their public keys are kept, in data/sandbox-approver.json and data/sandbox-pq-approver.json.',
       '--rotate-approver  With --sandbox: swap the Test mode Stellar approver for a new key.',
       '--rotate-pq-approver  With --sandbox: swap the Test mode post-quantum approver for a new key.',
       '--approver-secret-file <file>  With --sandbox: use this Stellar key instead of a new one.',
