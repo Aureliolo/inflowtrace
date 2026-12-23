@@ -4,7 +4,8 @@ import { UNIT, formatUsdc } from './usdc.ts';
 
 export { formatUsdc };
 
-export const formatExact = (units: bigint): string => `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;
+export const formatExact = (units: bigint): string =>
+  `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;
 
 export function formatRounded(units: bigint): string {
   const cents = (units + 50_000n) / 100_000n;
@@ -25,7 +26,8 @@ export function moneyText(units: bigint, minimum: bigint): string {
 
 export const short = (text: string): string => `${text.slice(0, 10)}...${text.slice(-6)}`;
 
-export const compactId = (text: string): string => (/^\d+-\d+$/.test(text) ? text.replace(/(^|-)0+(?=\d)/g, '$1') : text);
+export const compactId = (text: string): string =>
+  /^\d+-\d+$/.test(text) ? text.replace(/(^|-)0+(?=\d)/g, '$1') : text;
 
 export const hash6 = (text: string): string => {
   const id = compactId(text);
@@ -37,7 +39,8 @@ export function chainLabel(domain: SourceChain): string {
   return Object.values(CHAINS).find((chain) => chain.domain === domain)?.label ?? String(domain);
 }
 
-export const joinList = (items: readonly string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`);
+export const joinList = (items: readonly string[]): string =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`;
 
 export function formatAmount(units: bigint): string {
   return `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;

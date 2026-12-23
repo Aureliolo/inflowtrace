@@ -1,15 +1,40 @@
 import { describe, expect, it, vi } from 'vitest';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { HOLD_MS, holdAfter, answerTestPayment, pokeRelay, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, TEST_CUSTOMER, type Fetch } from './test-payment.ts';
+import {
+  HOLD_MS,
+  holdAfter,
+  answerTestPayment,
+  pokeRelay,
+  requestTestPayment,
+  NO_SUCH_CUSTOMER,
+  testCustomer,
+  testPaymentBlock,
+  testPaymentDialog,
+  testPaymentHint,
+  testPaymentHtml,
+  TEST_CUSTOMER,
+  type Fetch,
+} from './test-payment.ts';
 
-const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
+const answer = (status: number, body: unknown) =>
+  vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
 describe('requestTestPayment', () => {
   it('posts the id as a string and returns the burn', async () => {
     const fetchFn = answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid', amount: '1' });
-    await expect(requestTestPayment(fetchFn, 'https://relayer.example/test-payment', 7n)).resolves.toEqual({ ok: true, txHash: '0xab', customerId: '7', outcome: 'paid', amount: '1' });
-    expect(fetchFn).toHaveBeenCalledWith('https://relayer.example/test-payment', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"customerId":"7"}' });
+    await expect(requestTestPayment(fetchFn, 'https://relayer.example/test-payment', 7n)).resolves.toEqual({
+      ok: true,
+      txHash: '0xab',
+      customerId: '7',
+      outcome: 'paid',
+      amount: '1',
+    });
+    expect(fetchFn).toHaveBeenCalledWith('https://relayer.example/test-payment', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"customerId":"7"}',
+    });
   });
 
   it('posts an empty object when no id is named', async () => {
@@ -19,12 +44,19 @@ describe('requestTestPayment', () => {
   });
 
   it('returns the status and message of a refusal', async () => {
-    await expect(requestTestPayment(answer(429, { error: 'Slow down.' }), 'https://relayer.example/test-payment')).resolves.toEqual({ ok: false, status: 429, message: 'Slow down.' });
+    await expect(
+      requestTestPayment(answer(429, { error: 'Slow down.' }), 'https://relayer.example/test-payment'),
+    ).resolves.toEqual({ ok: false, status: 429, message: 'Slow down.' });
   });
 
   it('survives an answer that is not JSON', async () => {
-    const fetchFn = vi.fn(() => Promise.resolve({ ok: false, status: 502, json: () => Promise.reject(new Error('no')) }));
-    await expect(requestTestPayment(fetchFn, 'https://relayer.example/test-payment')).resolves.toMatchObject({ ok: false, status: 502 });
+    const fetchFn = vi.fn(() =>
+      Promise.resolve({ ok: false, status: 502, json: () => Promise.reject(new Error('no')) }),
+    );
+    await expect(requestTestPayment(fetchFn, 'https://relayer.example/test-payment')).resolves.toMatchObject({
+      ok: false,
+      status: 502,
+    });
   });
 });
 
@@ -51,7 +83,8 @@ describe('testPaymentBlock', () => {
   });
 });
 
-const sendTestPayment = async (fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<string> => testPaymentHtml(await answerTestPayment(fetchFn, endpoint, customerId));
+const sendTestPayment = async (fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<string> =>
+  testPaymentHtml(await answerTestPayment(fetchFn, endpoint, customerId));
 
 describe('the test payment answer', () => {
   const endpoint = 'https://relayer.example/test-payment';
@@ -74,7 +107,9 @@ describe('the test payment answer', () => {
   });
 
   it('shows the refusal text as it is, escaped', async () => {
-    expect(await sendTestPayment(answer(429, { error: 'Slow down <now>.' }), endpoint, 7n)).toBe('<span class="bad">Slow down &lt;now&gt;.</span>');
+    expect(await sendTestPayment(answer(429, { error: 'Slow down <now>.' }), endpoint, 7n)).toBe(
+      '<span class="bad">Slow down &lt;now&gt;.</span>',
+    );
   });
 
   it('says nothing was sent when the service says so, and does not hold Send', async () => {
@@ -85,20 +120,38 @@ describe('the test payment answer', () => {
   });
 
   it('shows no second message beside the hold hint when the burn may have gone out', async () => {
-    expect(await sendTestPayment(answer(502, { error: 'The test payment may still be sending.' }), endpoint, 7n)).toBe('');
+    expect(await sendTestPayment(answer(502, { error: 'The test payment may still be sending.' }), endpoint, 7n)).toBe(
+      '',
+    );
     expect(await sendTestPayment(() => Promise.reject(new Error('dns')), endpoint, 7n)).toBe('');
   });
 
   it('holds Send for ten minutes when the answer is lost or the burn may have gone out, and not for a plain refusal', async () => {
     const lost = await answerTestPayment(() => Promise.reject(new Error('dns')), endpoint, 7n);
     expect(holdAfter(lost, 1000)).toBe(1000 + HOLD_MS);
-    expect(holdAfter(await answerTestPayment(answer(502, { error: 'The test payment could not be sent right now.' }), endpoint, 7n), 1000)).toBe(1000 + HOLD_MS);
-    for (const status of [409, 429, 503]) expect(holdAfter(await answerTestPayment(answer(status, { error: 'No.' }), endpoint, 7n), 1000)).toBeUndefined();
-    expect(holdAfter(await answerTestPayment(answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid', amount: '1' }), endpoint, 7n), 1000)).toBeUndefined();
+    expect(
+      holdAfter(
+        await answerTestPayment(answer(502, { error: 'The test payment could not be sent right now.' }), endpoint, 7n),
+        1000,
+      ),
+    ).toBe(1000 + HOLD_MS);
+    for (const status of [409, 429, 503])
+      expect(holdAfter(await answerTestPayment(answer(status, { error: 'No.' }), endpoint, 7n), 1000)).toBeUndefined();
+    expect(
+      holdAfter(
+        await answerTestPayment(
+          answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid', amount: '1' }),
+          endpoint,
+          7n,
+        ),
+        1000,
+      ),
+    ).toBeUndefined();
   });
 
   it.each([200, 500, 503, 524])('holds Send when a %i answer cannot be read', async (status) => {
-    const unreadable = () => Promise.resolve({ ok: status < 400, status, json: () => Promise.reject(new Error('html')) });
+    const unreadable = () =>
+      Promise.resolve({ ok: status < 400, status, json: () => Promise.reject(new Error('html')) });
     const result = await answerTestPayment(unreadable, endpoint, 7n);
     expect(holdAfter(result, 1000)).toBe(1000 + HOLD_MS);
     expect(testPaymentHtml(result)).toBe('');
@@ -109,11 +162,15 @@ describe('the test payment answer', () => {
     [600, 'Try again in 10 minutes.'],
     [3600, 'Try again in 1 hour.'],
   ])('names when to try again for a 429 with a wait of %i seconds', async (retryAfter, text) => {
-    expect(await sendTestPayment(answer(429, { error: 'One test payment every 10 minutes.', retryAfter }), endpoint, 7n)).toBe(`<span class="bad">One test payment every 10 minutes. ${text}</span>`);
+    expect(
+      await sendTestPayment(answer(429, { error: 'One test payment every 10 minutes.', retryAfter }), endpoint, 7n),
+    ).toBe(`<span class="bad">One test payment every 10 minutes. ${text}</span>`);
   });
 
   it('adds no wait to a refusal that is not a 429', async () => {
-    expect(await sendTestPayment(answer(409, { error: SANDBOX_FULL, retryAfter: 60 }), endpoint, undefined)).toBe(`<span class="bad">${SANDBOX_FULL}</span>`);
+    expect(await sendTestPayment(answer(409, { error: SANDBOX_FULL, retryAfter: 60 }), endpoint, undefined)).toBe(
+      `<span class="bad">${SANDBOX_FULL}</span>`,
+    );
   });
 
   it('defaults to a customer the sandbox never issued, so the payment lands unmatched', () => {
@@ -125,7 +182,9 @@ describe('the test payment answer', () => {
     const dialog = testPaymentDialog('7');
     expect(dialog).toContain('id="test-payment-customer"');
     expect(dialog).toContain('<label for="test-payment-customer">Customer</label>');
-    expect(dialog).toContain('The amount is 1.00 USDC, or 1.35 USDC for the first payment of the day to an unknown customer, sent from Ethereum Sepolia');
+    expect(dialog).toContain(
+      'The amount is 1.00 USDC, or 1.35 USDC for the first payment of the day to an unknown customer, sent from Ethereum Sepolia',
+    );
     expect(dialog).toContain('value="7"');
     expect(dialog.match(/class="hint"/g)).toHaveLength(2);
     expect(dialog).not.toContain('test-payment-block');
@@ -144,7 +203,10 @@ describe('poking the relay after a test payment', () => {
   const pause = () => Promise.resolve();
 
   it('asks again until the relay says done', async () => {
-    const fetchFn = vi.fn().mockResolvedValueOnce(response({ done: false })).mockResolvedValueOnce(response({ done: true }));
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(response({ done: false }))
+      .mockResolvedValueOnce(response({ done: true }));
     expect(await pokeRelay(fetchFn, 'https://r.example/relay', '0xab', pause)).toBe(true);
     expect(fetchFn).toHaveBeenCalledTimes(2);
     expect(fetchFn.mock.calls[0]?.[0]).toBe('https://r.example/relay?chain=ethereum-sepolia&tx=0xab');

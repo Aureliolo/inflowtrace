@@ -30,7 +30,14 @@ describe('rpcFetch', () => {
 
   it('has at most six calls open at once', async () => {
     const answers: (() => void)[] = [];
-    const fetchFn = vi.fn(() => new Promise((resolve) => answers.push(() => { resolve({ status: 200 }); })));
+    const fetchFn = vi.fn(
+      () =>
+        new Promise((resolve) =>
+          answers.push(() => {
+            resolve({ status: 200 });
+          }),
+        ),
+    );
     vi.stubGlobal('fetch', fetchFn);
     const all = Array.from({ length: 8 }, ask);
     await vi.advanceTimersByTimeAsync(0);

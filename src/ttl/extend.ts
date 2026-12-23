@@ -35,13 +35,26 @@ export function targetsOf(record: Deployments): Target[] {
 }
 
 const instanceKey = (id: string): string =>
-  xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(id).toScAddress(), key: xdr.ScVal.scvLedgerKeyContractInstance(), durability: xdr.ContractDataDurability.persistent })).toXdr('base64');
+  xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: new Address(id).toScAddress(),
+      key: xdr.ScVal.scvLedgerKeyContractInstance(),
+      durability: xdr.ContractDataDurability.persistent,
+    }),
+  ).toXdr('base64');
 
-const codeKey = (hash: string): string => xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(hash, 'hex') })).toXdr('base64');
+const codeKey = (hash: string): string =>
+  xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(hash, 'hex') })).toXdr('base64');
 
-async function liveUntil(fetchFn: RpcFetch, rpcUrl: string, target: Target): Promise<{ instance: number | undefined; code: number | undefined }> {
+async function liveUntil(
+  fetchFn: RpcFetch,
+  rpcUrl: string,
+  target: Target,
+): Promise<{ instance: number | undefined; code: number | undefined }> {
   const keys = [instanceKey(target.id), codeKey(target.wasmHash)];
-  const result = (await rpcCall(fetchFn, rpcUrl, 'getLedgerEntries', { keys })) as { entries?: { key: string; liveUntilLedgerSeq?: number }[] | null };
+  const result = (await rpcCall(fetchFn, rpcUrl, 'getLedgerEntries', { keys })) as {
+    entries?: { key: string; liveUntilLedgerSeq?: number }[] | null;
+  };
   const found = new Map((result.entries ?? []).map((e) => [e.key, e.liveUntilLedgerSeq]));
   return { instance: found.get(keys[0] ?? ''), code: found.get(keys[1] ?? '') };
 }
@@ -56,7 +69,18 @@ export async function extendAll(record: Deployments, ledgers: number, io: Extend
   const rpcUrl = setting(io.env, 'STELLAR_RPC_URL') ?? TESTNET_RPC;
   const source = setting(io.env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
   const extend = (what: string[]): void => {
-    io.exec(stellarBin(io.env), ['contract', 'extend', ...what, '--ledgers-to-extend', String(ledgers), '--ttl-ledger-only', '--network', 'testnet', '--source-account', source]);
+    io.exec(stellarBin(io.env), [
+      'contract',
+      'extend',
+      ...what,
+      '--ledgers-to-extend',
+      String(ledgers),
+      '--ttl-ledger-only',
+      '--network',
+      'testnet',
+      '--source-account',
+      source,
+    ]);
   };
   const rows: Row[] = [];
   for (const target of targetsOf(record)) {
@@ -64,11 +88,19 @@ export async function extendAll(record: Deployments, ledgers: number, io: Extend
     if (before.instance !== undefined) extend(['--id', target.id]);
     if (before.code !== undefined) extend(['--wasm-hash', target.wasmHash]);
     const after = await liveUntil(io.fetch, rpcUrl, target);
-    rows.push({ ...target, instance: { before: before.instance, after: after.instance }, code: { before: before.code, after: after.code } });
+    rows.push({
+      ...target,
+      instance: { before: before.instance, after: after.instance },
+      code: { before: before.code, after: after.code },
+    });
   }
   return rows;
 }
 
 const cell = (x: Span): string => (x.before === undefined ? 'gone' : `${String(x.before)} to ${String(x.after)}`);
 
-export const report = (rows: Row[]): string => ['Live-until ledger, before to after.', ...rows.map((r) => `${r.label} ${r.id}: instance ${cell(r.instance)}, code ${cell(r.code)}`)].join('\n');
+export const report = (rows: Row[]): string =>
+  [
+    'Live-until ledger, before to after.',
+    ...rows.map((r) => `${r.label} ${r.id}: instance ${cell(r.instance)}, code ${cell(r.code)}`),
+  ].join('\n');

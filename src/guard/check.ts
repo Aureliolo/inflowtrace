@@ -115,7 +115,8 @@ function checkReceiverRoute(plan: BurnPlan, receiver: string): Refusal[] {
   if (Object.values(FORWARDERS).includes(receiver)) {
     refusals.push({
       code: 'RECEIVER_IS_FORWARDER',
-      message: 'The route receiver is Circle\'s CctpForwarder. It rejects an 8-byte hook, so the message could never be delivered and the funds would strand.',
+      message:
+        "The route receiver is Circle's CctpForwarder. It rejects an 8-byte hook, so the message could never be delivered and the funds would strand.",
       fix: 'Set the route receiver to the Inflowtrace receiver contract, or use the forwarder route.',
     });
   }
@@ -149,13 +150,21 @@ const unknownCustomer = (message: string): Refusal => ({
 function checkAmount(plan: BurnPlan): Refusal[] {
   const match = /^(\d+)(?:\.(\d+))?$/.exec(plan.amount);
   if (!match) {
-    return [{ code: 'AMOUNT_INVALID', message: 'The amount is not a plain decimal number.', fix: 'Use digits with an optional decimal point, for example 12.5.' }];
+    return [
+      {
+        code: 'AMOUNT_INVALID',
+        message: 'The amount is not a plain decimal number.',
+        fix: 'Use digits with an optional decimal point, for example 12.5.',
+      },
+    ];
   }
   const refusals: Refusal[] = [];
   const fraction = match[2] ?? '';
   if (/^0*$/.test((match[1] ?? '') + fraction)) {
     refusals.push({ code: 'AMOUNT_ZERO', message: 'The amount is zero.', fix: 'Burn an amount above zero.' });
-  } else if (BigInt((match[1] ?? '') + fraction.padEnd(STELLAR_DECIMALS, '0').slice(0, STELLAR_DECIMALS)) < MIN_ATTRIBUTABLE) {
+  } else if (
+    BigInt((match[1] ?? '') + fraction.padEnd(STELLAR_DECIMALS, '0').slice(0, STELLAR_DECIMALS)) < MIN_ATTRIBUTABLE
+  ) {
     refusals.push({
       code: 'AMOUNT_BELOW_MINIMUM',
       message: `The amount is below ${formatUsdc(MIN_ATTRIBUTABLE)} USDC, the smallest the desk attributes, so the deposit would be held for review.`,
@@ -177,7 +186,13 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; c
   const parsed = parseHookData(plan.hookData);
   if (!parsed.ok) {
     return {
-      refusals: [{ code: 'HOOK_MALFORMED', message: `The hook data is malformed: ${parsed.reason}.`, fix: 'Build the hook data with buildHookData.' }],
+      refusals: [
+        {
+          code: 'HOOK_MALFORMED',
+          message: `The hook data is malformed: ${parsed.reason}.`,
+          fix: 'Build the hook data with buildHookData.',
+        },
+      ],
     };
   }
   const { recipient, customerId } = parsed.hook;
@@ -185,7 +200,7 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; c
   if (StrKey.isValidMuxedContract(recipient)) {
     refusals.push({
       code: 'W_TO_FORWARDER',
-      message: 'The hook recipient is a W address. Circle\'s forwarder rejects it and the funds would strand.',
+      message: "The hook recipient is a W address. Circle's forwarder rejects it and the funds would strand.",
       fix: 'Set the hook recipient to the receiver contract and put the customer id in the payload.',
     });
   } else if (
@@ -202,13 +217,18 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; c
   if (recipient === FORWARDERS[plan.network]) {
     refusals.push({
       code: 'HOOK_RECIPIENT_IS_FORWARDER',
-      message: 'The hook recipient is the forwarder itself. The forwarder rejects it on every redeem and the funds would strand.',
+      message:
+        'The hook recipient is the forwarder itself. The forwarder rejects it on every redeem and the funds would strand.',
       fix: 'Set the hook recipient to the receiver contract or the destination account.',
     });
   }
   if (plan.issuedCustomerIds && (customerId === undefined || !plan.issuedCustomerIds.includes(customerId))) {
     refusals.push(
-      unknownCustomer(customerId === undefined ? 'The hook carries no customer id.' : `Customer id ${String(customerId)} has not been issued.`),
+      unknownCustomer(
+        customerId === undefined
+          ? 'The hook carries no customer id.'
+          : `Customer id ${String(customerId)} has not been issued.`,
+      ),
     );
   }
   return { refusals, recipient, customerId };

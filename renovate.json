@@ -1,18 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:best-practices",
-    ":semanticCommits"
-  ],
+  "extends": ["config:best-practices", ":semanticCommits"],
   "timezone": "Europe/Zurich",
-  "schedule": [
-    "before 6am on monday"
-  ],
+  "schedule": ["before 6am on monday"],
   "dependencyDashboard": {
     "enabled": true,
-    "labels": [
-      "renovate"
-    ]
+    "labels": ["renovate"]
   },
   "separateMajorMinor": false,
   "vulnerabilityAlerts": {
@@ -20,15 +13,11 @@
   },
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": [
-      "before 6am on tuesday"
-    ]
+    "schedule": ["before 6am on tuesday"]
   },
   "packageRules": [
     {
-      "matchPackageNames": [
-        "*"
-      ],
+      "matchPackageNames": ["*"],
       "groupName": "all dependencies",
       "groupSlug": "all"
     }

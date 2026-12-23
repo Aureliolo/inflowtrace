@@ -16,12 +16,14 @@ it('has a 404 page that links back to the desk and the pay page from any path de
 });
 
 it('links an icon that exists in the public folder from every page', () => {
-  for (const page of ['./index.html', './pay.html', './404.html']) expect(read(page)).toContain('<link rel="icon" type="image/svg+xml" href="./favicon.svg">');
+  for (const page of ['./index.html', './pay.html', './404.html'])
+    expect(read(page)).toContain('<link rel="icon" type="image/svg+xml" href="./favicon.svg">');
   expect(read('./public/favicon.svg')).toContain('<svg');
 });
 
 it('loads the design tokens in every page and defines light, dark and system themes', () => {
-  for (const page of ['./index.html', './pay.html', './404.html']) expect(read(page)).toContain('<link rel="stylesheet" href="./tokens.css">');
+  for (const page of ['./index.html', './pay.html', './404.html'])
+    expect(read(page)).toContain('<link rel="stylesheet" href="./tokens.css">');
   const tokens = read('./tokens.css');
   expect(tokens).toContain('@media (prefers-color-scheme: dark)');
   expect(tokens).toContain(":root:not([data-theme='light'])");
@@ -47,7 +49,8 @@ it('has one main landmark on the desk and on the pay page', () => {
 
 it('gives a shared link a preview on both pages, with an image the build emits', () => {
   for (const page of ['./index.html', './pay.html']) {
-    for (const tag of ['og:title', 'og:description', 'og:image', 'twitter:card', 'twitter:title', 'twitter:image']) expect(read(page)).toContain(`="${tag}" content="`);
+    for (const tag of ['og:title', 'og:description', 'og:image', 'twitter:card', 'twitter:title', 'twitter:image'])
+      expect(read(page)).toContain(`="${tag}" content="`);
     expect(read(page)).toContain('content="https://inflowtrace.pages.dev/desk.png"');
   }
   expect(read('../../vite.config.ts')).toContain("'desk.png'");
@@ -60,7 +63,8 @@ it('titles the desk page', () => {
 it('sends framing and base-uri protection headers with every page', () => {
   const headers = read('./public/_headers');
   expect(headers).toMatch(/^\/\*\n/);
-  for (const line of ["frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'", 'X-Frame-Options: DENY']) expect(headers).toContain(line);
+  for (const line of ["frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'", 'X-Frame-Options: DENY'])
+    expect(headers).toContain(line);
 });
 
 it('keeps the pay page free of inline styles and hard-coded colours', () => {

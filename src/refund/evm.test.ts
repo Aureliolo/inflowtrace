@@ -9,7 +9,22 @@ const HASH = `0x${'cd'.repeat(32)}` as const;
 const abi = parseAbi(['function receiveMessage(bytes message, bytes attestation) returns (bool)']);
 
 const ok = `0x${'00'.repeat(31)}01`;
-const receipt = (status: string) => ({ transactionHash: HASH, status, blockNumber: '0x1', blockHash: HASH, transactionIndex: '0x0', from: '0x0', to: '0x0', cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x0', type: '0x2', contractAddress: null });
+const receipt = (status: string) => ({
+  transactionHash: HASH,
+  status,
+  blockNumber: '0x1',
+  blockHash: HASH,
+  transactionIndex: '0x0',
+  from: '0x0',
+  to: '0x0',
+  cumulativeGasUsed: '0x1',
+  gasUsed: '0x1',
+  effectiveGasPrice: '0x1',
+  logs: [],
+  logsBloom: '0x0',
+  type: '0x2',
+  contractAddress: null,
+});
 
 function fakeChain(status = '0x1') {
   const calls: { to: string; data: Hex }[] = [];
@@ -29,15 +44,22 @@ function fakeChain(status = '0x1') {
 }
 
 describe('receiveOnEvm', () => {
-  it('calls receiveMessage on the chain\'s transmitter with the message and attestation and returns the hash', async () => {
+  it("calls receiveMessage on the chain's transmitter with the message and attestation and returns the hash", async () => {
     const chain = fakeChain();
-    await expect(receiveOnEvm('ethereum-sepolia', '0x0102', '0x03', { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport })).resolves.toBe(HASH);
+    await expect(
+      receiveOnEvm('ethereum-sepolia', '0x0102', '0x03', { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport }),
+    ).resolves.toBe(HASH);
     expect(chain.calls[0]?.to.toLowerCase()).toBe(CHAINS['ethereum-sepolia'].messageTransmitter.toLowerCase());
     expect(decodeFunctionData({ abi, data: chain.calls[0]?.data ?? '0x' }).args).toEqual(['0x0102', '0x03']);
   });
 
   it('throws when the receive reverts', async () => {
-    await expect(receiveOnEvm('base-sepolia', '0x01', '0x02', { env: { EVM_PRIVATE_KEY: KEY }, transport: fakeChain('0x0').transport })).rejects.toThrow();
+    await expect(
+      receiveOnEvm('base-sepolia', '0x01', '0x02', {
+        env: { EVM_PRIVATE_KEY: KEY },
+        transport: fakeChain('0x0').transport,
+      }),
+    ).rejects.toThrow();
   });
 
   it('needs EVM_PRIVATE_KEY', async () => {

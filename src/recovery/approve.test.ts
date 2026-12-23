@@ -6,7 +6,8 @@ import { runRecover } from './cli.ts';
 import { verify, type Decision } from './decide.ts';
 import { alice, bob, deposit, evmSender, treasury } from './fixtures.ts';
 
-const json = (value: unknown): string => JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
+const json = (value: unknown): string =>
+  JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
 const approver = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 5));
 const approversFile = json({ approvers: [{ name: 'Test approver', publicKey: approver.publicKey() }] });
 const NOW = new Date('2026-12-15T12:00:00Z');
@@ -14,39 +15,73 @@ const NOW = new Date('2026-12-15T12:00:00Z');
 function desk(deposits: unknown[]) {
   const files = new Map<string, string>([['approvers.json', approversFile]]);
   const input: Record<string, string> = { d: json(deposits), c: json({ treasury, customers: [alice, bob] }) };
-  runRecover(['d', 'c', '--decisions', 'decisions.json'], (p) => input[p] ?? '', (p, text) => { files.set(p, text); });
-  const approve = (args: string[], env: Record<string, string | undefined> = { STELLAR_APPROVER_SECRET: approver.secret() }) =>
+  runRecover(
+    ['d', 'c', '--decisions', 'decisions.json'],
+    (p) => input[p] ?? '',
+    (p, text) => {
+      files.set(p, text);
+    },
+  );
+  const approve = (
+    args: string[],
+    env: Record<string, string | undefined> = { STELLAR_APPROVER_SECRET: approver.secret() },
+  ) =>
     runApprove(['decisions.json', '--approvers', 'approvers.json', ...args], {
       read: (p) => {
         const text = files.get(p);
         if (text === undefined) throw new Error('missing');
         return text;
       },
-      write: (p, text) => { files.set(p, text); },
+      write: (p, text) => {
+        files.set(p, text);
+      },
       env,
       now: () => NOW,
     });
   const records = (): Decision[] =>
-    (JSON.parse(files.get('approvals.json') ?? '{"approvals":[]}') as { approvals: Record<string, unknown>[] }).approvals.map((a) => ({
-      ...a,
-      amount: BigInt(a['amount'] as string),
-      customerId: a['customerId'] === null ? null : BigInt(a['customerId'] as string),
-      candidates: (a['candidates'] as string[]).map(BigInt),
-    }) as unknown as Decision);
+    (
+      JSON.parse(files.get('approvals.json') ?? '{"approvals":[]}') as { approvals: Record<string, unknown>[] }
+    ).approvals.map(
+      (a) =>
+        ({
+          ...a,
+          amount: BigInt(a['amount'] as string),
+          customerId: a['customerId'] === null ? null : BigInt(a['customerId'] as string),
+          candidates: (a['candidates'] as string[]).map(BigInt),
+        }) as unknown as Decision,
+    );
   const recover = (extra: string[]) =>
-    runRecover(['d', 'c', ...extra], (p) => files.get(p) ?? input[p] ?? '', (p, text) => { files.set(p, text); });
+    runRecover(
+      ['d', 'c', ...extra],
+      (p) => files.get(p) ?? input[p] ?? '',
+      (p, text) => {
+        files.set(p, text);
+      },
+    );
   return { approve, records, files, recover };
 }
 
 const refundCase = [deposit({ txHash: 'tx1' })];
-const settledOnChain = { network: 'testnet', ledger: 1, eventId: 'e', settled: { kind: 'refund', txHash: 'f'.repeat(64) } };
+const settledOnChain = {
+  network: 'testnet',
+  ledger: 1,
+  eventId: 'e',
+  settled: { kind: 'refund', txHash: 'f'.repeat(64) },
+};
 
-const stateOf = (r: { out: string }): string => (r.out.includes('Not approved. The record') ? 'INVALID' : r.out.includes('Approved decision') ? 'approved' : 'none');
+const stateOf = (r: { out: string }): string =>
+  r.out.includes('Not approved. The record') ? 'INVALID' : r.out.includes('Approved decision') ? 'approved' : 'none';
 
 describe('approve', () => {
   it('leaves an unmatched deposit the treasury already settled out of the suggestions and refuses to sign it', () => {
-    const { approve, files, records } = desk([deposit({ txHash: 'tx1' }), { ...deposit({ txHash: 'tx2' }), chain: settledOnChain }]);
-    const written = JSON.parse(files.get('decisions.json') ?? '{}') as { strays: { txHash: string }[]; settled: { txHash: string; kind: string }[] };
+    const { approve, files, records } = desk([
+      deposit({ txHash: 'tx1' }),
+      { ...deposit({ txHash: 'tx2' }), chain: settledOnChain },
+    ]);
+    const written = JSON.parse(files.get('decisions.json') ?? '{}') as {
+      strays: { txHash: string }[];
+      settled: { txHash: string; kind: string }[];
+    };
     expect(written.strays.map((s) => s.txHash)).toEqual(['tx1']);
     expect(written.settled).toEqual([{ txHash: 'tx2', kind: 'refund' }]);
     const refused = approve(['--tx', 'tx2', '--decision', 'refund']);
@@ -62,7 +97,12 @@ describe('approve', () => {
     expect(r.code).toBe(0);
     const record = records().at(0);
     if (!record) throw new Error('no approval written');
-    expect(record).toMatchObject({ kind: 'refund', txHash: 'tx1', decidedBy: approver.publicKey(), decidedAt: '2026-12-15T12:00:00.000Z' });
+    expect(record).toMatchObject({
+      kind: 'refund',
+      txHash: 'tx1',
+      decidedBy: approver.publicKey(),
+      decidedAt: '2026-12-15T12:00:00.000Z',
+    });
     expect(verify(record, approver.publicKey())).toBe(true);
   });
 
@@ -147,7 +187,12 @@ describe('approve', () => {
 
   it('needs --approvers, so no key is trusted by default', () => {
     const { approve } = desk(refundCase);
-    const r = runApprove(['decisions.json', '--tx', 'tx1'], { read: () => '', write: () => undefined, env: { STELLAR_APPROVER_SECRET: approver.secret() }, now: () => NOW });
+    const r = runApprove(['decisions.json', '--tx', 'tx1'], {
+      read: () => '',
+      write: () => undefined,
+      env: { STELLAR_APPROVER_SECRET: approver.secret() },
+      now: () => NOW,
+    });
     expect(r.code).toBe(2);
     expect(r.out).toBe(`Usage: ${APPROVE_USAGE}`);
     expect(approve(['--tx', 'tx1']).code).toBe(0);
@@ -201,7 +246,11 @@ describe('recover with approvals', () => {
     const { approve, files } = desk(refundCase);
     approve(['--tx', 'tx1']);
     files.set('d2', json([deposit({ txHash: 'tx1', amount: 5_0000000n })]));
-    const out = runRecover(['d2', 'c', ...approvalArgs], (p) => files.get(p) ?? (p === 'c' ? json({ treasury, customers: [alice, bob] }) : ''), () => undefined).out;
+    const out = runRecover(
+      ['d2', 'c', ...approvalArgs],
+      (p) => files.get(p) ?? (p === 'c' ? json({ treasury, customers: [alice, bob] }) : ''),
+      () => undefined,
+    ).out;
     expect(out).toContain('signature does not match');
   });
 
@@ -222,7 +271,11 @@ describe('recover with approvals', () => {
     const { approve, files } = desk(refundCase);
     approve(['--tx', 'tx1']);
     const other = [deposit({ txHash: 'tx1', sender: evmSender })];
-    const r = runRecover(['d', 'c', '--approvals', 'approvals.json', '--approvers', 'approvers.json'], (p) => files.get(p) ?? { d: json(other), c: json({ treasury, customers: [alice, bob] }) }[p] ?? '', () => undefined);
+    const r = runRecover(
+      ['d', 'c', '--approvals', 'approvals.json', '--approvers', 'approvers.json'],
+      (p) => files.get(p) ?? { d: json(other), c: json({ treasury, customers: [alice, bob] }) }[p] ?? '',
+      () => undefined,
+    );
     expect(stateOf(r)).toBe('INVALID');
   });
 
@@ -232,7 +285,13 @@ describe('recover with approvals', () => {
     approve(['--tx', 'tx1']);
     const both = [twin('1'), twin('2')];
     const csv: string[] = [];
-    const r = runRecover(['d', 'c', '--approvals', 'approvals.json', '--approvers', 'approvers.json', '--csv', 'o.csv'], (p) => files.get(p) ?? { d: json(both), c: json({ treasury, customers: [alice, bob] }) }[p] ?? '', (_, text) => { csv.push(text); });
+    const r = runRecover(
+      ['d', 'c', '--approvals', 'approvals.json', '--approvers', 'approvers.json', '--csv', 'o.csv'],
+      (p) => files.get(p) ?? { d: json(both), c: json({ treasury, customers: [alice, bob] }) }[p] ?? '',
+      (_, text) => {
+        csv.push(text);
+      },
+    );
     expect(r.out.match(/Approved decision/g)).toHaveLength(1);
     expect(r.out).toContain('1 valid approvals written');
   });

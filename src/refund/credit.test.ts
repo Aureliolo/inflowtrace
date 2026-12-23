@@ -10,9 +10,14 @@ const approval = (kind: 'credit' | 'refund' = 'credit'): Decision => signedAppro
 function desk(decision: Decision, overrides: Parameters<typeof fakeLive>[0] = {}) {
   const files = deskFiles(decision);
   const settleCredit = vi.fn(() => Promise.resolve('c'.repeat(64)));
-  const live = fakeLive({ creditClient: () => ({ settleCredit }), preflight: () => approver.publicKey(), ...overrides });
-  const run = (args = ['approvals.json', '--tx', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json']) =>
-    runCredit(args, (p) => files.get(p) ?? '', live);
+  const live = fakeLive({
+    creditClient: () => ({ settleCredit }),
+    preflight: () => approver.publicKey(),
+    ...overrides,
+  });
+  const run = (
+    args = ['approvals.json', '--tx', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json'],
+  ) => runCredit(args, (p) => files.get(p) ?? '', live);
   return { run, settleCredit };
 }
 
@@ -40,16 +45,27 @@ describe('inflowtrace credit', () => {
   });
 
   it('stops with a plain message when the stellar CLI or key is missing', async () => {
-    const { run, settleCredit } = desk(approval(), { preflight: () => { throw new Error('The program "stellar" was not found.'); } });
-    expect(await run()).toEqual({ code: 1, out: 'Cannot start: The program "stellar" was not found.\nNothing was run.' });
+    const { run, settleCredit } = desk(approval(), {
+      preflight: () => {
+        throw new Error('The program "stellar" was not found.');
+      },
+    });
+    expect(await run()).toEqual({
+      code: 1,
+      out: 'Cannot start: The program "stellar" was not found.\nNothing was run.',
+    });
     expect(settleCredit).not.toHaveBeenCalled();
   });
 
   it('reports a contract refusal, such as an arrival already settled', async () => {
-    const { run } = desk(approval(), { creditClient: () => ({ settleCredit: () => Promise.reject(new Error('Error(Contract, #3)')) }) });
+    const { run } = desk(approval(), {
+      creditClient: () => ({ settleCredit: () => Promise.reject(new Error('Error(Contract, #3)')) }),
+    });
     const result = await run();
     expect(result.code).toBe(1);
-    expect(result.out).toBe('Credit failed: The treasury refused: the arrival was already settled.\nNothing else was sent.');
+    expect(result.out).toBe(
+      'Credit failed: The treasury refused: the arrival was already settled.\nNothing else was sent.',
+    );
   });
 
   it('exits 2 with the usage when the unmatched deposit is missing', async () => {

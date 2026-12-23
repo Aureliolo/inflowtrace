@@ -47,7 +47,10 @@ describe('guard CLI', () => {
     expect(one.out.split('\n')[0]).toBe('Passed with a warning: read it before you send this burn.');
     expect(one.out).toContain('ISSUED_IDS_NOT_GIVEN');
     const account = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(1));
-    const two = run(['check', 'p.json'], plan({ hookData: hex(buildHookData({ recipient: account, customerId: 1n })) }));
+    const two = run(
+      ['check', 'p.json'],
+      plan({ hookData: hex(buildHookData({ recipient: account, customerId: 1n })) }),
+    );
     expect(two.out.split('\n')[0]).toBe('Passed with warnings: read them before you send this burn.');
     expect(run(['check', 'p.json'], plan()).out).toBe('Ok: the burn is safe to send.');
   });
@@ -55,7 +58,9 @@ describe('guard CLI', () => {
   it('rejects an unknown flag and a missing plan with the usage line', () => {
     const unknown = run(['check', 'p.json', '--verbose'], plan());
     expect(unknown.code).toBe(2);
-    expect(unknown.out).toBe('--verbose is not an option of this command.\nUsage: inflowtrace guard check <plan.json> [--json]');
+    expect(unknown.out).toBe(
+      '--verbose is not an option of this command.\nUsage: inflowtrace guard check <plan.json> [--json]',
+    );
     expect(run(['check', 'p.json', 'extra'], plan()).code).toBe(2);
   });
 
@@ -80,7 +85,12 @@ describe('guard CLI', () => {
   it('checks the inflowtrace route from the plan file', () => {
     const receiver = StrKey.encodeContract(new Uint8Array(32).fill(9));
     const bytes = hex(StrKey.decodeContract(receiver));
-    const own = { route: { kind: 'inflowtrace', receiver }, mintRecipient: bytes, destinationCaller: bytes, hookData: hex(buildCustomerHook(5n)) };
+    const own = {
+      route: { kind: 'inflowtrace', receiver },
+      mintRecipient: bytes,
+      destinationCaller: bytes,
+      hookData: hex(buildCustomerHook(5n)),
+    };
     expect(run(['check', 'p.json'], plan(own)).code).toBe(0);
     expect(run(['check', 'p.json'], plan({ ...own, destinationCaller: hex(new Uint8Array(32)) })).out).toContain(
       'DESTINATION_CALLER_NOT_RECEIVER',

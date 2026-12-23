@@ -13,7 +13,11 @@ export type DeliverResult =
 // NonceAlreadyUsed in Circle's message transmitter.
 const NONCE_ALREADY_USED = 'Error(Contract, #6908)';
 
-export async function deliver(client: ReceiveClient, message: Uint8Array, attestation: Uint8Array): Promise<DeliverResult> {
+export async function deliver(
+  client: ReceiveClient,
+  message: Uint8Array,
+  attestation: Uint8Array,
+): Promise<DeliverResult> {
   try {
     const { hash, events } = await client.receive(message, attestation);
     const arrival = decodeArrival(events);

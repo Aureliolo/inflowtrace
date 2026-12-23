@@ -8,7 +8,21 @@ import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import { recordedText } from './home.ts';
-import { approvalsNote, arrange, failureLine, loadDesk, recordedNotice, staleNotice, snapshotDesk, statusLine, viewOf, keepDesk, savedDesk, savedNote, isSaved } from './desk-model.ts';
+import {
+  approvalsNote,
+  arrange,
+  failureLine,
+  loadDesk,
+  recordedNotice,
+  staleNotice,
+  snapshotDesk,
+  statusLine,
+  viewOf,
+  keepDesk,
+  savedDesk,
+  savedNote,
+  isSaved,
+} from './desk-model.ts';
 import { config, envelopeFrom, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
@@ -20,7 +34,12 @@ const event = {
   ledger: 900,
   ledgerClosedAt: '2026-12-15T12:00:00Z',
   txHash: 'ab'.repeat(32),
-  topic: [nativeToScVal('transfer', { type: 'symbol' }), new Address(payer).toScVal(), new Address(config.deployments.treasury.id).toScVal(), nativeToScVal(asset, { type: 'string' })].map((t) => t.toXdr('base64')),
+  topic: [
+    nativeToScVal('transfer', { type: 'symbol' }),
+    new Address(payer).toScVal(),
+    new Address(config.deployments.treasury.id).toScVal(),
+    nativeToScVal(asset, { type: 'string' }),
+  ].map((t) => t.toXdr('base64')),
   value: nativeToScVal(250_0000000n, { type: 'i128' }).toXdr('base64'),
 };
 const envelopeXdr = envelopeFrom(payer);
@@ -43,11 +62,15 @@ function testnet(): { fetchFn: RpcFetch; urls: string[] } {
 
 const empty: RpcFetch = (_url, init) => {
   const { method } = JSON.parse(init.body) as { method: string };
-  const result = method === 'getHealth' ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor, latestLedger: 1000 };
+  const result =
+    method === 'getHealth' ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor, latestLedger: 1000 };
   return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
 };
 
-const recorded = (eventId: string) => ({ ...deposit({ txHash: eventId.padEnd(64, '0') }), chain: { network: 'testnet' as const, ledger: 50, eventId } });
+const recorded = (eventId: string) => ({
+  ...deposit({ txHash: eventId.padEnd(64, '0') }),
+  chain: { network: 'testnet' as const, ledger: 50, eventId },
+});
 
 describe('the recorded snapshot', () => {
   it('holds the open strays of the recorded run, so the settle action outlives the RPC window', () => {
@@ -60,7 +83,9 @@ describe('the recorded snapshot', () => {
     const open = (readme.split('left open')[1] ?? '').split('They stay open')[0] ?? '';
     const listed = [...open.matchAll(/stellar\.expert\/explorer\/testnet\/tx\/([0-9a-f]{64})/g)].map((m) => m[1]);
     expect(listed).toHaveLength(2);
-    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8')).map((d) => d.txHash);
+    const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8')).map(
+      (d) => d.txHash,
+    );
     for (const hash of listed) expect(held).toContain(hash);
     expect(held.some((hash) => hash.startsWith('82b17a8b'))).toBe(true);
   });
@@ -69,7 +94,8 @@ describe('the recorded snapshot', () => {
     const snapshot = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
     const { items } = await loadDesk(empty, config, undefined, undefined, snapshot);
     const strays = items.filter((i) => i.status === 'stray');
-    const suggestion = (prefix: string): string | undefined => strays.find((i) => i.deposit.txHash.startsWith(prefix))?.choice.kind;
+    const suggestion = (prefix: string): string | undefined =>
+      strays.find((i) => i.deposit.txHash.startsWith(prefix))?.choice.kind;
     expect(suggestion('7801c936')).toBe('review');
     const hook999 = strays.find((i) => i.deposit.txHash.startsWith('37de9c74'));
     expect(hook999?.candidates).toHaveLength(0);
@@ -125,10 +151,23 @@ describe('loadDesk', () => {
     const stray = view.items[0];
     if (stray?.status !== 'stray') throw new Error('expected a stray');
     const signer = Keypair.random();
-    const decision = decide(stray.exception, { kind: 'hold' }, { customers: config.customers, candidates: stray.candidates, decidedBy: signer.publicKey(), decidedAt: new Date('2026-12-16T09:00:00Z'), signer });
+    const decision = decide(
+      stray.exception,
+      { kind: 'hold' },
+      {
+        customers: config.customers,
+        candidates: stray.candidates,
+        decidedBy: signer.publicKey(),
+        decidedAt: new Date('2026-12-16T09:00:00Z'),
+        signer,
+      },
+    );
     const file = parseApprovals(json({ approvals: [decision] }));
-    const approvers = parseApprovers(JSON.stringify({ approvers: [{ name: 'Tester', publicKey: signer.publicKey() }] }));
-    const shown = async (list = approvers, approvals = file): Promise<string> => deskBody(await arrange(view.deposits, config, { approvals, approvers: list }), config.treasury, []);
+    const approvers = parseApprovers(
+      JSON.stringify({ approvers: [{ name: 'Tester', publicKey: signer.publicKey() }] }),
+    );
+    const shown = async (list = approvers, approvals = file): Promise<string> =>
+      deskBody(await arrange(view.deposits, config, { approvals, approvers: list }), config.treasury, []);
     expect(await shown()).toMatch(/Approved by Tester \(.*\) at 2026-12-16T09:00:00.000Z. Signature valid./);
     expect(await shown([])).toContain('Signed by a key not on the approvers list.');
     const forged = file.map((d) => ({ ...d, signature: Buffer.alloc(64, 1).toString('base64') }));
@@ -148,7 +187,9 @@ describe('viewOf', () => {
 describe('failureLine', () => {
   it('says the same plain words whether the desk shows saved data or what it read last', () => {
     expect(failureLine({ recordedOnly: true })).toBe('The live read failed.');
-    expect(staleNotice(1_797_333_998)).toMatch(/^<svg.*The live read failed\. Last saved data from 15 Dec\..*data-retry/);
+    expect(staleNotice(1_797_333_998)).toMatch(
+      /^<svg.*The live read failed\. Last saved data from 15 Dec\..*data-retry/,
+    );
     expect(failureLine({})).toBe('The live read failed, so the desk keeps what it read last.');
     expect(failureLine(undefined)).toMatch(/^The live read failed and .*\.$/);
   });
@@ -159,31 +200,42 @@ describe('approvalsNote', () => {
   const records = [{ txHash: open.deposit.txHash }];
 
   it('says how many unmatched deposits now show an approval', () => {
-    expect(approvalsNote('a.json', records, [open], [{ ...open, state: 'approved' }])).toBe('Read 1 approval records from a.json. Each signature is checked here against the approvers list. 1 unmatched deposit now shows an approval.');
+    expect(approvalsNote('a.json', records, [open], [{ ...open, state: 'approved' }])).toBe(
+      'Read 1 approval records from a.json. Each signature is checked here against the approvers list. 1 unmatched deposit now shows an approval.',
+    );
   });
 
   it('says every record is for a deposit already resolved', () => {
     const done = { ...open, state: 'done' as const };
-    expect(approvalsNote('a.json', records, [done], [done])).toContain('Every record is for a deposit already resolved, so nothing changed.');
+    expect(approvalsNote('a.json', records, [done], [done])).toContain(
+      'Every record is for a deposit already resolved, so nothing changed.',
+    );
   });
 
   it('does not count a settled stray that merely gained an approval card', () => {
     const done = { ...open, state: 'done' as const };
     const withCard = { ...done, approval: { signature: 'sig', verdict: 'valid' } } as unknown as typeof done;
-    expect(approvalsNote('a.json', records, [done], [withCard])).toContain('Every record is for a deposit already resolved, so nothing changed.');
+    expect(approvalsNote('a.json', records, [done], [withCard])).toContain(
+      'Every record is for a deposit already resolved, so nothing changed.',
+    );
   });
 
   it('says plainly when no record touches a stray on the desk', () => {
-    expect(approvalsNote('a.json', [{ txHash: 'unknown' }], [open], [open])).toContain('None of them changes an unmatched deposit on this desk.');
+    expect(approvalsNote('a.json', [{ txHash: 'unknown' }], [open], [open])).toContain(
+      'None of them changes an unmatched deposit on this desk.',
+    );
   });
 });
 
 describe('saved reads', () => {
   const memory = () => {
     const map = new Map<string, string>();
-    return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => {
-      map.set(k, v);
-    } };
+    return {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+    };
   };
 
   it('keeps the last good read and gives it back labelled as saved, with no live status line', async () => {
@@ -204,7 +256,12 @@ describe('saved reads', () => {
 
   it('ignores a store that is full or holds something else', async () => {
     const view = await loadDesk(testnet().fetchFn, config);
-    const full = { getItem: () => 'not json', setItem: () => { throw new Error('full'); } };
+    const full = {
+      getItem: () => 'not json',
+      setItem: () => {
+        throw new Error('full');
+      },
+    };
     expect(() => {
       keepDesk(full, config, view, 1);
     }).not.toThrow();

@@ -9,7 +9,5 @@
     "outDir": "dist",
     "newLine": "lf"
   },
-  "include": [
-    "src/guard/index.ts"
-  ]
+  "include": ["src/guard/index.ts"]
 }

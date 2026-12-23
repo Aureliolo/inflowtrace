@@ -23,21 +23,37 @@ export interface Transit {
 }
 
 export const DELAYED_AFTER = 30 * 60;
-const WINDOW: Record<ChainName, bigint> = { 'ethereum-sepolia': 3600n, 'base-sepolia': 12_000n, 'arbitrum-sepolia': 40_000n, 'op-sepolia': 12_000n, 'avalanche-fuji': 12_000n };
+const WINDOW: Record<ChainName, bigint> = {
+  'ethereum-sepolia': 3600n,
+  'base-sepolia': 12_000n,
+  'arbitrum-sepolia': 40_000n,
+  'op-sepolia': 12_000n,
+  'avalanche-fuji': 12_000n,
+};
 const PARALLEL_READS = 2;
 const RETRY_WAIT_MS = 400;
 
 // viem sleeps for a server's Retry-After, which can be hours, so the header is dropped and its own backoff applies.
-const withoutRetryAfter = (base: typeof fetch | undefined): typeof fetch => async (input, init) => {
-  const response = await (base ?? fetch)(input, init);
-  if (!response.headers.has('Retry-After')) return response;
-  const headers = new Headers(response.headers);
-  headers.delete('Retry-After');
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
-};
+const withoutRetryAfter =
+  (base: typeof fetch | undefined): typeof fetch =>
+  async (input, init) => {
+    const response = await (base ?? fetch)(input, init);
+    if (!response.headers.has('Retry-After')) return response;
+    const headers = new Headers(response.headers);
+    headers.delete('Retry-After');
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  };
 
-export const sourceTransport = (name: ChainName, tuning: { fetchFn?: typeof fetch; retryDelay?: number } = {}): Transport => {
-  const options = { timeout: 4000, retryCount: 1, retryDelay: tuning.retryDelay ?? RETRY_WAIT_MS, fetchFn: withoutRetryAfter(tuning.fetchFn) };
+export const sourceTransport = (
+  name: ChainName,
+  tuning: { fetchFn?: typeof fetch; retryDelay?: number } = {},
+): Transport => {
+  const options = {
+    timeout: 4000,
+    retryCount: 1,
+    retryDelay: tuning.retryDelay ?? RETRY_WAIT_MS,
+    fetchFn: withoutRetryAfter(tuning.fetchFn),
+  };
   return fallback([http(CHAINS[name].rpc, options), http(undefined, options)], { retryCount: 0 });
 };
 
@@ -57,7 +73,8 @@ async function retryOnce<T>(read: () => Promise<T>): Promise<T> {
 
 async function inBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
-  for (let i = 0; i < items.length; i += PARALLEL_READS) out.push(...(await Promise.all(items.slice(i, i + PARALLEL_READS).map(run))));
+  for (let i = 0; i < items.length; i += PARALLEL_READS)
+    out.push(...(await Promise.all(items.slice(i, i + PARALLEL_READS).map(run))));
   return out;
 }
 
@@ -70,10 +87,30 @@ interface StoredBurn {
   customerId?: string;
 }
 
-const keep = (burns: readonly Burn[]): string => JSON.stringify(burns.map(({ tx, block, amount, customerId }): StoredBurn => ({ tx, block: String(block), amount: String(amount), ...(customerId !== undefined && { customerId: String(customerId) }) })));
-const restore = (text: string): Burn[] => (JSON.parse(text) as StoredBurn[]).map(({ tx, block, amount, customerId }) => ({ tx, block: BigInt(block), amount: BigInt(amount), ...(customerId !== undefined && { customerId: BigInt(customerId) }) }));
+const keep = (burns: readonly Burn[]): string =>
+  JSON.stringify(
+    burns.map(({ tx, block, amount, customerId }): StoredBurn => ({
+      tx,
+      block: String(block),
+      amount: String(amount),
+      ...(customerId !== undefined && { customerId: String(customerId) }),
+    })),
+  );
+const restore = (text: string): Burn[] =>
+  (JSON.parse(text) as StoredBurn[]).map(({ tx, block, amount, customerId }) => ({
+    tx,
+    block: BigInt(block),
+    amount: BigInt(amount),
+    ...(customerId !== undefined && { customerId: BigInt(customerId) }),
+  }));
 
-async function readRange(name: ChainName, reader: TimedReader, [from, to]: [bigint, bigint], head: bigint, store: RangeStore | undefined): Promise<Burn[]> {
+async function readRange(
+  name: ChainName,
+  reader: TimedReader,
+  [from, to]: [bigint, bigint],
+  head: bigint,
+  store: RangeStore | undefined,
+): Promise<Burn[]> {
   const key = `logs:${name}:${String(from)}:${String(to)}`;
   const settled = to + SETTLED_BLOCKS < head;
   const kept = settled ? store?.getItem(key) : null;
@@ -83,24 +120,44 @@ async function readRange(name: ChainName, reader: TimedReader, [from, to]: [bigi
   return burns;
 }
 
-async function unarrived(name: ChainName, reader: TimedReader, arrived: Arrived, store: RangeStore | undefined): Promise<TransitBurn[]> {
+async function unarrived(
+  name: ChainName,
+  reader: TimedReader,
+  arrived: Arrived,
+  store: RangeStore | undefined,
+): Promise<TransitBurn[]> {
   const { domain, logRange } = CHAINS[name];
   const head = await reader.head();
   const first = head > WINDOW[name] ? head - WINDOW[name] : 0n;
   const ranges: [bigint, bigint][] = [];
-  for (let from = first - (first % logRange); from <= head; from += logRange) ranges.push([from, from + logRange - 1n < head ? from + logRange - 1n : head]);
+  for (let from = first - (first % logRange); from <= head; from += logRange)
+    ranges.push([from, from + logRange - 1n < head ? from + logRange - 1n : head]);
   const burns = (await inBatches(ranges, (range) => readRange(name, reader, range, head, store))).flat();
   const answers = await Promise.all(burns.map(async (burn) => ({ burn, arrived: await arrived(domain, burn.tx) })));
   if (answers.some(({ arrived: answer }) => answer === undefined)) throw new Error('arrival unknown');
   const waiting = answers.flatMap(({ burn, arrived: answer }) => (answer === false ? [burn] : []));
-  return Promise.all(waiting.map(async ({ tx, amount, block, customerId }) => ({ tx, domain, amount, time: await reader.time(block), ...(customerId !== undefined && { customerId }) })));
+  return Promise.all(
+    waiting.map(async ({ tx, amount, block, customerId }) => ({
+      tx,
+      domain,
+      amount,
+      time: await reader.time(block),
+      ...(customerId !== undefined && { customerId }),
+    })),
+  );
 }
 
-export async function readTransit(readers: Record<ChainName, TimedReader>, arrived: Arrived, store?: RangeStore): Promise<Transit> {
+export async function readTransit(
+  readers: Record<ChainName, TimedReader>,
+  arrived: Arrived,
+  store?: RangeStore,
+): Promise<Transit> {
   const names = Object.keys(readers) as ChainName[];
   const results = await Promise.allSettled(names.map((name) => unarrived(name, readers[name], arrived, store)));
   return {
     burns: results.flatMap((result) => (result.status === 'fulfilled' ? result.value : [])),
-    failed: results.flatMap((result, i) => (result.status === 'rejected' ? [CHAINS[names[i] ?? 'ethereum-sepolia'].domain] : [])),
+    failed: results.flatMap((result, i) =>
+      result.status === 'rejected' ? [CHAINS[names[i] ?? 'ethereum-sepolia'].domain] : [],
+    ),
   };
 }

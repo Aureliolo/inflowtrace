@@ -41,13 +41,26 @@ function parseRequest(text: string): SettleRequest | undefined {
   } catch {
     return undefined;
   }
-  if (typeof body !== 'object' || body === null || Array.isArray(body) || !Object.keys(body).every((key) => FIELDS.has(key))) return undefined;
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    Array.isArray(body) ||
+    !Object.keys(body).every((key) => FIELDS.has(key))
+  )
+    return undefined;
   const { treasury, deposit, action, customerId, postQuantum } = body as Record<string, unknown>;
   if (typeof treasury !== 'string' || typeof deposit !== 'string' || !TX_HASH.test(deposit)) return undefined;
   if (action !== 'refund' && action !== 'credit') return undefined;
-  if (action === 'credit' ? typeof customerId !== 'string' || !DECIMAL.test(customerId) : customerId !== undefined) return undefined;
+  if (action === 'credit' ? typeof customerId !== 'string' || !DECIMAL.test(customerId) : customerId !== undefined)
+    return undefined;
   if (postQuantum !== undefined && typeof postQuantum !== 'boolean') return undefined;
-  return { treasury, deposit, action, ...(typeof customerId === 'string' && { customerId }), ...(postQuantum !== undefined && { postQuantum }) };
+  return {
+    treasury,
+    deposit,
+    action,
+    ...(typeof customerId === 'string' && { customerId }),
+    ...(postQuantum !== undefined && { postQuantum }),
+  };
 }
 
 export async function handleSettle(request: Request, deps: SettleDeps, config: SettleConfig): Promise<Response> {
@@ -68,19 +81,34 @@ async function route(request: Request, deps: SettleDeps, { treasury, issued, all
   const asked = parseRequest(text);
   if (!asked) return refuse(400, 'Send the treasury, the deposit hash, the action and, for a credit, the customer.');
   if (asked.treasury !== treasury) return refuse(403, 'That is not the Test mode treasury.');
-  if (!(await allow(visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown')))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
+  if (!(await allow(visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown'))))
+    return refuse(429, 'Too many requests.', { 'retry-after': '60' });
   const item = (await deps.strays()).find((s) => s.deposit.txHash === asked.deposit);
   if (!item) return refuse(409, 'That unmatched deposit is not open.');
-  const action: StrayAction = asked.action === 'refund' ? { kind: 'refund' } : { kind: 'credit', customerId: BigInt(asked.customerId ?? '0') };
-  const offered = sandboxChoices(item).some((choice) => choice.action.kind === action.kind && (action.kind === 'refund' || (choice.action.kind === 'credit' && choice.action.customerId === action.customerId)));
-  if (!offered || (action.kind === 'credit' && !issued.includes(String(action.customerId)))) return refuse(409, 'The desk does not offer that action for this deposit.');
+  const action: StrayAction =
+    asked.action === 'refund' ? { kind: 'refund' } : { kind: 'credit', customerId: BigInt(asked.customerId ?? '0') };
+  const offered = sandboxChoices(item).some(
+    (choice) =>
+      choice.action.kind === action.kind &&
+      (action.kind === 'refund' || (choice.action.kind === 'credit' && choice.action.customerId === action.customerId)),
+  );
+  if (!offered || (action.kind === 'credit' && !issued.includes(String(action.customerId))))
+    return refuse(409, 'The desk does not offer that action for this deposit.');
   const settler = deps.settler(item, asked.postQuantum === true);
   if (!settler) return refuse(503, 'Test mode settlement is unavailable.');
   return reply(200, await perform(action, item, settler));
 }
 
-export function liveSettler(env: Record<string, string | undefined>, treasury: string, pqApprover: string | undefined): SettleDeps['settler'] {
-  const access = (): { server: rpc.Server; networkPassphrase: string; treasury: string } => ({ server: new rpc.Server(setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC), networkPassphrase: Networks.TESTNET, treasury });
+export function liveSettler(
+  env: Record<string, string | undefined>,
+  treasury: string,
+  pqApprover: string | undefined,
+): SettleDeps['settler'] {
+  const access = (): { server: rpc.Server; networkPassphrase: string; treasury: string } => ({
+    server: new rpc.Server(setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC),
+    networkPassphrase: Networks.TESTNET,
+    treasury,
+  });
   return (item, postQuantum) => {
     const approver = setting(env, 'TEST_MODE_APPROVER_SECRET');
     if (approver === undefined) return undefined;
@@ -90,6 +118,12 @@ export function liveSettler(env: Record<string, string | undefined>, treasury: s
     if (secret === undefined) return undefined;
     const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(secret, 'hex')).publicKey).toString('hex');
     if (!pqApproverMatches(pqApprover, publicKey)) return undefined;
-    return createPqSettler({ ...access(), signer, key: { publicKey, secret }, amount: item.deposit.amount, burner: item.deposit.sender });
+    return createPqSettler({
+      ...access(),
+      signer,
+      key: { publicKey, secret },
+      amount: item.deposit.amount,
+      burner: item.deposit.sender,
+    });
   };
 }

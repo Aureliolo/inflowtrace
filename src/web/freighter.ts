@@ -11,7 +11,10 @@ interface Reply {
 export interface Freighter {
   isConnected(): Promise<Reply & { isConnected: boolean }>;
   requestAccess(): Promise<Reply & { address: string }>;
-  signTransaction(xdr: string, options: { networkPassphrase: string; address: string }): Promise<Reply & { signedTxXdr: string }>;
+  signTransaction(
+    xdr: string,
+    options: { networkPassphrase: string; address: string },
+  ): Promise<Reply & { signedTxXdr: string }>;
 }
 
 export type Wallet =
@@ -33,13 +36,24 @@ export function signerOf(freighter: Freighter, address: string, networkPassphras
   };
 }
 
-export async function connectApprover(freighter: Freighter, approvers: readonly Approver[], networkPassphrase: string): Promise<Wallet> {
+export async function connectApprover(
+  freighter: Freighter,
+  approvers: readonly Approver[],
+  networkPassphrase: string,
+): Promise<Wallet> {
   try {
     if (!(await freighter.isConnected()).isConnected) return { status: 'missing' };
     const access = await freighter.requestAccess();
     if (access.error) return { status: 'refused', reason: failure(access, 'Varial gave no account.') };
     const found = approvers.find((a) => a.publicKey === access.address);
-    return found ? { status: 'approver', address: access.address, name: found.name, signer: signerOf(freighter, access.address, networkPassphrase) } : { status: 'outsider', address: access.address };
+    return found
+      ? {
+          status: 'approver',
+          address: access.address,
+          name: found.name,
+          signer: signerOf(freighter, access.address, networkPassphrase),
+        }
+      : { status: 'outsider', address: access.address };
   } catch {
     return { status: 'missing' };
   }
@@ -47,22 +61,31 @@ export async function connectApprover(freighter: Freighter, approvers: readonly 
 
 export function walletLine(wallet: Wallet): string {
   switch (wallet.status) {
-    case 'missing': return 'Varial (formerly Freighter) was not found in this browser. This desk only reads. Install the Varial extension and connect again.';
-    case 'refused': return `Varial did not connect: ${wallet.reason} This desk only reads.`;
-    case 'outsider': return `The Varial account ${wallet.address} is not a listed approver. This desk only reads.`;
-    case 'approver': return `Connected as ${wallet.name}, ${wallet.address}. The buttons on each open unmatched deposit send a transaction that Varial asks you to sign.`;
+    case 'missing':
+      return 'Varial (formerly Freighter) was not found in this browser. This desk only reads. Install the Varial extension and connect again.';
+    case 'refused':
+      return `Varial did not connect: ${wallet.reason} This desk only reads.`;
+    case 'outsider':
+      return `The Varial account ${wallet.address} is not a listed approver. This desk only reads.`;
+    case 'approver':
+      return `Connected as ${wallet.name}, ${wallet.address}. The buttons on each open unmatched deposit send a transaction that Varial asks you to sign.`;
   }
 }
 
 const SANDBOX_HINT = 'To settle with no wallet, use <a href="#sandbox" data-go="sandbox">Test mode</a>.';
 
-const CONNECT_TITLE = 'Connect Varial to approve unmatched deposits as a listed approver. Nothing is sent without your signature.';
+const CONNECT_TITLE =
+  'Connect Varial to approve unmatched deposits as a listed approver. Nothing is sent without your signature.';
 
 export function connectButton(wallet: Wallet | undefined, missing: boolean | undefined): string {
-  if (wallet?.status === 'approver') return `<button class="btn primary" type="button" id="connect" title="${CONNECT_TITLE}">${icon('wallet')}<span class="wtxt">Can approve</span><span class="mono" title="${escapeHtml(wallet.address)}">${escapeHtml(`${wallet.address.slice(0, 4)}…${wallet.address.slice(-4)}`)}</span></button>`;
-  if (wallet === undefined && missing === undefined) return `<button class="btn" type="button" id="connect" disabled>${icon('wallet')}Wallet</button>`;
-  if (missing === true || wallet?.status === 'missing') return `<a class="btn" id="connect" href="https://varialwallet.com" target="_blank" rel="noreferrer noopener">${icon('ext')}Install wallet</a>`;
+  if (wallet?.status === 'approver')
+    return `<button class="btn primary" type="button" id="connect" title="${CONNECT_TITLE}">${icon('wallet')}<span class="wtxt">Can approve</span><span class="mono" title="${escapeHtml(wallet.address)}">${escapeHtml(`${wallet.address.slice(0, 4)}…${wallet.address.slice(-4)}`)}</span></button>`;
+  if (wallet === undefined && missing === undefined)
+    return `<button class="btn" type="button" id="connect" disabled>${icon('wallet')}Wallet</button>`;
+  if (missing === true || wallet?.status === 'missing')
+    return `<a class="btn" id="connect" href="https://varialwallet.com" target="_blank" rel="noreferrer noopener">${icon('ext')}Install wallet</a>`;
   return `<button class="btn primary" type="button" id="connect" title="${CONNECT_TITLE}">${icon('wallet')}Connect wallet</button>`;
 }
 
-export const walletHtml = (wallet: Wallet, sandboxed: boolean): string => escapeHtml(walletLine(wallet)) + (wallet.status === 'missing' && sandboxed ? ` ${SANDBOX_HINT}` : '');
+export const walletHtml = (wallet: Wallet, sandboxed: boolean): string =>
+  escapeHtml(walletLine(wallet)) + (wallet.status === 'missing' && sandboxed ? ` ${SANDBOX_HINT}` : '');

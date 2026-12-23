@@ -1,4 +1,14 @@
-import { Address, FeeBumpTransaction, encodeMuxedContractAddress, Networks, TransactionBuilder, nativeToScVal, scValToNative, xdr, type Transaction } from '@stellar/stellar-sdk';
+import {
+  Address,
+  FeeBumpTransaction,
+  encodeMuxedContractAddress,
+  Networks,
+  TransactionBuilder,
+  nativeToScVal,
+  scValToNative,
+  xdr,
+  type Transaction,
+} from '@stellar/stellar-sdk';
 import { STELLAR_DOMAIN } from '../burn/chains.ts';
 import { FORWARDERS } from '../guard/check.ts';
 import type { ChainRecord, Deposit, Memo, Settled } from '../recovery/types.ts';
@@ -59,17 +69,28 @@ function filters({ usdc, treasury, receiver }: ScanTarget): object[] {
     // A CCTP mint straight to the treasury emits only a mint event, never a transfer.
     { type: 'contract', contractIds: [usdc], topics: [[mint, address(treasury), '*']] },
     { type: 'contract', contractIds: [treasury] },
-    { type: 'contract', contractIds: [receiver], topics: [[nativeToScVal('arrival', { type: 'symbol' }).toXdr('base64')]] },
+    {
+      type: 'contract',
+      contractIds: [receiver],
+      topics: [[nativeToScVal('arrival', { type: 'symbol' }).toXdr('base64')]],
+    },
   ];
 }
 
 async function inBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
   const done: R[] = [];
-  for (let at = 0; at < items.length; at += PARALLEL) done.push(...(await Promise.all(items.slice(at, at + PARALLEL).map(run))));
+  for (let at = 0; at < items.length; at += PARALLEL)
+    done.push(...(await Promise.all(items.slice(at, at + PARALLEL).map(run))));
   return done;
 }
 
-export async function fetchEvents(fetchFn: RpcFetch, rpcUrl: string, filter: object[], startLedger: number, latestLedger = startLedger): Promise<RawEvent[]> {
+export async function fetchEvents(
+  fetchFn: RpcFetch,
+  rpcUrl: string,
+  filter: object[],
+  startLedger: number,
+  latestLedger = startLedger,
+): Promise<RawEvent[]> {
   const found = new Map<string, RawEvent>();
   const starts = [startLedger];
   for (let start = startLedger + SPAN; start <= latestLedger; start += SPAN) starts.push(start);
@@ -79,12 +100,23 @@ export async function fetchEvents(fetchFn: RpcFetch, rpcUrl: string, filter: obj
     for (;;) {
       const pagination = { limit: PAGE, ...(cursor && { cursor }) };
       // The RPC refuses a ledger range together with a cursor.
-      const params = { filters: filter, pagination, ...(cursor === undefined && { startLedger: from, ...(to !== undefined && { endLedger: to }) }) };
-      const page = (await rpcCall(fetchFn, rpcUrl, 'getEvents', params)) as { events: RawEvent[]; cursor: string; latestLedger: number };
+      const params = {
+        filters: filter,
+        pagination,
+        ...(cursor === undefined && { startLedger: from, ...(to !== undefined && { endLedger: to }) }),
+      };
+      const page = (await rpcCall(fetchFn, rpcUrl, 'getEvents', params)) as {
+        events: RawEvent[];
+        cursor: string;
+        latestLedger: number;
+      };
       for (const event of page.events) found.set(event.id, event);
       // The RPC looks at a limited span of ledgers per call, so an empty page only ends the scan once its cursor has reached the latest ledger.
       const at = BigInt(page.cursor.split('-')[0] ?? 0) >> 32n;
-      const reached = to === undefined ? page.events.length === 0 && at >= BigInt(page.latestLedger) : page.events.length < PAGE && at >= BigInt(to - 1);
+      const reached =
+        to === undefined
+          ? page.events.length === 0 && at >= BigInt(page.latestLedger)
+          : page.events.length < PAGE && at >= BigInt(to - 1);
       if (reached || page.cursor === cursor) return;
       cursor = page.cursor;
     }
@@ -103,7 +135,11 @@ function receivedMessage(tx: Transaction, receiver: string): Uint8Array | undefi
   for (const op of tx.operations) {
     if (op.type !== 'invokeHostFunction' || op.func.type !== 'hostFunctionTypeInvokeContract') continue;
     const call = op.func.invokeContract;
-    if (call.functionName.toString() !== 'receive' || Address.fromScAddress(call.contractAddress).toString() !== receiver) continue;
+    if (
+      call.functionName.toString() !== 'receive' ||
+      Address.fromScAddress(call.contractAddress).toString() !== receiver
+    )
+      continue;
     const native: unknown = call.args[0] && scValToNative(call.args[0]);
     if (native instanceof Uint8Array) return native;
   }
@@ -111,7 +147,9 @@ function receivedMessage(tx: Transaction, receiver: string): Uint8Array | undefi
 }
 
 async function txFacts(fetchFn: RpcFetch, target: ScanTarget, hash: string): Promise<TxFacts> {
-  const { envelopeXdr } = (await rpcCall(fetchFn, target.rpcUrl, 'getTransaction', { hash })) as { envelopeXdr: string };
+  const { envelopeXdr } = (await rpcCall(fetchFn, target.rpcUrl, 'getTransaction', { hash })) as {
+    envelopeXdr: string;
+  };
   const built = TransactionBuilder.fromXdr(envelopeXdr, Networks.TESTNET);
   const tx = built instanceof FeeBumpTransaction ? built.innerTransaction : built;
   const message = receivedMessage(tx, target.receiver);
@@ -125,10 +163,19 @@ function bookedPayments(events: readonly RawEvent[], receiver: string): Map<stri
   for (const event of events) {
     if (event.contractId !== receiver) {
       const transfer = transferFrom(event.topic.map(scVal), scVal(event.value));
-      if (transfer?.toMuxedId !== undefined) before.set(event.txHash, [...(before.get(event.txHash) ?? []), { id: event.id, customerId: transfer.toMuxedId, amount: transfer.amount }]);
+      if (transfer?.toMuxedId !== undefined)
+        before.set(event.txHash, [
+          ...(before.get(event.txHash) ?? []),
+          { id: event.id, customerId: transfer.toMuxedId, amount: transfer.amount },
+        ]);
       continue;
     }
-    const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint; amount: bigint };
+    const data = scValToNative(scVal(event.value)) as {
+      source_domain: number;
+      nonce: Uint8Array;
+      customer_id?: bigint;
+      amount: bigint;
+    };
     if (data.source_domain !== STELLAR_DOMAIN || data.customer_id === undefined) continue;
     const transfers = before.get(event.txHash) ?? [];
     const index = transfers.findLastIndex((t) => t.customerId === data.customer_id && t.amount === data.amount);
@@ -138,30 +185,70 @@ function bookedPayments(events: readonly RawEvent[], receiver: string): Map<stri
   return booked;
 }
 
-const onChain = (event: RawEvent, amount: bigint, approver: string | undefined, to?: string): Pick<Settled, 'approver' | 'to' | 'at' | 'amount'> => {
+const onChain = (
+  event: RawEvent,
+  amount: bigint,
+  approver: string | undefined,
+  to?: string,
+): Pick<Settled, 'approver' | 'to' | 'at' | 'amount'> => {
   const at = Math.floor(Date.parse(event.ledgerClosedAt) / 1000);
-  return { ...(approver !== undefined && { approver }), ...(to !== undefined && { to }), ...(Number.isFinite(at) && { at }), amount };
+  return {
+    ...(approver !== undefined && { approver }),
+    ...(to !== undefined && { to }),
+    ...(Number.isFinite(at) && { at }),
+    amount,
+  };
 };
 
 export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settled: Settled } | undefined {
   const name: unknown = topics[0] && scValToNative(topics[0]);
   if (name === 'paid_out') {
-    const { deposit, amount, approver, to } = scValToNative(scVal(event.value)) as { deposit: Uint8Array; amount: bigint; approver: string; to?: string };
-    return { key: Buffer.from(deposit).toString('hex'), settled: { kind: 'payout', txHash: event.txHash, ...onChain(event, amount, approver, to) } };
+    const { deposit, amount, approver, to } = scValToNative(scVal(event.value)) as {
+      deposit: Uint8Array;
+      amount: bigint;
+      approver: string;
+      to?: string;
+    };
+    return {
+      key: Buffer.from(deposit).toString('hex'),
+      settled: { kind: 'payout', txHash: event.txHash, ...onChain(event, amount, approver, to) },
+    };
   }
   const postQuantum = name === 'refunded_pq' || name === 'credited_pq';
   const what = postQuantum ? name.slice(0, -3) : name;
   if (what !== 'refunded' && what !== 'credited' && what !== 'released') return undefined;
-  const data = scValToNative(scVal(event.value)) as { source_domain: number; nonce: Uint8Array; customer_id?: bigint; amount: bigint; approver?: string | Uint8Array; to?: string };
+  const data = scValToNative(scVal(event.value)) as {
+    source_domain: number;
+    nonce: Uint8Array;
+    customer_id?: bigint;
+    amount: bigint;
+    approver?: string | Uint8Array;
+    to?: string;
+  };
   const approver = data.approver instanceof Uint8Array ? Buffer.from(data.approver).toString('hex') : data.approver;
-  const proof = { ...onChain(event, data.amount, approver, what === 'released' ? data.to : undefined), ...(postQuantum && { postQuantum: true as const }) };
-  const settled: Settled = what === 'refunded' ? { kind: 'refund', txHash: event.txHash, ...proof } : { kind: what === 'credited' ? 'credit' : 'release', txHash: event.txHash, customerId: String(data.customer_id), ...proof };
+  const proof = {
+    ...onChain(event, data.amount, approver, what === 'released' ? data.to : undefined),
+    ...(postQuantum && { postQuantum: true as const }),
+  };
+  const settled: Settled =
+    what === 'refunded'
+      ? { kind: 'refund', txHash: event.txHash, ...proof }
+      : {
+          kind: what === 'credited' ? 'credit' : 'release',
+          txHash: event.txHash,
+          customerId: String(data.customer_id),
+          ...proof,
+        };
   return { key: `${String(data.source_domain)}:0x${Buffer.from(data.nonce).toString('hex')}`, settled };
 }
 
 export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanResult> {
   const health = (await rpcCall(fetchFn, target.rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
-  const fromLedger = Math.max(target.fromLedger ?? 0, health.oldestLedger + RETENTION_MARGIN, target.recentLedgers === undefined ? 0 : health.latestLedger - target.recentLedgers);
+  const fromLedger = Math.max(
+    target.fromLedger ?? 0,
+    health.oldestLedger + RETENTION_MARGIN,
+    target.recentLedgers === undefined ? 0 : health.latestLedger - target.recentLedgers,
+  );
   const facts = new Map<string, Promise<TxFacts>>();
   const deposits: ScannedDeposit[] = [];
   const settlements = new Map<string, Settled>();
@@ -175,7 +262,16 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
       const found = settlement(event, topics);
       if (found) {
         const credit = settlements.get(found.key);
-        settlements.set(found.key, credit?.kind === 'credit' && found.settled.kind === 'release' ? { ...found.settled, creditTx: credit.txHash, ...(credit.approver !== undefined && { approver: credit.approver }) } : found.settled);
+        settlements.set(
+          found.key,
+          credit?.kind === 'credit' && found.settled.kind === 'release'
+            ? {
+                ...found.settled,
+                creditTx: credit.txHash,
+                ...(credit.approver !== undefined && { approver: credit.approver }),
+              }
+            : found.settled,
+        );
       }
       continue;
     }
@@ -189,18 +285,33 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
   });
   for (const { event, transfer, memo, message: received, source } of read) {
     // The message belongs only to the transfer the receiver's receive made into the treasury. A sweep or any other transfer in the transaction never carries it.
-    const toTreasury = transfer.to === target.treasury || (transfer.toMuxedId !== undefined && transfer.to === encodeMuxedContractAddress(target.treasury, String(transfer.toMuxedId)));
+    const toTreasury =
+      transfer.to === target.treasury ||
+      (transfer.toMuxedId !== undefined &&
+        transfer.to === encodeMuxedContractAddress(target.treasury, String(transfer.toMuxedId)));
     const message = transfer.from === target.receiver && toTreasury ? received : undefined;
-    const relayed = transfer.from === '' || transfer.from === target.receiver || Object.values(FORWARDERS).includes(transfer.from);
+    const relayed =
+      transfer.from === '' || transfer.from === target.receiver || Object.values(FORWARDERS).includes(transfer.from);
     const chain: ChainRecord = { network: 'testnet', ledger: event.ledger, eventId: event.id };
     const nonce = booked.get(event.id);
     if (nonce !== undefined) chain.cctp = { sourceDomain: STELLAR_DOMAIN, nonce, sender: transfer.from };
-    if (message) chain.cctp = { sourceDomain: message.sourceDomain, nonce: message.nonce, sender: message.sender, hookLength: message.hookLength, deliveredBy: source };
+    if (message)
+      chain.cctp = {
+        sourceDomain: message.sourceDomain,
+        nonce: message.nonce,
+        sender: message.sender,
+        hookLength: message.hookLength,
+        deliveredBy: source,
+      };
     deposits.push({
       txHash: event.txHash,
       ledgerTime: Math.floor(Date.parse(event.ledgerClosedAt) / 1000),
       sourceChain: message ? message.sourceDomain : 'stellar',
-      sender: message ? message.sender : relayed ? `unknown (arrived through ${transfer.from || 'a mint'})` : transfer.from,
+      sender: message
+        ? message.sender
+        : relayed
+          ? `unknown (arrived through ${transfer.from || 'a mint'})`
+          : transfer.from,
       amount: transfer.amount,
       asset: transfer.asset,
       destination: transfer.to,
@@ -210,7 +321,9 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     });
   }
   for (const { chain, txHash } of deposits) {
-    const settled = chain.cctp ? settlements.get(`${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce}`) : settlements.get(txHash);
+    const settled = chain.cctp
+      ? settlements.get(`${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce}`)
+      : settlements.get(txHash);
     if (settled) chain.settled = settled;
   }
   const movedFrom = target.fromLedger !== undefined && target.fromLedger < fromLedger ? target.fromLedger : undefined;

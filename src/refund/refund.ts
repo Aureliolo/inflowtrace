@@ -14,7 +14,8 @@ import type { DepositFactory } from '../deposit/address.ts';
 import { depositFactoriesOf } from '../deploy/record.ts';
 import { plainSettleError, type Settler } from './stellar.ts';
 
-export const REFUND_USAGE = 'inflowtrace refund <approvals.json> --tx <hash> --approvers <file> --deposits <file> [--record <file>] [--deployments <file>]';
+export const REFUND_USAGE =
+  'inflowtrace refund <approvals.json> --tx <hash> --approvers <file> --deposits <file> [--record <file>] [--deployments <file>]';
 
 export interface RefundClient extends Pick<Settler, 'settleRefund' | 'settle'> {
   attest: (burnTx: string) => Promise<Attestation>;
@@ -39,19 +40,40 @@ export interface RefundRecord {
 function parseRefunds(source: string): RefundRecord[] {
   return list(fields(JSON.parse(source), 'The refund record')['refunds'], 'refunds').map((value) => {
     const r = fields(value, 'refund');
-    const hash = (name: string): Record<string, string> => (r[name] === undefined ? {} : { [name]: text(r[name], name) });
+    const hash = (name: string): Record<string, string> =>
+      r[name] === undefined ? {} : { [name]: text(r[name], name) };
     const pending = (name: string): Record<string, Pending> => {
-      const fail = (what: string): never => { throw new Error(`${what} needs a numeric expires.`); };
+      const fail = (what: string): never => {
+        throw new Error(`${what} needs a numeric expires.`);
+      };
       if (r[name] === undefined) return {};
       const p = fields(r[name], name);
-      return { [name]: { hash: text(p['hash'], name), expires: Number.isFinite(p['expires']) ? Number(p['expires']) : fail(name) } };
+      return {
+        [name]: {
+          hash: text(p['hash'], name),
+          expires: Number.isFinite(p['expires']) ? Number(p['expires']) : fail(name),
+        },
+      };
     };
-    return { stray: text(r['stray'], 'stray'), approval: parseDecision(r['approval']), ...pending('settlePending'), ...hash('settleTx'), ...hash('withdrawTx'), ...hash('burnTx'), ...hash('receiveTx') };
+    return {
+      stray: text(r['stray'], 'stray'),
+      approval: parseDecision(r['approval']),
+      ...pending('settlePending'),
+      ...hash('settleTx'),
+      ...hash('withdrawTx'),
+      ...hash('burnTx'),
+      ...hash('receiveTx'),
+    };
   });
 }
 
-export function refusalOf(decision: Decision, approvers: readonly Approver[], kind: 'refund' | 'credit' = 'refund'): string | undefined {
-  if (!approvers.some((a) => a.publicKey === decision.decidedBy)) return `${decision.decidedBy} is not on the approvers list, so its approval does not count.`;
+export function refusalOf(
+  decision: Decision,
+  approvers: readonly Approver[],
+  kind: 'refund' | 'credit' = 'refund',
+): string | undefined {
+  if (!approvers.some((a) => a.publicKey === decision.decidedBy))
+    return `${decision.decidedBy} is not on the approvers list, so its approval does not count.`;
   if (!verify(decision, decision.decidedBy)) return 'The signature does not match the approval, so it is not trusted.';
   if (decision.kind !== kind) return `This approval is for a ${decision.kind}, not a ${kind}.`;
   if (decision.asset !== USDC_ASSET) return `The asset ${decision.asset} is not the USDC the treasury holds.`;
@@ -61,12 +83,20 @@ export function refusalOf(decision: Decision, approvers: readonly Approver[], ki
 
 export function depositRefusal(decision: Decision, deposits: readonly Deposit[]): string | undefined {
   const deposit = deposits.find((d) => d.txHash === decision.txHash);
-  if (deposit === undefined) return `Deposit ${decision.txHash} is not in the deposits file, so there is nothing to check the approval against.`;
+  if (deposit === undefined)
+    return `Deposit ${decision.txHash} is not in the deposits file, so there is nothing to check the approval against.`;
   const sender = decision.kind !== 'refund' || deposit.sender.toLowerCase() === (decision.refundTo ?? '').toLowerCase();
-  if (!(sender && deposit.amount === decision.amount && deposit.asset === decision.asset && deposit.sourceChain === decision.sourceChain)) {
+  if (!(
+    sender &&
+    deposit.amount === decision.amount &&
+    deposit.asset === decision.asset &&
+    deposit.sourceChain === decision.sourceChain
+  )) {
     return 'The approval does not match the deposit: its amount, asset, source chain or refund address differs.';
   }
-  return deposit.chain?.cctp === undefined ? 'The deposit carries no CCTP message from the chain, so the treasury holds no arrival to settle. Read it with scan.' : undefined;
+  return deposit.chain?.cctp === undefined
+    ? 'The deposit carries no CCTP message from the chain, so the treasury holds no arrival to settle. Read it with scan.'
+    : undefined;
 }
 
 export interface Approved {
@@ -74,19 +104,33 @@ export interface Approved {
   readonly arrival: { readonly sourceDomain: number; readonly nonce: string };
 }
 
-export function loadApproved(path: string, values: { stray: string; approvers: string; deposits: string }, read: (path: string) => string, kind: 'refund' | 'credit', factories: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[] = []): Approved | CliResult {
+export function loadApproved(
+  path: string,
+  values: { stray: string; approvers: string; deposits: string },
+  read: (path: string) => string,
+  kind: 'refund' | 'credit',
+  factories: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[] = [],
+): Approved | CliResult {
   const decision = newestApproval(parseApprovals(read(path)), values.stray);
   if (!decision) return { code: 1, out: `Refused: no approval for deposit ${values.stray} in ${path}.` };
   const deposits = parseDeposits(read(values.deposits));
   const deposit = deposits.find((d) => d.txHash === decision.txHash);
-  const loop = kind === 'refund' && deposit !== undefined && viaDepositAddress(deposit, factories) ? 'The deposit came through a deposit address, so a refund would go back to the deposit contract and be swept again to the same customer id. Credit it to its owner or hold it.' : undefined;
-  const refusal = refusalOf(decision, parseApprovers(read(values.approvers)), kind) ?? depositRefusal(decision, deposits) ?? loop;
+  const loop =
+    kind === 'refund' && deposit !== undefined && viaDepositAddress(deposit, factories)
+      ? 'The deposit came through a deposit address, so a refund would go back to the deposit contract and be swept again to the same customer id. Credit it to its owner or hold it.'
+      : undefined;
+  const refusal =
+    refusalOf(decision, parseApprovers(read(values.approvers)), kind) ?? depositRefusal(decision, deposits) ?? loop;
   const cctp = deposit?.chain?.cctp;
-  return refusal === undefined && cctp !== undefined ? { decision, arrival: { sourceDomain: cctp.sourceDomain, nonce: cctp.nonce } } : { code: 1, out: `Refused: ${refusal ?? 'the deposit has no arrival.'}` };
+  return refusal === undefined && cctp !== undefined
+    ? { decision, arrival: { sourceDomain: cctp.sourceDomain, nonce: cctp.nonce } }
+    : { code: 1, out: `Refused: ${refusal ?? 'the deposit has no arrival.'}` };
 }
 
 export function approverRefusal(decision: Decision, approver: string): string | undefined {
-  return decision.decidedBy === approver ? undefined : `The approval was signed by ${decision.decidedBy}, but the stellar key in use is ${approver}. The treasury needs the approver itself to authorise the call, so run this with that key (STELLAR_IDENTITY).`;
+  return decision.decidedBy === approver
+    ? undefined
+    : `The approval was signed by ${decision.decidedBy}, but the stellar key in use is ${approver}. The treasury needs the approver itself to authorise the call, so run this with that key (STELLAR_IDENTITY).`;
 }
 
 export interface RefundIo {
@@ -102,13 +146,18 @@ export function readRefunds(read: (path: string) => string, path: string): Refun
   try {
     return parseRefunds(read(path));
   } catch (error) {
-    const code = (error as { code?: unknown; cause?: { code?: unknown } });
+    const code = error as { code?: unknown; cause?: { code?: unknown } };
     if (code.code === 'ENOENT' || code.cause?.code === 'ENOENT') return [];
     throw error;
   }
 }
 
-async function execute(earlier: RefundRecord, { decision, arrival }: Approved, client: RefundClient, save: (record: RefundRecord) => void): Promise<RefundRecord> {
+async function execute(
+  earlier: RefundRecord,
+  { decision, arrival }: Approved,
+  client: RefundClient,
+  save: (record: RefundRecord) => void,
+): Promise<RefundRecord> {
   const { sourceChain } = decision;
   let record: RefundRecord = { ...earlier, approval: decision };
   const step = (next: Partial<RefundRecord>): void => {
@@ -119,14 +168,23 @@ async function execute(earlier: RefundRecord, { decision, arrival }: Approved, c
   const settledTx = (): string | undefined => record.settleTx;
   if (record.settleTx === undefined) {
     const done = pending === undefined ? undefined : await client.settle(pending.hash, pending.expires);
-    if (done === 'unknown') throw new Error(`Transaction ${pending?.hash ?? ''} was sent and its outcome is not known yet. Nothing is sent again until it is.`);
+    if (done === 'unknown')
+      throw new Error(
+        `Transaction ${pending?.hash ?? ''} was sent and its outcome is not known yet. Nothing is sent again until it is.`,
+      );
     if (done === 'success' && pending !== undefined) step({ settleTx: pending.hash });
     if (settledTx() === undefined) {
       try {
-        step({ settleTx: await client.settleRefund(arrival.sourceDomain, arrival.nonce, (hash, expires) => { step({ settlePending: { hash, expires } }); }) });
+        step({
+          settleTx: await client.settleRefund(arrival.sourceDomain, arrival.nonce, (hash, expires) => {
+            step({ settlePending: { hash, expires } });
+          }),
+        });
       } catch (error) {
         if (error instanceof RejectedError) {
-          record = Object.fromEntries(Object.entries(record).filter(([key]) => key !== 'settlePending')) as unknown as RefundRecord;
+          record = Object.fromEntries(
+            Object.entries(record).filter(([key]) => key !== 'settlePending'),
+          ) as unknown as RefundRecord;
           save(record);
         }
         throw error;
@@ -141,16 +199,38 @@ async function execute(earlier: RefundRecord, { decision, arrival }: Approved, c
 export async function runRefund(args: string[], io: RefundIo, live: Live): Promise<CliResult> {
   let options;
   try {
-    options = parse({ args, allowPositionals: true, options: { tx: { type: 'string' }, approvers: { type: 'string' }, deposits: { type: 'string' }, record: { type: 'string' } } });
+    options = parse({
+      args,
+      allowPositionals: true,
+      options: {
+        tx: { type: 'string' },
+        approvers: { type: 'string' },
+        deposits: { type: 'string' },
+        record: { type: 'string' },
+      },
+    });
   } catch (error) {
     return usageError(error, REFUND_USAGE);
   }
   const { values, positionals } = options;
   const [path] = positionals;
-  if (path === undefined || positionals.length > 1 || values.tx === undefined || values.approvers === undefined || values.deposits === undefined) return { code: 2, out: `Usage: ${REFUND_USAGE}` };
+  if (
+    path === undefined ||
+    positionals.length > 1 ||
+    values.tx === undefined ||
+    values.approvers === undefined ||
+    values.deposits === undefined
+  )
+    return { code: 2, out: `Usage: ${REFUND_USAGE}` };
   const state = { started: false };
   try {
-    const approved = loadApproved(path, { stray: values.tx, approvers: values.approvers, deposits: values.deposits }, io.read, 'refund', depositFactoriesOf(live.deployments()));
+    const approved = loadApproved(
+      path,
+      { stray: values.tx, approvers: values.approvers, deposits: values.deposits },
+      io.read,
+      'refund',
+      depositFactoriesOf(live.deployments()),
+    );
     if ('code' in approved) return approved;
     const { decision } = approved;
     let approver: string;
@@ -165,17 +245,36 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
     const files = [...new Set([file, DEFAULT_RECORD, DEMO_RECORD])];
     const known = new Map(files.map((name) => [name, readRefunds(io.read, name)]));
     const earlier = files.flatMap((name) => known.get(name) ?? []).find((r) => r.stray === decision.txHash);
-    if (earlier?.receiveTx !== undefined) return { code: 1, out: `Refused: deposit ${decision.txHash} was already refunded, receive ${earlier.receiveTx}.` };
-    if (earlier !== undefined && earlier.approval.signature !== decision.signature) return { code: 1, out: `Refused: the record holds a different approval for deposit ${decision.txHash} than the one given.` };
+    if (earlier?.receiveTx !== undefined)
+      return {
+        code: 1,
+        out: `Refused: deposit ${decision.txHash} was already refunded, receive ${earlier.receiveTx}.`,
+      };
+    if (earlier !== undefined && earlier.approval.signature !== decision.signature)
+      return {
+        code: 1,
+        out: `Refused: the record holds a different approval for deposit ${decision.txHash} than the one given.`,
+      };
     const save = (record: RefundRecord): void => {
       state.started = true;
-      for (const name of new Set([file, DEFAULT_RECORD])) io.write(name, json({ refunds: [...(known.get(name) ?? []).filter((r) => r.stray !== record.stray), record] }));
+      for (const name of new Set([file, DEFAULT_RECORD]))
+        io.write(name, json({ refunds: [...(known.get(name) ?? []).filter((r) => r.stray !== record.stray), record] }));
     };
-    const done = await execute(earlier ?? { stray: decision.txHash, approval: decision }, approved, live.refundClient(), save);
+    const done = await execute(
+      earlier ?? { stray: decision.txHash, approval: decision },
+      approved,
+      live.refundClient(),
+      save,
+    );
     return { code: 0, out: summary(done, file) };
   } catch (error) {
     const reason = `Refund failed: ${plainSettleError(error)}`;
-    return { code: 1, out: state.started ? `${reason}\nRun the same command again to carry on from the last saved step.` : `${reason}\nNothing was sent.` };
+    return {
+      code: 1,
+      out: state.started
+        ? `${reason}\nRun the same command again to carry on from the last saved step.`
+        : `${reason}\nNothing was sent.`,
+    };
   }
 }
 

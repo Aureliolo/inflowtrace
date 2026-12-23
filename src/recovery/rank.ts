@@ -21,7 +21,8 @@ export const SCORE = { exactId: 80, sender: 50, invoice: 30, usualAmount: 15, ne
 const MIN_NEAR_LENGTH = 2;
 const BPS_DENOMINATOR = 10_000n;
 
-const withinFastFee = (paid: bigint, owed: bigint): boolean => paid > owed && (paid - owed) * BPS_DENOMINATOR <= owed * BigInt(MAX_FAST_BPS);
+const withinFastFee = (paid: bigint, owed: bigint): boolean =>
+  paid > owed && (paid - owed) * BPS_DENOMINATOR <= owed * BigInt(MAX_FAST_BPS);
 
 export function nearMiss(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < MIN_NEAR_LENGTH) return false;
@@ -35,49 +36,102 @@ export function nearMiss(a: string, b: string): boolean {
   return diff.length === 2 && i !== undefined && j !== undefined && j === i + 1 && a[i] === b[j] && a[j] === b[i];
 }
 
-function evidenceFor(exception: Exception, customer: Customer, history: readonly PastDeposit[]): { score: number; evidence: string[]; kinds: (keyof typeof SCORE)[] } {
+function evidenceFor(
+  exception: Exception,
+  customer: Customer,
+  history: readonly PastDeposit[],
+): { score: number; evidence: string[]; kinds: (keyof typeof SCORE)[] } {
   const { deposit } = exception;
   const found: { kind: keyof typeof SCORE; score: number; text: string }[] = [];
   const seen =
     !isOwnKey(deposit.sender) &&
     (customer.knownSenders.some((s) => sameAddress(s, deposit.sender)) ||
-    history.some((h) => h.customerId === customer.id && sameAddress(h.sender, deposit.sender)));
-  if (seen) found.push({ kind: 'sender', score: SCORE.sender, text: 'The same sender address was seen before for this customer.' });
+      history.some((h) => h.customerId === customer.id && sameAddress(h.sender, deposit.sender)));
+  if (seen)
+    found.push({
+      kind: 'sender',
+      score: SCORE.sender,
+      text: 'The same sender address was seen before for this customer.',
+    });
 
   const invoice = customer.openInvoices.find((i) => i.amount === deposit.amount);
-  const feeSurplus = invoice ? undefined : typeof deposit.sourceChain === 'number' ? customer.openInvoices.find((i) => withinFastFee(deposit.amount, i.amount)) : undefined;
+  const feeSurplus = invoice
+    ? undefined
+    : typeof deposit.sourceChain === 'number'
+      ? customer.openInvoices.find((i) => withinFastFee(deposit.amount, i.amount))
+      : undefined;
   if (invoice) {
-    found.push({ kind: 'invoice', score: SCORE.invoice, text: `The amount ${formatUsdc(deposit.amount)} equals open invoice ${invoice.reference}.` });
+    found.push({
+      kind: 'invoice',
+      score: SCORE.invoice,
+      text: `The amount ${formatUsdc(deposit.amount)} equals open invoice ${invoice.reference}.`,
+    });
   } else if (feeSurplus) {
-    found.push({ kind: 'invoice', score: SCORE.invoice, text: `The amount ${formatUsdc(deposit.amount)} is open invoice ${feeSurplus.reference} (${formatUsdc(feeSurplus.amount)}) plus at most the ${String(MAX_FAST_BPS)} basis points a fast transfer can add.` });
+    found.push({
+      kind: 'invoice',
+      score: SCORE.invoice,
+      text: `The amount ${formatUsdc(deposit.amount)} is open invoice ${feeSurplus.reference} (${formatUsdc(feeSurplus.amount)}) plus at most the ${String(MAX_FAST_BPS)} basis points a fast transfer can add.`,
+    });
   } else if (customer.usualAmounts.includes(deposit.amount)) {
-    found.push({ kind: 'usualAmount', score: SCORE.usualAmount, text: `The amount ${formatUsdc(deposit.amount)} is one this customer usually pays.` });
+    found.push({
+      kind: 'usualAmount',
+      score: SCORE.usualAmount,
+      text: `The amount ${formatUsdc(deposit.amount)} is one this customer usually pays.`,
+    });
   }
 
   const issued = [String(customer.id), ...customer.openInvoices.map((i) => i.reference)];
   const memo = deposit.memo?.value;
   const closeMemo = memo === undefined ? undefined : issued.find((m) => nearMiss(memo, m));
   if (closeMemo !== undefined) {
-    found.push({ kind: 'nearMemo', score: SCORE.nearMemo, text: `The memo "${memo ?? ''}" is one edit from the issued "${closeMemo}".` });
+    found.push({
+      kind: 'nearMemo',
+      score: SCORE.nearMemo,
+      text: `The memo "${memo ?? ''}" is one edit from the issued "${closeMemo}".`,
+    });
   }
 
   const destination = parseDestination(deposit.destination);
   const recipient = destination && 'id' in destination ? destination.id : deposit.hookCustomerId;
   if (recipient !== null && String(recipient) === String(customer.id)) {
-    found.push({ kind: 'exactId', score: SCORE.exactId, text: `The recipient id ${String(recipient)} is exactly this customer's issued id.` });
+    found.push({
+      kind: 'exactId',
+      score: SCORE.exactId,
+      text: `The recipient id ${String(recipient)} is exactly this customer's issued id.`,
+    });
   }
-  if (exception.reason === 'MEMO_WRONG_TYPE' && deposit.memo?.type === 'text' && deposit.memo.value === String(customer.id)) {
-    found.push({ kind: 'exactId', score: SCORE.exactId, text: `The memo "${deposit.memo.value}" is exactly this customer's issued id, but it is not an id memo.` });
+  if (
+    exception.reason === 'MEMO_WRONG_TYPE' &&
+    deposit.memo?.type === 'text' &&
+    deposit.memo.value === String(customer.id)
+  ) {
+    found.push({
+      kind: 'exactId',
+      score: SCORE.exactId,
+      text: `The memo "${deposit.memo.value}" is exactly this customer's issued id, but it is not an id memo.`,
+    });
   }
   if (recipient !== null && nearMiss(String(recipient), String(customer.id))) {
-    found.push({ kind: 'nearId', score: SCORE.nearId, text: `The recipient id ${String(recipient)} is one edit from the issued id ${String(customer.id)}.` });
+    found.push({
+      kind: 'nearId',
+      score: SCORE.nearId,
+      text: `The recipient id ${String(recipient)} is one edit from the issued id ${String(customer.id)}.`,
+    });
   }
-  return { score: found.reduce((sum, f) => sum + f.score, 0), evidence: found.map((f) => f.text), kinds: found.map((f) => f.kind) };
+  return {
+    score: found.reduce((sum, f) => sum + f.score, 0),
+    evidence: found.map((f) => f.text),
+    kinds: found.map((f) => f.kind),
+  };
 }
 
 const senderOnly = (c: Candidate): boolean => c.kinds.length === 1 && c.kinds[0] === 'sender';
 
-export function rankCandidates(exception: Exception, customers: readonly Customer[], history: readonly PastDeposit[]): Candidate[] {
+export function rankCandidates(
+  exception: Exception,
+  customers: readonly Customer[],
+  history: readonly PastDeposit[],
+): Candidate[] {
   const ranked = customers
     .map((c) => ({ customerId: c.id, label: c.label, ...evidenceFor(exception, c, history) }))
     .filter((c) => c.evidence.length > 0)

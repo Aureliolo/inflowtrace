@@ -6,7 +6,6 @@ import type { Live } from './live.ts';
 
 export const PAY_USAGE = 'inflowtrace pay --customer <id> --amount <usdc> [--deployments <file>]';
 
-
 const REFUSALS: Record<string, string> = {
   '7': 'the amount must be more than zero',
   '8': 'the amount is below the treasury minimum, or the customer id was not issued earlier',
@@ -27,7 +26,8 @@ export async function runPay(args: string[], live: Live): Promise<CliResult> {
     const { values } = parse({ args, options: { customer: { type: 'string' }, amount: { type: 'string' } } });
     customer = customerOf(values.customer);
     amount = values.amount;
-    if (amount === undefined || !/^[0-9]+(\.[0-9]{1,7})?$/.test(amount) || parseUnits(amount, STELLAR_DECIMALS) === 0n) throw new Error('The amount must be more than zero, in whole USDC with up to 7 decimals.');
+    if (amount === undefined || !/^[0-9]+(\.[0-9]{1,7})?$/.test(amount) || parseUnits(amount, STELLAR_DECIMALS) === 0n)
+      throw new Error('The amount must be more than zero, in whole USDC with up to 7 decimals.');
   } catch (error) {
     return usageError(error, PAY_USAGE);
   }
@@ -38,7 +38,10 @@ export async function runPay(args: string[], live: Live): Promise<CliResult> {
   }
   try {
     const hash = await live.payClient().pay(customer, parseUnits(amount, STELLAR_DECIMALS));
-    return { code: 0, out: `Booked ${amount} USDC for customer ${String(customer)}.\n  Pay transaction: ${hash} ${STELLAR_EXPLORER}${hash}` };
+    return {
+      code: 0,
+      out: `Booked ${amount} USDC for customer ${String(customer)}.\n  Pay transaction: ${hash} ${STELLAR_EXPLORER}${hash}`,
+    };
   } catch (error) {
     return { code: 1, out: `Payment failed: ${plainPayError(error)}\nNothing else was sent.` };
   }

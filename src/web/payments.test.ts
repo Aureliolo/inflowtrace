@@ -4,17 +4,45 @@ import { parseDeposits } from '../recovery/load.ts';
 import { arrange } from './desk-model.ts';
 import { inflow } from './home.ts';
 import type { DeskItem } from '../demo/demo.ts';
-import { bookedTreasuries, settlingTreasury, exportWarning, filterPayments, freshPayments, paymentRows, paymentsCsv, paymentsHtml, totals, type PaymentRow } from './payments.ts';
+import {
+  bookedTreasuries,
+  settlingTreasury,
+  exportWarning,
+  filterPayments,
+  freshPayments,
+  paymentRows,
+  paymentsCsv,
+  paymentsHtml,
+  totals,
+  type PaymentRow,
+} from './payments.ts';
 import { config, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
 const T = 1797333998;
-const paid = (time: number, amount: bigint): DeskItem => ({ ...stray({ ledgerTime: time, amount }), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' }) as unknown as DeskItem;
+const paid = (time: number, amount: bigint): DeskItem =>
+  ({
+    ...stray({ ledgerTime: time, amount }),
+    status: 'paid',
+    customerId: 7n,
+    customer: 'Bob GmbH',
+    via: 'hook',
+  }) as unknown as DeskItem;
 const refunded = stray({ ledgerTime: T - 50, amount: 3_000_000n }, { kind: 'refund', txHash: 'aa'.repeat(32) });
-const credited = stray({ ledgerTime: T - 60, amount: 4_000_000n, hookCustomerId: 43n }, { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '43' });
+const credited = stray(
+  { ledgerTime: T - 60, amount: 4_000_000n, hookCustomerId: 43n },
+  { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '43' },
+);
 const open = stray({ ledgerTime: T - 10, amount: 2_000_000n, hookCustomerId: 99n });
-const burn = (time: number) => ({ tx: `0x${'cd'.repeat(32)}` as const, domain: 0, amount: 5_000_000n, customerId: 7n, time });
-const rowsOf = (transit?: Transit) => paymentRows([paid(T - 100, 10_000_000n), refunded, credited, open], config.treasury, config.customers, transit, T);
+const burn = (time: number) => ({
+  tx: `0x${'cd'.repeat(32)}` as const,
+  domain: 0,
+  amount: 5_000_000n,
+  customerId: 7n,
+  time,
+});
+const rowsOf = (transit?: Transit) =>
+  paymentRows([paid(T - 100, 10_000_000n), refunded, credited, open], config.treasury, config.customers, transit, T);
 
 describe('payment rows', () => {
   it('gives every deposit that reached the treasury its status, newest first', () => {
@@ -27,25 +55,41 @@ describe('payment rows', () => {
 
   it('adds burns still on their way as In transit, or Delayed after half an hour', () => {
     const rows = rowsOf({ burns: [burn(T - 60), { ...burn(T - 4000), domain: 6 }], failed: [] });
-    expect(rows.filter((row) => row.status === 'In transit' || row.status === 'Delayed').map((row) => row.status)).toEqual(['In transit', 'Delayed']);
+    expect(
+      rows.filter((row) => row.status === 'In transit' || row.status === 'Delayed').map((row) => row.status),
+    ).toEqual(['In transit', 'Delayed']);
   });
 
   it('splits the balance into credited and unmatched and keeps in transit apart', () => {
     const t = totals(rowsOf({ burns: [burn(T - 60)], failed: [] }));
-    expect([t.credited, t.unmatched, t.moving, t.waiting, t.delayed]).toEqual([14_000_000n, 2_000_000n, 50_000_000n, 1, 0]);
+    expect([t.credited, t.unmatched, t.moving, t.waiting, t.delayed]).toEqual([
+      14_000_000n,
+      2_000_000n,
+      50_000_000n,
+      1,
+      0,
+    ]);
   });
 });
 
 describe('burn amounts', () => {
   it('scales the six decimals of a burn to the seven of Stellar', () => {
-    const [row] = rowsOf({ burns: [{ ...burn(T - 60), amount: 6_500_000n }], failed: [] }).filter((r) => r.status === 'In transit');
+    const [row] = rowsOf({ burns: [{ ...burn(T - 60), amount: 6_500_000n }], failed: [] }).filter(
+      (r) => r.status === 'In transit',
+    );
     expect(row?.amount).toBe(65_000_000n);
     expect(paymentsHtml(rowsOf({ burns: [{ ...burn(T - 60), amount: 6_500_000n }], failed: [] }))).toContain('6.50');
   });
 });
 
 describe('payments filters, paging and export', () => {
-  const many = Array.from({ length: 23 }, (_, i): PaymentRow => ({ status: i % 2 === 0 ? 'Credited' : 'Refunded', amount: 10_000_000n, customer: `Customer ${String(i)}`, domain: 'stellar', time: T - i }));
+  const many = Array.from({ length: 23 }, (_, i): PaymentRow => ({
+    status: i % 2 === 0 ? 'Credited' : 'Refunded',
+    amount: 10_000_000n,
+    customer: `Customer ${String(i)}`,
+    domain: 'stellar',
+    time: T - i,
+  }));
 
   it('shows ten rows a page with a range and disabled Previous on the first page', () => {
     const html = paymentsHtml(many);
@@ -67,11 +111,21 @@ describe('payments filters, paging and export', () => {
   });
 
   it('exports the screen amount, the exact amount and an ISO date with its time zone', () => {
-    const exact: PaymentRow = { status: 'Credited', amount: 14_998_050n, customer: 'Customer 7', domain: 'stellar', time: 1_797_333_998 };
+    const exact: PaymentRow = {
+      status: 'Credited',
+      amount: 14_998_050n,
+      customer: 'Customer 7',
+      domain: 'stellar',
+      time: 1_797_333_998,
+    };
     const [head, line] = paymentsCsv([exact]).split('\n');
-    expect(head).toBe('Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,Date (ISO 8601, UTC),Stellar transaction');
+    expect(head).toBe(
+      'Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,Date (ISO 8601, UTC),Stellar transaction',
+    );
     expect(line).toBe('1.50,1.4998050,In,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,');
-    expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(/^0\.9999,0\.9999000,/);
+    expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(
+      /^0\.9999,0\.9999000,/,
+    );
   });
 
   it('exports the filtered rows as csv with quoting', () => {
@@ -84,19 +138,40 @@ describe('payments filters, paging and export', () => {
 describe('payments table', () => {
   it('shows the status badges, a reconciliation line and an expandable row per payment', () => {
     const html = paymentsHtml(rowsOf({ burns: [burn(T - 60)], failed: [] }));
-    for (const word of ['Matched', 'Credited', 'Refunded', 'In transit']) expect(html).toContain(`</svg>${word}</span>`);
+    for (const word of ['Matched', 'Credited', 'Refunded', 'In transit'])
+      expect(html).toContain(`</svg>${word}</span>`);
     expect(html).toContain('href="#unmatched" data-go="unmatched">Unmatched');
     expect(html).toContain('Not yet on Stellar');
     expect(html).toContain('Refund payout');
-    expect(html).toMatch(/<table class="stmt"[^>]*>.*Matched to customers.*Unmatched.*<tr class="net"><th scope="row">Balance/s);
+    expect(html).toMatch(
+      /<table class="stmt"[^>]*>.*Matched to customers.*Unmatched.*<tr class="net"><th scope="row">Balance/s,
+    );
     expect(html.match(/class="xb"/g)).toHaveLength(6);
   });
 
   it('states the reconciliation one line per item with the balance last', () => {
-    const rows = paymentRows([paid(T - 100, 10_000_000n), plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T })], config.treasury, config.customers, undefined, T);
+    const rows = paymentRows(
+      [
+        paid(T - 100, 10_000_000n),
+        plain(
+          { ledgerTime: T - 5, amount: 5_000_000n },
+          { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T },
+        ),
+      ],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
     const html = paymentsHtml(rows);
     const labels = [...html.matchAll(/<th scope="row">([^<]*)<\/th>/g)].map((match) => match[1]);
-    expect(labels).toEqual(['Matched to customers', 'Unmatched', 'Transfer with no payment record', 'Paid out', 'Balance']);
+    expect(labels).toEqual([
+      'Matched to customers',
+      'Unmatched',
+      'Transfer with no payment record',
+      'Paid out',
+      'Balance',
+    ]);
     expect(html).toContain('<tr class="net"><th scope="row">Balance</th>');
   });
 
@@ -110,23 +185,47 @@ describe('payments table', () => {
   });
 
   it('states the reconciliation in the table only, with no sentence repeating its figures', () => {
-    const released = plain({ ledgerTime: T - 20, amount: 2_000_000n, hookCustomerId: 5n, txHash: 'f'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), at: T });
-    const payout = plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T });
-    const rows = paymentRows([released, refunded, paid(T - 100, 10_000_000n), payout], config.treasury, config.customers, undefined, T);
+    const released = plain(
+      { ledgerTime: T - 20, amount: 2_000_000n, hookCustomerId: 5n, txHash: 'f'.repeat(64) },
+      { kind: 'release', txHash: 'ee'.repeat(32), at: T },
+    );
+    const payout = plain(
+      { ledgerTime: T - 5, amount: 5_000_000n },
+      { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T },
+    );
+    const rows = paymentRows(
+      [released, refunded, paid(T - 100, 10_000_000n), payout],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
     const text = paymentsHtml(rows).replace(/<[^>]*>/g, '');
     expect(text).not.toMatch(/Recorded inflow|less refunded|Nothing in transit|has not reached/);
     expect(text).toMatch(/Paid out−0\.50 USDC/);
     expect(paymentsHtml(rows)).not.toContain('class="recon"');
   });
 
-
-
   it('shows the same rows as the export, each marked In or Out, with the refund and release legs', () => {
-    const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n, txHash: 'f'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), at: T });
-    const rows = paymentRows([released, refunded, credited, paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    const released = plain(
+      { ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n, txHash: 'f'.repeat(64) },
+      { kind: 'release', txHash: 'ee'.repeat(32), at: T },
+    );
+    const rows = paymentRows(
+      [released, refunded, credited, paid(T - 100, 10_000_000n)],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
     const html = paymentsHtml(rows);
-    const shown = [...html.matchAll(/<span class="dir"><svg[^>]*><use[^>]*\/><\/svg>(In|Out)<\/span>/g)].map((match) => match[1]);
-    const exported = paymentsCsv(rows).split('\n').slice(1).map((line) => line.split(',')[2]);
+    const shown = [...html.matchAll(/<span class="dir"><svg[^>]*><use[^>]*\/><\/svg>(In|Out)<\/span>/g)].map(
+      (match) => match[1],
+    );
+    const exported = paymentsCsv(rows)
+      .split('\n')
+      .slice(1)
+      .map((line) => line.split(',')[2]);
     expect(shown).toEqual(exported);
     expect(exported.filter((direction) => direction === 'Out')).toHaveLength(2);
     expect(html.match(/<tr class="out"/g)).toHaveLength(2);
@@ -135,23 +234,42 @@ describe('payments table', () => {
   it('shows the recipient of a payout to the approver own key and of a release to any address', () => {
     const signer = 'GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY';
     const outsider = 'GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI';
-    const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n }, { kind: 'release', txHash: 'ee'.repeat(32), at: T, customerId: '7', to: outsider });
-    const payout = plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T, to: signer, approver: signer });
+    const released = plain(
+      { ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n },
+      { kind: 'release', txHash: 'ee'.repeat(32), at: T, customerId: '7', to: outsider },
+    );
+    const payout = plain(
+      { ledgerTime: T - 5, amount: 5_000_000n },
+      { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T, to: signer, approver: signer },
+    );
     const rows = paymentRows([released, payout], config.treasury, config.customers, undefined, T);
     const html = paymentsHtml(rows);
     expect(html).toContain(`<dt>Paid to</dt><dd class="mono">${signer}</dd>`);
     expect(html).toContain(`<dt>Paid to</dt><dd class="mono">${outsider}</dd>`);
-    const out = paymentsCsv(rows).split('\n').slice(1).map((line) => line.split(',')).filter((cells) => cells[2] === 'Out');
+    const out = paymentsCsv(rows)
+      .split('\n')
+      .slice(1)
+      .map((line) => line.split(','))
+      .filter((cells) => cells[2] === 'Out');
     expect(out.map((cells) => cells[5]).sort()).toEqual([outsider, signer].sort());
   });
 
   it('names the recipient of an outgoing row, never the signer', () => {
     const to = 'GBZXN7PIRZGNMHGA7MUUUF4GWPY5AYPV6LY4UV2GL6VJGIQRXFDNMADI';
-    const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n }, { kind: 'release', txHash: 'ee'.repeat(32), at: T, customerId: '7', to });
-    const payout = plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T, to });
+    const released = plain(
+      { ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n },
+      { kind: 'release', txHash: 'ee'.repeat(32), at: T, customerId: '7', to },
+    );
+    const payout = plain(
+      { ledgerTime: T - 5, amount: 5_000_000n },
+      { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T, to },
+    );
     const rows = paymentRows([released, refunded, payout], config.treasury, config.customers, undefined, T);
     expect(paymentsHtml(rows)).toContain('<th class="hide-sm">Counterparty</th>');
-    const lines = paymentsCsv(rows).split('\n').slice(1).map((line) => line.split(','));
+    const lines = paymentsCsv(rows)
+      .split('\n')
+      .slice(1)
+      .map((line) => line.split(','));
     const out = lines.filter((cells) => cells[2] === 'Out');
     expect(out.filter((cells) => cells[3] !== 'Refunded').map((cells) => cells[5])).toEqual([to, to]);
     expect(paymentsHtml(rows)).toContain(`<dt>Paid to</dt><dd class="mono">${to}</dd>`);
@@ -160,16 +278,42 @@ describe('payments table', () => {
 
   it('shows a paid arrival the admin released as released, not credited, in the rows, the export and the balance', () => {
     const settled = { kind: 'release' as const, txHash: 'ee'.repeat(32), customerId: '7', at: T - 10 };
-    const released = { ...stray({ ledgerTime: T - 50, amount: 20_000_000n }, settled), status: 'paid', customerId: 7n, customer: 'Bob GmbH', via: 'hook' } as unknown as DeskItem;
+    const released = {
+      ...stray({ ledgerTime: T - 50, amount: 20_000_000n }, settled),
+      status: 'paid',
+      customerId: 7n,
+      customer: 'Bob GmbH',
+      via: 'hook',
+    } as unknown as DeskItem;
     const rows = paymentRows([released], config.treasury, config.customers, undefined, T);
     expect(rows.map((row) => row.status)).toEqual(['Released']);
     expect(totals(rows).credited).toBe(0n);
     expect(totals(rows).balance).toBe(0n);
-    expect(paymentsCsv(rows).split('\n').slice(1).map((line) => line.split(',')[2])).toEqual(['Out', 'In']);
+    expect(
+      paymentsCsv(rows)
+        .split('\n')
+        .slice(1)
+        .map((line) => line.split(',')[2]),
+    ).toEqual(['Out', 'In']);
   });
 
   it('gives money in, money out and money returned their own badge colours', () => {
-    const html = paymentsHtml(paymentRows([plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n }, { kind: 'release', txHash: 'ee'.repeat(32) }), refunded, credited], config.treasury, config.customers, undefined, T));
+    const html = paymentsHtml(
+      paymentRows(
+        [
+          plain(
+            { ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n },
+            { kind: 'release', txHash: 'ee'.repeat(32) },
+          ),
+          refunded,
+          credited,
+        ],
+        config.treasury,
+        config.customers,
+        undefined,
+        T,
+      ),
+    );
     expect(html).toMatch(/class="badge ok"><svg[^>]*><use[^>]*\/><\/svg>Credited/);
     expect(html).toMatch(/class="badge out" title="[^"]+"><svg[^>]*><use[^>]*\/><\/svg>Released/);
     expect(html).toMatch(/class="badge ret"><svg[^>]*><use[^>]*\/><\/svg>Refunded/);
@@ -177,7 +321,10 @@ describe('payments table', () => {
 
   it('writes the exact amount with seven decimals on every row', () => {
     const csv = paymentsCsv(rowsOf());
-    const exact = csv.split('\n').slice(1).map((line) => line.split(',')[1] ?? '');
+    const exact = csv
+      .split('\n')
+      .slice(1)
+      .map((line) => line.split(',')[1] ?? '');
     expect(exact.length).toBeGreaterThan(0);
     for (const value of exact) expect(value).toMatch(/^-?\d+\.\d{7}$/);
   });
@@ -192,7 +339,10 @@ describe('payments table', () => {
   });
 
   it('shows a payout as a negative amount, names what it paid out and mutes the row', () => {
-    const payout = stray({ ledgerTime: T - 5, amount: 40_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 20_000_000n });
+    const payout = stray(
+      { ledgerTime: T - 5, amount: 40_000_000n },
+      { kind: 'payout', txHash: 'cc'.repeat(32), amount: 20_000_000n },
+    );
     const [row] = paymentRows([payout], config.treasury, config.customers, undefined, T);
     expect(row?.customer).toBe('Unrecorded funds paid out');
     const html = paymentsHtml(row ? [row] : []);
@@ -202,55 +352,129 @@ describe('payments table', () => {
   });
 
   it('records a payout as money out against the plain transfer that funded it', () => {
-    const payout = plain({ ledgerTime: T - 5, amount: 5_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T + 40 });
+    const payout = plain(
+      { ledgerTime: T - 5, amount: 5_000_000n },
+      { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T + 40 },
+    );
     const rows = paymentRows([payout], config.treasury, config.customers, undefined, T);
-    expect(rows.map((row) => [row.status, row.customer, row.time])).toEqual([['Paid out', 'Unrecorded funds paid out', T + 40], ['Received', 'Transfer with no payment record', T - 5]]);
+    expect(rows.map((row) => [row.status, row.customer, row.time])).toEqual([
+      ['Paid out', 'Unrecorded funds paid out', T + 40],
+      ['Received', 'Transfer with no payment record', T - 5],
+    ]);
     expect(totals(rows)).toMatchObject({ other: 5_000_000n, outgoing: 5_000_000n, balance: 0n });
   });
 
   it('keeps what a partial payout left in the treasury', () => {
-    const rows = paymentRows([plain({ amount: 40_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n })], config.treasury, config.customers, undefined, T);
+    const rows = paymentRows(
+      [plain({ amount: 40_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n })],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
     expect(totals(rows)).toMatchObject({ received: 40_000_000n, paidOut: 5_000_000n, balance: 35_000_000n });
   });
 
   it('lets a payout larger than its transfer take the balance below zero', () => {
-    const rows = paymentRows([plain({ amount: 10_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 30_000_000n })], config.treasury, config.customers, undefined, T);
+    const rows = paymentRows(
+      [plain({ amount: 10_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 30_000_000n })],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
     expect(totals(rows).balance).toBe(-20_000_000n);
   });
 
   it('takes a payout against a customer deposit out of the balance and leaves it credited', () => {
-    const rows = paymentRows([{ ...paid(T - 100, 10_000_000n), deposit: { ...paid(T - 100, 10_000_000n).deposit, chain: { network: 'testnet', ledger: 1, eventId: 'e', settled: { kind: 'payout', txHash: 'dd'.repeat(32), amount: 4_000_000n, at: T } } } }], config.treasury, config.customers, undefined, T);
+    const rows = paymentRows(
+      [
+        {
+          ...paid(T - 100, 10_000_000n),
+          deposit: {
+            ...paid(T - 100, 10_000_000n).deposit,
+            chain: {
+              network: 'testnet',
+              ledger: 1,
+              eventId: 'e',
+              settled: { kind: 'payout', txHash: 'dd'.repeat(32), amount: 4_000_000n, at: T },
+            },
+          },
+        },
+      ],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
     expect(rows.map((row) => row.status)).toEqual(['Paid out', 'Matched']);
     expect(totals(rows)).toMatchObject({ credited: 10_000_000n, paidOut: 4_000_000n, balance: 6_000_000n, other: 0n });
   });
 
   it('counts a release as money out and a refund likewise', () => {
-    const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n }, { kind: 'release', txHash: 'ee'.repeat(32), at: T });
+    const released = plain(
+      { ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n },
+      { kind: 'release', txHash: 'ee'.repeat(32), at: T },
+    );
     const rows = paymentRows([released, refunded], config.treasury, config.customers, undefined, T);
     expect(rows.map((row) => row.status).sort()).toEqual(['Refunded', 'Released']);
     expect(totals(rows)).toMatchObject({ balance: 0n, inflow: 14_000_220n, outgoing: 14_000_220n });
   });
 
   it('exports signed movements that sum to the balance, each out-leg with its own transaction', () => {
-    const payout = plain({ ledgerTime: T - 5, amount: 40_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T });
-    const released = plain({ ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n, txHash: 'f'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), at: T });
+    const payout = plain(
+      { ledgerTime: T - 5, amount: 40_000_000n },
+      { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T },
+    );
+    const released = plain(
+      { ledgerTime: T - 20, amount: 11_000_220n, hookCustomerId: 5n, txHash: 'f'.repeat(64) },
+      { kind: 'release', txHash: 'ee'.repeat(32), at: T },
+    );
     const rows = paymentRows([payout, released, refunded, credited], config.treasury, config.customers, undefined, T);
-    const lines = paymentsCsv(rows).split('\n').slice(1).map((line) => line.split(','));
+    const lines = paymentsCsv(rows)
+      .split('\n')
+      .slice(1)
+      .map((line) => line.split(','));
     const sum = lines.reduce((total, cells) => total + BigInt(Math.round(Number(cells[1]) * 1e7)), 0n);
     expect(sum).toBe(totals(rows).balance);
-    expect(lines.filter((cells) => cells[2] === 'Out').map((cells) => cells[8]).sort()).toEqual(['aa'.repeat(32), 'cc'.repeat(32), 'ee'.repeat(32)]);
+    expect(
+      lines
+        .filter((cells) => cells[2] === 'Out')
+        .map((cells) => cells[8])
+        .sort(),
+    ).toEqual(['aa'.repeat(32), 'cc'.repeat(32), 'ee'.repeat(32)]);
   });
 
   it('leaves a payment still in transit out of the export, so the exact column sums to the balance', () => {
     const rows = paymentRows([credited], config.treasury, config.customers, { burns: [burn(T - 60)], failed: [] }, T);
     expect(rows.some((row) => row.status === 'In transit')).toBe(true);
-    const sum = paymentsCsv(rows).split('\n').slice(1).reduce((total, line) => total + BigInt(Math.round(Number(line.split(',')[1]) * 1e7)), 0n);
+    const sum = paymentsCsv(rows)
+      .split('\n')
+      .slice(1)
+      .reduce((total, line) => total + BigInt(Math.round(Number(line.split(',')[1]) * 1e7)), 0n);
     expect(sum).toBe(totals(rows).balance);
   });
 
   it('does not change a past period when a payout lands later', () => {
-    const before = paymentRows([plain({ ledgerTime: T - 5, amount: 40_000_000n })], config.treasury, config.customers, undefined, T + 60);
-    const after = paymentRows([plain({ ledgerTime: T - 5, amount: 40_000_000n }, { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T + 30 })], config.treasury, config.customers, undefined, T + 60);
+    const before = paymentRows(
+      [plain({ ledgerTime: T - 5, amount: 40_000_000n })],
+      config.treasury,
+      config.customers,
+      undefined,
+      T + 60,
+    );
+    const after = paymentRows(
+      [
+        plain(
+          { ledgerTime: T - 5, amount: 40_000_000n },
+          { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T + 30 },
+        ),
+      ],
+      config.treasury,
+      config.customers,
+      undefined,
+      T + 60,
+    );
     const past = (rows: PaymentRow[]) => inflow(rows, T + 60, '7d');
     expect(past(after).total).toBe(past(before).total);
   });
@@ -260,7 +484,6 @@ describe('payments table', () => {
     const html = paymentsHtml(paymentRows([dust], config.treasury, config.customers, undefined, T));
     expect(html).toContain('<span class="num">0.9999 USDC</span>');
   });
-
 
   it('says in plain words that transit is unknown when the live read failed, and dates the figures', () => {
     const html = paymentsHtml(rowsOf(), { ...freshPayments, saved: T });
@@ -272,24 +495,32 @@ describe('payments table', () => {
   it('shows the customer name with the ID as secondary text, and finds a customer by name', () => {
     const rows = rowsOf();
     expect(paymentsHtml(rows)).toContain('<td>Bob GmbH <span class="muted">Customer 7</span></td>');
-    expect(filterPayments(rows, { ...freshPayments, query: 'bob' }, T).map((row) => row.customer)).toEqual(['Customer 7']);
+    expect(filterPayments(rows, { ...freshPayments, query: 'bob' }, T).map((row) => row.customer)).toEqual([
+      'Customer 7',
+    ]);
   });
 
   it('warns before an export that is filtered or empty, and not before a full one', () => {
     const rows = rowsOf();
     expect(exportWarning(rows, freshPayments, T)).toBeUndefined();
-    expect(exportWarning(rows, { ...freshPayments, query: 'bob' }, T)).toBe('Only 1 of 4 payments match the current search or filters. Export just those?');
+    expect(exportWarning(rows, { ...freshPayments, query: 'bob' }, T)).toBe(
+      'Only 1 of 4 payments match the current search or filters. Export just those?',
+    );
     expect(exportWarning(rows, { ...freshPayments, query: 'zzzz' }, T)).toMatch(/^No payments match .* no rows\./);
   });
 
   it('counts only the payments the file will hold, so an in-transit filter warns of an empty file', () => {
     const open = rowsOf({ burns: [burn(T - 60)], failed: [] });
-    expect(exportWarning(open, { ...freshPayments, picks: { status: 'In transit' } }, T)).toMatch(/^No payments match .* no rows\./);
+    expect(exportWarning(open, { ...freshPayments, picks: { status: 'In transit' } }, T)).toMatch(
+      /^No payments match .* no rows\./,
+    );
   });
 
   it('matches a numeric search to the customer id exactly and hides paging when nothing matches', () => {
     const rows = rowsOf();
-    expect(filterPayments(rows, { ...freshPayments, query: '99' }, T).map((row) => row.customer)).toEqual(['Unknown customer ID 99']);
+    expect(filterPayments(rows, { ...freshPayments, query: '99' }, T).map((row) => row.customer)).toEqual([
+      'Unknown customer ID 99',
+    ]);
     expect(filterPayments(rows, { ...freshPayments, query: '9' }, T)).toHaveLength(0);
     const none = paymentsHtml(rows, { ...freshPayments, query: 'zzzz' });
     expect(none).toContain('No payments match');
@@ -299,41 +530,83 @@ describe('payments table', () => {
   it('keeps a numeric search finding amounts, and ignores leading zeros on an id', () => {
     const rows = rowsOf();
     expect(filterPayments(rows, { ...freshPayments, query: '0.4' }, T).map((row) => row.amount)).toEqual([4_000_000n]);
-    expect(filterPayments(rows, { ...freshPayments, query: '099' }, T).map((row) => row.customer)).toContain('Unknown customer ID 99');
+    expect(filterPayments(rows, { ...freshPayments, query: '099' }, T).map((row) => row.customer)).toContain(
+      'Unknown customer ID 99',
+    );
   });
 
   it('finds a transaction by any part of its hash of at least four characters, and by every amount shown', () => {
     const rows = rowsOf();
-    const hashed = paymentRows([stray({ ledgerTime: T - 5, txHash: 'c0de1234'.repeat(8) }, { kind: 'refund', txHash: 'f00dbeef'.repeat(8) })], config.treasury, config.customers, undefined, T);
+    const hashed = paymentRows(
+      [stray({ ledgerTime: T - 5, txHash: 'c0de1234'.repeat(8) }, { kind: 'refund', txHash: 'f00dbeef'.repeat(8) })],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
     expect(filterPayments(hashed, { ...freshPayments, query: 'e1234c0' }, T)).toHaveLength(1);
     expect(filterPayments(hashed, { ...freshPayments, query: 'dbee' }, T)).toHaveLength(1);
     expect(filterPayments(hashed, { ...freshPayments, query: 'd12' }, T)).toHaveLength(0);
-    expect(filterPayments(rows, { ...freshPayments, query: '0.2000' }, T).map((row) => row.status)).toEqual(['Unmatched']);
-    const same = paymentRows([paid(T - 5, 15_000_000n), paid(T - 6, 15_000_000n), paid(T - 7, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    expect(filterPayments(rows, { ...freshPayments, query: '0.2000' }, T).map((row) => row.status)).toEqual([
+      'Unmatched',
+    ]);
+    const same = paymentRows(
+      [paid(T - 5, 15_000_000n), paid(T - 6, 15_000_000n), paid(T - 7, 10_000_000n)],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
     expect(filterPayments(same, { ...freshPayments, query: '1.50' }, T)).toHaveLength(2);
-    const hidden = paymentRows([paid(T - 5, 11_000_220n), paid(T - 6, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    const hidden = paymentRows(
+      [paid(T - 5, 11_000_220n), paid(T - 6, 10_000_000n)],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
     expect(filterPayments(hidden, { ...freshPayments, query: '0022' }, T)).toHaveLength(0);
     expect(filterPayments(hidden, { ...freshPayments, query: '22' }, T)).toHaveLength(0);
     expect(filterPayments(hidden, { ...freshPayments, query: '0' }, T)).toHaveLength(0);
-    const burnt = paymentRows([{ ...stray({ ledgerTime: T - 5, txHash: 'c0de1234'.repeat(8) }), status: 'paid', customerId: 7n, customer: 'Bob', via: 'hook' } as unknown as DeskItem], config.treasury, config.customers, undefined, T);
+    const burnt = paymentRows(
+      [
+        {
+          ...stray({ ledgerTime: T - 5, txHash: 'c0de1234'.repeat(8) }),
+          status: 'paid',
+          customerId: 7n,
+          customer: 'Bob',
+          via: 'hook',
+        } as unknown as DeskItem,
+      ],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
     const withBurn = burnt.map((row) => ({ ...row, sourceTx: `0x${'9a8b'.repeat(16)}` }));
     expect(filterPayments(withBurn, { ...freshPayments, query: '9a8b9a' }, T)).toHaveLength(1);
   });
 
   it('names the treasuries the recorded snapshot books, the current one first and no older one without a deposit', () => {
     const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
-    const { treasury, history = [] } = config.deployments as typeof config.deployments & { history?: { treasury: { id: string } }[] };
+    const { treasury, history = [] } = config.deployments as typeof config.deployments & {
+      history?: { treasury: { id: string } }[];
+    };
     expect(bookedTreasuries(held, config.deployments)).toEqual([treasury.id, history.at(-1)?.treasury.id]);
     expect(bookedTreasuries([], config.deployments)).toEqual([treasury.id]);
   });
 
   it('settles a stray at the treasury it sits in, and the current one otherwise', () => {
     const held = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
-    const { treasury, history = [] } = config.deployments as typeof config.deployments & { history?: { treasury: { id: string } }[] };
+    const { treasury, history = [] } = config.deployments as typeof config.deployments & {
+      history?: { treasury: { id: string } }[];
+    };
     const older = held.find((d) => d.hookCustomerId === 999n);
     expect(older).toBeDefined();
     expect(settlingTreasury(older ?? { destination: '' }, config.deployments)).toBe(history.at(-1)?.treasury.id);
-    expect(settlingTreasury({ destination: 'GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37' }, config.deployments)).toBe(treasury.id);
+    expect(
+      settlingTreasury({ destination: 'GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37' }, config.deployments),
+    ).toBe(treasury.id);
   });
 
   it('says so when there are no payments', () => {
@@ -348,7 +621,10 @@ describe('payments table', () => {
     const onChain = 162_998_610n + 59_998_660n;
     expect(t.balance).toBe(onChain);
     expect(t.balance).toBe(t.inflow + t.other - t.outgoing);
-    const csv = paymentsCsv(rows).split('\n').slice(1).reduce((total, line) => total + BigInt(Math.round(Number(line.split(',')[1]) * 1e7)), 0n);
+    const csv = paymentsCsv(rows)
+      .split('\n')
+      .slice(1)
+      .reduce((total, line) => total + BigInt(Math.round(Number(line.split(',')[1]) * 1e7)), 0n);
     expect(csv).toBe(onChain);
   });
 });
