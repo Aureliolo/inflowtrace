@@ -10,6 +10,7 @@ import type { SharedStrays } from './strays.ts';
 const REFILL_AMOUNT = '1';
 export const DAY_LIMIT = 10;
 const REFILL_UNITS = 1_000_000n;
+const APPROVAL_UNITS = 50_000_000n;
 const TEST_PAYMENT_RESERVE = BigInt(DAY_LIMIT) * 1_400_000n;
 const HOUR_MS = 3_600_000;
 const CRON_MS = 60_000;
@@ -48,7 +49,7 @@ export function liveRefill(env: Record<string, string | undefined>, strays: Shar
     openStrays: async () => countCreated(await strays.list(), Date.now() / 1000),
     newestOpenAt: async () => Math.max(0, ...createdBy(await strays.list()).map((item) => item.deposit.ledgerTime)) || undefined,
     balance: () => createPublicClient({ chain: viemChain, transport }).readContract({ address: usdc, abi: erc20, functionName: 'balanceOf', args: [account.address] }),
-    send: (call) => submitBurn(call, account, { transport, receiptTimeoutMs }),
+    send: (call) => submitBurn(call, account, { transport, receiptTimeoutMs, approveAmount: APPROVAL_UNITS }),
   };
 }
 
