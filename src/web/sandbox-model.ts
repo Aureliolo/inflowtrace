@@ -18,6 +18,8 @@ import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' }
 const FALLBACK_CUSTOMER = 43n;
 
 export const MAX_OPEN_STRAYS = 2;
+export const TEST_AMOUNT_UNITS = 1_000_000n;
+export const TEST_INVOICE_UNITS = 1_350_000n;
 
 export const SANDBOX_FULL = 'Test mode already holds two open unmatched deposits, so it cannot take a payment to an unknown customer. Settle one of them first, or pay a listed customer.';
 

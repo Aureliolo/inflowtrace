@@ -1,8 +1,9 @@
-import { CHAINS } from '../burn/chains.ts';
+import { formatUnits } from 'viem';
+import { CHAINS, USDC_DECIMALS } from '../burn/chains.ts';
 import { escapeHtml } from '../demo/page.ts';
 import { VISITOR_DAILY } from '../worker/send-lock.ts';
 import type { Availability, TestPayment } from '../worker/test-payment.ts';
-import { MAX_OPEN_STRAYS, SANDBOX_FULL } from './sandbox-model.ts';
+import { MAX_OPEN_STRAYS, SANDBOX_FULL, TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS } from './sandbox-model.ts';
 
 interface FetchResponse {
   ok: boolean;
@@ -29,12 +30,17 @@ export async function requestTestPayment(fetchFn: Fetch, endpoint: string, custo
   return { ok: false, status: response.status, message: answer.error ?? 'The test payment service did not answer.', ...(typeof answer.retryAfter === 'number' && { retryAfter: answer.retryAfter }) };
 }
 
-export async function checkTestPayment(getFn: (url: string) => Promise<Pick<FetchResponse, 'ok' | 'json'>>, endpoint: string): Promise<Availability | undefined> {
+export type Check = Partial<Pick<Availability, 'customerId'>> & Pick<Availability, 'refused'>;
+
+export const UNCHECKED = 'The test payment service could not be asked. The desk asks again in a minute.';
+
+export async function checkTestPayment(getFn: (url: string) => Promise<Pick<FetchResponse, 'ok' | 'status' | 'json'>>, endpoint: string): Promise<Check> {
   try {
     const response = await getFn(endpoint);
-    return response.ok ? ((await response.json()) as Availability) : undefined;
+    const body = (await response.json()) as Availability & { error?: string; retryAfter?: number };
+    return response.ok ? body : { refused: { status: response.status, error: body.error ?? UNCHECKED, retryAfter: body.retryAfter ?? 60 } };
   } catch {
-    return undefined;
+    return { refused: { status: 0, error: UNCHECKED, retryAfter: 60 } };
   }
 }
 
@@ -68,7 +74,7 @@ export const testCustomer = (text: string, known: readonly string[]): bigint | u
   return /^\d{1,20}$/.test(id) && BigInt(id) < 1n << 64n ? BigInt(id) : undefined;
 };
 
-export const testAmount = (customerId: bigint | undefined): string => (customerId === undefined ? '' : `Sends ${customerId === BigInt(TEST_CUSTOMER) ? '1.35' : '1.00'} USDC from Ethereum Sepolia.`);
+export const testAmount = (customerId: bigint | undefined): string => (customerId === undefined ? '' : `Sends ${usdcText(formatUnits(customerId === BigInt(TEST_CUSTOMER) ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS, USDC_DECIMALS))} USDC from Ethereum Sepolia.`);
 
 export const testRefusal = (refused: Availability['refused'], stray: boolean, hasOpen: boolean): string => {
   if (!refused || (refused.status === 409 && !stray)) return '';

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { BAD_ID, checkTestPayment, testAmount, testCountdown, testRefusal, HOLD_MS, NO_ANSWER, holdAfter, answerTestPayment, pokeRelay, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, TEST_CUSTOMER, type Fetch } from './test-payment.ts';
+import { BAD_ID, checkTestPayment, testAmount, testCountdown, testRefusal, HOLD_MS, NO_ANSWER, holdAfter, answerTestPayment, pokeRelay, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, TEST_CUSTOMER, UNCHECKED, type Fetch } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -142,10 +142,16 @@ describe('the test payment answer', () => {
 describe('asking before the press', () => {
   const full = { status: 409, error: SANDBOX_FULL };
 
-  it('reads the answer, and stays quiet when the check fails', async () => {
-    await expect(checkTestPayment(answer(200, { customerId: '999' }), 'https://r.example/test-payment')).resolves.toEqual({ customerId: '999' });
-    await expect(checkTestPayment(answer(429, { error: 'Too many requests.' }), 'https://r.example/test-payment')).resolves.toBeUndefined();
-    await expect(checkTestPayment(() => Promise.reject(new Error('dns')), 'https://r.example/test-payment')).resolves.toBeUndefined();
+  const check = (fetchFn: Parameters<typeof checkTestPayment>[0]) => checkTestPayment(fetchFn, 'https://r.example/test-payment');
+
+  it('reads the answer', async () => {
+    await expect(check(answer(200, { customerId: '999' }))).resolves.toEqual({ customerId: '999' });
+  });
+
+  it('turns a failed check into a refusal that is asked again', async () => {
+    await expect(check(answer(429, { error: 'Too many requests.', retryAfter: 30 }))).resolves.toEqual({ refused: { status: 429, error: 'Too many requests.', retryAfter: 30 } });
+    await expect(check(answer(502, {}))).resolves.toEqual({ refused: { status: 502, error: UNCHECKED, retryAfter: 60 } });
+    await expect(check(() => Promise.reject(new Error('dns')))).resolves.toEqual({ refused: { status: 0, error: UNCHECKED, retryAfter: 60 } });
   });
 
   it('says why, points to an open deposit, and lets an issued customer past two open ones', () => {

@@ -191,9 +191,20 @@ try {
   if (await desk.locator('.tsend .tl').isVisible()) problems.push('desk: the phone header Send test payment button keeps its label instead of folding to the icon.');
   if ((await desk.locator('#side nav a[href^="pay.html"]').getAttribute('href')) !== 'pay.html?id=43&amount=2') problems.push('desk: the sidebar Pay page link is not the demo pay page.');
   await go('home');
+  const answers = (status: number, body: object) => ({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+  let looks = 0;
+  await desk.route('**/test-payment', (route) => {
+    const method = route.request().method();
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (method === 'POST') return route.fulfill(answers(200, { txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid', amount: '1' }));
+    return route.fulfill(answers(200, { customerId: '999', ...(looks++ === 0 && { refused: { status: 409, error: 'Two unmatched deposits are open.', retryAfter: 3 } }) }));
+  });
   await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   if (!desk.url().endsWith('#home')) problems.push('desk: opening Send test payment moves the view behind the dialog.');
-  await desk.route('**/test-payment', (route) => route.fulfill(route.request().method() === 'OPTIONS' ? { status: 204, headers: cors } : { status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ txHash: `0x${'1'.repeat(64)}`, customerId: '7', outcome: 'paid', amount: '1' }) }));
+  await desk.locator('#test-payment-refused', { hasText: 'Two unmatched deposits are open.' }).waitFor({ timeout: 5000 }).catch(() => { problems.push('desk: a full Test mode does not refuse the test payment.'); });
+  if (!(await desk.locator('#test-payment-send').isDisabled())) problems.push('desk: Send stays on while Test mode is full.');
+  await desk.locator('#test-payment-send:enabled').waitFor({ timeout: 10_000 }).catch(() => { problems.push('desk: Send does not come back after Test mode has room again.'); });
+  if ((await desk.locator('#test-payment-customer').inputValue()) !== '999' || !(await desk.locator('#test-payment-amount').innerText()).includes('1.00 USDC')) problems.push('desk: the test payment does not take the customer ID and amount the Worker offers.');
   await desk.locator('#test-payment-customer').fill('7');
   await desk.locator('#test-payment-send').click();
   await desk.waitForURL(/#sandbox$/, { timeout: 10_000 }).catch(() => { problems.push('desk: sending a test payment does not move the desk to Test mode.'); });
@@ -214,6 +225,26 @@ try {
   if (!(await desk.locator('#test-payment-hint').isVisible())) problems.push('desk: an unknown customer in the test payment does not say it lands in Test mode unmatched.');
   await desk.locator('#test-payment-cancel').click();
   if (await desk.locator('#test-payment-dialog').evaluate((d) => (d as HTMLDialogElement).open)) problems.push('desk: Cancel does not close the test payment dialog.');
+  let answerLate = (): void => undefined;
+  const firstCheck = new Promise<void>((resolve) => { answerLate = resolve; });
+  let waiting = 0;
+  await desk.route('**/test-payment', async (route) => {
+    if (waiting++ > 0) return route.fulfill(answers(200, { customerId: '999', refused: { status: 429, error: 'One test payment every 10 minutes.', retryAfter: 600 } }));
+    await firstCheck;
+    return route.fulfill(answers(200, { customerId: '999' }));
+  });
+  await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  if (!(await desk.locator('#test-payment-send').isDisabled())) problems.push('desk: Send is on before the check has answered.');
+  await desk.locator('#test-payment-cancel').click();
+  await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await desk.locator('#test-payment-refused', { hasText: 'One test payment every 10 minutes.' }).waitFor({ timeout: 5000 }).catch(() => { problems.push('desk: a newer refusal is not shown before the press.'); });
+  const late = desk.waitForResponse('**/test-payment');
+  answerLate();
+  await late;
+  await desk.waitForTimeout(500);
+  if (!(await desk.locator('#test-payment-send').isDisabled())) problems.push('desk: a late older answer replaces a newer refusal.');
+  await desk.locator('#test-payment-cancel').click();
+  await desk.unroute('**/test-payment');
   await desk.locator('#sandbox-balance .kpi-c', { hasText: 'Test treasury, separate from the main treasury' }).waitFor({ timeout: 120_000 }).catch(() => { problems.push('desk: Test mode shows no balance.'); });
   if (!(await desk.locator('#sandbox-balance .kpi-v').innerText()).includes('12.34')) problems.push('desk: Test mode balance is not the chain balance of the sandbox treasury.');
   const sandboxGap = await desk.evaluate(() => {

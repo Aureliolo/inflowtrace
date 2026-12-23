@@ -434,6 +434,24 @@ describe('asking whether a test payment can be sent', () => {
     expect(allow).toHaveBeenCalledWith('check:unknown');
   });
 
+  it('reads the open deposits again after a 409, so settling one lets the check and the send through', async () => {
+    let open = 2;
+    const d = deps({ openStrays: () => Promise.resolve(open) });
+    expect((await ask(d)).status).toBe(409);
+    expect((await look(d)).refused?.status).toBe(409);
+    open = 1;
+    expect(await look(d)).toEqual({ customerId: '443' });
+    expect((await ask(d, '{"customerId":443}')).status).toBe(200);
+  });
+
+  it('names the gap between payments, not the open deposits it stored before', async () => {
+    let burns: bigint[] = [];
+    const d = deps({ openStrays: () => Promise.resolve(2), visitorBurns: () => Promise.resolve(burns) });
+    expect((await ask(d)).status).toBe(409);
+    burns = [HEAD - 1n];
+    expect((await look(d)).refused?.status).toBe(429);
+  });
+
   it('forgets a clear answer once a payment is sent', async () => {
     const head = vi.fn(() => Promise.resolve(HEAD));
     const d = deps({ head });

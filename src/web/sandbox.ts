@@ -16,7 +16,7 @@ import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { browserFetch, browserGet, byId, control, rowsSkeletonHtml } from './shared.ts';
 import { requestSettlement } from './settle.ts';
 import { deliveriesHtml, readDeliveries } from './webhooks.ts';
-import { HOLD_HINT, answerTestPayment, checkTestPayment, holdAfter, pokeRelay, testAmount, testCountdown, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, testRefusal } from './test-payment.ts';
+import { HOLD_HINT, answerTestPayment, checkTestPayment, holdAfter, pokeRelay, testAmount, testCountdown, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, testRefusal, type Check } from './test-payment.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
@@ -29,8 +29,9 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const customer = control('test-payment-customer', HTMLInputElement);
   const send = control('test-payment-send', HTMLButtonElement);
   const hint = byId('test-payment-hint');
-  let availability: Awaited<ReturnType<typeof checkTestPayment>>;
+  let availability: Check | undefined;
   let freeAt: number | undefined;
+  let checks = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
   let typed = false;
   const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
@@ -73,10 +74,10 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     const refusal = testRefusal(availability?.refused, stray, cards?.some((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)) ?? false);
     const refused = byId('test-payment-refused');
     if (refused.dataset['html'] !== refusal) refused.innerHTML = refused.dataset['html'] = refusal;
-    byId('test-payment-wait').textContent = refusal !== '' && freeAt !== undefined ? testCountdown(Math.max(0, Math.ceil((freeAt - Date.now()) / 1000))) : '';
+    byId('test-payment-wait').textContent = refusal !== '' && freeAt !== undefined && availability?.refused?.status === 429 ? testCountdown(Math.max(0, Math.ceil((freeAt - Date.now()) / 1000))) : '';
     byId('test-payment-amount').textContent = testAmount(id);
     hint.textContent = held ? HOLD_HINT : refusal === '' ? testPaymentHint(open, id, stray) : '';
-    send.disabled = sending || held || id === undefined || refusal !== '' || testPaymentBlock(open, stray) !== undefined;
+    send.disabled = sending || held || availability === undefined || id === undefined || refusal !== '' || testPaymentBlock(open, stray) !== undefined;
   }
 
   function render(): void {
@@ -152,14 +153,15 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   }
 
   function checkAgain(): void {
-    availability = undefined;
     freeAt = undefined;
     updateSend();
+    const turn = ++checks;
     void checkTestPayment(browserGet, TEST_PAYMENT_ENDPOINT).then((answer) => {
+      if (turn !== checks) return;
       availability = answer;
-      const wait = answer?.refused?.status === 429 ? answer.refused.retryAfter : undefined;
+      const wait = answer.refused?.retryAfter;
       freeAt = wait === undefined ? undefined : Date.now() + wait * 1000;
-      if (answer && !typed) customer.value = answer.customerId;
+      if (answer.customerId !== undefined && !typed) customer.value = answer.customerId;
       updateSend();
     });
   }
@@ -168,6 +170,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     open.addEventListener('click', () => {
       if (!sending) byId('test-payment-result').textContent = '';
       dialog.showModal();
+      availability = undefined;
       checkAgain();
       clearInterval(ticking);
       ticking = setInterval(() => {
