@@ -7,7 +7,7 @@ import { evmKey } from '../burn/send.ts';
 import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
 import { watchRpc } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
-import { MAX_OPEN_STRAYS, SANDBOX_FULL } from '../web/sandbox-model.ts';
+import { MAX_OPEN_STRAYS, SANDBOX_FULL, TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS } from '../web/sandbox-model.ts';
 import { DAY_LIMIT, liveRefill, REFILL_RESERVE, STRAY_IDS, type RefillDeps } from './refill.ts';
 import { liveStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
 import { guarded, burnWasSent, RECEIPT_TIMEOUT_MS, SendBusy, VISITOR_DAILY, type SendGate, type Visitors } from './send-lock.ts';
@@ -15,8 +15,6 @@ import { guarded, burnWasSent, RECEIPT_TIMEOUT_MS, SendBusy, VISITOR_DAILY, type
 export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
 export const TEST_PATH = '/test-payment';
 
-const AMOUNT_UNITS = 1_000_000n;
-const INVOICE_UNITS = 1_350_000n;
 const MIN_BALANCE = REFILL_RESERVE + 2_000_000n;
 const GAP_BLOCKS = 50n;
 const DAY_BLOCKS = 7200n;
@@ -150,12 +148,15 @@ function build(makeDeps: TestPaymentDeps | (() => TestPaymentDeps)): TestPayment
 async function availability(makeDeps: TestPaymentDeps | (() => TestPaymentDeps), { gate, allow }: TestPaymentConfig, visitor: string): Promise<Response> {
   if (!(await allow(`check:${visitor}`))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
   const visits = await gate.visits(visitor);
-  let refusal = visits >= VISITOR_DAILY ? spent() : remembered(true);
+  let refusal = visits >= VISITOR_DAILY ? spent() : remembered(false);
   if (!refusal && Date.now() >= clearUntil) {
     const deps = build(makeDeps);
     if (deps instanceof Response) return deps;
     refusal = (await sharedRefusal(deps)) ?? (await fullRefusal(deps));
-    if (!refusal) clearUntil = Date.now() + LIMIT_CACHE_MS;
+    if (!refusal) {
+      clearUntil = Date.now() + LIMIT_CACHE_MS;
+      if (limited?.strayOnly) limited = undefined;
+    }
   }
   const body: Availability = { customerId: String(nextStray(visits)), ...(refusal && { refused: { status: refusal.status, ...((await refusal.json()) as { error: string; retryAfter?: number }) } }) };
   return reply(200, body, { 'cache-control': 'no-store' });
@@ -225,7 +226,7 @@ async function fullRefusal(deps: TestPaymentDeps): Promise<Response | undefined>
 async function send(deps: TestPaymentDeps, receiver: string, issued: readonly bigint[], customerId: bigint, gate: SendGate & Visitors, visitor: string): Promise<Response> {
   const refused = (await sharedRefusal(deps)) ?? (issued.includes(customerId) ? undefined : await fullRefusal(deps));
   if (refused) return refused;
-  const units = customerId === STRAY_IDS[0] ? INVOICE_UNITS : AMOUNT_UNITS;
+  const units = customerId === STRAY_IDS[0] ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS;
   const { amount, maxFee } = grossUp(units, await deps.feeBps());
   const plan = planBurn({ chain: 'ethereum-sepolia', amount: formatUnits(amount, USDC_DECIMALS), receiver, customerId, fast: true, maxFee });
   if (!plan.ok) return refuse(422, 'The guard refused this burn.');
