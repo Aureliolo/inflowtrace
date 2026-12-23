@@ -1,5 +1,5 @@
 import type { Payment } from './horizon.ts';
-import { ownerOf } from './owner.ts';
+import { historyOf, ownerOf, remember, type History } from './owner.ts';
 
 export interface Tally {
   checked: number;
@@ -23,25 +23,34 @@ const emptyTally = (): Tally => ({
   likelySenders: [],
 });
 
-export function check(deposits: readonly Payment[], account: string, checkFrom: string): Tally {
+interface Sender extends History {
+  last?: string;
+}
+
+export function check(deposits: readonly Payment[], checkFrom: string): Tally {
   const tally = emptyTally();
-  const history = new Map<string, string[]>();
+  const senders = new Map<string, Sender>();
   const likelySenders = new Set<string>();
-  for (const deposit of deposits) {
-    const { memo, sender } = deposit;
-    if (memo === null) continue;
-    const earlier = history.get(sender) ?? [];
-    if (deposit.time >= checkFrom) {
-      const found = ownerOf(deposit, account, earlier);
+  const known = deposits.filter((deposit) => deposit.memo !== null);
+  for (const transaction of Map.groupBy(known, (deposit) => deposit.hash).values()) {
+    for (const { memo, sender, time } of transaction) {
+      if (memo === null || time < checkFrom) continue;
+      const history = senders.get(sender);
+      const found = ownerOf(history ?? historyOf());
       tally.checked += 1;
       if (found.answer === 'shared' || found.answer === 'unknown') tally[found.answer] += 1;
       else tally[found.answer][found.owner === memo ? 'right' : 'wrong'] += 1;
       if (found.answer === 'likely') likelySenders.add(sender);
-      const last = earlier.at(-1);
+      const last = history?.last;
       tally.lastMemo[last === undefined ? 'silent' : last === memo ? 'right' : 'wrong'] += 1;
       tally.refundEverything.wrong += 1;
     }
-    history.set(sender, [...earlier, memo]);
+    for (const deposit of transaction) {
+      const history: Sender = senders.get(deposit.sender) ?? historyOf();
+      remember(history, deposit);
+      if (deposit.memo !== null) history.last = deposit.memo;
+      senders.set(deposit.sender, history);
+    }
   }
   tally.likelySenders = [...likelySenders];
   return tally;

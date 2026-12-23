@@ -4,8 +4,8 @@ A pooled account names its customers by memo. When a deposit arrives with no mem
 
 | Answer | When |
 | --- | --- |
-| Likely owner | Four or more earlier deposits, all with one memo |
-| Possible owner | One to three earlier deposits, all with one memo. A person confirms |
+| Likely owner | Four or more earlier deposit transactions, all with one memo, and the sender's history read in full |
+| Possible owner | All with one memo, but only one to three of them, or the sender's history was cut off. A person confirms |
 | Shared sender | Earlier deposits used more than one memo. No owner is named |
 | Unknown sender | No earlier deposit seen |
 
@@ -15,8 +15,9 @@ Real deposits with a memo show whether the answer is right, because the memo is 
 
 - 76 exchange, wallet and custodian accounts on Stellar mainnet, the ones in [the market count](market.md#how-often-it-happens-on-mainnet).
 - Every deposit of at least 1 XLM or 1 USDC with a text or id memo from 20 to 22 December 2026 (UTC): 10,152 in total.
-- The history is the same sender's earlier deposits from 16 December on, never later ones.
-- The bar of four was chosen on 16 to 19 December and measured on 20 to 22 December.
+- The history is the same sender's earlier deposits from 16 December on, never later ones and never from the deposit's own transaction.
+- We saw the whole week when we set the bar of four, so this is not a blind test.
+- Payments between listed accounts are in the test, although the market count leaves them out.
 
 ## Repeat it
 
@@ -26,11 +27,13 @@ From a fresh clone, run `npm ci`, then one line for each account in the table:
 npx inflowtrace memos <address> --from 2026-12-16 --to 2026-12-23 --check-from 2026-12-20
 ```
 
-The command needs no key and only reads. It asks Horizon about one request a second. Most accounts take seconds, and the largest Binance account takes about 20 minutes.
+The command needs no key and only reads. It asks Horizon about one request a second. Most accounts take seconds, and the largest Binance account took about 3 minutes.
 
 ## Results
 
 A likely owner was right 661 times out of 669. These answers came from 100 distinct senders. A possible owner was right 422 times out of 570.
+
+119 of the 669 likely answers are for payments from one listed account to another: 117 right and 2 wrong. Without all payments between listed accounts, 9,762 deposits remain. There a likely owner was right 544 times out of 550, and a possible owner 402 times out of 548.
 
 | Exchange | Account | Checked | Likely right | Likely wrong | Possible right | Possible wrong | Shared sender | Unknown sender |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -75,26 +78,34 @@ Two simple rules on the same 10,152 deposits:
 
 Refunding is never right here, because every one of these deposits had an owner.
 
+The 47 accounts in one row of the table, for repeating the total:
+
+```text
+GA6SXIZIKLJHCZI2KEOBEUUOFMM4JUPPM2UTWX6STAWT25JWIEUFIMFF GACIQZ6GM22K2TH7BABPTLSTA7E2DG42OP676HBYJDWVGSOF6NZE4MQY GAF4V5RJCSEKLNVPXZHF2ARSRYETAI7R72CLFVDU4DQBRVDQTE35ISXE GAHK7EEG2WWHVKDNT4CEQFZGKF2LGDSW2IVM4S5DP42RBW3K6BTODB4A GAN5X2FUP2PCQITFAZE2CB5PBTGVZKVJLUDVTRRRV7PTZYQWYD4CRP65 GARAR5QR7WRL24MQMSO4INWV7C5SE4EE2YVXTLD6ORONYFHSUAGZYSLN GAZPKFKAB77OLKE7EGEQK6I4ZGBJXSYCWMG654KLOWRX3KEK7MLZPYED GB2ES2N326MZK4EGJBKN3ZARCQ5RTFQSAWIJAAKFVIIIJSCC35TXIMLB GB67TJFJO3GUA432EJ4JTODHFYSBTM44P4XQCDOFTXJNNPV2UKUJYVBF GB6YPGW5JFMMP2QB2USQ33EUWTXVL4ZT5ITUNCY3YKVWOJPP57CANOF3 GBBALM76B5OUPOZCMFCNT5PVIFV3WTUYX3VVGC7FMN4ZPQLGCG2C4X3D GBCAZ6C5UP5G5DVIMYJCFL3OCSM5KJPN6GQJCB45EBWCNPMQX2CZL5YC GBF6SZEZ4AJY7BCBUV3ZYJ3Q27YMO4NJU6IZQP7ODY47MPVFWCO24SNW GBGII2C7M4TOEC2MVAZYG3TRFM3ATCCEWANSN4Q3AHEX3NRKXJCVZDEV GBGVRE5DH6HGNYNLWQITKRQYGR4PWQEH6MOE5ELPY3I4XJPTZ7CVT4YW GBI7IEDTM6EDNURWNLBCU27MVP45OVJE7LRD4PFS67NHTTRKDZQGFLKN GBJNV2MQA7M5GNBRDFW46JLXIN7ZLYVVM4UW4CWDZO4KZKXIXCRYHMH2 GBOFQCVZF2DSFLJPJMKH7CIECCN7TYVAT2CSD73IVEBJJQU2VW6JNFHT GBPJ35BBTUOXNSGUTB6TQQZWUA7EFZS55KY7Y5Z75TVTN7SPNJKXMPYI GBS2RTBGEWBT7DJOH7CTA4PDVLIPONCPCIILJPPESWSHDIV4NFZJHRP3 GBUTD5DNV43JBJP7AA657H2CYPUCAAFBXCKX7QE4XXGYIYFZZX2EKKVF GBVOL67TMUQBGL4TZYNMY3ZQ5WGQYFPFD5VJRWXR72VA33VFNL225PL5 GBW64JT24G4M2FTXVDKJOEQDSBLULXALEYY6VPEJIEN4NTFGMW35BPP5 GBXIR6NGU5ZTE6V4WQO3GRNGVDR65Y5BMRUT3KVLJINGQ4TUFV3E3SPA GBZLHGDYMSVF4X6DYAGKLIQX3F64W3MXNDVGHKQPR226TCJ5QJ2ZQKVA GC2IIDXF2DSZCF4A5Y2QIMK6P3S5QOMLHBIKDPY3WQCP25P7QI7ATIC5 GC7YNBWTTLCMAODL2KRBGVN6PIHH25GVUYTSIOSC744TZOG53VFNQ247 GCF7F72LNF3ODSJIIWPJWEVWX33VT2SVZSUQ5NMDKDLK3N2NFCUAUHPT GCFFCV3WBRVRFJM7EEIZRK2IQHLIMBIAADYUZ62J264FGETCUJKCL3RK GCGMJ63NTBSQKW7OEQ3J2RZH6PYXSTEUK4TVE35IPXLB7XWNI2PUDCY6 GCO2IP3MJNUOKS4PUDI4C7LGGMQDJGXG3COYX3WSB4HHNAHKYV5YL3VC GCVYSILA2SAIXHKO5L4UH742PUZGRHC2QU6NCLHNHCFRXIFEO24LWUZK GCXDR4QZ4OTVX6433DPTXELCSEWQ4E5BIPVRRJMUR6M3NT4JCVIDALZO GD33QBHRPHI5APFSUVMHJN7SVZK5DCMS4EOXO3TC2NBZ3HA7JXCT75Z3 GD4J347D3NT267QWCMJDZKJPEQFO2VENLZV6NUHFJQIDVMHGPWYRZ2BC GD5NP74FP22VVRVPUFWONJVXTMK64R4Y6EEJZYW6JNKDTPK4TR6HR6OT GDBIXGZ3EKI3M4DBM65ADLHVNYIOG7JXGOHW5DHUZQAXPORY3QNO2PNY GDCDYZ42EOC4UBLKLOA6ZR5OSXL5WHLWAJLXJ7O646FQ5EMUG6IIAECE GDCFG6RLFDYP2GGJ3DYWIFYC4I4ODX4LDW3VMAI3BOEDL5AV2KFZHFZK GDFI6NFZR6QXPEX7RRVSIWBQHROGR4JYFT4ZJISKAFUPQQF33DRDR7C5 GDJF3HLA53SLZ47BV6M2RHO5EBWT44RAYDPAOI6ENIDI4F44LODJSGX5 GDLE7PMXCPKNALUQP6VLZTDUD2O5SJJ4GKKYXUME6KWHCPEAVGIWY6G6 GDLJS5SWQQOCB2B2HFCZIMRSAHLPJS427AG2UBOSUMG6TOCBOE5ZTMA5 GDODU4ADATBOFTOK2BMAZI6UCW5EFU3IZTHLRNHYO7KX52XELROM3G4F GDP34WXZRCSHVUDQLGKJKOBMS5LOQPHCIADZU5POEF3IICZ7XNQJ65Y6 GDQQ56KG2RSSL6H4CNSZM4BCUDOWS2PM5DWROR6K7RGPHVUQDILUXD6T GDSKFYNMZWTB3V5AN26CEAQ27643Q3KB4X6MY4UTO2LIIDFND4SPQZYU
+```
+
 ## The deposits that had no memo
 
 [missing-memo-week.csv](missing-memo-week.csv) lists 114 deposits from 16 to 22 December that arrived with no memo. The same command, without `--check-from`, answers for them:
 
 | Likely owner | Possible owner | Shared sender | Unknown sender |
 | ---: | ---: | ---: | ---: |
-| 6 | 10 | 63 | 35 |
+| 5 | 9 | 66 | 34 |
 
 ```sh
 npx inflowtrace memos <address> --from 2026-12-16 --to 2026-12-23
 ```
+
+The command reads the account's own deposits from `--from` on and up to 1,000 earlier payments of each sender. For 66 of the 114 that did not reach the sender's first payment, and the answer says so.
 
 For these exchanges the command also lists 8 more deposits that the file leaves out. Seven carry an empty text memo, which names nobody, and one was sent by one listed account to another. For all of these deposits nobody outside the exchange knows the owner, so the answers cannot be checked.
 
 ## What this does not show
 
 - An owner is named for only a small share of deposits. A likely owner covers 669 of 10,152.
-- Most deposits come from senders that pay for many accounts, such as another exchange. The command names nobody for them.
+- Most deposits come from senders that pay for many accounts, such as another exchange. The command names nobody when it has seen more than one memo. When a history was cut off it may have seen only one, so it answers possible owner at most.
 - The same senders repeat, so the likely answers are not 669 independent trials.
 - The memo is what the sender wrote. It is not proof of who owns the money.
 - A deposit that lost its memo may differ from one that has it, so the rates above may not carry over.
-- The test looks back at most seven days. The list reads up to 1,000 of the sender's earlier payments, however old, and that longer history was not measured.
+- The test looks back at most seven days. The list also reads the sender's own history, however old, and that was not measured.
 - It is one week in December 2026.
