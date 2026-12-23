@@ -1,7 +1,9 @@
-import { CHAINS } from '../burn/chains.ts';
+import { formatUnits } from 'viem';
+import { CHAINS, USDC_DECIMALS } from '../burn/chains.ts';
 import { escapeHtml } from '../demo/page.ts';
-import type { TestPayment } from '../worker/test-payment.ts';
-import { MAX_OPEN_STRAYS, SANDBOX_FULL } from './sandbox-model.ts';
+import { VISITOR_DAILY } from '../worker/send-lock.ts';
+import type { Availability, TestPayment } from '../worker/test-payment.ts';
+import { TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS } from './sandbox-model.ts';
 
 interface FetchResponse {
   ok: boolean;
@@ -62,6 +64,25 @@ export async function requestTestPayment(
   };
 }
 
+export type Check = Partial<Pick<Availability, 'customerId'>> & Pick<Availability, 'refused'>;
+
+export const UNCHECKED = 'The test payment service could not be asked. The desk asks again in a minute.';
+
+export async function checkTestPayment(
+  getFn: (url: string) => Promise<Pick<FetchResponse, 'ok' | 'status' | 'json'>>,
+  endpoint: string,
+): Promise<Check> {
+  try {
+    const response = await getFn(endpoint);
+    const body = (await response.json()) as Availability & { error?: string; retryAfter?: number };
+    return response.ok
+      ? body
+      : { refused: { status: response.status, error: body.error ?? UNCHECKED, retryAfter: body.retryAfter ?? 60 } };
+  } catch {
+    return { refused: { status: 0, error: UNCHECKED, retryAfter: 60 } };
+  }
+}
+
 const RELAY_TRIES = 12;
 
 const RELAY_EVERY_MS = 10_000;
@@ -90,28 +111,46 @@ export const usdcText = (amount: string): string => Number(amount).toFixed(2);
 
 export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Test mode unmatched.';
 
-export const testPaymentBlock = (open: number | undefined, customerId: bigint | undefined): string | undefined =>
-  open !== undefined && open >= MAX_OPEN_STRAYS && customerId === undefined ? SANDBOX_FULL : undefined;
+export const BAD_ID = 'Type the customer ID as a whole number.';
 
-export const testPaymentHint = (open: number | undefined, customerId: bigint | undefined): string =>
-  testPaymentBlock(open, customerId) ?? (customerId === undefined ? NO_SUCH_CUSTOMER : '');
+export const testPaymentHint = (customerId: bigint | undefined, stray: boolean): string =>
+  customerId === undefined ? BAD_ID : stray ? NO_SUCH_CUSTOMER : '';
 
 export const testCustomer = (text: string, known: readonly string[]): bigint | undefined => {
-  const id = text.trim() === '' ? known[0] : text.trim();
-  return id !== undefined && known.includes(id) ? BigInt(id) : undefined;
+  const id = text.trim() === '' ? (known[0] ?? '') : text.trim();
+  return /^\d{1,20}$/.test(id) && BigInt(id) < 1n << 64n ? BigInt(id) : undefined;
 };
+
+export const testAmount = (customerId: bigint | undefined): string =>
+  customerId === undefined
+    ? ''
+    : `Sends ${usdcText(formatUnits(customerId === BigInt(TEST_CUSTOMER) ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS, USDC_DECIMALS))} USDC from Ethereum Sepolia.`;
+
+export const testRefusal = (refused: Availability['refused'], stray: boolean, hasOpen: boolean): string => {
+  if (!refused || (refused.status === 409 && !stray)) return '';
+  const why = `<span class="bad">${escapeHtml(refused.error)}</span>`;
+  return hasOpen
+    ? `${why} <a href="#sandbox">Settle the open deposit in Test mode</a>. You send nothing for that.`
+    : why;
+};
+
+export function testCountdown(seconds: number): string {
+  const [hours, minutes, rest] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  return `You can send in ${hours > 0 ? `${String(hours)} h ${String(minutes)} min` : `${String(minutes)} min ${String(rest)} s`}.`;
+}
 
 export const TEST_CUSTOMER = '443';
 
 export const testPaymentDialog = (customerId = TEST_CUSTOMER): string =>
   `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title">` +
   `<form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
-<div class="fld"><label for="test-payment-customer">Customer</label>` +
+<div class="fld"><label for="test-payment-customer">Customer ID</label>` +
   `<input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off">` +
   `<div class="hint" id="test-payment-hint" role="status"></div>` +
   `</div>
-<div class="hint">The amount is 1.00 USDC, or 1.35 USDC for the first payment of the day to an unknown ` +
-  `customer, sent from Ethereum Sepolia.</div>
+<div class="hint" id="test-payment-amount">${testAmount(testCustomer(customerId, []))}</div>
+<div class="hint">You can send ${String(VISITOR_DAILY)} test payments a day.</div>
+<div class="res" id="test-payment-refused" role="status"></div><div class="hint" id="test-payment-wait"></div>
 <div class="res" id="test-payment-result" role="status" aria-live="polite"></div>
 <div class="dfoot"><button class="btn" type="button" id="test-payment-cancel">Cancel</button>` +
   `<button class="btn primary" type="submit" id="test-payment-send">Send payment</button></div></form></dialog>`;
