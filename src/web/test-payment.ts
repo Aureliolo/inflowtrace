@@ -14,7 +14,9 @@ export type TestPaymentResult = ({ ok: true } & TestPayment) | { ok: false; stat
 
 export const HOLD_MS = 600_000;
 
-const mayBeSending = (result: TestPaymentResult): boolean => !result.ok && (result.status === 0 || (result.status === 502 && result.nothingSent !== true));
+const NO_ANSWER = 'The test payment service did not answer.';
+
+const mayBeSending = (result: TestPaymentResult): boolean => !result.ok && (result.status === 502 ? result.nothingSent !== true : result.message === NO_ANSWER && (result.status < 300 || result.status >= 500));
 
 export const holdAfter = (result: TestPaymentResult, now: number): number | undefined => (mayBeSending(result) ? now + HOLD_MS : undefined);
 
@@ -25,7 +27,7 @@ export async function requestTestPayment(fetchFn: Fetch, endpoint: string, custo
   const response = await fetchFn(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
   const answer = (await response.json().catch(() => ({}))) as Partial<TestPayment> & { error?: string; retryAfter?: number; nothingSent?: boolean };
   if (response.ok && answer.txHash && answer.customerId && answer.outcome && answer.amount) return { ok: true, txHash: answer.txHash, customerId: answer.customerId, outcome: answer.outcome, amount: answer.amount };
-  return { ok: false, status: response.status, message: answer.error ?? 'The test payment service did not answer.', ...(typeof answer.retryAfter === 'number' && { retryAfter: answer.retryAfter }), ...(answer.nothingSent === true && { nothingSent: true }) };
+  return { ok: false, status: response.status, message: answer.error ?? NO_ANSWER, ...(typeof answer.retryAfter === 'number' && { retryAfter: answer.retryAfter }), ...(answer.nothingSent === true && { nothingSent: true }) };
 }
 
 const RELAY_TRIES = 12;
@@ -77,4 +79,4 @@ export function testPaymentHtml(result: TestPaymentResult): string {
 }
 
 export const answerTestPayment = (fetchFn: Fetch, endpoint: string, customerId: bigint | undefined): Promise<TestPaymentResult> =>
-  requestTestPayment(fetchFn, endpoint, customerId).catch((): TestPaymentResult => ({ ok: false, status: 0, message: 'The test payment service did not answer.' }));
+  requestTestPayment(fetchFn, endpoint, customerId).catch((): TestPaymentResult => ({ ok: false, status: 0, message: NO_ANSWER }));

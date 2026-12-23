@@ -97,6 +97,13 @@ describe('the test payment answer', () => {
     expect(holdAfter(await answerTestPayment(answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid', amount: '1' }), endpoint, 7n), 1000)).toBeUndefined();
   });
 
+  it.each([200, 500, 503, 524])('holds Send when a %i answer cannot be read', async (status) => {
+    const unreadable = () => Promise.resolve({ ok: status < 400, status, json: () => Promise.reject(new Error('html')) });
+    const result = await answerTestPayment(unreadable, endpoint, 7n);
+    expect(holdAfter(result, 1000)).toBe(1000 + HOLD_MS);
+    expect(testPaymentHtml(result)).toBe('');
+  });
+
   it.each([
     [60, 'Try again in 1 minute.'],
     [600, 'Try again in 10 minutes.'],
