@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { network } from 'hardhat';
 import { bytesToHex, getAddress, pad, parseAbiItem, zeroAddress, type Address } from 'viem';
 import { depositAddress } from '../../../src/deposit/address.ts';
@@ -153,7 +153,7 @@ describe('DepositFactory', () => {
   it('keeps every customer under their own id for any id and amount', async () => {
     const { factory, initCodeHash, usdc, sweep } = await setup();
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.bigInt({ min: 0n, max: 2n ** 64n - 1n }),
         fc.bigInt({ min: MIN_AMOUNT, max: 10n ** 12n }),
         async (id, amount) => {
