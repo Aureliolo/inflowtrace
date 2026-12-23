@@ -21,11 +21,17 @@ const messenger = parseAbi([
   'function depositForBurnWithHook(uint256 amount, uint32 destinationDomain, bytes32 mintRecipient, address burnToken, bytes32 destinationCaller, uint256 maxFee, uint32 minFinalityThreshold, bytes hookData)',
 ]);
 
-function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, status = '0x1', mined = true) {
+type Failures = Partial<Record<'simulate' | 'estimate' | 'send' | 'wallet', { times: number; message: string }>>;
+
+function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, status = '0x1', mined = true, fail: Failures = {}) {
   let stale = staleReads;
   const methods: string[] = [];
   const sent: Hex[] = [];
   const calls: Hex[] = [];
+  const failing = (step: keyof Failures): Promise<never> | undefined => {
+    const failure = fail[step];
+    return sent.length > 0 && failure && failure.times-- > 0 ? Promise.reject(new Error(failure.message)) : undefined;
+  };
   const transport = custom({
     request({ method, params }: { method: string; params?: unknown }) {
       methods.push(method);
@@ -35,17 +41,17 @@ function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, stat
         case 'eth_call': {
           const data = (p[0] as { data: Hex }).data;
           calls.push(data);
-          if (!data.startsWith('0xdd62ed3e')) return Promise.resolve('0x');
+          if (!data.startsWith('0xdd62ed3e')) return failing('simulate') ?? Promise.resolve('0x');
           const approved = sent.length > 0 && stale-- <= 0;
           return Promise.resolve(toHex(approved ? call.amount : allowance, { size: 32 }));
         }
         case 'eth_getTransactionCount': return Promise.resolve('0x0');
-        case 'eth_estimateGas': return Promise.resolve('0x30d40');
+        case 'eth_estimateGas': return failing('estimate') ?? Promise.resolve('0x30d40');
         case 'eth_maxPriorityFeePerGas': return Promise.resolve('0x1');
         case 'eth_gasPrice': return Promise.resolve('0x3b9aca00');
         case 'eth_getBlockByNumber': return Promise.resolve({ number: '0x1', baseFeePerGas: '0x3b9aca00', timestamp: '0x1', transactions: [] });
-        case 'eth_sendRawTransaction': sent.push(p[0] as Hex); return Promise.resolve(HASH);
-        case 'eth_sendTransaction': sent.push('0x'); return Promise.resolve(HASH);
+        case 'eth_sendRawTransaction': { const failed = failing('send'); sent.push(p[0] as Hex); return failed ?? Promise.resolve(HASH); }
+        case 'eth_sendTransaction': { const failed = failing('wallet'); sent.push('0x'); return failed ?? Promise.resolve(HASH); }
         case 'eth_getTransactionReceipt': return Promise.resolve(!mined ? null : { transactionHash: HASH, status, blockNumber: '0x1', blockHash: HASH, transactionIndex: '0x0', from: '0x0', to: '0x0', cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [], logsBloom: '0x0', type: '0x2', contractAddress: null });
         default: return Promise.reject(new Error(`unexpected ${method}`));
       }
@@ -53,6 +59,49 @@ function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, stat
   });
   return { transport, methods, calls, sent };
 }
+
+describe('a failure between the approval and the burn', () => {
+  const failingChain = (fail: Failures) => fakeChain(0n, '0xaa36a7', 0, '0x1', true, fail);
+  const burn = (chain: ReturnType<typeof fakeChain>) => sendBurn(call, { env: { EVM_PRIVATE_KEY: KEY }, transport: chain.transport, pollMs: 0 });
+
+  it.each(['simulate', 'estimate'] as const)('tries the burn again after a failed %s', async (step) => {
+    const chain = failingChain({ [step]: { times: 2, message: 'execution reverted' } });
+    await expect(burn(chain)).resolves.toBe(HASH);
+    expect(chain.sent).toHaveLength(2);
+  });
+
+  it('signs again when the node says the nonce is already used', async () => {
+    const chain = failingChain({ send: { times: 1, message: 'nonce too low' } });
+    await expect(burn(chain)).resolves.toBe(HASH);
+    expect(chain.sent).toHaveLength(3);
+  });
+
+  it('gives up after a few tries with nothing sent', async () => {
+    const chain = failingChain({ estimate: { times: Infinity, message: 'execution reverted' } });
+    const failed: unknown = await burn(chain).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(Error);
+    expect(failed).not.toBeInstanceOf(BurnSentError);
+    expect(chain.sent).toHaveLength(1);
+  });
+
+  it('never sends a second burn when the first may have gone out', async () => {
+    const chain = failingChain({ send: { times: 1, message: 'socket closed' } });
+    await expect(burn(chain)).rejects.toBeInstanceOf(BurnSentError);
+    expect(chain.sent).toHaveLength(2);
+  });
+
+  it('does not ask a wallet twice for the burn', async () => {
+    const chain = failingChain({ wallet: { times: 1, message: 'rejected' } });
+    await expect(submitBurn(call, '0x9eF2513068b57e791e193D9bB176216cA7182Fc6', { transport: chain.transport, pollMs: 0 })).rejects.toThrow();
+    expect(chain.sent).toHaveLength(2);
+  });
+
+  it.each([[50_000_000n, 50_000_000n], [1n, call.amount]])('approves %s when asked, and never less than the burn', async (approveAmount, approved) => {
+    const chain = fakeChain(0n);
+    await submitBurn(call, privateKeyToAccount(KEY), { transport: chain.transport, approveAmount, pollMs: 0 }).catch(() => undefined);
+    expect(decodeFunctionData({ abi: erc20, data: parseTransaction(chain.sent[0] ?? '0x').data ?? '0x' }).args[1]).toBe(approved);
+  });
+});
 
 describe('sendBurn', () => {
   it('approves when the allowance is short, then burns and returns the hash', async () => {
