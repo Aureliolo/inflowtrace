@@ -23,14 +23,14 @@ const messenger = parseAbi([
 
 type Failures = Partial<Record<'simulate' | 'estimate' | 'send' | 'wallet', { times: number; message: string }>>;
 
-function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, status = '0x1', mined = true, fail: Failures = {}) {
+function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, status = '0x1', mined = true, fail: Failures = {}, pending = { before: 0, after: 0 }) {
   let stale = staleReads;
   const methods: string[] = [];
   const sent: Hex[] = [];
   const calls: Hex[] = [];
   const failing = (step: keyof Failures): Promise<never> | undefined => {
     const failure = fail[step];
-    return sent.length > 0 && failure && failure.times-- > 0 ? Promise.reject(new Error(failure.message)) : undefined;
+    return (sent.length > 0 || allowance >= call.amount) && failure && failure.times-- > 0 ? Promise.reject(new Error(failure.message)) : undefined;
   };
   const transport = custom({
     request({ method, params }: { method: string; params?: unknown }) {
@@ -45,7 +45,7 @@ function fakeChain(allowance: bigint, chainId = '0xaa36a7', staleReads = 0, stat
           const approved = sent.length > 0 && stale-- <= 0;
           return Promise.resolve(toHex(approved ? call.amount : allowance, { size: 32 }));
         }
-        case 'eth_getTransactionCount': return Promise.resolve('0x0');
+        case 'eth_getTransactionCount': return Promise.resolve(toHex(sent.length > 0 ? pending.after : pending.before));
         case 'eth_estimateGas': return failing('estimate') ?? Promise.resolve('0x30d40');
         case 'eth_maxPriorityFeePerGas': return Promise.resolve('0x1');
         case 'eth_gasPrice': return Promise.resolve('0x3b9aca00');
@@ -70,10 +70,16 @@ describe('a failure between the approval and the burn', () => {
     expect(chain.sent).toHaveLength(2);
   });
 
-  it('signs again when the node says the nonce is already used', async () => {
-    const chain = failingChain({ send: { times: 1, message: 'nonce too low' } });
-    await expect(burn(chain)).resolves.toBe(HASH);
-    expect(chain.sent).toHaveLength(3);
+  it.each([[0n, 2], [call.amount, 1]])('signs one burn only when the node says the nonce is already used (allowance %s)', async (allowance, transactions) => {
+    const chain = fakeChain(allowance, '0xaa36a7', 0, '0x1', true, { send: { times: 1, message: 'nonce too low' } });
+    await expect(burn(chain)).rejects.toBeInstanceOf(BurnSentError);
+    expect(chain.sent).toHaveLength(transactions);
+  });
+
+  it.each([[5, 6], [6, 6], [9, 9]])('gives the burn the right nonce when the node counts %s after the approval', async (after, nonce) => {
+    const chain = fakeChain(0n, '0xaa36a7', 0, '0x1', true, {}, { before: 5, after });
+    await burn(chain);
+    expect(chain.sent.map((raw) => parseTransaction(raw).nonce)).toEqual([5, nonce]);
   });
 
   it('gives up after a few tries with nothing sent', async () => {

@@ -55,12 +55,17 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
     publicClient.readContract({ address: chain.usdc, abi: erc20, functionName: 'allowance', args: [owner, chain.tokenMessenger] });
   const enough = (await readAllowance()) >= call.amount;
   options.onAllowance?.(enough);
+  const local = typeof account !== 'string' && account.type === 'local';
+  const pendingCount = () => publicClient.getTransactionCount({ address: owner, blockTag: 'pending' });
+  let approvalNonce: number | undefined;
   if (!enough) {
+    approvalNonce = local ? await pendingCount() : undefined;
     const approval = await wallet.writeContract({
       address: chain.usdc,
       abi: erc20,
       functionName: 'approve',
       args: [chain.tokenMessenger, options.approveAmount !== undefined && options.approveAmount > call.amount ? options.approveAmount : call.amount],
+      ...(approvalNonce !== undefined && { nonce: approvalNonce }),
     });
     options.onStep?.('approve', approval);
     await publicClient.waitForTransactionReceipt({ hash: approval, timeout: options.receiptTimeoutMs });
@@ -80,13 +85,13 @@ export async function submitBurn(call: BurnCall, account: Account | Address, opt
     let walletAsked = false;
     try {
       const { request } = await publicClient.simulateContract({ account, address: chain.tokenMessenger, ...burn });
-      if (typeof account === 'string' || account.type !== 'local') {
+      if (!local) {
         walletAsked = true;
         hash = await wallet.writeContract(request);
       } else {
-        const signed = await wallet.signTransaction(await wallet.prepareTransactionRequest({ account, to: chain.tokenMessenger, data: encodeFunctionData(burn) }));
+        const nonce = approvalNonce === undefined ? undefined : Math.max(await pendingCount(), approvalNonce + 1);
+        const signed = await wallet.signTransaction(await wallet.prepareTransactionRequest({ account, to: chain.tokenMessenger, data: encodeFunctionData(burn), ...(nonce !== undefined && { nonce }) }));
         hash = await publicClient.sendRawTransaction({ serializedTransaction: signed }).catch((cause: unknown) => {
-          if (cause instanceof Error && /nonce too low/i.test(cause.message)) throw cause;
           throw new BurnSentError(`The burn transaction ${keccak256(signed)} may have been sent: ${cause instanceof Error ? cause.message : 'unknown error'}`, { cause });
         });
       }
