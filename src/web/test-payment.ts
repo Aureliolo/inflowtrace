@@ -3,7 +3,7 @@ import { CHAINS, USDC_DECIMALS } from '../burn/chains.ts';
 import { escapeHtml } from '../demo/page.ts';
 import { VISITOR_DAILY } from '../worker/send-lock.ts';
 import type { Availability, TestPayment } from '../worker/test-payment.ts';
-import { MAX_OPEN_STRAYS, SANDBOX_FULL, TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS } from './sandbox-model.ts';
+import { TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS } from './sandbox-model.ts';
 
 interface FetchResponse {
   ok: boolean;
@@ -113,11 +113,8 @@ export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Test mode unmatched.
 
 export const BAD_ID = 'Type the customer ID as a whole number.';
 
-export const testPaymentBlock = (open: number | undefined, stray: boolean): string | undefined =>
-  open !== undefined && open >= MAX_OPEN_STRAYS && stray ? SANDBOX_FULL : undefined;
-
-export const testPaymentHint = (open: number | undefined, customerId: bigint | undefined, stray: boolean): string =>
-  customerId === undefined ? BAD_ID : (testPaymentBlock(open, stray) ?? (stray ? NO_SUCH_CUSTOMER : ''));
+export const testPaymentHint = (customerId: bigint | undefined, stray: boolean): string =>
+  customerId === undefined ? BAD_ID : stray ? NO_SUCH_CUSTOMER : '';
 
 export const testCustomer = (text: string, known: readonly string[]): bigint | undefined => {
   const id = text.trim() === '' ? (known[0] ?? '') : text.trim();

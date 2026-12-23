@@ -1,4 +1,16 @@
-import { Address, nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import {
+  Account,
+  Address,
+  Contract,
+  Networks,
+  StrKey,
+  TransactionBuilder,
+  nativeToScVal,
+  xdr,
+} from '@stellar/stellar-sdk';
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
+import { CHAINS, USDC_ASSET } from '../../src/burn/chains.ts';
+import { STELLAR_TOKEN_MESSENGER_MINTER } from '../../src/scan/message.ts';
 import { chromium } from 'playwright';
 import { config } from '../../src/web/testing.ts';
 import { preview } from 'vite';
@@ -459,6 +471,68 @@ try {
     problems.push('desk: a late older answer replaces a newer refusal.');
   await desk.locator('#test-payment-cancel').click();
   await desk.unroute('**/test-payment');
+  const { sandbox } = config.deployments;
+  if (!sandbox) throw new Error('The deployments record no Test mode pair.');
+  const sc = (value: string, type: 'symbol' | 'string'): string => nativeToScVal(value, { type }).toXdr('base64');
+  const at = (id: string): string => new Address(id).toScVal().toXdr('base64');
+  const opened = [1, 2].map((n) => ({
+    id: `000000000000000000${String(n)}-0000000000`,
+    contractId: sandbox.usdc,
+    ledger: LEDGER - n,
+    ledgerClosedAt: new Date(Date.now() - n * 60_000).toISOString(),
+    txHash: String(n).repeat(64),
+    topic: [sc('transfer', 'symbol'), at(sandbox.receiver.id), at(sandbox.treasury.id), sc(USDC_ASSET, 'string')],
+    value: nativeToScVal(10_000_000n, { type: 'i128' }).toXdr('base64'),
+  }));
+  const burnEnvelope = (nonce: number): string => {
+    const message = Buffer.alloc(376);
+    message.fill(nonce, 12, 44);
+    message.set(Buffer.from(CHAINS['ethereum-sepolia'].tokenMessenger.slice(2), 'hex'), 56);
+    message.set(STELLAR_TOKEN_MESSENGER_MINTER, 76);
+    message.set(StrKey.decodeContract(sandbox.receiver.id), 184);
+    message.set(Buffer.from(sandboxSender.address.slice(2), 'hex'), 260);
+    return new TransactionBuilder(new Account(sandboxSender.stellar, '1'), {
+      fee: '100',
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(new Contract(sandbox.receiver.id).call('receive', nativeToScVal(message, { type: 'bytes' })))
+      .setTimeout(0)
+      .build()
+      .toEnvelope()
+      .toXdr('base64');
+  };
+  const stale = await context.newPage();
+  await stale.route('https://soroban-testnet.stellar.org/**', (route) => {
+    const body = route.request().postData() ?? '';
+    const reply = (result: object) =>
+      route.fulfill(answers(200, { jsonrpc: '2.0', id: Number(/"id":(\d+)/.exec(body)?.[1] ?? 1), result }));
+    if (body.includes('"getTransaction"'))
+      return reply({ envelopeXdr: burnEnvelope(body.includes('1'.repeat(64)) ? 1 : 2) });
+    if (body.includes('"getEvents"') && body.includes(at(sandbox.treasury.id)))
+      return reply({
+        events: opened,
+        cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`,
+        latestLedger: LEDGER,
+      });
+    return route.fallback();
+  });
+  await stale.route('**/test-payment', (route) => route.fulfill(answers(200, { customerId: '999' })));
+  await stale.goto(base + '#sandbox');
+  await stale
+    .waitForFunction(() => document.querySelectorAll('#sandbox-desk .det').length === 2, undefined, {
+      timeout: 60_000,
+    })
+    .catch(() => {
+      problems.push('desk: Test mode does not show two open deposits.');
+    });
+  await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await stale
+    .locator('#test-payment-send:enabled')
+    .waitFor({ timeout: 5000 })
+    .catch(() => {
+      problems.push("desk: the page's older cards keep Send off after the check says clear.");
+    });
+  await stale.close();
   await desk
     .locator('#sandbox-balance .kpi-c', { hasText: 'Test treasury, separate from the main treasury' })
     .waitFor({ timeout: 120_000 })

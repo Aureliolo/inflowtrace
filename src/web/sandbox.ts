@@ -28,7 +28,6 @@ import {
   creditedHtml,
   isLate,
   legMemory,
-  countCreated,
   isOpenCard,
   hasOpenWork,
   matchPending,
@@ -62,7 +61,6 @@ import {
   testAmount,
   testCountdown,
   testCustomer,
-  testPaymentBlock,
   testPaymentDialog,
   testPaymentHint,
   testPaymentHtml,
@@ -132,13 +130,6 @@ export function mountSandbox(
   const choice = (): bigint | undefined => testCustomer(customer.value, known);
 
   function updateSend(): void {
-    const open = saved
-      ? undefined
-      : cards &&
-        countCreated(
-          cards.filter((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)),
-          Date.now() / 1000,
-        );
     const held = Date.now() < heldUntil;
     const id = choice();
     const stray = id !== undefined && !known.includes(String(id));
@@ -154,14 +145,8 @@ export function mountSandbox(
         ? testCountdown(Math.max(0, Math.ceil((freeAt - Date.now()) / 1000)))
         : '';
     byId('test-payment-amount').textContent = testAmount(id);
-    hint.textContent = held ? HOLD_HINT : refusal === '' ? testPaymentHint(open, id, stray) : '';
-    send.disabled =
-      sending ||
-      held ||
-      availability === undefined ||
-      id === undefined ||
-      refusal !== '' ||
-      testPaymentBlock(open, stray) !== undefined;
+    hint.textContent = held ? HOLD_HINT : refusal === '' ? testPaymentHint(id, stray) : '';
+    send.disabled = sending || held || availability === undefined || id === undefined || refusal !== '';
   }
 
   function render(): void {

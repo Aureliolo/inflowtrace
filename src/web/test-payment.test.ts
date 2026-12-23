@@ -14,7 +14,6 @@ import {
   requestTestPayment,
   NO_SUCH_CUSTOMER,
   testCustomer,
-  testPaymentBlock,
   testPaymentDialog,
   testPaymentHint,
   testPaymentHtml,
@@ -67,25 +66,10 @@ describe('requestTestPayment', () => {
 });
 
 describe('testPaymentHint', () => {
-  it('shows one hint at a time, the full-sandbox reason first', () => {
-    expect(testPaymentHint(2, 888n, true)).toBe(SANDBOX_FULL);
-    expect(testPaymentHint(1, 888n, true)).toBe(NO_SUCH_CUSTOMER);
-    expect(testPaymentHint(undefined, undefined, false)).toBe(BAD_ID);
-    expect(testPaymentHint(2, 7n, false)).toBe('');
-    expect(testPaymentHint(0, 7n, false)).toBe('');
-  });
-});
-
-describe('testPaymentBlock', () => {
-  it('refuses a stray-making payment while two strays are open, and says why', () => {
-    expect(testPaymentBlock(2, true)).toBe(SANDBOX_FULL);
-    expect(testPaymentBlock(3, true)).toBe(SANDBOX_FULL);
-  });
-
-  it('allows a payment for an issued customer at the cap, and any payment below it or before the read', () => {
-    expect(testPaymentBlock(2, false)).toBeUndefined();
-    expect(testPaymentBlock(1, true)).toBeUndefined();
-    expect(testPaymentBlock(undefined, true)).toBeUndefined();
+  it('names a bad ID or an unknown customer, and nothing for a listed one', () => {
+    expect(testPaymentHint(888n, true)).toBe(NO_SUCH_CUSTOMER);
+    expect(testPaymentHint(undefined, false)).toBe(BAD_ID);
+    expect(testPaymentHint(7n, false)).toBe('');
   });
 });
 
