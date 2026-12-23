@@ -4,22 +4,21 @@ import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
 import { ARRIVAL_EVENTS, ARRIVAL_HASH } from '../live/fake.ts';
 import type { Burn, ChainReader } from '../watch/reader.ts';
+import { GIVE_UP_MS } from '../watch/watch.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import sender from '../../data/sandbox-sender.json' with { type: 'json' };
-import relayer, { fetchTestPayment, relayOnce, runScheduled, type Env } from './relayer.ts';
+import relayer, { fetchPublic, relayOnce, runScheduled, type Env } from './relayer.ts';
 import type { RefundLegDeps } from './refund-leg.ts';
-import { SendLock, type Gate, type GateNamespace } from './send-lock.ts';
+import { namespaceGate, SendGateObject, SendLock, type Gate, type GateNamespace } from './send-lock.ts';
+import { memoryStorage } from './testing.ts';
 import { xdr } from '@stellar/stellar-sdk';
 
 const bindings = { SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: true }) }, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: true }) }, SETTLE_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
 const env: Env = { EVM_PRIVATE_KEY: '0x01', STELLAR_SECRET_KEY: 'S' };
 const withGate = (SEND_GATE: GateNamespace = bindings.SEND_GATE) => ({ ...env, SEND_GATE }) as unknown as Parameters<typeof runScheduled>[0];
-function memory(): SendLock {
-  const map = new Map<string, unknown>();
-  return new SendLock({ get: (key) => Promise.resolve(map.get(key)), put: (key, value) => (map.set(key, value), Promise.resolve()) });
-}
+const memory = (): SendLock => new SendLock(memoryStorage());
 const noLegs: RefundLegDeps = { refunds: () => Promise.resolve([]), attest: () => Promise.resolve(undefined), received: () => Promise.resolve(false), funded: () => Promise.resolve(true), receive: () => Promise.reject(new Error('no legs expected')) };
 const relay = (wire: Parameters<typeof relayOnce>[2], record: Deployments, gate: Gate = memory(), legs: RefundLegDeps = noLegs) => relayOnce(env, gate, wire, record, () => legs);
 const noHooks = () => ({ events: () => Promise.resolve([]), hooks: memory(), targets: [], now: () => 0 });
@@ -42,7 +41,7 @@ const withSandbox = (): Deployments => {
 describe('the refund leg route', () => {
   const ask = (tx: string, over: { method?: string; limit?: boolean; paymentLimit?: boolean; saved?: string; origin?: string } = {}) => {
     const found = { ...bindings, SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(over.saved ?? null)) }) }, TEST_PAYMENT_LIMIT: { limit: () => Promise.resolve({ success: over.paymentLimit ?? true }) }, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
-    return fetchTestPayment(new Request(`https://relayer.example/refund-leg?tx=${tx}`, { method: over.method ?? 'GET', ...(over.origin && { headers: { origin: over.origin } }) }), env, found, withSandbox());
+    return fetchPublic(new Request(`https://relayer.example/refund-leg?tx=${tx}`, { method: over.method ?? 'GET', ...(over.origin && { headers: { origin: over.origin } }) }), env, found, withSandbox());
   };
   const hash = 'ab'.repeat(32);
 
@@ -92,11 +91,11 @@ const ownMessage = (): string => {
 describe('the relay route', () => {
   const hash = `0x${'ab'.repeat(32)}`;
   const receive = vi.fn().mockResolvedValue({ hash: 'h', events: [] });
-  const wire = (() => ({ attestOnce: () => Promise.resolve({ attestations: [{ message: ownMessage(), attestation: '0x02' }], refused: 0 }), receiveClient: () => ({ receive }) })) as unknown as Parameters<typeof fetchTestPayment>[5];
+  const wire = (() => ({ attestOnce: () => Promise.resolve({ attestations: [{ message: ownMessage(), attestation: '0x02' }], refused: 0 }), receiveClient: () => ({ receive }) })) as unknown as Parameters<typeof fetchPublic>[5];
   const call = (query: string, over: { method?: string; origin?: string; limit?: boolean; keepAlive?: (work: Promise<unknown>) => void; wire?: typeof wire } = {}) => {
     const gate = { idFromName: () => 'id', get: () => ({ fetch: (url: string) => Promise.resolve(Response.json(url.includes('/find') ? null : true)) }) };
     const found = { ...bindings, SEND_GATE: gate, REFUND_LEG_LIMIT: { limit: () => Promise.resolve({ success: over.limit ?? true }) } };
-    return fetchTestPayment(new Request(`https://relayer.example/relay?${query}`, { method: over.method ?? 'POST', ...(over.origin && { headers: { origin: over.origin } }) }), env, found, withSandbox(), over.keepAlive, over.wire ?? wire);
+    return fetchPublic(new Request(`https://relayer.example/relay?${query}`, { method: over.method ?? 'POST', ...(over.origin && { headers: { origin: over.origin } }) }), env, found, withSandbox(), over.keepAlive, over.wire ?? wire);
   };
 
   it('refuses any origin but the desk and accepts the desk or none', async () => {
@@ -140,20 +139,20 @@ describe('the worker fetch route', () => {
 
   it('builds nothing for a preflight even with no secrets set', async () => {
     const preflight = new Request('https://relayer.example/test-payment', { method: 'OPTIONS', headers: { origin: 'https://inflowtrace.pages.dev' } });
-    expect((await fetchTestPayment(preflight, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(204);
+    expect((await fetchPublic(preflight, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(204);
   });
 
   it('answers a plain 503 for a POST when the key is missing', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const request = new Request('https://relayer.example/test-payment', { method: 'POST', body: '{}', headers: { origin: 'https://inflowtrace.pages.dev' } });
-    expect((await fetchTestPayment(request, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(503);
+    expect((await fetchPublic(request, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status).toBe(503);
     log.mockRestore();
   });
 
   it('answers 404 with no sandbox recorded and for any other path', async () => {
     const post = (path: string) => new Request(`https://relayer.example${path}`, { method: 'POST', body: '{}' });
-    expect((await fetchTestPayment(post('/test-payment'), env, bindings, main())).status).toBe(404);
-    expect((await fetchTestPayment(post('/'), env, bindings, withSandbox())).status).toBe(404);
+    expect((await fetchPublic(post('/test-payment'), env, bindings, main())).status).toBe(404);
+    expect((await fetchPublic(post('/'), env, bindings, withSandbox())).status).toBe(404);
   });
 });
 
@@ -504,8 +503,176 @@ describe('the scheduled relayer', () => {
   });
 });
 
+describe('burns the scan window has left behind', () => {
+  const unattested = () => Promise.resolve(undefined);
+  const list = async (gate: Gate) => JSON.parse((await gate.pending(main().treasury.id)) ?? '{}') as Record<string, { pending: string[] }>;
+  const pass = async (gate: Gate, burns: Burn[], attestOnce: WatchWiring['attestOnce']) => {
+    const receive = vi.fn(arrival);
+    const reader: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve(burns) };
+    const idle: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([]) };
+    const wired: WatchWiring = { ...wiring([], arrival).wire(), attestOnce, burnReader: (chain) => (chain === 'ethereum-sepolia' ? reader : idle), receiveClient: () => ({ receive }) };
+    await relay(() => wired, main(), gate);
+    return receive;
+  };
+  const quiet = () => vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+  it('delivers a burn attested only after it left the window', async () => {
+    const log = quiet();
+    const gate = memory();
+    expect(await pass(gate, [burn(1)], unattested)).not.toHaveBeenCalled();
+    expect(await pass(gate, [], () => Promise.resolve(ATTESTED as never))).toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+
+  it('forgets a burn once it is delivered', async () => {
+    const log = quiet();
+    const gate = memory();
+    await pass(gate, [burn(1)], unattested);
+    expect((await list(gate))['ethereum-sepolia']?.pending).toEqual([tx(1)]);
+    await pass(gate, [], () => Promise.resolve(ATTESTED as never));
+    expect(await list(gate)).toEqual({});
+    log.mockRestore();
+  });
+
+  it('forgets a burn after 24 hours and says it gave up', async () => {
+    const log = quiet();
+    const gate = memory();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    await pass(gate, [burn(1)], unattested);
+    clock.mockReturnValue(1_000 + GIVE_UP_MS + 1);
+    await expect(pass(gate, [], unattested)).rejects.toThrow('1 problem');
+    expect(await list(gate)).toEqual({});
+    clock.mockRestore();
+    log.mockRestore();
+  });
+
+  it('keeps at most 5 burns of a chain, never pushing out a stored one', async () => {
+    const log = quiet();
+    const gate = memory();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    await pass(gate, [burn(1), burn(2)], unattested);
+    clock.mockReturnValue(2_000);
+    await pass(gate, [3, 4, 5, 6].map(burn), unattested);
+    expect((await list(gate))['ethereum-sepolia']?.pending).toEqual([1, 2, 3, 4, 5].map(tx));
+    clock.mockRestore();
+    log.mockRestore();
+  });
+
+  it('writes the list only when it changed', async () => {
+    const log = quiet();
+    const gate = memory();
+    const remember = vi.spyOn(gate, 'remember');
+    await pass(gate, [burn(1)], unattested);
+    await pass(gate, [], unattested);
+    expect(remember).toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+
+  it('retries a remembered burn after one failed head read', async () => {
+    const log = quiet();
+    const gate = memory();
+    await pass(gate, [burn(1)], unattested);
+    const receive = vi.fn(arrival);
+    const reader: ChainReader = { head: vi.fn().mockRejectedValueOnce(new Error('rpc down')).mockResolvedValue(HEAD), burns: () => Promise.resolve([]) };
+    await relay(() => ({ ...wiring([], arrival).wire(), burnReader: () => reader, receiveClient: () => ({ receive }) }), main(), gate);
+    expect(receive).toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+
+  it('treats a bad stored list as empty', async () => {
+    const log = quiet();
+    const gate = memory();
+    await gate.remember(main().treasury.id, '{"ethereum-sepolia":{"next":"0","pending":[7]}}');
+    await expect(pass(gate, [burn(1)], () => Promise.resolve(ATTESTED as never))).resolves.toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+
+  it('keeps a burn whose delivery the network fee ceiling refused', async () => {
+    const log = quiet();
+    const gate = memory();
+    const refused = () => Promise.reject(new Error('Total fee 4300000000 exceeds the maximum uint32 value'));
+    const reader: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([burn(1)]) };
+    await expect(relay(() => ({ ...wiring([], refused).wire(), burnReader: () => reader }), main(), gate)).rejects.toThrow('problem');
+    expect((await list(gate))['ethereum-sepolia']?.pending).toEqual([tx(1)]);
+    log.mockRestore();
+  });
+
+  it('refills only while no Test mode payment is still on its way', async () => {
+    const log = quiet();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(GIVE_UP_MS * 2);
+    const record = withSandbox();
+    const treasury = record.sandbox?.treasury.id ?? '';
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    let broken = false;
+    const namespace: GateNamespace = { idFromName: (name) => name, get: () => ({ fetch: (url, init) => (broken && url.includes('/pending') ? Promise.reject(new TypeError('key123')) : object.fetch(new Request(url, init))) }) };
+    const send = vi.fn(() => Promise.resolve(tx(9)));
+    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
+    const hour = () => run(withGate(namespace), 0, record, () => Promise.resolve(), refill, noExpiry);
+    const remember = (since: number) => namespaceGate(namespace).remember(treasury, JSON.stringify({ 'ethereum-sepolia': { next: '0', pending: [tx(1)], since: { [tx(1)]: since } } }));
+    await namespaceGate(namespace).remember(`unmatched:${treasury}`, JSON.stringify([tx(1)]));
+    await remember(Date.now() - 60_000);
+    await hour();
+    expect(log.mock.calls.flat().join('\n')).toContain('an earlier payment has not arrived yet');
+    broken = true;
+    await hour();
+    expect(send).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join('\n')).not.toContain('key123');
+    broken = false;
+    await remember(Date.now() - GIVE_UP_MS - 1);
+    await hour();
+    expect(send).toHaveBeenCalledOnce();
+    clock.mockRestore();
+    log.mockRestore();
+  });
+
+  it('still retries an older burn after a failed run full of newer delivered ones', async () => {
+    const log = quiet();
+    const gate = memory();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    await pass(gate, [burn(9)], unattested);
+    clock.mockReturnValue(2_000);
+    await expect(pass(gate, [1, 2, 3, 4, 5].map(burn), () => Promise.reject(new Error('503')))).rejects.toThrow('problem');
+    const asked = vi.fn(unattested);
+    await pass(gate, [], asked);
+    expect(asked).toHaveBeenCalledWith('ethereum-sepolia', tx(9));
+    clock.mockRestore();
+    log.mockRestore();
+  });
+
+  it.each([
+    { name: 'a stranger burn', from: '0x1111111111111111111111111111111111111111', customerId: 999n, sends: 1 },
+    { name: 'our own payment to a listed customer', from: sender.address, customerId: undefined, sends: 1 },
+    { name: 'our own unmatched deposit', from: sender.address, customerId: 999n, sends: 0 },
+  ])('holds the refill back only for what will land unmatched: $name', async ({ from, customerId, sends }) => {
+    const log = quiet();
+    const record = withSandbox();
+    const listed = BigInt(record.sandbox?.customerIds?.[0] ?? '0');
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    const namespace: GateNamespace = { idFromName: (name) => name, get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }) };
+    const reader: ChainReader = { head: () => Promise.resolve(HEAD), burns: () => Promise.resolve([{ ...burn(1), sender: from, customerId: customerId ?? listed }]) };
+    const wired: WatchWiring = { ...wiring([], arrival).wire(), attestOnce: unattested, burnReader: () => reader };
+    await relay(() => wired, record, namespaceGate(namespace));
+    const send = vi.fn(() => Promise.resolve(tx(9)));
+    await run(withGate(namespace), 0, record, () => Promise.resolve(), () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send }), noExpiry);
+    expect(send).toHaveBeenCalledTimes(sends);
+    log.mockRestore();
+  });
+
+  it.each(['pending', 'remember'] as const)('relays on while the store cannot %s, naming only the error', async (method) => {
+    const log = quiet();
+    const gate = memory();
+    vi.spyOn(gate, method).mockRejectedValue(new TypeError('https://store.example/key123'));
+    const attest = method === 'pending' ? () => Promise.resolve(ATTESTED as never) : unattested;
+    await expect(pass(gate, [burn(1)], attest)).resolves.toBeDefined();
+    const lines = log.mock.calls.flat().join('\n');
+    expect(lines).toContain('pending burns: TypeError');
+    expect(lines).not.toContain('key123');
+    log.mockRestore();
+  });
+});
+
 describe('the webhook routes and step', () => {
-  const ask = (path: string, record: Deployments, init: RequestInit = {}) => fetchTestPayment(new Request(`https://relayer.example${path}`, init), env, bindings, record);
+  const ask = (path: string, record: Deployments, init: RequestInit = {}) => fetchPublic(new Request(`https://relayer.example${path}`, init), env, bindings, record);
 
   it('serves the receiver and the delivery list on a sandbox Worker only', async () => {
     expect((await ask('/webhooks', withSandbox())).status).toBe(200);

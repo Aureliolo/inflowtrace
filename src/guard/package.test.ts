@@ -45,13 +45,18 @@ describe('the guard as a package', () => {
     }
   }, 120_000);
 
-  it('refuses a stranded plan when imported by its package name, as the README shows', () => {
+  it('refuses an unsafe plan when imported by its package name, as the README shows', () => {
     expect(example).toContain("from 'inflowtrace/guard'");
     expect(run(example)).toBe('DESTINATION_CALLER_NOT_RECEIVER');
   });
 
   it('passes the same plan once destinationCaller is the receiver', () => {
     expect(run(example.replace('destinationCaller: new Uint8Array(32)', 'destinationCaller: receiverBytes'))).toBe('safe to burn');
+  });
+
+  it('warns in the README example once the issued ids are left out', () => {
+    const unlisted = example.replace('issuedCustomerIds: [7n, 43n, 258n],', '');
+    expect(run(unlisted)).toContain('could not check that customer id 43 was issued');
   });
 
   it('exposes only the guard subpath, so the CLI and web app stay out of reach', () => {

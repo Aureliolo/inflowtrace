@@ -9,6 +9,7 @@ import { demoApprovals, deskItems, depositOf, parseArrivals, tell } from './demo
 import { runDemo, type DemoIo } from './run.ts';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/demo', import.meta.url));
+const customersPath = fileURLToPath(new URL('../../data/customers.json', import.meta.url));
 
 function io(overrides: Partial<DemoIo> = {}): DemoIo {
   return {
@@ -16,6 +17,7 @@ function io(overrides: Partial<DemoIo> = {}): DemoIo {
     write: vi.fn(),
     live: () => fakeLive(),
     fixtures,
+    customers: customersPath,
     approvers,
     deployments: deploymentsPath,
     now: () => new Date('2026-12-15T12:00:00Z'),
@@ -272,7 +274,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   });
 
   it('shows a deposit the treasury paid out as a done stray even when its sender is a treasury account', () => {
-    const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
+    const customers = parseCustomers(readFileSync(customersPath, 'utf8'));
     const base = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8')).at(-1);
     if (!base) throw new Error('no stray fixture');
     const settled = { network: 'testnet' as const, ledger: 1, eventId: 'e', settled: { kind: 'payout' as const, txHash: 'a'.repeat(64) } };
@@ -289,7 +291,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   });
 
   it('shows an unmatched deposit the treasury settled as refunded or credited on chain, with its transaction', () => {
-    const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
+    const customers = parseCustomers(readFileSync(customersPath, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
     const strays = deskItems({ deposits, records: [], ...customers }).filter((i) => i.status === 'stray').map((i) => i.deposit.txHash);
     const settledAs = (kind: 'refund' | 'credit' | 'release' | 'payout'): string =>
@@ -307,7 +309,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   });
 
   it('marks an approval unlisted when its key is not on the approvers list', () => {
-    const customers = parseCustomers(readFileSync(`${fixtures}/customers.json`, 'utf8'));
+    const customers = parseCustomers(readFileSync(customersPath, 'utf8'));
     const deposits = parseDeposits(readFileSync(`${fixtures}/strays.json`, 'utf8'));
     const approvals = demoApprovals(deskItems({ deposits, records: [], ...customers }), customers.customers, Keypair.random(), new Date('2026-12-15T12:00:00Z'));
     const story = tell({ deposits, records: [], ...customers, approvals, approvers: list });

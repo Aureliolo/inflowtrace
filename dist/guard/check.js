@@ -21,6 +21,17 @@ export function checkTrustline(recipient, hasTrustline) {
         fix: 'Add a USDC trustline to the account before the mint, or route the deposit through the receiver contract.',
     };
 }
+function uncheckedCustomer(plan, customerId) {
+    if (plan.issuedCustomerIds || customerId === undefined)
+        return [];
+    return [
+        {
+            code: 'ISSUED_IDS_NOT_GIVEN',
+            message: `The guard could not check that customer id ${String(customerId)} was issued.`,
+            fix: 'Pass issuedCustomerIds with the ids you have issued.',
+        },
+    ];
+}
 const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 function forwarderMismatch(field, value, network) {
     const expected = StrKey.decodeContract(FORWARDERS[network]);
@@ -32,6 +43,9 @@ function receiverMismatch(field, value, receiver) {
     if (sameBytes(value, receiver))
         return undefined;
     const base = `${field} must be the Inflowtrace receiver contract as 32 bytes.`;
+    if (field === 'mintRecipient') {
+        return `${base} CCTP on Stellar reads it as a contract address and the receiver takes only its own, so the USDC would not reach it and can be stuck for good.`;
+    }
     return value.length > 0 && value.every((b) => b === 0)
         ? `${base} It is all zeros, so anyone could deliver the message and the deposit would arrive unattributed.`
         : `${base} Anything else lets someone else spend the message.`;
@@ -135,7 +149,7 @@ function checkHook(plan) {
     if (plan.issuedCustomerIds && (customerId === undefined || !plan.issuedCustomerIds.includes(customerId))) {
         refusals.push(unknownCustomer(customerId === undefined ? 'The hook carries no customer id.' : `Customer id ${String(customerId)} has not been issued.`));
     }
-    return { refusals, recipient };
+    return { refusals, recipient, customerId };
 }
 export function checkBurn(plan, route) {
     const refusals = [];
@@ -163,7 +177,7 @@ export function checkBurn(plan, route) {
     refusals.push(...checkAmount(plan));
     if (route.kind === 'inflowtrace') {
         refusals.push(...checkReceiverRoute(plan, route.receiver));
-        return { ok: refusals.length === 0, refusals, warnings: [] };
+        return { ok: refusals.length === 0, refusals, warnings: uncheckedCustomer(plan, parseCustomerHook(plan.hookData)) };
     }
     const fields = [
         ['mintRecipient', plan.mintRecipient, 'MINT_RECIPIENT_NOT_FORWARDER'],
@@ -177,5 +191,6 @@ export function checkBurn(plan, route) {
     const hook = checkHook(plan);
     refusals.push(...hook.refusals);
     const warning = hook.recipient === undefined ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
-    return { ok: refusals.length === 0, refusals, warnings: warning ? [warning] : [] };
+    const warnings = [...uncheckedCustomer(plan, hook.customerId), ...(warning ? [warning] : [])];
+    return { ok: refusals.length === 0, refusals, warnings };
 }

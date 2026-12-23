@@ -3,14 +3,14 @@ import { deskItems, type DeskItem } from '../demo/demo.ts';
 import type { Approver } from '../demo/demo.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
-import { scan } from '../scan/scan.ts';
-import { mergeDeposits } from '../recovery/load.ts';
+import { depositsJson, scan } from '../scan/scan.ts';
+import { mergeDeposits, parseDeposits } from '../recovery/load.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
 import type { WebConfig } from './config.ts';
 import { updatedText } from './home.ts';
-import { dayOf } from './payments.ts';
+import { dateOf, dayOf } from './payments.ts';
 import { icon } from './icons.ts';
-import { addSourceLinks, type IrisLookup } from './iris.ts';
+import { addSourceLinks, type IrisLookup, type KeyValueStore } from './iris.ts';
 
 export interface DeskView {
   items: DeskItem[];
@@ -20,6 +20,7 @@ export interface DeskView {
   latestLedger: number;
   intro: string[];
   recordedOnly?: true;
+  savedAt?: number;
 }
 
 export interface Signed {
@@ -61,6 +62,46 @@ export async function loadDesk(fetchFn: RpcFetch, config: WebConfig, rpcUrl: str
 
 export const recordedAt = (view: Pick<DeskView, 'deposits'>): number => Math.max(0, ...view.deposits.map((d) => d.ledgerTime));
 
+export const isSaved = (view: Pick<DeskView, 'recordedOnly' | 'savedAt'>): boolean => view.recordedOnly === true || view.savedAt !== undefined;
+
+export function savedNote(view: Pick<DeskView, 'recordedOnly' | 'savedAt' | 'deposits'>): string {
+  const from = view.recordedOnly === true ? `, last deposit ${dateOf(recordedAt(view))}` : ` from ${dateOf(view.savedAt ?? 0)}`;
+  return `${icon('clock')}<span>Saved data${from} UTC. Updating.</span>`;
+}
+
+interface Kept {
+  readAt: number;
+  held?: string;
+  fromLedger: number;
+  latestLedger: number;
+  intro: string[];
+  deposits: string;
+}
+
+const keptKey = ({ deployments }: WebConfig): string => `desk-read:${deployments.treasury.id}`;
+
+export function keepDesk(store: KeyValueStore, config: WebConfig, { fromLedger, latestLedger, intro, deposits }: DeskView, readAt: number, held?: bigint): void {
+  const kept: Kept = { readAt, ...(held !== undefined && { held: String(held) }), fromLedger, latestLedger, intro, deposits: depositsJson(deposits) };
+  try {
+    store.setItem(keptKey(config), JSON.stringify(kept));
+  } catch {
+    return;
+  }
+}
+
+export async function savedDesk(store: KeyValueStore, config: WebConfig, signed?: Omit<Signed, 'lookup'>): Promise<{ view: DeskView; held?: bigint } | undefined> {
+  try {
+    const raw = store.getItem(keptKey(config));
+    if (raw === null) return undefined;
+    const { readAt, held, deposits: json, ...read } = JSON.parse(raw) as Kept;
+    const deposits = parseDeposits(json);
+    const view = { ...read, deposits, items: await arrange(deposits, config, signed), treasury: config.treasury, savedAt: readAt };
+    return { view, ...(held !== undefined && { held: BigInt(held) }) };
+  } catch {
+    return undefined;
+  }
+}
+
 const recordedDay = (time: number): string => (time > 0 ? ` from ${dayOf(time)}` : '');
 const savedLine = (time: number): string => `The live read failed. Last saved data${recordedDay(time)}.`;
 
@@ -85,4 +126,4 @@ export function approvalsNote(name: string, records: readonly Pick<Decision, 'tx
   return `${head} None of them changes an unmatched deposit on this desk.`;
 }
 
-export const statusLine = (view: DeskView, shownAt: number): string => (view.recordedOnly ? '' : `${icon('clock')}${updatedText(shownAt)}`);
+export const statusLine = (view: DeskView, shownAt: number): string => (isSaved(view) ? '' : `${icon('clock')}${updatedText(shownAt)}`);

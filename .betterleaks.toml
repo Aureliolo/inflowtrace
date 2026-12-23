@@ -1,6 +1,8 @@
 filter = '''
 matchesAny(attributes["path"], [
   `(?:^|/)test/fixtures/`,
+  `(?:^|/)data/attack-deposits\.json$`,
+  `(?:^|/)data/attack-signatures\.json$`,
   `(?:^|/)data/deployments\.json$`,
   `(?:^|/)data/sandbox-approver\.json$`,
   `(?:^|/)data/sandbox-pq-approver\.json$`,

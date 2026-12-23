@@ -4,7 +4,7 @@ import { muxedContractAddress } from '../strkey.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import type { Progress } from './pay-model.ts';
-import { exactText, amountView, arrivalsOf, attribute, clockTime, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, refusalAdvice, walletAdvice, type Arrival, type Session } from './pay-model.ts';
+import { exactText, amountView, arrivalsOf, attribute, customerLabel, follow, SESSION_TTL_MS, burnFailureShown, feeOf, headline, linkProblem, loadSession, parsePayLink, planPayment, saveSession, scanTarget, restToPay, sessionKey, timeline, toStellarUnits, judgeSent, sourceMatches, refusalAdvice, walletAdvice, type Arrival, type Session } from './pay-model.ts';
 import { config } from './testing.ts';
 
 const issued = config.deployments.customerIds?.[0] ?? '';
@@ -166,20 +166,23 @@ describe('linkProblem', () => {
   });
 
   it('says which part of the link failed', () => {
-    expect(linkProblem({}, config)).toBe('The link has no customer id.');
-    expect(linkProblem({ customerId: 'abc', amount: '2' }, config)).toBe('The customer id in the link is not a whole number.');
-    expect(linkProblem({ customerId: '999999', amount: '2.5' }, config)).toBe('No customer has the id in the link.');
+    expect(linkProblem({}, config)).toBe('The link has no customer ID.');
+    expect(linkProblem({ customerId: 'abc', amount: '2' }, config)).toBe('The customer ID in the link is not a whole number.');
+    expect(linkProblem({ customerId: '999999', amount: '2.5' }, config)).toBe('No customer has the ID in the link.');
+    for (const long of ['9'.repeat(21), '18446744073709551616']) expect(linkProblem({ customerId: long, amount: '2' }, config)).toBe('The customer ID in the link is too long.');
     expect(linkProblem({ customerId: issued }, config)).toBe('The link has no amount.');
     for (const amount of ['-5', '0', 'abc']) expect(linkProblem({ customerId: issued, amount }, config)).toBe('The amount in the link is not a positive number of USDC.');
     expect(linkProblem({ customerId: issued, amount: '2,50' }, config)).toBe('Use a dot for decimals, for example 2.50.');
     for (const amount of ['1,000', '1,234,567.5']) expect(linkProblem({ customerId: issued, amount }, config)).toBe('Write the amount without thousands separators.');
     expect(linkProblem({ customerId: issued, amount: '2.1234567' }, config)).toBe('The amount has more than 6 decimal places.');
     expect(linkProblem({ customerId: issued, amount: '0.5' }, config)).toBe('The amount in the link is below the 1.00 USDC minimum.');
+    expect(linkProblem({ customerId: issued, amount: '10000000' }, config)).toBeUndefined();
+    expect(linkProblem({ customerId: issued, amount: '99999999999' }, config)).toBe('The amount in the link is above the 10,000,000 USDC this page accepts.');
   });
 
   it('compares the customer id by value, as the guard does', () => {
     expect(linkProblem({ customerId: `0${issued}`, amount: '2' }, config)).toBeUndefined();
-    expect(linkProblem({ customerId: `${issued}x`, amount: '2' }, config)).toBe('The customer id in the link is not a whole number.');
+    expect(linkProblem({ customerId: `${issued}x`, amount: '2' }, config)).toBe('The customer ID in the link is not a whole number.');
   });
 });
 
@@ -192,14 +195,14 @@ describe('exactText', () => {
 
 describe('credited timeline order', () => {
   const done = { stage: 'credited', received: 1n, credited: 1n, at: 1000, txHash: 'x' } as const;
-  const times = (receivedAt: number): (number | undefined)[] => timeline(done, 'ethereum-sepolia', 1, receivedAt).map((s) => s.at);
+  const times = (openedAt: number): (number | undefined)[] => timeline(done, 'ethereum-sepolia', openedAt).map((s) => s.at);
 
-  it('leaves out a received time that this page saw after the credit', () => {
-    expect(times(5000)).toEqual([1, undefined, undefined, 1000]);
+  it('shows only the chain time of the credit, never a time this page saw the money', () => {
+    expect(times(1)).toEqual([1, undefined, undefined, 1000]);
   });
 
-  it('keeps a received time that is not after the credit', () => {
-    expect(times(900)).toEqual([1, 900, undefined, 1000]);
+  it('leaves out a link time that would follow the credit', () => {
+    expect(times(5000)).toEqual([undefined, undefined, undefined, 1000]);
   });
 });
 
@@ -260,7 +263,7 @@ describe('scanTarget', () => {
 
   it('offers no deposit address for an amount the factory would never sweep', () => {
     const target = scanTarget('ethereum-sepolia', issued, units('1.001001'), config);
-    expect(target).toEqual({ kind: 'unavailable', reason: 'A deposit address is moved on only from 1.001002 USDC. Use Connect wallet.' });
+    expect(target).toEqual({ kind: 'unavailable', reason: 'An amount under 1.001002 USDC can only be paid with Connect wallet.' });
     expect(scanTarget('ethereum-sepolia', issued, units('1.001002'), config).kind).toBe('evm');
     expect(scanTarget('stellar', issued, units('1'), config).kind).toBe('stellar');
   });
@@ -350,9 +353,8 @@ describe('headline', () => {
     expect(headline(progress, requested, network)).toMatchObject({ title, sub });
   });
 
-  it('names the time a delayed payment was received', () => {
-    const at = Date.UTC(2026, 11, 19, 14, 3, 41);
-    expect(headline({ stage: 'delayed', received: requested }, requested, 'base-sepolia', at)?.sub).toBe('Received at ' + clockTime(at) + ', not yet credited.');
+  it('shows no time for a delayed payment, since no chain time is known', () => {
+    expect(headline({ stage: 'delayed', received: requested }, requested, 'base-sepolia')?.sub).toBe('Received, not yet credited.');
   });
 
   it('says a sent payment is arriving and not yet received', () => {
@@ -385,13 +387,13 @@ describe('timeline', () => {
   it('lists the link, the payment, the move to Stellar and the credit', () => {
     expect(labels(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1))).toEqual(['Link opened:done', 'Payment received:done', 'Processing:active', 'Credited:todo']);
     expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1)[2]?.detail).toBe('Sending to Stellar, usually under 5 minutes');
-    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1, undefined, false, true)[2]?.detail).toBe('Sending to Stellar, about 15 to 20 minutes');
+    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1, false, true)[2]?.detail).toBe('Sending to Stellar, about 15 to 20 minutes');
     expect(labels(timeline({ stage: 'delayed', received: 1n }, 'base-sepolia', 1))).toContain('Processing:warn');
   });
 
   it('stamps a Stellar receipt with the ledger time', () => {
     const done = { stage: 'credited', received: 1n, credited: 1n, at: 9, txHash: 'x' } as const;
-    expect(timeline(done, 'stellar', 1, 500)[1]?.at).toBe(9);
+    expect(timeline(done, 'stellar', 1)[1]?.at).toBe(9);
   });
 
   it('holds a sent payment as active and keeps the later steps open', () => {
@@ -513,7 +515,7 @@ describe('the rest of a part payment', () => {
     expect(follow(toStellarUnits('2'), 10_000_000n, { held: toStellarUnits('1.5'), arrivals: [], now: 0 }).stage).toBe('underpaid');
   });
   it('marks an unfound sent step in the warning colour', () => {
-    expect(timeline({ stage: 'sent', sent: 1n }, 'ethereum-sepolia', 1, undefined, true)[1]?.state).toBe('warn');
+    expect(timeline({ stage: 'sent', sent: 1n }, 'ethereum-sepolia', 1, true)[1]?.state).toBe('warn');
     expect(timeline({ stage: 'sent', sent: 1n }, 'ethereum-sepolia', 1)[1]?.state).toBe('active');
   });
   it('asks for what a deposit address accepts when the rest is smaller', () => {

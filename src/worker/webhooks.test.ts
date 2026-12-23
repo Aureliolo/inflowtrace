@@ -56,6 +56,28 @@ describe('one dead target', () => {
   });
 });
 
+describe('events a target keeps refusing', () => {
+  it('never hold up newer ones, within the same calls per run', async () => {
+    const reached: string[] = [];
+    let calls = 0;
+    let minute = 0;
+    const picky = target((body) => {
+      calls += 1;
+      const { created, id } = JSON.parse(body) as WebhookEvent;
+      if (created < MAX_PER_RUN) return Promise.resolve(false);
+      reached.push(id);
+      return Promise.resolve(true);
+    });
+    const run = { ...deps(Array.from({ length: MAX_PER_RUN * 3 }, (_, i) => event(i)), [picky]), now: () => NOW + 60 * minute };
+    for (; minute < 10; minute += 1) {
+      calls = 0;
+      await deliverPending(run);
+      expect(calls).toBeLessThanOrEqual(MAX_PER_RUN);
+    }
+    expect(reached).toHaveLength(MAX_PER_RUN * 2);
+  });
+});
+
 describe('the built-in receiver', () => {
   it('keeps a validly signed event as valid', async () => {
     const hooks = memory();

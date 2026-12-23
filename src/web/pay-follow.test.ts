@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ScannedDeposit } from '../scan/scan.ts';
-import { pollOnce, walletNonce, type Reads, type Want } from './pay-follow.ts';
+import { config } from './testing.ts';
+import { pollOnce, readsOf, walletNonce, type Reads, type Want } from './pay-follow.ts';
 import { toStellarUnits, type NetworkId } from './pay-model.ts';
 
 const want: Want = { requested: toStellarUnits('2'), minimum: 10_000_000n, customerId: 7n, network: 'ethereum-sepolia' };
@@ -12,6 +13,16 @@ const reads = (over: Partial<Reads> = {}): Reads => ({
   deposits: () => Promise.resolve([]),
   source: () => Promise.resolve({ state: 'success' }),
   ...over,
+});
+
+describe('readsOf', () => {
+  it('asks a refused scan call once more, as the desk does', async () => {
+    const answers = [{ result: { oldestLedger: 500, latestLedger: 1000 } }, { result: { events: [], cursor: `${String(1000n << 32n)}-0`, latestLedger: 1000 } }];
+    const fetchFn = vi.fn(() => (fetchFn.mock.calls.length === 1 ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(answers.shift()) })));
+    vi.stubGlobal('fetch', fetchFn);
+    await expect(readsOf(config, 7n).deposits(600)).resolves.toEqual([]);
+    vi.unstubAllGlobals();
+  });
 });
 
 describe('walletNonce', () => {

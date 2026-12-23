@@ -4,9 +4,9 @@ The buyer is the finance or operations lead of a business that takes USDC into S
 
 Pricing is a proposal, not a quote: 200 USD a month for the desk, 0.05 USD per attributed arrival and 5 USD per settled unmatched deposit.
 
-Who receives cross-chain USDC on Stellar at volume. Circle announced that CCTP is live on Stellar and connects it to 23 other chains ([Crowdfund Insider, 31 May 2026](https://www.crowdfundinsider.com/2026/05/282791-circles-cctp-goes-live-on-stellar-enabling-stablecoin-usdc-connectivity-across-blockchains/)). The receivers that Circle's and Stellar's own guides address are services that credit deposits to many customers from one account: custodial services with support staff (SEP-29), exchanges, wallets and anchors (the Stellar developer guide below). No public source gives a list of them or their volume, so the buyer is a segment we argue from those guides and not a count of customers. A merchant that takes one invoice per customer address is served by a plain W address and is not the buyer.
+Who receives cross-chain USDC on Stellar at volume. Circle announced that CCTP is live on Stellar and connects it to 23 other chains ([Crowdfund Insider, 31 May 2026](https://www.crowdfundinsider.com/2026/05/282791-circles-cctp-goes-live-on-stellar-enabling-stablecoin-usdc-connectivity-across-blockchains/)). The receivers that Circle's and Stellar's own guides address are services that credit deposits to many customers from one account: custodial services with support staff (SEP-29), exchanges, wallets and anchors (the Stellar developer guide below). A public measurement by another entry counts 4,012 CCTP mints into Stellar mainnet in the 7 days to 19 December 2026, and finds that 2,264 of 12,469 recipient accounts (18.2%) did not exist 24 hours before their first arrival ([Grubstake](https://github.com/tedinroc/grubstake/blob/main/docs/market/arrivals.md)). It does not say how many of those deposits went astray. No public source gives a list of the businesses that receive them or their volume, so the buyer is a segment we argue from those guides and not a count of customers. A merchant that takes one invoice per customer address is served by a plain W address and is not the buyer.
 
-What the public sources say about the problem today:
+## What the public sources say
 
 - Stellar's own memo standard says that "users frequently forget to fill in a memo in their deposit transactions" and that this "may result in lost funds and requires manual actions from the custodial support staff" ([SEP-29](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0029.md)).
 - Circle's Stellar CCTP page warns that if `mintRecipient` is a user account or a muxed address, the USDC does not reach the forwarder and "funds become permanently stuck and **cannot be recovered**" ([Circle docs](https://developers.circle.com/cctp/references/stellar)).
@@ -21,8 +21,32 @@ What the public sources say about the problem today:
 - CAP-84 says there is "no protocol-level way to attach a multiplexing identifier to a contract address", and that the only workaround is to "deploy a distinct contract for each balance". Inflowtrace uses the W address it adds ([CAP-84](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0084.md)).
 - Circle reports that CCTP had processed over 110 billion USD and more than 5.3 million cross-chain transfers by 14 November 2025 ([Circle](https://www.circle.com/blog/cctp-version-updates)).
 
+## How often it happens on mainnet
+
+In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 XLM or 1 USDC reached an exchange's memo-required account on Stellar mainnet with no memo and no muxed address. That is 1 in 227 of the 25,886 such deposits. Together they carried 122,340 XLM and 20,424 USDC. The largest were 44,000 XLM and 14,646 USDC. Every one is listed with its transaction in [missing-memo-week.csv](missing-memo-week.csv).
+
+| Exchange | Deposits of at least 1 XLM or USDC | With no memo |
+| --- | --- | --- |
+| Binance | 20,350 | 64 |
+| Coinbase | 1,080 | 19 |
+| Kraken | 1,488 | 16 |
+| Bitpanda | 94 | 7 |
+| MEXC | 641 | 3 |
+| SideShift | 66 | 2 |
+| GateIO | 481 | 2 |
+| Bitstamp | 135 | 1 |
+| 14 others | 1,551 | 0 |
+
+- 27 of the 114 left an account labelled as Binance's own and went to another exchange, so even a withdrawal from a large exchange arrives without a memo.
+- 28 came from one sender that pays Binance several times a day. Without that sender the count is 86.
+- The accounts are the first 100 that the [public StellarExpert directory](https://stellar.expert/directory) tags as memo-required, less those that are not an exchange, wallet or custodian, are marked unsafe or no longer exist. That leaves 76. Payments between two of those 100 are left out.
+- Payments and memos come from Stellar's public Horizon API. Only XLM and Circle's USDC are counted.
+- The ledger shows that the memo is missing. It does not show whether the exchange found the owner another way or sent the money back. A wrong memo cannot be seen from outside, so it is not counted.
+
+## What it costs
+
 On cost, a 1,000 USDC deposit recovered at Binance.US's 5% costs 50 USD and a few business days. Settling the same unmatched deposit here is 5 USD under the proposed price. The first is a fee charged to the depositor, and no source gives the staff cost of a manual trace, so the comparison is of price and not of effort.
 
-What the sources do not give: how many deposits arrive without a valid customer id, or what a manual trace costs in staff time. No public count of lost memo deposits on Stellar was found, so none is claimed. There is also no free public count of CCTP mints on Stellar mainnet that arrived without a valid customer id: a mint's customer id sits in hook data that only the receiving application can judge, since only it knows which ids it issued.
+What the sources do not give: what a manual trace costs in staff time, or how many deposits carry a wrong memo. There is also no free public count of CCTP mints on Stellar mainnet that arrived without a valid customer id: a mint's customer id sits in hook data that only the receiving application can judge, since only it knows which ids it issued.
 
 Evidence and estimate are kept apart. The fees, times and warnings above are quoted from the linked pages. The price at the top of this page and the 5 USD comparison are our proposal. How the Unmatched page and the guard answer the problem is in the [README](../README.md).

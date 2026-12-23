@@ -8,12 +8,13 @@ import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import type { StrayAction } from './actions.ts';
 import { REFUND_LEG_ENDPOINT, RELAY_ENDPOINT, SETTLE_ENDPOINT, TEST_PAYMENT_ENDPOINT, WEBHOOKS_ENDPOINT, type WebConfig } from './config.ts';
-import type { DeskView } from './desk-model.ts';
+import { keepDesk, savedDesk, savedNote, type DeskView } from './desk-model.ts';
+import { asOfHtml } from './payments.ts';
 import type { IrisLookup } from './iris.ts';
-import { arrivedHtml, emptyHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, legMemory, countCreated, isOpenCard, hasOpenWork, matchPending, pickedChoice, uncheckedPicks, openSandboxStrays, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
+import { arrivedHtml, emptyHtml, balanceBreakdown, balanceHtml, sandboxBodyHtml, sandboxCardsHtml, creditedHtml, isLate, legMemory, countCreated, isOpenCard, hasOpenWork, matchPending, pickedChoice, uncheckedPicks, openSandboxStrays, sandboxConfig, sentNoteHtml, pinAfterSettle, pendingHtml, readAndTrack, refundWatcher, noteRefund, sandboxOutcome, sandboxPanel, sandboxResult, type PendingPayment, type Pins } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
-import { browserFetch, browserGet, byId, control, rowsSkeletonHtml } from './shared.ts';
+import { browserGet, byId, control, rowsSkeletonHtml, rpcFetch } from './shared.ts';
 import { requestSettlement } from './settle.ts';
 import { deliveriesHtml, readDeliveries } from './webhooks.ts';
 import { HOLD_HINT, answerTestPayment, checkTestPayment, holdAfter, pokeRelay, testAmount, testCountdown, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, testRefusal, type Check } from './test-payment.ts';
@@ -44,15 +45,20 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const signedAt = new Map<string, number>();
   let pending: PendingPayment[] = [];
   let sentNote = '';
-  let arrived = '';
+  let landed: ReturnType<typeof matchPending> = [];
+  let items: DeskView['items'] = [];
   let cards: StrayItem[] | undefined;
   let credited = '';
+  let balance = '';
   let deliveries = '';
   let acting = false;
   let sending = false;
   let heldUntil = 0;
   let shown: WebConfig = config;
   let treasury: Treasury | undefined;
+  let saved: DeskView | undefined;
+  let readAt: number | undefined;
+  let failed = false;
 
   const register = (item: StrayItem) => (action: StrayAction): string => {
     const id = String(actions.size);
@@ -64,7 +70,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const choice = (): bigint | undefined => testCustomer(customer.value, known);
 
   function updateSend(): void {
-    const open = cards && countCreated(
+    const open = saved ? undefined : cards && countCreated(
       cards.filter((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)),
       Date.now() / 1000,
     );
@@ -84,12 +90,17 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     if (!cards || !treasury) return;
     actions.clear();
     const table = treasury;
-    const waiting = arrived + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()), shown.customers)).join('');
+    const waiting = arrivedHtml(landed, items, table, shown.customers, pinned).html + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()), shown.customers)).join('');
     const open = hasOpenWork(pending.length, cards, pinned);
     const empty = open ? '' : emptyHtml();
-    desk.innerHTML = sandboxBodyHtml(waiting, empty, sandboxCardsHtml(cards, pinned, (item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash), postQuantum: pqApproverMatches(shown.deployments.pqApprover, sandboxPqKey.publicKey) })), credited + deliveries);
+    const note = failed ? `<div class="res warn offline" role="status">${staleNotice(readAt)}</div>` : saved ? `<div class="res info" role="status">${savedNote(saved)}</div>` : '';
+    if (balance !== '') {
+      byId('sandbox-balance').hidden = false;
+      byId('sandbox-balance').innerHTML = balance + (saved || failed ? `<div class="kpi-c">${asOfHtml(readAt)}</div>` : '');
+    }
+    desk.innerHTML = note + sandboxBodyHtml(waiting, empty, sandboxCardsHtml(cards, pinned, (item) => sandboxPanel(item, table, register(item), results, pinned.has(item.deposit.txHash), acting, legs.get(item.deposit.txHash), nowSeconds(), { customers: shown.customers, chosen, trials, fresh: fresh.has(item.deposit.txHash), saved: saved !== undefined, postQuantum: pqApproverMatches(shown.deployments.pqApprover, sandboxPqKey.publicKey) })), credited + deliveries);
     updateSend();
-    for (const pick of uncheckedPicks(cards, pinned, trials, chosen, shown.customers)) void tryIt(pick);
+    if (!saved) for (const pick of uncheckedPicks(cards, pinned, trials, chosen, shown.customers)) void tryIt(pick);
   }
 
   function say(tx: string, html: string): void {
@@ -97,9 +108,28 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     for (const element of desk.querySelectorAll('.res[data-tx]')) if (element instanceof HTMLElement && element.dataset['tx'] === tx) element.innerHTML = html;
   }
 
+  function showBalance(view: DeskView, held: bigint | undefined): void {
+    credited = creditedHtml(view.items, held, shown.customers);
+    if (held !== undefined) balance = balanceHtml(held, balanceBreakdown(held, view.items));
+  }
+
+  async function showSaved(): Promise<void> {
+    const sandbox = sandboxConfig(config);
+    const kept = sandbox && (await savedDesk(localStorage, sandbox));
+    if (!sandbox || !kept) return;
+    shown = sandbox;
+    saved = kept.view;
+    readAt = kept.view.savedAt;
+    treasury = kept.view.treasury;
+    cards = readAndTrack([], kept.view.items, pinned, signedAt, legs, () => undefined, nowSeconds());
+    onRead(kept.view, sandbox);
+    showBalance(kept.view, kept.held);
+    render();
+  }
+
   async function refresh(keepPinned = false): Promise<void> {
     try {
-      const read = await openSandboxStrays(browserFetch, config, lookup && { lookup });
+      const read = await openSandboxStrays(rpcFetch, config, lookup && { lookup });
       if (!read) return;
       shown = read.config;
       onRead(read.view, read.config);
@@ -108,15 +138,18 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       treasury = read.view.treasury;
       const matches = matchPending(pending, read.view.deposits);
       pending = matches.filter((m) => m.deposit === undefined).map((m) => m.payment);
-      const landed = arrivedHtml(matches, read.view.items, read.view.treasury, shown.customers);
-      if (landed.html !== '') {
-        arrived = landed.html;
-        for (const tx of landed.fresh) fresh.add(tx);
+      items = read.view.items;
+      const arrivals = matches.filter((m) => m.deposit !== undefined);
+      if (arrivals.length > 0) {
+        landed = arrivals;
+        for (const tx of arrivedHtml(arrivals, items, read.view.treasury).fresh) fresh.add(tx);
       }
-      const held = await readBalance(browserFetch, TESTNET_RPC, read.config.deployments.usdc, read.config.deployments.treasury.id);
-      credited = creditedHtml(read.view.items, held, shown.customers);
-      byId('sandbox-balance').hidden = false;
-      byId('sandbox-balance').innerHTML = balanceHtml(held, balanceBreakdown(held, read.view.items));
+      const held = await readBalance(rpcFetch, TESTNET_RPC, read.config.deployments.usdc, read.config.deployments.treasury.id);
+      saved = undefined;
+      failed = false;
+      readAt = nowSeconds();
+      keepDesk(localStorage, read.config, read.view, readAt, held);
+      showBalance(read.view, held);
       render();
       void readDeliveries(browserGet, WEBHOOKS_ENDPOINT).then((hooks) => {
         if (!hooks) return;
@@ -124,9 +157,9 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
         render();
       });
     } catch {
+      failed = true;
       if (cards && treasury) {
         render();
-        desk.insertAdjacentHTML('afterbegin', `<div class="res warn offline" role="status">${staleNotice()}</div>`);
         return;
       }
       byId('sandbox-balance').hidden = true;
@@ -204,7 +237,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       if (result.ok) {
         pending = [...pending, { txHash: result.txHash, customerId: result.customerId, outcome: result.outcome, amount: result.amount, sentAt: nowSeconds() }];
         sentNote = testPaymentHtml(result);
-        arrived = '';
+        landed = [];
         fresh.clear();
         dialog.close();
         answer.textContent = '';
@@ -230,6 +263,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const { legs } = watcher;
 
   async function tryIt({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
+    if (saved) return;
     const tx = item.deposit.txHash;
     const latest = runs.start(tx);
     showTrial(tx, 'Checking on the testnet. Nothing is sent.');
@@ -264,6 +298,6 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     const entry = actions.get(button.dataset['sandbox'] ?? '');
     if (entry) void settle(entry, button.dataset['pq'] !== undefined);
   });
-  void refresh();
+  void showSaved().then(() => refresh());
   return () => refresh(true);
 }
