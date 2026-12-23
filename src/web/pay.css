@@ -231,6 +231,7 @@ body:has(.co){background:var(--surface)}
 .co .fv.a.e{max-width:25.5ch}
 .co .kr.ad{display:grid;grid-template-columns:1fr auto;align-items:center;align-content:center;row-gap:var(--s2)}
 .co .kr.ad>div{display:contents}
+.co .kr.ad .hint{grid-column:1/-1}
 .co .kr.ad .fv.a{grid-column:1/-1;grid-row:2}
 .co .kr.ad .cp{grid-column:2;grid-row:1}
 .co .more .kv dd .cp{height:28px}
