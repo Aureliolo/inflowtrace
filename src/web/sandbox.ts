@@ -40,7 +40,8 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
   const signedAt = new Map<string, number>();
   let pending: PendingPayment[] = [];
   let sentNote = '';
-  let arrived = '';
+  let landed: ReturnType<typeof matchPending> = [];
+  let items: DeskView['items'] = [];
   let cards: StrayItem[] | undefined;
   let credited = '';
   let balance = '';
@@ -76,7 +77,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
     if (!cards || !treasury) return;
     actions.clear();
     const table = treasury;
-    const waiting = arrived + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()), shown.customers)).join('');
+    const waiting = arrivedHtml(landed, items, table, shown.customers, pinned).html + sentNoteHtml(sentNote, pending, nowSeconds()) + pending.map((p) => pendingHtml(p, isLate(p, nowSeconds()), shown.customers)).join('');
     const open = hasOpenWork(pending.length, cards, pinned);
     const empty = open ? '' : emptyHtml();
     const note = failed ? `<div class="res warn offline" role="status">${staleNotice(readAt)}</div>` : saved ? `<div class="res info" role="status">${savedNote(saved)}</div>` : '';
@@ -124,10 +125,11 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       treasury = read.view.treasury;
       const matches = matchPending(pending, read.view.deposits);
       pending = matches.filter((m) => m.deposit === undefined).map((m) => m.payment);
-      const landed = arrivedHtml(matches, read.view.items, read.view.treasury, shown.customers);
-      if (landed.html !== '') {
-        arrived = landed.html;
-        for (const tx of landed.fresh) fresh.add(tx);
+      items = read.view.items;
+      const arrivals = matches.filter((m) => m.deposit !== undefined);
+      if (arrivals.length > 0) {
+        landed = arrivals;
+        for (const tx of arrivedHtml(arrivals, items, read.view.treasury).fresh) fresh.add(tx);
       }
       const held = await readBalance(rpcFetch, TESTNET_RPC, read.config.deployments.usdc, read.config.deployments.treasury.id);
       saved = undefined;
@@ -191,7 +193,7 @@ export function mountSandbox(app: HTMLElement, config: WebConfig, lookup?: IrisL
       if (result.ok) {
         pending = [...pending, { txHash: result.txHash, customerId: result.customerId, outcome: result.outcome, amount: result.amount, sentAt: nowSeconds() }];
         sentNote = testPaymentHtml(result);
-        arrived = '';
+        landed = [];
         fresh.clear();
         dialog.close();
         answer.textContent = '';
