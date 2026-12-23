@@ -1,6 +1,6 @@
 {
   "entry": ["src/main.ts", "src/web/desk.ts", "src/web/pay.ts", "src/guard/index.ts"],
-  "project": ["src/**/*.ts"],
+  "project": ["src/**/*.ts", "test/**/*.ts"],
   "ignore": ["dist/**"],
   "ignoreDependencies": ["patch-package"],
   "ignoreBinaries": ["stellar"]

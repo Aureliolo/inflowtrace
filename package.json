@@ -12,7 +12,7 @@
     "gate:rust": "cargo fmt --all --manifest-path contracts/Cargo.toml --check && cargo clippy -j 4 --manifest-path contracts/Cargo.toml --all-targets -- -D warnings -W clippy::pedantic && cargo test -j 4 --manifest-path contracts/Cargo.toml && cargo shear contracts",
     "build:contract": "cd contracts && stellar contract build",
     "build:evm": "hardhat build",
-    "gate:ts": "tsc --noEmit && prettier --check src bin test scripts contracts/evm \"*.config.{js,ts,cjs}\" \"*.json\" \".*.json\" wrangler.jsonc && eslint src bin eslint.config.js hardhat.config.ts && npm test && knip && npm run check:relayer",
+    "gate:ts": "tsc --noEmit && prettier --check src bin test scripts contracts/evm \"*.config.{js,ts,cjs}\" \"*.json\" \".*.json\" wrangler.jsonc && eslint src bin test eslint.config.js hardhat.config.ts && npm test && knip && npm run check:relayer",
     "gate:clones": "jscpd --baseline-from-ref main --fail-on-new-clones",
     "gate:evm": "solhint --config solhint.config.cjs --max-warnings 0 \"contracts/evm/**/*.sol\" && hardhat build && tsc -p contracts/evm && eslint contracts/evm/test && hardhat test nodejs",
     "postinstall": "node scripts/patch.js",
@@ -29,7 +29,7 @@
     "deploy:web": "npm run build:web && wrangler pages deploy dist-web --project-name inflowtrace --branch main",
     "check:relayer": "wrangler deploy --dry-run --outdir node_modules/.cache/relayer",
     "deploy:relayer": "wrangler deploy",
-    "check:web": "npm run build:web && node src/web/headless.ts",
+    "check:web": "npm run build:web && node test/web/headless.ts",
     "build:guard": "tsc -p tsconfig.guard.json"
   },
   "dependencies": {
