@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import { SANDBOX_FULL } from './sandbox-model.ts';
-import { HOLD_MS, NO_ANSWER, holdAfter, answerTestPayment, pokeRelay, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, TEST_CUSTOMER, type Fetch } from './test-payment.ts';
+import { HOLD_MS, holdAfter, answerTestPayment, pokeRelay, requestTestPayment, NO_SUCH_CUSTOMER, testCustomer, testPaymentBlock, testPaymentDialog, testPaymentHint, testPaymentHtml, TEST_CUSTOMER, type Fetch } from './test-payment.ts';
 
 const answer = (status: number, body: unknown) => vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
@@ -77,15 +77,16 @@ describe('the test payment answer', () => {
     expect(await sendTestPayment(answer(429, { error: 'Slow down <now>.' }), endpoint, 7n)).toBe('<span class="bad">Slow down &lt;now&gt;.</span>');
   });
 
-  it('shows the worker 502 text instead of the no-answer text', async () => {
-    const text = 'The test payment could not be sent right now. Try again later.';
-    expect(await sendTestPayment(answer(502, { error: text }), endpoint, 7n)).toBe(`<span class="bad">${text}</span>`);
+  it('says nothing was sent when the service says so, and does not hold Send', async () => {
+    const text = 'The test payment could not be sent, so nothing was sent. Try again later.';
+    const result = await answerTestPayment(answer(502, { error: text, nothingSent: true }), endpoint, 7n);
+    expect(testPaymentHtml(result)).toBe(`<span class="bad">${text}</span>`);
+    expect(holdAfter(result, 1000)).toBeUndefined();
   });
 
-  it('says the payment may still be sending when the service cannot be reached', async () => {
-    const html = await sendTestPayment(() => Promise.reject(new Error('dns')), endpoint, 7n);
-    expect(html).toBe(`<span class="bad">${NO_ANSWER}</span>`);
-    expect(NO_ANSWER).toBe('The test payment service did not answer. It may still be sending. Check Test mode in a few minutes before trying again.');
+  it('shows no second message beside the hold hint when the burn may have gone out', async () => {
+    expect(await sendTestPayment(answer(502, { error: 'The test payment may still be sending.' }), endpoint, 7n)).toBe('');
+    expect(await sendTestPayment(() => Promise.reject(new Error('dns')), endpoint, 7n)).toBe('');
   });
 
   it('holds Send for ten minutes when the answer is lost or the burn may have gone out, and not for a plain refusal', async () => {

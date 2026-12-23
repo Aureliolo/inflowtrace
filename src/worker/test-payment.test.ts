@@ -386,6 +386,18 @@ describe('the public test payment route', () => {
     expect((await ask(deps())).status).toBe(200);
   });
 
+  it('says in a 502 whether nothing was sent', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const body = async (over: Parameters<typeof deps>[0]): Promise<unknown> => {
+      forgetLimit();
+      return (await ask(deps(over))).json();
+    };
+    expect(await body({ send: vi.fn(() => Promise.reject(new Error('boom'))) })).toMatchObject({ nothingSent: true });
+    expect(await body({ head: () => Promise.reject(new Error('rpc')) })).toMatchObject({ nothingSent: true });
+    expect(await body({ send: vi.fn(() => Promise.reject(new BurnSentError('lost'))) })).not.toHaveProperty('nothingSent');
+    log.mockRestore();
+  });
+
   it('answers 502 when the burn itself fails and frees the lock', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const broken = deps({ send: vi.fn(() => Promise.reject(new Error('boom'))) });
