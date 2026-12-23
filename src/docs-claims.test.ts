@@ -36,7 +36,14 @@ describe('docs agree with each other and the code', () => {
     const served = [...new Set(readdirSync(new URL('../src/worker/', import.meta.url)).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).flatMap((f) => [...read(`src/worker/${f}`).matchAll(/const \w+_PATH = '(\/[\w-]+)'/gu)].map((m) => m[1] ?? '')))];
     const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
     expect(threats).toContain(`${words[served.length] ?? ''} public routes`);
-    for (const route of served) expect(threats).toContain(route);
+    const listed = threats.slice(threats.indexOf('\nPublic routes.'), threats.indexOf('\nState.'));
+    for (const route of served) expect(listed).toContain(route);
+  });
+
+  it('says what a new pair does to the deposit addresses', () => {
+    const threats = read('docs/threat-model.md');
+    expect(threats).toContain("every customer's EVM deposit address changes");
+    expect(threats).toContain('it goes to the old receiver');
   });
 
   it('points the README threat-model links at headings that exist', () => {
