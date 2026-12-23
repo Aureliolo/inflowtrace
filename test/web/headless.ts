@@ -195,7 +195,9 @@ try {
   if (heads.join('|') !== 'Amount|Resolution|Named customer|Approved by|Approved at (UTC)|Payout')
     problems.push(`desk: the Resolved columns are ${heads.join('|')}.`);
   await desk
-    .locator('#strays-open .why', { hasText: /(Connect|Install) a wallet to approve\./ })
+    .locator('#strays-open .why', {
+      hasText: /Connect a wallet to approve\.|Only the listed approver can approve here\./,
+    })
     .first()
     .waitFor({ state: 'attached', timeout: 15_000 })
     .catch(() => {
@@ -277,7 +279,9 @@ try {
   await row.click();
   if (
     !(await desk
-      .locator('#strays-open .why', { hasText: /(Connect|Install) a wallet to approve\./ })
+      .locator('#strays-open .why', {
+        hasText: /Connect a wallet to approve\.|Only the listed approver can approve here\./,
+      })
       .first()
       .isVisible())
   )
