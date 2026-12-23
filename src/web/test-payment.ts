@@ -144,10 +144,13 @@ export function testCountdown(seconds: number): string {
 
 export const TEST_CUSTOMER = '443';
 
-export const testPaymentDialog = (
-  customerId = TEST_CUSTOMER,
-): string => `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title"><form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
-<div class="fld"><label for="test-payment-customer">Customer ID</label><input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off"><div class="hint" id="test-payment-hint" role="status"></div></div>
+export const testPaymentDialog = (customerId = TEST_CUSTOMER): string =>
+  `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title">` +
+  `<form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
+<div class="fld"><label for="test-payment-customer">Customer ID</label>` +
+  `<input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off">` +
+  `<div class="hint" id="test-payment-hint" role="status"></div>` +
+  `</div>
 <div class="hint" id="test-payment-amount">${testAmount(testCustomer(customerId, []))}</div>
 <div class="hint">You can send ${String(VISITOR_DAILY)} test payments a day.</div>
 <div class="res" id="test-payment-refused" role="status"></div><div class="hint" id="test-payment-wait"></div>
@@ -164,12 +167,24 @@ function wait(seconds: number): string {
 export function testPaymentHtml(result: TestPaymentResult): string {
   if (mayBeSending(result)) return '';
   if (!result.ok)
-    return `<span class="bad">${escapeHtml(result.status === 429 && result.retryAfter ? `${result.message} Try again in ${wait(result.retryAfter)}.` : result.message)}</span>`;
+    return (
+      `<span class="bad">` +
+      escapeHtml(
+        result.status === 429 && result.retryAfter
+          ? `${result.message} Try again in ${wait(result.retryAfter)}.`
+          : result.message,
+      ) +
+      `</span>`
+    );
   const lands =
     result.outcome === 'paid'
       ? `It lands paid for customer ${escapeHtml(result.customerId)}.`
       : 'It lands in Test mode unmatched.';
-  return `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" rel="noreferrer">Sent from Ethereum Sepolia</a>. It arrives in about 2 minutes, at least ${usdcText(result.amount)} USDC after the bridge fee. ${lands}`;
+  return (
+    `Test payment sent. <a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + result.txHash)}" target="_blank" ` +
+    `rel="noreferrer">Sent from Ethereum Sepolia</a>. It arrives in about 2 minutes, at least ` +
+    `${usdcText(result.amount)} USDC after the bridge fee. ${lands}`
+  );
 }
 
 export const answerTestPayment = (

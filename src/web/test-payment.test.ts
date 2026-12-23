@@ -8,7 +8,6 @@ import {
   testCountdown,
   testRefusal,
   HOLD_MS,
-  NO_ANSWER,
   holdAfter,
   answerTestPayment,
   pokeRelay,

@@ -92,7 +92,7 @@ function tallyText(name: string, tally: Tally): string {
   return [
     name,
     `  deposits checked: ${String(tally.checked)}`,
-    `  likely owner: ${pair(likely)}, from ${String(tally.likelySenders.length)} distinct senders`,
+    `  likely owner: ${pair(likely)}, distinct senders: ${String(tally.likelySenders.length)}`,
     `  possible owner: ${pair(possible)}`,
     `  shared sender: ${String(tally.shared)}`,
     `  unknown sender: ${String(tally.unknown)}`,
