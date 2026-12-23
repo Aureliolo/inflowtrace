@@ -4,6 +4,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { depositFactoriesOf, parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
 import type { RecoverContext } from './recovery/cli.ts';
+import type { GetFetch } from './memos/horizon.ts';
 import { parse, usageError } from './live/args.ts';
 import type { Live } from './live/live.ts';
 import type { CliResult } from './result.ts';
@@ -21,7 +22,7 @@ export interface Io {
   write: (path: string, text: string) => void;
   env: Record<string, string | undefined>;
   exec: Exec;
-  fetch: RpcFetch;
+  fetch: RpcFetch & GetFetch;
   live: (deploymentsPath?: string) => Live;
   now: () => Date;
   say: (line: string) => void;
@@ -44,7 +45,7 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
     write: writeFileAtomic,
     env,
     exec: realExec,
-    fetch: (url, init) => fetch(url, init),
+    fetch: (url: string, init: RequestInit) => fetch(url, init),
     live: (deploymentsPath = root(DEPLOYMENTS)) => {
       if (realLive === undefined) throw new Error('This command needs no live access.');
       return realLive(env, read, deploymentsPath);
@@ -653,6 +654,24 @@ const COMMANDS: Record<string, Command> = {
         return usageError(error, ATTACK_USAGE);
       }
     },
+  },
+  memos: {
+    summary: 'List the deposits to a pooled account that arrived with no memo and whose each likely is. Read only.',
+    options: [
+      '<G address>  One or more pooled accounts that name customers by memo.',
+      '--from <date>  The first UTC day. Defaults to seven days before --to.',
+      '--to <date>  The UTC day to stop before. Defaults to tomorrow.',
+      '--check-from <date>  Hide the memos from this day on and count how often the owner is named right.',
+      '--testnet  Read Stellar testnet instead of the public network.',
+      '--json  Print the result as JSON.',
+    ],
+    needsLive: false,
+    usage: async () => (await import('./memos/cli.ts')).MEMOS_USAGE,
+    run: async (args, io) =>
+      (await import('./memos/cli.ts')).runMemos(args, {
+        ...io,
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      }),
   },
   demo: {
     summary: 'Replay the recorded testnet run from fixtures, with no keys.',

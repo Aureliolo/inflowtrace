@@ -1,4 +1,7 @@
+import approvers from '../../data/approvers.json' with { type: 'json' };
+import deployments from '../../data/deployments.json' with { type: 'json' };
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
+import { shortId } from './shared.ts';
 import { describe, expect, it } from 'vitest';
 import { actionsOf } from './actions.ts';
 import type { Wallet } from './freighter.ts';
@@ -123,7 +126,7 @@ describe('unmatched status and reason', () => {
     };
     const released = earlier(3, { kind: 'release', txHash: 'ee'.repeat(32), customerId: String(owner.customerId) });
     expect(detail(item, { earlier: [earlier(1), earlier(2), released] })).toContain(
-      `3 earlier payments to Alice Ltd Customer ${String(owner.customerId)} (2 credited, 1 sent out to the customer)`,
+      `3 earlier payments to Alice Ltd Customer ${String(owner.customerId)} (2 credited, 1 released)`,
     );
   });
 
@@ -135,14 +138,43 @@ describe('unmatched status and reason', () => {
     expect(detail(item, { customers: [] })).toContain('<b>Customer 43</b>');
   });
 
-  it('words a release as a credit sent out to the customer, not as released', () => {
+  it('words a release without saying the customer received it', () => {
     const item = stray({ hookCustomerId: 43n });
     const released = stray({ txHash: 'e'.repeat(64) }, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '43' });
     const text = detail(item, {
       earlier: [{ ...released, deposit: { ...released.deposit, sender: item.deposit.sender } }],
     }).replace(/<[^>]*>/g, '');
-    expect(text).toContain('1 earlier payment to Alice Ltd Customer 43 (1 sent out to the customer)');
-    expect(text).not.toContain('1 released');
+    expect(text).toContain('1 earlier payment to Alice Ltd Customer 43 (1 released)');
+    expect(text).not.toContain('to the customer');
+  });
+
+  it('does not count a release to an approver or the deployer as a payment to the customer', () => {
+    const item = stray({ hookCustomerId: 43n });
+    for (const to of [approvers.approvers[0]?.publicKey, deployments.deployer]) {
+      if (to === undefined) throw new Error('expected an own account');
+      const released = stray(
+        { txHash: 'e'.repeat(64) },
+        { kind: 'release', txHash: 'ee'.repeat(32), customerId: '43', to },
+      );
+      const html = detail(item, {
+        earlier: [{ ...released, deposit: { ...released.deposit, sender: item.deposit.sender } }],
+      });
+      expect(html).not.toContain('earlier payment');
+    }
+  });
+
+  it('says who a release really paid, and only that it was released when that is unknown', () => {
+    const to = deployments.deployer;
+    const table = (settled: { to?: string }): string =>
+      resolvedTable(
+        [stray({ hookCustomerId: 43n }, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '43', ...settled })],
+        config.treasury,
+        config.customers,
+        [],
+      ).replace(/<[^>]*>/g, '');
+    expect(table({ to })).toContain(`to ${shortId(to)} (booked for Alice Ltd Customer 43)`);
+    expect(table({})).not.toContain('to Alice Ltd');
+    expect(table({})).not.toContain('booked for');
   });
 
   it('calls a released deposit Released here as on every other page', () => {
@@ -253,8 +285,8 @@ describe('unmatched approval flow', () => {
   it('says why before the press when there is no wallet, and leaves approve disabled', () => {
     for (const [wallet, text] of [
       [undefined, 'Connect a wallet to approve.'],
-      [{ status: 'missing' }, 'Install a wallet to approve.'],
-      [{ status: 'outsider', address: 'G' }, 'This account is not a listed approver.'],
+      [{ status: 'missing' }, 'Only the listed approver can approve here.'],
+      [{ status: 'outsider', address: 'G' }, 'Only the listed approver can approve here.'],
     ] as const) {
       const html = detail(item, { wallet });
       expect(html).toContain(text);
@@ -262,6 +294,9 @@ describe('unmatched approval flow', () => {
     }
     expect(detail(item, { wallet: approver })).not.toContain('class="res warn why"');
     expect(detail(item, { wallet: approver })).toMatch(/data-action="0"/);
+    for (const wallet of [{ status: 'missing' }, { status: 'outsider', address: 'G' }] as const) {
+      expect(detail(item, { wallet, sandbox: true })).toContain('data-go="sandbox">Try it in Test mode</a>');
+    }
   });
 
   it('says why when no decision is chosen or the sender cannot be refunded', () => {

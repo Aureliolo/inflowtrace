@@ -175,7 +175,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
 
   it('says what each done card did, not always that the refund has run', async () => {
     const { out } = await runDemo([], io());
-    expect(out).toContain('Done: released to the customer.');
+    expect(out).toContain('Done: released to GBP5TN...D4ACPY, booked for customer 43.');
   });
 
   it('holds a plain Stellar transfer whether or not the refund record exists', async () => {
