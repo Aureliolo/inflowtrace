@@ -7,7 +7,7 @@ import {
   rpc,
   scValToNative,
 } from '@stellar/stellar-sdk';
-import { parseDeployments, type Deployments } from '../deploy/record.ts';
+import { approverOf, parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parse, usageError } from '../live/args.ts';
 import { pqApproverMatches, SANDBOX_PQ_KEY_FILE } from '../refund/pq.ts';
 import type { CliResult } from '../result.ts';
@@ -146,7 +146,8 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
       balance,
       treasury: record.treasury.id,
       receiver: record.receiver.id,
-      approver: record.deployer,
+      admin: record.deployer,
+      approver: approverOf(record, record.treasury.id),
     };
     await checkPinned(simulate, main);
     await checkMadeUp(simulate, [sandbox.receiver.id, record.receiver.id]);
