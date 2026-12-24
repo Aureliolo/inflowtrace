@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { packageRoot } from '../package-root.ts';
 import type { Treasury } from '../recovery/types.ts';
 import type { DeskItem } from './demo.ts';
 import { DESK_TITLE, deskBody } from './page.ts';
 
-const sheet = (name: string): string => readFileSync(new URL(`../web/${name}`, import.meta.url), 'utf8');
+const sheet = (name: string): string => readFileSync(new URL(`src/web/${name}`, packageRoot), 'utf8');
 
 export const STYLE = sheet('tokens.css') + sheet('styles.css');
 
