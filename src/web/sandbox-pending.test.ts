@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  uncheckedPicks,
-  isLate,
-  pendingHtml,
-  pollWhile,
-  sentNoteHtml,
-  stillPending,
-  type PendingPayment,
-} from './sandbox-model.ts';
+import { isLate, pendingHtml, pollWhile, stillPending, type PendingPayment } from './sandbox-model.ts';
 import { stray } from './testing.ts';
 
 const sent: PendingPayment = {
@@ -54,37 +46,6 @@ describe('the pending test payment', () => {
     const late = pendingHtml(sent, true);
     expect(late).toContain('Taking longer than usual');
     expect(late).toContain(`https://sepolia.etherscan.io/tx/${sent.txHash}`);
-  });
-});
-
-describe('the sent note', () => {
-  it('keeps the link and text in one inline flow', () => {
-    expect(sentNoteHtml('Sent <a href="x">Burn</a>.', [sent], sent.sentAt)).toBe(
-      '<div class="res" role="status" aria-live="polite"><span>Sent <a href="x">Burn</a>.</span></div>',
-    );
-  });
-
-  it('is gone once every pending payment is taking longer than usual, or none is pending', () => {
-    expect(sentNoteHtml('about 5 minutes', [sent], sent.sentAt + 1800)).toBe('');
-    expect(sentNoteHtml('about 5 minutes', [], sent.sentAt)).toBe('');
-  });
-});
-
-describe('uncheckedPicks', () => {
-  const open = { ...stray({ txHash: 'a'.repeat(64) }), choice: { kind: 'refund' as const } };
-  const none = new Map<string, string>();
-
-  it('picks the suggested decision of an open card that has no check yet', () => {
-    const picks = uncheckedPicks([open], new Map(), none, none, []);
-    expect(picks.map((p) => p.item)).toEqual([open]);
-  });
-
-  it('skips cards already checked, pinned or settled', () => {
-    const tx = open.deposit.txHash;
-    expect(uncheckedPicks([open], new Map(), new Map([[tx, 'x']]), none, [])).toEqual([]);
-    expect(uncheckedPicks([open], new Map([[tx, 'settled']]), none, none, [])).toEqual([]);
-    const done = stray({ txHash: 'b'.repeat(64) }, { kind: 'credit', customerId: '7', txHash: 'c'.repeat(64) });
-    expect(uncheckedPicks([done], new Map(), none, none, [])).toEqual([]);
   });
 });
 

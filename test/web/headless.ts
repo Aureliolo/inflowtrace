@@ -620,11 +620,17 @@ try {
   await stale.route('**/test-payment', (route) => route.fulfill(answers(200, { customerId: '999' })));
   await stale.goto(base + '#sandbox');
   await stale
-    .waitForFunction(() => document.querySelectorAll('#sandbox-desk .det:not(.hist-row)').length === 2, undefined, {
-      timeout: 60_000,
-    })
+    .waitForFunction(
+      () =>
+        document.querySelector('#sandbox-desk .det.dc') !== null &&
+        document.querySelectorAll('#sandbox-desk .row').length === 1,
+      undefined,
+      {
+        timeout: 60_000,
+      },
+    )
     .catch(() => {
-      problems.push('desk: Test mode does not show two open deposits.');
+      problems.push('desk: Test mode does not show one open card and one waiting row.');
     });
   await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await stale

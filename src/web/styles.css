@@ -1177,9 +1177,6 @@ tr:last-child td {
 #sandbox-desk .det + .det {
   border-top: 1px solid var(--border);
 }
-#sandbox-desk .det.fresh {
-  background: var(--accent-soft);
-}
 .opt {
   display: inline-flex;
   border: 1px solid var(--border-2);
@@ -1998,10 +1995,6 @@ tr:has(.xb) {
     gap: 3px;
   }
 }
-#sandbox-history {
-  margin: 0 0 var(--s2);
-  font-size: var(--t-md);
-}
 #sandbox-desk .det {
   gap: var(--s3);
 }
@@ -2754,7 +2747,7 @@ tr:has(.xb) {
   width: 12px;
   height: 12px;
 }
-#sandbox-desk:has(.dc) > .row {
+#sandbox-desk:has(.dc) .row {
   border-top: 1px solid var(--border);
   border-bottom: 0;
   padding: var(--s3) var(--s5);

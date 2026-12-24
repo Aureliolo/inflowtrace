@@ -501,7 +501,7 @@ const external = (link: Link, label: string, key: string): string =>
 
 function stepsHtml(view: DecisionView, now: number): string {
   const { progress } = view;
-  if (progress?.tx === undefined) return '';
+  if (!progress || (progress.tx === undefined && progress.state === 'resolved')) return '';
   const refund = progress.choice.kind === 'refund';
   const done = progress.state !== 'sending';
   const step = (state: string, label: string, lines: readonly string[]): string =>
@@ -513,15 +513,15 @@ function stepsHtml(view: DecisionView, now: number): string {
     ? [`On ${escapeHtml(view.chain)}`]
     : [`To ${escapeHtml(nameOf(view, String(progress.choice.customerId)))}`];
   if (refund && done && progress.arrival) place.push(external(progress.arrival, 'View transaction', 'arrival'));
-  const sent = [
-    `${new Date(progress.at * 1000).toISOString().slice(11, 16)} UTC`,
-    external({ hash: progress.tx, url: STELLAR_EXPLORER + progress.tx }, 'View transaction', 'tx'),
-  ];
+  const sent = [`${new Date(progress.at * 1000).toISOString().slice(11, 16)} UTC`];
+  if (progress.tx !== undefined)
+    sent.push(external({ hash: progress.tx, url: STELLAR_EXPLORER + progress.tx }, 'View transaction', 'tx'));
+  const unsent = !done && progress.tx === undefined;
   const arrived = refund ? 'Arrived' : 'Booked';
   return (
     '<ol class="dc-steps" aria-label="Progress">' +
-    step('done', 'Sent', sent) +
-    step(done ? 'done' : 'active', 'Confirming', confirming) +
+    step(unsent ? 'active' : 'done', 'Sent', sent) +
+    step(done ? 'done' : unsent ? '' : 'active', 'Confirming', confirming) +
     step(done ? 'done' : '', arrived, place) +
     '</ol>'
   );

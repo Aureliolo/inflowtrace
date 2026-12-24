@@ -5,8 +5,7 @@ import { createPqSettler, pqApproverMatches } from '../refund/pq.ts';
 import { createSettler, type Settler } from '../refund/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { setting } from '../stellar-cli.ts';
-import { perform, type StrayAction } from '../web/actions.ts';
-import { sandboxChoices } from '../web/sandbox-model.ts';
+import { actionsOf, perform, type StrayAction } from '../web/actions.ts';
 import { foreignOrigin, readCapped, refuse, reply, visitorKey } from './test-payment.ts';
 
 export const SETTLE_PATH = '/settle';
@@ -87,13 +86,11 @@ async function route(request: Request, deps: SettleDeps, { treasury, issued, all
   if (!item) return refuse(409, 'That unmatched deposit is not open.');
   const action: StrayAction =
     asked.action === 'refund' ? { kind: 'refund' } : { kind: 'credit', customerId: BigInt(asked.customerId ?? '0') };
-  const offered = sandboxChoices(item).some(
-    (choice) =>
-      choice.action.kind === action.kind &&
-      (action.kind === 'refund' || (choice.action.kind === 'credit' && choice.action.customerId === action.customerId)),
-  );
-  if (!offered || (action.kind === 'credit' && !issued.includes(String(action.customerId))))
-    return refuse(409, 'The desk does not offer that action for this deposit.');
+  const offered =
+    action.kind === 'credit'
+      ? issued.includes(String(action.customerId))
+      : actionsOf(item).some((a) => a.kind === 'refund');
+  if (!offered) return refuse(409, 'The desk does not offer that action for this deposit.');
   const settler = deps.settler(item, asked.postQuantum === true);
   if (!settler) return refuse(503, 'Test mode settlement is unavailable.');
   return reply(200, await perform(action, item, settler));

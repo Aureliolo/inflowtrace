@@ -493,7 +493,7 @@ describe('the decision card on a page', () => {
     page.card.show(strong);
     expect(page.status()).toBe('Checking with the treasury. Nothing is sent.');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    expect(check).toHaveBeenCalledWith({ kind: 'credit', customerId: 43n }, false);
+    expect(check).toHaveBeenCalledWith({ kind: 'credit', customerId: 43n }, false, 'a'.repeat(64));
     expect(page.status()).toBe(checked);
     expect(page.html()).not.toContain('aria-disabled');
   });
@@ -528,6 +528,23 @@ describe('the decision card on a page', () => {
     page.choose('refund');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
     expect(page.html()).not.toContain('aria-disabled');
+  });
+
+  it('names the deposit each check is for', async () => {
+    const check = vi.fn(() => Promise.resolve(OK));
+    const page = mount({ check });
+    page.card.show(strong);
+    page.card.show({ ...strong, id: 'b'.repeat(64) });
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    expect(check.mock.calls.map((call: unknown[]) => call[2])).toEqual(['a'.repeat(64), 'b'.repeat(64)]);
+  });
+
+  it('shows the steps from the press on, before there is a transaction', () => {
+    const page = mount();
+    page.card.show({ ...strong, progress: { ...sent, state: 'sending', tx: undefined } as never });
+    expect(page.html()).toContain('aria-label="Progress"');
+    expect(page.html()).not.toContain('View transaction');
+    expect(page.html()).not.toContain('data-a="approve"');
   });
 
   it('keeps the focus through an update, and moves it to the amount once sent', async () => {
