@@ -1,16 +1,8 @@
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
-import { icon } from './icons.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { FailedError, RejectedError, VALID_SECONDS } from '../relayer/stellar.ts';
 import { RECORDED, plainSettleError, type Settler } from '../refund/stellar.ts';
-
-export const approvalImportHtml = (): string =>
-  `<details class="menu-pop"><summary class="btn">Import approval file</summary><div class="pop">` +
-  `<label class="btn file">${icon('up')}Choose approval file<input id="approvals" type="file" ` +
-  `accept="application/json,.json" aria-label="Signed approval file"></label>` +
-  `<p class="muted">Load an approval that an approver signed on their own device. ` +
-  `The file is read in this browser and never uploaded.</p></div></details>`;
 
 export type StrayAction = { kind: 'refund' } | { kind: 'credit'; customerId: bigint };
 
@@ -43,11 +35,6 @@ export function actionsOf(item: StrayItem): StrayAction[] {
   );
 }
 
-export function suggestsFirst(item: StrayItem): boolean {
-  const { kind } = item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
-  return kind !== 'hold' && kind !== 'review';
-}
-
 interface Signed {
   hash: string;
   url: string;
@@ -71,6 +58,7 @@ export async function perform(
   action: StrayAction,
   item: StrayItem,
   settler: Pick<Settler, 'settleRefund' | 'settleCredit'>,
+  sending?: (hash: string) => void,
 ): Promise<Outcome> {
   const arrival = item.deposit.chain?.cctp;
   if (arrival === undefined) return { ok: false, message: 'The deposit has no arrival on chain.' };
@@ -78,6 +66,7 @@ export async function perform(
   let signed: Signed | undefined;
   const onSigned = (hash: string): void => {
     signed = signedOf(hash);
+    sending?.(hash);
   };
   try {
     const { hash, settled } =

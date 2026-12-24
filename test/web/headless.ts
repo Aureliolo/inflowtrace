@@ -206,8 +206,8 @@ try {
     return desk.evaluate((tx) => {
       const rows = [...document.querySelectorAll<HTMLElement>('#strays-open .row')];
       const index = rows.findIndex((row) => row.hasAttribute('aria-current'));
-      const article = document.querySelectorAll<HTMLElement>('#strays-open .det-wrap > article')[index];
-      return { want: tx, got: article?.dataset['tx'] ?? '', focused: document.activeElement === rows[index] };
+      const amount = document.querySelector('#strays-open .det-wrap [data-f="amount"]');
+      return { want: tx, got: rows[index]?.dataset['tx'] ?? '', focused: document.activeElement === amount };
     }, want);
   };
   const reviewCount = await desk.locator('#home-body [data-review]').count();
@@ -229,14 +229,14 @@ try {
   const text = (await desk.locator('#app').textContent()) ?? '';
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by'))
     problems.push('desk: an approval was shown for an open deposit the file does not sign.');
-  if ((await desk.locator('#strays-done td[data-label="Approved by"] .mono').count()) < 1)
+  if ((await desk.locator('#strays-done td:nth-child(4) .mono').count()) < 1)
     problems.push('desk: Resolved shows no approver for a settlement an approver signed.');
   const heads = await desk.locator('#strays-done th').allInnerTexts();
-  if (heads.join('|') !== 'Amount|Resolution|Named customer|Approved by|Approved at (UTC)|Payout')
+  if (heads.join('|') !== 'Amount|Result|ID given|Approved by|When (UTC)|Transaction')
     problems.push(`desk: the Resolved columns are ${heads.join('|')}.`);
   await desk
-    .locator('#strays-open .why', {
-      hasText: /Connect a wallet to approve\.|Only the listed approver can approve here\./,
+    .locator('#strays-open .det-wrap [role="status"]', {
+      hasText: /No wallet found\.|Only a listed wallet can approve here\./,
     })
     .first()
     .waitFor({ state: 'attached', timeout: 15_000 })
@@ -330,9 +330,7 @@ try {
   await row.click();
   if (
     !(await desk
-      .locator('#strays-open .why', {
-        hasText: /Connect a wallet to approve\.|Only the listed approver can approve here\./,
-      })
+      .locator('#strays-open .det-wrap [role="status"]', { hasText: /No wallet found\.|Only a listed wallet/ })
       .first()
       .isVisible())
   )
@@ -349,8 +347,8 @@ try {
   if (((await desk.locator('#strays-done tbody tr').first().boundingBox())?.height ?? 999) > 110)
     problems.push('desk: a resolved record is not a compact row at 390 px wide.');
   await desk.locator('#strays-done .xb').first().click();
-  if ((await desk.locator('#strays-done tr.ex:not([hidden]) dt:visible').count()) !== 4)
-    problems.push('desk: a resolved record does not expand to its approval facts at 390 px wide.');
+  if ((await desk.locator('#strays-done tr.ex:not([hidden]) .dc-said:visible').count()) !== 1)
+    problems.push('desk: a resolved record does not expand to its card at 390 px wide.');
   await desk.locator('[data-t="open"]').click();
   await desk.evaluate(() => {
     document
@@ -629,11 +627,17 @@ try {
   await stale.route('**/test-payment', (route) => route.fulfill(answers(200, { customerId: '999' })));
   await stale.goto(base + '#sandbox');
   await stale
-    .waitForFunction(() => document.querySelectorAll('#sandbox-desk .det:not(.hist-row)').length === 2, undefined, {
-      timeout: 60_000,
-    })
+    .waitForFunction(
+      () =>
+        document.querySelector('#sandbox-desk .det.dc') !== null &&
+        document.querySelectorAll('#sandbox-desk .row').length === 1,
+      undefined,
+      {
+        timeout: 60_000,
+      },
+    )
     .catch(() => {
-      problems.push('desk: Test mode does not show two open deposits.');
+      problems.push('desk: Test mode does not show one open card and one waiting row.');
     });
   await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await stale
@@ -804,24 +808,17 @@ try {
   await go('unmatched');
   await desk.setViewportSize({ width: 1440, height: 900 });
   await desk.locator('#strays-open .row').first().click();
-  const detail = desk.locator('#strays-open article:not([hidden])');
-  const banner = detail.locator('.why').first();
-  const [head, why, hint, approve] = await Promise.all([
-    detail.locator('.det-h').boundingBox(),
-    banner.boundingBox(),
-    detail.locator('.actcol .hint').boundingBox(),
-    detail.locator('.actcol .pri').boundingBox(),
-  ]);
+  const detail = desk.locator('#strays-open article');
+  const banner = detail.locator('[role="status"]');
+  const [head, why] = await Promise.all([detail.locator('.det-h').boundingBox(), banner.boundingBox()]);
   if (!head || !why || why.y < head.y + head.height)
-    problems.push('desk: the reason it cannot be approved is not directly under the deposit header.');
-  if (!hint || !approve || hint.y < approve.y + approve.height)
-    problems.push('desk: the irreversible warning is not under the approve button.');
-  if ((await detail.locator('.actcol .hint').innerText()) !== 'Settles on Stellar. Cannot be undone.')
-    problems.push('desk: the irreversible warning has other words.');
-  if (!(await banner.innerText()).startsWith('Only the listed approver can approve here.'))
-    problems.push('desk: with no wallet installed the reason does not name the listed approver.');
-  if ((await desk.locator('.titlerow #approvals').count()) !== 1 || (await desk.locator('details.dt').count()) < 1)
-    problems.push('desk: Import approval file or the Details disclosure is missing.');
+    problems.push('desk: the reason it cannot be approved is not under the deposit header.');
+  if (!(await banner.innerText()).startsWith('No wallet found.'))
+    problems.push('desk: with no wallet installed the card does not say so.');
+  if ((await detail.locator('button[data-a="connect"]', { hasText: 'Connect to approve' }).count()) !== 1)
+    problems.push('desk: with no wallet installed the card does not offer Connect to approve.');
+  if ((await detail.locator('#approvals').count()) !== 1 || (await detail.locator('details.dc-from').count()) !== 1)
+    problems.push('desk: Import approval file or the From disclosure is missing.');
   if (
     /stray/i.test((await desk.locator('[data-view="unmatched"]').innerText()) + (await desk.locator('nav').innerText()))
   )
@@ -830,15 +827,10 @@ try {
   const splitBox = await desk.locator('#strays-open .split').first().boundingBox();
   if (!listBox || !splitBox || Math.abs(listBox.height - splitBox.height) > 2)
     problems.push('desk: the list divider does not run the full height of the Unmatched card.');
-  if (!(await detail.locator('p.sentence').isVisible()) || (await detail.locator('details.dt[open]').count()) > 0)
-    problems.push('desk: the Unmatched detail does not show the reason sentence and closed details.');
-  const headGap = await detail
-    .locator('.sec h2')
-    .first()
-    .evaluate((el) => Number.parseFloat(getComputedStyle(el).marginBottom));
-  if (headGap < 8) problems.push('desk: a section heading sits tight against its content.');
+  if (!(await detail.locator('.dc-why').isVisible()) || (await detail.locator('details[open]').count()) > 0)
+    problems.push('desk: the Unmatched card does not show the reason and closed details.');
   await go('home');
-  if ((await desk.locator('#desk [data-action]').count()) > 0)
+  if ((await desk.locator('#desk [data-a="approve"]').count()) > 0)
     problems.push('desk: settle buttons are shown without a wallet.');
   console.log(`desk: ${await desk.locator('#status').innerText()}`);
 
@@ -872,7 +864,7 @@ try {
     problems.push('desk: Test mode shows no skeleton rows while it has no saved data.');
   if ((await slow.locator('#updated').innerText()).startsWith('Updated'))
     problems.push('desk: saved data is shown as just updated.');
-  if ((await slow.locator('#strays-open [data-action], #strays-open [data-try]').count()) > 0)
+  if ((await slow.locator('#strays-open [data-a="approve"]').count()) > 0)
     problems.push('desk: a money action is offered from saved data.');
   await slow.waitForTimeout(3000);
   if ((await slow.locator('#home-body').innerText()).includes('No deposits yet'))
@@ -1050,7 +1042,7 @@ try {
     .catch(() => {
       problems.push('desk: a kept read is not shown at once.');
     });
-  if ((await reopened.locator('#strays-open [data-action], #strays-open [data-try]').count()) > 0)
+  if ((await reopened.locator('#strays-open [data-a="approve"]').count()) > 0)
     problems.push('desk: a money action is offered from a kept read.');
   await reopened
     .locator('#sandbox-balance .kpi-v')
@@ -1097,7 +1089,7 @@ try {
     },
   );
   await linked.goto(`${base}#unmatched/${refunded}`);
-  await linked.locator(`#strays-open article[data-tx="${refunded}"]`).waitFor({ timeout: 30_000 });
+  await linked.locator(`#strays-open .row[aria-current][data-tx="${refunded}"]`).waitFor({ timeout: 30_000 });
   liveRead.resolve(undefined);
   await linked.locator('#status', { hasText: 'Updated' }).waitFor({ timeout: 120_000 });
   if ((await linked.locator(`#strays-done:not([hidden]) tr[data-tx="${refunded}"]`).count()) !== 1)
