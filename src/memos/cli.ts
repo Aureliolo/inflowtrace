@@ -5,14 +5,14 @@ import { formatUsdc } from '../recovery/usdc.ts';
 import type { CliResult } from '../result.ts';
 import { check, total, type Tally } from './check.ts';
 import { horizon, NETWORKS, type HorizonIo, type Network, type Payment } from './horizon.ts';
-import { ANSWERS, evidence, historyOf, ownerOf, printable, type Owner } from './owner.ts';
+import { ANSWERS, evidence, printable, type Owner } from './owner.ts';
+import { ownerOfDeposit } from './rows.ts';
 
 export const MEMOS_USAGE =
   'inflowtrace memos <G address> [more addresses] [--from <date>] [--to <date>] [--check-from <date>] [--testnet] [--json]';
 
 const DAY_MS = 86_400_000;
 const DEFAULT_DAYS = 7;
-const SENDER_PAGES = 5;
 
 interface Request {
   accounts: string[];
@@ -115,11 +115,7 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
       continue;
     }
     for (const deposit of deposits.filter((d) => d.memo === null)) {
-      const sent = await ledger.deposits(deposit.sender, account, { cursor: deposit.token, maxPages: SENDER_PAGES });
-      const window = deposits.filter((d) => d.token < deposit.token);
-      const seen = [...window, ...(sent?.payments ?? [])].filter((d) => d.sender === deposit.sender);
-      const cutOffAt = sent === undefined ? from : sent.opened ? undefined : (sent.oldestAt ?? deposit.time);
-      rows.push({ account, deposit, ...ownerOf(historyOf(seen), cutOffAt) });
+      rows.push({ account, deposit, ...(await ownerOfDeposit(ledger, account, from, deposits, deposit)) });
     }
   }
   if (checkFrom !== undefined) {

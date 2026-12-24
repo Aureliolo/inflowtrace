@@ -45,8 +45,8 @@ export const csvText = (head: readonly string[], rows: readonly (readonly string
 
 const ROW_WIDTHS = [100, 80, 60, 90];
 
-export const rowsSkeletonHtml = (): string =>
-  `<div class="rows-skel" role="status"><span class="sr">Loading live data from the testnet.</span>` +
+export const rowsSkeletonHtml = (reading = 'Loading live data from the testnet.'): string =>
+  `<div class="rows-skel" role="status"><span class="sr">${reading}</span>` +
   ROW_WIDTHS.map((width) => `<div class="skel" style="width:${String(width)}%"></div>`).join('') +
   `</div>`;
 

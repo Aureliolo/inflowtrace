@@ -65,6 +65,7 @@ import { idQuery, searchChipHtml, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
+import { mountMemos } from './memos.ts';
 import { mountSandbox } from './sandbox.ts';
 import {
   depositHash,
@@ -136,6 +137,7 @@ const VIEWS: readonly (readonly [string, string, IconName])[] = [
   ['home', 'Home', 'home'],
   ['payments', 'Payments', 'card'],
   ['unmatched', 'Unmatched', 'alert'],
+  ['memos', 'Missing memos', 'search'],
   ['customers', 'Customers', 'wallet'],
   ...(sandboxed ? [['sandbox', 'Test mode', 'flask'] as const] : []),
   ['treasury', 'Treasury', 'vault'],
@@ -146,7 +148,7 @@ const { deployments } = config;
 byId('app').innerHTML =
   `${ICONS}
 <a class="skip" href="#main">Skip to content</a>
-<div class="tb" role="region" aria-label="Test mode">${icon('flask')}Testnet. Test USDC only.</div>
+<div class="tb" id="net" role="region" aria-label="Network"></div>
 <div class="app">
 <aside class="side" id="side" aria-label="Sidebar"><div class="side-in">
 <button class="btn icb sclose" type="button" id="menu-close" aria-label="Close menu">${icon('x')}</button>
@@ -218,6 +220,8 @@ ${approvalImportHtml()}<button class="btn" type="button" id="export-strays">${ic
 <div id="payments-body">${listLoadingHtml()}</div>
 </div>
 
+<div data-view="memos"></div>
+
 <div data-view="customers">
 <div class="titlerow"><h1>Customers</h1></div>
 <div class="res warn offline" data-offline role="status"></div>
@@ -251,7 +255,11 @@ const register =
     return id;
   };
 
+const TESTNET = `${icon('flask')}Testnet. Test USDC only.`;
+const MAINNET = `${icon('search')}Reads public Stellar mainnet. Sends nothing.`;
+
 let view = 'home';
+let memosMounted = false;
 function paint(): void {
   document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} - Inflowtrace desk`;
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]'))
@@ -259,6 +267,15 @@ function paint(): void {
   for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]'))
     button.toggleAttribute('aria-current', button.dataset['go'] === view);
   byId('wal').hidden = view !== 'unmatched';
+  const memos = view === 'memos';
+  byId('net').innerHTML = memos ? MAINNET : TESTNET;
+  const send = document.querySelector<HTMLElement>('.tsend');
+  if (send) send.hidden = memos;
+  if (memos && !memosMounted) {
+    memosMounted = true;
+    const section = document.querySelector<HTMLElement>('[data-view="memos"]');
+    if (section) mountMemos(section);
+  }
   setMenu(false);
 }
 function setMenu(open: boolean): void {
