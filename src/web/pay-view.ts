@@ -140,6 +140,8 @@ const row = (label: string, value: string, extra = ''): string =>
 
 const usdc = (text: string): string => `${text} USDC`;
 
+const roundedDown = (units: bigint): string => formatRounded(units - (units % 100_000n));
+
 const shortId = (id: string): string => (id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id);
 
 const alertNote = (tone: string, name: IconName, html: string, role = 'alert'): string =>
@@ -272,9 +274,7 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
   const note =
     `<div class="res warn o-warn" role="note">${icon('alert')}<span>${warningOf(v.network)}` +
     (target.kind === 'stellar'
-      ? ` Works with Varial (formerly Freighter). If your wallet rejects this address, use ` +
-        (waiting ? '<a href="#" data-method="wallet">Connect wallet</a>' : 'Connect wallet') +
-        `.`
+      ? ' Works with Varial (formerly Freighter). If your wallet rejects this address, use <a href="#" data-method="wallet">Connect wallet</a>.'
       : '') +
     ` ${faucetOf(v.network)}</span></div>`;
   return (
@@ -340,7 +340,7 @@ function walletPane(v: PayView): string {
   const who =
     w.connected && w.account
       ? `<p class="who">${shortId(w.account)}` +
-        (w.balance === undefined ? '' : `, ${formatRounded(w.balance)} USDC`) +
+        (w.balance === undefined ? '' : `, ${roundedDown(w.balance)} USDC`) +
         (w.paying ? '' : ' <a href="#" data-act="change">Change</a>') +
         '</p>'
       : '';
@@ -367,7 +367,7 @@ function walletPane(v: PayView): string {
     (w.missing ? missingWallet(v) : '') +
     who +
     (short && w.balance !== undefined
-      ? alertNote('warn', 'alert', `Your wallet holds ${formatRounded(w.balance)} USDC, less than this payment.`)
+      ? alertNote('warn', 'alert', `Your wallet holds ${roundedDown(w.balance)} USDC, less than this payment.`)
       : '') +
     (w.error ? alertNote('bad', 'x', escapeHtml(w.error)) : '') +
     (w.warning ? alertNote('warn', 'alert', escapeHtml(w.warning)) : '') +

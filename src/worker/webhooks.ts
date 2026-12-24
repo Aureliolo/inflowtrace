@@ -41,10 +41,22 @@ function rank({ type, data }: WebhookEvent, mainTreasury: string | undefined): n
   return (dust ? 2 : 0) + (data['treasury'] === mainTreasury ? 0 : 1);
 }
 
-// Events of one rank take turns, so refused ones do not hold up the rest.
-function inTurn(events: WebhookEvent[], nowSeconds: number): WebhookEvent[] {
-  const start = events.length > MAX_PER_RUN ? (Math.floor(nowSeconds / 60) * MAX_PER_RUN) % events.length : 0;
+// The step matches the slots never given away, so every event of the first rank reaches one of them.
+function inTurn(events: WebhookEvent[], turn: number): WebhookEvent[] {
+  const steady = MAX_PER_RUN - 1;
+  const start = events.length > steady ? (turn * steady) % events.length : 0;
   return [...events.slice(start), ...events.slice(0, start)];
+}
+
+// The later ranks take turns at the reserved send, and so do the events of each, so a flood in one hides no other.
+function reserved(lanes: WebhookEvent[][], first: Set<WebhookEvent>, turn: number): WebhookEvent | undefined {
+  const top = lanes.findIndex((lane) => lane.length > 0);
+  const behind = lanes
+    .slice(top + 1)
+    .map((lane) => lane.filter((event) => !first.has(event)))
+    .filter((lane) => lane.length > 0);
+  const lane = behind[turn % behind.length];
+  return lane?.[Math.floor(turn / behind.length) % lane.length];
 }
 
 export async function deliverPending(deps: WebhookDeps): Promise<string> {
@@ -58,20 +70,20 @@ export async function deliverPending(deps: WebhookDeps): Promise<string> {
         !sent.has(sentKey(target, event)) &&
         (target.treasury === undefined || event.data['treasury'] === target.treasury),
     );
-    const pending = [0, 1, 2, 3]
-      .flatMap((level) =>
-        inTurn(
-          waiting.filter((event) => rank(event, deps.mainTreasury) === level),
-          deps.now(),
-        ),
-      )
-      .slice(0, MAX_PER_RUN);
+    const lanes = [0, 1, 2, 3].map((level) => waiting.filter((event) => rank(event, deps.mainTreasury) === level));
+    const turn = Math.floor(deps.now() / 60);
+    const queue = lanes.flatMap((lane) => inTurn(lane, turn));
+    const pending = queue.slice(0, MAX_PER_RUN);
+    const spare = reserved(lanes, new Set(queue.slice(0, MAX_PER_RUN - 1)), turn);
+    let giveWay = (lanes.find((lane) => lane.length > 0)?.length ?? 0) > MAX_PER_RUN;
     due += pending.length;
-    for (const event of pending) {
+    for (const [slot, next] of pending.entries()) {
+      const event = slot === MAX_PER_RUN - 1 && giveWay ? (spare ?? next) : next;
       const body = JSON.stringify(event);
       const at = deps.now();
       if (await target.post(body, await signPayload(target.secret, body, at), at).catch(() => false))
         done.push(sentKey(target, event));
+      else giveWay = true;
     }
   }
   await deps.hooks.mark(done);
