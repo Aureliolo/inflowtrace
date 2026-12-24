@@ -36,15 +36,22 @@ function uncheckedCustomer(plan, customerId) {
 const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 function forwarderMismatch(field, value, network) {
     const expected = StrKey.decodeContract(FORWARDERS[network]);
-    return sameBytes(value, expected)
-        ? undefined
-        : `${field} must be the ${network} CctpForwarder ${FORWARDERS[network]} as 32 bytes. Anything else can strand the funds.`;
+    if (sameBytes(value, expected))
+        return undefined;
+    const base = `${field} must be the ${network} CctpForwarder ${FORWARDERS[network]} as 32 bytes. Anything else can strand the funds.`;
+    const other = network === 'mainnet' ? 'testnet' : 'mainnet';
+    return isForwarder(value, other)
+        ? `${base} It is the ${other} CctpForwarder, so the plan names the wrong network's forwarder.`
+        : base;
 }
+const isForwarder = (value, network) => sameBytes(value, StrKey.decodeContract(FORWARDERS[network]));
 function walletAsRecipient(value) {
-    if (value.length !== 32)
+    // Twelve leading zero bytes are a left-padded EVM address or all zeros, never a wallet key.
+    if (value.length !== 32 || value.subarray(0, 12).every((b) => b === 0))
         return '';
-    const bytes = Buffer.from(value);
-    return ` Stellar reads these bytes as the contract ${StrKey.encodeContract(bytes)}. They also spell the wallet ${StrKey.encodeEd25519PublicKey(bytes)}. If you meant that wallet, there is no contract to move the USDC.`;
+    if (isForwarder(value, 'testnet') || isForwarder(value, 'mainnet'))
+        return '';
+    return ` Stellar reads these bytes as the contract ${StrKey.encodeContract(value)}. They also spell the wallet ${StrKey.encodeEd25519PublicKey(value)}. If you meant that wallet, there is no contract to move the USDC.`;
 }
 function receiverMismatch(field, value, receiver) {
     if (sameBytes(value, receiver))
