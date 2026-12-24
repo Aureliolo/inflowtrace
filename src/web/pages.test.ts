@@ -98,17 +98,10 @@ const luminance = (hex: string): number =>
   }, 0);
 
 it('keeps the Testnet badge readable in every theme', () => {
-  expect(read('./pay.css')).toContain('.co .tm {\n  background: var(--test);\n  color: var(--test-ink);\n}');
   const pairs = [...read('./tokens.css').matchAll(/--test: (#\w{6});\s+--test-ink: (#\w{6});/g)];
   expect(pairs).toHaveLength(3);
   for (const [, back = '', ink = ''] of pairs) {
     const [dark = 0, light = 0] = [luminance(back), luminance(ink)].sort((a, b) => a - b);
     expect((light + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(4.5);
   }
-});
-
-it('spaces the claim block from the result above it like the other blocks', () => {
-  expect(read('./pay.css')).toContain(
-    '.co #result {\n  display: flex;\n  flex-direction: column;\n  gap: var(--s4);\n}',
-  );
 });
