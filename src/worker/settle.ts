@@ -48,7 +48,6 @@ function holders(item: StrayItem, action: StrayAction): RecordedDecision[] {
   );
 }
 
-// A changed choice is a new approval event, so one approver could make them without end.
 function mayChoose(item: StrayItem, approver: string, action: StrayAction): boolean {
   return (
     !item.deposit.decisions?.some((d) => d.approver.id === approver) ||

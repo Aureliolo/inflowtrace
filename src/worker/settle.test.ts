@@ -99,7 +99,7 @@ describe('the settle route', () => {
   it.each([
     ['a credit after a refund', holding(['ann']), { ...refund, action: 'credit', customerId: '43' }],
     ['a refund after a credit', holding(['ann', '43']), refund],
-    ['a choice neither of two approvers holds', holding(['ann', '7'], ['ben', '7']), refund],
+    ['a choice neither of two approvers holds', holding(['ann', '7'], ['ben', '43']), refund],
   ])('refuses %s by the same approver and signs nothing', async (_name, item, body) => {
     const run = setup({ strays: [item] });
     const response = await run.ask(body);

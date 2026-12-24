@@ -120,6 +120,17 @@ describe('the recorded snapshot', () => {
     expect(recordedNotice(view)).toContain('The live read failed. Last saved data.');
   });
 
+  it('reads the approvals of a snapshot deposit under the rule, and says when it cannot', async () => {
+    const noEntries: RpcFetch = (url, init) =>
+      JSON.stringify(init).includes('getLedgerEntries') ? Promise.reject(new Error('down')) : empty(url, init);
+    const open = { ...recorded('old'), txHash: 'a'.repeat(64) };
+    const limited = { ...config, deployments: { ...config.deployments, approverLimit: '15000000' } };
+    const read = await loadDesk(noEntries, limited, undefined, undefined, [open]);
+    expect(read.deposits[0]?.approvalsUnread).toBe(true);
+    const old = await loadDesk(noEntries, config, undefined, undefined, [open]);
+    expect(old.deposits[0]?.approvalsUnread).toBeUndefined();
+  });
+
   it('shows the snapshot beside an empty RPC answer', async () => {
     const view = await loadDesk(empty, config, undefined, undefined, [recorded('old')]);
     expect(view.items).toHaveLength(1);

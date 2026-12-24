@@ -221,7 +221,8 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
       const state = stateOf(next);
       state.pressed = false;
       const before = state.picked;
-      if (!state.touched || next.approvals?.second === 'other') state.picked = defaultPick(next);
+      if (!state.touched || next.approvals?.second === 'other' || next.approvals?.only)
+        state.picked = defaultPick(next);
       if (state.picked !== before) forget(next.id, state);
       if (checkable(next, state.picked)) {
         if (state.check === undefined) check(next, CHECK_WAIT_MS);

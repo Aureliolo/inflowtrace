@@ -103,6 +103,32 @@ describe('decisions from events', () => {
     ]);
   });
 
+  it('names the first approver of a settled deposit', async () => {
+    const settled = event(
+      'refunded',
+      {
+        source_domain: u32(6),
+        nonce: bytes(nonce),
+        amount: nativeToScVal(1, { type: 'i128' }),
+        approver: address(ben),
+      },
+      102,
+    );
+    const choice = xdr.ScVal.scvVec([sym('Refund'), bytes(Buffer.alloc(32, 4))]);
+    const first = event(
+      'proposed',
+      { source_domain: u32(6), nonce: bytes(nonce), amount: u32(1), choice, approver: stellar(ann) },
+      101,
+    );
+    const { settlements } = await read([first, settled]);
+    expect(settlements.get(`6:0x${nonce.toString('hex')}`)).toMatchObject({ approver: ben, firstApprover: ann });
+    const held = deposit({
+      txHash,
+      chain: { network: 'testnet', ledger: 100, eventId: 'e', settled: { kind: 'refund', txHash, firstApprover: ann } },
+    });
+    expect(parseDeposits(depositsJson([held]))[0]?.chain?.settled?.firstApprover).toBe(ann);
+  });
+
   it('keeps the webhook id of a repeated choice and gives a changed one a new id', async () => {
     const idAfter = async (...customers: number[]) => {
       const { decisions } = await read(customers.map((c, i) => arrivalProposed(stellar(ann), c, 101 + i)));

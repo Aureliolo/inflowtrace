@@ -99,6 +99,15 @@ describe('the public test payment route', () => {
     expect(parseCustomerHook(hexToBytes(call.hookData))).toBe(7n);
   });
 
+  it('burns 2 USDC when a large one is asked for', async () => {
+    const d = deps();
+    const answer = (await (await ask(d, '{"customerId":443,"large":true}')).json()) as TestPayment;
+    expect(answer.amount).toBe('2');
+    const [call] = d.send.mock.calls[0] as [BurnCall];
+    expect(call.amount - call.maxFee).toBeGreaterThanOrEqual(2_000_000n);
+    expect((await ask(deps(), '{"large":false}')).status).toBe(400);
+  });
+
   it('says a stray when the id is not issued, and uses an unissued id when none is named', async () => {
     const named = (await (await ask(deps(), '{"customerId":"18446744073709551615"}')).json()) as TestPayment;
     expect(named).toMatchObject({ customerId: '18446744073709551615', outcome: 'stray' });

@@ -36,6 +36,7 @@ export interface Settled {
   creditTx?: string;
   creditAt?: number;
   approver?: string;
+  firstApprover?: string;
   postQuantum?: true;
   to?: string;
   at?: number;

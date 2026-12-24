@@ -76,7 +76,7 @@ describe('the card on Unmatched', () => {
         settleCredit: (...[domain, nonce, customer, onSigned]) => {
           sent.push([domain, nonce, customer]);
           onSigned?.('c'.repeat(64), NOW);
-          return Promise.resolve('c'.repeat(64));
+          return Promise.resolve({ hash: 'c'.repeat(64), settled: true });
         },
       }),
       (hash) => hashes.push(hash),

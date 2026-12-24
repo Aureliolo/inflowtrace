@@ -342,6 +342,17 @@ export async function depositsFrom(
   const decisions = new Map(
     [...tally].flatMap(([key, found]) => (found.size ? [[key, [...found.values()]] as const] : [])),
   );
+  for (const [key, settled] of settlements) {
+    const first = decisions
+      .get(key)
+      ?.findLast(
+        ({ approver, choice }) =>
+          approver.id !== settled.approver &&
+          choice.kind === settled.kind &&
+          (choice.kind !== 'credit' || choice.customerId === settled.customerId),
+      );
+    if (first) settlements.set(key, { ...settled, firstApprover: first.approver.id });
+  }
   const open = deposits.map((deposit) => {
     const key = depositKey(deposit);
     const settled = settlements.get(key);

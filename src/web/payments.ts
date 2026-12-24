@@ -80,6 +80,7 @@ interface Audit {
   reason?: string;
   decision?: string;
   approvedBy?: string;
+  firstApprover?: string;
   postQuantum?: true;
   settlementTx?: string;
   settledAt?: number;
@@ -216,6 +217,7 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
     ...(item.status === 'stray' && { reason: reasonOf(item, treasury) }),
     ...(settled !== undefined && { decision: RESOLUTION[settled.kind], settlementTx: settled.txHash }),
     ...(approvedBy !== undefined && { approvedBy }),
+    ...(settled?.firstApprover !== undefined && { firstApprover: settled.firstApprover }),
     ...(creditTx === undefined && settled?.postQuantum === true && { postQuantum: true as const }),
     ...(creditTx !== undefined && { creditTx, creditApprovedBy: settled?.approver }),
     ...(settled?.at !== undefined && { settledAt: settled.at }),
@@ -558,7 +560,7 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
         audit.bookedName ?? '',
         audit.reason ?? '',
         audit.decision ?? '',
-        `${audit.postQuantum === true ? `${PQ_LABEL} ` : ''}${audit.approvedBy ?? ''}`,
+        `${audit.firstApprover === undefined ? '' : `${audit.firstApprover} and `}${audit.postQuantum === true ? `${PQ_LABEL} ` : ''}${audit.approvedBy ?? ''}`,
         audit.settlementTx ?? '',
         audit.settledAt === undefined ? '' : isoTime(audit.settledAt),
         audit.creditTx ?? '',
@@ -596,7 +598,7 @@ export function resolvedCsv(
         isoTime(item.deposit.ledgerTime),
         item.deposit.txHash,
         ...ownersOf(item, earlier, customers),
-        nameOf(row.audit?.approvedBy),
+        [row.audit?.firstApprover, row.audit?.approvedBy].map(nameOf).filter(Boolean).join(' and '),
         nameOf(row.audit?.creditApprovedBy),
       ];
     },

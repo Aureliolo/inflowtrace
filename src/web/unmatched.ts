@@ -7,12 +7,13 @@ import type { Customer, Treasury } from '../recovery/types.ts';
 import type { Settler } from '../refund/stellar.ts';
 import type { RemoteSigner } from '../relayer/stellar.ts';
 import { perform, type Outcome, type StrayAction } from './actions.ts';
+import { approvalsOf, type ruleOf } from './approvals.ts';
 import type { ClaimRead } from './claim-reader.ts';
 import { decisionView, type DecisionView, type Progress } from './decision-card.ts';
 import type { Wallet } from './freighter.ts';
 import type { RefundLeg } from './sandbox-model.ts';
 import { shortId } from './shared.ts';
-import { PQ_LABEL, approvalOf, customerName, depositHash, pastDeposits } from './stray-rows.ts';
+import { PQ_LABEL, approvalOf, approverName, customerName, depositHash, pastDeposits } from './stray-rows.ts';
 
 export function issuedBy(deployments: Deployments, treasury: string): readonly string[] {
   const record = [deployments, ...(deployments.history ?? [])].find((r) => r.treasury.id === treasury);
@@ -53,6 +54,8 @@ export function progressOf(
   const at = settled.at ?? signedAt;
   const booked = settled.customerId ?? namedId(item.deposit);
   const to = settled.to === undefined ? '' : ` to ${shortId(settled.to)}`;
+  const first = settled.firstApprover;
+  const before = first === undefined ? '' : `${approverName(first, approvers)} and `;
   let said: string | undefined;
   if (item.state === 'alert') said = 'Refunded on chain without an approval.';
   else if (settled.kind === 'payout') said = `Paid out${to}`;
@@ -65,7 +68,7 @@ export function progressOf(
         ? { kind: 'credit', customerId: BigInt(booked) }
         : { kind: 'refund' },
     ...(approval && {
-      by: `${settled.postQuantum === true ? `${PQ_LABEL} ` : ''}${approval.name === undefined ? '' : `${approval.name} `}${approval.short}`,
+      by: `${before}${settled.postQuantum === true ? `${PQ_LABEL} ` : ''}${approval.name === undefined ? '' : `${approval.name} `}${approval.short}`,
     }),
     ...(at !== undefined && { at }),
     ...(said !== undefined && { said }),
@@ -86,6 +89,8 @@ export interface UnmatchedFacts {
   readonly claim?: ClaimRead | undefined;
   readonly approval?: DecisionView['approval'];
   readonly progress?: Progress | undefined;
+  readonly rule?: ReturnType<typeof ruleOf>;
+  readonly approvers?: readonly Approver[];
 }
 
 function walletOf(wallet: Wallet | undefined, accepted: string): DecisionView['wallet'] {
@@ -100,12 +105,19 @@ export function unmatchedView(item: StrayItem, facts: UnmatchedFacts): DecisionV
   const claimed = claim?.claim;
   const known = claimed !== undefined && issued.includes(claimed);
   const reason = claim?.fault ?? (claimed === undefined || known ? undefined : 'unknown-customer');
-  const wallet = progress ? undefined : walletOf(facts.wallet, facts.approver);
+  const me = facts.wallet?.status === 'approver' ? facts.wallet.address : undefined;
+  const approvals = progress
+    ? undefined
+    : approvalsOf(item.deposit.decisions, me, (a) => (a.id === me ? 'You' : approverName(a.id, facts.approvers ?? [])));
+  const shared = approvals !== undefined || facts.rule?.needsSecond === true;
+  const wallet = progress ? undefined : walletOf(facts.wallet, shared && me !== undefined ? me : facts.approver);
   return {
     ...decisionView(item, { customers, treasury, issued, history }),
     link: depositHash(item.deposit.txHash),
     ...(!progress && { files: true }),
     ...(wallet && { wallet }),
+    ...(!progress && facts.rule),
+    ...(approvals && { approvals }),
     ...(facts.saved === true && { saved: true }),
     ...(known && { claim: claimed }),
     ...(reason !== undefined && { claimFault: { reason, ...(claimed !== undefined && { customerId: claimed }) } }),
