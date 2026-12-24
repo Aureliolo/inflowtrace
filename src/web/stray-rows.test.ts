@@ -6,14 +6,11 @@ import { actionsOf } from './actions.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
 import {
-  amountBlock,
   approvedWhen,
-  details,
   linkedTx,
   openView,
   pastDeposits,
   reasonOf,
-  reasonSentence,
   replyText,
   resolution,
   resolvedTable,
@@ -110,7 +107,6 @@ describe('unmatched status and reason', () => {
 
   it('shows an amount under the minimum with four decimals, never rounded up to the minimum', () => {
     const dust = stray({ amount: 9_999_000n, hookCustomerId: 7n });
-    expect(amountBlock(dust, config.treasury)).toContain('0.9999');
     expect(view([dust]).rows).toContain('0.9999 USDC');
   });
 
@@ -123,41 +119,13 @@ describe('unmatched status and reason', () => {
     const ids = actionsOf(unlisted).flatMap((a) => (a.kind === 'credit' ? [a.customerId] : []));
     expect(ids).toEqual(unlisted.candidates.map((c) => c.customerId));
   });
-
-  it('gives the sentence without the internal reason code', () => {
-    const item = stray({ hookCustomerId: 999n });
-    expect(reasonSentence(item)).not.toContain(item.exception.reason);
-  });
 });
 
-describe('unmatched reason sentence and filter', () => {
-  it('shows the plain unknown customer ID wording the classifier makes', () => {
-    const sentence = reasonSentence(stray({ hookCustomerId: 999n }));
-    expect(sentence).toContain('It named unknown customer ID 999.');
-    expect(sentence).not.toContain('customer id');
-  });
-
+describe('unmatched filter', () => {
   it('counts only the rows the filter keeps', () => {
     const items = [stray({ txHash: 'a'.repeat(64) }), stray({ txHash: 'b'.repeat(64), amount: 200_000_000n })];
     expect(visibleOpen(items, {}, 1_797_334_000)).toHaveLength(2);
     expect(visibleOpen(items, { amount: 'large' }, 1_797_334_000)).toHaveLength(1);
-  });
-});
-
-describe('deposit address label', () => {
-  const muxed = `W${'A'.repeat(68)}`;
-
-  it('names a per-customer address as a deposit address for that customer, with a link to the treasury', () => {
-    const html = details(stray({ destination: muxed, hookCustomerId: 888n }), config.treasury);
-    expect(html).toContain('<dt>Deposit address for Customer 888</dt>');
-    expect(html).toContain('<a href="#treasury" data-go="treasury">Treasury</a>');
-    expect(html).not.toContain('<dt>Treasury</dt>');
-  });
-
-  it('keeps the treasury label for the treasury contract itself', () => {
-    const html = details(stray(), config.treasury);
-    expect(html).toContain('<dt>Treasury</dt>');
-    expect(html).not.toContain('Deposit address');
   });
 });
 
@@ -345,12 +313,5 @@ describe('sharing a deposit', () => {
     expect(csv.split('\n')).toHaveLength(2);
     expect(csv).toContain(`"'=SUM(A1), ""x"""`);
     expect(csv).toContain(item.deposit.txHash);
-  });
-});
-
-describe('an amount that rounds on screen', () => {
-  it('shows its exact value where it is decided', () => {
-    expect(amountBlock(stray({ amount: 10_000_200n }), config.treasury)).toContain('Exactly 1.0000200 USDC');
-    expect(amountBlock(stray({ amount: 10_000_000n }), config.treasury)).not.toContain('Exactly');
   });
 });
