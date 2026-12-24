@@ -69,7 +69,6 @@ export async function trySettlement(
 
 export function trialRuns(): {
   start(tx: string): () => boolean;
-  clear(): void;
 } {
   const current = new Map<string, symbol>();
   return {
@@ -77,9 +76,6 @@ export function trialRuns(): {
       const run = Symbol(tx);
       current.set(tx, run);
       return () => current.get(tx) === run;
-    },
-    clear: () => {
-      current.clear();
     },
   };
 }
