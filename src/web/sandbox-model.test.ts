@@ -25,6 +25,7 @@ import {
   creditedHtml,
   historyHtml,
   testCards,
+  testView,
   waitingRowHtml,
   type Approval,
   type Pins,
@@ -119,6 +120,29 @@ describe('the sandbox cards after a settlement', () => {
     expect(html).toContain('Refunded</span>');
     expect(html).toContain('Post-quantum key');
     expect(html).toContain(`${when({ ledgerTime: 1_797_333_000 })} UTC`);
+  });
+
+  it('counts how often the sender has paid a likely owner before', () => {
+    const past = (c: string) =>
+      ({ ...stray({ txHash: tx(c) }), status: 'paid', customerId: 43n }) as unknown as DeskItem;
+    const item = stray({ hookCustomerId: 443n });
+    const view = testView(item, {
+      config,
+      treasury: config.treasury,
+      issued: ['7', '43'],
+      items: [past('1'), past('2'), past('3')],
+    });
+    expect(view.owners.find((o) => o.id === '43')?.paid).toBe(3);
+  });
+
+  it('does not say a release was signed with the key that approved its credit', () => {
+    const released = stray({}, { kind: 'release', txHash: tx('b'), postQuantum: true });
+    const html = historyHtml([released], {
+      treasury: config.treasury,
+      expanded: new Set([released.deposit.txHash]),
+    });
+    expect(html).toContain('Credit approved with');
+    expect(html).not.toContain('Signed with');
   });
 
   it('says when a payout was made from its event, never when the deposit arrived', () => {

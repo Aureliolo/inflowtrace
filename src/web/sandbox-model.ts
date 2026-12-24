@@ -581,7 +581,7 @@ function legRow(item: StrayItem, leg: RefundLeg, now: number): [string, string] 
       `Arrival on ${name}`,
       leg.checked === true
         ? `Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. ` +
-          `The Stellar transaction above shows the refund was sent.${recipient}`
+          `The Stellar transaction shows the refund was sent.${recipient}`
         : 'Checking arrival',
     ];
   return [`Arrival on ${name}`, `Arriving on ${name}, usually within 5 minutes`];
@@ -622,6 +622,7 @@ export function testView(
     config,
     treasury,
     issued,
+    items = [],
     saved,
     noFunds,
     unanswered,
@@ -631,6 +632,7 @@ export function testView(
     config: WebConfig;
     treasury: Treasury;
     issued: readonly string[];
+    items?: readonly DeskItem[];
     saved?: boolean;
     noFunds?: boolean;
     unanswered?: boolean;
@@ -639,7 +641,14 @@ export function testView(
   },
 ): DecisionView {
   return {
-    ...decisionView(item, { customers: config.customers, treasury, issued }),
+    ...decisionView(item, {
+      customers: config.customers,
+      treasury,
+      issued,
+      history: items.flatMap((i) =>
+        i.status === 'paid' ? [{ sender: i.deposit.sender, customerId: i.customerId, txHash: i.deposit.txHash }] : [],
+      ),
+    }),
     ...(pqApproverMatches(config.deployments.pqApprover, sandboxPqKey.publicKey) && { pqSwitch: true }),
     ...(saved === true && { saved }),
     ...(noFunds === true && { noFunds }),
@@ -723,7 +732,10 @@ export function historyHtml(
     const facts: [string, string][] = [
       ...(leg ? [legRow(item, leg, now)] : []),
       [RESOLUTION[settled.kind], to + link(escapeHtml(shortId(settled.txHash)))],
-      ['Signed with', settled.postQuantum === true ? PQ_LABEL : 'Stellar test key'],
+      [
+        settled.kind === 'release' && settled.postQuantum === true ? 'Credit approved with' : 'Signed with',
+        settled.postQuantum === true ? PQ_LABEL : 'Stellar test key',
+      ],
     ];
     return (
       `<div class="dc-hr"><button type="button" class="xb" aria-expanded="${String(open)}" data-hist="${tx}">` +

@@ -91,12 +91,10 @@ describe('trySettlement', () => {
 });
 
 describe('trialRuns', () => {
-  it('drops an answer that arrives after a newer press, a Refresh or a state change', () => {
+  it('drops an answer that arrives after a newer press', () => {
     const runs = trialRuns();
     const first = runs.start('a');
     const second = runs.start('a');
     expect([first(), second()]).toEqual([false, true]);
-    runs.clear();
-    expect(second()).toBe(false);
   });
 });

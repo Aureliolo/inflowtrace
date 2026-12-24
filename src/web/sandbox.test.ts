@@ -102,7 +102,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   });
   vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('fetch', fetchFn);
-  mountSandbox(byId('app') as unknown as HTMLElement, config);
+  const refresh = mountSandbox(byId('app') as unknown as HTMLElement, config);
   const host = byId('sandbox-card');
   const card = (): string => [...host.children.values()].map((slot) => slot.innerHTML).join('');
   const press = (action: string): void => {
@@ -123,6 +123,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
     pick,
     storage,
     sandbox,
+    refresh,
   };
 }
 
@@ -238,6 +239,26 @@ describe('Test mode on saved data', () => {
     await vi.advanceTimersByTimeAsync((SENT_HOLD_SECONDS + 2) * 1000);
     expect(page.card()).not.toContain('do not approve it again');
     expect(page.rest.innerHTML).toContain(LAPSED_HTML);
+  });
+
+  it('takes the approve button away when a later read fails', async () => {
+    vi.useFakeTimers();
+    const page = await live(never, exact());
+    expect(page.card()).not.toContain('Approving needs a live connection.');
+    chain.read = () => Promise.reject(new TypeError('fetch failed'));
+    await page.refresh?.();
+    expect(page.card()).toContain('Showing saved data. Approving needs a live connection.');
+  });
+
+  it('offers a decision again a while after the Test mode key could not sign', async () => {
+    vi.useFakeTimers();
+    const answer = { ok: false, message: 'Account not found: GABC' };
+    const page = await live(() => Promise.resolve(new Response(JSON.stringify(answer))), exact());
+    page.press('approve');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.card()).toContain('Test mode cannot sign right now.');
+    await vi.advanceTimersByTimeAsync((SENT_HOLD_SECONDS + 2) * 1000);
+    expect(page.card()).not.toContain('Test mode cannot sign right now.');
   });
 
   it('keeps the failure notice and the balance mark when a choice is picked', async () => {
