@@ -1,0 +1,209 @@
+import { formatUnits } from 'viem';
+import { CHAINS, STELLAR_EXPLORER, USDC_DECIMALS } from '../burn/chains.ts';
+import { claimLink } from '../claim/claim.ts';
+import { escapeHtml } from '../demo/page.ts';
+import { MIN_SWEEP } from '../deposit/sweep.ts';
+import { formatUsdc } from '../recovery/format.ts';
+import { EXAMPLE_TX, type Failure, type Found, type State } from './deposit-model.ts';
+import { icon, type IconName } from './icons.ts';
+import { FOOT, brand, footer } from './pay-view.ts';
+import { dateOf } from './payments.ts';
+import { shortId } from './shared.ts';
+
+export const pageHtml = (tx: string): string =>
+  `<div class="co inv"><main class="right"><div class="rin">${brand('')}` +
+  `<div class="sh"><h1>Find a deposit</h1></div><p class="muted">Paid and cannot see the money? Look it up here.</p>` +
+  `<form class="find" action="deposit.html" method="get"><div class="fld"><label for="tx">Source transaction hash</label>` +
+  `<input class="mono" id="tx" name="tx" value="${escapeHtml(tx)}" required pattern="\\s*0x[0-9a-fA-F]{64}\\s*" ` +
+  `title="0x and 64 hex digits" placeholder="0x…" autocomplete="off" spellcheck="false" aria-describedby="tx-hint">` +
+  `<p class="hint" id="tx-hint">0x and 64 hex digits, from the wallet or network you paid on.</p></div>` +
+  `<button class="btn primary" type="submit">${icon('search')}Find</button></form>` +
+  `<p class="hint"><a href="deposit.html?tx=${EXAMPLE_TX}">Try an example</a></p>` +
+  `<div id="result" role="status"></div></div></main>${footer(FOOT)}</div>`;
+
+export const loadingHtml = '<p class="live"><span class="spin" aria-hidden="true"></span> Looking for the payment.</p>';
+
+export const badHashHtml = `<div class="res bad" role="alert">${icon('alert')}<span>That is not a transaction hash. It is 0x and 64 hex digits.</span></div>`;
+
+type Tone = 'ok' | 'warn' | 'bad' | 'info';
+
+const CHECK_AGAIN = 'Check again';
+
+const again = (label: string): string => `<div class="acts"><a class="btn" href="">${label}</a></div>`;
+
+const status = (tone: Tone, name: IconName, title: string, text: string, body = ''): string =>
+  `<div class="stat"><div class="sh"><span class="badge-i ${tone}">${icon(name)}</span><h2>${title}</h2></div>` +
+  `<p class="muted">${text}</p>${body}</div>`;
+
+const HELD_ID = 'The payment named no ID, or an ID that does not exist. ';
+const REVIEW = 'A person at the business reviews it, and nothing is lost.';
+
+function headline(state: State): [Tone, IconName, string, string] {
+  switch (state.kind) {
+    case 'not-found':
+      return [
+        'info',
+        'clock',
+        'Not found yet',
+        'A transfer can take a few minutes to show. Check the hash, then check again.',
+      ];
+    case 'elsewhere':
+      return ['warn', 'alert', 'This transfer did not go to this business.', 'Check the hash, or ask who you paid.'];
+    case 'forwarded':
+      return [
+        'info',
+        'info',
+        "Sent through Circle's forwarder",
+        'This page cannot tell where the forwarder sends it. Ask the business.',
+      ];
+    case 'foreign':
+      return ['warn', 'alert', 'This payment did not go to an Inflowtrace address.', 'Check where you sent it.'];
+    case 'waiting':
+      return state.low
+        ? [
+            'warn',
+            'clock',
+            'Waiting at the deposit address',
+            `It moves on once the address holds at least ${formatUnits(MIN_SWEEP, USDC_DECIMALS)} USDC.`,
+          ]
+        : ['info', 'clock', 'Received at the deposit address', 'It has not been swept yet.'];
+    case 'received':
+      return [
+        'info',
+        'info',
+        'Received at the deposit address',
+        'This page cannot tell whether it has been swept. Ask the business.',
+      ];
+    case 'swept':
+      return ['info', 'clock', 'Swept, on its way to Stellar', 'The sweep is made and has not arrived yet.'];
+    case 'confirming':
+      return ['info', 'clock', 'Confirming on the source network', 'The payment is seen and not yet final.'];
+    case 'on-the-way':
+      return ['info', 'clock', 'On its way to Stellar', 'The payment is confirmed and has not arrived yet.'];
+    case 'arrived':
+      return [
+        'info',
+        'info',
+        'Arrived on Stellar',
+        'This page can no longer read what happened next. Ask the business.',
+      ];
+    case 'credited':
+      return ['ok', 'check', `Credited to customer ID ${escapeHtml(state.customerId)}`, 'Nothing more to do.'];
+    case 'held':
+      return ['warn', 'alert', 'Held for review', (state.unknownId ? HELD_ID : '') + REVIEW];
+    case 'by-hand':
+      return ['ok', 'check', 'Credited by hand', 'A person at the business credited this payment.'];
+    case 'refunded':
+      return ['ok', 'back', 'Refunded to the sender', 'The business sent the money back to the paying wallet.'];
+  }
+}
+
+const row = (label: string, value: string): string => `<div class="row"><dt>${label}</dt><dd>${value}</dd></div>`;
+
+const txLink = (base: string, tx: string): string =>
+  `<a class="mono" href="${escapeHtml(base + tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
+
+function details({ state, transfer, deposit, time, payment }: Found): string {
+  const own = payment
+    ? (payment.amount === undefined ? '' : row('Your amount', `${formatUsdc(payment.amount)} USDC`)) +
+      row('Your transaction', txLink(CHAINS[payment.chain].explorer, payment.tx))
+    : '';
+  if (!transfer)
+    return payment ? `<dl class="ot">${row('Source network', CHAINS[payment.chain].label)}${own}</dl>` : '';
+  const chain = CHAINS[transfer.chain];
+  const source = row(payment ? 'Sweep transaction' : 'Source transaction', txLink(chain.explorer, transfer.tx));
+  const network = row('Source network', chain.label);
+  if (state.kind === 'elsewhere' || state.kind === 'forwarded') return `<dl class="ot">${network}${source}</dl>`;
+  const amount = deposit?.amount ?? transfer.amount;
+  const named = deposit?.hookCustomerId ?? transfer.customerId;
+  const stellar = deposit?.txHash ?? transfer.arrivedTx;
+  const paidInto = transfer.target ?? transfer.unbooked;
+  return (
+    '<dl class="ot">' +
+    (amount === undefined ? '' : row(payment ? 'Swept amount' : 'Amount', `${formatUsdc(amount)} USDC`)) +
+    network +
+    own +
+    row('Customer ID on the payment', named === undefined ? 'None' : String(named)) +
+    (time === undefined ? '' : row('Time', `${dateOf(time)} UTC`)) +
+    (paidInto ? row('Paid into', paidInto.kind === 'test' ? 'Test mode treasury' : 'Main treasury') : '') +
+    source +
+    (stellar === undefined ? '' : row('Stellar transaction', txLink(STELLAR_EXPLORER, stellar))) +
+    (state.kind === 'refunded' && state.refund
+      ? row('Refund transaction', txLink(state.refund.url.slice(0, -state.refund.tx.length), state.refund.tx))
+      : '') +
+    '</dl>'
+  );
+}
+
+const CONTACT =
+  'A contract wallet, an exchange withdrawal or a payment to a deposit address cannot sign this way. ' +
+  'Contact the business instead.';
+
+function claimHtml({ payer }: Found): string {
+  if (payer === undefined) return '';
+  if (payer === 'contract') return `<p class="muted">${CONTACT}</p>`;
+  if (payer === 'unchecked')
+    return `<p class="muted">We could not check the paying wallet. Contact the business, or try again.</p>${again('Try again')}`;
+  return (
+    '<form class="find" id="claim"><h3>This is my payment</h3>' +
+    '<p class="muted">Sign a text message with the wallet that paid. No transaction, no gas, nothing sent to a server.</p>' +
+    '<div class="fld"><label for="customer">Your customer ID</label>' +
+    '<input class="mono" id="customer" required inputmode="numeric" pattern="0|[1-9][0-9]{0,19}" autocomplete="off"></div>' +
+    '<button class="btn primary" type="submit">Connect wallet and sign</button>' +
+    '<p class="hint">This proves that the holder of the paying wallet asks for it. ' +
+    'A person at the business still decides.</p>' +
+    `<p class="hint">${CONTACT}</p><div id="claimed" role="status"></div></form>`
+  );
+}
+
+export const claimNoteHtml = (tone: 'warn' | 'bad', text: string): string =>
+  `<div class="res ${tone}" role="alert">${icon('alert')}<span>${escapeHtml(text)}</span></div>`;
+
+export const wrongWalletHtml = (connected: string, sender: string): string =>
+  claimNoteHtml(
+    'warn',
+    `This wallet (${shortId(connected)}) did not send the payment. Switch to ${shortId(sender)} and try again.`,
+  );
+
+export function claimedHtml(code: string): string {
+  const link = escapeHtml(claimLink(code));
+  return (
+    `<p><b>Send this link to the business.</b></p><p class="mono claim-link">${link}</p>` +
+    `<button class="btn" type="button" data-copy="${link}" data-link aria-label="Copy the link">${icon('copy')}Copy</button>`
+  );
+}
+
+const WAITING: readonly State['kind'][] = [
+  'not-found',
+  'confirming',
+  'on-the-way',
+  'arrived',
+  'waiting',
+  'received',
+  'swept',
+];
+
+const SWEPT =
+  '<p class="muted">Your transfer reached the deposit address and was swept. A sweep moves all the address holds.</p>';
+
+export function resultHtml(found: Found): string {
+  const { kind } = found.state;
+  return (
+    status(
+      ...headline(found.state),
+      (found.payment && found.transfer ? SWEPT : '') +
+        details(found) +
+        (WAITING.includes(kind) ? again(CHECK_AGAIN) : ''),
+    ) + claimHtml(found)
+  );
+}
+
+const FAILURES: Record<Failure, string> = {
+  'iris-down': "Circle's transfer service did not answer.",
+  'rate-limited': "Circle's transfer service is limiting requests. Wait a minute.",
+  'rpc-down': 'The Stellar testnet did not answer.',
+  'source-down': 'A source network did not answer, so your hash could not be checked.',
+};
+
+export const failureHtml = (failure: Failure): string =>
+  `<div class="res bad" role="alert">${icon('alert')}<span>${FAILURES[failure]}</span></div>` + again('Try again');
