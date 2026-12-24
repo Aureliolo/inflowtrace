@@ -1,4 +1,7 @@
 use super::*;
+use soroban_sdk::testutils::cost_estimate::{
+    InvocationResourceLimits, NetworkInvocationResourceLimits as _,
+};
 
 fn deposits(f: &Fixture, ids: &[u8]) -> Vec<(u32, BytesN<32>)> {
     let mut list = Vec::new(&f.env);
@@ -103,20 +106,53 @@ fn an_empty_or_oversized_batch_is_refused() {
 fn only_the_admin_releases_a_batch() {
     let (f, list) = filled(2);
     let to = Address::generate(&f.env);
-    f.env.set_auths(&[]);
+    f.env.mock_auths(&[MockAuth {
+        address: &to,
+        invoke: &MockAuthInvoke {
+            contract: &f.treasury.address,
+            fn_name: "release_paid_batch",
+            args: (list.clone(), to.clone()).into_val(&f.env),
+            sub_invokes: &[],
+        },
+    }]);
     assert!(f.treasury.try_release_paid_batch(&list, &to).is_err());
     assert_eq!(f.balance(&to), 0);
 }
 
+fn fifty_customers(credited: bool) {
+    let f = Fixture::new();
+    token::StellarAssetClient::new(&f.env, &f.usdc).mint(&f.treasury.address, &(MINIMUM * 50));
+    for id in 1..=50u8 {
+        f.treasury.issue_customer(&(1000 + u64::from(id)));
+    }
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + 1);
+    let ids: std::vec::Vec<u8> = (1..=50).collect();
+    for &id in &ids {
+        let customer = 1000 + u64::from(id);
+        f.arrive(id, MINIMUM, (!credited).then_some(customer));
+        if credited {
+            f.credit(id, customer).unwrap();
+        }
+    }
+    let list = deposits(&f, &ids);
+    let to = Address::generate(&f.env);
+    f.env
+        .cost_estimate()
+        .enforce_resource_limits(InvocationResourceLimits::mainnet());
+    // The test host copies the authorisations out on this budget after the call, and 50 deposits
+    // exceed it. The limits above are still checked against the call.
+    f.env
+        .cost_estimate()
+        .budget()
+        .reset_limits(4_000_000_000, 400_000_000);
+    f.treasury.release_paid_batch(&list, &to);
+    assert_eq!(f.balance(&to), MINIMUM * 50);
+}
+
 #[test]
 fn a_full_batch_fits_the_network_limits() {
-    let (f, list) = filled(50);
-    let to = Address::generate(&f.env);
-    f.env.cost_estimate().budget().reset_unlimited();
-    f.treasury.release_paid_batch(&list, &to);
-    let used = f.env.cost_estimate().resources();
-    assert!(used.contract_events_size_bytes <= 16_384);
-    assert!(used.write_entries <= 200);
-    assert!(used.write_bytes <= 132_096);
-    assert_eq!(f.balance(&to), MINIMUM * 50);
+    fifty_customers(false);
+    fifty_customers(true);
 }
