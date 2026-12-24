@@ -25,6 +25,7 @@ enum Key {
     Treasury,
     Usdc,
     Transmitter,
+    Messenger,
     Arrival(u32, BytesN<32>),
     Paid,
 }
@@ -71,6 +72,7 @@ pub struct Swept {
 const SOURCE_DOMAIN: u32 = 4;
 const DESTINATION_DOMAIN: u32 = 8;
 const NONCE: u32 = 12;
+const HEADER_RECIPIENT: u32 = 76;
 const MINT_RECIPIENT: u32 = 148 + 36;
 const MESSAGE_SENDER: u32 = 148 + 100;
 const HOOK_DATA: u32 = 148 + 228;
@@ -170,12 +172,19 @@ pub struct Receiver;
 
 #[contractimpl]
 impl Receiver {
-    pub fn __constructor(env: Env, treasury: Address, usdc: Address, transmitter: Address) {
+    pub fn __constructor(
+        env: Env,
+        treasury: Address,
+        usdc: Address,
+        transmitter: Address,
+        messenger: Address,
+    ) {
         contract_hash(&env, &treasury);
         let storage = env.storage().instance();
         storage.set(&Key::Treasury, &treasury);
         storage.set(&Key::Usdc, &usdc);
         storage.set(&Key::Transmitter, &transmitter);
+        storage.set(&Key::Messenger, &messenger);
     }
 
     pub fn receive(env: Env, message: Bytes, attestation: Bytes) {
@@ -198,6 +207,11 @@ impl Receiver {
         }
         if u32::from_be_bytes(read(&message, DESTINATION_DOMAIN)) != STELLAR_DOMAIN {
             panic_with_error!(&env, Error::WrongDomain);
+        }
+        // Circle's TokenMessengerMinter refuses any sender but the source domain's TokenMessenger.
+        let messenger: Address = get(&env, &Key::Messenger);
+        if read::<32>(&message, HEADER_RECIPIENT) != contract_hash(&env, &messenger) {
+            panic_with_error!(&env, Error::WrongRecipient);
         }
         if read::<32>(&message, MINT_RECIPIENT) != contract_hash(&env, &me) {
             panic_with_error!(&env, Error::WrongRecipient);
