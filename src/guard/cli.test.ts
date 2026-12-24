@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
@@ -32,6 +32,21 @@ describe('guard CLI', () => {
     const stranded = runGuard(['check', 'examples/plan-stranded.json'], read);
     expect(stranded.code).toBe(1);
     expect(stranded.out.match(/[A-Z]+(_[A-Z]+)+/g)).toEqual(['MINT_RECIPIENT_NOT_RECEIVER']);
+  });
+
+  it('refuses each stranded mainnet transfer for the wallet key in mintRecipient', () => {
+    const dir = new URL('../../examples/stranded/', import.meta.url);
+    const files = readdirSync(dir);
+    expect(files).toHaveLength(5);
+    for (const name of files) {
+      const json = readFileSync(new URL(name, dir), 'utf8');
+      const key = Buffer.from((JSON.parse(json) as { mintRecipient: string }).mintRecipient.slice(2), 'hex');
+      const r = run(['check', name, '--json'], json);
+      const { refusals } = JSON.parse(r.out) as { refusals: { code: string; message: string }[] };
+      const recipient = refusals.find((x) => x.code === 'MINT_RECIPIENT_NOT_FORWARDER');
+      expect(r.code).toBe(1);
+      expect(recipient?.message).toContain(`the wallet ${StrKey.encodeEd25519PublicKey(key)}`);
+    }
   });
 
   it('prints ok and exits 0', () => {

@@ -105,6 +105,12 @@ function forwarderMismatch(field: string, value: Uint8Array, network: Network): 
     : `${field} must be the ${network} CctpForwarder ${FORWARDERS[network]} as 32 bytes. Anything else can strand the funds.`;
 }
 
+function walletAsRecipient(value: Uint8Array): string {
+  if (value.length !== 32) return '';
+  const bytes = Buffer.from(value);
+  return ` Stellar reads these bytes as the contract ${StrKey.encodeContract(bytes)}. They also spell the wallet ${StrKey.encodeEd25519PublicKey(bytes)}. If you meant that wallet, there is no contract to move the USDC.`;
+}
+
 function receiverMismatch(field: string, value: Uint8Array, receiver: Uint8Array): string | undefined {
   if (sameBytes(value, receiver)) return undefined;
   const base = `${field} must be the Inflowtrace receiver contract as 32 bytes.`;
@@ -361,7 +367,13 @@ export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
   ] as const;
   for (const [field, value, code] of fields) {
     const message = forwarderMismatch(field, value, plan.network);
-    if (message) refusals.push({ code, message, fix: `Set ${field} to the ${plan.network} forwarder contract id.` });
+    if (!message) continue;
+    const wallet = field === 'mintRecipient' ? walletAsRecipient(value) : '';
+    refusals.push({
+      code,
+      message: message + wallet,
+      fix: `Set ${field} to the ${plan.network} forwarder contract id.`,
+    });
   }
   const hook = checkHook(plan);
   refusals.push(...hook.refusals);
