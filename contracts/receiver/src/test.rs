@@ -129,6 +129,7 @@ struct Message {
     nonce: u8,
     destination_caller: [u8; 32],
     mint_recipient: [u8; 32],
+    recipient: [u8; 32],
     amount: u128,
     sender: [u8; 32],
     hook: std::vec::Vec<u8>,
@@ -141,6 +142,7 @@ impl Message {
             nonce: 1,
             destination_caller: hash(&f.receiver),
             mint_recipient: hash(&f.receiver),
+            recipient: hash(&f.messenger),
             amount,
             sender: BURNER,
             hook: hook.to_vec(),
@@ -155,7 +157,7 @@ impl Message {
         out.extend([0u8; 31]);
         out.push(self.nonce);
         out.extend([0u8; 32]);
-        out.extend([0u8; 32]);
+        out.extend(self.recipient);
         out.extend(self.destination_caller);
         out.extend([0u8; 8]);
         out.extend(1u32.to_be_bytes());
@@ -176,6 +178,7 @@ struct Fixture {
     treasury: Address,
     usdc: Address,
     transmitter: Address,
+    messenger: Address,
 }
 
 impl Fixture {
@@ -188,13 +191,15 @@ impl Fixture {
             .register_stellar_asset_contract_v2(transmitter.clone())
             .address();
         MockTransmitterClient::new(&env, &transmitter).init(&usdc);
-        let receiver = env.register(Receiver, (&treasury, &usdc, &transmitter));
+        let messenger = Address::generate(&env);
+        let receiver = env.register(Receiver, (&treasury, &usdc, &transmitter, &messenger));
         Self {
             env,
             receiver,
             treasury,
             usdc,
             transmitter,
+            messenger,
         }
     }
 
@@ -451,6 +456,15 @@ fn a_message_for_another_recipient_is_refused() {
 }
 
 #[test]
+fn a_message_for_another_handler_is_refused() {
+    let f = Fixture::new();
+    let mut message = Message::new(&f, 5, &[]);
+    message.recipient = hash(&f.treasury);
+    assert_eq!(f.receive(&message), Err(Ok(Error::WrongRecipient.into())));
+    assert_eq!(f.client().arrival(&6, &nonce(&f, 1)), None);
+}
+
+#[test]
 fn a_message_too_short_to_hold_a_body_is_refused() {
     let f = Fixture::new();
     let mut raw = Message::new(&f, 5, &[]).bytes(&f.env);
@@ -510,7 +524,7 @@ fn the_treasury_must_be_a_contract() {
         "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
     );
     let other = env.register(MockTransmitter, ());
-    env.register(Receiver, (&account, &other, &other));
+    env.register(Receiver, (&account, &other, &other, &other));
 }
 
 #[test]
@@ -687,7 +701,7 @@ fn pay_from_an_account_address_stores_its_ed25519_key_as_the_burner() {
     let usdc = f.env.register(MockUsdc, ());
     let receiver = f
         .env
-        .register(Receiver, (&f.treasury, &usdc, &f.transmitter));
+        .register(Receiver, (&f.treasury, &usdc, &f.transmitter, &f.messenger));
     let client = ReceiverClient::new(&f.env, &receiver);
     client.pay(&payer, &ISSUED, &300);
     let Some(AddressPayload::AccountIdPublicKeyEd25519(key)) = payer.to_payload() else {

@@ -92,7 +92,7 @@ fn bad_signature() -> Outcome {
 fn listed() -> (Fixture, PqKey) {
     let f = Fixture::new();
     let key = key_of(&f.env, SEED);
-    f.treasury.add_pq_approver(&key);
+    f.treasury.add_pq_approver(&key, &i128::MAX);
     f.arrive(1, 300, None);
     f.arrive(2, 200, None);
     (f, key)
@@ -280,7 +280,7 @@ fn nobody_but_the_admin_lists_a_post_quantum_key() {
             (&admin, &usdc, &Address::generate(&env), &MINIMUM),
         ),
     );
-    treasury.add_pq_approver(&key_of(&env, SEED));
+    treasury.add_pq_approver(&key_of(&env, SEED), &0);
 }
 
 #[test]
