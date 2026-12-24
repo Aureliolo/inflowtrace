@@ -49,6 +49,7 @@ import {
 } from './sandbox-model.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
+import { attackPanelHtml, mountAttacks } from './try-attack.ts';
 import { browserGet, byId, control, rowsSkeletonHtml, rpcFetch } from './shared.ts';
 import { requestSettlement } from './settle.ts';
 import { deliveriesHtml, readDeliveries } from './webhooks.ts';
@@ -81,7 +82,8 @@ export function mountSandbox(
   app.innerHTML =
     `<section class="panel" id="sandbox-balance" aria-label="Test mode balance">` +
     `<div class="kpi-h">Test mode balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div>` +
-    `</section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>`;
+    `</section><div class="card" id="sandbox-desk">${rowsSkeletonHtml()}</div>${attackPanelHtml()}`;
+  mountAttacks(byId('try-attack'), config);
   document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
   const desk = byId('sandbox-desk');
   const dialog = control('test-payment-dialog', HTMLDialogElement);

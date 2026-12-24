@@ -1,12 +1,4 @@
-import {
-  Account,
-  Contract,
-  Networks,
-  TransactionBuilder,
-  nativeToScVal,
-  rpc,
-  scValToNative,
-} from '@stellar/stellar-sdk';
+import { nativeToScVal } from '@stellar/stellar-sdk';
 import { approverOf, parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parse, usageError } from '../live/args.ts';
 import { pqApproverMatches, SANDBOX_PQ_KEY_FILE } from '../refund/pq.ts';
@@ -21,7 +13,6 @@ import {
   PROVED_IN_RUST,
   report,
   runAttacks,
-  type Call,
   type MainPair,
   type Pinned,
   type PqKey,
@@ -42,23 +33,6 @@ export interface AttackIo {
   rpcUrl: string | undefined;
   root: (path: string) => string;
   deploymentsPath: string;
-}
-
-export function realSimulate(rpcUrl: string, source: string): Simulate {
-  const server = new rpc.Server(rpcUrl);
-  return async ({ contract, method, args, enforceAuth }: Call) => {
-    const account = await server.getAccount(source);
-    const tx = new TransactionBuilder(new Account(source, account.sequenceNumber()), {
-      fee: '1000000',
-      networkPassphrase: Networks.TESTNET,
-    })
-      .addOperation(new Contract(contract).call(method, ...args))
-      .setTimeout(60)
-      .build();
-    const sim = await server.simulateTransaction(tx, undefined, enforceAuth ? 'enforce' : undefined);
-    if (rpc.Api.isSimulationError(sim)) return { error: sim.error };
-    return { error: undefined, value: sim.result && (scValToNative(sim.result.retval) as unknown) };
-  };
 }
 
 export const scanDeposits =
