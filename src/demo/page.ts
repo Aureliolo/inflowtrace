@@ -5,11 +5,10 @@ import {
   HAND_WRITTEN,
   decidedDifferently,
   SCANNED_LABELS,
-  WAITING,
-  recordedLine,
   type ChainLink,
   type DeskItem,
   type DeskState,
+  approvalLines,
 } from './demo.ts';
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -166,6 +165,7 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
     ? `<ol class="owners">${item.candidates.map((c) => owner(c, named)).join('')}</ol>`
     : '<p>No likely owner.</p>';
   const settled = d.chain?.settled;
+  const lines = approvalLines(item);
   const approved = settled
     ? ''
     : approval
@@ -177,12 +177,10 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
             ? 'Signed by a key not on the approvers list.'
             : 'Signature does not match.') +
           `</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
-      : d.decisions
+      : lines.length
         ? ''
         : '<p class="muted">Not approved yet.</p>';
-  const waiting = d.decisions
-    ? `<p>${[WAITING, ...d.decisions.map(recordedLine)].map(escapeHtml).join('<br>')}</p>\n`
-    : '';
+  const waiting = lines.length ? `<p>${lines.map(escapeHtml).join('<br>')}</p>\n` : '';
   const changedText = decidedDifferently(item);
   const kind = shownKind(item);
   return (

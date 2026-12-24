@@ -2,6 +2,7 @@ import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { pqKeyId } from '../refund/pq.ts';
+import { RECORDED } from '../refund/stellar.ts';
 import { stray } from '../web/testing.ts';
 import { handleSettle, liveSettler, type SettleConfig, type SettleDeps } from './settle.ts';
 
@@ -13,7 +14,7 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
   const settleCredit = vi.fn(() => Promise.resolve({ hash: 'credithash', settled: true }));
   const strays = vi.fn(() => Promise.resolve(over.strays ?? [open]));
   const settler = vi.fn((): ReturnType<SettleDeps['settler']> =>
-    over.settler === false ? undefined : { settleRefund, settleCredit },
+    over.settler === false ? undefined : { settleRefund, settleCredit, approver: 'ann' },
   );
   const config: SettleConfig = {
     treasury: TREASURY,
@@ -58,6 +59,59 @@ describe('the settle route', () => {
     run.settleRefund.mockRejectedValueOnce(new Error('no'));
     const answer = (await (await run.ask(refund)).json()) as { ok: boolean };
     expect(answer.ok).toBe(false);
+  });
+
+  it('reports a first approval that only waits as not settled', async () => {
+    const run = setup();
+    run.settleRefund.mockResolvedValueOnce({ hash: 'refundhash', settled: false });
+    const answer: unknown = await (await run.ask(refund)).json();
+    expect(answer).toMatchObject({ ok: false, message: RECORDED, signed: { hash: 'refundhash' } });
+  });
+
+  const holding = (...decisions: [approver: string, customerId?: string][]) => ({
+    ...open,
+    deposit: {
+      ...open.deposit,
+      decisions: decisions.map(([id, customerId]) => ({
+        approver: { kind: 'stellar' as const, id },
+        choice:
+          customerId === undefined
+            ? { kind: 'refund' as const, burner: '0x1' }
+            : { kind: 'credit' as const, customerId },
+        ledger: 1,
+      })),
+    },
+  });
+
+  it('refuses an approval the same approver already holds, before it signs anything', async () => {
+    const run = setup({ strays: [holding(['ann'])] });
+    expect((await run.ask(refund)).status).toBe(409);
+    expect(run.settleRefund).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a credit after a refund', holding(['ann']), { ...refund, action: 'credit', customerId: '43' }],
+    ['a refund after a credit', holding(['ann', '43']), refund],
+    ['a choice neither of two approvers holds', holding(['ann', '7'], ['ben', '7']), refund],
+  ])('refuses %s by the same approver and signs nothing', async (_name, item, body) => {
+    const run = setup({ strays: [item] });
+    const response = await run.ask(body);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: expect.stringContaining('already made a choice') as string,
+    });
+    expect(run.settleRefund).not.toHaveBeenCalled();
+    expect(run.settleCredit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the choice another approver holds, when the two differ', holding(['ann', '7'], ['ben'])],
+    ['the choice of another approver', holding(['ben'])],
+    ['a repeat that another approver agrees with', holding(['ann'], ['ben'])],
+  ])('signs %s', async (_name, item) => {
+    const run = setup({ strays: [item] });
+    expect((await run.ask(refund)).status).toBe(200);
+    expect(run.settleRefund).toHaveBeenCalledOnce();
   });
 
   it('refuses another treasury before it reads any deposit', async () => {
@@ -129,6 +183,12 @@ describe('the live settler', () => {
     expect(liveSettler({}, TREASURY, undefined)(open, false)).toBeUndefined();
     expect(liveSettler({ TEST_MODE_PQ_SECRET: seed }, TREASURY, pqKeyId(publicKey))(open, true)).toBeUndefined();
     expect(liveSettler(env, TREASURY, undefined)(open, false)).toBeDefined();
+  });
+
+  it('names the approver each settler signs as', () => {
+    const settler = liveSettler(env, TREASURY, pqKeyId(publicKey));
+    expect(settler(open, false)?.approver).toBe(approver.publicKey());
+    expect(settler(open, true)?.approver).toBe(pqKeyId(publicKey));
   });
 
   it('uses the post-quantum key only when the treasury lists it', () => {

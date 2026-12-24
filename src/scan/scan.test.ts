@@ -115,6 +115,43 @@ const receiveCall = (message: Buffer) =>
   );
 const payment = Operation.payment({ destination: payer, asset: Asset.native(), amount: '1' });
 
+describe('scan with a treasury that holds decisions', () => {
+  it('puts them on the open deposit, or says they could not be read', async () => {
+    const event = transferEvent(1, target.treasury, amount(5_000_000n));
+    const found = { ...event, contractId: target.usdc };
+    const answering = (entries: () => unknown): RpcFetch => {
+      const results: Record<string, () => unknown> = {
+        getHealth: () => ({ oldestLedger: 10, latestLedger: 1000 }),
+        getEvents: () => ({ events: [found], cursor: cursorAt(1000), latestLedger: 1000 }),
+        getTransaction: () => ({ envelopeXdr: envelope(plainCall) }),
+        getLedgerEntries: entries,
+      };
+      return (_url, init) => {
+        const { method } = JSON.parse(init.body) as { method: string };
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ result: results[method]?.() }),
+        });
+      };
+    };
+    const [unread] = (
+      await scan(
+        answering(() => ({})),
+        target,
+      )
+    ).deposits;
+    expect(unread).toMatchObject({ txHash: event.txHash, approvalsUnread: true });
+    const [read] = (
+      await scan(
+        answering(() => ({ entries: [] })),
+        target,
+      )
+    ).deposits;
+    expect(read).not.toHaveProperty('approvalsUnread');
+  });
+});
+
 describe('fetchEvents', () => {
   it('asks for a long window as ledger ranges side by side, and merges them in order', async () => {
     const asked: [number, number | undefined][] = [];
