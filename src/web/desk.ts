@@ -20,6 +20,7 @@ import {
   releaseSent,
   type StrayAction,
 } from './actions.ts';
+import { linkedClaim, readDeskClaim } from './claim-reader.ts';
 import {
   approvalsNote,
   arrange,
@@ -163,6 +164,7 @@ byId('app').innerHTML =
   `
 <h4>Public</h4>
 <a href="pay.html?id=43&amp;amount=2">${icon('card')}Pay page</a>
+<a href="deposit.html">${icon('search')}Find a deposit</a>
 </nav>
 ${THEME_SWITCH}
 </div>` +
@@ -305,19 +307,39 @@ function go(next: string, push = false): void {
 }
 
 let wanted: string | undefined;
+let wantedClaim: string | undefined;
+let claimTurn = 0;
 
 function forgetLink(): void {
   wanted = undefined;
+  wantedClaim = undefined;
+  claimTurn += 1;
   byId('link-note').textContent = '';
 }
 
 function arrive(hash: string): void {
-  go(hash.slice(1));
+  const claim = linkedClaim(hash);
+  go(claim === undefined ? hash.slice(1) : 'unmatched');
   wanted = linkedTx(location.hash);
+  wantedClaim = claim;
   showLinked();
 }
 
+async function showClaim(): Promise<void> {
+  const code = wantedClaim;
+  if (code === undefined || current === undefined) return;
+  wantedClaim = undefined;
+  const answered = failed || !isSaved(current);
+  const turn = claimTurn;
+  const read = await readDeskClaim(code, current.deposits, lookup);
+  if (turn !== claimTurn) return;
+  if (read.tx !== undefined) openDeposit(read.tx);
+  else if (!answered) wantedClaim = code;
+  if (read.tx !== undefined || answered) byId('link-note').textContent = read.text;
+}
+
 function showLinked(): void {
+  void showClaim();
   const tx = wanted;
   if (tx === undefined || current === undefined) return;
   wanted = undefined;
