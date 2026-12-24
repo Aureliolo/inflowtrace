@@ -29,7 +29,7 @@
     "record:desk": "node bin/inflowtrace.js scan --merge --out data/desk-snapshot.json",
     "build:web": "vite build",
     "deploy:web": "npm run build:web && wrangler pages deploy --cwd pages --project-name inflowtrace --branch main",
-    "check:relayer": "wrangler deploy --dry-run --outdir node_modules/.cache/relayer",
+    "check:relayer": "wrangler deploy --dry-run --outdir node_modules/.cache/relayer && wrangler pages functions build --cwd pages --outdir ../node_modules/.cache/pages-function",
     "deploy:relayer": "wrangler deploy",
     "check:web": "npm run build:web && node test/web/headless.ts",
     "build:guard": "tsc -p tsconfig.guard.json",

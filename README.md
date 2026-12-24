@@ -64,7 +64,7 @@ The dialog names the limit you meet. The full rules are in [public routes and ab
 
 ## Add it to your stack
 
-It needs Node 24 or newer. Save it as an `.mjs` file and run it with `node`.
+The example below needs Node 24 or newer. Save it as an `.mjs` file and run it with `node`.
 
 **Check a transfer before you send it.** Install with `npm install --allow-git=root github:Aureliolo/inflowtrace`. It prints `safe to burn`. The ids are our testnet receiver. More in [docs/guard.md](docs/guard.md).
 
@@ -118,7 +118,7 @@ Every command is in [docs/reference.md](docs/reference.md). Testnet ids, recorde
 
 ### Quality
 
-`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code and duplicate checks. `npm run check:web` loads the pages in a headless browser with an axe-core accessibility audit, and is run separately. So is `npm run mutants`, a [mutation check](docs/reference.md#mutation-check) of the contracts: in its last run no mutant survived, with 66 caught in the receiver and 62 in the treasury. No workflow linter such as zizmor or actionlint runs. The treasury has a seeded sequence test (`random_sequences_keep_the_treasury_invariants`) of 2,000 random steps over five seeds, and a proptest (`any_mix_of_settlement_routes_conserves_the_balance_and_settles_each_deposit_once`).
+`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code and duplicate checks. `npm run check:web` loads the pages in a headless browser with an axe-core accessibility audit, and is run separately. So is `npm run mutants`, a [mutation check](docs/reference.md#mutation-check) of the contracts: in its last run no mutant survived, with 66 caught in the receiver and 62 in the treasury. There is one workflow, with read-only permission and actions pinned by commit, so no workflow linter such as zizmor or actionlint runs. The treasury has a seeded sequence test (`random_sequences_keep_the_treasury_invariants`) of 2,000 random steps over five seeds, and a proptest (`any_mix_of_settlement_routes_conserves_the_balance_and_settles_each_deposit_once`).
 
 `npm run attack` simulates attacks on the deployed testnet contracts, submits nothing and needs no secret. It exits 1 if an attack is accepted or fails for an unexpected reason. A skipped attack is reported and does not fail the run. The post-quantum attacks need an open unmatched deposit in Test mode: if there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
 

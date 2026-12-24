@@ -330,7 +330,9 @@ describe('the Try to break it panel and the Resolved export', () => {
     for (const text of [reference, threats]) {
       expect(text).toContain('Try to break it');
       expect(text).toContain('Resolved');
-      expect(text).toContain(`${['zero', 'one', 'two', 'three', 'four', 'five'][TRIES.length] ?? ''} attacks`);
+      const count = ['zero', 'one', 'two', 'three', 'four', 'five'][TRIES.length];
+      expect(count).toBeDefined();
+      expect(text).toContain(`${String(count)} attacks`);
     }
   });
 
@@ -365,7 +367,6 @@ describe('the docs match what the code does', () => {
   const pkg = read('../package.json');
 
   it.each([
-    'Each visitor can settle 8 deposits a day in Test mode.',
     'turn on Post-quantum key and approve.',
     'npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>',
     'cannot settle an unmatched deposit',
@@ -373,9 +374,32 @@ describe('the docs match what the code does', () => {
     'commit `956f6a3`',
     'Stylelint',
     'axe-core accessibility audit',
-    'No workflow linter such as zizmor or actionlint runs.',
+    'no workflow linter such as zizmor or actionlint runs.',
   ])('has %s in the README', (sentence) => {
     expect(readme).toContain(sentence);
+  });
+
+  it('names the Test mode limits the code sets', () => {
+    const constant = (path: string, name: string): number =>
+      Number(new RegExp(`const ${name} = ([\\d_]+)`, 'u').exec(read(path))?.[1]?.replaceAll('_', ''));
+    const daily = String(constant('./worker/settle.ts', 'SETTLE_DAILY'));
+    const minute = /"SETTLE_LIMIT".*"limit": (\d+), "period": 60 /u.exec(read('../wrangler.jsonc'))?.[1] ?? '';
+    expect(readme).toContain(`Each visitor can settle ${daily} deposits a day in Test mode.`);
+    expect(reference).toContain(`within ${minute} calls a minute and ${daily} settlements a UTC day`);
+    expect(threats).toContain(`\`SETTLE_LIMIT\` (${minute} a minute)`);
+    expect(threats).toContain(`at most ${daily} settlements a UTC day, reset at 00:00 UTC`);
+
+    const day = String(constant('./worker/refill.ts', 'DAY_LIMIT'));
+    const visitor = ['zero', 'one', 'two', 'three'][constant('./worker/send-lock.ts', 'VISITOR_DAILY')];
+    const gap = String((constant('./worker/refill.ts', 'GAP_BLOCKS') * 12) / 60);
+    expect(readme).toContain(
+      `${day} test payments a day across everyone, ${String(visitor)} for each visitor and one every ${gap} minutes.`,
+    );
+    const check = ['zero', 'one', 'two', 'three', 'four', 'five'][constant('./worker/refill.ts', 'CHECK_MS') / 60_000];
+    const refill = String(constant('./worker/refill.ts', 'REFILL_DAY_LIMIT'));
+    expect(readme).toContain(
+      `looks every ${String(check)} minutes. It shares the ${day} a day and stops once ${refill} have left in a day.`,
+    );
   });
 
   it('counts refund receives for both treasuries', () => {
