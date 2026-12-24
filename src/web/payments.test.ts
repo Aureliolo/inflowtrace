@@ -146,6 +146,17 @@ describe('the export for reconciliation', () => {
     expect(read([signed])[0]?.['Approved by']).toBe(`Post-quantum key ${G}`);
   });
 
+  it('says the approval of a released credit was post-quantum', () => {
+    const released = creditedThenReleased(G);
+    const settled = { ...released.deposit.chain?.settled, postQuantum: true };
+    const signed = {
+      ...released,
+      deposit: { ...released.deposit, chain: { ...released.deposit.chain, settled } },
+    } as DeskItem;
+    for (const line of read([signed]))
+      expect(line).toMatchObject({ 'Approved by': '', 'Credit approved by': `Post-quantum key ${G}` });
+  });
+
   it('takes an approver from an approval file only when its signature is valid and for the same decision', () => {
     const settled = { kind: 'refund', txHash: 'bb'.repeat(32) } as const;
     const approvedAs = (signature: string, kind: string): string | undefined => {
