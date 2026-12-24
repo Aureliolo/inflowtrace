@@ -215,6 +215,26 @@ describe('the lookup', () => {
     expect(await shown(reads(item))).toContain('Paid out');
   });
 
+  it('shows what was paid out, not the larger amount sent, once the arrival is gone', async () => {
+    const item = mintingTo(config.deployments.treasury.id);
+    const payout = { kind: 'payout' as const, txHash: 'c'.repeat(64), amount: 15_000_390n };
+    settledOnChain(new Map([[arrival(item).txHash, payout]]));
+    const html = await shown(reads(item));
+    expect(html).toContain('Paid out amount</dt><dd>1.500039 USDC');
+    expect(html).not.toContain('1.500234');
+  });
+
+  it('names a refund or a credit it has read after the arrival is gone', async () => {
+    const txHash = 'c'.repeat(64);
+    const refund = '0x' + 'd'.repeat(64);
+    settledOnChain(new Map([[`6:${NONCE}`, { kind: 'refund', txHash }]]));
+    const refunded = await shown(reads(real(), refund));
+    expect(refunded).toContain('Refunded to the sender');
+    expect(refunded).toContain('sepolia.basescan.org/tx/' + refund);
+    settledOnChain(new Map([[`6:${NONCE}`, { kind: 'credit', txHash, customerId: '43' }]]));
+    expect(await shown(reads(real()))).toContain('Credited by hand');
+  });
+
   it('links the payout and shows its amount when it is not the whole transfer', async () => {
     const item = mintingTo(config.deployments.treasury.id);
     const { txHash } = arrival(item);
@@ -233,7 +253,10 @@ describe('the lookup', () => {
     const txHash = (item.destinationMintTxHash ?? '').replace(/^0x/, '');
     const settled = { kind: 'payout' as const, txHash: 'c'.repeat(64) };
     const direct = arrival(item);
-    scanned({ ...direct, chain: { network: 'testnet', ledger: 1, eventId: 'e', settled } });
+    settledOnChain(new Map([[txHash, settled]]), {
+      ...direct,
+      chain: { network: 'testnet', ledger: 1, eventId: 'e', settled },
+    });
     const live = await shown(reads(item));
     settledOnChain(new Map([[txHash, settled]]));
     for (const html of [live, await shown(reads(item), [direct])]) {

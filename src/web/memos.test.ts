@@ -3,6 +3,8 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { mountMemos } from './memos.ts';
 import { EXAMPLES } from './memos-model.ts';
 
+const SENDER = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 2));
+
 class FakeElement {
   innerHTML = '';
   textContent = '';
@@ -34,13 +36,14 @@ function mount() {
     elements.set(id, found);
     return found;
   };
-  const answer = { status: 200, asked: 0 };
+  const answer = { status: 200, sender: 200, asked: 0, records: [] as object[] };
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLInputElement', FakeElement);
   vi.stubGlobal('document', { getElementById: byId });
-  vi.stubGlobal('fetch', () => {
+  vi.stubGlobal('fetch', (url: string) => {
     answer.asked += 1;
-    return Promise.resolve(Response.json({ _embedded: { records: [] } }, { status: answer.status }));
+    const asked = url.includes(SENDER) ? { records: [], status: answer.sender } : answer;
+    return Promise.resolve(Response.json({ _embedded: { records: asked.records } }, { status: asked.status }));
   });
   const host = new FakeElement();
   mountMemos(host as unknown as HTMLElement);
@@ -71,6 +74,45 @@ describe('checking an account again', () => {
     await shows('Horizon is busy.');
     click('memoExample', EXAMPLES[0][1]);
     expect(byId('memo-status').textContent).toContain('Done. 0 deposits read');
+  });
+
+  const unmemoed = (): object => ({
+    paging_token: '1',
+    type: 'payment',
+    transaction_successful: true,
+    created_at: new Date().toISOString(),
+    transaction_hash: 'hash',
+    from: SENDER,
+    to: EXAMPLES[0][1],
+    amount: '5.0000000',
+    asset_type: 'native',
+    transaction: { memo_type: 'none' },
+  });
+
+  it('keeps a complete result, and says when it was read, when senders cannot be checked again', async () => {
+    const { byId, answer, submit, shows } = mount();
+    answer.records = [unmemoed()];
+    submit();
+    await shows('Done. 1 deposit read');
+    answer.sender = 500;
+    submit();
+    await shows('Could not check every sender.');
+    expect(byId('memo-status').textContent).toMatch(/^Showing the result read at .+ UTC\.$/);
+    expect(byId('memo-strip').innerHTML).toContain('No memo');
+    expect(byId('memo-body').innerHTML).toContain('Unknown sender');
+  });
+
+  it('keeps a result with an unchecked sender when the next read fails', async () => {
+    const { byId, answer, submit, shows } = mount();
+    answer.records = [unmemoed()];
+    answer.sender = 500;
+    submit();
+    await shows('Done. 1 deposit read');
+    answer.status = 429;
+    submit();
+    await shows('Horizon is busy.');
+    expect(byId('memo-status').textContent).toContain('Showing the result read at');
+    expect(byId('memo-body').innerHTML).toContain('Not checked');
   });
 
   it('shows a typed account its earlier result beside the failure, and Retry asks Horizon again', async () => {
