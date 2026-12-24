@@ -88,12 +88,16 @@ function depositOf(op: Operation, account: string, network: Network): Payment | 
   };
 }
 
-export function horizon(network: Network, io: HorizonIo) {
+export function horizon(
+  network: Network,
+  io: HorizonIo,
+  { paceMs = PACE_MS, waitsMs = WAITS_MS }: { paceMs?: number; waitsMs?: readonly number[] } = {},
+) {
   let asked = Number.NEGATIVE_INFINITY;
 
   async function get(path: string): Promise<unknown> {
     for (let attempt = 0; ; attempt += 1) {
-      const pause = asked + PACE_MS - io.now().getTime();
+      const pause = asked + paceMs - io.now().getTime();
       if (pause > 0) await io.sleep(pause);
       asked = io.now().getTime();
       let failure: string;
@@ -108,7 +112,7 @@ export function horizon(network: Network, io: HorizonIo) {
         if (error instanceof RangeError) throw error;
         failure = error instanceof Error ? error.message : String(error);
       }
-      const wait = WAITS_MS[attempt];
+      const wait = waitsMs[attempt];
       if (wait === undefined)
         throw new Error(`Horizon gave no answer after ${String(attempt + 1)} tries, ${failure}. Try again later.`);
       await io.sleep(wait);
@@ -135,7 +139,7 @@ export function horizon(network: Network, io: HorizonIo) {
   async function deposits(
     of: string,
     to: string,
-    { cursor, since = '', maxPages = Number.POSITIVE_INFINITY }: ReadOptions,
+    { cursor, since = '', maxPages = Number.POSITIVE_INFINITY, onPage }: ReadOptions,
   ): Promise<Read | undefined> {
     const found: Payment[] = [];
     let next = cursor;
@@ -147,6 +151,7 @@ export function horizon(network: Network, io: HorizonIo) {
       )) as { _embedded: { records: Operation[] } } | undefined;
       if (body === undefined) return undefined;
       const { records } = body._embedded;
+      const before = found.length;
       for (const op of records) {
         if (op.created_at < since) break;
         const deposit = depositOf(op, to, network);
@@ -154,6 +159,7 @@ export function horizon(network: Network, io: HorizonIo) {
       }
       const last = records.at(-1);
       oldest = last ?? oldest;
+      onPage?.(found.slice(before).reverse(), oldest?.created_at);
       if (records.length < PAGE || last === undefined || last.created_at < since) break;
       next = BigInt(last.paging_token);
       if (page > FEW_PAGES && page % PROGRESS_EVERY === 0)
@@ -171,6 +177,7 @@ interface ReadOptions {
   cursor: bigint | undefined;
   since?: string;
   maxPages?: number;
+  onPage?: (payments: Payment[], oldestAt: string | undefined) => void;
 }
 
 interface Read {
