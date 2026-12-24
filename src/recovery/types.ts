@@ -40,6 +40,24 @@ export interface Settled {
   amount?: bigint;
 }
 
+// A Stellar address, or the hex key id of a post-quantum key.
+export interface ApproverKey {
+  kind: 'stellar' | 'pq';
+  id: string;
+}
+
+export type RecordedChoice =
+  | { kind: 'refund'; burner: string }
+  | { kind: 'credit'; customerId: string }
+  | { kind: 'payout'; amount: bigint; to: string };
+
+export interface RecordedDecision {
+  approver: ApproverKey;
+  choice: RecordedChoice;
+  ledger: number;
+  at?: number;
+}
+
 export interface ChainRecord {
   network: 'testnet';
   ledger: number;
@@ -67,6 +85,8 @@ export interface Deposit {
   readonly hookCustomerId: bigint | null;
   readonly hookLength?: number;
   readonly chain?: ChainRecord;
+  // Present only while the deposit waits for a second approver.
+  readonly decisions?: readonly RecordedDecision[];
 }
 
 export interface Treasury {

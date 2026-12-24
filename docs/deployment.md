@@ -77,7 +77,7 @@ Two more real unmatched deposits are left open on purpose. They are not in the o
 
 They stay open because settling needs the approver of the treasury that holds them. The live desk shows them with their suggested decision and no approval.
 
-The offline replay holds the five real unmatched deposits above that were burned in the recorded run, and three hand-written ones with no chain record: 800 USDC from a Stellar account, 1200 USDC from Base Sepolia and 250 USDC from Base Sepolia. The demo approval is committed already signed, so the replay is the same every run and no key is kept. The other approvals in `test/fixtures/demo/approvals.json` are signed by the earlier treasury approver. The list of keys that may approve is `data/approvers.json`.
+The offline replay holds the five real unmatched deposits above that were burned in the recorded run, and four hand-written ones with no chain record: 800 USDC from a Stellar account, 1200 USDC from Base Sepolia, 250 USDC from Base Sepolia and 2 USDC from Base Sepolia. The last one holds one recorded decision and waits for a second approver. The demo approval is committed already signed, so the replay is the same every run and no key is kept. The other approvals in `test/fixtures/demo/approvals.json` are signed by the earlier treasury approver. The list of keys that may approve is `data/approvers.json`.
 
 ## Main treasury approver
 
