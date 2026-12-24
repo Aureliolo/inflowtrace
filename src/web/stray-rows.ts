@@ -7,12 +7,16 @@ import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import type { Approver, DeskItem } from '../demo/demo.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import type { StrayAction } from './actions.ts';
-import { lateText } from './decision-card.ts';
 import { amountFacet, applyFacets, chipsHtml, dateFacet, type Facet, type Picks } from './filters.ts';
 import { icon, type IconName } from './icons.ts';
 import { csvText, shortId } from './shared.ts';
 import type { PastDeposit } from '../recovery/rank.ts';
 import { isOwnAccount } from '../recovery/own-keys.ts';
+
+export function lateText(time: number, now: number): string | undefined {
+  const days = Math.floor((now - time) / 86_400);
+  return now - time > 86_400 ? `Late, ${String(days)} ${days === 1 ? 'day' : 'days'}` : undefined;
+}
 
 export const keyOf = (action: StrayAction): string =>
   action.kind === 'refund' ? 'refund' : `credit:${String(action.customerId)}`;
@@ -151,10 +155,20 @@ export const depositHash = (tx: string): string => `#unmatched/${tx}`;
 
 export const linkedTx = (hash: string): string | undefined => /^#unmatched\/(.+)$/.exec(hash)?.[1];
 
+export function movedAddress(hash: string, selected: string | undefined): string | undefined {
+  const tx = linkedTx(hash);
+  if (tx === undefined || tx === selected) return undefined;
+  return selected === undefined ? '#unmatched' : depositHash(selected);
+}
+
 function replyOutcome({ deposit }: StrayItem): string {
   const kind = deposit.chain?.settled?.kind;
   if (kind === undefined) return 'It is still in review.';
   if (kind === 'refund') return 'We refunded it.';
+  if (kind === 'release') {
+    const to = deposit.chain?.settled?.to;
+    return to === undefined ? 'We released it.' : `We released it to ${shortId(to)}.`;
+  }
   return kind === 'payout' ? 'We paid it out.' : 'We credited it to an account.';
 }
 
@@ -167,7 +181,7 @@ export function replyText(item: StrayItem, treasury: Treasury): string {
     '',
     `We received ${amountText(item, treasury)} from you on ${chainLabel(deposit.sourceChain)}` +
       `${date === '' ? '' : ` on ${date} UTC`}.`,
-    `We could not match it to an account. Reason: ${reasonOf(item, treasury)}.`,
+    `We could not match it to an account. Reason: ${reasonOf(item, treasury).replace(/(?<=\d) minimum$/, ' USDC minimum')}.`,
     replyOutcome(item),
     ...(links.length === 0 ? [] : ['', 'Transactions:', ...links]),
   ].join('\n');
@@ -318,7 +332,7 @@ export function approvalOf(
     };
   return item.approval?.signature === 'valid'
     ? {
-        by: item.approval.by,
+        by: item.approval.decision.decidedBy,
         ...named(item.approval.decision.decidedBy),
         short: shortId(item.approval.decision.decidedBy),
         at: approvedWhen(item.approval.at),
