@@ -23,7 +23,7 @@ Real deposits with a memo show whether the answer is right, because the memo is 
 - The history is the same sender's earlier deposits from 16 December on, never later ones and never from the deposit's own transaction.
 - The check reads only the week, never the sender's full history. In it, likely owner means four or more earlier deposits in the week, all with one memo.
 - An account's payments to itself are left out.
-- We saw the whole week when we set the bar of four, so this is not a blind test.
+- We saw the whole week when we set the bar of four, and we added the new-memo exception after seeing these results. So this is not a blind test. Without the exception, a possible owner was right 422 times out of 570.
 - Payments between listed accounts are in the test, although the market count leaves them out.
 
 ## Repeat it
@@ -40,7 +40,7 @@ The command needs no key and only reads. It asks Horizon about one request a sec
 
 A likely owner was right 657 times out of 665. These answers came from 100 distinct senders. A possible owner was right 422 times out of 518.
 
-115 of the 665 likely answers are for payments from one listed account to another: 113 right and 2 wrong. Without all payments between listed accounts, 9,762 deposits remain. There a likely owner was right 544 times out of 550, and a possible owner 401 times out of 466.
+115 of the 665 likely answers are for payments from one listed account to another: 113 right and 2 wrong. Without all payments between listed accounts, 9,762 deposits remain. There a likely owner was right 544 times out of 550, and a possible owner 402 times out of 496.
 
 | Exchange | Account | Checked | Likely right | Likely wrong | Possible right | Possible wrong | Shared sender | Unknown sender | No owner named |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -101,7 +101,7 @@ npx inflowtrace memos <address> --from 2026-11-25 --to 2026-12-23 --check-from 2
 
 A likely owner was right 807 times out of 809. These answers came from 201 distinct senders. A possible owner was right 363 times out of 437. The other 8,902 had no owner named: 8,119 from a shared sender, 735 from an unknown sender and 48 on an account that gives every order a new memo.
 
-We set the bar of four on part of this window. 23 December is the unseen day, and these figures stop before it.
+This is not a blind test either. The deposits are the same ones we had seen when we set the bar of four. Only the history before 16 December was new.
 
 ## The deposits that had no memo
 
