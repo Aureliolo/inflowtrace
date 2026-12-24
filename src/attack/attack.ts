@@ -264,15 +264,18 @@ function pqAttacks(
   };
 }
 
+export function mainAttacks(pair: MainPair): Attack[] {
+  return [...treasuryAttacks(pair, Keypair.random().publicKey()), ...replayAttacks(pair)];
+}
+
 export function plan(
   main: MainPair,
   test: TestPair,
   key: PqKey,
   signatures: Signatures,
 ): { attacks: Attack[]; skipped: Skipped[] } {
-  const outsider = Keypair.random().publicKey();
   const pq = pqAttacks(test, key, signatures);
-  return { attacks: [...treasuryAttacks(main, outsider), ...replayAttacks(main), ...pq.attacks], skipped: pq.skipped };
+  return { attacks: [...mainAttacks(main), ...pq.attacks], skipped: pq.skipped };
 }
 
 export const PROVED_IN_RUST = `Both committed signatures verify against the listed key for their own message: deposit ${MADE_UP.nonce.slice(0, 10)}... of source domain ${String(MADE_UP.domain)}, which is not on chain. The correct-signature control and the larger-amount attack need the secret. The Rust tests a_listed_post_quantum_key_refunds_with_a_signature and a_signature_for_another_deposit_amount_or_customer_is_refused in contracts/treasury/src/test/pq.rs prove them. The other-treasury signature also differs in deposit, so a_signature_for_another_contract_is_refused there is what proves the treasury binding.`;

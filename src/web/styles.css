@@ -732,6 +732,9 @@ nav.menu {
   gap: var(--s3);
   min-width: 0;
 }
+#sandbox-body > .pu {
+  order: 0;
+}
 #sandbox-balance {
   padding: var(--s4) var(--s5);
   gap: 0;
