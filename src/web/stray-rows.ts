@@ -1,7 +1,7 @@
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { sameAddress, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
-import { chainLabel, formatRounded, moneyText } from '../recovery/format.ts';
+import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import type { Approver, DeskItem } from '../demo/demo.ts';
@@ -10,7 +10,7 @@ import { actionsOf, suggestsFirst, type StrayAction } from './actions.ts';
 import type { Wallet } from './freighter.ts';
 import { amountFacet, applyFacets, chipsHtml, dateFacet, type Facet, type Picks } from './filters.ts';
 import { icon } from './icons.ts';
-import { shortId } from './shared.ts';
+import { csvText, shortId } from './shared.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { OWN_KEY_NOTE, isOwnAccount, isOwnKey } from '../recovery/own-keys.ts';
 
@@ -304,7 +304,41 @@ function depositAddressLabel(deposit: Deposit): string {
   return id === null ? 'Deposit address' : `Deposit address for Customer ${String(id)}`;
 }
 
-export function details(item: StrayItem): string {
+export const depositHash = (tx: string): string => `#unmatched/${tx}`;
+
+export const linkedTx = (hash: string): string | undefined => /^#unmatched\/(.+)$/.exec(hash)?.[1];
+
+function replyOutcome({ deposit }: StrayItem): string {
+  const kind = deposit.chain?.settled?.kind;
+  if (kind === undefined) return 'It is still in review.';
+  if (kind === 'refund') return 'We refunded it.';
+  return kind === 'payout' ? 'We paid it out.' : 'We credited it to an account.';
+}
+
+export function replyText(item: StrayItem, treasury: Treasury): string {
+  const { deposit } = item;
+  const date = when(deposit);
+  const links = item.links.flatMap(({ label, url }) => (url === undefined ? [] : [`${label}: ${url}`]));
+  return [
+    'Hello,',
+    '',
+    `We received ${amountText(item, treasury)} from you on ${chainLabel(deposit.sourceChain)}` +
+      `${date === '' ? '' : ` on ${date} UTC`}.`,
+    `We could not match it to an account. Reason: ${reasonOf(item, treasury)}.`,
+    replyOutcome(item),
+    ...(links.length === 0 ? [] : ['', 'Transactions:', ...links]),
+  ].join('\n');
+}
+
+const copyButton = (label: string, value: string, extra = ''): string =>
+  `<button class="btn" type="button" data-copy="${escapeHtml(value)}"${extra}>${icon('copy')}${label}</button>`;
+
+export const shareActions = (item: StrayItem, treasury: Treasury, linkable = false): string =>
+  `<div class="acts" style="margin-top:12px">` +
+  (linkable ? copyButton('Copy link', depositHash(item.deposit.txHash), ' data-link') : '') +
+  `${copyButton('Copy reply to sender', replyText(item, treasury))}</div>`;
+
+export function details(item: StrayItem, treasury: Treasury, linkable = false): string {
   const { deposit } = item;
   const rows: [string, string][] = [
     [
@@ -329,7 +363,8 @@ export function details(item: StrayItem): string {
   ];
   return (
     `<details class="dt"><summary>${icon('chev')}Details</summary><dl class="kv">` +
-    `${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>`
+    `${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>` +
+    shareActions(item, treasury, linkable)
   );
 }
 
@@ -356,7 +391,7 @@ ${reasonSentence(item)}` +
 ${decisionGroup(item, panel.chosen, panel.refused, panel.customers)}
 ${ownersBlock(item, panel.earlier, panel.refused, panel.customers)}
 ${kvBlock(item)}
-${details(item)}</article>`
+${details(item, panel.treasury, true)}</article>`
   );
 }
 
@@ -484,6 +519,7 @@ export function resolvedTable(
   treasury: Treasury,
   customers: readonly Customer[],
   approvers: readonly Approver[],
+  linked?: string,
 ): string {
   if (items.length === 0)
     return `<div class="card"><div class="empty">${icon('check')}<b>Nothing resolved yet</b></div></div>`;
@@ -512,15 +548,16 @@ export function resolvedTable(
       ['Payout', link],
     ];
     const day = when({ ledgerTime: settledTime(item) });
+    const open = item.deposit.txHash === linked;
     return (
-      `<tr><td data-label="Amount"><b class="hide-sm">${amount}</b>` +
-      `<button class="xb show-sm" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}` +
+      `<tr data-tx="${escapeHtml(item.deposit.txHash)}"><td data-label="Amount">` +
+      `<button class="xb" type="button" aria-expanded="${String(open)}" aria-controls="${id}">${icon('chev')}` +
       `<span class="num">${amount}</span></button><div class="show-sm muted sm">${day}</div></td>` +
       `<td data-label="Resolution">${what}</td>` +
       facts.map(([label, value]) => `<td class="hide-sm" data-label="${label}">${value}</td>`).join('') +
-      `</tr><tr class="ex" id="${id}" hidden><td colspan="6"><dl class="kv">` +
+      `</tr><tr class="ex" id="${id}"${open ? '' : ' hidden'}><td colspan="6"><dl class="kv">` +
       facts.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('') +
-      `</dl></td></tr>`
+      `</dl>${shareActions(item, treasury, true)}</td></tr>`
     );
   });
   return (
@@ -529,4 +566,47 @@ export function resolvedTable(
     `<th class="hide-sm">Approved at (UTC)</th><th class="hide-sm">Payout</th></tr></thead><tbody>${rows.join('')}` +
     `</tbody></table></div></div>`
   );
+}
+
+export function straysCsv(
+  items: readonly StrayItem[],
+  treasury: Treasury,
+  customers: readonly Customer[],
+  approvers: readonly Approver[],
+  earlier: readonly DeskItem[],
+): string {
+  const head = [
+    'Date (ISO 8601, UTC)',
+    'Amount',
+    'Asset',
+    'Network',
+    'Sender',
+    'Reason',
+    'Likely owner',
+    'Evidence',
+    'Decision',
+    'Approver',
+    'Arrival transaction',
+    'Settlement transaction',
+  ];
+  const rows = items.map((item) => {
+    const { deposit } = item;
+    const settled = deposit.chain?.settled;
+    const approval = approvalOf(item, approvers);
+    return [
+      new Date(deposit.ledgerTime * 1000).toISOString(),
+      formatExact(settledAmount(deposit)),
+      unitOf(item, treasury),
+      chainLabel(deposit.sourceChain),
+      displayAddress(deposit.sender),
+      reasonOf(item, treasury),
+      item.candidates.map((c) => customerName(c.customerId, customers)).join('; '),
+      item.candidates.map((c) => evidenceOf(item, c, earlier, customers)).join('; '),
+      settled === undefined ? statusOf(item).label : `${RESOLUTION[settled.kind]}${resolutionParty(item, customers)}`,
+      approval === undefined ? '' : `${approval.name === undefined ? '' : `${approval.name} `}${approval.by}`,
+      deposit.txHash,
+      settled?.txHash ?? '',
+    ];
+  });
+  return csvText(head, rows);
 }

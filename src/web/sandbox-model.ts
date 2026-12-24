@@ -25,6 +25,7 @@ import {
   details,
   keyOf,
   kvBlock,
+  shareActions,
   ownersBlock,
   reasonOf,
   reasonSentence,
@@ -737,7 +738,7 @@ ${reasonSentence(item)}<div class="trial" data-tx="${tx}" aria-live="polite">` +
     `${result ?? ''}</div>
 <div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options}</div></div>` +
     `${ownersBlock(item, [], new Set(), ui.customers ?? [])}${kvBlock(item)}
-${details(item)}</div>`
+${details(item, treasury)}</div>`
   );
 }
 
@@ -796,6 +797,6 @@ export function sandboxPanel(
   return (
     `<div class="det hist-row${ui.fresh ? ' fresh' : ''}" data-tx="${tx}">${res}${arrives}<details class="dt">` +
     `<summary>${icon('chev')}Details</summary><dl class="kv">` +
-    `${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details></div>`
+    `${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>${shareActions(item, treasury)}</div>`
   );
 }
