@@ -194,6 +194,39 @@ describe('the live expiry', () => {
     expect(await shared.list()).toEqual([fresh]);
   });
 
+  it('does not repeat a vote that is already recorded, and casts only the missing one', async () => {
+    const seed = Buffer.alloc(32, 5).toString('hex');
+    const pqApprover = pqKeyId(Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex'));
+    const { sandbox } = withSandbox.deployments;
+    if (!sandbox) throw new Error('no sandbox');
+    const limited = {
+      ...withSandbox,
+      deployments: { ...withSandbox.deployments, sandbox: { ...sandbox, pqApprover } },
+    };
+    const held = {
+      ...old,
+      deposit: {
+        ...old.deposit,
+        decisions: [
+          {
+            approver: { kind: 'stellar' as const, id: approver.publicKey() },
+            choice: { kind: 'refund' as const, burner: '0x1' },
+            ledger: 1,
+          },
+        ],
+      },
+    };
+    perform.mockResolvedValue({ ok: false, message: RECORDED });
+    const run = liveExpire(
+      limited,
+      { ...env, TEST_MODE_PQ_SECRET: seed },
+      sharedStrays(() => Promise.resolve([held])),
+    );
+    await run.refund(held);
+    expect(perform).toHaveBeenCalledTimes(1);
+    expect(perform.mock.calls[0]?.[2]).toMatchObject({ approver: pqApprover });
+  });
+
   it('signs with the Worker secret on the sandbox treasury', () => {
     liveExpire(
       withSandbox,
