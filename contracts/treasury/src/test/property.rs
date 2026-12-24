@@ -4,7 +4,7 @@ use super::pq::{SEED, credit_of, key_of, pq_credit, pq_refund, refund_of, sign};
 use super::{DOMAIN, Fixture, MINIMUM, nonce};
 use crate::{Key, Settlement};
 use proptest::prelude::*;
-use soroban_sdk::testutils::Address as _;
+use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::{Address, token};
 use std::vec::Vec;
 
@@ -195,6 +195,9 @@ fn play(ops: &[Op], limits: [i128; 3]) {
     f.treasury.add_approver(&f.second, &limits[SECOND]);
     f.treasury
         .add_pq_approver(&key_of(&f.env, SEED), &limits[PQ]);
+    f.env
+        .ledger()
+        .set_sequence_number(f.env.ledger().sequence() + 1);
     let mut entries: Vec<Entry> = Vec::new();
     let (mut burned, mut released) = (0, 0);
     for op in ops {

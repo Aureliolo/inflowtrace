@@ -174,7 +174,7 @@ impl Run {
         decided.retain(|(other, ..)| *other != who);
         let agreed = alone
             || decided.iter().any(|(other, chosen, ledger)| {
-                *chosen == choice && self.listed[*other].is_some_and(|l| l.since <= *ledger)
+                *chosen == choice && self.listed[*other].is_some_and(|l| l.since < *ledger)
             });
         if agreed && !alone {
             self.agreed += 1;
