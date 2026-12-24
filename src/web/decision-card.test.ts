@@ -498,6 +498,29 @@ describe('the decision card on a page', () => {
     expect(page.html()).not.toContain('aria-disabled');
   });
 
+  it('gives each card on a page its own radio group and ids', () => {
+    const first = mount();
+    const second = mount();
+    first.card.show(strong);
+    second.card.show(strong);
+    const html = first.html() + second.html();
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set([...html.matchAll(/ name="([^"]+)"/g)].map((m) => m[1])).size).toBe(2);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('checks again when a new view changes the pick', async () => {
+    const check = vi.fn(() => Promise.resolve(OK));
+    const page = mount({ check });
+    page.card.show({ ...strong, owners: [], suggested: 'refund' });
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    page.card.show(strong);
+    expect(page.status()).toBe('Checking with the treasury. Nothing is sent.');
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    expect(check).toHaveBeenLastCalledWith({ kind: 'credit', customerId: 43n }, false, strong.id);
+    expect(page.status()).toBe(checked);
+  });
+
   it('asks nothing for a choice passed over, and drops a late answer', async () => {
     const answers: ((answer: Simulation) => void)[] = [];
     const check = vi.fn(() => new Promise<Simulation>((done) => answers.push(done)));

@@ -206,7 +206,7 @@ try {
     return desk.evaluate((tx) => {
       const rows = [...document.querySelectorAll<HTMLElement>('#strays-open .row')];
       const index = rows.findIndex((row) => row.hasAttribute('aria-current'));
-      const amount = document.querySelector('#strays-open .det-wrap #dc-amount');
+      const amount = document.querySelector('#strays-open .det-wrap [data-f="amount"]');
       return { want: tx, got: rows[index]?.dataset['tx'] ?? '', focused: document.activeElement === amount };
     }, want);
   };

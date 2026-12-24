@@ -50,11 +50,15 @@ describe('the card on Unmatched', () => {
     );
   });
 
-  it('picks nothing on a claim alone', () => {
-    const view = unmatchedView(
-      { ...item, candidates: [], choice: { kind: 'hold' } },
-      { ...facts, claim: { claim: '258' } },
-    );
+  it('runs no check for a visitor with no wallet', () => {
+    const view = unmatchedView(strong, { ...facts, wallet: undefined });
+    expect(checkable(view, defaultPick(view))).toBe(false);
+  });
+
+  it('picks nothing on a claim alone, even where the policy would refund', () => {
+    const unnamed = stray({ amount: 20_000_000n, hookCustomerId: 999n });
+    const view = unmatchedView({ ...unnamed, candidates: [] }, { ...facts, claim: { claim: '258' } });
+    expect(view.suggested).toBe('refund');
     expect(view.claim).toBe('258');
     expect(defaultPick(view)).toBeUndefined();
     expect(button(view)).toContain('aria-disabled="true"');
