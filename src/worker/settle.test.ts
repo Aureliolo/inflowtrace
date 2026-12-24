@@ -90,7 +90,22 @@ describe('the settle route', () => {
   });
 
   it.each([
-    ['a changed choice', holding(['ann', '7'])],
+    ['a credit after a refund', holding(['ann']), { ...refund, action: 'credit', customerId: '43' }],
+    ['a refund after a credit', holding(['ann', '43']), refund],
+    ['a choice neither of two approvers holds', holding(['ann', '7'], ['ben', '7']), refund],
+  ])('refuses %s by the same approver and signs nothing', async (_name, item, body) => {
+    const run = setup({ strays: [item] });
+    const response = await run.ask(body);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: expect.stringContaining('already made a choice') as string,
+    });
+    expect(run.settleRefund).not.toHaveBeenCalled();
+    expect(run.settleCredit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the choice another approver holds, when the two differ', holding(['ann', '7'], ['ben'])],
     ['the choice of another approver', holding(['ben'])],
     ['a repeat that another approver agrees with', holding(['ann'], ['ben'])],
   ])('signs %s', async (_name, item) => {

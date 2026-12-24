@@ -53,6 +53,7 @@ function testnet(): { fetchFn: RpcFetch; urls: string[] } {
       getHealth: () => ({ oldestLedger: 10, latestLedger: 1000 }),
       getEvents: () => ({ events: pages++ === 0 ? [event] : [], cursor, latestLedger: 1000 }),
       getTransaction: () => ({ envelopeXdr }),
+      getLedgerEntries: () => ({ entries: [] }),
     };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: results[method]?.() }) });
   };
