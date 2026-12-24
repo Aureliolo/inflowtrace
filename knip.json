@@ -1,6 +1,13 @@
 {
-  "entry": ["src/main.ts", "src/web/desk.ts", "src/web/pay.ts", "src/web/deposit.ts", "src/guard/index.ts"],
-  "project": ["src/**/*.ts", "test/**/*.ts"],
+  "entry": [
+    "src/main.ts",
+    "src/web/desk.ts",
+    "src/web/pay.ts",
+    "src/web/deposit.ts",
+    "src/guard/index.ts",
+    "pages/functions/**/*.ts"
+  ],
+  "project": ["src/**/*.ts", "test/**/*.ts", "pages/**/*.ts"],
   "ignore": ["dist/**"],
   "ignoreDependencies": ["patch-package"],
   "ignoreBinaries": ["stellar"]

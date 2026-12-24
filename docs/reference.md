@@ -70,7 +70,7 @@ The pay page offers six networks: Ethereum Sepolia, Base Sepolia, Arbitrum Sepol
 
 A pay link accepts at most 10,000,000 USDC.
 
-The pages are hosted on Cloudflare Pages at https://inflowtrace.pages.dev, deployed with `npm run deploy:web`. The desk embeds the snapshot, so it shows the open unmatched deposits after the RPC window has passed. While a live read runs, the desk shows the last read this browser kept, or the snapshot, marked as saved, and offers no approval or check until the read lands. To run them locally:
+The pages are hosted on Cloudflare Pages at https://inflowtrace.paradisia.ch, deployed with `npm run deploy:web`. The older address https://inflowtrace.pages.dev still works and serves the same build, so old links do not break. Run `npm run deploy:relayer` first, since the Worker must accept the site's address before the site uses it. The site reaches the server through `/api` on the same address. A Pages Function (`pages/functions/api/[[path]].ts`, configured in `pages/wrangler.jsonc`) passes those requests to the Worker over a service binding. This is because Cloudflare's DNS often fails to find pages.dev and workers.dev names, while the own address resolves reliably. On localhost the pages call the Worker's workers.dev address. The desk embeds the snapshot, so it shows the open unmatched deposits after the RPC window has passed. While a live read runs, the desk shows the last read this browser kept, or the snapshot, marked as saved, and offers no approval or check until the read lands. To run them locally:
 
 ```sh
 npm run build:web
