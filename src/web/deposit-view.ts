@@ -56,6 +56,13 @@ function headline(state: State): [Tone, IconName, string, string] {
         "Sent through Circle's forwarder",
         'This page cannot tell where the forwarder sends it. Ask the business.',
       ];
+    case 'no-usdc':
+      return [
+        'warn',
+        'alert',
+        'No USDC moved in this transaction',
+        'It failed, or it sent something else. Check the hash.',
+      ];
     case 'foreign':
       return ['warn', 'alert', 'This payment did not go to an Inflowtrace address.', 'Check where you sent it.'];
     case 'waiting':
@@ -85,7 +92,7 @@ function headline(state: State): [Tone, IconName, string, string] {
         'info',
         'info',
         'Arrived on Stellar',
-        'This page can no longer read what happened next. Ask the business.',
+        'This page cannot read what happened next. Check again, or ask the business.',
       ];
     case 'credited':
       return ['ok', 'check', `Credited to customer ID ${escapeHtml(state.customerId)}`, 'Nothing more to do.'];
@@ -165,11 +172,11 @@ export const wrongWalletHtml = (connected: string, sender: string): string =>
     `This wallet (${shortId(connected)}) did not send the payment. Switch to ${shortId(sender)} and try again.`,
   );
 
-export function claimedHtml(code: string): string {
-  const link = escapeHtml(claimLink(code));
+export function claimedHtml(code: string, page: string): string {
+  const link = escapeHtml(new URL(claimLink(code), page).href);
   return (
     `<p><b>Send this link to the business.</b></p><p class="mono claim-link">${link}</p>` +
-    `<button class="btn" type="button" data-copy="${link}" data-link aria-label="Copy the link">${icon('copy')}Copy</button>`
+    `<button class="btn" type="button" data-copy="${link}" aria-label="Copy the link">${icon('copy')}Copy</button>`
   );
 }
 
@@ -186,12 +193,17 @@ const WAITING: readonly State['kind'][] = [
 const SWEPT =
   '<p class="muted">Your transfer reached the deposit address and was swept. A sweep moves all the address holds.</p>';
 
+const MORE =
+  '<p class="muted">This transaction holds more than one payment to this business. This page shows only the first.</p>';
+
 export function resultHtml(found: Found): string {
   const { kind } = found.state;
+  const more = found.payment?.more ?? found.transfer?.more;
   return (
     status(
       ...headline(found.state),
       (found.payment && found.transfer ? SWEPT : '') +
+        (more ? MORE : '') +
         details(found) +
         (WAITING.includes(kind) ? again(CHECK_AGAIN) : ''),
     ) + claimHtml(found)

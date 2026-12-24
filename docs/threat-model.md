@@ -125,3 +125,13 @@ A stranger can:
 
 Webhook cost. The delivery step runs on each one-minute run and is bounded without traffic. For Test mode it reuses the treasury scan the same run already made for the expiry and the refill. For the main treasury it makes one more RPC call a run, a single `getEvents`, and only while an operator endpoint is set. It sends at most 5 events a run to each of at most 4 targets, so at most 20 outbound calls a run. Payments and settlements go before received transfers under 1 USDC, and within each the main treasury goes before Test mode. More than 4 events of one kind take turns, starting 4 further on each minute. When a send is refused, or the first kind has more than 5 waiting, the fifth send goes to a later kind that still waits, and the later kinds and their events take turns at it. Anyone can still send transfers of 1 USDC or more: enough of them in one window delay real events until they leave it unsent, and past 10,000 chain events in a window the newest are not read. An event is retried on a later run for each target that failed, and not for the others. It leaves the scan window after about 6 hours (up to 7 for the main treasury), so a dead endpoint costs a fixed number of calls and never grows. The operator's receiver is not trusted: a slow one is cut at 5 seconds. Delivery is at least once, so a receiver must drop an event id it has seen.
 A stranger cannot move treasury funds, change an approver, issue an id, choose a refund destination or change any setting.
+
+## Find a deposit
+
+The page is static. It reads Circle's Iris sandbox, Stellar testnet and the five source networks from the visitor's browser, and it sends nothing to the Worker. Nothing about a lookup or a claim is stored by us. The hash is in the page address, so the browser history and the host's request logs can hold it. The outside services see the requests.
+
+- A claim link proves that the paying wallet signed for that customer ID on that one deposit (`claim.ts`). It does not prove who owns the wallet or the ID. It moves no money and changes nothing.
+- Anyone with a hash can look up that payment, its amount and the customer ID on it. All of this is public on chain. The page shows no customer name.
+- Whoever holds a claim link can pass it on. It only works for the deposit and ID that were signed.
+- A wallet that paid can send claims for any ID, as often as it likes. A person checks before approving.
+- Repeated lookups cost the public services' rate limits for that visitor, not our keys.
