@@ -772,10 +772,9 @@ describe('a payment that arrives for this customer', () => {
     expect(other).toContain('https://stellar.expert/explorer/testnet/tx/stellartx');
   });
 
-  it('claims only what is known for a payment this page did not send', () => {
+  it('names the account credit and no invoice for a finished payment', () => {
     const html = payHtml(view({ progress: credited() }));
     expect(html).toContain('USDC to your account.');
-
     expect(html).not.toContain('invoice');
   });
 
@@ -980,6 +979,19 @@ describe('picking a network and paying by wallet', () => {
     const html = payHtml(view({ method: 'wallet', wallet: { ...paid, balance: toStellarUnits('1.2') } }));
     expect(html).toContain('Your wallet holds 1.20 USDC, less than this payment.');
     expect(html).toContain('data-act="pay" aria-disabled="true">');
+  });
+
+  it('rounds the balance down, never up to the amount it cannot pay', () => {
+    const html = payHtml(view({ method: 'wallet', wallet: { ...paid, balance: toStellarUnits('1.998998') } }));
+    expect(html).toContain('Your wallet holds 1.99 USDC, less than this payment.');
+    expect(html).toContain(', 1.99 USDC <a');
+  });
+
+  it('links Connect wallet from the rest of a part payment on Stellar', () => {
+    const html = payHtml(
+      view({ network: 'stellar', progress: { stage: 'underpaid', received: 10_000_000n, remaining: 10_000_000n } }),
+    );
+    expect(html).toContain('use <a href="#" data-method="wallet">Connect wallet</a>.');
   });
 
   it('leaves Pay on when the balance is unknown', () => {
