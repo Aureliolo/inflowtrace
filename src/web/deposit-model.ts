@@ -1,0 +1,388 @@
+import { createPublicClient, createWalletClient, custom, type Address, type EIP1193Provider, type Hex } from 'viem';
+import { claimCode, claimFields, claimMessage, isCustomerId } from '../claim/claim.ts';
+import {
+  CHAINS,
+  STELLAR_DECIMALS,
+  STELLAR_DOMAIN,
+  USDC_DECIMALS,
+  chainOfDomain,
+  type ChainName,
+} from '../burn/chains.ts';
+import { depositFactoriesOf, type Deployments } from '../deploy/record.ts';
+import { deskItems, viaDepositAddress } from '../demo/demo.ts';
+import { attestationUrl, type FetchFn } from '../relayer/attestation.ts';
+import { mergeDeposits } from '../recovery/load.ts';
+import type { Deposit } from '../recovery/types.ts';
+import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
+import { scan } from '../scan/scan.ts';
+import { parseCctpMessage, readRoute } from '../scan/message.ts';
+import { FORWARDERS } from '../guard/check.ts';
+import { StrKey } from '@stellar/stellar-sdk/base';
+import type { WebConfig } from './config.ts';
+import { findPayment, findSweep, paysDepositAddress, type OpenSource } from './deposit-address.ts';
+import { irisLookup } from './iris.ts';
+import { sourceTransport } from './transit.ts';
+import { connect } from './wallet.ts';
+
+export const EXAMPLE_TX = '0xc73cf0c66b836c017fd0a1e1f349087cce82ea0f6f920b869e8407f38612a7a8';
+
+export const isTxHash = (text: string): boolean => /^0x[0-9a-f]{64}$/i.test(text);
+
+type TreasuryKind = 'main' | 'test';
+
+export interface Target {
+  kind: TreasuryKind;
+  receiver: string;
+  treasury: string;
+  usdc: string;
+  customerIds?: readonly string[] | undefined;
+}
+
+export function targetsOf({ history = [], sandbox, ...current }: Deployments): Target[] {
+  const target = (kind: TreasuryKind, d: Omit<Deployments, 'history' | 'sandbox'>): Target => ({
+    kind,
+    receiver: d.receiver.id,
+    treasury: d.treasury.id,
+    usdc: d.usdc,
+    customerIds: d.customerIds,
+  });
+  return [...[current, ...history].map((d) => target('main', d)), ...(sandbox ? [target('test', sandbox)] : [])];
+}
+
+export interface Transfer {
+  chain: ChainName;
+  tx: string;
+  complete: boolean;
+  target?: Target;
+  unbooked?: Target;
+  forwarded: boolean;
+  elsewhere: boolean;
+  nonce?: string;
+  amount?: bigint;
+  customerId?: bigint;
+  arrivedTx?: string;
+  more?: boolean;
+}
+
+const HEX_BYTES = /^0x([0-9a-f]{2})+$/i;
+const HEADER_AND_BODY = 376;
+const STELLAR_SCALE = 10n ** BigInt(STELLAR_DECIMALS - USDC_DECIMALS);
+const FORWARDER = `0x${Buffer.from(StrKey.decodeContract(FORWARDERS.testnet)).toString('hex')}`;
+
+interface IrisMessage {
+  message?: unknown;
+  status?: unknown;
+  destinationMintTxHash?: unknown;
+  decodedMessage?: {
+    destinationDomain?: unknown;
+    decodedMessageBody?: { amount?: unknown; hookData?: unknown } | null;
+  } | null;
+}
+
+function transferOf(chain: ChainName, tx: string, item: IrisMessage, targets: readonly Target[]): Transfer {
+  const raw = item.message;
+  const bytes = typeof raw === 'string' && HEX_BYTES.test(raw) ? Buffer.from(raw.slice(2), 'hex') : undefined;
+  const readable = bytes !== undefined && bytes.length >= HEADER_AND_BODY;
+  const found = readable
+    ? targets.flatMap((target) => {
+        const parsed = parseCctpMessage(bytes, target.receiver);
+        return parsed ? [{ target, parsed }] : [];
+      })[0]
+    : undefined;
+  const unbooked = readable && !found ? targets.find((target) => parseCctpMessage(bytes, target.treasury)) : undefined;
+  const forwarded = readable && readRoute(bytes)?.mintRecipient === FORWARDER;
+  const destination = item.decodedMessage?.destinationDomain;
+  const body = item.decodedMessage?.decodedMessageBody;
+  const amount = typeof body?.amount === 'string' && /^\d+$/.test(body.amount) ? BigInt(body.amount) : undefined;
+  const hook =
+    typeof body?.hookData === 'string' && /^0x[0-9a-f]{16}$/i.test(body.hookData) ? body.hookData : undefined;
+  const mint = typeof item.destinationMintTxHash === 'string' ? item.destinationMintTxHash : '';
+  return {
+    chain,
+    tx,
+    complete: item.status === 'complete',
+    forwarded,
+    elsewhere:
+      !found &&
+      !unbooked &&
+      !forwarded &&
+      (readable || (destination !== undefined && Number(destination) !== STELLAR_DOMAIN)),
+    ...(unbooked && { unbooked }),
+    ...(found && { target: found.target, nonce: found.parsed.nonce }),
+    ...(amount !== undefined && { amount: amount * STELLAR_SCALE }),
+    ...(hook !== undefined && { customerId: BigInt(hook) }),
+    ...(mint !== '' && mint !== '0x' && { arrivedTx: mint.replace(/^0x/, '') }),
+  };
+}
+
+export type Failure = 'iris-down' | 'rate-limited' | 'rpc-down' | 'source-down';
+
+export class LookupFailed extends Error {
+  override name = 'LookupFailed';
+  readonly failure: Failure;
+
+  constructor(failure: Failure) {
+    super(failure);
+    this.failure = failure;
+  }
+}
+
+export async function findTransfer(
+  fetchFn: FetchFn,
+  tx: string,
+  targets: readonly Target[],
+): Promise<Transfer | undefined> {
+  const failures: Failure[] = [];
+  const answers = await Promise.all(
+    (Object.keys(CHAINS) as ChainName[]).map(async (chain) => {
+      try {
+        const response = await fetchFn(attestationUrl(CHAINS[chain].domain, tx));
+        if (response.status === 404) return [];
+        if (!response.ok) {
+          failures.push(response.status === 429 ? 'rate-limited' : 'iris-down');
+          return [];
+        }
+        const { messages } = (await response.json()) as { messages?: unknown };
+        return (Array.isArray(messages) ? (messages as IrisMessage[]) : []).map((m) =>
+          transferOf(chain, tx, m, targets),
+        );
+      } catch {
+        failures.push('iris-down');
+        return [];
+      }
+    }),
+  );
+  const found = answers.flat();
+  const ours = found.filter((t) => t.target ?? t.unbooked);
+  const best = ours[0] ?? found[0];
+  const [failure] = failures;
+  if (!best && failure) throw new LookupFailed(failure);
+  return best && ours.length > 1 ? { ...best, more: true } : best;
+}
+
+export type State =
+  | {
+      kind:
+        | 'not-found'
+        | 'elsewhere'
+        | 'forwarded'
+        | 'no-usdc'
+        | 'confirming'
+        | 'on-the-way'
+        | 'arrived'
+        | 'foreign'
+        | 'swept'
+        | 'received'
+        | 'paid-out';
+    }
+  | { kind: 'waiting'; low: boolean; unread?: true }
+  | { kind: 'by-hand' }
+  | { kind: 'credited'; customerId: string }
+  | { kind: 'held'; badId?: bigint | null }
+  | { kind: 'refunded'; refund?: { tx: string; url: string } };
+
+export interface Found {
+  state: State;
+  transfer?: Transfer;
+  deposit?: Deposit;
+  time?: number;
+  payer?: SenderKind | 'unchecked';
+  payment?: { chain: ChainName; tx: string; amount?: bigint; more?: boolean };
+}
+
+type SenderKind = 'wallet' | 'contract';
+
+type ReadCode = (chain: ChainName, address: Address) => Promise<Hex | undefined>;
+
+export interface Reads {
+  iris: FetchFn;
+  rpc: RpcFetch;
+  sourceTime(chain: ChainName, tx: string): Promise<number | undefined>;
+  code: ReadCode;
+  open: OpenSource;
+}
+
+async function depositOf(
+  reads: Reads,
+  transfer: Transfer,
+  target: Target,
+  snapshot: readonly Deposit[],
+): Promise<Deposit | undefined> {
+  const domain = CHAINS[transfer.chain].domain;
+  const nonce = transfer.nonce?.toLowerCase();
+  // A direct mint has no arrival record, so only its Stellar transaction names it.
+  const same = (d: Deposit): boolean =>
+    nonce === undefined
+      ? d.txHash === transfer.arrivedTx
+      : d.chain?.cctp?.sourceDomain === domain && d.chain.cctp.nonce.toLowerCase() === nonce;
+  const saved = snapshot.find(same);
+  if (saved?.chain?.settled) return saved;
+  try {
+    const { deposits, settlements } = await scan(reads.rpc, { rpcUrl: TESTNET_RPC, ...target });
+    const deposit = mergeDeposits(saved ? [saved] : [], deposits).find(same);
+    // The scan sets no settlement on a saved arrival the RPC has already dropped.
+    const settled = settlements.get(nonce === undefined ? String(transfer.arrivedTx) : `${String(domain)}:${nonce}`);
+    return deposit?.chain && settled ? { ...deposit, chain: { ...deposit.chain, settled } } : deposit;
+  } catch {
+    throw new LookupFailed('rpc-down');
+  }
+}
+
+function withSource(deposit: Deposit, tx: string): Deposit {
+  const { chain } = deposit;
+  return chain?.cctp ? { ...deposit, chain: { ...chain, cctp: { ...chain.cctp, burnTx: tx } } } : deposit;
+}
+
+async function refundOf(
+  reads: Reads,
+  chain: ChainName,
+  txHash: string,
+): Promise<{ tx: string; url: string } | undefined> {
+  try {
+    const hit = await irisLookup(reads.iris)(STELLAR_DOMAIN, { transactionHash: txHash });
+    const tx = hit?.destinationMintTxHash;
+    const back = chainOfDomain(hit?.destinationDomain) ?? chain;
+    return tx === undefined ? undefined : { tx, url: CHAINS[back].explorer + tx };
+  } catch {
+    return undefined;
+  }
+}
+
+async function stateOf(
+  reads: Reads,
+  config: WebConfig,
+  chain: ChainName,
+  deposit: Deposit,
+  target: Target,
+): Promise<State> {
+  const settled = deposit.chain?.settled;
+  if (settled?.kind === 'refund') {
+    const refund = await refundOf(reads, chain, settled.txHash);
+    return { kind: 'refunded', ...(refund && { refund }) };
+  }
+  if (settled?.kind === 'release' && settled.creditTx === undefined && settled.customerId !== undefined)
+    return { kind: 'credited', customerId: settled.customerId };
+  if (settled?.customerId !== undefined) return { kind: 'by-hand' };
+  const customers = config.customers.filter((c) => target.customerIds?.includes(String(c.id)) ?? true);
+  const [item] = deskItems({
+    deposits: [deposit],
+    records: [],
+    customers,
+    treasury: config.treasury,
+    depositFactories: depositFactoriesOf(config.deployments),
+  });
+  if (item?.status === 'paid') return { kind: 'credited', customerId: String(item.customerId) };
+  const known = customers.some((c) => c.id === deposit.hookCustomerId);
+  return { kind: 'held', ...(!known && { badId: deposit.hookCustomerId }) };
+}
+
+async function fromAddress(reads: Reads, config: WebConfig, tx: string, snapshot: readonly Deposit[]): Promise<Found> {
+  let paid, sweep;
+  try {
+    paid = await findPayment(reads.open, config, tx as Hex);
+    if (!paid) return { state: { kind: 'not-found' } };
+    if ('other' in paid) return { state: { kind: paid.other }, payment: { chain: paid.chain, tx } };
+    sweep = await findSweep(paid);
+  } catch {
+    throw new LookupFailed('source-down');
+  }
+  const { chain, amount, more } = paid;
+  const payment = { chain, tx, amount: amount * STELLAR_SCALE, ...(more && { more }) };
+  if (sweep.kind === 'unknown') return { state: { kind: 'received' }, payment };
+  if (sweep.kind === 'waiting') return { state: sweep, payment };
+  const burn = await findTransfer(reads.iris, sweep.tx, targetsOf(config.deployments));
+  if (!burn) return { state: { kind: 'swept' }, payment };
+  return { ...(await follow(reads, config, burn, snapshot)), payment };
+}
+
+export async function lookUp(
+  reads: Reads,
+  config: WebConfig,
+  tx: string,
+  snapshot: readonly Deposit[],
+): Promise<Found> {
+  const transfer = await findTransfer(reads.iris, tx, targetsOf(config.deployments));
+  if (!transfer) return fromAddress(reads, config, tx, snapshot);
+  const alsoPlain =
+    (transfer.target ?? transfer.unbooked) &&
+    (await paysDepositAddress(reads.open, config, transfer.chain, tx as Hex).catch(() => false));
+  return follow(reads, config, alsoPlain ? { ...transfer, more: true } : transfer, snapshot);
+}
+
+async function follow(
+  reads: Reads,
+  config: WebConfig,
+  transfer: Transfer,
+  snapshot: readonly Deposit[],
+): Promise<Found> {
+  const { tx } = transfer;
+  const paidTo = transfer.target ?? transfer.unbooked;
+  const [held, sent] = await Promise.all([
+    paidTo && transfer.complete ? depositOf(reads, transfer, paidTo, snapshot) : undefined,
+    reads.sourceTime(transfer.chain, tx).catch(() => undefined),
+  ]);
+  const deposit = held && withSource(held, tx);
+  const time = sent ?? deposit?.ledgerTime;
+  const state: State = transfer.elsewhere
+    ? { kind: 'elsewhere' }
+    : transfer.forwarded
+      ? { kind: 'forwarded' }
+      : deposit && transfer.target
+        ? await stateOf(reads, config, transfer.chain, deposit, transfer.target)
+        : deposit?.chain?.settled?.kind === 'payout'
+          ? { kind: 'paid-out' }
+          : unmatchedState(transfer);
+  const claimable = state.kind === 'held' && transfer.target?.kind === 'main';
+  const payer = claimable && deposit ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked') : undefined;
+  return { state, transfer, ...(deposit && { deposit }), ...(time !== undefined && { time }), ...(payer && { payer }) };
+}
+
+function unmatchedState({ complete, arrivedTx, unbooked }: Transfer): State {
+  if (!complete) return { kind: 'confirming' };
+  if (arrivedTx === undefined) return { kind: 'on-the-way' };
+  return unbooked ? { kind: 'held' } : { kind: 'arrived' };
+}
+
+const sourceClient = (chain: ChainName) =>
+  createPublicClient({ chain: CHAINS[chain].viemChain, transport: sourceTransport(chain) });
+
+export async function sourceTime(chain: ChainName, tx: string): Promise<number> {
+  const client = sourceClient(chain);
+  const { blockNumber } = await client.getTransactionReceipt({ hash: tx as Hex });
+  return Number((await client.getBlock({ blockNumber })).timestamp);
+}
+
+export const codeOf: ReadCode = (chain, address) => sourceClient(chain).getCode({ address });
+
+// A delegating account keeps its own key. Its code is 0xef0100 followed by the delegate's address.
+const DELEGATED = /^0xef0100[0-9a-f]{40}$/i;
+
+async function senderKind(
+  { deployments }: WebConfig,
+  deposit: Deposit,
+  code: ReadCode,
+): Promise<SenderKind | undefined> {
+  if (viaDepositAddress(deposit, depositFactoriesOf(deployments))) return 'contract';
+  const chain = chainOfDomain(deposit.sourceChain);
+  if (!chain) return undefined;
+  try {
+    const found = await code(chain, deposit.sender as Address);
+    return found === undefined || found === '0x' || DELEGATED.test(found) ? 'wallet' : 'contract';
+  } catch {
+    return undefined;
+  }
+}
+
+export type Signed = { code: string } | { wrongWallet: Address } | { badId: true };
+
+export async function signClaim(provider: EIP1193Provider, deposit: Deposit, customerId: string): Promise<Signed> {
+  if (!isCustomerId(customerId)) return { badId: true };
+  const account = await connect(provider);
+  if (account.toLowerCase() !== deposit.sender.toLowerCase()) return { wrongWallet: account };
+  const fields = claimFields(deposit, customerId);
+  if (!fields) throw new Error('The deposit cannot be claimed.');
+  const signature = await createWalletClient({ account, transport: custom(provider) }).signMessage({
+    message: claimMessage(fields),
+  });
+  return { code: claimCode({ ...fields, sourceDomain: Number(fields.sourceDomain), signer: account, signature }) };
+}

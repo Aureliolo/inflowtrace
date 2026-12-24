@@ -36,7 +36,8 @@ function row({ id, type, at, valid, body }: Delivery): string {
 
 export const deliveriesHtml = (deliveries: readonly Delivery[]): string =>
   `<details class="dt sec frame-sec"><summary>${icon('chev')}Webhook deliveries</summary>` +
+  '<p class="muted">The test signing secret is public, so anyone can post an event here, and "Signature valid" means only that it was signed with that secret.</p>' +
   (deliveries.length === 0
-    ? '<p class="muted">No deliveries yet. The Worker sends the Test mode events, signed, on its one-minute run.</p>'
+    ? '<p class="muted">No deliveries yet. The Worker also sends its Test mode events here, signed, on its one-minute run.</p>'
     : `<div class="hist">${deliveries.map(row).join('')}</div>`) +
   `</details>`;

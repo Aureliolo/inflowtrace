@@ -97,9 +97,15 @@ export function createPqSettler(options: PqSettlerOptions): Pick<Settler, 'settl
         [],
         onSigned,
       ),
-    settleCredit: (domain, nonce, customerId) =>
-      settle('settle_credit_pq', 'credit', domain, nonce, be(customerId, 8), [
-        nativeToScVal(customerId, { type: 'u64' }),
-      ]),
+    settleCredit: (domain, nonce, customerId, onSigned) =>
+      settle(
+        'settle_credit_pq',
+        'credit',
+        domain,
+        nonce,
+        be(customerId, 8),
+        [nativeToScVal(customerId, { type: 'u64' })],
+        onSigned,
+      ),
   };
 }

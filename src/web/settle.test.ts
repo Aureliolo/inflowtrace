@@ -45,10 +45,14 @@ describe('the settlement request', () => {
         'x',
         request,
       ),
-    ).toEqual({ ok: false, message: NO_SETTLE_ANSWER });
+    ).toEqual({ ok: false, message: NO_SETTLE_ANSWER, unanswered: true });
     const unreadable = vi.fn(() =>
       Promise.resolve({ ok: false, status: 502, json: () => Promise.reject(new Error('html')) }),
     );
-    expect(await requestSettlement(unreadable, 'x', request)).toEqual({ ok: false, message: NO_SETTLE_ANSWER });
+    expect(await requestSettlement(unreadable, 'x', request)).toEqual({
+      ok: false,
+      message: NO_SETTLE_ANSWER,
+      unanswered: true,
+    });
   });
 });

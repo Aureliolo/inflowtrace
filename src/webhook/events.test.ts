@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
-import { plain, stray } from '../web/testing.ts';
-import { eventsOf } from './events.ts';
+import { NONCE, plain, stray } from '../web/testing.ts';
+import { eventsOf as eventsFrom } from './events.ts';
+
+const source = { treasury: 'C'.repeat(56), network: 'testnet' };
+const eventsOf = (items: readonly DeskItem[]) => eventsFrom(items, source);
 
 const paid = {
   ...stray({ txHash: 'c'.repeat(64), amount: 12_000_000n }),
@@ -16,7 +19,7 @@ describe('the events of a desk', () => {
     const [event, ...rest] = eventsOf([paid]);
     expect(rest).toEqual([]);
     expect(event).toMatchObject({
-      id: `deposit.credited:${'c'.repeat(64)}`,
+      id: `deposit.credited:0:${NONCE}`,
       type: 'deposit.credited',
       data: { amount: '1.20', customerId: '7' },
     });
@@ -26,10 +29,17 @@ describe('the events of a desk', () => {
     const item = stray();
     expect(eventsOf([item])).toEqual([
       {
-        id: `unmatched_deposit.received:${'a'.repeat(64)}`,
+        id: `unmatched_deposit.received:0:${NONCE}`,
         type: 'unmatched_deposit.received',
         created: item.deposit.ledgerTime,
-        data: { txHash: 'a'.repeat(64), amount: '0.10', reason: expect.any(String) as string },
+        data: {
+          txHash: 'a'.repeat(64),
+          amount: '0.10',
+          reason: expect.any(String) as string,
+          sender: '0x9eF2513068b57e791e193D9bB176216cA7182Fc6',
+          sourceChain: 'ethereum-sepolia',
+          ...source,
+        },
       },
     ]);
   });
@@ -40,10 +50,33 @@ describe('the events of a desk', () => {
     expect(events[1]).toMatchObject({ created: 1_797_400_000, data: { settlementTx: 'd'.repeat(64) } });
   });
 
-  it.each(['credit', 'release'] as const)('adds an unmatched_deposit.credited event for a %s', (kind) => {
-    const events = eventsOf([plain({}, { kind, txHash: 'd'.repeat(64), customerId: '7' })]);
+  it('adds an unmatched_deposit.credited event for a credit', () => {
+    const events = eventsOf([plain({}, { kind: 'credit', txHash: 'd'.repeat(64), customerId: '7' })]);
     expect(events.map((e) => e.type)).toEqual(['unmatched_deposit.received', 'unmatched_deposit.credited']);
     expect(events[1]?.data).toMatchObject({ customerId: '7', settlementTx: 'd'.repeat(64) });
+  });
+
+  it('gives a released payment an event of its own', () => {
+    const release = { kind: 'release', txHash: 'd'.repeat(64), customerId: '7', to: 'GPAYEE' } as const;
+    const chain = { network: 'testnet', ledger: 1, eventId: 'e', settled: release } as const;
+    const events = eventsOf([{ ...paid, deposit: { ...paid.deposit, chain } }]);
+    expect(events.map((e) => e.type)).toEqual(['deposit.credited', 'deposit.released']);
+    expect(events[1]).toMatchObject({
+      id: 'deposit.released:e',
+      data: { customerId: '7', to: 'GPAYEE', settlementTx: 'd'.repeat(64), ...source },
+    });
+  });
+
+  it('keeps the credit of a released unmatched deposit under the credit transaction', () => {
+    const events = eventsOf([
+      plain({}, { kind: 'release', txHash: 'd'.repeat(64), creditTx: 'e'.repeat(64), customerId: '7' }),
+    ]);
+    expect(events.map((e) => e.type)).toEqual([
+      'unmatched_deposit.received',
+      'unmatched_deposit.credited',
+      'deposit.released',
+    ]);
+    expect(events[1]?.data['settlementTx']).toBe('e'.repeat(64));
   });
 
   it('adds nothing for a payout', () => {

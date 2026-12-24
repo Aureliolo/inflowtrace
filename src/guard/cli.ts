@@ -10,9 +10,8 @@ const hex = (value: unknown, field: string): Uint8Array => {
 
 function parseRoute(value: unknown): Route {
   const route = value as { kind?: unknown; receiver?: unknown } | null;
-  if (route?.kind === 'forwarder') return { kind: 'forwarder' };
-  if (route?.kind === 'inflowtrace' && typeof route.receiver === 'string')
-    return { kind: 'inflowtrace', receiver: route.receiver };
+  if (route?.kind === 'forwarder' || (route?.kind === 'inflowtrace' && typeof route.receiver === 'string'))
+    return route as Route;
   throw new TypeError('The route must be {"kind":"forwarder"} or {"kind":"inflowtrace","receiver":"<C address>"}');
 }
 
@@ -23,10 +22,20 @@ function parsePlan(json: string): { plan: BurnPlan; route: Route } {
     if (typeof v !== 'number') throw new TypeError(`The ${field} must be a number`);
     return v;
   };
-  const { network, amount, issuedCustomerIds, hasTrustline } = raw;
+  const { route, ...fields } = raw;
+  const { network, amount, issuedCustomerIds, hasTrustline, maxFee, minFinalityThreshold, burnToken } = fields;
   if (network !== 'testnet' && network !== 'mainnet') throw new TypeError('The network must be testnet or mainnet');
   if (typeof amount !== 'string') throw new TypeError('The amount must be a string');
+  const optional = (field: string, value: unknown, ok: boolean, kind: string): void => {
+    if (value !== undefined && !ok) throw new TypeError(`The ${field} must be ${kind}`);
+  };
+  optional('issuedCustomerIds', issuedCustomerIds, Array.isArray(issuedCustomerIds), 'a list');
+  optional('hasTrustline', hasTrustline, typeof hasTrustline === 'boolean', 'true or false');
+  optional('maxFee', maxFee, typeof maxFee === 'string', 'a string');
+  optional('minFinalityThreshold', minFinalityThreshold, typeof minFinalityThreshold === 'number', 'a number');
+  optional('burnToken', burnToken, typeof burnToken === 'string', 'a string');
   const plan: BurnPlan = {
+    ...(fields as Partial<BurnPlan>),
     sourceDomain: num('sourceDomain'),
     destinationDomain: num('destinationDomain'),
     mintRecipient: hex(raw['mintRecipient'], 'mintRecipient'),
@@ -37,8 +46,7 @@ function parsePlan(json: string): { plan: BurnPlan; route: Route } {
     network,
   };
   if (Array.isArray(issuedCustomerIds)) plan.issuedCustomerIds = issuedCustomerIds.map((id) => BigInt(id as string));
-  if (typeof hasTrustline === 'boolean') plan.hasTrustline = hasTrustline;
-  return { plan, route: parseRoute(raw['route']) };
+  return { plan, route: parseRoute(route) };
 }
 
 function verdict({ ok, warnings }: CheckResult): string {

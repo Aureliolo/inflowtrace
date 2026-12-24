@@ -6,7 +6,7 @@ import type { Live } from '../live/live.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import { formatAmount } from '../recovery/format.ts';
 import { notStarted, type CliResult } from '../result.ts';
-import { plainSettleError, type Settler } from './stellar.ts';
+import { plainSettleError, sentLine, type Settler } from './stellar.ts';
 
 export const RELEASE_USAGE = 'inflowtrace release --tx <hash> --deposits <file> --to <address> [--deployments <file>]';
 export const PAYOUT_USAGE =
@@ -33,6 +33,7 @@ export async function runRelease(args: string[], read: (path: string) => string,
   if (stray === undefined || deposits === undefined || to === undefined)
     return { code: 2, out: `Usage: ${RELEASE_USAGE}` };
   if (!isAddress(to)) return { code: 1, out: `Refused: ${to} is not a Stellar address.` };
+  let signed: string | undefined;
   try {
     const deposit = parseDeposits(read(deposits)).find((d) => d.txHash === stray);
     const cctp = deposit?.chain?.cctp;
@@ -46,13 +47,15 @@ export async function runRelease(args: string[], read: (path: string) => string,
     } catch (error) {
       return notStarted(error);
     }
-    const hash = await live.releaseClient().releasePaid(cctp.sourceDomain, cctp.nonce, to);
+    const hash = await live.releaseClient().releasePaid(cctp.sourceDomain, cctp.nonce, to, (h) => {
+      signed = h;
+    });
     return {
       code: 0,
       out: `Released ${formatAmount(deposit.amount)} USDC of deposit ${stray} to ${to}.\n${hashLine('Release transaction', hash)}`,
     };
   } catch (error) {
-    return { code: 1, out: `Release failed: ${plainSettleError(error)}\nNothing else was sent.` };
+    return { code: 1, out: `Release failed: ${plainSettleError(error)}\n${sentLine(signed, error)}` };
   }
 }
 
@@ -97,13 +100,16 @@ export async function runPayout(args: string[], read: (path: string) => string, 
   } catch (error) {
     return notStarted(error);
   }
+  let signed: string | undefined;
   try {
-    const hash = await live.releaseClient().releaseUnrecorded(units, to, deposit.toLowerCase());
+    const hash = await live.releaseClient().releaseUnrecorded(units, to, deposit.toLowerCase(), (h) => {
+      signed = h;
+    });
     return {
       code: 0,
       out: `Paid out ${amount} USDC for deposit ${deposit} to ${to}.\n${hashLine('Payout transaction', hash)}`,
     };
   } catch (error) {
-    return { code: 1, out: `Payout failed: ${plainSettleError(error)}\nNothing else was sent.` };
+    return { code: 1, out: `Payout failed: ${plainSettleError(error)}\n${sentLine(signed, error)}` };
   }
 }

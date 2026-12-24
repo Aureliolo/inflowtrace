@@ -18,7 +18,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `recover <deposits.json> <customers.json>` | The unmatched desk, as a page or files. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
 | `approve <decisions.json> --tx <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
 | `receive-refund --chain <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji> <refundBurnTxHash>` | Finishes a refund the desk started: attests the treasury's burn and receives it on the source chain. Reads the same keys as `refund`. |
-| `attack [--deployments <file>]` | Simulates attacks on the deployed treasury and receiver and checks each is refused with the expected contract error, naming the invariant it proves. Nothing is submitted and no secret is needed. Reads the pinned deposits in `data/attack-deposits.json` and the signatures in `data/attack-signatures.json`. Exits 1 if an attack is accepted, fails another way or cannot run. |
+| `attack [--deployments <file>]` | Simulates attacks on the deployed treasury and receiver and checks each is refused with the expected contract error, naming the invariant it proves. Nothing is submitted and no secret is needed. Reads the pinned deposits in `data/attack-deposits.json` and the signatures in `data/attack-signatures.json`. Exits 1 if an attack is accepted, fails another way or the check cannot run. An attack with nothing to test is reported as skipped, not refused, and does not change the exit code. |
 | `refund` and `credit` | `<approvals.json> --tx <hash> --approvers <file> --deposits <scan.json>`. Settle an approved decision on chain. `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. |
 | `release --tx <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or a credited unmatched deposit, once. |
 | `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` | An approver pays out unrecorded funds for one deposit, once. |
@@ -27,6 +27,8 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `deploy-factory [--network <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji>] [--replace]` | Deploys the deposit factory on that network (default Ethereum Sepolia) with `EVM_PRIVATE_KEY`. `--replace` keeps the old factory of that network in the history. Build it first with `npm run build:evm`. |
 | `deploy` | Deploys your own treasury and receiver. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. `--sandbox` adds the Test mode pair to the existing record, with fresh approver keys. It needs `--approver-secret-out <file>` and `--pq-secret-out <file>`, outside the repository, for the new secrets (`--approver-secret-file <file>` names a Stellar key instead). `--sandbox --rotate-approver` and `--sandbox --rotate-pq-approver` replace one key each. |
 | `demo` | The replay. `--live` does it for real, see below. |
+
+A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read.
 
 Burn, relay, watch, scan, release and payout read `data/deployments.json`, or the file given by `--deployments <file>`.
 
@@ -57,21 +59,85 @@ It edits the sources in place, since some tests read files outside `contracts/`,
 
 ## The web app
 
-Two static pages. The desk has the pages Home (balance, in transit, route health), Payments (a statement table that adds up to the treasury balance, and a CSV export), Unmatched (the deposits that need a decision), Customers (each deposit address and what reached the treasury), Test mode and Treasury. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in localStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The embedded snapshot is made with `npm run record:desk`, run again after each new run on chain.
+Three static pages: the desk, the pay page and Find a deposit. The desk has the pages Home (balance, in transit, route health), Payments (a statement table that adds up to the treasury balance, and a CSV export), Unmatched (the deposits that need a decision), Missing memos (the deposits a pooled mainnet account received with no memo, read from public Horizon by your browser), Customers (each deposit address and what reached the treasury), Test mode and Treasury. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in localStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The Payments export holds the rows the filters show, a custom date range included, and says for each decided one what the decision was, who approved it and when. The Resolved table on Unmatched has its own export, which adds the asset, the arrival, the likely owner, the evidence and the approver names. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The embedded snapshot is made with `npm run record:desk`, run again after each new run on chain.
 
-Any visitor can pick a decision on an open unmatched deposit on the Unmatched page and press "Check refund" or "Check credit", or on the Test mode page, where picking runs the check at once, with no wallet. The browser builds the same `settle_refund` or `settle_credit` call as the Varial (formerly Freighter) path and sends it to the Soroban RPC as a simulation only, from the treasury deployer's public key on the Unmatched page and from the Test mode approver's public key on the Test mode page, while the Worker's `POST /settle` signs and sends the settlement. Simulation records the auth a call needs and checks no signature, so it runs the real treasury contract on testnet. The desk then says in words whether the treasury would accept the call once a listed approver signs it or refuse it, the settlement event it would emit and the fee estimate. Nothing is sent and nothing changes.
+Any visitor can pick a decision on an open unmatched deposit on the Unmatched page or the Test mode page. Picking runs the check at once, with no wallet. The browser builds the same `settle_refund` or `settle_credit` call as the Varial (formerly Freighter) path and sends it to the Soroban RPC as a simulation only, from the public key of that treasury's approver on the Unmatched page and from the Test mode approver's public key on the Test mode page, while the Worker's `POST /settle` signs and sends the settlement. Simulation records the auth a call needs and checks no signature, so it runs the real treasury contract on testnet. The card then says in words whether the treasury would accept the call once a listed approver signs it. Nothing is sent and nothing changes.
 
-The live desk can also settle unmatched deposits. Press "Connect wallet" and Varial asks for the account. If it is listed in `data/approvers.json` and is also an approver on the treasury, each open unmatched deposit that can be settled offers the suggested decision first, "Refund sender" or "Credit" a likely owner, and an "Approve" button. Each button sends the same `settle_refund` or `settle_credit` call that the `refund` and `credit` commands make. Varial signs it, and the desk shows the transaction on stellar.expert and refreshes. Without Varial, or with an account that is not listed, the desk stays read-only. The treasury checks its own approver set, which holds only the deployer. The committed demo approver is listed, so it gets the buttons, but the treasury refuses its signature. A refund is burned on Stellar by the desk. The hosted relayer receives it on the source chain within about a minute, at most two per run. Without the relayer, the second leg is `inflowtrace receive-refund --chain <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji> <burnTxHash>` with `EVM_PRIVATE_KEY` set.
+The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", simulates four attacks on the main treasury and receiver, not the Test mode pair: a refund signed by a key that is not an approver, a second refund of a refunded deposit, a payout of the whole treasury balance, and an altered Circle message with its real attestation. Each line then says whether the contract refused it, with the error number and a link to the contract. Nothing is sent, so there is no transaction. `npm run attack` runs the full set from a clone.
+
+"Export CSV" on the Unmatched page's Resolved tab saves `resolved.csv`, one line per movement of money on the resolved deposits. Its columns are:
+
+- The movement: Amount, Exact amount, Asset, Movement, Status, Customer, Counterparty, Network, Date (ISO 8601, UTC).
+- The transactions: Stellar transaction, Source transaction, Sender, Arrival date (ISO 8601, UTC), Arrival transaction.
+- The decision: Customer ID first named, Booked to customer ID, Booked to customer name, Unmatched reason, Likely owner, Evidence, Decision.
+- The settlement: Approved by, Approver name, Settlement transaction, Settlement date (ISO 8601, UTC), Credit transaction, Credit approved by, Credit approver name.
+
+The Resolved export has no date filter: it holds every resolved deposit, and the date columns let you cut a period in a spreadsheet. A From and To date range, in UTC, is on the Payments page, whose "Export" follows the filters, and on the open Unmatched list.
+
+The live desk can also settle unmatched deposits. Press "Connect wallet" and Varial asks for the account. If it is listed in `data/approvers.json` and is also an approver on the treasury, each open unmatched deposit that can be settled, and whose treasury accepts that key, offers the suggested decision first, "Refund sender" or "Credit" a likely owner, and an "Approve" button. Each button sends the same `settle_refund` or `settle_credit` call that the `refund` and `credit` commands make. Varial signs it, and the desk shows the transaction on stellar.expert and refreshes. Without Varial, or with an account that is not listed, the desk stays read-only. The treasury checks its own approver set. The main treasury lists the `approver` in `data/deployments.json`, and earlier ones list the deployer. A deposit whose treasury refuses the connected key names the key it accepts instead. No treasury accepts the committed demo approver. A refund is burned on Stellar by the desk. The hosted relayer receives it on the source chain within about a minute, at most two per run. Without the relayer, the second leg is `inflowtrace receive-refund --chain <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji> <burnTxHash>` with `EVM_PRIVATE_KEY` set.
 
 The pay page offers six networks: Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji and Stellar. Each shows the amount, the customer's deposit address (a W address on Stellar) and a QR code to scan or copy. Or connect a wallet. An EVM wallet (any EIP-1193 wallet) runs the same guard as `burn`, signs the burn and the page follows Circle's attestation. On Stellar, Varial signs a call to the receiver's `pay`, which books the payment on chain. A plain transfer to the copied Stellar address skips `pay`. Stellar payments arrive in seconds. The page does not deliver the attested burn itself. The hosted relayer does. A fast transfer usually lands within 1 to 2 minutes, and the page says under 5 to allow for a slow one. `inflowtrace relay` delivers an older burn by hand.
 
 A pay link accepts at most 10,000,000 USDC.
 
-The pages are hosted on Cloudflare Pages at https://inflowtrace.pages.dev, deployed with `npm run deploy:web`. The desk embeds the snapshot, so it shows the open unmatched deposits after the RPC window has passed. While a live read runs, the desk shows the last read this browser kept, or the snapshot, marked as saved, and offers no approval or check until the read lands. To run them locally:
+The pages are hosted on Cloudflare Pages at https://inflowtrace.paradisia.ch, deployed with `npm run deploy:web`. The older address https://inflowtrace.pages.dev still works and serves the same build, so old links do not break. Run `npm run deploy:relayer` first, since the Worker must accept the site's address before the site uses it. The site reaches the server through `/api` on the same address. A Pages Function (`pages/functions/api/[[path]].ts`, configured in `pages/wrangler.jsonc`) passes those requests to the Worker over a service binding. This is because Cloudflare's DNS often fails to find pages.dev and workers.dev names, while the own address resolves reliably. On localhost the pages call the Worker's workers.dev address. The desk embeds the snapshot, so it shows the open unmatched deposits after the RPC window has passed. While a live read runs, the desk shows the last read this browser kept, or the snapshot, marked as saved, and offers no approval or check until the read lands. To run them locally:
 
 ```sh
 npm run build:web
 npx vite preview --outDir ../../dist-web
 ```
 
-Open the printed address for the desk, and `/pay.html` for the pay page. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads both pages in a headless browser. It needs `npx playwright install chromium` once.
+Open the printed address for the desk, `/pay.html` for the pay page and `/deposit.html` for Find a deposit. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads all three pages in a headless browser. It needs `npx playwright install chromium` once.
+
+## Find a deposit
+
+`/deposit.html` takes the source transaction hash of a payment. From the browser it asks Circle's Iris sandbox about all five source networks, reads Stellar testnet and reads the transaction, its time and the paying wallet's code from the source network. For a plain transfer to a deposit address it also looks for the sweep. It uses the embedded snapshot for what the RPC no longer keeps.
+
+A held payment on the main treasury, sent by an ordinary wallet, can be claimed. The wallet signs a text with the customer ID, the amount, the source network and transaction, the CCTP nonce and the treasury. The page turns that into a link to the desk. The desk checks the signature against the sender and shows the claim on the deposit. It proves only that the paying wallet asks for that ID. It does not prove who owns the wallet or the ID, and an approver still decides.
+
+## Webhook events
+
+The hosted Worker posts these to the endpoints set as in [deployment.md](deployment.md#webhooks). The signature is described in [webhooks.md](webhooks.md).
+
+| Type | When |
+| --- | --- |
+| `deposit.credited` | A payment matched a customer. |
+| `deposit.released` | The admin paid out a matched or credited payment. |
+| `unmatched_deposit.received` | A payment matched no customer. |
+| `unmatched_deposit.refunded` | An approver refunded it. |
+| `unmatched_deposit.credited` | An approver credited it to a customer. |
+
+An endpoint that fails is tried again for about 7 days for a Test mode event and for 6 to 7 hours for a main treasury event. After that the event is dropped.
+
+Every `data` has `treasury` (the contract id), `network`, `amount` and `txHash` (the payment on Stellar). Settlements add `settlementTx`, credits and releases add `customerId`, and a release adds `to`. The `unmatched_deposit` events add `sender`, `sourceChain` and `sourceTx` when the Worker knows them. It knows the sender and source transaction of a cross-chain payment only if it relayed that payment itself.
+
+The `id` is the type and then the payment: its CCTP source domain and nonce, or the chain event id of a plain transfer. A payment that arrived before the Worker started watching has no `txHash` in its later events.
+
+## Deposit addresses on the EVM testnets
+
+A customer can pay with a plain USDC transfer, such as an exchange withdrawal, and needs no CCTP knowledge. Each customer ID has its own address on each of the five EVM testnets, each from the deposit factory of that network.
+
+- The address is a CREATE2 address of the customer ID, known before anything is deployed. `inflowtrace deposit-address <customerId>` prints the Ethereum Sepolia one, and `--network base-sepolia`, `arbitrum-sepolia`, `op-sepolia` or `avalanche-fuji` the others.
+- A sweep burns the whole balance of the address through Circle's fast CCTP V2 route. The only destination is our receiver under that id, and the fee is capped at 10 basis points. Anyone may trigger a sweep, and no one can choose where the money goes (D1 to D4 in [invariants.md](invariants.md)).
+- `inflowtrace watch` sweeps the address of each issued customer before it relays, so it needs `EVM_PRIVATE_KEY` and the RPC of each network with a recorded factory (`EVM_RPC_URL_ETHEREUM_SEPOLIA`, `EVM_RPC_URL_BASE_SEPOLIA` and the three like them, or the public ones when empty). The Worker does the same on all five. It then delivers the burn on Stellar.
+- Send more than the sweep minimum, 1.001002 USDC, so the arrival is not dust. A smaller balance is left in the address.
+- An address works only on the network it was printed for. USDC sent to it on any other network is not swept.
+- Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory` and `inflowtrace deploy-factory --network <chain>` for each other chain. The factories of this entry are in [deployment.md](deployment.md).
+
+```sh
+npx inflowtrace deposit-address 43
+```
+
+The case recorded in [deployment.md](deployment.md), made on the current Ethereum Sepolia factory, is a plain 2 USDC transfer to the deposit address of customer 43 ([transfer `0x768665...303264`](https://sepolia.etherscan.io/tx/0x7686653a80369662eab1b97df30de821ad87d8882604d8c3cebd2a2590303264)), followed by the sweep. It was swept and received on Stellar with no CCTP call by the payer.
+
+## Settle an unmatched deposit yourself
+
+The desk has a Test mode page. Test mode is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `data/deployments.json`. Its approvers are a testnet key and a post-quantum testnet key (see below). The repository keeps only their public keys, in `data/sandbox-approver.json` and `data/sandbox-pq-approver.json`. The relayer Worker holds the secrets as Worker secrets and signs for a visitor, so anyone can settle there but no key is ever in the browser or the repository. If a key is disabled, the page says so, and [deployment.md](deployment.md) shows how to rotate it.
+
+A visitor sees Test mode's open unmatched deposits with the same cards, reasons and likely owners as the main desk. Picking one checks it at once against the live contract, with nothing sent. The browser asks the Worker's `POST /settle` route. The Worker accepts only an open Test mode deposit and a choice the desk offers, within a per-visitor limit. It signs, sends the call and returns the hash. The expiry and refill are set out in [the hosted Worker](threat-model.md#the-hosted-worker), and the limits on test payments in [public routes and abuse](threat-model.md#public-routes-and-abuse). The Worker also keeps one 1.35 USDC deposit for ID 443 waiting (S2 in [invariants.md](invariants.md)). Create the pair with `inflowtrace deploy --sandbox`.
+
+## Post-quantum approver on Test mode
+
+An approver can be an ML-DSA-44 key (FIPS 204) instead of a Stellar key. The treasury lists the key's SHA-256, and `settle_refund_pq` and `settle_credit_pq` settle an unmatched deposit when the host verifies the signature (CAP-87). Each signed message names one deposit, so a signature settles it once. The rules are T14 to T16 in [invariants.md](invariants.md). Only the Test mode treasury lists such a key. The Worker holds its secret.
+
+To try it, open the Test mode page, pick a decision ("Refund sender" or a credit), turn on "Post-quantum key" and approve. The Worker signs the message with its post-quantum secret and sends the public key, the Test mode Stellar key pays the fee, and the card links the transaction on stellar.expert. To run your own, see [deployment.md](deployment.md).

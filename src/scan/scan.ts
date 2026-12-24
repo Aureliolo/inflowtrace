@@ -36,6 +36,7 @@ export type ScannedDeposit = Deposit & { readonly chain: ChainRecord };
 
 export interface ScanResult {
   deposits: ScannedDeposit[];
+  settlements: Map<string, Settled>;
   fromLedger: number;
   movedFrom?: number;
   latestLedger: number;
@@ -51,7 +52,7 @@ export interface RawEvent {
   value: string;
 }
 
-interface TxFacts {
+export interface TxFacts {
   memo: Memo | null;
   message: CctpMessage | undefined;
   source: string;
@@ -59,7 +60,7 @@ interface TxFacts {
 
 const scVal = (b64: string): xdr.ScVal => xdr.ScVal.fromXdr(b64, 'base64');
 
-function filters({ usdc, treasury, receiver }: ScanTarget): object[] {
+export function filters({ usdc, treasury, receiver }: ScanTarget): object[] {
   const symbol = nativeToScVal('transfer', { type: 'symbol' }).toXdr('base64');
   const mint = nativeToScVal('mint', { type: 'symbol' }).toXdr('base64');
   const address = (id: string): string => new Address(id).toScVal().toXdr('base64');
@@ -156,31 +157,40 @@ async function txFacts(fetchFn: RpcFetch, target: ScanTarget, hash: string): Pro
   return { memo: memoOf(tx), message: message && parseCctpMessage(message, target.receiver), source: tx.source };
 }
 
-// pay moves the money and then emits its arrival event, so the transfer it booked is the latest matching one before that event in the same transaction.
-function bookedPayments(events: readonly RawEvent[], receiver: string): Map<string, string> {
-  const booked = new Map<string, string>();
-  const before = new Map<string, { id: string; customerId: bigint; amount: bigint }[]>();
+export type BookedArrival = Pick<CctpMessage, 'sourceDomain' | 'nonce'>;
+
+// pay and receive move the money and then emit their arrival event, so the transfer an arrival booked is the latest matching one before it in the same transaction. The map is keyed by that transfer's event id.
+export function bookedArrivals(events: readonly RawEvent[], receiver: string): Map<string, BookedArrival> {
+  const booked = new Map<string, BookedArrival>();
+  const before = new Map<string, { id: string; from: string; customerId: bigint | undefined; amount: bigint }[]>();
   for (const event of events) {
     if (event.contractId !== receiver) {
       const transfer = transferFrom(event.topic.map(scVal), scVal(event.value));
-      if (transfer?.toMuxedId !== undefined)
+      if (transfer)
         before.set(event.txHash, [
           ...(before.get(event.txHash) ?? []),
-          { id: event.id, customerId: transfer.toMuxedId, amount: transfer.amount },
+          { id: event.id, from: transfer.from, customerId: transfer.toMuxedId, amount: transfer.amount },
         ]);
       continue;
     }
     const data = scValToNative(scVal(event.value)) as {
       source_domain: number;
       nonce: Uint8Array;
-      customer_id?: bigint;
+      customer_id?: bigint | null;
       amount: bigint;
     };
-    if (data.source_domain !== STELLAR_DOMAIN || data.customer_id === undefined) continue;
+    const customerId = data.customer_id ?? undefined;
     const transfers = before.get(event.txHash) ?? [];
-    const index = transfers.findLastIndex((t) => t.customerId === data.customer_id && t.amount === data.amount);
+    const index = transfers.findLastIndex(
+      (t) =>
+        t.customerId === customerId &&
+        t.amount === data.amount &&
+        // A cross-chain arrival is booked only by the receiver's own transfer.
+        (data.source_domain === STELLAR_DOMAIN || t.from === receiver),
+    );
     const [paid] = index < 0 ? [] : transfers.splice(index, 1);
-    if (paid) booked.set(paid.id, `0x${Buffer.from(data.nonce).toString('hex')}`);
+    if (paid)
+      booked.set(paid.id, { sourceDomain: data.source_domain, nonce: `0x${Buffer.from(data.nonce).toString('hex')}` });
   }
   return booked;
 }
@@ -242,18 +252,16 @@ export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string;
   return { key: `${String(data.source_domain)}:0x${Buffer.from(data.nonce).toString('hex')}`, settled };
 }
 
-export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanResult> {
-  const health = (await rpcCall(fetchFn, target.rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
-  const fromLedger = Math.max(
-    target.fromLedger ?? 0,
-    health.oldestLedger + RETENTION_MARGIN,
-    target.recentLedgers === undefined ? 0 : health.latestLedger - target.recentLedgers,
-  );
+export async function depositsFrom(
+  events: readonly RawEvent[],
+  target: Pick<ScanTarget, 'treasury' | 'receiver'>,
+  factsOf: (hash: string) => Promise<TxFacts>,
+  receivedBy?: (eventId: string) => Promise<CctpMessage | undefined>,
+): Promise<{ deposits: ScannedDeposit[]; settlements: Map<string, Settled> }> {
   const facts = new Map<string, Promise<TxFacts>>();
   const deposits: ScannedDeposit[] = [];
   const settlements = new Map<string, Settled>();
-  const events = await fetchEvents(fetchFn, target.rpcUrl, filters(target), fromLedger, health.latestLedger);
-  const booked = bookedPayments(events, target.receiver);
+  const booked = bookedArrivals(events, target.receiver);
   const moves: { event: RawEvent; transfer: NonNullable<ReturnType<typeof mintFrom>> }[] = [];
   for (const event of events) {
     if (event.contractId === target.receiver) continue;
@@ -279,9 +287,10 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     if (transfer) moves.push({ event, transfer });
   }
   const read = await inBatches(moves, async (move) => {
-    const known = facts.get(move.event.txHash) ?? txFacts(fetchFn, target, move.event.txHash);
+    const known = facts.get(move.event.txHash) ?? factsOf(move.event.txHash);
     facts.set(move.event.txHash, known);
-    return { ...move, ...(await known) };
+    const read = { ...move, ...(await known) };
+    return receivedBy ? { ...read, message: await receivedBy(move.event.id) } : read;
   });
   for (const { event, transfer, memo, message: received, source } of read) {
     // The message belongs only to the transfer the receiver's receive made into the treasury. A sweep or any other transfer in the transaction never carries it.
@@ -293,8 +302,8 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     const relayed =
       transfer.from === '' || transfer.from === target.receiver || Object.values(FORWARDERS).includes(transfer.from);
     const chain: ChainRecord = { network: 'testnet', ledger: event.ledger, eventId: event.id };
-    const nonce = booked.get(event.id);
-    if (nonce !== undefined) chain.cctp = { sourceDomain: STELLAR_DOMAIN, nonce, sender: transfer.from };
+    const arrival = booked.get(event.id);
+    if (arrival?.sourceDomain === STELLAR_DOMAIN) chain.cctp = { ...arrival, sender: transfer.from };
     if (message)
       chain.cctp = {
         sourceDomain: message.sourceDomain,
@@ -326,8 +335,21 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
       : settlements.get(txHash);
     if (settled) chain.settled = settled;
   }
+  return { deposits, settlements };
+}
+
+export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanResult> {
+  const health = (await rpcCall(fetchFn, target.rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
+  const fromLedger = Math.max(
+    target.fromLedger ?? 0,
+    health.oldestLedger + RETENTION_MARGIN,
+    target.recentLedgers === undefined ? 0 : health.latestLedger - target.recentLedgers,
+  );
+  const events = await fetchEvents(fetchFn, target.rpcUrl, filters(target), fromLedger, health.latestLedger);
+  const { deposits, settlements } = await depositsFrom(events, target, (hash) => txFacts(fetchFn, target, hash));
   const movedFrom = target.fromLedger !== undefined && target.fromLedger < fromLedger ? target.fromLedger : undefined;
-  return { deposits, fromLedger, latestLedger: health.latestLedger, ...(movedFrom !== undefined && { movedFrom }) };
+  const { latestLedger } = health;
+  return { deposits, settlements, fromLedger, latestLedger, ...(movedFrom !== undefined && { movedFrom }) };
 }
 
 export function depositsJson(deposits: readonly Deposit[]): string {

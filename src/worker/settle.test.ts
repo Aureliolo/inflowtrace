@@ -49,8 +49,15 @@ describe('the settle route', () => {
     const run = setup();
     const response = await run.ask({ ...refund, action: 'credit', customerId: '43', postQuantum: true });
     expect(await response.json()).toMatchObject({ ok: true, hash: 'credithash' });
-    expect(run.settleCredit).toHaveBeenCalledWith(0, expect.any(String), 43n);
+    expect(run.settleCredit).toHaveBeenCalledWith(0, expect.any(String), 43n, expect.any(Function));
     expect(run.settler).toHaveBeenCalledWith(open, true);
+  });
+
+  it('credits an issued customer the deposit does not rank', async () => {
+    const run = setup();
+    const response = await run.ask({ ...refund, action: 'credit', customerId: '7' });
+    expect(response.status).toBe(200);
+    expect(run.settleCredit).toHaveBeenCalledWith(0, expect.any(String), 7n, expect.any(Function));
   });
 
   it('reports a settlement the chain refused as an outcome, not an error', async () => {
@@ -80,7 +87,6 @@ describe('the settle route', () => {
     ['a refund that names a customer', { ...refund, customerId: '7' }, 400],
     ['a field the route does not know', { ...refund, to: 'GABC' }, 400],
     ['a hash that is not a hash', { ...refund, deposit: 'nope' }, 400],
-    ['a credit to an issued customer the desk does not offer', { ...refund, action: 'credit', customerId: '7' }, 409],
     ['a credit to a customer the treasury never issued', { ...refund, action: 'credit', customerId: '9' }, 409],
   ])('refuses %s', async (_name, body, status) => {
     const run = setup();
@@ -98,7 +104,7 @@ describe('the settle route', () => {
 
   it('refuses any origin but the desk', async () => {
     expect((await setup().ask(refund, { origin: 'https://evil.example' })).status).toBe(403);
-    expect((await setup().ask(refund, { origin: 'https://inflowtrace.pages.dev' })).status).toBe(200);
+    expect((await setup().ask(refund, { origin: 'https://inflowtrace.paradisia.ch' })).status).toBe(200);
   });
 
   it('refuses a call over the rate limit before it reads the chain', async () => {

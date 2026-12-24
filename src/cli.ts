@@ -137,11 +137,17 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     const ids = options.customers === undefined ? [] : options.customers.split(',');
     if (!ids.every((id) => /^[0-9]+$/.test(id)))
       throw new Error('--customers must be whole numbers separated by commas.');
-    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids);
     const { history, sandbox, ...previous } = earlierDeployment(io, target);
+    const { approver } = previous;
+    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids, approver);
     const record =
       'network' in previous
-        ? { ...fresh, history: [...(history ?? []), previous], ...(sandbox && { sandbox }) }
+        ? {
+            ...fresh,
+            ...(approver !== undefined && { approver }),
+            history: [...(history ?? []), previous],
+            ...(sandbox && { sandbox }),
+          }
         : fresh;
     io.write(target, JSON.stringify(record, null, 2) + '\n');
     const stale =
@@ -476,7 +482,8 @@ const COMMANDS: Record<string, Command> = {
       '--tx <hash>  The unmatched deposit to refund. Its approval must be a refund signed by a listed approver.',
       '--approvers <file>  The public keys that may approve. Required.',
       '--deposits <file>  The deposits file from scan. The approval must match the deposit it refunds.',
-      '--record <file>  The refund record, which stops an unmatched deposit being refunded twice. Defaults to refunds.json.',
+      '--record <file>  The refund record, which stops an unmatched deposit being refunded twice. Defaults to refunds.json. ' +
+        'A live run also writes refunds.json in the working folder.',
       '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as burn and relay do. ' +
         'The stellar key must be the approver who signed, and an approver on the treasury.',
@@ -639,7 +646,8 @@ const COMMANDS: Record<string, Command> = {
     needsLive: false,
     usage: async () => (await import('./attack/cli.ts')).ATTACK_USAGE,
     run: async (args, io) => {
-      const { runAttack, ATTACK_USAGE, realSimulate, scanDeposits } = await import('./attack/cli.ts');
+      const { runAttack, ATTACK_USAGE, scanDeposits } = await import('./attack/cli.ts');
+      const { realSimulate } = await import('./attack/simulate.ts');
       try {
         const { path, rest } = takeDeployments(args);
         return await runAttack(rest, {

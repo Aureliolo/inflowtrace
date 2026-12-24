@@ -1,7 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
-import { KEEP_DELIVERIES, SendLock, type Delivery } from './send-lock.ts';
+import {
+  KEEP_DELIVERIES,
+  namespaceGate,
+  SendGateObject,
+  SendLock,
+  type Delivery,
+  type GateNamespace,
+} from './send-lock.ts';
+import { config, NONCE, SANDBOX_TREASURY, stray, withSandboxTreasury } from '../web/testing.ts';
+import { memoryStorage } from './testing.ts';
 import {
   deliverPending,
   fetchDeliveries,
@@ -9,6 +18,7 @@ import {
   MAX_BODY,
   MAX_ENDPOINTS,
   MAX_PER_RUN,
+  liveWebhooks,
   operatorTargets,
   receiveWebhook,
   SANDBOX_SECRET,
@@ -111,6 +121,125 @@ describe('one dead target', () => {
     );
     for (let n = 0; n < 3; n += 1) await deliverPending(run);
     expect(reached).toHaveLength(MAX_PER_RUN + 2);
+  });
+});
+
+describe('refused events', () => {
+  const paid = (id: string, treasury: string, amount = '1.00'): WebhookEvent => ({
+    id,
+    type: 'deposit.credited',
+    created: 1,
+    data: { amount, treasury },
+  });
+  const many = (prefix: string, count: number, treasury: string, amount?: string): WebhookEvent[] =>
+    Array.from({ length: count }, (_, i) => paid(`${prefix}${String(i)}`, treasury, amount));
+
+  const neverPosted = async (events: WebhookEvent[]): Promise<string[]> => {
+    const posted = new Set<string>();
+    let minute = 0;
+    const only = target((body) => {
+      const { id } = JSON.parse(body) as WebhookEvent;
+      if (id.startsWith('bad')) return Promise.resolve(false);
+      posted.add(id);
+      return Promise.resolve(true);
+    });
+    const run: WebhookDeps = { ...deps(events, [only]), mainTreasury: 'main', now: () => NOW + 60 * minute };
+    for (; minute < 360; minute += 1) await deliverPending(run);
+    return events.map(({ id }) => id).filter((id) => !id.startsWith('bad') && !posted.has(id));
+  };
+
+  it.each([
+    ['one good payment behind four refused ones', [...many('bad', 4, 'main'), paid('good', 'main')]],
+    [
+      'good payments at the fifth and tenth places of ten',
+      [...many('bad', 4, 'main'), paid('good4', 'main'), ...many('bad-b', 4, 'main'), paid('good9', 'main')],
+    ],
+  ])('never costs the first kind %s', async (_, events) => {
+    expect(await neverPosted([...events, paid('bad-test', 'test')])).toEqual([]);
+    const flooded = await neverPosted([...events, ...many('dust', 400, 'test', '0.0000001')]);
+    expect(flooded.filter((id) => id.startsWith('good'))).toEqual([]);
+  });
+
+  it.each([
+    [
+      'one refused event of the next kind',
+      [
+        ...many('bad', 5, 'main'),
+        paid('bad-test', 'test'),
+        paid('good-test-1', 'test'),
+        paid('good-test-2', 'test'),
+        paid('good-dust', 'main', '0.0000001'),
+      ],
+    ],
+    ['three and two refused', [...many('bad', 3, 'main'), ...many('bad-t', 2, 'test'), paid('small', 'main', '0.50')]],
+    ['one and four refused', [paid('bad', 'main'), ...many('bad-t', 4, 'test'), paid('small', 'main', '0.50')]],
+    [
+      'a flood of one later kind',
+      [...many('bad', 5, 'main'), ...many('bad-t', 400, 'test'), paid('small', 'main', '0.50')],
+    ],
+  ])('leave the later kinds a turn despite %s', async (_, events) => {
+    expect(await neverPosted(events)).toEqual([]);
+  });
+});
+
+describe('a flood of dust', () => {
+  it('never keeps a real event from being posted, and lets the main treasury go first', async () => {
+    const reached: string[] = [];
+    const paid = (id: string, amount: string, treasury: string): WebhookEvent => ({
+      id,
+      type: 'deposit.credited',
+      created: 1,
+      data: { amount, treasury },
+    });
+    const dust = Array.from({ length: 500 }, (_, i) => paid(`dust${String(i)}`, '0.0000001', 'main'));
+    const real = Array.from({ length: MAX_PER_RUN }, (_, i) => paid(`main${String(i)}`, '1.00', 'main'));
+    const refunded = { ...paid('refunded', '0.0000001', 'test'), type: 'unmatched_deposit.refunded' };
+    const run = {
+      ...deps(
+        [...dust, paid('test', '5.00', 'test'), refunded, ...real],
+        [target((body) => (reached.push((JSON.parse(body) as WebhookEvent).id), Promise.resolve(true)))],
+      ),
+      mainTreasury: 'main',
+    };
+    await deliverPending(run);
+    expect(reached.sort()).toEqual(real.map((e) => e.id));
+    reached.length = 0;
+    await deliverPending(run);
+    expect(reached.slice(0, 2).sort()).toEqual(['refunded', 'test']);
+  });
+});
+
+describe('the lower ranks', () => {
+  const paid = (id: string, treasury: string): WebhookEvent => ({
+    id,
+    type: 'deposit.credited',
+    created: 1,
+    data: { amount: '1.00', treasury },
+  });
+  const main = (n: number) => Array.from({ length: n }, (_, i) => paid(`main${String(i)}`, 'main'));
+  const test = ['test0', 'test1', 'test2'].map((id) => paid(id, 'test'));
+  const run = (events: WebhookEvent[], refuse: boolean) => {
+    const reached: string[] = [];
+    const to = target((body) => {
+      const { id } = JSON.parse(body) as WebhookEvent;
+      if (refuse && id.startsWith('main')) return Promise.resolve(false);
+      reached.push(id);
+      return Promise.resolve(true);
+    });
+    return { reached, deps: { ...deps(events, [to]), mainTreasury: 'main' } };
+  };
+
+  it('are posted while a target keeps refusing a full run of higher ones', async () => {
+    const { reached, deps: refusing } = run([...main(MAX_PER_RUN), ...test], true);
+    for (let n = 0; n < 3; n += 1) await deliverPending(refusing);
+    expect(reached.sort()).toEqual(test.map((e) => e.id));
+  });
+
+  it('get a slot when more higher ones wait than one run takes', async () => {
+    const { reached, deps: busy } = run([...main(MAX_PER_RUN + 1), ...test], false);
+    await deliverPending(busy);
+    expect(reached).toHaveLength(MAX_PER_RUN);
+    expect(reached).toContain('test0');
   });
 });
 
@@ -277,9 +406,9 @@ describe('the receiver and delivery routes', () => {
     const hooks = memory();
     const entry: Delivery = { id: 'a', type: 't', at: NOW, valid: true, body: '{}' };
     await hooks.keep(entry);
-    const ok = await fetchDeliveries(read({ headers: { origin: 'https://inflowtrace.pages.dev' } }), hooks, allow());
+    const ok = await fetchDeliveries(read({ headers: { origin: 'https://inflowtrace.paradisia.ch' } }), hooks, allow());
     expect(await ok.json()).toEqual([entry]);
-    expect(ok.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.pages.dev');
+    expect(ok.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.paradisia.ch');
     expect((await fetchDeliveries(read({ headers: { origin: 'https://evil.example' } }), hooks, allow())).status).toBe(
       403,
     );
@@ -324,5 +453,56 @@ describe('the operator endpoints', () => {
       Promise.resolve(new Response('', { status: 500 })),
     );
     expect(await only?.post('{}', 'x', 1)).toBe(false);
+  });
+});
+
+describe('the live webhook step and the main treasury', () => {
+  const namespace = (): GateNamespace => {
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    return {
+      idFromName: () => 'id',
+      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
+    };
+  };
+  const operator = { WEBHOOK_SECRET: 'whsec_op', WEBHOOK_URLS: 'https://hooks.example/a' };
+  const strays = { items: () => Promise.resolve([]) };
+  const rpc = vi.fn(() =>
+    Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: { latestLedger: 100 } }) }),
+  );
+
+  it('reads the main treasury only when an operator endpoint is set', async () => {
+    await liveWebhooks({}, namespace(), strays, config, rpc).events();
+    expect(rpc).not.toHaveBeenCalled();
+    await liveWebhooks(operator, namespace(), strays, config, rpc).events();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the built-in receiver to Test mode events', async () => {
+    const sent: string[] = [];
+    const live = liveWebhooks(operator, namespace(), strays, config, rpc);
+    const main = { ...event(1), data: { treasury: config.deployments.treasury.id } };
+    await deliverPending({
+      ...live,
+      events: () => Promise.resolve([main]),
+      targets: live.targets.map((t) => ({ ...t, post: () => (sent.push(t.key), Promise.resolve(true)) })),
+    });
+    expect(sent).toEqual(['https://hooks.example/a']);
+  });
+
+  it('adds the source transaction to a Test mode deposit', async () => {
+    const gates = namespace();
+    const burnTx = `0x${'b'.repeat(64)}`;
+    await namespaceGate(gates).remember(`origin:0:${NONCE}`, JSON.stringify({ sender: 's', sourceTx: burnTx }));
+    const sandboxed = withSandboxTreasury(SANDBOX_TREASURY);
+    const live = liveWebhooks({}, gates, { items: () => Promise.resolve([stray()]) }, sandboxed, rpc);
+    expect((await live.events())[0]?.data['sourceTx']).toBe(burnTx);
+  });
+
+  it('still returns the other events when the main treasury cannot be read', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const live = liveWebhooks(operator, namespace(), strays, config, () => Promise.reject(new TypeError('down')));
+    expect(await live.events()).toEqual([]);
+    expect(log).toHaveBeenCalledWith('main treasury events: TypeError');
+    log.mockRestore();
   });
 });

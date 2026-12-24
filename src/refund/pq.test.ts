@@ -106,6 +106,13 @@ describe('the post-quantum approval', () => {
     ).toBe(true);
   });
 
+  it('reports the hash of a credit before it is sent', async () => {
+    const { settler } = setup();
+    const hashes: string[] = [];
+    await settler.settleCredit(0, NONCE, 43n, (h) => hashes.push(h));
+    expect(hashes).toHaveLength(1);
+  });
+
   it('signs a credit for a customer', async () => {
     const { settler, call } = setup();
     await settler.settleCredit(0, NONCE, 43n);

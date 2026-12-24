@@ -70,7 +70,6 @@ export async function trySettlement(
 export function trialRuns(): {
   start(tx: string): () => boolean;
   clear(): void;
-  keepOnly(results: ReadonlyMap<string, string>): void;
 } {
   const current = new Map<string, symbol>();
   return {
@@ -82,30 +81,5 @@ export function trialRuns(): {
     clear: () => {
       current.clear();
     },
-    keepOnly(results) {
-      for (const tx of current.keys()) if (!results.has(tx)) current.delete(tx);
-    },
   };
-}
-
-export function forgetChanged(
-  results: Map<string, string>,
-  seen: Map<string, string>,
-  items: readonly StrayItem[],
-): void {
-  for (const { deposit, state } of items) {
-    if (seen.has(deposit.txHash) && seen.get(deposit.txHash) !== state) results.delete(deposit.txHash);
-    seen.set(deposit.txHash, state);
-  }
-}
-
-const NOTHING_SENT = 'Nothing was sent.';
-
-export function simulationHtml(result: Simulation): string {
-  if (!result.ok && result.unavailable)
-    return `<span class="bad">The check could not run. ${escapeHtml(result.message)}</span> ${NOTHING_SENT}`;
-  if (!result.ok)
-    return `<span class="bad">The treasury would refuse: ${escapeHtml(result.message)}</span> ${NOTHING_SENT}`;
-  const what = result.events.length ? result.events.join(' ') : 'The treasury would accept this.';
-  return `<div>${what}</div><div>${NOTHING_SENT}</div>`;
 }

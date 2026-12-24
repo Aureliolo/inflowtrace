@@ -1,8 +1,16 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
 import { sharedStrays } from './strays.ts';
-import { liveExpire, MAX_EXPIRED, STALE_SECONDS, expireStale, type ExpireDeps } from './expire.ts';
+import {
+  liveExpire,
+  EXAMPLE_STALE_SECONDS,
+  MAX_EXPIRED,
+  STALE_SECONDS,
+  expireStale,
+  type ExpireDeps,
+} from './expire.ts';
 
 const settler = vi.hoisted(() => vi.fn());
 const perform = vi.hoisted(() => vi.fn());
@@ -68,6 +76,43 @@ describe('the sandbox expiry', () => {
     ]);
     await expireStale(run, NOW);
     expect(refundedHashes(run)).toEqual([tx('a')]);
+  });
+
+  it('keeps the newest waiting deposit for ID 443, and refunds an older one', async () => {
+    const example = (age: number, c: string, amount = 13_500_000n) =>
+      stray({
+        txHash: tx(c),
+        ledgerTime: NOW - age,
+        sender: sandboxSender.address,
+        hookCustomerId: 443n,
+        amount,
+      });
+    const run = deps([example(STALE_SECONDS + 500, 'a'), example(STALE_SECONDS + 10, 'b'), at(10, 'c')]);
+    await expireStale(run, NOW);
+    expect(refundedHashes(run)).toEqual([tx('a')]);
+
+    const small = deps([example(STALE_SECONDS + 500, 'd', 10_000_000n), at(10, 'c')]);
+    await expireStale(small, NOW);
+    expect(refundedHashes(small)).toEqual([tx('d')]);
+  });
+
+  it('refunds an example nobody settled after five days, so the refill sends a new one', async () => {
+    const example = (age: number) =>
+      stray({
+        txHash: tx('e'),
+        ledgerTime: NOW - age,
+        sender: sandboxSender.address,
+        hookCustomerId: 443n,
+        amount: 13_500_000n,
+      });
+    const young = deps([example(EXAMPLE_STALE_SECONDS - 60)]);
+    await expireStale(young, NOW);
+    expect(young.refund).not.toHaveBeenCalled();
+
+    const old = deps([example(EXAMPLE_STALE_SECONDS)]);
+    await expireStale(old, NOW);
+    expect(refundedHashes(old)).toEqual([tx('e')]);
+    expect(EXAMPLE_STALE_SECONDS).toBe(5 * 86_400);
   });
 
   it('skips a deposit that cannot be refunded', async () => {

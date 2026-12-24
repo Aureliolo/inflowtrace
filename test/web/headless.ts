@@ -2,18 +2,25 @@ import {
   Account,
   Address,
   Contract,
+  Keypair,
   Networks,
   StrKey,
+  Transaction,
   TransactionBuilder,
   nativeToScVal,
+  scValToNative,
   xdr,
 } from '@stellar/stellar-sdk';
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
+import snapshot from '../../data/desk-snapshot.json' with { type: 'json' };
 import { CHAINS, USDC_ASSET } from '../../src/burn/chains.ts';
 import { STELLAR_TOKEN_MESSENGER_MINTER } from '../../src/scan/message.ts';
 import axe from 'axe-core';
 import { chromium, type Page } from 'playwright';
+import { EXAMPLES } from '../../src/web/memos-model.ts';
 import { config } from '../../src/web/testing.ts';
+import { EXAMPLE_TX } from '../../src/web/deposit-model.ts';
+import { approverOf } from '../../src/deploy/record.ts';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
@@ -69,8 +76,27 @@ try {
   const evmReply = (method: string): unknown => {
     if (method === 'eth_blockNumber') return '0x100000';
     if (method === 'eth_getLogs') return [];
+    if (method === 'eth_getTransactionReceipt') return null;
     if (method === 'eth_call') return '0x' + '0'.repeat(64);
     return '0x0';
+  };
+  const [POOL, SENDER] = [EXAMPLES[0][1], EXAMPLES[1][1]];
+  const horizonRecords = (url: URL): unknown[] => {
+    const deposit = (days: number, memo?: string) => ({
+      paging_token: String(100 - days),
+      type: 'payment',
+      transaction_successful: true,
+      created_at: new Date(Date.now() - days * 86_400_000).toISOString(),
+      transaction_hash: 'c'.repeat(64),
+      from: SENDER,
+      to: POOL,
+      amount: '25.0000000',
+      asset_type: 'native',
+      transaction: { memo_type: memo === undefined ? 'none' : 'text', ...(memo !== undefined && { memo }) },
+    });
+    const opened = { ...deposit(30), paging_token: '1', type: 'create_account', account: SENDER };
+    const records = [deposit(1), deposit(2, '1234'), deposit(6, '1234')];
+    return url.pathname.includes(POOL) ? records : [...records, opened];
   };
   await context.route(
     (url) => !url.href.startsWith(base),
@@ -83,6 +109,8 @@ try {
       const host = new URL(request.url()).hostname;
       const json = (data: unknown) =>
         route.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify(data) });
+      if (host === 'horizon.stellar.org')
+        return json({ _embedded: { records: horizonRecords(new URL(request.url())) } });
       if (host === 'soroban-testnet.stellar.org') return json({ jsonrpc: '2.0', id, ...stellarReply(method) });
       if (new URL(request.url()).pathname === '/webhooks')
         return json([
@@ -179,8 +207,8 @@ try {
     return desk.evaluate((tx) => {
       const rows = [...document.querySelectorAll<HTMLElement>('#strays-open .row')];
       const index = rows.findIndex((row) => row.hasAttribute('aria-current'));
-      const article = document.querySelectorAll<HTMLElement>('#strays-open .det-wrap > article')[index];
-      return { want: tx, got: article?.dataset['tx'] ?? '', focused: document.activeElement === rows[index] };
+      const amount = document.querySelector('#strays-open .det-wrap #dc-amount');
+      return { want: tx, got: rows[index]?.dataset['tx'] ?? '', focused: document.activeElement === amount };
     }, want);
   };
   const reviewCount = await desk.locator('#home-body [data-review]').count();
@@ -202,14 +230,14 @@ try {
   const text = (await desk.locator('#app').textContent()) ?? '';
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by'))
     problems.push('desk: an approval was shown for an open deposit the file does not sign.');
-  if ((await desk.locator('#strays-done td[data-label="Approved by"] .mono').count()) < 1)
+  if ((await desk.locator('#strays-done td:nth-child(4) .mono').count()) < 1)
     problems.push('desk: Resolved shows no approver for a settlement an approver signed.');
   const heads = await desk.locator('#strays-done th').allInnerTexts();
-  if (heads.join('|') !== 'Amount|Resolution|Named customer|Approved by|Approved at (UTC)|Payout')
+  if (heads.join('|') !== 'Amount|Result|ID given|Approved by|When (UTC)|Transaction')
     problems.push(`desk: the Resolved columns are ${heads.join('|')}.`);
   await desk
-    .locator('#strays-open .why', {
-      hasText: /Connect a wallet to approve\.|Only the listed approver can approve here\./,
+    .locator('#strays-open .det-wrap [role="status"]', {
+      hasText: /No wallet found\.|Only a listed wallet can approve here\./,
     })
     .first()
     .waitFor({ state: 'attached', timeout: 15_000 })
@@ -225,8 +253,19 @@ try {
   if (!title || !tabs0 || title.y >= tabs0.y) problems.push('desk: the title does not come before the tabs.');
   if ((await desk.locator('#strays-open .row').count()) !== Number(await desk.locator('#count-open').innerText()))
     problems.push('desk: the Open count is not the number of open deposits.');
+  await go('memos');
+  await desk.locator('#memo-status', { hasText: 'Done. 3 deposits read' }).waitFor({ timeout: 30_000 });
+  const memoText = await desk.locator('[data-view="memos"]').innerText();
+  for (const part of ['Possible owner', 'Check with the memo hidden', 'Of 3 deposits. 25.00 XLM'])
+    if (!memoText.includes(part)) problems.push(`desk: Missing memos does not show ${part}.`);
+  const again = desk.waitForRequest('https://horizon.stellar.org/**', { timeout: 10_000 });
+  await desk.locator('#memo-form button[type="submit"]').click();
+  await again.catch(() => {
+    problems.push('desk: Check account does not read the same account again.');
+  });
+  await go('home');
   await desk.setViewportSize({ width: 390, height: 844 });
-  for (const view of ['home', 'unmatched', 'payments', 'customers', 'treasury']) {
+  for (const view of ['home', 'unmatched', 'payments', 'customers', 'treasury', 'memos']) {
     await go(view);
     if (
       await desk.evaluate(
@@ -286,15 +325,13 @@ try {
   const bar = await box('.top');
   if (!bar || bar.height > 56) problems.push('desk: the phone header is more than one bar.');
   if ((await desk.locator('#side .acct').isVisible()) || (await desk.locator('.top .search').isVisible()))
-    problems.push('desk: the phone header still shows the brand or the search.');
+    problems.push('desk: the phone header still shows the account or the search.');
   await go('unmatched');
   const row = desk.locator('#strays-open .row').first();
   await row.click();
   if (
     !(await desk
-      .locator('#strays-open .why', {
-        hasText: /Connect a wallet to approve\.|Only the listed approver can approve here\./,
-      })
+      .locator('#strays-open .det-wrap [role="status"]', { hasText: /No wallet found\.|Only a listed wallet/ })
       .first()
       .isVisible())
   )
@@ -311,8 +348,8 @@ try {
   if (((await desk.locator('#strays-done tbody tr').first().boundingBox())?.height ?? 999) > 110)
     problems.push('desk: a resolved record is not a compact row at 390 px wide.');
   await desk.locator('#strays-done .xb').first().click();
-  if ((await desk.locator('#strays-done tr.ex:not([hidden]) dt:visible').count()) !== 4)
-    problems.push('desk: a resolved record does not expand to its approval facts at 390 px wide.');
+  if ((await desk.locator('#strays-done tr.ex:not([hidden]) .dc-said:visible').count()) !== 1)
+    problems.push('desk: a resolved record does not expand to its card at 390 px wide.');
   await desk.locator('[data-t="open"]').click();
   await desk.evaluate(() => {
     document
@@ -342,10 +379,13 @@ try {
   if ((await desk.evaluate(() => document.activeElement?.id)) !== 'menu')
     problems.push('desk: choosing a view in the phone menu does not return focus to the menu button.');
   if (!(await desk.title()).startsWith('Treasury')) problems.push('desk: the tab title does not name the view.');
-  if (await desk.locator('.tsend .tl').isVisible())
-    problems.push('desk: the phone header Send test payment button keeps its label instead of folding to the icon.');
+  if (await desk.locator('.tsend .tx').isVisible())
+    problems.push('desk: the phone header Send test payment button keeps its long label.');
+  if (!(await desk.locator('.top .brand').isVisible())) problems.push('desk: the phone header does not name the app.');
   if ((await desk.locator('#side nav a[href^="pay.html"]').getAttribute('href')) !== 'pay.html?id=43&amount=2')
     problems.push('desk: the sidebar Pay page link is not the demo pay page.');
+  if ((await desk.locator('#side nav a[href="deposit.html"]').count()) !== 1)
+    problems.push('desk: the sidebar does not link to Find a deposit.');
   await go('home');
   const answers = (status: number, body: object) => ({
     status,
@@ -399,6 +439,77 @@ try {
     problems.push('desk: Test mode has an intro line under its title.');
   if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1)
     problems.push('desk: there is not exactly one Send test payment button.');
+  const account = xdr.LedgerEntryData.account(
+    new xdr.AccountEntry({
+      accountId: Keypair.fromPublicKey(config.deployments.deployer).xdrPublicKey(),
+      balance: 0n,
+      seqNum: 1n,
+      numSubEntries: 0,
+      inflationDest: null,
+      flags: 0,
+      homeDomain: '',
+      thresholds: Buffer.alloc(4, 1),
+      signers: [],
+      ext: xdr.AccountEntryExt.v0(),
+    }),
+  ).toXdr('base64');
+  let contractSays: 'refuse' | 'accept' | 'down' = 'refuse';
+  const codes: Record<string, number> = { settle_refund: 1, release_unrecorded: 10, receive: 6002 };
+  const breaker = await open('#sandbox');
+  await breaker.setViewportSize({ width: 390, height: 844 });
+  await breaker.route('https://soroban-testnet.stellar.org/**', (route) => {
+    const { id, method, params } = route.request().postDataJSON() as {
+      id: number;
+      method: string;
+      params?: { transaction?: string; keys?: string[] };
+    };
+    const accountRead =
+      method === 'getLedgerEntries' && xdr.LedgerKey.fromXdr(params?.keys?.[0] ?? '', 'base64').type === 'account';
+    if (!accountRead && method !== 'simulateTransaction') return route.fallback();
+    if (contractSays === 'down') return route.abort();
+    const reply = (result: object) =>
+      route.fulfill(answers(200, { jsonrpc: '2.0', id, result: { latestLedger: LEDGER, ...result } }));
+    if (accountRead) return reply({ entries: [{ key: params?.keys?.[0], xdr: account }] });
+    const [op] = new Transaction(params?.transaction ?? '', Networks.TESTNET).operations;
+    if (op?.type !== 'invokeHostFunction' || op.func.type !== 'hostFunctionTypeInvokeContract') return route.abort();
+    const name = op.func.invokeContract.functionName.toString();
+    if (name !== 'balance' && contractSays === 'refuse') {
+      const [signer] = op.func.invokeContract.args;
+      const replay =
+        name === 'settle_refund' &&
+        signer &&
+        scValToNative(signer) === approverOf(config.deployments, config.deployments.treasury.id);
+      return reply({ error: `HostError: Error(Contract, #${String(replay ? 3 : codes[name])})` });
+    }
+    return reply({
+      minResourceFee: '1',
+      results: [{ auth: [], xdr: nativeToScVal(5_000_000n, { type: 'i128' }).toXdr('base64') }],
+    });
+  });
+  const attacks = breaker.locator('#try-attack');
+  const pressed = async (button: string, row: number, want: string): Promise<void> => {
+    await attacks.locator(button).click();
+    await attacks
+      .locator('.res')
+      .nth(row)
+      .filter({ hasText: want })
+      .waitFor({ timeout: 10_000 })
+      .catch(() => {
+        problems.push(`desk: the attack row ${String(row + 1)} does not say ${want}`);
+      });
+  };
+  await pressed('[data-attack="all"]', 3, 'Error #6002.');
+  if ((await attacks.locator('.res.ok').count()) !== 4) problems.push('desk: Run all does not show four refusals.');
+  if (await breaker.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
+    problems.push('desk: the attack panel scrolls sideways at 390 px wide.');
+  contractSays = 'accept';
+  await pressed('[data-attack="0"]', 0, 'Accepted.');
+  contractSays = 'down';
+  const errors = problems.length;
+  await pressed('[data-attack="1"]', 1, 'could not run');
+  // The browser logs the aborted requests itself.
+  problems.splice(errors, problems.length - errors, ...problems.slice(errors).filter((p) => p.startsWith('desk: the')));
+  await breaker.close();
   let asked = 0;
   await desk.route('**/test-payment', (route) =>
     route.fulfill({
@@ -519,11 +630,17 @@ try {
   await stale.route('**/test-payment', (route) => route.fulfill(answers(200, { customerId: '999' })));
   await stale.goto(base + '#sandbox');
   await stale
-    .waitForFunction(() => document.querySelectorAll('#sandbox-desk .det:not(.hist-row)').length === 2, undefined, {
-      timeout: 60_000,
-    })
+    .waitForFunction(
+      () =>
+        document.querySelector('#sandbox-desk .det.dc') !== null &&
+        document.querySelectorAll('#sandbox-desk .row').length === 1,
+      undefined,
+      {
+        timeout: 60_000,
+      },
+    )
     .catch(() => {
-      problems.push('desk: Test mode does not show two open deposits.');
+      problems.push('desk: Test mode does not show one open card and one waiting row.');
     });
   await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await stale
@@ -694,24 +811,17 @@ try {
   await go('unmatched');
   await desk.setViewportSize({ width: 1440, height: 900 });
   await desk.locator('#strays-open .row').first().click();
-  const detail = desk.locator('#strays-open article:not([hidden])');
-  const banner = detail.locator('.why').first();
-  const [head, why, hint, approve] = await Promise.all([
-    detail.locator('.det-h').boundingBox(),
-    banner.boundingBox(),
-    detail.locator('.actcol .hint').boundingBox(),
-    detail.locator('.actcol .pri').boundingBox(),
-  ]);
+  const detail = desk.locator('#strays-open article');
+  const banner = detail.locator('[role="status"]');
+  const [head, why] = await Promise.all([detail.locator('.det-h').boundingBox(), banner.boundingBox()]);
   if (!head || !why || why.y < head.y + head.height)
-    problems.push('desk: the reason it cannot be approved is not directly under the deposit header.');
-  if (!hint || !approve || hint.y < approve.y + approve.height)
-    problems.push('desk: the irreversible warning is not under the approve button.');
-  if ((await detail.locator('.actcol .hint').innerText()) !== 'Settles on Stellar. Cannot be undone.')
-    problems.push('desk: the irreversible warning has other words.');
-  if (!(await banner.innerText()).startsWith('Only the listed approver can approve here.'))
-    problems.push('desk: with no wallet installed the reason does not name the listed approver.');
-  if ((await desk.locator('.titlerow #approvals').count()) !== 1 || (await desk.locator('details.dt').count()) < 1)
-    problems.push('desk: Import approval file or the Details disclosure is missing.');
+    problems.push('desk: the reason it cannot be approved is not under the deposit header.');
+  if (!(await banner.innerText()).startsWith('No wallet found.'))
+    problems.push('desk: with no wallet installed the card does not say so.');
+  if ((await detail.locator('button[data-a="connect"]', { hasText: 'Connect to approve' }).count()) !== 1)
+    problems.push('desk: with no wallet installed the card does not offer Connect to approve.');
+  if ((await detail.locator('#approvals').count()) !== 1 || (await detail.locator('details.dc-from').count()) !== 1)
+    problems.push('desk: Import approval file or the From disclosure is missing.');
   if (
     /stray/i.test((await desk.locator('[data-view="unmatched"]').innerText()) + (await desk.locator('nav').innerText()))
   )
@@ -720,15 +830,10 @@ try {
   const splitBox = await desk.locator('#strays-open .split').first().boundingBox();
   if (!listBox || !splitBox || Math.abs(listBox.height - splitBox.height) > 2)
     problems.push('desk: the list divider does not run the full height of the Unmatched card.');
-  if (!(await detail.locator('p.sentence').isVisible()) || (await detail.locator('details.dt[open]').count()) > 0)
-    problems.push('desk: the Unmatched detail does not show the reason sentence and closed details.');
-  const headGap = await detail
-    .locator('.sec h2')
-    .first()
-    .evaluate((el) => Number.parseFloat(getComputedStyle(el).marginBottom));
-  if (headGap < 8) problems.push('desk: a section heading sits tight against its content.');
+  if (!(await detail.locator('.dc-why').isVisible()) || (await detail.locator('details[open]').count()) > 0)
+    problems.push('desk: the Unmatched card does not show the reason and closed details.');
   await go('home');
-  if ((await desk.locator('#desk [data-action]').count()) > 0)
+  if ((await desk.locator('#desk [data-a="approve"]').count()) > 0)
     problems.push('desk: settle buttons are shown without a wallet.');
   console.log(`desk: ${await desk.locator('#status').innerText()}`);
 
@@ -753,15 +858,16 @@ try {
     for (const key of Object.keys(localStorage)) if (key.startsWith('desk-read:')) localStorage.removeItem(key);
   });
   await slow.goto(base);
-  await slow.locator('[data-view="home"] .offline', { hasText: 'Updating.' }).waitFor({ state: 'attached' });
+  await slow.locator('#updated', { hasText: 'Updating' }).waitFor({ state: 'attached' });
   await slow.locator('#home-body .strip').waitFor({ state: 'attached' });
   for (const id of ['#payments-body', '#customers-body', '#treasury-body', '#strays-open'])
     if ((await slow.locator(`${id} .skel`).count()) > 0)
       problems.push(`desk: ${id} shows skeleton rows while saved data is at hand.`);
   if ((await slow.locator('#sandbox-desk .skel').count()) === 0)
     problems.push('desk: Test mode shows no skeleton rows while it has no saved data.');
-  if ((await slow.locator('#updated').innerText()) !== '') problems.push('desk: saved data is shown as just updated.');
-  if ((await slow.locator('#strays-open [data-action], #strays-open [data-try]').count()) > 0)
+  if ((await slow.locator('#updated').innerText()).startsWith('Updated'))
+    problems.push('desk: saved data is shown as just updated.');
+  if ((await slow.locator('#strays-open [data-a="approve"]').count()) > 0)
     problems.push('desk: a money action is offered from saved data.');
   await slow.waitForTimeout(3000);
   if ((await slow.locator('#home-body').innerText()).includes('No deposits yet'))
@@ -781,8 +887,8 @@ try {
   await slow
     .locator('[data-view="home"] .offline', { hasText: 'Last saved data' })
     .waitFor({ state: 'attached', timeout: 60_000 });
-  if (!(await slow.locator('#updated').innerText()).startsWith('Last saved data'))
-    problems.push('desk: the saved data is not labelled when the live read fails.');
+  if ((await slow.locator('#updated').innerText()) !== '')
+    problems.push('desk: a failed read is told in the title row as well as in the notice.');
   for (const view of ['home', 'unmatched', 'payments', 'customers']) {
     const notice = slow.locator(`[data-view="${view}"] .offline`);
     if (
@@ -810,24 +916,8 @@ try {
     location.hash = '#home';
   });
   await slow.locator('[data-view="home"]').waitFor({ state: 'visible' });
-  await slow
-    .waitForFunction(
-      () => (document.querySelector('#routes')?.textContent ?? '').includes('Unknown, live read failed'),
-      undefined,
-      { timeout: 60_000 },
-    )
-    .catch(() => {
-      problems.push('desk: Route health does not say the live read failed.');
-    });
-  if (
-    await slow
-      .locator('#routes li')
-      .evaluateAll((items) => items.slice(0, 2).some((item) => item.textContent.includes('No deliveries yet')))
-  )
-    problems.push('desk: Route health says No deliveries yet for a network it could not read.');
-  const routesText = await slow.locator('#routes').innerText();
-  if (routesText.includes('Last delivery') || routesText.includes('Idle'))
-    problems.push('desk: a route that failed to read still shows Idle or a last delivery.');
+  if ((await slow.locator('#routes, #home-body [aria-label="In transit"]').count()) > 0)
+    problems.push('desk: Home keeps cards that only the failed live read can fill.');
   if ((await slow.locator('[data-view="unmatched"] :text("Last saved data")').count()) !== 1)
     problems.push('desk: Unmatched does not show the saved data notice exactly once.');
   const trying = await slow.evaluate(() => {
@@ -886,9 +976,9 @@ try {
     problems.push('desk: Payments keeps its live reconciliation line after a read fails.');
   if (
     (await slow.locator('[data-view="home"] .offline [data-retry]').count()) !== 1 ||
-    !(await slow.locator('#routes').innerText()).includes('Unknown, live read failed')
+    (await slow.locator('#routes').count()) > 0
   )
-    problems.push('desk: a read that fails after a live load shows no Retry or leaves routes unmarked.');
+    problems.push('desk: a read that fails after a live load shows no Retry or keeps route health.');
   await slow.close();
 
   const phoneContext = await browser.newContext({
@@ -922,7 +1012,7 @@ try {
   );
   await stalled.goto(base);
   await stalled
-    .locator('[data-view="home"] .offline', { hasText: 'Saved data, last deposit' })
+    .locator('#updated', { hasText: 'Updating' })
     .waitFor({ state: 'attached', timeout: 2000 })
     .catch(() => {
       problems.push('desk: a stalled live read does not show saved data at once.');
@@ -933,8 +1023,8 @@ try {
     .catch(() => {
       problems.push('desk: a stalled live read does not end as failed within 15 s.');
     });
-  if (!(await stalled.locator('#updated').innerText()).startsWith('Last saved data'))
-    problems.push('desk: a stalled live read does not label the saved data in the title row.');
+  if ((await stalled.locator('#updated').innerText()) !== '')
+    problems.push('desk: a stalled live read is told in the title row as well as in the notice.');
   await stalled
     .waitForFunction(() => document.querySelectorAll('#home-body .skel').length === 0, undefined, { timeout: 10_000 })
     .catch(() => {
@@ -955,7 +1045,7 @@ try {
     .catch(() => {
       problems.push('desk: a kept read is not shown at once.');
     });
-  if ((await reopened.locator('#strays-open [data-action], #strays-open [data-try]').count()) > 0)
+  if ((await reopened.locator('#strays-open [data-a="approve"]').count()) > 0)
     problems.push('desk: a money action is offered from a kept read.');
   await reopened
     .locator('#sandbox-balance .kpi-v')
@@ -973,6 +1063,42 @@ try {
     problems.push(`desk: a CSV of saved data is named ${exported.suggestedFilename()}.`);
   await reopened.close();
 
+  const dead = await context.newPage();
+  await dead.goto(`${base}#unmatched/${'d'.repeat(64)}`);
+  await dead.locator('#status', { hasText: 'Updated' }).waitFor({ timeout: 120_000 });
+  const age = dead.locator('#strays-open select[data-facet="date"]');
+  await age.selectOption('day');
+  if ((await age.inputValue()) !== 'day') problems.push('desk: a link to a missing deposit blocks the filters.');
+  await dead.close();
+
+  const refunded = snapshot.find((d) => d.chain.settled?.kind === 'refund')?.txHash ?? '';
+  const unsettled = snapshot.map((d) =>
+    d.txHash === refunded ? { ...d, chain: { ...d.chain, settled: undefined } } : d,
+  );
+  const linked = await context.newPage();
+  await linked.addInitScript(
+    ([key, deposits]) => {
+      const readAt = Math.floor(Date.now() / 1000) - 600;
+      localStorage.setItem(key, JSON.stringify({ readAt, fromLedger: 1, latestLedger: 2, intro: [], deposits }));
+    },
+    [`desk-read:${config.deployments.treasury.id}`, JSON.stringify(unsettled)] as const,
+  );
+  const liveRead = Promise.withResolvers<undefined>();
+  await linked.route(
+    (url) => !url.href.startsWith(base),
+    async (route) => {
+      await liveRead.promise;
+      await route.fallback();
+    },
+  );
+  await linked.goto(`${base}#unmatched/${refunded}`);
+  await linked.locator(`#strays-open .row[aria-current][data-tx="${refunded}"]`).waitFor({ timeout: 30_000 });
+  liveRead.resolve(undefined);
+  await linked.locator('#status', { hasText: 'Updated' }).waitFor({ timeout: 120_000 });
+  if ((await linked.locator(`#strays-done:not([hidden]) tr[data-tx="${refunded}"]`).count()) !== 1)
+    problems.push('desk: a linked deposit settled since the saved data is not shown.');
+  await linked.close();
+
   const scrolled = await context.newPage();
   await scrolled.setViewportSize({ width: 390, height: 844 });
   await scrolled.goto(base);
@@ -980,7 +1106,7 @@ try {
   await scrolled.evaluate(() => {
     window.scrollTo(0, 400);
   });
-  await scrolled.locator('#home-body a[data-go="payments"]').click();
+  await scrolled.locator('#home-body a[data-go="payments"]', { hasText: 'View all' }).click();
   const paymentsTitle = await scrolled.locator('[data-view="payments"] h1').boundingBox();
   if (!paymentsTitle || paymentsTitle.y < 0 || paymentsTitle.y > 200)
     problems.push('desk: after View all the Payments title is not on screen.');
@@ -999,6 +1125,17 @@ try {
   const skipped = await open('#main');
   if ((await skipped.locator('[data-view]:not([hidden])').count()) !== 1)
     problems.push('desk: an unknown fragment does not show exactly the home view.');
+
+  const lookup = await open(`deposit.html?tx=${EXAMPLE_TX}`);
+  await lookup.getByRole('heading', { name: 'Not found yet' }).waitFor();
+  if ((await lookup.locator('main').count()) !== 1)
+    problems.push('deposit: the page has more or fewer than one main landmark.');
+  if ((await lookup.locator('#tx').inputValue()) !== EXAMPLE_TX)
+    problems.push('deposit: the field does not hold the hash from the address.');
+  await lookup.setViewportSize({ width: 390, height: 844 });
+  if (await lookup.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
+    problems.push('deposit: the page scrolls sideways on a phone.');
+  await lookup.close();
 
   const payPath = 'pay.html?id=7&amount=2';
   const pay = await open(payPath);
@@ -1093,18 +1230,16 @@ try {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (
-      !(await refused.getByText('This link is not valid').isVisible()) ||
+      !(await refused.getByText('This payment link does not work').isVisible()) ||
       (await refused.locator('.left, [data-net], .big').count())
     )
       problems.push('pay: the link ' + bad + ' shows more than the one message.');
-    if (!/\S[^\n]*\. This page cannot take the payment/.test(await refused.locator('.stat .muted').innerText()))
-      problems.push('pay: the link ' + bad + ' gives no reason.');
+    if ((await refused.locator('.stat .muted').innerText()) !== 'Ask Northwind Supply for a new one.')
+      problems.push('pay: the link ' + bad + ' does not say who to ask.');
     const card = await refused.locator('.co.inv .rin').boundingBox();
     const wide = refused.viewportSize()?.width ?? 0;
     if (!card || Math.abs(card.x + card.width / 2 - wide / 2) > 24)
       problems.push('pay: the link ' + bad + ' is not centred on a wide screen.');
-    if ((await refused.getByRole('link', { name: 'Go back' }).count()) > 0)
-      problems.push('pay: the link ' + bad + ' offers Go back when opened with no page before it.');
   }
   const missing = await open('404.html');
   if (
@@ -1129,12 +1264,13 @@ try {
   await fresh.close();
   await pay.setViewportSize({ width: 390, height: 844 });
   await pay.reload();
-  await pay.locator('.nets [data-net]').first().waitFor();
+  await pay.locator('.netd summary').waitFor();
   if (await pay.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
     problems.push('pay: the page scrolls sideways at 390 px wide.');
   const [big, kvl] = await Promise.all(['.big', '.kvl'].map((s) => pay.locator(s).first().boundingBox()));
   if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
   if (await pay.getByText('Open in wallet').count()) problems.push('pay: the extra Open in wallet button is back.');
+  await pay.locator('.netd summary').click();
   await pay.locator('[data-net="stellar"]').click();
   await pay.locator('[role=tab][data-method=scan]').click();
   const unbroken = await pay
@@ -1256,11 +1392,11 @@ try {
   };
   const stillSent = async (): Promise<boolean> =>
     (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.nets [data-net]').count()) === 0;
+  let lostText = '';
   const lostShown = async (): Promise<boolean> =>
-    (await pay.getByText('Your payment did not go through. You can pay again.').isVisible()) &&
-    (await pay.locator('.nets [data-net]').first().isVisible());
+    (await pay.getByText(lostText).isVisible()) && (await pay.locator('.netd summary').isVisible());
   const unfoundShown = async (): Promise<boolean> =>
-    (await pay.getByText('We cannot find this payment.').isVisible()) &&
+    (await pay.getByText('We cannot find this payment').first().isVisible()) &&
     (await pay.getByText('Check your wallet before paying again.').isVisible()) &&
     (await pay.locator('.nets [data-net]').count()) === 0;
   const min = 60_000;
@@ -1300,6 +1436,7 @@ try {
     chain.receipt = receipt;
     chain.count = count;
     await seat(age, extra);
+    lostText = receipt === 'failed' ? 'No USDC left your wallet.' : 'We could not find your payment.';
     const result = await settle(expected === 'lost' ? lostShown : expected === 'unfound' ? unfoundShown : stillSent);
     if (!result.asked) problems.push('pay: ' + name + ' never asked the chain.');
     if (!result.shown) problems.push('pay: ' + name + ' does not end as ' + expected + '.');
@@ -1308,8 +1445,8 @@ try {
   chain.count = 5;
   await seat(11 * 60_000);
   await settle();
-  if (!(await within(() => pay.getByText('From Ethereum Sepolia it takes about 15 to 20 minutes.').isVisible(), 5000)))
-    problems.push('pay: a slow burn does not say how long it takes.');
+  if (!(await within(() => pay.getByText('Expected by').isVisible(), 5000)))
+    problems.push('pay: a slow burn does not say when to expect it.');
   chain.receipt = 'success';
   await settle();
   if (
@@ -1330,7 +1467,7 @@ try {
   const kept = async (): Promise<boolean> =>
     (await pay.locator('.nets [data-net]').count()) === 0 &&
     (await pay.locator('.stat').count()) > 0 &&
-    /Do not pay again|Credited|Payment received/.test(await pay.locator('.stat').innerText());
+    /Do not pay again|Payment complete|Payment received/.test(await pay.locator('.stat').innerText());
   if (!(await settle(kept)).shown) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
   chain.receipt = 'down';
   await seat(0);
@@ -1385,6 +1522,8 @@ try {
     '#customers',
     '#sandbox',
     '#treasury',
+    '#memos',
+    'deposit.html',
     'pay.html?id=43&amount=2',
     'pay.html?id=999&amount=1',
     '404.html',

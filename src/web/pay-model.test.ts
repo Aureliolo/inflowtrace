@@ -206,20 +206,23 @@ describe('sourceMatches', () => {
 
 describe('parsePayLink', () => {
   it('reads the customer id and the amount from the query', () => {
-    expect(parsePayLink('?id=43&amount=2.5', 'inflowtrace.pages.dev')).toEqual({ customerId: '43', amount: '2.5' });
+    expect(parsePayLink('?id=43&amount=2.5', 'inflowtrace.paradisia.ch')).toEqual({ customerId: '43', amount: '2.5' });
   });
 
   it('leaves out what the link does not carry', () => {
-    expect(parsePayLink('', 'inflowtrace.pages.dev')).toEqual({});
-    expect(parsePayLink('?id=&amount=', 'inflowtrace.pages.dev')).toEqual({});
+    expect(parsePayLink('', 'inflowtrace.paradisia.ch')).toEqual({});
+    expect(parsePayLink('?id=&amount=', 'inflowtrace.paradisia.ch')).toEqual({});
   });
 
   it('accepts a return address only on the allowed hosts, over https or on localhost', () => {
-    const link = (url: string, host = 'inflowtrace.pages.dev'): unknown =>
+    const link = (url: string, host = 'inflowtrace.paradisia.ch'): unknown =>
       parsePayLink('?id=1&amount=2&return=' + encodeURIComponent(url), host);
-    expect(link('https://inflowtrace.pages.dev/#payments')).toEqual({
+    expect(link('https://inflowtrace.paradisia.ch/#payments')).toEqual({
       customerId: '1',
       amount: '2',
+      returnUrl: 'https://inflowtrace.paradisia.ch/#payments',
+    });
+    expect(link('https://inflowtrace.pages.dev/#payments')).toMatchObject({
       returnUrl: 'https://inflowtrace.pages.dev/#payments',
     });
     expect(link('http://localhost:5173/done', 'localhost')).toMatchObject({ returnUrl: 'http://localhost:5173/done' });
@@ -227,9 +230,9 @@ describe('parsePayLink', () => {
       expect(link(local)).toEqual({ customerId: '1', amount: '2' });
     for (const bad of [
       'https://shop.example/done',
-      'https://inflowtrace.pages.dev.evil.example/',
-      'http://inflowtrace.pages.dev/',
-      'https://u:p@inflowtrace.pages.dev',
+      'https://inflowtrace.paradisia.ch.evil.example/',
+      'http://inflowtrace.paradisia.ch/',
+      'https://u:p@inflowtrace.paradisia.ch',
       'javascript:alert(1)',
       '/relative',
       'data:text/html,x',
@@ -507,6 +510,15 @@ describe('follow', () => {
     });
   });
 
+  it('counts a rest sent by wallet while the first part is not yet credited', () => {
+    const progress = follow(units('3'), MIN, seen({ held: units('1.5'), burn: units('1.5') }));
+    expect(progress).toEqual({ stage: 'underpaid', received: units('1.5'), remaining: units('1.5'), sent: true });
+    expect(headline(progress, units('3'), 'ethereum-sepolia')).toMatchObject({
+      title: 'Payment sent',
+      sub: '1.50 of 3.00 USDC has arrived so far. The rest is on its way.',
+    });
+  });
+
   it('adds part payments up to the link amount', () => {
     expect(follow(units('2'), MIN, seen({ arrivals: [arrival('1'), arrival('1')] }))).toMatchObject({
       stage: 'credited',
@@ -541,26 +553,26 @@ describe('headline', () => {
     [
       { stage: 'underpaid', received: units('0.75'), remaining: units('1.25') },
       'ethereum-sepolia',
-      '0.75 of 2.00 USDC received',
-      'Pay the rest with the options below.',
+      '0.75 of 2.00 USDC arrived',
+      'Pay 1.25 USDC more.',
     ],
     [
       { stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' },
       'stellar',
-      'Credited',
-      '1.998998 USDC reached your Northwind Supply account. You can close this page.',
+      'Payment complete',
+      'Northwind Supply credited 1.998998 USDC to your account.',
     ],
     [
       { stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' },
       'ethereum-sepolia',
-      'Credited',
-      'This account was credited 1.998998 USDC.',
+      'Payment complete',
+      'Northwind Supply credited 1.998998 USDC to your account.',
     ],
     [
       { stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' },
       'stellar',
-      'Credited, more than requested',
-      '3.498998 USDC reached your Northwind Supply account. You can close this page.',
+      'Payment complete',
+      'Northwind Supply credited 3.498998 USDC to your account.',
     ],
   ] as const)('words case %#', (progress, network, title, sub) => {
     expect(headline(progress, requested, network)).toMatchObject({ title, sub });
@@ -575,6 +587,7 @@ describe('headline', () => {
   it('says a sent payment is arriving and not yet received', () => {
     expect(headline({ stage: 'sent', sent: requested }, requested, 'base-sepolia')).toMatchObject({
       icon: 'clock',
+      tone: 'info',
       title: 'Payment sent',
       sub: '2.00 USDC was sent from Base Sepolia and is arriving on Stellar.',
     });
@@ -593,8 +606,8 @@ describe('headline', () => {
       txHash: 'x',
     } as const;
     expect(headline(credited, requested, 'ethereum-sepolia')).toMatchObject({
-      title: 'Credited',
-      sub: 'This account was credited 1.998998 USDC.',
+      title: 'Payment complete',
+      sub: 'Northwind Supply credited 1.998998 USDC to your account.',
     });
     expect(headline({ stage: 'received', received: requested }, requested, 'stellar')?.title).toBe('Payment received');
   });
@@ -622,12 +635,7 @@ describe('timeline', () => {
       'Processing:active',
       'Credited:todo',
     ]);
-    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1)[2]?.detail).toBe(
-      'Sending to Stellar, usually under 5 minutes',
-    );
-    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1, false, true)[2]?.detail).toBe(
-      'Sending to Stellar, about 15 to 20 minutes',
-    );
+    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1)[2]?.detail).toBe('Sending to Stellar');
     expect(labels(timeline({ stage: 'delayed', received: 1n }, 'base-sepolia', 1))).toContain('Processing:warn');
   });
 
@@ -838,6 +846,8 @@ describe('the rest of a part payment', () => {
       at: 1,
       txHash: 't',
     };
-    expect(headline(progress, 1n, 'ethereum-sepolia')?.sub).toBe('This account was credited 12,344.444333 USDC.');
+    expect(headline(progress, 1n, 'ethereum-sepolia')?.sub).toBe(
+      'Northwind Supply credited 12,344.444333 USDC to your account.',
+    );
   });
 });

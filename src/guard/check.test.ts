@@ -1,5 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { checkBurn, checkTrustline, FORWARDERS, type BurnPlan, type RefusalCode, type Route } from './check.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { formatUsdc } from '../recovery/format.ts';
@@ -31,6 +31,71 @@ const own: Route = { kind: 'inflowtrace', receiver: RECEIVER };
 const codes = (plan: BurnPlan, route: Route = fwd): RefusalCode[] => checkBurn(plan, route).refusals.map((r) => r.code);
 const goodOwn = (over: Partial<BurnPlan> = {}): BurnPlan =>
   good({ mintRecipient: receiverBytes, destinationCaller: receiverBytes, hookData: buildCustomerHook(7n), ...over });
+
+describe('the fee, finality and token of a plan', () => {
+  const USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
+  const fast = (over: Partial<BurnPlan>): BurnPlan => good({ minFinalityThreshold: 1000, ...over });
+
+  it('accepts the real USDC of the source chain, in any letter case', () => {
+    expect(codes(good({ burnToken: USDC }))).toEqual([]);
+    expect(codes(good({ burnToken: USDC.toLowerCase() }))).toEqual([]);
+  });
+
+  it('refuses another burnToken and names the right one', () => {
+    const result = checkBurn(good({ burnToken: '0x' + '11'.repeat(20) }), fwd);
+    expect(result.refusals.map((r) => r.code)).toEqual(['BURN_TOKEN_NOT_USDC']);
+    expect(result.refusals[0]?.fix).toContain(USDC);
+  });
+
+  it('warns when it has no address to compare with', () => {
+    const main = good({
+      network: 'mainnet',
+      mintRecipient: forwarder('mainnet'),
+      destinationCaller: forwarder('mainnet'),
+      burnToken: USDC,
+    });
+    expect(checkBurn(main, fwd).warnings.map((w) => w.code)).toContain('BURN_TOKEN_UNCHECKED');
+  });
+
+  it('refuses a fast fee that can leave less than the minimum, also with no threshold given', () => {
+    expect(codes(fast({ amount: '1', maxFee: '0.5' }))).toEqual(['MAX_FEE_BELOW_MINIMUM']);
+    expect(codes(good({ amount: '1', maxFee: '0.5' }))).toEqual(['MAX_FEE_BELOW_MINIMUM']);
+  });
+
+  it('accepts a fee that leaves the minimum, and any fee on a standard transfer', () => {
+    expect(codes(fast({ amount: '1.5', maxFee: '0.5' }))).toEqual([]);
+    expect(codes(good({ amount: '1', maxFee: '0.5', minFinalityThreshold: 2000 }))).toEqual([]);
+  });
+
+  it.each(['5', '6'])('refuses a maxFee of %s on a standard transfer of 5, which Circle rejects', (maxFee) => {
+    expect(codes(good({ amount: '5', maxFee, minFinalityThreshold: 2000 }))).toEqual(['MAX_FEE_INVALID']);
+  });
+
+  it.each([
+    ['a fast', { minFinalityThreshold: 1000 }],
+    ['an unset', {}],
+  ])('refuses a maxFee equal to the amount at %s threshold', (_name, over) => {
+    expect(codes(good({ amount: '5', maxFee: '5', ...over }))).toEqual(['MAX_FEE_INVALID']);
+  });
+
+  it('refuses a zero amount once, whatever the maxFee', () => {
+    expect(codes(good({ amount: '0', maxFee: '0' }))).toEqual(['AMOUNT_ZERO']);
+  });
+
+  it('refuses a maxFee that is not a USDC amount', () => {
+    expect(codes(fast({ maxFee: '-1' }))).toEqual(['MAX_FEE_INVALID']);
+    expect(codes(fast({ maxFee: '0.0000001' }))).toEqual(['MAX_FEE_INVALID']);
+  });
+
+  it('reports a field it does not read, in the plan and in the route', () => {
+    const plan = { ...good({ issuedCustomerIds: [7n] }), maxfee: '1' };
+    const result = checkBurn(plan, { kind: 'forwarder', extra: 1 } as Route);
+    expect(result.warnings.map((w) => [w.code, w.message.split(' field ')[1]?.split(',')[0]])).toEqual([
+      ['UNKNOWN_FIELD', 'maxfee'],
+      ['UNKNOWN_FIELD', 'route.extra'],
+    ]);
+  });
+});
 
 describe('checkBurn', () => {
   it('accepts a correct plan on both networks', () => {
@@ -227,6 +292,33 @@ describe('issued ids on the forwarder route', () => {
 
   it('stays quiet when the hook carries no customer id', () => {
     expect(warned(good({ hookData: buildHookData({ recipient: C }) }))).toEqual([]);
+  });
+});
+
+describe('the wallet sentence for a wrong mintRecipient', () => {
+  const message = (mintRecipient: Uint8Array): string | undefined =>
+    checkBurn(good({ network: 'mainnet', mintRecipient }), fwd).refusals.find(
+      (r) => r.code === 'MINT_RECIPIENT_NOT_FORWARDER',
+    )?.message;
+  const padded = new Uint8Array(32).fill(5).fill(0, 0, 12);
+
+  it.each([
+    ['all zeros', new Uint8Array(32)],
+    ['a left-padded EVM address', padded],
+  ])('is left out for %s', (_, value) => {
+    expect(message(value)).not.toContain('wallet');
+  });
+
+  it("names the wrong network's forwarder instead", () => {
+    expect(message(forwarder('testnet'))).toContain("the plan names the wrong network's forwarder");
+    expect(message(forwarder('testnet'))).not.toContain('wallet');
+  });
+
+  it('is built without a global Buffer', () => {
+    vi.stubGlobal('Buffer', undefined);
+    const text = message(new Uint8Array(32).fill(1));
+    vi.unstubAllGlobals();
+    expect(text).toContain(`the wallet ${G}`);
   });
 });
 
