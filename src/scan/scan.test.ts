@@ -45,6 +45,9 @@ function replay(recorded: readonly Recorded[]): {
   const calls: { method: string; params: Record<string, unknown> | undefined }[] = [];
   const fetchFn: RpcFetch = (_url, init) => {
     const { method, params } = JSON.parse(init.body) as { method: string; params?: Record<string, unknown> };
+    // A scan reads what the treasury holds for its open deposits. These recordings hold nothing.
+    if (method === 'getLedgerEntries')
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: { entries: [] } }) });
     calls.push({ method, params });
     const next = recorded[calls.length - 1];
     if (next?.method !== method) throw new Error(`Unexpected ${method} call number ${String(calls.length)}`);
