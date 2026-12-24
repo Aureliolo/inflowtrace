@@ -75,16 +75,16 @@ it('keeps the pay page free of inline styles and hard-coded colours', () => {
   expect(read('./pay.html')).toContain('<link rel="stylesheet" href="./pay.css">');
 });
 
-it('folds Send test payment to its icon on a phone and keeps the top bar buttons square', () => {
+it('shortens Send test payment on a phone and keeps the top bar buttons square', () => {
   const css = read('./styles.css');
-  expect(css).toContain('.tsend {\n    width: 32px;\n    padding: 0;\n  }\n  .tsend .tl {\n    display: none;\n  }');
+  expect(css).toContain('.tsend .tx {\n    display: none;\n  }');
   expect(css).toContain('.top .btn {\n    flex: none;\n  }');
 });
 
 it('offers one Send test payment button on Test mode, in the top bar', () => {
   const desk = read('./desk.ts');
   expect(desk).not.toContain('data-send-test');
-  expect(desk.match(/Send test payment<\/span>/g)).toHaveLength(1);
+  expect(desk.match(/Send test<span class="tx"> payment<\/span>/g)).toHaveLength(1);
 });
 
 it('keeps the frame on a one-option decision, so it does not read as a link', () => {

@@ -75,7 +75,7 @@ export function mountSandbox(
   config: WebConfig,
   lookup?: IrisLookup,
   sent: () => void = () => undefined,
-  onRead: (view: DeskView, shown: WebConfig) => void = () => undefined,
+  onMine: (payment: PendingPayment, arrived: boolean) => void = () => undefined,
 ): (() => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   app.innerHTML =
@@ -220,7 +220,6 @@ export function mountSandbox(
     readAt = kept.view.savedAt;
     treasury = kept.view.treasury;
     cards = readAndTrack([], kept.view.items, pinned, signedAt, legs, () => undefined, nowSeconds());
-    onRead(kept.view, sandbox);
     showBalance(kept.view, kept.held);
     render();
   }
@@ -230,7 +229,6 @@ export function mountSandbox(
       const read = await openSandboxStrays(rpcFetch, config, lookup && { lookup });
       if (!read) return;
       shown = read.config;
-      onRead(read.view, read.config);
       if (!keepPinned) pinned.clear();
       cards = readAndTrack(cards ?? [], read.view.items, pinned, signedAt, legs, watcher.track, nowSeconds());
       treasury = read.view.treasury;
@@ -238,6 +236,7 @@ export function mountSandbox(
       pending = matches.filter((m) => m.deposit === undefined).map((m) => m.payment);
       items = read.view.items;
       const arrivals = matches.filter((m) => m.deposit !== undefined);
+      for (const { payment } of arrivals) onMine(payment, true);
       if (arrivals.length > 0) {
         landed = arrivals;
         for (const tx of arrivedHtml(arrivals, items, read.view.treasury).fresh) fresh.add(tx);
@@ -355,21 +354,20 @@ export function mountSandbox(
       }
       if (!result.ok) answer.innerHTML = testPaymentHtml(result);
       if (result.ok) {
-        pending = [
-          ...pending,
-          {
-            txHash: result.txHash,
-            customerId: result.customerId,
-            outcome: result.outcome,
-            amount: result.amount,
-            sentAt: nowSeconds(),
-          },
-        ];
+        const payment: PendingPayment = {
+          txHash: result.txHash,
+          customerId: result.customerId,
+          outcome: result.outcome,
+          amount: result.amount,
+          sentAt: nowSeconds(),
+        };
+        pending = [...pending, payment];
         sentNote = testPaymentHtml(result);
         landed = [];
         fresh.clear();
         dialog.close();
         answer.textContent = '';
+        onMine(payment, false);
         sent();
         render();
         watcher.watch();
