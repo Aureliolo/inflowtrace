@@ -3,7 +3,12 @@ import { VALID_SECONDS, invoke, type StellarAccess } from '../relayer/stellar.ts
 
 export interface Settler {
   settleRefund(domain: number, nonce: string, onSigned?: (hash: string, expires: number) => void): Promise<string>;
-  settleCredit(domain: number, nonce: string, customerId: bigint): Promise<string>;
+  settleCredit(
+    domain: number,
+    nonce: string,
+    customerId: bigint,
+    onSigned?: (hash: string, expires: number) => void,
+  ): Promise<string>;
   releasePaid(domain: number, nonce: string, to: string): Promise<string>;
   releaseUnrecorded(amount: bigint, to: string, deposit: string): Promise<string>;
   settle(hash: string, expires: number): Promise<'success' | 'failed' | 'unknown'>;
@@ -25,12 +30,15 @@ export function createSettler(options: SettlerOptions): Settler {
   return {
     settleRefund: async (domain, nonce, onSigned) =>
       (await invoke(options, treasury, 'settle_refund', stray(domain, nonce), onSigned)).hash,
-    settleCredit: async (domain, nonce, customerId) =>
+    settleCredit: async (domain, nonce, customerId, onSigned) =>
       (
-        await invoke(options, treasury, 'settle_credit', [
-          ...stray(domain, nonce),
-          nativeToScVal(customerId, { type: 'u64' }),
-        ])
+        await invoke(
+          options,
+          treasury,
+          'settle_credit',
+          [...stray(domain, nonce), nativeToScVal(customerId, { type: 'u64' })],
+          onSigned,
+        )
       ).hash,
     releasePaid: async (domain, nonce, to) =>
       (

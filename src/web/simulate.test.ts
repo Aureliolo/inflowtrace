@@ -95,10 +95,12 @@ describe('trySettlement', () => {
 describe('simulationHtml', () => {
   it('says in one or two plain lines what the decision would do and that nothing was sent', () => {
     const html = simulationHtml({ ok: true, events: ['Refund: 1.00 USDC would go back to the sender.'] });
-    expect(html).toBe('<div>Refund: 1.00 USDC would go back to the sender.</div><div>Nothing was sent.</div>');
+    expect(html).toBe(
+      '<div>Refund: 1.00 USDC would go back to the sender.</div><div>This was only a check. Nothing was sent.</div>',
+    );
     expect(html).not.toMatch(/approver|simulat|XLM|fee/i);
     expect(simulationHtml({ ok: true, events: [] })).toBe(
-      '<div>The treasury would accept this.</div><div>Nothing was sent.</div>',
+      '<div>The treasury would accept this.</div><div>This was only a check. Nothing was sent.</div>',
     );
   });
 

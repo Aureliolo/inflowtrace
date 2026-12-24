@@ -1,6 +1,7 @@
+import { FAST_FINALITY } from '../cctp.ts';
 import { IRIS_SANDBOX, type FetchFn } from '../relayer/attestation.ts';
 
-export const FAST_FINALITY = 1000;
+export { FAST_FINALITY };
 export const MAX_FAST_BPS = 10;
 const PPM = 1_000_000n;
 const MAX_FEE_PPM = BigInt(MAX_FAST_BPS * 100);

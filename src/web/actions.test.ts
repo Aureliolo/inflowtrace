@@ -5,7 +5,7 @@ import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { readFileSync } from 'node:fs';
 import { actionsOf, approvalImportHtml, outcomeHtml, perform } from './actions.ts';
-import { RejectedError } from '../relayer/stellar.ts';
+import { FailedError, RejectedError } from '../relayer/stellar.ts';
 import { NONCE, config, stray } from './testing.ts';
 
 describe('actionsOf', () => {
@@ -119,7 +119,7 @@ describe('perform', () => {
   it('credits the arrival to the customer and links the transaction', async () => {
     const s = settler();
     const outcome = await perform({ kind: 'credit', customerId: 43n }, stray(), s);
-    expect(s.settleCredit).toHaveBeenCalledExactlyOnceWith(0, NONCE, 43n);
+    expect(s.settleCredit).toHaveBeenCalledExactlyOnceWith(0, NONCE, 43n, expect.any(Function));
     expect(outcome).toEqual({
       ok: true,
       hash: 'c'.repeat(64),
@@ -160,6 +160,37 @@ describe('perform', () => {
     expect(html).not.toMatch(/completes it|ethereum-sepolia|5 minutes/);
     expect(html).not.toContain('receive-refund');
   });
+
+  it('says a credit was sent, with its link, when the wait ends without an answer', async () => {
+    const hash = 'h'.repeat(64);
+    const outcome = await perform({ kind: 'credit', customerId: 43n }, stray(), {
+      settleRefund: vi.fn(),
+      settleCredit: (_d, _n, _c, onSigned) => {
+        onSigned?.(hash, 0);
+        return Promise.reject(new Error(`Stellar transaction ${hash} ended as NOT_FOUND`));
+      },
+    });
+    expect(outcome).toMatchObject({ ok: false, unanswered: true, signed: { hash } });
+    const html = outcomeHtml(outcome);
+    expect(html).toContain('was sent');
+    expect(html).toContain(`href="https://stellar.expert/explorer/testnet/tx/${hash}"`);
+    expect(html).not.toMatch(/Nothing was sent|try(ing)? again/);
+  });
+
+  it.each([new FailedError('ended as FAILED'), new RejectedError('Stellar rejected it')])(
+    'does not call a signed transaction Stellar answered unknown: %s',
+    async (error) => {
+      const outcome = await perform({ kind: 'credit', customerId: 43n }, stray(), {
+        settleRefund: vi.fn(),
+        settleCredit: (_d, _n, _c, onSigned) => {
+          onSigned?.('h', 0);
+          return Promise.reject(error);
+        },
+      });
+      expect(outcome).not.toHaveProperty('unanswered');
+      expect(outcomeHtml(outcome)).toContain('did not go through');
+    },
+  );
 
   it('reports the treasury refusal in words', async () => {
     const outcome = await perform({ kind: 'refund' }, stray(), {

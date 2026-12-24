@@ -103,7 +103,7 @@ export async function openSandboxStrays(
   return { view, strays: view.items.filter(isOpenStray), config: sandbox };
 }
 
-export type Pins = Map<string, 'settled' | 'failed'>;
+export type Pins = Map<string, 'settled' | 'failed' | 'sent'>;
 
 const RESOLVED_SHOWN = 3;
 
@@ -138,7 +138,9 @@ export function sandboxCards(
 }
 
 export function pinAfterSettle(cards: readonly StrayItem[], pinned: Pins, tx: string, outcome: Outcome): StrayItem[] {
-  if (outcome.ok || outcome.signed !== undefined) pinned.set(tx, outcome.ok ? 'settled' : 'failed');
+  if (outcome.ok) pinned.set(tx, 'settled');
+  else if (outcome.unanswered) pinned.set(tx, 'sent');
+  else if (outcome.signed !== undefined) pinned.set(tx, 'failed');
   return [...cards];
 }
 

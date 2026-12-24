@@ -2,7 +2,7 @@ import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { icon } from './icons.ts';
 import { refundRefusal } from '../recovery/decide.ts';
-import { RejectedError } from '../relayer/stellar.ts';
+import { FailedError, RejectedError } from '../relayer/stellar.ts';
 import { plainSettleError, type Settler } from '../refund/stellar.ts';
 
 export const approvalImportHtml = (): string =>
@@ -53,7 +53,8 @@ interface Signed {
   url: string;
 }
 
-export type Outcome = ({ ok: true } & Signed) | { ok: false; message: string; signed?: Signed; code?: string };
+export type Outcome =
+  ({ ok: true } & Signed) | { ok: false; message: string; signed?: Signed; code?: string; unanswered?: true };
 
 export async function perform(
   action: StrayAction,
@@ -71,13 +72,14 @@ export async function perform(
     const hash =
       action.kind === 'refund'
         ? await settler.settleRefund(arrival.sourceDomain, arrival.nonce, onSigned)
-        : await settler.settleCredit(arrival.sourceDomain, arrival.nonce, action.customerId);
+        : await settler.settleCredit(arrival.sourceDomain, arrival.nonce, action.customerId, onSigned);
     return { ok: true, ...signedOf(hash) };
   } catch (error) {
     return {
       ok: false,
       message: plainSettleError(error),
       ...(signed && { signed }),
+      ...(signed && !(error instanceof RejectedError || error instanceof FailedError) && { unanswered: true }),
       ...(error instanceof RejectedError && error.code !== undefined && { code: error.code }),
     };
   }
@@ -85,14 +87,18 @@ export async function perform(
 
 export function outcomeHtml(outcome: Outcome, headline = 'Settled on chain.'): string {
   if (!outcome.ok) {
-    if (outcome.signed === undefined)
-      return `<span class="bad">Nothing was sent: ${escapeHtml(outcome.message)}</span>`;
-    const { url } = outcome.signed;
+    const { signed, unanswered, message } = outcome;
+    if (signed === undefined) {
+      return unanswered
+        ? `<span class="bad">${escapeHtml(message)}</span>`
+        : `<span class="bad">Nothing was sent: ${escapeHtml(message)}</span>`;
+    }
+    const said = unanswered
+      ? 'The transaction was sent and its result is unknown, so do not send it again.'
+      : `The transaction did not go through: ${escapeHtml(message)}.`;
     return (
-      `<span><span class="bad">The transaction was signed and may have been sent, so its result is unknown: ` +
-      escapeHtml(outcome.message) +
-      `</span> <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">Check it on stellar.expert</a> before ` +
-      `trying again.</span>`
+      `<span><span class="bad">${said}</span> <a href="${escapeHtml(signed.url)}" target="_blank" rel="noreferrer">` +
+      `Check it on stellar.expert</a></span>`
     );
   }
   return (

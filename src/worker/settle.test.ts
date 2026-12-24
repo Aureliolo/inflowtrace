@@ -49,7 +49,7 @@ describe('the settle route', () => {
     const run = setup();
     const response = await run.ask({ ...refund, action: 'credit', customerId: '43', postQuantum: true });
     expect(await response.json()).toMatchObject({ ok: true, hash: 'credithash' });
-    expect(run.settleCredit).toHaveBeenCalledWith(0, expect.any(String), 43n);
+    expect(run.settleCredit).toHaveBeenCalledWith(0, expect.any(String), 43n, expect.any(Function));
     expect(run.settler).toHaveBeenCalledWith(open, true);
   });
 

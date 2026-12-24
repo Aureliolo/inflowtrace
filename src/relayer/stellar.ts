@@ -39,6 +39,8 @@ export class RejectedError extends Error {
   }
 }
 
+export class FailedError extends Error {}
+
 function rejectionCode(sent: rpc.Api.SendTransactionResponse): string | undefined {
   const result = sent.errorResult?.result;
   if (!result) return undefined;
@@ -156,8 +158,10 @@ export async function invoke(
     );
   }
   const done = await server.pollTransaction(sent.hash);
-  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS)
-    throw new Error(`Stellar transaction ${sent.hash} ended as ${done.status}`);
+  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+    const Kind = done.status === rpc.Api.GetTransactionStatus.FAILED ? FailedError : Error;
+    throw new Kind(`Stellar transaction ${sent.hash} ended as ${done.status}`);
+  }
   return { hash: sent.hash, events: done.events.contractEventsXdr.flat() };
 }
 
