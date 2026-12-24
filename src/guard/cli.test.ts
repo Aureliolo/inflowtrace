@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
@@ -32,6 +32,36 @@ describe('guard CLI', () => {
     const stranded = runGuard(['check', 'examples/plan-stranded.json'], read);
     expect(stranded.code).toBe(1);
     expect(stranded.out.match(/[A-Z]+(_[A-Z]+)+/g)).toEqual(['MINT_RECIPIENT_NOT_RECEIVER']);
+  });
+
+  it('refuses each stranded mainnet transfer, as the table in the doc lists it', () => {
+    const root = new URL('../../', import.meta.url);
+    const dir = new URL('examples/stranded/', root);
+    const doc = readFileSync(new URL('docs/stranded-usdc.md', root), 'utf8');
+    const rows = doc.split('\n').map((line) => line.split('|').map((cell) => cell.trim().replaceAll('`', '')));
+    const chains: Record<number, string> = { 0: 'Ethereum', 3: 'Arbitrum', 6: 'Base' };
+    const files = readdirSync(dir);
+    expect(files).toHaveLength(5);
+    expect([...doc.matchAll(/\(\.\.\/examples\/stranded\/([^)]+)\)/g)].map((m) => m[1]).sort()).toEqual(files.sort());
+    const contracts = new Set<string>();
+    for (const name of files) {
+      const json = readFileSync(new URL(name, dir), 'utf8');
+      const stored = JSON.parse(json) as { sourceDomain: number; mintRecipient: string; amount: string };
+      const key = Buffer.from(stored.mintRecipient.slice(2), 'hex');
+      const contract = StrKey.encodeContract(key);
+      const wallet = StrKey.encodeEd25519PublicKey(key);
+      contracts.add(contract);
+      const transfer = rows.find((cells) => cells[6]?.includes(`/${name})`));
+      expect(transfer?.slice(1, 4)).toEqual([name.slice(0, 10), chains[stored.sourceDomain], stored.amount]);
+      expect(rows.find((cells) => cells[1] === contract)?.[3]).toBe(wallet);
+      const r = run(['check', name, '--json'], json);
+      const { refusals } = JSON.parse(r.out) as { refusals: { code: string; message: string }[] };
+      const recipient = refusals.find((x) => x.code === 'MINT_RECIPIENT_NOT_FORWARDER');
+      expect(r.code).toBe(1);
+      expect(recipient?.message).toContain(`the contract ${contract}`);
+      expect(recipient?.message).toContain(`the wallet ${wallet}`);
+    }
+    expect(rows.filter((cells) => StrKey.isValidContract(cells[1] ?? ''))).toHaveLength(contracts.size);
   });
 
   it('prints ok and exits 0', () => {
@@ -95,6 +125,33 @@ describe('guard CLI', () => {
     expect(run(['check', 'p.json'], plan({ ...own, destinationCaller: hex(new Uint8Array(32)) })).out).toContain(
       'DESTINATION_CALLER_NOT_RECEIVER',
     );
+  });
+
+  it('refuses a wrong burnToken and a fast fee under the minimum', () => {
+    const r = run(
+      ['check', 'p.json'],
+      plan({ amount: '1', maxFee: '0.5', minFinalityThreshold: 1000, burnToken: '0x' + '11'.repeat(20) }),
+    );
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('BURN_TOKEN_NOT_USDC');
+    expect(r.out).toContain('MAX_FEE_BELOW_MINIMUM');
+  });
+
+  it('reports a field it does not read and does not call the burn safe', () => {
+    const r = run(['check', 'p.json'], plan({ maxfee: '0.5' }));
+    expect(r.out.split('\n')[0]).toBe('Passed with a warning: read it before you send this burn.');
+    expect(r.out).toContain('UNKNOWN_FIELD');
+    expect(r.out).toContain('maxfee');
+  });
+
+  it.each([
+    { maxFee: 0.5 },
+    { minFinalityThreshold: '1000' },
+    { burnToken: 1 },
+    { hasTrustline: 'yes' },
+    { issuedCustomerIds: '7' },
+  ])('exits 2 on a field of the wrong type: %o', (over) => {
+    expect(run(['check', 'p.json'], plan(over)).code).toBe(2);
   });
 
   it('exits 2 on a bad file or bad usage', () => {

@@ -118,6 +118,13 @@ describe('createSettler', () => {
     });
   });
 
+  it('reports the hash of a credit before it is sent', async () => {
+    const { refund } = setup();
+    const hashes: string[] = [];
+    await refund.settleCredit(0, NONCE, 43n, (h) => hashes.push(h));
+    expect(hashes).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
+  });
+
   it('calls settle_credit with the customer id as well', async () => {
     const { refund, call } = setup();
     await refund.settleCredit(0, NONCE, 43n);

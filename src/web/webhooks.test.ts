@@ -33,8 +33,16 @@ describe('the webhook deliveries on the Sandbox page', () => {
     expect(html).not.toContain('<b>');
   });
 
-  it('says so when nothing has arrived yet', () => {
-    expect(deliveriesHtml([])).toContain('No deliveries yet');
+  it('says so when nothing has arrived yet, without implying that only the Worker posts', () => {
+    expect(deliveriesHtml([])).toContain('No deliveries yet. The Worker also sends');
+  });
+
+  it('warns above the list that anyone can post with the public test secret', () => {
+    const html = deliveriesHtml([delivery()]);
+    const warning = html.indexOf('The test signing secret is public, so anyone can post an event here');
+    expect(warning).toBeGreaterThan(-1);
+    expect(warning).toBeLessThan(html.indexOf('class="hist"'));
+    expect(html).toContain('means only that it was signed with that secret.');
   });
 
   it('reads the list and gives undefined when the Worker cannot be reached or refuses', async () => {

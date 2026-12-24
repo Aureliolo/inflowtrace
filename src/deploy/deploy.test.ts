@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { identitySecret, stellarBin, type Exec } from '../stellar-cli.ts';
 import { TESTNET_MESSENGER, TESTNET_TRANSMITTER, TESTNET_USDC, deploy, rotateApprover } from './deploy.ts';
-import { depositFactoriesOf, depositFactoryOn, parseDeployments } from './record.ts';
+import { approverOf, depositFactoriesOf, depositFactoryOn, parseDeployments } from './record.ts';
 
 const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
 const RECEIVER = 'CC2C5QDACCF6QQE5NFFUHTPU4HSG4ELXEAXKQXHILY55BIPJ5OPCTDVW';
@@ -267,6 +267,25 @@ describe('parseDeployments', () => {
     expect(() => parseDeployments(JSON.stringify({ ...base, sandbox: { ...base, treasury: { id: 'nope' } } }))).toThrow(
       /treasury.id/,
     );
+  });
+
+  it('names the approver of each treasury, and the deployer where the record has none', () => {
+    const older = {
+      network: 'testnet',
+      deployedAt: 'x',
+      deployer: DEPLOYER,
+      usdc: 'x',
+      transmitter: 'x',
+      treasury: contractOf(RECEIVER),
+      receiver: contractOf(TREASURY),
+    };
+    const current = { ...older, treasury: contractOf(TREASURY), history: [older] };
+    expect(approverOf(parseDeployments(JSON.stringify(current)), TREASURY)).toBe(DEPLOYER);
+    const split = parseDeployments(JSON.stringify({ ...current, approver: 'GNEW' }));
+    expect(approverOf(split, TREASURY)).toBe('GNEW');
+    expect(() => approverOf(split, 'CUNKNOWN')).toThrow('No approver is recorded for this treasury.');
+    expect(approverOf(split, RECEIVER)).toBe(DEPLOYER);
+    expect(() => parseDeployments(JSON.stringify({ ...current, approver: 7 }))).toThrow('approver');
   });
 
   it('rejects a record whose contract id is not a contract address', () => {

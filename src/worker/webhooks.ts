@@ -1,12 +1,16 @@
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
+import { UNIT } from '../recovery/usdc.ts';
 import { setting } from '../stellar-cli.ts';
+import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
+import type { WebConfig } from '../web/config.ts';
 import { eventsOf, type WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
 import { ALLOWED_ORIGIN, foreignOrigin, readCapped, visitorKey } from './test-payment.ts';
-import { namespaceHooks, type Delivery, type GateNamespace, type HookLog } from './send-lock.ts';
+import { RECEIVER_PATH } from './routes.ts';
+import { namespaceGate, namespaceHooks, type Delivery, type GateNamespace, type HookLog } from './send-lock.ts';
 import type { LiveStrays } from './strays.ts';
+import { traced, treasuryEvents } from './treasury-events.ts';
 
-export const RECEIVER_PATH = '/webhook-receiver';
-export const DELIVERIES_PATH = '/webhooks';
 export const SANDBOX_SECRET = 'whsec_inflowtrace_public_sandbox';
 export const MAX_PER_RUN = 5;
 export const MAX_ENDPOINTS = 3;
@@ -16,6 +20,7 @@ const SEND_TIMEOUT_MS = 5000;
 export interface Target {
   key: string;
   secret: string;
+  treasury?: string | undefined;
   post: (body: string, signature: string, nowSeconds: number) => Promise<boolean>;
 }
 
@@ -24,6 +29,33 @@ export interface WebhookDeps {
   hooks: HookLog;
   targets: Target[];
   now: () => number;
+  mainTreasury?: string;
+}
+
+const RECEIVED = new Set(['deposit.credited', 'unmatched_deposit.received']);
+
+// Lower goes first: anything before dust, then the main treasury before Test mode.
+function rank({ type, data }: WebhookEvent, mainTreasury: string | undefined): number {
+  const dust = RECEIVED.has(type) && Number(data['amount']) * Number(UNIT) < Number(MIN_ATTRIBUTABLE);
+  return (dust ? 2 : 0) + (data['treasury'] === mainTreasury ? 0 : 1);
+}
+
+// The step matches the slots never given away, so every event of the first rank reaches one of them.
+function inTurn(events: WebhookEvent[], turn: number): WebhookEvent[] {
+  const steady = MAX_PER_RUN - 1;
+  const start = events.length > steady ? (turn * steady) % events.length : 0;
+  return [...events.slice(start), ...events.slice(0, start)];
+}
+
+// The later ranks take turns at the reserved send, and so do the events of each, so a flood in one hides no other.
+function reserved(lanes: WebhookEvent[][], first: Set<WebhookEvent>, turn: number): WebhookEvent | undefined {
+  const top = lanes.findIndex((lane) => lane.length > 0);
+  const behind = lanes
+    .slice(top + 1)
+    .map((lane) => lane.filter((event) => !first.has(event)))
+    .filter((lane) => lane.length > 0);
+  const lane = behind[turn % behind.length];
+  return lane?.[Math.floor(turn / behind.length) % lane.length];
 }
 
 export async function deliverPending(deps: WebhookDeps): Promise<string> {
@@ -32,15 +64,25 @@ export async function deliverPending(deps: WebhookDeps): Promise<string> {
   const done: string[] = [];
   let due = 0;
   for (const target of deps.targets) {
-    const waiting = events.filter((event) => !sent.has(sentKey(target, event)));
-    const start = waiting.length > MAX_PER_RUN ? (Math.floor(deps.now() / 60) * MAX_PER_RUN) % waiting.length : 0;
-    const pending = [...waiting.slice(start), ...waiting.slice(0, start)].slice(0, MAX_PER_RUN);
+    const waiting = events.filter(
+      (event) =>
+        !sent.has(sentKey(target, event)) &&
+        (target.treasury === undefined || event.data['treasury'] === target.treasury),
+    );
+    const lanes = [0, 1, 2, 3].map((level) => waiting.filter((event) => rank(event, deps.mainTreasury) === level));
+    const turn = Math.floor(deps.now() / 60);
+    const queue = lanes.flatMap((lane) => inTurn(lane, turn));
+    const pending = queue.slice(0, MAX_PER_RUN);
+    const spare = reserved(lanes, new Set(queue.slice(0, MAX_PER_RUN - 1)), turn);
+    let giveWay = (lanes.find((lane) => lane.length > 0)?.length ?? 0) > MAX_PER_RUN;
     due += pending.length;
-    for (const event of pending) {
+    for (const [slot, next] of pending.entries()) {
+      const event = slot === MAX_PER_RUN - 1 && giveWay ? (spare ?? next) : next;
       const body = JSON.stringify(event);
       const at = deps.now();
       if (await target.post(body, await signPayload(target.secret, body, at), at).catch(() => false))
         done.push(sentKey(target, event));
+      else giveWay = true;
     }
   }
   await deps.hooks.mark(done);
@@ -98,10 +140,16 @@ export function liveWebhooks(
   env: Record<string, string | undefined>,
   namespace: GateNamespace,
   strays: Pick<LiveStrays, 'items'>,
+  config: WebConfig,
+  fetchFn: RpcFetch = (url, init) => fetch(url, init),
 ): WebhookDeps {
   const hooks = namespaceHooks(namespace);
+  const notes = namespaceGate(namespace);
+  const sandbox = config.deployments.sandbox;
+  const operators = operatorTargets(env);
   const builtIn: Target = {
     key: 'built-in',
+    treasury: sandbox?.treasury.id,
     secret: SANDBOX_SECRET,
     post: async (body, signature, nowSeconds) =>
       (
@@ -117,9 +165,27 @@ export function liveWebhooks(
       ).ok,
   };
   return {
-    events: async () => eventsOf(await strays.items()),
+    events: async () => {
+      const main =
+        operators.length === 0
+          ? []
+          : await treasuryEvents(config, notes, fetchFn, setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC).catch(
+              (error: unknown) => {
+                console.log(`main treasury events: ${error instanceof Error ? error.name : 'Error'}`);
+                return [];
+              },
+            );
+      const test = sandbox
+        ? eventsOf(await traced(await strays.items(), notes), {
+            treasury: sandbox.treasury.id,
+            network: sandbox.network,
+          })
+        : [];
+      return [...test, ...main];
+    },
     hooks,
-    targets: [builtIn, ...operatorTargets(env)],
+    targets: [builtIn, ...operators],
+    mainTreasury: config.deployments.treasury.id,
     now: () => Math.floor(Date.now() / 1000),
   };
 }

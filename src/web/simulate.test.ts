@@ -1,6 +1,6 @@
 import { Account, Networks, nativeToScVal, type rpc, type Transaction } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
+import { trialRuns, trySettlement } from './simulate.ts';
 import { config, stray } from './testing.ts';
 
 const SOURCE = config.deployments.deployer;
@@ -66,8 +66,6 @@ describe('trySettlement', () => {
     server.simulateTransaction.mockRejectedValueOnce(new Error('fetch failed'));
     const result = await run({ kind: 'refund' }, server);
     expect(result).toEqual({ ok: false, unavailable: true, message: 'The testnet could not be reached.' });
-    expect(simulationHtml(result)).toMatch(/check could not run\. The testnet could not be reached\./);
-    expect(simulationHtml(result)).not.toMatch(/would refuse/);
   });
 
   it('blames the testnet, not the account, when the account read fails', async () => {
@@ -92,26 +90,6 @@ describe('trySettlement', () => {
   });
 });
 
-describe('simulationHtml', () => {
-  it('says in one or two plain lines what the decision would do and that nothing was sent', () => {
-    const html = simulationHtml({ ok: true, events: ['Refund: 1.00 USDC would go back to the sender.'] });
-    expect(html).toBe('<div>Refund: 1.00 USDC would go back to the sender.</div><div>Nothing was sent.</div>');
-    expect(html).not.toMatch(/approver|simulat|XLM|fee/i);
-    expect(simulationHtml({ ok: true, events: [] })).toBe(
-      '<div>The treasury would accept this.</div><div>Nothing was sent.</div>',
-    );
-  });
-
-  it('says a refusal or an unreachable testnet once, with nothing sent', () => {
-    expect(simulationHtml({ ok: false, message: 'The treasury refused: x.' })).toMatch(
-      /would refuse: The treasury refused: x\..*Nothing was sent\.$/s,
-    );
-    expect(simulationHtml({ ok: false, unavailable: true, message: 'The testnet could not be reached.' })).toMatch(
-      /The check could not run\. The testnet could not be reached\..*Nothing was sent\.$/s,
-    );
-  });
-});
-
 describe('trialRuns', () => {
   it('drops an answer that arrives after a newer press, a Refresh or a state change', () => {
     const runs = trialRuns();
@@ -120,25 +98,5 @@ describe('trialRuns', () => {
     expect([first(), second()]).toEqual([false, true]);
     runs.clear();
     expect(second()).toBe(false);
-    const third = runs.start('a');
-    runs.keepOnly(new Map());
-    expect(third()).toBe(false);
-    const kept = runs.start('b');
-    runs.keepOnly(new Map([['b', 'x']]));
-    expect(kept()).toBe(true);
-  });
-});
-
-describe('forgetChanged', () => {
-  it('drops a stored result when the stray changes state and keeps it otherwise', () => {
-    const open = stray();
-    const settled = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
-    const results = new Map([[open.deposit.txHash, 'result']]);
-    const seen = new Map<string, string>();
-    forgetChanged(results, seen, [open]);
-    forgetChanged(results, seen, [open]);
-    expect(results.get(open.deposit.txHash)).toBe('result');
-    forgetChanged(results, seen, [settled]);
-    expect(results.has(open.deposit.txHash)).toBe(false);
   });
 });

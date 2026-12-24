@@ -2,7 +2,8 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { describe, expect, it, vi } from 'vitest';
 import { run } from '../cli.ts';
 import { runMemos } from './cli.ts';
-import { NETWORKS, type GetFetch } from './horizon.ts';
+import { horizon, NETWORKS, type GetFetch } from './horizon.ts';
+import { historiesBySender, ownerOfDeposit } from './rows.ts';
 import { OWN_KEYS } from '../recovery/own-keys.ts';
 
 const address = (seed: number): string => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, seed));
@@ -351,6 +352,74 @@ describe('memos lists deposits with no memo', () => {
   });
 });
 
+describe('an account that gives every order a new memo', () => {
+  const orders = (total: number, reused: number): Sent[] =>
+    Array.from({ length: total - 1 }, (_, i) => ({
+      from: BOB,
+      memo: `order${String(i % (total - 1 - reused))}`,
+      day: 17,
+    }));
+
+  it.each([
+    [30, 0, 'unnamed'],
+    [30, 2, 'unnamed'],
+    [30, 3, 'possible'],
+    [29, 0, 'possible'],
+  ])('with %i earlier deposits, %i reusing a memo, answers %s', async (total, reused, answer) => {
+    const sent = [...orders(total, reused), ...earlier(ALICE, ['a'], 17), {}];
+    const [found] = await listed(sent);
+    expect(found).toMatchObject({ answer, earlier: 1 });
+    expect(found?.owner).toBe(answer === 'possible' ? 'a' : undefined);
+    const { out } = await runMemos(
+      [DESK, '--check-from', '2026-12-20', '--json'],
+      ledger([...orders(total, reused), ...earlier(ALICE, ['a'], 17), { from: ALICE, memo: 'a' }]).io,
+    );
+    expect(JSON.parse(out)).toMatchObject({
+      total: { unknown: 0, unnamed: answer === 'unnamed' ? 1 : 0, possible: { right: answer === 'unnamed' ? 0 : 1 } },
+    });
+  });
+
+  it('says why it names nobody', async () => {
+    const { out } = await runMemos([DESK], ledger([...orders(30, 0), ...earlier(ALICE, ['a'], 17), {}]).io);
+    expect(out).toContain(
+      'no owner named: This account gets a new memo for almost every deposit, so an earlier one names nobody.',
+    );
+    expect(out).toContain('unknown sender 0, no owner named 1.');
+  });
+
+  it.each([
+    [3, 'unnamed'],
+    [4, 'possible'],
+  ])('with %i earlier deposits from a sender whose history was cut off, answers %s', async (count, answer) => {
+    const [found] = await listed([...orders(30, 0), ...earlier(ALICE, Array<string>(count).fill('a'), 17), {}]);
+    expect(found).toMatchObject({ answer, earlier: count, historyCutOffAt: expect.any(String) as string });
+    expect(found?.owner).toBe(answer === 'possible' ? 'a' : undefined);
+  });
+
+  it('keeps a likely owner', async () => {
+    const [found] = await listed([opened(ALICE), ...orders(60, 0), ...earlier(ALICE, ['a', 'a', 'a', 'a'], 17), {}]);
+    expect(found).toMatchObject({ answer: 'likely', owner: 'a' });
+  });
+
+  it('counts the whole period, so an early deposit is answered like a late one', async () => {
+    const [found] = await listed([
+      ...earlier(ALICE, ['a'], 17),
+      { day: 18 },
+      ...orders(30, 0).map((o) => ({ ...o, day: 19 })),
+    ]);
+    expect(found).toMatchObject({ answer: 'unnamed', earlier: 1 });
+  });
+
+  it('counts two payments of one transaction as one deposit', async () => {
+    const pairs = orders(30, 0).flatMap((order, i) => [0, 1].map(() => ({ ...order, tx: `pair${String(i)}` })));
+    const sent = [...pairs, ...earlier(ALICE, ['a'], 17)];
+    const [found] = await listed([...sent, {}]);
+    expect(found).toMatchObject({ answer: 'unnamed' });
+    const { out } = await runMemos([DESK, '--check-from', '2026-12-20', '--json'], ledger([...sent, { memo: 'a' }]).io);
+    expect(JSON.parse(out)).toMatchObject({ total: { unnamed: 1, possible: { right: 0 } } });
+  });
+});
+
 describe('memos --check-from', () => {
   const check = async (sent: Sent[]) => {
     const { out } = await runMemos([DESK, '--check-from', '2026-12-20', '--json'], ledger(sent).io);
@@ -375,6 +444,7 @@ describe('memos --check-from', () => {
       possible: { right: 1, wrong: 0 },
       shared: 1,
       unknown: 1,
+      unnamed: 0,
       lastMemo: { right: 3, wrong: 1, silent: 1 },
       refundEverything: { right: 0, wrong: 5 },
       likelySenders: [ALICE],
@@ -408,5 +478,52 @@ describe('memos --check-from', () => {
     expect(out).toContain(`${DESK}\n  deposits checked: 1`);
     expect(out).toContain('Total\n  deposits checked: 1');
     expect(out).toContain("the sender's last memo: 0 right, 0 wrong, 1 silent");
+  });
+});
+
+describe('reading for a caller that draws as it goes', () => {
+  const week = async (sent: Sent[]) => {
+    const { io, urls } = ledger(sent);
+    const read = await horizon(NETWORKS.public, io).deposits(DESK, DESK, { cursor: undefined });
+    return { io, urls, payments: read?.payments ?? [] };
+  };
+
+  it('hands over each page as it is read, before the read ends', async () => {
+    const { io, urls } = ledger(Array.from({ length: 201 }, (_, i) => ({ day: i === 0 ? 19 : 20 })));
+    const pages: unknown[] = [];
+    await horizon(NETWORKS.public, io).deposits(DESK, DESK, {
+      cursor: undefined,
+      onPage: (payments, oldestAt) =>
+        pages.push({ requests: urls.length, count: payments.length, first: payments[0]?.hash, oldestAt }),
+    });
+    expect(pages).toEqual([
+      { requests: 1, count: 200, first: 'tx1', oldestAt: '2026-12-20T10:00:00Z' },
+      { requests: 2, count: 1, first: 'tx0', oldestAt: '2026-12-19T10:00:00Z' },
+    ]);
+  });
+
+  it('keeps the pace and the waits it is given', async () => {
+    const { io, urls } = ledger([], [429, 429]);
+    const read = horizon(NETWORKS.public, io, { paceMs: 300, waitsMs: [2000] }).deposits(DESK, DESK, {
+      cursor: undefined,
+    });
+    await expect(read).rejects.toThrow('after 2 tries');
+    expect(urls).toHaveLength(2);
+    expect(io.sleep.mock.calls).toEqual([[2000], [300]]);
+  });
+
+  it("counts a sender's memos in the week with no request", async () => {
+    const { urls, payments } = await week([...earlier(ALICE, ['a', 'a', 'b']), ...earlier(BOB, ['c']), {}]);
+    const senders = historiesBySender(payments);
+    expect([ALICE, BOB, CAROL].map((sender) => senders.get(sender)?.memos.size)).toEqual([2, 1, undefined]);
+    expect(urls).toHaveLength(1);
+  });
+
+  it("names the owner of one deposit from the sender's earlier payments only", async () => {
+    const { io, payments } = await week([{ memo: 'a', day: 10 }, {}, { memo: 'b', day: 21 }]);
+    const deposit = payments.find((payment) => payment.memo === null);
+    if (deposit === undefined) throw new Error('no deposit without a memo');
+    const found = await ownerOfDeposit(horizon(NETWORKS.public, io), DESK, '2026-12-16', payments, deposit);
+    expect(found).toMatchObject({ answer: 'possible', owner: 'a', earlier: 1, memos: 1 });
   });
 });

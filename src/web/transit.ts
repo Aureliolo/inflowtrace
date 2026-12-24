@@ -1,6 +1,7 @@
 import { fallback, http, type Hex, type Transport } from 'viem';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import type { Burn, TimedReader } from '../watch/reader.ts';
+import { cachePut } from './cache.ts';
 
 export interface TransitBurn {
   tx: Hex;
@@ -44,18 +45,21 @@ const withoutRetryAfter =
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
 
-export const sourceTransport = (
+export const sourceTransports = (
   name: ChainName,
   tuning: { fetchFn?: typeof fetch; retryDelay?: number } = {},
-): Transport => {
+): [Transport, Transport] => {
   const options = {
     timeout: 4000,
     retryCount: 1,
     retryDelay: tuning.retryDelay ?? RETRY_WAIT_MS,
     fetchFn: withoutRetryAfter(tuning.fetchFn),
   };
-  return fallback([http(CHAINS[name].rpc, options), http(undefined, options)], { retryCount: 0 });
+  return [http(CHAINS[name].rpc, options), http(undefined, options)];
 };
+
+export const sourceTransport = (name: ChainName, tuning?: Parameters<typeof sourceTransports>[1]): Transport =>
+  fallback(sourceTransports(name, tuning), { retryCount: 0 });
 
 export const isDelayed = (burn: TransitBurn, now: number): boolean => now - burn.time > DELAYED_AFTER;
 
@@ -116,7 +120,7 @@ async function readRange(
   const kept = settled ? store?.getItem(key) : null;
   if (kept !== null && kept !== undefined) return restore(kept);
   const burns = await retryOnce(() => reader.burns(from, to));
-  if (settled) store?.setItem(key, keep(burns));
+  if (settled && store) cachePut(store, key, keep(burns));
   return burns;
 }
 

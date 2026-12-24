@@ -4,6 +4,7 @@ import { parseDeposits } from '../recovery/load.ts';
 import { arrange } from './desk-model.ts';
 import { inflow } from './home.ts';
 import type { DeskItem } from '../demo/demo.ts';
+import type { StrayItem } from '../demo/page.ts';
 import {
   bookedTreasuries,
   settlingTreasury,
@@ -13,6 +14,7 @@ import {
   paymentRows,
   paymentsCsv,
   paymentsHtml,
+  resolvedCsv,
   totals,
   type PaymentRow,
 } from './payments.ts';
@@ -41,6 +43,18 @@ const burn = (time: number) => ({
   customerId: 7n,
   time,
 });
+const csvRecords = (csv: string) => {
+  const [head = '', ...lines] = csv.split('\n');
+  const cells = (line: string): string[] =>
+    [...line.matchAll(/(?:^|,)("(?:[^"]|"")*"|[^,]*)/g)].map(([, cell = '']) => cell.replace(/^"|"$/g, ''));
+  const names = cells(head);
+  return { names, lines: lines.map((line) => Object.fromEntries(cells(line).map((c, i) => [names.at(i) ?? '', c]))) };
+};
+const creditedThenReleased = (approver: string) =>
+  stray(
+    { ledgerTime: T - 60, amount: 4_000_000n },
+    { kind: 'release', txHash: 'ee'.repeat(32), creditTx: 'bb'.repeat(32), customerId: '43', approver, at: T },
+  );
 const rowsOf = (transit?: Transit) =>
   paymentRows([paid(T - 100, 10_000_000n), refunded, credited, open], config.treasury, config.customers, transit, T);
 
@@ -69,6 +83,206 @@ describe('payment rows', () => {
       1,
       0,
     ]);
+  });
+});
+
+describe('the export for reconciliation', () => {
+  const G = 'GAPPROVER';
+  const burnTx = `0x${'ee'.repeat(32)}`;
+  const item = stray({
+    ledgerTime: T - 60,
+    amount: 10_000_200n,
+    hookCustomerId: 999n,
+    chain: {
+      network: 'testnet',
+      ledger: 1,
+      eventId: '1-1',
+      cctp: { sourceDomain: 0, nonce: '1', sender: '0xabc', burnTx },
+      settled: { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '43', approver: G, at: T },
+    },
+  });
+  const read = (items: DeskItem[], customers = config.customers) =>
+    csvRecords(paymentsCsv(paymentRows(items, config.treasury, customers, undefined, T))).lines;
+
+  it('adds the reconciliation columns after the ones a reader already has', () => {
+    const [head = ''] = paymentsCsv([]).split('\n');
+    expect(head).toMatch(
+      /^Amount \(USDC\),.*,Stellar transaction,Source transaction,Sender,Customer ID first named,Booked to customer ID,Booked to customer name,Unmatched reason,Decision,Approved by,Settlement transaction,"Settlement date/,
+    );
+  });
+
+  it('says what was named, who it was booked to, why, and who approved', () => {
+    const [row] = read([item]);
+    expect(row).toMatchObject({
+      'Exact amount (USDC)': '1.0000200',
+      'Source transaction': burnTx,
+      'Customer ID first named': '999',
+      'Booked to customer ID': '43',
+      'Unmatched reason': 'Unknown customer ID 999',
+      Decision: 'Credited',
+      'Approved by': G,
+      'Settlement transaction': 'bb'.repeat(32),
+      'Settlement date (ISO 8601, UTC)': new Date(T * 1000).toISOString(),
+    });
+  });
+
+  it('keeps the credit and its approver apart from a later release', () => {
+    const released = creditedThenReleased(G);
+    const lines = read([released]);
+    expect(lines).toHaveLength(2);
+    for (const line of lines)
+      expect(line).toMatchObject({
+        Decision: 'Released',
+        'Approved by': '',
+        'Settlement transaction': 'ee'.repeat(32),
+        'Credit transaction': 'bb'.repeat(32),
+        'Credit approved by': G,
+      });
+  });
+
+  it('says an approval was post-quantum', () => {
+    const settled = { ...item.deposit.chain?.settled, postQuantum: true };
+    const signed = { ...item, deposit: { ...item.deposit, chain: { ...item.deposit.chain, settled } } } as DeskItem;
+    expect(read([signed])[0]?.['Approved by']).toBe(`Post-quantum key ${G}`);
+  });
+
+  it('takes an approver from an approval file only when its signature is valid and for the same decision', () => {
+    const settled = { kind: 'refund', txHash: 'bb'.repeat(32) } as const;
+    const approvedAs = (signature: string, kind: string): string | undefined => {
+      const bare = stray({ ledgerTime: T - 60, amount: 1_000_000n }, settled);
+      const approval = { signature, choice: { kind }, decision: { decidedBy: G } };
+      return read([{ ...bare, approval } as unknown as DeskItem])[0]?.['Approved by'];
+    };
+    expect(approvedAs('valid', 'refund')).toBe(G);
+    expect(approvedAs('unlisted', 'refund')).toBe('');
+    expect(approvedAs('valid', 'credit')).toBe('');
+  });
+
+  it('says who a paid and a released arrival were booked to', () => {
+    const released = creditedThenReleased(G);
+    expect(read([paid(T - 100, 10_000_000n)])[0]?.['Booked to customer ID']).toBe('7');
+    expect(read([released])[0]?.['Booked to customer ID']).toBe('43');
+  });
+
+  it('shows the credit of a released payment that was credited first', () => {
+    const rows = paymentRows([creditedThenReleased(G)], config.treasury, config.customers, undefined, T);
+    const html = paymentsHtml(rows);
+    expect(html).toContain('<p class="matchwhy">Credited to customer ID 43 after review.</p>');
+    expect(html).toContain('<b>Credited</b>');
+    expect(html).toContain('<b>Release payout</b>');
+  });
+
+  it('leaves a value the desk does not know empty', () => {
+    const [row] = read([open]);
+    expect(row).toMatchObject({
+      'Booked to customer ID': '',
+      'Booked to customer name': '',
+      Decision: '',
+      'Approved by': '',
+      'Settlement transaction': '',
+      'Settlement date (ISO 8601, UTC)': '',
+    });
+  });
+
+  it('never lets a cell run as a formula, and keeps signed amounts as numbers', () => {
+    const named = config.customers.map((c) => ({ ...c, label: c.id === 43n ? '=1+1' : '@sum' }));
+    expect(read([item], named)[0]?.['Booked to customer name']).toBe("'=1+1");
+    const sigil = config.customers.map((c) => ({ ...c, label: '@sum' }));
+    expect(read([item], sigil)[0]?.['Booked to customer name']).toBe("'@sum");
+    expect(read([refunded]).map((row) => row['Amount (USDC)'])).toContain('-0.3000');
+    const tabbed = config.customers.map((c) => ({ ...c, label: '\t=1' }));
+    expect(read([item], tabbed)[0]?.['Booked to customer name']).toBe("'\t=1");
+  });
+
+  it('shows the exact value of a rounded amount in the opened row', () => {
+    const html = paymentsHtml(paymentRows([item], config.treasury, config.customers, undefined, T));
+    expect(html).toContain('<dt>Exact amount</dt><dd>1.0000200 USDC</dd>');
+  });
+});
+
+describe('a date range over money that arrived and left in different months', () => {
+  const at = (iso: string): number => Date.parse(iso) / 1000;
+  const item = stray(
+    { ledgerTime: at('2026-11-30T23:00:00Z'), amount: 30_000_000n },
+    { kind: 'refund', txHash: 'aa'.repeat(32), at: at('2026-12-02T10:00:00Z') },
+  );
+  const rows = paymentRows([item], config.treasury, config.customers, undefined, T);
+  const state = (date: string) => ({ ...freshPayments, picks: { date } });
+  const exported = (date: string): (string | undefined)[] =>
+    paymentsCsv(filterPayments(rows, state(date), T))
+      .split('\n')
+      .slice(1)
+      .map((line) => line.split(',')[2]);
+
+  it('keeps only the movements dated inside the range, on the page and in the export', () => {
+    for (const [date, direction, sign] of [
+      ['2026-12-01..2026-12-31', 'Out', '−'],
+      ['2026-11-01..2026-11-30', 'In', ''],
+    ] as const) {
+      expect(exported(date)).toEqual([direction]);
+      expect(exportWarning(rows, state(date), T)).toBeUndefined();
+      const html = paymentsHtml(rows, state(date), T);
+      expect(html).toContain('Showing 1-1 of 1');
+      expect(html).toContain(`</svg>${direction}</span>`);
+      expect(html).toContain(`<span class="num">${sign}<span`);
+      expect(html).not.toContain('class="stmt"');
+    }
+    expect(exported('2026-11-01..2026-12-31')).toEqual(['Out', 'In']);
+    expect(exported('2027-01-01..')).toEqual([]);
+  });
+});
+
+describe('large amounts', () => {
+  const rows = paymentRows([paid(T - 10, 12_345_000_001n)], config.treasury, config.customers, undefined, T);
+
+  it('separates thousands where a person reads them and never in the CSV', () => {
+    const html = paymentsHtml(rows);
+    expect(html).toContain('<span title="1,234.5000001">1,234.50</span> USDC');
+    expect(html).toContain('<dt>Exact amount</dt><dd>1,234.5000001 USDC</dd>');
+    expect(paymentsCsv(rows)).toContain('1234.50,1234.5000001,');
+  });
+
+  it('finds the amount typed with or without the separator', () => {
+    for (const query of ['1,234', '1234', '1,234.50'])
+      expect(filterPayments(rows, { ...freshPayments, query }, T)).toHaveLength(1);
+  });
+});
+
+describe('the Resolved export', () => {
+  const G = 'GAPPROVER';
+  const approvers = [{ publicKey: G, name: 'Ada' }];
+  const released = creditedThenReleased(G);
+  const foreign = stray(
+    { ledgerTime: T - 90, asset: 'EURC:GISSUER', hookCustomerId: 43n },
+    { kind: 'refund', txHash: 'aa'.repeat(32), at: T },
+  );
+  const table = (items: StrayItem[]) =>
+    csvRecords(resolvedCsv(items, config.treasury, config.customers, approvers, items));
+
+  it('holds the audit columns and the facts of each deposit, with no column twice', () => {
+    const { names, lines } = table([released]);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual(
+      expect.arrayContaining(['Amount', 'Exact amount', 'Decision', 'Settlement transaction', 'Credit approved by']),
+    );
+    expect(lines).toHaveLength(2);
+    for (const line of lines)
+      expect(line).toMatchObject({
+        Asset: 'USDC',
+        'Arrival date (ISO 8601, UTC)': new Date((T - 60) * 1000).toISOString(),
+        'Arrival transaction': released.deposit.txHash,
+        'Approved by': '',
+        'Approver name': '',
+        'Credit approved by': G,
+        'Credit approver name': 'Ada',
+      });
+    expect(lines[0]?.['Likely owner']).not.toBeUndefined();
+    expect(lines[0]?.['Evidence']).not.toBeUndefined();
+  });
+
+  it('keeps a deposit in another asset and names that asset', () => {
+    const { lines } = table([foreign]);
+    expect(lines.map((line) => line['Asset'])).toEqual(['EURC:GISSUER', 'EURC:GISSUER']);
   });
 });
 
@@ -119,10 +333,10 @@ describe('payments filters, paging and export', () => {
       time: 1_797_333_998,
     };
     const [head, line] = paymentsCsv([exact]).split('\n');
-    expect(head).toBe(
-      'Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,Date (ISO 8601, UTC),Stellar transaction',
+    expect(head).toContain(
+      'Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,"Date (ISO 8601, UTC)",Stellar transaction,',
     );
-    expect(line).toBe('1.50,1.4998050,In,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,');
+    expect(line).toBe(`1.50,1.4998050,In,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(12)}`);
     expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(
       /^0\.9999,0\.9999000,/,
     );
@@ -175,13 +389,52 @@ describe('payments table', () => {
     expect(html).toContain('<tr class="net"><th scope="row">Balance</th>');
   });
 
-  it('says the totals cover all payments once a filter or search hides rows, and offers to clear a search', () => {
+  it('shows one result line instead of the statement while searching, and names a search that finds nothing', () => {
     const rows = paymentRows([paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
-    expect(paymentsHtml(rows)).not.toContain('Totals cover all payments.');
-    const searched = paymentsHtml(rows, { query: 'zzz', picks: {}, page: 0 }, T);
-    expect(searched).toContain('Totals cover all payments.');
-    expect(searched).toContain('data-clear-search');
-    expect(searched.indexOf('zzz')).toBeGreaterThan(searched.indexOf('class="stmt"'));
+    const found = paymentsHtml(rows, { query: 'bob', picks: {}, page: 0 }, T);
+    expect(found).not.toContain('class="stmt"');
+    expect(found).toContain('<p class="recon">1 result: <span title="1.00">1.00</span> USDC in.</p>');
+    const none = paymentsHtml(rows, { query: '<zzz', picks: {}, page: 0 }, T);
+    expect(none).toContain('No payments match "&lt;zzz"');
+    expect(none).toContain('Search by customer, amount, network, sender or transaction.');
+    expect(none).toContain('data-clear-search');
+    expect(paymentsHtml(rows)).toContain('class="stmt"');
+  });
+
+  it('leads an opened payment with why it was matched, then its steps with only the times that are known', () => {
+    const item = {
+      ...paid(T - 100, 10_000_000n),
+      via: 'hook, via deposit address',
+      links: [{ label: 'Sent from Ethereum Sepolia', value: `0x${'ab'.repeat(32)}` }],
+    } as DeskItem;
+    const at = paymentsHtml(paymentRows([item], config.treasury, config.customers, undefined, T));
+    const detail = at.slice(at.indexOf('class="ex"'));
+    expect(detail).toContain('<p class="matchwhy">Matched by customer ID 7 in the deposit address.</p>');
+    const steps = [...detail.matchAll(/<li>.*?<\/li>/g)].map(([li]) => li.replace(/<[^>]*>/g, ' '));
+    expect(steps.map((s) => s.trim().split(/\s{2,}/)[0])).toEqual([
+      'Sent from Ethereum Sepolia',
+      'Received on Stellar',
+      'Matched',
+    ]);
+    expect(steps[0]).not.toContain('UTC');
+    expect(detail).toContain(`href="https://sepolia.etherscan.io/tx/0x${'ab'.repeat(32)}"`);
+    expect(steps[1]).toContain('UTC');
+    expect(steps[2]).not.toContain('UTC');
+    expect(detail).not.toContain('<dt>Network</dt>');
+  });
+
+  it('says which invoice or memo matched, and why an open deposit did not', () => {
+    const memo = (value: string): DeskItem => {
+      const item = paid(T - 100, 10_000_000n);
+      return { ...item, via: 'memo', deposit: { ...item.deposit, memo: { type: 'text', value } } } as DeskItem;
+    };
+    const reference = config.customers.flatMap((c) => c.openInvoices)[0]?.reference ?? '';
+    const why = (item: DeskItem): string | undefined =>
+      paymentRows([item], config.treasury, config.customers, undefined, T)[0]?.why;
+    expect(why(memo(reference))).toBe(`Matched by invoice ${reference} in the memo.`);
+    expect(why(memo('7'))).toBe('Matched by customer ID 7 in the memo.');
+    expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Not matched. Below 1.00 minimum.</p>');
+    expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Credited to customer ID 43 after review.</p>');
   });
 
   it('states the reconciliation in the table only, with no sentence repeating its figures', () => {

@@ -29,6 +29,7 @@ export interface Deployments extends Partial<Record<FactoryField, DepositFactory
   treasury: DeployedContract;
   receiver: DeployedContract;
   customerIds?: string[];
+  approver?: string;
   pqApprover?: string;
   note?: string;
   history?: Omit<Deployments, 'history' | 'sandbox'>[];
@@ -53,6 +54,12 @@ export const treasuriesOf = (record: Deployments): { treasury: string; deployedA
   [record, ...(record.history ?? []).toReversed()]
     .map((x) => ({ treasury: x.treasury.id, deployedAt: x.deployedAt }))
     .filter((x, i, all) => all.findIndex((y) => y.treasury === x.treasury) === i);
+
+export function approverOf(record: Deployments, treasury: string): string {
+  const pair = [record, ...(record.history ?? [])].find((x) => x.treasury.id === treasury);
+  if (!pair) throw new Error('No approver is recorded for this treasury.');
+  return pair.approver ?? pair.deployer;
+}
 
 export const depositFactoryOn = (record: Deployments, chain: ChainName): DepositFactory | undefined =>
   record[FACTORY_FIELD[chain]];
@@ -93,7 +100,8 @@ export function parseDeployments(json: string): Deployments {
   ) {
     throw new Error('customerIds must be a list of whole-number strings.');
   }
-  const { pqApprover } = raw;
+  const { approver, pqApprover } = raw;
+  if (approver !== undefined && typeof approver !== 'string') throw new Error('approver must be a string.');
   if (pqApprover !== undefined && (typeof pqApprover !== 'string' || !/^[0-9a-f]{64}$/.test(pqApprover)))
     throw new Error('pqApprover must be the SHA-256 of the key, in lower-case hex.');
   const { history } = raw;
@@ -126,6 +134,7 @@ export function parseDeployments(json: string): Deployments {
     treasury: contract(raw['treasury'], 'treasury'),
     receiver: contract(raw['receiver'], 'receiver'),
     ...Object.fromEntries(factories),
+    ...(approver !== undefined && { approver }),
     ...(pqApprover !== undefined && { pqApprover }),
     ...(customerIds && { customerIds: customerIds as string[] }),
     ...(earlier && { history: earlier }),

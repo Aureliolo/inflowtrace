@@ -1,8 +1,33 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { keepDesk, type DeskView } from './desk-model.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
+import { CHECK_WAIT_MS } from './decision-card-mount.ts';
+import { LAPSED_HTML, SENT_HOLD_SECONDS } from './actions.ts';
+import { keepDesk, savedDesk, type DeskView } from './desk-model.ts';
+import type * as Model from './sandbox-model.ts';
+import type * as Simulate from './simulate.ts';
 import { sandboxConfig } from './sandbox-model.ts';
 import { mountSandbox } from './sandbox.ts';
 import { SANDBOX_TREASURY, stray, withSandboxTreasury } from './testing.ts';
+
+const chain = vi.hoisted(() => ({
+  read: undefined as (() => unknown) | undefined,
+  checks: [] as { kind: string; answer: (result: unknown) => void }[],
+}));
+
+vi.mock('./sandbox-model.ts', async (original) => {
+  const model = await original<typeof Model>();
+  const openSandboxStrays: typeof model.openSandboxStrays = (...args) =>
+    chain.read
+      ? (Promise.resolve(chain.read()) as ReturnType<typeof model.openSandboxStrays>)
+      : model.openSandboxStrays(...args);
+  return { ...model, openSandboxStrays };
+});
+vi.mock('../scan/balance.ts', () => ({ readBalance: () => Promise.resolve(80_000_000n) }));
+vi.mock('./simulate.ts', async (original) => ({
+  ...(await original<typeof Simulate>()),
+  trySettlement: (action: { kind: string }) =>
+    new Promise((answer) => chain.checks.push({ kind: action.kind, answer })),
+}));
 
 class FakeElement {
   innerHTML = '';
@@ -12,6 +37,21 @@ class FakeElement {
   disabled = false;
   dataset: Record<string, string> = {};
   listeners = new Map<string, (event: unknown) => void>();
+  className = '';
+  children = new Map<string, FakeElement>();
+  querySelector(selector: string): FakeElement | null {
+    if (selector === '[data-slot="head"]' && this.innerHTML === '') return null;
+    if (selector.startsWith('[data-f') || selector === 'details') return null;
+    const child = this.children.get(selector) ?? new FakeElement();
+    this.children.set(selector, child);
+    return child;
+  }
+  contains(): boolean {
+    return false;
+  }
+  getAttribute(): null {
+    return null;
+  }
   addEventListener(name: string, listener: (event: unknown) => void): void {
     this.listeners.set(name, listener);
   }
@@ -29,8 +69,11 @@ class FakeElement {
   }
 }
 
-function mount(fetchFn: () => Promise<unknown>) {
-  const config = withSandboxTreasury(SANDBOX_TREASURY);
+function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof stray>[]) {
+  const base = withSandboxTreasury(SANDBOX_TREASURY);
+  const pair = base.deployments.sandbox;
+  if (!pair) throw new Error('no sandbox pair');
+  const config = { ...base, deployments: { ...base.deployments, sandbox: { ...pair, customerIds: ['7', '43'] } } };
   const sandbox = sandboxConfig(config);
   if (!sandbox) throw new Error('no sandbox');
   const store = new Map<string, string>();
@@ -38,11 +81,12 @@ function mount(fetchFn: () => Promise<unknown>) {
     getItem: (key: string) => store.get(key) ?? null,
     setItem: (key: string, value: string) => store.set(key, value),
   };
+  const items = deposits.length > 0 ? deposits : [stray({ destination: SANDBOX_TREASURY })];
   const view = {
     fromLedger: 1,
     latestLedger: 2,
     intro: [],
-    deposits: [stray({ destination: SANDBOX_TREASURY }).deposit],
+    deposits: items.map((item) => item.deposit),
   } as unknown as DeskView;
   keepDesk(storage, sandbox, view, 1_797_336_000, 80_000_000n);
   const elements = new Map<string, FakeElement>();
@@ -50,40 +94,159 @@ function mount(fetchFn: () => Promise<unknown>) {
     elements.get(id) ?? elements.set(id, new FakeElement()).get(id) ?? new FakeElement();
   for (const name of ['Element', 'HTMLElement', 'HTMLDialogElement', 'HTMLInputElement', 'HTMLButtonElement'])
     vi.stubGlobal(name, FakeElement);
-  vi.stubGlobal('document', { body: new FakeElement(), getElementById: byId, querySelectorAll: () => [] });
+  vi.stubGlobal('document', {
+    body: new FakeElement(),
+    activeElement: null,
+    getElementById: byId,
+    querySelectorAll: () => [],
+  });
   vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('fetch', fetchFn);
   mountSandbox(byId('app') as unknown as HTMLElement, config);
-  return { desk: byId('sandbox-desk'), balance: byId('sandbox-balance') };
+  const host = byId('sandbox-card');
+  const card = (): string => [...host.children.values()].map((slot) => slot.innerHTML).join('');
+  const press = (action: string): void => {
+    const button = new FakeElement();
+    button.dataset = { a: action };
+    host.listeners.get('click')?.({ target: { closest: (s: string) => (s === '[data-a]' ? button : null) } });
+  };
+  const pick = (value: string): void => {
+    host.listeners.get('change')?.({ target: { type: 'radio', value, dataset: {} } });
+  };
+  return {
+    top: byId('sandbox-top'),
+    rest: byId('sandbox-rest'),
+    desk: byId('sandbox-desk'),
+    balance: byId('sandbox-balance'),
+    card,
+    press,
+    pick,
+    storage,
+    sandbox,
+  };
 }
 
-const buttons = (html: string, marker: string): string[] =>
-  html.match(new RegExp(`<button[^>]*${marker}[^>]*>`, 'g')) ?? [];
-
-describe('Test mode on saved data', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('marks the balance and offers no decision while the live read runs', async () => {
-    const { desk, balance } = mount(() => new Promise(() => undefined));
-    await vi.waitFor(() => {
-      expect(desk.innerHTML).toContain('Updating.');
-    });
-    expect(balance.innerHTML).toContain('As of');
-    expect(desk.innerHTML).not.toContain('data-sandbox=');
-    const picks = buttons(desk.innerHTML, 'data-pick');
-    expect(picks.length).toBeGreaterThan(0);
-    expect(picks.filter((button) => !button.includes(' disabled'))).toEqual([]);
+const exact = () =>
+  stray({
+    destination: SANDBOX_TREASURY,
+    sender: sandboxSender.address,
+    hookCustomerId: 443n,
+    amount: 13_500_000n,
   });
 
-  it('keeps the failure notice and the balance mark when the card is drawn again', async () => {
-    const { desk, balance } = mount(() => Promise.reject(new DOMException('timed out', 'TimeoutError')));
+async function live(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof stray>[]) {
+  const open: { read?: unknown } = {};
+  chain.read = () => open.read;
+  const page = mount(fetchFn, ...deposits);
+  const saved = await savedDesk(page.storage, page.sandbox);
+  open.read = { view: saved?.view, strays: [], config: page.sandbox };
+  await vi.advanceTimersByTimeAsync(10);
+  return page;
+}
+
+const checked = (html: string): string | undefined => /value="([^"]+)" data-f="[^"]+" checked/.exec(html)?.[1];
+const never = (): Promise<unknown> => new Promise(() => undefined);
+const failed = { ok: false, message: 'Error(Contract, #5)' };
+
+describe('the decision card on Test mode', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    chain.read = undefined;
+    chain.checks.length = 0;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the 1.35 USDC deposit for ID 443 with Alice Ltd picked and checks it', async () => {
+    const page = await live(never, exact());
+    expect(checked(page.card())).toBe('credit:43');
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    expect(chain.checks.map((c) => c.kind)).toEqual(['credit']);
+    chain.checks[0]?.answer({ ok: true, events: [] });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.card()).toContain('is booked to Alice Ltd');
+    expect(page.card()).toContain('data-a="approve"');
+  });
+
+  it('opens a deposit with no owner on the refund', async () => {
+    const item = stray({ destination: SANDBOX_TREASURY, hookCustomerId: 999n, amount: 15_000_000n });
+    const page = await live(never, item);
+    expect(page.card()).toContain('No likely owner. Refund it.');
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    chain.checks[0]?.answer({ ok: true, events: [] });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.card()).toContain('Approve refund');
+  });
+
+  it('shows the steps and no second button once Approve is pressed', async () => {
+    const page = await live(never, exact());
+    page.press('approve');
+    expect(page.card()).toContain('aria-label="Progress"');
+    expect(page.card()).not.toContain('data-a="approve"');
+  });
+
+  it('ignores a late check answer for a choice no longer picked', async () => {
+    const page = await live(never, exact());
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    page.pick('refund');
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    chain.checks[1]?.answer({ ok: true, events: [] });
+    await vi.advanceTimersByTimeAsync(10);
+    const before = page.card();
+    chain.checks[0]?.answer(failed);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(chain.checks.map((c) => c.kind)).toEqual(['credit', 'refund']);
+    expect(page.card()).toBe(before);
+  });
+
+  it('lists the other waiting deposits as rows that open', async () => {
+    const other = stray({ txHash: '1'.repeat(64), destination: SANDBOX_TREASURY });
+    const page = await live(never, other, exact());
+    expect(page.rest.innerHTML).toContain(`data-open="${'1'.repeat(64)}"`);
+    const row = new FakeElement();
+    row.dataset = { open: '1'.repeat(64) };
+    page.desk.listeners.get('click')?.({ target: row });
+    expect(page.rest.innerHTML).toContain(`data-open="${stray().deposit.txHash}"`);
+  });
+});
+
+describe('Test mode on saved data', () => {
+  afterEach(() => {
+    chain.read = undefined;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('marks the balance and offers no decision while the live read runs', async () => {
+    const page = mount(never);
     await vi.waitFor(() => {
-      expect(desk.innerHTML).toContain('The live read failed');
+      expect(page.top.innerHTML).toContain('Updating.');
+    });
+    expect(page.balance.innerHTML).toContain('As of');
+    expect(page.card()).toContain('Showing saved data. Approving needs a live connection.');
+  });
+
+  it('gives the approve button back once an unanswered transaction can no longer land', async () => {
+    vi.useFakeTimers();
+    const page = await live(() => Promise.reject(new TypeError('fetch failed')));
+    page.press('approve');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.card()).toContain('do not approve it again');
+    expect(page.card()).toContain('aria-disabled="true"');
+    await vi.advanceTimersByTimeAsync((SENT_HOLD_SECONDS + 2) * 1000);
+    expect(page.card()).not.toContain('do not approve it again');
+    expect(page.rest.innerHTML).toContain(LAPSED_HTML);
+  });
+
+  it('keeps the failure notice and the balance mark when a choice is picked', async () => {
+    const page = mount(() => Promise.reject(new DOMException('timed out', 'TimeoutError')));
+    await vi.waitFor(() => {
+      expect(page.top.innerHTML).toContain('The live read failed');
     }, 5000);
-    const pick = new FakeElement();
-    pick.dataset = { pick: stray().deposit.txHash, key: 'refund' };
-    desk.listeners.get('click')?.({ target: pick });
-    expect(desk.innerHTML).toContain('The live read failed');
-    expect(balance.innerHTML).toContain('As of');
+    page.pick('refund');
+    expect(page.top.innerHTML).toContain('The live read failed');
+    expect(page.balance.innerHTML).toContain('As of');
   });
 });

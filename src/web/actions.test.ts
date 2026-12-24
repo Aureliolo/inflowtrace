@@ -4,9 +4,19 @@ import { deskItems } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { readFileSync } from 'node:fs';
-import { actionsOf, approvalImportHtml, outcomeHtml, perform } from './actions.ts';
-import { RejectedError } from '../relayer/stellar.ts';
+import { SENT_HOLD_SECONDS, actionsOf, outcomeHtml, perform, releaseSent } from './actions.ts';
+import { FailedError, RejectedError } from '../relayer/stellar.ts';
 import { NONCE, config, stray } from './testing.ts';
+
+describe('releaseSent', () => {
+  it('lets go of a sent deposit only once its transaction can no longer land', () => {
+    const sent = new Map([['a', 1000]]);
+    expect(releaseSent(sent, 1000 + SENT_HOLD_SECONDS - 1)).toEqual([]);
+    expect(sent.has('a')).toBe(true);
+    expect(releaseSent(sent, 1000 + SENT_HOLD_SECONDS)).toEqual(['a']);
+    expect(sent.has('a')).toBe(false);
+  });
+});
 
 describe('actionsOf', () => {
   it('offers a refund to the payer and a credit to each likely owner, the suggested decision first', () => {
@@ -119,7 +129,7 @@ describe('perform', () => {
   it('credits the arrival to the customer and links the transaction', async () => {
     const s = settler();
     const outcome = await perform({ kind: 'credit', customerId: 43n }, stray(), s);
-    expect(s.settleCredit).toHaveBeenCalledExactlyOnceWith(0, NONCE, 43n);
+    expect(s.settleCredit).toHaveBeenCalledExactlyOnceWith(0, NONCE, 43n, expect.any(Function));
     expect(outcome).toEqual({
       ok: true,
       hash: 'c'.repeat(64),
@@ -161,6 +171,37 @@ describe('perform', () => {
     expect(html).not.toContain('receive-refund');
   });
 
+  it('says a credit was sent, with its link, when the wait ends without an answer', async () => {
+    const hash = 'h'.repeat(64);
+    const outcome = await perform({ kind: 'credit', customerId: 43n }, stray(), {
+      settleRefund: vi.fn(),
+      settleCredit: (_d, _n, _c, onSigned) => {
+        onSigned?.(hash, 0);
+        return Promise.reject(new Error(`Stellar transaction ${hash} ended as NOT_FOUND`));
+      },
+    });
+    expect(outcome).toMatchObject({ ok: false, unanswered: true, signed: { hash } });
+    const html = outcomeHtml(outcome);
+    expect(html).toContain('was sent');
+    expect(html).toContain(`href="https://stellar.expert/explorer/testnet/tx/${hash}"`);
+    expect(html).not.toMatch(/Nothing was sent|try(ing)? again/);
+  });
+
+  it.each([new FailedError('ended as FAILED'), new RejectedError('Stellar rejected it')])(
+    'does not call a signed transaction Stellar answered unknown: %s',
+    async (error) => {
+      const outcome = await perform({ kind: 'credit', customerId: 43n }, stray(), {
+        settleRefund: vi.fn(),
+        settleCredit: (_d, _n, _c, onSigned) => {
+          onSigned?.('h', 0);
+          return Promise.reject(error);
+        },
+      });
+      expect(outcome).not.toHaveProperty('unanswered');
+      expect(outcomeHtml(outcome)).toContain('did not go through');
+    },
+  );
+
   it('reports the treasury refusal in words', async () => {
     const outcome = await perform({ kind: 'refund' }, stray(), {
       settleRefund: () => Promise.reject(new Error('Error(Contract, #3)')),
@@ -172,14 +213,6 @@ describe('perform', () => {
 });
 
 describe('approval import', () => {
-  it('sits in a menu, described in plain words with no developer terms', () => {
-    const html = approvalImportHtml();
-    expect(html).toMatch(/^<details class="menu-pop"><summary class="btn">Import approval file<\/summary>/);
-    expect(html).toContain('Choose approval file');
-    expect(html).toContain('never uploaded');
-    expect(html).not.toMatch(/command|deployer|\bkey\b/i);
-  });
-
   it('names the treasury approver by role', () => {
     const names = (
       JSON.parse(readFileSync(new URL('../../data/approvers.json', import.meta.url), 'utf8')) as {

@@ -4,7 +4,7 @@ import { formatAmount } from '../recovery/format.ts';
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { notStarted, type CliResult } from '../result.ts';
 import { approverRefusal, loadApproved } from './refund.ts';
-import { plainSettleError, type Settler } from './stellar.ts';
+import { plainSettleError, sentLine, type Settler } from './stellar.ts';
 
 export const CREDIT_USAGE =
   'inflowtrace credit <approvals.json> --tx <hash> --approvers <file> --deposits <file> [--deployments <file>]';
@@ -32,6 +32,7 @@ export async function runCredit(args: string[], read: (path: string) => string, 
     values.deposits === undefined
   )
     return { code: 2, out: `Usage: ${CREDIT_USAGE}` };
+  let signed: string | undefined;
   try {
     const approved = loadApproved(
       path,
@@ -50,12 +51,14 @@ export async function runCredit(args: string[], read: (path: string) => string, 
     const mismatch = approverRefusal(decision, approver);
     if (mismatch !== undefined) return { code: 1, out: `Refused: ${mismatch}` };
     const customerId = decision.customerId ?? 0n;
-    const hash = await live.creditClient().settleCredit(arrival.sourceDomain, arrival.nonce, customerId);
+    const hash = await live.creditClient().settleCredit(arrival.sourceDomain, arrival.nonce, customerId, (h) => {
+      signed = h;
+    });
     return {
       code: 0,
       out: `Credited ${formatAmount(decision.amount)} USDC of deposit ${decision.txHash} to customer ${String(customerId)} on chain.\n  Settle transaction: ${hash} ${STELLAR_EXPLORER}${hash}`,
     };
   } catch (error) {
-    return { code: 1, out: `Credit failed: ${plainSettleError(error)}\nNothing else was sent.` };
+    return { code: 1, out: `Credit failed: ${plainSettleError(error)}\n${sentLine(signed, error)}` };
   }
 }

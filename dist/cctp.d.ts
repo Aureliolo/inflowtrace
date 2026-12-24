@@ -1,0 +1,8 @@
+export declare const FAST_FINALITY = 1000;
+export declare const TESTNET_USDC: {
+    readonly 0: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
+    readonly 1: "0x5425890298aed601595a70AB815c96711a31Bc65";
+    readonly 2: "0x5fd84259d66Cd46123540766Be93DFE6D43130D7";
+    readonly 3: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d";
+    readonly 6: "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
+};

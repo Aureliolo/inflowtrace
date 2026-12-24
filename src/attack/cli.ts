@@ -1,13 +1,5 @@
-import {
-  Account,
-  Contract,
-  Networks,
-  TransactionBuilder,
-  nativeToScVal,
-  rpc,
-  scValToNative,
-} from '@stellar/stellar-sdk';
-import { parseDeployments, type Deployments } from '../deploy/record.ts';
+import { nativeToScVal } from '@stellar/stellar-sdk';
+import { approverOf, parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parse, usageError } from '../live/args.ts';
 import { pqApproverMatches, SANDBOX_PQ_KEY_FILE } from '../refund/pq.ts';
 import type { CliResult } from '../result.ts';
@@ -21,7 +13,6 @@ import {
   PROVED_IN_RUST,
   report,
   runAttacks,
-  type Call,
   type MainPair,
   type Pinned,
   type PqKey,
@@ -42,23 +33,6 @@ export interface AttackIo {
   rpcUrl: string | undefined;
   root: (path: string) => string;
   deploymentsPath: string;
-}
-
-export function realSimulate(rpcUrl: string, source: string): Simulate {
-  const server = new rpc.Server(rpcUrl);
-  return async ({ contract, method, args, enforceAuth }: Call) => {
-    const account = await server.getAccount(source);
-    const tx = new TransactionBuilder(new Account(source, account.sequenceNumber()), {
-      fee: '1000000',
-      networkPassphrase: Networks.TESTNET,
-    })
-      .addOperation(new Contract(contract).call(method, ...args))
-      .setTimeout(60)
-      .build();
-    const sim = await server.simulateTransaction(tx, undefined, enforceAuth ? 'enforce' : undefined);
-    if (rpc.Api.isSimulationError(sim)) return { error: sim.error };
-    return { error: undefined, value: sim.result && (scValToNative(sim.result.retval) as unknown) };
-  };
 }
 
 export const scanDeposits =
@@ -146,7 +120,8 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
       balance,
       treasury: record.treasury.id,
       receiver: record.receiver.id,
-      approver: record.deployer,
+      admin: record.deployer,
+      approver: approverOf(record, record.treasury.id),
     };
     await checkPinned(simulate, main);
     await checkMadeUp(simulate, [sandbox.receiver.id, record.receiver.id]);
@@ -154,7 +129,7 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
     const { attacks, skipped } = plan(main, { treasury: sandbox.treasury.id, open }, key, signatures);
     const results = await runAttacks(attacks, simulate);
     return {
-      code: failed(results, skipped) ? 1 : 0,
+      code: failed(results) ? 1 : 0,
       out: `Attacks against the testnet contracts, simulated only. Nothing is submitted.\n${PROVED_IN_RUST}\n${report(results, skipped)}`,
     };
   } catch (error) {

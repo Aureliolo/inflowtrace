@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
-import { customersHtml } from './customers.ts';
-import { paymentRows } from './payments.ts';
+import { customersHtml, payLinkDialog, payLinkHtml } from './customers.ts';
+import { paymentRows, rowAmount } from './payments.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn } from '../deploy/record.ts';
 import { config, stray } from './testing.ts';
@@ -37,6 +37,45 @@ describe('customers list', () => {
   });
 
   const html = customersHtml(config.deployments, config.customers, rows);
+
+  it('counts a released payment, but not in the matched total', () => {
+    const released = paymentRows(
+      [
+        stray(
+          { ledgerTime: 1_797_333_998, amount: 20_000_000n },
+          { kind: 'release', txHash: 'ee'.repeat(32), customerId: '7' },
+        ),
+      ],
+      config.treasury,
+      config.customers,
+      undefined,
+      1_797_334_000,
+    );
+    const only = customersHtml(config.deployments, config.customers, released);
+    const row = only.slice(only.indexOf('data-cid="7"'), only.indexOf('</tr>', only.indexOf('data-cid="7"')));
+    expect(row).not.toContain('No payments yet');
+    expect(row).toContain('<b><span title="0.00">0.00</span> USDC</b>');
+    expect(row).toContain('<td class="hide-sm num">1</td>');
+    expect(row).toContain('<td class="hide-sm muted">15 Dec,');
+  });
+
+  it('formats an amount under the minimum in the last payments as Payments does', () => {
+    const small = paymentRows(
+      [
+        stray(
+          { ledgerTime: 1_797_333_998, amount: 9_999_999n, hookCustomerId: 7n },
+          { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '7' },
+        ),
+      ],
+      config.treasury,
+      config.customers,
+      undefined,
+      1_797_334_000,
+    );
+    expect(small).toHaveLength(1);
+    const html = customersHtml(config.deployments, config.customers, small);
+    for (const row of small) expect(html).toContain(`<b class="num">${rowAmount(row)}</b>`);
+  });
 
   it('lists every customer with what they received', () => {
     for (const { id } of config.customers) expect(html).toContain(`Customer ${String(id)}`);
@@ -88,16 +127,16 @@ describe('customers list', () => {
       config.customers,
       rows,
     );
-    for (const label of ['Arbitrum Sepolia', 'OP Sepolia', 'Avalanche Fuji']) {
-      expect(more).toContain(`<dt>${label} deposit address</dt>`);
-      expect(more).toContain(`aria-label="Copy ${label} deposit address"`);
-    }
-    expect(more).toContain(
-      `data-copy="${depositAddress(FACTORY, 7n)}" aria-label="Copy Arbitrum Sepolia deposit address"`,
+    const shared = 'Arbitrum Sepolia, OP Sepolia and Avalanche Fuji deposit address';
+    expect(more).toContain(`<dt>${shared}</dt>`);
+    expect(more).toContain(`aria-label="Copy ${shared}"`);
+    expect(more.split(`data-copy="${depositAddress(FACTORY, 7n)}"`)).toHaveLength(
+      config.customers.length === 0 ? 1 : 2,
     );
+    expect(more).toContain(`data-copy="${depositAddress(FACTORY, 7n)}" aria-label="Copy `);
   });
 
-  it('keeps four columns, no separate ID, and the addresses in the detail row however many networks there are', () => {
+  it('keeps six columns, no separate ID, and the addresses in the detail row however many networks there are', () => {
     const more = customersHtml(
       {
         ...config.deployments,
@@ -109,9 +148,9 @@ describe('customers list', () => {
       rows,
     );
     for (const out of [html, more]) {
-      expect(out.match(/<th[ >]/g)).toHaveLength(4);
+      expect(out.match(/<th[ >]/g)).toHaveLength(6);
       expect(out).not.toContain('<th>ID</th>');
-      expect(out).toContain('<td colspan="4">');
+      expect(out).toContain('<td colspan="6">');
       expect(out).not.toContain('<td class="num">7</td>');
     }
   });
@@ -123,10 +162,117 @@ describe('customers list', () => {
     );
   });
 
+  it('counts payments and open invoices, and leads the opened row with a pay link and the last payments', () => {
+    const invoiced = config.customers.map((c) =>
+      c.id === 7n ? { ...c, openInvoices: [{ reference: 'INV-9', amount: 13_500_000n }] } : c,
+    );
+    const out = customersHtml(config.deployments, invoiced, rows);
+    expect(out).toContain('<th class="hide-sm">Payments</th><th class="hide-sm">Open invoices</th>');
+    const bob = out.slice(out.indexOf('data-cid="7"'));
+    expect(bob).toContain(
+      '<td class="hide-sm num">1</td><td class="hide-sm num"><span title="1.35">1.35</span> USDC</td>',
+    );
+    expect(bob).toContain('data-paylink="7">Create pay link</button>');
+    expect(bob).toContain('<li>INV-9<b class="num">');
+    expect(bob.indexOf('data-paylink')).toBeLessThan(bob.indexOf('Last payments'));
+    expect(bob.indexOf('Last payments')).toBeLessThan(bob.indexOf('Addresses'));
+  });
+
+  it('closes an invoice once its amount is matched, credited or released to the customer', () => {
+    const reference = (n: number): { reference: string; amount: bigint } => ({
+      reference: `INV-${String(n)}`,
+      amount: 11_000_220n,
+    });
+    const invoiced = config.customers.map((c) =>
+      c.id === 7n
+        ? { ...c, openInvoices: [reference(1), reference(2), { reference: 'INV-3', amount: 5_000_000n }] }
+        : c,
+    );
+    const released = {
+      ...stray(
+        { ledgerTime: 1_797_333_999, amount: 11_000_220n },
+        { kind: 'release', txHash: 'ee'.repeat(32), customerId: '7' },
+      ),
+      hookCustomerId: 7n,
+    };
+    const named = {
+      ...paid,
+      via: 'memo',
+      deposit: { ...paid.deposit, amount: 11_000_220n, memo: { type: 'text', value: 'INV-2' } },
+    } as DeskItem;
+    const bob = (items: DeskItem[]): string => {
+      const made = paymentRows(items, config.treasury, invoiced, undefined, 1_797_334_000);
+      const out = customersHtml(config.deployments, invoiced, made);
+      return out.slice(out.indexOf('data-cid="7"'));
+    };
+    const one = bob([named]);
+    expect(one).toContain('<li>INV-1<b');
+    expect(one).not.toContain('<li>INV-2<b');
+    const both = bob([named, released]);
+    expect(both).not.toContain('<li>INV-1<b');
+    expect(both).toContain('<li>INV-3<b');
+    expect(both).toContain('<td class="hide-sm num"><span title="0.50">0.50</span> USDC</td>');
+  });
+
+  it('closes an invoice a fast transfer overpaid by its fee, and leaves a recurring charge open', () => {
+    const invoiced = config.customers.map((c) =>
+      c.id === 7n
+        ? {
+            ...c,
+            openInvoices: [
+              { reference: 'INV-1', amount: 10_000_000_000n },
+              { reference: 'SUB-1', amount: 5_000_000n, recurring: true as const },
+            ],
+          }
+        : c,
+    );
+    const fast = { ...paid, deposit: { ...paid.deposit, amount: 10_001_000_000n, sourceChain: 6 } } as DeskItem;
+    const charge = { ...paid, deposit: { ...paid.deposit, amount: 5_000_000n, txHash: 'ab'.repeat(32) } } as DeskItem;
+    const made = paymentRows([fast, charge], config.treasury, invoiced, undefined, 1_797_334_000);
+    const out = customersHtml(config.deployments, invoiced, made);
+    const bob = out.slice(out.indexOf('data-cid="7"'));
+    expect(bob).not.toContain('<li>INV-1<b');
+    expect(bob).toContain('<li>SUB-1<b');
+    expect(bob).toContain('<b><span title="1,000.60">1,000.60</span> USDC</b>');
+  });
+
   it('copies exactly the address it shows', () => {
     const copies = [...html.matchAll(/data-copy="([^"]+)" aria-label="Copy [^"]+ address"/g)];
     expect(copies.length).toBeGreaterThanOrEqual(config.customers.length * 3);
     for (const [, address = ''] of copies) expect(html).toContain(`<span class="mono">${address}</span>`);
     expect(copies.some(([, address]) => address?.startsWith('W'))).toBe(true);
+  });
+});
+
+describe('pay link', () => {
+  const link = (amount: string): string =>
+    payLinkHtml(config, 'https://example.test/index.html#customers', '7', amount);
+
+  it('speaks of the amount, not of a link, while the operator types one', () => {
+    expect(link('0.5')).toContain('The amount is below the 1.00 USDC minimum.');
+  });
+
+  it('offers every customer in the dialog', () => {
+    const html = payLinkDialog(config);
+    for (const { id } of config.customers) expect(html).toContain(`data-customer="${String(id)}"`);
+  });
+
+  it('has no form for Enter in the amount field to submit, so the dialog and link stay', () => {
+    const html = payLinkDialog(config);
+    expect(html).not.toContain('<form');
+    expect(html).toContain('type="button" id="pay-link-close">Close</button>');
+  });
+
+  it('makes the link the pay page reads, with a copy button and a QR code', () => {
+    const html = link(' 2.5 ');
+    expect(html).toContain('data-copy="https://example.test/pay.html?id=7&amp;amount=2.5"');
+    expect(html).toContain('Show QR code');
+    expect(html).toContain('<svg');
+  });
+
+  it('says what is wrong with an amount and offers no link, and stays quiet while empty', () => {
+    expect(link('1,5')).toContain('Use a dot for decimals');
+    expect(link('1,5')).not.toContain('data-copy');
+    expect(link('')).toBe('');
   });
 });

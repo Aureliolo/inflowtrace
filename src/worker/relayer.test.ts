@@ -13,7 +13,7 @@ import relayer, { fetchPublic, relayOnce, runScheduled, type Env } from './relay
 import type { RefundLegDeps } from './refund-leg.ts';
 import { namespaceGate, SendGateObject, SendLock, type Gate, type GateNamespace } from './send-lock.ts';
 import { memoryStorage } from './testing.ts';
-import { xdr } from '@stellar/stellar-sdk';
+import { StrKey, xdr } from '@stellar/stellar-sdk';
 
 const bindings = {
   SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) },
@@ -65,6 +65,22 @@ const withSandbox = (): Deployments => {
     },
   };
 };
+const fakeRefill = <T extends object>(over: T) => ({
+  openStrays: () => Promise.resolve(0),
+  waiting: () => Promise.resolve(false),
+  head: () => Promise.resolve(10_000n),
+  visitorBurns: () => Promise.resolve([]),
+  feeBps: () => Promise.resolve(1.3),
+  balance: () => Promise.resolve(0n),
+  send: vi.fn(),
+  ...over,
+});
+
+const funded = () => {
+  const send = vi.fn(() => Promise.resolve(tx(9)));
+  return { send, refill: () => fakeRefill({ balance: () => Promise.resolve(20_000_000n), send }) };
+};
+
 describe('the refund leg route', () => {
   const ask = (
     tx: string,
@@ -93,15 +109,15 @@ describe('the refund leg route', () => {
 
   it('refuses any origin but the desk', async () => {
     expect((await ask(hash, { saved: `base-sepolia ${tx(8)}`, origin: 'https://evil.example' })).status).toBe(403);
-    expect((await ask(hash, { saved: `base-sepolia ${tx(8)}`, origin: 'https://inflowtrace.pages.dev' })).status).toBe(
-      200,
-    );
+    expect(
+      (await ask(hash, { saved: `base-sepolia ${tx(8)}`, origin: 'https://inflowtrace.paradisia.ch' })).status,
+    ).toBe(200);
   });
 
   it('gives the source chain transaction of a completed refund, with its explorer link', async () => {
     const response = await ask(hash, { saved: `base-sepolia ${tx(8)}` });
     expect(response.status).toBe(200);
-    expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.pages.dev');
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.paradisia.ch');
     expect(await response.json()).toMatchObject({
       chain: 'base-sepolia',
       receiveTx: tx(8),
@@ -183,9 +199,9 @@ describe('the relay route', () => {
 
   it('refuses any origin but the desk and accepts the desk or none', async () => {
     expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { origin: 'https://evil.example' })).status).toBe(403);
-    expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { origin: 'https://inflowtrace.pages.dev' })).status).toBe(
-      200,
-    );
+    expect(
+      (await call(`chain=ethereum-sepolia&tx=${hash}`, { origin: 'https://inflowtrace.paradisia.ch' })).status,
+    ).toBe(200);
     expect((await call(`chain=ethereum-sepolia&tx=${hash}`)).status).toBe(200);
   });
 
@@ -199,7 +215,7 @@ describe('the relay route', () => {
   it('relays an attested burn to the sandbox receiver and says done', async () => {
     const response = await call(`chain=ethereum-sepolia&tx=${hash}`);
     expect(response.status).toBe(200);
-    expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.pages.dev');
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.paradisia.ch');
     expect(await response.json()).toEqual({ done: true });
     expect(receive).toHaveBeenCalledTimes(1);
   });
@@ -220,7 +236,7 @@ describe('the worker fetch route', () => {
   it('answers a preflight when the runtime passes a context as the third argument', async () => {
     const preflight = new Request('https://relayer.example/test-payment', {
       method: 'OPTIONS',
-      headers: { origin: 'https://inflowtrace.pages.dev' },
+      headers: { origin: 'https://inflowtrace.paradisia.ch' },
     });
     const key = `0x${'11'.repeat(32)}`;
     const ctx = { waitUntil: () => undefined };
@@ -231,7 +247,7 @@ describe('the worker fetch route', () => {
   it('builds nothing for a preflight even with no secrets set', async () => {
     const preflight = new Request('https://relayer.example/test-payment', {
       method: 'OPTIONS',
-      headers: { origin: 'https://inflowtrace.pages.dev' },
+      headers: { origin: 'https://inflowtrace.paradisia.ch' },
     });
     expect(
       (await fetchPublic(preflight, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status,
@@ -243,7 +259,7 @@ describe('the worker fetch route', () => {
     const request = new Request('https://relayer.example/test-payment', {
       method: 'POST',
       body: '{}',
-      headers: { origin: 'https://inflowtrace.pages.dev' },
+      headers: { origin: 'https://inflowtrace.paradisia.ch' },
     });
     expect(
       (await fetchPublic(request, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status,
@@ -582,8 +598,7 @@ describe('the scheduled relayer', () => {
 
   it('still refills the sandbox when the relay fails, then reports the failure', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const send = vi.fn(() => Promise.resolve(tx(9)));
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
+    const { send, refill } = funded();
     await expect(
       run(withGate(), 0, withSandbox(), () => Promise.reject(new Error('rpc down')), refill, noExpiry),
     ).rejects.toThrow('rpc down');
@@ -591,11 +606,11 @@ describe('the scheduled relayer', () => {
     log.mockRestore();
   });
 
-  const refilling = (order: string[]) => () => ({
-    openStrays: () => Promise.resolve(0),
-    balance: () => Promise.resolve(20_000_000n),
-    send: vi.fn(() => (order.push('refill'), Promise.resolve(tx(9)))),
-  });
+  const refilling = (order: string[]) => () =>
+    fakeRefill({
+      balance: () => Promise.resolve(20_000_000n),
+      send: vi.fn(() => (order.push('refill'), Promise.resolve(tx(9)))),
+    });
 
   it('refills before it relays, so a stuck relay cannot starve the refill', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -618,10 +633,9 @@ describe('the scheduled relayer', () => {
         ),
       }),
     };
-    const send = vi.fn(() => Promise.resolve(tx(9)));
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
+    const { send, refill } = funded();
     await run(withGate(open), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry);
-    expect(claimed).toEqual([true]);
+    expect(claimed).toEqual([false]);
     expect(send).toHaveBeenCalledOnce();
     log.mockRestore();
   });
@@ -629,8 +643,7 @@ describe('the scheduled relayer', () => {
   it('skips the refill, without failing the run, while another send holds the relayer key', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const busy = { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(false)) }) };
-    const send = vi.fn(() => Promise.resolve(tx(9)));
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
+    const { send, refill } = funded();
     await expect(
       run(withGate(busy), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry),
     ).resolves.toBeUndefined();
@@ -640,11 +653,7 @@ describe('the scheduled relayer', () => {
   });
 
   it('names only the error when the refill fails', async () => {
-    const refill = () => ({
-      openStrays: () => Promise.reject(new TypeError('https://rpc.example/key123')),
-      balance: () => Promise.resolve(0n),
-      send: vi.fn(),
-    });
+    const refill = () => fakeRefill({ waiting: () => Promise.reject(new TypeError('https://rpc.example/key123')) });
     await expect(run(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry)).rejects.toThrow(
       /^The sandbox refill failed: TypeError$/,
     );
@@ -666,10 +675,7 @@ describe('the scheduled relayer', () => {
   it('gives the refill and the expiry one shared set of strays', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const seen: unknown[] = [];
-    const refill = (_env: unknown, strays: unknown) => (
-      seen.push(strays),
-      { openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }
-    );
+    const refill = (_env: unknown, strays: unknown) => (seen.push(strays), fakeRefill({}));
     const expire = (_env: unknown, strays: unknown) => (
       seen.push(strays),
       { strays: () => Promise.resolve([]), refund: vi.fn() }
@@ -687,7 +693,7 @@ describe('the scheduled relayer', () => {
       10 * 60_000,
       withSandbox(),
       () => Promise.resolve(),
-      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }),
+      () => fakeRefill({}),
       expire,
     );
     expect(expire).not.toHaveBeenCalled();
@@ -696,7 +702,7 @@ describe('the scheduled relayer', () => {
       3_600_000,
       withSandbox(),
       () => Promise.resolve(),
-      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }),
+      () => fakeRefill({}),
       expire,
     );
     expect(expire).toHaveBeenCalledTimes(1);
@@ -704,7 +710,7 @@ describe('the scheduled relayer', () => {
 
   it('names only the error when the expiry fails, and still relays', async () => {
     const relay = vi.fn(() => Promise.resolve());
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() });
+    const refill = () => fakeRefill({});
     const expire = () => ({
       strays: () => Promise.reject(new TypeError('https://rpc.example/key123')),
       refund: vi.fn(),
@@ -851,8 +857,7 @@ describe('burns the scan window has left behind', () => {
             : object.fetch(new Request(url, init)),
       }),
     };
-    const send = vi.fn(() => Promise.resolve(tx(9)));
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
+    const { send, refill } = funded();
     const hour = () => run(withGate(namespace), 0, record, () => Promise.resolve(), refill, noExpiry);
     const remember = (since: number) =>
       namespaceGate(namespace).remember(
@@ -916,7 +921,7 @@ describe('burns the scan window has left behind', () => {
       0,
       record,
       () => Promise.resolve(),
-      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send }),
+      () => fakeRefill({ balance: () => Promise.resolve(20_000_000n), send }),
       noExpiry,
     );
     expect(send).toHaveBeenCalledTimes(sends);
@@ -965,7 +970,7 @@ describe('the webhook routes and step', () => {
         0,
         withSandbox(),
         () => (order.push('relay'), Promise.resolve()),
-        () => ({ openStrays: () => Promise.resolve(2), balance: () => Promise.resolve(0n), send: vi.fn() }),
+        () => fakeRefill({ openStrays: () => Promise.resolve(2) }),
         noExpiry,
         hooks,
       ),
@@ -979,7 +984,7 @@ describe('the webhook routes and step', () => {
     const seen: unknown[] = [];
     const refill = (_env: unknown, strays: unknown) => (
       seen.push(strays),
-      { openStrays: () => Promise.resolve(2), balance: () => Promise.resolve(0n), send: vi.fn() }
+      fakeRefill({ openStrays: () => Promise.resolve(2) })
     );
     const hooks = (_env: unknown, strays: unknown) => (seen.push(strays), noHooks());
     await runScheduled(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry, hooks);
@@ -995,10 +1000,65 @@ describe('the webhook routes and step', () => {
       0,
       main(),
       () => Promise.resolve(),
-      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }),
+      () => fakeRefill({}),
       noExpiry,
       () => ({ events, hooks: memory(), targets: [], now: () => 0 }),
     );
     expect(events).not.toHaveBeenCalled();
+  });
+});
+
+describe('where a payment the Worker relays came from', () => {
+  const nonce = Buffer.alloc(32, 0x34);
+  const burnTx = `0x${'ab'.repeat(32)}`;
+  const attested = (receiver: string) => {
+    const message = Buffer.alloc(148 + 228);
+    nonce.copy(message, 12);
+    Buffer.from('8fe6b999dc680ccfdd5bf7eb0974218be2542daa', 'hex').copy(message, 56);
+    Buffer.from(StrKey.decodeContract('CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP')).copy(message, 76);
+    Buffer.from(StrKey.decodeContract(receiver)).copy(message, 184);
+    Buffer.from(sender.address.slice(2), 'hex').copy(message, 260);
+    return { attestations: [{ message: `0x${message.toString('hex')}`, attestation: '0x02' }], refused: 0 };
+  };
+  const noted = async (gate: Gate) =>
+    JSON.parse((await gate.pending(`origin:0:0x${nonce.toString('hex')}`)) ?? 'null') as unknown;
+  const receive = () => Promise.resolve({ hash: 'h', events: [] });
+
+  it('is noted by the scheduled run', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const gate = memory();
+    const record = main();
+    const { wire } = wiring([burn(1)], arrival);
+    const own = () => ({
+      ...wire(),
+      attestOnce: () => Promise.resolve(attested(record.receiver.id)),
+      receiveClient: () => ({ receive }),
+    });
+    await relay(own, record, gate);
+    expect(await noted(gate)).toMatchObject({ sender: sender.address, sourceTx: tx(1) });
+    log.mockRestore();
+  });
+
+  it('is noted by the relay route', async () => {
+    const record = withSandbox();
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    const gates: GateNamespace = {
+      idFromName: () => 'id',
+      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
+    };
+    const wire = (() => ({
+      attestOnce: () => Promise.resolve(attested(record.sandbox?.receiver.id ?? '')),
+      receiveClient: () => ({ receive }),
+    })) as unknown as Parameters<typeof fetchPublic>[5];
+    const response = await fetchPublic(
+      new Request(`https://relayer.example/relay?chain=ethereum-sepolia&tx=${burnTx}`, { method: 'POST' }),
+      env,
+      { ...bindings, SEND_GATE: gates },
+      record,
+      undefined,
+      wire,
+    );
+    expect(response.status).toBe(200);
+    expect(await noted(namespaceGate(gates))).toMatchObject({ sender: sender.address, sourceTx: burnTx });
   });
 });

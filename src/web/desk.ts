@@ -4,13 +4,19 @@ import { rpc } from '@stellar/stellar-sdk';
 import customersJson from '../../data/customers.json?raw';
 import deploymentsJson from '../../data/deployments.json?raw';
 import approversJson from '../../data/approvers.json?raw';
+import { approverOf } from '../deploy/record.ts';
 import snapshotJson from '../../data/desk-snapshot.json?raw';
-import { escapeHtml, groupDesk } from '../demo/page.ts';
-import { parseConfig } from './config.ts';
+import { groupDesk } from '../demo/page.ts';
+import { REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
-import { approvalImportHtml, outcomeHtml, perform, type StrayAction } from './actions.ts';
+import { SENT_HOLD_SECONDS, releaseSent, type StrayAction } from './actions.ts';
+import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
+import { claimLine, moreHtml } from './decision-card.ts';
+import { mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
+import { approveChoice, approverLabel, issuedBy, progressOf, unmatchedView, type Flight } from './unmatched.ts';
+import { legMemory, refundWatcher } from './sandbox-model.ts';
 import {
   approvalsNote,
   arrange,
@@ -34,30 +40,33 @@ import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
-import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
+import { trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
-import { homeHtml, homeLoadingHtml, PERIODS, TRY_KEY, recordedText, updatedText, type Period } from './home.ts';
-import { customersHtml } from './customers.ts';
+import { homeHtml, homeLoadingHtml, introHtml, PERIODS, TRY_KEY, updatedText, type Mine, type Period } from './home.ts';
+import { customersHtml, mountPayLink, payLinkButton } from './customers.ts';
 import {
   exportWarning,
   filterPayments,
   freshPayments,
   paymentRows,
   paymentsCsv,
+  resolvedCsv,
   paymentsHtml,
   bookedTreasuries,
+  settlingApprover,
   settlingTreasury,
   totals,
   type ChainBalance,
   type PaymentRow,
   type PaymentsState,
 } from './payments.ts';
-import { idQuery, searchChipHtml, type Picks } from './filters.ts';
+import { idQuery, rangeOf, searchChipHtml, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
+import { mountMemos } from './memos.ts';
 import { mountSandbox } from './sandbox.ts';
-import { keyOf, openView, resolvedTable, visibleOpen, type Panel } from './stray-rows.ts';
+import { depositHash, linkedTx, openView, resolvedTable, searched, straysCsv, visibleOpen } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
 import {
   THEME_SWITCH,
@@ -86,7 +95,7 @@ let noFreighter: boolean | undefined;
 let acting = false;
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
-let sandboxRows: readonly PaymentRow[] = [];
+let mine: Mine | undefined;
 let shownAt = Math.floor(Date.now() / 1000);
 let readAt = shownAt;
 let period: Period = '7d';
@@ -100,15 +109,20 @@ const readers = Object.fromEntries(
   ]),
 ) as Record<ChainName, TimedReader>;
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
-const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
-const picked = new Map<string, { tx: string; detail: boolean }>();
-const trials = new Map<string, string>();
-const trialStates = new Map<string, string>();
-const runs = trialRuns();
+let tab: 'open' | 'done' = 'open';
+let selected: string | undefined;
+let detail = false;
+let held: string | undefined;
+let openCard: ReturnType<typeof mountDecisionCard> | undefined;
+const rowCards = new Map<string, { host: HTMLElement; card: ReturnType<typeof mountDecisionCard> }>();
+const opened = new Set<string>();
+const flights = new Map<string, Flight>();
+const signing = new Map<string, 'signing' | 'rejected' | 'failed'>();
+const claims = new Map<string, ClaimRead>();
+const drawn = new Map<string, string>();
 const phone = window.matchMedia('(max-width: 860px)');
 const sandboxed = config.deployments.sandbox !== undefined;
-const chosen = new Map<string, string>();
-const refused = new Set<string>();
+const sent = new Map<string, number>();
 const TOAST_MS = 12_000;
 let toastTimer: number | undefined;
 
@@ -116,6 +130,7 @@ const VIEWS: readonly (readonly [string, string, IconName])[] = [
   ['home', 'Home', 'home'],
   ['payments', 'Payments', 'card'],
   ['unmatched', 'Unmatched', 'alert'],
+  ['memos', 'Missing memos', 'search'],
   ['customers', 'Customers', 'wallet'],
   ...(sandboxed ? [['sandbox', 'Test mode', 'flask'] as const] : []),
   ['treasury', 'Treasury', 'vault'],
@@ -126,7 +141,7 @@ const { deployments } = config;
 byId('app').innerHTML =
   `${ICONS}
 <a class="skip" href="#main">Skip to content</a>
-<div class="tb" role="region" aria-label="Test mode">${icon('flask')}Testnet. Test USDC only.</div>
+<div class="tb" id="net" role="region" aria-label="Network"></div>
 <div class="app">
 <aside class="side" id="side" aria-label="Sidebar"><div class="side-in">
 <button class="btn icb sclose" type="button" id="menu-close" aria-label="Close menu">${icon('x')}</button>
@@ -140,6 +155,7 @@ byId('app').innerHTML =
   `
 <h4>Public</h4>
 <a href="pay.html?id=43&amp;amount=2">${icon('card')}Pay page</a>
+<a href="deposit.html">${icon('search')}Find a deposit</a>
 </nav>
 ${THEME_SWITCH}
 </div>` +
@@ -148,14 +164,18 @@ ${THEME_SWITCH}
 <header class="top">
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" ` +
   `aria-label="Menu">${icon('menu')}</button>
+<a class="brand" href="#home" data-go="home"><span class="logo">${icon('down')}</span><span class="bn">Inflowtrace</span></a>
 <button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
   `${icon('search')}</button>
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}` +
   `<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off"></label>
 <span class="sp"></span>
 ` +
+  `<button type="button" class="btn dc-back" id="dc-back">${icon('back')}Unmatched</button>
+` +
+  `` +
   (sandboxed
-    ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test payment</span></button>`
+    ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test<span class="tx"> payment</span></span></button>`
     : '') +
   `
 <span class="wal" id="wal">${connectButton(undefined, undefined)}</span>
@@ -163,19 +183,17 @@ ${THEME_SWITCH}
 <main class="page" id="main">
 
 <div data-view="home">
-<div class="titlerow"><h1>Home</h1><span class="upd" id="updated"></span>` +
+<div class="titlerow"><h1>Home</h1><span class="upd" id="updated" data-upd></span>` +
   `</div>
-<p class="muted lead">Inflowtrace matches each USDC payment to a customer and holds the rest for review. ` +
-  `The figures belong to a demo business.</p>
+${introHtml(sandboxed)}
 <div class="res warn offline" data-offline role="status"></div>
 <div id="home-body">${homeLoadingHtml()}</div>
 </div>
 
-<div data-view="unmatched">
+<div data-view="unmatched" class="unm">
 <div class="titlerow"><h1>Unmatched</h1><div class="acts">` +
-  `<span class="upd" id="status" role="status">Reading the testnet.</span>
-${approvalImportHtml()}</div></div>
-<p class="res" id="action-result" aria-live="polite"></p>
+  `<span class="upd" id="status" role="status">Reading the testnet.</span><span id="page-more"></span></div></div>
+<p class="res info" id="link-note" role="status"></p>
 <p class="res" id="approvals-status"></p>
 <div class="res warn offline" data-offline role="status"></div>
 <div class="tabs" role="tablist" aria-label="Unmatched">
@@ -191,14 +209,18 @@ ${approvalImportHtml()}</div></div>
 </div>
 
 <div data-view="payments">
-<div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">` +
+<div class="titlerow"><h1>Payments</h1><div class="acts"><span class="upd" data-upd></span>` +
+  `${payLinkButton()}<button class="btn" type="button" id="export">` +
   `${icon('out')}Export</button></div></div>
 <div class="res warn offline" data-offline role="status"></div>
 <div id="payments-body">${listLoadingHtml()}</div>
 </div>
 
+<div data-view="memos"></div>
+
 <div data-view="customers">
-<div class="titlerow"><h1>Customers</h1></div>
+<div class="titlerow"><h1>Customers</h1><div class="acts"><span class="upd" data-upd></span>` +
+  `${payLinkButton()}</div></div>
 <div class="res warn offline" data-offline role="status"></div>
 <div data-search-chip></div>
 <div id="customers-body">${listLoadingHtml()}</div>
@@ -211,7 +233,7 @@ ${approvalImportHtml()}</div></div>
   `
 
 <div data-view="treasury">
-<div class="titlerow"><h1>Treasury</h1></div>
+<div class="titlerow"><h1>Treasury</h1><span class="upd" data-upd></span></div>
 <div class="res warn offline" data-offline role="status"></div>
 <div id="treasury-body">${listLoadingHtml()}</div>
 </div>
@@ -221,16 +243,13 @@ ${approvalImportHtml()}</div></div>
 initTheme();
 initCopy();
 initExpand();
+mountPayLink(config);
 
-const register =
-  (item: StrayItem) =>
-  (action: StrayAction): string => {
-    const id = String(actions.size);
-    actions.set(id, { action, item });
-    return id;
-  };
+const TESTNET = `${icon('flask')}Testnet. Test USDC only.`;
+const MAINNET = `${icon('search')}Reads public Stellar mainnet. Sends nothing.`;
 
 let view = 'home';
+let memosMounted = false;
 function paint(): void {
   document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} - Inflowtrace desk`;
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]'))
@@ -238,7 +257,23 @@ function paint(): void {
   for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]'))
     button.toggleAttribute('aria-current', button.dataset['go'] === view);
   byId('wal').hidden = view !== 'unmatched';
+  const memos = view === 'memos';
+  byId('net').innerHTML = memos ? MAINNET : TESTNET;
+  const send = document.querySelector<HTMLElement>('.tsend');
+  if (send) send.hidden = memos;
+  if (memos && !memosMounted) {
+    memosMounted = true;
+    const section = document.querySelector<HTMLElement>('[data-view="memos"]');
+    if (section) mountMemos(section);
+  }
+  markOpen();
   setMenu(false);
+}
+function markOpen(): void {
+  document.body.toggleAttribute(
+    'data-open',
+    view === 'unmatched' && tab === 'open' && detail && selected !== undefined,
+  );
 }
 function setMenu(open: boolean): void {
   const wasOpen = byId('side').classList.contains('open');
@@ -250,74 +285,252 @@ function setMenu(open: boolean): void {
 function go(next: string, push = false): void {
   const before = view;
   view = viewOf(
-    next,
+    next.split('/')[0] ?? '',
     VIEWS.map(([id]) => id),
   );
   paint();
   if (view !== before) window.scrollTo(0, 0);
-  if (view !== before && view !== 'payments' && view !== 'customers') clearSearch();
-  if (location.hash !== `#${view}`) history[push ? 'pushState' : 'replaceState'](null, '', `#${view}`);
+  if (view !== before && !['payments', 'customers', 'unmatched'].includes(view)) clearSearch();
+  forgetLink();
+  const tx = view === 'unmatched' ? linkedTx(`#${next}`) : undefined;
+  const address = tx === undefined ? `#${view}` : depositHash(tx);
+  if (location.hash !== address) history[push ? 'pushState' : 'replaceState'](null, '', address);
 }
 
-function pick(split: Element, index: number, detail: boolean): void {
-  split.querySelectorAll('.row').forEach((row, i) => row.toggleAttribute('aria-current', i === index));
-  split.querySelectorAll('.det-wrap > article').forEach((article, i) => article.toggleAttribute('hidden', i !== index));
-  split.setAttribute('data-m', detail ? 'detail' : 'list');
+let wanted: string | undefined;
+let wantedClaim: string | undefined;
+let claimTurn = 0;
+
+function forgetLink(): void {
+  wanted = undefined;
+  wantedClaim = undefined;
+  claimTurn += 1;
+  byId('link-note').textContent = '';
 }
 
-function arrangeSplits(): void {
-  for (const split of document.querySelectorAll('.split')) {
-    const id = split.parentElement?.id ?? '';
-    const before = picked.get(id);
-    const rows = [...split.querySelectorAll<HTMLElement>('.det-wrap > article')];
-    const found = rows.findIndex((article) => article.dataset['tx'] === before?.tx);
-    pick(split, Math.max(found, 0), found >= 0 && before?.detail === true);
-  }
+function arrive(hash: string): void {
+  const claim = linkedClaim(hash);
+  go(claim === undefined ? hash.slice(1) : 'unmatched');
+  wanted = linkedTx(location.hash);
+  wantedClaim = claim;
+  showLinked();
 }
 
-function showList(split: Element): void {
-  const id = split.parentElement?.id ?? '';
-  pick(
-    split,
-    [...split.querySelectorAll('.row')].findIndex((r) => r.hasAttribute('aria-current')),
-    false,
-  );
-  picked.set(id, { tx: picked.get(id)?.tx ?? '', detail: false });
-  split.querySelector<HTMLElement>('.row[aria-current]')?.focus();
+async function showClaim(): Promise<void> {
+  const code = wantedClaim;
+  if (code === undefined || current === undefined) return;
+  wantedClaim = undefined;
+  const answered = failed || !isSaved(current);
+  const turn = claimTurn;
+  const read = await readDeskClaim(code, current.deposits, lookup);
+  if (turn !== claimTurn) return;
+  let note = read.text;
+  if (read.tx !== undefined) {
+    claims.set(read.tx, read);
+    const settled = current.items.some(
+      (i) => i.deposit.txHash === read.tx && i.status === 'stray' && i.state === 'done',
+    );
+    if (settled) note = claimLine('settled');
+    openDeposit(read.tx);
+  } else if (!answered) wantedClaim = code;
+  if (read.tx !== undefined || answered) byId('link-note').textContent = note ?? '';
+}
+
+function showLinked(): void {
+  void showClaim();
+  const tx = wanted;
+  if (tx === undefined || current === undefined) return;
+  wanted = undefined;
+  const answered = failed || !isSaved(current);
+  const found = openDeposit(tx);
+  wanted = answered ? undefined : tx;
+  if (answered && !found) byId('link-note').textContent = 'The deposit in this link is not in the list.';
+}
+
+function addressDeposit(tx: string): void {
+  if (!phone.matches) history.replaceState(null, '', depositHash(tx));
+  else history[inDetail() ? 'replaceState' : 'pushState']({ stray: true }, '', depositHash(tx));
 }
 
 const inDetail = (): boolean => (history.state as { stray?: boolean } | null)?.stray === true;
 
-function show(next: DeskView): void {
-  const { paid, open, done } = groupDesk(next.items);
-  actions.clear();
-  forgetChanged(
-    trials,
-    trialStates,
-    next.items.filter((i): i is StrayItem => i.status === 'stray'),
-  );
-  runs.keepOnly(trials);
-  const panel: Panel = {
-    treasury: next.treasury,
-    earlier: [...paid, ...done],
+const strays = (): StrayItem[] => current?.items.filter((i): i is StrayItem => i.status === 'stray') ?? [];
+
+const searchText = (): string => control('top-search', HTMLInputElement).value;
+
+const now = (): number => Math.floor(Date.now() / 1000);
+
+const watcher = refundWatcher({
+  pending: () => [],
+  refresh: () => refresh(),
+  fetchFn: (url) => fetch(url),
+  endpoint: REFUND_LEG_ENDPOINT,
+  now,
+  wait: (ms) =>
+    new Promise((resolve) => {
+      window.setTimeout(resolve, ms);
+    }),
+  render: () => {
+    drawCards();
+  },
+  memory: legMemory(localStorage),
+});
+
+function watch({ deposit }: StrayItem): void {
+  const settled = deposit.chain?.settled;
+  if (settled?.kind === 'refund' && !watcher.legs.has(deposit.txHash))
+    watcher.track(deposit.txHash, settled.txHash, settled.at ?? 0);
+}
+
+function viewFor(item: StrayItem, desk: DeskView) {
+  const tx = item.deposit.txHash;
+  const flight = flights.get(tx);
+  const leg = watcher.legs.get(tx);
+  if (flight?.choice.kind === 'refund' && leg?.answer?.kind === 'received') flight.doneAt ??= now();
+  const { paid, done } = groupDesk(desk.items);
+  return unmatchedView(item, {
+    treasury: desk.treasury,
     customers: config.customers,
-    wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined),
-    chosen,
-    refused,
-    trials,
-    register,
-    ...(sandboxed && { sandbox: true }),
-    ...(isSaved(next) && { saved: true }),
-  };
-  byId('strays-open').innerHTML = openView(open, panel, strayPicks, shownAt);
-  byId('strays-done').innerHTML = resolvedTable(done, next.treasury, config.customers, approvers);
-  arrangeSplits();
+    issued: issuedBy(config.deployments, settlingTreasury(item.deposit, config.deployments)),
+    earlier: [...paid, ...done],
+    wallet,
+    approver: settlingApprover(item.deposit, config.deployments),
+    saved: isSaved(desk),
+    claim: claims.get(tx),
+    approval: sent.has(tx) ? 'unanswered' : signing.get(tx),
+    progress: progressOf(item, flight, leg, { customers: config.customers, approvers }),
+  });
+}
+
+const hooks: DecisionHooks = {
+  async check(action, _postQuantum, id) {
+    const item = strays().find((i) => i.deposit.txHash === id);
+    if (!item) return { ok: false, unavailable: true, message: 'The deposit is no longer listed.' };
+    const treasury = settlingTreasury(item.deposit, config.deployments);
+    return trySettlement(
+      action,
+      item,
+      new rpc.Server(TESTNET_RPC),
+      treasury,
+      approverOf(config.deployments, treasury),
+      TESTNET_PASSPHRASE,
+    );
+  },
+  approve: (action) => void approve(action),
+  connect: () => void connect(),
+  lookAgain: () => void refresh(),
+};
+
+function drawCards(): void {
+  if (!current) return;
+  for (const item of strays()) {
+    const tx = item.deposit.txHash;
+    if (tx === selected) openCard?.show(viewFor(item, current));
+    if (opened.has(tx)) rowCards.get(tx)?.card.show(viewFor(item, current));
+  }
+}
+
+function replace(id: string, element: Element, html: string): void {
+  if (drawn.get(id) === html) return;
+  element.innerHTML = html;
+  drawn.set(id, html);
+}
+
+function openSlots(): { chips: Element; empty: Element; split: HTMLElement; list: Element } {
+  const host = byId('strays-open');
+  if (!openCard) {
+    host.innerHTML =
+      '<div class="dc-slot"></div><div class="dc-slot"></div>' +
+      '<div class="split" data-m="list"><div class="list"></div><div class="det-wrap"></div></div>';
+    const wrap = host.querySelector<HTMLElement>('.det-wrap');
+    if (wrap) openCard = mountDecisionCard(wrap, hooks);
+  }
+  const [chips, empty, split] = host.children;
+  const list = split?.firstElementChild;
+  if (!chips || !empty || !(split instanceof HTMLElement) || !list) throw new Error('The desk page is incomplete.');
+  return { chips, empty, split, list };
+}
+
+const rowOf = (tx: string): HTMLElement | null =>
+  byId('strays-open').querySelector<HTMLElement>(`.row[data-tx="${CSS.escape(tx)}"]`);
+
+function showOpen(desk: DeskView): void {
+  const { open, done } = groupDesk(desk.items);
+  const kept = done.find((i) => i.deposit.txHash === held && held === selected);
+  const list = openView(kept ? [...open, kept] : open, {
+    treasury: desk.treasury,
+    customers: config.customers,
+    picks: strayPicks,
+    now: shownAt,
+    query: searchText(),
+  });
+  if (!list.shown.some((i) => i.deposit.txHash === selected)) {
+    selected = list.shown[0]?.deposit.txHash;
+    detail = false;
+  }
+  const slots = openSlots();
+  const focused = document.activeElement?.closest<HTMLElement>('.row')?.dataset['tx'];
+  replace('chips', slots.chips, list.chips);
+  replace('empty', slots.empty, list.empty);
+  replace('list', slots.list, list.rows);
+  slots.split.hidden = list.shown.length === 0;
+  slots.split.dataset['m'] = detail ? 'detail' : 'list';
+  for (const row of slots.list.querySelectorAll<HTMLElement>('.row'))
+    row.toggleAttribute('aria-current', row.dataset['tx'] === selected);
+  if (focused !== undefined) rowOf(focused)?.focus({ preventScroll: true });
   byId('count-open').textContent = String(visibleOpen(open, strayPicks, shownAt).length);
+}
+
+function showResolved(desk: DeskView): void {
+  const { done } = groupDesk(desk.items);
+  const found = searched(done, searchText(), desk.treasury, config.customers);
+  const html =
+    done.length > 0 && found.length === 0
+      ? `<div class="card"><div class="empty">${icon('search')}<b>No resolved deposits match</b></div></div>`
+      : resolvedTable(found, desk.treasury, config.customers, approvers, opened);
+  replace('done', byId('strays-done'), html);
+  for (const slot of byId('strays-done').querySelectorAll<HTMLElement>('[data-card]')) {
+    const item = done.find((i) => i.deposit.txHash === slot.dataset['card']);
+    if (item && opened.has(item.deposit.txHash)) showRow(item, slot, desk);
+  }
   byId('count-done').textContent = String(done.length);
+}
+
+function showRow(item: StrayItem, slot: Element, desk: DeskView): void {
+  const tx = item.deposit.txHash;
+  let entry = rowCards.get(tx);
+  if (!entry) {
+    const host = document.createElement('div');
+    entry = { host, card: mountDecisionCard(host, hooks) };
+    rowCards.set(tx, entry);
+  }
+  if (entry.host.parentElement !== slot) slot.replaceChildren(entry.host);
+  watch(item);
+  entry.card.show(viewFor(item, desk));
+}
+
+function showMore(desk: DeskView): void {
+  const needed = tab === 'done' || selected === undefined || groupDesk(desk.items).open.length === 0;
+  replace('more', byId('page-more'), needed ? moreHtml({ files: true }) : '');
+}
+
+function showUnmatched(): void {
+  if (!current) return;
+  showOpen(current);
+  showResolved(current);
+  showMore(current);
+  drawCards();
+  markOpen();
+}
+
+function show(next: DeskView): void {
+  const { open } = groupDesk(next.items);
+  showUnmatched();
   byId('count-unmatched').textContent = String(open.length);
   showRows(next);
   byId('status').innerHTML = statusLine(next, readAt);
   showOffline(next);
+  showLinked();
 }
 
 function showOffline(next: DeskView): void {
@@ -331,7 +544,12 @@ function showOffline(next: DeskView): void {
   for (const slot of document.querySelectorAll('[data-offline]')) {
     slot.classList.toggle('warn', failed);
     slot.classList.toggle('info', !failed);
-    slot.innerHTML = notice;
+    slot.innerHTML = !failed && slot.closest('[data-view="home"]') ? '' : notice;
+  }
+  const send = document.querySelector<HTMLButtonElement>('.tsend');
+  if (send) {
+    send.disabled = failed;
+    send.title = failed ? 'Offline' : '';
   }
 }
 
@@ -383,10 +601,11 @@ function showHome(): void {
     chainBalance,
     savedAt(),
     sandboxed && localStorage.getItem(TRY_KEY) === null,
-    sandboxRows,
+    mine,
   );
-  const updated = current && isSaved(current) ? (failed ? recordedText(savedAt() ?? 0) : '') : updatedText(readAt);
-  byId('updated').innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
+  const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
+  for (const slot of document.querySelectorAll('[data-upd]'))
+    slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
 }
 
 function applySearch(): void {
@@ -427,74 +646,70 @@ function showWallet(): void {
 }
 
 async function connect(): Promise<void> {
-  const button = control('connect', HTMLButtonElement);
-  button.disabled = true;
+  const button = document.querySelector<HTMLButtonElement>('button#connect');
+  if (button) button.disabled = true;
   wallet = await connectApprover(freighter, approvers, TESTNET_PASSPHRASE);
   showWallet();
   go('unmatched', true);
   if (current) show(current);
-  button.disabled = false;
+  if (button) button.disabled = false;
 }
 
-async function settle({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
-  if (wallet?.status !== 'approver' || acting) return;
-  acting = true;
-  const result = byId('action-result');
-  result.textContent = 'Waiting for Varial. Check its window and sign the transaction.';
-  for (const button of document.querySelectorAll('#desk button'))
-    if (button instanceof HTMLButtonElement) button.disabled = true;
-  const settler = createSettler({
-    server: new rpc.Server(TESTNET_RPC),
-    signer: wallet.signer,
-    networkPassphrase: TESTNET_PASSPHRASE,
-    treasury: settlingTreasury(item.deposit, config.deployments),
-  });
-  const outcome = await perform(action, item, settler);
-  result.innerHTML = outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : 'Credit booked.');
-  acting = false;
-  await refresh();
-}
-
-function showTrial(tx: string, html: string): void {
-  trials.set(tx, html);
-  for (const element of document.querySelectorAll<HTMLElement>('.trial'))
-    if (element.dataset['tx'] === tx) element.innerHTML = html;
-}
-
-async function tryIt({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
-  const tx = item.deposit.txHash;
-  const latest = runs.start(tx);
-  showTrial(tx, 'Checking on the testnet. Nothing is sent.');
-  const treasury = settlingTreasury(item.deposit, config.deployments);
-  const flag = `${tx}:${keyOf(action)}`;
-  let html: string;
-  try {
-    const result = await trySettlement(
-      action,
-      item,
-      new rpc.Server(TESTNET_RPC),
-      treasury,
-      config.deployments.deployer,
-      TESTNET_PASSPHRASE,
-    );
-    html = simulationHtml(result);
-    if (latest()) refused[!result.ok && result.unavailable !== true ? 'add' : 'delete'](flag);
-  } catch (error) {
-    html = `<span class="bad">The check could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
+async function approve(action: StrayAction): Promise<void> {
+  const item = strays().find((i) => i.deposit.txHash === selected);
+  if (!item) return;
+  if (wallet?.status !== 'approver' || acting) {
+    drawCards();
+    return;
   }
-  if (!latest()) return;
-  showTrial(tx, html);
-  if (current) show(current);
+  acting = true;
+  const tx = item.deposit.txHash;
+  const by = approverLabel(wallet.name, wallet.address);
+  const flying = (hash: string): void => {
+    held = tx;
+    signing.delete(tx);
+    flights.set(tx, { choice: action, by, at: now(), tx: hash });
+    drawCards();
+  };
+  signing.set(tx, 'signing');
+  drawCards();
+  const { outcome, declined } = await approveChoice(
+    action,
+    item,
+    wallet.signer,
+    (signer) =>
+      createSettler({
+        server: new rpc.Server(TESTNET_RPC),
+        signer,
+        networkPassphrase: TESTNET_PASSPHRASE,
+        treasury: settlingTreasury(item.deposit, config.deployments),
+      }),
+    flying,
+  );
+  signing.delete(tx);
+  if (outcome.ok) {
+    if (!flights.has(tx)) flying(outcome.hash);
+    const flight = flights.get(tx);
+    if (action.kind === 'refund') watcher.track(tx, outcome.hash, now());
+    else if (flight) flight.doneAt = now();
+  } else {
+    flights.delete(tx);
+    console.warn(outcome.message);
+    if (outcome.unanswered) {
+      sent.set(tx, now());
+      window.setTimeout(() => void refresh(), (SENT_HOLD_SECONDS + 1) * 1000);
+    } else signing.set(tx, declined ? 'rejected' : 'failed');
+  }
+  acting = false;
+  drawCards();
+  await refresh();
 }
 
 async function refresh(): Promise<void> {
   byId('status').textContent = 'Reading the testnet.';
-  trials.clear();
-  refused.clear();
-  runs.clear();
-  for (const element of document.querySelectorAll('.trial')) element.innerHTML = '';
   try {
     const version = approvalsVersion;
+    const readFrom = Math.floor(Date.now() / 1000);
     const readBoth = () =>
       Promise.all([loadDesk(rpcFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
     let [read, chain] = await readBoth();
@@ -507,6 +722,7 @@ async function refresh(): Promise<void> {
         : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
     keepDesk(localStorage, config, read, readAt);
+    releaseSent(sent, readFrom);
     show(current);
     void readSources(current.items);
   } catch {
@@ -517,6 +733,7 @@ async function refresh(): Promise<void> {
     else {
       showOffline(current);
       showRows(current);
+      showLinked();
     }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
     void readSources(current.items);
@@ -537,8 +754,8 @@ async function retry(): Promise<void> {
   await Promise.all([refresh(), sandboxRefresh?.()]);
 }
 
-async function loadApprovals(): Promise<void> {
-  const file = control('approvals', HTMLInputElement).files?.[0];
+async function loadApprovals(input: HTMLInputElement): Promise<void> {
+  const file = input.files?.[0];
   const note = byId('approvals-status');
   if (!file) return;
   try {
@@ -569,7 +786,9 @@ byId('home-body').addEventListener('click', ({ target }) => {
     showHome();
   }
 });
-byId('approvals').addEventListener('change', () => void loadApprovals());
+document.addEventListener('change', ({ target }) => {
+  if (target instanceof HTMLInputElement && target.id === 'approvals') void loadApprovals(target);
+});
 byId('wal').addEventListener('click', ({ target }) => {
   if (target instanceof Element && target.closest('button#connect')) void connect();
 });
@@ -585,9 +804,10 @@ function refilter(): void {
   applySearch();
   paying.page = 0;
   showPayments();
+  showUnmatched();
 }
 function runSearch(): void {
-  if (searchBox.value.trim() !== '' && view !== 'payments' && view !== 'customers') go('payments', true);
+  if (searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(view)) go('payments', true);
   refilter();
 }
 function clearSearch(): void {
@@ -617,11 +837,32 @@ byId('export').addEventListener('click', () => {
   paying.query = searchBox.value;
   const warning = exportWarning(rows, paying, shownAt);
   if (warning !== undefined && !window.confirm(warning)) return;
+  download('payments', paymentsCsv(filterPayments(rows, paying, shownAt)));
+});
+function download(name: string, csv: string): void {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([paymentsCsv(filterPayments(rows, paying, shownAt))], { type: 'text/csv' }));
-  link.download = savedAt() === undefined ? 'payments.csv' : 'payments-saved.csv';
+  link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  link.download = savedAt() === undefined ? `${name}.csv` : `${name}-saved.csv`;
   link.click();
   URL.revokeObjectURL(link.href);
+}
+document.addEventListener('click', ({ target }) => {
+  if (!(target instanceof Element) || !target.closest('#export-strays') || !current) return;
+  const { paid, open, done } = groupDesk(current.items);
+  const resolved = tab === 'done';
+  const earlier = [...paid, ...done];
+  download(
+    resolved ? 'resolved' : 'unmatched',
+    resolved
+      ? resolvedCsv(done, current.treasury, config.customers, approvers, earlier)
+      : straysCsv(
+          searched(visibleOpen(open, strayPicks, shownAt), searchText(), current.treasury, config.customers),
+          current.treasury,
+          config.customers,
+          approvers,
+          earlier,
+        ),
+  );
 });
 byId('payments-body').addEventListener('click', ({ target }) => {
   const step = target instanceof Element ? target.closest<HTMLElement>('[data-ppage]')?.dataset['ppage'] : undefined;
@@ -631,14 +872,19 @@ byId('payments-body').addEventListener('click', ({ target }) => {
 });
 function wireFacets(id: string, picks: Picks, redraw: () => void): void {
   const host = byId(id);
-  const apply = (facet: string, value: string): void => {
+  const apply = (facet: string, value: string, focus = `[data-facet="${facet}"]`): void => {
     picks[facet] = value;
     redraw();
-    host.querySelector<HTMLElement>(`[data-facet="${facet}"]`)?.focus();
+    host.querySelector<HTMLElement>(focus)?.focus();
   };
+  const dayIn = (end: string): string => host.querySelector<HTMLInputElement>(`[data-end="${end}"]`)?.value ?? '';
   host.addEventListener('change', ({ target }) => {
     if (target instanceof HTMLSelectElement && target.dataset['facet'] !== undefined)
       apply(target.dataset['facet'], target.value);
+    if (target instanceof HTMLInputElement && target.dataset['facet'] !== undefined) {
+      const range = rangeOf(dayIn('from'), dayIn('to'));
+      if (range !== undefined) apply(target.dataset['facet'], range, `[data-end="${target.dataset['end'] ?? ''}"]`);
+    }
   });
   host.addEventListener('click', ({ target }) => {
     const facet = target instanceof Element ? target.closest<HTMLElement>('[data-clear]')?.dataset['clear'] : undefined;
@@ -650,7 +896,8 @@ wireFacets('payments-body', paying.picks, () => {
   showPayments();
 });
 wireFacets('strays-open', strayPicks, () => {
-  if (current) show(current);
+  wanted = undefined;
+  showUnmatched();
 });
 document.addEventListener('click', ({ target }) => {
   const choice = target instanceof Element ? target.closest<HTMLElement>('[data-per]')?.dataset['per'] : undefined;
@@ -684,81 +931,97 @@ document.addEventListener('keydown', (event) => {
     items[event.shiftKey ? items.length - 1 : 0]?.focus();
   }
 });
+function setTab(next: 'open' | 'done'): void {
+  tab = next;
+  for (const other of document.querySelectorAll<HTMLElement>('[data-t]'))
+    other.setAttribute('aria-selected', String(other.dataset['t'] === next));
+  for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]'))
+    panel.hidden = panel.dataset['tab'] !== next;
+}
+function select(tx: string): void {
+  selected = tx;
+  detail = true;
+  if (held !== tx) held = undefined;
+  showUnmatched();
+}
+function backToList(): void {
+  detail = false;
+  held = undefined;
+  showUnmatched();
+  if (selected !== undefined) rowOf(selected)?.focus();
+}
 window.addEventListener('popstate', () => {
-  if (!inDetail()) for (const split of document.querySelectorAll('#desk .split')) showList(split);
+  wanted = undefined;
+  if (!inDetail() && detail) backToList();
+});
+byId('dc-back').addEventListener('click', () => {
+  wanted = undefined;
+  if (inDetail()) history.back();
+  else history.replaceState(null, '', '#unmatched');
+  backToList();
 });
 byId('desk').addEventListener('click', ({ target }) => {
   if (!(target instanceof Element)) return;
-  const split = target.closest('.split');
-  const row = target.closest<HTMLElement>('.row');
-  if (split && row) {
-    const index = Number(row.dataset['p']);
-    pick(split, index, true);
-    if (phone.matches) history[inDetail() ? 'replaceState' : 'pushState']({ stray: true }, '');
-    picked.set(split.parentElement?.id ?? '', {
-      tx: split.querySelectorAll<HTMLElement>('.det-wrap > article')[index]?.dataset['tx'] ?? '',
-      detail: true,
-    });
+  const row = target.closest<HTMLElement>('#strays-open .row[data-tx]');
+  if (row) {
+    const tx = row.dataset['tx'] ?? '';
+    forgetLink();
+    addressDeposit(tx);
+    select(tx);
+    openCard?.focusAmount();
     return;
   }
-  if (split && target.closest('[data-back]')) {
-    if (inDetail()) history.back();
-    else showList(split);
-    return;
+  const record = target.closest<HTMLElement>('#strays-done tr[data-tx]');
+  if (record && !target.closest('a')) {
+    forgetLink();
+    const tx = record.dataset['tx'] ?? '';
+    const opening = record.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';
+    if (opening) opened.add(tx);
+    else opened.delete(tx);
+    history.replaceState(null, '', opening ? depositHash(tx) : '#unmatched');
+    const item = strays().find((i) => i.deposit.txHash === tx);
+    const slot = byId('strays-done').querySelector(`[data-card="${CSS.escape(tx)}"]`);
+    if (opening && item && slot && current) showRow(item, slot, current);
   }
-  const button = target.closest('button');
-  if (!button) return;
-  const { pick: tx, key } = button.dataset;
-  if (tx !== undefined && key !== undefined && !button.disabled) {
-    chosen.set(tx, key);
-    if (current) show(current);
-    return;
-  }
-  const trial = actions.get(button.dataset['try'] ?? '');
-  if (trial) void tryIt(trial);
-  const entry = actions.get(button.dataset['action'] ?? '');
-  if (entry) void settle(entry);
 });
 document.addEventListener('click', ({ target }) => {
   const origin = target instanceof Element ? target : undefined;
   if (origin?.closest('[data-retry]')) void retry();
   if (origin?.closest('[data-toast-close]')) byId('wallet-status').replaceChildren();
 });
-for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
-  tab.addEventListener('click', () => {
+for (const button of document.querySelectorAll<HTMLElement>('[data-t]')) {
+  button.addEventListener('click', () => {
+    wanted = undefined;
+    held = undefined;
+    detail = false;
     byId('approvals-status').replaceChildren();
-    for (const other of document.querySelectorAll<HTMLElement>('[data-t]'))
-      other.setAttribute('aria-selected', String(other === tab));
-    for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]'))
-      panel.hidden = panel.dataset['tab'] !== tab.dataset['t'];
+    setTab(button.dataset['t'] === 'done' ? 'done' : 'open');
+    showUnmatched();
   });
 }
-function reviewSplit(tx: string): { split: Element | null; index: number } {
-  const split = byId('strays-open').querySelector('.split');
-  const index = split
-    ? [...split.querySelectorAll<HTMLElement>('.det-wrap > article')].findIndex(
-        (article) => article.dataset['tx'] === tx,
-      )
-    : -1;
-  return { split, index };
+function openDeposit(tx: string): boolean {
+  if (!current) return false;
+  const { open, done } = groupDesk(current.items);
+  if (held !== tx && done.some((i) => i.deposit.txHash === tx)) {
+    opened.add(tx);
+    setTab('done');
+    showUnmatched();
+    byId('strays-done')
+      .querySelector(`tr[data-tx="${CSS.escape(tx)}"]`)
+      ?.scrollIntoView({ block: 'center' });
+    return true;
+  }
+  if (!open.some((i) => i.deposit.txHash === tx) && held !== tx) return false;
+  setTab('open');
+  if (!visibleOpen(open, strayPicks, shownAt).some((i) => i.deposit.txHash === tx))
+    for (const key of Object.keys(strayPicks)) strayPicks[key] = '';
+  select(tx);
+  openCard?.focusAmount();
+  return true;
 }
 function review(tx: string): void {
   go('unmatched', true);
-  document.querySelector<HTMLElement>('[data-t=open]')?.click();
-  let { split, index } = reviewSplit(tx);
-  if (index < 0 && Object.values(strayPicks).some((value) => value !== '') && current) {
-    for (const key of Object.keys(strayPicks)) strayPicks[key] = '';
-    show(current);
-    ({ split, index } = reviewSplit(tx));
-  }
-  if (!split || index < 0) return;
-  const row = split.querySelectorAll<HTMLElement>('.row')[index];
-  pick(split, index, true);
-  picked.set('strays-open', { tx, detail: true });
-  if (phone.matches) {
-    history.pushState({ stray: true }, '');
-    split.querySelector<HTMLElement>('.det-wrap > article:not([hidden]) [data-back]')?.focus();
-  } else row?.focus();
+  if (openDeposit(tx)) addressDeposit(tx);
 }
 document.addEventListener('click', (event) => {
   const { target } = event;
@@ -771,12 +1034,14 @@ document.addEventListener('click', (event) => {
   if (go_?.dataset['go']) {
     event.preventDefault();
     go(go_.dataset['go'], true);
+    if (go_.dataset['waiting'] !== undefined)
+      document.querySelector('#sandbox-body .det:not(.hist-row, .pending)')?.scrollIntoView({ block: 'nearest' });
   }
 });
 window.addEventListener('hashchange', () => {
-  go(location.hash.slice(1));
+  arrive(location.hash);
 });
-go(location.hash.slice(1) || 'home');
+arrive(location.hash || '#home');
 showWallet();
 void showSaved().then(refresh);
 freighter
@@ -801,8 +1066,9 @@ if (sandboxed)
     () => {
       go('sandbox', true);
     },
-    (read, shown) => {
-      sandboxRows = paymentRows(read.items, read.treasury, shown.customers, undefined, Math.floor(Date.now() / 1000));
+    (payment, arrived) => {
+      if (arrived && payment.txHash !== mine?.txHash) return;
+      mine = { txHash: payment.txHash, amount: payment.amount, arrived };
       if (current) showHome();
     },
   );

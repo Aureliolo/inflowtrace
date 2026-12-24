@@ -41,6 +41,7 @@ const at = (n: number) => ({ domain: 0, nonce: NONCE(n) });
 const main: MainPair = {
   treasury: CONTRACT(1),
   receiver: CONTRACT(2),
+  admin: CONTRACT(8),
   approver: CONTRACT(9),
   open: at(1),
   paid: at(2),
@@ -143,6 +144,12 @@ describe('plan', () => {
     expect(target('not listed')).toBe(CONTRACT(3));
   });
 
+  it('expects a refund signed by the admin to be refused as not an approver', () => {
+    const admin = plan(main, test_, { publicKey }, signatures).attacks.find((a) => a.name.includes('by the admin'));
+    expect(admin?.call.args.slice(0, 1).map((value) => scValToNative(value) as unknown)).toEqual([main.admin]);
+    expect(admin?.expect).toBe('Error(Contract, #1)');
+  });
+
   it('asks the main treasury for its whole balance, which the token alone would allow', () => {
     const payout = plan(main, test_, { publicKey }, signatures).attacks.find((a) =>
       a.name.includes('whole treasury balance'),
@@ -179,14 +186,14 @@ describe('plan', () => {
     expect(arg('not listed', 0)).not.toBe(publicKey);
   });
 
-  it('fails and says to try again when the Test mode pair has no open unmatched deposit', () => {
+  it('skips, without failing, and says to try again when the Test mode pair has no open unmatched deposit', () => {
     const { attacks, skipped } = plan(main, { treasury: CONTRACT(3), open: undefined }, { publicKey }, signatures);
     expect(attacks.some((a) => a.name.includes('settle_refund_pq'))).toBe(false);
     expect(skipped).toHaveLength(3);
-    expect(skipped[0]?.why).toContain('Press "Send test payment" on https://inflowtrace.pages.dev');
-    expect(skipped[0]?.why).toContain('over an hour');
+    expect(skipped[0]?.why).toContain('Press "Send test payment" on https://inflowtrace.paradisia.ch');
+    expect(skipped[0]?.why).toContain('unless today');
     expect(skipped[0]?.why).not.toContain('few minutes');
-    expect(failed([], skipped)).toBe(true);
+    expect(failed([])).toBe(false);
   });
 });
 
@@ -242,7 +249,8 @@ describe('report', () => {
       Promise.resolve({ error: 'Error(Contract, #1)' }),
     );
     const text = report(results, [{ name: 's', invariant: 'T15', why: 'no deposit' }]);
-    expect(text.split('\n')).toHaveLength(5);
+    expect(text.split('\n')).toHaveLength(6);
+    expect(text).toContain('proves nothing about them');
     expect(text).toContain('skipped');
     expect(text).toContain('2 refused, 0 accepted, 0 unexpected, 1 skipped.');
   });

@@ -1,4 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
+import { FAST_FINALITY, TESTNET_USDC } from '../cctp.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 import { parseCustomerHook, parseHookData } from './hook.ts';
@@ -27,6 +28,9 @@ export interface BurnPlan {
   network: Network;
   issuedCustomerIds?: readonly bigint[];
   hasTrustline?: boolean;
+  maxFee?: string;
+  minFinalityThreshold?: number;
+  burnToken?: string;
 }
 
 export type Route = { kind: 'inflowtrace'; receiver: string } | { kind: 'forwarder' };
@@ -49,6 +53,9 @@ export type RefusalCode =
   | 'AMOUNT_INVALID'
   | 'AMOUNT_PRECISION'
   | 'AMOUNT_BELOW_MINIMUM'
+  | 'BURN_TOKEN_NOT_USDC'
+  | 'MAX_FEE_INVALID'
+  | 'MAX_FEE_BELOW_MINIMUM'
   | 'UNKNOWN_CUSTOMER_ID';
 
 interface Finding<C extends string> {
@@ -58,7 +65,7 @@ interface Finding<C extends string> {
 }
 
 type Refusal = Finding<RefusalCode>;
-export type Warning = Finding<'TRUSTLINE_REQUIRED' | 'ISSUED_IDS_NOT_GIVEN'>;
+export type Warning = Finding<'TRUSTLINE_REQUIRED' | 'ISSUED_IDS_NOT_GIVEN' | 'BURN_TOKEN_UNCHECKED' | 'UNKNOWN_FIELD'>;
 
 export interface CheckResult {
   ok: boolean;
@@ -93,9 +100,22 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.leng
 
 function forwarderMismatch(field: string, value: Uint8Array, network: Network): string | undefined {
   const expected = StrKey.decodeContract(FORWARDERS[network]);
-  return sameBytes(value, expected)
-    ? undefined
-    : `${field} must be the ${network} CctpForwarder ${FORWARDERS[network]} as 32 bytes. Anything else can strand the funds.`;
+  if (sameBytes(value, expected)) return undefined;
+  const base = `${field} must be the ${network} CctpForwarder ${FORWARDERS[network]} as 32 bytes. Anything else can strand the funds.`;
+  const other = network === 'mainnet' ? 'testnet' : 'mainnet';
+  return isForwarder(value, other)
+    ? `${base} It is the ${other} CctpForwarder, so the plan names the wrong network's forwarder.`
+    : base;
+}
+
+const isForwarder = (value: Uint8Array, network: Network): boolean =>
+  sameBytes(value, StrKey.decodeContract(FORWARDERS[network]));
+
+function walletAsRecipient(value: Uint8Array): string {
+  // Twelve leading zero bytes are a left-padded EVM address or all zeros, never a wallet key.
+  if (value.length !== 32 || value.subarray(0, 12).every((b) => b === 0)) return '';
+  if (isForwarder(value, 'testnet') || isForwarder(value, 'mainnet')) return '';
+  return ` Stellar reads these bytes as the contract ${StrKey.encodeContract(value)}. They also spell the wallet ${StrKey.encodeEd25519PublicKey(value)}. If you meant that wallet, there is no contract to move the USDC.`;
 }
 
 function receiverMismatch(field: string, value: Uint8Array, receiver: Uint8Array): string | undefined {
@@ -147,8 +167,13 @@ const unknownCustomer = (message: string): Refusal => ({
   fix: 'Use an id from the issued list, or issue this one first.',
 });
 
+const DECIMAL = /^(\d+)(?:\.(\d+))?$/;
+
+const stellarUnits = (whole = '', fraction = ''): bigint =>
+  BigInt(whole + fraction.padEnd(STELLAR_DECIMALS, '0').slice(0, STELLAR_DECIMALS));
+
 function checkAmount(plan: BurnPlan): Refusal[] {
-  const match = /^(\d+)(?:\.(\d+))?$/.exec(plan.amount);
+  const match = DECIMAL.exec(plan.amount);
   if (!match) {
     return [
       {
@@ -162,9 +187,7 @@ function checkAmount(plan: BurnPlan): Refusal[] {
   const fraction = match[2] ?? '';
   if (/^0*$/.test((match[1] ?? '') + fraction)) {
     refusals.push({ code: 'AMOUNT_ZERO', message: 'The amount is zero.', fix: 'Burn an amount above zero.' });
-  } else if (
-    BigInt((match[1] ?? '') + fraction.padEnd(STELLAR_DECIMALS, '0').slice(0, STELLAR_DECIMALS)) < MIN_ATTRIBUTABLE
-  ) {
+  } else if (stellarUnits(match[1], fraction) < MIN_ATTRIBUTABLE) {
     refusals.push({
       code: 'AMOUNT_BELOW_MINIMUM',
       message: `The amount is below ${formatUsdc(MIN_ATTRIBUTABLE)} USDC, the smallest the desk attributes, so the deposit would be held for review.`,
@@ -180,6 +203,95 @@ function checkAmount(plan: BurnPlan): Refusal[] {
     });
   }
   return refusals;
+}
+
+function checkMaxFee(plan: BurnPlan): Refusal[] {
+  if (plan.maxFee === undefined) return [];
+  const fee = DECIMAL.exec(plan.maxFee);
+  const decimals = decimalsFor(plan.sourceDomain);
+  if (!fee || (fee[2] ?? '').length > decimals) {
+    return [
+      {
+        code: 'MAX_FEE_INVALID',
+        message: `maxFee is not a USDC amount with at most ${String(decimals)} decimal places.`,
+        fix: 'Write maxFee in USDC, for example 0.01.',
+      },
+    ];
+  }
+  const amount = DECIMAL.exec(plan.amount);
+  if (!amount) return [];
+  const sent = stellarUnits(amount[1], amount[2]);
+  const least = sent - stellarUnits(fee[1], fee[2]);
+  if (sent > 0n && least <= 0n) {
+    return [
+      {
+        code: 'MAX_FEE_INVALID',
+        message: "maxFee is not below the amount. Circle's TokenMessengerV2 rejects the burn.",
+        fix: 'Set maxFee below the amount.',
+      },
+    ];
+  }
+  const slow = plan.minFinalityThreshold !== undefined && plan.minFinalityThreshold > FAST_FINALITY;
+  if (slow || sent < MIN_ATTRIBUTABLE || least >= MIN_ATTRIBUTABLE) return [];
+  return [
+    {
+      code: 'MAX_FEE_BELOW_MINIMUM',
+      message: `A fast transfer can take up to maxFee, which can leave less than the ${formatUsdc(MIN_ATTRIBUTABLE)} USDC the desk attributes.`,
+      fix: `Burn at least ${formatUsdc(MIN_ATTRIBUTABLE)} USDC plus maxFee, lower maxFee, or set minFinalityThreshold to 2000.`,
+    },
+  ];
+}
+
+function checkBurnToken(plan: BurnPlan): { refusals: Refusal[]; warnings: Warning[] } {
+  if (plan.burnToken === undefined) return { refusals: [], warnings: [] };
+  const known: Partial<Record<number, string>> = plan.network === 'testnet' ? TESTNET_USDC : {};
+  const usdc = known[plan.sourceDomain];
+  if (usdc === undefined) {
+    const warning: Warning = {
+      code: 'BURN_TOKEN_UNCHECKED',
+      message: `The guard has no USDC address for source domain ${String(plan.sourceDomain)} on ${plan.network}, so burnToken was not checked.`,
+      fix: "Compare burnToken with Circle's list of USDC addresses.",
+    };
+    return { refusals: [], warnings: [warning] };
+  }
+  if (plan.burnToken.toLowerCase() === usdc.toLowerCase()) return { refusals: [], warnings: [] };
+  const refusal: Refusal = {
+    code: 'BURN_TOKEN_NOT_USDC',
+    message: 'burnToken is not USDC on the source chain.',
+    fix: `Set burnToken to ${usdc}.`,
+  };
+  return { refusals: [refusal], warnings: [] };
+}
+
+const PLAN_FIELDS: Record<keyof BurnPlan, true> = {
+  sourceDomain: true,
+  destinationDomain: true,
+  mintRecipient: true,
+  destinationCaller: true,
+  amount: true,
+  sourceDecimals: true,
+  hookData: true,
+  network: true,
+  issuedCustomerIds: true,
+  hasTrustline: true,
+  maxFee: true,
+  minFinalityThreshold: true,
+  burnToken: true,
+};
+
+function unknownFields(plan: BurnPlan, route: Route): Warning[] {
+  const routeFields = route.kind === 'inflowtrace' ? ['kind', 'receiver'] : ['kind'];
+  const names = [
+    ...Object.keys(plan).filter((key) => !Object.hasOwn(PLAN_FIELDS, key)),
+    ...Object.keys(route)
+      .filter((key) => !routeFields.includes(key))
+      .map((key) => `route.${key}`),
+  ];
+  return names.map((name) => ({
+    code: 'UNKNOWN_FIELD',
+    message: `The guard does not read the field ${name}, so nothing in it was checked.`,
+    fix: 'Remove it or correct its name.',
+  }));
 }
 
 function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; customerId?: bigint | undefined } {
@@ -257,10 +369,13 @@ export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
       fix: `Set sourceDecimals to ${String(decimalsFor(plan.sourceDomain))}.`,
     });
   }
-  refusals.push(...checkAmount(plan));
+  const token = checkBurnToken(plan);
+  refusals.push(...checkAmount(plan), ...checkMaxFee(plan), ...token.refusals);
+  const extra = [...token.warnings, ...unknownFields(plan, route)];
   if (route.kind === 'inflowtrace') {
     refusals.push(...checkReceiverRoute(plan, route.receiver));
-    return { ok: refusals.length === 0, refusals, warnings: uncheckedCustomer(plan, parseCustomerHook(plan.hookData)) };
+    const warnings = [...uncheckedCustomer(plan, parseCustomerHook(plan.hookData)), ...extra];
+    return { ok: refusals.length === 0, refusals, warnings };
   }
   const fields = [
     ['mintRecipient', plan.mintRecipient, 'MINT_RECIPIENT_NOT_FORWARDER'],
@@ -268,11 +383,17 @@ export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
   ] as const;
   for (const [field, value, code] of fields) {
     const message = forwarderMismatch(field, value, plan.network);
-    if (message) refusals.push({ code, message, fix: `Set ${field} to the ${plan.network} forwarder contract id.` });
+    if (!message) continue;
+    const wallet = field === 'mintRecipient' ? walletAsRecipient(value) : '';
+    refusals.push({
+      code,
+      message: message + wallet,
+      fix: `Set ${field} to the ${plan.network} forwarder contract id.`,
+    });
   }
   const hook = checkHook(plan);
   refusals.push(...hook.refusals);
   const warning = hook.recipient === undefined ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
-  const warnings = [...uncheckedCustomer(plan, hook.customerId), ...(warning ? [warning] : [])];
+  const warnings = [...uncheckedCustomer(plan, hook.customerId), ...(warning ? [warning] : []), ...extra];
   return { ok: refusals.length === 0, refusals, warnings };
 }

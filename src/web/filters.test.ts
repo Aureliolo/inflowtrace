@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountFacet, applyFacets, chipsHtml, dateFacet, searchChipHtml, type Facet } from './filters.ts';
+import { amountFacet, applyFacets, chipsHtml, dateFacet, rangeOf, searchChipHtml, type Facet } from './filters.ts';
 import { shortId } from './shared.ts';
 
 interface Row {
@@ -58,5 +58,35 @@ describe('shortId', () => {
     expect(shortId('GCQ4EXAMPLEKEYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM7ZA')).toBe('GCQ4…M7ZA');
     expect(shortId('0x9eF2513068b57e791e193D9bB176216cA7182Fc6')).toBe('0x9eF2…2Fc6');
     expect(shortId('abcd')).toBe('abcd');
+  });
+});
+
+describe('a custom date range', () => {
+  const at = (iso: string) => ({ at: Date.parse(iso) / 1000, usdc: 1n });
+  const rows = [at('2026-12-01T23:59:59Z'), at('2026-12-02T00:00:00Z'), at('2026-12-20T23:59:59Z')];
+  const picked = (date: string) => applyFacets(rows, facets, { date }, 0);
+
+  it('keeps whole UTC days, both ends included, either end open', () => {
+    expect(picked('2026-12-02..2026-12-20')).toEqual(rows.slice(1));
+    expect(picked('..2026-12-01')).toEqual(rows.slice(0, 1));
+    expect(picked('2026-12-20..')).toEqual(rows.slice(2));
+  });
+
+  it('shows both date fields and says they are UTC once chosen', () => {
+    const html = chipsHtml(facets, { date: '2026-12-02..' });
+    expect(html).toContain('<option value=".." selected>Custom range</option>');
+    expect(html).toContain('data-end="from" min="2000-01-01" value="2026-12-02"');
+    expect(html).toContain('UTC dates');
+    expect(chipsHtml(facets, { date: 'week' })).not.toContain('type="date"');
+  });
+
+  it('says when From is after To', () => {
+    expect(chipsHtml(facets, { date: '2026-12-20..2026-12-02' })).toContain('<span>From is after To.</span>');
+    expect(chipsHtml(facets, { date: '2026-12-02..2026-12-02' })).toContain('<span>UTC dates</span>');
+  });
+
+  it('waits for a whole year before it takes a typed date', () => {
+    expect(rangeOf('0202-12-02', '')).toBeUndefined();
+    expect(rangeOf('2026-12-02', '')).toBe('2026-12-02..');
   });
 });

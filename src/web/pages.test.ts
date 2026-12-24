@@ -16,13 +16,13 @@ it('has a 404 page that links back to the desk and the pay page from any path de
 });
 
 it('links an icon that exists in the public folder from every page', () => {
-  for (const page of ['./index.html', './pay.html', './404.html'])
+  for (const page of ['./index.html', './pay.html', './deposit.html', './404.html'])
     expect(read(page)).toContain('<link rel="icon" type="image/svg+xml" href="./favicon.svg">');
   expect(read('./public/favicon.svg')).toContain('<svg');
 });
 
 it('loads the design tokens in every page and defines light, dark and system themes', () => {
-  for (const page of ['./index.html', './pay.html', './404.html'])
+  for (const page of ['./index.html', './pay.html', './deposit.html', './404.html'])
     expect(read(page)).toContain('<link rel="stylesheet" href="./tokens.css">');
   const tokens = read('./tokens.css');
   expect(tokens).toContain('@media (prefers-color-scheme: dark)');
@@ -31,7 +31,7 @@ it('loads the design tokens in every page and defines light, dark and system the
 });
 
 it('styles every page from the one component stylesheet, with no inline style block', () => {
-  for (const page of ['./index.html', './pay.html', './404.html']) {
+  for (const page of ['./index.html', './pay.html', './deposit.html', './404.html']) {
     expect(read(page)).toContain('<link rel="stylesheet" href="./styles.css">');
     expect(read(page)).not.toContain('<style');
   }
@@ -48,10 +48,10 @@ it('has one main landmark on the desk and on the pay page', () => {
 });
 
 it('gives a shared link a preview on both pages, with an image the build emits', () => {
-  for (const page of ['./index.html', './pay.html']) {
+  for (const page of ['./index.html', './pay.html', './deposit.html']) {
     for (const tag of ['og:title', 'og:description', 'og:image', 'twitter:card', 'twitter:title', 'twitter:image'])
       expect(read(page)).toContain(`="${tag}" content="`);
-    expect(read(page)).toContain('content="https://inflowtrace.pages.dev/desk.png"');
+    expect(read(page)).toContain('content="https://inflowtrace.paradisia.ch/desk.png"');
   }
   expect(read('../../vite.config.ts')).toContain("'desk.png'");
 });
@@ -79,18 +79,33 @@ it('keeps the pay page free of inline styles and hard-coded colours', () => {
   expect(read('./pay.html')).toContain('<link rel="stylesheet" href="./pay.css">');
 });
 
-it('folds Send test payment to its icon on a phone and keeps the top bar buttons square', () => {
+it('shortens Send test payment on a phone and keeps the top bar buttons square', () => {
   const css = read('./styles.css');
-  expect(css).toContain('.tsend {\n    width: 32px;\n    padding: 0;\n  }\n\n  .tsend .tl {\n    display: none;\n  }');
+  expect(css).toContain('.tsend .tx {\n    display: none;\n  }');
   expect(css).toContain('.top .btn {\n    flex: none;\n  }');
 });
 
 it('offers one Send test payment button on Test mode, in the top bar', () => {
   const desk = read('./desk.ts');
   expect(desk).not.toContain('data-send-test');
-  expect(desk.match(/Send test payment<\/span>/g)).toHaveLength(1);
+  expect(desk.match(/Send test<span class="tx"> payment<\/span>/g)).toHaveLength(1);
 });
 
 it('keeps the frame on a one-option decision, so it does not read as a link', () => {
   expect(read('./styles.css')).not.toContain('button:only-child');
+});
+
+const luminance = (hex: string): number =>
+  [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+    const c = Number.parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+    return sum + weight * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  }, 0);
+
+it('keeps the Testnet badge readable in every theme', () => {
+  const pairs = [...read('./tokens.css').matchAll(/--test: (#\w{6});\s+--test-ink: (#\w{6});/g)];
+  expect(pairs).toHaveLength(3);
+  for (const [, back = '', ink = ''] of pairs) {
+    const [dark = 0, light = 0] = [luminance(back), luminance(ink)].sort((a, b) => a - b);
+    expect((light + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(4.5);
+  }
 });

@@ -4,12 +4,12 @@ import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
 import { icon } from './icons.ts';
 import { customerCell } from './stray-rows.ts';
+import { usdcText } from './test-payment.ts';
 import {
   arrivedRows,
   asOfHtml,
   dateOf,
   dayOf,
-  IN_TRANSIT_UNKNOWN,
   rowAmount,
   statusBadge,
   totals,
@@ -24,6 +24,13 @@ const DAY = 86_400;
 const UNIT = 10_000_000;
 const FRESH_WITHIN = DAY;
 const CLEARS = `Usually clears in ${String(DELAYED_AFTER / 60)} min.`;
+const SOURCE = 'https://github.com/Aureliolo/inflowtrace';
+
+export interface Mine {
+  txHash: string;
+  amount: string;
+  arrived: boolean;
+}
 
 export type Period = 'today' | '3d' | '7d';
 export const PERIODS: readonly (readonly [Period, string])[] = [
@@ -48,10 +55,11 @@ const sumIn = (rows: readonly PaymentRow[], from: number, to: number): bigint =>
 const clock = (time: number): string =>
   new Date(time * 1000).toLocaleTimeString('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' });
 
+const counted = (all: readonly PaymentRow[]): PaymentRow[] =>
+  arrivedRows(all).filter((row) => row.time > 1e9 && row.status !== 'Paid out' && row.unrecorded !== true);
+
 export function inflow(all: readonly PaymentRow[], now: number, period: Period): Inflow {
-  const landed = arrivedRows(all).filter((row) => row.time > 1e9);
-  const incoming = landed.filter((row) => row.status !== 'Paid out');
-  const rows = incoming.filter((row) => row.unrecorded !== true);
+  const rows = counted(all);
   const midnight = Math.floor(now / DAY) * DAY;
   const today = period === 'today';
   const days = period === '3d' ? 3 : 7;
@@ -106,32 +114,19 @@ const DOMAINS: readonly SourceChain[] = [...Object.values(CHAINS).map((chain) =>
 const newest = (landed: readonly PaymentRow[], domain: SourceChain): number =>
   Math.max(0, ...landed.filter((row) => domain === 'stellar' || row.domain === domain).map((row) => row.time));
 
-export function routes(
-  rows: readonly PaymentRow[],
-  transit: Transit | undefined,
-  now: number,
-  offline = false,
-  sandboxRows: readonly PaymentRow[] = [],
-): Route[] {
+export function routes(rows: readonly PaymentRow[], transit: Transit | undefined, now: number): Route[] {
   const landed = arrivedRows(rows).filter((row) => row.status !== 'Paid out');
-  const testLanded = arrivedRows(sandboxRows).filter((row) => row.status !== 'Paid out');
   return DOMAINS.map((domain) => {
-    const main = newest(landed, domain);
-    const test = newest(testLanded, domain);
-    const last = Math.max(main, test);
-    const lastText =
-      last > 0
-        ? `Last delivery ${ageText(now - last)} ago${test > main ? ' (Test\xa0mode)' : ''}.`
-        : 'No deliveries yet.';
+    const last = newest(landed, domain);
+    const lastText = last > 0 ? `Last delivery ${ageText(now - last)} ago.` : 'No deliveries yet.';
     const late = (transit?.burns ?? []).filter((burn) => burn.domain === domain && isDelayed(burn, now));
-    const unread =
-      offline || (typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain)));
+    const unread = typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain));
     const name = chainLabel(domain);
     if (unread)
       return {
         name,
-        state: transit === undefined && !offline ? 'wait' : 'none',
-        text: transit === undefined && !offline ? 'Still checking.' : 'Unknown, live read failed.',
+        state: transit === undefined ? 'wait' : 'none',
+        text: transit === undefined ? 'Still checking.' : 'Unknown, live read failed.',
       };
     if (late.length > 0)
       return {
@@ -158,24 +153,61 @@ const niceMax = (value: number): number => {
   return [1, 2, 2.5, 5, 10].map((m) => m * scale).find((m) => m >= value) ?? value;
 };
 
-function inflowPanel(all: readonly PaymentRow[], now: number, period: Period): string {
+function dateSpan(dates: readonly string[], period: Period): string {
+  const [from = '', to = ''] = [dates[0], dates.at(-1)].map((date) => date?.split(',')[0]);
+  return period === 'today' ? `on ${from}` : `from ${from.replace(to.slice(to.indexOf(' ')), '')} to ${to}`;
+}
+
+function noneText(all: readonly PaymentRow[], now: number, period: Period, span: string, offline: boolean): string {
+  const live = period === 'today' ? 'yet today' : `in the last ${period === '3d' ? '3' : '7'} days`;
+  const last = Math.max(
+    0,
+    ...counted(all)
+      .map((row) => row.time)
+      .filter((time) => time <= now),
+  );
+  return (
+    `<p class="none">No payments ${offline ? span : live}.` +
+    (last > 0 ? ` Last one <a href="#payments" data-go="payments">${dateOf(last)}</a>.` : '') +
+    '</p>'
+  );
+}
+
+function inflowPanel(
+  all: readonly PaymentRow[],
+  now: number,
+  period: Period,
+  offline: boolean,
+  updating: boolean,
+): string {
   const flow = inflow(all, now, period);
   const peak = niceMax(Number(flow.bars.reduce((a, b) => (b > a ? b : a), 0n)) / UNIT);
   const name = PERIODS.find(([id]) => id === period)?.[1] ?? '';
   const span = period === 'today' ? 'today' : `in the last ${period === '3d' ? '3' : '7'} days`;
+  const dated = dateSpan(flow.dates, period);
+  const window = offline ? `${period === 'today' ? ' ' : ', '}${dated.replace(/^from /, '')}` : ` ${span}`;
   const change =
     flow.change !== undefined ? `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%` : '';
-  const bars = flow.bars
-    .map(
-      (v, i) =>
-        `<div class="bk" data-tip="${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC">` +
-        (v === 0n ? '' : `<div class="bar" style="height:${String((Number(v) / UNIT / peak) * 100)}%"></div>`) +
-        `</div>`,
-    )
-    .join('');
+  const arrivals = `${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'}${window}${change}`;
+  const bar = (v: bigint, tip: string): string => {
+    if (v === 0n) return `<div class="bk" data-tip="${tip}"></div>`;
+    const height = `${String((Number(v) / UNIT / peak) * 100)}%`;
+    return (
+      `<div class="bk" data-tip="${tip}" tabindex="0" role="img" aria-label="${tip}" style="--h:${height}">` +
+      `<div class="bar" style="height:${height}"></div></div>`
+    );
+  };
+  const empty = flow.count === 0;
+  const bars = empty
+    ? updating
+      ? ''
+      : noneText(all, now, period, dated, offline)
+    : flow.bars.map((v, i) => bar(v, `${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC`)).join('');
   const half = String(Number((peak / 2).toFixed(2)));
+  const scale = empty ? '' : `<span>${String(peak)}</span><span>${half}</span><span>0</span>`;
+  const previousLabel = offline ? flow.previousLabel.replace('Yesterday', 'Day before') : flow.previousLabel;
   return (
-    `<section class="panel" aria-label="Inflow"><div class="ph"><h2>Inflow</h2>` +
+    `<section class="panel${updating ? ' stale' : ''}" aria-label="Inflow"><div class="ph"><h2>Inflow</h2>` +
     `<div class="seg" id="period" role="group" aria-label="Period">` +
     PERIODS.map(
       ([id, label]) =>
@@ -183,11 +215,12 @@ function inflowPanel(all: readonly PaymentRow[], now: number, period: Period): s
     ).join('') +
     `</div></div>
 <div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small></div><div class="kpi-c">` +
-    `${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'} ${span}${change}</div>` +
+    `${updating ? '&nbsp;' : arrivals}</div>` +
     `<div class="kpi-c">Paid and unmatched arrivals. Direct transfers and payouts are not counted.</div></div>` +
-    `<div class="t"><div class="kpi-h">${flow.previousLabel}</div><b>${usdc(flow.previous)}</b></div></div>
-<div class="cbox"><div class="yl" aria-hidden="true"><span>${String(peak)}</span><span>${half}</span>` +
-    `<span>0</span></div><div class="bars" role="img" aria-label="Inflow, ${name}, ${formatRounded(flow.total)} ` +
+    `<div class="t"><div class="kpi-h">${updating ? '&nbsp;' : previousLabel}</div>` +
+    `<b>${updating ? '&nbsp;' : usdc(flow.previous)}</b></div></div>
+<div class="cbox"><div class="yl" aria-hidden="true">${scale}` +
+    `</div><div class="bars" role="group" aria-label="Inflow, ${name}, ${formatRounded(flow.total)} ` +
     `USDC">${bars}</div><div class="xl" aria-hidden="true">${flow.labels.map((l) => `<span>${l}</span>`).join('')}` +
     `</div></div></section>`
   );
@@ -253,9 +286,6 @@ export function updatedText(now: number): string {
   return `Updated ${dateOf(now)} UTC`;
 }
 
-export const recordedText = (time: number): string =>
-  time > 0 ? `Last saved data, last deposit ${dateOf(time)} UTC` : 'Last saved data, no deposits';
-
 const bone = (width: string, height: number, top = 0): string =>
   `<div class="skel" style="width:${width};height:${String(height)}px;margin-top:${String(top)}px"></div>`;
 const skeletonPanel = (name: string, body: string): string =>
@@ -275,19 +305,41 @@ export function homeLoadingHtml(): string {
 }
 
 const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined): string => {
-  if (balances === undefined) return '';
+  if (balances === undefined) return '<div class="kpi-c recon"></div>';
   const chain = balances.reduce((sum, { balance }) => sum + balance, 0n);
-  if (books === chain) return `<div class="kpi-c">Matches the balance held on Stellar.</div>`;
+  if (books === chain) return `<div class="kpi-c recon">Matches the balance held on Stellar.</div>`;
   const gap = books - chain;
-  return `<div class="kpi-c bad">Books ${usdc(books)}, chain ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
+  return `<div class="kpi-c recon bad">Books ${usdc(books)}, chain ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
 };
+
+export function introHtml(sandboxed: boolean): string {
+  const open = sandboxed
+    ? '<button class="btn primary" type="button" data-go="sandbox" data-waiting>Open Test mode</button>'
+    : '';
+  return (
+    `<section class="panel intro" aria-label="What Inflowtrace does"><div>` +
+    `<h2>A customer typed 443 instead of 43. Whose money is it?</h2>` +
+    `<p class="muted">Inflowtrace suggests a credit only on strong evidence. ` +
+    `Unmatched money in the main treasury waits for a person’s approval. The figures belong to a demo business.</p></div>` +
+    `<div class="acts">${open}<a href="inflowtrace-demo.mp4" target="_blank" rel="noreferrer">Demo video</a>` +
+    `<a href="${SOURCE}" target="_blank" rel="noreferrer noopener">Source code</a></div></section>`
+  );
+}
+
+function mineRow({ amount, arrived }: Mine): string {
+  return (
+    `<div class="res ${arrived ? 'ok' : 'info'} fault mine" role="status">${icon(arrived ? 'check' : 'clock')}<span>` +
+    `<b>Your test payment${arrived ? ' has arrived' : ', in transit'}.</b> ${escapeHtml(usdcText(amount))} USDC. ` +
+    `<a href="#sandbox" data-go="sandbox">View in Test mode</a></span></div>`
+  );
+}
 
 export const TRY_KEY = 'inflowtrace-try-dismissed';
 
-function tryItHtml(): string {
+function tryItHtml(offline: boolean): string {
   return (
     `<section class="panel tryit" aria-label="Try it"><h2>Try it</h2><ol><li>` +
-    `<button class="lnk" type="button" data-try-send>Send a test payment</button></li><li>` +
+    `<button class="lnk" type="button" data-try-send${offline ? ' disabled title="Offline"' : ''}>Send a test payment</button></li><li>` +
     `<a href="#sandbox" data-go="sandbox">Settle it in Test mode</a></li><li>` +
     `<a href="pay.html?id=43&amp;amount=2">Open a pay page</a></li></ol>` +
     `<button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('x')}</button></section>`
@@ -303,15 +355,15 @@ export function homeHtml(
   chain?: readonly ChainBalance[],
   saved?: number,
   guide = false,
-  sandboxRows: readonly PaymentRow[] = [],
+  mine?: Mine,
 ): string {
   const t = totals(rows);
+  const updating = saved !== undefined && !offline;
   const share = t.credited + t.unmatched > 0n ? Number((t.credited * 1000n) / (t.credited + t.unmatched)) / 10 : 0;
   const allFailed = transit?.failed.length === Object.keys(CHAINS).length;
-  const reading = offline || transit === undefined || allFailed;
-  const caption = offline
-    ? IN_TRANSIT_UNKNOWN.replace(/\.$/, '')
-    : transit === undefined
+  const reading = transit === undefined || allFailed;
+  const caption =
+    transit === undefined
       ? 'Reading source networks'
       : allFailed
         ? 'No data'
@@ -319,44 +371,49 @@ export function homeHtml(
           ? `${String(t.waiting)} ${t.waiting === 1 ? 'payment' : 'payments'} from other networks${t.delayed > 0 ? `, ${String(t.delayed)} delayed` : ''}`
           : 'No payments in transit';
   const empty = rows.length === 0;
-  const strip =
-    `<div class="strip" aria-label="Treasury summary"><section class="cell" aria-label="Treasury balance">` +
-    `<div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div>` +
-    (offline ? `<div class="kpi-c">${asOfHtml(saved)}</div>` : '') +
+  const barred = t.credited + t.unmatched > 0n;
+  const bar =
     `<div class="split-bar" role="img" aria-label="Matched and unmatched"><i style="width:${String(share)}%"></i>` +
-    `<i style="width:${String(100 - share)}%"></i></div><div class="legend"><span>Matched <b>` +
-    `${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span>` +
-    (t.received === t.paidOut
+    `<i style="width:${String(100 - share)}%"></i></div>`;
+  const split =
+    !barred && t.received === t.paidOut
       ? ''
-      : `<span>Other <b>` +
-        (t.paidOut > t.received ? '−' : '') +
-        `${amountHtml(t.paidOut > t.received ? t.paidOut - t.received : t.received - t.paidOut)}</b></span>`) +
-    `</div>${reconHtml(t.balance, chain)}</section><section class="cell" aria-label="In transit">` +
-    `<div class="kpi-h">In transit</div><div class="kpi-v">` +
-    (offline
-      ? '—'
-      : transit === undefined
-        ? bone('45%', 28)
-        : reading
-          ? '—'
-          : `${amountHtml(t.moving)}<small>USDC</small>`) +
-    `</div><div class="kpi-c">${caption}</div></section></div>`;
-  const health = `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div><ul class="routes">${routes(
-    rows,
-    transit,
-    now,
-    offline,
-    sandboxRows,
-  )
-    .map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="sub">${r.text}</span></li>`)
-    .join('')}</ul></section>`;
+      : `${barred ? bar : ''}<div class="legend"><span>Matched <b>` +
+        `${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span>` +
+        (t.received === t.paidOut
+          ? ''
+          : `<span>Other <b>` +
+            (t.paidOut > t.received ? '−' : '') +
+            `${amountHtml(t.paidOut > t.received ? t.paidOut - t.received : t.received - t.paidOut)}</b></span>`) +
+        `</div>`;
+  const moving = offline
+    ? ''
+    : `<section class="cell" aria-label="In transit"><div class="kpi-h">In transit</div><div class="kpi-v">` +
+      (transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`) +
+      `</div><div class="kpi-c">${caption}</div></section>`;
+  const strip =
+    `<div class="strip${updating ? ' stale' : ''}" aria-label="Treasury summary">` +
+    `<section class="cell" aria-label="Treasury balance">` +
+    `<div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div>` +
+    split +
+    (updating
+      ? `<div class="kpi-c recon">${asOfHtml(saved)}</div>`
+      : reconHtml(t.balance, offline ? undefined : chain)) +
+    `</section>${moving}</div>`;
+  const health = offline
+    ? ''
+    : `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div>` +
+      `<ul class="routes">${routes(rows, transit, now)
+        .map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="sub">${r.text}</span></li>`)
+        .join('')}</ul></section>`;
   const fresh =
     `<div class="res info fault" role="status">${icon('down')}<span>` +
     `<b>No deposits yet.</b> Share the pay page to receive the first one. <a href="pay.html">Open pay page</a></span>` +
     `</div>`;
   const grid = empty
-    ? `<div class="hgrid solo"><div class="rcol">${health}</div></div>`
-    : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period)}${recentPanel(rows)}</div>` +
+    ? health && `<div class="hgrid solo"><div class="rcol">${health}</div></div>`
+    : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period, offline, updating)}${recentPanel(rows)}</div>` +
       `<div class="rcol">${unmatchedPanel(rows, now)}${health}</div></div>`;
-  return `${delayedBanner(rows, now)}${guide ? tryItHtml() : ''}${empty ? fresh : ''}${strip}${grid}`;
+  const row = mine === undefined ? '' : mineRow(mine);
+  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline) : ''}${empty ? fresh : ''}${strip}${grid}`;
 }
