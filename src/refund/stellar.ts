@@ -1,5 +1,6 @@
 import { nativeToScVal, rpc, type xdr } from '@stellar/stellar-sdk';
-import { VALID_SECONDS, invoke, type StellarAccess } from '../relayer/stellar.ts';
+import { STELLAR_EXPLORER } from '../burn/chains.ts';
+import { FailedError, RejectedError, VALID_SECONDS, invoke, type StellarAccess } from '../relayer/stellar.ts';
 
 export interface Settler {
   settleRefund(domain: number, nonce: string, onSigned?: (hash: string, expires: number) => void): Promise<string>;
@@ -9,8 +10,8 @@ export interface Settler {
     customerId: bigint,
     onSigned?: (hash: string, expires: number) => void,
   ): Promise<string>;
-  releasePaid(domain: number, nonce: string, to: string): Promise<string>;
-  releaseUnrecorded(amount: bigint, to: string, deposit: string): Promise<string>;
+  releasePaid(domain: number, nonce: string, to: string, onSigned?: (hash: string) => void): Promise<string>;
+  releaseUnrecorded(amount: bigint, to: string, deposit: string, onSigned?: (hash: string) => void): Promise<string>;
   settle(hash: string, expires: number): Promise<'success' | 'failed' | 'unknown'>;
 }
 
@@ -40,21 +41,30 @@ export function createSettler(options: SettlerOptions): Settler {
           onSigned,
         )
       ).hash,
-    releasePaid: async (domain, nonce, to) =>
+    releasePaid: async (domain, nonce, to, onSigned) =>
       (
-        await invoke(options, treasury, 'release_paid', [
-          ...arrival(domain, nonce),
-          nativeToScVal(to, { type: 'address' }),
-        ])
+        await invoke(
+          options,
+          treasury,
+          'release_paid',
+          [...arrival(domain, nonce), nativeToScVal(to, { type: 'address' })],
+          onSigned,
+        )
       ).hash,
-    releaseUnrecorded: async (amount, to, deposit) =>
+    releaseUnrecorded: async (amount, to, deposit, onSigned) =>
       (
-        await invoke(options, treasury, 'release_unrecorded', [
-          approver(),
-          nativeToScVal(amount, { type: 'i128' }),
-          nativeToScVal(to, { type: 'address' }),
-          nativeToScVal(Buffer.from(deposit, 'hex'), { type: 'bytes' }),
-        ])
+        await invoke(
+          options,
+          treasury,
+          'release_unrecorded',
+          [
+            approver(),
+            nativeToScVal(amount, { type: 'i128' }),
+            nativeToScVal(to, { type: 'address' }),
+            nativeToScVal(Buffer.from(deposit, 'hex'), { type: 'bytes' }),
+          ],
+          onSigned,
+        )
       ).hash,
     async settle(hash, expires) {
       const found = await server.getTransaction(hash);
@@ -78,6 +88,12 @@ const CONTRACT_REFUSALS: Record<string, string> = {
   '11': 'that deposit was already paid out',
   '12': 'the post-quantum key is not listed on the treasury',
 };
+
+export function sentLine(signed: string | undefined, error: unknown): string {
+  if (signed === undefined || error instanceof RejectedError || error instanceof FailedError)
+    return 'Nothing else was sent.';
+  return `A transaction was sent and its result is unknown: ${signed} ${STELLAR_EXPLORER}${signed}\nCheck it before you run this again.`;
+}
 
 export function plainSettleError(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
