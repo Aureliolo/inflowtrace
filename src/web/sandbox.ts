@@ -54,7 +54,6 @@ import { browserGet, byId, control, rowsSkeletonHtml, rpcFetch } from './shared.
 import { requestSettlement } from './settle.ts';
 import { deliveriesHtml, readDeliveries } from './webhooks.ts';
 import {
-  HOLD_HINT,
   answerTestPayment,
   checkTestPayment,
   holdAfter,
@@ -65,6 +64,7 @@ import {
   testPaymentDialog,
   testPaymentHint,
   testPaymentHtml,
+  sendNote,
   testRefusal,
   type Check,
 } from './test-payment.ts';
@@ -76,7 +76,7 @@ export function mountSandbox(
   config: WebConfig,
   lookup?: IrisLookup,
   sent: () => void = () => undefined,
-  onRead: (view: DeskView, shown: WebConfig) => void = () => undefined,
+  onMine: (payment: PendingPayment, arrived: boolean) => void = () => undefined,
 ): (() => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   app.innerHTML =
@@ -136,19 +136,21 @@ export function mountSandbox(
     const held = Date.now() < heldUntil;
     const id = choice();
     const stray = id !== undefined && !known.includes(String(id));
-    const refusal = testRefusal(
-      availability?.refused,
+    const refusal = testRefusal(availability?.refused, stray, false);
+    const note = sendNote(
+      availability,
+      held,
       stray,
       cards?.some((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)) ?? false,
     );
     const refused = byId('test-payment-refused');
-    if (refused.dataset['html'] !== refusal) refused.innerHTML = refused.dataset['html'] = refusal;
+    if (refused.dataset['html'] !== note) refused.innerHTML = refused.dataset['html'] = note;
     byId('test-payment-wait').textContent =
-      refusal !== '' && freeAt !== undefined && availability?.refused?.status === 429
+      !held && refusal !== '' && freeAt !== undefined && availability?.refused?.status === 429
         ? testCountdown(Math.max(0, Math.ceil((freeAt - Date.now()) / 1000)))
         : '';
     byId('test-payment-amount').textContent = testAmount(id);
-    hint.textContent = held ? HOLD_HINT : refusal === '' ? testPaymentHint(id, stray) : '';
+    hint.textContent = !held && refusal === '' ? testPaymentHint(id, stray) : '';
     send.disabled = sending || held || availability === undefined || id === undefined || refusal !== '';
   }
 
@@ -223,7 +225,6 @@ export function mountSandbox(
     readAt = kept.view.savedAt;
     treasury = kept.view.treasury;
     cards = readAndTrack([], kept.view.items, pinned, signedAt, legs, () => undefined, nowSeconds());
-    onRead(kept.view, sandbox);
     showBalance(kept.view, kept.held);
     render();
   }
@@ -234,7 +235,6 @@ export function mountSandbox(
       const read = await openSandboxStrays(rpcFetch, config, lookup && { lookup });
       if (!read) return;
       shown = read.config;
-      onRead(read.view, read.config);
       if (!keepPinned) pinned.clear();
       for (const tx of releaseSent(sentAt, readFrom))
         if (pinned.get(tx) === 'sent') {
@@ -247,6 +247,7 @@ export function mountSandbox(
       pending = matches.filter((m) => m.deposit === undefined).map((m) => m.payment);
       items = read.view.items;
       const arrivals = matches.filter((m) => m.deposit !== undefined);
+      for (const { payment } of arrivals) onMine(payment, true);
       if (arrivals.length > 0) {
         landed = arrivals;
         for (const tx of arrivedHtml(arrivals, items, read.view.treasury).fresh) fresh.add(tx);
@@ -368,21 +369,20 @@ export function mountSandbox(
       }
       if (!result.ok) answer.innerHTML = testPaymentHtml(result);
       if (result.ok) {
-        pending = [
-          ...pending,
-          {
-            txHash: result.txHash,
-            customerId: result.customerId,
-            outcome: result.outcome,
-            amount: result.amount,
-            sentAt: nowSeconds(),
-          },
-        ];
+        const payment: PendingPayment = {
+          txHash: result.txHash,
+          customerId: result.customerId,
+          outcome: result.outcome,
+          amount: result.amount,
+          sentAt: nowSeconds(),
+        };
+        pending = [...pending, payment];
         sentNote = testPaymentHtml(result);
         landed = [];
         fresh.clear();
         dialog.close();
         answer.textContent = '';
+        onMine(payment, false);
         sent();
         render();
         watcher.watch();

@@ -680,24 +680,21 @@
   .co .sg {
     display: contents;
   }
-  .co .pane > .live {
-    order: 0;
-  }
-  .co .pane > .o-warn,
-  .co .pane > .o-hint {
+  .co .sg > .kvl {
     order: 1;
   }
-  .co .sg > .kvl {
+  .co .pane > .live {
     order: 2;
   }
   .co .sg > .qrd {
+    order: 3;
+  }
+  .co .pane > .o-warn,
+  .co .pane > .net {
     order: 4;
   }
-  .co .pane > .more {
+  .co .pane > .more:not(.net) {
     order: 5;
-  }
-  .co .o-hint {
-    margin-top: -8px;
   }
   .co .hint.cap,
   .co .next {
@@ -755,9 +752,6 @@
 .co .hint a {
   text-decoration: underline;
 }
-.co .o-hint {
-  margin-top: -8px;
-}
 .co .step::before {
   content: none;
 }
@@ -779,11 +773,6 @@
 .co .step:has(+ .step.done)::after,
 .co .step:has(+ .step.active)::after {
   background: var(--green);
-}
-@media (max-width: 900px) {
-  .co .o-hint {
-    margin-top: -8px;
-  }
 }
 
 .co .row:hover {
@@ -1023,6 +1012,187 @@
 }
 .co .sh h1 {
   font-size: var(--t-xl);
+}
+.co .mt {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s2);
+  border: 0;
+}
+.co .mt button {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--r);
+  text-align: left;
+  color: var(--head);
+}
+.co .mt button[aria-selected='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.co .mt b,
+.co .mt small {
+  display: block;
+}
+.co .mt small {
+  color: var(--muted);
+  font-weight: 500;
+}
+.co .mt + .hint {
+  margin-top: calc(-1 * var(--s2));
+}
+.co .nets button[aria-pressed='true'] {
+  position: relative;
+  background: var(--accent-soft);
+}
+.co .nets button .ic {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent);
+}
+.co :is(.btn, button, a, summary):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.co .netd > summary {
+  display: none;
+}
+.co .kr.ad {
+  padding: 16px;
+}
+.co .tm {
+  background: var(--test);
+  color: #3a1d00;
+}
+.co .who {
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
+}
+.co .who a {
+  text-decoration: underline;
+  margin-left: var(--s2);
+}
+.co .res .btn {
+  margin-left: var(--s2);
+}
+.co .eta {
+  display: grid;
+  gap: var(--s2);
+  font-weight: 600;
+  color: var(--head);
+}
+.co .track {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-2);
+  overflow: hidden;
+}
+.co .track i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+}
+.co .paid {
+  width: 100%;
+  height: 8px;
+  flex: none;
+  border-radius: 4px;
+  background: var(--warn-bg);
+  fill: var(--green);
+}
+.co .badge-i.tick .ic {
+  stroke-dasharray: 32;
+  animation: draw 0.6s ease-out;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 32;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .co .badge-i.tick .ic {
+    animation: none;
+  }
+}
+.co .prn {
+  display: none;
+}
+.co .live {
+  border-top: 0;
+}
+@media (max-width: 900px) {
+  .co .netd > summary {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: 0 12px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--r);
+    color: var(--head);
+    font: 600 var(--t-sm) var(--f);
+    cursor: pointer;
+    list-style: none;
+  }
+  .co .netd > summary::-webkit-details-marker {
+    display: none;
+  }
+  .co .netd > summary span {
+    margin-left: auto;
+    color: var(--ink);
+  }
+  .co .netd[open] .nets {
+    margin-top: var(--s2);
+  }
+  .co .kr.ad .cp {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+  }
+  .co :is(.netd, .qrd, .sum, .more) > summary,
+  .co .lfoot a {
+    min-height: 44px;
+  }
+  .co .lfoot a {
+    display: inline-flex;
+    align-items: center;
+  }
+  .co .big.s1 {
+    font-size: 30px;
+  }
+  .co .big.s2 {
+    font-size: 26px;
+  }
+  .co .big.s3 {
+    font-size: 22px;
+  }
+}
+.co .big small {
+  white-space: nowrap;
+}
+@media print {
+  .co {
+    display: block;
+    min-height: 0;
+  }
+  .co :is(.left, .right, .lf) {
+    justify-content: center;
+    border: 0;
+    background: none;
+    padding-block: var(--s3);
+  }
+  .co :is(.btn, .backb, .cp, .steps, .lfoot a, .close, .scr) {
+    display: none;
+  }
+  .co .prn {
+    display: inline;
+  }
 }
 .co .find {
   display: grid;
