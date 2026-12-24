@@ -62,6 +62,7 @@ export interface PaymentRow {
   outAt?: number;
   recipient?: string;
   audit?: Audit;
+  only?: Movement['direction'];
 }
 
 interface Audit {
@@ -73,6 +74,8 @@ interface Audit {
   approvedBy?: string;
   settlementTx?: string;
   settledAt?: number;
+  creditTx?: string;
+  creditApprovedBy?: string | undefined;
 }
 
 const BURN_TO_STELLAR = 10n;
@@ -161,7 +164,9 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
   const approval = item.status === 'stray' ? item.approval : null;
   const signer =
     approval?.signature === 'valid' && approval.choice.kind === settled?.kind ? approval.decision.decidedBy : undefined;
-  const approvedBy = settled?.approver ?? signer;
+  // A release after a credit carries the credit's approver, who did not approve the release.
+  const creditTx = settled?.creditTx;
+  const approvedBy = creditTx === undefined ? (settled?.approver ?? signer) : signer;
   return {
     ...(named !== null && { namedId: named }),
     ...(bookedId !== undefined && { bookedId: BigInt(bookedId) }),
@@ -169,6 +174,7 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
     ...(item.status === 'stray' && { reason: reasonOf(item, treasury) }),
     ...(settled !== undefined && { decision: RESOLUTION[settled.kind], settlementTx: settled.txHash }),
     ...(approvedBy !== undefined && { approvedBy }),
+    ...(creditTx !== undefined && { creditTx, creditApprovedBy: settled?.approver }),
     ...(settled?.at !== undefined && { settledAt: settled.at }),
   };
 }
@@ -258,17 +264,20 @@ interface Movement {
   tx: string | undefined;
 }
 
+function legsOf(row: PaymentRow): Movement[] {
+  if (OPEN.has(row.status)) return [{ row, direction: 'Pending', at: row.time, tx: row.stellarTx }];
+  if (row.status === 'Paid out') return [{ row, direction: 'Out', at: row.time, tx: row.refundTx }];
+  const leaving: Movement[] =
+    row.status === 'Refunded' || row.status === 'Released'
+      ? [{ row, direction: 'Out', at: row.outAt ?? row.time, tx: row.refundTx }]
+      : [];
+  return [{ row, direction: 'In', at: row.time, tx: row.stellarTx }, ...leaving];
+}
+
 function movements(rows: readonly PaymentRow[]): Movement[] {
-  const legs = (row: PaymentRow): Movement[] => {
-    if (OPEN.has(row.status)) return [{ row, direction: 'Pending', at: row.time, tx: row.stellarTx }];
-    if (row.status === 'Paid out') return [{ row, direction: 'Out', at: row.time, tx: row.refundTx }];
-    const leaving: Movement[] =
-      row.status === 'Refunded' || row.status === 'Released'
-        ? [{ row, direction: 'Out', at: row.outAt ?? row.time, tx: row.refundTx }]
-        : [];
-    return [{ row, direction: 'In', at: row.time, tx: row.stellarTx }, ...leaving];
-  };
-  return rows.flatMap(legs).toSorted((a, b) => b.at - a.at);
+  return rows
+    .flatMap((row) => legsOf(row).filter((leg) => row.only === undefined || leg.direction === row.only))
+    .toSorted((a, b) => b.at - a.at);
 }
 
 const counterpartyOf = ({ row, direction }: Movement): string | undefined => {
@@ -384,7 +393,14 @@ export const filterPayments = (
     amountMatches(row, needle) ||
     (needle.length >= HASH_MIN &&
       [row.stellarTx, row.refundTx, row.sourceTx].some((tx) => tx?.toLowerCase().includes(needle) === true));
-  return applyFacets(rows, paymentFacets, picks, now).filter(match);
+  const inPicks = (row: PaymentRow): PaymentRow[] => {
+    const legs = legsOf(row);
+    const kept = legs.filter((leg) => applyFacets([{ ...row, time: leg.at }], paymentFacets, picks, now).length > 0);
+    const [first] = kept;
+    if (first === undefined) return [];
+    return [kept.length === legs.length ? row : { ...row, only: first.direction }];
+  };
+  return rows.flatMap(inPicks).filter(match);
 };
 
 export function exportWarning(rows: readonly PaymentRow[], state: PaymentsState, now: number): string | undefined {
@@ -426,6 +442,8 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
     'Approved by',
     'Settlement transaction',
     'Settlement date (ISO 8601, UTC)',
+    'Credit transaction',
+    'Credit approved by',
   ];
   const shown = (row: PaymentRow): string =>
     row.belowMinimum === true ? underMinimum(row.amount) : moneyText(row.amount, 0n);
@@ -455,6 +473,8 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
         audit.approvedBy ?? '',
         audit.settlementTx ?? '',
         audit.settledAt === undefined ? '' : isoTime(audit.settledAt),
+        audit.creditTx ?? '',
+        audit.creditApprovedBy ?? '',
       ]
         .map(csvCell)
         .join(',');
@@ -476,7 +496,7 @@ export function paymentsHtml(
     (t.received > 0n ? line(RECEIVED_LABEL, usdc(t.received)) : '') +
     `${t.paidOut > 0n ? line('Paid out', `−${usdc(t.paidOut)}`) : ''}${line('Balance', usdc(t.balance), true)}` +
     `</tbody></table>`;
-  const filtered = rows.length > 0 && filterPayments(rows, state, now).length < rows.length;
+  const filtered = movements(filterPayments(rows, state, now)).length < movements(rows).length;
   const recon =
     `${statement}${filtered ? '<p class="recon">Totals cover all payments.</p>' : ''}` +
     (state.saved === undefined ? '' : `<p class="recon">${asOfHtml(state.saved)} ${IN_TRANSIT_UNKNOWN}</p>`);

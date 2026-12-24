@@ -117,6 +117,30 @@ describe('the export for reconciliation', () => {
     });
   });
 
+  it('keeps the credit and its approver apart from a later release', () => {
+    const released = stray(
+      { ledgerTime: T - 60, amount: 4_000_000n },
+      {
+        kind: 'release',
+        txHash: 'ee'.repeat(32),
+        creditTx: 'bb'.repeat(32),
+        customerId: '43',
+        approver: G,
+        at: T,
+      },
+    );
+    const lines = read([released]);
+    expect(lines).toHaveLength(2);
+    for (const line of lines)
+      expect(line).toMatchObject({
+        Decision: 'Released',
+        'Approved by': '',
+        'Settlement transaction': 'ee'.repeat(32),
+        'Credit transaction': 'bb'.repeat(32),
+        'Credit approved by': G,
+      });
+  });
+
   it('leaves a value the desk does not know empty', () => {
     const [row] = read([open]);
     expect(row).toMatchObject({
@@ -138,6 +162,38 @@ describe('the export for reconciliation', () => {
   it('shows the exact value of a rounded amount in the opened row', () => {
     const html = paymentsHtml(paymentRows([item], config.treasury, config.customers, undefined, T));
     expect(html).toContain('<dt>Exact amount</dt><dd>1.0000200 USDC</dd>');
+  });
+});
+
+describe('a date range over money that arrived and left in different months', () => {
+  const at = (iso: string): number => Date.parse(iso) / 1000;
+  const item = stray(
+    { ledgerTime: at('2026-11-30T23:00:00Z'), amount: 30_000_000n },
+    { kind: 'refund', txHash: 'aa'.repeat(32), at: at('2026-12-02T10:00:00Z') },
+  );
+  const rows = paymentRows([item], config.treasury, config.customers, undefined, T);
+  const state = (date: string) => ({ ...freshPayments, picks: { date } });
+  const exported = (date: string): (string | undefined)[] =>
+    paymentsCsv(filterPayments(rows, state(date), T))
+      .split('\n')
+      .slice(1)
+      .map((line) => line.split(',')[2]);
+
+  it('keeps only the movements dated inside the range, on the page and in the export', () => {
+    for (const [date, direction, sign] of [
+      ['2026-12-01..2026-12-31', 'Out', '−'],
+      ['2026-11-01..2026-11-30', 'In', ''],
+    ] as const) {
+      expect(exported(date)).toEqual([direction]);
+      expect(exportWarning(rows, state(date), T)).toBeUndefined();
+      const html = paymentsHtml(rows, state(date), T);
+      expect(html).toContain('Showing 1-1 of 1');
+      expect(html).toContain(`</svg>${direction}</span>`);
+      expect(html).toContain(`<span class="num">${sign}<span`);
+      expect(html).toContain('Totals cover all payments.');
+    }
+    expect(exported('2026-11-01..2026-12-31')).toEqual(['Out', 'In']);
+    expect(exported('2027-01-01..')).toEqual([]);
   });
 });
 
@@ -191,7 +247,7 @@ describe('payments filters, paging and export', () => {
     expect(head).toContain(
       'Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,"Date (ISO 8601, UTC)",Stellar transaction,',
     );
-    expect(line).toBe(`1.50,1.4998050,In,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(10)}`);
+    expect(line).toBe(`1.50,1.4998050,In,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(12)}`);
     expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(
       /^0\.9999,0\.9999000,/,
     );
