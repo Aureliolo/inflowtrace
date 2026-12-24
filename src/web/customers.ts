@@ -2,15 +2,52 @@ import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
 import { escapeHtml } from '../demo/page.ts';
+import { joinList } from '../recovery/format.ts';
 import type { Customer } from '../recovery/types.ts';
 import { muxedContractAddress } from '../strkey.ts';
+import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
-import { asOfHtml, dateOf, usdc, type PaymentRow } from './payments.ts';
-import { copyHtml, shortId } from './shared.ts';
+import { linkProblem } from './pay-model.ts';
+import { asOfHtml, dateOf, statusBadge, usdc, type PaymentRow } from './payments.ts';
+import { qrHtml } from './qr.ts';
+import { byId, control, copyHtml, shortId } from './shared.ts';
 import { customerCell, who } from './stray-rows.ts';
 
 const CHAIN_LIST = Object.keys(CHAINS) as ChainName[];
 const COUNTED: ReadonlySet<PaymentRow['status']> = new Set(['Matched', 'Credited']);
+const RECENT = 5;
+
+const issuedOf = ({ customerIds }: Deployments, customers: readonly Customer[]): Customer[] =>
+  customers.filter((c) => customerIds === undefined || customerIds.includes(String(c.id)));
+
+export const payLinkButton = (id = ''): string =>
+  `<button class="btn" type="button" data-paylink="${escapeHtml(id)}">Create pay link</button>`;
+
+function depositDetails(deployments: Deployments, id: bigint): { label: string; address: string }[] {
+  const chains = new Map<string, ChainName[]>();
+  for (const chain of CHAIN_LIST) {
+    const factory = depositFactoryOn(deployments, chain);
+    if (factory === undefined) continue;
+    const address = depositAddress(factory, id);
+    chains.set(address, [...(chains.get(address) ?? []), chain]);
+  }
+  return [...chains].map(([address, names]) => ({
+    address,
+    label: `${joinList(names.map((chain) => CHAINS[chain].label))} deposit address`,
+  }));
+}
+
+function recentHtml(rows: readonly PaymentRow[]): string {
+  if (rows.length === 0) return '';
+  const lines = rows
+    .slice(0, RECENT)
+    .map(
+      (row) =>
+        `<li><span class="muted">${dateOf(row.time)}</span>` +
+        `<b class="num">${usdc(row.amount)}</b>${statusBadge(row.status)}</li>`,
+    );
+  return `<h3>Last payments (UTC)</h3><ul class="recent">${lines.join('')}</ul>`;
+}
 
 export function customersHtml(
   deployments: Deployments,
@@ -18,34 +55,41 @@ export function customersHtml(
   rows: readonly PaymentRow[],
   saved?: number,
 ): string {
-  const { customerIds, treasury } = deployments;
-  const issued = customers.filter((c) => customerIds === undefined || customerIds.includes(String(c.id)));
+  const { treasury } = deployments;
+  const issued = issuedOf(deployments, customers);
   if (issued.length === 0)
     return `<div class="tbl"><div class="empty">${icon('wallet')}<b>No customers yet</b></div></div>`;
   const body = issued.map((c, i) => {
-    const paid = rows.filter((row) => row.customerId === c.id && COUNTED.has(row.status));
+    const own = rows.filter((row) => row.customerId === c.id).toSorted((a, b) => b.time - a.time);
+    const paid = own.filter((row) => COUNTED.has(row.status));
     const total = paid.reduce((sum, row) => sum + row.amount, 0n);
     const last = Math.max(0, ...paid.map((row) => row.time));
-    const addresses = CHAIN_LIST.map((chain) => {
-      const factory = depositFactoryOn(deployments, chain);
-      return factory === undefined ? undefined : depositAddress(factory, c.id);
-    });
+    const addresses = depositDetails(deployments, c.id);
     const stellar = muxedContractAddress(treasury.id, c.id);
     const id = `c${String(i)}`;
-    const search = `Customer ${String(c.id)} ${c.label} ${addresses.join(' ')}`;
+    const search = `Customer ${String(c.id)} ${c.label} ${addresses.map((a) => a.address).join(' ')}`;
     const name = who(c.id, customers);
-    const cell = (address: string | undefined): string =>
-      `<td class="hide-sm mono">${address === undefined ? '—' : shortId(address)}</td>`;
-    const detail = (label: string, address: string | undefined, extra = ''): string =>
-      address === undefined ? '' : `<dt>${label}</dt><dd class="addr">${copyHtml(address, label)}${extra}</dd>`;
+    const invoices = c.openInvoices;
+    const owed = invoices.reduce((sum, invoice) => sum + invoice.amount, 0n);
+    const detail = (label: string, address: string, extra = ''): string =>
+      `<dt>${label}</dt><dd class="addr">${copyHtml(address, label)}${extra}</dd>`;
     return (
       `<tr data-search="${escapeHtml(search)}" data-cid="${String(c.id)}"><td>` +
       `<button class="xb" type="button" aria-expanded="false" aria-controls="${id}">` +
-      `${icon('chev')}${customerCell(name)}</button></td>${cell(stellar)}<td class="num">` +
+      `${icon('chev')}${customerCell(name)}</button></td><td class="hide-sm mono">${shortId(stellar)}</td><td class="num">` +
       (paid.length === 0 ? '<span class="muted">No payments yet</span>' : `<b>${usdc(total)}</b>`) +
+      `</td><td class="hide-sm num">${String(paid.length)}</td><td class="hide-sm num">` +
+      (invoices.length === 0 ? '—' : usdc(owed)) +
       `</td><td class="hide-sm muted">${last > 0 ? dateOf(last) : '—'}</td></tr><tr class="ex" id="${id}" hidden>` +
-      `<td colspan="4"><dl class="kv">` +
-      CHAIN_LIST.map((chain, n) => detail(`${CHAINS[chain].label} deposit address`, addresses[n])).join('') +
+      `<td colspan="6">${payLinkButton(String(c.id))}` +
+      (invoices.length === 0
+        ? ''
+        : `<h3>Open invoices</h3><ul class="recent">` +
+          invoices.map((v) => `<li>${escapeHtml(v.reference)}<b class="num">${usdc(v.amount)}</b></li>`).join('') +
+          `</ul>`) +
+      recentHtml(own) +
+      `<h3>Addresses</h3><dl class="kv">` +
+      addresses.map((a) => detail(a.label, a.address)).join('') +
       detail(
         'Stellar address',
         stellar,
@@ -57,8 +101,67 @@ export function customersHtml(
   return (
     (saved === undefined ? '' : `<p class="recon">${asOfHtml(saved)} Totals are from the last saved data.</p>`) +
     `<div class="tbl"><table class="cust"><thead><tr><th>Customer</th><th class="hide-sm">Stellar address</th>` +
-    `<th>Matched</th><th class="hide-sm">Last payment (UTC)</th></tr></thead><tbody>${body.join('')}</tbody></table>` +
+    `<th>Matched</th><th class="hide-sm">Payments</th><th class="hide-sm">Open invoices</th>` +
+    `<th class="hide-sm">Last payment (UTC)</th></tr></thead><tbody>${body.join('')}</tbody></table>` +
     `<div class="empty" data-none hidden><b>No customers match</b>` +
     `<button class="btn" type="button" data-clear-search>Clear search</button></div></div>`
   );
+}
+
+export function payLinkDialog({ deployments, customers }: WebConfig): string {
+  const choices = issuedOf(deployments, customers)
+    .map(
+      (c) =>
+        `<button type="button" data-customer="${String(c.id)}" aria-pressed="false">` +
+        `${escapeHtml(c.label === '' ? `Customer ${String(c.id)}` : c.label)}</button>`,
+    )
+    .join('');
+  return (
+    `<dialog id="pay-link-dialog" aria-labelledby="pay-link-title"><form class="plink" method="dialog">` +
+    `<h2 id="pay-link-title">Create pay link</h2>` +
+    `<div class="fld"><span>Customer</span><div class="seg" id="pay-link-customer" role="group" aria-label="Customer">` +
+    `${choices}</div></div><div class="fld"><label for="pay-link-amount">Amount (USDC)</label>` +
+    `<input id="pay-link-amount" inputmode="decimal" autocomplete="off"></div>` +
+    `<div id="pay-link-out" aria-live="polite"></div><div class="dfoot"><button class="btn">Close</button></div></form></dialog>`
+  );
+}
+
+export function payLinkHtml(config: WebConfig, base: string, customerId: string, amount: string): string {
+  const value = amount.trim();
+  if (value === '') return '';
+  const problem = linkProblem({ customerId, amount: value }, config);
+  if (problem !== undefined) return `<p class="res warn">${escapeHtml(problem)}</p>`;
+  const url = new URL(`pay.html?${new URLSearchParams({ id: customerId, amount: value }).toString()}`, base).href;
+  return (
+    `<p class="mono">${escapeHtml(url)}</p>` +
+    `<button class="btn primary" type="button" data-copy="${escapeHtml(url)}">Copy link</button>` +
+    `<details class="dt"><summary>${icon('chev')}Show QR code</summary>${qrHtml(url, 'QR code for the pay link')}</details>`
+  );
+}
+
+export function mountPayLink(config: WebConfig): void {
+  document.body.insertAdjacentHTML('beforeend', payLinkDialog(config));
+  const dialog = control('pay-link-dialog', HTMLDialogElement);
+  const amount = control('pay-link-amount', HTMLInputElement);
+  const choices = [...byId('pay-link-customer').querySelectorAll<HTMLElement>('button')];
+  let customer = '';
+  const show = (): void => {
+    for (const choice of choices) choice.setAttribute('aria-pressed', String(choice.dataset['customer'] === customer));
+    byId('pay-link-out').innerHTML = payLinkHtml(config, location.href, customer, amount.value);
+  };
+  amount.addEventListener('input', show);
+  byId('pay-link-customer').addEventListener('click', ({ target }) => {
+    if (!(target instanceof HTMLElement) || target.dataset['customer'] === undefined) return;
+    customer = target.dataset['customer'];
+    show();
+  });
+  document.addEventListener('click', ({ target }) => {
+    const opener = target instanceof Element ? target.closest<HTMLElement>('[data-paylink]') : null;
+    if (!opener) return;
+    const picked = opener.dataset['paylink'];
+    customer = picked === undefined || picked === '' ? (choices[0]?.dataset['customer'] ?? '') : picked;
+    amount.value = '';
+    show();
+    dialog.showModal();
+  });
 }
