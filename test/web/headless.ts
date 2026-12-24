@@ -285,7 +285,7 @@ try {
   const bar = await box('.top');
   if (!bar || bar.height > 56) problems.push('desk: the phone header is more than one bar.');
   if ((await desk.locator('#side .acct').isVisible()) || (await desk.locator('.top .search').isVisible()))
-    problems.push('desk: the phone header still shows the brand or the search.');
+    problems.push('desk: the phone header still shows the account or the search.');
   await go('unmatched');
   const row = desk.locator('#strays-open .row').first();
   await row.click();
@@ -341,8 +341,9 @@ try {
   if ((await desk.evaluate(() => document.activeElement?.id)) !== 'menu')
     problems.push('desk: choosing a view in the phone menu does not return focus to the menu button.');
   if (!(await desk.title()).startsWith('Treasury')) problems.push('desk: the tab title does not name the view.');
-  if (await desk.locator('.tsend .tl').isVisible())
-    problems.push('desk: the phone header Send test payment button keeps its label instead of folding to the icon.');
+  if (await desk.locator('.tsend .tx').isVisible())
+    problems.push('desk: the phone header Send test payment button keeps its long label.');
+  if (!(await desk.locator('.top .brand').isVisible())) problems.push('desk: the phone header does not name the app.');
   if ((await desk.locator('#side nav a[href^="pay.html"]').getAttribute('href')) !== 'pay.html?id=43&amount=2')
     problems.push('desk: the sidebar Pay page link is not the demo pay page.');
   await go('home');
@@ -750,14 +751,15 @@ try {
     for (const key of Object.keys(localStorage)) if (key.startsWith('desk-read:')) localStorage.removeItem(key);
   });
   await slow.goto(base);
-  await slow.locator('[data-view="home"] .offline', { hasText: 'Updating.' }).waitFor({ state: 'attached' });
+  await slow.locator('#updated', { hasText: 'Updating' }).waitFor({ state: 'attached' });
   await slow.locator('#home-body .strip').waitFor({ state: 'attached' });
   for (const id of ['#payments-body', '#customers-body', '#treasury-body', '#strays-open'])
     if ((await slow.locator(`${id} .skel`).count()) > 0)
       problems.push(`desk: ${id} shows skeleton rows while saved data is at hand.`);
   if ((await slow.locator('#sandbox-desk .skel').count()) === 0)
     problems.push('desk: Test mode shows no skeleton rows while it has no saved data.');
-  if ((await slow.locator('#updated').innerText()) !== '') problems.push('desk: saved data is shown as just updated.');
+  if ((await slow.locator('#updated').innerText()).startsWith('Updated'))
+    problems.push('desk: saved data is shown as just updated.');
   if ((await slow.locator('#strays-open [data-action], #strays-open [data-try]').count()) > 0)
     problems.push('desk: a money action is offered from saved data.');
   await slow.waitForTimeout(3000);
@@ -778,8 +780,8 @@ try {
   await slow
     .locator('[data-view="home"] .offline', { hasText: 'Last saved data' })
     .waitFor({ state: 'attached', timeout: 60_000 });
-  if (!(await slow.locator('#updated').innerText()).startsWith('Last saved data'))
-    problems.push('desk: the saved data is not labelled when the live read fails.');
+  if ((await slow.locator('#updated').innerText()) !== '')
+    problems.push('desk: a failed read is told in the title row as well as in the notice.');
   for (const view of ['home', 'unmatched', 'payments', 'customers']) {
     const notice = slow.locator(`[data-view="${view}"] .offline`);
     if (
@@ -807,24 +809,8 @@ try {
     location.hash = '#home';
   });
   await slow.locator('[data-view="home"]').waitFor({ state: 'visible' });
-  await slow
-    .waitForFunction(
-      () => (document.querySelector('#routes')?.textContent ?? '').includes('Unknown, live read failed'),
-      undefined,
-      { timeout: 60_000 },
-    )
-    .catch(() => {
-      problems.push('desk: Route health does not say the live read failed.');
-    });
-  if (
-    await slow
-      .locator('#routes li')
-      .evaluateAll((items) => items.slice(0, 2).some((item) => item.textContent.includes('No deliveries yet')))
-  )
-    problems.push('desk: Route health says No deliveries yet for a network it could not read.');
-  const routesText = await slow.locator('#routes').innerText();
-  if (routesText.includes('Last delivery') || routesText.includes('Idle'))
-    problems.push('desk: a route that failed to read still shows Idle or a last delivery.');
+  if ((await slow.locator('#routes, #home-body [aria-label="In transit"]').count()) > 0)
+    problems.push('desk: Home keeps cards that only the failed live read can fill.');
   if ((await slow.locator('[data-view="unmatched"] :text("Last saved data")').count()) !== 1)
     problems.push('desk: Unmatched does not show the saved data notice exactly once.');
   const trying = await slow.evaluate(() => {
@@ -883,9 +869,9 @@ try {
     problems.push('desk: Payments keeps its live reconciliation line after a read fails.');
   if (
     (await slow.locator('[data-view="home"] .offline [data-retry]').count()) !== 1 ||
-    !(await slow.locator('#routes').innerText()).includes('Unknown, live read failed')
+    (await slow.locator('#routes').count()) > 0
   )
-    problems.push('desk: a read that fails after a live load shows no Retry or leaves routes unmarked.');
+    problems.push('desk: a read that fails after a live load shows no Retry or keeps route health.');
   await slow.close();
 
   const phoneContext = await browser.newContext({
@@ -919,7 +905,7 @@ try {
   );
   await stalled.goto(base);
   await stalled
-    .locator('[data-view="home"] .offline', { hasText: 'Saved data, last deposit' })
+    .locator('#updated', { hasText: 'Updating' })
     .waitFor({ state: 'attached', timeout: 2000 })
     .catch(() => {
       problems.push('desk: a stalled live read does not show saved data at once.');
@@ -930,8 +916,8 @@ try {
     .catch(() => {
       problems.push('desk: a stalled live read does not end as failed within 15 s.');
     });
-  if (!(await stalled.locator('#updated').innerText()).startsWith('Last saved data'))
-    problems.push('desk: a stalled live read does not label the saved data in the title row.');
+  if ((await stalled.locator('#updated').innerText()) !== '')
+    problems.push('desk: a stalled live read is told in the title row as well as in the notice.');
   await stalled
     .waitForFunction(() => document.querySelectorAll('#home-body .skel').length === 0, undefined, { timeout: 10_000 })
     .catch(() => {
@@ -977,7 +963,7 @@ try {
   await scrolled.evaluate(() => {
     window.scrollTo(0, 400);
   });
-  await scrolled.locator('#home-body a[data-go="payments"]').click();
+  await scrolled.locator('#home-body a[data-go="payments"]', { hasText: 'View all' }).click();
   const paymentsTitle = await scrolled.locator('[data-view="payments"] h1').boundingBox();
   if (!paymentsTitle || paymentsTitle.y < 0 || paymentsTitle.y > 200)
     problems.push('desk: after View all the Payments title is not on screen.');

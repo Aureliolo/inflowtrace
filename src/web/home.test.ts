@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
-import { ageText, homeHtml, homeLoadingHtml, inflow, routes } from './home.ts';
+import { ageText, homeHtml, homeLoadingHtml, inflow, introHtml, routes } from './home.ts';
 import { paymentRows } from './payments.ts';
 import { listLoadingHtml } from './shared.ts';
 import { config, plain, stray } from './testing.ts';
@@ -81,9 +81,7 @@ describe('saved data window', () => {
   it('counts from the date of the saved data, not from today', () => {
     const rows = rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]);
     const later = NOW + 3 * DAY;
-    expect(homeHtml(rows, undefined, later, '3d', false, undefined, NOW)).toContain(
-      '1 arrival in the last 3 days, up 200%',
-    );
+    expect(homeHtml(rows, undefined, later, '3d', true, undefined, NOW)).toContain('1 arrival, 14 to 16 Dec, up 200%');
     expect(homeHtml(rows, undefined, later, '3d')).toContain('0 arrivals in the last 3 days, down 100%');
   });
 });
@@ -140,21 +138,6 @@ describe('route health', () => {
     expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d')).toContain('Last 24 hours');
   });
 
-  it('counts a delivery to the sandbox treasury toward route health', () => {
-    const html = homeHtml(
-      rowsOf([paid(NOW - 3 * DAY, 10_000_000n)]),
-      { burns: [], failed: [] },
-      NOW,
-      '7d',
-      false,
-      undefined,
-      undefined,
-      false,
-      rowsOf([paid(NOW - 100, 10_000_000n)]),
-    );
-    expect(html).toContain('Last 24 hours');
-  });
-
   it('shows the Try it panel with three numbered steps only when asked', () => {
     const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
     const html = homeHtml(rows, undefined, NOW, '7d', false, undefined, undefined, true);
@@ -180,19 +163,6 @@ describe('route health', () => {
       (route) => route.name === 'Stellar',
     );
     expect(stellar?.text).toBe('Last delivery 10 min ago.');
-  });
-
-  it('counts a delivery to the Test mode pair and marks it, so a route fed only by tests is not dead', () => {
-    const test = rowsOf([paid(NOW - 600, 5_000_000n)]);
-    const main = routes(rowsOf([]), { burns: [], failed: [] }, NOW, false, test).find(
-      (route) => route.name === 'Stellar',
-    );
-    expect(main?.state).toBe('ok');
-    expect(main?.text).toBe('Last delivery 10 min ago (Test\xa0mode).');
-    const newer = routes(rows, { burns: [], failed: [] }, NOW, false, rowsOf([paid(NOW - 5 * DAY, 5_000_000n)])).find(
-      (route) => route.name === 'Stellar',
-    );
-    expect(newer?.text).not.toContain('Test mode');
   });
 
   it('gives each Review button its own deposit', () => {
@@ -339,12 +309,76 @@ describe('home page', () => {
     );
   });
 
-  it('says in plain words that live reads failed and dates every saved figure', () => {
-    const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d', true, undefined, NOW - DAY);
-    expect(html).toContain('In transit unknown, live read failed');
-    expect(html).toContain('<span class="asof">As of 15 Dec</span>');
-    expect(html).not.toContain('Reading source networks');
-    expect(html).not.toContain('No payments in transit');
+  it('says once that a read failed, and drops what only the live read knows', () => {
+    const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
+    const html = homeHtml(rows, undefined, NOW, '7d', true, undefined, NOW - DAY, true);
+    expect(html).not.toContain('In transit');
+    expect(html).not.toContain('Route health');
+    expect(html).not.toContain('class="asof"');
+    expect(html).not.toContain('live read failed');
+    expect(html).toContain('data-try-send disabled title="Offline"');
+    expect(html).not.toContain('class="strip stale"');
+  });
+
+  it('names the window by its dates when the data is saved and the read failed', () => {
+    const rows = rowsOf([paid(NOW - DAY, 30_000_000n), paid(MIDNIGHT - 4 * DAY, 10_000_000n)]);
+    const offline = (period: 'today' | '3d') => homeHtml(rows, undefined, NOW, period, true, undefined, NOW - DAY);
+    expect(offline('3d')).toContain('1 arrival, 13 to 15 Dec, up 200%');
+    expect(offline('today')).toContain('1 arrival on 15 Dec');
+    expect(offline('today')).toContain('Day before until');
+  });
+
+  it('holds saved figures back while they update, so none of them swaps or moves the page', () => {
+    const rows = rowsOf([paid(NOW - DAY, 30_000_000n)]);
+    const saved = homeHtml(rows, undefined, NOW, '7d', false, undefined, NOW - DAY);
+    expect(saved).toContain('class="strip stale"');
+    expect(saved).toContain('<div class="kpi-c recon"><span class="asof">As of 15 Dec</span></div>');
+    expect(saved).toContain('<div class="kpi-c">&nbsp;</div>');
+    expect(saved).not.toContain('arrival in the last');
+  });
+
+  it('draws no treasury split while there is nothing to split', () => {
+    const refunded = stray({ ledgerTime: NOW - 50, amount: 30_000_000n }, { kind: 'refund', txHash: 'aa'.repeat(32) });
+    const html = homeHtml(rowsOf([refunded]), undefined, NOW, '7d');
+    expect(html).toContain('Treasury balance');
+    expect(html).not.toContain('split-bar');
+  });
+
+  it('says there is nothing in an empty chart, with the last payment', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 2 * DAY, 10_000_000n)]), undefined, NOW, 'today');
+    expect(html).toContain('No payments yet today. Last one <a href="#payments" data-go="payments">14 Dec, 00:13</a>.');
+    expect(html).not.toContain('class="bk"');
+    expect(html).not.toContain('<span>0</span>');
+  });
+
+  it('gives each bar with money a tip the keyboard reaches, set above its own bar', () => {
+    const html = homeHtml(rowsOf([paid(NOW - 100, 15_000_000n)]), undefined, NOW, '7d');
+    expect(html).toContain('tabindex="0" role="img" aria-label="16 Dec: 1.50 USDC" style="--h:75%"');
+  });
+
+  it('shows the visitor own test payment as one row linked to Test mode', () => {
+    const row = (arrived: boolean) =>
+      homeHtml(rowsOf([]), undefined, NOW, '7d', false, undefined, undefined, false, {
+        txHash: 'ab',
+        amount: '0.9999',
+        arrived,
+      });
+    expect(row(false)).toContain('Your test payment, in transit.</b> 1.00 USDC.');
+    expect(row(true)).toContain('Your test payment has arrived.');
+    expect(row(true).match(/data-go="sandbox">View in Test mode/g)).toHaveLength(1);
+    expect(homeHtml(rowsOf([]), undefined, NOW, '7d')).not.toContain('Your test payment');
+  });
+
+  it('states the problem and the answer first, with one main action and quiet links', () => {
+    const html = introHtml(true);
+    expect(html).toContain('typed 443 instead of 43');
+    expect(html).toContain('only when it is strong');
+    expect(html).toContain('A person approves before anything moves.');
+    expect(html.match(/btn primary/g)).toHaveLength(1);
+    expect(html).toContain('data-go="sandbox" data-waiting>Open Test mode<');
+    expect(html).toContain('href="inflowtrace-demo.mp4"');
+    expect(html).toContain('href="https://github.com/Aureliolo/inflowtrace"');
+    expect(introHtml(false)).not.toContain('Open Test mode');
   });
 
   it('opens on the balance, with no marketing banner', () => {
