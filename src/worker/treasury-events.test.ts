@@ -105,7 +105,7 @@ describe('the main treasury events', () => {
     const notes = await started();
     const { fetchFn, calls } = rpc([arrival(110, 7n)]);
     expect(await read(notes, fetchFn)).toMatchObject([
-      { id: `deposit.credited:${tx(1)}`, data: { customerId: '7', amount: '1.00', ...source } },
+      { id: `deposit.credited:${KEY}`, data: { customerId: '7', amount: '1.00', ...source } },
     ]);
     expect(calls).toHaveLength(1);
   });
@@ -133,7 +133,7 @@ describe('the main treasury events', () => {
     await read(notes, rpc([arrival(110, 7n)]).fetchFn);
     expect(await read(notes, rpc([[settled(900, 'released', tx(2))]]).fetchFn)).toMatchObject([
       {
-        id: `deposit.released:${tx(1)}`,
+        id: `deposit.released:${KEY}`,
         data: { txHash: tx(1), settlementTx: tx(2), customerId: '7', amount: '1.00', ...source },
       },
     ]);
@@ -141,7 +141,7 @@ describe('the main treasury events', () => {
 
   it('names a refund of a deposit from before it started by the settlement', async () => {
     expect(await read(await started(), rpc([[settled(900, 'refunded', tx(2))]]).fetchFn)).toMatchObject([
-      { id: `unmatched_deposit.refunded:${tx(2)}`, data: { settlementTx: tx(2), sourceChain: 'ethereum-sepolia' } },
+      { id: `unmatched_deposit.refunded:${KEY}`, data: { settlementTx: tx(2), sourceChain: 'ethereum-sepolia' } },
     ]);
   });
 
@@ -172,6 +172,91 @@ describe('the main treasury events', () => {
   });
 });
 
+describe('several payments in one transaction', () => {
+  const to = new Address(treasury.id).toScVal();
+  const from = new Address(receiver.id).toScVal();
+  const units = (n: bigint): xdr.ScVal => nativeToScVal(n, { type: 'i128' });
+  const transfer = (n: number, value: bigint, customerId?: bigint) => ({
+    ...event(
+      110,
+      config.deployments.usdc,
+      tx(1),
+      [symbol('transfer'), from, to, nativeToScVal(ASSET)],
+      customerId === undefined
+        ? units(value)
+        : map({ amount: units(value), to_muxed_id: nativeToScVal(customerId, { type: 'u64' }) }),
+    ),
+    id: `t${String(n)}`,
+  });
+  const arrived = (n: number, value: bigint, customerId?: bigint) => ({
+    ...event(
+      110,
+      receiver.id,
+      tx(1),
+      [symbol('arrival')],
+      map({
+        amount: units(value),
+        customer_id: customerId === undefined ? xdr.ScVal.scvVoid() : nativeToScVal(customerId, { type: 'u64' }),
+        nonce: nativeToScVal(Buffer.alloc(32, n), { type: 'bytes' }),
+        source_domain: u32,
+      }),
+    ),
+    id: `a${String(n)}`,
+  });
+  const nonceKey = (n: number): string => `0:0x${Buffer.alloc(32, n).toString('hex')}`;
+
+  it('puts the nonce on what receive moved, not on a sweep before it', async () => {
+    const events = await read(
+      await started(),
+      rpc([[transfer(1, 1n), transfer(2, 20_000_000n), arrived(5, 20_000_000n)]]).fetchFn,
+    );
+    expect(events.map((e) => [e.id, e.data['amount'], e.data['sourceChain']])).toEqual([
+      ['unmatched_deposit.received:t1', '0.0000001', 'stellar'],
+      [`unmatched_deposit.received:${nonceKey(5)}`, '2.00', 'ethereum-sepolia'],
+    ]);
+  });
+
+  it('gives two payments two ids and refunds only the one refunded on chain', async () => {
+    const refund = event(
+      120,
+      treasury.id,
+      tx(9),
+      [symbol('refunded')],
+      map({
+        amount: units(10_000_000n),
+        nonce: nativeToScVal(Buffer.alloc(32, 6), { type: 'bytes' }),
+        source_domain: u32,
+      }),
+    );
+    const events = await read(
+      await started(),
+      rpc([
+        [transfer(1, 20_000_000n), arrived(5, 20_000_000n), transfer(2, 10_000_000n), arrived(6, 10_000_000n), refund],
+      ]).fetchFn,
+    );
+    expect(events.map((e) => e.id)).toEqual([
+      `unmatched_deposit.received:${nonceKey(5)}`,
+      `unmatched_deposit.received:${nonceKey(6)}`,
+      `unmatched_deposit.refunded:${nonceKey(6)}`,
+    ]);
+  });
+
+  it('gives two matched payments two ids', async () => {
+    const events = await read(
+      await started(),
+      rpc([
+        [
+          transfer(1, 20_000_000n, 7n),
+          arrived(5, 20_000_000n, 7n),
+          transfer(2, 10_000_000n, 43n),
+          arrived(6, 10_000_000n, 43n),
+        ],
+      ]).fetchFn,
+    );
+    expect(events.map((e) => e.id)).toEqual([`deposit.credited:${nonceKey(5)}`, `deposit.credited:${nonceKey(6)}`]);
+  });
+});
+
 describe('noting where a relayed payment came from', () => {
   const message = Buffer.alloc(376);
   Buffer.from('0000000000000000000000008fe6b999dc680ccfdd5bf7eb0974218be2542daa', 'hex').copy(message, 44);
@@ -198,6 +283,19 @@ describe('noting where a relayed payment came from', () => {
       hookLength: 0,
       sourceTx: BURN_TX,
     });
+  });
+
+  it('does not fail a receive when the note cannot be written', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const done = { hash: 'h', events: [] };
+    const wiring = noting<Pick<WatchWiring, 'attestOnce' | 'receiveClient'>>(
+      { attestOnce: () => Promise.resolve(undefined), receiveClient: () => ({ receive: () => Promise.resolve(done) }) },
+      { pending: () => Promise.resolve(undefined), remember: () => Promise.reject(new TypeError('down')) },
+      receiver.id,
+    );
+    await expect(wiring.receiveClient().receive(Uint8Array.from(message), new Uint8Array())).resolves.toBe(done);
+    expect(log).toHaveBeenCalledWith('origin: TypeError');
+    log.mockRestore();
   });
 
   it('adds the source transaction to a Test mode unmatched deposit', async () => {
