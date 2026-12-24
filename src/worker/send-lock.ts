@@ -6,6 +6,7 @@ const SEND_GAP_MS = 60_000;
 const DAY_MS = 86_400_000;
 const PER_DAY = 1000;
 const LOCK_NAME = 'test-payment';
+export const APPROVER_LOCK = 'test-mode-approver';
 
 export interface LockStorage {
   get: (key: string) => Promise<unknown>;
@@ -202,9 +203,9 @@ export interface GateNamespace {
 }
 
 const caller =
-  (namespace: GateNamespace) =>
+  (namespace: GateNamespace, name = LOCK_NAME) =>
   async (path: string, params: Record<string, string> = {}, body?: unknown): Promise<unknown> => {
-    const stub = namespace.get(namespace.idFromName(LOCK_NAME));
+    const stub = namespace.get(namespace.idFromName(name));
     return (
       await stub.fetch(`https://gate/${path}?${new URLSearchParams(params).toString()}`, {
         method: 'POST',
@@ -227,8 +228,8 @@ export function namespaceHooks(namespace: GateNamespace): HookLog {
   };
 }
 
-export function namespaceGate(namespace: GateNamespace): Gate {
-  const call = caller(namespace);
+export function namespaceGate(namespace: GateNamespace, name?: string): Gate {
+  const call = caller(namespace, name);
   return {
     claim: async (spaced = true, owner) =>
       (await call('claim', { spaced: spaced ? '1' : '0', ...(owner && { owner }) })) === true,

@@ -3,7 +3,10 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { pqKeyId } from '../refund/pq.ts';
 import { stray } from '../web/testing.ts';
+import { FailedError, RejectedError } from '../relayer/stellar.ts';
+import { SendLock } from './send-lock.ts';
 import { handleSettle, liveSettler, type SettleConfig, type SettleDeps } from './settle.ts';
+import { memoryStorage } from './testing.ts';
 
 const TREASURY = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const open = stray({ txHash: 'a'.repeat(64) });
@@ -15,10 +18,15 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
   const settler = vi.fn((): ReturnType<SettleDeps['settler']> =>
     over.settler === false ? undefined : { settleRefund, settleCredit },
   );
+  const clock = { now: Date.UTC(2026, 11, 20) };
+  const lock = new SendLock(memoryStorage());
+  const visitors = new SendLock(memoryStorage(), () => clock.now);
   const config: SettleConfig = {
     treasury: TREASURY,
     issued: ['7', '43'],
     allow: () => Promise.resolve(over.allowed ?? true),
+    lock,
+    visitors,
   };
   const ask = (body: object | string, headers: Record<string, string> = {}, method = 'POST'): Promise<Response> =>
     handleSettle(
@@ -30,10 +38,17 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
       { strays, settler },
       config,
     );
-  return { ask, strays, settler, settleRefund, settleCredit };
+  return { ask, strays, settler, settleRefund, settleCredit, clock, lock, visitors };
 }
 
 const refund = { treasury: TREASURY, deposit: 'a'.repeat(64), action: 'refund' };
+
+const signedThen =
+  (error: Error) =>
+  (...args: unknown[]): Promise<string> => {
+    (args[2] as (hash: string) => void)('signedhash');
+    return Promise.reject(error);
+  };
 
 describe('the settle route', () => {
   it('signs and submits a refund of an open deposit and returns the hash and outcome', async () => {
@@ -116,6 +131,56 @@ describe('the settle route', () => {
     const run = setup();
     run.strays.mockRejectedValueOnce(new Error('rpc down'));
     expect((await run.ask(refund)).status).toBe(502);
+  });
+
+  it('sends nothing while another send holds the lock and asks to try again', async () => {
+    const run = setup();
+    await run.lock.claim(false, 'other');
+    const response = await run.ask(refund);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'Another settlement is being sent. Try again in a moment.' });
+    expect(run.settleRefund).not.toHaveBeenCalled();
+  });
+
+  it('frees the lock after a settlement, a refusal and a failure before signing', async () => {
+    const run = setup();
+    const free = async (): Promise<void> => {
+      expect(await run.lock.claim(false, 'next')).toBe(true);
+      await run.lock.release(false, 'next');
+    };
+    await run.ask(refund);
+    await free();
+    run.settleRefund.mockRejectedValueOnce(new Error('no'));
+    await run.ask(refund);
+    await free();
+    vi.spyOn(run.visitors, 'visits').mockRejectedValueOnce(new Error('down'));
+    expect((await run.ask(refund)).status).toBe(502);
+    await free();
+  });
+
+  it('allows eight settlements a visitor and UTC day', async () => {
+    const run = setup();
+    const from = { 'cf-connecting-ip': '203.0.113.7' };
+    for (let n = 0; n < 8; n += 1) expect((await run.ask(refund, from)).status).toBe(200);
+    const over = await run.ask(refund, from);
+    expect(over.status).toBe(429);
+    expect(await over.json()).toEqual({ error: 'Each visitor can settle 8 deposits a day. Try again tomorrow.' });
+    expect(run.settleRefund).toHaveBeenCalledTimes(8);
+    expect((await run.ask(refund, { 'cf-connecting-ip': '203.0.113.8' })).status).toBe(200);
+    run.clock.now += 86_400_000;
+    expect((await run.ask(refund, from)).status).toBe(200);
+  });
+
+  it.each([
+    ['failed on chain', signedThen(new FailedError('failed')), 1],
+    ['with an unknown result', signedThen(new Error('timeout')), 1],
+    ['rejected by the network', signedThen(new RejectedError('rejected', 'txBadSeq')), 0],
+    ['that never signed', () => Promise.reject(new Error('simulation')), 0],
+  ])('counts only a sent settlement: one %s', async (_name, send, counted) => {
+    const run = setup();
+    run.settleRefund.mockImplementationOnce(send);
+    await run.ask(refund);
+    expect(await run.visitors.visits('settle:unknown')).toBe(counted);
   });
 });
 

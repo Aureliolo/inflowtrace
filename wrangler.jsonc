@@ -11,7 +11,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SendGateObject"] }],
   // Three test-payment checks and three sends a minute from one address (one /64 for IPv6), counted apart and checked before any chain read.
   // SETTLE_LIMIT is six Test mode settlements a minute from one address, checked before any chain read. Each one signs and sends a transaction with the Test mode approver, whose secrets TEST_MODE_APPROVER_SECRET and TEST_MODE_PQ_SECRET are Worker secrets.
-  // REFUND_LEG_LIMIT is a limit of 60 a minute for refund-leg reads, since the desk checks a few legs on load, and it also limits the two webhook routes. A read is one Durable Object lookup and no chain call, so it costs no paid call. A finished leg carries a one-hour cache header, but neither workers.dev nor the Pages Function caches at the edge, so only the visitor's browser reuses it.
+  // REFUND_LEG_LIMIT is 60 a minute per address for /refund-leg, the two webhook routes and /relay, each /relay call counted under its own key.
+  // The reads cost no paid call. /relay asks Circle and can send the one Stellar receive for a Test mode burn.
   "ratelimits": [
     { "name": "TEST_PAYMENT_LIMIT", "namespace_id": "2701", "simple": { "limit": 3, "period": 60 } },
     { "name": "REFUND_LEG_LIMIT", "namespace_id": "2702", "simple": { "limit": 60, "period": 60 } },
