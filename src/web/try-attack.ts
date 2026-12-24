@@ -41,7 +41,27 @@ export type Verdict =
   | { outcome: 'unexpected'; contract: string; detail: string }
   | { outcome: 'unavailable' };
 
-export async function tryAttack(index: number, { deployments }: WebConfig, simulate: Simulate): Promise<Verdict> {
+async function openDepositHeld({ deployments }: WebConfig, simulate: Simulate): Promise<boolean> {
+  const { treasury } = deployments;
+  try {
+    const { error } = await simulate({
+      contract: treasury.id,
+      method: 'settle_refund',
+      args: [
+        nativeToScVal(approverOf(deployments, treasury.id), { type: 'address' }),
+        nativeToScVal(pinned.open.domain, { type: 'u32' }),
+        nativeToScVal(Buffer.from(pinned.open.nonce.replace(/^0x/, ''), 'hex'), { type: 'bytes' }),
+      ],
+    });
+    return error === undefined;
+  } catch (error) {
+    console.warn(error);
+    return false;
+  }
+}
+
+export async function tryAttack(index: number, config: WebConfig, simulate: Simulate): Promise<Verdict> {
+  const { deployments } = config;
   const entry = TRIES[index];
   if (!entry) throw new Error('There is no such attack.');
   try {
@@ -65,7 +85,10 @@ export async function tryAttack(index: number, { deployments }: WebConfig, simul
     const [result] = await runAttacks([attack], simulate);
     if (!result) return { outcome: 'unavailable' };
     const { contract } = attack.call;
-    if (result.outcome === 'accepted') return { outcome: 'accepted', contract, unproven: entry.unproven };
+    if (result.outcome === 'accepted') {
+      const unproven = entry.unproven && !(await openDepositHeld(config, simulate)) ? entry.unproven : undefined;
+      return { outcome: 'accepted', contract, unproven };
+    }
     if (result.outcome === 'unexpected') return { outcome: 'unexpected', contract, detail: result.detail };
     const code = /#(\d+)/.exec(attack.expect)?.[1] ?? '';
     return { outcome: 'refused', contract, code, meaning: entry.meaning ?? CONTRACT_REFUSALS[code] ?? '' };

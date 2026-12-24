@@ -80,8 +80,25 @@ describe('tryAttack', () => {
     expect(view.html).toContain('<b>Accepted.</b>');
   });
 
-  it('does not raise the alarm when an accepted payout may be of unrecorded funds', async () => {
-    const view = verdictView(await tryAttack(2, config, answering(undefined)));
+  it('says Accepted in red for a payout while a recorded deposit is still held', async () => {
+    const calls: Call[] = [];
+    const view = verdictView(await tryAttack(2, config, answering(undefined, calls)));
+    expect(view.tone).toBe('bad');
+    expect(calls[2]?.method).toBe('settle_refund');
+    expect(calls[2]?.args[2] && Buffer.from(scValToNative(calls[2].args[2]) as Uint8Array).toString('hex')).toBe(
+      pinned.open.nonce.replace(/^0x/, ''),
+    );
+  });
+
+  it.each([
+    ['the deposit is already settled', () => Promise.resolve({ error: 'HostError: Error(Contract, #3)' })],
+    ['the second read fails', () => Promise.reject(new Error('fetch failed'))],
+  ])('does not raise the alarm for an accepted payout when %s', async (_name, held) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const accepting = answering(undefined);
+    const view = verdictView(
+      await tryAttack(2, config, (call) => (call.method === 'settle_refund' ? held() : accepting(call))),
+    );
     expect(view.tone).toBe('warn');
     expect(view.html).toContain('the whole balance is unrecorded');
   });
