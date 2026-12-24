@@ -270,6 +270,20 @@ describe('README at a glance', () => {
     expect(readme).toContain('names the wrong issued customer counts as paid');
   });
 
+  it('lets npm 12 fetch from git in every install command', () => {
+    for (const text of [readme, read('../docs/guard.md')]) {
+      const commands = text.match(/npm install [^`\n]*github:[^`\n]*/gu) ?? [];
+      expect(commands.length).toBeGreaterThan(0);
+      for (const command of commands) expect(command).toContain('--allow-git=root');
+    }
+  });
+
+  it('calls 5% the dearest fee only for a missing memo, beside the fee it means', () => {
+    const paragraph = readme.split('\n').find((line) => line.includes('[charges 5%]')) ?? '';
+    expect(paragraph).toContain('dearest missing-memo fee we found');
+    expect(readme).not.toContain('the dearest fee we found');
+  });
+
   it('shows the webhook check exactly as docs/webhooks.md has it', () => {
     const verify = /```js\n([\s\S]*?)```/u.exec(webhooks)?.[1] ?? '';
     expect(verify).toContain('function verify');
