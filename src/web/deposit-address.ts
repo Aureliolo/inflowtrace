@@ -93,27 +93,46 @@ export interface Payment extends Spot {
   to: Address;
   amount: bigint;
   source: SourceTx;
+  more: boolean;
 }
 
-function paymentIn(config: WebConfig, chain: ChainName, tx: Hex, source: SourceTx): Payment | 'foreign' | undefined {
-  const { usdc, tokenMessenger } = CHAINS[chain];
-  const burns = parseEventLogs({ abi: [DEPOSIT_FOR_BURN], logs: source.logs });
-  if (burns.some((l) => isAddressEqual(l.address, tokenMessenger))) return undefined;
-  const transfers = parseEventLogs({ abi: erc20Abi, eventName: 'Transfer', logs: source.logs }).filter((l) =>
+type Other = 'foreign' | 'no-usdc';
+
+function usdcTransfers(config: WebConfig, chain: ChainName, logs: Log[]) {
+  const { usdc } = CHAINS[chain];
+  const all = parseEventLogs({ abi: erc20Abi, eventName: 'Transfer', logs }).filter((l) =>
     isAddressEqual(l.address, usdc),
   );
   const ours = depositAddresses(config, chain);
-  const paid = transfers.find((l) => ours.some((address) => isAddressEqual(address, l.args.to)));
-  if (!paid) return transfers.length === 0 ? undefined : 'foreign';
+  return { all, ours: all.filter((l) => ours.some((address) => isAddressEqual(address, l.args.to))) };
+}
+
+export async function paysDepositAddress(
+  open: OpenSource,
+  config: WebConfig,
+  chain: ChainName,
+  tx: Hex,
+): Promise<boolean> {
+  const source = await open(chain, tx);
+  return source !== undefined && usdcTransfers(config, chain, source.logs).ours.length > 0;
+}
+
+function paymentIn(config: WebConfig, chain: ChainName, tx: Hex, source: SourceTx): Payment | Other | undefined {
+  const { tokenMessenger } = CHAINS[chain];
+  const burns = parseEventLogs({ abi: [DEPOSIT_FOR_BURN], logs: source.logs });
+  if (burns.some((l) => isAddressEqual(l.address, tokenMessenger))) return undefined;
+  const { all, ours } = usdcTransfers(config, chain, source.logs);
+  const [paid, ...rest] = ours;
+  if (!paid) return all.length === 0 ? 'no-usdc' : 'foreign';
   const { to, value } = paid.args;
-  return { chain, tx, to, amount: value, block: source.block, index: paid.logIndex, source };
+  return { chain, tx, to, amount: value, block: source.block, index: paid.logIndex, source, more: rest.length > 0 };
 }
 
 export async function findPayment(
   open: OpenSource,
   config: WebConfig,
   tx: Hex,
-): Promise<Payment | { chain: ChainName; tx: Hex; foreign: true } | undefined> {
+): Promise<Payment | { chain: ChainName; tx: Hex; other: Other } | undefined> {
   const reads = await Promise.allSettled(
     (Object.keys(CHAINS) as ChainName[]).map(async (chain) => ({ chain, source: await open(chain, tx) })),
   );
@@ -121,14 +140,14 @@ export async function findPayment(
     if (read.status !== 'fulfilled' || !read.value.source) continue;
     const { chain, source } = read.value;
     const paid = paymentIn(config, chain, tx, source);
-    return paid === 'foreign' ? { chain, tx, foreign: true } : paid;
+    return typeof paid === 'string' ? { chain, tx, other: paid } : paid;
   }
   const failed = reads.find((read) => read.status === 'rejected');
   if (failed) throw failed.reason;
   return undefined;
 }
 
-export type Sweep = { kind: 'swept'; tx: Hex } | { kind: 'waiting'; low: boolean } | { kind: 'unknown' };
+export type Sweep = { kind: 'swept'; tx: Hex } | { kind: 'waiting'; low: boolean; unread?: true } | { kind: 'unknown' };
 
 export async function findSweep({ chain, source, to, amount, block, index }: Payment): Promise<Sweep> {
   const { logRange } = CHAINS[chain];
@@ -140,7 +159,10 @@ export async function findSweep({ chain, source, to, amount, block, index }: Pay
     if (out) return { kind: 'swept', tx: out.tx };
     from = end + 1n;
   }
-  if (from <= head) return { kind: 'unknown' };
   const held = await source.balance(to);
-  return held < amount ? { kind: 'unknown' } : { kind: 'waiting', low: held < MIN_SWEEP };
+  const low = held < MIN_SWEEP;
+  // Under the sweep minimum a payment can wait for longer than the search reaches.
+  const unread = from <= head;
+  if (held < amount || (unread && !low)) return { kind: 'unknown' };
+  return { kind: 'waiting', low, ...(unread && { unread }) };
 }

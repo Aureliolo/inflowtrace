@@ -89,7 +89,6 @@ describe('saved data window', () => {
 describe('route health', () => {
   it('says it is still checking while a source network read runs', () => {
     expect(routes(rowsOf([]), undefined, NOW)[0]?.text).toBe('Still checking.');
-    expect(routes(rowsOf([]), undefined, NOW, true)[0]?.text).toBe('Unknown, live read failed.');
   });
 
   const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
@@ -119,10 +118,7 @@ describe('route health', () => {
     expect(routes(rows, { burns: [], failed: [0] }, NOW)[0]?.text).not.toContain('Last delivery');
   });
 
-  it('marks every route unknown, Stellar too, when the whole live read failed', () => {
-    const all = routes(rows, { burns: [], failed: [] }, NOW, true);
-    expect(all.map((r) => r.state)).toEqual(['none', 'none', 'none', 'none', 'none', 'none']);
-    expect(all.every((r) => r.text === 'Unknown, live read failed.')).toBe(true);
+  it('draws no route state when the whole live read failed', () => {
     expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d', true)).not.toContain('Idle');
   });
 
@@ -285,6 +281,28 @@ describe('home page', () => {
       'difference −',
     );
     expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Matches the balance');
+  });
+
+  it('claims no match with the chain while offline', () => {
+    const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
+    const held = [{ treasury: 'C0', balance: 10_000_000n }];
+    expect(homeHtml(rows, undefined, NOW, '7d', true, held)).not.toContain('Matches the balance');
+  });
+
+  it('still shows what else moved the balance when nothing is matched or unmatched', () => {
+    const rows = rowsOf([
+      stray(
+        { ledgerTime: NOW - 100, amount: 5_000_000n },
+        { kind: 'payout', txHash: 'cc'.repeat(32), amount: 2_000_000n },
+      ),
+    ]);
+    const html = homeHtml(rows, undefined, NOW, '7d');
+    expect(html).toContain('<span>Other <b>');
+    expect(html).not.toContain('split-bar');
+  });
+
+  it('draws no empty grid when there is nothing to put in it', () => {
+    expect(homeHtml([], undefined, NOW, '7d', true)).not.toContain('class="hgrid');
   });
 
   it('draws no bar for an empty day or hour', () => {

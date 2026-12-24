@@ -8,6 +8,7 @@ export const ANSWERS = {
   possible: 'possible owner',
   shared: 'shared sender',
   unknown: 'unknown sender',
+  unnamed: 'no owner named',
 } as const;
 
 export interface Owner {
@@ -60,8 +61,13 @@ export function evidence({ answer, owner = '', earlier, memos, historyCutOffAt }
     historyCutOffAt === undefined
       ? ''
       : ` The sender's history was cut off: its payments were read back to ${historyCutOffAt} only.`;
-  if (answer === 'unknown')
-    return `No earlier deposit from this sender was seen.${cut} Refunding or asking the sender is a decision for a person.`;
+  if (answer === 'unknown' || answer === 'unnamed') {
+    const why =
+      answer === 'unknown'
+        ? 'No earlier deposit from this sender was seen.'
+        : 'This account gets a new memo for almost every deposit, so an earlier one names nobody.';
+    return `${why}${cut} Refunding or asking the sender is a decision for a person.`;
+  }
   if (answer === 'shared')
     return (
       `Earlier deposits from this sender used ${String(memos)} memos, so no owner is named.${cut} ` +

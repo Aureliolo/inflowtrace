@@ -114,25 +114,19 @@ const DOMAINS: readonly SourceChain[] = [...Object.values(CHAINS).map((chain) =>
 const newest = (landed: readonly PaymentRow[], domain: SourceChain): number =>
   Math.max(0, ...landed.filter((row) => domain === 'stellar' || row.domain === domain).map((row) => row.time));
 
-export function routes(
-  rows: readonly PaymentRow[],
-  transit: Transit | undefined,
-  now: number,
-  offline = false,
-): Route[] {
+export function routes(rows: readonly PaymentRow[], transit: Transit | undefined, now: number): Route[] {
   const landed = arrivedRows(rows).filter((row) => row.status !== 'Paid out');
   return DOMAINS.map((domain) => {
     const last = newest(landed, domain);
     const lastText = last > 0 ? `Last delivery ${ageText(now - last)} ago.` : 'No deliveries yet.';
     const late = (transit?.burns ?? []).filter((burn) => burn.domain === domain && isDelayed(burn, now));
-    const unread =
-      offline || (typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain)));
+    const unread = typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain));
     const name = chainLabel(domain);
     if (unread)
       return {
         name,
-        state: transit === undefined && !offline ? 'wait' : 'none',
-        text: transit === undefined && !offline ? 'Still checking.' : 'Unknown, live read failed.',
+        state: transit === undefined ? 'wait' : 'none',
+        text: transit === undefined ? 'Still checking.' : 'Unknown, live read failed.',
       };
     if (late.length > 0)
       return {
@@ -377,11 +371,14 @@ export function homeHtml(
           ? `${String(t.waiting)} ${t.waiting === 1 ? 'payment' : 'payments'} from other networks${t.delayed > 0 ? `, ${String(t.delayed)} delayed` : ''}`
           : 'No payments in transit';
   const empty = rows.length === 0;
+  const barred = t.credited + t.unmatched > 0n;
+  const bar =
+    `<div class="split-bar" role="img" aria-label="Matched and unmatched"><i style="width:${String(share)}%"></i>` +
+    `<i style="width:${String(100 - share)}%"></i></div>`;
   const split =
-    t.credited + t.unmatched === 0n
+    !barred && t.received === t.paidOut
       ? ''
-      : `<div class="split-bar" role="img" aria-label="Matched and unmatched"><i style="width:${String(share)}%"></i>` +
-        `<i style="width:${String(100 - share)}%"></i></div><div class="legend"><span>Matched <b>` +
+      : `${barred ? bar : ''}<div class="legend"><span>Matched <b>` +
         `${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span>` +
         (t.received === t.paidOut
           ? ''
@@ -399,7 +396,9 @@ export function homeHtml(
     `<section class="cell" aria-label="Treasury balance">` +
     `<div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div>` +
     split +
-    (updating ? `<div class="kpi-c recon">${asOfHtml(saved)}</div>` : reconHtml(t.balance, chain)) +
+    (updating
+      ? `<div class="kpi-c recon">${asOfHtml(saved)}</div>`
+      : reconHtml(t.balance, offline ? undefined : chain)) +
     `</section>${moving}</div>`;
   const health = offline
     ? ''
@@ -412,7 +411,7 @@ export function homeHtml(
     `<b>No deposits yet.</b> Share the pay page to receive the first one. <a href="pay.html">Open pay page</a></span>` +
     `</div>`;
   const grid = empty
-    ? `<div class="hgrid solo"><div class="rcol">${health}</div></div>`
+    ? health && `<div class="hgrid solo"><div class="rcol">${health}</div></div>`
     : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period, offline, updating)}${recentPanel(rows)}</div>` +
       `<div class="rcol">${unmatchedPanel(rows, now)}${health}</div></div>`;
   const row = mine === undefined ? '' : mineRow(mine);

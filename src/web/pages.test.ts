@@ -90,3 +90,18 @@ it('offers one Send test payment button on Test mode, in the top bar', () => {
 it('keeps the frame on a one-option decision, so it does not read as a link', () => {
   expect(read('./styles.css')).not.toContain('button:only-child');
 });
+
+const luminance = (hex: string): number =>
+  [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+    const c = Number.parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+    return sum + weight * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  }, 0);
+
+it('keeps the Testnet badge readable in every theme', () => {
+  const pairs = [...read('./tokens.css').matchAll(/--test: (#\w{6});\s+--test-ink: (#\w{6});/g)];
+  expect(pairs).toHaveLength(3);
+  for (const [, back = '', ink = ''] of pairs) {
+    const [dark = 0, light = 0] = [luminance(back), luminance(ink)].sort((a, b) => a - b);
+    expect((light + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(4.5);
+  }
+});
