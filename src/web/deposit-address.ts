@@ -98,16 +98,32 @@ export interface Payment extends Spot {
 
 type Other = 'foreign' | 'no-usdc';
 
-function paymentIn(config: WebConfig, chain: ChainName, tx: Hex, source: SourceTx): Payment | Other | undefined {
-  const { usdc, tokenMessenger } = CHAINS[chain];
-  const burns = parseEventLogs({ abi: [DEPOSIT_FOR_BURN], logs: source.logs });
-  if (burns.some((l) => isAddressEqual(l.address, tokenMessenger))) return undefined;
-  const transfers = parseEventLogs({ abi: erc20Abi, eventName: 'Transfer', logs: source.logs }).filter((l) =>
+function usdcTransfers(config: WebConfig, chain: ChainName, logs: Log[]) {
+  const { usdc } = CHAINS[chain];
+  const all = parseEventLogs({ abi: erc20Abi, eventName: 'Transfer', logs }).filter((l) =>
     isAddressEqual(l.address, usdc),
   );
   const ours = depositAddresses(config, chain);
-  const [paid, ...rest] = transfers.filter((l) => ours.some((address) => isAddressEqual(address, l.args.to)));
-  if (!paid) return transfers.length === 0 ? 'no-usdc' : 'foreign';
+  return { all, ours: all.filter((l) => ours.some((address) => isAddressEqual(address, l.args.to))) };
+}
+
+export async function paysDepositAddress(
+  open: OpenSource,
+  config: WebConfig,
+  chain: ChainName,
+  tx: Hex,
+): Promise<boolean> {
+  const source = await open(chain, tx);
+  return source !== undefined && usdcTransfers(config, chain, source.logs).ours.length > 0;
+}
+
+function paymentIn(config: WebConfig, chain: ChainName, tx: Hex, source: SourceTx): Payment | Other | undefined {
+  const { tokenMessenger } = CHAINS[chain];
+  const burns = parseEventLogs({ abi: [DEPOSIT_FOR_BURN], logs: source.logs });
+  if (burns.some((l) => isAddressEqual(l.address, tokenMessenger))) return undefined;
+  const { all, ours } = usdcTransfers(config, chain, source.logs);
+  const [paid, ...rest] = ours;
+  if (!paid) return all.length === 0 ? 'no-usdc' : 'foreign';
   const { to, value } = paid.args;
   return { chain, tx, to, amount: value, block: source.block, index: paid.logIndex, source, more: rest.length > 0 };
 }
@@ -131,7 +147,7 @@ export async function findPayment(
   return undefined;
 }
 
-export type Sweep = { kind: 'swept'; tx: Hex } | { kind: 'waiting'; low: boolean } | { kind: 'unknown' };
+export type Sweep = { kind: 'swept'; tx: Hex } | { kind: 'waiting'; low: boolean; unread?: true } | { kind: 'unknown' };
 
 export async function findSweep({ chain, source, to, amount, block, index }: Payment): Promise<Sweep> {
   const { logRange } = CHAINS[chain];
@@ -146,5 +162,7 @@ export async function findSweep({ chain, source, to, amount, block, index }: Pay
   const held = await source.balance(to);
   const low = held < MIN_SWEEP;
   // Under the sweep minimum a payment can wait for longer than the search reaches.
-  return held < amount || (from <= head && !low) ? { kind: 'unknown' } : { kind: 'waiting', low };
+  const unread = from <= head;
+  if (held < amount || (unread && !low)) return { kind: 'unknown' };
+  return { kind: 'waiting', low, ...(unread && { unread }) };
 }
