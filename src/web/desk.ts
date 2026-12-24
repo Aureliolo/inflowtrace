@@ -6,20 +6,17 @@ import deploymentsJson from '../../data/deployments.json?raw';
 import approversJson from '../../data/approvers.json?raw';
 import { approverOf } from '../deploy/record.ts';
 import snapshotJson from '../../data/desk-snapshot.json?raw';
-import { escapeHtml, groupDesk } from '../demo/page.ts';
-import { parseConfig } from './config.ts';
+import { groupDesk } from '../demo/page.ts';
+import { REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
-import {
-  LAPSED_HTML,
-  SENT_HOLD_SECONDS,
-  approvalImportHtml,
-  outcomeHtml,
-  perform,
-  releaseSent,
-  type StrayAction,
-} from './actions.ts';
+import { SENT_HOLD_SECONDS, releaseSent, type StrayAction } from './actions.ts';
+import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
+import { claimLine, moreHtml } from './decision-card.ts';
+import { mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
+import { approveChoice, approverLabel, issuedBy, progressOf, unmatchedView, type Flight } from './unmatched.ts';
+import { legMemory, refundWatcher } from './sandbox-model.ts';
 import {
   approvalsNote,
   arrange,
@@ -43,7 +40,7 @@ import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
-import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
+import { trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
 import { homeHtml, homeLoadingHtml, introHtml, PERIODS, TRY_KEY, updatedText, type Mine, type Period } from './home.ts';
 import { customersHtml, mountPayLink, payLinkButton } from './customers.ts';
@@ -68,16 +65,7 @@ import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { mountMemos } from './memos.ts';
 import { mountSandbox } from './sandbox.ts';
-import {
-  depositHash,
-  keyOf,
-  linkedTx,
-  openView,
-  resolvedTable,
-  straysCsv,
-  visibleOpen,
-  type Panel,
-} from './stray-rows.ts';
+import { depositHash, linkedTx, openView, resolvedTable, searched, straysCsv, visibleOpen } from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
 import {
   THEME_SWITCH,
@@ -120,17 +108,20 @@ const readers = Object.fromEntries(
   ]),
 ) as Record<ChainName, TimedReader>;
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
-const actions = new Map<string, { action: StrayAction; item: StrayItem }>();
-const picked = new Map<string, { tx: string; detail: boolean }>();
-const trials = new Map<string, string>();
-const trialStates = new Map<string, string>();
-const runs = trialRuns();
+let tab: 'open' | 'done' = 'open';
+let selected: string | undefined;
+let detail = false;
+let held: string | undefined;
+let openCard: ReturnType<typeof mountDecisionCard> | undefined;
+const rowCards = new Map<string, { host: HTMLElement; card: ReturnType<typeof mountDecisionCard> }>();
+const opened = new Set<string>();
+const flights = new Map<string, Flight>();
+const signing = new Map<string, 'signing' | 'rejected' | 'failed'>();
+const claims = new Map<string, ClaimRead>();
+const drawn = new Map<string, string>();
 const phone = window.matchMedia('(max-width: 860px)');
 const sandboxed = config.deployments.sandbox !== undefined;
-const chosen = new Map<string, string>();
-const refused = new Set<string>();
 const sent = new Map<string, number>();
-let resultTx: string | undefined;
 const TOAST_MS = 12_000;
 let toastTimer: number | undefined;
 
@@ -163,6 +154,7 @@ byId('app').innerHTML =
   `
 <h4>Public</h4>
 <a href="pay.html?id=43&amp;amount=2">${icon('card')}Pay page</a>
+<a href="deposit.html">${icon('search')}Find a deposit</a>
 </nav>
 ${THEME_SWITCH}
 </div>` +
@@ -178,6 +170,9 @@ ${THEME_SWITCH}
   `<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off"></label>
 <span class="sp"></span>
 ` +
+  `<button type="button" class="btn dc-back" id="dc-back">${icon('back')}Unmatched</button>
+` +
+  `` +
   (sandboxed
     ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test<span class="tx"> payment</span></span></button>`
     : '') +
@@ -194,12 +189,10 @@ ${introHtml(sandboxed)}
 <div id="home-body">${homeLoadingHtml()}</div>
 </div>
 
-<div data-view="unmatched">
+<div data-view="unmatched" class="unm">
 <div class="titlerow"><h1>Unmatched</h1><div class="acts">` +
-  `<span class="upd" id="status" role="status">Reading the testnet.</span>
-${approvalImportHtml()}<button class="btn" type="button" id="export-strays">${icon('out')}Export CSV</button></div></div>
+  `<span class="upd" id="status" role="status">Reading the testnet.</span><span id="page-more"></span></div></div>
 <p class="res info" id="link-note" role="status"></p>
-<p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
 <div class="res warn offline" data-offline role="status"></div>
 <div class="tabs" role="tablist" aria-label="Unmatched">
@@ -251,14 +244,6 @@ initCopy();
 initExpand();
 mountPayLink(config);
 
-const register =
-  (item: StrayItem) =>
-  (action: StrayAction): string => {
-    const id = String(actions.size);
-    actions.set(id, { action, item });
-    return id;
-  };
-
 const TESTNET = `${icon('flask')}Testnet. Test USDC only.`;
 const MAINNET = `${icon('search')}Reads public Stellar mainnet. Sends nothing.`;
 
@@ -280,7 +265,14 @@ function paint(): void {
     const section = document.querySelector<HTMLElement>('[data-view="memos"]');
     if (section) mountMemos(section);
   }
+  markOpen();
   setMenu(false);
+}
+function markOpen(): void {
+  document.body.toggleAttribute(
+    'data-open',
+    view === 'unmatched' && tab === 'open' && detail && selected !== undefined,
+  );
 }
 function setMenu(open: boolean): void {
   const wasOpen = byId('side').classList.contains('open');
@@ -297,7 +289,7 @@ function go(next: string, push = false): void {
   );
   paint();
   if (view !== before) window.scrollTo(0, 0);
-  if (view !== before && view !== 'payments' && view !== 'customers') clearSearch();
+  if (view !== before && !['payments', 'customers', 'unmatched'].includes(view)) clearSearch();
   forgetLink();
   const tx = view === 'unmatched' ? linkedTx(`#${next}`) : undefined;
   const address = tx === undefined ? `#${view}` : depositHash(tx);
@@ -305,19 +297,46 @@ function go(next: string, push = false): void {
 }
 
 let wanted: string | undefined;
+let wantedClaim: string | undefined;
+let claimTurn = 0;
 
 function forgetLink(): void {
   wanted = undefined;
+  wantedClaim = undefined;
+  claimTurn += 1;
   byId('link-note').textContent = '';
 }
 
 function arrive(hash: string): void {
-  go(hash.slice(1));
+  const claim = linkedClaim(hash);
+  go(claim === undefined ? hash.slice(1) : 'unmatched');
   wanted = linkedTx(location.hash);
+  wantedClaim = claim;
   showLinked();
 }
 
+async function showClaim(): Promise<void> {
+  const code = wantedClaim;
+  if (code === undefined || current === undefined) return;
+  wantedClaim = undefined;
+  const answered = failed || !isSaved(current);
+  const turn = claimTurn;
+  const read = await readDeskClaim(code, current.deposits, lookup);
+  if (turn !== claimTurn) return;
+  let note = read.text;
+  if (read.tx !== undefined) {
+    claims.set(read.tx, read);
+    const settled = current.items.some(
+      (i) => i.deposit.txHash === read.tx && i.status === 'stray' && i.state === 'done',
+    );
+    if (settled) note = claimLine('settled');
+    openDeposit(read.tx);
+  } else if (!answered) wantedClaim = code;
+  if (read.tx !== undefined || answered) byId('link-note').textContent = note ?? '';
+}
+
 function showLinked(): void {
+  void showClaim();
   const tx = wanted;
   if (tx === undefined || current === undefined) return;
   wanted = undefined;
@@ -332,68 +351,179 @@ function addressDeposit(tx: string): void {
   else history[inDetail() ? 'replaceState' : 'pushState']({ stray: true }, '', depositHash(tx));
 }
 
-function pick(split: Element, index: number, detail: boolean): void {
-  split.querySelectorAll('.row').forEach((row, i) => row.toggleAttribute('aria-current', i === index));
-  split.querySelectorAll('.det-wrap > article').forEach((article, i) => article.toggleAttribute('hidden', i !== index));
-  split.setAttribute('data-m', detail ? 'detail' : 'list');
+const inDetail = (): boolean => (history.state as { stray?: boolean } | null)?.stray === true;
+
+const strays = (): StrayItem[] => current?.items.filter((i): i is StrayItem => i.status === 'stray') ?? [];
+
+const searchText = (): string => control('top-search', HTMLInputElement).value;
+
+const now = (): number => Math.floor(Date.now() / 1000);
+
+const watcher = refundWatcher({
+  pending: () => [],
+  refresh: () => refresh(),
+  fetchFn: (url) => fetch(url),
+  endpoint: REFUND_LEG_ENDPOINT,
+  now,
+  wait: (ms) =>
+    new Promise((resolve) => {
+      window.setTimeout(resolve, ms);
+    }),
+  render: () => {
+    drawCards();
+  },
+  memory: legMemory(localStorage),
+});
+
+function watch({ deposit }: StrayItem): void {
+  const settled = deposit.chain?.settled;
+  if (settled?.kind === 'refund' && !watcher.legs.has(deposit.txHash))
+    watcher.track(deposit.txHash, settled.txHash, settled.at ?? 0);
 }
 
-function arrangeSplits(): void {
-  for (const split of document.querySelectorAll('.split')) {
-    const id = split.parentElement?.id ?? '';
-    const before = picked.get(id);
-    const rows = [...split.querySelectorAll<HTMLElement>('.det-wrap > article')];
-    const found = rows.findIndex((article) => article.dataset['tx'] === before?.tx);
-    pick(split, Math.max(found, 0), found >= 0 && before?.detail === true);
+function viewFor(item: StrayItem, desk: DeskView) {
+  const tx = item.deposit.txHash;
+  const flight = flights.get(tx);
+  const leg = watcher.legs.get(tx);
+  if (flight?.choice.kind === 'refund' && leg?.answer?.kind === 'received') flight.doneAt ??= now();
+  const { paid, done } = groupDesk(desk.items);
+  return unmatchedView(item, {
+    treasury: desk.treasury,
+    customers: config.customers,
+    issued: issuedBy(config.deployments, settlingTreasury(item.deposit, config.deployments)),
+    earlier: [...paid, ...done],
+    wallet,
+    saved: isSaved(desk),
+    claim: claims.get(tx),
+    approval: sent.has(tx) ? 'unanswered' : signing.get(tx),
+    progress: progressOf(item, flight, leg, { customers: config.customers, approvers }),
+  });
+}
+
+const hooks: DecisionHooks = {
+  async check(action, _postQuantum, id) {
+    const item = strays().find((i) => i.deposit.txHash === id);
+    if (!item) return { ok: false, unavailable: true, message: 'The deposit is no longer listed.' };
+    const treasury = settlingTreasury(item.deposit, config.deployments);
+    return trySettlement(
+      action,
+      item,
+      new rpc.Server(TESTNET_RPC),
+      treasury,
+      approverOf(config.deployments, treasury),
+      TESTNET_PASSPHRASE,
+    );
+  },
+  approve: (action) => void approve(action),
+  connect: () => void connect(),
+  lookAgain: () => void refresh(),
+};
+
+function drawCards(): void {
+  if (!current) return;
+  for (const item of strays()) {
+    const tx = item.deposit.txHash;
+    if (tx === selected) openCard?.show(viewFor(item, current));
+    if (opened.has(tx)) rowCards.get(tx)?.card.show(viewFor(item, current));
   }
 }
 
-function showList(split: Element): void {
-  const id = split.parentElement?.id ?? '';
-  pick(
-    split,
-    [...split.querySelectorAll('.row')].findIndex((r) => r.hasAttribute('aria-current')),
-    false,
-  );
-  picked.set(id, { tx: picked.get(id)?.tx ?? '', detail: false });
-  split.querySelector<HTMLElement>('.row[aria-current]')?.focus();
+function replace(id: string, element: Element, html: string): void {
+  if (drawn.get(id) === html) return;
+  element.innerHTML = html;
+  drawn.set(id, html);
 }
 
-const inDetail = (): boolean => (history.state as { stray?: boolean } | null)?.stray === true;
+function openSlots(): { chips: Element; empty: Element; split: HTMLElement; list: Element } {
+  const host = byId('strays-open');
+  if (!openCard) {
+    host.innerHTML =
+      '<div class="dc-slot"></div><div class="dc-slot"></div>' +
+      '<div class="split" data-m="list"><div class="list"></div><div class="det-wrap"></div></div>';
+    const wrap = host.querySelector<HTMLElement>('.det-wrap');
+    if (wrap) openCard = mountDecisionCard(wrap, hooks);
+  }
+  const [chips, empty, split] = host.children;
+  const list = split?.firstElementChild;
+  if (!chips || !empty || !(split instanceof HTMLElement) || !list) throw new Error('The desk page is incomplete.');
+  return { chips, empty, split, list };
+}
+
+const rowOf = (tx: string): HTMLElement | null =>
+  byId('strays-open').querySelector<HTMLElement>(`.row[data-tx="${CSS.escape(tx)}"]`);
+
+function showOpen(desk: DeskView): void {
+  const { open, done } = groupDesk(desk.items);
+  const kept = done.find((i) => i.deposit.txHash === held && held === selected);
+  const list = openView(kept ? [...open, kept] : open, {
+    treasury: desk.treasury,
+    customers: config.customers,
+    picks: strayPicks,
+    now: shownAt,
+    query: searchText(),
+  });
+  if (!list.shown.some((i) => i.deposit.txHash === selected)) {
+    selected = list.shown[0]?.deposit.txHash;
+    detail = false;
+  }
+  const slots = openSlots();
+  const focused = document.activeElement?.closest<HTMLElement>('.row')?.dataset['tx'];
+  replace('chips', slots.chips, list.chips);
+  replace('empty', slots.empty, list.empty);
+  replace('list', slots.list, list.rows);
+  slots.split.hidden = list.shown.length === 0;
+  slots.split.dataset['m'] = detail ? 'detail' : 'list';
+  for (const row of slots.list.querySelectorAll<HTMLElement>('.row'))
+    row.toggleAttribute('aria-current', row.dataset['tx'] === selected);
+  if (focused !== undefined) rowOf(focused)?.focus({ preventScroll: true });
+  byId('count-open').textContent = String(visibleOpen(open, strayPicks, shownAt).length);
+}
+
+function showResolved(desk: DeskView): void {
+  const { done } = groupDesk(desk.items);
+  const found = searched(done, searchText(), desk.treasury, config.customers);
+  const html =
+    done.length > 0 && found.length === 0
+      ? `<div class="card"><div class="empty">${icon('search')}<b>No resolved deposits match</b></div></div>`
+      : resolvedTable(found, desk.treasury, config.customers, approvers, opened);
+  replace('done', byId('strays-done'), html);
+  for (const slot of byId('strays-done').querySelectorAll<HTMLElement>('[data-card]')) {
+    const item = done.find((i) => i.deposit.txHash === slot.dataset['card']);
+    if (item && opened.has(item.deposit.txHash)) showRow(item, slot, desk);
+  }
+  byId('count-done').textContent = String(done.length);
+}
+
+function showRow(item: StrayItem, slot: Element, desk: DeskView): void {
+  const tx = item.deposit.txHash;
+  let entry = rowCards.get(tx);
+  if (!entry) {
+    const host = document.createElement('div');
+    entry = { host, card: mountDecisionCard(host, hooks) };
+    rowCards.set(tx, entry);
+  }
+  if (entry.host.parentElement !== slot) slot.replaceChildren(entry.host);
+  watch(item);
+  entry.card.show(viewFor(item, desk));
+}
+
+function showMore(desk: DeskView): void {
+  const needed = tab === 'done' || selected === undefined || groupDesk(desk.items).open.length === 0;
+  replace('more', byId('page-more'), needed ? moreHtml({ files: true }) : '');
+}
+
+function showUnmatched(): void {
+  if (!current) return;
+  showOpen(current);
+  showResolved(current);
+  showMore(current);
+  drawCards();
+  markOpen();
+}
 
 function show(next: DeskView): void {
-  const { paid, open, done } = groupDesk(next.items);
-  actions.clear();
-  forgetChanged(
-    trials,
-    trialStates,
-    next.items.filter((i): i is StrayItem => i.status === 'stray'),
-  );
-  runs.keepOnly(trials);
-  const panel: Panel = {
-    treasury: next.treasury,
-    earlier: [...paid, ...done],
-    customers: config.customers,
-    wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined),
-    chosen,
-    refused,
-    sent,
-    trials,
-    register,
-    ...(sandboxed && { sandbox: true }),
-    ...(isSaved(next) && { saved: true }),
-  };
-  byId('strays-open').innerHTML = openView(open, panel, strayPicks, shownAt);
-  byId('strays-done').innerHTML = resolvedTable(
-    done,
-    next.treasury,
-    config.customers,
-    approvers,
-    linkedTx(location.hash),
-  );
-  arrangeSplits();
-  byId('count-open').textContent = String(visibleOpen(open, strayPicks, shownAt).length);
-  byId('count-done').textContent = String(done.length);
+  const { open } = groupDesk(next.items);
+  showUnmatched();
   byId('count-unmatched').textContent = String(open.length);
   showRows(next);
   byId('status').innerHTML = statusLine(next, readAt);
@@ -514,77 +644,67 @@ function showWallet(): void {
 }
 
 async function connect(): Promise<void> {
-  const button = control('connect', HTMLButtonElement);
-  button.disabled = true;
+  const button = document.querySelector<HTMLButtonElement>('button#connect');
+  if (button) button.disabled = true;
   wallet = await connectApprover(freighter, approvers, TESTNET_PASSPHRASE);
   showWallet();
   go('unmatched', true);
   if (current) show(current);
-  button.disabled = false;
+  if (button) button.disabled = false;
 }
 
-async function settle({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
-  if (wallet?.status !== 'approver' || acting) return;
+async function approve(action: StrayAction): Promise<void> {
+  const item = strays().find((i) => i.deposit.txHash === selected);
+  if (!item) return;
+  if (wallet?.status !== 'approver' || acting) {
+    drawCards();
+    return;
+  }
   acting = true;
-  const result = byId('action-result');
-  resultTx = item.deposit.txHash;
-  result.textContent = 'Waiting for Varial. Check its window and sign the transaction.';
-  for (const button of document.querySelectorAll('#desk button'))
-    if (button instanceof HTMLButtonElement) button.disabled = true;
-  const settler = createSettler({
-    server: new rpc.Server(TESTNET_RPC),
-    signer: wallet.signer,
-    networkPassphrase: TESTNET_PASSPHRASE,
-    treasury: settlingTreasury(item.deposit, config.deployments),
-  });
-  const outcome = await perform(action, item, settler);
-  if (!outcome.ok && outcome.unanswered) {
-    sent.set(item.deposit.txHash, Math.floor(Date.now() / 1000));
-    window.setTimeout(() => void refresh(), (SENT_HOLD_SECONDS + 1) * 1000);
-  }
-  result.innerHTML = outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : 'Credit booked.');
-  acting = false;
-  await refresh();
-}
-
-function showTrial(tx: string, html: string): void {
-  trials.set(tx, html);
-  for (const element of document.querySelectorAll<HTMLElement>('.trial'))
-    if (element.dataset['tx'] === tx) element.innerHTML = html;
-}
-
-async function tryIt({ action, item }: { action: StrayAction; item: StrayItem }): Promise<void> {
   const tx = item.deposit.txHash;
-  const latest = runs.start(tx);
-  showTrial(tx, 'Checking on the testnet. Nothing is sent.');
-  const treasury = settlingTreasury(item.deposit, config.deployments);
-  const flag = `${tx}:${keyOf(action)}`;
-  let html: string;
-  try {
-    const result = await trySettlement(
-      action,
-      item,
-      new rpc.Server(TESTNET_RPC),
-      treasury,
-      approverOf(config.deployments, treasury),
-      TESTNET_PASSPHRASE,
-    );
-    html = simulationHtml(result);
-    if (latest()) refused[!result.ok && result.unavailable !== true ? 'add' : 'delete'](flag);
-  } catch (error) {
-    html = `<span class="bad">The check could not run: ${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`;
+  const by = approverLabel(wallet.name, wallet.address);
+  const flying = (hash: string): void => {
+    held = tx;
+    signing.delete(tx);
+    flights.set(tx, { choice: action, by, at: now(), tx: hash });
+    drawCards();
+  };
+  signing.set(tx, 'signing');
+  drawCards();
+  const { outcome, declined } = await approveChoice(
+    action,
+    item,
+    wallet.signer,
+    (signer) =>
+      createSettler({
+        server: new rpc.Server(TESTNET_RPC),
+        signer,
+        networkPassphrase: TESTNET_PASSPHRASE,
+        treasury: settlingTreasury(item.deposit, config.deployments),
+      }),
+    flying,
+  );
+  signing.delete(tx);
+  if (outcome.ok) {
+    if (!flights.has(tx)) flying(outcome.hash);
+    const flight = flights.get(tx);
+    if (action.kind === 'refund') watcher.track(tx, outcome.hash, now());
+    else if (flight) flight.doneAt = now();
+  } else {
+    flights.delete(tx);
+    console.warn(outcome.message);
+    if (outcome.unanswered) {
+      sent.set(tx, now());
+      window.setTimeout(() => void refresh(), (SENT_HOLD_SECONDS + 1) * 1000);
+    } else signing.set(tx, declined ? 'rejected' : 'failed');
   }
-  if (!latest()) return;
-  showTrial(tx, html);
-  if (current) show(current);
+  acting = false;
+  drawCards();
+  await refresh();
 }
 
 async function refresh(): Promise<void> {
   byId('status').textContent = 'Reading the testnet.';
-  trials.clear();
-  refused.clear();
-  runs.clear();
-  for (const element of document.querySelectorAll('.trial')) element.innerHTML = '';
   try {
     const version = approvalsVersion;
     const readFrom = Math.floor(Date.now() / 1000);
@@ -600,7 +720,7 @@ async function refresh(): Promise<void> {
         : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
     keepDesk(localStorage, config, read, readAt);
-    if (releaseSent(sent, readFrom).includes(resultTx ?? '')) byId('action-result').innerHTML = LAPSED_HTML;
+    releaseSent(sent, readFrom);
     show(current);
     void readSources(current.items);
   } catch {
@@ -632,8 +752,8 @@ async function retry(): Promise<void> {
   await Promise.all([refresh(), sandboxRefresh?.()]);
 }
 
-async function loadApprovals(): Promise<void> {
-  const file = control('approvals', HTMLInputElement).files?.[0];
+async function loadApprovals(input: HTMLInputElement): Promise<void> {
+  const file = input.files?.[0];
   const note = byId('approvals-status');
   if (!file) return;
   try {
@@ -664,7 +784,9 @@ byId('home-body').addEventListener('click', ({ target }) => {
     showHome();
   }
 });
-byId('approvals').addEventListener('change', () => void loadApprovals());
+document.addEventListener('change', ({ target }) => {
+  if (target instanceof HTMLInputElement && target.id === 'approvals') void loadApprovals(target);
+});
 byId('wal').addEventListener('click', ({ target }) => {
   if (target instanceof Element && target.closest('button#connect')) void connect();
 });
@@ -680,9 +802,10 @@ function refilter(): void {
   applySearch();
   paying.page = 0;
   showPayments();
+  showUnmatched();
 }
 function runSearch(): void {
-  if (searchBox.value.trim() !== '' && view !== 'payments' && view !== 'customers') go('payments', true);
+  if (searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(view)) go('payments', true);
   refilter();
 }
 function clearSearch(): void {
@@ -721,16 +844,22 @@ function download(name: string, csv: string): void {
   link.click();
   URL.revokeObjectURL(link.href);
 }
-byId('export-strays').addEventListener('click', () => {
-  if (!current) return;
+document.addEventListener('click', ({ target }) => {
+  if (!(target instanceof Element) || !target.closest('#export-strays') || !current) return;
   const { paid, open, done } = groupDesk(current.items);
-  const resolved = document.querySelector<HTMLElement>('[data-t][aria-selected="true"]')?.dataset['t'] === 'done';
+  const resolved = tab === 'done';
   const earlier = [...paid, ...done];
   download(
     resolved ? 'resolved' : 'unmatched',
     resolved
       ? resolvedCsv(done, current.treasury, config.customers, approvers, earlier)
-      : straysCsv(visibleOpen(open, strayPicks, shownAt), current.treasury, config.customers, approvers, earlier),
+      : straysCsv(
+          searched(visibleOpen(open, strayPicks, shownAt), searchText(), current.treasury, config.customers),
+          current.treasury,
+          config.customers,
+          approvers,
+          earlier,
+        ),
   );
 });
 byId('payments-body').addEventListener('click', ({ target }) => {
@@ -766,7 +895,7 @@ wireFacets('payments-body', paying.picks, () => {
 });
 wireFacets('strays-open', strayPicks, () => {
   wanted = undefined;
-  if (current) show(current);
+  showUnmatched();
 });
 document.addEventListener('click', ({ target }) => {
   const choice = target instanceof Element ? target.closest<HTMLElement>('[data-per]')?.dataset['per'] : undefined;
@@ -800,100 +929,92 @@ document.addEventListener('keydown', (event) => {
     items[event.shiftKey ? items.length - 1 : 0]?.focus();
   }
 });
+function setTab(next: 'open' | 'done'): void {
+  tab = next;
+  for (const other of document.querySelectorAll<HTMLElement>('[data-t]'))
+    other.setAttribute('aria-selected', String(other.dataset['t'] === next));
+  for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]'))
+    panel.hidden = panel.dataset['tab'] !== next;
+}
+function select(tx: string): void {
+  selected = tx;
+  detail = true;
+  if (held !== tx) held = undefined;
+  showUnmatched();
+}
+function backToList(): void {
+  detail = false;
+  held = undefined;
+  showUnmatched();
+  if (selected !== undefined) rowOf(selected)?.focus();
+}
 window.addEventListener('popstate', () => {
   wanted = undefined;
-  if (!inDetail()) for (const split of document.querySelectorAll('#desk .split')) showList(split);
+  if (!inDetail() && detail) backToList();
+});
+byId('dc-back').addEventListener('click', () => {
+  wanted = undefined;
+  if (inDetail()) history.back();
+  else history.replaceState(null, '', '#unmatched');
+  backToList();
 });
 byId('desk').addEventListener('click', ({ target }) => {
   if (!(target instanceof Element)) return;
-  const split = target.closest('.split');
-  const row = target.closest<HTMLElement>('.row');
-  if (split && row) {
-    const index = Number(row.dataset['p']);
-    const tx = split.querySelectorAll<HTMLElement>('.det-wrap > article')[index]?.dataset['tx'] ?? '';
+  const row = target.closest<HTMLElement>('#strays-open .row[data-tx]');
+  if (row) {
+    const tx = row.dataset['tx'] ?? '';
     forgetLink();
-    pick(split, index, true);
     addressDeposit(tx);
-    picked.set(split.parentElement?.id ?? '', { tx, detail: true });
+    select(tx);
+    openCard?.focusAmount();
     return;
   }
-  const record = target.closest<HTMLElement>('tr[data-tx]');
+  const record = target.closest<HTMLElement>('#strays-done tr[data-tx]');
   if (record && !target.closest('a')) {
     forgetLink();
+    const tx = record.dataset['tx'] ?? '';
     const opening = record.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';
-    history.replaceState(null, '', opening ? depositHash(record.dataset['tx'] ?? '') : '#unmatched');
-    return;
+    if (opening) opened.add(tx);
+    else opened.delete(tx);
+    history.replaceState(null, '', opening ? depositHash(tx) : '#unmatched');
+    const item = strays().find((i) => i.deposit.txHash === tx);
+    const slot = byId('strays-done').querySelector(`[data-card="${CSS.escape(tx)}"]`);
+    if (opening && item && slot && current) showRow(item, slot, current);
   }
-  if (split && target.closest('[data-back]')) {
-    wanted = undefined;
-    if (inDetail()) history.back();
-    else {
-      showList(split);
-      history.replaceState(null, '', '#unmatched');
-    }
-    return;
-  }
-  const button = target.closest('button');
-  if (!button) return;
-  const { pick: tx, key } = button.dataset;
-  if (tx !== undefined && key !== undefined && !button.disabled) {
-    chosen.set(tx, key);
-    if (current) show(current);
-    return;
-  }
-  const trial = actions.get(button.dataset['try'] ?? '');
-  if (trial) void tryIt(trial);
-  const entry = actions.get(button.dataset['action'] ?? '');
-  if (entry) void settle(entry);
 });
 document.addEventListener('click', ({ target }) => {
   const origin = target instanceof Element ? target : undefined;
   if (origin?.closest('[data-retry]')) void retry();
   if (origin?.closest('[data-toast-close]')) byId('wallet-status').replaceChildren();
 });
-for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
-  tab.addEventListener('click', () => {
+for (const button of document.querySelectorAll<HTMLElement>('[data-t]')) {
+  button.addEventListener('click', () => {
     wanted = undefined;
+    held = undefined;
+    detail = false;
     byId('approvals-status').replaceChildren();
-    for (const other of document.querySelectorAll<HTMLElement>('[data-t]'))
-      other.setAttribute('aria-selected', String(other === tab));
-    for (const panel of document.querySelectorAll<HTMLElement>('[data-tab]'))
-      panel.hidden = panel.dataset['tab'] !== tab.dataset['t'];
+    setTab(button.dataset['t'] === 'done' ? 'done' : 'open');
+    showUnmatched();
   });
 }
-function reviewSplit(tx: string): { split: Element | null; index: number } {
-  const split = byId('strays-open').querySelector('.split');
-  const index = split
-    ? [...split.querySelectorAll<HTMLElement>('.det-wrap > article')].findIndex(
-        (article) => article.dataset['tx'] === tx,
-      )
-    : -1;
-  return { split, index };
-}
 function openDeposit(tx: string): boolean {
-  const record = [...byId('strays-done').querySelectorAll<HTMLElement>('tr[data-tx]')].find(
-    (tr) => tr.dataset['tx'] === tx,
-  );
-  if (record) {
-    document.querySelector<HTMLElement>('[data-t="done"]')?.click();
-    const button = record.querySelector<HTMLElement>('.xb');
-    if (button?.getAttribute('aria-expanded') !== 'true') button?.click();
-    record.scrollIntoView({ block: 'center' });
+  if (!current) return false;
+  const { open, done } = groupDesk(current.items);
+  if (held !== tx && done.some((i) => i.deposit.txHash === tx)) {
+    opened.add(tx);
+    setTab('done');
+    showUnmatched();
+    byId('strays-done')
+      .querySelector(`tr[data-tx="${CSS.escape(tx)}"]`)
+      ?.scrollIntoView({ block: 'center' });
     return true;
   }
-  document.querySelector<HTMLElement>('[data-t="open"]')?.click();
-  let { split, index } = reviewSplit(tx);
-  if (index < 0 && Object.values(strayPicks).some((value) => value !== '') && current) {
+  if (!open.some((i) => i.deposit.txHash === tx) && held !== tx) return false;
+  setTab('open');
+  if (!visibleOpen(open, strayPicks, shownAt).some((i) => i.deposit.txHash === tx))
     for (const key of Object.keys(strayPicks)) strayPicks[key] = '';
-    show(current);
-    ({ split, index } = reviewSplit(tx));
-  }
-  if (!split || index < 0) return false;
-  const row = split.querySelectorAll<HTMLElement>('.row')[index];
-  pick(split, index, true);
-  picked.set('strays-open', { tx, detail: true });
-  if (phone.matches) split.querySelector<HTMLElement>('.det-wrap > article:not([hidden]) [data-back]')?.focus();
-  else row?.focus();
+  select(tx);
+  openCard?.focusAmount();
   return true;
 }
 function review(tx: string): void {

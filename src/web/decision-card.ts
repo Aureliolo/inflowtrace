@@ -12,7 +12,7 @@ import { SETTLED_BADGES, badge } from './badges.ts';
 import { icon, type IconName } from './icons.ts';
 import { shortId } from './shared.ts';
 import type { Simulation } from './simulate.ts';
-import { approvedWhen, decided, keyOf, replyText } from './stray-rows.ts';
+import { approvedWhen, decided, keyOf, replyText, sharedSenders } from './stray-rows.ts';
 
 export type Choice = 'refund' | 'other' | `credit:${string}`;
 
@@ -53,8 +53,10 @@ interface Approvals {
 export interface Progress {
   readonly state: 'sending' | 'arrived' | 'resolved';
   readonly choice: StrayAction;
-  readonly by: string;
-  readonly at: number;
+  readonly by?: string;
+  readonly at?: number;
+  readonly said?: string;
+  readonly unconfirmed?: boolean;
   readonly tx?: string;
   readonly doneAt?: number;
   readonly arrival?: Link;
@@ -88,7 +90,7 @@ export interface DecisionView {
   readonly pqSwitch?: boolean;
   readonly needsSecond?: boolean;
   readonly approvals?: Approvals;
-  readonly approval?: 'signing' | 'rejected' | 'unanswered';
+  readonly approval?: 'signing' | 'rejected' | 'failed' | 'unanswered';
   readonly progress?: Progress;
 }
 
@@ -233,7 +235,8 @@ export const checkable = (view: DecisionView, picked: Choice | undefined): boole
   !view.saved &&
   !view.noFunds &&
   !view.wallet &&
-  (view.approval === undefined || view.approval === 'rejected') &&
+  view.approval !== 'signing' &&
+  view.approval !== 'unanswered' &&
   view.approvals?.second !== 'other';
 
 const locked = (view: DecisionView): boolean =>
@@ -260,7 +263,7 @@ function duration(seconds: number): string {
 }
 
 export function clockText(progress: Progress, now: number): string {
-  const seconds = Math.max(0, Math.floor(now - progress.at));
+  const seconds = Math.max(0, Math.floor(now - (progress.at ?? now)));
   const clock = `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
   const [limit, about] = progress.choice.kind === 'refund' ? [300, '5 min'] : [10, '10 s'];
   return seconds > limit ? `Taking longer than usual, ${clock}` : `${clock} of about ${about}`;
@@ -270,7 +273,10 @@ function progressStatus({ progress }: DecisionView): Status {
   if (!progress || progress.state === 'resolved') return { tone: '', html: '' };
   if (progress.state === 'sending') return line('sr', 'check', 'Sent. Confirming.');
   const what = progress.choice.kind === 'refund' ? 'Refund arrived' : 'Credit booked';
-  const after = progress.doneAt === undefined ? '' : ` after ${duration(progress.doneAt - progress.at)}`;
+  const after =
+    progress.doneAt === undefined || progress.at === undefined
+      ? ''
+      : ` after ${duration(progress.doneAt - progress.at)}`;
   return line('sr', 'check', `${what}${after}.`);
 }
 
@@ -325,15 +331,16 @@ function statusLine(view: DecisionView, ui: DecisionUi): Status {
   }
   if (view.saved) return line('', 'info', 'Showing saved data. Approving needs a live connection.');
   if (view.noFunds) return line('warn', 'alert', 'Test mode cannot sign right now. It is restored within a day.');
-  if (view.wallet) return walletStatus(view.wallet);
   if (view.claimFault && !ui.touched)
     return line('warn', 'alert', escapeHtml(claimLine(view.claimFault.reason, view.claimFault.customerId)));
+  if (view.wallet) return walletStatus(view.wallet);
   if (picked === 'other') return line('', 'info', 'Pick a customer to credit.');
   if (picked === undefined) return line('', 'info', 'Pick one. It is checked before anything is sent.');
   if (check === undefined || check === 'running')
     return line('', 'clock', 'Checking with the treasury. Nothing is sent.');
   if (!check.ok) return line('warn', 'alert', `The check did not run. ${linkButton('recheck', 'Check again')}`);
   if (view.approval === 'rejected') return line('', 'info', 'You did not sign. Nothing was sent.');
+  if (view.approval === 'failed') return line('warn', 'alert', 'It did not go through. No money moved. Try again.');
   return checkedStatus(view, picked);
 }
 
@@ -459,10 +466,11 @@ function saidHtml(view: DecisionView, progress: Progress): string {
   const verb = choice.kind === 'refund' ? ['Refund to', 'Refunded to'] : ['Credit to', 'Credited to'];
   const id = choice.kind === 'credit' ? String(choice.customerId) : undefined;
   const who = id === undefined ? 'the sender' : `${escapeHtml(nameOf(view, id))}, Customer ${id}`;
-  return (
-    `<div class="dc-said"><p>${verb[now ? 0 : 1] ?? ''} ${who}</p>` +
-    `<p class="hint">Approved by ${escapeHtml(progress.by)}, ${utc(progress.at)}</p></div>`
-  );
+  const approved =
+    progress.by === undefined
+      ? ''
+      : `<p class="hint">Approved by ${escapeHtml(progress.by)}${progress.at === undefined ? '' : `, ${utc(progress.at)}`}</p>`;
+  return `<div class="dc-said"><p>${progress.said === undefined ? `${verb[now ? 0 : 1] ?? ''} ${who}` : escapeHtml(progress.said)}</p>${approved}</div>`;
 }
 
 function decisionHtml(view: DecisionView, ui: DecisionUi): string {
@@ -503,17 +511,22 @@ function stepsHtml(view: DecisionView, now: number): string {
   const { progress } = view;
   if (!progress || (progress.tx === undefined && progress.state === 'resolved')) return '';
   const refund = progress.choice.kind === 'refund';
-  const done = progress.state !== 'sending';
+  const done = progress.state !== 'sending' && progress.unconfirmed !== true;
   const step = (state: string, label: string, lines: readonly string[]): string =>
     `<li class="${state}"${state === 'active' ? ' aria-current="step"' : ''}><span class="sd">${state === 'done' ? icon('check') : ''}</span>` +
     `<b>${label}</b>${lines.map((l) => `<span>${l}</span>`).join('')}</li>`;
   let confirming = [`<span data-clock>${clockText(progress, now)}</span>`];
-  if (done) confirming = progress.doneAt === undefined ? [] : [`Took ${duration(progress.doneAt - progress.at)}`];
+  if (done)
+    confirming =
+      progress.doneAt === undefined || progress.at === undefined
+        ? []
+        : [`Took ${duration(progress.doneAt - progress.at)}`];
+  if (progress.unconfirmed) confirming = ['Arrival not confirmed yet'];
   const place = refund
     ? [`On ${escapeHtml(view.chain)}`]
     : [`To ${escapeHtml(nameOf(view, String(progress.choice.customerId)))}`];
   if (refund && done && progress.arrival) place.push(external(progress.arrival, 'View transaction', 'arrival'));
-  const sent = [`${new Date(progress.at * 1000).toISOString().slice(11, 16)} UTC`];
+  const sent = progress.at === undefined ? [] : [`${new Date(progress.at * 1000).toISOString().slice(11, 16)} UTC`];
   if (progress.tx !== undefined)
     sent.push(external({ hash: progress.tx, url: STELLAR_EXPLORER + progress.tx }, 'View transaction', 'tx'));
   const unsent = !done && progress.tx === undefined;
@@ -634,7 +647,7 @@ export function decisionView(
   const suggested = actionsOf(item)
     .map(choiceOf)
     .find((key) => (preferred.kind === 'refund' || preferred.kind === 'credit') && key === keyOf(preferred));
-  const senders = item.candidates.filter((c) => c.kinds.includes('sender') || c.kinds.includes('steadySender'));
+  const senders = sharedSenders(item);
   const refusal = item.viaDepositAddress
     ? 'it came through a deposit address'
     : refundRefusal(deposit.sourceChain, deposit.sender, deposit.amount);
@@ -674,7 +687,7 @@ export function decisionView(
       name: customers.find((c) => String(c.id) === x)?.label ?? `Customer ${x}`,
     })),
     ...(suggested !== undefined && { suggested }),
-    ...(senders.length > 1 && { shared: senders.length }),
+    ...(senders > 1 && { shared: senders }),
     ...(refusal !== undefined && { noRefund: refusal.charAt(0).toLowerCase() + refusal.slice(1) }),
     ...(cctp === undefined && { direct: true }),
     reply: replyText(item, treasury),

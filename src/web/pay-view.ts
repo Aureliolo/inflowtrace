@@ -113,12 +113,12 @@ const warningOf = (network: NetworkId): string =>
     ? '<b>Only USDC on Stellar.</b> No memo needed.'
     : `<b>Only USDC on ${CHAINS[network].label}.</b> Money sent as another token, or on the wrong network, may not be credited.`;
 
-const FOOT =
+export const FOOT =
   `<span>Powered by Inflowtrace. ${MERCHANT_NAME} is a demo business.</span>` +
   `<a href="https://faucet.circle.com" target="_blank" rel="noreferrer noopener">Get test USDC</a>` +
   `<a href="./">See the demo desk</a>`;
 
-const brand = (back: string): string =>
+export const brand = (back: string): string =>
   `<div class="bar-top">${back}<span class="logo" aria-hidden="true">${escapeHtml(MERCHANT_NAME.slice(0, 1))}` +
   `</span><span class="bn">${escapeHtml(MERCHANT_NAME)}</span><span class="badge warn tm">` +
   `${icon('flask')}Testnet</span></div>`;
@@ -130,7 +130,7 @@ const backLink = (returnUrl: string | undefined, canBack: boolean): string =>
       ? `<a class="backb" href="#" data-back aria-label="Back">${icon('back')}</a>`
       : '';
 
-const footer = (inner: string): string => `<footer class="lf"><div class="lfoot">${inner}</div></footer>`;
+export const footer = (inner: string): string => `<footer class="lf"><div class="lfoot">${inner}</div></footer>`;
 
 const copyButton = (value: string, what: string): string =>
   `<button class="btn cp" type="button" data-copy="${escapeHtml(value)}" aria-label="${what}">${icon('copy')}<span>Copy</span></button>`;
