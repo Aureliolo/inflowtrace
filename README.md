@@ -23,8 +23,7 @@ The limits of that figure:
 - Only 4 have a likely owner by the sender's past payments. 10 have a possible owner and 100 have none.
 - It does not say whether an exchange later found the owner.
 
-Recovery can cost the depositor money. Binance.US, for one, [charges 5%](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool). A cross-chain burn with a wrong recipient can strand the money altogether. Five mainnet transfers have already made this mistake: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md) lists them and runs the guard on each. They burned 26.1 USDC, which is a lower bound.
-That 5% is the dearest fee we found. Kraken and Binance list only a network fee for a missing memo ([fees and times](docs/market.md)).
+Recovery can cost the depositor money. Binance.US, for one, [charges 5%](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool) to recover a deposit sent without a memo, the dearest missing-memo fee we found. Kraken and Binance list only a network fee for one ([fees and times](docs/market.md)). A cross-chain burn with a wrong recipient can strand the money altogether. Five mainnet transfers have already made this mistake: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md) lists them and runs the guard on each. They burned 26.1 USDC, which is a lower bound.
 
 ## Three links, two minutes
 
@@ -65,7 +64,7 @@ The dialog names the limit you meet. The full rules are in [public routes and ab
 
 Both need Node 24 or newer. Save each as an `.mjs` file and run it with `node`.
 
-**Check a transfer before you send it.** Install with `npm install github:Aureliolo/inflowtrace`. It prints `safe to burn`. The ids are our testnet receiver. More in [docs/guard.md](docs/guard.md).
+**Check a transfer before you send it.** Install with `npm install --allow-git=root github:Aureliolo/inflowtrace`. It prints `safe to burn`. The ids are our testnet receiver. More in [docs/guard.md](docs/guard.md).
 
 ```js
 import { buildCustomerHook, checkBurn } from 'inflowtrace/guard';
