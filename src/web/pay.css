@@ -1024,3 +1024,24 @@
 .co .sh h1 {
   font-size: var(--t-xl);
 }
+.co .find {
+  display: grid;
+  gap: var(--s3);
+}
+.co .find input {
+  width: 100%;
+  min-width: 0;
+}
+.co .find .btn {
+  justify-content: center;
+}
+.co .stat h2 {
+  margin: 0;
+  font-size: var(--t-xl);
+  color: var(--head);
+}
+.co .stat .ot .row dd {
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
