@@ -1,14 +1,19 @@
-import { createPublicClient, formatUnits, http, LimitExceededRpcError, type Hex } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
-import { CHAINS, STELLAR_DOMAIN, USDC_DECIMALS } from '../burn/chains.ts';
-import { FAST_FINALITY, fetchFastFeeBps, grossUp } from '../burn/fee.ts';
+import { formatUnits, type Hex } from 'viem';
+import { USDC_DECIMALS } from '../burn/chains.ts';
+import { grossUp } from '../burn/fee.ts';
 import { planBurn } from '../burn/plan.ts';
-import { evmKey } from '../burn/send.ts';
-import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
-import { watchRpc } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { MAX_OPEN_STRAYS, SANDBOX_FULL, TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS } from '../web/sandbox-model.ts';
-import { DAY_LIMIT, liveRefill, REFILL_RESERVE, STRAY_IDS, type RefillDeps } from './refill.ts';
+import {
+  DAY_BLOCKS,
+  DAY_LIMIT,
+  GAP_BLOCKS,
+  liveRefill,
+  recentBurns,
+  REFILL_RESERVE,
+  STRAY_IDS,
+  type BurnDeps,
+} from './refill.ts';
 import { liveStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
 import {
   guarded,
@@ -24,8 +29,6 @@ export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
 export const TEST_PATH = '/test-payment';
 
 const MIN_BALANCE = REFILL_RESERVE + 2_000_000n;
-const GAP_BLOCKS = 50n;
-const DAY_BLOCKS = 7200n;
 const BLOCK_SECONDS = 12n;
 const MAX_BODY = 200;
 const MAX_U64 = (1n << 64n) - 1n;
@@ -38,11 +41,7 @@ export interface TestPayment {
   amount: string;
 }
 
-export interface TestPaymentDeps extends RefillDeps {
-  head: () => Promise<bigint>;
-  visitorBurns: (from: bigint, to: bigint) => Promise<bigint[]>;
-  feeBps: () => Promise<number>;
-}
+export type TestPaymentDeps = BurnDeps;
 
 export interface TestPaymentConfig {
   receiver: string;
@@ -261,10 +260,8 @@ function remember(status: number, error: string, retryAfter: string, strayOnly =
 const limit = (error: string, retryAfter: string): Response => remember(429, error, retryAfter);
 
 async function sharedRefusal(deps: TestPaymentDeps): Promise<Response | undefined> {
-  const head = await deps.head();
-  const blocks = await deps.visitorBurns(head > DAY_BLOCKS ? head - DAY_BLOCKS : 0n, head);
+  const { head, burns: sorted } = await recentBurns(deps);
   const wait = (until: bigint): string => String((until > head ? until - head : 1n) * BLOCK_SECONDS);
-  const sorted = [...blocks].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const newest = sorted.at(-1);
   const freeing = sorted[sorted.length - DAY_LIMIT];
   const gapEnd = newest === undefined ? 0n : newest + GAP_BLOCKS;
@@ -324,52 +321,6 @@ async function send(
   return reply(200, body);
 }
 
-const RETRY_MS = 1000;
-
-export async function readSpans(
-  from: bigint,
-  to: bigint,
-  range: bigint,
-  read: (fromBlock: bigint, toBlock: bigint) => Promise<bigint[]>,
-): Promise<bigint[]> {
-  const blocks: bigint[] = [];
-  for (let start = from; start <= to; start += range) {
-    const end = start + range - 1n < to ? start + range - 1n : to;
-    try {
-      blocks.push(...(await read(start, end)));
-    } catch (error) {
-      if (!(error instanceof LimitExceededRpcError)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
-      blocks.push(...(await read(start, end)));
-    }
-  }
-  return blocks;
-}
-
 export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
-  const refill = liveRefill(
-    env,
-    liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS),
-    RECEIPT_TIMEOUT_MS,
-  );
-  const { viemChain, tokenMessenger, logRange } = CHAINS['ethereum-sepolia'];
-  const client = createPublicClient({ chain: viemChain, transport: http(watchRpc(env, 'ethereum-sepolia')) });
-  const depositor = privateKeyToAccount(evmKey(env)).address;
-  return {
-    ...refill,
-    head: () => client.getBlockNumber(),
-    feeBps: () => fetchFastFeeBps((url) => fetch(url), CHAINS['ethereum-sepolia'].domain, STELLAR_DOMAIN),
-    visitorBurns: (from, to) =>
-      readSpans(from, to, logRange, async (fromBlock, toBlock) =>
-        (
-          await client.getLogs({
-            address: tokenMessenger,
-            event: DEPOSIT_FOR_BURN,
-            args: { depositor, minFinalityThreshold: FAST_FINALITY },
-            fromBlock,
-            toBlock,
-          })
-        ).map((log) => log.blockNumber),
-      ),
-  };
+  return liveRefill(env, liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS), RECEIPT_TIMEOUT_MS);
 }

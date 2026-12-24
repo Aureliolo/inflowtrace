@@ -10,13 +10,13 @@ import {
   ALLOWED_ORIGIN,
   forgetLimit,
   handleTestPayment,
-  readSpans,
   TEST_PATH,
   visitorKey,
   type Availability,
   type TestPayment,
   type TestPaymentDeps,
 } from './test-payment.ts';
+import { readSpans } from './refill.ts';
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const HEAD = 10_000n;
@@ -282,7 +282,7 @@ describe('the public test payment route', () => {
     expect(full.send).not.toHaveBeenCalled();
   });
 
-  it('pauses test payments under 26 USDC, which keeps a day of hourly refills', async () => {
+  it('pauses test payments under 26 USDC', async () => {
     const low = deps({ balance: () => Promise.resolve(25_999_999n) });
     expect((await ask(low)).status).toBe(503);
     expect(low.send).not.toHaveBeenCalled();
@@ -313,18 +313,18 @@ describe('the public test payment route', () => {
     expect(counted.openStrays).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses with 409 when two strays are already open', async () => {
-    const full = deps({ openStrays: () => Promise.resolve(2) });
+  it('refuses with 409 when five strays are already open', async () => {
+    const full = deps({ openStrays: () => Promise.resolve(5) });
     const refused = await ask(full);
     expect(refused.status).toBe(409);
     expect(((await refused.json()) as { error: string }).error).toBe(SANDBOX_FULL);
     expect(full.send).not.toHaveBeenCalled();
     forgetLimit();
-    expect((await ask(deps({ openStrays: () => Promise.resolve(1) }))).status).toBe(200);
+    expect((await ask(deps({ openStrays: () => Promise.resolve(4) }))).status).toBe(200);
   });
 
-  it('sends a payment to an issued customer even while two strays are open', async () => {
-    const full = deps({ openStrays: () => Promise.resolve(2) });
+  it('sends a payment to an issued customer even while five strays are open', async () => {
+    const full = deps({ openStrays: () => Promise.resolve(5) });
     const response = await ask(full, '{"customerId":7}');
     expect(response.status).toBe(200);
     expect(((await response.json()) as TestPayment).outcome).toBe('paid');
@@ -447,7 +447,7 @@ describe('the public test payment route', () => {
   });
 
   it('remembers a 409 and a 503 for a minute like a 429', async () => {
-    const strays = vi.fn(() => Promise.resolve(2));
+    const strays = vi.fn(() => Promise.resolve(5));
     const full = deps({ openStrays: strays });
     for (let i = 0; i < 4; i++) expect((await ask(full)).status).toBe(409);
     expect(strays).toHaveBeenCalledTimes(1);
@@ -459,7 +459,7 @@ describe('the public test payment route', () => {
   });
 
   it('does not let a remembered 409 refuse a payment to an issued customer', async () => {
-    const full = deps({ openStrays: () => Promise.resolve(2) });
+    const full = deps({ openStrays: () => Promise.resolve(5) });
     expect((await ask(full)).status).toBe(409);
     expect((await ask(full, '{"customerId":7}')).status).toBe(200);
   });
@@ -550,8 +550,8 @@ describe('asking whether a test payment can be sent', () => {
       { status: 503, error: 'The Test mode wallet is low on test USDC, so test payments are paused.', retryAfter: 60 },
     ],
     [
-      'two open deposits',
-      { openStrays: () => Promise.resolve(2) },
+      'five open deposits',
+      { openStrays: () => Promise.resolve(5) },
       { status: 409, error: SANDBOX_FULL, retryAfter: 60 },
     ],
   ])('names %s and its wait', async (_name, over, refused) => {
@@ -560,7 +560,7 @@ describe('asking whether a test payment can be sent', () => {
 
   it("names the visitor's own limit with no chain read", async () => {
     const head = vi.fn(() => Promise.resolve(HEAD));
-    const answer = await look(deps({ head }), { gate: { ...config.gate, visits: vi.fn(() => Promise.resolve(2)) } });
+    const answer = await look(deps({ head }), { gate: { ...config.gate, visits: vi.fn(() => Promise.resolve(5)) } });
     expect(answer.refused?.error).toBe('Each visitor can send 2 test payments a day.');
     expect(answer.refused?.retryAfter).toBeGreaterThan(0);
     expect(head).not.toHaveBeenCalled();
@@ -573,18 +573,18 @@ describe('asking whether a test payment can be sent', () => {
   });
 
   it('reads the open deposits again after a 409, so settling one lets the check and the send through', async () => {
-    let open = 2;
+    let open = 5;
     const d = deps({ openStrays: () => Promise.resolve(open) });
     expect((await ask(d)).status).toBe(409);
     expect((await look(d)).refused?.status).toBe(409);
-    open = 1;
+    open = 4;
     expect(await look(d)).toEqual({ customerId: '443' });
     expect((await ask(d, '{"customerId":443}')).status).toBe(200);
   });
 
   it('names the gap between payments, not the open deposits it stored before', async () => {
     let burns: bigint[] = [];
-    const d = deps({ openStrays: () => Promise.resolve(2), visitorBurns: () => Promise.resolve(burns) });
+    const d = deps({ openStrays: () => Promise.resolve(5), visitorBurns: () => Promise.resolve(burns) });
     expect((await ask(d)).status).toBe(409);
     burns = [HEAD - 1n];
     expect((await look(d)).refused?.status).toBe(429);
