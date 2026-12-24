@@ -177,7 +177,7 @@ describe('README quality and comparison', () => {
     expect(readme).toContain('pay.html?id=43&amount=2');
     expect(readme).toContain('the true owner is in the top three in 64% of owner cases (first in 56%)');
     expect(readme).toContain(
-      'decided 77 itself, 55 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 139 to a person',
+      'decided 76 itself, 54 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 140 to a person',
     );
   });
 
