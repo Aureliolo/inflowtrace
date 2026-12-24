@@ -1,5 +1,5 @@
 import type { horizon, Payment } from './horizon.ts';
-import { historyOf, ownerOf, type Owner } from './owner.ts';
+import { historyOf, LIKELY_FROM, ownerOf, type Owner } from './owner.ts';
 
 const SENDER_PAGES = 5;
 const ENOUGH_DEPOSITS = 30;
@@ -18,7 +18,8 @@ export function readSender(ledger: Ledger, account: string, deposit: Payment): P
 
 export function unlessNewMemos(found: Owner, deposits: number, distinct: number): Owner {
   const { answer, earlier, memos, historyCutOffAt } = found;
-  if (answer !== 'possible' || deposits < ENOUGH_DEPOSITS || (deposits - distinct) * 10 >= deposits) return found;
+  if (answer !== 'possible' || earlier >= LIKELY_FROM) return found;
+  if (deposits < ENOUGH_DEPOSITS || (deposits - distinct) * 10 >= deposits) return found;
   return { answer: 'unknown', earlier, memos, ...(historyCutOffAt !== undefined && { historyCutOffAt }) };
 }
 

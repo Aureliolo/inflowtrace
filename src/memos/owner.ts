@@ -1,6 +1,6 @@
 import type { Payment } from './horizon.ts';
 
-const LIKELY_FROM = 4;
+export const LIKELY_FROM = 4;
 const BACKSLASH = String.fromCharCode(92);
 
 export const ANSWERS = {
