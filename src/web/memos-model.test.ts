@@ -10,12 +10,14 @@ interface Sent {
   from?: string;
   day?: number;
   memo?: string;
+  opens?: boolean;
 }
 
 const records = (sent: Sent[]) =>
-  sent.map(({ from = ALICE, day = 23, memo }, i) => ({
+  sent.map(({ from = ALICE, day = 23, memo, opens = false }, i) => ({
     paging_token: String((BigInt(day) << 32n) + BigInt(i)),
-    type: 'payment',
+    type: opens ? 'create_account' : 'payment',
+    ...(opens && { account: DESK }),
     transaction_successful: true,
     created_at: `2026-12-${String(day).padStart(2, '0')}T10:00:00Z`,
     transaction_hash: `hash${String(i)}`,
@@ -236,7 +238,7 @@ describe('the missing memos page', () => {
   it('stops asking about senders at the limit of one read, and says so', async () => {
     const { body, strip, urls } = await read(Array.from({ length: 250 }, (_, i) => ({ from: address((i % 250) + 5) })));
     expect(urls).toHaveLength(202);
-    expect(body).toContain('This read checks no more senders.');
+    expect(body).toContain('This read used all its sender requests. Some deposits are not checked.');
     expect(text(strip)).toContain('50 not checked');
   });
 
@@ -248,13 +250,20 @@ describe('the missing memos page', () => {
     expect(strip).toContain('No memo, since 23 Dec');
   });
 
+  it('takes an account opened this week as read in full, even on the last page', async () => {
+    const sent: Sent[] = [{ opens: true }, ...Array.from({ length: 3899 }, () => ({ memo: 'a' }))];
+    const { body, urls } = await read(sent);
+    expect(urls).toHaveLength(20);
+    expect(body).not.toContain('Very busy account');
+  });
+
   it('reports progress while it reads and checks', async () => {
     const { seen } = await read([{ day: 19, from: BOB }]);
     expect(seen.map(statusText)).toEqual(
       expect.arrayContaining([
         'Reading the last 7 days.',
         'Reading the last 7 days. Back to 19 Dec 2026, 10:00 UTC.',
-        'Checking sender 1 of 1.',
+        'Checking deposit 1 of 1.',
       ]),
     );
   });
