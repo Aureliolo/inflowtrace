@@ -286,9 +286,13 @@ function arrive(hash: string): void {
 }
 
 function showLinked(): void {
-  if (wanted === undefined || current === undefined) return;
-  if (openDeposit(wanted)) forgetLink();
-  else if (failed || !isSaved(current)) byId('link-note').textContent = 'The deposit in this link is not in the list.';
+  const tx = wanted;
+  if (tx === undefined || current === undefined) return;
+  wanted = undefined;
+  const answered = failed || !isSaved(current);
+  const found = openDeposit(tx);
+  wanted = answered ? undefined : tx;
+  if (answered && !found) byId('link-note').textContent = 'The deposit in this link is not in the list.';
 }
 
 function addressDeposit(tx: string): void {
@@ -708,6 +712,7 @@ wireFacets('payments-body', paying.picks, () => {
   showPayments();
 });
 wireFacets('strays-open', strayPicks, () => {
+  wanted = undefined;
   if (current) show(current);
 });
 document.addEventListener('click', ({ target }) => {
@@ -743,6 +748,7 @@ document.addEventListener('keydown', (event) => {
   }
 });
 window.addEventListener('popstate', () => {
+  wanted = undefined;
   if (!inDetail()) for (const split of document.querySelectorAll('#desk .split')) showList(split);
 });
 byId('desk').addEventListener('click', ({ target }) => {
@@ -766,6 +772,7 @@ byId('desk').addEventListener('click', ({ target }) => {
     return;
   }
   if (split && target.closest('[data-back]')) {
+    wanted = undefined;
     if (inDetail()) history.back();
     else {
       showList(split);
@@ -793,6 +800,7 @@ document.addEventListener('click', ({ target }) => {
 });
 for (const tab of document.querySelectorAll<HTMLElement>('[data-t]')) {
   tab.addEventListener('click', () => {
+    wanted = undefined;
     byId('approvals-status').replaceChildren();
     for (const other of document.querySelectorAll<HTMLElement>('[data-t]'))
       other.setAttribute('aria-selected', String(other === tab));
