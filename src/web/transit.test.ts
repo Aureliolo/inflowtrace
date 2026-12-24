@@ -133,6 +133,18 @@ describe('readTransit log cache', () => {
     expect(second.burns[0]?.customerId).toBe(5n);
   });
 
+  it('still lists the burns when the browser store is full', async () => {
+    const readers = { ...idle, 'ethereum-sepolia': reader([{ block: 4000n, n: 1 }]), 'base-sepolia': reader([]) };
+    const transit = await readTransit(readers, () => Promise.resolve(false), {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    });
+    expect(transit.failed).toEqual([]);
+    expect(transit.burns).toHaveLength(1);
+  });
+
   it('never keeps the newest range, which can still grow', async () => {
     const store = memory();
     await readTransit(

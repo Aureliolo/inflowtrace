@@ -1,6 +1,7 @@
 import { fallback, http, type Hex, type Transport } from 'viem';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import type { Burn, TimedReader } from '../watch/reader.ts';
+import { cachePut } from './cache.ts';
 
 export interface TransitBurn {
   tx: Hex;
@@ -119,7 +120,7 @@ async function readRange(
   const kept = settled ? store?.getItem(key) : null;
   if (kept !== null && kept !== undefined) return restore(kept);
   const burns = await retryOnce(() => reader.burns(from, to));
-  if (settled) store?.setItem(key, keep(burns));
+  if (settled && store) cachePut(store, key, keep(burns));
   return burns;
 }
 
