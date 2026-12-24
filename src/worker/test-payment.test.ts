@@ -10,12 +10,12 @@ import {
   ALLOWED_ORIGIN,
   forgetLimit,
   handleTestPayment,
-  TEST_PATH,
   visitorKey,
   type Availability,
   type TestPayment,
   type TestPaymentDeps,
 } from './test-payment.ts';
+import { TEST_PATH } from './routes.ts';
 import { readSpans } from './refill.ts';
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';

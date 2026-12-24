@@ -212,11 +212,12 @@ describe('decisions the contract holds', () => {
     ]);
   });
 
-  it('leave out an approver who is not listed by the ledger of the decision', async () => {
+  it('leave out an approver who is not listed in an earlier ledger than the decision', async () => {
     const kinds = async (...held: [xdr.ScVal, xdr.ScVal][]) =>
       (await run([list, keyListed, ...held]))?.map((d) => d.approver.kind);
     expect(await kinds()).toEqual(['pq']);
-    expect(await kinds(annListed(101))).toEqual(['stellar', 'pq']);
+    expect(await kinds(annListed(100))).toEqual(['stellar', 'pq']);
+    expect(await kinds(annListed(101))).toEqual(['pq']);
     expect(await kinds(annListed(102))).toEqual(['pq']);
   });
 

@@ -6,10 +6,10 @@ const invariants = readFileSync(new URL('../docs/invariants.md', import.meta.url
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 const deployment = readFileSync(new URL('../docs/deployment.md', import.meta.url), 'utf8');
 
-function quickPath(): string {
-  const end = readme.indexOf('## How it works');
-  expect(end).toBeGreaterThan(0);
-  return readme.slice(readme.indexOf('## Three links, two minutes'), end);
+function section(heading: string): string {
+  const start = readme.indexOf(`## ${heading}\n`);
+  expect(start).toBeGreaterThan(0);
+  return readme.slice(start, readme.indexOf('\n## ', start));
 }
 
 describe('README wasm verification', () => {
@@ -23,15 +23,15 @@ describe('README quick start', () => {
     const at = readme.indexOf('## Three links, two minutes');
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(readme.indexOf('## How it works'));
-    const block = quickPath();
-    expect(block).toContain('https://inflowtrace.pages.dev');
-    expect(block).toContain('npm run demo');
-    expect(block).toContain('https://inflowtrace.pages.dev/#sandbox');
+    const block = section('Three links, two minutes');
+    expect(block).toContain('https://inflowtrace.paradisia.ch');
+    expect(section('How to run and test')).toContain('npm run demo');
+    expect(block).toContain('https://inflowtrace.paradisia.ch/#sandbox');
     expect(block).not.toContain('settle an unmatched deposit yourself');
   });
 
-  it('runs the guard on the stranded plan inside the quick path', () => {
-    const block = quickPath();
+  it('runs the guard on the stranded plan under How to run and test', () => {
+    const block = section('How to run and test');
     expect(block).toContain('npm run guard -- examples/plan-stranded.json');
   });
 

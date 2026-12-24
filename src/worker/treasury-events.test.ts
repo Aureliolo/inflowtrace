@@ -352,6 +352,22 @@ describe('noting where a relayed payment came from', () => {
     });
   });
 
+  it('writes the note once when the same message is received twice', async () => {
+    const notes = memory();
+    const write = vi.spyOn(notes, 'remember');
+    const wiring = noting<Pick<WatchWiring, 'attestOnce' | 'receiveClient'>>(
+      {
+        attestOnce: () => Promise.resolve(undefined),
+        receiveClient: () => ({ receive: () => Promise.resolve({ hash: 'h', events: [] }) }),
+      },
+      notes,
+      receiver.id,
+    );
+    await wiring.receiveClient().receive(Uint8Array.from(message), new Uint8Array());
+    await wiring.receiveClient().receive(Uint8Array.from(message), new Uint8Array());
+    expect(write).toHaveBeenCalledOnce();
+  });
+
   it('does not fail a receive when the note cannot be written', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const done = { hash: 'h', events: [] };

@@ -1067,7 +1067,7 @@
 }
 .co .tm {
   background: var(--test);
-  color: #3a1d00;
+  color: var(--test-ink);
 }
 .co .who {
   font-size: var(--t-sm);
@@ -1193,6 +1193,11 @@
   .co .prn {
     display: inline;
   }
+}
+.co #result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
 }
 .co .find {
   display: grid;

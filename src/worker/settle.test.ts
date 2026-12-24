@@ -98,7 +98,7 @@ describe('the settle route', () => {
 
   it('refuses any origin but the desk', async () => {
     expect((await setup().ask(refund, { origin: 'https://evil.example' })).status).toBe(403);
-    expect((await setup().ask(refund, { origin: 'https://inflowtrace.pages.dev' })).status).toBe(200);
+    expect((await setup().ask(refund, { origin: 'https://inflowtrace.paradisia.ch' })).status).toBe(200);
   });
 
   it('refuses a call over the rate limit before it reads the chain', async () => {

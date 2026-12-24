@@ -356,6 +356,34 @@ describe('inflowtrace CLI', () => {
     expect(r.out).toContain('inflowtrace deploy --sandbox --rotate-pq-approver');
   });
 
+  it('keeps a separate approver on the new treasury and in its record', async () => {
+    const write = vi.fn();
+    const exec = vi.fn((command: string, args: string[]) => deployExec(command, args));
+    const approver = Keypair.random().publicKey();
+    const r = await run(
+      ['deploy', '--force', '--limit', '1.5'],
+      io({ write, exec, read: () => JSON.stringify({ ...DEPLOYMENTS, approver }) }),
+    );
+    expect(r.code).toBe(0);
+    expect((JSON.parse(write.mock.calls[0]?.[1] as string) as { approver?: string }).approver).toBe(approver);
+    expect(exec.mock.calls.filter(([, args]) => args.includes('add_approver')).map(([, args]) => args.at(-3))).toEqual([
+      approver,
+    ]);
+  });
+
+  it('records a named approver over the one in the record it replaces', async () => {
+    const write = vi.fn();
+    const read = () => JSON.stringify({ ...DEPLOYMENTS, approver: Keypair.random().publicKey() });
+    const r = await run(['deploy', ...MAIN, '--force'], io({ write, exec: deployExec, read }));
+    expect(r.code).toBe(0);
+    expect((JSON.parse(write.mock.calls[0]?.[1] as string) as { approver?: string }).approver).toBe('GAPPROVER');
+  });
+
+  it('says a live refund also writes refunds.json in the working folder', async () => {
+    const r = await run(['refund', '--help'], io());
+    expect(r.out).toContain('A live run also writes refunds.json in the working folder.');
+  });
+
   it('carries the sandbox pair over to the new record and keeps it out of the history', async () => {
     const write = vi.fn();
     const r = await run(

@@ -34,6 +34,7 @@ export interface Settled {
   txHash: string;
   customerId?: string;
   creditTx?: string;
+  creditAt?: number;
   approver?: string;
   postQuantum?: true;
   to?: string;
