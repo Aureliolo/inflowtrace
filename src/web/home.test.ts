@@ -372,8 +372,10 @@ describe('home page', () => {
   it('states the problem and the answer first, with one main action and quiet links', () => {
     const html = introHtml(true);
     expect(html).toContain('typed 443 instead of 43');
-    expect(html).toContain('only when it is strong');
-    expect(html).toContain('A person approves before anything moves.');
+    expect(html).toContain('suggests a credit only on strong evidence.');
+    expect(html).toContain('Unmatched money in the main treasury waits for a person’s approval.');
+    expect(html).not.toContain('before anything moves');
+    expect(html).not.toContain('names an owner');
     expect(html.match(/btn primary/g)).toHaveLength(1);
     expect(html).toContain('data-go="sandbox" data-waiting>Open Test mode<');
     expect(html).toContain('href="inflowtrace-demo.mp4"');
