@@ -101,7 +101,7 @@ npx wrangler secret put WEBHOOK_URLS
 npm run deploy:relayer
 ```
 
-`WEBHOOK_SECRET` is the signing secret your receiver verifies with. `WEBHOOK_URLS` is up to three https URLs, comma separated. Other URLs are ignored. Nothing a visitor sends can add one. Placeholders are in `.env.example`. The receiver code is in the README. The fields of each event are in [reference.md](reference.md#webhook-events).
+`WEBHOOK_SECRET` is the signing secret your receiver verifies with. `WEBHOOK_URLS` is up to three https URLs, comma separated. Other URLs are ignored. Nothing a visitor sends can add one. Placeholders are in `.env.example`. The receiver code is in [webhooks.md](webhooks.md). The fields of each event are in [reference.md](reference.md#webhook-events).
 
 The main treasury is read only while an endpoint is set. The first run after that sends nothing and notes the newest ledger, so earlier events are never sent.
 

@@ -1,8 +1,12 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { MAX_OPEN_STRAYS } from './web/sandbox-model.ts';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 const readme = read('../README.md');
+const comparison = read('../docs/comparison.md');
+const reference = read('../docs/reference.md');
+const webhooks = read('../docs/webhooks.md');
 
 const prose = (text: string): string => text.replace(/`[^`]*`|\]\([^)]*\)|https?:\/\/\S+/gu, '');
 
@@ -66,7 +70,7 @@ describe('README', () => {
   });
 
   it('says what OrbitKit checks before the burn and what it does not', () => {
-    const row = readme.split('\n').find((line) => line.startsWith('| [OrbitKit]')) ?? '';
+    const row = comparison.split('\n').find((line) => line.startsWith('| [OrbitKit]')) ?? '';
     expect(row).toContain(
       'Before the burn it checks the trustline or the vault and router, and the fee, not the caller or customer ID',
     );
@@ -74,9 +78,11 @@ describe('README', () => {
   });
 
   it('claims no uniqueness the comparison table does not support', () => {
-    expect(readme).not.toMatch(/Four things only/u);
-    expect(readme).not.toMatch(/things only this entry does/u);
-    expect(readme).toMatch(/Two things this entry adds to what the entries in/u);
+    for (const text of [readme, comparison]) {
+      expect(text).not.toMatch(/Four things only/u);
+      expect(text).not.toMatch(/things only this entry does/u);
+    }
+    expect(comparison).toMatch(/Two things this entry adds to what the entries in/u);
   });
 
   it('keeps the secret scan allowlist on the sandbox approver data file', () => {
@@ -133,8 +139,10 @@ describe('README shape', () => {
 
   it('cites a deposit-address transfer that docs/deployment.md records', () => {
     const cited =
-      /sepolia\.etherscan\.io\/tx\/(0x[0-9a-f]{64})/u.exec(readme.slice(readme.indexOf('## Deposit addresses')))?.[1] ??
-      '';
+      /sepolia\.etherscan\.io\/tx\/(0x[0-9a-f]{64})/u.exec(
+        reference.slice(reference.indexOf('## Deposit addresses')),
+      )?.[1] ?? '';
+    expect(cited).not.toBe('');
     expect(read('../docs/deployment.md')).toContain(cited);
   });
 
@@ -165,8 +173,8 @@ describe('README quality and comparison', () => {
 
   it('compares against named public repositories and says where the others lead', () => {
     for (const name of ['Landfall', 'Wharf', 'Waybill', 'Counterfoil', 'Doorbell', 'OrbitKit', 'Rillo'])
-      expect(readme).toContain(`[${name}](https://github.com/`);
-    expect(readme).toContain('lead on refund routes');
+      expect(comparison).toContain(`[${name}](https://github.com/`);
+    expect(comparison).toContain('lead on refund routes');
   });
 
   it('names the buyer, the issued pay link and the ranking figures from the evaluation', () => {
@@ -183,6 +191,89 @@ describe('README quality and comparison', () => {
 
   it('says what a production key setup would split', () => {
     expect(readme).toMatch(/multisig account that is not in the approver set/u);
+  });
+});
+
+describe('README at a glance', () => {
+  it('stays under 18,000 bytes', () => {
+    expect(Buffer.byteLength(readme)).toBeLessThan(18_000);
+  });
+
+  it('keeps its sections in reading order', () => {
+    const headings = [...readme.matchAll(/^## (.+)$/gmu)].map((m) => m[1]);
+    expect(headings).toEqual([
+      'The problem',
+      'Three links, two minutes',
+      'What you can check',
+      'What it does',
+      'How to run and test',
+      'How it works',
+      'What the contract enforces',
+      'How well the suggestions work',
+      'How it compares',
+      'What is not covered',
+      'How AI was used',
+      'Licence',
+      'Credits',
+    ]);
+  });
+
+  it('states the missing memo week as docs/market.md records it, with its limits', () => {
+    const market = read('../docs/market.md');
+    for (const figure of ['25,886', '20,424 USDC', '122,340 XLM']) {
+      expect(readme).toContain(figure);
+      expect(market).toContain(figure);
+    }
+    for (const limit of ['114 had no memo', '28 of the 114 come from one sender', 'Only 4 have a likely owner'])
+      expect(readme).toContain(limit);
+  });
+
+  it('says the admin alone can take every booked deposit', () => {
+    expect(readme).toContain('The admin alone can take every booked deposit');
+    expect(readme).toContain('list its own approver');
+  });
+
+  it('names the open unmatched limit the code sets', () => {
+    expect(MAX_OPEN_STRAYS).toBe(5);
+    expect(readme).toContain('Five open unmatched deposits at most');
+  });
+
+  it('leads the ranking figures with what refunding everything would do', () => {
+    expect(readme.indexOf('162 wrong refunds')).toBeGreaterThan(0);
+    expect(readme.indexOf('162 wrong refunds')).toBeLessThan(readme.indexOf('decided 76 itself'));
+  });
+
+  it('points at the stranded transfers and the Find a deposit page', () => {
+    expect(readme).toContain('[USDC stranded on Stellar mainnet](docs/stranded-usdc.md)');
+    expect(readme).toContain('](https://inflowtrace.pages.dev/deposit.html)');
+    expect(readme).toContain('It proves only that this wallet asks, and a person still decides.');
+  });
+
+  it('links each page it moved detail to', () => {
+    for (const doc of ['comparison', 'webhooks', 'guard']) expect(readme).toContain(`](docs/${doc}.md)`);
+  });
+});
+
+describe('docs/comparison.md', () => {
+  it('lists Countersign and Titian, and only Base Sepolia as a source for Landfall', () => {
+    for (const name of ['Countersign', 'Titian']) expect(comparison).toContain(`| [${name}](https://github.com/`);
+    const landfall = comparison.split('\n').find((line) => line.startsWith('| [Landfall]')) ?? '';
+    expect(landfall).toContain('CCTP V2 from Base Sepolia,');
+    expect(landfall).toContain('signed webhooks');
+    expect(comparison).not.toContain('source chains and');
+  });
+});
+
+describe('docs/webhooks.md', () => {
+  it('names every event the Worker sends and shows where it came from', () => {
+    const events = read('./webhook/events.ts');
+    for (const sent of ["'deposit.credited'", "'deposit.released'", "'unmatched_deposit.received'"])
+      expect(events).toContain(sent);
+    expect(events).toContain('`unmatched_deposit.${type}`');
+    for (const type of ['deposit.credited', 'deposit.released']) expect(webhooks).toContain(`\`${type}\``);
+    for (const type of ['received', 'refunded', 'credited'])
+      expect(webhooks).toContain(`\`unmatched_deposit.${type}\``);
+    expect(webhooks).toMatch(/"treasury": "[^"]+", "network": "testnet"/u);
   });
 });
 
