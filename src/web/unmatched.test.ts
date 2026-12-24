@@ -21,7 +21,7 @@ const facts: UnmatchedFacts = {
   wallet: approver,
   approver: 'G',
 };
-const OK: Simulation = { ok: true, events: [] };
+const OK: Simulation = { ok: true };
 
 const item = stray({ hookCustomerId: 999n });
 const strong: StrayItem = {

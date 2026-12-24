@@ -187,7 +187,7 @@ function creditsOf(items: readonly DeskItem[]): Credit[] {
           {
             customerId: BigInt(settled.customerId),
             amount: deposit.amount,
-            ledgerTime: settled.at ?? deposit.ledgerTime,
+            ledgerTime: deposit.ledgerTime,
           },
         ]
       : [];

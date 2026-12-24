@@ -20,7 +20,7 @@ import { config, stray } from './testing.ts';
 
 const NOW = Date.UTC(2026, 11, 24, 9, 0) / 1000;
 const ALICE: Choice = 'credit:43';
-const OK: Simulation = { ok: true, events: [] };
+const OK: Simulation = { ok: true };
 const ISSUED = 'Error(Contract, #5)';
 
 const alice = {
