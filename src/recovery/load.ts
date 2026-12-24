@@ -151,6 +151,7 @@ function deposit(value: unknown): Deposit {
   const d = fields(value, 'deposit');
   const hook = d['hookCustomerId'];
   const record = chainRecord(d['chain']);
+  const decisions = d['decisions'] === undefined ? [] : list(d['decisions'], 'decisions').map(decision);
   return {
     txHash: text(d['txHash'], 'txHash'),
     ledgerTime: ledgerTime(d['ledgerTime']),
@@ -162,7 +163,8 @@ function deposit(value: unknown): Deposit {
     memo: memo(d['memo']),
     hookCustomerId: hook === null || hook === undefined ? null : big(hook, 'hookCustomerId'),
     ...(record && { chain: record }),
-    ...(d['decisions'] !== undefined && { decisions: list(d['decisions'], 'decisions').map(decision) }),
+    ...(decisions.length > 0 && { decisions }),
+    ...(d['approvalsUnread'] === true && { approvalsUnread: true as const }),
   };
 }
 

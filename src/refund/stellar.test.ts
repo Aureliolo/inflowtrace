@@ -142,6 +142,13 @@ describe('plainSettleError', () => {
       'The treasury refused: the post-quantum signature does not match this deposit and decision.',
     ],
     ['Error(Contract, #11)', 'The treasury refused: that deposit was already paid out.'],
+    ['Error(Contract, #9)', 'The treasury refused: there is nothing to pay.'],
+    ['Error(Contract, #13)', 'The treasury refused: the admin cannot be an approver.'],
+    ['Error(Contract, #14)', 'The treasury refused: the batch holds more than 50 deposits.'],
+    [
+      'Error(Contract, #15)',
+      'The treasury refused: that post-quantum key was removed, so it can never be listed again.',
+    ],
     [
       'HostError: Error(Auth, InvalidAction)',
       'The treasury refused: the stellar key in use is not the one that must authorise this call.',
