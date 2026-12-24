@@ -173,15 +173,16 @@ function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRe
     n === 0
       ? ''
       : `${count(n)} from ${n === 1 ? `${kind === 'unknown' ? 'an' : 'a'} ${kind} sender` : `${kind} senders`}`;
-  const rest = [
+  const parts = [
     from(shared, 'shared'),
     from(unknown, 'unknown'),
     unchecked > 0 ? `${count(unchecked)} not checked` : '',
     !failed(read) && pending > 0 ? `${count(pending)} still to check` : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
-  return [named === '' ? '0 named' : named, rest === '' ? '' : `${rest}.`];
+  ].filter(Boolean);
+  const value = named === '' ? (parts.shift() ?? '0 named') : named;
+  const warning = named === '' && shared > 0 ? 'Not safe to refund to the sender.' : '';
+  const rest = parts.length === 0 ? '' : `${parts.join(', ')}.`;
+  return [value, [warning, rest].filter(Boolean).join(' ')];
 }
 
 const cell = (label: string, value: string, caption: string): string =>
@@ -194,7 +195,7 @@ export function stripHtml(read: MemoRead): string {
   const sum = (asset: Payment['asset']): string =>
     money(rows.filter((row) => row.asset === asset).reduce((total, row) => total + row.amount, 0n));
   const label = read.capped ? `No memo, since ${shortDay(backTo(read))}` : 'No memo, last 7 days';
-  const [named, rest] = ownerLine(
+  const [owner, others] = ownerLine(
     rows.map((row) => read.owners.get(row.token)),
     read,
   );
@@ -206,7 +207,7 @@ export function stripHtml(read: MemoRead): string {
       `Of ${plural(read.deposits.length, 'deposit')}. ${sum('XLM')} XLM and ${sum('USDC')} USDC.` +
         (failed(read) ? ' Incomplete.' : ''),
     ) +
-    cell('Owner', named, rest) +
+    cell('Owner', owner, others) +
     `</div>`
   );
 }
