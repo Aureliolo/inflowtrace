@@ -391,6 +391,7 @@ describe('scan with synthetic RPC answers', () => {
         txHash: '4'.padStart(64, '0'),
         customerId: '43',
         creditTx: '3'.padStart(64, '0'),
+        creditAt: 1_797_336_000,
         ...proof,
         ...onChain,
       });
