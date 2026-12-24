@@ -127,7 +127,7 @@ export function unmatchedFigures(all: readonly PaymentRow[], now: number, period
     arrivals: arrivals.length,
     unmatched: strays.length,
     percent: arrivals.length === 0 ? undefined : Math.round((strays.length * 100) / arrivals.length),
-    settled: times.length,
+    settled: strays.filter((row) => row.status !== 'Unmatched').length,
     median: low === undefined || high === undefined ? undefined : (low + high) / 2,
   };
 }
@@ -135,16 +135,22 @@ export function unmatchedFigures(all: readonly PaymentRow[], now: number, period
 const deposits = (n: number): string => `${String(n)} ${n === 1 ? 'deposit' : 'deposits'}`;
 
 function unmatchedHtml(figures: Unmatched, updating: boolean): string {
-  const { median, percent } = figures;
+  const { arrivals, unmatched, percent, settled, median } = figures;
+  const done = `${String(settled)} of ${String(unmatched)} settled`;
   const time =
-    median === undefined ? 'None settled in this period' : `${ageText(median)}, ${deposits(figures.settled)}`;
-  const share = `${deposits(figures.unmatched)}${percent === undefined ? '' : `, ${String(percent)}%`}`;
+    settled === 0
+      ? 'None settled in this period'
+      : `${median === undefined ? 'Time unknown' : ageText(median)}, ${done}`;
+  const part =
+    percent === 0 && unmatched > 0 ? 'under 1' : percent === 100 && unmatched < arrivals ? 'over 99' : String(percent);
+  const share = `${deposits(unmatched)}${percent === undefined ? '' : `, ${part}% of arrivals`}`;
   const tile = (label: string, value: string): string =>
     `<div class="t"><div class="kpi-h">${label}</div><b>${updating ? '&nbsp;' : value}</b></div>`;
   return `<div class="ifig">${tile('Median time to settle', time)}${tile('Arrived unmatched', share)}</div>`;
 }
 
 export function ageText(seconds: number): string {
+  if (seconds < 60) return 'under 1 min';
   const days = Math.floor(seconds / DAY);
   const hours = Math.floor((seconds % DAY) / HOUR);
   const minutes = Math.floor((seconds % HOUR) / 60);
@@ -467,5 +473,5 @@ export function homeHtml(
     : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period, offline, updating)}${recentPanel(rows)}</div>` +
       `<div class="rcol">${unmatchedPanel(rows, now)}${health}</div></div>`;
   const row = mine === undefined ? '' : mineRow(mine);
-  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline) : ''}${empty && !offline ? fresh : ''}${strip}${grid}`;
+  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline) : ''}${empty && !offline && !updating ? fresh : ''}${strip}${grid}`;
 }
