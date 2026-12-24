@@ -49,6 +49,7 @@ const reads = (item: Item | undefined, refund?: string): Reads => ({
   rpc: () => Promise.reject(new Error('unused')),
   sourceTime: () => Promise.resolve(1798104826),
   code: () => Promise.resolve(undefined),
+  open: () => Promise.resolve(undefined),
 });
 
 const NONCE = '0x828a7142abc8925677cdcabbcdd7d57997c888b547ae4af962dcdc6c2699192a';
