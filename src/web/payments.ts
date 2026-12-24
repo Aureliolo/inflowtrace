@@ -213,7 +213,7 @@ export const dayOf = (time: number): string =>
   new Date(time * 1000).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 export const asOfHtml = (time: number | undefined): string =>
   time === undefined || time <= 0 ? '' : `<span class="asof">As of ${dayOf(time)}</span>`;
-export const IN_TRANSIT_UNKNOWN = 'In transit unknown, live read failed.';
+const IN_TRANSIT_UNKNOWN = 'In transit unknown, live read failed.';
 
 interface Movement {
   row: PaymentRow;

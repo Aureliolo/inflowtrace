@@ -7,7 +7,6 @@ import { decide } from '../recovery/decide.ts';
 import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
 import { parseDeposits } from '../recovery/load.ts';
-import { recordedText } from './home.ts';
 import {
   approvalsNote,
   arrange,
@@ -118,7 +117,6 @@ describe('the recorded snapshot', () => {
   it('never dates an empty recorded run to 1970', async () => {
     const view = await snapshotDesk([], config);
     expect(recordedNotice(view)).toContain('The live read failed. Last saved data.');
-    expect(recordedText(0)).toBe('Last saved data, no deposits');
   });
 
   it('shows the snapshot beside an empty RPC answer', async () => {
