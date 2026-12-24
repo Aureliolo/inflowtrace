@@ -92,8 +92,14 @@ function makeWorld(rng: Rng): Pick<World, 'customers' | 'history'> {
     };
   });
   const history = customers.flatMap((c) => [
-    ...c.knownSenders.flatMap((sender) => Array.from({ length: rng.int(3) }, () => ({ sender, customerId: c.id }))),
-    ...(rng.chance(0.4) ? [{ sender: freshSender(rng), customerId: c.id }] : []),
+    ...c.knownSenders.flatMap((sender) =>
+      Array.from({ length: rng.int(3) }, (_, i) => ({
+        sender,
+        customerId: c.id,
+        txHash: `past-${String(c.id)}-${String(i)}`,
+      })),
+    ),
+    ...(rng.chance(0.4) ? [{ sender: freshSender(rng), customerId: c.id, txHash: `past-${String(c.id)}-own` }] : []),
   ]);
   return { customers, history };
 }
