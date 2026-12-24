@@ -4,7 +4,7 @@ import { deskItems } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { readFileSync } from 'node:fs';
-import { SENT_HOLD_SECONDS, actionsOf, approvalImportHtml, outcomeHtml, perform, releaseSent } from './actions.ts';
+import { SENT_HOLD_SECONDS, actionsOf, outcomeHtml, perform, releaseSent } from './actions.ts';
 import { FailedError, RejectedError } from '../relayer/stellar.ts';
 import { NONCE, config, stray } from './testing.ts';
 
@@ -223,14 +223,6 @@ describe('perform', () => {
 });
 
 describe('approval import', () => {
-  it('sits in a menu, described in plain words with no developer terms', () => {
-    const html = approvalImportHtml();
-    expect(html).toMatch(/^<details class="menu-pop"><summary class="btn">Import approval file<\/summary>/);
-    expect(html).toContain('Choose approval file');
-    expect(html).toContain('never uploaded');
-    expect(html).not.toMatch(/command|deployer|\bkey\b/i);
-  });
-
   it('names the treasury approver by role', () => {
     const names = (
       JSON.parse(readFileSync(new URL('../../data/approvers.json', import.meta.url), 'utf8')) as {

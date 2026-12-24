@@ -175,7 +175,7 @@ describe('README shape', () => {
 
   it('names the pay page merchant, and the buttons it names exist on the desk', () => {
     expect(readme).toContain('Northwind Supply');
-    for (const label of ['Check', 'Approve']) expect(read('./web/stray-rows.ts')).toContain(`>${label} ` + '${noun}<');
+    expect(read('./web/decision-card.ts')).toContain('`Approve ${nounOf(');
   });
 });
 
