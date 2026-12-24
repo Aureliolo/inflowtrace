@@ -32,7 +32,7 @@ export function initTheme(): void {
   });
 }
 
-const FORMULA = /^[=+\-@]/;
+const FORMULA = /^[=+\-@\t\r]/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
 const csvCell = (value: string): string => {

@@ -18,6 +18,7 @@ import {
   reasonOf,
   reasonSentence,
   resolution,
+  amountBlock,
   resolvedTable,
   statusOf,
   visibleOpen,
@@ -584,5 +585,20 @@ describe('sharing a deposit', () => {
     expect(csv.split('\n')).toHaveLength(2);
     expect(csv).toContain(`"'=SUM(A1), ""x"""`);
     expect(csv).toContain(item.deposit.txHash);
+  });
+});
+
+describe('an amount that rounds on screen', () => {
+  const plain = { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43' } as const;
+
+  it('shows its exact value where it is decided', () => {
+    expect(amountBlock(stray({ amount: 10_000_200n }), config.treasury)).toContain('Exactly 1.0000200 USDC');
+    expect(amountBlock(stray({ amount: 10_000_000n }), config.treasury)).not.toContain('Exactly');
+  });
+
+  it('shows it in an opened resolved row, with no export button of its own', () => {
+    const html = resolvedTable([stray({ amount: 10_000_200n }, plain)], config.treasury, config.customers, []);
+    expect(html).toContain('<dt>Exact amount</dt><dd>1.0000200 USDC</dd>');
+    expect(html).not.toContain('data-export-done');
   });
 });
