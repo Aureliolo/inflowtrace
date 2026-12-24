@@ -19,7 +19,7 @@ import {
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
 import { PAYOUT_LABEL, customerCell, reasonOf, who } from './stray-rows.ts';
-import { shortId } from './shared.ts';
+import { csvText, shortId } from './shared.ts';
 import { isDelayed, type Transit } from './transit.ts';
 
 export type PaymentStatus =
@@ -359,8 +359,6 @@ export function exportWarning(rows: readonly PaymentRow[], state: PaymentsState,
     : undefined;
 }
 
-const csvCell = (value: string): string => (/[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
-
 export function paymentsCsv(rows: readonly PaymentRow[]): string {
   const head = [
     'Amount (USDC)',
@@ -390,11 +388,9 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
         chainLabel(row.domain),
         new Date(move.at * 1000).toISOString(),
         move.tx ?? '',
-      ]
-        .map(csvCell)
-        .join(',');
+      ];
     });
-  return [head.join(','), ...lines].join('\n');
+  return csvText(head, lines);
 }
 
 export function paymentsHtml(

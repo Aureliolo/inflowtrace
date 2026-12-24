@@ -9,6 +9,7 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
+import snapshot from '../../data/desk-snapshot.json' with { type: 'json' };
 import { CHAINS, USDC_ASSET } from '../../src/burn/chains.ts';
 import { STELLAR_TOKEN_MESSENGER_MINTER } from '../../src/scan/message.ts';
 import { chromium } from 'playwright';
@@ -969,6 +970,42 @@ try {
   if (exported.suggestedFilename() !== 'payments-saved.csv')
     problems.push(`desk: a CSV of saved data is named ${exported.suggestedFilename()}.`);
   await reopened.close();
+
+  const dead = await context.newPage();
+  await dead.goto(`${base}#unmatched/${'d'.repeat(64)}`);
+  await dead.locator('#status', { hasText: 'Updated' }).waitFor({ timeout: 120_000 });
+  const age = dead.locator('#strays-open select[data-facet="date"]');
+  await age.selectOption('day');
+  if ((await age.inputValue()) !== 'day') problems.push('desk: a link to a missing deposit blocks the filters.');
+  await dead.close();
+
+  const refunded = snapshot.find((d) => d.chain.settled?.kind === 'refund')?.txHash ?? '';
+  const unsettled = snapshot.map((d) =>
+    d.txHash === refunded ? { ...d, chain: { ...d.chain, settled: undefined } } : d,
+  );
+  const linked = await context.newPage();
+  await linked.addInitScript(
+    ([key, deposits]) => {
+      const readAt = Math.floor(Date.now() / 1000) - 600;
+      localStorage.setItem(key, JSON.stringify({ readAt, fromLedger: 1, latestLedger: 2, intro: [], deposits }));
+    },
+    [`desk-read:${config.deployments.treasury.id}`, JSON.stringify(unsettled)] as const,
+  );
+  const liveRead = Promise.withResolvers<undefined>();
+  await linked.route(
+    (url) => !url.href.startsWith(base),
+    async (route) => {
+      await liveRead.promise;
+      await route.fallback();
+    },
+  );
+  await linked.goto(`${base}#unmatched/${refunded}`);
+  await linked.locator(`#strays-open article[data-tx="${refunded}"]`).waitFor({ timeout: 30_000 });
+  liveRead.resolve(undefined);
+  await linked.locator('#status', { hasText: 'Updated' }).waitFor({ timeout: 120_000 });
+  if ((await linked.locator(`#strays-done:not([hidden]) tr[data-tx="${refunded}"]`).count()) !== 1)
+    problems.push('desk: a linked deposit settled since the saved data is not shown.');
+  await linked.close();
 
   const scrolled = await context.newPage();
   await scrolled.setViewportSize({ width: 390, height: 844 });
