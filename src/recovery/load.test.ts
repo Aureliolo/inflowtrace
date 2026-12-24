@@ -71,7 +71,7 @@ describe('parseDeposits settled', () => {
     expect(parseDeposits(file({ chain: { ...chain, settled } }))[0]?.chain?.settled).toEqual(settled);
   });
   it('reads the credit transaction of a release, and the burn transaction and the delivering account of a CCTP arrival', () => {
-    const settled = { kind: 'release', txHash: 'h', customerId: '43', creditTx: 'c' };
+    const settled = { kind: 'release', txHash: 'h', customerId: '43', creditTx: 'c', creditAt: 1_797_336_000 };
     const cctp = { sourceDomain: 0, nonce: 'n', sender: 's', burnTx: '0xb', deliveredBy: 'GRELAYER' };
     const [deposit] = parseDeposits(file({ chain: { ...chain, settled, cctp } }));
     expect(deposit?.chain?.settled).toEqual(settled);
