@@ -133,18 +133,20 @@ function start(customerId: string, amount: string): void {
       fillEta();
       return;
     }
+    const wasFolded = shown.includes('<details class="netd">');
     shown = html;
     const held = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : undefined;
     const focus = held?.['net'] ?? held?.['method'];
     const act = held?.['act'];
+    const netsOpen =
+      wasFolded && document.querySelector(`.netd[open] [data-net="${network}"][aria-pressed="true"]`) !== null;
     const selector = act
       ? act === 'check'
         ? '[data-act="check"]'
         : '.pay'
-      : phoneQuery.matches && held?.['net']
+      : phoneQuery.matches && held?.['net'] && !netsOpen
         ? '.netd summary'
         : focus && `[data-net="${focus}"],[data-method="${focus}"]`;
-    const netsOpen = document.querySelector(`.netd[open] [data-net="${network}"][aria-pressed="true"]`) !== null;
     app.innerHTML = `${ICONS}<div class="co">${html}</div>`;
     const nets = netsOpen ? document.querySelector<HTMLDetailsElement>('.netd') : null;
     if (nets) nets.open = true;
@@ -457,11 +459,12 @@ function start(customerId: string, amount: string): void {
   const changeWallet = async (): Promise<void> => {
     if (paymentOpen || wallet.busy) return;
     const before = network === 'stellar' ? wallet.account : undefined;
+    const startedOn = networkChanges;
     if (network !== 'stellar')
       await window.ethereum
         ?.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] })
         .catch(() => undefined);
-    if (openNow()) return;
+    if (openNow() || startedOn !== networkChanges) return;
     wallet = { done: 0, busy: false, connected: false, missing: false };
     await connectWallet(before);
   };

@@ -123,8 +123,10 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
     removeItem: (key: string) => store.delete(key),
   });
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query.includes('pointer') ? hold.touch : hold.phone,
-    addEventListener: () => undefined,
+    get matches() {
+      return query.includes('pointer') ? hold.touch : hold.phone;
+    },
+    addEventListener: (_name: string, fn: (event: unknown) => void) => windowListeners.set(query, fn),
   }));
   vi.stubGlobal('document', {
     title: '',
@@ -896,20 +898,87 @@ describe('pay page small faults', () => {
     expect(page.page().includes('Open in MetaMask')).toBe(offered);
   });
 
-  it('keeps an opened network picker open through a redraw, but not after a new pick', async () => {
-    const page = await boot();
-    const picker = { open: false };
-    const pressed = 'ethereum-sepolia';
+  const fakePicker = (): { open: boolean; pressed: string; drawn: { open: boolean } } => {
+    const picker = { open: false, pressed: 'ethereum-sepolia', drawn: { open: false } };
     Object.assign(document, {
-      querySelector: (selector: string) =>
-        selector === '.netd' ? picker : selector.includes(`[data-net="${pressed}"]`) ? {} : null,
+      querySelector: (selector: string) => {
+        if (selector === '.netd') return picker.drawn;
+        if (!selector.startsWith('.netd')) return null;
+        const net = /data-net="([^"]+)"/.exec(selector)?.[1];
+        const hidden = selector.startsWith('.netd[open]') && !picker.open;
+        const unpressed = selector.includes('[aria-pressed="true"]') && net !== picker.pressed;
+        return hidden || unpressed ? null : {};
+      },
     });
+    return picker;
+  };
+
+  const redraw = async (page: Tab): Promise<void> => {
     hold.offline = true;
     await page.wait(10_000);
-    expect(picker.open).toBe(true);
-    picker.open = false;
+  };
+
+  it.each([
+    ['opened', true],
+    ['closed', false],
+  ])('leaves a network picker the payer %s as it was through a redraw', async (_name, open) => {
+    hold.phone = true;
+    const page = await boot();
+    const picker = fakePicker();
+    picker.open = open;
+    await redraw(page);
+    expect(picker.drawn.open).toBe(open);
+  });
+
+  it('folds the network picker again after a new pick', async () => {
+    hold.phone = true;
+    const page = await boot();
+    const picker = fakePicker();
+    picker.open = true;
     await page.press({ net: 'base-sepolia' });
-    expect(picker.open).toBe(false);
+    expect(picker.drawn.open).toBe(false);
+  });
+
+  it('folds the network picker when a wide window becomes narrow', async () => {
+    const page = await boot();
+    const picker = fakePicker();
+    picker.open = true;
+    hold.phone = true;
+    page.dispatch('(max-width: 900px)');
+    expect(page.page()).toContain('<details class="netd">');
+    expect(picker.drawn.open).toBe(false);
+  });
+
+  it('keeps focus on the network button while the picker stays open', async () => {
+    hold.phone = true;
+    const page = await boot();
+    const focused: string[] = [];
+    Object.assign(document, {
+      activeElement: new FakeElement({ net: 'base-sepolia' }),
+      querySelector: (selector: string) =>
+        selector.startsWith('.eta') ? null : { open: false, focus: () => focused.push(selector) },
+    });
+    await redraw(page);
+    expect(focused).toEqual(['[data-net="base-sepolia"],[data-method="base-sepolia"]']);
+  });
+
+  it('keeps the new wallet when the Change prompt is answered after a network switch', async () => {
+    const page = await connected();
+    let answer: () => void = () => undefined;
+    const request = (): Promise<void> =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    Object.assign(window, { ethereum: { request } });
+    await page.press({ act: 'change' });
+    await page.press({ net: 'stellar' });
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    hold.hangFreighter = true;
+    answer();
+    await page.wait(0);
+    expect(hold.answerStellar).toBeUndefined();
+    expect(page.page()).toContain('data-act="pay"');
   });
 
   it('says to switch in Varial when Change brings back the same account', async () => {
