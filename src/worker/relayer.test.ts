@@ -109,15 +109,15 @@ describe('the refund leg route', () => {
 
   it('refuses any origin but the desk', async () => {
     expect((await ask(hash, { saved: `base-sepolia ${tx(8)}`, origin: 'https://evil.example' })).status).toBe(403);
-    expect((await ask(hash, { saved: `base-sepolia ${tx(8)}`, origin: 'https://inflowtrace.pages.dev' })).status).toBe(
-      200,
-    );
+    expect(
+      (await ask(hash, { saved: `base-sepolia ${tx(8)}`, origin: 'https://inflowtrace.paradisia.ch' })).status,
+    ).toBe(200);
   });
 
   it('gives the source chain transaction of a completed refund, with its explorer link', async () => {
     const response = await ask(hash, { saved: `base-sepolia ${tx(8)}` });
     expect(response.status).toBe(200);
-    expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.pages.dev');
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.paradisia.ch');
     expect(await response.json()).toMatchObject({
       chain: 'base-sepolia',
       receiveTx: tx(8),
@@ -199,9 +199,9 @@ describe('the relay route', () => {
 
   it('refuses any origin but the desk and accepts the desk or none', async () => {
     expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { origin: 'https://evil.example' })).status).toBe(403);
-    expect((await call(`chain=ethereum-sepolia&tx=${hash}`, { origin: 'https://inflowtrace.pages.dev' })).status).toBe(
-      200,
-    );
+    expect(
+      (await call(`chain=ethereum-sepolia&tx=${hash}`, { origin: 'https://inflowtrace.paradisia.ch' })).status,
+    ).toBe(200);
     expect((await call(`chain=ethereum-sepolia&tx=${hash}`)).status).toBe(200);
   });
 
@@ -215,7 +215,7 @@ describe('the relay route', () => {
   it('relays an attested burn to the sandbox receiver and says done', async () => {
     const response = await call(`chain=ethereum-sepolia&tx=${hash}`);
     expect(response.status).toBe(200);
-    expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.pages.dev');
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.paradisia.ch');
     expect(await response.json()).toEqual({ done: true });
     expect(receive).toHaveBeenCalledTimes(1);
   });
@@ -236,7 +236,7 @@ describe('the worker fetch route', () => {
   it('answers a preflight when the runtime passes a context as the third argument', async () => {
     const preflight = new Request('https://relayer.example/test-payment', {
       method: 'OPTIONS',
-      headers: { origin: 'https://inflowtrace.pages.dev' },
+      headers: { origin: 'https://inflowtrace.paradisia.ch' },
     });
     const key = `0x${'11'.repeat(32)}`;
     const ctx = { waitUntil: () => undefined };
@@ -247,7 +247,7 @@ describe('the worker fetch route', () => {
   it('builds nothing for a preflight even with no secrets set', async () => {
     const preflight = new Request('https://relayer.example/test-payment', {
       method: 'OPTIONS',
-      headers: { origin: 'https://inflowtrace.pages.dev' },
+      headers: { origin: 'https://inflowtrace.paradisia.ch' },
     });
     expect(
       (await fetchPublic(preflight, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status,
@@ -259,7 +259,7 @@ describe('the worker fetch route', () => {
     const request = new Request('https://relayer.example/test-payment', {
       method: 'POST',
       body: '{}',
-      headers: { origin: 'https://inflowtrace.pages.dev' },
+      headers: { origin: 'https://inflowtrace.paradisia.ch' },
     });
     expect(
       (await fetchPublic(request, { EVM_PRIVATE_KEY: '', STELLAR_SECRET_KEY: '' }, bindings, withSandbox())).status,

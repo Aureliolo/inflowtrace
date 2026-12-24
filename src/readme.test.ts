@@ -48,11 +48,11 @@ describe('docs/reference.md', () => {
 describe('README', () => {
   it('links the demo video as a file in the repo', () => {
     expect(readme).toContain('](docs/inflowtrace-demo.mp4)');
-    expect(readme).not.toMatch(/\]\(https:\/\/inflowtrace\.pages\.dev\/inflowtrace-demo\.mp4\)\n\n!\[/u);
+    expect(readme).not.toMatch(/\]\(https:\/\/inflowtrace\.paradisia\.ch\/inflowtrace-demo\.mp4\)\n\n!\[/u);
   });
 
   it('links the pay page with a customer id and an amount', () => {
-    const links = readme.match(/https:\/\/inflowtrace\.pages\.dev\/pay\.html\S*/gu) ?? [];
+    const links = readme.match(/https:\/\/inflowtrace\.paradisia\.ch\/pay\.html\S*/gu) ?? [];
     expect(links.length).toBeGreaterThan(0);
     for (const link of links) {
       expect(link).toMatch(/\?id=\d+&amount=\d+/u);
@@ -121,7 +121,7 @@ describe('attack check claims', () => {
 describe('attack check advice', () => {
   it('says how to make a Test mode deposit when none is open', () => {
     const paragraph = readme.split('\n').find((line) => line.includes('npm run attack')) ?? '';
-    expect(paragraph).toContain('press "Send test payment" on https://inflowtrace.pages.dev');
+    expect(paragraph).toContain('press "Send test payment" on https://inflowtrace.paradisia.ch');
     expect(paragraph).not.toContain('few minutes');
   });
 });
@@ -253,7 +253,9 @@ describe('README at a glance', () => {
 
   it('links only pages of the site that the repo builds', () => {
     const build = read('../vite.config.ts');
-    const pages = [...readme.matchAll(/https:\/\/inflowtrace\.pages\.dev\/([\w-]+\.html)/gu)].map((m) => String(m[1]));
+    const pages = [...readme.matchAll(/https:\/\/inflowtrace\.paradisia\.ch\/([\w-]+\.html)/gu)].map((m) =>
+      String(m[1]),
+    );
     expect(pages.length).toBeGreaterThan(0);
     expect(pages).toContain('deposit.html');
     for (const page of pages) {

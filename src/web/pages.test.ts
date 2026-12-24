@@ -51,7 +51,7 @@ it('gives a shared link a preview on both pages, with an image the build emits',
   for (const page of ['./index.html', './pay.html', './deposit.html']) {
     for (const tag of ['og:title', 'og:description', 'og:image', 'twitter:card', 'twitter:title', 'twitter:image'])
       expect(read(page)).toContain(`="${tag}" content="`);
-    expect(read(page)).toContain('content="https://inflowtrace.pages.dev/desk.png"');
+    expect(read(page)).toContain('content="https://inflowtrace.paradisia.ch/desk.png"');
   }
   expect(read('../../vite.config.ts')).toContain("'desk.png'");
 });

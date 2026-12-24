@@ -6,12 +6,11 @@ import type { WebConfig } from '../web/config.ts';
 import { eventsOf, type WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
 import { ALLOWED_ORIGIN, foreignOrigin, readCapped, visitorKey } from './test-payment.ts';
+import { RECEIVER_PATH } from './routes.ts';
 import { namespaceGate, namespaceHooks, type Delivery, type GateNamespace, type HookLog } from './send-lock.ts';
 import type { LiveStrays } from './strays.ts';
 import { traced, treasuryEvents } from './treasury-events.ts';
 
-export const RECEIVER_PATH = '/webhook-receiver';
-export const DELIVERIES_PATH = '/webhooks';
 export const SANDBOX_SECRET = 'whsec_inflowtrace_public_sandbox';
 export const MAX_PER_RUN = 5;
 export const MAX_ENDPOINTS = 3;

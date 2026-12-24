@@ -8,8 +8,6 @@ import { setting } from '../stellar-cli.ts';
 import { actionsOf, perform, type StrayAction } from '../web/actions.ts';
 import { foreignOrigin, readCapped, refuse, reply, visitorKey } from './test-payment.ts';
 
-export const SETTLE_PATH = '/settle';
-
 const DECIMAL = /^\d{1,20}$/;
 const TX_HASH = /^[0-9a-f]{64}$/;
 const FIELDS = new Set(['treasury', 'deposit', 'action', 'customerId', 'postQuantum']);
