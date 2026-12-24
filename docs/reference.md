@@ -49,7 +49,7 @@ A scheduled Cloudflare Worker, `inflowtrace-relayer`, runs every minute and does
 
 ## The web app
 
-Two static pages. The desk has the pages Home (balance, in transit, route health), Payments (a statement table that adds up to the treasury balance, and a CSV export), Unmatched (the deposits that need a decision), Missing memos (the deposits a pooled mainnet account received with no memo, read from public Horizon by your browser), Customers (each deposit address and what reached the treasury), Test mode and Treasury. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in localStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The embedded snapshot is made with `npm run record:desk`, run again after each new run on chain.
+Three static pages: the desk, the pay page and Find a deposit. The desk has the pages Home (balance, in transit, route health), Payments (a statement table that adds up to the treasury balance, and a CSV export), Unmatched (the deposits that need a decision), Missing memos (the deposits a pooled mainnet account received with no memo, read from public Horizon by your browser), Customers (each deposit address and what reached the treasury), Test mode and Treasury. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in localStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The embedded snapshot is made with `npm run record:desk`, run again after each new run on chain.
 
 Any visitor can pick a decision on an open unmatched deposit on the Unmatched page and press "Check refund" or "Check credit", or on the Test mode page, where picking runs the check at once, with no wallet. The browser builds the same `settle_refund` or `settle_credit` call as the Varial (formerly Freighter) path and sends it to the Soroban RPC as a simulation only, from the public key of that treasury's approver on the Unmatched page and from the Test mode approver's public key on the Test mode page, while the Worker's `POST /settle` signs and sends the settlement. Simulation records the auth a call needs and checks no signature, so it runs the real treasury contract on testnet. The desk then says in words whether the treasury would accept the call once a listed approver signs it or refuse it, the settlement event it would emit and the fee estimate. Nothing is sent and nothing changes.
 
@@ -67,6 +67,12 @@ npx vite preview --outDir ../../dist-web
 ```
 
 Open the printed address for the desk, and `/pay.html` for the pay page. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads both pages in a headless browser. It needs `npx playwright install chromium` once.
+
+## Find a deposit
+
+`/deposit.html` takes the source transaction hash of a payment. From the browser it asks Circle's Iris sandbox about all five source networks, reads Stellar testnet and reads the transaction, its time and the paying wallet's code from the source network. For a plain transfer to a deposit address it also looks for the sweep. It uses the embedded snapshot for what the RPC no longer keeps.
+
+A held payment on the main treasury, sent by an ordinary wallet, can be claimed. The wallet signs a text with the customer ID, the amount, the source network and transaction, the CCTP nonce and the treasury. The page turns that into a link to the desk. The desk checks the signature against the sender and shows the claim on the deposit. It proves only that the paying wallet asks for that ID. It does not prove who owns the wallet or the ID, and an approver still decides.
 
 ## Webhook events
 

@@ -1,5 +1,5 @@
 import { createPublicClient, createWalletClient, custom, type Address, type EIP1193Provider, type Hex } from 'viem';
-import { claimCode, claimFields, claimMessage } from '../claim/claim.ts';
+import { claimCode, claimFields, claimMessage, isCustomerId } from '../claim/claim.ts';
 import {
   CHAINS,
   STELLAR_DECIMALS,
@@ -35,7 +35,7 @@ export interface Target {
   receiver: string;
   treasury: string;
   usdc: string;
-  customerIds: readonly string[];
+  customerIds?: readonly string[] | undefined;
 }
 
 export function targetsOf({ history = [], sandbox, ...current }: Deployments): Target[] {
@@ -44,7 +44,7 @@ export function targetsOf({ history = [], sandbox, ...current }: Deployments): T
     receiver: d.receiver.id,
     treasury: d.treasury.id,
     usdc: d.usdc,
-    customerIds: d.customerIds ?? [],
+    customerIds: d.customerIds,
   });
   return [...[current, ...history].map((d) => target('main', d)), ...(sandbox ? [target('test', sandbox)] : [])];
 }
@@ -61,6 +61,7 @@ export interface Transfer {
   amount?: bigint;
   customerId?: bigint;
   arrivedTx?: string;
+  more?: boolean;
 }
 
 const HEX_BYTES = /^0x([0-9a-f]{2})+$/i;
@@ -152,10 +153,11 @@ export async function findTransfer(
     }),
   );
   const found = answers.flat();
-  const best = found.find((t) => t.target ?? t.unbooked) ?? found[0];
+  const ours = found.filter((t) => t.target ?? t.unbooked);
+  const best = ours[0] ?? found[0];
   const [failure] = failures;
   if (!best && failure) throw new LookupFailed(failure);
-  return best;
+  return best && ours.length > 1 ? { ...best, more: true } : best;
 }
 
 export type State =
@@ -164,6 +166,7 @@ export type State =
         | 'not-found'
         | 'elsewhere'
         | 'forwarded'
+        | 'no-usdc'
         | 'confirming'
         | 'on-the-way'
         | 'arrived'
@@ -174,7 +177,7 @@ export type State =
   | { kind: 'waiting'; low: boolean }
   | { kind: 'by-hand' }
   | { kind: 'credited'; customerId: string }
-  | { kind: 'held'; unknownId: boolean }
+  | { kind: 'held'; badId?: bigint | null }
   | { kind: 'refunded'; refund?: { tx: string; url: string } };
 
 export interface Found {
@@ -183,7 +186,7 @@ export interface Found {
   deposit?: Deposit;
   time?: number;
   payer?: SenderKind | 'unchecked';
-  payment?: { chain: ChainName; tx: string; amount?: bigint };
+  payment?: { chain: ChainName; tx: string; amount?: bigint; more?: boolean };
 }
 
 type SenderKind = 'wallet' | 'contract';
@@ -210,8 +213,11 @@ async function depositOf(
   const saved = snapshot.find(same);
   if (saved?.chain?.settled) return saved;
   try {
-    const { deposits } = await scan(reads.rpc, { rpcUrl: TESTNET_RPC, ...target });
-    return mergeDeposits(saved ? [saved] : [], deposits).find(same);
+    const { deposits, settlements } = await scan(reads.rpc, { rpcUrl: TESTNET_RPC, ...target });
+    const deposit = mergeDeposits(saved ? [saved] : [], deposits).find(same);
+    // The scan sets no settlement on a saved arrival the RPC has already dropped.
+    const settled = settlements.get(`${String(domain)}:${String(transfer.nonce?.toLowerCase())}`);
+    return deposit?.chain && settled ? { ...deposit, chain: { ...deposit.chain, settled } } : deposit;
   } catch {
     throw new LookupFailed('rpc-down');
   }
@@ -249,8 +255,10 @@ async function stateOf(
     const refund = await refundOf(reads, chain, settled.txHash);
     return { kind: 'refunded', ...(refund && { refund }) };
   }
+  if (settled?.kind === 'release' && settled.creditTx === undefined && settled.customerId !== undefined)
+    return { kind: 'credited', customerId: settled.customerId };
   if (settled?.customerId !== undefined) return { kind: 'by-hand' };
-  const customers = config.customers.filter((c) => target.customerIds.includes(String(c.id)));
+  const customers = config.customers.filter((c) => target.customerIds?.includes(String(c.id)) ?? true);
   const [item] = deskItems({
     deposits: [deposit],
     records: [],
@@ -260,7 +268,7 @@ async function stateOf(
   });
   if (item?.status === 'paid') return { kind: 'credited', customerId: String(item.customerId) };
   const known = customers.some((c) => c.id === deposit.hookCustomerId);
-  return { kind: 'held', unknownId: !known };
+  return { kind: 'held', ...(!known && { badId: deposit.hookCustomerId }) };
 }
 
 async function fromAddress(reads: Reads, config: WebConfig, tx: string, snapshot: readonly Deposit[]): Promise<Found> {
@@ -268,12 +276,13 @@ async function fromAddress(reads: Reads, config: WebConfig, tx: string, snapshot
   try {
     paid = await findPayment(reads.open, config, tx as Hex);
     if (!paid) return { state: { kind: 'not-found' } };
-    if ('foreign' in paid) return { state: { kind: 'foreign' }, payment: { chain: paid.chain, tx } };
+    if ('other' in paid) return { state: { kind: paid.other }, payment: { chain: paid.chain, tx } };
     sweep = await findSweep(paid);
   } catch {
     throw new LookupFailed('source-down');
   }
-  const payment = { chain: paid.chain, tx, amount: paid.amount * STELLAR_SCALE };
+  const { chain, amount, more } = paid;
+  const payment = { chain, tx, amount: amount * STELLAR_SCALE, ...(more && { more }) };
   if (sweep.kind === 'unknown') return { state: { kind: 'received' }, payment };
   if (sweep.kind === 'waiting') return { state: sweep, payment };
   const burn = await findTransfer(reads.iris, sweep.tx, targetsOf(config.deployments));
@@ -319,7 +328,7 @@ async function follow(
 function unmatchedState({ complete, arrivedTx, unbooked }: Transfer): State {
   if (!complete) return { kind: 'confirming' };
   if (arrivedTx === undefined) return { kind: 'on-the-way' };
-  return unbooked ? { kind: 'held', unknownId: false } : { kind: 'arrived' };
+  return unbooked ? { kind: 'held' } : { kind: 'arrived' };
 }
 
 const sourceClient = (chain: ChainName) =>
@@ -352,9 +361,10 @@ async function senderKind(
   }
 }
 
-export type Signed = { code: string } | { wrongWallet: Address };
+export type Signed = { code: string } | { wrongWallet: Address } | { badId: true };
 
 export async function signClaim(provider: EIP1193Provider, deposit: Deposit, customerId: string): Promise<Signed> {
+  if (!isCustomerId(customerId)) return { badId: true };
   const account = await connect(provider);
   if (account.toLowerCase() !== deposit.sender.toLowerCase()) return { wrongWallet: account };
   const fields = claimFields(deposit, customerId);
