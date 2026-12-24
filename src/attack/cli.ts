@@ -146,6 +146,7 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
       balance,
       treasury: record.treasury.id,
       receiver: record.receiver.id,
+      admin: record.deployer,
       approver: approverOf(record, record.treasury.id),
     };
     await checkPinned(simulate, main);

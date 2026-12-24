@@ -41,6 +41,7 @@ const at = (n: number) => ({ domain: 0, nonce: NONCE(n) });
 const main: MainPair = {
   treasury: CONTRACT(1),
   receiver: CONTRACT(2),
+  admin: CONTRACT(8),
   approver: CONTRACT(9),
   open: at(1),
   paid: at(2),
@@ -141,6 +142,12 @@ describe('plan', () => {
     expect(target('replayed')).toBe(CONTRACT(1));
     expect(target('nonce changed')).toBe(CONTRACT(2));
     expect(target('not listed')).toBe(CONTRACT(3));
+  });
+
+  it('expects a refund signed by the admin to be refused as not an approver', () => {
+    const admin = plan(main, test_, { publicKey }, signatures).attacks.find((a) => a.name.includes('by the admin'));
+    expect(admin?.call.args.slice(0, 1).map((value) => scValToNative(value) as unknown)).toEqual([main.admin]);
+    expect(admin?.expect).toBe('Error(Contract, #1)');
   });
 
   it('asks the main treasury for its whole balance, which the token alone would allow', () => {
