@@ -54,7 +54,6 @@ export function noting<T extends Pick<WatchWiring, 'attestOnce' | 'receiveClient
       const client = wiring.receiveClient();
       return {
         receive: async (message, attestation) => {
-          const done = await client.receive(message, attestation);
           const parsed = parseCctpMessage(message, receiver);
           if (parsed) {
             const { sourceDomain, nonce, sender, hookLength } = parsed;
@@ -65,7 +64,7 @@ export function noting<T extends Pick<WatchWiring, 'attestOnce' | 'receiveClient
               },
             );
           }
-          return done;
+          return client.receive(message, attestation);
         },
       };
     },

@@ -54,7 +54,6 @@ import { browserGet, byId, control, rowsSkeletonHtml, rpcFetch } from './shared.
 import { requestSettlement } from './settle.ts';
 import { deliveriesHtml, readDeliveries } from './webhooks.ts';
 import {
-  HOLD_HINT,
   answerTestPayment,
   checkTestPayment,
   holdAfter,
@@ -65,6 +64,7 @@ import {
   testPaymentDialog,
   testPaymentHint,
   testPaymentHtml,
+  sendNote,
   testRefusal,
   type Check,
 } from './test-payment.ts';
@@ -136,19 +136,21 @@ export function mountSandbox(
     const held = Date.now() < heldUntil;
     const id = choice();
     const stray = id !== undefined && !known.includes(String(id));
-    const refusal = testRefusal(
-      availability?.refused,
+    const refusal = testRefusal(availability?.refused, stray, false);
+    const note = sendNote(
+      availability,
+      held,
       stray,
       cards?.some((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)) ?? false,
     );
     const refused = byId('test-payment-refused');
-    if (refused.dataset['html'] !== refusal) refused.innerHTML = refused.dataset['html'] = refusal;
+    if (refused.dataset['html'] !== note) refused.innerHTML = refused.dataset['html'] = note;
     byId('test-payment-wait').textContent =
-      refusal !== '' && freeAt !== undefined && availability?.refused?.status === 429
+      !held && refusal !== '' && freeAt !== undefined && availability?.refused?.status === 429
         ? testCountdown(Math.max(0, Math.ceil((freeAt - Date.now()) / 1000)))
         : '';
     byId('test-payment-amount').textContent = testAmount(id);
-    hint.textContent = held ? HOLD_HINT : refusal === '' ? testPaymentHint(id, stray) : '';
+    hint.textContent = !held && refusal === '' ? testPaymentHint(id, stray) : '';
     send.disabled = sending || held || availability === undefined || id === undefined || refusal !== '';
   }
 

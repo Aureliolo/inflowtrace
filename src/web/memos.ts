@@ -38,6 +38,7 @@ export function mountMemos(host: HTMLElement): void {
   };
   host.addEventListener('submit', (event) => {
     event.preventDefault();
+    finished.delete(field.value.trim());
     void open(field.value.trim());
   });
   host.addEventListener('click', ({ target }) => {

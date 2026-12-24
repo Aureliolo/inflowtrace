@@ -1,6 +1,6 @@
+import { STEADY_FROM } from '../recovery/rank.ts';
 import type { Payment } from './horizon.ts';
 
-const LIKELY_FROM = 4;
 const BACKSLASH = String.fromCharCode(92);
 
 export const ANSWERS = {
@@ -44,7 +44,7 @@ export function ownerOf({ transactions, memos }: History, historyCutOffAt?: stri
   const [first, second] = memos;
   if (first === undefined) return { answer: 'unknown', ...counts };
   if (second !== undefined) return { answer: 'shared', ...counts };
-  const likely = transactions.size >= LIKELY_FROM && historyCutOffAt === undefined;
+  const likely = transactions.size >= STEADY_FROM && historyCutOffAt === undefined;
   return { answer: likely ? 'likely' : 'possible', owner: first, ...counts };
 }
 
@@ -60,8 +60,13 @@ export function evidence({ answer, owner = '', earlier, memos, historyCutOffAt }
     historyCutOffAt === undefined
       ? ''
       : ` The sender's history was cut off: its payments were read back to ${historyCutOffAt} only.`;
-  if (answer === 'unknown')
-    return `No earlier deposit from this sender was seen.${cut} Refunding or asking the sender is a decision for a person.`;
+  if (answer === 'unknown') {
+    const why =
+      earlier === 0
+        ? 'No earlier deposit from this sender was seen.'
+        : 'This account gets a new memo for almost every deposit, so an earlier one names nobody.';
+    return `${why}${cut} Refunding or asking the sender is a decision for a person.`;
+  }
   if (answer === 'shared')
     return (
       `Earlier deposits from this sender used ${String(memos)} memos, so no owner is named.${cut} ` +

@@ -6,11 +6,13 @@ import { liveSettler } from './settle.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { actionsOf, perform, type Outcome } from '../web/actions.ts';
 import type { WebConfig } from '../web/config.ts';
-import { isOpenCard, sandboxConfig } from '../web/sandbox-model.ts';
+import { isExample, isOpenCard, sandboxConfig } from '../web/sandbox-model.ts';
 import type { SharedStrays } from './strays.ts';
 
 export const STALE_SECONDS = 3600;
 export const MAX_EXPIRED = 2;
+// The RPC forgets a deposit after about seven days.
+export const EXAMPLE_STALE_SECONDS = 5 * 86_400;
 
 export interface ExpireDeps {
   strays: () => Promise<StrayItem[]>;
@@ -18,14 +20,15 @@ export interface ExpireDeps {
 }
 
 export async function expireStale(deps: ExpireDeps, nowSeconds: number): Promise<string> {
-  const stale = (await deps.strays())
-    .filter(isOpenCard)
-    .sort((x, y) => x.deposit.ledgerTime - y.deposit.ledgerTime)
-    .slice(0, -1)
-    .filter(
-      (item) =>
-        item.deposit.ledgerTime <= nowSeconds - STALE_SECONDS && actionsOf(item).some((a) => a.kind === 'refund'),
-    )
+  const open = (await deps.strays()).filter(isOpenCard).sort((x, y) => x.deposit.ledgerTime - y.deposit.ledgerTime);
+  const example = open.findLast(isExample);
+  const isStale = (item: StrayItem, index: number): boolean => {
+    const age = nowSeconds - item.deposit.ledgerTime;
+    if (item === example) return age >= EXAMPLE_STALE_SECONDS;
+    return index < open.length - 1 && age >= STALE_SECONDS;
+  };
+  const stale = open
+    .filter((item, index) => isStale(item, index) && actionsOf(item).some((a) => a.kind === 'refund'))
     .slice(0, MAX_EXPIRED);
   let refunded = 0;
   for (const item of stale) if ((await deps.refund(item)).ok) refunded += 1;

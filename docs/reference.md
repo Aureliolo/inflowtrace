@@ -28,7 +28,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `deploy` | Deploys your own treasury and receiver. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. `--sandbox` adds the Test mode pair to the existing record, with fresh approver keys. It needs `--approver-secret-out <file>` and `--pq-secret-out <file>`, outside the repository, for the new secrets (`--approver-secret-file <file>` names a Stellar key instead). `--sandbox --rotate-approver` and `--sandbox --rotate-pq-approver` replace one key each. |
 | `demo` | The replay. `--live` does it for real, see below. |
 
-A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read.
+A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read.
 
 Burn, relay, watch, scan, release and payout read `data/deployments.json`, or the file given by `--deployments <file>`.
 
@@ -70,7 +70,7 @@ Open the printed address for the desk, and `/pay.html` for the pay page. The bui
 
 ## Webhook events
 
-The hosted Worker posts these to the endpoints set as in [deployment.md](deployment.md#webhooks). The signature is described in the README.
+The hosted Worker posts these to the endpoints set as in [deployment.md](deployment.md#webhooks). The signature is described in [webhooks.md](webhooks.md).
 
 | Type | When |
 | --- | --- |
@@ -86,3 +86,32 @@ Every `data` has `treasury` (the contract id), `network`, `amount` and `txHash` 
 `deposit.approval_recorded` also has `choice` (`refund`, `credit` or `payout`), `approver`, `approverKind` (`stellar` or `pq`) and `secondApprovalNeeded`. A refund adds `burner`, a credit adds `customerId`, and a payout adds `payoutAmount` and `to`. It has `sender`, `sourceChain` and `sourceTx` when the Worker knows them.
 
 The `id` is the type and then the payment: its CCTP source domain and nonce, or the chain event id of a plain transfer. The `id` of an approval also names the approver and the choice. A payment that arrived before the Worker started watching has no `txHash` in its later events.
+
+## Deposit addresses on the EVM testnets
+
+A customer can pay with a plain USDC transfer, such as an exchange withdrawal, and needs no CCTP knowledge. Each customer ID has its own address on each of the five EVM testnets, each from the deposit factory of that network.
+
+- The address is a CREATE2 address of the customer ID, known before anything is deployed. `inflowtrace deposit-address <customerId>` prints the Ethereum Sepolia one, and `--network base-sepolia`, `arbitrum-sepolia`, `op-sepolia` or `avalanche-fuji` the others.
+- A sweep burns the whole balance of the address through Circle's fast CCTP V2 route. The only destination is our receiver under that id, and the fee is capped at 10 basis points. Anyone may trigger a sweep, and no one can choose where the money goes (D1 to D4 in [invariants.md](invariants.md)).
+- `inflowtrace watch` sweeps the address of each issued customer before it relays, so it needs `EVM_PRIVATE_KEY` and the RPC of each network with a recorded factory (`EVM_RPC_URL_ETHEREUM_SEPOLIA`, `EVM_RPC_URL_BASE_SEPOLIA` and the three like them, or the public ones when empty). The Worker does the same on all five. It then delivers the burn on Stellar.
+- Send more than the sweep minimum, 1.001002 USDC, so the arrival is not dust. A smaller balance is left in the address.
+- An address works only on the network it was printed for. USDC sent to it on any other network is not swept.
+- Set up your own: `npm run build:evm`, then `inflowtrace deploy-factory` and `inflowtrace deploy-factory --network <chain>` for each other chain. The factories of this entry are in [deployment.md](deployment.md).
+
+```sh
+npx inflowtrace deposit-address 43
+```
+
+The case recorded in [deployment.md](deployment.md), made on the current Ethereum Sepolia factory, is a plain 2 USDC transfer to the deposit address of customer 43 ([transfer `0x768665...303264`](https://sepolia.etherscan.io/tx/0x7686653a80369662eab1b97df30de821ad87d8882604d8c3cebd2a2590303264)), followed by the sweep. It was swept and received on Stellar with no CCTP call by the payer.
+
+## Settle an unmatched deposit yourself
+
+The desk has a Test mode page. Test mode is a second receiver and treasury on Stellar testnet, recorded under `sandbox` in `data/deployments.json`. Its approvers are a testnet key and a post-quantum testnet key (see below). The repository keeps only their public keys, in `data/sandbox-approver.json` and `data/sandbox-pq-approver.json`. The relayer Worker holds the secrets as Worker secrets and signs for a visitor, so anyone can settle there but no key is ever in the browser or the repository. If a key is disabled, the page says so, and [deployment.md](deployment.md) shows how to rotate it.
+
+A visitor sees Test mode's open unmatched deposits with the same cards, reasons and likely owners as the main desk. Picking one checks it at once against the live contract, with nothing sent. The browser asks the Worker's `POST /settle` route. The Worker accepts only an open Test mode deposit and a choice the desk offers, within a per-visitor limit. It signs, sends the call and returns the hash. The expiry and refill are set out in [the hosted Worker](threat-model.md#the-hosted-worker), and the limits on test payments in [public routes and abuse](threat-model.md#public-routes-and-abuse). The Worker also keeps one 1.35 USDC deposit for ID 443 waiting (S2 in [invariants.md](invariants.md)). Create the pair with `inflowtrace deploy --sandbox`.
+
+## Post-quantum approver on Test mode
+
+An approver can be an ML-DSA-44 key (FIPS 204) instead of a Stellar key. The treasury lists the key's SHA-256, and `settle_refund_pq` and `settle_credit_pq` settle an unmatched deposit when the host verifies the signature (CAP-87). Each signed message names one deposit, so a signature settles it once. The rules are T14 to T16 in [invariants.md](invariants.md). Only the Test mode treasury lists such a key. The Worker holds its secret.
+
+To try it, open the Test mode page, pick a decision and press "Approve with post-quantum key" (with "Refund sender" picked, or a credit). The Worker signs the message with its post-quantum secret and sends the public key, the Test mode Stellar key pays the fee, and the card links the transaction on stellar.expert. To run your own, see [deployment.md](deployment.md).
