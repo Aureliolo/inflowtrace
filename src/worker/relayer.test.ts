@@ -65,6 +65,22 @@ const withSandbox = (): Deployments => {
     },
   };
 };
+const fakeRefill = <T extends object>(over: T) => ({
+  openStrays: () => Promise.resolve(0),
+  waiting: () => Promise.resolve(false),
+  head: () => Promise.resolve(10_000n),
+  visitorBurns: () => Promise.resolve([]),
+  feeBps: () => Promise.resolve(1.3),
+  balance: () => Promise.resolve(0n),
+  send: vi.fn(),
+  ...over,
+});
+
+const funded = () => {
+  const send = vi.fn(() => Promise.resolve(tx(9)));
+  return { send, refill: () => fakeRefill({ balance: () => Promise.resolve(20_000_000n), send }) };
+};
+
 describe('the refund leg route', () => {
   const ask = (
     tx: string,
@@ -582,8 +598,7 @@ describe('the scheduled relayer', () => {
 
   it('still refills the sandbox when the relay fails, then reports the failure', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const send = vi.fn(() => Promise.resolve(tx(9)));
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
+    const { send, refill } = funded();
     await expect(
       run(withGate(), 0, withSandbox(), () => Promise.reject(new Error('rpc down')), refill, noExpiry),
     ).rejects.toThrow('rpc down');
@@ -591,11 +606,11 @@ describe('the scheduled relayer', () => {
     log.mockRestore();
   });
 
-  const refilling = (order: string[]) => () => ({
-    openStrays: () => Promise.resolve(0),
-    balance: () => Promise.resolve(20_000_000n),
-    send: vi.fn(() => (order.push('refill'), Promise.resolve(tx(9)))),
-  });
+  const refilling = (order: string[]) => () =>
+    fakeRefill({
+      balance: () => Promise.resolve(20_000_000n),
+      send: vi.fn(() => (order.push('refill'), Promise.resolve(tx(9)))),
+    });
 
   it('refills before it relays, so a stuck relay cannot starve the refill', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -618,10 +633,9 @@ describe('the scheduled relayer', () => {
         ),
       }),
     };
-    const send = vi.fn(() => Promise.resolve(tx(9)));
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
+    const { send, refill } = funded();
     await run(withGate(open), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry);
-    expect(claimed).toEqual([true]);
+    expect(claimed).toEqual([false]);
     expect(send).toHaveBeenCalledOnce();
     log.mockRestore();
   });
@@ -629,8 +643,7 @@ describe('the scheduled relayer', () => {
   it('skips the refill, without failing the run, while another send holds the relayer key', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const busy = { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(false)) }) };
-    const send = vi.fn(() => Promise.resolve(tx(9)));
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
+    const { send, refill } = funded();
     await expect(
       run(withGate(busy), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry),
     ).resolves.toBeUndefined();
@@ -640,11 +653,7 @@ describe('the scheduled relayer', () => {
   });
 
   it('names only the error when the refill fails', async () => {
-    const refill = () => ({
-      openStrays: () => Promise.reject(new TypeError('https://rpc.example/key123')),
-      balance: () => Promise.resolve(0n),
-      send: vi.fn(),
-    });
+    const refill = () => fakeRefill({ waiting: () => Promise.reject(new TypeError('https://rpc.example/key123')) });
     await expect(run(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry)).rejects.toThrow(
       /^The sandbox refill failed: TypeError$/,
     );
@@ -666,10 +675,7 @@ describe('the scheduled relayer', () => {
   it('gives the refill and the expiry one shared set of strays', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const seen: unknown[] = [];
-    const refill = (_env: unknown, strays: unknown) => (
-      seen.push(strays),
-      { openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }
-    );
+    const refill = (_env: unknown, strays: unknown) => (seen.push(strays), fakeRefill({}));
     const expire = (_env: unknown, strays: unknown) => (
       seen.push(strays),
       { strays: () => Promise.resolve([]), refund: vi.fn() }
@@ -687,7 +693,7 @@ describe('the scheduled relayer', () => {
       10 * 60_000,
       withSandbox(),
       () => Promise.resolve(),
-      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }),
+      () => fakeRefill({}),
       expire,
     );
     expect(expire).not.toHaveBeenCalled();
@@ -696,7 +702,7 @@ describe('the scheduled relayer', () => {
       3_600_000,
       withSandbox(),
       () => Promise.resolve(),
-      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }),
+      () => fakeRefill({}),
       expire,
     );
     expect(expire).toHaveBeenCalledTimes(1);
@@ -704,7 +710,7 @@ describe('the scheduled relayer', () => {
 
   it('names only the error when the expiry fails, and still relays', async () => {
     const relay = vi.fn(() => Promise.resolve());
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() });
+    const refill = () => fakeRefill({});
     const expire = () => ({
       strays: () => Promise.reject(new TypeError('https://rpc.example/key123')),
       refund: vi.fn(),
@@ -851,8 +857,7 @@ describe('burns the scan window has left behind', () => {
             : object.fetch(new Request(url, init)),
       }),
     };
-    const send = vi.fn(() => Promise.resolve(tx(9)));
-    const refill = () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send });
+    const { send, refill } = funded();
     const hour = () => run(withGate(namespace), 0, record, () => Promise.resolve(), refill, noExpiry);
     const remember = (since: number) =>
       namespaceGate(namespace).remember(
@@ -916,7 +921,7 @@ describe('burns the scan window has left behind', () => {
       0,
       record,
       () => Promise.resolve(),
-      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(20_000_000n), send }),
+      () => fakeRefill({ balance: () => Promise.resolve(20_000_000n), send }),
       noExpiry,
     );
     expect(send).toHaveBeenCalledTimes(sends);
@@ -965,7 +970,7 @@ describe('the webhook routes and step', () => {
         0,
         withSandbox(),
         () => (order.push('relay'), Promise.resolve()),
-        () => ({ openStrays: () => Promise.resolve(2), balance: () => Promise.resolve(0n), send: vi.fn() }),
+        () => fakeRefill({ openStrays: () => Promise.resolve(2) }),
         noExpiry,
         hooks,
       ),
@@ -979,7 +984,7 @@ describe('the webhook routes and step', () => {
     const seen: unknown[] = [];
     const refill = (_env: unknown, strays: unknown) => (
       seen.push(strays),
-      { openStrays: () => Promise.resolve(2), balance: () => Promise.resolve(0n), send: vi.fn() }
+      fakeRefill({ openStrays: () => Promise.resolve(2) })
     );
     const hooks = (_env: unknown, strays: unknown) => (seen.push(strays), noHooks());
     await runScheduled(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry, hooks);
@@ -995,7 +1000,7 @@ describe('the webhook routes and step', () => {
       0,
       main(),
       () => Promise.resolve(),
-      () => ({ openStrays: () => Promise.resolve(0), balance: () => Promise.resolve(0n), send: vi.fn() }),
+      () => fakeRefill({}),
       noExpiry,
       () => ({ events, hooks: memory(), targets: [], now: () => 0 }),
     );

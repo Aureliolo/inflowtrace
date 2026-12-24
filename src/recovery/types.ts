@@ -5,9 +5,10 @@ export interface Memo {
   readonly value: string;
 }
 
-interface Invoice {
+export interface Invoice {
   readonly amount: bigint;
   readonly reference: string;
+  readonly recurring?: true;
 }
 
 export interface Customer {

@@ -7,7 +7,7 @@ import { classify } from './classify.ts';
 import { parseCustomers } from './load.ts';
 import { suggest } from './policy.ts';
 import { alice, bob, deposit, evmSender, muxedAccount, treasury } from './fixtures.ts';
-import { nearMiss, rankCandidates } from './rank.ts';
+import { nearMiss, rankCandidates, type PastDeposit } from './rank.ts';
 import type { Customer, Deposit, Exception } from './types.ts';
 
 function exceptionOf(changes: Partial<Deposit>): Exception {
@@ -40,7 +40,7 @@ describe('rankCandidates with our own keys', () => {
     [deployments.deployer],
   ])('never takes %s for a customer wallet', (sender) => {
     const own: Customer = { ...alice, knownSenders: [sender] };
-    expect(rankCandidates(exceptionOf({ sender }), [own], [{ sender, customerId: 258n }])).toEqual([]);
+    expect(rankCandidates(exceptionOf({ sender }), [own], [{ sender, customerId: 258n, txHash: 'past' }])).toEqual([]);
   });
 });
 
@@ -102,7 +102,7 @@ describe('rankCandidates', () => {
     expect(top?.evidence).toEqual(['The same sender address was seen before for this customer.']);
   });
   it('scores a sender seen before in the history, ignoring address case', () => {
-    const history = [{ sender: evmSender.toUpperCase().replace('0X', '0x'), customerId: 777n }];
+    const history = [{ sender: evmSender.toUpperCase().replace('0X', '0x'), customerId: 777n, txHash: 'past' }];
     expect(rankCandidates(exceptionOf({ sender: evmSender }), [bob], history).map((c) => c.customerId)).toEqual([777n]);
   });
   it('scores an amount that equals an open invoice', () => {
@@ -229,5 +229,47 @@ describe('rankCandidates for a wrong-type memo', () => {
   it('adds the memo to other evidence for the same customer', () => {
     const exception = exceptionOf({ memo: { type: 'text', value: '258' }, sender: evmSender });
     expect(rankCandidates(exception, [alice, bob], []).map((c) => [c.customerId, c.score])).toEqual([[258n, 130]]);
+  });
+});
+
+describe('rankCandidates for a steady sender', () => {
+  const sender = '0x' + 'ef'.repeat(20);
+  const from = (...customerIds: bigint[]): PastDeposit[] =>
+    customerIds.map((customerId, i) => ({ sender, customerId, txHash: `t${String(i)}` }));
+  const carol: Customer = { ...bob, id: 900n, label: 'Carol' };
+  const decide = (history: PastDeposit[], others: Customer[] = [carol], amount = 1n * 10_000_000n) => {
+    const exception = exceptionOf({ sender, amount });
+    const ranked = rankCandidates(exception, [bob, ...others], history);
+    return { ranked, choice: suggest(exception, ranked) };
+  };
+
+  it('credits after four earlier deposits, all to one customer, and says so in place of the sender line', () => {
+    const { ranked, choice } = decide(from(777n, 777n, 777n, 777n, 777n));
+    expect(ranked).toMatchObject([
+      {
+        customerId: 777n,
+        score: 65,
+        kinds: ['steadySender'],
+        evidence: ['5 earlier deposits from this sender, all for this customer.'],
+      },
+    ]);
+    expect(choice).toEqual({ kind: 'credit', customerId: 777n });
+  });
+
+  it.each<[string, PastDeposit[], Customer[]]>([
+    ['three deposits', from(777n, 777n, 777n), [carol]],
+    ['four in one transaction', from(777n, 777n, 777n, 777n).map((h) => ({ ...h, txHash: 't0' })), [carol]],
+    ['one of five for another customer', from(777n, 777n, 777n, 777n, 900n), [carol]],
+    ['the sender listed by another customer', from(777n, 777n, 777n, 777n), [{ ...carol, knownSenders: [sender] }]],
+  ])('leaves %s to a person', (_, history, others) => {
+    const { ranked, choice } = decide(history, others);
+    expect(ranked.flatMap((c) => c.kinds)).not.toContain('steadySender');
+    expect(choice).toEqual({ kind: 'review' });
+  });
+
+  it("outweighs another customer's open invoice", () => {
+    const invoiced: Customer = { ...carol, openInvoices: [{ amount: 5_0000000n, reference: 'INV-9' }] };
+    const { choice } = decide(from(777n, 777n, 777n, 777n), [invoiced], 5_0000000n);
+    expect(choice).toEqual({ kind: 'credit', customerId: 777n });
   });
 });
