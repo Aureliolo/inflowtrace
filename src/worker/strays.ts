@@ -7,6 +7,8 @@ import { openSandboxStrays } from '../web/sandbox-model.ts';
 
 export const STRAY_SCAN_BUDGET = 30;
 
+export const SETTLE_SCAN_BUDGET = 200;
+
 export const STRAY_SCAN_LEDGERS = 4_320;
 
 export interface SharedStrays {

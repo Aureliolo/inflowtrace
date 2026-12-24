@@ -5,13 +5,16 @@ import { createPqSettler, pqApproverMatches } from '../refund/pq.ts';
 import { createSettler, type Settler } from '../refund/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { setting } from '../stellar-cli.ts';
-import { perform, type StrayAction } from '../web/actions.ts';
+import { perform, type Outcome, type StrayAction } from '../web/actions.ts';
 import { sandboxChoices } from '../web/sandbox-model.ts';
+import { guarded, SendBusy, type SendGate, type Visitors } from './send-lock.ts';
 import { foreignOrigin, readCapped, refuse, reply, visitorKey } from './test-payment.ts';
 
 const DECIMAL = /^\d{1,20}$/;
 const TX_HASH = /^[0-9a-f]{64}$/;
 const FIELDS = new Set(['treasury', 'deposit', 'action', 'customerId', 'postQuantum']);
+
+const SETTLE_DAILY = 8;
 
 export interface SettleRequest {
   treasury: string;
@@ -25,6 +28,9 @@ export interface SettleConfig {
   treasury: string;
   issued: readonly string[];
   allow: (visitor: string) => Promise<boolean>;
+  lock: SendGate;
+  visitors: Visitors;
+  keepAlive?: (work: Promise<unknown>) => void;
 }
 
 export interface SettleDeps {
@@ -70,7 +76,31 @@ export async function handleSettle(request: Request, deps: SettleDeps, config: S
   }
 }
 
-async function route(request: Request, deps: SettleDeps, { treasury, issued, allow }: SettleConfig): Promise<Response> {
+const wasSent = (outcome: Outcome): boolean =>
+  outcome.ok || (outcome.signed !== undefined && outcome.code === undefined);
+
+async function sendCounted(
+  { lock, visitors }: SettleConfig,
+  visitor: string,
+  send: () => Promise<Outcome>,
+): Promise<Response> {
+  const counted = `settle:${visitor}`;
+  try {
+    return await guarded(lock, async () => {
+      if ((await visitors.visits(counted)) >= SETTLE_DAILY)
+        return refuse(429, `Each visitor can settle ${String(SETTLE_DAILY)} deposits a day. Try again tomorrow.`);
+      const outcome = await send();
+      if (wasSent(outcome)) await visitors.note(counted).catch(() => undefined);
+      return reply(200, outcome);
+    });
+  } catch (error) {
+    if (error instanceof SendBusy) return refuse(409, 'Another settlement is being sent. Try again in a moment.');
+    throw error;
+  }
+}
+
+async function route(request: Request, deps: SettleDeps, config: SettleConfig): Promise<Response> {
+  const { treasury, issued, allow } = config;
   if (foreignOrigin(request)) return refuse(403, 'This origin may not settle Test mode deposits.');
   if (request.method === 'OPTIONS') return reply(204, undefined);
   if (request.method !== 'POST') return refuse(405, 'Use POST.', { allow: 'POST, OPTIONS' });
@@ -79,8 +109,8 @@ async function route(request: Request, deps: SettleDeps, { treasury, issued, all
   const asked = parseRequest(text);
   if (!asked) return refuse(400, 'Send the treasury, the deposit hash, the action and, for a credit, the customer.');
   if (asked.treasury !== treasury) return refuse(403, 'That is not the Test mode treasury.');
-  if (!(await allow(visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown'))))
-    return refuse(429, 'Too many requests.', { 'retry-after': '60' });
+  const visitor = visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
+  if (!(await allow(visitor))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
   const item = (await deps.strays()).find((s) => s.deposit.txHash === asked.deposit);
   if (!item) return refuse(409, 'That unmatched deposit is not open.');
   const action: StrayAction =
@@ -94,7 +124,9 @@ async function route(request: Request, deps: SettleDeps, { treasury, issued, all
     return refuse(409, 'The desk does not offer that action for this deposit.');
   const settler = deps.settler(item, asked.postQuantum === true);
   if (!settler) return refuse(503, 'Test mode settlement is unavailable.');
-  return reply(200, await perform(action, item, settler));
+  const work = sendCounted(config, visitor, () => perform(action, item, settler));
+  config.keepAlive?.(work.catch(() => undefined));
+  return work;
 }
 
 export function liveSettler(
