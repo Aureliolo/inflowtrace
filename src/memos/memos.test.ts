@@ -386,6 +386,15 @@ describe('an account that gives every order a new memo', () => {
     );
   });
 
+  it.each([
+    [3, 'unknown'],
+    [4, 'possible'],
+  ])('with %i earlier deposits from a sender whose history was cut off, answers %s', async (count, answer) => {
+    const [found] = await listed([...orders(30, 0), ...earlier(ALICE, Array<string>(count).fill('a'), 17), {}]);
+    expect(found).toMatchObject({ answer, earlier: count, historyCutOffAt: expect.any(String) as string });
+    expect(found?.owner).toBe(answer === 'possible' ? 'a' : undefined);
+  });
+
   it('keeps a likely owner', async () => {
     const [found] = await listed([opened(ALICE), ...orders(60, 0), ...earlier(ALICE, ['a', 'a', 'a', 'a'], 17), {}]);
     expect(found).toMatchObject({ answer: 'likely', owner: 'a' });

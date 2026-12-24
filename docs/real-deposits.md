@@ -9,7 +9,7 @@ A pooled account names its customers by memo. When a deposit arrives with no mem
 | Shared sender | Earlier deposits used more than one memo. No owner is named |
 | Unknown sender | No earlier deposit seen |
 
-One exception: some accounts give every order a new memo. When the account has at least 30 earlier deposits with a memo and under 10% of them reuse one, no possible owner is named. The results below were measured before this rule.
+One exception: some accounts give every order a new memo. When the account has at least 30 earlier deposits with a memo and under 10% of them reuse one, no possible owner is named on fewer than four earlier deposit transactions. The results below were measured before this rule.
 
 The desk's Missing memos page answers the same way for the last 7 days, with one difference. It reads the account's whole week, so a later deposit from the same sender with another memo turns a likely or possible owner into a shared sender. A later deposit never names an owner. Two memos from one sender anywhere in that week also make it a shared sender. One read stops asking about new senders after about 200 requests, and at once when Horizon says it is busy. The deposits left over show as not checked.
 
