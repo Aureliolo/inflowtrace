@@ -86,7 +86,7 @@ describe('the post-quantum approval', () => {
 
   it('signs a refund and sends settle_refund_pq', async () => {
     const { settler, call } = setup();
-    await settler.settleRefund(0, NONCE);
+    await expect(settler.settleRefund(0, NONCE)).resolves.toEqual({ hash: 'ab'.repeat(32), settled: true });
     const { name, args } = call();
     expect(name).toBe('settle_refund_pq');
     expect(args.slice(2)).toEqual([0, Uint8Array.from(Buffer.from(NONCE.slice(2), 'hex'))]);

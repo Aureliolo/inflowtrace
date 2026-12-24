@@ -10,6 +10,8 @@ const DEPLOYER = 'GBP5TNABPM56T6YJ4JMH4VDNC4GYE2PUGPWDOVQS4GIFFFNZVWD4ACPY';
 const contractOf = (id: string) => ({ id, wasmHash: 'aa', uploadTx: 'bb', deployTx: 'cc' });
 const link = (hash: string): string => `https://stellar.expert/explorer/testnet/tx/${hash}`;
 
+const APPROVER = { key: 'GAPPROVER', limit: 15_000_000n };
+
 function fakeStellar(options: { identityExists: boolean; link?: boolean }) {
   const calls: string[][] = [];
   let known = options.identityExists;
@@ -45,7 +47,14 @@ function fakeStellar(options: { identityExists: boolean; link?: boolean }) {
 describe('deploy', () => {
   it('builds, deploys the treasury, then the receiver pointing at it, and records every id and hash', () => {
     const { exec, calls } = fakeStellar({ identityExists: true });
-    const record = deploy(exec, { STELLAR_BIN: 'stellar-x' }, '/contracts', () => new Date('2026-12-15T10:00:00Z'));
+    const record = deploy(
+      exec,
+      { STELLAR_BIN: 'stellar-x' },
+      '/contracts',
+      () => new Date('2026-12-15T10:00:00Z'),
+      [],
+      APPROVER,
+    );
     expect(calls.map((c) => c.slice(0, 3).join(' '))).toEqual([
       'stellar-x contract build',
       'stellar-x keys address',
@@ -59,10 +68,10 @@ describe('deploy', () => {
     ]);
     expect(calls[7]?.join(' ')).toContain(`--id ${TREASURY}`);
     expect(calls[7]?.join(' ')).toContain(`bind_receiver --receiver ${RECEIVER}`);
-    expect(calls[8]?.join(' ')).toContain(`add_approver --approver ${DEPLOYER}`);
+    expect(calls[8]?.join(' ')).toContain('add_approver --approver GAPPROVER --limit 15000000');
     const receiverDeploy = calls[6]?.join(' ') ?? '';
     expect(receiverDeploy).toContain(
-      `--treasury ${TREASURY} --usdc ${TESTNET_USDC} --transmitter ${TESTNET_TRANSMITTER}`,
+      `--treasury ${TREASURY} --usdc ${TESTNET_USDC} --transmitter ${TESTNET_TRANSMITTER} --messenger ${TESTNET_MESSENGER}`,
     );
     expect(calls[4]?.join(' ')).toContain(
       `--admin ${DEPLOYER} --usdc ${TESTNET_USDC} --messenger ${TESTNET_MESSENGER} --min_attributed ${MIN_ATTRIBUTABLE.toString()}`,
@@ -75,24 +84,31 @@ describe('deploy', () => {
       transmitter: TESTNET_TRANSMITTER,
       treasury: { id: TREASURY, wasmHash: '0'.repeat(63) + '1', uploadTx: '1'.repeat(64), deployTx: '3'.repeat(64) },
       receiver: { id: RECEIVER, wasmHash: '0'.repeat(63) + '2', uploadTx: '2'.repeat(64), deployTx: '4'.repeat(64) },
+      approver: 'GAPPROVER',
+      approverLimit: '15000000',
     });
     expect(parseDeployments(JSON.stringify(record))).toEqual(record);
   });
 
   it('lists a post-quantum approver on the treasury and records the id of its key', () => {
     const { exec, calls } = fakeStellar({ identityExists: true });
-    const record = deploy(exec, {}, '/contracts', () => new Date(), [], undefined, 'ab'.repeat(1312));
-    expect(calls.filter((c) => c.includes('add_pq_approver')).map((c) => c.slice(-2))).toEqual([
-      ['--key', 'ab'.repeat(1312)],
+    const record = deploy(exec, {}, '/contracts', () => new Date(), [], APPROVER, {
+      key: 'ab'.repeat(1312),
+      limit: 0n,
+    });
+    expect(calls.filter((c) => c.includes('add_pq_approver')).map((c) => c.slice(-4))).toEqual([
+      ['--key', 'ab'.repeat(1312), '--limit', '0'],
     ]);
     expect(record.pqApprover).toMatch(/^[0-9a-f]{64}$/);
     expect(parseDeployments(JSON.stringify(record))).toEqual(record);
+    expect(record.pqApproverLimit).toBe('0');
     expect(() => parseDeployments(JSON.stringify({ ...record, pqApprover: 'abc' }))).toThrow('pqApprover');
+    expect(() => parseDeployments(JSON.stringify({ ...record, pqApproverLimit: 1.5 }))).toThrow('pqApproverLimit');
   });
 
   it('issues each customer id on the treasury and records them', () => {
     const { exec, calls } = fakeStellar({ identityExists: true });
-    const record = deploy(exec, {}, '/contracts', () => new Date(), ['7', '43']);
+    const record = deploy(exec, {}, '/contracts', () => new Date(), ['7', '43'], APPROVER);
     expect(calls.filter((c) => c.includes('issue_customer')).map((c) => c.slice(-2).join(' '))).toEqual([
       '--customer_id 7',
       '--customer_id 43',
@@ -102,9 +118,17 @@ describe('deploy', () => {
 
   it('lists only the given approver, and not the deployer, when one is named', () => {
     const { exec, calls } = fakeStellar({ identityExists: true });
-    deploy(exec, {}, '/contracts', () => new Date(), [], 'GAPPROVER');
-    const added = calls.filter((c) => c.includes('add_approver')).map((c) => c.slice(-2).join(' '));
-    expect(added).toEqual(['--approver GAPPROVER']);
+    deploy(exec, {}, '/contracts', () => new Date(), [], APPROVER);
+    const added = calls.filter((c) => c.includes('add_approver')).map((c) => c.slice(-4).join(' '));
+    expect(added).toEqual(['--approver GAPPROVER --limit 15000000']);
+  });
+
+  it('refuses the admin as approver before anything is uploaded', () => {
+    const { exec, calls } = fakeStellar({ identityExists: true });
+    expect(() => deploy(exec, {}, '/contracts', () => new Date(), [], { key: DEPLOYER, limit: 1n })).toThrow(
+      'admin cannot be the approver',
+    );
+    expect(calls.some((c) => c.includes('upload'))).toBe(false);
   });
 
   it('adds the new approver and then removes the old one on the given treasury', () => {
@@ -116,9 +140,16 @@ describe('deploy', () => {
     ]);
   });
 
+  it('gives the new approver the limit of the record when rotating', () => {
+    const { exec, calls } = fakeStellar({ identityExists: true });
+    rotateApprover(exec, {}, '/contracts', TREASURY, 'GNEW', 'GOLD', { limit: '15000000' });
+    expect(calls.map((c) => c.slice(-4).join(' '))[0]).toBe('--approver GNEW --limit 15000000');
+    expect(calls[1]).not.toContain('--limit');
+  });
+
   it('creates and funds the identity when the CLI has none, and runs from PATH when STELLAR_BIN is unset', () => {
     const { exec, calls } = fakeStellar({ identityExists: false });
-    deploy(exec, {}, '/contracts', () => new Date());
+    deploy(exec, {}, '/contracts', () => new Date(), [], APPROVER);
     expect(calls.map((c) => c.join(' ')).find((c) => c.includes('keys generate'))).toBe(
       'stellar keys generate inflowtrace-testnet --fund --network testnet',
     );
@@ -127,16 +158,23 @@ describe('deploy', () => {
   it('stamps the record after the last transaction, not before the first', () => {
     const { exec, calls } = fakeStellar({ identityExists: true });
     let callsAtStamp = -1;
-    deploy(exec, {}, '/contracts', () => {
-      callsAtStamp = calls.length;
-      return new Date();
-    });
+    deploy(
+      exec,
+      {},
+      '/contracts',
+      () => {
+        callsAtStamp = calls.length;
+        return new Date();
+      },
+      [],
+      APPROVER,
+    );
     expect(callsAtStamp).toBe(calls.length);
   });
 
   it('goes on when the wasm is already installed and records the hash without an upload transaction', () => {
     const { exec } = fakeStellar({ identityExists: true, link: false });
-    const record = deploy(exec, {}, '/contracts', () => new Date());
+    const record = deploy(exec, {}, '/contracts', () => new Date(), [], APPROVER);
     expect(record.treasury).toEqual({ id: TREASURY, wasmHash: '0'.repeat(63) + '1', deployTx: '3'.repeat(64) });
     expect(parseDeployments(JSON.stringify(record))).toEqual(record);
   });

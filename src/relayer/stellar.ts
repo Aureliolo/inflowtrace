@@ -7,6 +7,7 @@ import {
   TransactionBuilder,
   nativeToScVal,
   rpc,
+  scValToNative,
   xdr,
 } from '@stellar/stellar-sdk';
 import type { ReceiveClient } from './deliver.ts';
@@ -132,7 +133,7 @@ export async function invoke(
   method: string,
   args: xdr.ScVal[],
   onSigned?: (hash: string, expires: number) => void,
-): Promise<{ hash: string; events: xdr.ContractEvent[] }> {
+): Promise<{ hash: string; events: xdr.ContractEvent[]; value: unknown }> {
   const { server, signer, networkPassphrase } = access;
   const source: Account = await server.getAccount(signer.publicKey());
   const built = new TransactionBuilder(source, { fee: '1000000', networkPassphrase })
@@ -162,7 +163,11 @@ export async function invoke(
     const Kind = done.status === rpc.Api.GetTransactionStatus.FAILED ? FailedError : Error;
     throw new Kind(`Stellar transaction ${sent.hash} ended as ${done.status}`);
   }
-  return { hash: sent.hash, events: done.events.contractEventsXdr.flat() };
+  return {
+    hash: sent.hash,
+    events: done.events.contractEventsXdr.flat(),
+    value: done.returnValue && (scValToNative(done.returnValue) as unknown),
+  };
 }
 
 export interface PayClient {
