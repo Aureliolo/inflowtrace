@@ -11,7 +11,8 @@ import {
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { CHAINS, USDC_ASSET } from '../../src/burn/chains.ts';
 import { STELLAR_TOKEN_MESSENGER_MINTER } from '../../src/scan/message.ts';
-import { chromium } from 'playwright';
+import axe from 'axe-core';
+import { chromium, type Page } from 'playwright';
 import { config } from '../../src/web/testing.ts';
 import { preview } from 'vite';
 
@@ -498,21 +499,23 @@ try {
       .toEnvelope()
       .toXdr('base64');
   };
+  const openDeposits = (page: Page) =>
+    page.route('https://soroban-testnet.stellar.org/**', (route) => {
+      const body = route.request().postData() ?? '';
+      const reply = (result: object) =>
+        route.fulfill(answers(200, { jsonrpc: '2.0', id: Number(/"id":(\d+)/.exec(body)?.[1] ?? 1), result }));
+      if (body.includes('"getTransaction"'))
+        return reply({ envelopeXdr: burnEnvelope(body.includes('1'.repeat(64)) ? 1 : 2) });
+      if (body.includes('"getEvents"') && body.includes(at(sandbox.treasury.id)))
+        return reply({
+          events: opened,
+          cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`,
+          latestLedger: LEDGER,
+        });
+      return route.fallback();
+    });
   const stale = await context.newPage();
-  await stale.route('https://soroban-testnet.stellar.org/**', (route) => {
-    const body = route.request().postData() ?? '';
-    const reply = (result: object) =>
-      route.fulfill(answers(200, { jsonrpc: '2.0', id: Number(/"id":(\d+)/.exec(body)?.[1] ?? 1), result }));
-    if (body.includes('"getTransaction"'))
-      return reply({ envelopeXdr: burnEnvelope(body.includes('1'.repeat(64)) ? 1 : 2) });
-    if (body.includes('"getEvents"') && body.includes(at(sandbox.treasury.id)))
-      return reply({
-        events: opened,
-        cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`,
-        latestLedger: LEDGER,
-      });
-    return route.fallback();
-  });
+  await openDeposits(stale);
   await stale.route('**/test-payment', (route) => route.fulfill(answers(200, { customerId: '999' })));
   await stale.goto(base + '#sandbox');
   await stale
@@ -1351,6 +1354,69 @@ try {
     problems.push('pay: a saved send from an earlier build with no send time is dropped.');
   if (await pay.locator('.qr').isVisible()) problems.push('pay: the QR is open on a phone.');
   if (!kvl || kvl.y > 844) problems.push('pay: the address is below the fold at 390 x 844.');
+
+  const audit = await context.newPage();
+  await openDeposits(audit);
+  const found = new Set<string>();
+  const checkAccess = async (where: string, page = audit): Promise<void> => {
+    await page.addScriptTag({ content: axe.source });
+    const violations = await page.evaluate(async () => {
+      const result = await (window as unknown as { axe: typeof axe }).axe.run(document, {
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+      });
+      return result.violations.flatMap((v) =>
+        v.nodes.map((n) => `${v.id} at ${n.target.join(' ')}: ${n.failureSummary ?? ''}`),
+      );
+    });
+    for (const violation of violations) {
+      if (!found.has(violation)) problems.push(`a11y ${where}: ${violation.replace(/\s+/g, ' ')}`);
+      found.add(violation);
+    }
+  };
+  const offline = await context.newPage();
+  await offline.route(
+    (url) => !url.href.startsWith(base),
+    (route) => route.abort(),
+  );
+  const audited = [
+    '#home',
+    '#unmatched',
+    '#payments',
+    '#customers',
+    '#sandbox',
+    '#treasury',
+    'pay.html?id=43&amount=2',
+    'pay.html?id=999&amount=1',
+    '404.html',
+  ];
+  for (const colorScheme of ['light', 'dark'] as const) {
+    for (const width of [1280, 390]) {
+      await audit.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await audit.setViewportSize({ width, height: 844 });
+      await offline.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await offline.setViewportSize({ width, height: 844 });
+      await offline.goto(`${base}#customers`);
+      await offline.reload();
+      await offline.locator('[data-view="customers"] .asof').waitFor({ timeout: 120_000 });
+      await checkAccess(`#customers read failed ${colorScheme} ${String(width)}`, offline);
+      for (const path of audited) {
+        const where = `${path} ${colorScheme} ${String(width)}`;
+        await audit.goto(base + path);
+        await audit.reload();
+        if (path.startsWith('#')) {
+          await audit.locator(`[data-view="${path.slice(1)}"] h1`).waitFor();
+          await audit.locator('#status', { hasText: 'Updated' }).waitFor({ state: 'attached', timeout: 120_000 });
+        }
+        if (path === '#sandbox') await audit.locator('#sandbox-desk .det').first().waitFor({ state: 'attached' });
+        await audit.waitForTimeout(500);
+        await checkAccess(where);
+        if (path === '#unmatched') {
+          await audit.locator('[data-t="done"]').click();
+          await checkAccess(`${where} resolved`);
+        }
+      }
+    }
+  }
 } catch (error) {
   problems.push(error instanceof Error ? error.message : String(error));
 } finally {
