@@ -71,6 +71,17 @@ describe('the fee, finality and token of a plan', () => {
     expect(codes(good({ amount: '5', maxFee, minFinalityThreshold: 2000 }))).toEqual(['MAX_FEE_INVALID']);
   });
 
+  it.each([
+    ['a fast', { minFinalityThreshold: 1000 }],
+    ['an unset', {}],
+  ])('refuses a maxFee equal to the amount at %s threshold', (_name, over) => {
+    expect(codes(good({ amount: '5', maxFee: '5', ...over }))).toEqual(['MAX_FEE_INVALID']);
+  });
+
+  it('refuses a zero amount once, whatever the maxFee', () => {
+    expect(codes(good({ amount: '0', maxFee: '0' }))).toEqual(['AMOUNT_ZERO']);
+  });
+
   it('refuses a maxFee that is not a USDC amount', () => {
     expect(codes(fast({ maxFee: '-1' }))).toEqual(['MAX_FEE_INVALID']);
     expect(codes(fast({ maxFee: '0.0000001' }))).toEqual(['MAX_FEE_INVALID']);
