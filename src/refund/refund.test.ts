@@ -54,6 +54,16 @@ function client(overrides: Partial<RefundClient> = {}): RefundClient {
   return { ...fakeLive().refundClient(), ...overrides };
 }
 
+function unanswered(later: 'recorded' | 'success'): RefundClient {
+  return client({
+    settleRefund: vi.fn().mockImplementationOnce((_d: number, _n: string, onSigned: (h: string, e: number) => void) => {
+      onSigned('pending-settle', 100);
+      return Promise.reject(new Error('NOT_FOUND'));
+    }),
+    settle: vi.fn().mockResolvedValueOnce(later),
+  });
+}
+
 const missing = (): string => {
   throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
 };
@@ -260,7 +270,10 @@ describe('inflowtrace refund', () => {
 
   it('says nothing was sent when the settle fails before any step was saved', async () => {
     const c = client({
-      settleRefund: vi.fn().mockRejectedValueOnce(new Error('simulation failed')).mockResolvedValue('b'.repeat(64)),
+      settleRefund: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('simulation failed'))
+        .mockResolvedValue({ hash: 'b'.repeat(64), settled: true }),
     });
     const { run } = desk(approval(), c);
     const failed = await run();
@@ -421,16 +434,30 @@ describe('refund safety', () => {
     expect(c.settleRefund).toHaveBeenCalledTimes(1);
   });
 
+  it('reports a recorded approval, burns nothing and keeps no record that would block the next approval', async () => {
+    const c = client({ settleRefund: vi.fn().mockResolvedValue({ hash: 'w'.repeat(64), settled: false }) });
+    const { run, files } = desk(approval(), c);
+    const result = await run();
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('Approval recorded. A second approver must make the same choice.');
+    expect(result.out).toContain(`https://stellar.expert/explorer/testnet/tx/${'w'.repeat(64)}`);
+    expect(result.out).not.toMatch(/refunded/i);
+    expect(c.attest).not.toHaveBeenCalled();
+    expect(JSON.parse(files.get('refunds.json') ?? '')).toEqual({ refunds: [] });
+  });
+
+  it('reports a pending settle that only recorded the approval', async () => {
+    const c = unanswered('recorded');
+    const { run } = desk(approval(), c);
+    await run();
+    const result = await run();
+    expect(result).toMatchObject({ code: 0 });
+    expect(result.out).toContain('Approval recorded. A second approver must make the same choice.');
+    expect(c.attest).not.toHaveBeenCalled();
+  });
+
   it('carries on with a pending settle that did succeed', async () => {
-    const c = client({
-      settleRefund: vi
-        .fn()
-        .mockImplementationOnce((_d: number, _n: string, onSigned: (h: string, e: number) => void) => {
-          onSigned('pending-settle', 100);
-          return Promise.reject(new Error('NOT_FOUND'));
-        }),
-      settle: vi.fn().mockResolvedValueOnce('success'),
-    });
+    const c = unanswered('success');
     const { run } = desk(approval(), c);
     await run();
     expect((await run()).code).toBe(0);

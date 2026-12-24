@@ -9,8 +9,8 @@ const TREASURY = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const open = stray({ txHash: 'a'.repeat(64) });
 
 function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; settler?: boolean } = {}) {
-  const settleRefund = vi.fn(() => Promise.resolve('refundhash'));
-  const settleCredit = vi.fn(() => Promise.resolve('credithash'));
+  const settleRefund = vi.fn(() => Promise.resolve({ hash: 'refundhash', settled: true }));
+  const settleCredit = vi.fn(() => Promise.resolve({ hash: 'credithash', settled: true }));
   const strays = vi.fn(() => Promise.resolve(over.strays ?? [open]));
   const settler = vi.fn((): ReturnType<SettleDeps['settler']> =>
     over.settler === false ? undefined : { settleRefund, settleCredit },

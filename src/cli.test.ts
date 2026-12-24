@@ -7,6 +7,7 @@ import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { run, type Io } from './cli.ts';
+import { TESTNET_MESSENGER } from './deploy/deploy.ts';
 import { DEPLOYMENTS, fakeLive } from './live/fake.ts';
 import { verifiedSignatures } from './attack/signatures.ts';
 import { pqKeyId } from './refund/pq.ts';
@@ -319,7 +320,7 @@ describe('inflowtrace CLI', () => {
 
   it('deploys and writes the record to data/deployments.json', async () => {
     const write = vi.fn();
-    const r = await run(['deploy'], io({ write, exec: deployExec, read: missing }));
+    const r = await run(['deploy', ...MAIN], io({ write, exec: deployExec, read: missing }));
     expect(r.code).toBe(0);
     expect(write.mock.calls[0]?.[0]).toMatch(/data[\\/]deployments\.json$/);
     expect(r.out).toContain(DEPLOYMENTS.receiver.id);
@@ -328,7 +329,7 @@ describe('inflowtrace CLI', () => {
   it('refuses to overwrite an existing deployment record', async () => {
     const write = vi.fn();
     const exec = vi.fn();
-    const r = await run(['deploy'], io({ write, exec }));
+    const r = await run(['deploy', ...MAIN], io({ write, exec }));
     expect(r.code).toBe(1);
     expect(r.out).toContain('--force');
     expect(exec).not.toHaveBeenCalled();
@@ -337,7 +338,7 @@ describe('inflowtrace CLI', () => {
 
   it('overwrites the record with --force', async () => {
     const write = vi.fn();
-    const r = await run(['deploy', '--force'], io({ write, exec: deployExec }));
+    const r = await run(['deploy', ...MAIN, '--force'], io({ write, exec: deployExec }));
     expect(r.code).toBe(0);
     expect(write).toHaveBeenCalledOnce();
   });
@@ -345,7 +346,7 @@ describe('inflowtrace CLI', () => {
   it('keeps the record it overwrites as history', async () => {
     const write = vi.fn();
     const r = await run(
-      ['deploy', '--force'],
+      ['deploy', ...MAIN, '--force'],
       io({ write, exec: deployExec, read: () => JSON.stringify(DEPLOYMENTS) }),
     );
     expect(r.code).toBe(0);
@@ -358,7 +359,7 @@ describe('inflowtrace CLI', () => {
   it('carries the sandbox pair over to the new record and keeps it out of the history', async () => {
     const write = vi.fn();
     const r = await run(
-      ['deploy', '--force'],
+      ['deploy', ...MAIN, '--force'],
       io({ write, exec: deployExec, read: () => JSON.stringify({ ...DEPLOYMENTS, sandbox: DEPLOYMENTS }) }),
     );
     expect(r.code).toBe(0);
@@ -371,6 +372,10 @@ describe('inflowtrace CLI', () => {
   });
 
   const OUT = { approver: join(tmpdir(), 'inflowtrace-approver.txt'), pq: join(tmpdir(), 'inflowtrace-pq.txt') };
+  const MAIN = ['--approver', 'GAPPROVER', '--limit', '1.5'];
+  const LIMITS = ['--limit', '1.5', '--pq-limit', '1.5'];
+  const mainRecord = (path: string): string =>
+    path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : readFileSync(path, 'utf8');
   const OUT_ARGS = ['--approver-secret-out', OUT.approver, '--pq-secret-out', OUT.pq];
   const ok = () => vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }));
   const written = (write: ReturnType<typeof vi.fn>, path: string): string =>
@@ -382,7 +387,7 @@ describe('inflowtrace CLI', () => {
     const main = JSON.stringify(DEPLOYMENTS);
     const fetch = ok();
     const r = await run(
-      ['deploy', '--sandbox', ...OUT_ARGS],
+      ['deploy', '--sandbox', ...LIMITS, ...OUT_ARGS],
       io({
         write,
         exec,
@@ -413,13 +418,21 @@ describe('inflowtrace CLI', () => {
     expect(record.treasury).toEqual(DEPLOYMENTS.treasury);
     expect(record.history).toBeUndefined();
     expect(record.sandbox.customerIds).toEqual(['7', '43']);
-    expect(exec.mock.calls.filter(([, args]) => args.includes('add_approver')).map(([, args]) => args.at(-1))).toEqual([
+    expect(exec.mock.calls.filter(([, args]) => args.includes('add_approver')).map(([, args]) => args.at(-3))).toEqual([
       pair.publicKey(),
     ]);
     expect(
-      exec.mock.calls.filter(([, args]) => args.includes('add_pq_approver')).map(([, args]) => args.at(-1)),
+      exec.mock.calls.filter(([, args]) => args.includes('add_pq_approver')).map(([, args]) => args.at(-3)),
     ).toEqual([pq['publicKey']]);
     expect(record.sandbox.pqApprover).toMatch(/^[0-9a-f]{64}$/);
+    expect(record.sandbox).toMatchObject({
+      approver: pair.publicKey(),
+      approverLimit: '15000000',
+      pqApproverLimit: '15000000',
+    });
+    const added = exec.mock.calls.map(([, args]) => args.slice(-5).join(' ')).filter((a) => a.startsWith('add_'));
+    expect(added).toHaveLength(2);
+    for (const call of added) expect(call).toMatch(/--limit 15000000$/);
   });
 
   it('rotates the sandbox approver: funds a new key, keeps its secret outside the repo, adds it, removes the old one, rewrites the public file', async () => {
@@ -486,6 +499,49 @@ describe('inflowtrace CLI', () => {
     ).not.toThrow();
   });
 
+  it('plans the Test mode deploy: two approvers with their limits, never the admin, and the messenger on the receiver', async () => {
+    const exec = vi.fn((command: string, args: string[]) => deployExec(command, args));
+    const r = await run(
+      ['deploy', '--sandbox', ...LIMITS, ...OUT_ARGS],
+      io({
+        write: vi.fn(),
+        exec,
+        fetch: ok(),
+        read: mainRecord,
+      }),
+    );
+    expect(r.code).toBe(0);
+    const sentCommands = exec.mock.calls
+      .map(([, args]) => args.slice(args.indexOf('--') + 1))
+      .map((args) => args.filter((a) => a.startsWith('--') || a.startsWith('add_') || a.startsWith('bind_')));
+    expect(sentCommands.filter((args) => args.includes('add_approver'))).toEqual([
+      ['add_approver', '--approver', '--limit'],
+    ]);
+    const receiver = exec.mock.calls.filter(([, args]) => args[1] === 'deploy')[1]?.[1] ?? [];
+    expect(receiver.slice(-2)).toEqual(['--messenger', TESTNET_MESSENGER]);
+  });
+
+  it.each([
+    [['deploy'], '--approver <address>'],
+    [['deploy', '--approver', 'GAPPROVER'], '--limit <usdc>'],
+    [['deploy', '--approver', 'GAPPROVER', '--limit', '1.00000001'], '--limit <usdc>'],
+    [['deploy', '--sandbox', '--limit', '1.5', ...OUT_ARGS], '--pq-limit <usdc>'],
+  ])('refuses %j before running anything', async (args, needed) => {
+    const exec = vi.fn();
+    const r = await run(
+      args,
+      io({
+        exec,
+        write: vi.fn(),
+        read: (path) =>
+          path.endsWith('deployments.json') && args.includes('--sandbox') ? JSON.stringify(DEPLOYMENTS) : missing(),
+      }),
+    );
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(needed);
+    expect(exec).not.toHaveBeenCalled();
+  });
+
   it('uses the key from --approver-secret-file for the sandbox approver and needs no secret file for it', async () => {
     const write = vi.fn();
     const pair = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9));
@@ -496,7 +552,7 @@ describe('inflowtrace CLI', () => {
           ? `${pair.secret()}\n`
           : readFileSync(path, 'utf8');
     const r = await run(
-      ['deploy', '--sandbox', '--approver-secret-file', 'k.txt', '--pq-secret-out', OUT.pq],
+      ['deploy', '--sandbox', ...LIMITS, '--approver-secret-file', 'k.txt', '--pq-secret-out', OUT.pq],
       io({ write, exec: deployExec, fetch: ok(), read }),
     );
     expect(r.code).toBe(0);
@@ -530,7 +586,7 @@ describe('inflowtrace CLI', () => {
             ? pair.secret()
             : readFileSync(path, 'utf8');
     const r = await run(
-      ['deploy', '--sandbox', '--approver-secret-file', 'k.txt', '--pq-secret-out', OUT.pq],
+      ['deploy', '--sandbox', ...LIMITS, '--approver-secret-file', 'k.txt', '--pq-secret-out', OUT.pq],
       io({ write, exec, read }),
     );
     expect(r.code).toBe(1);
@@ -578,7 +634,7 @@ describe('inflowtrace CLI', () => {
       ...(mode.includes('--rotate-approver') || mode.includes('--rotate-pq-approver') ? { sandbox: DEPLOYMENTS } : {}),
     });
     const r = await run(
-      ['deploy', ...mode, ...args.map((a) => (a === 'repo' ? inside : a))],
+      ['deploy', ...LIMITS, ...mode, ...args.map((a) => (a === 'repo' ? inside : a))],
       io({
         write,
         exec,
@@ -596,12 +652,12 @@ describe('inflowtrace CLI', () => {
   it('refuses a secret file in a folder of the repository, whatever the path is written like', async () => {
     const tricky = join(fileURLToPath(new URL('../data', import.meta.url)), '..', 'data', 'k.txt');
     const r = await run(
-      ['deploy', '--sandbox', '--approver-secret-out', tricky, '--pq-secret-out', OUT.pq],
+      ['deploy', '--sandbox', ...LIMITS, '--approver-secret-out', tricky, '--pq-secret-out', OUT.pq],
       io({
         write: vi.fn(),
         exec: vi.fn(),
         fetch: ok(),
-        read: (path) => (path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : readFileSync(path, 'utf8')),
+        read: mainRecord,
       }),
     );
     expect(r.code).toBe(1);
@@ -613,9 +669,15 @@ describe('inflowtrace CLI', () => {
     const write = vi.fn();
     const read = (path: string): string =>
       path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : readFileSync(path, 'utf8');
-    const noApprover = await run(['deploy', '--sandbox', '--pq-secret-out', OUT.pq], io({ write, exec, read }));
+    const noApprover = await run(
+      ['deploy', '--sandbox', ...LIMITS, '--pq-secret-out', OUT.pq],
+      io({ write, exec, read }),
+    );
     expect(noApprover.out).toContain('--approver-secret-out <file> is needed');
-    const noPq = await run(['deploy', '--sandbox', '--approver-secret-out', OUT.approver], io({ write, exec, read }));
+    const noPq = await run(
+      ['deploy', '--sandbox', ...LIMITS, '--approver-secret-out', OUT.approver],
+      io({ write, exec, read }),
+    );
     expect(noPq.out).toContain('--pq-secret-out <file> is needed');
     const rotate = await run(
       ['deploy', '--sandbox', '--rotate-pq-approver'],
@@ -641,12 +703,12 @@ describe('inflowtrace CLI', () => {
     const write = vi.fn();
     const fetch = vi.fn(() => Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({}) }));
     const r = await run(
-      ['deploy', '--sandbox', ...OUT_ARGS],
+      ['deploy', '--sandbox', ...LIMITS, ...OUT_ARGS],
       io({
         write,
         exec: deployExec,
         fetch,
-        read: (path) => (path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : readFileSync(path, 'utf8')),
+        read: mainRecord,
       }),
     );
     expect(r.code).toBe(1);
@@ -672,11 +734,11 @@ describe('inflowtrace CLI', () => {
       if (path === 'mine.json') throw missingError();
       return '';
     });
-    const r = await run(['deploy', '--out', 'mine.json'], io({ write, exec: deployExec, read }));
+    const r = await run(['deploy', ...MAIN, '--out', 'mine.json'], io({ write, exec: deployExec, read }));
     expect(r.code).toBe(0);
     expect(write.mock.calls[0]?.[0]).toBe('mine.json');
     expect(r.out).toContain('written to mine.json');
-    expect((await run(['deploy', '--out', 'other.json'], io({ write, exec: deployExec }))).code).toBe(1);
+    expect((await run(['deploy', ...MAIN, '--out', 'other.json'], io({ write, exec: deployExec }))).code).toBe(1);
   });
 
   it('rejects an unknown deploy flag', async () => {
@@ -722,7 +784,7 @@ describe('inflowtrace CLI', () => {
 
   it('reports a failed deploy', async () => {
     const r = await run(
-      ['deploy'],
+      ['deploy', '--approver', 'GAPPROVER', '--limit', '1.5'],
       io({
         read: missing,
         exec: () => {

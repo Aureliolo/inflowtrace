@@ -42,6 +42,60 @@ function setup() {
   return { refund, call, sent };
 }
 
+const answering = (value: boolean) =>
+  createSettler({
+    server: {
+      getAccount: () => Promise.resolve(new Account(signer.publicKey(), '1')),
+      prepareTransaction: (tx: unknown) => Promise.resolve(tx),
+      sendTransaction: () => Promise.resolve({ status: 'PENDING', hash: 'h' }),
+      pollTransaction: () =>
+        Promise.resolve({
+          status: 'SUCCESS',
+          returnValue: xdr.ScVal.scvBool(value),
+          events: { contractEventsXdr: [[]] },
+        }),
+      getTransaction: () =>
+        Promise.resolve({ status: 'SUCCESS', latestLedgerCloseTime: 1, returnValue: xdr.ScVal.scvBool(value) }),
+    } as unknown as rpc.Server,
+    signer,
+    networkPassphrase: Networks.TESTNET,
+    treasury: TREASURY,
+  });
+
+describe('two approvers', () => {
+  it.each([true, false])('reads the answer %s of a settle or payout call', async (settled) => {
+    const settler = answering(settled);
+    const out = { hash: 'h', settled };
+    await expect(settler.settleRefund(0, NONCE)).resolves.toEqual(out);
+    await expect(settler.settleCredit(0, NONCE, 43n)).resolves.toEqual(out);
+    await expect(settler.releaseUnrecorded(1n, signer.publicKey(), 'ab'.repeat(32))).resolves.toEqual(out);
+    await expect(settler.settle('h', 0)).resolves.toBe(settled ? 'success' : 'recorded');
+  });
+
+  it('calls release_paid_batch with the deposits as pairs and the address', async () => {
+    const { refund, call } = setup();
+    const to = Keypair.random().publicKey();
+    await refund.releasePaidBatch(
+      [
+        { domain: 0, nonce: NONCE },
+        { domain: 6, nonce: NONCE },
+      ],
+      to,
+    );
+    const nonce = Uint8Array.from(Buffer.from('12'.repeat(32), 'hex'));
+    expect(call(0)).toMatchObject({
+      method: 'release_paid_batch',
+      args: [
+        [
+          [0, nonce],
+          [6, nonce],
+        ],
+        to,
+      ],
+    });
+  });
+});
+
 describe('settle', () => {
   const settling = (found: object) => {
     const refund = createSettler({
@@ -108,7 +162,7 @@ describe('createSettler', () => {
 
   it('calls settle_refund on the treasury with the approver, domain and nonce', async () => {
     const { refund, call, sent } = setup();
-    await expect(refund.settleRefund(6, NONCE)).resolves.toBe('hash1');
+    await expect(refund.settleRefund(6, NONCE)).resolves.toEqual({ hash: 'hash1', settled: true });
     expect(sent).toHaveLength(1);
     expect(call(0)).toEqual({
       type: 'invokeHostFunction',

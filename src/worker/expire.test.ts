@@ -1,6 +1,9 @@
+import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Keypair } from '@stellar/stellar-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
+import { pqKeyId } from '../refund/pq.ts';
+import { RECORDED } from '../refund/stellar.ts';
 import { sharedStrays } from './strays.ts';
 import { liveExpire, MAX_EXPIRED, STALE_SECONDS, expireStale, type ExpireDeps } from './expire.ts';
 
@@ -111,6 +114,32 @@ describe('the live expiry', () => {
     const shared = sharedStrays(() => Promise.resolve([old, fresh]));
     await expireStale(liveExpire(withSandbox, env, shared), NOW);
     expect(await shared.list()).toEqual([old, fresh]);
+  });
+
+  it('adds the post-quantum vote above the approver limit, so later deposits are reached', async () => {
+    const seed = Buffer.alloc(32, 5).toString('hex');
+    const pqApprover = pqKeyId(Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex'));
+    const { sandbox } = withSandbox.deployments;
+    if (!sandbox) throw new Error('no sandbox');
+    const limited = {
+      ...withSandbox,
+      deployments: { ...withSandbox.deployments, sandbox: { ...sandbox, pqApprover } },
+    };
+    const large = (age: number, c: string) => stray({ txHash: tx(c), ledgerTime: NOW - age, amount: 20_000_000n });
+    const shared = sharedStrays(() =>
+      Promise.resolve([large(9000, 'a'), large(8000, 'b'), at(STALE_SECONDS + 1, 'c'), fresh]),
+    );
+    perform.mockImplementation((_action, item: ReturnType<typeof stray>, by: object) =>
+      Promise.resolve(
+        'releasePaid' in by && item.deposit.amount > 15_000_000n
+          ? { ok: false, message: RECORDED }
+          : { ok: true, hash: 'h', url: 'u' },
+      ),
+    );
+    const run = liveExpire(limited, { ...env, TEST_MODE_PQ_SECRET: seed }, shared);
+    await expireStale(run, NOW);
+    await expireStale(run, NOW);
+    expect(await shared.list()).toEqual([fresh]);
   });
 
   it('signs with the Worker secret on the sandbox treasury', () => {

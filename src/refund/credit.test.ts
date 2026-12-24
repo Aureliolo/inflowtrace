@@ -9,7 +9,7 @@ const approval = (kind: 'credit' | 'refund' = 'credit'): Decision => signedAppro
 
 function desk(decision: Decision, overrides: Parameters<typeof fakeLive>[0] = {}) {
   const files = deskFiles(decision);
-  const settleCredit = vi.fn(() => Promise.resolve('c'.repeat(64)));
+  const settleCredit = vi.fn(() => Promise.resolve({ hash: 'c'.repeat(64), settled: true }));
   const live = fakeLive({
     creditClient: () => ({ settleCredit }),
     preflight: () => approver.publicKey(),
@@ -22,6 +22,16 @@ function desk(decision: Decision, overrides: Parameters<typeof fakeLive>[0] = {}
 }
 
 describe('inflowtrace credit', () => {
+  it('reports a recorded approval instead of a credit', async () => {
+    const { run, settleCredit } = desk(approval());
+    settleCredit.mockResolvedValue({ hash: 'c'.repeat(64), settled: false });
+    const result = await run();
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('Approval recorded. A second approver must make the same choice.');
+    expect(result.out).toContain('c'.repeat(64));
+    expect(result.out).not.toContain('Credited');
+  });
+
   it('has the treasury credit the arrival to the customer the approval names', async () => {
     const { run, settleCredit } = desk(approval());
     const result = await run();
