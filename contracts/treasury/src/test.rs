@@ -10,7 +10,7 @@ use soroban_sdk::{
     Address, BytesN, Env, Event, IntoVal, Vec, contract, contractimpl, contracttype, token,
 };
 
-type Outcome = Result<(), Result<soroban_sdk::Error, soroban_sdk::InvokeError>>;
+type Outcome = Result<bool, Result<soroban_sdk::Error, soroban_sdk::InvokeError>>;
 
 const DOMAIN: u32 = 6;
 const FINALITY_STANDARD: u32 = 2000;
@@ -106,6 +106,7 @@ struct Fixture {
     usdc: Address,
     admin: Address,
     approver: Address,
+    second: Address,
 }
 
 fn nonce(env: &Env, last: u8) -> BytesN<32> {
@@ -132,7 +133,9 @@ impl Fixture {
         let receiver = env.register(MockReceiver, ());
         let treasury = TreasuryClient::new(&env, &treasury);
         treasury.bind_receiver(&receiver);
-        treasury.add_approver(&approver);
+        treasury.add_approver(&approver, &i128::MAX);
+        let second = Address::generate(&env);
+        treasury.add_approver(&second, &0);
         treasury.issue_customer(&43);
         env.ledger()
             .set_sequence_number(env.ledger().sequence() + 1);
@@ -144,6 +147,7 @@ impl Fixture {
             usdc,
             admin,
             approver,
+            second,
             env,
         }
     }
@@ -177,7 +181,10 @@ impl Fixture {
     fn release(&self, last: u8, to: &Address) -> Outcome {
         self.treasury
             .try_release_paid(&DOMAIN, &nonce(&self.env, last), to)
-            .map(Result::unwrap)
+            .map(|result| {
+                result.unwrap();
+                true
+            })
     }
 
     fn pay_out(&self, approver: &Address, amount: i128, to: &Address) -> Outcome {
@@ -191,6 +198,12 @@ impl Fixture {
         to: &Address,
         deposit: u8,
     ) -> Outcome {
+        let _ = self.treasury.try_release_unrecorded(
+            &self.second,
+            &amount,
+            to,
+            &nonce(&self.env, deposit),
+        );
         self.treasury
             .try_release_unrecorded(approver, &amount, to, &nonce(&self.env, deposit))
             .map(Result::unwrap)
@@ -210,9 +223,11 @@ impl Fixture {
     }
 }
 
+mod batch;
 mod pq;
 mod property;
 mod sequence;
+mod two;
 
 fn refused(error: Error) -> Outcome {
     Err(Ok(error.into()))
@@ -751,11 +766,11 @@ fn an_approver_must_authorise_the_call() {
         invoke: &MockAuthInvoke {
             contract: &id,
             fn_name: "add_approver",
-            args: (&approver,).into_val(&env),
+            args: (&approver, 0i128).into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    treasury.add_approver(&approver);
+    treasury.add_approver(&approver, &0);
     treasury.settle_refund(&approver, &DOMAIN, &nonce(&env, 1));
 }
 
@@ -772,7 +787,7 @@ fn nobody_but_the_admin_manages_the_approver_set() {
         &env,
         &env.register(Treasury, (&admin, &usdc, &messenger, &MINIMUM)),
     );
-    treasury.add_approver(&Address::generate(&env));
+    treasury.add_approver(&Address::generate(&env), &0);
 }
 
 #[test]
@@ -839,10 +854,13 @@ fn the_treasury_has_no_open_withdraw() {
             "remove_pq_approver",
             "issue_customer",
             "release_paid",
+            "release_paid_batch",
             "settle_refund",
             "settle_refund_pq",
             "settle_credit",
             "settle_credit_pq",
+            "decisions",
+            "payout_decisions",
             "settlement",
             "credited",
         ]
@@ -881,10 +899,11 @@ fn nothing_is_settled_before_a_receiver_is_bound() {
         &env,
         &env.register(Treasury, (&admin, &usdc, &messenger, &MINIMUM)),
     );
-    treasury.add_approver(&admin);
+    let approver = Address::generate(&env);
+    treasury.add_approver(&approver, &0);
     assert_eq!(
         treasury
-            .try_settle_refund(&admin, &DOMAIN, &nonce(&env, 1))
+            .try_settle_refund(&approver, &DOMAIN, &nonce(&env, 1))
             .map(Result::unwrap),
         refused(Error::ReceiverNotBound)
     );
