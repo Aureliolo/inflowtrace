@@ -30,6 +30,12 @@ export interface ScanTarget {
   receiver: string;
   fromLedger?: number | undefined;
   recentLedgers?: number | undefined;
+  lookups?: Lookups | undefined;
+}
+
+export interface Lookups {
+  first: string;
+  max: number;
 }
 
 export type ScannedDeposit = Deposit & { readonly chain: ChainRecord };
@@ -338,6 +344,19 @@ export async function depositsFrom(
   return { deposits, settlements };
 }
 
+// Anyone can send dust to a treasury, so under a limit the named transaction and the receiver's arrivals are read first.
+function lookedUp(events: readonly RawEvent[], target: ScanTarget, { first, max }: Lookups): ReadonlySet<string> {
+  const rank = (event: RawEvent): number => {
+    if (event.txHash === first) return 0;
+    return transferFrom(event.topic.map(scVal), scVal(event.value))?.from === target.receiver ? 1 : 2;
+  };
+  const ordered = events
+    .filter((event) => event.contractId !== target.receiver && event.contractId !== target.treasury)
+    .map((event) => ({ event, rank: rank(event) }))
+    .sort((a, b) => a.rank - b.rank || b.event.id.localeCompare(a.event.id));
+  return new Set([...new Set(ordered.map(({ event }) => event.txHash))].slice(0, max));
+}
+
 export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanResult> {
   const health = (await rpcCall(fetchFn, target.rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
   const fromLedger = Math.max(
@@ -346,7 +365,12 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     target.recentLedgers === undefined ? 0 : health.latestLedger - target.recentLedgers,
   );
   const events = await fetchEvents(fetchFn, target.rpcUrl, filters(target), fromLedger, health.latestLedger);
-  const { deposits, settlements } = await depositsFrom(events, target, (hash) => txFacts(fetchFn, target, hash));
+  const wanted = target.lookups && lookedUp(events, target, target.lookups);
+  const { deposits, settlements } = await depositsFrom(events, target, (hash) =>
+    wanted?.has(hash) === false
+      ? Promise.resolve({ memo: null, message: undefined, source: '' })
+      : txFacts(fetchFn, target, hash),
+  );
   const movedFrom = target.fromLedger !== undefined && target.fromLedger < fromLedger ? target.fromLedger : undefined;
   const { latestLedger } = health;
   return { deposits, settlements, fromLedger, latestLedger, ...(movedFrom !== undefined && { movedFrom }) };

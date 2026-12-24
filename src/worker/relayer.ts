@@ -3,7 +3,7 @@ import customersJson from '../../data/customers.json' with { type: 'json' };
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parseConfig, type WebConfig } from '../web/config.ts';
 import { expireStale, liveExpire, type ExpireDeps } from './expire.ts';
-import { liveStrays, SETTLE_SCAN_BUDGET, type LiveStrays, type SharedStrays } from './strays.ts';
+import { liveStrays, SETTLE_LOOKUPS, SETTLE_SCAN_BUDGET, type LiveStrays, type SharedStrays } from './strays.ts';
 import { firstRunOfHour, liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { GIVE_UP_MS, parseState, watch, type WatchDeps, type WatchOptions, type WatchState } from '../watch/watch.ts';
 import { receiveAttested } from '../live/commands.ts';
@@ -411,7 +411,8 @@ function routePublic(
     return handleSettle(
       request,
       {
-        strays: liveStrays(config, env, undefined, SETTLE_SCAN_BUDGET).list,
+        strays: (first) =>
+          liveStrays(config, env, undefined, SETTLE_SCAN_BUDGET, undefined, { first, max: SETTLE_LOOKUPS }).list(),
         settler: liveSettler(env, sandbox.treasury.id, sandbox.pqApprover),
       },
       {

@@ -3,6 +3,7 @@ import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import { chainLabel, exactIfRounded, formatRounded, moneyText } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
+import type { Lookups } from '../scan/scan.ts';
 import { actionsOf, outcomeHtml, suggestsFirst, type Outcome, type StrayAction } from './actions.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
@@ -98,10 +99,11 @@ export async function openSandboxStrays(
   signed?: Signed,
   rpcUrl?: string,
   recentLedgers?: number,
+  lookups?: Lookups,
 ): Promise<{ view: DeskView; strays: StrayItem[]; config: WebConfig } | undefined> {
   const sandbox = sandboxConfig(config);
   if (!sandbox) return undefined;
-  const view = await loadDesk(fetchFn, sandbox, rpcUrl, signed, [], recentLedgers);
+  const view = await loadDesk(fetchFn, sandbox, rpcUrl, signed, [], recentLedgers, lookups);
   return { view, strays: view.items.filter(isOpenStray), config: sandbox };
 }
 

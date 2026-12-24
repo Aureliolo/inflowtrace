@@ -2,12 +2,15 @@ import type { DeskItem } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import { setting } from '../stellar-cli.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
+import type { Lookups } from '../scan/scan.ts';
 import type { WebConfig } from '../web/config.ts';
 import { openSandboxStrays } from '../web/sandbox-model.ts';
 
 export const STRAY_SCAN_BUDGET = 30;
 
 export const SETTLE_SCAN_BUDGET = 200;
+
+export const SETTLE_LOOKUPS = 150;
 
 export const STRAY_SCAN_LEDGERS = 4_320;
 
@@ -46,6 +49,7 @@ export function liveStrays(
   fetchFn: RpcFetch = (url, init) => fetch(url, init),
   budget?: number,
   recentLedgers?: number,
+  lookups?: Lookups,
 ): LiveStrays {
   const rpcUrl = setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC;
   let desk: ReturnType<typeof openSandboxStrays> | undefined;
@@ -56,6 +60,7 @@ export function liveStrays(
       undefined,
       rpcUrl,
       recentLedgers,
+      lookups,
     ).catch((error: unknown) => {
       desk = undefined;
       throw error;
