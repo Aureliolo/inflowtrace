@@ -95,6 +95,7 @@ describe('the missing memos page', () => {
     ]);
     expect(text(strip)).toContain('No memo, last 7 days 4 Of 11 deposits. 4,002.00 XLM and 0.00 USDC.');
     expect(text(strip)).toContain('Owner 1 likely, 1 possible 1 from a shared sender, 1 from an unknown sender.');
+    expect(text(strip)).not.toContain('Not safe to refund');
     const shown = text(body);
     expect(shown).toContain('Likely owner Memo "a". All 4 earlier deposits from this sender used it.');
     expect(shown).toContain('Possible owner Memo "b", on 1 earlier deposit. Confirm before crediting.');
@@ -103,9 +104,18 @@ describe('the missing memos page', () => {
     expect(statusText(last)).toBe('Done. 11 deposits read, back to 17 Dec 2026, 12:00 UTC.');
   });
 
-  it('says 0 named and counts several senders of a kind', async () => {
+  it('leads with shared senders when no owner is named', async () => {
+    const { strip } = await read([...past(ALICE, ['a', 'b']), {}, {}, { from: BOB }]);
+    expect(text(strip)).toContain(
+      'Owner 2 from shared senders Not safe to refund to the sender. 1 from an unknown sender.',
+    );
+    expect(strip).not.toContain('0 named');
+  });
+
+  it('counts unknown senders when there is nothing else to show', async () => {
     const { strip } = await read([{ from: BOB }, { from: CAROL }]);
-    expect(text(strip)).toContain('Owner 0 named 2 from unknown senders.');
+    expect(text(strip)).toContain('Owner 2 from unknown senders');
+    expect(strip).not.toContain('0 named');
   });
 
   it('asks nothing about a sender that used two memos in the week', async () => {
