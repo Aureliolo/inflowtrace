@@ -53,6 +53,7 @@ import {
   freshPayments,
   paymentRows,
   paymentsCsv,
+  resolvedCsv,
   paymentsHtml,
   bookedTreasuries,
   settlingTreasury,
@@ -61,7 +62,7 @@ import {
   type PaymentRow,
   type PaymentsState,
 } from './payments.ts';
-import { idQuery, searchChipHtml, type Picks } from './filters.ts';
+import { idQuery, rangeOf, searchChipHtml, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
@@ -720,10 +721,12 @@ byId('export-strays').addEventListener('click', () => {
   if (!current) return;
   const { paid, open, done } = groupDesk(current.items);
   const resolved = document.querySelector<HTMLElement>('[data-t][aria-selected="true"]')?.dataset['t'] === 'done';
-  const listed = resolved ? done : visibleOpen(open, strayPicks, shownAt);
+  const earlier = [...paid, ...done];
   download(
     resolved ? 'resolved' : 'unmatched',
-    straysCsv(listed, current.treasury, config.customers, approvers, [...paid, ...done]),
+    resolved
+      ? resolvedCsv(done, current.treasury, config.customers, approvers, earlier)
+      : straysCsv(visibleOpen(open, strayPicks, shownAt), current.treasury, config.customers, approvers, earlier),
   );
 });
 byId('payments-body').addEventListener('click', ({ target }) => {
@@ -734,14 +737,19 @@ byId('payments-body').addEventListener('click', ({ target }) => {
 });
 function wireFacets(id: string, picks: Picks, redraw: () => void): void {
   const host = byId(id);
-  const apply = (facet: string, value: string): void => {
+  const apply = (facet: string, value: string, focus = `[data-facet="${facet}"]`): void => {
     picks[facet] = value;
     redraw();
-    host.querySelector<HTMLElement>(`[data-facet="${facet}"]`)?.focus();
+    host.querySelector<HTMLElement>(focus)?.focus();
   };
+  const dayIn = (end: string): string => host.querySelector<HTMLInputElement>(`[data-end="${end}"]`)?.value ?? '';
   host.addEventListener('change', ({ target }) => {
     if (target instanceof HTMLSelectElement && target.dataset['facet'] !== undefined)
       apply(target.dataset['facet'], target.value);
+    if (target instanceof HTMLInputElement && target.dataset['facet'] !== undefined) {
+      const range = rangeOf(dayIn('from'), dayIn('to'));
+      if (range !== undefined) apply(target.dataset['facet'], range, `[data-end="${target.dataset['end'] ?? ''}"]`);
+    }
   });
   host.addEventListener('click', ({ target }) => {
     const facet = target instanceof Element ? target.closest<HTMLElement>('[data-clear]')?.dataset['clear'] : undefined;

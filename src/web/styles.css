@@ -720,6 +720,28 @@ nav.menu {
 .fchip select:focus-visible {
   outline: 0;
 }
+.drange {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+.drange label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.drange input {
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
 .sentence {
   margin: 0;
   color: var(--text);

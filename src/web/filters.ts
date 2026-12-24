@@ -22,6 +22,18 @@ const DATES: readonly (readonly [string, string, number])[] = [
   ['month', 'Last 30 days', 30 * DAY],
 ];
 
+const RANGE = '..';
+const utcDay = (time: number): string => new Date(time * 1000).toISOString().slice(0, 10);
+
+const inRange = (time: number, range: string): boolean => {
+  const [from = '', to = ''] = range.split(RANGE);
+  const day = utcDay(time);
+  return (from === '' || day >= from) && (to === '' || day <= to);
+};
+
+export const rangeOf = (from: string, to: string): string | undefined =>
+  [from, to].some((day) => day !== '' && day < '2000') ? undefined : `${from}${RANGE}${to}`;
+
 const AMOUNTS: readonly (readonly [string, string, (units: bigint) => boolean])[] = [
   ['small', 'Under 1 USDC', (units) => units < USDC],
   ['mid', '1 to 10 USDC', (units) => units >= USDC && units <= 10n * USDC],
@@ -31,8 +43,11 @@ const AMOUNTS: readonly (readonly [string, string, (units: bigint) => boolean])[
 export const dateFacet = <T>(time: (row: T) => number): Facet<T> => ({
   id: 'date',
   label: 'Date',
-  options: DATES.map(([value, text]) => [value, text]),
-  matches: (row, value, now) => time(row) >= now - (DATES.find(([id]) => id === value)?.[2] ?? 0),
+  options: [...DATES.map(([value, text]) => [value, text] as const), [RANGE, 'Custom range']],
+  matches: (row, value, now) =>
+    value.includes(RANGE)
+      ? inRange(time(row), value)
+      : time(row) >= now - (DATES.find(([id]) => id === value)?.[2] ?? 0),
 });
 
 export const amountFacet = <T>(amount: (row: T) => bigint): Facet<T> => ({
@@ -51,6 +66,13 @@ export const searchChipHtml = (query: string): string => {
         `</div>`;
 };
 
+const rangeHtml = (id: string, picked: string): string => {
+  const [from = '', to = ''] = picked.split(RANGE);
+  const input = (end: string, label: string, value: string): string =>
+    `<label>${label}<input type="date" data-facet="${id}" data-end="${end}" min="2000-01-01" value="${escapeHtml(value)}"></label>`;
+  return `<span class="drange">${input('from', 'From', from)}${input('to', 'To', to)}<span>UTC dates</span></span>`;
+};
+
 export const applyFacets = <T>(rows: readonly T[], facets: readonly Facet<T>[], picks: Picks, now: number): T[] =>
   rows.filter((row) => facets.every((facet) => !picks[facet.id] || facet.matches(row, picks[facet.id] ?? '', now)));
 
@@ -58,9 +80,10 @@ export const chipsHtml = <T>(facets: readonly Facet<T>[], picks: Picks): string 
   `<div class="chips" role="group" aria-label="Filters">${facets
     .map((facet) => {
       const picked = picks[facet.id] ?? '';
+      const range = picked.includes(RANGE);
       const options = facet.options.map(
         ([value, text]) =>
-          `<option value="${escapeHtml(value)}"${value === picked ? ' selected' : ''}>${escapeHtml(text)}</option>`,
+          `<option value="${escapeHtml(value)}"${value === (range ? RANGE : picked) ? ' selected' : ''}>${escapeHtml(text)}</option>`,
       );
       const on = picked !== '';
       const name = on ? `<span class="fname">${facet.label}</span>` : icon('plus');
@@ -70,7 +93,7 @@ export const chipsHtml = <T>(facets: readonly Facet<T>[], picks: Picks): string 
       return (
         `<div class="fchip" data-on="${String(on)}"><label>${name}` +
         `<select data-facet="${facet.id}" aria-label="Filter by ${facet.label.toLowerCase()}"><option value="">` +
-        `${facet.label}</option>${options.join('')}</select></label>${clear}</div>`
+        `${facet.label}</option>${options.join('')}</select></label>${clear}</div>${range ? rangeHtml(facet.id, picked) : ''}`
       );
     })
     .join('')}</div>`;
