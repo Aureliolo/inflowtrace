@@ -553,5 +553,35 @@
         "burnTx": "0xd212f426b8c74453e0c08d2f0061357e7062d16a176bf9e0bb38a71812bac67d"
       }
     }
+  },
+  {
+    "txHash": "04a12f8ad946e5d1368be206d78f8303d7236649c803de090eb8ac09cd42061a",
+    "ledgerTime": 1798104849,
+    "sourceChain": 6,
+    "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
+    "amount": "15000390",
+    "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "destination": "WDFSV7A5XUTYWLEGFBGAUVTCM3TK4JDLKOAAF5YA2TMGSMMH63GS2AAAAAAAAAAD453JA",
+    "memo": null,
+    "hookCustomerId": "999",
+    "chain": {
+      "network": "testnet",
+      "ledger": 6416238,
+      "eventId": "0027557532373626880-0000000007",
+      "cctp": {
+        "sourceDomain": 6,
+        "nonce": "0x828a7142abc8925677cdcabbcdd7d57997c888b547ae4af962dcdc6c2699192a",
+        "sender": "0x9eF2513068b57e791e193D9bB176216cA7182Fc6",
+        "hookLength": 8,
+        "deliveredBy": "GB6RFYBGQZ2MILVM4ASOKGZYZ3LTLV2XTF75SMS5LFWWYHASDTFH7UVN"
+      },
+      "settled": {
+        "kind": "refund",
+        "txHash": "011bb6e11a1be23aa0c766370d663edbf40771345bac1d19bb35ea2fe436813e",
+        "approver": "GCKLSF7PQXYISQCO22FXMW3QLZRRDXQRIJHZNT2QYVEFIRSM4TWTCILM",
+        "at": 1798104944,
+        "amount": "15000390"
+      }
+    }
   }
 ]

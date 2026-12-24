@@ -49,6 +49,13 @@ function headline(state: State): [Tone, IconName, string, string] {
       ];
     case 'elsewhere':
       return ['warn', 'alert', 'This transfer did not go to this business.', 'Check the hash, or ask who you paid.'];
+    case 'forwarded':
+      return [
+        'info',
+        'info',
+        "Sent through Circle's forwarder",
+        'This page cannot tell where the forwarder sends it. Ask the business.',
+      ];
     case 'foreign':
       return ['warn', 'alert', 'This payment did not go to an Inflowtrace address.', 'Check where you sent it.'];
     case 'waiting':
@@ -106,10 +113,11 @@ function details({ state, transfer, deposit, time, payment }: Found): string {
   const chain = CHAINS[transfer.chain];
   const source = row(payment ? 'Sweep transaction' : 'Source transaction', txLink(chain.explorer, transfer.tx));
   const network = row('Source network', chain.label);
-  if (state.kind === 'elsewhere') return `<dl class="ot">${network}${source}</dl>`;
+  if (state.kind === 'elsewhere' || state.kind === 'forwarded') return `<dl class="ot">${network}${source}</dl>`;
   const amount = deposit?.amount ?? transfer.amount;
   const named = deposit?.hookCustomerId ?? transfer.customerId;
   const stellar = deposit?.txHash ?? transfer.arrivedTx;
+  const paidInto = transfer.target ?? transfer.unbooked;
   return (
     '<dl class="ot">' +
     (amount === undefined ? '' : row(payment ? 'Swept amount' : 'Amount', `${formatUsdc(amount)} USDC`)) +
@@ -117,9 +125,7 @@ function details({ state, transfer, deposit, time, payment }: Found): string {
     own +
     row('Customer ID on the payment', named === undefined ? 'None' : String(named)) +
     (time === undefined ? '' : row('Time', `${dateOf(time)} UTC`)) +
-    (transfer.target
-      ? row('Paid into', transfer.target.kind === 'test' ? 'Test mode treasury' : 'Main treasury')
-      : '') +
+    (paidInto ? row('Paid into', paidInto.kind === 'test' ? 'Test mode treasury' : 'Main treasury') : '') +
     source +
     (stellar === undefined ? '' : row('Stellar transaction', txLink(STELLAR_EXPLORER, stellar))) +
     (state.kind === 'refunded' && state.refund
