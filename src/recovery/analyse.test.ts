@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyse } from './analyse.ts';
 import { alice, bob, deposit, evmSender, muxedAccount, treasury } from './fixtures.ts';
+import { suggest } from './policy.ts';
 import type { Deposit } from './types.ts';
 
 const invoiceAmount = 1200_0000000n;
@@ -64,6 +65,46 @@ describe('analyse', () => {
     const paid = [1, 2, 3, 4].map((n) => deposit({ txHash: `p${String(n)}`, destination: muxedAccount(bob.id) }));
     const item = analyse([...paid, deposit({ txHash: 'late' })], [bob], treasury).at(-1);
     expect(item?.status === 'exception' ? item.candidates[0]?.kinds : []).toEqual(['steadySender']);
+  });
+
+  const paidBob = [1, 2, 3, 4].map((n) => deposit({ txHash: `p${String(n)}`, destination: muxedAccount(bob.id) }));
+  const carol = { ...bob, id: 900n, label: 'Carol' };
+  const creditedTo = (customerId: bigint, changes: Partial<Deposit> = {}): Deposit =>
+    deposit({
+      txHash: 'other',
+      ...changes,
+      chain: {
+        network: 'testnet',
+        ledger: 5,
+        eventId: 'o',
+        settled: { kind: 'credit', txHash: 'c', customerId: String(customerId) },
+      },
+    });
+  const lastOf = (deposits: Deposit[]) => {
+    const item = analyse(deposits, [bob, carol], treasury).at(-1);
+    if (item?.status !== 'exception') throw new Error('fixture should be an exception');
+    return item;
+  };
+  const unissued: Partial<Deposit> = { txHash: 'other', memo: { type: 'id', value: '555' } };
+
+  it.each<[string, Deposit]>([
+    ['was credited to another customer', creditedTo(900n)],
+    ['named an id nobody was issued', deposit(unissued)],
+    ['went to a muxed id nobody was issued', deposit({ txHash: 'other', destination: muxedAccount(555n) })],
+  ])('does not call a sender steady when an earlier unmatched deposit %s', (_, other) => {
+    expect(lastOf([...paidBob, other, deposit({ txHash: 'late' })]).candidates[0]?.kinds).toEqual(['sender']);
+  });
+
+  it.each<[string, Deposit]>([
+    ['named nobody', deposit({ txHash: 'other' })],
+    ['was credited to the same customer', creditedTo(777n, unissued)],
+  ])('keeps a sender steady when an earlier unmatched deposit %s', (_, other) => {
+    expect(lastOf([...paidBob, other, deposit({ txHash: 'late' })]).candidates[0]?.kinds).toEqual(['steadySender']);
+  });
+
+  it('leaves a steady sender that writes a memo one off another customer to a person', () => {
+    const item = lastOf([...paidBob, deposit({ txHash: 'late', memo: { type: 'id', value: '901' } })]);
+    expect(suggest(item.exception, item.candidates)).toEqual({ kind: 'review' });
   });
 
   it('keeps a credited invoice open for an unmatched deposit that arrived before the credit', () => {

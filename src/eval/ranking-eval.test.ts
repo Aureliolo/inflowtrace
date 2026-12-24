@@ -35,9 +35,9 @@ describe('ranking evaluation numbers', () => {
       top1: 91,
       top3: 104,
       silent: 25,
-      correct: 55,
+      correct: 54,
       wrongCredit: 2,
-      review: 139,
+      review: 140,
       missed: 20,
     });
   });

@@ -10,6 +10,8 @@ export interface PastDeposit {
   readonly txHash: string;
 }
 
+export type NamedDeposit = Omit<PastDeposit, 'customerId'> & { readonly customerId: bigint | null };
+
 export interface Candidate {
   readonly customerId: bigint;
   readonly label: string;
@@ -50,6 +52,7 @@ function steadyFrom(
   { deposit }: Exception,
   customers: readonly Customer[],
   history: readonly PastDeposit[],
+  named: readonly NamedDeposit[],
 ): { customerId: bigint; deposits: number } | undefined {
   if (isOwnKey(deposit.sender)) return undefined;
   const earlier = history.filter((h) => h.txHash !== deposit.txHash && sameAddress(h.sender, deposit.sender));
@@ -58,6 +61,9 @@ function steadyFrom(
   if (customerId === undefined || deposits < STEADY_FROM) return undefined;
   const shared =
     earlier.some((h) => h.customerId !== customerId) ||
+    named.some(
+      (n) => n.txHash !== deposit.txHash && n.customerId !== customerId && sameAddress(n.sender, deposit.sender),
+    ) ||
     customers.some((c) => c.id !== customerId && c.knownSenders.some((s) => sameAddress(s, deposit.sender)));
   return shared ? undefined : { customerId, deposits };
 }
@@ -164,8 +170,9 @@ export function rankCandidates(
   exception: Exception,
   customers: readonly Customer[],
   history: readonly PastDeposit[],
+  named: readonly NamedDeposit[] = [],
 ): Candidate[] {
-  const steady = steadyFrom(exception, customers, history);
+  const steady = steadyFrom(exception, customers, history, named);
   const ranked = customers
     .map((c) => ({ customerId: c.id, label: c.label, ...evidenceFor(exception, c, history, steady) }))
     .filter((c) => c.evidence.length > 0)

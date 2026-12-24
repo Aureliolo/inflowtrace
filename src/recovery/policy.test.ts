@@ -48,7 +48,7 @@ describe('suggest', () => {
     });
   });
   it('sends a never-issued id to review when only the sender and a usual amount match', () => {
-    for (const reason of ['HOOK_RECIPIENT_INVALID', 'UNKNOWN_MUXED_ID'] as const) {
+    for (const reason of ['HOOK_RECIPIENT_INVALID', 'UNKNOWN_MUXED_ID', 'UNKNOWN_MEMO', 'MEMO_WRONG_TYPE'] as const) {
       expect(suggest(exception(reason), [candidate(1n, 65, ['sender', 'usualAmount'])])).toEqual({ kind: 'review' });
     }
   });
