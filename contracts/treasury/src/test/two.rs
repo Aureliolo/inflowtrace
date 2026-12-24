@@ -14,6 +14,7 @@ const LIMIT: i128 = 300;
 fn limited() -> Fixture {
     let f = Fixture::new();
     f.treasury.add_approver(&f.approver, &LIMIT);
+    next_ledger(&f);
     f
 }
 
@@ -30,6 +31,7 @@ fn credit_by(f: &Fixture, approver: &Address, last: u8, customer: u64) -> bool {
 fn with_pq(f: &Fixture, limit: i128) -> PqKey {
     let key = key_of(&f.env, SEED);
     f.treasury.add_pq_approver(&key, &limit);
+    next_ledger(f);
     key
 }
 
@@ -150,6 +152,39 @@ fn a_decision_from_before_a_relisting_does_not_count() {
     f.treasury.add_approver(&f.approver, &LIMIT);
     assert!(!refund_by(&f, &f.second, 1));
     assert!(refund_by(&f, &f.approver, 1));
+}
+
+#[test]
+fn a_relisting_in_the_deciding_ledger_does_not_keep_the_decision() {
+    let f = limited();
+    f.arrive(1, 400, None);
+    assert!(!refund_by(&f, &f.approver, 1));
+    f.treasury.remove_approver(&f.approver);
+    f.treasury.add_approver(&f.approver, &LIMIT);
+    assert!(!refund_by(&f, &f.second, 1));
+    assert_waiting(&f, 1);
+    next_ledger(&f);
+    assert!(refund_by(&f, &f.approver, 1));
+}
+
+#[test]
+fn a_removed_post_quantum_key_cannot_be_listed_again() {
+    let f = limited();
+    let key = with_pq(&f, 0);
+    f.arrive(1, 400, None);
+    let signature = sign(&f.env, 1, &refund_of(&f, 400));
+    assert_eq!(pq_refund(&f, 1, &key, &signature), Ok(false));
+    f.treasury.remove_pq_approver(&key);
+    assert_eq!(
+        f.treasury.try_add_pq_approver(&key, &0),
+        Err(Ok(Error::KeyRetired.into()))
+    );
+    assert!(!refund_by(&f, &f.approver, 1));
+    assert_eq!(
+        pq_refund(&f, 1, &key, &signature),
+        refused(Error::NotPqApprover)
+    );
+    assert_waiting(&f, 1);
 }
 
 #[test]
