@@ -6,6 +6,7 @@ import {
   type Customer,
   type Deposit,
   type Memo,
+  type RecordedDecision,
   type Settled,
   type SourceChain,
   type Treasury,
@@ -109,6 +110,25 @@ function settledRecord(value: unknown): Settled {
   };
 }
 
+function decision(value: unknown): RecordedDecision {
+  const d = fields(value, 'decision');
+  const approver = fields(d['approver'], 'decision approver');
+  const kind = approver['kind'];
+  if (kind !== 'stellar' && kind !== 'pq') throw new Error('approver kind must be "stellar" or "pq".');
+  const choice = fields(d['choice'], 'decision choice');
+  return {
+    approver: { kind, id: text(approver['id'], 'approver id') },
+    choice:
+      choice['kind'] === 'refund'
+        ? { kind: 'refund', burner: text(choice['burner'], 'choice burner') }
+        : choice['kind'] === 'credit'
+          ? { kind: 'credit', customerId: String(big(choice['customerId'], 'choice customerId')) }
+          : { kind: 'payout', amount: big(choice['amount'], 'choice amount'), to: text(choice['to'], 'choice to') },
+    ledger: ledgerTime(d['ledger']),
+    ...(d['at'] !== undefined && { at: ledgerTime(d['at']) }),
+  };
+}
+
 function customer(value: unknown): Customer {
   const c = fields(value, 'customer');
   return {
@@ -141,6 +161,7 @@ function deposit(value: unknown): Deposit {
     memo: memo(d['memo']),
     hookCustomerId: hook === null || hook === undefined ? null : big(hook, 'hookCustomerId'),
     ...(record && { chain: record }),
+    ...(d['decisions'] !== undefined && { decisions: list(d['decisions'], 'decisions').map(decision) }),
   };
 }
 

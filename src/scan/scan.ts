@@ -11,8 +11,9 @@ import {
 } from '@stellar/stellar-sdk';
 import { STELLAR_DOMAIN } from '../burn/chains.ts';
 import { FORWARDERS } from '../guard/check.ts';
-import type { ChainRecord, Deposit, Memo, Settled } from '../recovery/types.ts';
+import type { ChainRecord, Deposit, Memo, RecordedDecision, Settled } from '../recovery/types.ts';
 import { mintFrom, transferFrom } from '../relayer/arrival.ts';
+import { depositKey, tallyEvent, withDecisions, type Tally } from './decisions.ts';
 import { parseCctpMessage, type CctpMessage } from './message.ts';
 import { rpcCall, type RpcFetch } from './rpc.ts';
 
@@ -256,10 +257,15 @@ export async function depositsFrom(
   target: Pick<ScanTarget, 'treasury' | 'receiver'>,
   factsOf: (hash: string) => Promise<TxFacts>,
   receivedBy?: (eventId: string) => Promise<CctpMessage | undefined>,
-): Promise<{ deposits: ScannedDeposit[]; settlements: Map<string, Settled> }> {
+): Promise<{
+  deposits: ScannedDeposit[];
+  settlements: Map<string, Settled>;
+  decisions: Map<string, readonly RecordedDecision[]>;
+}> {
   const facts = new Map<string, Promise<TxFacts>>();
   const deposits: ScannedDeposit[] = [];
   const settlements = new Map<string, Settled>();
+  const tally: Tally = new Map();
   const booked = bookedArrivals(events, target.receiver);
   const moves: { event: RawEvent; transfer: NonNullable<ReturnType<typeof mintFrom>> }[] = [];
   for (const event of events) {
@@ -279,6 +285,9 @@ export async function depositsFrom(
               }
             : found.settled,
         );
+      } else if (topics[0]) {
+        const at = Math.floor(Date.parse(event.ledgerClosedAt) / 1000);
+        tallyEvent(tally, scValToNative(topics[0]), scValToNative(scVal(event.value)), event.ledger, at);
       }
       continue;
     }
@@ -328,13 +337,17 @@ export async function depositsFrom(
       chain,
     });
   }
-  for (const { chain, txHash } of deposits) {
-    const settled = chain.cctp
-      ? settlements.get(`${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce}`)
-      : settlements.get(txHash);
-    if (settled) chain.settled = settled;
-  }
-  return { deposits, settlements };
+  const decisions = new Map(
+    [...tally].flatMap(([key, found]) => (found.size ? [[key, [...found.values()]] as const] : [])),
+  );
+  const open = deposits.map((deposit) => {
+    const key = depositKey(deposit);
+    const settled = settlements.get(key);
+    if (settled) deposit.chain.settled = settled;
+    const waiting = settled ? undefined : decisions.get(key);
+    return waiting ? { ...deposit, decisions: waiting } : deposit;
+  });
+  return { deposits: open, settlements, decisions };
 }
 
 export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanResult> {
@@ -345,7 +358,8 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     target.recentLedgers === undefined ? 0 : health.latestLedger - target.recentLedgers,
   );
   const events = await fetchEvents(fetchFn, target.rpcUrl, filters(target), fromLedger, health.latestLedger);
-  const { deposits } = await depositsFrom(events, target, (hash) => txFacts(fetchFn, target, hash));
+  const found = await depositsFrom(events, target, (hash) => txFacts(fetchFn, target, hash));
+  const deposits = await withDecisions(fetchFn, target.rpcUrl, target.treasury, found.deposits);
   const movedFrom = target.fromLedger !== undefined && target.fromLedger < fromLedger ? target.fromLedger : undefined;
   return { deposits, fromLedger, latestLedger: health.latestLedger, ...(movedFrom !== undefined && { movedFrom }) };
 }

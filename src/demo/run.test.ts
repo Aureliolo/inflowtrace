@@ -103,8 +103,8 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const { out } = await runDemo([], io());
     const strays = strayBlocks(out);
     const handWritten = strays.filter((b) => b.includes('Hand-written deposit, no chain record.'));
-    expect(handWritten).toHaveLength(3);
-    expect(strays).toHaveLength(8);
+    expect(handWritten).toHaveLength(4);
+    expect(strays).toHaveLength(9);
   });
 
   it('shows the real deposit address arrival as a paid arrival for customer 43 with both hashes linked', async () => {
@@ -273,7 +273,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
       ),
     ).toHaveLength(1);
     expect(first.match(/Approved by Demo approver/g)).toHaveLength(1);
-    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 6);
+    expect(first.match(/Not approved yet\./g)).toHaveLength(strayBlocks(first).length - 7);
     expect(first).not.toContain('does not match');
   });
 
@@ -294,7 +294,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
   it('ends with one summary line that counts the deposits by state', async () => {
     const { out } = await runDemo([], io());
     expect(out.split('\n').at(-1)).toBe(
-      'Summary: 5 paid arrivals. 8 unmatched deposits: 2 suggested, 1 approved, 5 done.',
+      'Summary: 5 paid arrivals. 9 unmatched deposits: 3 suggested, 1 approved, 5 done.',
     );
   });
 
@@ -430,6 +430,25 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(story).toContain('Not approved. The record signed by unknown signer');
     expect(story).toContain('signed by a key not on the approvers list');
     expect(story).not.toContain('Signature valid');
+  });
+
+  it('shows the 2.00 USDC deposit that waits for its second approver', async () => {
+    const { out } = await runDemo([], io());
+    const block = strayBlocks(out).find((b) => b.includes('2.0000000 USDC')) ?? '';
+    expect(block).toContain('Waiting for a second approver.');
+    expect(block).toContain('Stellar address GBTBUHPSMZ...GIVAH3 chose a credit to customer 43 on 2026-12-');
+    expect(block).not.toContain('Not approved yet.');
+    expect(strayBlocks(out).filter((b) => b.includes('Waiting for a second approver.'))).toHaveLength(1);
+  });
+
+  it('has the replay counts the README and docs/deployment.md state', async () => {
+    const strays = strayBlocks((await runDemo([], io())).out);
+    const hand = strays.filter((b) => b.includes('Hand-written deposit, no chain record.')).length;
+    const word = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+    expect(read('../../README.md')).toContain(`and ${String(strays.length)} unmatched deposits.`);
+    expect(read('../../README.md').toLowerCase()).toContain(`${word[hand] ?? ''} are hand-written examples`);
+    expect(read('../../docs/deployment.md')).toContain(`and ${word[hand] ?? ''} hand-written ones`);
   });
 
   it('exits 2 on an unknown flag', async () => {

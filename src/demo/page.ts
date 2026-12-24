@@ -5,6 +5,8 @@ import {
   HAND_WRITTEN,
   decidedDifferently,
   SCANNED_LABELS,
+  WAITING,
+  recordedLine,
   type ChainLink,
   type DeskItem,
   type DeskState,
@@ -175,7 +177,12 @@ function stray(item: StrayItem, treasury: Treasury, extra: (item: StrayItem) => 
             ? 'Signed by a key not on the approvers list.'
             : 'Signature does not match.') +
           `</span> Not approved. Signed by ${escapeHtml(approval.by)}.</p>`
-      : '<p class="muted">Not approved yet.</p>';
+      : d.decisions
+        ? ''
+        : '<p class="muted">Not approved yet.</p>';
+  const waiting = d.decisions
+    ? `<p>${[WAITING, ...d.decisions.map(recordedLine)].map(escapeHtml).join('<br>')}</p>\n`
+    : '';
   const changedText = decidedDifferently(item);
   const kind = shownKind(item);
   return (
@@ -192,7 +199,7 @@ ${links(item)}
       ? `${settled ? 'Suggested at the time' : 'Suggested decision'}: ${escapeHtml(item.verdict)}.`
       : escapeHtml(changedText)) +
     ` Today the desk suggests ${escapeHtml(item.verdict)}.</p>
-${approved}
+${waiting}${approved}
 ${extra(item)}</article>`
   );
 }

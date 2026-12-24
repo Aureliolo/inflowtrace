@@ -1,13 +1,14 @@
 import { STELLAR_DOMAIN } from '../burn/chains.ts';
 import { depositFactoriesOf } from '../deploy/record.ts';
 import { deskItems, type DeskItem } from '../demo/demo.ts';
+import { depositKey } from '../scan/decisions.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 import { parseCctpMessage, type CctpMessage } from '../scan/message.ts';
 import { rpcCall, type RpcFetch } from '../scan/rpc.ts';
 import { bookedArrivals, depositsFrom, filters, type RawEvent } from '../scan/scan.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
-import { eventsOf, originOf, settlementEvents, type WebhookEvent } from '../webhook/events.ts';
+import { approvalEvents, eventsOf, originOf, settlementEvents, type WebhookEvent } from '../webhook/events.ts';
 import type { Gate } from './send-lock.ts';
 import { STRAY_SCAN_LEDGERS } from './strays.ts';
 
@@ -22,6 +23,8 @@ type Origin = Pick<CctpMessage, 'sender' | 'hookLength'> & { sourceTx?: string }
 interface Arrived {
   txHash: string;
   sender: string;
+  amount?: string;
+  eventId?: string;
 }
 
 const originKey = (sourceDomain: number, nonce: string): string => `origin:${String(sourceDomain)}:${nonce}`;
@@ -123,16 +126,17 @@ export async function treasuryEvents(
     return message as CctpMessage;
   };
   const noFacts = () => Promise.resolve({ memo: null, message: undefined, source: '' });
-  const { deposits, settlements } = await depositsFrom(read.events, target, noFacts, receivedBy);
+  const { deposits, settlements, decisions } = await depositsFrom(read.events, target, noFacts, receivedBy);
 
   const inWindow = new Set<string>();
   let { seen } = watch;
-  for (const { txHash, sender, chain } of deposits) {
-    if (!chain.cctp) continue;
-    const key = `${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce}`;
+  for (const deposit of deposits) {
+    const { txHash, sender, chain } = deposit;
+    const key = depositKey(deposit);
     inWindow.add(key);
     if (chain.ledger <= watch.seen) continue;
-    await keep(notes, `arrived:${key}`, { txHash, sender });
+    const arrived = { txHash, sender, amount: formatUsdc(deposit.amount), eventId: chain.eventId };
+    await keep(notes, `arrived:${key}`, arrived);
     seen = Math.max(seen, chain.ledger);
   }
   const from =
@@ -149,29 +153,41 @@ export async function treasuryEvents(
     treasury,
     depositFactories: depositFactoriesOf(deployments),
   });
-  // A settlement can come days after its deposit, which by then has left the window.
-  const late = await Promise.all(
-    [...settlements]
+  const recalled = async (key: string) => {
+    const [first = '', nonce] = key.split(':');
+    const sourceDomain = nonce === undefined ? STELLAR_DOMAIN : Number(first);
+    const arrived = await recall<Arrived>(notes, `arrived:${key}`);
+    const origin = nonce === undefined ? undefined : await recall<Origin>(notes, originKey(sourceDomain, nonce));
+    // A plain transfer is keyed by its own transaction, so its hash is known even without a note.
+    const txHash = arrived?.txHash ?? (nonce === undefined ? key : undefined);
+    const from = originOf({
+      txHash,
+      sender: [arrived?.sender, origin?.sender].find(Boolean) ?? '',
+      sourceChain: sourceDomain,
+    });
+    return {
+      arrived,
+      base: { ...(txHash !== undefined && { txHash }), ...source },
+      origin: { ...from, ...(origin?.sourceTx !== undefined && { sourceTx: origin.sourceTx }) },
+    };
+  };
+  // A settlement or an approval can come days after its deposit, which by then has left the window.
+  const late = await Promise.all([
+    ...[...settlements]
       .filter(([key, settled]) => settled.kind !== 'payout' && !inWindow.has(key))
       .map(async ([key, settled]) => {
-        const [domain = '', nonce = ''] = key.split(':');
-        const sourceDomain = Number(domain);
-        const arrived = await recall<Arrived>(notes, `arrived:${key}`);
-        const origin = await recall<Origin>(notes, originKey(sourceDomain, nonce));
-        const known = arrived && { ...arrived, sender: arrived.sender || (origin?.sender ?? '') };
-        const base = {
-          ...(known && { txHash: known.txHash }),
-          ...(settled.amount !== undefined && { amount: formatUsdc(settled.amount) }),
-          ...source,
-        };
-        const from = originOf({
-          txHash: known?.txHash,
-          sender: known?.sender ?? origin?.sender ?? '',
-          sourceChain: sourceDomain,
-        });
-        const withSource = { ...from, ...(origin?.sourceTx !== undefined && { sourceTx: origin.sourceTx }) };
-        return settlementEvents(settled, settled.at ?? 0, base, withSource, key);
+        const { base, origin } = await recalled(key);
+        const amount = settled.amount !== undefined && { amount: formatUsdc(settled.amount) };
+        return settlementEvents(settled, settled.at ?? 0, { ...base, ...amount }, origin, key);
       }),
-  );
+    ...[...decisions]
+      .filter(([key]) => !inWindow.has(key) && !settlements.has(key))
+      .map(async ([key, list]) => {
+        const { arrived, base, origin } = await recalled(key);
+        const amount = arrived?.amount !== undefined && { amount: arrived.amount };
+        const id = key.includes(':') ? key : (arrived?.eventId ?? key);
+        return approvalEvents(list, 0, { ...base, ...amount }, origin, id);
+      }),
+  ]);
   return [...eventsOf(await traced(items, notes), source), ...late.flat()];
 }

@@ -1,6 +1,6 @@
 import { STELLAR_DOMAIN, chainOfDomain } from '../burn/chains.ts';
 import type { DeskItem } from '../demo/demo.ts';
-import type { Deposit, Settled } from '../recovery/types.ts';
+import type { Deposit, RecordedDecision, Settled } from '../recovery/types.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 
 export interface WebhookEvent {
@@ -63,6 +63,38 @@ export function settlementEvents(
   ];
 }
 
+// One event for each approver and choice, however often the chain reports it.
+export function approvalEvents(
+  decisions: readonly RecordedDecision[],
+  at: number,
+  base: Record<string, string>,
+  origin: Record<string, string>,
+  key: string,
+): WebhookEvent[] {
+  return decisions.map(({ approver, choice, at: recorded }) => {
+    const target: Record<string, string> =
+      choice.kind === 'credit'
+        ? { customerId: choice.customerId }
+        : choice.kind === 'refund'
+          ? { burner: choice.burner }
+          : { payoutAmount: formatUsdc(choice.amount), to: choice.to };
+    return event(
+      'deposit.approval_recorded',
+      recorded ?? at,
+      {
+        ...base,
+        ...origin,
+        choice: choice.kind,
+        ...target,
+        approver: approver.id,
+        approverKind: approver.kind,
+        secondApprovalNeeded: 'true',
+      },
+      [key, approver.id, choice.kind, ...Object.values(target)].join(':'),
+    );
+  });
+}
+
 export function eventsOf(items: readonly DeskItem[], source: Source): WebhookEvent[] {
   return items.flatMap((item): WebhookEvent[] => {
     const { deposit } = item;
@@ -81,6 +113,10 @@ export function eventsOf(items: readonly DeskItem[], source: Source): WebhookEve
             key,
           );
     const settled = deposit.chain?.settled;
-    return [first, ...(settled ? settlementEvents(settled, settled.at ?? deposit.ledgerTime, base, origin, key) : [])];
+    return [
+      first,
+      ...approvalEvents(deposit.decisions ?? [], deposit.ledgerTime, base, origin, key),
+      ...(settled ? settlementEvents(settled, settled.at ?? deposit.ledgerTime, base, origin, key) : []),
+    ];
   });
 }
