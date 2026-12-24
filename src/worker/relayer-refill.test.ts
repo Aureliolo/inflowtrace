@@ -10,7 +10,7 @@ vi.mock('./refill.ts', async (original) => ({ ...(await original<typeof import('
 describe('the scheduled sandbox refill', () => {
   it('times out its receipt waits before the shared lock expires', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    live.mockReturnValue({ openStrays: () => Promise.resolve(99), balance: () => Promise.resolve(0n), send: vi.fn() });
+    live.mockReturnValue({ waiting: () => Promise.resolve(true), balance: () => Promise.resolve(0n), send: vi.fn() });
     const record = parseDeployments(JSON.stringify(deployments));
     const open = { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) };
     await runScheduled(

@@ -18,6 +18,7 @@
     "postinstall": "node scripts/patch.js",
     "gate": "npm run gate:rust && npm run gate:evm && npm run gate:ts && npm run gate:clones",
     "eval:ranking": "node src/eval/main.ts",
+    "eval:senders": "node src/eval/real-senders-main.ts",
     "attack": "node bin/inflowtrace.js attack",
     "guard": "node bin/inflowtrace.js guard check",
     "recover": "node bin/inflowtrace.js recover",

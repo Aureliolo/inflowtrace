@@ -191,7 +191,7 @@ describe('plan', () => {
     expect(attacks.some((a) => a.name.includes('settle_refund_pq'))).toBe(false);
     expect(skipped).toHaveLength(3);
     expect(skipped[0]?.why).toContain('Press "Send test payment" on https://inflowtrace.pages.dev');
-    expect(skipped[0]?.why).toContain('over an hour');
+    expect(skipped[0]?.why).toContain('unless today');
     expect(skipped[0]?.why).not.toContain('few minutes');
     expect(failed([])).toBe(false);
   });

@@ -9,21 +9,15 @@
     {
       "id": "7",
       "label": "Bob GmbH",
-      "knownSenders": [
-        "0x7777777777777777777777777777777777777777"
-      ],
-      "usualAmounts": [
-        "2500000000"
-      ],
+      "knownSenders": ["0x7777777777777777777777777777777777777777"],
+      "usualAmounts": ["2500000000"],
       "openInvoices": []
     },
     {
       "id": "43",
       "label": "Alice Ltd",
       "knownSenders": [],
-      "usualAmounts": [
-        "10000000"
-      ],
+      "usualAmounts": ["10000000"],
       "openInvoices": [
         {
           "amount": "11000220",
@@ -31,7 +25,8 @@
         },
         {
           "amount": "13500000",
-          "reference": "INV-4302"
+          "reference": "INV-4302",
+          "recurring": true
         }
       ]
     },
