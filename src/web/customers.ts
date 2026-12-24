@@ -134,9 +134,8 @@ export function payLinkDialog({ deployments, customers }: WebConfig): string {
 export function payLinkHtml(config: WebConfig, base: string, customerId: string, amount: string): string {
   const value = amount.trim();
   if (value === '') return '';
-  const problem = linkProblem({ customerId, amount: value }, config);
-  if (problem !== undefined)
-    return `<p class="res warn">${escapeHtml(problem.replace('The amount in the link', 'The amount'))}</p>`;
+  const problem = linkProblem({ customerId, amount: value }, config, 'The amount');
+  if (problem !== undefined) return `<p class="res warn">${escapeHtml(problem)}</p>`;
   const url = new URL(`pay.html?${new URLSearchParams({ id: customerId, amount: value }).toString()}`, base).href;
   return (
     `<p class="mono">${escapeHtml(url)}</p>` +

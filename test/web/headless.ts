@@ -1505,4 +1505,4 @@ try {
 if (problems.length) {
   console.error(problems.join('\n'));
   process.exitCode = 1;
-} else console.log('Both pages loaded with no console error.');
+} else console.log('All pages loaded with no console error.');
