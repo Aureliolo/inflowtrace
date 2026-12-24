@@ -101,7 +101,7 @@ npm run deploy:relayer
 
 `WEBHOOK_SECRET` is the signing secret your receiver verifies with. `WEBHOOK_URLS` is up to three https URLs, comma separated. Other URLs are ignored. Nothing a visitor sends can add one. Placeholders are in `.env.example`. The receiver code is in the README. The fields of each event are in [reference.md](reference.md#webhook-events).
 
-The main treasury is read only while an endpoint is set. The first run after that sends nothing and notes the newest ledger, so earlier events are never sent.
+The main treasury is read only while an endpoint is set. The first run ever sends nothing and notes the newest ledger, so earlier events are never sent. If you remove the endpoints and set them again later, events from the pause can still be sent. The Worker sends events only while `data/deployments.json` records a Test mode pair.
 
 ## Test mode pair with a post-quantum approver
 

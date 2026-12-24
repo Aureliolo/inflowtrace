@@ -58,20 +58,25 @@ export async function deliverPending(deps: WebhookDeps): Promise<string> {
         !sent.has(sentKey(target, event)) &&
         (target.treasury === undefined || event.data['treasury'] === target.treasury),
     );
-    const pending = [0, 1, 2, 3]
-      .flatMap((level) =>
-        inTurn(
-          waiting.filter((event) => rank(event, deps.mainTreasury) === level),
-          deps.now(),
-        ),
-      )
-      .slice(0, MAX_PER_RUN);
+    const queue = [0, 1, 2, 3].flatMap((level) =>
+      inTurn(
+        waiting.filter((event) => rank(event, deps.mainTreasury) === level),
+        deps.now(),
+      ),
+    );
+    const pending = queue.slice(0, MAX_PER_RUN);
+    const ranks = queue.map((event) => rank(event, deps.mainTreasury));
+    const top = ranks[0];
+    const spare = ranks[MAX_PER_RUN - 1] === top ? queue[ranks.findIndex((level) => level !== top)] : undefined;
+    let giveWay = ranks[MAX_PER_RUN] === top;
     due += pending.length;
-    for (const event of pending) {
+    for (const [slot, next] of pending.entries()) {
+      const event = slot === MAX_PER_RUN - 1 && giveWay ? (spare ?? next) : next;
       const body = JSON.stringify(event);
       const at = deps.now();
       if (await target.post(body, await signPayload(target.secret, body, at), at).catch(() => false))
         done.push(sentKey(target, event));
+      else giveWay = true;
     }
   }
   await deps.hooks.mark(done);
