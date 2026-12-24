@@ -541,26 +541,26 @@ describe('headline', () => {
     [
       { stage: 'underpaid', received: units('0.75'), remaining: units('1.25') },
       'ethereum-sepolia',
-      '0.75 of 2.00 USDC received',
-      'Pay the rest with the options below.',
+      '0.75 of 2.00 USDC arrived',
+      'Pay 1.25 USDC more.',
     ],
     [
       { stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' },
       'stellar',
-      'Credited',
-      '1.998998 USDC reached your Northwind Supply account. You can close this page.',
+      'Payment complete',
+      'Northwind Supply credited 1.998998 USDC to your account.',
     ],
     [
       { stage: 'credited', received: requested, credited: units('1.998998'), at: 0, txHash: 'x' },
       'ethereum-sepolia',
-      'Credited',
-      'This account was credited 1.998998 USDC.',
+      'Payment complete',
+      'Northwind Supply credited 1.998998 USDC to your account.',
     ],
     [
       { stage: 'overpaid', received: units('3.5'), credited: units('3.498998'), at: 0, txHash: 'x' },
       'stellar',
-      'Credited, more than requested',
-      '3.498998 USDC reached your Northwind Supply account. You can close this page.',
+      'Payment complete',
+      'Northwind Supply credited 3.498998 USDC to your account.',
     ],
   ] as const)('words case %#', (progress, network, title, sub) => {
     expect(headline(progress, requested, network)).toMatchObject({ title, sub });
@@ -575,6 +575,7 @@ describe('headline', () => {
   it('says a sent payment is arriving and not yet received', () => {
     expect(headline({ stage: 'sent', sent: requested }, requested, 'base-sepolia')).toMatchObject({
       icon: 'clock',
+      tone: 'info',
       title: 'Payment sent',
       sub: '2.00 USDC was sent from Base Sepolia and is arriving on Stellar.',
     });
@@ -593,8 +594,8 @@ describe('headline', () => {
       txHash: 'x',
     } as const;
     expect(headline(credited, requested, 'ethereum-sepolia')).toMatchObject({
-      title: 'Credited',
-      sub: 'This account was credited 1.998998 USDC.',
+      title: 'Payment complete',
+      sub: 'Northwind Supply credited 1.998998 USDC to your account.',
     });
     expect(headline({ stage: 'received', received: requested }, requested, 'stellar')?.title).toBe('Payment received');
   });
@@ -622,12 +623,7 @@ describe('timeline', () => {
       'Processing:active',
       'Credited:todo',
     ]);
-    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1)[2]?.detail).toBe(
-      'Sending to Stellar, usually under 5 minutes',
-    );
-    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1, false, true)[2]?.detail).toBe(
-      'Sending to Stellar, about 15 to 20 minutes',
-    );
+    expect(timeline({ stage: 'received', received: 1n }, 'ethereum-sepolia', 1)[2]?.detail).toBe('Sending to Stellar');
     expect(labels(timeline({ stage: 'delayed', received: 1n }, 'base-sepolia', 1))).toContain('Processing:warn');
   });
 
@@ -838,6 +834,8 @@ describe('the rest of a part payment', () => {
       at: 1,
       txHash: 't',
     };
-    expect(headline(progress, 1n, 'ethereum-sepolia')?.sub).toBe('This account was credited 12,344.444333 USDC.');
+    expect(headline(progress, 1n, 'ethereum-sepolia')?.sub).toBe(
+      'Northwind Supply credited 12,344.444333 USDC to your account.',
+    );
   });
 });
