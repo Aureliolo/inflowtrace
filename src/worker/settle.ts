@@ -34,7 +34,7 @@ export interface SettleConfig {
 }
 
 export interface SettleDeps {
-  strays: () => Promise<StrayItem[]>;
+  strays: (deposit: string) => Promise<StrayItem[]>;
   settler: (item: StrayItem, postQuantum: boolean) => Pick<Settler, 'settleRefund' | 'settleCredit'> | undefined;
 }
 
@@ -111,7 +111,7 @@ async function route(request: Request, deps: SettleDeps, config: SettleConfig): 
   if (asked.treasury !== treasury) return refuse(403, 'That is not the Test mode treasury.');
   const visitor = visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
   if (!(await allow(visitor))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
-  const item = (await deps.strays()).find((s) => s.deposit.txHash === asked.deposit);
+  const item = (await deps.strays(asked.deposit)).find((s) => s.deposit.txHash === asked.deposit);
   if (!item) return refuse(409, 'That unmatched deposit is not open.');
   const action: StrayAction =
     asked.action === 'refund' ? { kind: 'refund' } : { kind: 'credit', customerId: BigInt(asked.customerId ?? '0') };
