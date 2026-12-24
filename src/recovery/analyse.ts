@@ -53,7 +53,7 @@ export function analyse(deposits: readonly Deposit[], customers: readonly Custom
   const history = (before: ReadonlySet<number>): PastDeposit[] =>
     results.flatMap(({ deposit, result }, i) =>
       before.has(i) && result.status === 'attributed'
-        ? [{ sender: deposit.sender, customerId: result.customerId }]
+        ? [{ sender: deposit.sender, customerId: result.customerId, txHash: deposit.txHash }]
         : [],
     );
   return results.map(({ deposit, result }, at): Analysed => {

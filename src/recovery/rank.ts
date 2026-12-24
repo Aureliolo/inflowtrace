@@ -7,6 +7,7 @@ import { MAX_FAST_BPS } from '../burn/fee.ts';
 export interface PastDeposit {
   readonly sender: string;
   readonly customerId: bigint;
+  readonly txHash: string;
 }
 
 export interface Candidate {
@@ -17,7 +18,16 @@ export interface Candidate {
   readonly kinds: readonly (keyof typeof SCORE)[];
 }
 
-export const SCORE = { exactId: 80, sender: 50, invoice: 30, usualAmount: 15, nearMemo: 20, nearId: 40 } as const;
+export const STEADY_FROM = 4;
+export const SCORE = {
+  exactId: 80,
+  steadySender: 65,
+  sender: 50,
+  invoice: 30,
+  usualAmount: 15,
+  nearMemo: 20,
+  nearId: 40,
+} as const;
 const MIN_NEAR_LENGTH = 2;
 const BPS_DENOMINATOR = 10_000n;
 
@@ -36,10 +46,27 @@ export function nearMiss(a: string, b: string): boolean {
   return diff.length === 2 && i !== undefined && j !== undefined && j === i + 1 && a[i] === b[j] && a[j] === b[i];
 }
 
+function steadyFrom(
+  { deposit }: Exception,
+  customers: readonly Customer[],
+  history: readonly PastDeposit[],
+): { customerId: bigint; deposits: number } | undefined {
+  if (isOwnKey(deposit.sender)) return undefined;
+  const earlier = history.filter((h) => h.txHash !== deposit.txHash && sameAddress(h.sender, deposit.sender));
+  const customerId = earlier[0]?.customerId;
+  const deposits = new Set(earlier.map((h) => h.txHash)).size;
+  if (customerId === undefined || deposits < STEADY_FROM) return undefined;
+  const shared =
+    earlier.some((h) => h.customerId !== customerId) ||
+    customers.some((c) => c.id !== customerId && c.knownSenders.some((s) => sameAddress(s, deposit.sender)));
+  return shared ? undefined : { customerId, deposits };
+}
+
 function evidenceFor(
   exception: Exception,
   customer: Customer,
   history: readonly PastDeposit[],
+  steady: ReturnType<typeof steadyFrom>,
 ): { score: number; evidence: string[]; kinds: (keyof typeof SCORE)[] } {
   const { deposit } = exception;
   const found: { kind: keyof typeof SCORE; score: number; text: string }[] = [];
@@ -47,7 +74,13 @@ function evidenceFor(
     !isOwnKey(deposit.sender) &&
     (customer.knownSenders.some((s) => sameAddress(s, deposit.sender)) ||
       history.some((h) => h.customerId === customer.id && sameAddress(h.sender, deposit.sender)));
-  if (seen)
+  if (steady?.customerId === customer.id)
+    found.push({
+      kind: 'steadySender',
+      score: SCORE.steadySender,
+      text: `${String(steady.deposits)} earlier deposits from this sender, all for this customer.`,
+    });
+  else if (seen)
     found.push({
       kind: 'sender',
       score: SCORE.sender,
@@ -132,8 +165,9 @@ export function rankCandidates(
   customers: readonly Customer[],
   history: readonly PastDeposit[],
 ): Candidate[] {
+  const steady = steadyFrom(exception, customers, history);
   const ranked = customers
-    .map((c) => ({ customerId: c.id, label: c.label, ...evidenceFor(exception, c, history) }))
+    .map((c) => ({ customerId: c.id, label: c.label, ...evidenceFor(exception, c, history, steady) }))
     .filter((c) => c.evidence.length > 0)
     .sort((a, b) => b.score - a.score || (a.customerId < b.customerId ? -1 : a.customerId > b.customerId ? 1 : 0));
   const shared = ranked.filter(senderOnly);
