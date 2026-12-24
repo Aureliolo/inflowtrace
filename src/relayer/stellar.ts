@@ -39,6 +39,8 @@ export class RejectedError extends Error {
   }
 }
 
+export class FailedError extends Error {}
+
 function rejectionCode(sent: rpc.Api.SendTransactionResponse): string | undefined {
   const result = sent.errorResult?.result;
   if (!result) return undefined;
@@ -156,24 +158,32 @@ export async function invoke(
     );
   }
   const done = await server.pollTransaction(sent.hash);
-  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS)
-    throw new Error(`Stellar transaction ${sent.hash} ended as ${done.status}`);
+  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+    const Kind = done.status === rpc.Api.GetTransactionStatus.FAILED ? FailedError : Error;
+    throw new Kind(`Stellar transaction ${sent.hash} ended as ${done.status}`);
+  }
   return { hash: sent.hash, events: done.events.contractEventsXdr.flat() };
 }
 
 export interface PayClient {
-  pay(customerId: bigint, amount: bigint): Promise<string>;
+  pay(customerId: bigint, amount: bigint, onSigned?: (hash: string) => void): Promise<string>;
 }
 
 export function createPayClient({ receiver, ...access }: StellarOptions): PayClient {
   return {
-    pay: async (customerId, amount) =>
+    pay: async (customerId, amount, onSigned) =>
       (
-        await invoke(access, receiver, 'pay', [
-          nativeToScVal(access.signer.publicKey(), { type: 'address' }),
-          nativeToScVal(customerId, { type: 'u64' }),
-          nativeToScVal(amount, { type: 'i128' }),
-        ])
+        await invoke(
+          access,
+          receiver,
+          'pay',
+          [
+            nativeToScVal(access.signer.publicKey(), { type: 'address' }),
+            nativeToScVal(customerId, { type: 'u64' }),
+            nativeToScVal(amount, { type: 'i128' }),
+          ],
+          onSigned,
+        )
       ).hash,
   };
 }

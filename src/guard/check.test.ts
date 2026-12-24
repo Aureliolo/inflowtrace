@@ -32,6 +32,56 @@ const codes = (plan: BurnPlan, route: Route = fwd): RefusalCode[] => checkBurn(p
 const goodOwn = (over: Partial<BurnPlan> = {}): BurnPlan =>
   good({ mintRecipient: receiverBytes, destinationCaller: receiverBytes, hookData: buildCustomerHook(7n), ...over });
 
+describe('the fee, finality and token of a plan', () => {
+  const USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
+  const fast = (over: Partial<BurnPlan>): BurnPlan => good({ minFinalityThreshold: 1000, ...over });
+
+  it('accepts the real USDC of the source chain, in any letter case', () => {
+    expect(codes(good({ burnToken: USDC }))).toEqual([]);
+    expect(codes(good({ burnToken: USDC.toLowerCase() }))).toEqual([]);
+  });
+
+  it('refuses another burnToken and names the right one', () => {
+    const result = checkBurn(good({ burnToken: '0x' + '11'.repeat(20) }), fwd);
+    expect(result.refusals.map((r) => r.code)).toEqual(['BURN_TOKEN_NOT_USDC']);
+    expect(result.refusals[0]?.fix).toContain(USDC);
+  });
+
+  it('warns when it has no address to compare with', () => {
+    const main = good({
+      network: 'mainnet',
+      mintRecipient: forwarder('mainnet'),
+      destinationCaller: forwarder('mainnet'),
+      burnToken: USDC,
+    });
+    expect(checkBurn(main, fwd).warnings.map((w) => w.code)).toContain('BURN_TOKEN_UNCHECKED');
+  });
+
+  it('refuses a fast fee that can leave less than the minimum, also with no threshold given', () => {
+    expect(codes(fast({ amount: '1', maxFee: '0.5' }))).toEqual(['MAX_FEE_BELOW_MINIMUM']);
+    expect(codes(good({ amount: '1', maxFee: '0.5' }))).toEqual(['MAX_FEE_BELOW_MINIMUM']);
+  });
+
+  it('accepts a fee that leaves the minimum, and any fee on a standard transfer', () => {
+    expect(codes(fast({ amount: '1.5', maxFee: '0.5' }))).toEqual([]);
+    expect(codes(good({ amount: '1', maxFee: '0.5', minFinalityThreshold: 2000 }))).toEqual([]);
+  });
+
+  it('refuses a maxFee that is not a USDC amount', () => {
+    expect(codes(fast({ maxFee: '-1' }))).toEqual(['MAX_FEE_INVALID']);
+    expect(codes(fast({ maxFee: '0.0000001' }))).toEqual(['MAX_FEE_INVALID']);
+  });
+
+  it('reports a field it does not read, in the plan and in the route', () => {
+    const plan = { ...good({ issuedCustomerIds: [7n] }), maxfee: '1' };
+    const result = checkBurn(plan, { kind: 'forwarder', extra: 1 } as Route);
+    expect(result.warnings.map((w) => [w.code, w.message.split(' field ')[1]?.split(',')[0]])).toEqual([
+      ['UNKNOWN_FIELD', 'maxfee'],
+      ['UNKNOWN_FIELD', 'route.extra'],
+    ]);
+  });
+});
+
 describe('checkBurn', () => {
   it('accepts a correct plan on both networks', () => {
     expect(checkBurn(good({ issuedCustomerIds: [7n] }), fwd)).toEqual({ ok: true, refusals: [], warnings: [] });

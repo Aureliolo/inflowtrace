@@ -1,5 +1,6 @@
 import { parseUnits } from 'viem';
 import { STELLAR_DECIMALS, STELLAR_EXPLORER } from '../burn/chains.ts';
+import { sentLine } from '../refund/stellar.ts';
 import { notStarted, type CliResult } from '../result.ts';
 import { customerOf, parse, usageError } from './args.ts';
 import type { Live } from './live.ts';
@@ -36,13 +37,16 @@ export async function runPay(args: string[], live: Live): Promise<CliResult> {
   } catch (error) {
     return notStarted(error);
   }
+  let signed: string | undefined;
   try {
-    const hash = await live.payClient().pay(customer, parseUnits(amount, STELLAR_DECIMALS));
+    const hash = await live.payClient().pay(customer, parseUnits(amount, STELLAR_DECIMALS), (h) => {
+      signed = h;
+    });
     return {
       code: 0,
       out: `Booked ${amount} USDC for customer ${String(customer)}.\n  Pay transaction: ${hash} ${STELLAR_EXPLORER}${hash}`,
     };
   } catch (error) {
-    return { code: 1, out: `Payment failed: ${plainPayError(error)}\nNothing else was sent.` };
+    return { code: 1, out: `Payment failed: ${plainPayError(error)}\n${sentLine(signed, error)}` };
   }
 }

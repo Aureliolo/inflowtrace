@@ -26,7 +26,7 @@ describe('inflowtrace credit', () => {
     const { run, settleCredit } = desk(approval());
     const result = await run();
     expect(result.code).toBe(0);
-    expect(settleCredit).toHaveBeenCalledExactlyOnceWith(0, NONCE, 43n);
+    expect(settleCredit).toHaveBeenCalledExactlyOnceWith(0, NONCE, 43n, expect.any(Function));
     expect(result.out).toContain('to customer 43 on chain');
     expect(result.out).toContain('c'.repeat(64));
   });
@@ -66,6 +66,18 @@ describe('inflowtrace credit', () => {
     expect(result.out).toBe(
       'Credit failed: The treasury refused: the arrival was already settled.\nNothing else was sent.',
     );
+  });
+
+  it('names the sent transaction when its answer is lost', async () => {
+    const hash = '9'.repeat(64);
+    const settleCredit = (_d: number, _n: string, _c: bigint, onSigned?: (h: string, expires: number) => void) => {
+      onSigned?.(hash, 0);
+      return Promise.reject(new Error('fetch failed'));
+    };
+    const { out } = await desk(approval(), { creditClient: () => ({ settleCredit }) }).run();
+    expect(out).toContain('its result is unknown');
+    expect(out).toContain(hash);
+    expect(out).not.toContain('Nothing else was sent');
   });
 
   it('exits 2 with the usage when the unmatched deposit is missing', async () => {

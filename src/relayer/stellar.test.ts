@@ -12,7 +12,7 @@ import {
   type Transaction,
 } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { createPayClient, invoke, RejectedError, type StellarAccess } from './stellar.ts';
+import { createPayClient, invoke, RejectedError, type StellarAccess, FailedError } from './stellar.ts';
 
 const signer = Keypair.random();
 const RECEIVER = 'CDLNHKGQTXR2P4A4GR5IG4UIXIHJ7D5U4AGEGNH3ORQ2G72PSQMD3CXF';
@@ -116,6 +116,19 @@ const call = (
 
 const signedBy = (tx: Transaction | FeeBumpTransaction): boolean =>
   tx.signatures.length === 1 && signer.verify(tx.hash(), tx.signatures[0]?.signature ?? Buffer.alloc(0));
+
+describe('a transaction that did not succeed', () => {
+  it.each([
+    ['FAILED', true],
+    ['NOT_FOUND', false],
+  ])('tells an answer from no answer when it ends as %s', async (status, answered) => {
+    const { server } = testnet(100n);
+    vi.spyOn(server, 'pollTransaction').mockResolvedValue({ status } as unknown as rpc.Api.GetTransactionResponse);
+    const failure = await call(server).catch((error: unknown) => error);
+    expect((failure as Error).message).toMatch(new RegExp(`^Stellar transaction [0-9a-f]{64} ended as ${status}$`));
+    expect(failure instanceof FailedError).toBe(answered);
+  });
+});
 
 describe('a storage fee above uint32', () => {
   it('goes out as a fee bump with inner fee 0, the real resource fee and both signatures', async () => {

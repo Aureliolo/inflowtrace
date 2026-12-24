@@ -107,5 +107,5 @@ export function simulationHtml(result: Simulation): string {
   if (!result.ok)
     return `<span class="bad">The treasury would refuse: ${escapeHtml(result.message)}</span> ${NOTHING_SENT}`;
   const what = result.events.length ? result.events.join(' ') : 'The treasury would accept this.';
-  return `<div>${what}</div><div>${NOTHING_SENT}</div>`;
+  return `<div>${what}</div><div>This was only a check. ${NOTHING_SENT}</div>`;
 }

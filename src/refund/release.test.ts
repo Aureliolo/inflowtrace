@@ -65,7 +65,7 @@ describe('inflowtrace release', () => {
     const { run, releasePaid } = releasing();
     const result = await run();
     expect(result.code).toBe(0);
-    expect(releasePaid).toHaveBeenCalledExactlyOnceWith(0, NONCE, TO);
+    expect(releasePaid).toHaveBeenCalledExactlyOnceWith(0, NONCE, TO, expect.any(Function));
     expect(result.out).toContain(`Released 0.1000000 USDC of deposit ${STRAY} to ${TO}.`);
     expect(result.out).toContain('d'.repeat(64));
   });
@@ -111,7 +111,7 @@ describe('inflowtrace payout', () => {
     const { run, releaseUnrecorded } = paying();
     const result = await run();
     expect(result.code).toBe(0);
-    expect(releaseUnrecorded).toHaveBeenCalledExactlyOnceWith(5_000_000n, TO, DEPOSIT);
+    expect(releaseUnrecorded).toHaveBeenCalledExactlyOnceWith(5_000_000n, TO, DEPOSIT, expect.any(Function));
     expect(result.out).toContain(`Paid out 0.5 USDC for deposit ${DEPOSIT} to ${TO}.`);
     expect(result.out).toContain('e'.repeat(64));
   });
@@ -196,5 +196,37 @@ describe('inflowtrace payout', () => {
       code: 2,
       out: `Usage: ${PAYOUT_USAGE}`,
     });
+  });
+});
+
+describe('a lost answer', () => {
+  const hash = '9'.repeat(64);
+  const lost = (onSigned: unknown) => {
+    (onSigned as (h: string) => void)(hash);
+    return Promise.reject(new Error('fetch failed'));
+  };
+
+  it.each([
+    [
+      'release',
+      () =>
+        releasing(
+          {},
+          vi.fn((...args: unknown[]) => lost(args[3])),
+        ).run(),
+    ],
+    [
+      'payout',
+      () =>
+        paying(
+          {},
+          vi.fn((...args: unknown[]) => lost(args[3])),
+        ).run(),
+    ],
+  ])('%s names the sent transaction', async (_name, run) => {
+    const { out } = await run();
+    expect(out).toContain('its result is unknown');
+    expect(out).toContain(hash);
+    expect(out).not.toContain('Nothing else was sent');
   });
 });

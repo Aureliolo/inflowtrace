@@ -97,6 +97,33 @@ describe('guard CLI', () => {
     );
   });
 
+  it('refuses a wrong burnToken and a fast fee under the minimum', () => {
+    const r = run(
+      ['check', 'p.json'],
+      plan({ amount: '1', maxFee: '0.5', minFinalityThreshold: 1000, burnToken: '0x' + '11'.repeat(20) }),
+    );
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('BURN_TOKEN_NOT_USDC');
+    expect(r.out).toContain('MAX_FEE_BELOW_MINIMUM');
+  });
+
+  it('reports a field it does not read and does not call the burn safe', () => {
+    const r = run(['check', 'p.json'], plan({ maxfee: '0.5' }));
+    expect(r.out.split('\n')[0]).toBe('Passed with a warning: read it before you send this burn.');
+    expect(r.out).toContain('UNKNOWN_FIELD');
+    expect(r.out).toContain('maxfee');
+  });
+
+  it.each([
+    { maxFee: 0.5 },
+    { minFinalityThreshold: '1000' },
+    { burnToken: 1 },
+    { hasTrustline: 'yes' },
+    { issuedCustomerIds: '7' },
+  ])('exits 2 on a field of the wrong type: %o', (over) => {
+    expect(run(['check', 'p.json'], plan(over)).code).toBe(2);
+  });
+
   it('exits 2 on a bad file or bad usage', () => {
     expect(run(['check', 'p.json'], 'not json').code).toBe(2);
     expect(run(['check', 'p.json'], plan({ network: 'x' })).code).toBe(2);

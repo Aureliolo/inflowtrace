@@ -214,6 +214,16 @@ describe('pinAfterSettle', () => {
     expect(sandboxPanel(a, config.treasury, () => '7', new Map(), pinned.has(a.deposit.txHash))).toContain('<button');
   });
 
+  it('keeps the buttons away while a sent transaction has no answer', () => {
+    const pinned: Pins = new Map();
+    const unanswered = { ok: false, message: 'late', signed, unanswered: true } as const;
+    const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, unanswered);
+    readCards(cards, [a, b], pinned);
+    expect(sandboxPanel(a, config.treasury, () => '7', new Map(), pinned.has(a.deposit.txHash))).not.toContain(
+      '<button',
+    );
+  });
+
   it('keeps a pinned stray pinned while the chain reads it settled', () => {
     const pinned: Pins = new Map([[a.deposit.txHash, 'failed']]);
     readCards([a], [hashed('a', true), b], pinned);

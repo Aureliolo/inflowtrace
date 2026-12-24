@@ -11,7 +11,15 @@ import { parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
-import { approvalImportHtml, outcomeHtml, perform, type StrayAction } from './actions.ts';
+import {
+  LAPSED_HTML,
+  SENT_HOLD_SECONDS,
+  approvalImportHtml,
+  outcomeHtml,
+  perform,
+  releaseSent,
+  type StrayAction,
+} from './actions.ts';
 import {
   approvalsNote,
   arrange,
@@ -110,6 +118,8 @@ const phone = window.matchMedia('(max-width: 860px)');
 const sandboxed = config.deployments.sandbox !== undefined;
 const chosen = new Map<string, string>();
 const refused = new Set<string>();
+const sent = new Map<string, number>();
+let resultTx: string | undefined;
 const TOAST_MS = 12_000;
 let toastTimer: number | undefined;
 
@@ -305,6 +315,7 @@ function show(next: DeskView): void {
     wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined),
     chosen,
     refused,
+    sent,
     trials,
     register,
     ...(sandboxed && { sandbox: true }),
@@ -441,6 +452,7 @@ async function settle({ action, item }: { action: StrayAction; item: StrayItem }
   if (wallet?.status !== 'approver' || acting) return;
   acting = true;
   const result = byId('action-result');
+  resultTx = item.deposit.txHash;
   result.textContent = 'Waiting for Varial. Check its window and sign the transaction.';
   for (const button of document.querySelectorAll('#desk button'))
     if (button instanceof HTMLButtonElement) button.disabled = true;
@@ -451,6 +463,10 @@ async function settle({ action, item }: { action: StrayAction; item: StrayItem }
     treasury: settlingTreasury(item.deposit, config.deployments),
   });
   const outcome = await perform(action, item, settler);
+  if (!outcome.ok && outcome.unanswered) {
+    sent.set(item.deposit.txHash, Math.floor(Date.now() / 1000));
+    window.setTimeout(() => void refresh(), (SENT_HOLD_SECONDS + 1) * 1000);
+  }
   result.innerHTML = outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : 'Credit booked.');
   acting = false;
   await refresh();
@@ -496,6 +512,7 @@ async function refresh(): Promise<void> {
   for (const element of document.querySelectorAll('.trial')) element.innerHTML = '';
   try {
     const version = approvalsVersion;
+    const readFrom = Math.floor(Date.now() / 1000);
     const readBoth = () =>
       Promise.all([loadDesk(rpcFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
     let [read, chain] = await readBoth();
@@ -508,6 +525,7 @@ async function refresh(): Promise<void> {
         : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
     keepDesk(localStorage, config, read, readAt);
+    if (releaseSent(sent, readFrom).includes(resultTx ?? '')) byId('action-result').innerHTML = LAPSED_HTML;
     show(current);
     void readSources(current.items);
   } catch {
