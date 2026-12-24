@@ -192,6 +192,7 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
       ...moved,
       ...below,
       ...(settled.creditTx !== undefined && { why, creditTx: settled.creditTx }),
+      ...(settled.creditAt !== undefined && { creditAt: settled.creditAt }),
     },
   ];
 }
