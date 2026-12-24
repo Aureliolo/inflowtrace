@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import type { StrayItem } from '../demo/page.ts';
+import { checkable, decisionCard, defaultPick, type DecisionView } from './decision-card.ts';
+import type { Wallet } from './freighter.ts';
+import type { Simulation } from './simulate.ts';
+import { NONCE, config, stray } from './testing.ts';
+import { approveChoice, progressOf, unmatchedView, type Flight, type UnmatchedFacts } from './unmatched.ts';
+
+const NOW = Date.UTC(2026, 11, 24, 9, 0) / 1000;
+const approver: Wallet = {
+  status: 'approver',
+  address: 'G',
+  name: 'Treasury approver',
+  signer: { publicKey: () => 'G', signTransaction: (tx) => Promise.resolve(tx) },
+};
+const facts: UnmatchedFacts = {
+  treasury: config.treasury,
+  customers: config.customers,
+  issued: ['43', '258'],
+  earlier: [],
+  wallet: approver,
+};
+const OK: Simulation = { ok: true, events: [] };
+
+const item = stray({ hookCustomerId: 999n });
+const strong: StrayItem = {
+  ...item,
+  candidates: [{ customerId: 43n, label: 'Alice Ltd', kinds: ['nearId', 'invoice'], score: 90, evidence: [] }],
+  choice: { kind: 'credit', customerId: 43n },
+};
+
+const button = (view: DecisionView): string =>
+  /<button [^>]*main-act[^>]*>/.exec(decisionCard(view, { picked: defaultPick(view), check: OK }, NOW))?.[0] ?? '';
+
+describe('the card on Unmatched', () => {
+  it('checks a strong match by itself and turns the button on', () => {
+    const view = unmatchedView(strong, facts);
+    expect(defaultPick(view)).toBe('credit:43');
+    expect(checkable(view, defaultPick(view))).toBe(true);
+    expect(button(view)).not.toContain('aria-disabled="true"');
+  });
+
+  it('picks nothing on a claim alone', () => {
+    const view = unmatchedView(
+      { ...item, candidates: [], choice: { kind: 'hold' } },
+      { ...facts, claim: { claim: '258' } },
+    );
+    expect(view.claim).toBe('258');
+    expect(defaultPick(view)).toBeUndefined();
+    expect(button(view)).toContain('aria-disabled="true"');
+  });
+
+  it('signs and sends a credit to an issued customer outside the ranked list', async () => {
+    const sent: unknown[] = [];
+    const hashes: string[] = [];
+    const { outcome } = await approveChoice(
+      { kind: 'credit', customerId: 258n },
+      strong,
+      approver.signer,
+      () => ({
+        settleRefund: () => Promise.reject(new Error('unused')),
+        settleCredit: (...[domain, nonce, customer, onSigned]) => {
+          sent.push([domain, nonce, customer]);
+          onSigned?.('c'.repeat(64), NOW);
+          return Promise.resolve('c'.repeat(64));
+        },
+      }),
+      (hash) => hashes.push(hash),
+    );
+    expect(outcome.ok).toBe(true);
+    expect(sent).toEqual([[0, NONCE, 258n]]);
+    expect(hashes).toEqual(['c'.repeat(64)]);
+  });
+
+  it('shows a refund as arrived only once the watcher reports it', () => {
+    const flight: Flight = { choice: { kind: 'refund' }, by: 'Treasury approver', at: NOW, tx: 'b'.repeat(64) };
+    const who = { customers: config.customers, approvers: [] };
+    expect(progressOf(strong, flight, undefined, who)?.state).toBe('sending');
+    expect(progressOf(strong, flight, { burn: flight.tx, sentAt: NOW }, who)?.state).toBe('sending');
+    const arrived = progressOf(
+      strong,
+      flight,
+      { burn: flight.tx, sentAt: NOW, answer: { kind: 'received', tx: '0xfeed' } },
+      who,
+    );
+    expect(arrived?.state).toBe('arrived');
+    expect(arrived?.arrival?.hash).toBe('0xfeed');
+  });
+
+  it('keeps a second approval off when no answer comes after sending', async () => {
+    const { outcome } = await approveChoice(
+      { kind: 'refund' },
+      strong,
+      approver.signer,
+      () => ({
+        settleCredit: () => Promise.reject(new Error('unused')),
+        settleRefund: (...[, , onSigned]) => {
+          onSigned?.('d'.repeat(64), NOW);
+          return Promise.reject(new Error('no answer'));
+        },
+      }),
+      () => undefined,
+    );
+    expect(outcome).toMatchObject({ ok: false, unanswered: true });
+    const view = unmatchedView(strong, { ...facts, approval: 'unanswered' });
+    expect(checkable(view, 'refund')).toBe(false);
+    expect(button(view)).toContain('aria-disabled="true"');
+  });
+});

@@ -1,0 +1,137 @@
+import { CHAINS, chainOfDomain } from '../burn/chains.ts';
+import type { DeskItem, Approver } from '../demo/demo.ts';
+import type { StrayItem } from '../demo/page.ts';
+import type { Deployments } from '../deploy/record.ts';
+import { namedId } from '../recovery/classify.ts';
+import type { Customer, Treasury } from '../recovery/types.ts';
+import type { Settler } from '../refund/stellar.ts';
+import type { RemoteSigner } from '../relayer/stellar.ts';
+import { perform, type Outcome, type StrayAction } from './actions.ts';
+import type { ClaimRead } from './claim-reader.ts';
+import { decisionView, type DecisionView, type Progress } from './decision-card.ts';
+import type { Wallet } from './freighter.ts';
+import type { RefundLeg } from './sandbox-model.ts';
+import { shortId } from './shared.ts';
+import { PQ_LABEL, approvalOf, customerName, depositHash, pastDeposits } from './stray-rows.ts';
+
+export function issuedBy(deployments: Deployments, treasury: string): readonly string[] {
+  const record = [deployments, ...(deployments.history ?? [])].find((r) => r.treasury.id === treasury);
+  return record?.customerIds ?? deployments.customerIds ?? [];
+}
+
+export const approverLabel = (name: string, address: string): string => `${name} ${shortId(address)}`;
+
+export interface Flight {
+  readonly choice: StrayAction;
+  readonly by: string;
+  readonly at: number;
+  readonly tx: string;
+  doneAt?: number;
+}
+
+const arrivalOf = ({ deposit }: StrayItem, leg: RefundLeg | undefined): Pick<Progress, 'arrival'> => {
+  const chain = chainOfDomain(deposit.sourceChain);
+  const hash = leg?.answer?.kind === 'received' ? leg.answer.tx : undefined;
+  return chain && hash !== undefined ? { arrival: { hash, url: CHAINS[chain].explorer + hash } } : {};
+};
+
+export function progressOf(
+  item: StrayItem,
+  flight: Flight | undefined,
+  leg: RefundLeg | undefined,
+  { customers, approvers }: { customers: readonly Customer[]; approvers: readonly Approver[] },
+): Progress | undefined {
+  const received = leg?.answer?.kind === 'received';
+  if (flight) {
+    const arrived = flight.choice.kind === 'refund' ? received : flight.doneAt !== undefined;
+    return { ...flight, state: arrived ? 'arrived' : 'sending', ...arrivalOf(item, leg) };
+  }
+  const settled = item.deposit.chain?.settled;
+  if (!settled) return undefined;
+  const approval = approvalOf(item, approvers);
+  const signedAt = item.approval?.signature === 'valid' ? Date.parse(item.approval.at) / 1000 : undefined;
+  const at = settled.at ?? signedAt;
+  const booked = settled.customerId ?? namedId(item.deposit);
+  const to = settled.to === undefined ? '' : ` to ${shortId(settled.to)}`;
+  let said: string | undefined;
+  if (item.state === 'alert') said = 'Refunded on chain without an approval.';
+  else if (settled.kind === 'payout') said = `Paid out${to}`;
+  else if (settled.kind === 'release')
+    said = `Released${to}${booked === null ? '' : `, booked for ${customerName(BigInt(booked), customers)}`}`;
+  return {
+    state: 'resolved',
+    choice:
+      settled.kind === 'credit' && booked !== null
+        ? { kind: 'credit', customerId: BigInt(booked) }
+        : { kind: 'refund' },
+    ...(approval && {
+      by: `${settled.postQuantum === true ? `${PQ_LABEL} ` : ''}${approval.name === undefined ? '' : `${approval.name} `}${approval.short}`,
+    }),
+    ...(at !== undefined && { at }),
+    ...(said !== undefined && { said }),
+    ...((settled.kind === 'refund' || settled.kind === 'credit') && { tx: settled.txHash }),
+    ...(settled.kind === 'refund' && !received && { unconfirmed: true }),
+    ...arrivalOf(item, leg),
+  };
+}
+
+export interface UnmatchedFacts {
+  readonly treasury: Treasury;
+  readonly customers: readonly Customer[];
+  readonly issued: readonly string[];
+  readonly earlier: readonly DeskItem[];
+  readonly wallet?: Wallet | undefined;
+  readonly saved?: boolean;
+  readonly claim?: ClaimRead | undefined;
+  readonly approval?: DecisionView['approval'];
+  readonly progress?: Progress | undefined;
+}
+
+function walletOf(wallet: Wallet | undefined): DecisionView['wallet'] {
+  if (wallet?.status === 'approver') return undefined;
+  if (wallet?.status === 'outsider') return { kind: 'outsider', address: wallet.address };
+  return { kind: 'none', ...(wallet?.status === 'missing' && { missing: true }) };
+}
+
+export function unmatchedView(item: StrayItem, facts: UnmatchedFacts): DecisionView {
+  const { treasury, customers, issued, claim, approval, progress } = facts;
+  const history = pastDeposits(item, facts.earlier);
+  const claimed = claim?.claim;
+  const known = claimed !== undefined && issued.includes(claimed);
+  const reason = claim?.fault ?? (claimed === undefined || known ? undefined : 'unknown-customer');
+  const wallet = progress ? undefined : walletOf(facts.wallet);
+  return {
+    ...decisionView(item, { customers, treasury, issued, history }),
+    link: depositHash(item.deposit.txHash),
+    ...(!progress && { files: true }),
+    ...(wallet && { wallet }),
+    ...(facts.saved === true && { saved: true }),
+    ...(known && { claim: claimed }),
+    ...(reason !== undefined && { claimFault: { reason, ...(claimed !== undefined && { customerId: claimed }) } }),
+    ...(approval !== undefined && { approval }),
+    ...(progress && { progress }),
+  };
+}
+
+export async function approveChoice(
+  action: StrayAction,
+  item: StrayItem,
+  signer: RemoteSigner,
+  settlerFor: (signer: RemoteSigner) => Pick<Settler, 'settleRefund' | 'settleCredit'>,
+  sending: (hash: string) => void,
+): Promise<{ outcome: Outcome; declined: boolean }> {
+  let declined = false;
+  const watched: RemoteSigner = {
+    publicKey: () => signer.publicKey(),
+    async signTransaction(tx) {
+      try {
+        return await signer.signTransaction(tx);
+      } catch (error) {
+        declined = true;
+        throw error;
+      }
+    },
+  };
+  const outcome = await perform(action, item, settlerFor(watched), sending);
+  return { outcome, declined };
+}
