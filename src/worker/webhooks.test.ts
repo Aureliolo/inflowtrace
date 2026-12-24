@@ -1,7 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
-import { KEEP_DELIVERIES, SendLock, type Delivery } from './send-lock.ts';
+import {
+  KEEP_DELIVERIES,
+  namespaceGate,
+  SendGateObject,
+  SendLock,
+  type Delivery,
+  type GateNamespace,
+} from './send-lock.ts';
+import { config, NONCE, SANDBOX_TREASURY, stray, withSandboxTreasury } from '../web/testing.ts';
+import { memoryStorage } from './testing.ts';
 import {
   deliverPending,
   fetchDeliveries,
@@ -9,6 +18,7 @@ import {
   MAX_BODY,
   MAX_ENDPOINTS,
   MAX_PER_RUN,
+  liveWebhooks,
   operatorTargets,
   receiveWebhook,
   SANDBOX_SECRET,
@@ -111,6 +121,33 @@ describe('one dead target', () => {
     );
     for (let n = 0; n < 3; n += 1) await deliverPending(run);
     expect(reached).toHaveLength(MAX_PER_RUN + 2);
+  });
+});
+
+describe('a flood of dust', () => {
+  it('never keeps a real event from being posted, and lets the main treasury go first', async () => {
+    const reached: string[] = [];
+    const paid = (id: string, amount: string, treasury: string): WebhookEvent => ({
+      id,
+      type: 'deposit.credited',
+      created: 1,
+      data: { amount, treasury },
+    });
+    const dust = Array.from({ length: 500 }, (_, i) => paid(`dust${String(i)}`, '0.0000001', 'main'));
+    const real = Array.from({ length: MAX_PER_RUN }, (_, i) => paid(`main${String(i)}`, '1.00', 'main'));
+    const refunded = { ...paid('refunded', '0.0000001', 'test'), type: 'unmatched_deposit.refunded' };
+    const run = {
+      ...deps(
+        [...dust, paid('test', '5.00', 'test'), refunded, ...real],
+        [target((body) => (reached.push((JSON.parse(body) as WebhookEvent).id), Promise.resolve(true)))],
+      ),
+      mainTreasury: 'main',
+    };
+    await deliverPending(run);
+    expect(reached.sort()).toEqual(real.map((e) => e.id));
+    reached.length = 0;
+    await deliverPending(run);
+    expect(reached.slice(0, 2).sort()).toEqual(['refunded', 'test']);
   });
 });
 
@@ -324,5 +361,56 @@ describe('the operator endpoints', () => {
       Promise.resolve(new Response('', { status: 500 })),
     );
     expect(await only?.post('{}', 'x', 1)).toBe(false);
+  });
+});
+
+describe('the live webhook step and the main treasury', () => {
+  const namespace = (): GateNamespace => {
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    return {
+      idFromName: () => 'id',
+      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
+    };
+  };
+  const operator = { WEBHOOK_SECRET: 'whsec_op', WEBHOOK_URLS: 'https://hooks.example/a' };
+  const strays = { items: () => Promise.resolve([]) };
+  const rpc = vi.fn(() =>
+    Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: { latestLedger: 100 } }) }),
+  );
+
+  it('reads the main treasury only when an operator endpoint is set', async () => {
+    await liveWebhooks({}, namespace(), strays, config, rpc).events();
+    expect(rpc).not.toHaveBeenCalled();
+    await liveWebhooks(operator, namespace(), strays, config, rpc).events();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the built-in receiver to Test mode events', async () => {
+    const sent: string[] = [];
+    const live = liveWebhooks(operator, namespace(), strays, config, rpc);
+    const main = { ...event(1), data: { treasury: config.deployments.treasury.id } };
+    await deliverPending({
+      ...live,
+      events: () => Promise.resolve([main]),
+      targets: live.targets.map((t) => ({ ...t, post: () => (sent.push(t.key), Promise.resolve(true)) })),
+    });
+    expect(sent).toEqual(['https://hooks.example/a']);
+  });
+
+  it('adds the source transaction to a Test mode deposit', async () => {
+    const gates = namespace();
+    const burnTx = `0x${'b'.repeat(64)}`;
+    await namespaceGate(gates).remember(`origin:0:${NONCE}`, JSON.stringify({ sender: 's', sourceTx: burnTx }));
+    const sandboxed = withSandboxTreasury(SANDBOX_TREASURY);
+    const live = liveWebhooks({}, gates, { items: () => Promise.resolve([stray()]) }, sandboxed, rpc);
+    expect((await live.events())[0]?.data['sourceTx']).toBe(burnTx);
+  });
+
+  it('still returns the other events when the main treasury cannot be read', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const live = liveWebhooks(operator, namespace(), strays, config, () => Promise.reject(new TypeError('down')));
+    expect(await live.events()).toEqual([]);
+    expect(log).toHaveBeenCalledWith('main treasury events: TypeError');
+    log.mockRestore();
   });
 });
