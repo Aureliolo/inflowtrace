@@ -93,7 +93,7 @@ describe('the live refill approval', () => {
 });
 
 const relayerStray = (over: Parameters<typeof stray>[0] = {}): ReturnType<typeof stray> =>
-  stray({ sender: sandboxSender.address, hookCustomerId: 443n, amount: 1_350_000n, ...over });
+  stray({ sender: sandboxSender.address, hookCustomerId: 443n, amount: 13_500_000n, ...over });
 
 const liveWith = (...items: ReturnType<typeof stray>[]): RefillDeps =>
   liveRefill(
@@ -109,9 +109,10 @@ describe('the live refill cap', () => {
 
   it('counts only a 1.35 USDC deposit for ID 443 from the relayer as waiting', async () => {
     expect(await liveWith(relayerStray()).waiting()).toBe(true);
-    expect(await liveWith(relayerStray({ amount: 1_000_000n })).waiting()).toBe(false);
+    expect(await liveWith(relayerStray({ amount: 10_000_000n })).waiting()).toBe(false);
+    expect(await liveWith(relayerStray({ amount: 13_499_999n })).waiting()).toBe(false);
     expect(await liveWith(relayerStray({ hookCustomerId: 999n })).waiting()).toBe(false);
-    expect(await liveWith(stray({ hookCustomerId: 443n, amount: 1_350_000n })).waiting()).toBe(false);
+    expect(await liveWith(stray({ hookCustomerId: 443n, amount: 13_500_000n })).waiting()).toBe(false);
   });
 });
 
