@@ -105,6 +105,7 @@ export interface DecisionUi {
   postQuantum?: boolean;
   check?: 'running' | Simulation | undefined;
   pressed?: boolean;
+  uid?: string;
 }
 
 const choiceOf = (action: StrayAction): Choice => keyOf(action) as Choice;
@@ -224,8 +225,8 @@ export function defaultPick(view: DecisionView): Choice | undefined {
   if (view.approvals) return choiceOf(view.approvals.choice);
   const { suggested, shared, noRefund, owners, claim } = view;
   if (suggested?.startsWith('credit:')) return suggested;
-  if (shared !== undefined || noRefund !== undefined) return undefined;
-  return suggested === 'refund' || (owners.length === 0 && claim === undefined) ? 'refund' : undefined;
+  if (claim !== undefined || shared !== undefined || noRefund !== undefined) return undefined;
+  return suggested === 'refund' || owners.length === 0 ? 'refund' : undefined;
 }
 
 const complete = (picked: Choice | undefined): picked is Choice => picked !== undefined && picked !== 'other';
@@ -377,21 +378,23 @@ function findHtml(view: DecisionView, ui: DecisionUi): string {
       ),
     );
   const query = ui.query ?? '';
+  const uid = ui.uid ?? '';
   const { hits, more } = searchCustomers(view.customers, query);
   const options = hits.map(
     (c, i) =>
-      `<li role="option" id="dc-o${String(i)}" aria-selected="${String(i === ui.active)}" data-c="${escapeHtml(c.id)}">` +
+      `<li role="option" id="dc-o${String(i)}${uid}" aria-selected="${String(i === ui.active)}" data-c="${escapeHtml(c.id)}">` +
       `<b>${escapeHtml(c.name)}</b><span>Customer ${escapeHtml(c.id)}</span></li>`,
   );
   const note = (words: string): string =>
     `<li class="none" role="option" aria-disabled="true" aria-selected="false">${words}</li>`;
   if (hits.length === 0) options.push(note(`No customer matches "${escapeHtml(query)}".`));
   if (more > 0) options.push(note(`${String(more)} more. Keep typing.`));
-  const active = ui.active !== undefined && hits[ui.active] ? ` aria-activedescendant="dc-o${String(ui.active)}"` : '';
+  const active =
+    ui.active !== undefined && hits[ui.active] ? ` aria-activedescendant="dc-o${String(ui.active)}${uid}"` : '';
   return (
-    '<div class="dc-find"><label for="dc-q">Customer name or ID</label><input id="dc-q" data-f="q" type="text" ' +
-    `role="combobox" autocomplete="off" aria-autocomplete="list" aria-expanded="true" aria-controls="dc-list"${active} ` +
-    `value="${escapeHtml(query)}"><ul class="dc-list" id="dc-list" role="listbox" aria-label="Customers">` +
+    `<div class="dc-find"><label for="dc-q${uid}">Customer name or ID</label><input id="dc-q${uid}" data-f="q" type="text" ` +
+    `role="combobox" autocomplete="off" aria-autocomplete="list" aria-expanded="true" aria-controls="dc-list${uid}"${active} ` +
+    `value="${escapeHtml(query)}"><ul class="dc-list" id="dc-list${uid}" role="listbox" aria-label="Customers">` +
     `${options.join('')}</ul></div>`
   );
 }
@@ -418,7 +421,7 @@ function listHtml(view: DecisionView, ui: DecisionUi): string {
   const { picked } = ui;
   const owners = orderedOwners(view);
   const row = (key: string, value: string, label: string, after: string, on: boolean, blocked = false): string =>
-    `<div class="dc-o${blocked ? ' off' : ''}"><label><input type="radio" name="dc-pick" value="${escapeHtml(value)}" ` +
+    `<div class="dc-o${blocked ? ' off' : ''}"><label><input type="radio" name="dc-pick${ui.uid ?? ''}" value="${escapeHtml(value)}" ` +
     `data-f="p-${escapeHtml(key)}"${on ? ' checked' : ''}${blocked || (locked(view) && !on) ? ' disabled' : ''}>` +
     `<span>${label}</span>${after}</div>`;
   const refused = refusalOf(ui) !== undefined;
@@ -551,10 +554,11 @@ function stepsHtml(view: DecisionView, now: number): string {
 function switchHtml(view: DecisionView, ui: DecisionUi): string {
   if (!view.pqSwitch || view.progress || view.direct) return '';
   const on = view.approvals ? view.approvals.second === 'postQuantum' : ui.postQuantum;
+  const uid = ui.uid ?? '';
   return (
-    '<div class="dc-pq"><label class="dc-sw"><input type="checkbox" role="switch" data-f="pq" aria-describedby="dc-pqh"' +
+    `<div class="dc-pq"><label class="dc-sw"><input type="checkbox" role="switch" data-f="pq" aria-describedby="dc-pqh${uid}"` +
     `${on ? ' checked' : ''}${view.approvals || locked(view) ? ' disabled' : ''}>Post-quantum key</label>` +
-    '<p class="hint" id="dc-pqh">Signs with ML-DSA-44, not a Stellar key.</p></div>'
+    `<p class="hint" id="dc-pqh${uid}">Signs with ML-DSA-44, not a Stellar key.</p></div>`
   );
 }
 
@@ -587,7 +591,7 @@ function buttonHtml(view: DecisionView, ui: DecisionUi): string {
   let busy = view.approval === 'signing' ? 'Waiting for wallet' : '';
   if (ui.check === 'running' && view.approval === undefined) busy = 'Checking';
   const ready = !ui.pressed && checkable(view, ui.picked) && typeof ui.check === 'object' && ui.check.ok;
-  const off = ready && busy === '' ? '' : ' aria-disabled="true" aria-describedby="dc-status"';
+  const off = ready && busy === '' ? '' : ` aria-disabled="true" aria-describedby="dc-status${ui.uid ?? ''}"`;
   const label =
     busy === '' ? `Approve ${nounOf(ui.picked)}` : `${icon('refresh').replace('class="ic"', 'class="ic spin"')}${busy}`;
   return `<button type="button" class="btn primary main-act" data-a="approve" data-f="main"${off}>${label}</button>`;
@@ -599,7 +603,7 @@ export function cardParts(view: DecisionView, ui: DecisionUi, now: number) {
   const received = { hash: view.id, url: STELLAR_EXPLORER + view.id };
   return {
     head:
-      `<div class="det-h"><h2 class="amt" id="dc-amount" data-f="amount" tabindex="-1">${view.amount}<small>USDC</small></h2>` +
+      `<div class="det-h"><h2 class="amt" id="dc-amount${ui.uid ?? ''}" data-f="amount" tabindex="-1">${view.amount}<small>USDC</small></h2>` +
       `<div class="dc-b">${badgesHtml(view, now)}</div></div>`,
     top:
       `<div class="dc-top"><p class="dc-why">${escapeHtml(view.why)}</p><details class="dt dc-from">` +
@@ -621,19 +625,19 @@ export const SLOTS = ['head', 'top', 'pick', 'status', 'foot'] as const;
 
 export const statusClass = ({ tone }: Status): string => `res dc-next${tone === '' ? '' : ` ${tone}`}`;
 
-export function cardShell(parts: ReturnType<typeof cardParts> | undefined): string {
+export function cardShell(parts: ReturnType<typeof cardParts> | undefined, uid = ''): string {
   const slot = (name: 'head' | 'top' | 'pick' | 'foot'): string =>
     `<div class="dc-slot" data-slot="${name}">${parts?.[name] ?? ''}</div>`;
   const status = parts?.status ?? { tone: '', html: '' };
   return (
-    '<article class="det dc" aria-labelledby="dc-amount">' +
+    `<article class="det dc" aria-labelledby="dc-amount${uid}">` +
     `${slot('head')}${slot('top')}${slot('pick')}` +
-    `<div class="${statusClass(status)}" id="dc-status" role="status">${status.html}</div>${slot('foot')}</article>`
+    `<div class="${statusClass(status)}" id="dc-status${uid}" role="status">${status.html}</div>${slot('foot')}</article>`
   );
 }
 
 export const decisionCard = (view: DecisionView, ui: DecisionUi, now: number): string =>
-  cardShell(cardParts(view, ui, now));
+  cardShell(cardParts(view, ui, now), ui.uid);
 
 export interface ViewContext {
   readonly customers: readonly Customer[];

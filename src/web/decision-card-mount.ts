@@ -28,7 +28,10 @@ export const CHECK_WAIT_MS = 300;
 
 type State = DecisionUi & { timer?: ReturnType<typeof setTimeout> };
 
+let mounted = 0;
+
 export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now = () => Date.now() / 1000) {
+  const uid = `-${String(++mounted)}`;
   const states = new Map<string, State>();
   const runs = trialRuns();
   const drawn = new Map<string, string>();
@@ -47,12 +50,12 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
   function draw(): void {
     if (!view) return;
     const state = stateOf(view);
-    const parts = cardParts(view, { ...state, postQuantum }, now());
+    const parts = cardParts(view, { ...state, postQuantum, uid }, now());
     const active = document.activeElement as HTMLInputElement | null;
     const key = active && host.contains(active) ? active.dataset['f'] : undefined;
     const caret = key === 'q' ? ([active?.selectionStart ?? null, active?.selectionEnd ?? null] as const) : undefined;
     if (!find('[data-slot="head"]')) {
-      host.innerHTML = cardShell(undefined);
+      host.innerHTML = cardShell(undefined, uid);
       drawn.clear();
     }
     for (const name of SLOTS) {
@@ -217,7 +220,9 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
       view = next;
       const state = stateOf(next);
       state.pressed = false;
+      const before = state.picked;
       if (!state.touched || next.approvals?.second === 'other') state.picked = defaultPick(next);
+      if (state.picked !== before) forget(next.id, state);
       if (checkable(next, state.picked)) {
         if (state.check === undefined) check(next, CHECK_WAIT_MS);
       } else if (next.approval !== 'signing') forget(next.id, state);
