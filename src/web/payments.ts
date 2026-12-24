@@ -1,7 +1,7 @@
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
 import type { Approver, DeskItem } from '../demo/demo.ts';
 import { amountHtml, escapeHtml, when, type StrayItem } from '../demo/page.ts';
-import { treasuriesOf, type Deployments } from '../deploy/record.ts';
+import { approverOf, treasuriesOf, type Deployments } from '../deploy/record.ts';
 import { contractOf, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
 import { chainLabel, exactIfRounded, formatExact, moneyText, underMinimum } from '../recovery/format.ts';
@@ -41,6 +41,9 @@ export function settlingTreasury(deposit: { destination: string }, deployments: 
   const own = treasuriesOf(deployments).find((t) => t.treasury === id);
   return own?.treasury ?? deployments.treasury.id;
 }
+
+export const settlingApprover = (deposit: { destination: string }, deployments: Deployments): string =>
+  approverOf(deployments, settlingTreasury(deposit, deployments));
 
 const RECEIVED_LABEL = 'Transfer with no payment record';
 

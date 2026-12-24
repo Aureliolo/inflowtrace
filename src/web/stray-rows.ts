@@ -145,6 +145,7 @@ export interface Panel {
   saved?: true;
   sent?: Pick<ReadonlySet<string>, 'has'>;
   register: (item: StrayItem) => (action: StrayAction) => string;
+  approverFor: (item: StrayItem) => string;
 }
 
 const refusedKey = (item: StrayItem, key: string): string => `${item.deposit.txHash}:${key}`;
@@ -261,13 +262,15 @@ function actionColumn(
   selected: StrayAction | undefined,
 ): { column: string; reason: string | undefined } {
   const { wallet, saved } = panel;
-  const reason = whyText(wallet);
+  const key = panel.approverFor(item);
+  const wrongKey = wallet?.status === 'approver' && wallet.address !== key;
+  const reason = wrongKey ? `The treasury that holds this deposit accepts only the key ${key}.` : whyText(wallet);
   const noun = selected === undefined ? 'decision' : kind(selected);
   const register = panel.register(item);
   const check = selected === undefined || saved ? '' : ` data-try="${register(selected)}"`;
   const sent = panel.sent?.has(item.deposit.txHash) === true;
   const approve =
-    selected === undefined || saved || sent || wallet?.status !== 'approver'
+    selected === undefined || saved || sent || wallet?.status !== 'approver' || wrongKey
       ? ''
       : ` data-action="${register(selected)}"`;
   const column =
