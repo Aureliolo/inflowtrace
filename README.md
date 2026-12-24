@@ -141,7 +141,7 @@ The case recorded in [docs/deployment.md](docs/deployment.md), made on the curre
 
 The money rules are in the contract, not the CLI. The full list, with the test for each, is in [docs/invariants.md](docs/invariants.md). In short, a refund goes only to the original burner and happens once, a credit or release happens once, a paid arrival is never refunded, and nobody can withdraw a chosen amount from recorded funds. An approver can pay out only funds that have no arrival record, and the `payout` command checks the tag against the scan file off chain while the contract does not.
 
-An approver who credits an unmatched deposit and the admin who releases it can together send it anywhere. On testnet one deployer key is both. A real business would put the admin behind a multisig.
+An approver who credits an unmatched deposit and the admin who releases it can together send it anywhere. The main treasury uses two keys, but a stolen admin key can list its own approver.
 
 ## Use the guard in your own sender
 
@@ -212,7 +212,7 @@ To try it, open the Test mode page, pick a decision and press "Approve with post
 - The hosted relayer delivers within about 1 to 2 minutes of a fast transfer on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
 - Three of the replay's eight unmatched deposits are hand-written, because testnet cannot make them cheaply.
-- On testnet one deployer key is both admin and approver. A production setup would keep the admin on a multisig account that is not in the approver set, and list more than one approver. The contract lists several approvers today, but it does not require two of them to agree on one decision: that agreement would be kept off chain. The contract sets no spending limit for an approver beyond the open total.
+- The main treasury's admin lists approvers and cannot settle. Earlier treasuries keep one key for both. Production needs the admin on a multisig account that is not in the approver set, and more approvers. The contract does not require two approvers to agree on a decision: that agreement would be kept off chain. The contract sets no spending limit for an approver beyond the open total.
 - `scan` sees only about seven days of events. The demo replay keeps the recorded run.
 
 ## Quality
