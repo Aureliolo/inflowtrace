@@ -639,7 +639,8 @@ const COMMANDS: Record<string, Command> = {
     needsLive: false,
     usage: async () => (await import('./attack/cli.ts')).ATTACK_USAGE,
     run: async (args, io) => {
-      const { runAttack, ATTACK_USAGE, realSimulate, scanDeposits } = await import('./attack/cli.ts');
+      const { runAttack, ATTACK_USAGE, scanDeposits } = await import('./attack/cli.ts');
+      const { realSimulate } = await import('./attack/simulate.ts');
       try {
         const { path, rest } = takeDeployments(args);
         return await runAttack(rest, {

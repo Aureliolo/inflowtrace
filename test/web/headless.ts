@@ -2,10 +2,13 @@ import {
   Account,
   Address,
   Contract,
+  Keypair,
   Networks,
   StrKey,
+  Transaction,
   TransactionBuilder,
   nativeToScVal,
+  scValToNative,
   xdr,
 } from '@stellar/stellar-sdk';
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
@@ -13,6 +16,7 @@ import { CHAINS, USDC_ASSET } from '../../src/burn/chains.ts';
 import { STELLAR_TOKEN_MESSENGER_MINTER } from '../../src/scan/message.ts';
 import { chromium } from 'playwright';
 import { config } from '../../src/web/testing.ts';
+import { approverOf } from '../../src/deploy/record.ts';
 import { preview } from 'vite';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
@@ -398,6 +402,77 @@ try {
     problems.push('desk: Test mode has an intro line under its title.');
   if ((await desk.getByRole('banner').getByRole('button', { name: 'Send test payment' }).count()) !== 1)
     problems.push('desk: there is not exactly one Send test payment button.');
+  const account = xdr.LedgerEntryData.account(
+    new xdr.AccountEntry({
+      accountId: Keypair.fromPublicKey(config.deployments.deployer).xdrPublicKey(),
+      balance: 0n,
+      seqNum: 1n,
+      numSubEntries: 0,
+      inflationDest: null,
+      flags: 0,
+      homeDomain: '',
+      thresholds: Buffer.alloc(4, 1),
+      signers: [],
+      ext: xdr.AccountEntryExt.v0(),
+    }),
+  ).toXdr('base64');
+  let contractSays: 'refuse' | 'accept' | 'down' = 'refuse';
+  const codes: Record<string, number> = { settle_refund: 1, release_unrecorded: 10, receive: 6002 };
+  const breaker = await open('#sandbox');
+  await breaker.setViewportSize({ width: 390, height: 844 });
+  await breaker.route('https://soroban-testnet.stellar.org/**', (route) => {
+    const { id, method, params } = route.request().postDataJSON() as {
+      id: number;
+      method: string;
+      params?: { transaction?: string; keys?: string[] };
+    };
+    const accountRead =
+      method === 'getLedgerEntries' && xdr.LedgerKey.fromXdr(params?.keys?.[0] ?? '', 'base64').type === 'account';
+    if (!accountRead && method !== 'simulateTransaction') return route.fallback();
+    if (contractSays === 'down') return route.abort();
+    const reply = (result: object) =>
+      route.fulfill(answers(200, { jsonrpc: '2.0', id, result: { latestLedger: LEDGER, ...result } }));
+    if (accountRead) return reply({ entries: [{ key: params?.keys?.[0], xdr: account }] });
+    const [op] = new Transaction(params?.transaction ?? '', Networks.TESTNET).operations;
+    if (op?.type !== 'invokeHostFunction' || op.func.type !== 'hostFunctionTypeInvokeContract') return route.abort();
+    const name = op.func.invokeContract.functionName.toString();
+    if (name !== 'balance' && contractSays === 'refuse') {
+      const [signer] = op.func.invokeContract.args;
+      const replay =
+        name === 'settle_refund' &&
+        signer &&
+        scValToNative(signer) === approverOf(config.deployments, config.deployments.treasury.id);
+      return reply({ error: `HostError: Error(Contract, #${String(replay ? 3 : codes[name])})` });
+    }
+    return reply({
+      minResourceFee: '1',
+      results: [{ auth: [], xdr: nativeToScVal(5_000_000n, { type: 'i128' }).toXdr('base64') }],
+    });
+  });
+  const attacks = breaker.locator('#try-attack');
+  const pressed = async (button: string, row: number, want: string): Promise<void> => {
+    await attacks.locator(button).click();
+    await attacks
+      .locator('.res')
+      .nth(row)
+      .filter({ hasText: want })
+      .waitFor({ timeout: 10_000 })
+      .catch(() => {
+        problems.push(`desk: the attack row ${String(row + 1)} does not say ${want}`);
+      });
+  };
+  await pressed('[data-attack="all"]', 3, 'Error #6002.');
+  if ((await attacks.locator('.res.ok').count()) !== 4) problems.push('desk: Run all does not show four refusals.');
+  if (await breaker.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
+    problems.push('desk: the attack panel scrolls sideways at 390 px wide.');
+  contractSays = 'accept';
+  await pressed('[data-attack="0"]', 0, 'Accepted.');
+  contractSays = 'down';
+  const errors = problems.length;
+  await pressed('[data-attack="1"]', 1, 'could not run');
+  // The browser logs the aborted requests itself.
+  problems.splice(errors, problems.length - errors, ...problems.slice(errors).filter((p) => p.startsWith('desk: the')));
+  await breaker.close();
   let asked = 0;
   await desk.route('**/test-payment', (route) =>
     route.fulfill({
