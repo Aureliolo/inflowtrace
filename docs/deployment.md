@@ -81,7 +81,13 @@ The offline replay holds the five real unmatched deposits above that were burned
 
 ## Main treasury approver
 
-The admin of the main treasury is the `deployer` and its approver is the `approver`, both in `data/deployments.json`. The deployer was its approver until the two were split with `add_approver` and `remove_approver` on the live contract. Earlier treasuries keep the deployer as approver.
+The admin of the main treasury is the `deployer` and its approver is the `approver`, both in `data/deployments.json`. The deployer was its approver until the two were split on the live contract:
+
+- the approver was added in [`b9f7bff7...26c8f8`](https://stellar.expert/explorer/testnet/tx/b9f7bff7cb8ecbc1c977943f26baec0300284eee46ddfd2cd73394684326c8f8)
+- the deployer was removed as approver in [`6971d6e2...373531`](https://stellar.expert/explorer/testnet/tx/6971d6e2f7e2864ec3d835ab0ee57ac34937484596cfcff29b7718a1c3373531)
+- the new approver then settled a deposit alone: [arrival `04a12f8a...42061a`](https://stellar.expert/explorer/testnet/tx/04a12f8ad946e5d1368be206d78f8303d7236649c803de090eb8ac09cd42061a), [refund `011bb6e1...36813e`](https://stellar.expert/explorer/testnet/tx/011bb6e11a1be23aa0c766370d663edbf40771345bac1d19bb35ea2fe436813e), [received on Base Sepolia `0x8a6f4175...5f3fd2`](https://sepolia.basescan.org/tx/0x8a6f417585683616f2ed0004833e544d51463536dc989d7be4b035c4d35f3fd2)
+
+`npm run attack` presents a refund signed by the admin, which the contract refuses. Earlier treasuries keep the deployer as approver.
 
 ## Webhooks
 
