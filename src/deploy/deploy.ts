@@ -18,7 +18,7 @@ export function rotateApprover(
   treasuryId: string,
   add: string,
   remove: string,
-  postQuantum = false,
+  { postQuantum = false, limit }: { postQuantum?: boolean; limit?: string | undefined } = {},
 ): void {
   const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
   const [suffix, flag] = postQuantum ? ['pq_approver', '--key'] : ['approver', '--approver'];
@@ -41,10 +41,16 @@ export function rotateApprover(
         `${verb}_${suffix}`,
         flag,
         approver,
+        ...(verb === 'add' && limit !== undefined ? ['--limit', limit] : []),
       ],
       contractsDir,
     );
   }
+}
+
+export interface Listed {
+  key: string;
+  limit: bigint;
 }
 
 export function deploy(
@@ -52,9 +58,9 @@ export function deploy(
   env: Record<string, string | undefined>,
   contractsDir: string,
   now: () => Date,
-  customerIds: readonly string[] = [],
-  approver?: string,
-  pqApprover?: string,
+  customerIds: readonly string[],
+  approver: Listed,
+  pqApprover?: Listed,
 ): Deployments {
   const stellar = stellarBin(env);
   const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
@@ -68,6 +74,7 @@ export function deploy(
     stellarCmd('keys', 'generate', identity, '--fund', '--network', 'testnet');
   }
   const deployer = stellarCmd('keys', 'address', identity).stdout.trim();
+  if (approver.key === deployer) throw new Error('The admin cannot be the approver. Name a separate key.');
 
   const publish = (name: string, constructorArgs: string[]): DeployedContract => {
     const upload = stellarCmd('contract', 'upload', '--wasm', `${WASM_DIR}/${name}.wasm`, ...source);
@@ -95,11 +102,14 @@ export function deploy(
     TESTNET_USDC,
     '--transmitter',
     TESTNET_TRANSMITTER,
+    '--messenger',
+    TESTNET_MESSENGER,
   ]);
   const call = (...args: string[]) => stellarCmd('contract', 'invoke', '--id', treasury.id, ...source, '--', ...args);
   call('bind_receiver', '--receiver', receiver.id);
-  call('add_approver', '--approver', approver ?? deployer);
-  if (pqApprover !== undefined) call('add_pq_approver', '--key', pqApprover);
+  call('add_approver', '--approver', approver.key, '--limit', approver.limit.toString());
+  if (pqApprover !== undefined)
+    call('add_pq_approver', '--key', pqApprover.key, '--limit', pqApprover.limit.toString());
   for (const id of customerIds) call('issue_customer', '--customer_id', id);
   return {
     network: 'testnet',
@@ -110,6 +120,11 @@ export function deploy(
     treasury,
     receiver,
     ...(customerIds.length > 0 && { customerIds: [...customerIds] }),
-    ...(pqApprover !== undefined && { pqApprover: pqKeyId(pqApprover) }),
+    approver: approver.key,
+    approverLimit: approver.limit.toString(),
+    ...(pqApprover !== undefined && {
+      pqApprover: pqKeyId(pqApprover.key),
+      pqApproverLimit: pqApprover.limit.toString(),
+    }),
   };
 }

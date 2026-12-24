@@ -12,7 +12,7 @@ import type { Deposit } from '../recovery/types.ts';
 import { viaDepositAddress, type Approver } from '../demo/demo.ts';
 import type { DepositFactory } from '../deposit/address.ts';
 import { depositFactoriesOf } from '../deploy/record.ts';
-import { plainSettleError, type Settler } from './stellar.ts';
+import { plainSettleError, recordedText, type Settler } from './stellar.ts';
 
 export const REFUND_USAGE =
   'inflowtrace refund <approvals.json> --tx <hash> --approvers <file> --deposits <file> [--record <file>] [--deployments <file>]';
@@ -157,7 +157,7 @@ async function execute(
   { decision, arrival }: Approved,
   client: RefundClient,
   save: (record: RefundRecord) => void,
-): Promise<RefundRecord> {
+): Promise<RefundRecord | { recorded: string }> {
   const { sourceChain } = decision;
   let record: RefundRecord = { ...earlier, approval: decision };
   const step = (next: Partial<RefundRecord>): void => {
@@ -172,14 +172,15 @@ async function execute(
       throw new Error(
         `Transaction ${pending?.hash ?? ''} was sent and its outcome is not known yet. Nothing is sent again until it is.`,
       );
+    if (done === 'recorded' && pending !== undefined) return { recorded: pending.hash };
     if (done === 'success' && pending !== undefined) step({ settleTx: pending.hash });
     if (settledTx() === undefined) {
       try {
-        step({
-          settleTx: await client.settleRefund(arrival.sourceDomain, arrival.nonce, (hash, expires) => {
-            step({ settlePending: { hash, expires } });
-          }),
+        const sent = await client.settleRefund(arrival.sourceDomain, arrival.nonce, (hash, expires) => {
+          step({ settlePending: { hash, expires } });
         });
+        if (!sent.settled) return { recorded: sent.hash };
+        step({ settleTx: sent.hash });
       } catch (error) {
         if (error instanceof RejectedError) {
           record = Object.fromEntries(
@@ -255,10 +256,13 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
         code: 1,
         out: `Refused: the record holds a different approval for deposit ${decision.txHash} than the one given.`,
       };
+    const writeRecords = (stray: string, records: RefundRecord[]): void => {
+      for (const name of new Set([file, DEFAULT_RECORD]))
+        io.write(name, json({ refunds: [...(known.get(name) ?? []).filter((r) => r.stray !== stray), ...records] }));
+    };
     const save = (record: RefundRecord): void => {
       state.started = true;
-      for (const name of new Set([file, DEFAULT_RECORD]))
-        io.write(name, json({ refunds: [...(known.get(name) ?? []).filter((r) => r.stray !== record.stray), record] }));
+      writeRecords(record.stray, [record]);
     };
     const done = await execute(
       earlier ?? { stray: decision.txHash, approval: decision },
@@ -266,6 +270,10 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
       live.refundClient(),
       save,
     );
+    if ('recorded' in done) {
+      writeRecords(decision.txHash, []);
+      return { code: 0, out: recordedText('Settle transaction', done.recorded) };
+    }
     return { code: 0, out: summary(done, file) };
   } catch (error) {
     const reason = `Refund failed: ${plainSettleError(error)}`;
