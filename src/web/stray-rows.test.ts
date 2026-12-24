@@ -44,6 +44,7 @@ const panel = (over: Partial<Panel> = {}): Panel => ({
   refused: new Set(),
   trials: new Map(),
   register: () => () => '0',
+  approverFor: () => 'G',
   ...over,
 });
 const detail = (item: StrayItem, over: Partial<Panel> = {}): string =>
@@ -304,6 +305,12 @@ describe('unmatched approval flow', () => {
     for (const wallet of [{ status: 'missing' }, { status: 'outsider', address: 'G' }] as const) {
       expect(detail(item, { wallet, sandbox: true })).toContain('data-go="sandbox">Try it in Test mode</a>');
     }
+  });
+
+  it('offers approve only to the key the holding treasury accepts, and names that key', () => {
+    const html = detail(item, { wallet: approver, approverFor: () => 'GOTHER' });
+    expect(html).not.toMatch(/data-action=/);
+    expect(html).toContain('The treasury that holds this deposit accepts only the key GOTHER.');
   });
 
   it('says why when no decision is chosen or the sender cannot be refunded', () => {

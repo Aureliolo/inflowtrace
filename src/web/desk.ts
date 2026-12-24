@@ -57,6 +57,7 @@ import {
   resolvedCsv,
   paymentsHtml,
   bookedTreasuries,
+  settlingApprover,
   settlingTreasury,
   totals,
   type ChainBalance,
@@ -402,6 +403,7 @@ function show(next: DeskView): void {
     sent,
     trials,
     register,
+    approverFor: (item) => settlingApprover(item.deposit, config.deployments),
     ...(sandboxed && { sandbox: true }),
     ...(isSaved(next) && { saved: true }),
   };

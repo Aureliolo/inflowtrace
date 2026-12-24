@@ -406,9 +406,9 @@ describe('the receiver and delivery routes', () => {
     const hooks = memory();
     const entry: Delivery = { id: 'a', type: 't', at: NOW, valid: true, body: '{}' };
     await hooks.keep(entry);
-    const ok = await fetchDeliveries(read({ headers: { origin: 'https://inflowtrace.pages.dev' } }), hooks, allow());
+    const ok = await fetchDeliveries(read({ headers: { origin: 'https://inflowtrace.paradisia.ch' } }), hooks, allow());
     expect(await ok.json()).toEqual([entry]);
-    expect(ok.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.pages.dev');
+    expect(ok.headers.get('access-control-allow-origin')).toBe('https://inflowtrace.paradisia.ch');
     expect((await fetchDeliveries(read({ headers: { origin: 'https://evil.example' } }), hooks, allow())).status).toBe(
       403,
     );

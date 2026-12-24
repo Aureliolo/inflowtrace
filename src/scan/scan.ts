@@ -37,6 +37,7 @@ export type ScannedDeposit = Deposit & { readonly chain: ChainRecord };
 
 export interface ScanResult {
   deposits: ScannedDeposit[];
+  settlements: Map<string, Settled>;
   fromLedger: number;
   movedFrom?: number;
   latestLedger: number;
@@ -281,6 +282,7 @@ export async function depositsFrom(
             ? {
                 ...found.settled,
                 creditTx: credit.txHash,
+                ...(credit.at !== undefined && { creditAt: credit.at }),
                 ...(credit.approver !== undefined && { approver: credit.approver }),
               }
             : found.settled,
@@ -358,10 +360,11 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     target.recentLedgers === undefined ? 0 : health.latestLedger - target.recentLedgers,
   );
   const events = await fetchEvents(fetchFn, target.rpcUrl, filters(target), fromLedger, health.latestLedger);
-  const found = await depositsFrom(events, target, (hash) => txFacts(fetchFn, target, hash));
-  const deposits = await withDecisions(fetchFn, target.rpcUrl, target.treasury, found.deposits);
+  const { deposits: found, settlements } = await depositsFrom(events, target, (hash) => txFacts(fetchFn, target, hash));
+  const deposits = await withDecisions(fetchFn, target.rpcUrl, target.treasury, found);
   const movedFrom = target.fromLedger !== undefined && target.fromLedger < fromLedger ? target.fromLedger : undefined;
-  return { deposits, fromLedger, latestLedger: health.latestLedger, ...(movedFrom !== undefined && { movedFrom }) };
+  const { latestLedger } = health;
+  return { deposits, settlements, fromLedger, latestLedger, ...(movedFrom !== undefined && { movedFrom }) };
 }
 
 export function depositsJson(deposits: readonly Deposit[]): string {

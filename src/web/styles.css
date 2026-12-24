@@ -1523,14 +1523,6 @@ details.dt pre {
   min-height: 24px;
   line-height: 24px;
 }
-.xb.show-sm {
-  display: none;
-}
-@media (max-width: 860px) {
-  body .xb.show-sm {
-    display: inline-flex;
-  }
-}
 @media (max-width: 600px) {
   .tryit ol {
     order: 1;
@@ -1666,6 +1658,12 @@ details.dt pre {
   font-size: var(--t-lg);
   color: var(--head);
   font-variant-numeric: tabular-nums;
+}
+.ifig + .ifig {
+  margin-top: var(--s3);
+}
+.ifig + .ifig .t:first-child {
+  text-align: left;
 }
 .cbox {
   display: grid;
@@ -2160,9 +2158,6 @@ tr:has(.xb) {
     color: var(--head);
     font-weight: 600;
     text-decoration: none;
-  }
-  .sp + .sbtn {
-    margin-left: 0;
   }
   .tsend .tx {
     display: none;

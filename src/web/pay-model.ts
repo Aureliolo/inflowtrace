@@ -9,7 +9,7 @@ import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
 import { chainLabel as domainLabel, formatRounded } from '../recovery/format.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { muxedContractAddress } from '../strkey.ts';
-import { MERCHANT_NAME, RETURN_HOSTS, type WebConfig } from './config.ts';
+import { LOCAL_HOSTS, MERCHANT_NAME, RETURN_HOSTS, type WebConfig } from './config.ts';
 
 export interface PaymentInput {
   chain: string;
@@ -26,8 +26,6 @@ export interface PayLink {
   amount?: string;
   returnUrl?: string;
 }
-
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 const returnUrlOf = (raw: string | undefined, pageHost: string): string | undefined => {
   try {

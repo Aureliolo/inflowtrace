@@ -24,9 +24,10 @@ import {
   type SendGate,
   type Visitors,
 } from './send-lock.ts';
+import { TEST_PATH } from './routes.ts';
 
-export const ALLOWED_ORIGIN = 'https://inflowtrace.pages.dev';
-export const TEST_PATH = '/test-payment';
+export const ALLOWED_ORIGIN = 'https://inflowtrace.paradisia.ch';
+export const ALLOWED_ORIGINS = [ALLOWED_ORIGIN, 'https://inflowtrace.pages.dev'];
 
 const MIN_BALANCE = REFILL_RESERVE + 2_000_000n;
 const BLOCK_SECONDS = 12n;
@@ -81,7 +82,7 @@ export function reply(status: number, body: object | undefined, extra: Record<st
 
 export const foreignOrigin = (request: Request): boolean => {
   const origin = request.headers.get('origin');
-  return origin !== null && origin !== ALLOWED_ORIGIN;
+  return origin !== null && !ALLOWED_ORIGINS.includes(origin);
 };
 
 const DAY_SECONDS = 86_400;

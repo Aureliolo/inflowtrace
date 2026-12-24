@@ -144,12 +144,12 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     const ids = options.customers === undefined ? [] : options.customers.split(',');
     if (!ids.every((id) => /^[0-9]+$/.test(id)))
       throw new Error('--customers must be whole numbers separated by commas.');
-    const { approver } = options;
+    const { history, sandbox, ...previous } = earlierDeployment(io, target);
+    const approver = options.approver ?? previous.approver;
     if (approver === undefined)
       throw new Error('--approver <address> is needed. The admin cannot be the approver, so name a separate key.');
     const limit = await limitOf(options.limit, '--limit');
     const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids, { key: approver, limit });
-    const { history, sandbox, ...previous } = earlierDeployment(io, target);
     const record =
       'network' in previous
         ? { ...fresh, history: [...(history ?? []), previous], ...(sandbox && { sandbox }) }
@@ -511,7 +511,8 @@ const COMMANDS: Record<string, Command> = {
       '--tx <hash>  The unmatched deposit to refund. Its approval must be a refund signed by a listed approver.',
       '--approvers <file>  The public keys that may approve. Required.',
       '--deposits <file>  The deposits file from scan. The approval must match the deposit it refunds.',
-      '--record <file>  The refund record, which stops an unmatched deposit being refunded twice. Defaults to refunds.json.',
+      '--record <file>  The refund record, which stops an unmatched deposit being refunded twice. Defaults to refunds.json. ' +
+        'A live run also writes refunds.json in the working folder.',
       '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as burn and relay do. ' +
         'The stellar key must be the approver who signed, and an approver on the treasury.',
@@ -748,7 +749,8 @@ const COMMANDS: Record<string, Command> = {
     options: [
       '--out <file>  Write the record there instead of data/deployments.json.',
       '--force       Overwrite an existing record.',
-      '--approver <address>  The Stellar approver of the new treasury. It cannot be the admin. Not used with --sandbox.',
+      '--approver <address>  The Stellar approver of the new treasury. It cannot be the admin. ' +
+        'Defaults to the approver of the record it replaces. Not used with --sandbox.',
       '--limit <usdc>  The most the Stellar approver settles alone. 0 means always two approvers.',
       '--pq-limit <usdc>  With --sandbox: the same limit for the post-quantum approver.',
       '--sandbox     Add a Test mode receiver and treasury to the existing record. ' +

@@ -135,6 +135,11 @@ describe('loadDesk', () => {
     expect(view).toMatchObject({ fromLedger: 110, latestLedger: 1000 });
   });
 
+  it('says the answers are kept in this browser', async () => {
+    const { intro } = await loadDesk(testnet().fetchFn, config);
+    expect(intro.join(' ')).toContain('keeps its answers in this browser. ');
+  });
+
   it('says when it was updated', async () => {
     expect(statusLine(await loadDesk(testnet().fetchFn, config), 1_800_000_000)).toMatch(/^<svg.*<\/svg>Updated /);
   });

@@ -447,7 +447,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     const word = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
     expect(read('../../README.md')).toContain(`and ${String(strays.length)} unmatched deposits.`);
-    expect(read('../../README.md').toLowerCase()).toContain(`${word[hand] ?? ''} are hand-written examples`);
+    expect(read('../../README.md').toLowerCase()).toContain(`${word[hand] ?? ''} are hand-written`);
     expect(read('../../docs/deployment.md')).toContain(`and ${word[hand] ?? ''} hand-written ones`);
   });
 
