@@ -28,7 +28,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `deploy` | Deploys your own treasury and receiver. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. `--sandbox` adds the Test mode pair to the existing record, with fresh approver keys. It needs `--approver-secret-out <file>` and `--pq-secret-out <file>`, outside the repository, for the new secrets (`--approver-secret-file <file>` names a Stellar key instead). `--sandbox --rotate-approver` and `--sandbox --rotate-pq-approver` replace one key each. |
 | `demo` | The replay. `--live` does it for real, see below. |
 
-A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read.
+A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read.
 
 Burn, relay, watch, scan, release and payout read `data/deployments.json`, or the file given by `--deployments <file>`.
 

@@ -720,6 +720,28 @@ nav.menu {
 .fchip select:focus-visible {
   outline: 0;
 }
+.drange {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+.drange label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.drange input {
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
 .sentence {
   margin: 0;
   color: var(--text);
@@ -1278,7 +1300,7 @@ dialog {
 dialog::backdrop {
   background: rgba(10, 37, 64, 0.5);
 }
-dialog form {
+dialog :is(form, .plink) {
   display: grid;
   gap: var(--s4);
   padding: var(--s5);
@@ -2152,5 +2174,100 @@ tr:has(.xb) {
   .top:has(#wal:not([hidden])) .tsend {
     width: 32px;
     padding: 0;
+  }
+}
+
+.matchwhy {
+  margin: 0 0 var(--s3);
+  font-weight: 600;
+  color: var(--head);
+}
+.tline,
+.recent {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s2);
+}
+.tline {
+  margin-bottom: var(--s3);
+}
+.tline li,
+.recent li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+}
+.cust tr.ex h3 {
+  margin: var(--s4) 0 var(--s2);
+}
+.cust .addr {
+  align-items: center;
+}
+#payments-body :is(.xb, .dir),
+#customers-body .xb {
+  vertical-align: middle;
+  line-height: 20px;
+}
+.plink .seg {
+  font-weight: 600;
+}
+.plink p {
+  overflow-wrap: anywhere;
+}
+.plink .dt {
+  margin-top: var(--s2);
+  text-align: center;
+}
+.plink .qr svg {
+  width: 200px;
+  height: 200px;
+}
+.tre {
+  display: grid;
+  gap: var(--s3);
+  align-items: start;
+}
+.tre > div {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+}
+.tre .stmt {
+  width: 100%;
+  margin: 0;
+}
+.tre h2 {
+  padding: var(--s3) var(--s4);
+}
+.tre td {
+  overflow-wrap: normal;
+}
+.tre .ext {
+  align-items: baseline;
+  vertical-align: baseline;
+}
+@media (min-width: 1000px) {
+  .tre {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 860px) {
+  :is(#payments-body, #customers-body) .xb,
+  :is(.tline, .cust tr.ex) a,
+  .tre summary,
+  .tre .ext {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+@media (max-width: 600px) {
+  .tre th,
+  .tre td {
+    padding-left: var(--s2);
+    padding-right: var(--s2);
   }
 }

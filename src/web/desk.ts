@@ -46,13 +46,14 @@ import { createSettler } from '../refund/stellar.ts';
 import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
 import { homeHtml, homeLoadingHtml, introHtml, PERIODS, TRY_KEY, updatedText, type Mine, type Period } from './home.ts';
-import { customersHtml } from './customers.ts';
+import { customersHtml, mountPayLink, payLinkButton } from './customers.ts';
 import {
   exportWarning,
   filterPayments,
   freshPayments,
   paymentRows,
   paymentsCsv,
+  resolvedCsv,
   paymentsHtml,
   bookedTreasuries,
   settlingTreasury,
@@ -61,7 +62,7 @@ import {
   type PaymentRow,
   type PaymentsState,
 } from './payments.ts';
-import { idQuery, searchChipHtml, type Picks } from './filters.ts';
+import { idQuery, rangeOf, searchChipHtml, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
@@ -186,7 +187,7 @@ ${THEME_SWITCH}
 <main class="page" id="main">
 
 <div data-view="home">
-<div class="titlerow"><h1>Home</h1><span class="upd" id="updated"></span>` +
+<div class="titlerow"><h1>Home</h1><span class="upd" id="updated" data-upd></span>` +
   `</div>
 ${introHtml(sandboxed)}
 <div class="res warn offline" data-offline role="status"></div>
@@ -214,7 +215,8 @@ ${approvalImportHtml()}<button class="btn" type="button" id="export-strays">${ic
 </div>
 
 <div data-view="payments">
-<div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">` +
+<div class="titlerow"><h1>Payments</h1><div class="acts"><span class="upd" data-upd></span>` +
+  `${payLinkButton()}<button class="btn" type="button" id="export">` +
   `${icon('out')}Export</button></div></div>
 <div class="res warn offline" data-offline role="status"></div>
 <div id="payments-body">${listLoadingHtml()}</div>
@@ -223,7 +225,8 @@ ${approvalImportHtml()}<button class="btn" type="button" id="export-strays">${ic
 <div data-view="memos"></div>
 
 <div data-view="customers">
-<div class="titlerow"><h1>Customers</h1></div>
+<div class="titlerow"><h1>Customers</h1><div class="acts"><span class="upd" data-upd></span>` +
+  `${payLinkButton()}</div></div>
 <div class="res warn offline" data-offline role="status"></div>
 <div data-search-chip></div>
 <div id="customers-body">${listLoadingHtml()}</div>
@@ -236,7 +239,7 @@ ${approvalImportHtml()}<button class="btn" type="button" id="export-strays">${ic
   `
 
 <div data-view="treasury">
-<div class="titlerow"><h1>Treasury</h1></div>
+<div class="titlerow"><h1>Treasury</h1><span class="upd" data-upd></span></div>
 <div class="res warn offline" data-offline role="status"></div>
 <div id="treasury-body">${listLoadingHtml()}</div>
 </div>
@@ -246,6 +249,7 @@ ${approvalImportHtml()}<button class="btn" type="button" id="export-strays">${ic
 initTheme();
 initCopy();
 initExpand();
+mountPayLink(config);
 
 const register =
   (item: StrayItem) =>
@@ -468,7 +472,8 @@ function showHome(): void {
     mine,
   );
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
-  byId('updated').innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
+  for (const slot of document.querySelectorAll('[data-upd]'))
+    slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
 }
 
 function applySearch(): void {
@@ -720,10 +725,12 @@ byId('export-strays').addEventListener('click', () => {
   if (!current) return;
   const { paid, open, done } = groupDesk(current.items);
   const resolved = document.querySelector<HTMLElement>('[data-t][aria-selected="true"]')?.dataset['t'] === 'done';
-  const listed = resolved ? done : visibleOpen(open, strayPicks, shownAt);
+  const earlier = [...paid, ...done];
   download(
     resolved ? 'resolved' : 'unmatched',
-    straysCsv(listed, current.treasury, config.customers, approvers, [...paid, ...done]),
+    resolved
+      ? resolvedCsv(done, current.treasury, config.customers, approvers, earlier)
+      : straysCsv(visibleOpen(open, strayPicks, shownAt), current.treasury, config.customers, approvers, earlier),
   );
 });
 byId('payments-body').addEventListener('click', ({ target }) => {
@@ -734,14 +741,19 @@ byId('payments-body').addEventListener('click', ({ target }) => {
 });
 function wireFacets(id: string, picks: Picks, redraw: () => void): void {
   const host = byId(id);
-  const apply = (facet: string, value: string): void => {
+  const apply = (facet: string, value: string, focus = `[data-facet="${facet}"]`): void => {
     picks[facet] = value;
     redraw();
-    host.querySelector<HTMLElement>(`[data-facet="${facet}"]`)?.focus();
+    host.querySelector<HTMLElement>(focus)?.focus();
   };
+  const dayIn = (end: string): string => host.querySelector<HTMLInputElement>(`[data-end="${end}"]`)?.value ?? '';
   host.addEventListener('change', ({ target }) => {
     if (target instanceof HTMLSelectElement && target.dataset['facet'] !== undefined)
       apply(target.dataset['facet'], target.value);
+    if (target instanceof HTMLInputElement && target.dataset['facet'] !== undefined) {
+      const range = rangeOf(dayIn('from'), dayIn('to'));
+      if (range !== undefined) apply(target.dataset['facet'], range, `[data-end="${target.dataset['end'] ?? ''}"]`);
+    }
   });
   host.addEventListener('click', ({ target }) => {
     const facet = target instanceof Element ? target.closest<HTMLElement>('[data-clear]')?.dataset['clear'] : undefined;

@@ -1,0 +1,15 @@
+{
+  "sourceDomain": 6,
+  "destinationDomain": 27,
+  "mintRecipient": "0xdf84da1cbfa16449423ff469375bacf9d00078a877022a07e259b53863b7a29e",
+  "destinationCaller": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "amount": "0.1",
+  "sourceDecimals": 6,
+  "hookData": "0x",
+  "network": "mainnet",
+  "route": {
+    "kind": "forwarder"
+  },
+  "maxFee": "0.001",
+  "minFinalityThreshold": 1000
+}

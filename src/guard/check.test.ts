@@ -1,5 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { checkBurn, checkTrustline, FORWARDERS, type BurnPlan, type RefusalCode, type Route } from './check.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { formatUsdc } from '../recovery/format.ts';
@@ -65,6 +65,21 @@ describe('the fee, finality and token of a plan', () => {
   it('accepts a fee that leaves the minimum, and any fee on a standard transfer', () => {
     expect(codes(fast({ amount: '1.5', maxFee: '0.5' }))).toEqual([]);
     expect(codes(good({ amount: '1', maxFee: '0.5', minFinalityThreshold: 2000 }))).toEqual([]);
+  });
+
+  it.each(['5', '6'])('refuses a maxFee of %s on a standard transfer of 5, which Circle rejects', (maxFee) => {
+    expect(codes(good({ amount: '5', maxFee, minFinalityThreshold: 2000 }))).toEqual(['MAX_FEE_INVALID']);
+  });
+
+  it.each([
+    ['a fast', { minFinalityThreshold: 1000 }],
+    ['an unset', {}],
+  ])('refuses a maxFee equal to the amount at %s threshold', (_name, over) => {
+    expect(codes(good({ amount: '5', maxFee: '5', ...over }))).toEqual(['MAX_FEE_INVALID']);
+  });
+
+  it('refuses a zero amount once, whatever the maxFee', () => {
+    expect(codes(good({ amount: '0', maxFee: '0' }))).toEqual(['AMOUNT_ZERO']);
   });
 
   it('refuses a maxFee that is not a USDC amount', () => {
@@ -277,6 +292,33 @@ describe('issued ids on the forwarder route', () => {
 
   it('stays quiet when the hook carries no customer id', () => {
     expect(warned(good({ hookData: buildHookData({ recipient: C }) }))).toEqual([]);
+  });
+});
+
+describe('the wallet sentence for a wrong mintRecipient', () => {
+  const message = (mintRecipient: Uint8Array): string | undefined =>
+    checkBurn(good({ network: 'mainnet', mintRecipient }), fwd).refusals.find(
+      (r) => r.code === 'MINT_RECIPIENT_NOT_FORWARDER',
+    )?.message;
+  const padded = new Uint8Array(32).fill(5).fill(0, 0, 12);
+
+  it.each([
+    ['all zeros', new Uint8Array(32)],
+    ['a left-padded EVM address', padded],
+  ])('is left out for %s', (_, value) => {
+    expect(message(value)).not.toContain('wallet');
+  });
+
+  it("names the wrong network's forwarder instead", () => {
+    expect(message(forwarder('testnet'))).toContain("the plan names the wrong network's forwarder");
+    expect(message(forwarder('testnet'))).not.toContain('wallet');
+  });
+
+  it('is built without a global Buffer', () => {
+    vi.stubGlobal('Buffer', undefined);
+    const text = message(new Uint8Array(32).fill(1));
+    vi.unstubAllGlobals();
+    expect(text).toContain(`the wallet ${G}`);
   });
 });
 
