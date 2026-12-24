@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 import { onRequest } from '../../pages/functions/api/[[path]].ts';
 import deployments from '../../data/deployments.json' with { type: 'json' };
@@ -59,6 +61,15 @@ describe('the site /api function', () => {
     expect(seen[0]?.headers.get('origin')).toBe(SITE);
     expect(seen[0]?.headers.get('cf-connecting-ip')).toBe(EDGE_IP);
     expect(await seen[0]?.text()).toBe('{"a":1}');
+  });
+
+  it('is bound to the Worker under the name it calls', () => {
+    const config = (path: string): unknown =>
+      ts.parseConfigFileTextToJson(path, readFileSync(new URL(path, import.meta.url), 'utf8')).config;
+    const worker = config('../../wrangler.jsonc') as { name: string };
+    expect(config('../../pages/wrangler.jsonc')).toMatchObject({
+      services: [{ binding: 'RELAYER', service: worker.name }],
+    });
   });
 
   it('serves every Worker route and refuses any other path', async () => {
