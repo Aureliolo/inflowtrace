@@ -80,6 +80,11 @@ describe('a custom date range', () => {
     expect(chipsHtml(facets, { date: 'week' })).not.toContain('type="date"');
   });
 
+  it('says when From is after To', () => {
+    expect(chipsHtml(facets, { date: '2026-12-20..2026-12-02' })).toContain('<span>From is after To.</span>');
+    expect(chipsHtml(facets, { date: '2026-12-02..2026-12-02' })).toContain('<span>UTC dates</span>');
+  });
+
   it('waits for a whole year before it takes a typed date', () => {
     expect(rangeOf('0202-12-02', '')).toBeUndefined();
     expect(rangeOf('2026-12-02', '')).toBe('2026-12-02..');

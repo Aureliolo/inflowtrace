@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
-import type { EIP1193Provider } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, erc20Abi, type EIP1193Provider, type Hex, type Log } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrKey } from '@stellar/stellar-sdk/base';
+import { CHAINS } from '../burn/chains.ts';
 import { verifyClaim } from '../claim/claim.ts';
 import { FORWARDERS } from '../guard/check.ts';
 import { parseDeposits } from '../recovery/load.ts';
@@ -19,6 +20,7 @@ import {
   type Reads,
 } from './deposit-model.ts';
 import { badHashHtml, claimedHtml, failureHtml, pageHtml, resultHtml, wrongWalletHtml } from './deposit-view.ts';
+import { depositAddressOf } from './pay-model.ts';
 import { SANDBOX_TREASURY, config, withSandboxTreasury } from './testing.ts';
 
 vi.mock('../scan/scan.ts', () => ({ scan: vi.fn() }));
@@ -174,7 +176,7 @@ describe('the lookup', () => {
     scanned({ ...deposit(43n), destination: SANDBOX_TREASURY });
     const html = resultHtml(await lookUp(reads(real()), only, EXAMPLE_TX, []));
     expect(html).toContain('Held for review');
-    expect(html).toContain('does not exist');
+    expect(html).toContain('never issued');
     expect(html).not.toContain('id="claim"');
   });
 
@@ -191,6 +193,20 @@ describe('the lookup', () => {
     expect(html).toContain('Held for review');
     expect(html).toContain('Main treasury');
     expect(html).not.toContain('did not go to this business');
+  });
+
+  it('says a transfer minted straight to the treasury was paid out', async () => {
+    const item = mintingTo(config.deployments.treasury.id);
+    const txHash = (item.destinationMintTxHash ?? '').replace(/^0x/, '');
+    const settled = { kind: 'payout' as const, txHash: 'c'.repeat(64) };
+    const direct = { ...deposit(null), txHash, chain: { network: 'testnet' as const, ledger: 1, eventId: 'e' } };
+    scanned({ ...direct, chain: { ...direct.chain, settled } });
+    const live = await shown(reads(item));
+    settledOnChain(new Map([[txHash, settled]]));
+    for (const html of [live, await shown(reads(item), [direct])]) {
+      expect(html).toContain('Paid out');
+      expect(html).not.toContain('Held for review');
+    }
   });
 
   it('says it cannot tell where a forwarded transfer went', async () => {
@@ -210,7 +226,7 @@ describe('the lookup', () => {
 
   it.each([
     ['no ID', null, 'The payment names no customer ID.'],
-    ['an unknown ID', 999n, 'The payment names customer ID 999, which does not exist.'],
+    ['an unknown ID', 999n, 'The payment names customer ID 999, which this treasury never issued.'],
   ])('holds a payment with %s for a person', async (_, id, said) => {
     scanned(deposit(id));
     const html = await shown(reads(real()));
@@ -223,7 +239,7 @@ describe('the lookup', () => {
     scanned(deposit(43n, undefined, 1n));
     const html = await shown(reads(real()));
     expect(html).toContain('Held for review');
-    expect(html).not.toContain('does not exist');
+    expect(html).not.toContain('never issued');
   });
 
   it('says credited by hand, from the saved file when the chain no longer has it', async () => {
@@ -266,6 +282,34 @@ describe('the lookup', () => {
     };
     expect(await shown(twice)).toContain('more than one payment');
     expect(await shown(reads(real()))).not.toContain('more than one payment');
+  });
+
+  it('says so when a transaction also pays a deposit address', async () => {
+    scanned(deposit(43n));
+    const plain: Log = {
+      address: CHAINS['base-sepolia'].usdc,
+      topics: encodeEventTopics({
+        abi: erc20Abi,
+        eventName: 'Transfer',
+        args: { from: PAYER, to: depositAddressOf(config.deployments, 'base-sepolia', 43n) ?? '0x' },
+      }) as [Hex, ...Hex[]],
+      data: encodeAbiParameters([{ type: 'uint256' }], [2_000_000n]),
+      blockHash: '0x1',
+      blockNumber: 1n,
+      logIndex: 0,
+      transactionHash: EXAMPLE_TX,
+      transactionIndex: 0,
+      removed: false,
+    };
+    const open: Reads['open'] = () =>
+      Promise.resolve({
+        block: 1n,
+        logs: [plain],
+        head: () => Promise.resolve(1n),
+        sent: () => Promise.resolve([]),
+        balance: () => Promise.resolve(0n),
+      });
+    expect(await shown({ ...reads(real()), open })).toContain('more than one payment');
   });
 
   it('says refunded and links the refund on the source network', async () => {

@@ -101,7 +101,9 @@ describe('the missing memos page', () => {
     expect(shown).toContain('Possible owner Memo "b", on 1 earlier deposit. Confirm before crediting.');
     expect(shown).toContain('Shared sender This sender used 2 memos this week. Ask before refunding.');
     expect(shown).toContain('Unknown sender No earlier deposit from this sender was seen. Ask the sender.');
-    expect(shown).toContain('We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665.');
+    expect(shown).toContain(
+      'We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665, possible owners 422 times out of 518.',
+    );
     expect(statusText(last)).toBe('Done. 11 deposits read, back to 17 Dec 2026, 12:00 UTC.');
   });
 
@@ -149,6 +151,25 @@ describe('the missing memos page', () => {
       'No owner named This account gets a new memo for almost every deposit. Ask the sender.',
     );
     expect(text(strip)).toContain('Owner 1 with no owner named');
+  });
+
+  it('reads each deposit a few times to draw a large table, not once per row', () => {
+    let reads = 0;
+    const deposits = Array.from({ length: 200 }, (_, i) => ({
+      token: BigInt(i),
+      time: '2026-12-23T10:00:00Z',
+      get sender() {
+        reads += 1;
+        return ALICE;
+      },
+      amount: 10_000_000n,
+      asset: 'XLM' as const,
+      memo: null,
+      hash: `hash${String(i)}`,
+    }));
+    const owners = new Map(deposits.map(({ token }) => [token, { answer: 'unknown' as const, earlier: 0, memos: 0 }]));
+    bodyHtml({ phase: 'done', now: Date.parse('2026-12-24T12:00:00Z'), deposits, owners, capped: false });
+    expect(reads).toBeLessThan(2000);
   });
 
   it('renders a hostile memo harmless', async () => {

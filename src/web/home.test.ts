@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
-import { ageText, homeHtml, homeLoadingHtml, inflow, introHtml, routes } from './home.ts';
+import { ageText, homeHtml, homeLoadingHtml, inflow, introHtml, routes, unmatchedFigures } from './home.ts';
 import { paymentRows } from './payments.ts';
 import { listLoadingHtml } from './shared.ts';
 import { config, plain, stray } from './testing.ts';
@@ -86,10 +86,91 @@ describe('saved data window', () => {
   });
 });
 
+describe('unmatched figures', () => {
+  const arrived = NOW - 5000;
+  const refunded = (after: number) =>
+    stray({ ledgerTime: arrived }, { kind: 'refund', txHash: 'f'.repeat(64), at: arrived + after });
+  const open = stray({ ledgerTime: arrived });
+  const figures = (...items: DeskItem[]) => unmatchedFigures(rowsOf(items), NOW, '7d');
+
+  it('gives one settled deposit its own time', () => {
+    expect(figures(refunded(720))).toMatchObject({ settled: 1, median: 720 });
+  });
+
+  it('takes the middle of the two middle times of an even count', () => {
+    expect(figures(refunded(900), refunded(60), refunded(300), refunded(120)).median).toBe(210);
+  });
+
+  it('counts open deposits in the share and not in the median', () => {
+    expect(figures(refunded(600), open, paid(arrived, 10_000_000n), paid(arrived, 10_000_000n))).toEqual({
+      arrivals: 4,
+      unmatched: 2,
+      percent: 50,
+      settled: 1,
+      median: 600,
+    });
+  });
+
+  it('times a deposit released after a credit to the credit', () => {
+    const released = stray(
+      { ledgerTime: arrived },
+      {
+        kind: 'release',
+        txHash: 'e'.repeat(64),
+        creditTx: 'b'.repeat(64),
+        creditAt: arrived + 240,
+        customerId: '43',
+        at: arrived + 4000,
+      },
+    );
+    expect(figures(released)).toMatchObject({ unmatched: 1, settled: 1, median: 240 });
+  });
+
+  it('times a named direct transfer that was paid out to the payout', () => {
+    const paidOut = plain(
+      { sourceChain: 'stellar', hookCustomerId: 999n, ledgerTime: arrived },
+      { kind: 'payout', txHash: 'f'.repeat(64), at: arrived + 600, amount: 1_000_000n },
+    );
+    expect(figures(paidOut)).toMatchObject({ arrivals: 1, unmatched: 1, settled: 1, median: 600 });
+  });
+
+  it('leaves out a settle time the chain read does not have', () => {
+    const timeless = stray({ ledgerTime: arrived }, { kind: 'refund', txHash: 'f'.repeat(64) });
+    const released = stray(
+      { ledgerTime: arrived },
+      { kind: 'release', txHash: 'e'.repeat(64), creditTx: 'b'.repeat(64), customerId: '43', at: arrived + 4000 },
+    );
+    expect(figures(timeless, released)).toMatchObject({ unmatched: 2, settled: 0, median: undefined });
+  });
+
+  it('takes only deposits that arrived in the period', () => {
+    const early = stray({ ledgerTime: MIDNIGHT - 3600 }, { kind: 'refund', txHash: 'f'.repeat(64), at: MIDNIGHT + 10 });
+    expect(unmatchedFigures(rowsOf([early]), NOW, 'today')).toMatchObject({ arrivals: 0, percent: undefined });
+    expect(unmatchedFigures(rowsOf([early]), NOW, '3d')).toMatchObject({ arrivals: 1, settled: 1 });
+  });
+
+  it('writes both figures on Home', () => {
+    const html = homeHtml(rowsOf([refunded(720), paid(arrived, 10_000_000n)]), undefined, NOW, '7d');
+    expect(html).toContain('<b>12 min, 1 deposit</b>');
+    expect(html).toContain('<b>1 deposit, 50%</b>');
+  });
+
+  it('says when none settled and shows no percent without deposits', () => {
+    const html = homeHtml(rowsOf([paid(MIDNIGHT - 30 * DAY, 10_000_000n)]), undefined, NOW, '7d');
+    expect(html).toContain('<b>None settled in this period</b>');
+    expect(html).toContain('<b>0 deposits</b>');
+  });
+
+  it('holds both figures back while the live read runs', () => {
+    const html = homeHtml(rowsOf([refunded(720)]), undefined, NOW, '7d', false, undefined, NOW);
+    expect(html).toContain('Median time to settle</div><b>&nbsp;</b>');
+    expect(html).not.toContain('12 min');
+  });
+});
+
 describe('route health', () => {
   it('says it is still checking while a source network read runs', () => {
     expect(routes(rowsOf([]), undefined, NOW)[0]?.text).toBe('Still checking.');
-    expect(routes(rowsOf([]), undefined, NOW, true)[0]?.text).toBe('Unknown, live read failed.');
   });
 
   const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
@@ -119,10 +200,7 @@ describe('route health', () => {
     expect(routes(rows, { burns: [], failed: [0] }, NOW)[0]?.text).not.toContain('Last delivery');
   });
 
-  it('marks every route unknown, Stellar too, when the whole live read failed', () => {
-    const all = routes(rows, { burns: [], failed: [] }, NOW, true);
-    expect(all.map((r) => r.state)).toEqual(['none', 'none', 'none', 'none', 'none', 'none']);
-    expect(all.every((r) => r.text === 'Unknown, live read failed.')).toBe(true);
+  it('draws no route state when the whole live read failed', () => {
     expect(homeHtml(rows, { burns: [], failed: [] }, NOW, '7d', true)).not.toContain('Idle');
   });
 
@@ -228,6 +306,10 @@ describe('home page', () => {
     expect(empty).not.toContain('Recent payments');
   });
 
+  it('does not say there are no deposits when the read failed', () => {
+    expect(homeHtml([], undefined, NOW, '7d', true)).not.toContain('No deposits yet.');
+  });
+
   it('keeps refunds and unrecorded receipts off the inflow card, since Payments reconciles them', () => {
     const refunded = stray({ ledgerTime: NOW - 50, amount: 30_000_000n }, { kind: 'refund', txHash: 'aa'.repeat(32) });
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n), refunded]), undefined, NOW, '7d');
@@ -285,6 +367,28 @@ describe('home page', () => {
       'difference −',
     );
     expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Matches the balance');
+  });
+
+  it('claims no match with the chain while offline', () => {
+    const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
+    const held = [{ treasury: 'C0', balance: 10_000_000n }];
+    expect(homeHtml(rows, undefined, NOW, '7d', true, held)).not.toContain('Matches the balance');
+  });
+
+  it('still shows what else moved the balance when nothing is matched or unmatched', () => {
+    const rows = rowsOf([
+      stray(
+        { ledgerTime: NOW - 100, amount: 5_000_000n },
+        { kind: 'payout', txHash: 'cc'.repeat(32), amount: 2_000_000n },
+      ),
+    ]);
+    const html = homeHtml(rows, undefined, NOW, '7d');
+    expect(html).toContain('<span>Other <b>');
+    expect(html).not.toContain('split-bar');
+  });
+
+  it('draws no empty grid when there is nothing to put in it', () => {
+    expect(homeHtml([], undefined, NOW, '7d', true)).not.toContain('class="hgrid');
   });
 
   it('draws no bar for an empty day or hour', () => {

@@ -4,8 +4,8 @@
 
 Inflowtrace gets USDC sent to Stellar from another chain to the right customer, for a business that credits many customers from one Stellar account, such as an exchange, a wallet or an anchor.
 
-- [Live desk](https://inflowtrace.pages.dev), on testnet
-- [Pay page](https://inflowtrace.pages.dev/pay.html?id=43&amount=2), on testnet
+- [Live desk](https://inflowtrace.paradisia.ch), on testnet
+- [Pay page](https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2), on testnet
 - [Demo video](docs/inflowtrace-demo.mp4), 2 min 12 s, with [subtitles](docs/inflowtrace-demo.srt)
 
 ![The Unmatched page of the live desk: three open unmatched deposits, one selected with its reason, its likely owner and the result of the check](docs/desk.png)
@@ -20,18 +20,18 @@ The limits of that figure:
 
 - 28 of the 114 come from one sender.
 - 27 left an account labelled as Binance's own.
-- Only 4 have a likely owner by the sender's past payments.
+- Only 4 have a likely owner by the sender's past payments. 10 have a possible owner and 100 have none.
 - It does not say whether an exchange later found the owner.
 
-Recovery can cost the depositor money. Binance.US, for one, [charges 5%](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool). A cross-chain burn with a wrong recipient can strand the money altogether. Five mainnet transfers have already made this mistake: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md) lists them and runs the guard on each. They burned 26.1 USDC, which is a lower bound.
+Recovery can cost the depositor money. Binance.US, for one, [charges 5%](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool) to recover a deposit sent without a memo, the dearest missing-memo fee we found. Kraken and Binance list only a network fee for one ([fees and times](docs/market.md)). A cross-chain burn with a wrong recipient can strand the money altogether. Five mainnet transfers have already made this mistake: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md) lists them and runs the guard on each. They burned 26.1 USDC, which is a lower bound.
 
 ## Three links, two minutes
 
 No wallet and no account are needed.
 
-1. **[Test mode](https://inflowtrace.pages.dev/#sandbox).** A 1.35 USDC deposit for ID 443 waits, unmatched, because that ID was never issued. The desk ranks Alice Ltd first, since her customer ID 43 is one edit away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link on stellar.expert. If none is waiting, press "Send test payment". It takes about 1 to 2 minutes to arrive. Alice Ltd and her invoices are demo data.
-2. Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 tops up customer 43 at the demo business Northwind Supply, which credits many customers from one Stellar account. Choose a network to see the deposit address and QR code. Each network also has "Connect wallet". On Stellar it works with Varial (formerly Freighter).
-3. **[Live desk](https://inflowtrace.pages.dev).** Open Home. The treasury balance says the books agree with the USDC balance on chain. Payments holds the statement behind that figure.
+1. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox).** A 1.35 USDC deposit for ID 443 waits, unmatched, because that ID was never issued. The desk ranks Alice Ltd first, since her customer ID 43 is one edit away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link on stellar.expert. If none is waiting, press "Send test payment". It takes about 1 to 2 minutes to arrive. Alice Ltd and her invoices are demo data.
+2. Pay page: https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2 tops up customer 43 at the demo business Northwind Supply, which credits many customers from one Stellar account. Choose a network to see the deposit address and QR code. Each network also has "Connect wallet". On Stellar it works with Varial (formerly Freighter).
+3. **[Live desk](https://inflowtrace.paradisia.ch).** Open Home. The treasury balance says the books agree with the USDC balance on chain. Payments holds the statement behind that figure.
 
 Test mode is shared by all visitors, so you may meet a limit:
 
@@ -48,7 +48,7 @@ The dialog names the limit you meet. The full rules are in [public routes and ab
 | Working product | The three links above, and a recorded [credit](https://stellar.expert/explorer/testnet/tx/00d747cfa3bb4748eab5250537c7b30b374b1bfdd188580ef2128ab1114e36ba) and [refund to OP Sepolia](https://stellar.expert/explorer/testnet/tx/3813088b9828ae7cf80797734a19d8025dff42ec904cf9f92686059b4ebd6e57) on testnet |
 | Innovation | `npm run guard -- examples/plan-stranded.json` refuses a burn before it is sent. The owner ranking is measured in [docs/ranking-eval.md](docs/ranking-eval.md) |
 | Market fit | The [week of missing memos](docs/missing-memo-week.csv) and [who pays](docs/market.md) |
-| Code quality | The gate badge above, the [contract rules](docs/invariants.md) and [Quality](#quality) |
+| Code quality | The gate badge above, the [contract rules](docs/invariants.md), the [threat model](docs/threat-model.md) and [Quality](#quality) |
 
 ## What it does
 
@@ -56,10 +56,52 @@ The dialog names the limit you meet. The full rules are in [public routes and ab
 - **Deposit from another chain.** Circle CCTP V2 brings USDC from five EVM testnets into our receiver contract, with the customer ID attached.
 - **One contract, many deposit addresses.** The treasury contract books each customer at a muxed W address (CAP-84). Each customer ID also has an address on each of the five EVM testnets that takes a plain transfer. See [deposit addresses](docs/reference.md#deposit-addresses-on-the-evm-testnets).
 - **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain.
-- **[Find a deposit](https://inflowtrace.pages.dev/deposit.html).** It shows where a payment is from its source transaction hash. On a payment the main treasury holds, an ordinary paying wallet can sign a claim link for the business. The link proves only that this wallet asks, and a person still decides.
-- **Missing memos.** `inflowtrace memos <G address>` and the desk's Missing memos page list what a pooled account received with no memo, and whose each likely is. On 10,148 real mainnet deposits with the memo hidden, it named a likely owner for 665 and was right for 657 ([method](docs/real-deposits.md)).
+- **[Find a deposit](https://inflowtrace.paradisia.ch/deposit.html).** It shows where a payment is from its source transaction hash. On a payment the main treasury holds, an ordinary paying wallet can sign a claim link for the business. The link proves only that this wallet asks, and a person still decides.
+- **Missing memos.** `inflowtrace memos <G address>` and the desk's Missing memos page list what a pooled account received with no memo, and whose each likely is. On 10,148 real mainnet deposits with the memo hidden, it named a likely owner for 665 and was right for 657 ([method](docs/real-deposits.md)). We saw that whole week before we set the rule, so this is not a blind test.
 - **Post-quantum key.** On Test mode only, an ML-DSA-44 key (CAP-87) can approve a settlement. It is an approver, not an account. See [the post-quantum approver](docs/reference.md#post-quantum-approver-on-test-mode).
 - **Webhooks.** Signed `POST` requests tell your own system about each event. See [docs/webhooks.md](docs/webhooks.md).
+
+## Add it to your stack
+
+Both need Node 24 or newer. Save each as an `.mjs` file and run it with `node`.
+
+**Check a transfer before you send it.** Install with `npm install --allow-git=root github:Aureliolo/inflowtrace`. It prints `safe to burn`. The ids are our testnet receiver. More in [docs/guard.md](docs/guard.md).
+
+```js
+import { buildCustomerHook, checkBurn } from 'inflowtrace/guard';
+
+const receiver = 'CDU5IUAEQ7MBRGOOK3ZUE7RZTZD6VGYHX2PEEOKN5H6HEM2VUJN2SHX4';
+const receiverBytes = Buffer.from('e9d4500487d81899ce56f3427e399e47ea9b07be9e42394de9fc723355a25ba9', 'hex');
+const { ok, refusals } = checkBurn(
+  {
+    sourceDomain: 0, destinationDomain: 27, sourceDecimals: 6, network: 'testnet', amount: '25',
+    mintRecipient: receiverBytes, destinationCaller: receiverBytes, hookData: buildCustomerHook(43n),
+    issuedCustomerIds: [43n],
+  },
+  { kind: 'inflowtrace', receiver },
+);
+console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
+```
+
+**Verify a webhook.** It needs no install. It prints `true false`: the signed body passes and a changed one fails. Keep `verify` and give it the raw body and the `Inflowtrace-Signature` header.
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+export function verify(secret, rawBody, header, toleranceSeconds = 300) {
+  const parts = Object.fromEntries(header.split(',').map((part) => part.split('=')));
+  if (!/^\d+$/.test(parts.t ?? '') || Math.abs(Date.now() / 1000 - Number(parts.t)) > toleranceSeconds) return false;
+  const expected = createHmac('sha256', secret).update(`${parts.t}.${rawBody}`).digest();
+  const given = Buffer.from(parts.v1 ?? '', 'hex');
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+const secret = 'your-webhook-secret';
+const body = '{"id":"deposit.credited:0:1"}';
+const t = Math.floor(Date.now() / 1000);
+const v1 = createHmac('sha256', secret).update(`${t}.${body}`).digest('hex');
+console.log(verify(secret, body, `t=${t},v1=${v1}`), verify(secret, `${body} `, `t=${t},v1=${v1}`));
+```
 
 ## How to run and test
 
@@ -93,7 +135,7 @@ Every command is in [docs/reference.md](docs/reference.md). Testnet ids, recorde
 
 `npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, vitest, unused-code and duplicate checks. `npm run check:web` loads the pages in a headless browser and is run separately. The treasury has a seeded sequence test (`random_sequences_keep_the_treasury_invariants`) of 2,000 random steps over five seeds, and a proptest (`any_mix_of_settlement_routes_conserves_the_balance_and_settles_each_deposit_once`).
 
-`npm run attack` simulates attacks on the deployed testnet contracts, submits nothing and needs no secret. It exits 1 if an attack is accepted or fails for an unexpected reason. A skipped attack is reported and does not fail the run. The post-quantum attacks need an open unmatched deposit in Test mode: if there is none, press "Send test payment" on https://inflowtrace.pages.dev, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
+`npm run attack` simulates attacks on the deployed testnet contracts, submits nothing and needs no secret. It exits 1 if an attack is accepted or fails for an unexpected reason. A skipped attack is reported and does not fail the run. The post-quantum attacks need an open unmatched deposit in Test mode: if there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
 
 ## How it works
 
@@ -126,6 +168,7 @@ It enforces that:
 It does not enforce these:
 
 - **The admin alone can take every booked deposit.** It can release paid and credited arrivals to any address. It can also list its own approver, credit the rest and release them. A stolen admin key can do all of this.
+- A deposit that names the wrong issued customer counts as paid. No approver can refund or credit it. Only the admin's release moves it.
 - No decision needs two approvers to agree, and an approver has no spending limit beyond the unrecorded balance.
 - The `payout` command checks its tag against the scan file off chain. The contract does not.
 
@@ -151,6 +194,7 @@ A summary of public repos. The [full table](docs/comparison.md) gives the commit
 ## What is not covered
 
 - Testnet only. There is no mainnet deployment. Only the Missing memos page and `inflowtrace memos` read mainnet, and they send nothing.
+- The desk settles only what reaches the treasury through CCTP or `pay`. For a missing memo at another account, such as the 114, it only names an owner. We have no figure for how often a CCTP transfer carries a wrong customer ID.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck. The pay page warns about this after connecting.
 - The hosted relayer (a scheduled Cloudflare Worker) reads only the last 150 blocks of Ethereum Sepolia (about 30 minutes), the last 9,000 blocks of Base Sepolia (about 5 hours) and as far back as 2 to 5 hours on the other three, and only the 10 newest burns of at least 1 USDC per chain. One it saw but could not finish is retried for 24 hours (at most 5 per chain). One never seen, such as during an outage, or smaller, needs `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
 - The hosted relayer delivers within about 1 to 2 minutes of a fast transfer on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.

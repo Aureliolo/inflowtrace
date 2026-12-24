@@ -9,7 +9,7 @@ import { muxedContractAddress } from '../strkey.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { linkProblem } from './pay-model.ts';
-import { asOfHtml, dateOf, statusBadge, usdc, type PaymentRow } from './payments.ts';
+import { asOfHtml, dateOf, rowAmount, statusBadge, usdc, type PaymentRow } from './payments.ts';
 import { qrHtml } from './qr.ts';
 import { byId, control, copyHtml, shortId } from './shared.ts';
 import { customerCell, who } from './stray-rows.ts';
@@ -46,7 +46,7 @@ function recentHtml(rows: readonly PaymentRow[]): string {
     .map(
       (row) =>
         `<li><span class="muted">${dateOf(row.time)}</span>` +
-        `<b class="num">${usdc(row.amount)}</b>${statusBadge(row.status)}</li>`,
+        `<b class="num">${rowAmount(row)}</b>${statusBadge(row.status)}</li>`,
     );
   return `<h3>Last payments (UTC)</h3><ul class="recent">${lines.join('')}</ul>`;
 }
@@ -63,8 +63,8 @@ export function customersHtml(
     return `<div class="tbl"><div class="empty">${icon('wallet')}<b>No customers yet</b></div></div>`;
   const body = issued.map((c, i) => {
     const own = rows.filter((row) => row.customerId === c.id).toSorted((a, b) => b.time - a.time);
-    const paid = own.filter((row) => COUNTED.has(row.status));
-    const total = paid.reduce((sum, row) => sum + row.amount, 0n);
+    const paid = own.filter((row) => SETTLES.has(row.status));
+    const total = paid.filter((row) => COUNTED.has(row.status)).reduce((sum, row) => sum + row.amount, 0n);
     const last = Math.max(0, ...paid.map((row) => row.time));
     const addresses = depositDetails(deployments, c.id);
     const stellar = muxedContractAddress(treasury.id, c.id);
@@ -73,9 +73,7 @@ export function customersHtml(
     const name = who(c.id, customers);
     const invoices = openAfter(
       c.openInvoices,
-      own
-        .filter((row) => SETTLES.has(row.status))
-        .map((row) => ({ amount: row.amount, sourceChain: row.domain, reference: row.memo })),
+      paid.map((row) => ({ amount: row.amount, sourceChain: row.domain, reference: row.memo })),
     );
     const owed = invoices.reduce((sum, invoice) => sum + invoice.amount, 0n);
     const detail = (label: string, address: string, extra = ''): string =>
@@ -137,7 +135,8 @@ export function payLinkHtml(config: WebConfig, base: string, customerId: string,
   const value = amount.trim();
   if (value === '') return '';
   const problem = linkProblem({ customerId, amount: value }, config);
-  if (problem !== undefined) return `<p class="res warn">${escapeHtml(problem)}</p>`;
+  if (problem !== undefined)
+    return `<p class="res warn">${escapeHtml(problem.replace('The amount in the link', 'The amount'))}</p>`;
   const url = new URL(`pay.html?${new URLSearchParams({ id: customerId, amount: value }).toString()}`, base).href;
   return (
     `<p class="mono">${escapeHtml(url)}</p>` +
