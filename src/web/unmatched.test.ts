@@ -19,6 +19,7 @@ const facts: UnmatchedFacts = {
   issued: ['43', '258'],
   earlier: [],
   wallet: approver,
+  approver: 'G',
 };
 const OK: Simulation = { ok: true, events: [] };
 
@@ -38,6 +39,15 @@ describe('the card on Unmatched', () => {
     expect(defaultPick(view)).toBe('credit:43');
     expect(checkable(view, defaultPick(view))).toBe(true);
     expect(button(view)).not.toContain('aria-disabled="true"');
+  });
+
+  it('offers approve only to the key the holding treasury accepts, and names that key', () => {
+    const view = unmatchedView(strong, { ...facts, approver: 'GOTHER' });
+    expect(checkable(view, defaultPick(view))).toBe(false);
+    expect(button(view)).toContain('aria-disabled="true"');
+    expect(decisionCard(view, { picked: defaultPick(view), check: OK }, NOW)).toContain(
+      'The treasury that holds this deposit accepts only the key GOTHER.',
+    );
   });
 
   it('picks nothing on a claim alone', () => {

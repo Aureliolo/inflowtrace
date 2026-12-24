@@ -84,7 +84,9 @@ export interface DecisionView {
   readonly claim?: string;
   readonly claimFault?: { readonly reason: ClaimFault; readonly customerId?: string };
   readonly wallet?:
-    { readonly kind: 'none'; readonly missing?: boolean } | { readonly kind: 'outsider'; readonly address: string };
+    | { readonly kind: 'none'; readonly missing?: boolean }
+    | { readonly kind: 'outsider'; readonly address: string }
+    | { readonly kind: 'wrong-key'; readonly accepted: string };
   readonly saved?: boolean;
   readonly noFunds?: boolean;
   readonly pqSwitch?: boolean;
@@ -281,6 +283,12 @@ function progressStatus({ progress }: DecisionView): Status {
 }
 
 function walletStatus(wallet: NonNullable<DecisionView['wallet']>): Status {
+  if (wallet.kind === 'wrong-key')
+    return line(
+      'warn',
+      'lock',
+      `The treasury that holds this deposit accepts only the key ${escapeHtml(wallet.accepted)}.`,
+    );
   if (wallet.kind === 'outsider')
     return line(
       'warn',

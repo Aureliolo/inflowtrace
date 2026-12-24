@@ -81,14 +81,15 @@ export interface UnmatchedFacts {
   readonly issued: readonly string[];
   readonly earlier: readonly DeskItem[];
   readonly wallet?: Wallet | undefined;
+  readonly approver: string;
   readonly saved?: boolean;
   readonly claim?: ClaimRead | undefined;
   readonly approval?: DecisionView['approval'];
   readonly progress?: Progress | undefined;
 }
 
-function walletOf(wallet: Wallet | undefined): DecisionView['wallet'] {
-  if (wallet?.status === 'approver') return undefined;
+function walletOf(wallet: Wallet | undefined, accepted: string): DecisionView['wallet'] {
+  if (wallet?.status === 'approver') return wallet.address === accepted ? undefined : { kind: 'wrong-key', accepted };
   if (wallet?.status === 'outsider') return { kind: 'outsider', address: wallet.address };
   return { kind: 'none', ...(wallet?.status === 'missing' && { missing: true }) };
 }
@@ -99,7 +100,7 @@ export function unmatchedView(item: StrayItem, facts: UnmatchedFacts): DecisionV
   const claimed = claim?.claim;
   const known = claimed !== undefined && issued.includes(claimed);
   const reason = claim?.fault ?? (claimed === undefined || known ? undefined : 'unknown-customer');
-  const wallet = progress ? undefined : walletOf(facts.wallet);
+  const wallet = progress ? undefined : walletOf(facts.wallet, facts.approver);
   return {
     ...decisionView(item, { customers, treasury, issued, history }),
     link: depositHash(item.deposit.txHash),
