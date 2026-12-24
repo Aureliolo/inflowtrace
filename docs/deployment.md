@@ -81,7 +81,7 @@ The offline replay holds the five real unmatched deposits above that were burned
 
 ## Webhooks
 
-The one-minute run sends the Test mode treasury's events to the Worker's own `/webhook-receiver` route, which needs nothing set. To send them to your own system as well, set two Worker secrets and deploy:
+The one-minute run sends the Test mode treasury's events to the Worker's own `/webhook-receiver` route, which needs nothing set. To send them and the main treasury's events to your own system, set two Worker secrets and deploy:
 
 ```sh
 npx wrangler secret put WEBHOOK_SECRET
@@ -89,7 +89,9 @@ npx wrangler secret put WEBHOOK_URLS
 npm run deploy:relayer
 ```
 
-`WEBHOOK_SECRET` is the signing secret your receiver verifies with. `WEBHOOK_URLS` is up to three https URLs, comma separated. Other URLs are ignored. Nothing a visitor sends can add one. Placeholders are in `.env.example`. The receiver code is in the README.
+`WEBHOOK_SECRET` is the signing secret your receiver verifies with. `WEBHOOK_URLS` is up to three https URLs, comma separated. Other URLs are ignored. Nothing a visitor sends can add one. Placeholders are in `.env.example`. The receiver code is in the README. The fields of each event are in [reference.md](reference.md#webhook-events).
+
+The main treasury is read only while an endpoint is set. The first run after that sends nothing and notes the newest ledger, so earlier events are never sent.
 
 ## Test mode pair with a post-quantum approver
 

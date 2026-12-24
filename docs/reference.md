@@ -65,3 +65,19 @@ npx vite preview --outDir ../../dist-web
 ```
 
 Open the printed address for the desk, and `/pay.html` for the pay page. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads both pages in a headless browser. It needs `npx playwright install chromium` once.
+
+## Webhook events
+
+The hosted Worker posts these to the endpoints set as in [deployment.md](deployment.md#webhooks). The signature is described in the README.
+
+| Type | When |
+| --- | --- |
+| `deposit.credited` | A payment matched a customer. |
+| `deposit.released` | The admin paid out a matched or credited payment. |
+| `unmatched_deposit.received` | A payment matched no customer. |
+| `unmatched_deposit.refunded` | An approver refunded it. |
+| `unmatched_deposit.credited` | An approver credited it to a customer. |
+
+Every `data` has `treasury` (the contract id), `network`, `amount` and `txHash` (the payment on Stellar). Settlements add `settlementTx`, credits and releases add `customerId`, and a release adds `to`. The `unmatched_deposit` events add `sender`, `sourceChain` and `sourceTx` when the Worker knows them. It knows the sender and source transaction of a cross-chain payment only if it relayed that payment itself.
+
+A payment that arrived before the Worker started watching has no `txHash` in its later events. Their `id` ends in the settlement transaction instead.

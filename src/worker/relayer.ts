@@ -31,6 +31,7 @@ import {
   liveWebhooks,
   type WebhookDeps,
 } from './webhooks.ts';
+import { noting } from './treasury-events.ts';
 import ownSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { sameAddress } from '../recovery/address.ts';
 import type { Burn } from '../watch/reader.ts';
@@ -99,7 +100,7 @@ export async function relayOnce(
 ): Promise<void> {
   let problems = 0;
   for (const target of [record, ...(record.sandbox ? [record.sandbox] : [])]) {
-    problems += await relayTarget(wire(env, target), gate, target);
+    problems += await relayTarget(noting(wire(env, target), gate, target.receiver.id), gate, target);
     problems += await completeRefunds(legs(target), gate, (line) => {
       console.log(line);
     }).catch((error: unknown) => {
@@ -265,7 +266,7 @@ export async function runScheduled(
   refill: (env: Env, strays: SharedStrays) => RefillDeps = (e, strays) => liveRefill(e, strays, RECEIPT_TIMEOUT_MS),
   expire: (env: Env, strays: SharedStrays) => ExpireDeps = (e, strays) => liveExpire(configOf(record), e, strays),
   hooks: (env: Env & Pick<Bindings, 'SEND_GATE'>, strays: LiveStrays) => WebhookDeps = (e, scan) =>
-    liveWebhooks(e, e.SEND_GATE, scan),
+    liveWebhooks(e, e.SEND_GATE, scan, configOf(record)),
 ): Promise<void> {
   const failures: Error[] = [];
   const gate = namespaceGate(env.SEND_GATE);
@@ -370,7 +371,8 @@ async function fetchRelay(
     ).success
   )
     return new Response('Too many requests.', { status: 429, headers });
-  const work = relayNow(wire(env, sandbox), namespaceGate(bindings.SEND_GATE), chain as ChainName, tx);
+  const gate = namespaceGate(bindings.SEND_GATE);
+  const work = relayNow(noting(wire(env, sandbox), gate, sandbox.receiver.id), gate, chain as ChainName, tx);
   keepAlive?.(work.catch(() => undefined));
   try {
     return Response.json({ done: (await work) === 'done' }, { headers });

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
-import { KEEP_DELIVERIES, SendLock, type Delivery } from './send-lock.ts';
+import { KEEP_DELIVERIES, SendGateObject, SendLock, type Delivery, type GateNamespace } from './send-lock.ts';
+import { config } from '../web/testing.ts';
+import { memoryStorage } from './testing.ts';
 import {
   deliverPending,
   fetchDeliveries,
@@ -9,6 +11,7 @@ import {
   MAX_BODY,
   MAX_ENDPOINTS,
   MAX_PER_RUN,
+  liveWebhooks,
   operatorTargets,
   receiveWebhook,
   SANDBOX_SECRET,
@@ -324,5 +327,47 @@ describe('the operator endpoints', () => {
       Promise.resolve(new Response('', { status: 500 })),
     );
     expect(await only?.post('{}', 'x', 1)).toBe(false);
+  });
+});
+
+describe('the live webhook step and the main treasury', () => {
+  const namespace = (): GateNamespace => {
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    return {
+      idFromName: () => 'id',
+      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
+    };
+  };
+  const operator = { WEBHOOK_SECRET: 'whsec_op', WEBHOOK_URLS: 'https://hooks.example/a' };
+  const strays = { items: () => Promise.resolve([]) };
+  const rpc = vi.fn(() =>
+    Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: { latestLedger: 100 } }) }),
+  );
+
+  it('reads the main treasury only when an operator endpoint is set', async () => {
+    await liveWebhooks({}, namespace(), strays, config, rpc).events();
+    expect(rpc).not.toHaveBeenCalled();
+    await liveWebhooks(operator, namespace(), strays, config, rpc).events();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the built-in receiver to Test mode events', async () => {
+    const sent: string[] = [];
+    const live = liveWebhooks(operator, namespace(), strays, config, rpc);
+    const main = { ...event(1), data: { treasury: config.deployments.treasury.id } };
+    await deliverPending({
+      ...live,
+      events: () => Promise.resolve([main]),
+      targets: live.targets.map((t) => ({ ...t, post: () => (sent.push(t.key), Promise.resolve(true)) })),
+    });
+    expect(sent).toEqual(['https://hooks.example/a']);
+  });
+
+  it('still returns the other events when the main treasury cannot be read', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const live = liveWebhooks(operator, namespace(), strays, config, () => Promise.reject(new TypeError('down')));
+    expect(await live.events()).toEqual([]);
+    expect(log).toHaveBeenCalledWith('main treasury events: TypeError');
+    log.mockRestore();
   });
 });
