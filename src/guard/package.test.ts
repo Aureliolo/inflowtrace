@@ -67,7 +67,18 @@ describe('the guard as a package', () => {
   });
 
   it('runs the README snippets as written', () => {
-    expect(snippets.map((found) => run(found[1] ?? ''))).toEqual(['safe to burn', 'true false']);
+    expect(snippets.map((found) => run(found[1] ?? ''))).toEqual(['safe to burn']);
+  });
+
+  it('runs the verify function of docs/webhooks.md', () => {
+    const webhooks = readFileSync(join(root, 'docs', 'webhooks.md'), 'utf8');
+    const verify = /```js\n([\s\S]*?)```/u.exec(webhooks)?.[1] ?? '';
+    const sample = `
+const t = Math.floor(Date.now() / 1000);
+const v1 = createHmac('sha256', 's').update(t + '.{}').digest('hex');
+console.log(verify('s', '{}', 't=' + t + ',v1=' + v1), verify('s', '{} ', 't=' + t + ',v1=' + v1));
+`;
+    expect(run(verify + sample)).toBe('true false');
   });
 
   it('exposes only the guard subpath, so the CLI and web app stay out of reach', () => {

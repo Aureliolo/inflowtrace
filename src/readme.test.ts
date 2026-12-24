@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { resolvedCsv } from './web/payments.ts';
+import { TRIES } from './web/try-attack.ts';
 import { MAX_OPEN_STRAYS } from './web/sandbox-model.ts';
 import { config } from './web/testing.ts';
 
@@ -290,10 +291,9 @@ describe('README at a glance', () => {
     expect(readme).not.toContain('the dearest fee we found');
   });
 
-  it('shows the webhook check exactly as docs/webhooks.md has it', () => {
-    const verify = /```js\n([\s\S]*?)```/u.exec(webhooks)?.[1] ?? '';
-    expect(verify).toContain('function verify');
-    expect(readme).toContain(verify);
+  it('links the webhook check instead of repeating it', () => {
+    expect(webhooks).toContain('function verify');
+    expect(readme).not.toContain('function verify');
   });
 
   it('links each page it moved detail to', () => {
@@ -325,6 +325,7 @@ describe('the Try to break it panel and the Resolved export', () => {
     for (const text of [reference, threats]) {
       expect(text).toContain('Try to break it');
       expect(text).toContain('Resolved');
+      expect(text).toContain(`${['zero', 'one', 'two', 'three', 'four', 'five'][TRIES.length] ?? ''} attacks`);
     }
   });
 
@@ -337,6 +338,11 @@ describe('the Try to break it panel and the Resolved export', () => {
 });
 
 describe('docs/webhooks.md', () => {
+  it('says how long an event can be delivered, also after a pause', () => {
+    expect(webhooks).toContain('6 to 7 hours');
+    expect(webhooks).toContain('about 6 more hours');
+  });
+
   it('names every event the Worker sends and shows where it came from', () => {
     const events = read('./webhook/events.ts');
     for (const sent of ["'deposit.credited'", "'deposit.released'", "'unmatched_deposit.received'"])
@@ -346,6 +352,48 @@ describe('docs/webhooks.md', () => {
     for (const type of ['received', 'refunded', 'credited'])
       expect(webhooks).toContain(`\`unmatched_deposit.${type}\``);
     expect(webhooks).toMatch(/"treasury": "[^"]+", "network": "testnet"/u);
+  });
+});
+
+describe('the docs match what the code does', () => {
+  const threats = read('../docs/threat-model.md');
+  const pkg = read('../package.json');
+
+  it.each([
+    'Each visitor can settle 8 deposits a day in Test mode.',
+    'turn on Post-quantum key and approve.',
+    'npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>',
+    'at most it names a likely owner',
+    'cannot settle an unmatched deposit',
+    'Only the admin can `release`',
+    'commit `956f6a3`',
+    'Stylelint',
+    'axe-core accessibility audit',
+    'No workflow linter such as zizmor or actionlint runs.',
+  ])('has %s in the README', (sentence) => {
+    expect(readme).toContain(sentence);
+  });
+
+  it('counts refund receives for both treasuries', () => {
+    expect(threats).toContain('at most 4 per run, 2 for each treasury');
+    expect(reference).toContain('two per run for each of the two treasuries');
+  });
+
+  it('lists the relay records and the three exports', () => {
+    expect(threats).toContain('`refund:relay:<burn hash>`');
+    expect(threats).toContain('`refund:relay-failed:<burn hash>`');
+    expect(threats).toContain('the open Unmatched list or Payments as CSV');
+    expect(threats).not.toContain('a few testnet USDC at most');
+  });
+
+  it('names the Home figures and the reason field', () => {
+    expect(reference).toContain('the median time to settle and the share that arrived unmatched');
+    expect(reference).toContain('`unmatched_deposit.received` also has `reason`');
+  });
+
+  it('limits the build jobs of the mutation check and says what a stopped run leaves', () => {
+    expect(pkg).toContain('cargo mutants --in-place --cargo-arg=--jobs=4');
+    expect(reference).toContain('After a stopped run, check `git diff contracts`');
   });
 });
 
