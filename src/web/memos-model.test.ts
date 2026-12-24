@@ -116,6 +116,11 @@ describe('the missing memos page', () => {
     expect(text(body)).toContain('Shared sender This sender used 2 memos this week. Ask before refunding.');
   });
 
+  it('withdraws a name when a memo from before the week is contradicted later in it', async () => {
+    const { body } = await read([{ memo: 'a', day: 10 }, { day: 20 }, { memo: 'b', day: 21 }]);
+    expect(text(body)).toContain('Shared sender');
+  });
+
   it('gives no name from a later deposit alone', async () => {
     const { body } = await read([{ day: 20 }, { memo: 'b', day: 21 }]);
     expect(text(body)).toContain('Unknown sender');
@@ -196,6 +201,37 @@ describe('the missing memos page', () => {
     expect(body).toContain('Not checked');
     expect(body).toContain('Unknown sender');
     expect(text(strip)).toContain('1 not checked');
+  });
+
+  it('stops and offers a retry when Horizon limits the sender checks', async () => {
+    const { body, urls, last } = await read(
+      Array.from({ length: 100 }, (_, i) => ({ from: address(10 + i) })),
+      (_, asked) => (asked === 1 ? 200 : 429),
+    );
+    expect(body).toContain('Horizon is busy.');
+    expect(body).toContain('data-memo-retry');
+    expect(body).toContain('Not checked');
+    expect(statusText(last)).toBe('');
+    expect(urls.length).toBeLessThan(10);
+  });
+
+  it('asks once about a sender whose whole history was read', async () => {
+    const { urls, strip } = await read([...Array.from({ length: 30 }, () => ({})), ...past(ALICE, ['a'])]);
+    expect(urls).toHaveLength(2);
+    expect(text(strip)).toContain('30 possible');
+  });
+
+  it('counts only payments before a deposit when it reuses a sender', async () => {
+    const { body } = await read([{ day: 20 }, { memo: 'a', day: 21 }, { day: 22 }]);
+    expect(text(body)).toContain('Unknown sender');
+    expect(text(body)).toContain('Possible owner');
+  });
+
+  it('stops asking about senders at the limit of one read, and says so', async () => {
+    const { body, strip, urls } = await read(Array.from({ length: 250 }, (_, i) => ({ from: address((i % 250) + 5) })));
+    expect(urls).toHaveLength(202);
+    expect(body).toContain('This read checks no more senders.');
+    expect(text(strip)).toContain('50 not checked');
   });
 
   it('says how far a very busy account was read, and skips the check', async () => {

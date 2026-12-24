@@ -3,7 +3,7 @@ import { escapeHtml } from '../demo/page.ts';
 import { check } from '../memos/check.ts';
 import { horizon, NETWORKS, type GetFetch, type HorizonIo, type Payment } from '../memos/horizon.ts';
 import { printable, type Owner } from '../memos/owner.ts';
-import { memosInWindow, ownerOfDeposit } from '../memos/rows.ts';
+import { memosInWindow, ownerFrom, readSender, type SenderRead } from '../memos/rows.ts';
 import { UNIT } from '../recovery/usdc.ts';
 import { badge } from './badges.ts';
 import { icon } from './icons.ts';
@@ -22,6 +22,7 @@ const WEEK_DAYS = 7;
 const HIDDEN_DAYS = 3;
 const ENOUGH_DAYS = 4;
 const MAX_PAGES = 20;
+const MAX_SENDER_REQUESTS = 200;
 const PACE = { paceMs: 300, waitsMs: [2000] };
 const EXPERT = 'https://stellar.expert/explorer/public';
 const REAL_DEPOSITS = 'https://github.com/Aureliolo/inflowtrace/blob/main/docs/real-deposits.md';
@@ -33,6 +34,7 @@ export interface MemoRead {
   readonly owners: ReadonlyMap<bigint, Owner | 'failed'>;
   readonly oldestAt?: string;
   readonly capped: boolean;
+  readonly limited?: boolean;
   readonly checking?: readonly [number, number];
 }
 
@@ -68,10 +70,12 @@ export async function readMemos(
   };
   if (!StrKey.isValidEd25519PublicKey(account)) return update({ phase: 'invalid' });
   let status = 0;
+  let requests = 0;
   // A RangeError is not retried by the reader, so a run that was replaced stops at once.
   const fetch: GetFetch = async (url, init) => {
     if (!current()) throw new RangeError('This read was replaced.');
     status = 0;
+    requests += 1;
     const response = await io.fetch(url, init);
     status = response.status;
     return response;
@@ -105,13 +109,24 @@ export async function readMemos(
     else asked.push(deposit);
   }
   update({ phase: 'checking' });
+  // Asked newest first, so a whole history also answers for the sender's older deposits.
+  const whole = new Map<string, SenderRead>();
+  const budget = requests + MAX_SENDER_REQUESTS;
   for (const [i, deposit] of asked.entries()) {
     if (!current()) return read;
     update({ checking: [i + 1, asked.length] });
+    const known = whole.has(deposit.sender);
+    if (!known && requests >= budget) {
+      owners.set(deposit.token, 'failed');
+      update({ limited: true });
+      continue;
+    }
     try {
-      const found = await ownerOfDeposit(ledger, account, since, week, deposit);
-      owners.set(deposit.token, withLater(found, week, deposit.sender));
+      const sent = known ? whole.get(deposit.sender) : await readSender(ledger, account, deposit);
+      if (sent === undefined || sent.opened) whole.set(deposit.sender, sent);
+      owners.set(deposit.token, withLater(ownerFrom(sent, since, week, deposit), week, deposit.sender));
     } catch {
+      if (status === 429) return update({ phase: 'busy' });
       owners.set(deposit.token, 'failed');
     }
   }
@@ -305,6 +320,7 @@ export function bodyHtml(read: MemoRead): string {
   const notes = [
     read.phase === 'busy' ? message('warn', 'Horizon is busy.', RETRY) : '',
     read.phase === 'offline' ? message('warn', 'Could not reach Horizon.', RETRY) : '',
+    read.limited ? message('info', 'Too many senders for one read. This read checks no more senders.') : '',
     read.capped ? message('info', `Very busy account. Read back to ${stamp(backTo(read))} only.`) : '',
     read.phase === 'done' && noMemo(read).length * 2 > read.deposits.length
       ? message('warn', 'Most deposits here carry no memo, so this may not be a pooled account.')
