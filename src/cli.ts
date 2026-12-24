@@ -5,13 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { depositFactoriesOf, parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
 import type { RecoverContext } from './recovery/cli.ts';
 import type { GetFetch } from './memos/horizon.ts';
+import { packageRoot } from './package-root.ts';
 import { parse, usageError } from './live/args.ts';
 import type { Live } from './live/live.ts';
 import type { CliResult } from './result.ts';
 import type { RpcFetch } from './scan/rpc.ts';
 import { realExec, setting, type Exec } from './stellar-cli.ts';
 
-const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
+const root = (path: string): string => fileURLToPath(new URL(path, packageRoot));
 const DEPLOYMENTS = 'data/deployments.json';
 const DEPLOY_USAGE =
   'inflowtrace deploy [--out <file>] [--force] [--customers <ids>] [--sandbox [--rotate-approver] ' +

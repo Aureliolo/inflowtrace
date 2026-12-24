@@ -1,0 +1,155 @@
+import { CHAINS, STELLAR_DOMAIN, chainOfDomain } from "../burn/chains.js";
+import { IRIS_SANDBOX, attestationUrl } from "../relayer/attestation.js";
+import { chainLabel } from "../recovery/format.js";
+export class IrisUnavailable extends Error {
+    name = 'IrisUnavailable';
+}
+const BACKOFF_MS = [600, 1800];
+const PARALLEL_LOOKUPS = 3;
+// A rate-limited Iris answers 429 without CORS headers, so the browser reports a thrown fetch and no status.
+export function pacedFetch(fetchFn, { limit = PARALLEL_LOOKUPS, waits = BACKOFF_MS, retryTimeouts = true, } = {}) {
+    let open = 0;
+    const queue = [];
+    const slot = async () => {
+        if (open >= limit)
+            await new Promise((resolve) => queue.push(resolve));
+        open += 1;
+    };
+    const release = () => {
+        open -= 1;
+        queue.shift()?.();
+    };
+    return async (...args) => {
+        await slot();
+        try {
+            for (let attempt = 0;; attempt += 1) {
+                const wait = waits[attempt];
+                try {
+                    const response = await fetchFn(...args);
+                    if (response.status !== 429 || wait === undefined)
+                        return response;
+                }
+                catch (error) {
+                    if (wait === undefined || (!retryTimeouts && error instanceof Error && error.name === 'TimeoutError'))
+                        throw error;
+                }
+                await new Promise((resolve) => setTimeout(resolve, wait));
+            }
+        }
+        finally {
+            release();
+        }
+    };
+}
+const str = (value) => typeof value === 'string' && value !== '' && value !== '0x' ? value : undefined;
+// Circle CCTP V2 "Get messages": GET /v2/messages/{sourceDomainId} by transactionHash or nonce. Iris sends CORS headers.
+export function irisLookup(fetchFn, baseUrl = IRIS_SANDBOX) {
+    return async (domain, query) => {
+        try {
+            const url = 'nonce' in query
+                ? `${baseUrl}/v2/messages/${String(domain)}?nonce=${query.nonce}`
+                : attestationUrl(domain, query.transactionHash, baseUrl);
+            const response = await fetchFn(url);
+            if (response.status === 404)
+                return undefined;
+            if (!response.ok)
+                throw new IrisUnavailable(`Iris answered ${String(response.status)}`);
+            const body = (await response.json());
+            const first = (Array.isArray(body?.messages) ? body.messages[0] : undefined);
+            const destination = Number(first?.decodedMessage?.destinationDomain);
+            const hit = {};
+            const source = str(body?.sourceTxHash);
+            const mint = str(first?.destinationMintTxHash);
+            if (source)
+                hit.sourceTxHash = source;
+            if (mint)
+                hit.destinationMintTxHash = mint;
+            if (Number.isInteger(destination))
+                hit.destinationDomain = destination;
+            return source || mint ? hit : undefined;
+        }
+        catch (error) {
+            throw error instanceof IrisUnavailable
+                ? error
+                : new IrisUnavailable(error instanceof Error ? error.message : 'Iris did not answer');
+        }
+    };
+}
+export function cachedLookup(inner, store) {
+    const asking = new Map();
+    return (domain, query) => {
+        const key = `iris:${String(domain)}:${JSON.stringify(query)}`;
+        const kept = store.getItem(key);
+        if (kept !== null)
+            return Promise.resolve(JSON.parse(kept));
+        const running = asking.get(key) ??
+            inner(domain, query)
+                .then((hit) => {
+                if (hit && ('nonce' in query || hit.destinationMintTxHash !== undefined))
+                    store.setItem(key, JSON.stringify(hit));
+                return hit;
+            })
+                .finally(() => asking.delete(key));
+        asking.set(key, running);
+        return running;
+    };
+}
+const attempt = async (lookup, domain, query) => {
+    try {
+        return { hit: await lookup(domain, query) };
+    }
+    catch {
+        return undefined;
+    }
+};
+const burnsKnown = (items) => new Set(items.flatMap((item) => item.links.flatMap((link) => (link.label.startsWith('Sent from ') ? link.value.toLowerCase() : []))));
+export function arrivedVia(items, lookup) {
+    const known = burnsKnown(items);
+    return async (domain, tx) => {
+        if (known.has(tx.toLowerCase()))
+            return true;
+        const answer = await attempt(lookup, domain, { transactionHash: tx });
+        if (answer === undefined)
+            return undefined;
+        return answer.hit?.destinationMintTxHash !== undefined;
+    };
+}
+const NOT_FOUND = 'not found yet';
+export async function addSourceLinks(items, lookup) {
+    return Promise.all(items.map(async (item) => {
+        const { chain } = item.deposit;
+        const cctp = chain?.cctp;
+        if (!cctp || cctp.sourceDomain === STELLAR_DOMAIN || item.links.length === 0)
+            return item;
+        const front = [];
+        const back = [];
+        if (cctp.burnTx === undefined) {
+            const answer = await attempt(lookup, cctp.sourceDomain, { nonce: cctp.nonce });
+            const source = chainOfDomain(cctp.sourceDomain);
+            const burn = answer?.hit?.sourceTxHash;
+            if (answer)
+                front.push(burn === undefined
+                    ? { label: 'Sending transaction', value: NOT_FOUND }
+                    : {
+                        label: `Sent from ${chainLabel(cctp.sourceDomain)}`,
+                        value: burn,
+                        ...(source !== undefined && { url: CHAINS[source].explorer + burn }),
+                    });
+        }
+        if (chain.settled?.kind === 'refund') {
+            const answer = await attempt(lookup, STELLAR_DOMAIN, { transactionHash: chain.settled.txHash });
+            const hit = answer?.hit;
+            const mint = hit?.destinationMintTxHash;
+            const target = chainOfDomain(hit?.destinationDomain ?? cctp.sourceDomain);
+            if (answer)
+                back.push(mint === undefined
+                    ? { label: 'Refund receive', value: NOT_FOUND }
+                    : {
+                        label: `Refund receive on ${chainLabel(hit?.destinationDomain ?? cctp.sourceDomain)}`,
+                        value: mint,
+                        ...(target !== undefined && { url: CHAINS[target].explorer + mint }),
+                    });
+        }
+        return { ...item, links: [...front, ...item.links, ...back] };
+    }));
+}

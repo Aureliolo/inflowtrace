@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.guard.json",
+  "compilerOptions": {
+    "declaration": false,
+    "rootDir": ".",
+    "outDir": "dist/cli"
+  },
+  "include": ["src/main.ts"]
+}

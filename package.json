@@ -31,7 +31,8 @@
     "check:relayer": "wrangler deploy --dry-run --outdir node_modules/.cache/relayer",
     "deploy:relayer": "wrangler deploy",
     "check:web": "npm run build:web && node test/web/headless.ts",
-    "build:guard": "tsc -p tsconfig.guard.json"
+    "build:guard": "tsc -p tsconfig.guard.json",
+    "build:cli": "tsc -p tsconfig.cli.json"
   },
   "dependencies": {
     "@noble/post-quantum": "0.8.0",
