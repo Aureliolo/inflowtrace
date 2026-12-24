@@ -955,11 +955,11 @@ describe('the webhook routes and step', () => {
     expect((await ask('/webhook-receiver', main(), { method: 'POST', body: '{}' })).status).toBe(404);
   });
 
-  it('delivers the sandbox events in the scheduled run and still relays when delivery fails', async () => {
+  it('relays before it delivers the sandbox events, so delivery cannot stop the relayer', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const order: string[] = [];
     const hooks = () => ({
-      events: () => Promise.reject(new TypeError('rpc down')),
+      events: () => (order.push('deliver'), Promise.reject(new TypeError('rpc down'))),
       hooks: memory(),
       targets: [],
       now: () => 0,
@@ -975,7 +975,7 @@ describe('the webhook routes and step', () => {
         hooks,
       ),
     ).rejects.toThrow(/^The webhook delivery failed: TypeError$/);
-    expect(order).toEqual(['relay']);
+    expect(order).toEqual(['relay', 'deliver']);
     log.mockRestore();
   });
 

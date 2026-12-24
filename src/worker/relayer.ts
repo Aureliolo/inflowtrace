@@ -304,6 +304,8 @@ export async function runScheduled(
         });
       }
     },
+    () => relay(env),
+    // Delivery reads events anyone can emit, so a CPU kill there must come after the relay.
     async () => {
       if (!record.sandbox) return;
       try {
@@ -314,7 +316,6 @@ export async function runScheduled(
         });
       }
     },
-    () => relay(env),
   ];
   for (const step of steps) {
     try {
