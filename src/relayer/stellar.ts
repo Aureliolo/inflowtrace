@@ -166,18 +166,24 @@ export async function invoke(
 }
 
 export interface PayClient {
-  pay(customerId: bigint, amount: bigint): Promise<string>;
+  pay(customerId: bigint, amount: bigint, onSigned?: (hash: string) => void): Promise<string>;
 }
 
 export function createPayClient({ receiver, ...access }: StellarOptions): PayClient {
   return {
-    pay: async (customerId, amount) =>
+    pay: async (customerId, amount, onSigned) =>
       (
-        await invoke(access, receiver, 'pay', [
-          nativeToScVal(access.signer.publicKey(), { type: 'address' }),
-          nativeToScVal(customerId, { type: 'u64' }),
-          nativeToScVal(amount, { type: 'i128' }),
-        ])
+        await invoke(
+          access,
+          receiver,
+          'pay',
+          [
+            nativeToScVal(access.signer.publicKey(), { type: 'address' }),
+            nativeToScVal(customerId, { type: 'u64' }),
+            nativeToScVal(amount, { type: 'i128' }),
+          ],
+          onSigned,
+        )
       ).hash,
   };
 }

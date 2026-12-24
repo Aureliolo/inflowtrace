@@ -4,9 +4,19 @@ import { deskItems } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { readFileSync } from 'node:fs';
-import { actionsOf, approvalImportHtml, outcomeHtml, perform } from './actions.ts';
+import { SENT_HOLD_SECONDS, actionsOf, approvalImportHtml, outcomeHtml, perform, releaseSent } from './actions.ts';
 import { FailedError, RejectedError } from '../relayer/stellar.ts';
 import { NONCE, config, stray } from './testing.ts';
+
+describe('releaseSent', () => {
+  it('lets go of a sent deposit only once its transaction can no longer land', () => {
+    const sent = new Map([['a', 1000]]);
+    expect(releaseSent(sent, 1000 + SENT_HOLD_SECONDS - 1)).toEqual([]);
+    expect(sent.has('a')).toBe(true);
+    expect(releaseSent(sent, 1000 + SENT_HOLD_SECONDS)).toEqual(['a']);
+    expect(sent.has('a')).toBe(false);
+  });
+});
 
 describe('actionsOf', () => {
   it('offers a refund to the payer and a credit to each likely owner, the suggested decision first', () => {

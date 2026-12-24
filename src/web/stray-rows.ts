@@ -143,7 +143,7 @@ export interface Panel {
   trials: ReadonlyMap<string, string>;
   sandbox?: boolean;
   saved?: true;
-  sent?: ReadonlySet<string>;
+  sent?: Pick<ReadonlySet<string>, 'has'>;
   register: (item: StrayItem) => (action: StrayAction) => string;
 }
 

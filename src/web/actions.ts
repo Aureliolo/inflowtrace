@@ -2,7 +2,7 @@ import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { icon } from './icons.ts';
 import { refundRefusal } from '../recovery/decide.ts';
-import { FailedError, RejectedError } from '../relayer/stellar.ts';
+import { FailedError, RejectedError, VALID_SECONDS } from '../relayer/stellar.ts';
 import { plainSettleError, type Settler } from '../refund/stellar.ts';
 
 export const approvalImportHtml = (): string =>
@@ -55,6 +55,17 @@ interface Signed {
 
 export type Outcome =
   ({ ok: true } & Signed) | { ok: false; message: string; signed?: Signed; code?: string; unanswered?: true };
+
+export const SENT_HOLD_SECONDS = VALID_SECONDS + 30;
+
+export const LAPSED_HTML =
+  '<span>The earlier transaction can no longer go through. If the deposit is still unmatched, you can approve it again.</span>';
+
+export function releaseSent(sent: Map<string, number>, readFrom: number): string[] {
+  const lapsed = [...sent].filter(([, at]) => readFrom - at >= SENT_HOLD_SECONDS).map(([tx]) => tx);
+  for (const tx of lapsed) sent.delete(tx);
+  return lapsed;
+}
 
 export async function perform(
   action: StrayAction,
