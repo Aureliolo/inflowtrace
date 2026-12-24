@@ -105,8 +105,15 @@ export async function loadDesk(
     receiver: deployments.receiver.id,
     recentLedgers,
   });
+  const recorded = snapshot.map((deposit) => {
+    const { chain, txHash } = deposit;
+    if (!chain || chain.settled) return deposit;
+    const cctp = chain.cctp;
+    const settled = read.settlements.get(cctp ? `${String(cctp.sourceDomain)}:${cctp.nonce}` : txHash);
+    return settled ? { ...deposit, chain: { ...chain, settled } } : deposit;
+  });
   const live = new Set(read.deposits.map((d) => d.txHash));
-  const deposits = await recounted(fetchFn, rpcUrl, deployments, mergeDeposits(snapshot, read.deposits), live);
+  const deposits = await recounted(fetchFn, rpcUrl, deployments, mergeDeposits(recorded, read.deposits), live);
   return {
     items: await arrange(deposits, config, signed),
     treasury,
@@ -128,6 +135,9 @@ export const recordedAt = (view: Pick<DeskView, 'deposits'>): number =>
 
 export const isSaved = (view: Pick<DeskView, 'recordedOnly' | 'savedAt'>): boolean =>
   view.recordedOnly === true || view.savedAt !== undefined;
+
+export const asSaved = (view: DeskView, readAt: number): DeskView =>
+  isSaved(view) ? view : { ...view, savedAt: readAt };
 
 export function savedNote(view: Pick<DeskView, 'recordedOnly' | 'savedAt' | 'deposits'>): string {
   const from =

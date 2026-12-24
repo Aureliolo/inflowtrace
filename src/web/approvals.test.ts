@@ -41,7 +41,7 @@ const testCard = (item: StrayItem): DecisionView => {
   return testView(item, { config: sandbox, treasury: config.treasury, issued: ['7', '43'] });
 };
 const words = (view: DecisionView): string =>
-  decisionCard(view, { picked: defaultPick(view) ?? 'refund', check: { ok: true, events: [] } }, NOW)
+  decisionCard(view, { picked: defaultPick(view) ?? 'refund', check: { ok: true } }, NOW)
     .replace(/<[^>]*>/g, ' ')
     .replace(/\s+/g, ' ');
 

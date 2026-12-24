@@ -3,6 +3,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -10,6 +13,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
@@ -22,7 +26,7 @@ jobs:
         with:
           tool: cargo-shear
       - run: npm ci
-      - run: git fetch origin main:main
+      - run: git branch main origin/main
         if: github.ref != 'refs/heads/main'
       - run: npm run gate
       - name: Install stellar-cli

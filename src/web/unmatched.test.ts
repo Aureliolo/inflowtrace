@@ -21,7 +21,7 @@ const facts: UnmatchedFacts = {
   wallet: approver,
   approver: 'G',
 };
-const OK: Simulation = { ok: true, events: [] };
+const OK: Simulation = { ok: true };
 
 const item = stray({ hookCustomerId: 999n });
 const strong: StrayItem = {
@@ -39,6 +39,13 @@ describe('the card on Unmatched', () => {
     expect(defaultPick(view)).toBe('credit:43');
     expect(checkable(view, defaultPick(view))).toBe(true);
     expect(button(view)).not.toContain('aria-disabled="true"');
+  });
+
+  it('hands the card the reason of a failed approval and whether another one is running', () => {
+    expect(unmatchedView(strong, { ...facts, failure: 'No.', busy: true })).toMatchObject({
+      failure: 'No.',
+      busy: true,
+    });
   });
 
   it('offers approve only to the key the holding treasury accepts, and names that key', () => {

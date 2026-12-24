@@ -54,6 +54,11 @@ export function releaseSent(sent: Map<string, number>, readFrom: number): string
   return lapsed;
 }
 
+export function holdSent(sent: Map<string, number>, tx: string, now: number, retry: () => void): void {
+  sent.set(tx, now);
+  setTimeout(retry, (SENT_HOLD_SECONDS + 1) * 1000);
+}
+
 export async function perform(
   action: StrayAction,
   item: StrayItem,
@@ -86,26 +91,23 @@ export async function perform(
   }
 }
 
-export function outcomeHtml(outcome: Outcome, headline = 'Settled on chain.'): string {
-  if (!outcome.ok) {
-    const { signed, unanswered, message } = outcome;
-    if (signed === undefined) {
-      return unanswered
-        ? `<span class="bad">${escapeHtml(message)}</span>`
-        : `<span class="bad">Nothing was sent: ${escapeHtml(message)}</span>`;
-    }
-    const said = unanswered
-      ? 'The transaction was sent and its result is unknown, so do not send it again.'
-      : message === RECORDED
-        ? message
-        : `The transaction did not go through: ${escapeHtml(message)}.`;
-    return (
-      `<span><span class="bad">${said}</span> <a href="${escapeHtml(signed.url)}" target="_blank" rel="noreferrer">` +
-      `Check it on stellar.expert</a></span>`
-    );
+export const reasonSentence = (message: string): string =>
+  message
+    .replace(/\n[\s\S]*/, '')
+    .replace(/^Stellar transaction [0-9a-f]+ ended as FAILED$/, 'Stellar ran it and it failed')
+    .replace(/\.?$/, '.');
+
+export function outcomeHtml({ signed, unanswered, message }: Extract<Outcome, { ok: false }>): string {
+  if (signed === undefined) {
+    return unanswered
+      ? `<span class="bad">${escapeHtml(message)}</span>`
+      : `<span class="bad">Nothing was sent: ${escapeHtml(message)}</span>`;
   }
+  const said = unanswered
+    ? 'The transaction was sent and its result is unknown, so do not send it again.'
+    : `The transaction did not go through. ${escapeHtml(reasonSentence(message))}`;
   return (
-    `<span>${escapeHtml(headline)} <a href="${escapeHtml(outcome.url)}" target="_blank" rel="noreferrer">Open the ` +
-    `transaction on stellar.expert</a></span>`
+    `<span><span class="bad">${said}</span> <a href="${escapeHtml(signed.url)}" target="_blank" rel="noreferrer">` +
+    `Check it on stellar.expert</a></span>`
   );
 }

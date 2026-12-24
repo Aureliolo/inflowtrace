@@ -47,6 +47,16 @@ A scheduled Cloudflare Worker, `inflowtrace-relayer`, runs every minute and does
 
 `npm run demo -- --live` burns on Ethereum Sepolia, relays it and makes one deliberate unmatched deposit. It spends 2 testnet USDC and waits about 15 minutes for Circle, since it does not use `--fast`.
 
+### Mutation check
+
+cargo-mutants changes the contract code one small piece at a time and runs the Rust tests against each change. A change that no test notices is a gap. Install the latest release with `cargo install cargo-mutants`, then run:
+
+```sh
+npm run mutants
+```
+
+It edits the sources in place, since some tests read files outside `contracts/`, so do not edit them while it runs. Delete any `proptest-regressions/` folder it leaves behind. It takes too long for the gate, so run it after a change to the contracts.
+
 ## The web app
 
 Three static pages: the desk, the pay page and Find a deposit. The desk has the pages Home (balance, in transit, route health), Payments (a statement table that adds up to the treasury balance, and a CSV export), Unmatched (the deposits that need a decision), Missing memos (the deposits a pooled mainnet account received with no memo, read from public Horizon by your browser), Customers (each deposit address and what reached the treasury), Test mode and Treasury. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in localStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The Payments export holds the rows the filters show, a custom date range included, and says for each decided one what the decision was, who approved it and when. The Resolved table on Unmatched has its own export, which adds the asset, the arrival, the likely owner, the evidence and the approver names. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The embedded snapshot is made with `npm run record:desk`, run again after each new run on chain.
