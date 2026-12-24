@@ -238,8 +238,15 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
   if (seen.burn !== undefined && seen.burn > 0n && seen.held === 0n && seen.arrivals.length === 0)
     return { stage: 'sent', sent: seen.burn };
   if (received === 0n) return seen.earlier ? { stage: 'waiting', earlier: seen.earlier } : { stage: 'waiting' };
-  if (received + feeAllowance(requested) < requested)
-    return { stage: 'underpaid', received, remaining: requested - received };
+  if (received + feeAllowance(requested) < requested) {
+    const together = seen.held + (seen.burn ?? 0n) + feeAllowance(requested);
+    return {
+      stage: 'underpaid',
+      received,
+      remaining: requested - received,
+      ...(seen.held > 0n && together >= requested && { sent: true as const }),
+    };
+  }
   return {
     stage: seen.receivedAt !== undefined && seen.now - seen.receivedAt > DELAYED_AFTER_MS ? 'delayed' : 'received',
     received,
@@ -462,7 +469,7 @@ export function headline(progress: Progress, requested: bigint, network: Network
             tone: 'info',
             icon: 'clock',
             title: 'Payment sent',
-            sub: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC is credited so far.`,
+            sub: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC has arrived so far. The rest is on its way.`,
           }
         : {
             tone: 'warn',

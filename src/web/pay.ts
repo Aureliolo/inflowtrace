@@ -212,6 +212,11 @@ function start(customerId: string, amount: string): void {
     else save();
     if (next && progress.stage === 'waiting') progress = { stage: 'sent', sent: next.units };
     else if (!next && progress.stage === 'sent') progress = { stage: 'waiting' };
+    else if (progress.stage === 'underpaid') {
+      const { received, remaining } = progress;
+      const onItsWay = next !== undefined && next.units >= remaining;
+      progress = { stage: 'underpaid', received, remaining, ...(onItsWay && { sent: true as const }) };
+    }
     render();
   };
 
@@ -244,7 +249,7 @@ function start(customerId: string, amount: string): void {
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
     adopt();
-    if (sent && progress.stage === 'sent' && !sent.confirmed) {
+    if (sent && (progress.stage === 'sent' || progress.stage === 'underpaid') && !sent.confirmed) {
       const report = await reads.source(sent, Date.now() / 1000);
       const judged = judgeSent(sent, report, Date.now());
       if (judged.lost)
@@ -272,6 +277,7 @@ function start(customerId: string, amount: string): void {
       save();
       if (polled.progress) progress = polled.progress;
     }
+    if (wallet.account && wallet.balance !== undefined && wallet.balance < payUnits()) void loadBalance(wallet.account);
     render();
     if (progress.stage !== 'credited' && progress.stage !== 'overpaid')
       timer = window.setTimeout(() => void poll(), POLL_MS);
