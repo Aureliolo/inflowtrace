@@ -10,6 +10,9 @@ import { icon } from './icons.ts';
 import {
   IRREVERSIBLE,
   approvedWhen,
+  linkedTx,
+  replyText,
+  straysCsv,
   openSplit,
   openView,
   reasonOf,
@@ -447,7 +450,7 @@ describe('resolved table', () => {
       config.customers,
       [],
     );
-    expect([...html.matchAll(/<b class="hide-sm">([^<]+)<\/b>/g)].map((m) => m[1])).toEqual([
+    expect([...html.matchAll(/<span class="num">([^<]+)<\/span>/g)].map((m) => m[1])).toEqual([
       '3.00 USDC',
       '2.00 USDC',
       '1.00 USDC',
@@ -505,7 +508,7 @@ describe('resolved table', () => {
       resolvedTable([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })], config.treasury, config.customers, []),
     ).toMatch(/Refunded<\/span> to sender 0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}<\/td>/);
     expect(html).toContain('data-label="Named customer">—<');
-    expect(html).toContain('<b class="hide-sm">0.50 USDC</b>');
+    expect(html).toContain('<span class="num">0.50 USDC</span>');
   });
 
   it('says a release has no approver recorded on chain, and shows the credit approver when the chain has one', () => {
@@ -523,7 +526,7 @@ describe('resolved table', () => {
   it('shows an amount under the minimum with four decimals', () => {
     const dust = stray({ amount: 9_999_000n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     expect(resolvedTable([dust], config.treasury, config.customers, [])).toContain(
-      '<b class="hide-sm">0.9999 USDC</b>',
+      '<span class="num">0.9999 USDC</span>',
     );
   });
 
@@ -536,5 +539,47 @@ describe('resolved table', () => {
     const html = detail(stray(), {});
     expect(html).toContain('<details class="dt">');
     expect(html).toContain('<p class="sentence">');
+  });
+});
+
+describe('sharing a deposit', () => {
+  const settled = { kind: 'refund' as const, txHash: 'b'.repeat(64) };
+
+  it('opens the resolved record that the link names, with its link and reply actions', () => {
+    const done = stray({ hookCustomerId: 43n }, settled);
+    const tx = linkedTx(`#unmatched/${done.deposit.txHash}`);
+    expect(tx).toBe(done.deposit.txHash);
+    expect(linkedTx('#unmatched')).toBeUndefined();
+    const html = resolvedTable([done], config.treasury, config.customers, [], tx);
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('<tr class="ex" id="r0"><td');
+    expect(html).toContain(`data-copy="#unmatched/${done.deposit.txHash}" data-link`);
+    expect(html).toContain('Copy reply to sender');
+    expect(resolvedTable([done], config.treasury, config.customers, [])).toContain('id="r0" hidden');
+  });
+
+  it('writes a reply for a refunded deposit that names no customer', () => {
+    const text = replyText(stray({ hookCustomerId: 43n, amount: 500_000n }, settled), config.treasury);
+    expect(text).toContain('We received');
+    expect(text).toContain('We refunded it.');
+    expect(text).toContain(`/tx/${'b'.repeat(64)}`);
+    for (const { label } of config.customers.filter((c) => c.label !== '')) expect(text).not.toContain(label);
+    expect(text).not.toMatch(/[Cc]ustomer (?!ID)\d/);
+  });
+
+  it('quotes a comma and a quote, and defuses a leading equals sign', () => {
+    const item = stray({ hookCustomerId: 43n });
+    const [owner] = item.candidates;
+    if (!owner) throw new Error('expected a candidate');
+    const csv = straysCsv(
+      [{ ...item, candidates: [{ ...owner, evidence: ['=SUM(A1), "x"'] }] }],
+      config.treasury,
+      config.customers,
+      [],
+      [],
+    );
+    expect(csv.split('\n')).toHaveLength(2);
+    expect(csv).toContain(`"'=SUM(A1), ""x"""`);
+    expect(csv).toContain(item.deposit.txHash);
   });
 });

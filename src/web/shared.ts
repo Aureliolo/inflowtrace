@@ -32,6 +32,17 @@ export function initTheme(): void {
   });
 }
 
+const FORMULA = /^[=+\-@]/;
+const NUMBER = /^-?\d+(\.\d+)?$/;
+
+const csvCell = (value: string): string => {
+  const safe = FORMULA.test(value) && !NUMBER.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+};
+
+export const csvText = (head: readonly string[], rows: readonly (readonly string[])[]): string =>
+  [head, ...rows].map((cells) => cells.map(csvCell).join(',')).join('\n');
+
 const ROW_WIDTHS = [100, 80, 60, 90];
 
 export const rowsSkeletonHtml = (): string =>
@@ -110,7 +121,9 @@ export function initCopy(): void {
         button.innerHTML = label;
       }, 1500);
     };
-    navigator.clipboard.writeText(button.dataset['copy'] ?? '').then(
+    const value = button.dataset['copy'] ?? '';
+    const text = button.dataset['link'] === undefined ? value : new URL(value, location.href).href;
+    navigator.clipboard.writeText(text).then(
       () => {
         say('Copied');
       },

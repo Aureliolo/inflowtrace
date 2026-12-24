@@ -1543,10 +1543,7 @@ details.dt pre {
   .actcol {
     margin-left: auto;
   }
-  .resolved tr {
-    cursor: auto;
-  }
-  .resolved tr.ex {
+  .resolved tr.ex .kv {
     display: none;
   }
   .cust .kv {

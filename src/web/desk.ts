@@ -57,7 +57,16 @@ import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { mountSandbox } from './sandbox.ts';
-import { keyOf, openView, resolvedTable, visibleOpen, type Panel } from './stray-rows.ts';
+import {
+  depositHash,
+  keyOf,
+  linkedTx,
+  openView,
+  resolvedTable,
+  straysCsv,
+  visibleOpen,
+  type Panel,
+} from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
 import {
   THEME_SWITCH,
@@ -174,7 +183,8 @@ ${THEME_SWITCH}
 <div data-view="unmatched">
 <div class="titlerow"><h1>Unmatched</h1><div class="acts">` +
   `<span class="upd" id="status" role="status">Reading the testnet.</span>
-${approvalImportHtml()}</div></div>
+${approvalImportHtml()}<button class="btn" type="button" id="export-strays">${icon('out')}Export CSV</button></div></div>
+<p class="res info" id="link-note" role="status"></p>
 <p class="res" id="action-result" aria-live="polite"></p>
 <p class="res" id="approvals-status"></p>
 <div class="res warn offline" data-offline role="status"></div>
@@ -250,13 +260,40 @@ function setMenu(open: boolean): void {
 function go(next: string, push = false): void {
   const before = view;
   view = viewOf(
-    next,
+    next.split('/')[0] ?? '',
     VIEWS.map(([id]) => id),
   );
   paint();
   if (view !== before) window.scrollTo(0, 0);
   if (view !== before && view !== 'payments' && view !== 'customers') clearSearch();
-  if (location.hash !== `#${view}`) history[push ? 'pushState' : 'replaceState'](null, '', `#${view}`);
+  forgetLink();
+  const tx = view === 'unmatched' ? linkedTx(`#${next}`) : undefined;
+  const address = tx === undefined ? `#${view}` : depositHash(tx);
+  if (location.hash !== address) history[push ? 'pushState' : 'replaceState'](null, '', address);
+}
+
+let wanted: string | undefined;
+
+function forgetLink(): void {
+  wanted = undefined;
+  byId('link-note').textContent = '';
+}
+
+function arrive(hash: string): void {
+  go(hash.slice(1));
+  wanted = linkedTx(location.hash);
+  showLinked();
+}
+
+function showLinked(): void {
+  if (wanted === undefined || current === undefined) return;
+  if (openDeposit(wanted)) forgetLink();
+  else if (failed || !isSaved(current)) byId('link-note').textContent = 'The deposit in this link is not in the list.';
+}
+
+function addressDeposit(tx: string): void {
+  if (!phone.matches) history.replaceState(null, '', depositHash(tx));
+  else history[inDetail() ? 'replaceState' : 'pushState']({ stray: true }, '', depositHash(tx));
 }
 
 function pick(split: Element, index: number, detail: boolean): void {
@@ -310,7 +347,13 @@ function show(next: DeskView): void {
     ...(isSaved(next) && { saved: true }),
   };
   byId('strays-open').innerHTML = openView(open, panel, strayPicks, shownAt);
-  byId('strays-done').innerHTML = resolvedTable(done, next.treasury, config.customers, approvers);
+  byId('strays-done').innerHTML = resolvedTable(
+    done,
+    next.treasury,
+    config.customers,
+    approvers,
+    linkedTx(location.hash),
+  );
   arrangeSplits();
   byId('count-open').textContent = String(visibleOpen(open, strayPicks, shownAt).length);
   byId('count-done').textContent = String(done.length);
@@ -318,6 +361,7 @@ function show(next: DeskView): void {
   showRows(next);
   byId('status').innerHTML = statusLine(next, readAt);
   showOffline(next);
+  showLinked();
 }
 
 function showOffline(next: DeskView): void {
@@ -517,6 +561,7 @@ async function refresh(): Promise<void> {
     else {
       showOffline(current);
       showRows(current);
+      showLinked();
     }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
     void readSources(current.items);
@@ -617,11 +662,24 @@ byId('export').addEventListener('click', () => {
   paying.query = searchBox.value;
   const warning = exportWarning(rows, paying, shownAt);
   if (warning !== undefined && !window.confirm(warning)) return;
+  download('payments', paymentsCsv(filterPayments(rows, paying, shownAt)));
+});
+function download(name: string, csv: string): void {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([paymentsCsv(filterPayments(rows, paying, shownAt))], { type: 'text/csv' }));
-  link.download = savedAt() === undefined ? 'payments.csv' : 'payments-saved.csv';
+  link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  link.download = savedAt() === undefined ? `${name}.csv` : `${name}-saved.csv`;
   link.click();
   URL.revokeObjectURL(link.href);
+}
+byId('export-strays').addEventListener('click', () => {
+  if (!current) return;
+  const { paid, open, done } = groupDesk(current.items);
+  const resolved = document.querySelector<HTMLElement>('[data-t][aria-selected="true"]')?.dataset['t'] === 'done';
+  const listed = resolved ? done : visibleOpen(open, strayPicks, shownAt);
+  download(
+    resolved ? 'resolved' : 'unmatched',
+    straysCsv(listed, current.treasury, config.customers, approvers, [...paid, ...done]),
+  );
 });
 byId('payments-body').addEventListener('click', ({ target }) => {
   const step = target instanceof Element ? target.closest<HTMLElement>('[data-ppage]')?.dataset['ppage'] : undefined;
@@ -693,17 +751,26 @@ byId('desk').addEventListener('click', ({ target }) => {
   const row = target.closest<HTMLElement>('.row');
   if (split && row) {
     const index = Number(row.dataset['p']);
+    const tx = split.querySelectorAll<HTMLElement>('.det-wrap > article')[index]?.dataset['tx'] ?? '';
+    forgetLink();
     pick(split, index, true);
-    if (phone.matches) history[inDetail() ? 'replaceState' : 'pushState']({ stray: true }, '');
-    picked.set(split.parentElement?.id ?? '', {
-      tx: split.querySelectorAll<HTMLElement>('.det-wrap > article')[index]?.dataset['tx'] ?? '',
-      detail: true,
-    });
+    addressDeposit(tx);
+    picked.set(split.parentElement?.id ?? '', { tx, detail: true });
+    return;
+  }
+  const record = target.closest<HTMLElement>('tr[data-tx]');
+  if (record && !target.closest('a')) {
+    forgetLink();
+    const opening = record.querySelector('.xb')?.getAttribute('aria-expanded') !== 'true';
+    history.replaceState(null, '', opening ? depositHash(record.dataset['tx'] ?? '') : '#unmatched');
     return;
   }
   if (split && target.closest('[data-back]')) {
     if (inDetail()) history.back();
-    else showList(split);
+    else {
+      showList(split);
+      history.replaceState(null, '', '#unmatched');
+    }
     return;
   }
   const button = target.closest('button');
@@ -742,23 +809,35 @@ function reviewSplit(tx: string): { split: Element | null; index: number } {
     : -1;
   return { split, index };
 }
-function review(tx: string): void {
-  go('unmatched', true);
-  document.querySelector<HTMLElement>('[data-t=open]')?.click();
+function openDeposit(tx: string): boolean {
+  const record = [...byId('strays-done').querySelectorAll<HTMLElement>('tr[data-tx]')].find(
+    (tr) => tr.dataset['tx'] === tx,
+  );
+  if (record) {
+    document.querySelector<HTMLElement>('[data-t="done"]')?.click();
+    const button = record.querySelector<HTMLElement>('.xb');
+    if (button?.getAttribute('aria-expanded') !== 'true') button?.click();
+    record.scrollIntoView({ block: 'center' });
+    return true;
+  }
+  document.querySelector<HTMLElement>('[data-t="open"]')?.click();
   let { split, index } = reviewSplit(tx);
   if (index < 0 && Object.values(strayPicks).some((value) => value !== '') && current) {
     for (const key of Object.keys(strayPicks)) strayPicks[key] = '';
     show(current);
     ({ split, index } = reviewSplit(tx));
   }
-  if (!split || index < 0) return;
+  if (!split || index < 0) return false;
   const row = split.querySelectorAll<HTMLElement>('.row')[index];
   pick(split, index, true);
   picked.set('strays-open', { tx, detail: true });
-  if (phone.matches) {
-    history.pushState({ stray: true }, '');
-    split.querySelector<HTMLElement>('.det-wrap > article:not([hidden]) [data-back]')?.focus();
-  } else row?.focus();
+  if (phone.matches) split.querySelector<HTMLElement>('.det-wrap > article:not([hidden]) [data-back]')?.focus();
+  else row?.focus();
+  return true;
+}
+function review(tx: string): void {
+  go('unmatched', true);
+  if (openDeposit(tx)) addressDeposit(tx);
 }
 document.addEventListener('click', (event) => {
   const { target } = event;
@@ -774,9 +853,9 @@ document.addEventListener('click', (event) => {
   }
 });
 window.addEventListener('hashchange', () => {
-  go(location.hash.slice(1));
+  arrive(location.hash);
 });
-go(location.hash.slice(1) || 'home');
+arrive(location.hash || '#home');
 showWallet();
 void showSaved().then(refresh);
 freighter
