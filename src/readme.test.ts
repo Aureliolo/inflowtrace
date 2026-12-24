@@ -243,10 +243,15 @@ describe('README at a glance', () => {
     expect(readme.indexOf('162 wrong refunds')).toBeLessThan(readme.indexOf('decided 76 itself'));
   });
 
-  it('points at the stranded transfers and the Find a deposit page', () => {
+  it('points at the stranded transfers', () => {
     expect(readme).toContain('[USDC stranded on Stellar mainnet](docs/stranded-usdc.md)');
-    expect(readme).toContain('](https://inflowtrace.pages.dev/deposit.html)');
-    expect(readme).toContain('It proves only that this wallet asks, and a person still decides.');
+  });
+
+  it('links only pages of the site that the repo builds', () => {
+    const build = read('../vite.config.ts');
+    const pages = [...readme.matchAll(/https:\/\/inflowtrace\.pages\.dev\/([\w-]+\.html)/gu)].map((m) => String(m[1]));
+    expect(pages.length).toBeGreaterThan(0);
+    for (const page of pages) expect(build, page).toContain(`'src/web/${page}'`);
   });
 
   it('links each page it moved detail to', () => {
