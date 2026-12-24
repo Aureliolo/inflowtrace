@@ -167,6 +167,31 @@ describe('runAttack', () => {
     expect(out).toContain('22 refused, 0 accepted, 0 unexpected, 1 skipped.');
   });
 
+  it('does not cast the second refund vote when another approver already chose refund', async () => {
+    const run = io({
+      change: {
+        'deployments.json': JSON.stringify({
+          ...deployments,
+          sandbox: { ...deployments.sandbox, deployer: deployments.deployer, approverLimit: '10000000' },
+        }),
+        'data/sandbox-approver.json': JSON.stringify({ publicKey: sandboxApprover }),
+      },
+    });
+    const decisions = [{ approver: ['PostQuantum', Buffer.alloc(32)], choice: ['Refund'] }];
+    const simulate = run.simulate('', '');
+    const sent: Call[] = [];
+    const { out } = await runAttack([], {
+      ...run,
+      simulate: () => (call) => {
+        if (call.method === 'decisions') return Promise.resolve({ error: undefined, value: decisions });
+        if (call.contract === id(3) && call.method === 'settle_refund') sent.push(call);
+        return simulate(call);
+      },
+    });
+    expect(out).toContain('already has a refund vote from another approver');
+    expect(sent).toHaveLength(0);
+  });
+
   it('signs as the approver the record names, and as the deployer when it names none', async () => {
     const approver = 'GCKLSF7PQXYISQCO22FXMW3QLZRRDXQRIJHZNT2QYVEFIRSM4TWTCILM';
     for (const [change, signer] of [

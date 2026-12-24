@@ -111,6 +111,22 @@ async function voteOf(
   return undefined;
 }
 
+async function firstWithoutOtherRefund(
+  simulate: Simulate,
+  treasury: string,
+  approver: string,
+  waiting: readonly Held[],
+): Promise<Held | undefined> {
+  for (const at of waiting) {
+    const decisions = ((await read(simulate, treasury, 'decisions', at)) ?? []) as Decision[];
+    const othersRefund = decisions.some(
+      ({ approver: [kind, who], choice: [choice] }) => choice === 'Refund' && !(kind === 'Stellar' && who === approver),
+    );
+    if (!othersRefund) return at;
+  }
+  return undefined;
+}
+
 async function twoApprovers(
   simulate: Simulate,
   sandbox: NonNullable<Deployments['sandbox']>,
@@ -120,11 +136,13 @@ async function twoApprovers(
   const limit = BigInt(sandbox.approverLimit ?? 0);
   const above = open.filter(({ amount }) => amount > limit);
   const payout = await simulate(payoutByOne(sandbox.treasury.id, approver));
+  const target = await firstWithoutOtherRefund(simulate, sandbox.treasury.id, approver, above);
   return {
     limit,
     approver,
     admin: sandbox.deployer,
-    above: above[0],
+    above: target,
+    aboveWaiting: target === undefined && above.length > 0,
     voted: await voteOf(simulate, sandbox.treasury.id, approver, above),
     unrecorded: payout.error?.includes('Error(Contract, #10)') !== true,
   };

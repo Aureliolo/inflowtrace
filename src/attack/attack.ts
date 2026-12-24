@@ -64,6 +64,7 @@ export interface TwoApprovers {
   approver: string;
   admin: string;
   above: Held | undefined;
+  aboveWaiting?: boolean;
   voted: Vote | undefined;
   unrecorded: boolean;
 }
@@ -315,7 +316,9 @@ function twoApproverAttacks(
   if (above === undefined)
     skipped.push({
       ...TWO.above,
-      why: `no open unmatched deposit is above the limit of ${formatAmount(two.limit)} USDC`,
+      why: two.aboveWaiting
+        ? 'every open unmatched deposit above the limit already has a refund vote from another approver'
+        : `no open unmatched deposit is above the limit of ${formatAmount(two.limit)} USDC`,
     });
   else attacks.push({ ...TWO.above, call: settle('settle_refund', above), expect: '', waits: true });
   if (voted === undefined) skipped.push({ ...TWO.voted, why: 'no deposit is waiting on the Stellar approver' });

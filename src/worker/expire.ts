@@ -1,7 +1,8 @@
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import type { StrayItem } from '../demo/page.ts';
-import { createSettler } from '../refund/stellar.ts';
+import { createSettler, RECORDED } from '../refund/stellar.ts';
 import { setting } from '../stellar-cli.ts';
+import { liveSettler } from './settle.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { actionsOf, perform, type Outcome } from '../web/actions.ts';
 import type { WebConfig } from '../web/config.ts';
@@ -46,10 +47,15 @@ export function liveExpire(
     networkPassphrase: Networks.TESTNET,
     treasury: sandbox.deployments.treasury.id,
   });
+  const settlers = liveSettler(env, sandbox.deployments.treasury.id, sandbox.deployments.pqApprover);
   return {
     strays: strays.list,
     refund: async (item) => {
-      const outcome = await perform({ kind: 'refund' }, item, settler);
+      let outcome = await perform({ kind: 'refund' }, item, settler);
+      if (!outcome.ok && outcome.message === RECORDED) {
+        const second = settlers(item, true);
+        if (second) outcome = await perform({ kind: 'refund' }, item, second);
+      }
       if (outcome.ok) strays.settled(item.deposit.txHash);
       return outcome;
     },
