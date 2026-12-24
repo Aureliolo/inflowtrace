@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MAX_OPEN_STRAYS } from './web/sandbox-model.ts';
 
@@ -251,7 +251,11 @@ describe('README at a glance', () => {
     const build = read('../vite.config.ts');
     const pages = [...readme.matchAll(/https:\/\/inflowtrace\.pages\.dev\/([\w-]+\.html)/gu)].map((m) => String(m[1]));
     expect(pages.length).toBeGreaterThan(0);
-    for (const page of pages) expect(build, page).toContain(`'src/web/${page}'`);
+    expect(pages).toContain('deposit.html');
+    for (const page of pages) {
+      expect(build, page).toContain(`'src/web/${page}'`);
+      expect(existsSync(new URL(`./web/${page}`, import.meta.url)), page).toBe(true);
+    }
   });
 
   it('links each page it moved detail to', () => {

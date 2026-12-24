@@ -102,6 +102,22 @@ describe('a plain transfer', () => {
     expect(html).toContain('cannot tell whether it has been swept');
   });
 
+  it('says so when a transaction moved no USDC', async () => {
+    const html = await shown(reads(on(source({ logs: [] }))));
+    expect(html).toContain('No USDC moved in this transaction');
+    expect(html).not.toContain('Check again');
+  });
+
+  it('still says waiting for a small amount the search no longer reaches', async () => {
+    const old = source({ value: 500_000n, head: () => Promise.resolve(1_000_000n) });
+    expect(await shown(reads(on(old)))).toContain('at least 1.001002 USDC');
+  });
+
+  it('says so when a transaction pays two deposit addresses', async () => {
+    const two = source({ logs: [transfer(ADDRESS, 2_000_000n), transfer(ADDRESS, 3_000_000n)] });
+    expect(await shown(reads(on(two)))).toContain('more than one payment');
+  });
+
   it('says a transfer to another address did not come here', async () => {
     const html = await shown(reads(on(source({ to: FOREIGN }))));
     expect(html).toContain('This payment did not go to an Inflowtrace address.');
