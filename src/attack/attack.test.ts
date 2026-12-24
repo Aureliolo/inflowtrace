@@ -179,14 +179,14 @@ describe('plan', () => {
     expect(arg('not listed', 0)).not.toBe(publicKey);
   });
 
-  it('fails and says to try again when the Test mode pair has no open unmatched deposit', () => {
+  it('skips, without failing, and says to try again when the Test mode pair has no open unmatched deposit', () => {
     const { attacks, skipped } = plan(main, { treasury: CONTRACT(3), open: undefined }, { publicKey }, signatures);
     expect(attacks.some((a) => a.name.includes('settle_refund_pq'))).toBe(false);
     expect(skipped).toHaveLength(3);
     expect(skipped[0]?.why).toContain('Press "Send test payment" on https://inflowtrace.pages.dev');
     expect(skipped[0]?.why).toContain('over an hour');
     expect(skipped[0]?.why).not.toContain('few minutes');
-    expect(failed([], skipped)).toBe(true);
+    expect(failed([])).toBe(false);
   });
 });
 
@@ -242,7 +242,8 @@ describe('report', () => {
       Promise.resolve({ error: 'Error(Contract, #1)' }),
     );
     const text = report(results, [{ name: 's', invariant: 'T15', why: 'no deposit' }]);
-    expect(text.split('\n')).toHaveLength(5);
+    expect(text.split('\n')).toHaveLength(6);
+    expect(text).toContain('proves nothing about them');
     expect(text).toContain('skipped');
     expect(text).toContain('2 refused, 0 accepted, 0 unexpected, 1 skipped.');
   });

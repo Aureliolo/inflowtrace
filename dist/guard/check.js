@@ -1,4 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
+import { FAST_FINALITY, TESTNET_USDC } from "../cctp.js";
 import { MIN_ATTRIBUTABLE } from "../minimum.js";
 import { formatUsdc } from "../recovery/usdc.js";
 import { parseCustomerHook, parseHookData } from "./hook.js";
@@ -87,8 +88,10 @@ const unknownCustomer = (message) => ({
     message,
     fix: 'Use an id from the issued list, or issue this one first.',
 });
+const DECIMAL = /^(\d+)(?:\.(\d+))?$/;
+const stellarUnits = (whole = '', fraction = '') => BigInt(whole + fraction.padEnd(STELLAR_DECIMALS, '0').slice(0, STELLAR_DECIMALS));
 function checkAmount(plan) {
-    const match = /^(\d+)(?:\.(\d+))?$/.exec(plan.amount);
+    const match = DECIMAL.exec(plan.amount);
     if (!match) {
         return [
             {
@@ -103,7 +106,7 @@ function checkAmount(plan) {
     if (/^0*$/.test((match[1] ?? '') + fraction)) {
         refusals.push({ code: 'AMOUNT_ZERO', message: 'The amount is zero.', fix: 'Burn an amount above zero.' });
     }
-    else if (BigInt((match[1] ?? '') + fraction.padEnd(STELLAR_DECIMALS, '0').slice(0, STELLAR_DECIMALS)) < MIN_ATTRIBUTABLE) {
+    else if (stellarUnits(match[1], fraction) < MIN_ATTRIBUTABLE) {
         refusals.push({
             code: 'AMOUNT_BELOW_MINIMUM',
             message: `The amount is below ${formatUsdc(MIN_ATTRIBUTABLE)} USDC, the smallest the desk attributes, so the deposit would be held for review.`,
@@ -119,6 +122,87 @@ function checkAmount(plan) {
         });
     }
     return refusals;
+}
+function checkMaxFee(plan) {
+    if (plan.maxFee === undefined)
+        return [];
+    const fee = DECIMAL.exec(plan.maxFee);
+    const decimals = decimalsFor(plan.sourceDomain);
+    if (!fee || (fee[2] ?? '').length > decimals) {
+        return [
+            {
+                code: 'MAX_FEE_INVALID',
+                message: `maxFee is not a USDC amount with at most ${String(decimals)} decimal places.`,
+                fix: 'Write maxFee in USDC, for example 0.01.',
+            },
+        ];
+    }
+    const amount = DECIMAL.exec(plan.amount);
+    const slow = plan.minFinalityThreshold !== undefined && plan.minFinalityThreshold > FAST_FINALITY;
+    if (slow || !amount)
+        return [];
+    const sent = stellarUnits(amount[1], amount[2]);
+    const least = sent - stellarUnits(fee[1], fee[2]);
+    if (sent < MIN_ATTRIBUTABLE || least >= MIN_ATTRIBUTABLE)
+        return [];
+    return [
+        {
+            code: 'MAX_FEE_BELOW_MINIMUM',
+            message: `A fast transfer can take up to maxFee, which can leave less than the ${formatUsdc(MIN_ATTRIBUTABLE)} USDC the desk attributes.`,
+            fix: `Burn at least ${formatUsdc(MIN_ATTRIBUTABLE)} USDC plus maxFee, lower maxFee, or set minFinalityThreshold to 2000.`,
+        },
+    ];
+}
+function checkBurnToken(plan) {
+    if (plan.burnToken === undefined)
+        return { refusals: [], warnings: [] };
+    const known = plan.network === 'testnet' ? TESTNET_USDC : {};
+    const usdc = known[plan.sourceDomain];
+    if (usdc === undefined) {
+        const warning = {
+            code: 'BURN_TOKEN_UNCHECKED',
+            message: `The guard has no USDC address for source domain ${String(plan.sourceDomain)} on ${plan.network}, so burnToken was not checked.`,
+            fix: "Compare burnToken with Circle's list of USDC addresses.",
+        };
+        return { refusals: [], warnings: [warning] };
+    }
+    if (plan.burnToken.toLowerCase() === usdc.toLowerCase())
+        return { refusals: [], warnings: [] };
+    const refusal = {
+        code: 'BURN_TOKEN_NOT_USDC',
+        message: 'burnToken is not USDC on the source chain.',
+        fix: `Set burnToken to ${usdc}.`,
+    };
+    return { refusals: [refusal], warnings: [] };
+}
+const PLAN_FIELDS = {
+    sourceDomain: true,
+    destinationDomain: true,
+    mintRecipient: true,
+    destinationCaller: true,
+    amount: true,
+    sourceDecimals: true,
+    hookData: true,
+    network: true,
+    issuedCustomerIds: true,
+    hasTrustline: true,
+    maxFee: true,
+    minFinalityThreshold: true,
+    burnToken: true,
+};
+function unknownFields(plan, route) {
+    const routeFields = route.kind === 'inflowtrace' ? ['kind', 'receiver'] : ['kind'];
+    const names = [
+        ...Object.keys(plan).filter((key) => !Object.hasOwn(PLAN_FIELDS, key)),
+        ...Object.keys(route)
+            .filter((key) => !routeFields.includes(key))
+            .map((key) => `route.${key}`),
+    ];
+    return names.map((name) => ({
+        code: 'UNKNOWN_FIELD',
+        message: `The guard does not read the field ${name}, so nothing in it was checked.`,
+        fix: 'Remove it or correct its name.',
+    }));
 }
 function checkHook(plan) {
     const parsed = parseHookData(plan.hookData);
@@ -188,10 +272,13 @@ export function checkBurn(plan, route) {
             fix: `Set sourceDecimals to ${String(decimalsFor(plan.sourceDomain))}.`,
         });
     }
-    refusals.push(...checkAmount(plan));
+    const token = checkBurnToken(plan);
+    refusals.push(...checkAmount(plan), ...checkMaxFee(plan), ...token.refusals);
+    const extra = [...token.warnings, ...unknownFields(plan, route)];
     if (route.kind === 'inflowtrace') {
         refusals.push(...checkReceiverRoute(plan, route.receiver));
-        return { ok: refusals.length === 0, refusals, warnings: uncheckedCustomer(plan, parseCustomerHook(plan.hookData)) };
+        const warnings = [...uncheckedCustomer(plan, parseCustomerHook(plan.hookData)), ...extra];
+        return { ok: refusals.length === 0, refusals, warnings };
     }
     const fields = [
         ['mintRecipient', plan.mintRecipient, 'MINT_RECIPIENT_NOT_FORWARDER'],
@@ -205,6 +292,6 @@ export function checkBurn(plan, route) {
     const hook = checkHook(plan);
     refusals.push(...hook.refusals);
     const warning = hook.recipient === undefined ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
-    const warnings = [...uncheckedCustomer(plan, hook.customerId), ...(warning ? [warning] : [])];
+    const warnings = [...uncheckedCustomer(plan, hook.customerId), ...(warning ? [warning] : []), ...extra];
     return { ok: refusals.length === 0, refusals, warnings };
 }

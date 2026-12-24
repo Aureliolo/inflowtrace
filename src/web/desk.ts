@@ -109,6 +109,7 @@ const phone = window.matchMedia('(max-width: 860px)');
 const sandboxed = config.deployments.sandbox !== undefined;
 const chosen = new Map<string, string>();
 const refused = new Set<string>();
+const sent = new Set<string>();
 const TOAST_MS = 12_000;
 let toastTimer: number | undefined;
 
@@ -304,6 +305,7 @@ function show(next: DeskView): void {
     wallet: wallet ?? (noFreighter ? { status: 'missing' } : undefined),
     chosen,
     refused,
+    sent,
     trials,
     register,
     ...(sandboxed && { sandbox: true }),
@@ -450,6 +452,7 @@ async function settle({ action, item }: { action: StrayAction; item: StrayItem }
     treasury: settlingTreasury(item.deposit, config.deployments),
   });
   const outcome = await perform(action, item, settler);
+  if (!outcome.ok && outcome.unanswered) sent.add(item.deposit.txHash);
   result.innerHTML = outcomeHtml(outcome, action.kind === 'refund' ? 'Refund sent.' : 'Credit booked.');
   acting = false;
   await refresh();

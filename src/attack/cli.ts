@@ -154,7 +154,7 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
     const { attacks, skipped } = plan(main, { treasury: sandbox.treasury.id, open }, key, signatures);
     const results = await runAttacks(attacks, simulate);
     return {
-      code: failed(results, skipped) ? 1 : 0,
+      code: failed(results) ? 1 : 0,
       out: `Attacks against the testnet contracts, simulated only. Nothing is submitted.\n${PROVED_IN_RUST}\n${report(results, skipped)}`,
     };
   } catch (error) {

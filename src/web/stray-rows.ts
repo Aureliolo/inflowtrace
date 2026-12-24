@@ -143,6 +143,7 @@ export interface Panel {
   trials: ReadonlyMap<string, string>;
   sandbox?: boolean;
   saved?: true;
+  sent?: ReadonlySet<string>;
   register: (item: StrayItem) => (action: StrayAction) => string;
 }
 
@@ -243,6 +244,8 @@ function whyText(wallet: Wallet | undefined): string | undefined {
 const why = (text: string, extra = ''): string =>
   `<div class="res warn why">${icon('lock')}<span>${escapeHtml(text)}${extra}</span></div>`;
 
+const SENT_HINT = 'Already sent. Do not approve it again.';
+
 export const PQ_LABEL = 'Post-quantum key';
 
 const SANDBOX_LINK = ' <a href="#sandbox" data-go="sandbox">Try it in Test mode</a>';
@@ -262,13 +265,16 @@ function actionColumn(
   const noun = selected === undefined ? 'decision' : kind(selected);
   const register = panel.register(item);
   const check = selected === undefined || saved ? '' : ` data-try="${register(selected)}"`;
+  const sent = panel.sent?.has(item.deposit.txHash) === true;
   const approve =
-    selected === undefined || saved || wallet?.status !== 'approver' ? '' : ` data-action="${register(selected)}"`;
+    selected === undefined || saved || sent || wallet?.status !== 'approver'
+      ? ''
+      : ` data-action="${register(selected)}"`;
   const column =
     `<div class="actcol"><div class="acts">` +
     `<button class="btn chk" type="button"${check}${check === '' ? ' disabled' : ''}>Check ${noun}</button>` +
     `<button class="btn primary w pri" type="button"${approve}${approve === '' ? ' disabled' : ''}>Approve ${noun}</button>` +
-    `</div><div class="hint">${saved ? SAVED_HINT : selected === undefined ? PICK_HINT : IRREVERSIBLE}</div>` +
+    `</div><div class="hint">${saved ? SAVED_HINT : sent ? SENT_HINT : selected === undefined ? PICK_HINT : IRREVERSIBLE}</div>` +
     `</div>`;
   return { column, reason };
 }
