@@ -54,6 +54,7 @@ const REFUSED_TTL_MS = 24 * 60 * 60_000;
 const config = parseConfig(deploymentsJson, customersJson);
 const link = parsePayLink(location.search, location.hostname);
 const phoneQuery = matchMedia('(max-width: 900px)');
+const touchQuery = matchMedia('(pointer: coarse)');
 const app = byId('app');
 
 document.title = `Pay ${MERCHANT_NAME}`;
@@ -75,7 +76,7 @@ function start(customerId: string, amount: string): void {
   let evmAccount: Address | undefined;
   let stellarAccount: string | undefined;
   let lost: 'failed' | 'unfound' | undefined;
-  let checkedAt: number | undefined;
+  const checkedAt = new Map<NetworkId, number>();
   const unreadable = new Set<NetworkId>();
   let paymentOpen = false;
   let attempts = 0;
@@ -101,6 +102,7 @@ function start(customerId: string, amount: string): void {
 
   const render = (): void => {
     const from = startedAt();
+    const checked = checkedAt.get(network);
     const feeBps = fees.get(network) ?? (capped.has(network) ? MAX_FAST_BPS : undefined);
     const html = payHtml({
       config,
@@ -120,8 +122,8 @@ function start(customerId: string, amount: string): void {
       ...(lost && { lost }),
       now: Date.now(),
       ...(from !== undefined && { startedAt: from }),
-      ...(checkedAt !== undefined && { checkedAt }),
-      ...(phoneQuery.matches && { here: `${location.host}${location.pathname}${location.search}` }),
+      ...(checked !== undefined && { checkedAt: checked }),
+      ...(touchQuery.matches && { here: `${location.host}${location.pathname}${location.search}` }),
       ...(unreadable.has(network) && { offline: true as const }),
       ...(link.returnUrl && { returnUrl: link.returnUrl }),
       canBack: canGoBack(),
@@ -142,7 +144,10 @@ function start(customerId: string, amount: string): void {
       : phoneQuery.matches && held?.['net']
         ? '.netd summary'
         : focus && `[data-net="${focus}"],[data-method="${focus}"]`;
+    const netsOpen = document.querySelector(`.netd[open] [data-net="${network}"][aria-pressed="true"]`) !== null;
     app.innerHTML = `${ICONS}<div class="co">${html}</div>`;
+    const nets = netsOpen ? document.querySelector<HTMLDetailsElement>('.netd') : null;
+    if (nets) nets.open = true;
     if (selector)
       (
         document.querySelector<HTMLElement>(selector) ??
@@ -270,7 +275,7 @@ function start(customerId: string, amount: string): void {
     const polled = await pollOnce(reads, want, session, Date.now());
     if (polled?.progress) {
       unreadable.delete(want.network);
-      checkedAt = Date.now();
+      checkedAt.set(want.network, Date.now());
     } else unreadable.add(want.network);
     if (polled) {
       session = { ...polled.session, sent };
@@ -440,23 +445,28 @@ function start(customerId: string, amount: string): void {
   };
 
   const loadBalance = async (account: string): Promise<void> => {
-    const balance = await walletBalance(network, account).catch(() => undefined);
-    if (balance === undefined || wallet.account !== account) return;
+    const asked = network;
+    const balance = await walletBalance(asked, account).catch(() => undefined);
+    if (balance === undefined || network !== asked || wallet.account !== account) return;
     wallet = { ...wallet, balance };
     render();
   };
 
+  const openNow = (): boolean => paymentOpen;
+
   const changeWallet = async (): Promise<void> => {
     if (paymentOpen || wallet.busy) return;
+    const before = network === 'stellar' ? wallet.account : undefined;
     if (network !== 'stellar')
       await window.ethereum
         ?.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] })
         .catch(() => undefined);
+    if (openNow()) return;
     wallet = { done: 0, busy: false, connected: false, missing: false };
-    await connectWallet();
+    await connectWallet(before);
   };
 
-  const connectWallet = async (): Promise<void> => {
+  const connectWallet = async (previous?: string): Promise<void> => {
     if (wallet.busy || adopt()) return;
     const attempt = ++attempts;
     const startedOn = networkChanges;
@@ -475,7 +485,16 @@ function start(customerId: string, amount: string): void {
         const account = await connectFreighter(freighter);
         if (outdated()) return;
         stellarAccount = account;
-        wallet = { done: 1, busy: false, connected: true, missing: false, account };
+        wallet = {
+          done: 1,
+          busy: false,
+          connected: true,
+          missing: false,
+          account,
+          ...(account === previous && {
+            warning: 'Varial still shows the same account. Switch accounts in Varial, then press Change.',
+          }),
+        };
         void loadBalance(account);
       } else if (ethereum) {
         const account = await connect(ethereum);
@@ -534,6 +553,17 @@ function start(customerId: string, amount: string): void {
     });
   };
 
+  const checkNow = async (button: HTMLElement): Promise<void> => {
+    const label = button.textContent;
+    if (label === 'Checking' || label === 'Checked') return;
+    button.textContent = 'Checking';
+    await poll();
+    button.textContent = 'Checked';
+    window.setTimeout(() => {
+      button.textContent = label;
+    }, COPIED_MS);
+  };
+
   app.addEventListener('click', (event) => {
     const target = event.target instanceof Element ? event.target : undefined;
     const net = target?.closest<HTMLElement>('[data-net]')?.dataset['net'];
@@ -551,7 +581,7 @@ function start(customerId: string, amount: string): void {
     else if (act === 'change') {
       event.preventDefault();
       void changeWallet();
-    } else if (act === 'check') void poll();
+    } else if (act === 'check' && control) void checkNow(control);
     else if (act === 'receipt') window.print();
     else if (act === 'pay') {
       const short = wallet.balance !== undefined && wallet.balance < payUnits();
