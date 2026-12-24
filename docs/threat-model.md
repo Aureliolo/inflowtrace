@@ -100,7 +100,7 @@ The site is static pages. There is no server code of ours besides the Worker, no
 
 A stranger can:
 
-- Load the desk and the pay page. They call Stellar testnet RPC and Circle's Iris sandbox from the browser, and a heavy visitor is limited by those services' own rate limits. Iris answers are cached in localStorage.
+- Load the desk and the pay page. They call Stellar testnet RPC and Circle's Iris sandbox from the browser. The Missing memos page also calls Stellar's public mainnet Horizon server, only to read, and a heavy visitor is limited by those services' own rate limits. Iris answers are cached in localStorage.
 - Pick a decision on a Test mode deposit. The desk checks it at once. It is a simulation and sends nothing (`simulate.ts`).
 - Settle Test mode unmatched deposits through `POST /settle`, which accepts only the Test mode treasury, an open unmatched deposit and an action the desk offers, and is limited per visitor by `SETTLE_LIMIT` (6 a minute). They spend a few testnet USDC at most, and the refill is capped as set out in "Cost ceiling".
 - On chain: call `receive` with a real attested message. It moves the minted USDC to the treasury under the id in the message, and only that (I2, I7). Call the receiver's `sweep`, which pays the treasury (I2). Call the factory's `sweep`, which burns to our receiver, fees capped at 10 basis points, under the minimum refused (D2, D4). Burn USDC to our receiver under an unissued id, no id or under the minimum: that makes an unmatched deposit, which the desk shows and an approver settles. Unmatched deposits are the abuse case. A flood of dust costs the sender USDC and gas, and a dust unmatched deposit leaves only by refund, or by an approver's credit and the admin's release (T1, T6).

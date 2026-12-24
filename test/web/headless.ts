@@ -12,6 +12,7 @@ import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' }
 import { CHAINS, USDC_ASSET } from '../../src/burn/chains.ts';
 import { STELLAR_TOKEN_MESSENGER_MINTER } from '../../src/scan/message.ts';
 import { chromium } from 'playwright';
+import { EXAMPLES } from '../../src/web/memos-model.ts';
 import { config } from '../../src/web/testing.ts';
 import { preview } from 'vite';
 
@@ -71,6 +72,24 @@ try {
     if (method === 'eth_call') return '0x' + '0'.repeat(64);
     return '0x0';
   };
+  const [POOL, SENDER] = [EXAMPLES[0][1], EXAMPLES[1][1]];
+  const horizonRecords = (url: URL): unknown[] => {
+    const deposit = (days: number, memo?: string) => ({
+      paging_token: String(100 - days),
+      type: 'payment',
+      transaction_successful: true,
+      created_at: new Date(Date.now() - days * 86_400_000).toISOString(),
+      transaction_hash: 'c'.repeat(64),
+      from: SENDER,
+      to: POOL,
+      amount: '25.0000000',
+      asset_type: 'native',
+      transaction: { memo_type: memo === undefined ? 'none' : 'text', ...(memo !== undefined && { memo }) },
+    });
+    const opened = { ...deposit(30), paging_token: '1', type: 'create_account', account: SENDER };
+    const records = [deposit(1), deposit(2, '1234'), deposit(6, '1234')];
+    return url.pathname.includes(POOL) ? records : [...records, opened];
+  };
   await context.route(
     (url) => !url.href.startsWith(base),
     (route) => {
@@ -82,6 +101,8 @@ try {
       const host = new URL(request.url()).hostname;
       const json = (data: unknown) =>
         route.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify(data) });
+      if (host === 'horizon.stellar.org')
+        return json({ _embedded: { records: horizonRecords(new URL(request.url())) } });
       if (host === 'soroban-testnet.stellar.org') return json({ jsonrpc: '2.0', id, ...stellarReply(method) });
       if (new URL(request.url()).pathname === '/webhooks')
         return json([
@@ -224,8 +245,14 @@ try {
   if (!title || !tabs0 || title.y >= tabs0.y) problems.push('desk: the title does not come before the tabs.');
   if ((await desk.locator('#strays-open .row').count()) !== Number(await desk.locator('#count-open').innerText()))
     problems.push('desk: the Open count is not the number of open deposits.');
+  await go('memos');
+  await desk.locator('#memo-status', { hasText: 'Done. 3 deposits read' }).waitFor({ timeout: 30_000 });
+  const memoText = await desk.locator('[data-view="memos"]').innerText();
+  for (const part of ['Possible owner', 'Check with the memo hidden', 'Of 3 deposits. 25.00 XLM'])
+    if (!memoText.includes(part)) problems.push(`desk: Missing memos does not show ${part}.`);
+  await go('home');
   await desk.setViewportSize({ width: 390, height: 844 });
-  for (const view of ['home', 'unmatched', 'payments', 'customers', 'treasury']) {
+  for (const view of ['home', 'unmatched', 'payments', 'customers', 'treasury', 'memos']) {
     await go(view);
     if (
       await desk.evaluate(
