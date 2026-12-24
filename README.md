@@ -170,7 +170,7 @@ The desk has a Test mode page. Test mode is a second receiver and treasury on St
 
 A visitor sees Test mode's open unmatched deposits with the same cards, reasons and likely owners as the main desk. Picking one checks it at once against the live contract, with nothing sent. The browser asks the Worker's `POST /settle` route. The Worker accepts only an open Test mode deposit and a choice the desk offers, within a per-visitor limit. It signs, sends the call and returns the hash. The hourly expiry and refill are set out in [the hosted Worker](docs/threat-model.md#the-hosted-worker), and the limits on test payments in [public routes and abuse](docs/threat-model.md#public-routes-and-abuse). Create the pair with `inflowtrace deploy --sandbox`.
 
-On 216 generated unmatched deposits, not real ones, the true owner is in the top three in 64% of owner cases (first in 56%). Where no owner exists, it names nobody in 46%. The desk decided 77 itself, 55 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 139 to a person. Refunding every deposit would be right in 54. Details are in [docs/ranking-eval.md](docs/ranking-eval.md). Run it with `npm run eval:ranking`.
+On 216 generated unmatched deposits, not real ones, the true owner is in the top three in 64% of owner cases (first in 56%). Where no owner exists, it names nobody in 46%. The desk decided 76 itself, 54 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 140 to a person. Refunding every deposit would be right in 54. Details are in [docs/ranking-eval.md](docs/ranking-eval.md). Run it with `npm run eval:ranking`.
 
 ## Webhooks
 

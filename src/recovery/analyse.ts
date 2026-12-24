@@ -1,6 +1,6 @@
-import { classify } from './classify.ts';
+import { classify, namedId } from './classify.ts';
 import { rankCandidates } from './rank.ts';
-import type { Candidate, PastDeposit } from './rank.ts';
+import type { Candidate, NamedDeposit, PastDeposit } from './rank.ts';
 import type { Customer, Deposit, Exception, Treasury } from './types.ts';
 
 const TOP = 3;
@@ -30,6 +30,19 @@ function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly D
   });
 }
 
+function namedCustomer(deposit: Deposit, customers: readonly Customer[]): bigint | null | undefined {
+  const settled = deposit.chain?.settled;
+  if ((settled?.kind === 'credit' || settled?.kind === 'release') && settled.customerId !== undefined)
+    return BigInt(settled.customerId);
+  const id = namedId(deposit);
+  const memo = deposit.memo?.value;
+  if (id === null && memo === undefined) return undefined;
+  const named = customers.find(
+    (c) => c.id === id || String(c.id) === memo || c.openInvoices.some((i) => i.reference === memo),
+  );
+  return named?.id ?? null;
+}
+
 function arrivedBefore(deposits: readonly Deposit[], at: number): Set<number> {
   const stray = deposits[at]?.chain?.ledger;
   return new Set(
@@ -56,6 +69,12 @@ export function analyse(deposits: readonly Deposit[], customers: readonly Custom
         ? [{ sender: deposit.sender, customerId: result.customerId, txHash: deposit.txHash }]
         : [],
     );
+  const unattributed = (before: ReadonlySet<number>): NamedDeposit[] =>
+    results.flatMap(({ deposit, result }, i) => {
+      if (!before.has(i) || result.status !== 'exception') return [];
+      const customerId = namedCustomer(deposit, customers);
+      return customerId === undefined ? [] : [{ sender: deposit.sender, customerId, txHash: deposit.txHash }];
+    });
   return results.map(({ deposit, result }, at): Analysed => {
     if (result.status === 'own') return { status: 'own', deposit };
     if (result.status === 'attributed')
@@ -65,7 +84,12 @@ export function analyse(deposits: readonly Deposit[], customers: readonly Custom
     return {
       status: 'exception',
       exception: result,
-      candidates: rankCandidates(result, withoutPaidInvoices(customers, earlier), history(before)).slice(0, TOP),
+      candidates: rankCandidates(
+        result,
+        withoutPaidInvoices(customers, earlier),
+        history(before),
+        unattributed(before),
+      ).slice(0, TOP),
     };
   });
 }
