@@ -1,6 +1,7 @@
 import approvers from '../../data/approvers.json' with { type: 'json' };
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import { shortId } from './shared.ts';
+import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { actionsOf } from './actions.ts';
 import { SETTLED_BADGES } from './badges.ts';
@@ -8,6 +9,7 @@ import { icon } from './icons.ts';
 import {
   approvedWhen,
   linkedTx,
+  movedAddress,
   openView,
   pastDeposits,
   reasonOf,
@@ -297,6 +299,36 @@ describe('sharing a deposit', () => {
     expect(text).toContain(`/tx/${'b'.repeat(64)}`);
     for (const { label } of config.customers.filter((c) => c.label !== '')) expect(text).not.toContain(label);
     expect(text).not.toMatch(/[Cc]ustomer (?!ID)\d/);
+  });
+
+  it('says where a released deposit went and gives a minimum in USDC', () => {
+    const to = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
+    const released = stray({ hookCustomerId: 43n, amount: 500_000n }, { kind: 'release', txHash: 'b'.repeat(64), to });
+    const text = replyText(released, config.treasury);
+    expect(text).toContain(`We released it to ${shortId(to)}.`);
+    expect(text).toMatch(/Reason: Below \d+\.\d\d USDC minimum\./);
+  });
+
+  it('names the approver of an approval file once in the CSV', () => {
+    const [approver] = [{ name: 'Demo approver', publicKey: 'GDEMOKEY' }];
+    const approval = {
+      signature: 'valid' as const,
+      by: 'Demo approver (GDEM...OKEY)',
+      decision: { decidedBy: approver.publicKey },
+      at: '2026-12-19T09:38:00Z',
+      choice: { kind: 'refund' as const },
+    };
+    const item = { ...stray({ hookCustomerId: 43n }), approval } as unknown as StrayItem;
+    const csv = straysCsv([item], config.treasury, config.customers, [approver], []);
+    expect(csv).toContain('Demo approver GDEMOKEY');
+    expect(csv.split('Demo approver')).toHaveLength(2);
+  });
+
+  it('moves a linked address to the deposit the page now shows', () => {
+    expect(movedAddress('#unmatched/aa', 'aa')).toBeUndefined();
+    expect(movedAddress('#unmatched', 'bb')).toBeUndefined();
+    expect(movedAddress('#unmatched/aa', 'bb')).toBe('#unmatched/bb');
+    expect(movedAddress('#unmatched/aa', undefined)).toBe('#unmatched');
   });
 
   it('quotes a comma and a quote, and defuses a leading equals sign', () => {

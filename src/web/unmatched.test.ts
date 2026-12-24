@@ -41,6 +41,13 @@ describe('the card on Unmatched', () => {
     expect(button(view)).not.toContain('aria-disabled="true"');
   });
 
+  it('hands the card the reason of a failed approval and whether another one is running', () => {
+    expect(unmatchedView(strong, { ...facts, failure: 'No.', busy: true })).toMatchObject({
+      failure: 'No.',
+      busy: true,
+    });
+  });
+
   it('offers approve only to the key the holding treasury accepts, and names that key', () => {
     const view = unmatchedView(strong, { ...facts, approver: 'GOTHER' });
     expect(checkable(view, defaultPick(view))).toBe(false);
