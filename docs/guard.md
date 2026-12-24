@@ -2,7 +2,7 @@
 
 ## Use the guard in your own sender
 
-The plan guard is a separate entry point of this package. Install it with `npm install github:Aureliolo/inflowtrace` (Node 24 or newer) and import it as `inflowtrace/guard`. The import loads only the guard files and `@stellar/stellar-sdk`. The built guard in `dist/` is committed, so an install from git needs no build step.
+The plan guard is a separate entry point of this package. Install it with `npm install --allow-git=root github:Aureliolo/inflowtrace` (Node 24 or newer) and import it as `inflowtrace/guard`. The import loads only the guard files and `@stellar/stellar-sdk`. The built guard in `dist/` is committed, so an install from git needs no build step.
 
 ```js
 import { buildCustomerHook, checkBurn } from 'inflowtrace/guard';
