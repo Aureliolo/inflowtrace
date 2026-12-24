@@ -10,10 +10,12 @@ import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import sender from '../../data/sandbox-sender.json' with { type: 'json' };
 import relayer, { fetchPublic, relayOnce, runScheduled, type Env } from './relayer.ts';
+import { envelopeFrom, stray } from '../web/testing.ts';
+import { SETTLE_LOOKUPS, SETTLE_SCAN_BUDGET } from './strays.ts';
 import type { RefundLegDeps } from './refund-leg.ts';
-import { namespaceGate, SendGateObject, SendLock, type Gate, type GateNamespace } from './send-lock.ts';
+import { APPROVER_LOCK, namespaceGate, SendGateObject, SendLock, type Gate, type GateNamespace } from './send-lock.ts';
 import { memoryStorage } from './testing.ts';
-import { StrKey, xdr } from '@stellar/stellar-sdk';
+import { Address, Keypair, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
 
 const bindings = {
   SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) },
@@ -684,6 +686,118 @@ describe('the scheduled relayer', () => {
     expect(seen).toHaveLength(2);
     expect(seen[0]).toBe(seen[1]);
     log.mockRestore();
+  });
+
+  it('expires nothing while a settlement holds the approver lock, whatever the test payment lock does', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const names = new Map<unknown, SendGateObject>();
+    const namespace: GateNamespace = {
+      idFromName: (name) => name,
+      get: (name) => {
+        const object =
+          names.get(name) ?? new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+        names.set(name, object);
+        return { fetch: (url, init) => object.fetch(new Request(url, init)) };
+      },
+    };
+    const refund = vi.fn(() => Promise.resolve({ ok: true as const, hash: 'h', url: 'u' }));
+    const old = [stray({ txHash: 'a'.repeat(64) }), stray({ txHash: 'b'.repeat(64) })];
+    const expire = () => ({ strays: () => Promise.resolve(old), refund });
+    const hour = () =>
+      run(
+        withGate(namespace),
+        3_600_000 * 1_111_111,
+        withSandbox(),
+        () => Promise.resolve(),
+        () => fakeRefill({}),
+        expire,
+      );
+    await namespaceGate(namespace, APPROVER_LOCK).claim(false, 'settle');
+    await hour();
+    expect(refund).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith('Test mode expiry: another send holds the approver key, skipped.');
+    await namespaceGate(namespace, APPROVER_LOCK).release(false, 'settle');
+    await namespaceGate(namespace).claim(false, 'payment');
+    await hour();
+    expect(refund).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it('stops the settle route scan at its request budget with nothing sent', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const methods: string[] = [];
+    vi.stubGlobal('fetch', (_url: string, init: { body: string }) => {
+      const { method } = JSON.parse(init.body) as { method: string };
+      methods.push(method);
+      const result =
+        method === 'getHealth'
+          ? { oldestLedger: 10, latestLedger: 1000 }
+          : { events: [], cursor: `${String(methods.length * 2 ** 32)}-0`, latestLedger: 1000 };
+      return Promise.resolve(Response.json({ result }));
+    });
+    const record = withSandbox();
+    const response = await fetchPublic(
+      new Request('https://relayer.example/settle', {
+        method: 'POST',
+        body: JSON.stringify({
+          treasury: record.sandbox?.treasury.id,
+          deposit: 'a'.repeat(64),
+          action: 'refund',
+        }),
+      }),
+      env,
+      bindings,
+      record,
+    );
+    expect(response.status).toBe(502);
+    expect(methods).toHaveLength(SETTLE_SCAN_BUDGET);
+    expect(methods).not.toContain('sendTransaction');
+    vi.unstubAllGlobals();
+    log.mockRestore();
+  });
+
+  it('still answers the settle route when more transfers arrived than its scan may request', async () => {
+    const record = withSandbox();
+    const treasury = record.sandbox?.treasury.id ?? '';
+    const payer = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
+    const events = Array.from({ length: SETTLE_SCAN_BUDGET + 100 }, (_, n) => ({
+      id: String(n).padStart(19, '0'),
+      ledger: 500,
+      ledgerClosedAt: '2026-12-15T12:00:00Z',
+      txHash: String(n).padStart(64, '0'),
+      contractId: record.usdc,
+      topic: [
+        nativeToScVal('transfer', { type: 'symbol' }),
+        new Address(payer).toScVal(),
+        new Address(treasury).toScVal(),
+        nativeToScVal('USDC:G', { type: 'string' }),
+      ].map((t) => t.toXdr('base64')),
+      value: nativeToScVal(1n, { type: 'i128' }).toXdr('base64'),
+    }));
+    const methods: string[] = [];
+    vi.stubGlobal('fetch', (_url: string, init: { body: string }) => {
+      const { method } = JSON.parse(init.body) as { method: string };
+      methods.push(method);
+      const result =
+        method === 'getHealth'
+          ? { oldestLedger: 10, latestLedger: 1000 }
+          : method === 'getTransaction'
+            ? { envelopeXdr: envelopeFrom(payer) }
+            : { events, cursor: String(1000n << 32n), latestLedger: 1000 };
+      return Promise.resolve(Response.json({ result }));
+    });
+    const response = await fetchPublic(
+      new Request('https://relayer.example/settle', {
+        method: 'POST',
+        body: JSON.stringify({ treasury, deposit: 'a'.repeat(64), action: 'refund' }),
+      }),
+      env,
+      bindings,
+      record,
+    );
+    expect(response.status).toBe(409);
+    expect(methods.filter((m) => m === 'getTransaction')).toHaveLength(SETTLE_LOOKUPS);
+    vi.unstubAllGlobals();
   });
 
   it('expires only on the first run of the hour', async () => {
