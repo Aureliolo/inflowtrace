@@ -1,10 +1,11 @@
-import { STEADY_FROM } from "../recovery/rank.js";
+import { STEADY_FROM } from "../recovery/steady.js";
 const BACKSLASH = String.fromCharCode(92);
 export const ANSWERS = {
     likely: 'likely owner',
     possible: 'possible owner',
     shared: 'shared sender',
     unknown: 'unknown sender',
+    unnamed: 'no owner named',
 };
 export function remember({ transactions, memos }, { memo, hash }) {
     if (memo === null)
@@ -38,8 +39,8 @@ export function evidence({ answer, owner = '', earlier, memos, historyCutOffAt }
     const cut = historyCutOffAt === undefined
         ? ''
         : ` The sender's history was cut off: its payments were read back to ${historyCutOffAt} only.`;
-    if (answer === 'unknown') {
-        const why = earlier === 0
+    if (answer === 'unknown' || answer === 'unnamed') {
+        const why = answer === 'unknown'
             ? 'No earlier deposit from this sender was seen.'
             : 'This account gets a new memo for almost every deposit, so an earlier one names nobody.';
         return `${why}${cut} Refunding or asking the sender is a decision for a person.`;

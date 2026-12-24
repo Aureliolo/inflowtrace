@@ -1,6 +1,7 @@
 import type { Choice } from './decide.ts';
 import type { Candidate } from './rank.ts';
-import { SCORE, STEADY_FROM } from './rank.ts';
+import { SCORE } from './rank.ts';
+import { STEADY_FROM } from './steady.ts';
 import type { Exception, Reason } from './types.ts';
 
 export const CREDIT_AT = 60;

@@ -6,6 +6,7 @@ const emptyTally = () => ({
     possible: { right: 0, wrong: 0 },
     shared: 0,
     unknown: 0,
+    unnamed: 0,
     lastMemo: { right: 0, wrong: 0, silent: 0 },
     refundEverything: { right: 0, wrong: 0 },
     likelySenders: [],
@@ -15,19 +16,18 @@ export function check(deposits, checkFrom) {
     const senders = new Map();
     const likelySenders = new Set();
     const known = deposits.filter((deposit) => deposit.memo !== null);
-    const accountMemos = new Set();
-    let remembered = 0;
+    const account = historyOf();
     for (const transaction of Map.groupBy(known, (deposit) => deposit.hash).values()) {
         for (const { memo, sender, time } of transaction) {
             if (memo === null || time < checkFrom)
                 continue;
             const history = senders.get(sender);
-            const found = unlessNewMemos(ownerOf(history ?? historyOf()), remembered, accountMemos.size);
+            const found = unlessNewMemos(ownerOf(history ?? historyOf()), account);
             tally.checked += 1;
-            if (found.answer === 'shared' || found.answer === 'unknown')
-                tally[found.answer] += 1;
-            else
+            if (found.answer === 'likely' || found.answer === 'possible')
                 tally[found.answer][found.owner === memo ? 'right' : 'wrong'] += 1;
+            else
+                tally[found.answer] += 1;
             if (found.answer === 'likely')
                 likelySenders.add(sender);
             const last = history?.last;
@@ -37,11 +37,9 @@ export function check(deposits, checkFrom) {
         for (const deposit of transaction) {
             const history = senders.get(deposit.sender) ?? historyOf();
             remember(history, deposit);
-            if (deposit.memo !== null) {
+            remember(account, deposit);
+            if (deposit.memo !== null)
                 history.last = deposit.memo;
-                accountMemos.add(deposit.memo);
-                remembered += 1;
-            }
             senders.set(deposit.sender, history);
         }
     }
@@ -54,6 +52,7 @@ export function total(tallies) {
         sum.checked += tally.checked;
         sum.shared += tally.shared;
         sum.unknown += tally.unknown;
+        sum.unnamed += tally.unnamed;
         for (const key of ['likely', 'possible', 'lastMemo', 'refundEverything']) {
             sum[key].right += tally[key].right;
             sum[key].wrong += tally[key].wrong;

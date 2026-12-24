@@ -5,5 +5,5 @@
     "rootDir": ".",
     "outDir": "dist/cli"
   },
-  "include": ["src/main.ts"]
+  "include": ["src/install.ts"]
 }
