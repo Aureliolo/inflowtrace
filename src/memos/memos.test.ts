@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { run } from '../cli.ts';
 import { runMemos } from './cli.ts';
 import { horizon, NETWORKS, type GetFetch } from './horizon.ts';
-import { memosInWindow, ownerOfDeposit } from './rows.ts';
+import { historiesBySender, ownerOfDeposit } from './rows.ts';
 import { OWN_KEYS } from '../recovery/own-keys.ts';
 
 const address = (seed: number): string => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, seed));
@@ -361,8 +361,8 @@ describe('an account that gives every order a new memo', () => {
     }));
 
   it.each([
-    [30, 0, 'unknown'],
-    [30, 2, 'unknown'],
+    [30, 0, 'unnamed'],
+    [30, 2, 'unnamed'],
     [30, 3, 'possible'],
     [29, 0, 'possible'],
   ])('with %i earlier deposits, %i reusing a memo, answers %s', async (total, reused, answer) => {
@@ -375,19 +375,20 @@ describe('an account that gives every order a new memo', () => {
       ledger([...orders(total, reused), ...earlier(ALICE, ['a'], 17), { from: ALICE, memo: 'a' }]).io,
     );
     expect(JSON.parse(out)).toMatchObject({
-      total: { unknown: answer === 'unknown' ? 1 : 0, possible: { right: answer === 'unknown' ? 0 : 1 } },
+      total: { unknown: 0, unnamed: answer === 'unnamed' ? 1 : 0, possible: { right: answer === 'unnamed' ? 0 : 1 } },
     });
   });
 
   it('says why it names nobody', async () => {
     const { out } = await runMemos([DESK], ledger([...orders(30, 0), ...earlier(ALICE, ['a'], 17), {}]).io);
     expect(out).toContain(
-      'unknown sender: This account gets a new memo for almost every deposit, so an earlier one names nobody.',
+      'no owner named: This account gets a new memo for almost every deposit, so an earlier one names nobody.',
     );
+    expect(out).toContain('unknown sender 0, no owner named 1.');
   });
 
   it.each([
-    [3, 'unknown'],
+    [3, 'unnamed'],
     [4, 'possible'],
   ])('with %i earlier deposits from a sender whose history was cut off, answers %s', async (count, answer) => {
     const [found] = await listed([...orders(30, 0), ...earlier(ALICE, Array<string>(count).fill('a'), 17), {}]);
@@ -400,13 +401,22 @@ describe('an account that gives every order a new memo', () => {
     expect(found).toMatchObject({ answer: 'likely', owner: 'a' });
   });
 
-  it('counts only deposits made before the one it answers', async () => {
+  it('counts the whole period, so an early deposit is answered like a late one', async () => {
     const [found] = await listed([
       ...earlier(ALICE, ['a'], 17),
       { day: 18 },
       ...orders(30, 0).map((o) => ({ ...o, day: 19 })),
     ]);
-    expect(found).toMatchObject({ answer: 'possible', owner: 'a' });
+    expect(found).toMatchObject({ answer: 'unnamed', earlier: 1 });
+  });
+
+  it('counts two payments of one transaction as one deposit', async () => {
+    const pairs = orders(30, 0).flatMap((order, i) => [0, 1].map(() => ({ ...order, tx: `pair${String(i)}` })));
+    const sent = [...pairs, ...earlier(ALICE, ['a'], 17)];
+    const [found] = await listed([...sent, {}]);
+    expect(found).toMatchObject({ answer: 'unnamed' });
+    const { out } = await runMemos([DESK, '--check-from', '2026-12-20', '--json'], ledger([...sent, { memo: 'a' }]).io);
+    expect(JSON.parse(out)).toMatchObject({ total: { unnamed: 1, possible: { right: 0 } } });
   });
 });
 
@@ -434,6 +444,7 @@ describe('memos --check-from', () => {
       possible: { right: 1, wrong: 0 },
       shared: 1,
       unknown: 1,
+      unnamed: 0,
       lastMemo: { right: 3, wrong: 1, silent: 1 },
       refundEverything: { right: 0, wrong: 5 },
       likelySenders: [ALICE],
@@ -503,7 +514,8 @@ describe('reading for a caller that draws as it goes', () => {
 
   it("counts a sender's memos in the week with no request", async () => {
     const { urls, payments } = await week([...earlier(ALICE, ['a', 'a', 'b']), ...earlier(BOB, ['c']), {}]);
-    expect([ALICE, BOB, CAROL].map((sender) => memosInWindow(payments, sender))).toEqual([2, 1, 0]);
+    const senders = historiesBySender(payments);
+    expect([ALICE, BOB, CAROL].map((sender) => senders.get(sender)?.memos.size)).toEqual([2, 1, undefined]);
     expect(urls).toHaveLength(1);
   });
 

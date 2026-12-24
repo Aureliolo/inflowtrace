@@ -96,6 +96,7 @@ function tallyText(name: string, tally: Tally): string {
     `  possible owner: ${pair(possible)}`,
     `  shared sender: ${String(tally.shared)}`,
     `  unknown sender: ${String(tally.unknown)}`,
+    `  no owner named: ${String(tally.unnamed)}`,
     `  simple rule, the sender's last memo: ${pair(lastMemo)}, ${String(lastMemo.silent)} silent`,
     `  simple rule, refund everything: ${pair(refundEverything)}`,
   ].join('\n');
