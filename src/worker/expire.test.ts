@@ -161,6 +161,13 @@ describe('the live expiry', () => {
     expect(await shared.list()).toEqual([old, fresh]);
   });
 
+  it('keeps a deposit whose approvals only wait, and counts no refund', async () => {
+    perform.mockResolvedValue({ ok: false, message: RECORDED });
+    const shared = sharedStrays(() => Promise.resolve([old, fresh]));
+    expect(await expireStale(liveExpire(withSandbox, env, shared), NOW)).toContain('refunded 0 of 1');
+    expect(await shared.list()).toEqual([old, fresh]);
+  });
+
   it('adds the post-quantum vote above the approver limit, so later deposits are reached', async () => {
     const seed = Buffer.alloc(32, 5).toString('hex');
     const pqApprover = pqKeyId(Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex'));

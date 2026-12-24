@@ -2,6 +2,7 @@ import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { pqKeyId } from '../refund/pq.ts';
+import { RECORDED } from '../refund/stellar.ts';
 import { stray } from '../web/testing.ts';
 import { handleSettle, liveSettler, type SettleConfig, type SettleDeps } from './settle.ts';
 
@@ -58,6 +59,13 @@ describe('the settle route', () => {
     run.settleRefund.mockRejectedValueOnce(new Error('no'));
     const answer = (await (await run.ask(refund)).json()) as { ok: boolean };
     expect(answer.ok).toBe(false);
+  });
+
+  it('reports a first approval that only waits as not settled', async () => {
+    const run = setup();
+    run.settleRefund.mockResolvedValueOnce({ hash: 'refundhash', settled: false });
+    const answer: unknown = await (await run.ask(refund)).json();
+    expect(answer).toMatchObject({ ok: false, message: RECORDED, signed: { hash: 'refundhash' } });
   });
 
   it('refuses another treasury before it reads any deposit', async () => {

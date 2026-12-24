@@ -63,7 +63,6 @@ export function settlementEvents(
   ];
 }
 
-// One event for each approver and choice, however often the chain reports it.
 export function approvalEvents(
   decisions: readonly RecordedDecision[],
   at: number,
@@ -71,7 +70,7 @@ export function approvalEvents(
   origin: Record<string, string>,
   key: string,
 ): WebhookEvent[] {
-  return decisions.map(({ approver, choice, at: recorded }) => {
+  return decisions.map(({ approver, choice, ledger, at: recorded }) => {
     const target: Record<string, string> =
       choice.kind === 'credit'
         ? { customerId: choice.customerId }
@@ -90,7 +89,7 @@ export function approvalEvents(
         approverKind: approver.kind,
         secondApprovalNeeded: 'true',
       },
-      [key, approver.id, choice.kind, ...Object.values(target)].join(':'),
+      [key, approver.id, choice.kind, ...Object.values(target), String(ledger)].join(':'),
     );
   });
 }
