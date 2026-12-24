@@ -107,7 +107,9 @@ export interface Unmatched {
 
 const settledTime = (row: PaymentRow): number | undefined => {
   if (row.creditTx !== undefined) return row.creditAt;
-  return row.status === 'Refunded' ? row.outAt : undefined;
+  if (row.status === 'Refunded') return row.outAt;
+  // Only a payout leaves a stray 'Received', and its time is on the audit alone.
+  return row.status === 'Received' ? row.audit?.settledAt : undefined;
 };
 
 export function unmatchedFigures(all: readonly PaymentRow[], now: number, period: Period): Unmatched {

@@ -126,6 +126,14 @@ describe('unmatched figures', () => {
     expect(figures(released)).toMatchObject({ unmatched: 1, settled: 1, median: 240 });
   });
 
+  it('times a named direct transfer that was paid out to the payout', () => {
+    const paidOut = plain(
+      { sourceChain: 'stellar', hookCustomerId: 999n, ledgerTime: arrived },
+      { kind: 'payout', txHash: 'f'.repeat(64), at: arrived + 600, amount: 1_000_000n },
+    );
+    expect(figures(paidOut)).toMatchObject({ arrivals: 1, unmatched: 1, settled: 1, median: 600 });
+  });
+
   it('leaves out a settle time the chain read does not have', () => {
     const timeless = stray({ ledgerTime: arrived }, { kind: 'refund', txHash: 'f'.repeat(64) });
     const released = stray(
