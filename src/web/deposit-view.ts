@@ -1,4 +1,5 @@
 import { CHAINS, STELLAR_EXPLORER } from '../burn/chains.ts';
+import { claimLink } from '../claim/claim.ts';
 import { escapeHtml } from '../demo/page.ts';
 import { formatUsdc } from '../recovery/format.ts';
 import { EXAMPLE_TX, type Failure, type Found, type State } from './deposit-model.ts';
@@ -101,11 +102,52 @@ function details({ state, transfer, deposit, time }: Found): string {
   );
 }
 
+const CONTACT =
+  'A contract wallet, an exchange withdrawal or a payment to a deposit address cannot sign this way. ' +
+  'Contact the business instead.';
+
+function claimHtml({ payer }: Found): string {
+  if (payer === undefined) return '';
+  if (payer === 'contract') return `<p class="muted">${CONTACT}</p>`;
+  if (payer === 'unchecked')
+    return `<p class="muted">We could not check the paying wallet. Contact the business, or try again.</p>${again('Try again')}`;
+  return (
+    '<form class="find" id="claim"><h3>This is my payment</h3>' +
+    '<p class="muted">Sign a text message with the wallet that paid. No transaction, no gas, nothing sent to a server.</p>' +
+    '<div class="fld"><label for="customer">Your customer ID</label>' +
+    '<input class="mono" id="customer" required inputmode="numeric" pattern="0|[1-9][0-9]{0,19}" autocomplete="off"></div>' +
+    '<button class="btn primary" type="submit">Connect wallet and sign</button>' +
+    '<p class="hint">This proves that the holder of the paying wallet asks for it. ' +
+    'A person at the business still decides.</p>' +
+    `<p class="hint">${CONTACT}</p><div id="claimed" role="status"></div></form>`
+  );
+}
+
+export const claimNoteHtml = (tone: 'warn' | 'bad', text: string): string =>
+  `<div class="res ${tone}" role="alert">${icon('alert')}<span>${escapeHtml(text)}</span></div>`;
+
+export const wrongWalletHtml = (connected: string, sender: string): string =>
+  claimNoteHtml(
+    'warn',
+    `This wallet (${shortId(connected)}) did not send the payment. Switch to ${shortId(sender)} and try again.`,
+  );
+
+export function claimedHtml(code: string): string {
+  const link = escapeHtml(claimLink(code));
+  return (
+    `<p><b>Send this link to the business.</b></p><p class="mono claim-link">${link}</p>` +
+    `<button class="btn" type="button" data-copy="${link}" data-link aria-label="Copy the link">${icon('copy')}Copy</button>`
+  );
+}
+
 const WAITING: readonly State['kind'][] = ['not-found', 'confirming', 'on-the-way', 'arrived'];
 
 export function resultHtml(found: Found): string {
   const { kind } = found.state;
-  return status(...headline(found.state), details(found) + (WAITING.includes(kind) ? again(CHECK_AGAIN) : ''));
+  return (
+    status(...headline(found.state), details(found) + (WAITING.includes(kind) ? again(CHECK_AGAIN) : '')) +
+    claimHtml(found)
+  );
 }
 
 const FAILURES: Record<Failure, string> = {

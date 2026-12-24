@@ -1035,6 +1035,14 @@
 .co .find .btn {
   justify-content: center;
 }
+.co .find h3 {
+  margin: 0;
+  color: var(--head);
+}
+.co .claim-link {
+  overflow-wrap: anywhere;
+  margin: 0 0 var(--s2);
+}
 .co .stat h2 {
   margin: 0;
   font-size: var(--t-xl);
