@@ -1,6 +1,7 @@
 {
   "entry": [
     "src/main.ts",
+    "src/install.ts",
     "src/web/desk.ts",
     "src/web/pay.ts",
     "src/web/deposit.ts",

@@ -67,6 +67,10 @@ it('sends framing and base-uri protection headers with every page', () => {
     expect(headers).toContain(line);
 });
 
+it('draws the saved-data chip in the text colour that passes contrast on its grey', () => {
+  expect(read('./styles.css')).toMatch(/\.asof \{[^}]*\n {2}color: var\(--text\);/);
+});
+
 it('keeps the pay page free of inline styles and hard-coded colours', () => {
   for (const file of ['./pay.ts', './pay-view.ts']) {
     expect(read(file)).not.toContain('style=');

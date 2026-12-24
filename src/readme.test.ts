@@ -37,7 +37,12 @@ describe('docs/reference.md', () => {
           .map((name) => read(`./${dir}/${name}`)),
       ),
     ].join('\n');
-    const flags = new Set(read('../docs/reference.md').match(/(?<=\s|`)--[a-z][a-z-]*/gu) ?? []);
+    // --allow-git belongs to npm, not to a command.
+    const flags = new Set(
+      read('../docs/reference.md')
+        .replaceAll('--allow-git=root', '')
+        .match(/(?<=\s|`)--[a-z][a-z-]*/gu) ?? [],
+    );
     expect(flags.size).toBeGreaterThan(5);
     for (const flag of flags) {
       expect(code, flag).toContain(flag.slice(2));
@@ -157,7 +162,7 @@ describe('README shape', () => {
 
   it('names the pay page merchant, and the buttons it names exist on the desk', () => {
     expect(readme).toContain('Northwind Supply');
-    for (const label of ['Check', 'Approve']) expect(read('./web/stray-rows.ts')).toContain(`>${label} ` + '${noun}<');
+    expect(read('./web/decision-card.ts')).toContain('`Approve ${nounOf(');
   });
 });
 
@@ -273,7 +278,7 @@ describe('README at a glance', () => {
     expect(readme).toContain('10 have a possible owner and 100 have none');
     expect(readme).toContain('so this is not a blind test');
     expect(readme).toContain('Kraken and Binance list only a network fee');
-    expect(readme).toContain('it only names an owner');
+    expect(readme).toContain('at most it names a likely owner');
     expect(readme).toContain('names the wrong issued customer counts as paid');
   });
 
@@ -363,7 +368,6 @@ describe('the docs match what the code does', () => {
     'Each visitor can settle 8 deposits a day in Test mode.',
     'turn on Post-quantum key and approve.',
     'npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>',
-    'at most it names a likely owner',
     'cannot settle an unmatched deposit',
     'Only the admin can `release`',
     'commit `956f6a3`',

@@ -15,7 +15,8 @@ import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' }
 import snapshot from '../../data/desk-snapshot.json' with { type: 'json' };
 import { CHAINS, USDC_ASSET } from '../../src/burn/chains.ts';
 import { STELLAR_TOKEN_MESSENGER_MINTER } from '../../src/scan/message.ts';
-import { chromium } from 'playwright';
+import axe from 'axe-core';
+import { chromium, type Page } from 'playwright';
 import { EXAMPLES } from '../../src/web/memos-model.ts';
 import { config } from '../../src/web/testing.ts';
 import { EXAMPLE_TX } from '../../src/web/deposit-model.ts';
@@ -206,8 +207,8 @@ try {
     return desk.evaluate((tx) => {
       const rows = [...document.querySelectorAll<HTMLElement>('#strays-open .row')];
       const index = rows.findIndex((row) => row.hasAttribute('aria-current'));
-      const article = document.querySelectorAll<HTMLElement>('#strays-open .det-wrap > article')[index];
-      return { want: tx, got: article?.dataset['tx'] ?? '', focused: document.activeElement === rows[index] };
+      const amount = document.querySelector('#strays-open .det-wrap [data-f="amount"]');
+      return { want: tx, got: rows[index]?.dataset['tx'] ?? '', focused: document.activeElement === amount };
     }, want);
   };
   const reviewCount = await desk.locator('#home-body [data-review]').count();
@@ -229,14 +230,14 @@ try {
   const text = (await desk.locator('#app').textContent()) ?? '';
   if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by'))
     problems.push('desk: an approval was shown for an open deposit the file does not sign.');
-  if ((await desk.locator('#strays-done td[data-label="Approved by"] .mono').count()) < 1)
+  if ((await desk.locator('#strays-done td:nth-child(4) .mono').count()) < 1)
     problems.push('desk: Resolved shows no approver for a settlement an approver signed.');
   const heads = await desk.locator('#strays-done th').allInnerTexts();
-  if (heads.join('|') !== 'Amount|Resolution|Named customer|Approved by|Approved at (UTC)|Payout')
+  if (heads.join('|') !== 'Amount|Result|ID given|Approved by|When (UTC)|Transaction')
     problems.push(`desk: the Resolved columns are ${heads.join('|')}.`);
   await desk
-    .locator('#strays-open .why', {
-      hasText: /Connect a wallet to approve\.|Only the listed approver can approve here\./,
+    .locator('#strays-open .det-wrap [role="status"]', {
+      hasText: /No wallet found\.|Only a listed wallet can approve here\./,
     })
     .first()
     .waitFor({ state: 'attached', timeout: 15_000 })
@@ -330,9 +331,7 @@ try {
   await row.click();
   if (
     !(await desk
-      .locator('#strays-open .why', {
-        hasText: /Connect a wallet to approve\.|Only the listed approver can approve here\./,
-      })
+      .locator('#strays-open .det-wrap [role="status"]', { hasText: /No wallet found\.|Only a listed wallet/ })
       .first()
       .isVisible())
   )
@@ -349,8 +348,8 @@ try {
   if (((await desk.locator('#strays-done tbody tr').first().boundingBox())?.height ?? 999) > 110)
     problems.push('desk: a resolved record is not a compact row at 390 px wide.');
   await desk.locator('#strays-done .xb').first().click();
-  if ((await desk.locator('#strays-done tr.ex:not([hidden]) dt:visible').count()) !== 4)
-    problems.push('desk: a resolved record does not expand to its approval facts at 390 px wide.');
+  if ((await desk.locator('#strays-done tr.ex:not([hidden]) .dc-said:visible').count()) !== 1)
+    problems.push('desk: a resolved record does not expand to its card at 390 px wide.');
   await desk.locator('[data-t="open"]').click();
   await desk.evaluate(() => {
     document
@@ -611,29 +610,37 @@ try {
       .toEnvelope()
       .toXdr('base64');
   };
+  const openDeposits = (page: Page) =>
+    page.route('https://soroban-testnet.stellar.org/**', (route) => {
+      const body = route.request().postData() ?? '';
+      const reply = (result: object) =>
+        route.fulfill(answers(200, { jsonrpc: '2.0', id: Number(/"id":(\d+)/.exec(body)?.[1] ?? 1), result }));
+      if (body.includes('"getTransaction"'))
+        return reply({ envelopeXdr: burnEnvelope(body.includes('1'.repeat(64)) ? 1 : 2) });
+      if (body.includes('"getEvents"') && body.includes(at(sandbox.treasury.id)))
+        return reply({
+          events: opened,
+          cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`,
+          latestLedger: LEDGER,
+        });
+      return route.fallback();
+    });
   const stale = await context.newPage();
-  await stale.route('https://soroban-testnet.stellar.org/**', (route) => {
-    const body = route.request().postData() ?? '';
-    const reply = (result: object) =>
-      route.fulfill(answers(200, { jsonrpc: '2.0', id: Number(/"id":(\d+)/.exec(body)?.[1] ?? 1), result }));
-    if (body.includes('"getTransaction"'))
-      return reply({ envelopeXdr: burnEnvelope(body.includes('1'.repeat(64)) ? 1 : 2) });
-    if (body.includes('"getEvents"') && body.includes(at(sandbox.treasury.id)))
-      return reply({
-        events: opened,
-        cursor: `${(BigInt(LEDGER) << 32n).toString().padStart(19, '0')}-0000000001`,
-        latestLedger: LEDGER,
-      });
-    return route.fallback();
-  });
+  await openDeposits(stale);
   await stale.route('**/test-payment', (route) => route.fulfill(answers(200, { customerId: '999' })));
   await stale.goto(base + '#sandbox');
   await stale
-    .waitForFunction(() => document.querySelectorAll('#sandbox-desk .det:not(.hist-row)').length === 2, undefined, {
-      timeout: 60_000,
-    })
+    .waitForFunction(
+      () =>
+        document.querySelector('#sandbox-desk .det.dc') !== null &&
+        document.querySelectorAll('#sandbox-desk .row').length === 1,
+      undefined,
+      {
+        timeout: 60_000,
+      },
+    )
     .catch(() => {
-      problems.push('desk: Test mode does not show two open deposits.');
+      problems.push('desk: Test mode does not show one open card and one waiting row.');
     });
   await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
   await stale
@@ -804,24 +811,17 @@ try {
   await go('unmatched');
   await desk.setViewportSize({ width: 1440, height: 900 });
   await desk.locator('#strays-open .row').first().click();
-  const detail = desk.locator('#strays-open article:not([hidden])');
-  const banner = detail.locator('.why').first();
-  const [head, why, hint, approve] = await Promise.all([
-    detail.locator('.det-h').boundingBox(),
-    banner.boundingBox(),
-    detail.locator('.actcol .hint').boundingBox(),
-    detail.locator('.actcol .pri').boundingBox(),
-  ]);
+  const detail = desk.locator('#strays-open article');
+  const banner = detail.locator('[role="status"]');
+  const [head, why] = await Promise.all([detail.locator('.det-h').boundingBox(), banner.boundingBox()]);
   if (!head || !why || why.y < head.y + head.height)
-    problems.push('desk: the reason it cannot be approved is not directly under the deposit header.');
-  if (!hint || !approve || hint.y < approve.y + approve.height)
-    problems.push('desk: the irreversible warning is not under the approve button.');
-  if ((await detail.locator('.actcol .hint').innerText()) !== 'Settles on Stellar. Cannot be undone.')
-    problems.push('desk: the irreversible warning has other words.');
-  if (!(await banner.innerText()).startsWith('Only the listed approver can approve here.'))
-    problems.push('desk: with no wallet installed the reason does not name the listed approver.');
-  if ((await desk.locator('.titlerow #approvals').count()) !== 1 || (await desk.locator('details.dt').count()) < 1)
-    problems.push('desk: Import approval file or the Details disclosure is missing.');
+    problems.push('desk: the reason it cannot be approved is not under the deposit header.');
+  if (!(await banner.innerText()).startsWith('No wallet found.'))
+    problems.push('desk: with no wallet installed the card does not say so.');
+  if ((await detail.locator('button[data-a="connect"]', { hasText: 'Connect to approve' }).count()) !== 1)
+    problems.push('desk: with no wallet installed the card does not offer Connect to approve.');
+  if ((await detail.locator('#approvals').count()) !== 1 || (await detail.locator('details.dc-from').count()) !== 1)
+    problems.push('desk: Import approval file or the From disclosure is missing.');
   if (
     /stray/i.test((await desk.locator('[data-view="unmatched"]').innerText()) + (await desk.locator('nav').innerText()))
   )
@@ -830,15 +830,10 @@ try {
   const splitBox = await desk.locator('#strays-open .split').first().boundingBox();
   if (!listBox || !splitBox || Math.abs(listBox.height - splitBox.height) > 2)
     problems.push('desk: the list divider does not run the full height of the Unmatched card.');
-  if (!(await detail.locator('p.sentence').isVisible()) || (await detail.locator('details.dt[open]').count()) > 0)
-    problems.push('desk: the Unmatched detail does not show the reason sentence and closed details.');
-  const headGap = await detail
-    .locator('.sec h2')
-    .first()
-    .evaluate((el) => Number.parseFloat(getComputedStyle(el).marginBottom));
-  if (headGap < 8) problems.push('desk: a section heading sits tight against its content.');
+  if (!(await detail.locator('.dc-why').isVisible()) || (await detail.locator('details[open]').count()) > 0)
+    problems.push('desk: the Unmatched card does not show the reason and closed details.');
   await go('home');
-  if ((await desk.locator('#desk [data-action]').count()) > 0)
+  if ((await desk.locator('#desk [data-a="approve"]').count()) > 0)
     problems.push('desk: settle buttons are shown without a wallet.');
   console.log(`desk: ${await desk.locator('#status').innerText()}`);
 
@@ -872,7 +867,7 @@ try {
     problems.push('desk: Test mode shows no skeleton rows while it has no saved data.');
   if ((await slow.locator('#updated').innerText()).startsWith('Updated'))
     problems.push('desk: saved data is shown as just updated.');
-  if ((await slow.locator('#strays-open [data-action], #strays-open [data-try]').count()) > 0)
+  if ((await slow.locator('#strays-open [data-a="approve"]').count()) > 0)
     problems.push('desk: a money action is offered from saved data.');
   await slow.waitForTimeout(3000);
   if ((await slow.locator('#home-body').innerText()).includes('No deposits yet'))
@@ -1050,7 +1045,7 @@ try {
     .catch(() => {
       problems.push('desk: a kept read is not shown at once.');
     });
-  if ((await reopened.locator('#strays-open [data-action], #strays-open [data-try]').count()) > 0)
+  if ((await reopened.locator('#strays-open [data-a="approve"]').count()) > 0)
     problems.push('desk: a money action is offered from a kept read.');
   await reopened
     .locator('#sandbox-balance .kpi-v')
@@ -1097,7 +1092,7 @@ try {
     },
   );
   await linked.goto(`${base}#unmatched/${refunded}`);
-  await linked.locator(`#strays-open article[data-tx="${refunded}"]`).waitFor({ timeout: 30_000 });
+  await linked.locator(`#strays-open .row[aria-current][data-tx="${refunded}"]`).waitFor({ timeout: 30_000 });
   liveRead.resolve(undefined);
   await linked.locator('#status', { hasText: 'Updated' }).waitFor({ timeout: 120_000 });
   if ((await linked.locator(`#strays-done:not([hidden]) tr[data-tx="${refunded}"]`).count()) !== 1)
@@ -1496,6 +1491,71 @@ try {
     problems.push('pay: a saved send from an earlier build with no send time is dropped.');
   if (await pay.locator('.qr').isVisible()) problems.push('pay: the QR is open on a phone.');
   if (!kvl || kvl.y > 844) problems.push('pay: the address is below the fold at 390 x 844.');
+
+  const audit = await context.newPage();
+  await openDeposits(audit);
+  const found = new Set<string>();
+  const checkAccess = async (where: string, page = audit): Promise<void> => {
+    await page.addScriptTag({ content: axe.source });
+    const violations = await page.evaluate(async () => {
+      const result = await (window as unknown as { axe: typeof axe }).axe.run(document, {
+        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+      });
+      return result.violations.flatMap((v) =>
+        v.nodes.map((n) => `${v.id} at ${n.target.join(' ')}: ${n.failureSummary ?? ''}`),
+      );
+    });
+    for (const violation of violations) {
+      if (!found.has(violation)) problems.push(`a11y ${where}: ${violation.replace(/\s+/g, ' ')}`);
+      found.add(violation);
+    }
+  };
+  const offline = await context.newPage();
+  await offline.route(
+    (url) => !url.href.startsWith(base),
+    (route) => route.abort(),
+  );
+  const audited = [
+    '#home',
+    '#unmatched',
+    '#payments',
+    '#customers',
+    '#sandbox',
+    '#treasury',
+    '#memos',
+    'deposit.html',
+    'pay.html?id=43&amount=2',
+    'pay.html?id=999&amount=1',
+    '404.html',
+  ];
+  for (const colorScheme of ['light', 'dark'] as const) {
+    for (const width of [1280, 390]) {
+      await audit.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await audit.setViewportSize({ width, height: 844 });
+      await offline.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await offline.setViewportSize({ width, height: 844 });
+      await offline.goto(`${base}#customers`);
+      await offline.reload();
+      await offline.locator('[data-view="customers"] .asof').waitFor({ timeout: 120_000 });
+      await checkAccess(`#customers read failed ${colorScheme} ${String(width)}`, offline);
+      for (const path of audited) {
+        const where = `${path} ${colorScheme} ${String(width)}`;
+        await audit.goto(base + path);
+        await audit.reload();
+        if (path.startsWith('#')) {
+          await audit.locator(`[data-view="${path.slice(1)}"] h1`).waitFor();
+          await audit.locator('#status', { hasText: 'Updated' }).waitFor({ state: 'attached', timeout: 120_000 });
+        }
+        if (path === '#sandbox') await audit.locator('#sandbox-desk .det').first().waitFor({ state: 'attached' });
+        await audit.waitForTimeout(500);
+        await checkAccess(where);
+        if (path === '#unmatched') {
+          await audit.locator('[data-t="done"]').click();
+          await checkAccess(`${where} resolved`);
+        }
+      }
+    }
+  }
 } catch (error) {
   problems.push(error instanceof Error ? error.message : String(error));
 } finally {

@@ -1,5 +1,5 @@
 import type { horizon, Payment } from './horizon.ts';
-import { STEADY_FROM } from '../recovery/rank.ts';
+import { STEADY_FROM } from '../recovery/steady.ts';
 import { historyOf, ownerOf, type History, type Owner } from './owner.ts';
 
 const SENDER_PAGES = 5;
