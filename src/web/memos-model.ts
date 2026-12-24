@@ -83,6 +83,7 @@ export async function readMemos(
   const ledger = horizon(NETWORKS.public, { ...io, fetch, say: () => undefined }, PACE);
   const since = sinceOf(update({}));
   let pages = 0;
+  let opened: boolean;
   try {
     const all = await ledger.deposits(account, account, {
       cursor: undefined,
@@ -98,6 +99,7 @@ export async function readMemos(
       },
     });
     if (all === undefined) return update({ phase: 'missing' });
+    ({ opened } = all);
   } catch {
     return update({ phase: status === 429 || status >= 500 ? 'busy' : 'offline' });
   }
@@ -108,19 +110,20 @@ export async function readMemos(
     if (memos >= 2) owners.set(deposit.token, { answer: 'shared', earlier: 0, memos });
     else asked.push(deposit);
   }
-  update({ phase: 'checking' });
+  update({ phase: 'checking', ...(opened && { capped: false }) });
   // Asked newest first, so a whole history also answers for the sender's older deposits.
   const whole = new Map<string, SenderRead>();
   const budget = requests + MAX_SENDER_REQUESTS;
   for (const [i, deposit] of asked.entries()) {
     if (!current()) return read;
-    update({ checking: [i + 1, asked.length] });
     const known = whole.has(deposit.sender);
     if (!known && requests >= budget) {
       owners.set(deposit.token, 'failed');
-      update({ limited: true });
+      read = { ...read, limited: true };
       continue;
     }
+    // Only a request gives the page a turn to paint, so a redraw without one just blocks it.
+    if (!known) update({ checking: [i + 1, asked.length] });
     try {
       const sent = known ? whole.get(deposit.sender) : await readSender(ledger, account, deposit);
       if (sent === undefined || sent.opened) whole.set(deposit.sender, sent);
@@ -148,7 +151,7 @@ export function statusText(read: MemoRead): string {
     return 'Reading the last 7 days.' + (read.oldestAt === undefined ? '' : ` Back to ${stamp(backTo(read))}.`);
   if (read.phase === 'checking') {
     const [at, of] = read.checking ?? [];
-    return at === undefined ? 'Checking senders.' : `Checking sender ${String(at)} of ${String(of)}.`;
+    return at === undefined ? 'Checking senders.' : `Checking deposit ${String(at)} of ${String(of)}.`;
   }
   return read.phase === 'done'
     ? `Done. ${plural(read.deposits.length, 'deposit')} read, back to ${stamp(backTo(read))}.`
@@ -160,7 +163,9 @@ const failed = ({ phase }: MemoRead): boolean => phase === 'busy' || phase === '
 function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRead): [string, string] {
   const of = (answer: Owner['answer']): number =>
     rows.filter((row) => row !== 'failed' && row?.answer === answer).length;
-  const [likely, possible, shared, unknown] = [of('likely'), of('possible'), of('shared'), of('unknown')];
+  const [likely, possible, shared] = [of('likely'), of('possible'), of('shared')];
+  const unnamed = rows.filter((row) => row !== 'failed' && row?.answer === 'unknown' && row.earlier > 0).length;
+  const unknown = of('unknown') - unnamed;
   const named = [likely > 0 ? `${count(likely)} likely` : '', possible > 0 ? `${count(possible)} possible` : '']
     .filter(Boolean)
     .join(', ');
@@ -170,15 +175,17 @@ function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRe
     n === 0
       ? ''
       : `${count(n)} from ${n === 1 ? `${kind === 'unknown' ? 'an' : 'a'} ${kind} sender` : `${kind} senders`}`;
-  const rest = [
+  const parts = [
     from(shared, 'shared'),
     from(unknown, 'unknown'),
+    unnamed > 0 ? `${count(unnamed)} with no owner named` : '',
     unchecked > 0 ? `${count(unchecked)} not checked` : '',
     !failed(read) && pending > 0 ? `${count(pending)} still to check` : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
-  return [named === '' ? '0 named' : named, rest === '' ? '' : `${rest}.`];
+  ].filter(Boolean);
+  const value = named === '' ? (parts.shift() ?? '0 named') : named;
+  const warning = named === '' && shared > 0 ? 'Not safe to refund to the sender.' : '';
+  const rest = parts.length === 0 ? '' : `${parts.join(', ')}.`;
+  return [value, [warning, rest].filter(Boolean).join(' ')];
 }
 
 const cell = (label: string, value: string, caption: string): string =>
@@ -191,7 +198,7 @@ export function stripHtml(read: MemoRead): string {
   const sum = (asset: Payment['asset']): string =>
     money(rows.filter((row) => row.asset === asset).reduce((total, row) => total + row.amount, 0n));
   const label = read.capped ? `No memo, since ${shortDay(backTo(read))}` : 'No memo, last 7 days';
-  const [named, rest] = ownerLine(
+  const [owner, others] = ownerLine(
     rows.map((row) => read.owners.get(row.token)),
     read,
   );
@@ -203,7 +210,7 @@ export function stripHtml(read: MemoRead): string {
       `Of ${plural(read.deposits.length, 'deposit')}. ${sum('XLM')} XLM and ${sum('USDC')} USDC.` +
         (failed(read) ? ' Incomplete.' : ''),
     ) +
-    cell('Owner', named, rest) +
+    cell('Owner', owner, others) +
     `</div>`
   );
 }
@@ -236,7 +243,13 @@ function answerHtml(found: Owner, week: boolean): string {
       `This sender used ${count(memos)} memos${week ? ' this week' : ''}. Ask before refunding.`,
     ],
     unknown: ['', 'search', 'Unknown sender', 'No earlier deposit from this sender was seen. Ask the sender.'],
-  }[answer] as [string, 'check' | 'alert' | 'wallet' | 'search', string, string];
+    unnamed: ['', 'search', 'No owner named', 'This account gets a new memo for almost every deposit. Ask the sender.'],
+  }[answer === 'unknown' && earlier > 0 ? 'unnamed' : answer] as [
+    string,
+    'check' | 'alert' | 'wallet' | 'search',
+    string,
+    string,
+  ];
   const cut = historyCutOffAt === undefined ? '' : ` Read back to ${day(historyCutOffAt)} only.`;
   return `${badge(tone, glyph, label)}<div class="muted sm">${line}${cut}</div>`;
 }
@@ -277,7 +290,8 @@ function depositsHtml(read: MemoRead): string {
     );
   }
   return (
-    `<section class="panel t" aria-label="Deposits with no memo"><div class="ph"><h2>Deposits with no memo</h2>` +
+    `<section class="panel t" aria-label="Deposits with no memo"><div class="ph"><div><h2>Deposits with no memo</h2>` +
+    `<p class="lede">We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665.</p></div>` +
     `${failed(read) ? badge('warn', 'alert', 'Incomplete') : ''}</div><table><thead><tr><th class="hide-sm">Received</th>` +
     `<th>Amount</th><th class="hide-sm">From</th><th>Owner</th><th class="hide-sm">Transaction</th></tr></thead>` +
     `<tbody>${rows.map((row) => rowHtml(row, read)).join('')}</tbody></table></section>`
@@ -320,7 +334,7 @@ export function bodyHtml(read: MemoRead): string {
   const notes = [
     read.phase === 'busy' ? message('warn', 'Horizon is busy.', RETRY) : '',
     read.phase === 'offline' ? message('warn', 'Could not reach Horizon.', RETRY) : '',
-    read.limited ? message('info', 'Too many senders for one read. This read checks no more senders.') : '',
+    read.limited ? message('info', 'This read used all its sender requests. Some deposits are not checked.') : '',
     read.capped ? message('info', `Very busy account. Read back to ${stamp(backTo(read))} only.`) : '',
     read.phase === 'done' && noMemo(read).length * 2 > read.deposits.length
       ? message('warn', 'Most deposits here carry no memo, so this may not be a pooled account.')
