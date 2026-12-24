@@ -2,6 +2,9 @@
 
 ## Commands
 
+To check any Stellar account from anywhere without a clone, run `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>`.
+It prints each deposit that arrived with no memo, whose it likely is with the evidence and transaction, and the totals.
+
 Run `npx inflowtrace <command> --help` for every option. An unknown option prints the usage and exits 2.
 
 | Command | What it does |
@@ -61,7 +64,7 @@ It edits the sources in place, since some tests read files outside `contracts/`,
 
 Three static pages: the desk, the pay page and Find a deposit. The desk has the pages Home (balance, in transit, inflow with the median time to settle and the share that arrived unmatched, route health), Payments (a statement table that adds up to the treasury balance, and a CSV export), Unmatched (the deposits that need a decision), Missing memos (the deposits a pooled mainnet account received with no memo, read from public Horizon by your browser), Customers (each deposit address and what reached the treasury), Test mode and Treasury. The live desk reads the treasury from Stellar testnet and asks Circle's Iris sandbox from the browser for each source burn and refund receive, keeping the answers in localStorage. It marks arrivals that came through a deposit address. It has an approvals file input, and each loaded approval is checked in the browser against the approvers list. The Payments export holds the rows the filters show, a custom date range included, and says for each decided one what the decision was, who approved it and when. The Resolved table on Unmatched has its own export, which adds the asset, the arrival, the likely owner, the evidence and the approver names. The signed approvals of the demo are in `test/fixtures/demo/approvals.json`. The embedded snapshot is made with `npm run record:desk`, run again after each new run on chain.
 
-Any visitor can pick a decision on an open unmatched deposit on the Unmatched page and press "Check refund" or "Check credit", or on the Test mode page, where picking runs the check at once, with no wallet. The browser builds the same `settle_refund` or `settle_credit` call as the Varial (formerly Freighter) path and sends it to the Soroban RPC as a simulation only, from the public key of that treasury's approver on the Unmatched page and from the Test mode approver's public key on the Test mode page, while the Worker's `POST /settle` signs and sends the settlement. Simulation records the auth a call needs and checks no signature, so it runs the real treasury contract on testnet. The desk then says in words whether the treasury would accept the call once a listed approver signs it or refuse it, the settlement event it would emit and the fee estimate. Nothing is sent and nothing changes.
+Any visitor can pick a decision on an open unmatched deposit. On the Test mode page, picking runs the check at once, with no wallet. On the Unmatched page it runs only with a listed wallet connected. The browser builds the same `settle_refund` or `settle_credit` call as the Varial (formerly Freighter) path and sends it to the Soroban RPC as a simulation only, from the public key of that treasury's approver on the Unmatched page and from the Test mode approver's public key on the Test mode page, while the Worker's `POST /settle` signs and sends the settlement. Simulation records the auth a call needs and checks no signature, so it runs the real treasury contract on testnet. The card then says in words whether the treasury would accept the call once a listed approver signs it. Nothing is sent and nothing changes.
 
 The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", simulates four attacks on the main treasury and receiver, not the Test mode pair: a refund signed by a key that is not an approver, a second refund of a refunded deposit, a payout of the whole treasury balance, and an altered Circle message with its real attestation. Each line then says whether the contract refused it, with the error number and a link to the contract. Nothing is sent, so there is no transaction. `npm run attack` runs the full set from a clone.
 
@@ -87,7 +90,7 @@ npm run build:web
 npx vite preview --outDir ../../dist-web
 ```
 
-Open the printed address for the desk, `/pay.html` for the pay page and `/deposit.html` for Find a deposit. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads all three pages in a headless browser. It needs `npx playwright install chromium` once.
+Open the printed address for the desk, `/pay.html` for the pay page and `/deposit.html` for Find a deposit. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads all three pages in a headless browser and runs an axe-core accessibility audit on them. It needs `npx playwright install chromium` once.
 
 ## Find a deposit
 
@@ -140,4 +143,4 @@ A visitor sees Test mode's open unmatched deposits with the same cards, reasons 
 
 An approver can be an ML-DSA-44 key (FIPS 204) instead of a Stellar key. The treasury lists the key's SHA-256, and `settle_refund_pq` and `settle_credit_pq` settle an unmatched deposit when the host verifies the signature (CAP-87). Each signed message names one deposit, so a signature settles it once. The rules are T14 to T16 in [invariants.md](invariants.md). Only the Test mode treasury lists such a key. The Worker holds its secret.
 
-To try it, open the Test mode page, pick a decision and press "Approve with post-quantum key" (with "Refund sender" picked, or a credit). The Worker signs the message with its post-quantum secret and sends the public key, the Test mode Stellar key pays the fee, and the card links the transaction on stellar.expert. To run your own, see [deployment.md](deployment.md).
+To try it, open the Test mode page, pick a decision ("Refund sender" or a credit), turn on "Post-quantum key" and approve. The Worker signs the message with its post-quantum secret and sends the public key, the Test mode Stellar key pays the fee, and the card links the transaction on stellar.expert. To run your own, see [deployment.md](deployment.md).

@@ -55,20 +55,18 @@ const codeOf = async (): Promise<string> => {
 };
 
 describe('the claim link on the desk', () => {
-  it('shows who asks for which deposit, finding the sending transaction itself', async () => {
-    const read = await readDeskClaim(await codeOf(), [held], lookup);
-    expect(read.tx).toBe(held.txHash);
-    expect(read.text).toContain('customer ID 43');
+  it('names the customer a claim asks for, finding the sending transaction itself', async () => {
+    expect(await readDeskClaim(await codeOf(), [held], lookup)).toEqual({ tx: held.txHash, claim: '43' });
   });
 
-  it('refuses a claim signed by a wallet that did not pay', async () => {
+  it('opens the deposit and names the fault of a claim signed by a wallet that did not pay', async () => {
     const other = { ...held, sender: '0x9eF2513068b57e791e193D9bB176216cA7182Fc6' };
-    expect((await readDeskClaim(await codeOf(), [other], lookup)).text).toContain('did not send the payment');
+    expect(await readDeskClaim(await codeOf(), [other], lookup)).toEqual({ tx: held.txHash, fault: 'wrong-signer' });
   });
 
   it('says so when it cannot check, or the deposit is not listed', async () => {
     const down = () => Promise.reject(new Error('down'));
-    expect((await readDeskClaim(await codeOf(), [held], down)).text).toContain('cannot be checked yet');
+    expect((await readDeskClaim(await codeOf(), [held], down)).fault).toBe('no-source-transaction');
     expect((await readDeskClaim(await codeOf(), [], lookup)).text).toContain('not in the list');
     expect((await readDeskClaim('nonsense', [held], lookup)).text).toContain('damaged');
   });

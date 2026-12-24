@@ -6,6 +6,8 @@ import { depositFactoriesOf, parseDeployments, treasuriesOf, type Deployments } 
 import type { RecoverContext } from './recovery/cli.ts';
 import type { GetFetch } from './memos/horizon.ts';
 import { parse, usageError } from './live/args.ts';
+import { commandHelp, HELP_FLAGS, overview, type Command } from './help.ts';
+import { memosCommand } from './memos/command.ts';
 import type { Live } from './live/live.ts';
 import type { CliResult } from './result.ts';
 import type { RpcFetch } from './scan/rpc.ts';
@@ -317,15 +319,7 @@ async function deploySandbox(
   }
 }
 
-interface Command {
-  summary: string;
-  options: string[];
-  needsLive: boolean;
-  usage: () => Promise<string>;
-  run: (args: string[], io: Io) => CliResult | Promise<CliResult>;
-}
-
-const COMMANDS: Record<string, Command> = {
+const COMMANDS: Record<string, Command<Io>> = {
   guard: {
     summary: 'Check a planned cross-chain burn and refuse one that would strand the USDC.',
     options: [
@@ -663,24 +657,7 @@ const COMMANDS: Record<string, Command> = {
       }
     },
   },
-  memos: {
-    summary: 'List the deposits to a pooled account that arrived with no memo and whose each likely is. Read only.',
-    options: [
-      '<G address>  One or more pooled accounts that name customers by memo.',
-      '--from <date>  The first UTC day. Defaults to seven days before --to.',
-      '--to <date>  The UTC day to stop before. Defaults to tomorrow.',
-      '--check-from <date>  Hide the memos from this day on and count how often the owner is named right.',
-      '--testnet  Read Stellar testnet instead of the public network.',
-      '--json  Print the result as JSON.',
-    ],
-    needsLive: false,
-    usage: async () => (await import('./memos/cli.ts')).MEMOS_USAGE,
-    run: async (args, io) =>
-      (await import('./memos/cli.ts')).runMemos(args, {
-        ...io,
-        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      }),
-  },
+  memos: memosCommand,
   demo: {
     summary: 'Replay the recorded testnet run from fixtures, with no keys.',
     options: [
@@ -736,43 +713,14 @@ const COMMANDS: Record<string, Command> = {
   },
 };
 
-const commandNames = Object.keys(COMMANDS);
-
-function overview(): string {
-  const width = Math.max(...commandNames.map((name) => name.length));
-  const lines = Object.entries(COMMANDS).map(([name, { summary }]) => `  ${name.padEnd(width)}  ${summary}`);
-  return [
-    'Usage: inflowtrace <command> [options]',
-    '       inflowtrace --version',
-    '',
-    'Commands:',
-    ...lines,
-    '',
-    'Run "inflowtrace <command> --help" for the usage of one command.',
-  ].join('\n');
-}
-
-async function commandHelp(command: Command): Promise<string> {
-  return [
-    `Usage: ${await command.usage()}`,
-    '',
-    command.summary,
-    '',
-    'Options:',
-    ...command.options.map((line) => `  ${line}`),
-  ].join('\n');
-}
-
-const HELP_FLAGS = new Set(['--help', '-h']);
-
 export async function run(args: string[], io?: Io): Promise<CliResult> {
   const [name, ...rest] = args;
-  if (name === undefined) return { code: 2, out: overview() };
-  if (HELP_FLAGS.has(name) || name === 'help') return { code: 0, out: overview() };
+  if (name === undefined) return { code: 2, out: overview(COMMANDS) };
+  if (HELP_FLAGS.has(name) || name === 'help') return { code: 0, out: overview(COMMANDS) };
   if (name === '--version')
     return { code: 0, out: (JSON.parse(readFileSync(root('package.json'), 'utf8')) as { version: string }).version };
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
-  if (command === undefined) return { code: 2, out: `Unknown command: ${name}\n\n${overview()}` };
+  if (command === undefined) return { code: 2, out: `Unknown command: ${name}\n\n${overview(COMMANDS)}` };
   if (rest.some((arg) => HELP_FLAGS.has(arg))) return { code: 0, out: await commandHelp(command) };
   return command.run(rest, io ?? (await realIo(command.needsLive)));
 }
