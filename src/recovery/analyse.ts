@@ -1,5 +1,5 @@
 import { classify } from './classify.ts';
-import { rankCandidates } from './rank.ts';
+import { invoiceFor, rankCandidates } from './rank.ts';
 import type { Candidate, PastDeposit } from './rank.ts';
 import type { Customer, Deposit, Exception, Treasury } from './types.ts';
 
@@ -17,14 +17,14 @@ function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly D
   const paid = earlier.flatMap((d) => {
     const s = d.chain?.settled;
     return (s?.kind === 'credit' || s?.kind === 'release') && s.customerId !== undefined
-      ? [{ customerId: s.customerId, amount: d.amount }]
+      ? [{ customerId: s.customerId, deposit: d }]
       : [];
   });
   return customers.map((c) => {
     const left = [...c.openInvoices];
     for (const p of paid.filter((x) => x.customerId === String(c.id))) {
-      const at = left.findIndex((i) => i.amount === p.amount);
-      if (at >= 0) left.splice(at, 1);
+      const invoice = invoiceFor(left, p.deposit);
+      if (invoice && !invoice.recurring) left.splice(left.indexOf(invoice), 1);
     }
     return { ...c, openInvoices: left };
   });

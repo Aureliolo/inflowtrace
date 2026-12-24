@@ -288,7 +288,7 @@ export async function runScheduled(
       try {
         console.log(
           await refillSandbox(
-            { ...deps, send: (call) => guarded(gate, () => deps.send(call)) },
+            { ...deps, send: (call) => guarded(gate, () => deps.send(call), true) },
             sandbox.receiver.id,
             scheduledTime,
           ),

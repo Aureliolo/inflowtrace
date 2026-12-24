@@ -1,5 +1,6 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { SANDBOX_TREASURY, config, stray, withSandboxTreasury } from '../web/testing.ts';
 import { sharedStrays } from './strays.ts';
 import { liveExpire, MAX_EXPIRED, STALE_SECONDS, expireStale, type ExpireDeps } from './expire.ts';
@@ -66,6 +67,20 @@ describe('the sandbox expiry', () => {
       at(STALE_SECONDS + 500, 'a'),
       stray({ txHash: tx('n'), ledgerTime: NOW - STALE_SECONDS - 10, sender: 'not an address' }),
     ]);
+    await expireStale(run, NOW);
+    expect(refundedHashes(run)).toEqual([tx('a')]);
+  });
+
+  it('keeps the newest waiting deposit for ID 443, and refunds an older one', async () => {
+    const example = (age: number, c: string) =>
+      stray({
+        txHash: tx(c),
+        ledgerTime: NOW - age,
+        sender: sandboxSender.address,
+        hookCustomerId: 443n,
+        amount: 1_350_000n,
+      });
+    const run = deps([example(STALE_SECONDS + 500, 'a'), example(STALE_SECONDS + 10, 'b'), at(10, 'c')]);
     await expireStale(run, NOW);
     expect(refundedHashes(run)).toEqual([tx('a')]);
   });

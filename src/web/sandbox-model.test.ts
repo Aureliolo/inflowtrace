@@ -286,6 +286,17 @@ describe('the sandbox desk', () => {
     expect(credit?.label).toBe('Credit Customer 43');
   });
 
+  it('lists the waiting deposit for ID 443 first', () => {
+    const other = stray({ txHash: tx('1') });
+    const waiting = stray({
+      txHash: tx('2'),
+      sender: sandboxSender.address,
+      hookCustomerId: 443n,
+      amount: 1_350_000n,
+    });
+    expect(sandboxCardsHtml([other, waiting], new Map(), (item) => item.deposit.txHash)).toBe(tx('2') + tx('1'));
+  });
+
   it('offers nothing on a settled stray, and says so when no stray is open', () => {
     const done = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
     expect(sandboxChoices(done)).toEqual([]);
@@ -307,7 +318,7 @@ describe('the sandbox desk', () => {
 
   it('points the empty state at the Send test payment button', () => {
     expect(emptyHtml()).toContain(EMPTY_SANDBOX);
-    expect(emptyHtml()).toContain('arrives about once an hour');
+    expect(emptyHtml()).toContain('is sent within a few minutes');
     expect(emptyHtml()).toContain('press "Send test payment", the flask button at the top');
   });
 

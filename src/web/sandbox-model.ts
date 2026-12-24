@@ -35,18 +35,19 @@ import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' }
 
 const FALLBACK_CUSTOMER = 43n;
 
-export const MAX_OPEN_STRAYS = 2;
+export const MAX_OPEN_STRAYS = 5;
 export const TEST_AMOUNT_UNITS = 1_000_000n;
 export const TEST_INVOICE_UNITS = 1_350_000n;
+export const EXAMPLE_ID = 443n;
 
 export const SANDBOX_FULL =
-  'Test mode already holds two open unmatched deposits, so it cannot take a payment to an unknown customer. ' +
+  'Test mode already holds five open unmatched deposits, so it cannot take a payment to an unknown customer. ' +
   'Settle one of them first, or pay a listed customer.';
 
 export const EMPTY_SANDBOX = 'No open Test mode deposit';
 
 const EMPTY_SANDBOX_HINT =
-  'Nothing is waiting. A new test deposit arrives about once an hour. To make one now, press "Send test payment", the flask button at the top.';
+  'Nothing is waiting. A new test deposit for ID 443 is sent within a few minutes, unless today’s share is used up. To make one now, press "Send test payment", the flask button at the top.';
 
 export const emptyHtml = (): string =>
   `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><span>${EMPTY_SANDBOX_HINT}</span></div>`;
@@ -264,10 +265,15 @@ export function creditedHtml(
   return `<details class="dt sec frame-sec"><summary>${icon('chev')}Credited to customers</summary><dl class="kv cr">${rows.join('')}</dl></details>`;
 }
 
-export const createdBy = (strays: readonly StrayItem[]): StrayItem[] =>
+const createdBy = (strays: readonly StrayItem[]): StrayItem[] =>
   strays.filter((item) => item.deposit.sender.toLowerCase() === sandboxSender.address.toLowerCase());
 
-export const RENEW_AFTER_S = 4 * 3600;
+export const isExample = (item: StrayItem): boolean =>
+  item.deposit.hookCustomerId === EXAMPLE_ID &&
+  item.deposit.amount >= TEST_INVOICE_UNITS &&
+  createdBy([item]).length > 0;
+
+const RENEW_AFTER_S = 4 * 3600;
 
 export function countCreated(strays: readonly StrayItem[], nowS: number): number {
   const made = createdBy(strays);
@@ -749,6 +755,7 @@ export function sandboxCardsHtml(
   return (
     cards
       .filter((item) => !done(item))
+      .sort((x, y) => Number(isExample(y)) - Number(isExample(x)))
       .map(panel)
       .join('') +
     (history === ''
