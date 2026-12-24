@@ -58,12 +58,15 @@ const clock = (time: number): string =>
 const counted = (all: readonly PaymentRow[]): PaymentRow[] =>
   arrivedRows(all).filter((row) => row.time > 1e9 && row.status !== 'Paid out' && row.unrecorded !== true);
 
+const startOf = (now: number, period: Period): number =>
+  Math.floor(now / DAY) * DAY - (period === 'today' ? 0 : period === '3d' ? 2 : 6) * DAY;
+
 export function inflow(all: readonly PaymentRow[], now: number, period: Period): Inflow {
   const rows = counted(all);
   const midnight = Math.floor(now / DAY) * DAY;
   const today = period === 'today';
   const days = period === '3d' ? 3 : 7;
-  const start = today ? midnight : midnight - (days - 1) * DAY;
+  const start = startOf(now, period);
   const step = today ? HOUR : DAY;
   const buckets = today ? 24 : days;
   const end = now + 1;
@@ -92,6 +95,53 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
     previousLabel: today ? `Yesterday until ${clock(now)}` : `Previous ${String(days)} days`,
     change: previous > 0n ? Math.round(Number(((total - previous) * 100n) / previous)) : undefined,
   };
+}
+
+export interface Unmatched {
+  arrivals: number;
+  unmatched: number;
+  percent: number | undefined;
+  settled: number;
+  median: number | undefined;
+}
+
+const settledTime = (row: PaymentRow): number | undefined => {
+  if (row.creditTx !== undefined) return row.creditAt;
+  if (row.status === 'Refunded') return row.outAt;
+  // Only a payout leaves a stray 'Received', and its time is on the audit alone.
+  return row.status === 'Received' ? row.audit?.settledAt : undefined;
+};
+
+export function unmatchedFigures(all: readonly PaymentRow[], now: number, period: Period): Unmatched {
+  const start = startOf(now, period);
+  const arrivals = counted(all).filter((row) => row.time >= start && row.time <= now);
+  const strays = arrivals.filter((row) => row.audit?.reason !== undefined);
+  const times = strays
+    .flatMap((row) => {
+      const at = settledTime(row);
+      return at === undefined ? [] : [at - row.time];
+    })
+    .toSorted((a, b) => a - b);
+  const [low, high = low] = times.slice(Math.floor((times.length - 1) / 2), Math.floor(times.length / 2) + 1);
+  return {
+    arrivals: arrivals.length,
+    unmatched: strays.length,
+    percent: arrivals.length === 0 ? undefined : Math.round((strays.length * 100) / arrivals.length),
+    settled: times.length,
+    median: low === undefined || high === undefined ? undefined : (low + high) / 2,
+  };
+}
+
+const deposits = (n: number): string => `${String(n)} ${n === 1 ? 'deposit' : 'deposits'}`;
+
+function unmatchedHtml(figures: Unmatched, updating: boolean): string {
+  const { median, percent } = figures;
+  const time =
+    median === undefined ? 'None settled in this period' : `${ageText(median)}, ${deposits(figures.settled)}`;
+  const share = `${deposits(figures.unmatched)}${percent === undefined ? '' : `, ${String(percent)}%`}`;
+  const tile = (label: string, value: string): string =>
+    `<div class="t"><div class="kpi-h">${label}</div><b>${updating ? '&nbsp;' : value}</b></div>`;
+  return `<div class="ifig">${tile('Median time to settle', time)}${tile('Arrived unmatched', share)}</div>`;
 }
 
 export function ageText(seconds: number): string {
@@ -218,7 +268,9 @@ function inflowPanel(
     `${updating ? '&nbsp;' : arrivals}</div>` +
     `<div class="kpi-c">Paid and unmatched arrivals. Direct transfers and payouts are not counted.</div></div>` +
     `<div class="t"><div class="kpi-h">${updating ? '&nbsp;' : previousLabel}</div>` +
-    `<b>${updating ? '&nbsp;' : usdc(flow.previous)}</b></div></div>
+    `<b>${updating ? '&nbsp;' : usdc(flow.previous)}</b></div></div>` +
+    unmatchedHtml(unmatchedFigures(all, now, period), updating) +
+    `
 <div class="cbox"><div class="yl" aria-hidden="true">${scale}` +
     `</div><div class="bars" role="group" aria-label="Inflow, ${name}, ${formatRounded(flow.total)} ` +
     `USDC">${bars}</div><div class="xl" aria-hidden="true">${flow.labels.map((l) => `<span>${l}</span>`).join('')}` +
@@ -415,5 +467,5 @@ export function homeHtml(
     : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period, offline, updating)}${recentPanel(rows)}</div>` +
       `<div class="rcol">${unmatchedPanel(rows, now)}${health}</div></div>`;
   const row = mine === undefined ? '' : mineRow(mine);
-  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline) : ''}${empty ? fresh : ''}${strip}${grid}`;
+  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline) : ''}${empty && !offline ? fresh : ''}${strip}${grid}`;
 }
