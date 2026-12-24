@@ -163,7 +163,9 @@ const failed = ({ phase }: MemoRead): boolean => phase === 'busy' || phase === '
 function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRead): [string, string] {
   const of = (answer: Owner['answer']): number =>
     rows.filter((row) => row !== 'failed' && row?.answer === answer).length;
-  const [likely, possible, shared, unknown] = [of('likely'), of('possible'), of('shared'), of('unknown')];
+  const [likely, possible, shared] = [of('likely'), of('possible'), of('shared')];
+  const unnamed = rows.filter((row) => row !== 'failed' && row?.answer === 'unknown' && row.earlier > 0).length;
+  const unknown = of('unknown') - unnamed;
   const named = [likely > 0 ? `${count(likely)} likely` : '', possible > 0 ? `${count(possible)} possible` : '']
     .filter(Boolean)
     .join(', ');
@@ -176,6 +178,7 @@ function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRe
   const parts = [
     from(shared, 'shared'),
     from(unknown, 'unknown'),
+    unnamed > 0 ? `${count(unnamed)} with no owner named` : '',
     unchecked > 0 ? `${count(unchecked)} not checked` : '',
     !failed(read) && pending > 0 ? `${count(pending)} still to check` : '',
   ].filter(Boolean);
@@ -240,7 +243,13 @@ function answerHtml(found: Owner, week: boolean): string {
       `This sender used ${count(memos)} memos${week ? ' this week' : ''}. Ask before refunding.`,
     ],
     unknown: ['', 'search', 'Unknown sender', 'No earlier deposit from this sender was seen. Ask the sender.'],
-  }[answer] as [string, 'check' | 'alert' | 'wallet' | 'search', string, string];
+    unnamed: ['', 'search', 'No owner named', 'This account gets a new memo for almost every deposit. Ask the sender.'],
+  }[answer === 'unknown' && earlier > 0 ? 'unnamed' : answer] as [
+    string,
+    'check' | 'alert' | 'wallet' | 'search',
+    string,
+    string,
+  ];
   const cut = historyCutOffAt === undefined ? '' : ` Read back to ${day(historyCutOffAt)} only.`;
   return `${badge(tone, glyph, label)}<div class="muted sm">${line}${cut}</div>`;
 }

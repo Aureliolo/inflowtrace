@@ -139,6 +139,18 @@ describe('the missing memos page', () => {
     expect(text(body)).toContain('Unknown sender');
   });
 
+  it('names nobody on one earlier memo where every order has a new one', async () => {
+    const orders = past(
+      BOB,
+      Array.from({ length: 30 }, (_, i) => `order${String(i)}`),
+    );
+    const { body, strip } = await read([...orders, ...past(ALICE, ['a']), {}]);
+    expect(text(body)).toContain(
+      'No owner named This account gets a new memo for almost every deposit. Ask the sender.',
+    );
+    expect(text(strip)).toContain('Owner 1 with no owner named');
+  });
+
   it('renders a hostile memo harmless', async () => {
     const { body } = await read([...past(ALICE, ['<img src=x>\u{202e}']), {}]);
     expect(body).not.toContain('<img');

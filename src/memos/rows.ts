@@ -2,6 +2,7 @@ import type { horizon, Payment } from './horizon.ts';
 import { historyOf, ownerOf, type Owner } from './owner.ts';
 
 const SENDER_PAGES = 5;
+const ENOUGH_DEPOSITS = 30;
 
 type Ledger = ReturnType<typeof horizon>;
 
@@ -15,12 +16,19 @@ export function readSender(ledger: Ledger, account: string, deposit: Payment): P
   return ledger.deposits(deposit.sender, account, { cursor: deposit.token, maxPages: SENDER_PAGES });
 }
 
+export function unlessNewMemos(found: Owner, deposits: number, distinct: number): Owner {
+  const { answer, earlier, memos, historyCutOffAt } = found;
+  if (answer !== 'possible' || deposits < ENOUGH_DEPOSITS || (deposits - distinct) * 10 >= deposits) return found;
+  return { answer: 'unknown', earlier, memos, ...(historyCutOffAt !== undefined && { historyCutOffAt }) };
+}
+
 export function ownerFrom(sent: SenderRead, from: string, deposits: readonly Payment[], deposit: Payment): Owner {
   const seen = [...deposits, ...(sent?.payments ?? [])].filter(
     (d) => d.token < deposit.token && d.sender === deposit.sender,
   );
   const cutOffAt = sent === undefined ? from : sent.opened ? undefined : (sent.oldestAt ?? deposit.time);
-  return ownerOf(historyOf(seen), cutOffAt);
+  const named = deposits.flatMap((d) => (d.token < deposit.token && d.memo !== null ? [d.memo] : []));
+  return unlessNewMemos(ownerOf(historyOf(seen), cutOffAt), named.length, new Set(named).size);
 }
 
 export async function ownerOfDeposit(
