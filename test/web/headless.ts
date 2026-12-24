@@ -18,6 +18,7 @@ import { STELLAR_TOKEN_MESSENGER_MINTER } from '../../src/scan/message.ts';
 import { chromium } from 'playwright';
 import { EXAMPLES } from '../../src/web/memos-model.ts';
 import { config } from '../../src/web/testing.ts';
+import { EXAMPLE_TX } from '../../src/web/deposit-model.ts';
 import { approverOf } from '../../src/deploy/record.ts';
 import { preview } from 'vite';
 
@@ -74,6 +75,7 @@ try {
   const evmReply = (method: string): unknown => {
     if (method === 'eth_blockNumber') return '0x100000';
     if (method === 'eth_getLogs') return [];
+    if (method === 'eth_getTransactionReceipt') return null;
     if (method === 'eth_call') return '0x' + '0'.repeat(64);
     return '0x0';
   };
@@ -255,6 +257,11 @@ try {
   const memoText = await desk.locator('[data-view="memos"]').innerText();
   for (const part of ['Possible owner', 'Check with the memo hidden', 'Of 3 deposits. 25.00 XLM'])
     if (!memoText.includes(part)) problems.push(`desk: Missing memos does not show ${part}.`);
+  const again = desk.waitForRequest('https://horizon.stellar.org/**', { timeout: 10_000 });
+  await desk.locator('#memo-form button[type="submit"]').click();
+  await again.catch(() => {
+    problems.push('desk: Check account does not read the same account again.');
+  });
   await go('home');
   await desk.setViewportSize({ width: 390, height: 844 });
   for (const view of ['home', 'unmatched', 'payments', 'customers', 'treasury', 'memos']) {
@@ -378,6 +385,8 @@ try {
   if (!(await desk.locator('.top .brand').isVisible())) problems.push('desk: the phone header does not name the app.');
   if ((await desk.locator('#side nav a[href^="pay.html"]').getAttribute('href')) !== 'pay.html?id=43&amount=2')
     problems.push('desk: the sidebar Pay page link is not the demo pay page.');
+  if ((await desk.locator('#side nav a[href="deposit.html"]').count()) !== 1)
+    problems.push('desk: the sidebar does not link to Find a deposit.');
   await go('home');
   const answers = (status: number, body: object) => ({
     status,
@@ -1122,6 +1131,17 @@ try {
   if ((await skipped.locator('[data-view]:not([hidden])').count()) !== 1)
     problems.push('desk: an unknown fragment does not show exactly the home view.');
 
+  const lookup = await open(`deposit.html?tx=${EXAMPLE_TX}`);
+  await lookup.getByRole('heading', { name: 'Not found yet' }).waitFor();
+  if ((await lookup.locator('main').count()) !== 1)
+    problems.push('deposit: the page has more or fewer than one main landmark.');
+  if ((await lookup.locator('#tx').inputValue()) !== EXAMPLE_TX)
+    problems.push('deposit: the field does not hold the hash from the address.');
+  await lookup.setViewportSize({ width: 390, height: 844 });
+  if (await lookup.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
+    problems.push('deposit: the page scrolls sideways on a phone.');
+  await lookup.close();
+
   const payPath = 'pay.html?id=7&amount=2';
   const pay = await open(payPath);
   await pay.locator('.nets [data-net]').first().waitFor();
@@ -1215,18 +1235,16 @@ try {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (
-      !(await refused.getByText('This link is not valid').isVisible()) ||
+      !(await refused.getByText('This payment link does not work').isVisible()) ||
       (await refused.locator('.left, [data-net], .big').count())
     )
       problems.push('pay: the link ' + bad + ' shows more than the one message.');
-    if (!/\S[^\n]*\. This page cannot take the payment/.test(await refused.locator('.stat .muted').innerText()))
-      problems.push('pay: the link ' + bad + ' gives no reason.');
+    if ((await refused.locator('.stat .muted').innerText()) !== 'Ask Northwind Supply for a new one.')
+      problems.push('pay: the link ' + bad + ' does not say who to ask.');
     const card = await refused.locator('.co.inv .rin').boundingBox();
     const wide = refused.viewportSize()?.width ?? 0;
     if (!card || Math.abs(card.x + card.width / 2 - wide / 2) > 24)
       problems.push('pay: the link ' + bad + ' is not centred on a wide screen.');
-    if ((await refused.getByRole('link', { name: 'Go back' }).count()) > 0)
-      problems.push('pay: the link ' + bad + ' offers Go back when opened with no page before it.');
   }
   const missing = await open('404.html');
   if (
@@ -1251,12 +1269,13 @@ try {
   await fresh.close();
   await pay.setViewportSize({ width: 390, height: 844 });
   await pay.reload();
-  await pay.locator('.nets [data-net]').first().waitFor();
+  await pay.locator('.netd summary').waitFor();
   if (await pay.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
     problems.push('pay: the page scrolls sideways at 390 px wide.');
   const [big, kvl] = await Promise.all(['.big', '.kvl'].map((s) => pay.locator(s).first().boundingBox()));
   if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
   if (await pay.getByText('Open in wallet').count()) problems.push('pay: the extra Open in wallet button is back.');
+  await pay.locator('.netd summary').click();
   await pay.locator('[data-net="stellar"]').click();
   await pay.locator('[role=tab][data-method=scan]').click();
   const unbroken = await pay
@@ -1378,11 +1397,11 @@ try {
   };
   const stillSent = async (): Promise<boolean> =>
     (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.nets [data-net]').count()) === 0;
+  let lostText = '';
   const lostShown = async (): Promise<boolean> =>
-    (await pay.getByText('Your payment did not go through. You can pay again.').isVisible()) &&
-    (await pay.locator('.nets [data-net]').first().isVisible());
+    (await pay.getByText(lostText).isVisible()) && (await pay.locator('.netd summary').isVisible());
   const unfoundShown = async (): Promise<boolean> =>
-    (await pay.getByText('We cannot find this payment.').isVisible()) &&
+    (await pay.getByText('We cannot find this payment').first().isVisible()) &&
     (await pay.getByText('Check your wallet before paying again.').isVisible()) &&
     (await pay.locator('.nets [data-net]').count()) === 0;
   const min = 60_000;
@@ -1422,6 +1441,7 @@ try {
     chain.receipt = receipt;
     chain.count = count;
     await seat(age, extra);
+    lostText = receipt === 'failed' ? 'No USDC left your wallet.' : 'We could not find your payment.';
     const result = await settle(expected === 'lost' ? lostShown : expected === 'unfound' ? unfoundShown : stillSent);
     if (!result.asked) problems.push('pay: ' + name + ' never asked the chain.');
     if (!result.shown) problems.push('pay: ' + name + ' does not end as ' + expected + '.');
@@ -1430,8 +1450,8 @@ try {
   chain.count = 5;
   await seat(11 * 60_000);
   await settle();
-  if (!(await within(() => pay.getByText('From Ethereum Sepolia it takes about 15 to 20 minutes.').isVisible(), 5000)))
-    problems.push('pay: a slow burn does not say how long it takes.');
+  if (!(await within(() => pay.getByText('Expected by').isVisible(), 5000)))
+    problems.push('pay: a slow burn does not say when to expect it.');
   chain.receipt = 'success';
   await settle();
   if (
@@ -1452,7 +1472,7 @@ try {
   const kept = async (): Promise<boolean> =>
     (await pay.locator('.nets [data-net]').count()) === 0 &&
     (await pay.locator('.stat').count()) > 0 &&
-    /Do not pay again|Credited|Payment received/.test(await pay.locator('.stat').innerText());
+    /Do not pay again|Payment complete|Payment received/.test(await pay.locator('.stat').innerText());
   if (!(await settle(kept)).shown) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
   chain.receipt = 'down';
   await seat(0);

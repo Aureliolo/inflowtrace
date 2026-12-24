@@ -1,7 +1,7 @@
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { sameAddress, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
-import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/format.ts';
+import { chainLabel, exactIfRounded, formatExact, formatRounded, moneyText } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import type { Approver, DeskItem } from '../demo/demo.ts';
@@ -289,14 +289,21 @@ export function kvBlock(item: StrayItem): string {
   );
 }
 
-const unitOf = ({ deposit }: StrayItem, treasury: Treasury): string =>
+export const unitOf = ({ deposit }: StrayItem, treasury: Treasury): string =>
   treasury.assets.includes(deposit.asset) ? 'USDC' : deposit.asset;
 
 export const amountText = (item: StrayItem, treasury: Treasury): string =>
   `${moneyText(item.deposit.amount, treasury.minAmount)} ${unitOf(item, treasury)}`;
 
-export const amountBlock = (item: StrayItem, treasury: Treasury): string =>
-  `<div class="amt">${escapeHtml(moneyText(item.deposit.amount, treasury.minAmount))}<small>${escapeHtml(unitOf(item, treasury))}</small></div>`;
+export const amountBlock = (item: StrayItem, treasury: Treasury): string => {
+  const shown = moneyText(item.deposit.amount, treasury.minAmount);
+  const unit = escapeHtml(unitOf(item, treasury));
+  const exact = exactIfRounded(item.deposit.amount, shown);
+  return (
+    `<div class="amt">${escapeHtml(shown)}<small>${unit}</small></div>` +
+    (exact === undefined ? '' : `<div class="muted">Exactly ${exact} ${unit}</div>`)
+  );
+};
 
 function depositAddressLabel(deposit: Deposit): string {
   const id = namedId(deposit);
@@ -448,7 +455,7 @@ export function openSplit(items: readonly StrayItem[], panel: Panel): string {
   );
 }
 
-const RESOLUTION = { refund: 'Refunded', credit: 'Credited', release: 'Released', payout: 'Paid out' } as const;
+export const RESOLUTION = { refund: 'Refunded', credit: 'Credited', release: 'Released', payout: 'Paid out' } as const;
 
 export const resolution = (item: StrayItem): string =>
   SETTLED_BADGES[RESOLUTION[item.deposit.chain?.settled?.kind ?? 'refund']];
@@ -538,7 +545,12 @@ export function resolvedTable(
       : item.deposit.chain?.settled?.kind === 'release'
         ? 'Not recorded on chain'
         : EMPTY;
-    const amount = `${escapeHtml(moneyText(settledAmount(item.deposit), item.deposit.chain?.settled?.kind === 'payout' ? 0n : treasury.minAmount))} USDC`;
+    const shown = moneyText(
+      settledAmount(item.deposit),
+      item.deposit.chain?.settled?.kind === 'payout' ? 0n : treasury.minAmount,
+    );
+    const amount = `${escapeHtml(shown)} USDC`;
+    const exact = exactIfRounded(settledAmount(item.deposit), shown);
     const what = `${resolution(item)}${escapeHtml(resolutionParty(item, customers))}`;
     const id = `r${String(i)}`;
     const facts: readonly (readonly [label: string, value: string])[] = [
@@ -556,6 +568,7 @@ export function resolvedTable(
       `<td data-label="Resolution">${what}</td>` +
       facts.map(([label, value]) => `<td class="hide-sm" data-label="${label}">${value}</td>`).join('') +
       `</tr><tr class="ex" id="${id}"${open ? '' : ' hidden'}><td colspan="6"><dl class="kv">` +
+      (exact === undefined ? '' : `<dt>Exact amount</dt><dd>${exact} USDC</dd>`) +
       facts.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('') +
       `</dl>${shareActions(item, treasury, true)}</td></tr>`
     );
@@ -567,6 +580,15 @@ export function resolvedTable(
     `</tbody></table></div></div>`
   );
 }
+
+export const ownersOf = (
+  item: StrayItem,
+  earlier: readonly DeskItem[],
+  customers: readonly Customer[],
+): [owners: string, evidence: string] => [
+  item.candidates.map((c) => customerName(c.customerId, customers)).join('; '),
+  item.candidates.map((c) => evidenceOf(item, c, earlier, customers)).join('; '),
+];
 
 export function straysCsv(
   items: readonly StrayItem[],
@@ -600,8 +622,7 @@ export function straysCsv(
       chainLabel(deposit.sourceChain),
       displayAddress(deposit.sender),
       reasonOf(item, treasury),
-      item.candidates.map((c) => customerName(c.customerId, customers)).join('; '),
-      item.candidates.map((c) => evidenceOf(item, c, earlier, customers)).join('; '),
+      ...ownersOf(item, earlier, customers),
       settled === undefined ? statusOf(item).label : `${RESOLUTION[settled.kind]}${resolutionParty(item, customers)}`,
       approval === undefined ? '' : `${approval.name === undefined ? '' : `${approval.name} `}${approval.by}`,
       deposit.txHash,

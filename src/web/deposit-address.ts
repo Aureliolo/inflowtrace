@@ -1,0 +1,146 @@
+import {
+  TransactionReceiptNotFoundError,
+  createPublicClient,
+  erc20Abi,
+  getAbiItem,
+  isAddressEqual,
+  parseEventLogs,
+  type Address,
+  type Hex,
+  type Log,
+  type Transport,
+} from 'viem';
+import { CHAINS, type ChainName } from '../burn/chains.ts';
+import type { Deployments } from '../deploy/record.ts';
+import { MIN_SWEEP } from '../deposit/sweep.ts';
+import { DEPOSIT_FOR_BURN } from '../watch/reader.ts';
+import type { WebConfig } from './config.ts';
+import { depositAddressOf } from './pay-model.ts';
+import { sourceTransports } from './transit.ts';
+
+const SWEEP_WINDOWS = 10;
+
+interface Spot {
+  block: bigint;
+  index: number;
+}
+
+export interface SourceTx {
+  block: bigint;
+  logs: Log[];
+  head(): Promise<bigint>;
+  sent(from: Address, fromBlock: bigint, toBlock: bigint): Promise<(Spot & { tx: Hex })[]>;
+  balance(address: Address): Promise<bigint>;
+}
+
+export type OpenSource = (chain: ChainName, tx: Hex) => Promise<SourceTx | undefined>;
+
+async function openOn(chain: ChainName, tx: Hex, transport: Transport): Promise<SourceTx | undefined> {
+  const { viemChain, usdc } = CHAINS[chain];
+  const client = createPublicClient({ chain: viemChain, transport });
+  let receipt;
+  try {
+    receipt = await client.getTransactionReceipt({ hash: tx });
+  } catch (error) {
+    if (error instanceof TransactionReceiptNotFoundError) return undefined;
+    throw error;
+  }
+  return {
+    block: receipt.blockNumber,
+    logs: receipt.logs,
+    head: () => client.getBlockNumber(),
+    sent: async (from, fromBlock, toBlock) => {
+      const event = getAbiItem({ abi: erc20Abi, name: 'Transfer' });
+      const logs = await client.getLogs({ address: usdc, event, args: { from }, fromBlock, toBlock });
+      return logs.map((l) => ({ tx: l.transactionHash, block: l.blockNumber, index: l.logIndex }));
+    },
+    balance: (address) =>
+      client.readContract({ address: usdc, abi: erc20Abi, functionName: 'balanceOf', args: [address] }),
+  };
+}
+
+// A pruned node answers null for an old receipt, which viem's fallback transport does not retry.
+export async function openSource(
+  chain: ChainName,
+  tx: Hex,
+  transports: readonly Transport[] = sourceTransports(chain),
+): Promise<SourceTx | undefined> {
+  let failure: Error | undefined;
+  for (const transport of transports) {
+    try {
+      const found = await openOn(chain, tx, transport);
+      if (found) return found;
+    } catch (error) {
+      failure = error as Error;
+    }
+  }
+  if (failure) throw failure;
+  return undefined;
+}
+
+function depositAddresses({ deployments, customers }: WebConfig, chain: ChainName): Address[] {
+  const { history = [], sandbox, ...current } = deployments;
+  return [current, ...history, ...(sandbox ? [sandbox] : [])].flatMap((record: Deployments) =>
+    (record.customerIds ?? customers.map((c) => String(c.id))).flatMap(
+      (id) => depositAddressOf(record, chain, BigInt(id)) ?? [],
+    ),
+  );
+}
+
+export interface Payment extends Spot {
+  chain: ChainName;
+  tx: Hex;
+  to: Address;
+  amount: bigint;
+  source: SourceTx;
+}
+
+function paymentIn(config: WebConfig, chain: ChainName, tx: Hex, source: SourceTx): Payment | 'foreign' | undefined {
+  const { usdc, tokenMessenger } = CHAINS[chain];
+  const burns = parseEventLogs({ abi: [DEPOSIT_FOR_BURN], logs: source.logs });
+  if (burns.some((l) => isAddressEqual(l.address, tokenMessenger))) return undefined;
+  const transfers = parseEventLogs({ abi: erc20Abi, eventName: 'Transfer', logs: source.logs }).filter((l) =>
+    isAddressEqual(l.address, usdc),
+  );
+  const ours = depositAddresses(config, chain);
+  const paid = transfers.find((l) => ours.some((address) => isAddressEqual(address, l.args.to)));
+  if (!paid) return transfers.length === 0 ? undefined : 'foreign';
+  const { to, value } = paid.args;
+  return { chain, tx, to, amount: value, block: source.block, index: paid.logIndex, source };
+}
+
+export async function findPayment(
+  open: OpenSource,
+  config: WebConfig,
+  tx: Hex,
+): Promise<Payment | { chain: ChainName; tx: Hex; foreign: true } | undefined> {
+  const reads = await Promise.allSettled(
+    (Object.keys(CHAINS) as ChainName[]).map(async (chain) => ({ chain, source: await open(chain, tx) })),
+  );
+  for (const read of reads) {
+    if (read.status !== 'fulfilled' || !read.value.source) continue;
+    const { chain, source } = read.value;
+    const paid = paymentIn(config, chain, tx, source);
+    return paid === 'foreign' ? { chain, tx, foreign: true } : paid;
+  }
+  const failed = reads.find((read) => read.status === 'rejected');
+  if (failed) throw failed.reason;
+  return undefined;
+}
+
+export type Sweep = { kind: 'swept'; tx: Hex } | { kind: 'waiting'; low: boolean } | { kind: 'unknown' };
+
+export async function findSweep({ chain, source, to, amount, block, index }: Payment): Promise<Sweep> {
+  const { logRange } = CHAINS[chain];
+  const head = await source.head();
+  let from = block;
+  for (let window = 0; window < SWEEP_WINDOWS && from <= head; window += 1) {
+    const end = from + logRange - 1n < head ? from + logRange - 1n : head;
+    const out = (await source.sent(to, from, end)).find((l) => l.block > block || l.index > index);
+    if (out) return { kind: 'swept', tx: out.tx };
+    from = end + 1n;
+  }
+  if (from <= head) return { kind: 'unknown' };
+  const held = await source.balance(to);
+  return held < amount ? { kind: 'unknown' } : { kind: 'waiting', low: held < MIN_SWEEP };
+}

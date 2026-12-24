@@ -1,0 +1,122 @@
+import { custom, encodeAbiParameters, encodeEventTopics, erc20Abi, pad, type Address, type Hex, type Log } from 'viem';
+import { describe, expect, it, vi } from 'vitest';
+import { CHAINS } from '../burn/chains.ts';
+import { openSource, type OpenSource, type SourceTx } from './deposit-address.ts';
+import { lookUp, type Reads } from './deposit-model.ts';
+import { resultHtml } from './deposit-view.ts';
+import { depositAddressOf } from './pay-model.ts';
+import { config } from './testing.ts';
+
+const CHAIN = 'ethereum-sepolia';
+const PAID: Hex = `0x${'7'.repeat(64)}`;
+const SWEEP: Hex = `0x${'8'.repeat(64)}`;
+const ADDRESS = depositAddressOf(config.deployments, CHAIN, 43n) ?? '0x';
+const FOREIGN: Address = `0x${'9'.repeat(40)}`;
+
+const transfer = (to: Address, value: bigint): Log => ({
+  address: CHAINS[CHAIN].usdc,
+  topics: encodeEventTopics({ abi: erc20Abi, eventName: 'Transfer', args: { from: FOREIGN, to } }) as [Hex, ...Hex[]],
+  data: encodeAbiParameters([{ type: 'uint256' }], [value]),
+  blockHash: pad('0x1'),
+  blockNumber: 100n,
+  logIndex: 3,
+  transactionHash: PAID,
+  transactionIndex: 0,
+  removed: false,
+});
+
+const source = (over: Partial<SourceTx> & { to?: Address; value?: bigint } = {}): SourceTx => ({
+  block: 100n,
+  logs: [transfer(over.to ?? ADDRESS, over.value ?? 2_000_000n)],
+  head: () => Promise.resolve(150n),
+  sent: () => Promise.resolve([]),
+  balance: () => Promise.resolve(over.value ?? 2_000_000n),
+  ...over,
+});
+
+const on =
+  (tx: SourceTx): OpenSource =>
+  (chain) =>
+    Promise.resolve(chain === CHAIN ? tx : undefined);
+
+const reply = (status: number, body: unknown) => ({ ok: status === 200, status, json: () => Promise.resolve(body) });
+
+const reads = (open: OpenSource, sweepKnown = true): Reads => ({
+  iris: (url) =>
+    Promise.resolve(
+      sweepKnown && url.includes('/0?') && url.includes(SWEEP)
+        ? reply(200, {
+            messages: [{ message: '0x', status: 'complete', destinationMintTxHash: 'd'.repeat(64) }],
+          })
+        : reply(404, {}),
+    ),
+  rpc: () => Promise.reject(new Error('unused')),
+  sourceTime: () => Promise.resolve(1),
+  code: () => Promise.resolve(undefined),
+  open,
+});
+
+const shown = async (from: Reads): Promise<string> => resultHtml(await lookUp(from, config, PAID, []));
+
+const swept = () => source({ sent: () => Promise.resolve([{ tx: SWEEP, block: 101n, index: 0 }]) });
+
+describe('a plain transfer', () => {
+  it('follows the sweep to the arrival on Stellar', async () => {
+    const html = await shown(reads(on(swept())));
+    expect(html).toContain('Arrived on Stellar');
+    expect(html).toContain('was swept');
+    expect(html).toContain('Your amount</dt><dd>2.00 USDC');
+    expect(html).toContain(`sepolia.etherscan.io/tx/${SWEEP}`);
+    expect(html).not.toContain('customer ID 43');
+  });
+
+  it('says swept while Circle does not know the sweep yet', async () => {
+    expect(await shown(reads(on(swept()), false))).toContain('Swept, on its way to Stellar');
+  });
+
+  it('says received and not swept yet', async () => {
+    const html = await shown(reads(on(source())));
+    expect(html).toContain('It has not been swept yet.');
+    expect(html).toContain('Check again');
+    expect(html).not.toContain(ADDRESS);
+  });
+
+  it('says what a small amount waits for', async () => {
+    expect(await shown(reads(on(source({ value: 500_000n }))))).toContain('at least 1.001002 USDC');
+  });
+
+  it('does not take an earlier send out of the address for the sweep', async () => {
+    const earlier = source({ sent: () => Promise.resolve([{ tx: SWEEP, block: 100n, index: 1 }]) });
+    expect(await shown(reads(on(earlier)))).toContain('It has not been swept yet.');
+  });
+
+  it('does not guess when the reads do not reach the head', async () => {
+    const sent = vi.fn(() => Promise.resolve([]));
+    const html = await shown(reads(on(source({ head: () => Promise.resolve(1_000_000n), sent }))));
+    expect(html).toContain('cannot tell whether it has been swept');
+    expect(sent).toHaveBeenCalledTimes(10);
+  });
+
+  it('does not guess when the address holds less and no sweep is found', async () => {
+    const html = await shown(reads(on(source({ balance: () => Promise.resolve(0n) }))));
+    expect(html).toContain('cannot tell whether it has been swept');
+  });
+
+  it('says a transfer to another address did not come here', async () => {
+    const html = await shown(reads(on(source({ to: FOREIGN }))));
+    expect(html).toContain('This payment did not go to an Inflowtrace address.');
+  });
+
+  it('reports a receipt that cannot be read', async () => {
+    const open: OpenSource = () => Promise.reject(new Error('down'));
+    await expect(shown(reads(open))).rejects.toMatchObject({ failure: 'source-down' });
+  });
+
+  it('asks the second node for a receipt the first no longer keeps', async () => {
+    const node = (result: unknown) => custom({ request: () => Promise.resolve(result) }, { retryCount: 0 });
+    const receipt = { blockNumber: '0x64', logs: [], status: '0x1', type: '0x2' };
+    const found = await openSource(CHAIN, PAID, [node(null), node(receipt)]);
+    expect(found?.block).toBe(100n);
+    expect(await openSource(CHAIN, PAID, [node(null), node(null)])).toBeUndefined();
+  });
+});

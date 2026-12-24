@@ -77,6 +77,8 @@ Two more real unmatched deposits are left open on purpose. They are not in the o
 
 They stay open because settling needs the approver of the treasury that holds them. The live desk shows them with their suggested decision and no approval.
 
+Customer 43 is demo data. Its invoice INV-4302 is a recurring charge of 1.35 USDC, so it stays open after each payment and the Test mode example keeps working. INV-4301 is a one-time invoice and closes once paid.
+
 The offline replay holds the five real unmatched deposits above that were burned in the recorded run, and four hand-written ones with no chain record: 800 USDC from a Stellar account, 1200 USDC from Base Sepolia, 250 USDC from Base Sepolia and 2 USDC from Base Sepolia. The last one holds one recorded decision and waits for a second approver. The demo approval is committed already signed, so the replay is the same every run and no key is kept. The other approvals in `test/fixtures/demo/approvals.json` are signed by the earlier treasury approver. The list of keys that may approve is `data/approvers.json`.
 
 ## Main treasury approver
@@ -99,9 +101,9 @@ npx wrangler secret put WEBHOOK_URLS
 npm run deploy:relayer
 ```
 
-`WEBHOOK_SECRET` is the signing secret your receiver verifies with. `WEBHOOK_URLS` is up to three https URLs, comma separated. Other URLs are ignored. Nothing a visitor sends can add one. Placeholders are in `.env.example`. The receiver code is in the README. The fields of each event are in [reference.md](reference.md#webhook-events).
+`WEBHOOK_SECRET` is the signing secret your receiver verifies with. `WEBHOOK_URLS` is up to three https URLs, comma separated. Other URLs are ignored. Nothing a visitor sends can add one. Placeholders are in `.env.example`. The receiver code is in [webhooks.md](webhooks.md). The fields of each event are in [reference.md](reference.md#webhook-events).
 
-The main treasury is read only while an endpoint is set. The first run after that sends nothing and notes the newest ledger, so earlier events are never sent.
+The main treasury is read only while an endpoint is set. The first run ever sends nothing and notes the newest ledger, so earlier events are never sent. If you remove the endpoints and set them again later, events from the pause can still be sent. The Worker sends events only while `data/deployments.json` records a Test mode pair.
 
 ## Test mode pair with a post-quantum approver
 

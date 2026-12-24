@@ -7,9 +7,9 @@ const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 const deployment = readFileSync(new URL('../docs/deployment.md', import.meta.url), 'utf8');
 
 function quickPath(): string {
-  const end = readme.indexOf('## How to run');
+  const end = readme.indexOf('## How it works');
   expect(end).toBeGreaterThan(0);
-  return readme.slice(readme.indexOf('## Try it'), end);
+  return readme.slice(readme.indexOf('## Three links, two minutes'), end);
 }
 
 describe('README wasm verification', () => {
@@ -20,7 +20,7 @@ describe('README wasm verification', () => {
 
 describe('README quick start', () => {
   it('opens with the quick path before any long section', () => {
-    const at = readme.indexOf('## Try it');
+    const at = readme.indexOf('## Three links, two minutes');
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(readme.indexOf('## How it works'));
     const block = quickPath();

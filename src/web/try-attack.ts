@@ -10,8 +10,9 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 
 const README_URL = 'https://github.com/Aureliolo/inflowtrace#quality';
+const RPC_TIMEOUT_MS = 20_000;
 
-export const TRIES: readonly { attack: string; story: string; meaning?: string }[] = [
+export const TRIES: readonly { attack: string; story: string; meaning?: string; unproven?: string }[] = [
   {
     attack: 'settle_refund signed by a key that is not a listed approver',
     story: 'A thief approves a refund with their own key, which is not an approver.',
@@ -24,6 +25,7 @@ export const TRIES: readonly { attack: string; story: string; meaning?: string }
     attack: 'payout of the whole treasury balance, which holds more than the unrecorded balance',
     story:
       'A refund takes no address, so a thief with an approver key tries to pay the whole treasury to an address instead.',
+    unproven: 'Either the whole balance is unrecorded, so this proves nothing, or the treasury has lost its cap.',
   },
   {
     attack: 'receive of a delivered message with its nonce changed and its real attestation',
@@ -34,11 +36,32 @@ export const TRIES: readonly { attack: string; story: string; meaning?: string }
 
 export type Verdict =
   | { outcome: 'refused'; contract: string; code: string; meaning: string }
-  | { outcome: 'accepted'; contract: string }
+  | { outcome: 'accepted'; contract: string; unproven?: string | undefined }
+  | { outcome: 'empty' }
   | { outcome: 'unexpected'; contract: string; detail: string }
   | { outcome: 'unavailable' };
 
-export async function tryAttack(index: number, { deployments }: WebConfig, simulate: Simulate): Promise<Verdict> {
+async function openDepositHeld({ deployments }: WebConfig, simulate: Simulate): Promise<boolean> {
+  const { treasury } = deployments;
+  try {
+    const { error } = await simulate({
+      contract: treasury.id,
+      method: 'settle_refund',
+      args: [
+        nativeToScVal(approverOf(deployments, treasury.id), { type: 'address' }),
+        nativeToScVal(pinned.open.domain, { type: 'u32' }),
+        nativeToScVal(Buffer.from(pinned.open.nonce.replace(/^0x/, ''), 'hex'), { type: 'bytes' }),
+      ],
+    });
+    return error === undefined;
+  } catch (error) {
+    console.warn(error);
+    return false;
+  }
+}
+
+export async function tryAttack(index: number, config: WebConfig, simulate: Simulate): Promise<Verdict> {
+  const { deployments } = config;
   const entry = TRIES[index];
   if (!entry) throw new Error('There is no such attack.');
   try {
@@ -49,6 +72,7 @@ export async function tryAttack(index: number, { deployments }: WebConfig, simul
       args: [nativeToScVal(treasury.id, { type: 'address' })],
     });
     if (typeof balance !== 'bigint') return { outcome: 'unavailable' };
+    if (entry.unproven !== undefined && balance === 0n) return { outcome: 'empty' };
     const attack = mainAttacks({
       ...pinned,
       balance,
@@ -61,7 +85,10 @@ export async function tryAttack(index: number, { deployments }: WebConfig, simul
     const [result] = await runAttacks([attack], simulate);
     if (!result) return { outcome: 'unavailable' };
     const { contract } = attack.call;
-    if (result.outcome === 'accepted') return { outcome: 'accepted', contract };
+    if (result.outcome === 'accepted') {
+      const unproven = entry.unproven && !(await openDepositHeld(config, simulate)) ? entry.unproven : undefined;
+      return { outcome: 'accepted', contract, unproven };
+    }
     if (result.outcome === 'unexpected') return { outcome: 'unexpected', contract, detail: result.detail };
     const code = /#(\d+)/.exec(attack.expect)?.[1] ?? '';
     return { outcome: 'refused', contract, code, meaning: entry.meaning ?? CONTRACT_REFUSALS[code] ?? '' };
@@ -77,7 +104,11 @@ const contractLink = (contract: string): string =>
 export function verdictView(verdict: Verdict): { tone: 'ok' | 'bad' | 'warn'; html: string } {
   if (verdict.outcome === 'unavailable')
     return { tone: 'warn', html: 'The check could not run, since the testnet could not be read. Try again.' };
+  if (verdict.outcome === 'empty')
+    return { tone: 'warn', html: 'The treasury holds no USDC, so there is nothing to take. Try again later.' };
   const link = contractLink(verdict.contract);
+  if (verdict.outcome === 'accepted' && verdict.unproven !== undefined)
+    return { tone: 'warn', html: `<span><b>Accepted.</b> ${escapeHtml(verdict.unproven)} ${link}</span>` };
   if (verdict.outcome === 'accepted')
     return { tone: 'bad', html: `<span><b>Accepted.</b> The contract did not refuse this. ${link}</span>` };
   if (verdict.outcome === 'unexpected')
@@ -96,18 +127,19 @@ export function attackPanelHtml(): string {
   const rows = TRIES.map(
     ({ story }, i) =>
       `<div class="ur"><div class="um"><div>${escapeHtml(story)}</div><div class="res" role="status"></div></div>` +
-      `<button class="btn" type="button" data-attack="${String(i)}">Run</button></div>`,
+      `<button class="btn" type="button" data-attack="${String(i)}" aria-label="Run: ${escapeHtml(story)}">Run</button></div>`,
   ).join('');
   return (
     `<section class="panel pu" id="try-attack" aria-label="Try to break it"><div class="ph"><h2>Try to break it</h2>` +
     `<button class="btn" type="button" data-attack="all">Run all</button></div>${rows}` +
-    `<p class="note">These are simulations, so they leave no transaction. ` +
+    `<p class="note">These attack the main treasury and receiver, not the Test mode pair. ` +
+    `They are simulations, so they leave no transaction. ` +
     `<a href="${README_URL}" target="_blank" rel="noreferrer noopener">Run the full set from a clone</a>.</p></section>`
   );
 }
 
 export function mountAttacks(panel: HTMLElement, config: WebConfig): void {
-  const simulate = realSimulate(TESTNET_RPC, config.deployments.deployer);
+  const simulate = realSimulate(TESTNET_RPC, config.deployments.deployer, RPC_TIMEOUT_MS);
   const buttons = [...panel.querySelectorAll<HTMLButtonElement>('[data-attack]')];
   const slots = [...panel.querySelectorAll<HTMLElement>('.res')];
   const run = async (indexes: readonly number[]): Promise<void> => {
