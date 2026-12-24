@@ -352,6 +352,55 @@ describe('memos lists deposits with no memo', () => {
   });
 });
 
+describe('an account that gives every order a new memo', () => {
+  const orders = (total: number, reused: number): Sent[] =>
+    Array.from({ length: total - 1 }, (_, i) => ({
+      from: BOB,
+      memo: `order${String(i % (total - 1 - reused))}`,
+      day: 17,
+    }));
+
+  it.each([
+    [30, 0, 'unknown'],
+    [30, 2, 'unknown'],
+    [30, 3, 'possible'],
+    [29, 0, 'possible'],
+  ])('with %i earlier deposits, %i reusing a memo, answers %s', async (total, reused, answer) => {
+    const sent = [...orders(total, reused), ...earlier(ALICE, ['a'], 17), {}];
+    const [found] = await listed(sent);
+    expect(found).toMatchObject({ answer, earlier: 1 });
+    expect(found?.owner).toBe(answer === 'possible' ? 'a' : undefined);
+    const { out } = await runMemos(
+      [DESK, '--check-from', '2026-12-20', '--json'],
+      ledger([...orders(total, reused), ...earlier(ALICE, ['a'], 17), { from: ALICE, memo: 'a' }]).io,
+    );
+    expect(JSON.parse(out)).toMatchObject({
+      total: { unknown: answer === 'unknown' ? 1 : 0, possible: { right: answer === 'unknown' ? 0 : 1 } },
+    });
+  });
+
+  it('says why it names nobody', async () => {
+    const { out } = await runMemos([DESK], ledger([...orders(30, 0), ...earlier(ALICE, ['a'], 17), {}]).io);
+    expect(out).toContain(
+      'unknown sender: This account gets a new memo for almost every deposit, so an earlier one names nobody.',
+    );
+  });
+
+  it('keeps a likely owner', async () => {
+    const [found] = await listed([opened(ALICE), ...orders(60, 0), ...earlier(ALICE, ['a', 'a', 'a', 'a'], 17), {}]);
+    expect(found).toMatchObject({ answer: 'likely', owner: 'a' });
+  });
+
+  it('counts only deposits made before the one it answers', async () => {
+    const [found] = await listed([
+      ...earlier(ALICE, ['a'], 17),
+      { day: 18 },
+      ...orders(30, 0).map((o) => ({ ...o, day: 19 })),
+    ]);
+    expect(found).toMatchObject({ answer: 'possible', owner: 'a' });
+  });
+});
+
 describe('memos --check-from', () => {
   const check = async (sent: Sent[]) => {
     const { out } = await runMemos([DESK, '--check-from', '2026-12-20', '--json'], ledger(sent).io);
