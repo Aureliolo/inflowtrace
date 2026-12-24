@@ -121,6 +121,7 @@ function customer(value: unknown): Customer {
       return {
         amount: big(invoice['amount'], 'invoice amount'),
         reference: text(invoice['reference'], 'invoice reference'),
+        ...(invoice['recurring'] === true && { recurring: true as const }),
       };
     }),
   };
