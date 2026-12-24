@@ -45,7 +45,7 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
-import { homeHtml, homeLoadingHtml, PERIODS, TRY_KEY, recordedText, updatedText, type Period } from './home.ts';
+import { homeHtml, homeLoadingHtml, introHtml, PERIODS, TRY_KEY, updatedText, type Mine, type Period } from './home.ts';
 import { customersHtml } from './customers.ts';
 import {
   exportWarning,
@@ -105,7 +105,7 @@ let noFreighter: boolean | undefined;
 let acting = false;
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
-let sandboxRows: readonly PaymentRow[] = [];
+let mine: Mine | undefined;
 let shownAt = Math.floor(Date.now() / 1000);
 let readAt = shownAt;
 let period: Period = '7d';
@@ -170,6 +170,7 @@ ${THEME_SWITCH}
 <header class="top">
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" ` +
   `aria-label="Menu">${icon('menu')}</button>
+<a class="brand" href="#home" data-go="home"><span class="logo">${icon('down')}</span><span class="bn">Inflowtrace</span></a>
 <button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
   `${icon('search')}</button>
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}` +
@@ -177,7 +178,7 @@ ${THEME_SWITCH}
 <span class="sp"></span>
 ` +
   (sandboxed
-    ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test payment</span></button>`
+    ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test<span class="tx"> payment</span></span></button>`
     : '') +
   `
 <span class="wal" id="wal">${connectButton(undefined, undefined)}</span>
@@ -187,8 +188,7 @@ ${THEME_SWITCH}
 <div data-view="home">
 <div class="titlerow"><h1>Home</h1><span class="upd" id="updated"></span>` +
   `</div>
-<p class="muted lead">Inflowtrace matches each USDC payment to a customer and holds the rest for review. ` +
-  `The figures belong to a demo business.</p>
+${introHtml(sandboxed)}
 <div class="res warn offline" data-offline role="status"></div>
 <div id="home-body">${homeLoadingHtml()}</div>
 </div>
@@ -408,7 +408,12 @@ function showOffline(next: DeskView): void {
   for (const slot of document.querySelectorAll('[data-offline]')) {
     slot.classList.toggle('warn', failed);
     slot.classList.toggle('info', !failed);
-    slot.innerHTML = notice;
+    slot.innerHTML = !failed && slot.closest('[data-view="home"]') ? '' : notice;
+  }
+  const send = document.querySelector<HTMLButtonElement>('.tsend');
+  if (send) {
+    send.disabled = failed;
+    send.title = failed ? 'Offline' : '';
   }
 }
 
@@ -460,9 +465,9 @@ function showHome(): void {
     chainBalance,
     savedAt(),
     sandboxed && localStorage.getItem(TRY_KEY) === null,
-    sandboxRows,
+    mine,
   );
-  const updated = current && isSaved(current) ? (failed ? recordedText(savedAt() ?? 0) : '') : updatedText(readAt);
+  const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   byId('updated').innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
 }
 
@@ -894,6 +899,8 @@ document.addEventListener('click', (event) => {
   if (go_?.dataset['go']) {
     event.preventDefault();
     go(go_.dataset['go'], true);
+    if (go_.dataset['waiting'] !== undefined)
+      document.querySelector('#sandbox-body .det:not(.hist-row, .pending)')?.scrollIntoView({ block: 'nearest' });
   }
 });
 window.addEventListener('hashchange', () => {
@@ -924,8 +931,9 @@ if (sandboxed)
     () => {
       go('sandbox', true);
     },
-    (read, shown) => {
-      sandboxRows = paymentRows(read.items, read.treasury, shown.customers, undefined, Math.floor(Date.now() / 1000));
+    (payment, arrived) => {
+      if (arrived && payment.txHash !== mine?.txHash) return;
+      mine = { txHash: payment.txHash, amount: payment.amount, arrived };
       if (current) showHome();
     },
   );
