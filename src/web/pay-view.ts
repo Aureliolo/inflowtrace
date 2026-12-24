@@ -400,6 +400,19 @@ function methodTabs(v: PayView, target: ScanTarget): string {
   );
 }
 
+function lostNote(v: PayView): string {
+  return v.lost === 'failed'
+    ? alertNote('bad', 'x', 'This payment failed. No USDC left your wallet. You can pay again.')
+    : v.lost === 'unfound'
+      ? alertNote(
+          'warn',
+          'alert',
+          'We could not find your payment. If your wallet sped it up or replaced it, it may still arrive. ' +
+            'Check your wallet before paying again.',
+        )
+      : '';
+}
+
 function rest(v: PayView, remaining: bigint): string {
   const units = restToPay(remaining, v.config.treasury.minAmount, v.network);
   const target = scanTarget(v.network, v.customerId, units, v.config);
@@ -413,6 +426,7 @@ function rest(v: PayView, remaining: bigint): string {
       ? `<p class="hint">Send at least ${exactText(units)} USDC. Anything above what is still owed is credited too.</p>`
       : '';
   return (
+    lostNote(v) +
     why +
     (target.kind === 'unavailable' ? `<p class="hint">${escapeHtml(target.reason)}</p>` : '') +
     methodTabs(due, target) +
@@ -428,19 +442,8 @@ function picker(v: PayView, target: ScanTarget): string {
       `<button type="button" data-net="${n}" aria-pressed="${String(n === v.network)}"${open ? ' disabled' : ''}>` +
       `${MARKS[n]}${networkLabel(n)}${n === v.network ? icon('check') : ''}</button>`,
   ).join('');
-  const dropped =
-    v.lost === 'failed'
-      ? alertNote('bad', 'x', 'This payment failed. No USDC left your wallet. You can pay again.')
-      : v.lost === 'unfound'
-        ? alertNote(
-            'warn',
-            'alert',
-            'We could not find your payment. If your wallet sped it up or replaced it, it may still arrive. ' +
-              'Check your wallet before paying again.',
-          )
-        : '';
   return (
-    `${dropped}<span class="label" id="pf">Pay from</span><details class="netd"${v.phone ? '' : ' open'}>` +
+    `${lostNote(v)}<span class="label" id="pf">Pay from</span><details class="netd"${v.phone ? '' : ' open'}>` +
     `<summary>${MARKS[v.network]}${networkLabel(v.network)}<span>Change</span></summary>` +
     `<div class="nets" role="group" aria-labelledby="pf">${nets}</div></details>
 ${methodTabs(v, target)}

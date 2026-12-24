@@ -17,6 +17,7 @@ const hold = vi.hoisted(() => ({
   connects: 0,
   phone: false,
   balance: undefined as bigint | undefined,
+  progress: undefined as object | undefined,
   source: 'pending',
   answer: undefined as ((account: string) => void) | undefined,
   refuse: undefined as ((error: unknown) => void) | undefined,
@@ -75,7 +76,8 @@ vi.mock('./pay-follow.ts', () => ({
         ? undefined
         : {
             session: { openedAt: 1, held: 0n, base: 0n, ledger: 100, ...previous },
-            progress: want.burn === undefined ? { stage: 'waiting' } : { stage: 'sent', sent: want.burn },
+            progress:
+              hold.progress ?? (want.burn === undefined ? { stage: 'waiting' } : { stage: 'sent', sent: want.burn }),
           },
     ),
 }));
@@ -182,6 +184,9 @@ beforeEach(() => {
   hold.answer = undefined;
   hold.refuse = undefined;
   hold.rejectStellar = undefined;
+  hold.progress = undefined;
+  hold.balance = undefined;
+  hold.source = 'pending';
 });
 
 afterEach(() => {
@@ -699,6 +704,38 @@ describe('pay page controls', () => {
     expect(page.page()).toContain('less than this payment');
     await page.press({ act: 'pay' });
     expect(hold.requests).not.toContain('burn');
+  });
+
+  it('turns Pay back on after the wallet is topped up', async () => {
+    hold.balance = 1n;
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    hold.balance = 100_000_000n;
+    await page.wait(10_000);
+    expect(page.page()).not.toContain('less than this payment');
+    await page.press({ act: 'pay' });
+    expect(hold.requests).toEqual(['burn']);
+  });
+
+  const payTheRest = async (): Promise<Tab> => {
+    hold.progress = { stage: 'underpaid', received: 10_000_000n, remaining: 10_000_000n };
+    const page = await openEvmRequest();
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await page.wait(0);
+    return page;
+  };
+
+  it('stops asking for the rest as soon as the wallet has sent it', async () => {
+    const page = await payTheRest();
+    expect(page.page()).toContain('<b>Do not pay again.</b>');
+  });
+
+  it('judges a rest payment that failed', async () => {
+    const page = await payTheRest();
+    hold.source = 'failed';
+    await page.wait(10_000);
+    expect(page.page()).toContain('This payment failed.');
   });
 
   it('asks the wallet for another account on Change', async () => {

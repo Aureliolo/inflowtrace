@@ -507,6 +507,15 @@ describe('follow', () => {
     });
   });
 
+  it('counts a rest sent by wallet while the first part is not yet credited', () => {
+    const progress = follow(units('3'), MIN, seen({ held: units('1.5'), burn: units('1.5') }));
+    expect(progress).toEqual({ stage: 'underpaid', received: units('1.5'), remaining: units('1.5'), sent: true });
+    expect(headline(progress, units('3'), 'ethereum-sepolia')).toMatchObject({
+      title: 'Payment sent',
+      sub: '1.50 of 3.00 USDC has arrived so far. The rest is on its way.',
+    });
+  });
+
   it('adds part payments up to the link amount', () => {
     expect(follow(units('2'), MIN, seen({ arrivals: [arrival('1'), arrival('1')] }))).toMatchObject({
       stage: 'credited',
