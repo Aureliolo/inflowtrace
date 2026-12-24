@@ -221,6 +221,12 @@ describe('the missing memos page', () => {
     expect(text(strip)).toContain('30 possible');
   });
 
+  it('draws a handful of times for 300 deposits from one sender', async () => {
+    const { seen, strip } = await read([...Array.from({ length: 300 }, () => ({})), ...past(ALICE, ['a'])]);
+    expect(seen.length).toBeLessThan(10);
+    expect(text(strip)).toContain('300 possible');
+  });
+
   it('counts only payments before a deposit when it reuses a sender', async () => {
     const { body } = await read([{ day: 20 }, { memo: 'a', day: 21 }, { day: 22 }]);
     expect(text(body)).toContain('Unknown sender');

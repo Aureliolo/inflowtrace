@@ -114,13 +114,14 @@ export async function readMemos(
   const budget = requests + MAX_SENDER_REQUESTS;
   for (const [i, deposit] of asked.entries()) {
     if (!current()) return read;
-    update({ checking: [i + 1, asked.length] });
     const known = whole.has(deposit.sender);
     if (!known && requests >= budget) {
       owners.set(deposit.token, 'failed');
-      update({ limited: true });
+      read = { ...read, limited: true };
       continue;
     }
+    // Only a request gives the page a turn to paint, so a redraw without one just blocks it.
+    if (!known) update({ checking: [i + 1, asked.length] });
     try {
       const sent = known ? whole.get(deposit.sender) : await readSender(ledger, account, deposit);
       if (sent === undefined || sent.opened) whole.set(deposit.sender, sent);
