@@ -108,9 +108,17 @@ describe('a plain transfer', () => {
     expect(html).not.toContain('Check again');
   });
 
-  it('still says waiting for a small amount the search no longer reaches', async () => {
-    const old = source({ value: 500_000n, head: () => Promise.resolve(1_000_000n) });
-    expect(await shown(reads(on(old)))).toContain('at least 1.001002 USDC');
+  it('only says a small payment may be waiting when the search does not reach the head', async () => {
+    const old = source({
+      value: 500_000n,
+      head: () => Promise.resolve(1_000_000n),
+      sent: (_, from, to) =>
+        Promise.resolve(from <= 900_000n && 900_000n <= to ? [{ tx: SWEEP, block: 900_000n, index: 0 }] : []),
+    });
+    const html = await shown(reads(on(old)));
+    expect(html).toContain('May still be waiting at the deposit address');
+    expect(html).toContain('or it may have moved on already');
+    expect(html).not.toContain('It moves on once');
   });
 
   it('says so when a transaction pays two deposit addresses', async () => {

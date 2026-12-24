@@ -19,7 +19,7 @@ import { parseCctpMessage, readRoute } from '../scan/message.ts';
 import { FORWARDERS } from '../guard/check.ts';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import type { WebConfig } from './config.ts';
-import { findPayment, findSweep, type OpenSource } from './deposit-address.ts';
+import { findPayment, findSweep, paysDepositAddress, type OpenSource } from './deposit-address.ts';
 import { irisLookup } from './iris.ts';
 import { sourceTransport } from './transit.ts';
 import { connect } from './wallet.ts';
@@ -172,9 +172,10 @@ export type State =
         | 'arrived'
         | 'foreign'
         | 'swept'
-        | 'received';
+        | 'received'
+        | 'paid-out';
     }
-  | { kind: 'waiting'; low: boolean }
+  | { kind: 'waiting'; low: boolean; unread?: true }
   | { kind: 'by-hand' }
   | { kind: 'credited'; customerId: string }
   | { kind: 'held'; badId?: bigint | null }
@@ -208,15 +209,19 @@ async function depositOf(
   snapshot: readonly Deposit[],
 ): Promise<Deposit | undefined> {
   const domain = CHAINS[transfer.chain].domain;
+  const nonce = transfer.nonce?.toLowerCase();
+  // A direct mint has no arrival record, so only its Stellar transaction names it.
   const same = (d: Deposit): boolean =>
-    d.chain?.cctp?.sourceDomain === domain && d.chain.cctp.nonce.toLowerCase() === transfer.nonce?.toLowerCase();
+    nonce === undefined
+      ? d.txHash === transfer.arrivedTx
+      : d.chain?.cctp?.sourceDomain === domain && d.chain.cctp.nonce.toLowerCase() === nonce;
   const saved = snapshot.find(same);
   if (saved?.chain?.settled) return saved;
   try {
     const { deposits, settlements } = await scan(reads.rpc, { rpcUrl: TESTNET_RPC, ...target });
     const deposit = mergeDeposits(saved ? [saved] : [], deposits).find(same);
     // The scan sets no settlement on a saved arrival the RPC has already dropped.
-    const settled = settlements.get(`${String(domain)}:${String(transfer.nonce?.toLowerCase())}`);
+    const settled = settlements.get(nonce === undefined ? String(transfer.arrivedTx) : `${String(domain)}:${nonce}`);
     return deposit?.chain && settled ? { ...deposit, chain: { ...deposit.chain, settled } } : deposit;
   } catch {
     throw new LookupFailed('rpc-down');
@@ -297,7 +302,11 @@ export async function lookUp(
   snapshot: readonly Deposit[],
 ): Promise<Found> {
   const transfer = await findTransfer(reads.iris, tx, targetsOf(config.deployments));
-  return transfer ? follow(reads, config, transfer, snapshot) : fromAddress(reads, config, tx, snapshot);
+  if (!transfer) return fromAddress(reads, config, tx, snapshot);
+  const alsoPlain =
+    (transfer.target ?? transfer.unbooked) &&
+    (await paysDepositAddress(reads.open, config, transfer.chain, tx as Hex).catch(() => false));
+  return follow(reads, config, alsoPlain ? { ...transfer, more: true } : transfer, snapshot);
 }
 
 async function follow(
@@ -307,8 +316,9 @@ async function follow(
   snapshot: readonly Deposit[],
 ): Promise<Found> {
   const { tx } = transfer;
+  const paidTo = transfer.target ?? transfer.unbooked;
   const [held, sent] = await Promise.all([
-    transfer.target && transfer.complete ? depositOf(reads, transfer, transfer.target, snapshot) : undefined,
+    paidTo && transfer.complete ? depositOf(reads, transfer, paidTo, snapshot) : undefined,
     reads.sourceTime(transfer.chain, tx).catch(() => undefined),
   ]);
   const deposit = held && withSource(held, tx);
@@ -319,7 +329,9 @@ async function follow(
       ? { kind: 'forwarded' }
       : deposit && transfer.target
         ? await stateOf(reads, config, transfer.chain, deposit, transfer.target)
-        : unmatchedState(transfer);
+        : deposit?.chain?.settled?.kind === 'payout'
+          ? { kind: 'paid-out' }
+          : unmatchedState(transfer);
   const claimable = state.kind === 'held' && transfer.target?.kind === 'main';
   const payer = claimable && deposit ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked') : undefined;
   return { state, transfer, ...(deposit && { deposit }), ...(time !== undefined && { time }), ...(payer && { payer }) };
