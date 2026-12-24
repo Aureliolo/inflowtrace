@@ -276,6 +276,7 @@ export async function depositsFrom(
             ? {
                 ...found.settled,
                 creditTx: credit.txHash,
+                ...(credit.at !== undefined && { creditAt: credit.at }),
                 ...(credit.approver !== undefined && { approver: credit.approver }),
               }
             : found.settled,

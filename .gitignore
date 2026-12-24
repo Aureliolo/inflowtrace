@@ -5,6 +5,7 @@ contracts/evm/artifacts/
 contracts/evm/cache/
 .env
 coverage/
+mutants.out*/
 test_snapshots/
 watch-state.json
 dist/package-test/
