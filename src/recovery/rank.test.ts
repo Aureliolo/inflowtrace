@@ -165,6 +165,28 @@ describe('rankCandidates', () => {
   });
 });
 
+describe('rankCandidates for a steady sender', () => {
+  const past = (sender: string, txHashes: readonly string[]): PastDeposit[] =>
+    txHashes.map((txHash) => ({ sender, customerId: 777n, txHash }));
+  const kinds = (sender: string, history: PastDeposit[]) =>
+    rankCandidates(exceptionOf({ sender }), [bob], history)[0]?.kinds;
+
+  it('never counts our own key as a steady sender', () => {
+    const own = sandboxSender.address;
+    expect(kinds(own, past(own, ['a', 'b', 'c', 'd']))).toBeUndefined();
+  });
+
+  it('does not count the deposit itself as an earlier one', () => {
+    const { txHash } = exceptionOf({ sender: evmSender }).deposit;
+    expect(kinds(evmSender, past(evmSender, ['a', 'b', 'c', txHash]))).toEqual(['sender']);
+  });
+
+  it('matches the earlier deposits whatever the case of the address', () => {
+    const upper = evmSender.toUpperCase().replace('0X', '0x');
+    expect(kinds(evmSender, past(upper, ['a', 'b', 'c', 'd']))).toEqual(['steadySender']);
+  });
+});
+
 const senders = ['0x' + '11'.repeat(20), '0x' + '22'.repeat(20)];
 const customerArb = fc.record({
   id: fc.bigInt({ min: 100n, max: 999n }),

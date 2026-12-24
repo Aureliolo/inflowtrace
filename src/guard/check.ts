@@ -219,11 +219,20 @@ function checkMaxFee(plan: BurnPlan): Refusal[] {
     ];
   }
   const amount = DECIMAL.exec(plan.amount);
-  const slow = plan.minFinalityThreshold !== undefined && plan.minFinalityThreshold > FAST_FINALITY;
-  if (slow || !amount) return [];
+  if (!amount) return [];
   const sent = stellarUnits(amount[1], amount[2]);
   const least = sent - stellarUnits(fee[1], fee[2]);
-  if (sent < MIN_ATTRIBUTABLE || least >= MIN_ATTRIBUTABLE) return [];
+  if (sent > 0n && least <= 0n) {
+    return [
+      {
+        code: 'MAX_FEE_INVALID',
+        message: "maxFee is not below the amount. Circle's TokenMessengerV2 rejects the burn.",
+        fix: 'Set maxFee below the amount.',
+      },
+    ];
+  }
+  const slow = plan.minFinalityThreshold !== undefined && plan.minFinalityThreshold > FAST_FINALITY;
+  if (slow || sent < MIN_ATTRIBUTABLE || least >= MIN_ATTRIBUTABLE) return [];
   return [
     {
       code: 'MAX_FEE_BELOW_MINIMUM',

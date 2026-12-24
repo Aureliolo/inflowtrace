@@ -1,8 +1,8 @@
 import { Account, Contract, Networks, TransactionBuilder, rpc, scValToNative } from '@stellar/stellar-sdk';
 import type { Call, Simulate } from './attack.ts';
 
-export function realSimulate(rpcUrl: string, source: string): Simulate {
-  const server = new rpc.Server(rpcUrl);
+export function realSimulate(rpcUrl: string, source: string, timeout?: number): Simulate {
+  const server = new rpc.Server(rpcUrl, timeout === undefined ? {} : { timeout });
   return async ({ contract, method, args, enforceAuth }: Call) => {
     const account = await server.getAccount(source);
     const tx = new TransactionBuilder(new Account(source, account.sequenceNumber()), {
