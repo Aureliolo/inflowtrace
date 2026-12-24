@@ -15,7 +15,9 @@ import { mergeDeposits } from '../recovery/load.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
-import { parseCctpMessage } from '../scan/message.ts';
+import { parseCctpMessage, readRoute } from '../scan/message.ts';
+import { FORWARDERS } from '../guard/check.ts';
+import { StrKey } from '@stellar/stellar-sdk/base';
 import type { WebConfig } from './config.ts';
 import { findPayment, findSweep, type OpenSource } from './deposit-address.ts';
 import { irisLookup } from './iris.ts';
@@ -33,6 +35,7 @@ export interface Target {
   receiver: string;
   treasury: string;
   usdc: string;
+  customerIds: readonly string[];
 }
 
 export function targetsOf({ history = [], sandbox, ...current }: Deployments): Target[] {
@@ -41,6 +44,7 @@ export function targetsOf({ history = [], sandbox, ...current }: Deployments): T
     receiver: d.receiver.id,
     treasury: d.treasury.id,
     usdc: d.usdc,
+    customerIds: d.customerIds ?? [],
   });
   return [...[current, ...history].map((d) => target('main', d)), ...(sandbox ? [target('test', sandbox)] : [])];
 }
@@ -50,6 +54,8 @@ export interface Transfer {
   tx: string;
   complete: boolean;
   target?: Target;
+  unbooked?: Target;
+  forwarded: boolean;
   elsewhere: boolean;
   nonce?: string;
   amount?: bigint;
@@ -60,6 +66,7 @@ export interface Transfer {
 const HEX_BYTES = /^0x([0-9a-f]{2})+$/i;
 const HEADER_AND_BODY = 376;
 const STELLAR_SCALE = 10n ** BigInt(STELLAR_DECIMALS - USDC_DECIMALS);
+const FORWARDER = `0x${Buffer.from(StrKey.decodeContract(FORWARDERS.testnet)).toString('hex')}`;
 
 interface IrisMessage {
   message?: unknown;
@@ -81,6 +88,8 @@ function transferOf(chain: ChainName, tx: string, item: IrisMessage, targets: re
         return parsed ? [{ target, parsed }] : [];
       })[0]
     : undefined;
+  const unbooked = readable && !found ? targets.find((target) => parseCctpMessage(bytes, target.treasury)) : undefined;
+  const forwarded = readable && readRoute(bytes)?.mintRecipient === FORWARDER;
   const destination = item.decodedMessage?.destinationDomain;
   const body = item.decodedMessage?.decodedMessageBody;
   const amount = typeof body?.amount === 'string' && /^\d+$/.test(body.amount) ? BigInt(body.amount) : undefined;
@@ -91,7 +100,13 @@ function transferOf(chain: ChainName, tx: string, item: IrisMessage, targets: re
     chain,
     tx,
     complete: item.status === 'complete',
-    elsewhere: !found && (readable || (destination !== undefined && Number(destination) !== STELLAR_DOMAIN)),
+    forwarded,
+    elsewhere:
+      !found &&
+      !unbooked &&
+      !forwarded &&
+      (readable || (destination !== undefined && Number(destination) !== STELLAR_DOMAIN)),
+    ...(unbooked && { unbooked }),
     ...(found && { target: found.target, nonce: found.parsed.nonce }),
     ...(amount !== undefined && { amount: amount * STELLAR_SCALE }),
     ...(hook !== undefined && { customerId: BigInt(hook) }),
@@ -137,14 +152,25 @@ export async function findTransfer(
     }),
   );
   const found = answers.flat();
-  const best = found.find((t) => t.target) ?? found[0];
+  const best = found.find((t) => t.target ?? t.unbooked) ?? found[0];
   const [failure] = failures;
   if (!best && failure) throw new LookupFailed(failure);
   return best;
 }
 
 export type State =
-  | { kind: 'not-found' | 'elsewhere' | 'confirming' | 'on-the-way' | 'arrived' | 'foreign' | 'swept' | 'received' }
+  | {
+      kind:
+        | 'not-found'
+        | 'elsewhere'
+        | 'forwarded'
+        | 'confirming'
+        | 'on-the-way'
+        | 'arrived'
+        | 'foreign'
+        | 'swept'
+        | 'received';
+    }
   | { kind: 'waiting'; low: boolean }
   | { kind: 'by-hand' }
   | { kind: 'credited'; customerId: string }
@@ -211,22 +237,29 @@ async function refundOf(
   }
 }
 
-async function stateOf(reads: Reads, config: WebConfig, chain: ChainName, deposit: Deposit): Promise<State> {
+async function stateOf(
+  reads: Reads,
+  config: WebConfig,
+  chain: ChainName,
+  deposit: Deposit,
+  target: Target,
+): Promise<State> {
   const settled = deposit.chain?.settled;
   if (settled?.kind === 'refund') {
     const refund = await refundOf(reads, chain, settled.txHash);
     return { kind: 'refunded', ...(refund && { refund }) };
   }
   if (settled?.customerId !== undefined) return { kind: 'by-hand' };
+  const customers = config.customers.filter((c) => target.customerIds.includes(String(c.id)));
   const [item] = deskItems({
     deposits: [deposit],
     records: [],
-    customers: config.customers,
+    customers,
     treasury: config.treasury,
     depositFactories: depositFactoriesOf(config.deployments),
   });
   if (item?.status === 'paid') return { kind: 'credited', customerId: String(item.customerId) };
-  const known = config.customers.some((c) => c.id === deposit.hookCustomerId);
+  const known = customers.some((c) => c.id === deposit.hookCustomerId);
   return { kind: 'held', unknownId: !known };
 }
 
@@ -273,14 +306,20 @@ async function follow(
   const time = sent ?? deposit?.ledgerTime;
   const state: State = transfer.elsewhere
     ? { kind: 'elsewhere' }
-    : deposit
-      ? await stateOf(reads, config, transfer.chain, deposit)
-      : !transfer.complete
-        ? { kind: 'confirming' }
-        : { kind: transfer.arrivedTx === undefined ? 'on-the-way' : 'arrived' };
-  const payer =
-    state.kind === 'held' && deposit ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked') : undefined;
+    : transfer.forwarded
+      ? { kind: 'forwarded' }
+      : deposit && transfer.target
+        ? await stateOf(reads, config, transfer.chain, deposit, transfer.target)
+        : unmatchedState(transfer);
+  const claimable = state.kind === 'held' && transfer.target?.kind === 'main';
+  const payer = claimable && deposit ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked') : undefined;
   return { state, transfer, ...(deposit && { deposit }), ...(time !== undefined && { time }), ...(payer && { payer }) };
+}
+
+function unmatchedState({ complete, arrivedTx, unbooked }: Transfer): State {
+  if (!complete) return { kind: 'confirming' };
+  if (arrivedTx === undefined) return { kind: 'on-the-way' };
+  return unbooked ? { kind: 'held', unknownId: false } : { kind: 'arrived' };
 }
 
 const sourceClient = (chain: ChainName) =>

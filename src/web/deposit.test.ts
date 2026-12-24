@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import type { EIP1193Provider } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { StrKey } from '@stellar/stellar-sdk/base';
 import { verifyClaim } from '../claim/claim.ts';
+import { FORWARDERS } from '../guard/check.ts';
+import { parseDeposits } from '../recovery/load.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { scan, type ScannedDeposit } from '../scan/scan.ts';
 import {
@@ -141,6 +144,49 @@ describe('the lookup', () => {
     const html = await shown(reads(real()));
     expect(html).toContain('Arrived on Stellar');
     expect(html).toContain('04a12f8ad946');
+  });
+
+  it('still shows the example result once the RPC has dropped its events', async () => {
+    const recorded = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
+    const html = await shown(reads(real()), recorded);
+    expect(html).toContain('Refunded to the sender');
+  });
+
+  it('does not credit a Test mode payment under an ID that treasury never issued', async () => {
+    const test = withSandboxTreasury(SANDBOX_TREASURY);
+    const { sandbox } = test.deployments;
+    if (!sandbox) throw new Error('no Test mode treasury');
+    sandbox.receiver = { ...sandbox.receiver, id: config.deployments.receiver.id };
+    const only = {
+      ...test,
+      deployments: { ...test.deployments, receiver: { ...sandbox.receiver, id: SANDBOX_TREASURY }, history: [] },
+    };
+    scanned({ ...deposit(43n), destination: SANDBOX_TREASURY });
+    const html = resultHtml(await lookUp(reads(real()), only, EXAMPLE_TX, []));
+    expect(html).toContain('Held for review');
+    expect(html).toContain('does not exist');
+    expect(html).not.toContain('id="claim"');
+  });
+
+  const mintingTo = (contract: string): Item => ({
+    ...real(),
+    message: real().message.replaceAll(
+      Buffer.from(StrKey.decodeContract(config.deployments.receiver.id)).toString('hex'),
+      Buffer.from(StrKey.decodeContract(contract)).toString('hex'),
+    ),
+  });
+
+  it('holds a transfer minted straight to the treasury', async () => {
+    const html = await shown(reads(mintingTo(config.deployments.treasury.id)));
+    expect(html).toContain('Held for review');
+    expect(html).toContain('Main treasury');
+    expect(html).not.toContain('did not go to this business');
+  });
+
+  it('says it cannot tell where a forwarded transfer went', async () => {
+    const html = await shown(reads(mintingTo(FORWARDERS.testnet)));
+    expect(html).toContain('This page cannot tell');
+    expect(html).not.toContain('did not go to this business');
   });
 
   it('says credited to the customer ID the payment named, with no name', async () => {
