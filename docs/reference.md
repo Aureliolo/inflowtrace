@@ -2,6 +2,9 @@
 
 ## Commands
 
+To check any Stellar account from anywhere without a clone, run `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>`.
+It prints each deposit that arrived with no memo, whose it likely is with the evidence and transaction, and the totals.
+
 Run `npx inflowtrace <command> --help` for every option. An unknown option prints the usage and exits 2.
 
 | Command | What it does |

@@ -1,7 +1,8 @@
 import { classify } from '../recovery/classify.ts';
 import { account, deposit, treasury } from '../recovery/fixtures.ts';
 import { suggest } from '../recovery/policy.ts';
-import { rankCandidates, STEADY_FROM, type PastDeposit } from '../recovery/rank.ts';
+import { rankCandidates, type PastDeposit } from '../recovery/rank.ts';
+import { STEADY_FROM } from '../recovery/steady.ts';
 import type { Customer } from '../recovery/types.ts';
 
 const PERIODS = ['2 to 15 December', '16 to 19 December', '20 to 22 December', '23 December'] as const;

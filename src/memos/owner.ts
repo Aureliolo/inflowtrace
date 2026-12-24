@@ -1,4 +1,4 @@
-import { STEADY_FROM } from '../recovery/rank.ts';
+import { STEADY_FROM } from '../recovery/steady.ts';
 import type { Payment } from './horizon.ts';
 
 const BACKSLASH = String.fromCharCode(92);

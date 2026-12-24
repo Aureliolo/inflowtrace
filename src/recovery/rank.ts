@@ -3,6 +3,7 @@ import type { Customer, Deposit, Exception, Invoice } from './types.ts';
 import { formatUsdc } from './format.ts';
 import { isOwnKey } from './own-keys.ts';
 import { MAX_FAST_BPS } from '../burn/fee.ts';
+import { STEADY_FROM } from './steady.ts';
 
 export interface PastDeposit {
   readonly sender: string;
@@ -20,7 +21,6 @@ export interface Candidate {
   readonly kinds: readonly (keyof typeof SCORE)[];
 }
 
-export const STEADY_FROM = 4;
 export const SCORE = {
   exactId: 80,
   steadySender: 65,

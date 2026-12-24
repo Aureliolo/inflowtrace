@@ -36,7 +36,12 @@ describe('docs/reference.md', () => {
           .map((name) => read(`./${dir}/${name}`)),
       ),
     ].join('\n');
-    const flags = new Set(read('../docs/reference.md').match(/(?<=\s|`)--[a-z][a-z-]*/gu) ?? []);
+    // --allow-git belongs to npm, not to a command.
+    const flags = new Set(
+      read('../docs/reference.md')
+        .replaceAll('--allow-git=root', '')
+        .match(/(?<=\s|`)--[a-z][a-z-]*/gu) ?? [],
+    );
     expect(flags.size).toBeGreaterThan(5);
     for (const flag of flags) {
       expect(code, flag).toContain(flag.slice(2));
