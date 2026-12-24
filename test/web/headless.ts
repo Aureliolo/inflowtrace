@@ -1098,6 +1098,10 @@ try {
   const age = dead.locator('#strays-open select[data-facet="date"]');
   await age.selectOption('day');
   if ((await age.inputValue()) !== 'day') problems.push('desk: a link to a missing deposit blocks the filters.');
+  await dead.locator('details.menu-pop summary:visible').first().click();
+  const [strays] = await Promise.all([dead.waitForEvent('download'), dead.locator('#export-strays:visible').click()]);
+  if (strays.suggestedFilename() !== 'unmatched.csv')
+    problems.push(`desk: a CSV of unmatched deposits is named ${strays.suggestedFilename()}.`);
   await dead.close();
 
   const refunded = snapshot.find((d) => d.chain.settled?.kind === 'refund')?.txHash ?? '';

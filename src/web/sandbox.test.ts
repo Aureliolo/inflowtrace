@@ -165,7 +165,7 @@ describe('the decision card on Test mode', () => {
     expect(checked(page.card())).toBe('credit:43');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
     expect(chain.checks.map((c) => c.kind)).toEqual(['credit']);
-    chain.checks[0]?.answer({ ok: true, events: [] });
+    chain.checks[0]?.answer({ ok: true });
     await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('is booked to Alice Ltd');
     expect(page.card()).toContain('data-a="approve"');
@@ -176,7 +176,7 @@ describe('the decision card on Test mode', () => {
     const page = await live(never, item);
     expect(page.card()).toContain('No likely owner. Refund it.');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    chain.checks[0]?.answer({ ok: true, events: [] });
+    chain.checks[0]?.answer({ ok: true });
     await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('Approve refund');
   });
@@ -193,7 +193,7 @@ describe('the decision card on Test mode', () => {
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
     page.pick('refund');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    chain.checks[1]?.answer({ ok: true, events: [] });
+    chain.checks[1]?.answer({ ok: true });
     await vi.advanceTimersByTimeAsync(10);
     const before = page.card();
     chain.checks[0]?.answer(failed);
@@ -232,6 +232,7 @@ describe('Test mode on saved data', () => {
   it('gives the approve button back once an unanswered transaction can no longer land', async () => {
     vi.useFakeTimers();
     const page = await live(() => Promise.reject(new TypeError('fetch failed')));
+    page.pick('refund');
     page.press('approve');
     await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('do not approve it again');
@@ -253,7 +254,12 @@ describe('Test mode on saved data', () => {
   it('offers a decision again a while after the Test mode key could not sign', async () => {
     vi.useFakeTimers();
     const answer = { ok: false, message: 'Account not found: GABC' };
-    const page = await live(() => Promise.resolve(new Response(JSON.stringify(answer))), exact());
+    let reply = never;
+    const page = await live(() => reply(), exact());
+    reply = () => {
+      reply = never;
+      return Promise.resolve(new Response(JSON.stringify(answer)));
+    };
     page.press('approve');
     await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('Test mode cannot sign right now.');

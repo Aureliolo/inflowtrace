@@ -336,6 +336,14 @@ describe('the sandbox desk', () => {
       expect(html.indexOf(when({ ledgerTime: T + 3 * H }))).toBeLessThan(html.indexOf(when({ ledgerTime: T })));
       expect(creditedHtml([stray()])).toBe('');
     });
+
+    it('gives a booked unmatched payment its arrival time, not its credit time', () => {
+      const at = 1_797_340_000;
+      const item = stray({}, { kind: 'credit', customerId: '43', txHash: tx('b'), at });
+      const html = creditedHtml([item]);
+      expect(html).toContain(`received ${when({ ledgerTime: item.deposit.ledgerTime })} UTC`);
+      expect(html).not.toContain(when({ ledgerTime: at }));
+    });
   });
 
   describe('the held figure and the credited list', () => {
