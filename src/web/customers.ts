@@ -2,6 +2,7 @@ import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
 import { escapeHtml } from '../demo/page.ts';
+import { openAfter } from '../recovery/analyse.ts';
 import { joinList } from '../recovery/format.ts';
 import type { Customer } from '../recovery/types.ts';
 import { muxedContractAddress } from '../strkey.ts';
@@ -15,6 +16,7 @@ import { customerCell, who } from './stray-rows.ts';
 
 const CHAIN_LIST = Object.keys(CHAINS) as ChainName[];
 const COUNTED: ReadonlySet<PaymentRow['status']> = new Set(['Matched', 'Credited']);
+const SETTLES: ReadonlySet<PaymentRow['status']> = new Set([...COUNTED, 'Released']);
 const RECENT = 5;
 
 const issuedOf = ({ customerIds }: Deployments, customers: readonly Customer[]): Customer[] =>
@@ -69,7 +71,10 @@ export function customersHtml(
     const id = `c${String(i)}`;
     const search = `Customer ${String(c.id)} ${c.label} ${addresses.map((a) => a.address).join(' ')}`;
     const name = who(c.id, customers);
-    const invoices = c.openInvoices;
+    const invoices = openAfter(
+      c.openInvoices,
+      own.filter((row) => SETTLES.has(row.status)).map((row) => ({ amount: row.amount, reference: row.memo })),
+    );
     const owed = invoices.reduce((sum, invoice) => sum + invoice.amount, 0n);
     const detail = (label: string, address: string, extra = ''): string =>
       `<dt>${label}</dt><dd class="addr">${copyHtml(address, label)}${extra}</dd>`;
@@ -117,12 +122,12 @@ export function payLinkDialog({ deployments, customers }: WebConfig): string {
     )
     .join('');
   return (
-    `<dialog id="pay-link-dialog" aria-labelledby="pay-link-title"><form class="plink" method="dialog">` +
+    `<dialog id="pay-link-dialog" aria-labelledby="pay-link-title"><div class="plink">` +
     `<h2 id="pay-link-title">Create pay link</h2>` +
     `<div class="fld"><span>Customer</span><div class="seg" id="pay-link-customer" role="group" aria-label="Customer">` +
     `${choices}</div></div><div class="fld"><label for="pay-link-amount">Amount (USDC)</label>` +
     `<input id="pay-link-amount" inputmode="decimal" autocomplete="off"></div>` +
-    `<div id="pay-link-out" aria-live="polite"></div><div class="dfoot"><button class="btn">Close</button></div></form></dialog>`
+    `<div id="pay-link-out" aria-live="polite"></div><div class="dfoot"><button class="btn" type="button" id="pay-link-close">Close</button></div></div></dialog>`
   );
 }
 
@@ -150,6 +155,9 @@ export function mountPayLink(config: WebConfig): void {
     byId('pay-link-out').innerHTML = payLinkHtml(config, location.href, customer, amount.value);
   };
   amount.addEventListener('input', show);
+  byId('pay-link-close').addEventListener('click', () => {
+    dialog.close();
+  });
   byId('pay-link-customer').addEventListener('click', ({ target }) => {
     if (!(target instanceof HTMLElement) || target.dataset['customer'] === undefined) return;
     customer = target.dataset['customer'];

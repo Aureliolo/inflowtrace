@@ -139,6 +139,42 @@ describe('customers list', () => {
     expect(bob.indexOf('Last payments')).toBeLessThan(bob.indexOf('Addresses'));
   });
 
+  it('closes an invoice once its amount is matched, credited or released to the customer', () => {
+    const reference = (n: number): { reference: string; amount: bigint } => ({
+      reference: `INV-${String(n)}`,
+      amount: 11_000_220n,
+    });
+    const invoiced = config.customers.map((c) =>
+      c.id === 7n
+        ? { ...c, openInvoices: [reference(1), reference(2), { reference: 'INV-3', amount: 5_000_000n }] }
+        : c,
+    );
+    const released = {
+      ...stray(
+        { ledgerTime: 1_797_333_999, amount: 11_000_220n },
+        { kind: 'release', txHash: 'ee'.repeat(32), customerId: '7' },
+      ),
+      hookCustomerId: 7n,
+    };
+    const named = {
+      ...paid,
+      via: 'memo',
+      deposit: { ...paid.deposit, amount: 11_000_220n, memo: { type: 'text', value: 'INV-2' } },
+    } as DeskItem;
+    const bob = (items: DeskItem[]): string => {
+      const made = paymentRows(items, config.treasury, invoiced, undefined, 1_797_334_000);
+      const out = customersHtml(config.deployments, invoiced, made);
+      return out.slice(out.indexOf('data-cid="7"'));
+    };
+    const one = bob([named]);
+    expect(one).toContain('<li>INV-1<b');
+    expect(one).not.toContain('<li>INV-2<b');
+    const both = bob([named, released]);
+    expect(both).not.toContain('<li>INV-1<b');
+    expect(both).toContain('<li>INV-3<b');
+    expect(both).toContain('<td class="hide-sm num"><span title="0.50">0.50</span> USDC</td>');
+  });
+
   it('copies exactly the address it shows', () => {
     const copies = [...html.matchAll(/data-copy="([^"]+)" aria-label="Copy [^"]+ address"/g)];
     expect(copies.length).toBeGreaterThanOrEqual(config.customers.length * 3);
@@ -154,6 +190,12 @@ describe('pay link', () => {
   it('offers every customer in the dialog', () => {
     const html = payLinkDialog(config);
     for (const { id } of config.customers) expect(html).toContain(`data-customer="${String(id)}"`);
+  });
+
+  it('has no form for Enter in the amount field to submit, so the dialog and link stay', () => {
+    const html = payLinkDialog(config);
+    expect(html).not.toContain('<form');
+    expect(html).toContain('type="button" id="pay-link-close">Close</button>');
   });
 
   it('makes the link the pay page reads, with a copy button and a QR code', () => {

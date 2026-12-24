@@ -1,7 +1,7 @@
 import { classify } from './classify.ts';
 import { rankCandidates } from './rank.ts';
 import type { Candidate, PastDeposit } from './rank.ts';
-import type { Customer, Deposit, Exception, Treasury } from './types.ts';
+import type { Customer, Deposit, Exception, Invoice, Treasury } from './types.ts';
 
 const TOP = 3;
 
@@ -13,6 +13,20 @@ export type Analysed =
   | { status: 'own'; deposit: Deposit }
   | { status: 'exception'; exception: Exception; candidates: Candidate[] };
 
+export function openAfter(
+  invoices: readonly Invoice[],
+  paid: readonly { amount: bigint; reference?: string | undefined }[],
+): Invoice[] {
+  const left = [...invoices];
+  const named = (p: { reference?: string | undefined }): number => Number(p.reference !== undefined);
+  for (const p of paid.toSorted((a, b) => named(b) - named(a))) {
+    const exact = left.findIndex((i) => i.amount === p.amount && i.reference === p.reference);
+    const at = exact >= 0 ? exact : left.findIndex((i) => i.amount === p.amount);
+    if (at >= 0) left.splice(at, 1);
+  }
+  return left;
+}
+
 function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly Deposit[]): Customer[] {
   const paid = earlier.flatMap((d) => {
     const s = d.chain?.settled;
@@ -20,14 +34,13 @@ function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly D
       ? [{ customerId: s.customerId, amount: d.amount }]
       : [];
   });
-  return customers.map((c) => {
-    const left = [...c.openInvoices];
-    for (const p of paid.filter((x) => x.customerId === String(c.id))) {
-      const at = left.findIndex((i) => i.amount === p.amount);
-      if (at >= 0) left.splice(at, 1);
-    }
-    return { ...c, openInvoices: left };
-  });
+  return customers.map((c) => ({
+    ...c,
+    openInvoices: openAfter(
+      c.openInvoices,
+      paid.filter((x) => x.customerId === String(c.id)),
+    ),
+  }));
 }
 
 function arrivedBefore(deposits: readonly Deposit[], at: number): Set<number> {

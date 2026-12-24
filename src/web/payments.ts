@@ -62,6 +62,7 @@ export interface PaymentRow {
   outAt?: number;
   recipient?: string;
   why?: string;
+  memo?: string;
   inAt?: number;
   creditTx?: string;
   creditAt?: number;
@@ -109,6 +110,7 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
     stellarTx: deposit.txHash,
     ...(sourceTx !== undefined && { sourceTx }),
     ...(item.status === 'paid' && { why: matchedBy(item, customers) }),
+    ...(item.status === 'paid' && item.via === 'memo' && deposit.memo && { memo: deposit.memo.value }),
     ...(unrecordedDeposit(item) && { unrecorded: true as const }),
   };
   const settled = deposit.chain?.settled;
