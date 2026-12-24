@@ -76,7 +76,7 @@ export function createSettler(options: SettlerOptions): Settler {
   };
 }
 
-const CONTRACT_REFUSALS: Record<string, string> = {
+export const CONTRACT_REFUSALS: Record<string, string> = {
   '1': 'the key is not an approver on the treasury',
   '2': 'the treasury holds no such arrival',
   '3': 'the arrival was already settled',
