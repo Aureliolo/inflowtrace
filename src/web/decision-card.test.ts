@@ -493,7 +493,7 @@ describe('the decision card on a page', () => {
     page.card.show(strong);
     expect(page.status()).toBe('Checking with the treasury. Nothing is sent.');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    expect(check).toHaveBeenCalledWith({ kind: 'credit', customerId: 43n }, false);
+    expect(check).toHaveBeenCalledWith({ kind: 'credit', customerId: 43n }, false, strong.id);
     expect(page.status()).toBe(checked);
     expect(page.html()).not.toContain('aria-disabled');
   });
@@ -543,5 +543,27 @@ describe('the decision card on a page', () => {
     expect(active?.dataset['f']).toBe('main');
     page.card.show({ ...strong, progress: { ...sent, state: 'sending' } });
     expect(active?.dataset['f']).toBe('amount');
+  });
+});
+
+describe('what the Unmatched page asks of the card', () => {
+  it('says when an approval did not go through', () => {
+    expect(read({ ...strong, approval: 'failed' }).status).toBe('It did not go through. No money moved. Try again.');
+  });
+
+  it('says what is wrong with a claim before it asks for a wallet', () => {
+    const view: DecisionView = {
+      ...strong,
+      wallet: { kind: 'none' },
+      claimFault: { reason: 'unknown-customer', customerId: '999' },
+    };
+    expect(read(view, { picked: undefined }).status).toBe(claimLine('unknown-customer', '999'));
+  });
+
+  it('does not tick a refund as arrived before the arrival is confirmed', () => {
+    const view: DecisionView = { ...strong, progress: { ...sent, state: 'resolved', unconfirmed: true } };
+    const shown = text(read(view).html);
+    expect(shown).toContain('Arrival not confirmed yet');
+    expect(read(view).html).toContain('<li class=""><span class="sd"></span><b>Arrived</b>');
   });
 });

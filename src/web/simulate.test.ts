@@ -1,6 +1,6 @@
 import { Account, Networks, nativeToScVal, type rpc, type Transaction } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
+import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import { config, stray } from './testing.ts';
 
 const SOURCE = config.deployments.deployer;
@@ -122,25 +122,5 @@ describe('trialRuns', () => {
     expect([first(), second()]).toEqual([false, true]);
     runs.clear();
     expect(second()).toBe(false);
-    const third = runs.start('a');
-    runs.keepOnly(new Map());
-    expect(third()).toBe(false);
-    const kept = runs.start('b');
-    runs.keepOnly(new Map([['b', 'x']]));
-    expect(kept()).toBe(true);
-  });
-});
-
-describe('forgetChanged', () => {
-  it('drops a stored result when the stray changes state and keeps it otherwise', () => {
-    const open = stray();
-    const settled = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
-    const results = new Map([[open.deposit.txHash, 'result']]);
-    const seen = new Map<string, string>();
-    forgetChanged(results, seen, [open]);
-    forgetChanged(results, seen, [open]);
-    expect(results.get(open.deposit.txHash)).toBe('result');
-    forgetChanged(results, seen, [settled]);
-    expect(results.has(open.deposit.txHash)).toBe(false);
   });
 });
