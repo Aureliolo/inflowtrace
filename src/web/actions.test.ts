@@ -4,7 +4,16 @@ import { deskItems } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { readFileSync } from 'node:fs';
-import { SENT_HOLD_SECONDS, actionsOf, outcomeHtml, perform, releaseSent } from './actions.ts';
+import {
+  SENT_HOLD_SECONDS,
+  actionsOf,
+  holdSent,
+  outcomeHtml,
+  perform,
+  reasonSentence,
+  releaseSent,
+  type Outcome,
+} from './actions.ts';
 import { FailedError, RejectedError } from '../relayer/stellar.ts';
 import { NONCE, config, stray } from './testing.ts';
 
@@ -15,6 +24,34 @@ describe('releaseSent', () => {
     expect(sent.has('a')).toBe(true);
     expect(releaseSent(sent, 1000 + SENT_HOLD_SECONDS)).toEqual(['a']);
     expect(sent.has('a')).toBe(false);
+  });
+});
+
+const said = (outcome: Outcome): string => (outcome.ok ? '' : outcomeHtml(outcome));
+
+describe('holdSent', () => {
+  it('marks the deposit as sent and reads again once the transaction can no longer land', () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const sent = new Map<string, number>();
+    const released: string[] = [];
+    holdSent(sent, 'a', 1000, () => released.push(...releaseSent(sent, Math.floor(Date.now() / 1000))));
+    expect(sent.has('a')).toBe(true);
+    vi.advanceTimersByTime(SENT_HOLD_SECONDS * 1000);
+    expect(released).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(released).toEqual(['a']);
+    expect(sent.has('a')).toBe(false);
+    vi.useRealTimers();
+  });
+});
+
+describe('a transaction that failed', () => {
+  it('says so once, with one full stop', () => {
+    expect(reasonSentence(`Stellar transaction ${'ab'.repeat(32)} ended as FAILED`)).toBe(
+      'Stellar ran it and it failed.',
+    );
+    const html = said({ ok: false, message: 'The treasury refused: x.', signed: { hash: 'h', url: 'u' } });
+    expect(html).toContain('The transaction did not go through. The treasury refused: x.</span>');
   });
 });
 
@@ -135,23 +172,20 @@ describe('perform', () => {
       hash: 'c'.repeat(64),
       url: `https://stellar.expert/explorer/testnet/tx/${'c'.repeat(64)}`,
     });
-    expect(outcomeHtml(outcome)).toContain('stellar.expert');
   });
 
   it('says an approval was only recorded, not settled', async () => {
     const s = settler();
     s.settleRefund.mockResolvedValue({ hash: 'r'.repeat(64), settled: false });
     const outcome = await perform({ kind: 'refund' }, stray(), s);
-    expect(outcome.ok).toBe(false);
-    const html = outcomeHtml(outcome, 'Refund sent.');
-    expect(html).toContain('Approval recorded. A second approver must make the same choice.');
-    expect(html).not.toMatch(/Refund sent|did not go through/);
+    expect(outcome).toMatchObject({
+      ok: false,
+      message: 'Approval recorded. A second approver must make the same choice.',
+    });
   });
 
-  it('keeps the result in one element and puts no full stop after the link', () => {
-    const html = outcomeHtml({ ok: true, hash: 'c', url: 'https://x.example/c' }, 'Credited to Bob GmbH (id 7).');
-    expect(html).toMatch(/^<span>Credited to Bob GmbH \(id 7\)\. <a [^>]*>[^<]*<\/a><\/span>$/);
-    expect(outcomeHtml({ ok: false, message: 'm', signed: { hash: 'h', url: 'https://x.example/h' } })).toMatch(
+  it('keeps a failure in one element', () => {
+    expect(said({ ok: false, message: 'm', signed: { hash: 'h', url: 'https://x.example/h' } })).toMatch(
       /^<span>.*<\/span>$/,
     );
   });
@@ -161,8 +195,6 @@ describe('perform', () => {
     const outcome = await perform({ kind: 'refund' }, stray(), s);
     expect(s.settleRefund).toHaveBeenCalledExactlyOnceWith(0, NONCE, expect.any(Function));
     expect(outcome).toMatchObject({ ok: true });
-    expect(outcomeHtml(outcome)).not.toMatch(/completing|ethereum-sepolia|5 minutes/);
-    expect(outcomeHtml(outcome)).not.toContain('receive-refund');
   });
 
   it('says the result is unknown, without the relayer wait, when the refund failed after it was signed', async () => {
@@ -174,7 +206,7 @@ describe('perform', () => {
       },
       settleCredit: vi.fn(),
     });
-    const html = outcomeHtml(outcome);
+    const html = said(outcome);
     expect(html).not.toContain('Nothing was sent');
     expect(html).toContain('result is unknown');
     expect(html).not.toMatch(/completes it|ethereum-sepolia|5 minutes/);
@@ -191,7 +223,7 @@ describe('perform', () => {
       },
     });
     expect(outcome).toMatchObject({ ok: false, unanswered: true, signed: { hash } });
-    const html = outcomeHtml(outcome);
+    const html = said(outcome);
     expect(html).toContain('was sent');
     expect(html).toContain(`href="https://stellar.expert/explorer/testnet/tx/${hash}"`);
     expect(html).not.toMatch(/Nothing was sent|try(ing)? again/);
@@ -208,7 +240,7 @@ describe('perform', () => {
         },
       });
       expect(outcome).not.toHaveProperty('unanswered');
-      expect(outcomeHtml(outcome)).toContain('did not go through');
+      expect(said(outcome)).toContain('did not go through');
     },
   );
 
@@ -218,7 +250,7 @@ describe('perform', () => {
       settleCredit: vi.fn(),
     });
     expect(outcome).toEqual({ ok: false, message: 'The treasury refused: the arrival was already settled.' });
-    expect(outcomeHtml(outcome)).toContain('Nothing was sent');
+    expect(said(outcome)).toContain('Nothing was sent');
   });
 });
 

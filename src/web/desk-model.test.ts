@@ -21,6 +21,7 @@ import {
   savedDesk,
   savedNote,
   isSaved,
+  asSaved,
 } from './desk-model.ts';
 import { config, envelopeFrom, stray } from './testing.ts';
 
@@ -134,6 +135,16 @@ describe('the recorded snapshot', () => {
   it('shows the snapshot beside an empty RPC answer', async () => {
     const view = await loadDesk(empty, config, undefined, undefined, [recorded('old')]);
     expect(view.items).toHaveLength(1);
+  });
+});
+
+describe('a live read that fails after a good one', () => {
+  it('marks the view as saved, and keeps the older mark of one already saved', async () => {
+    const live = await loadDesk(empty, config);
+    expect(isSaved(live)).toBe(false);
+    const saved = asSaved(live, 100);
+    expect(isSaved(saved)).toBe(true);
+    expect(asSaved(saved, 200).savedAt).toBe(100);
   });
 });
 
