@@ -64,7 +64,7 @@ npm run guard -- examples/plan.json
 ```
 
 - `npm test` runs the vitest suite alone, with no Rust needed. `npm run gate` runs every check. It needs Rust stable with `rustfmt`, `clippy` and the `wasm32v1-none` target, and `cargo-shear`, installed as shown after this list. `npm run build:contract` also needs the exact Rust and stellar CLI versions in [docs/deployment.md](docs/deployment.md).
-- `npm run demo` replays a recorded testnet run: 5 paid arrivals and 8 unmatched deposits. The live desk shows more, since it also holds every later arrival. Five of the unmatched deposits are real testnet transactions. Three are hand-written examples, and the output marks them as such. For each unmatched deposit it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
+- `npm run demo` replays a recorded testnet run: 5 paid arrivals and 9 unmatched deposits. The live desk shows more, since it also holds every later arrival. Five of the unmatched deposits are real testnet transactions. Four are hand-written examples, and the output marks them as such. For each unmatched deposit it prints the reason, the ranked owners with evidence, the suggested decision and, where there is one, the approval and the on-chain settlement with its hashes.
 - `--html desk.html` writes the same desk as a local page you open in a browser. Git ignores that file.
 - `examples/plan.json` is safe and the guard exits 0. `examples/plan-stranded.json` names the key of an ordinary Stellar account as `mintRecipient` instead of the receiver contract, so the guard prints `MINT_RECIPIENT_NOT_RECEIVER`, says how to fix it and exits 1.
 - The recorded transactions are in [docs/deployment.md](docs/deployment.md), each with its explorer links. On the main pair they include [a credit](https://stellar.expert/explorer/testnet/tx/00d747cfa3bb4748eab5250537c7b30b374b1bfdd188580ef2128ab1114e36ba) of an unmatched deposit to customer 43 and [a refund](https://stellar.expert/explorer/testnet/tx/3813088b9828ae7cf80797734a19d8025dff42ec904cf9f92686059b4ebd6e57) burned back to OP Sepolia.
@@ -174,7 +174,7 @@ On 216 generated unmatched deposits, not real ones, the true owner is in the top
 
 ## Webhooks
 
-The hosted Worker tells your own system about each event, so you need not poll. It sends a signed `POST` with a JSON body to each endpoint you set. The events are `deposit.credited`, `unmatched_deposit.received`, `unmatched_deposit.refunded` and `unmatched_deposit.credited`. Each has an `id` that is the same on every retry, so drop an id you have seen.
+The hosted Worker tells your own system about each event, so you need not poll. It sends a signed `POST` with a JSON body to each endpoint you set. The events are `deposit.credited`, `deposit.released`, `deposit.approval_recorded`, `unmatched_deposit.received`, `unmatched_deposit.refunded` and `unmatched_deposit.credited`. Each has an `id` that is the same on every retry, so drop an id you have seen.
 
 ```json
 { "id": "deposit.credited:<source domain>:<nonce>", "type": "deposit.credited", "created": 1797333998, "data": { "txHash": "<tx hash>", "amount": "1.20", "customerId": "7" } }
@@ -211,7 +211,6 @@ To try it, open the Test mode page, pick a decision and press "Approve with post
 - The hosted relayer (a scheduled Cloudflare Worker) reads only the last 150 blocks of Ethereum Sepolia (about 30 minutes), the last 9,000 blocks of Base Sepolia (about 5 hours) and as far back as 2 to 5 hours on the other three, and only the 10 newest burns of at least 1 USDC per chain. One it saw but could not finish is retried for 24 hours (at most 5 per chain). One never seen, such as during an outage, or smaller, needs `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
 - The hosted relayer delivers within about 1 to 2 minutes of a fast transfer on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
-- Three of the replay's eight unmatched deposits are hand-written, because testnet cannot make them cheaply.
 - The main treasury's admin lists approvers and cannot settle. Earlier treasuries keep one key for both. Production needs the admin on a multisig account that is not in the approver set, and more approvers. The contract does not require two approvers to agree on a decision: that agreement would be kept off chain. The contract sets no spending limit for an approver beyond the open total.
 - `scan` sees only about seven days of events. The demo replay keeps the recorded run.
 

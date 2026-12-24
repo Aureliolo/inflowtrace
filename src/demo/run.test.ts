@@ -441,6 +441,16 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(strayBlocks(out).filter((b) => b.includes('Waiting for a second approver.'))).toHaveLength(1);
   });
 
+  it('has the replay counts the README and docs/deployment.md state', async () => {
+    const strays = strayBlocks((await runDemo([], io())).out);
+    const hand = strays.filter((b) => b.includes('Hand-written deposit, no chain record.')).length;
+    const word = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+    expect(read('../../README.md')).toContain(`and ${String(strays.length)} unmatched deposits.`);
+    expect(read('../../README.md').toLowerCase()).toContain(`${word[hand] ?? ''} are hand-written examples`);
+    expect(read('../../docs/deployment.md')).toContain(`and ${word[hand] ?? ''} hand-written ones`);
+  });
+
   it('exits 2 on an unknown flag', async () => {
     expect((await runDemo(['--nope'], io())).code).toBe(2);
   });

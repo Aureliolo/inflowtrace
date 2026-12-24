@@ -139,6 +139,67 @@ describe('the main treasury events', () => {
     ]);
   });
 
+  const approval = (ledger: number) =>
+    event(
+      ledger,
+      treasury.id,
+      tx(2),
+      [symbol('proposed')],
+      map({
+        amount,
+        approver: xdr.ScVal.scvVec([
+          symbol('Stellar'),
+          new Address(StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 4))).toScVal(),
+        ]),
+        choice: xdr.ScVal.scvVec([symbol('Credit'), nativeToScVal(7n, { type: 'u64' })]),
+        nonce,
+        source_domain: u32,
+      }),
+    );
+
+  it('sends an approval recorded after the deposit left the window, under the same id', async () => {
+    const approver = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 4));
+    const notes = await started();
+    await read(notes, rpc([arrival(110)]).fetchFn);
+    const [late, ...rest] = await read(notes, rpc([[approval(900)]]).fetchFn);
+    expect(rest).toEqual([]);
+    expect(late).toMatchObject({
+      id: `deposit.approval_recorded:${KEY}:${approver}:credit:7`,
+      data: { txHash: tx(1), amount: '1.00', choice: 'credit', customerId: '7', approver, ...source },
+    });
+    const together = await read(await started(), rpc([[...arrival(110), approval(120)]]).fetchFn);
+    expect(together.map((e) => e.id)).toContain(late?.id);
+  });
+
+  it('sends a late payout approval of a plain transfer under the id the transfer had', async () => {
+    const approver = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 4));
+    const payer = new Address(approver).toScVal();
+    const to = new Address(treasury.id).toScVal();
+    const hash = tx(3);
+    const transfer = event(
+      110,
+      config.deployments.usdc,
+      hash,
+      [symbol('transfer'), payer, to, nativeToScVal(ASSET)],
+      amount,
+    );
+    const proposed = event(
+      900,
+      treasury.id,
+      tx(2),
+      [symbol('payout_proposed')],
+      map({ amount, approver: payer, deposit: nativeToScVal(Buffer.from(hash, 'hex'), { type: 'bytes' }), to: payer }),
+    );
+    const notes = await started();
+    await read(notes, rpc([[transfer]]).fetchFn);
+    expect(await read(notes, rpc([[proposed]]).fetchFn)).toMatchObject([
+      {
+        id: `deposit.approval_recorded:${transfer.id}:${approver}:payout:1.00:${approver}`,
+        data: { txHash: hash, amount: '1.00', sender: approver, sourceChain: 'stellar', payoutAmount: '1.00' },
+      },
+    ]);
+  });
+
   it('names a refund of a deposit from before it started by the settlement', async () => {
     expect(await read(await started(), rpc([[settled(900, 'refunded', tx(2))]]).fetchFn)).toMatchObject([
       { id: `unmatched_deposit.refunded:${KEY}`, data: { settlementTx: tx(2), sourceChain: 'ethereum-sepolia' } },
