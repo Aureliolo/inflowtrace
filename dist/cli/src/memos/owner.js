@@ -1,0 +1,55 @@
+import { STEADY_FROM } from "../recovery/steady.js";
+const BACKSLASH = String.fromCharCode(92);
+export const ANSWERS = {
+    likely: 'likely owner',
+    possible: 'possible owner',
+    shared: 'shared sender',
+    unknown: 'unknown sender',
+    unnamed: 'no owner named',
+};
+export function remember({ transactions, memos }, { memo, hash }) {
+    if (memo === null)
+        return;
+    transactions.add(hash);
+    memos.add(memo);
+}
+export function historyOf(payments = []) {
+    const history = { transactions: new Set(), memos: new Set() };
+    for (const payment of payments)
+        remember(history, payment);
+    return history;
+}
+export function ownerOf({ transactions, memos }, historyCutOffAt) {
+    const counts = {
+        earlier: transactions.size,
+        memos: memos.size,
+        ...(historyCutOffAt !== undefined && { historyCutOffAt }),
+    };
+    const [first, second] = memos;
+    if (first === undefined)
+        return { answer: 'unknown', ...counts };
+    if (second !== undefined)
+        return { answer: 'shared', ...counts };
+    const likely = transactions.size >= STEADY_FROM && historyCutOffAt === undefined;
+    return { answer: likely ? 'likely' : 'possible', owner: first, ...counts };
+}
+const escapeUnit = (unit) => `${BACKSLASH}u${unit.toString(16).padStart(4, '0')}`;
+export const printable = (text) => text.replace(/(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (found) => Array.from({ length: found.length }, (_, i) => escapeUnit(found.charCodeAt(i))).join(''));
+export function evidence({ answer, owner = '', earlier, memos, historyCutOffAt }) {
+    const cut = historyCutOffAt === undefined
+        ? ''
+        : ` The sender's history was cut off: its payments were read back to ${historyCutOffAt} only.`;
+    if (answer === 'unknown' || answer === 'unnamed') {
+        const why = answer === 'unknown'
+            ? 'No earlier deposit from this sender was seen.'
+            : 'This account gets a new memo for almost every deposit, so an earlier one names nobody.';
+        return `${why}${cut} Refunding or asking the sender is a decision for a person.`;
+    }
+    if (answer === 'shared')
+        return (`Earlier deposits from this sender used ${String(memos)} memos, so no owner is named.${cut} ` +
+            'A refund goes back to an account that pays for several customers, so ask first.');
+    const seen = earlier === 1
+        ? '1 earlier deposit from this sender, with'
+        : `${String(earlier)} earlier deposits from this sender, all with`;
+    return `${seen} memo ${printable(JSON.stringify(owner))}.${cut}${answer === 'possible' ? ' A person confirms.' : ''}`;
+}
