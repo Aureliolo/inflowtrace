@@ -278,6 +278,7 @@ export async function depositsFrom(
                 creditTx: credit.txHash,
                 ...(credit.at !== undefined && { creditAt: credit.at }),
                 ...(credit.approver !== undefined && { approver: credit.approver }),
+                ...(credit.postQuantum && { postQuantum: true as const }),
               }
             : found.settled,
         );

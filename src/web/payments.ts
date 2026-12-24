@@ -216,7 +216,7 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
     ...(item.status === 'stray' && { reason: reasonOf(item, treasury) }),
     ...(settled !== undefined && { decision: RESOLUTION[settled.kind], settlementTx: settled.txHash }),
     ...(approvedBy !== undefined && { approvedBy }),
-    ...(creditTx === undefined && settled?.postQuantum === true && { postQuantum: true as const }),
+    ...(settled?.postQuantum === true && { postQuantum: true as const }),
     ...(creditTx !== undefined && { creditTx, creditApprovedBy: settled?.approver }),
     ...(settled?.at !== undefined && { settledAt: settled.at }),
   };
@@ -558,11 +558,11 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
         audit.bookedName ?? '',
         audit.reason ?? '',
         audit.decision ?? '',
-        `${audit.postQuantum === true ? `${PQ_LABEL} ` : ''}${audit.approvedBy ?? ''}`,
+        `${audit.postQuantum === true && audit.creditTx === undefined ? `${PQ_LABEL} ` : ''}${audit.approvedBy ?? ''}`,
         audit.settlementTx ?? '',
         audit.settledAt === undefined ? '' : isoTime(audit.settledAt),
         audit.creditTx ?? '',
-        audit.creditApprovedBy ?? '',
+        `${audit.postQuantum === true && audit.creditTx !== undefined ? `${PQ_LABEL} ` : ''}${audit.creditApprovedBy ?? ''}`,
         ...(more?.cells(row) ?? []),
       ];
     });
