@@ -115,7 +115,7 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
   };
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLElement', FakeElement);
-  vi.stubGlobal('location', { search, hostname: 'inflowtrace.pages.dev' });
+  vi.stubGlobal('location', { search, hostname: 'inflowtrace.paradisia.ch' });
   vi.stubGlobal('history', { length: 2 });
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => store.get(key) ?? null,
@@ -284,9 +284,11 @@ describe('pay page wallet request', () => {
   });
 
   it('never links to the return address from the invalid page', async () => {
-    const page = await boot('?id=999999&amount=2&return=' + encodeURIComponent('https://inflowtrace.pages.dev/done'));
+    const page = await boot(
+      '?id=999999&amount=2&return=' + encodeURIComponent('https://inflowtrace.paradisia.ch/done'),
+    );
     expect(page.page()).toContain('This payment link does not work');
-    expect(page.page()).not.toContain('inflowtrace.pages.dev');
+    expect(page.page()).not.toContain('inflowtrace.paradisia.ch');
   });
 
   it('opens every network on Scan or copy, Stellar included', async () => {

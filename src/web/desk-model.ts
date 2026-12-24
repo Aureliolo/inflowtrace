@@ -6,6 +6,7 @@ import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import { depositsJson, scan } from '../scan/scan.ts';
 import { mergeDeposits, parseDeposits } from '../recovery/load.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
+import { cachePut } from './cache.ts';
 import type { WebConfig } from './config.ts';
 import { updatedText } from './home.ts';
 import { dateOf, dayOf } from './payments.ts';
@@ -93,7 +94,7 @@ export async function loadDesk(
     intro: [
       `Read live from the Stellar testnet. Receiver ${deployments.receiver.id}. Treasury ${deployments.treasury.id}.`,
       SNAPSHOT_NOTE,
-      'It asks the Circle Iris sandbox for the sending transactions and keeps its answers in this browser tab. ' +
+      'It asks the Circle Iris sandbox for the sending transactions and keeps its answers in this browser. ' +
         'A listed approver can settle an unmatched deposit here through Varial (formerly Freighter). ' +
         'Otherwise the page only reads, and the command line tool does the same.',
     ],
@@ -138,11 +139,7 @@ export function keepDesk(
     intro,
     deposits: depositsJson(deposits),
   };
-  try {
-    store.setItem(keptKey(config), JSON.stringify(kept));
-  } catch {
-    return;
-  }
+  cachePut(store, keptKey(config), JSON.stringify(kept));
 }
 
 export async function savedDesk(

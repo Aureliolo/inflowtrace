@@ -9,6 +9,11 @@ const scratch = join(dist, 'package-test');
 const doc = readFileSync(join(root, 'docs', 'guard.md'), 'utf8');
 const example = /## Use the guard in your own sender[\s\S]*?```js\n([\s\S]*?)```/u.exec(doc)?.[1] ?? '';
 
+const readme = readFileSync(join(root, 'README.md'), 'utf8');
+const snippets = [
+  ...(/## Add it to your stack\n([\s\S]*?)\n## /u.exec(readme)?.[1] ?? '').matchAll(/```js\n([\s\S]*?)```/gu),
+];
+
 function run(source: string): string {
   const file = join(scratch, 'example.mjs');
   writeFileSync(file, source);
@@ -43,6 +48,10 @@ describe('the guard as a package', () => {
   it('warns in the docs/guard.md example once the issued ids are left out', () => {
     const unlisted = example.replace('issuedCustomerIds: [7n, 43n, 258n],', '');
     expect(run(unlisted)).toContain('could not check that customer id 43 was issued');
+  });
+
+  it('runs the README snippets as written', () => {
+    expect(snippets.map((found) => run(found[1] ?? ''))).toEqual(['safe to burn', 'true false']);
   });
 
   it('exposes only the guard subpath, so the CLI and web app stay out of reach', () => {
