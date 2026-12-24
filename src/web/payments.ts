@@ -4,7 +4,7 @@ import { amountHtml, escapeHtml, when } from '../demo/page.ts';
 import { treasuriesOf, type Deployments } from '../deploy/record.ts';
 import { contractOf, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
-import { chainLabel, formatExact, moneyText, underMinimum } from '../recovery/format.ts';
+import { chainLabel, exactIfRounded, formatExact, moneyText, underMinimum } from '../recovery/format.ts';
 import type { Customer, SourceChain, Treasury } from '../recovery/types.ts';
 import {
   amountFacet,
@@ -18,7 +18,7 @@ import {
 } from './filters.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
-import { PAYOUT_LABEL, customerCell, reasonOf, who } from './stray-rows.ts';
+import { PAYOUT_LABEL, RESOLUTION, customerCell, reasonOf, who } from './stray-rows.ts';
 import { shortId } from './shared.ts';
 import { isDelayed, type Transit } from './transit.ts';
 
@@ -61,6 +61,18 @@ export interface PaymentRow {
   unrecorded?: true;
   outAt?: number;
   recipient?: string;
+  audit?: Audit;
+}
+
+interface Audit {
+  namedId?: bigint;
+  bookedId?: bigint;
+  bookedName?: string;
+  reason?: string;
+  decision?: string;
+  approvedBy?: string;
+  settlementTx?: string;
+  settledAt?: number;
 }
 
 const BURN_TO_STELLAR = 10n;
@@ -140,6 +152,27 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
   ];
 }
 
+function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treasury): Audit {
+  const settled = item.deposit.chain?.settled;
+  const named = namedId(item.deposit);
+  const creditedId = settled?.kind === 'credit' || settled?.kind === 'release' ? settled.customerId : undefined;
+  const bookedId = item.status === 'paid' ? item.customerId : creditedId;
+  const booked = bookedId === undefined ? undefined : who(bookedId, customers);
+  const approval = item.status === 'stray' ? item.approval : null;
+  const signer =
+    approval?.signature === 'valid' && approval.choice.kind === settled?.kind ? approval.decision.decidedBy : undefined;
+  const approvedBy = settled?.approver ?? signer;
+  return {
+    ...(named !== null && { namedId: named }),
+    ...(bookedId !== undefined && { bookedId: BigInt(bookedId) }),
+    ...(booked?.name !== undefined && { bookedName: booked.name }),
+    ...(item.status === 'stray' && { reason: reasonOf(item, treasury) }),
+    ...(settled !== undefined && { decision: RESOLUTION[settled.kind], settlementTx: settled.txHash }),
+    ...(approvedBy !== undefined && { approvedBy }),
+    ...(settled?.at !== undefined && { settledAt: settled.at }),
+  };
+}
+
 export function paymentRows(
   items: readonly DeskItem[],
   treasury: Treasury,
@@ -149,7 +182,10 @@ export function paymentRows(
 ): PaymentRow[] {
   const landed = items
     .filter((item) => treasury.assets.includes(item.deposit.asset))
-    .flatMap((item) => arrived(item, customers, treasury));
+    .flatMap((item) => {
+      const audit = auditOf(item, customers, treasury);
+      return arrived(item, customers, treasury).map((row) => ({ ...row, audit }));
+    });
   const waiting = (transit?.burns ?? []).map((burn): PaymentRow => ({
     status: isDelayed(burn, now) ? 'Delayed' : 'In transit',
     amount: burn.amount * BURN_TO_STELLAR,
@@ -253,6 +289,8 @@ function paymentRow(move: Movement, i: number): string {
   const out = direction === 'Out';
   const network = chainLabel(row.domain);
   const search = searchText(row);
+  const exact = exactIfRounded(row.amount, shownAmount(row));
+  const exactLine = exact === undefined ? '' : `<dt>Exact amount</dt><dd>${exact} USDC</dd>`;
   const stellar =
     row.stellarTx === undefined ? '<span class="muted">Not yet on Stellar</span>' : stellarLink(row.stellarTx);
   const party = counterpartyOf(move);
@@ -286,7 +324,7 @@ function paymentRow(move: Movement, i: number): string {
     `${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${direction}, ${stamp}, ${network}</div>` +
     `</td><td class="hide-sm">${arrow}</td><td>${statusBadge(row.status)}</td><td>${customerCell(row)}</td>` +
     `<td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td>` +
-    `</tr><tr class="ex" id="${id}" hidden><td colspan="7"><dl class="kv"><dt>Stellar transaction</dt><dd>${stellar}` +
+    `</tr><tr class="ex" id="${id}" hidden><td colspan="7"><dl class="kv">${exactLine}<dt>Stellar transaction</dt><dd>${stellar}` +
     `</dd>${refund}${paidTo}${sender}<dt>Network</dt><dd>${network}</dd><dt>` +
     `${direction === 'In' ? 'Received' : 'Sent'}</dt><dd>${stamp} UTC</dd></dl></td></tr>`
   );
@@ -359,7 +397,13 @@ export function exportWarning(rows: readonly PaymentRow[], state: PaymentsState,
     : undefined;
 }
 
-const csvCell = (value: string): string => (/[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+const csvCell = (value: string): string => {
+  // A spreadsheet runs a cell that starts with one of these as a formula. A signed number is not one.
+  const safe = /^[=+\-@\t\r]/.test(value) && !/^-\d+(\.\d+)?$/.test(value) ? `'${value}` : value;
+  return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+};
+
+const isoTime = (time: number): string => new Date(time * 1000).toISOString();
 
 export function paymentsCsv(rows: readonly PaymentRow[]): string {
   const head = [
@@ -372,6 +416,16 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
     'Network',
     'Date (ISO 8601, UTC)',
     'Stellar transaction',
+    'Source transaction',
+    'Sender',
+    'Customer ID first named',
+    'Booked to customer ID',
+    'Booked to customer name',
+    'Unmatched reason',
+    'Decision',
+    'Approved by',
+    'Settlement transaction',
+    'Settlement date (ISO 8601, UTC)',
   ];
   const shown = (row: PaymentRow): string =>
     row.belowMinimum === true ? underMinimum(row.amount) : moneyText(row.amount, 0n);
@@ -380,6 +434,7 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
     .map((move) => {
       const sign = move.direction === 'Out' ? '-' : '';
       const { row } = move;
+      const audit = row.audit ?? {};
       return [
         `${sign}${shown(row)}`,
         `${sign}${formatExact(row.amount)}`,
@@ -388,13 +443,23 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
         row.customer,
         counterpartyOf(move) ?? '',
         chainLabel(row.domain),
-        new Date(move.at * 1000).toISOString(),
+        isoTime(move.at),
         move.tx ?? '',
+        row.sourceTx ?? '',
+        row.sender ?? '',
+        String(audit.namedId ?? ''),
+        String(audit.bookedId ?? ''),
+        audit.bookedName ?? '',
+        audit.reason ?? '',
+        audit.decision ?? '',
+        audit.approvedBy ?? '',
+        audit.settlementTx ?? '',
+        audit.settledAt === undefined ? '' : isoTime(audit.settledAt),
       ]
         .map(csvCell)
         .join(',');
     });
-  return [head.join(','), ...lines].join('\n');
+  return [head.map(csvCell).join(','), ...lines].join('\n');
 }
 
 export function paymentsHtml(

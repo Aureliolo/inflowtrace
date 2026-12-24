@@ -72,6 +72,75 @@ describe('payment rows', () => {
   });
 });
 
+describe('the export for reconciliation', () => {
+  const G = 'GAPPROVER';
+  const burnTx = `0x${'ee'.repeat(32)}`;
+  const item = stray({
+    ledgerTime: T - 60,
+    amount: 10_000_200n,
+    hookCustomerId: 999n,
+    chain: {
+      network: 'testnet',
+      ledger: 1,
+      eventId: '1-1',
+      cctp: { sourceDomain: 0, nonce: '1', sender: '0xabc', burnTx },
+      settled: { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '43', approver: G, at: T },
+    },
+  });
+  const read = (items: DeskItem[], customers = config.customers) => {
+    const [head = '', ...lines] = paymentsCsv(paymentRows(items, config.treasury, customers, undefined, T)).split('\n');
+    const cells = (line: string): string[] =>
+      [...line.matchAll(/(?:^|,)("(?:[^"]|"")*"|[^,]*)/g)].map(([, cell = '']) => cell.replace(/^"|"$/g, ''));
+    const names = cells(head);
+    return lines.map((line) => Object.fromEntries(cells(line).map((cell, i) => [names.at(i) ?? '', cell])));
+  };
+
+  it('adds the reconciliation columns after the ones a reader already has', () => {
+    const [head = ''] = paymentsCsv([]).split('\n');
+    expect(head).toMatch(
+      /^Amount \(USDC\),.*,Stellar transaction,Source transaction,Sender,Customer ID first named,Booked to customer ID,Booked to customer name,Unmatched reason,Decision,Approved by,Settlement transaction,"Settlement date/,
+    );
+  });
+
+  it('says what was named, who it was booked to, why, and who approved', () => {
+    const [row] = read([item]);
+    expect(row).toMatchObject({
+      'Exact amount (USDC)': '1.0000200',
+      'Source transaction': burnTx,
+      'Customer ID first named': '999',
+      'Booked to customer ID': '43',
+      'Unmatched reason': 'Unknown customer ID 999',
+      Decision: 'Credited',
+      'Approved by': G,
+      'Settlement transaction': 'bb'.repeat(32),
+      'Settlement date (ISO 8601, UTC)': new Date(T * 1000).toISOString(),
+    });
+  });
+
+  it('leaves a value the desk does not know empty', () => {
+    const [row] = read([open]);
+    expect(row).toMatchObject({
+      'Booked to customer ID': '',
+      'Booked to customer name': '',
+      Decision: '',
+      'Approved by': '',
+      'Settlement transaction': '',
+      'Settlement date (ISO 8601, UTC)': '',
+    });
+  });
+
+  it('never lets a cell run as a formula, and keeps signed amounts as numbers', () => {
+    const named = config.customers.map((c) => ({ ...c, label: c.id === 43n ? '=1+1' : '@sum' }));
+    expect(read([item], named)[0]?.['Booked to customer name']).toBe("'=1+1");
+    expect(read([refunded]).map((row) => row['Amount (USDC)'])).toContain('-0.3000');
+  });
+
+  it('shows the exact value of a rounded amount in the opened row', () => {
+    const html = paymentsHtml(paymentRows([item], config.treasury, config.customers, undefined, T));
+    expect(html).toContain('<dt>Exact amount</dt><dd>1.0000200 USDC</dd>');
+  });
+});
+
 describe('burn amounts', () => {
   it('scales the six decimals of a burn to the seven of Stellar', () => {
     const [row] = rowsOf({ burns: [{ ...burn(T - 60), amount: 6_500_000n }], failed: [] }).filter(
@@ -119,10 +188,10 @@ describe('payments filters, paging and export', () => {
       time: 1_797_333_998,
     };
     const [head, line] = paymentsCsv([exact]).split('\n');
-    expect(head).toBe(
-      'Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,Date (ISO 8601, UTC),Stellar transaction',
+    expect(head).toContain(
+      'Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,"Date (ISO 8601, UTC)",Stellar transaction,',
     );
-    expect(line).toBe('1.50,1.4998050,In,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,');
+    expect(line).toBe(`1.50,1.4998050,In,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(10)}`);
     expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(
       /^0\.9999,0\.9999000,/,
     );

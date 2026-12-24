@@ -1,7 +1,7 @@
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { sameAddress, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
-import { chainLabel, formatRounded, moneyText } from '../recovery/format.ts';
+import { chainLabel, exactIfRounded, formatRounded, moneyText } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import type { Approver, DeskItem } from '../demo/demo.ts';
@@ -289,8 +289,15 @@ const unitOf = ({ deposit }: StrayItem, treasury: Treasury): string =>
 export const amountText = (item: StrayItem, treasury: Treasury): string =>
   `${moneyText(item.deposit.amount, treasury.minAmount)} ${unitOf(item, treasury)}`;
 
-export const amountBlock = (item: StrayItem, treasury: Treasury): string =>
-  `<div class="amt">${escapeHtml(moneyText(item.deposit.amount, treasury.minAmount))}<small>${escapeHtml(unitOf(item, treasury))}</small></div>`;
+export const amountBlock = (item: StrayItem, treasury: Treasury): string => {
+  const shown = moneyText(item.deposit.amount, treasury.minAmount);
+  const unit = escapeHtml(unitOf(item, treasury));
+  const exact = exactIfRounded(item.deposit.amount, shown);
+  return (
+    `<div class="amt">${escapeHtml(shown)}<small>${unit}</small></div>` +
+    (exact === undefined ? '' : `<div class="muted">Exactly ${exact} ${unit}</div>`)
+  );
+};
 
 function depositAddressLabel(deposit: Deposit): string {
   const id = namedId(deposit);
@@ -407,7 +414,7 @@ export function openSplit(items: readonly StrayItem[], panel: Panel): string {
   );
 }
 
-const RESOLUTION = { refund: 'Refunded', credit: 'Credited', release: 'Released', payout: 'Paid out' } as const;
+export const RESOLUTION = { refund: 'Refunded', credit: 'Credited', release: 'Released', payout: 'Paid out' } as const;
 
 export const resolution = (item: StrayItem): string =>
   SETTLED_BADGES[RESOLUTION[item.deposit.chain?.settled?.kind ?? 'refund']];
@@ -496,7 +503,12 @@ export function resolvedTable(
       : item.deposit.chain?.settled?.kind === 'release'
         ? 'Not recorded on chain'
         : EMPTY;
-    const amount = `${escapeHtml(moneyText(settledAmount(item.deposit), item.deposit.chain?.settled?.kind === 'payout' ? 0n : treasury.minAmount))} USDC`;
+    const shown = moneyText(
+      settledAmount(item.deposit),
+      item.deposit.chain?.settled?.kind === 'payout' ? 0n : treasury.minAmount,
+    );
+    const amount = `${escapeHtml(shown)} USDC`;
+    const exact = exactIfRounded(settledAmount(item.deposit), shown);
     const what = `${resolution(item)}${escapeHtml(resolutionParty(item, customers))}`;
     const id = `r${String(i)}`;
     const facts: readonly (readonly [label: string, value: string])[] = [
@@ -513,11 +525,13 @@ export function resolvedTable(
       `<td data-label="Resolution">${what}</td>` +
       facts.map(([label, value]) => `<td class="hide-sm" data-label="${label}">${value}</td>`).join('') +
       `</tr><tr class="ex" id="${id}" hidden><td colspan="6"><dl class="kv">` +
+      (exact === undefined ? '' : `<dt>Exact amount</dt><dd>${exact} USDC</dd>`) +
       facts.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join('') +
       `</dl></td></tr>`
     );
   });
   return (
+    `<div class="acts exp"><button class="btn" type="button" data-export-done>${icon('out')}Export</button></div>` +
     `<div class="tbl"><div class="table-wrap"><table class="resolved"><thead><tr><th>Amount</th><th>Resolution</th>` +
     `<th class="hide-sm">Named customer</th><th class="hide-sm">Approved by</th>` +
     `<th class="hide-sm">Approved at (UTC)</th><th class="hide-sm">Payout</th></tr></thead><tbody>${rows.join('')}` +

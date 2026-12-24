@@ -1,6 +1,6 @@
 import type { DeskItem } from '../demo/demo.ts';
 import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
-import { chainLabel, formatRounded } from '../recovery/format.ts';
+import { chainLabel, exactIfRounded, formatRounded, moneyText } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { actionsOf, outcomeHtml, suggestsFirst, type Outcome, type StrayAction } from './actions.ts';
@@ -786,7 +786,9 @@ export function sandboxPanel(
         `</span></div>`;
   const arrives =
     arrival === undefined ? '' : `<div class="sub"><span>${arrival[0]}</span><span>${arrival[1]}</span></div>`;
+  const exact = exactIfRounded(item.deposit.amount, moneyText(item.deposit.amount, treasury.minAmount));
   const rows: [string, string][] = [
+    ...(exact === undefined ? [] : [['Exact amount', `${exact} USDC`] as [string, string]]),
     ['Named customer', escapeHtml(customerOf(item.deposit, ui.customers ?? []))],
     ['Received', `${when(item.deposit)} UTC`],
     ...(leg ? legRows(item, leg, now) : []),

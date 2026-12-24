@@ -15,6 +15,7 @@ import {
   reasonOf,
   reasonSentence,
   resolution,
+  amountBlock,
   resolvedTable,
   statusOf,
   visibleOpen,
@@ -536,5 +537,20 @@ describe('resolved table', () => {
     const html = detail(stray(), {});
     expect(html).toContain('<details class="dt">');
     expect(html).toContain('<p class="sentence">');
+  });
+});
+
+describe('an amount that rounds on screen', () => {
+  const plain = { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43' } as const;
+
+  it('shows its exact value where it is decided', () => {
+    expect(amountBlock(stray({ amount: 10_000_200n }), config.treasury)).toContain('Exactly 1.0000200 USDC');
+    expect(amountBlock(stray({ amount: 10_000_000n }), config.treasury)).not.toContain('Exactly');
+  });
+
+  it('shows it in an opened resolved row, and offers the export', () => {
+    const html = resolvedTable([stray({ amount: 10_000_200n }, plain)], config.treasury, config.customers, []);
+    expect(html).toContain('<dt>Exact amount</dt><dd>1.0000200 USDC</dd>');
+    expect(html).toContain('data-export-done');
   });
 });
