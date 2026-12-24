@@ -15,8 +15,9 @@ export interface Source {
   network: string;
 }
 
-const event = (type: string, created: number, data: Record<string, string>): WebhookEvent => ({
-  id: `${type}:${data['txHash'] ?? data['settlementTx'] ?? ''}`,
+// The key names one payment: its source domain and nonce, else the chain event id of its transfer.
+const event = (type: string, created: number, data: Record<string, string>, key: string): WebhookEvent => ({
+  id: `${type}:${key}`,
   type,
   created,
   data,
@@ -43,21 +44,22 @@ export function settlementEvents(
   at: number,
   base: Record<string, string>,
   origin: Record<string, string>,
+  key: string,
 ): WebhookEvent[] {
   const customer = settled.customerId !== undefined && { customerId: settled.customerId };
   const unmatched = (type: string, settlementTx: string): WebhookEvent =>
-    event(`unmatched_deposit.${type}`, at, { ...base, ...origin, ...customer, settlementTx });
+    event(`unmatched_deposit.${type}`, at, { ...base, ...origin, ...customer, settlementTx }, key);
   if (settled.kind === 'refund') return [unmatched('refunded', settled.txHash)];
   if (settled.kind === 'credit') return [unmatched('credited', settled.txHash)];
   if (settled.kind !== 'release') return [];
   return [
     ...(settled.creditTx === undefined ? [] : [unmatched('credited', settled.creditTx)]),
-    event('deposit.released', at, {
-      ...base,
-      ...customer,
-      ...(settled.to !== undefined && { to: settled.to }),
-      settlementTx: settled.txHash,
-    }),
+    event(
+      'deposit.released',
+      at,
+      { ...base, ...customer, ...(settled.to !== undefined && { to: settled.to }), settlementTx: settled.txHash },
+      key,
+    ),
   ];
 }
 
@@ -67,15 +69,18 @@ export function eventsOf(items: readonly DeskItem[], source: Source): WebhookEve
     if (item.status === 'own') return [];
     const base = { txHash: deposit.txHash, amount: formatUsdc(deposit.amount), ...source };
     const origin = originOf(deposit);
+    const cctp = deposit.chain?.cctp;
+    const key = cctp ? `${String(cctp.sourceDomain)}:${cctp.nonce}` : (deposit.chain?.eventId ?? deposit.txHash);
     const first =
       item.status === 'paid'
-        ? event('deposit.credited', deposit.ledgerTime, { ...base, customerId: String(item.customerId) })
-        : event('unmatched_deposit.received', deposit.ledgerTime, {
-            ...base,
-            ...origin,
-            reason: item.exception.explanation,
-          });
+        ? event('deposit.credited', deposit.ledgerTime, { ...base, customerId: String(item.customerId) }, key)
+        : event(
+            'unmatched_deposit.received',
+            deposit.ledgerTime,
+            { ...base, ...origin, reason: item.exception.explanation },
+            key,
+          );
     const settled = deposit.chain?.settled;
-    return [first, ...(settled ? settlementEvents(settled, settled.at ?? deposit.ledgerTime, base, origin) : [])];
+    return [first, ...(settled ? settlementEvents(settled, settled.at ?? deposit.ledgerTime, base, origin, key) : [])];
   });
 }

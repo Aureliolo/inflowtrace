@@ -13,7 +13,7 @@ import relayer, { fetchPublic, relayOnce, runScheduled, type Env } from './relay
 import type { RefundLegDeps } from './refund-leg.ts';
 import { namespaceGate, SendGateObject, SendLock, type Gate, type GateNamespace } from './send-lock.ts';
 import { memoryStorage } from './testing.ts';
-import { xdr } from '@stellar/stellar-sdk';
+import { StrKey, xdr } from '@stellar/stellar-sdk';
 
 const bindings = {
   SEND_GATE: { idFromName: () => 'id', get: () => ({ fetch: () => Promise.resolve(Response.json(true)) }) },
@@ -1000,5 +1000,60 @@ describe('the webhook routes and step', () => {
       () => ({ events, hooks: memory(), targets: [], now: () => 0 }),
     );
     expect(events).not.toHaveBeenCalled();
+  });
+});
+
+describe('where a payment the Worker relays came from', () => {
+  const nonce = Buffer.alloc(32, 0x34);
+  const burnTx = `0x${'ab'.repeat(32)}`;
+  const attested = (receiver: string) => {
+    const message = Buffer.alloc(148 + 228);
+    nonce.copy(message, 12);
+    Buffer.from('8fe6b999dc680ccfdd5bf7eb0974218be2542daa', 'hex').copy(message, 56);
+    Buffer.from(StrKey.decodeContract('CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP')).copy(message, 76);
+    Buffer.from(StrKey.decodeContract(receiver)).copy(message, 184);
+    Buffer.from(sender.address.slice(2), 'hex').copy(message, 260);
+    return { attestations: [{ message: `0x${message.toString('hex')}`, attestation: '0x02' }], refused: 0 };
+  };
+  const noted = async (gate: Gate) =>
+    JSON.parse((await gate.pending(`origin:0:0x${nonce.toString('hex')}`)) ?? 'null') as unknown;
+  const receive = () => Promise.resolve({ hash: 'h', events: [] });
+
+  it('is noted by the scheduled run', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const gate = memory();
+    const record = main();
+    const { wire } = wiring([burn(1)], arrival);
+    const own = () => ({
+      ...wire(),
+      attestOnce: () => Promise.resolve(attested(record.receiver.id)),
+      receiveClient: () => ({ receive }),
+    });
+    await relay(own, record, gate);
+    expect(await noted(gate)).toMatchObject({ sender: sender.address, sourceTx: tx(1) });
+    log.mockRestore();
+  });
+
+  it('is noted by the relay route', async () => {
+    const record = withSandbox();
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    const gates: GateNamespace = {
+      idFromName: () => 'id',
+      get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
+    };
+    const wire = (() => ({
+      attestOnce: () => Promise.resolve(attested(record.sandbox?.receiver.id ?? '')),
+      receiveClient: () => ({ receive }),
+    })) as unknown as Parameters<typeof fetchPublic>[5];
+    const response = await fetchPublic(
+      new Request(`https://relayer.example/relay?chain=ethereum-sepolia&tx=${burnTx}`, { method: 'POST' }),
+      env,
+      { ...bindings, SEND_GATE: gates },
+      record,
+      undefined,
+      wire,
+    );
+    expect(response.status).toBe(200);
+    expect(await noted(namespaceGate(gates))).toMatchObject({ sender: sender.address, sourceTx: burnTx });
   });
 });

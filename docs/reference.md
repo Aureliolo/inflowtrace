@@ -80,4 +80,4 @@ The hosted Worker posts these to the endpoints set as in [deployment.md](deploym
 
 Every `data` has `treasury` (the contract id), `network`, `amount` and `txHash` (the payment on Stellar). Settlements add `settlementTx`, credits and releases add `customerId`, and a release adds `to`. The `unmatched_deposit` events add `sender`, `sourceChain` and `sourceTx` when the Worker knows them. It knows the sender and source transaction of a cross-chain payment only if it relayed that payment itself.
 
-A payment that arrived before the Worker started watching has no `txHash` in its later events. Their `id` ends in the settlement transaction instead.
+The `id` is the type and then the payment: its CCTP source domain and nonce, or the chain event id of a plain transfer. A payment that arrived before the Worker started watching has no `txHash` in its later events.

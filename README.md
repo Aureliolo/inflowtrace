@@ -177,7 +177,7 @@ On 216 generated unmatched deposits, not real ones, the true owner is in the top
 The hosted Worker tells your own system about each event, so you need not poll. It sends a signed `POST` with a JSON body to each endpoint you set. The events are `deposit.credited`, `unmatched_deposit.received`, `unmatched_deposit.refunded` and `unmatched_deposit.credited`. Each has an `id` that is the same on every retry, so drop an id you have seen.
 
 ```json
-{ "id": "deposit.credited:<tx hash>", "type": "deposit.credited", "created": 1797333998, "data": { "txHash": "<tx hash>", "amount": "1.20", "customerId": "7" } }
+{ "id": "deposit.credited:<source domain>:<nonce>", "type": "deposit.credited", "created": 1797333998, "data": { "txHash": "<tx hash>", "amount": "1.20", "customerId": "7" } }
 ```
 
 The header is `Inflowtrace-Signature: t=<unix seconds>,v1=<hex>`. The hex is HMAC-SHA256 of `<t>.<raw body>` under your secret. Verify the raw body before you parse it, and refuse a timestamp more than five minutes old:

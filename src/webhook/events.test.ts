@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
-import { plain, stray } from '../web/testing.ts';
+import { NONCE, plain, stray } from '../web/testing.ts';
 import { eventsOf as eventsFrom } from './events.ts';
 
 const source = { treasury: 'C'.repeat(56), network: 'testnet' };
@@ -19,7 +19,7 @@ describe('the events of a desk', () => {
     const [event, ...rest] = eventsOf([paid]);
     expect(rest).toEqual([]);
     expect(event).toMatchObject({
-      id: `deposit.credited:${'c'.repeat(64)}`,
+      id: `deposit.credited:0:${NONCE}`,
       type: 'deposit.credited',
       data: { amount: '1.20', customerId: '7' },
     });
@@ -29,7 +29,7 @@ describe('the events of a desk', () => {
     const item = stray();
     expect(eventsOf([item])).toEqual([
       {
-        id: `unmatched_deposit.received:${'a'.repeat(64)}`,
+        id: `unmatched_deposit.received:0:${NONCE}`,
         type: 'unmatched_deposit.received',
         created: item.deposit.ledgerTime,
         data: {
@@ -62,7 +62,7 @@ describe('the events of a desk', () => {
     const events = eventsOf([{ ...paid, deposit: { ...paid.deposit, chain } }]);
     expect(events.map((e) => e.type)).toEqual(['deposit.credited', 'deposit.released']);
     expect(events[1]).toMatchObject({
-      id: `deposit.released:${'c'.repeat(64)}`,
+      id: 'deposit.released:e',
       data: { customerId: '7', to: 'GPAYEE', settlementTx: 'd'.repeat(64), ...source },
     });
   });

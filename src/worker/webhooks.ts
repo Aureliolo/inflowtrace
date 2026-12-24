@@ -1,3 +1,5 @@
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
+import { UNIT } from '../recovery/usdc.ts';
 import { setting } from '../stellar-cli.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import type { WebConfig } from '../web/config.ts';
@@ -28,6 +30,21 @@ export interface WebhookDeps {
   hooks: HookLog;
   targets: Target[];
   now: () => number;
+  mainTreasury?: string;
+}
+
+const RECEIVED = new Set(['deposit.credited', 'unmatched_deposit.received']);
+
+// Lower goes first: anything before dust, then the main treasury before Test mode.
+function rank({ type, data }: WebhookEvent, mainTreasury: string | undefined): number {
+  const dust = RECEIVED.has(type) && Number(data['amount']) * Number(UNIT) < Number(MIN_ATTRIBUTABLE);
+  return (dust ? 2 : 0) + (data['treasury'] === mainTreasury ? 0 : 1);
+}
+
+// Events of one rank take turns, so refused ones do not hold up the rest.
+function inTurn(events: WebhookEvent[], nowSeconds: number): WebhookEvent[] {
+  const start = events.length > MAX_PER_RUN ? (Math.floor(nowSeconds / 60) * MAX_PER_RUN) % events.length : 0;
+  return [...events.slice(start), ...events.slice(0, start)];
 }
 
 export async function deliverPending(deps: WebhookDeps): Promise<string> {
@@ -41,8 +58,14 @@ export async function deliverPending(deps: WebhookDeps): Promise<string> {
         !sent.has(sentKey(target, event)) &&
         (target.treasury === undefined || event.data['treasury'] === target.treasury),
     );
-    const start = waiting.length > MAX_PER_RUN ? (Math.floor(deps.now() / 60) * MAX_PER_RUN) % waiting.length : 0;
-    const pending = [...waiting.slice(start), ...waiting.slice(0, start)].slice(0, MAX_PER_RUN);
+    const pending = [0, 1, 2, 3]
+      .flatMap((level) =>
+        inTurn(
+          waiting.filter((event) => rank(event, deps.mainTreasury) === level),
+          deps.now(),
+        ),
+      )
+      .slice(0, MAX_PER_RUN);
     due += pending.length;
     for (const event of pending) {
       const body = JSON.stringify(event);
@@ -151,6 +174,7 @@ export function liveWebhooks(
     },
     hooks,
     targets: [builtIn, ...operators],
+    mainTreasury: config.deployments.treasury.id,
     now: () => Math.floor(Date.now() / 1000),
   };
 }

@@ -1,11 +1,10 @@
-import { scValToNative, xdr } from '@stellar/stellar-sdk';
 import { STELLAR_DOMAIN } from '../burn/chains.ts';
 import { depositFactoriesOf } from '../deploy/record.ts';
 import { deskItems, type DeskItem } from '../demo/demo.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 import { parseCctpMessage, type CctpMessage } from '../scan/message.ts';
 import { rpcCall, type RpcFetch } from '../scan/rpc.ts';
-import { depositsFrom, filters, type RawEvent } from '../scan/scan.ts';
+import { bookedArrivals, depositsFrom, filters, type RawEvent } from '../scan/scan.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { eventsOf, originOf, settlementEvents, type WebhookEvent } from '../webhook/events.ts';
@@ -83,11 +82,6 @@ export async function traced(items: readonly DeskItem[], notes: Notes): Promise<
   );
 }
 
-function arrivalOf(event: RawEvent): { sourceDomain: number; nonce: string } {
-  const data = scValToNative(xdr.ScVal.fromXdr(event.value, 'base64')) as { source_domain: number; nonce: Uint8Array };
-  return { sourceDomain: data.source_domain, nonce: `0x${Buffer.from(data.nonce).toString('hex')}` };
-}
-
 export async function treasuryEvents(
   config: WebConfig,
   notes: Notes,
@@ -120,18 +114,16 @@ export async function treasuryEvents(
     if (error instanceof Error && error.message.includes('ledger range')) await notes.remember(watchKey, '');
     throw error;
   }
-  const arrivals = new Map(
-    read.events
-      .filter((event) => event.contractId === target.receiver)
-      .map((event) => [event.txHash, arrivalOf(event)]),
-  );
-  const { deposits, settlements } = await depositsFrom(read.events, target, async (hash) => {
-    const arrival = arrivals.get(hash);
-    if (!arrival || arrival.sourceDomain === STELLAR_DOMAIN) return { memo: null, message: undefined, source: '' };
+  const booked = bookedArrivals(read.events, target.receiver);
+  const receivedBy = async (eventId: string): Promise<CctpMessage | undefined> => {
+    const arrival = booked.get(eventId);
+    if (!arrival || arrival.sourceDomain === STELLAR_DOMAIN) return undefined;
     const origin = await recall<Origin>(notes, originKey(arrival.sourceDomain, arrival.nonce));
     const message = { ...arrival, sender: origin?.sender ?? '', hookLength: origin?.hookLength };
-    return { memo: null, message: message as CctpMessage, source: '' };
-  });
+    return message as CctpMessage;
+  };
+  const noFacts = () => Promise.resolve({ memo: null, message: undefined, source: '' });
+  const { deposits, settlements } = await depositsFrom(read.events, target, noFacts, receivedBy);
 
   const inWindow = new Set<string>();
   let { seen } = watch;
@@ -177,10 +169,8 @@ export async function treasuryEvents(
           sender: known?.sender ?? origin?.sender ?? '',
           sourceChain: sourceDomain,
         });
-        return settlementEvents(settled, settled.at ?? 0, base, {
-          ...from,
-          ...(origin?.sourceTx !== undefined && { sourceTx: origin.sourceTx }),
-        });
+        const withSource = { ...from, ...(origin?.sourceTx !== undefined && { sourceTx: origin.sourceTx }) };
+        return settlementEvents(settled, settled.at ?? 0, base, withSource, key);
       }),
   );
   return [...eventsOf(await traced(items, notes), source), ...late.flat()];

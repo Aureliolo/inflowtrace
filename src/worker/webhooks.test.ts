@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
-import { KEEP_DELIVERIES, SendGateObject, SendLock, type Delivery, type GateNamespace } from './send-lock.ts';
-import { config } from '../web/testing.ts';
+import {
+  KEEP_DELIVERIES,
+  namespaceGate,
+  SendGateObject,
+  SendLock,
+  type Delivery,
+  type GateNamespace,
+} from './send-lock.ts';
+import { config, NONCE, SANDBOX_TREASURY, stray, withSandboxTreasury } from '../web/testing.ts';
 import { memoryStorage } from './testing.ts';
 import {
   deliverPending,
@@ -114,6 +121,33 @@ describe('one dead target', () => {
     );
     for (let n = 0; n < 3; n += 1) await deliverPending(run);
     expect(reached).toHaveLength(MAX_PER_RUN + 2);
+  });
+});
+
+describe('a flood of dust', () => {
+  it('never keeps a real event from being posted, and lets the main treasury go first', async () => {
+    const reached: string[] = [];
+    const paid = (id: string, amount: string, treasury: string): WebhookEvent => ({
+      id,
+      type: 'deposit.credited',
+      created: 1,
+      data: { amount, treasury },
+    });
+    const dust = Array.from({ length: 500 }, (_, i) => paid(`dust${String(i)}`, '0.0000001', 'main'));
+    const real = Array.from({ length: MAX_PER_RUN }, (_, i) => paid(`main${String(i)}`, '1.00', 'main'));
+    const refunded = { ...paid('refunded', '0.0000001', 'test'), type: 'unmatched_deposit.refunded' };
+    const run = {
+      ...deps(
+        [...dust, paid('test', '5.00', 'test'), refunded, ...real],
+        [target((body) => (reached.push((JSON.parse(body) as WebhookEvent).id), Promise.resolve(true)))],
+      ),
+      mainTreasury: 'main',
+    };
+    await deliverPending(run);
+    expect(reached.sort()).toEqual(real.map((e) => e.id));
+    reached.length = 0;
+    await deliverPending(run);
+    expect(reached.slice(0, 2).sort()).toEqual(['refunded', 'test']);
   });
 });
 
@@ -361,6 +395,15 @@ describe('the live webhook step and the main treasury', () => {
       targets: live.targets.map((t) => ({ ...t, post: () => (sent.push(t.key), Promise.resolve(true)) })),
     });
     expect(sent).toEqual(['https://hooks.example/a']);
+  });
+
+  it('adds the source transaction to a Test mode deposit', async () => {
+    const gates = namespace();
+    const burnTx = `0x${'b'.repeat(64)}`;
+    await namespaceGate(gates).remember(`origin:0:${NONCE}`, JSON.stringify({ sender: 's', sourceTx: burnTx }));
+    const sandboxed = withSandboxTreasury(SANDBOX_TREASURY);
+    const live = liveWebhooks({}, gates, { items: () => Promise.resolve([stray()]) }, sandboxed, rpc);
+    expect((await live.events())[0]?.data['sourceTx']).toBe(burnTx);
   });
 
   it('still returns the other events when the main treasury cannot be read', async () => {
