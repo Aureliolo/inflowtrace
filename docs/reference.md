@@ -66,7 +66,7 @@ npm run build:web
 npx vite preview --outDir ../../dist-web
 ```
 
-Open the printed address for the desk, and `/pay.html` for the pay page. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads both pages in a headless browser. It needs `npx playwright install chromium` once.
+Open the printed address for the desk, `/pay.html` for the pay page and `/deposit.html` for Find a deposit. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads all three pages in a headless browser. It needs `npx playwright install chromium` once.
 
 ## Find a deposit
 

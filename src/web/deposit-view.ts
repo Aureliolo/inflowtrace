@@ -39,7 +39,7 @@ const heldId = (badId: bigint | null | undefined): string => {
   if (badId === undefined) return '';
   return badId === null
     ? 'The payment names no customer ID. '
-    : `The payment names customer ID ${String(badId)}, which does not exist. `;
+    : `The payment names customer ID ${String(badId)}, which this treasury never issued. `;
 };
 const REVIEW = 'A person at the business reviews it, and nothing is lost.';
 
@@ -71,6 +71,14 @@ function headline(state: State): [Tone, IconName, string, string] {
     case 'foreign':
       return ['warn', 'alert', 'This payment did not go to an Inflowtrace address.', 'Check where you sent it.'];
     case 'waiting':
+      if (state.unread)
+        return [
+          'warn',
+          'clock',
+          'May still be waiting at the deposit address',
+          `The address holds less than ${formatUnits(MIN_SWEEP, USDC_DECIMALS)} USDC, too little to move on. ` +
+            'Your payment may be part of that, or it may have moved on already.',
+        ];
       return state.low
         ? [
             'warn',
@@ -105,6 +113,8 @@ function headline(state: State): [Tone, IconName, string, string] {
       return ['warn', 'alert', 'Held for review', heldId(state.badId) + REVIEW];
     case 'by-hand':
       return ['ok', 'check', 'Credited by hand', 'A person at the business credited this payment.'];
+    case 'paid-out':
+      return ['ok', 'check', 'Paid out', 'The business paid this money out of its treasury.'];
     case 'refunded':
       return ['ok', 'back', 'Refunded to the sender', 'The business sent the money back to the paying wallet.'];
   }
@@ -199,7 +209,7 @@ const SWEPT =
   '<p class="muted">Your transfer reached the deposit address and was swept. A sweep moves all the address holds.</p>';
 
 const MORE =
-  '<p class="muted">This transaction holds more than one payment to this business. This page shows only the first.</p>';
+  '<p class="muted">This transaction holds more than one payment to this business. This page shows only one of them.</p>';
 
 export function resultHtml(found: Found): string {
   const { kind } = found.state;
