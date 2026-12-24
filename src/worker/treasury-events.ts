@@ -32,6 +32,9 @@ async function recall<T>(notes: Notes, key: string): Promise<T | undefined> {
 }
 
 const keep = (notes: Notes, key: string, value: unknown): Promise<void> => notes.remember(key, JSON.stringify(value));
+const keepChanged = async (notes: Notes, key: string, value: unknown): Promise<void> => {
+  if ((await notes.pending(key)) !== JSON.stringify(value)) await keep(notes, key, value);
+};
 
 export function noting<T extends Pick<WatchWiring, 'attestOnce' | 'receiveClient'>>(
   wiring: T,
@@ -55,7 +58,7 @@ export function noting<T extends Pick<WatchWiring, 'attestOnce' | 'receiveClient
           if (parsed) {
             const { sourceDomain, nonce, sender, hookLength } = parsed;
             const sourceTx = burns.get(hex(message));
-            await keep(notes, originKey(sourceDomain, nonce), { sender, hookLength, sourceTx }).catch(
+            await keepChanged(notes, originKey(sourceDomain, nonce), { sender, hookLength, sourceTx }).catch(
               (error: unknown) => {
                 console.log(`origin: ${error instanceof Error ? error.name : 'Error'}`);
               },
