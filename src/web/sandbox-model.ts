@@ -10,7 +10,7 @@ import { shortId } from './shared.ts';
 import { usdcText } from './test-payment.ts';
 import { displayAddress } from '../recovery/address.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
-import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
+import { CHAINS, STELLAR_EXPLORER, chainOfDomain, toCctpAmount } from '../burn/chains.ts';
 import {
   IRREVERSIBLE,
   PICK_HINT,
@@ -270,7 +270,7 @@ const createdBy = (strays: readonly StrayItem[]): StrayItem[] =>
 
 export const isExample = (item: StrayItem): boolean =>
   item.deposit.hookCustomerId === EXAMPLE_ID &&
-  item.deposit.amount >= TEST_INVOICE_UNITS &&
+  toCctpAmount(item.deposit.amount) >= TEST_INVOICE_UNITS &&
   createdBy([item]).length > 0;
 
 const RENEW_AFTER_S = 4 * 3600;

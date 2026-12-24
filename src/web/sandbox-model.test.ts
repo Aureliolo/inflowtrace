@@ -292,7 +292,7 @@ describe('the sandbox desk', () => {
       txHash: tx('2'),
       sender: sandboxSender.address,
       hookCustomerId: 443n,
-      amount: 1_350_000n,
+      amount: 13_500_000n,
     });
     expect(sandboxCardsHtml([other, waiting], new Map(), (item) => item.deposit.txHash)).toBe(tx('2') + tx('1'));
   });
