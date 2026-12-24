@@ -1,0 +1,237 @@
+import type { StrayAction } from './actions.ts';
+import {
+  SLOTS,
+  actionOf,
+  cardParts,
+  cardShell,
+  checkable,
+  clockText,
+  defaultPick,
+  orderedOwners,
+  refusalCode,
+  searchCustomers,
+  statusClass,
+  type Choice,
+  type DecisionUi,
+  type DecisionView,
+} from './decision-card.ts';
+import { trialRuns, type Simulation } from './simulate.ts';
+
+export interface DecisionHooks {
+  check(action: StrayAction, postQuantum: boolean, id: string): Promise<Simulation>;
+  approve(action: StrayAction, postQuantum: boolean): void;
+  connect(): void;
+  lookAgain(): void;
+}
+
+export const CHECK_WAIT_MS = 300;
+
+type State = DecisionUi & { timer?: ReturnType<typeof setTimeout> };
+
+let mounted = 0;
+
+export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now = () => Date.now() / 1000) {
+  const uid = `-${String(++mounted)}`;
+  const states = new Map<string, State>();
+  const runs = trialRuns();
+  const drawn = new Map<string, string>();
+  let view: DecisionView | undefined;
+  let postQuantum = false;
+  let ticking: ReturnType<typeof setInterval> | undefined;
+  let drawnId: string | undefined;
+
+  const find = (selector: string): HTMLElement | null => host.querySelector<HTMLElement>(selector);
+  const focus = (key: string): void => {
+    (find(`[data-f="${key}"]`) ?? find('[data-f="amount"]'))?.focus({ preventScroll: true });
+  };
+
+  const usesKey = (v: DecisionView): boolean => (v.approvals ? v.approvals.second === 'postQuantum' : postQuantum);
+
+  function draw(): void {
+    if (!view) return;
+    const state = stateOf(view);
+    const parts = cardParts(view, { ...state, postQuantum, uid }, now());
+    const active = document.activeElement as HTMLInputElement | null;
+    const key = active && host.contains(active) ? active.dataset['f'] : undefined;
+    const caret = key === 'q' ? ([active?.selectionStart ?? null, active?.selectionEnd ?? null] as const) : undefined;
+    if (!find('[data-slot="head"]')) {
+      host.innerHTML = cardShell(undefined, uid);
+      drawn.clear();
+    }
+    for (const name of SLOTS) {
+      const element = find(name === 'status' ? '[role="status"]' : `[data-slot="${name}"]`);
+      const html = name === 'status' ? parts.status.html : parts[name];
+      if (name === 'status' && element) element.className = statusClass(parts.status);
+      if (!element || drawn.get(name) === html) continue;
+      const open = drawnId === view.id && element.querySelector('details')?.open === true;
+      element.innerHTML = html;
+      drawn.set(name, html);
+      const details = open ? element.querySelector('details') : null;
+      if (details) details.open = true;
+    }
+    drawnId = view.id;
+    if (key === undefined) return;
+    focus(key);
+    if (caret) (find('[data-f="q"]') as HTMLInputElement | null)?.setSelectionRange(...caret);
+  }
+
+  function stateOf(v: DecisionView): State {
+    const known = states.get(v.id);
+    if (known) return known;
+    const made: State = { picked: defaultPick(v) };
+    states.set(v.id, made);
+    return made;
+  }
+
+  function forget(id: string, state: State): void {
+    clearTimeout(state.timer);
+    runs.start(id);
+    state.check = undefined;
+  }
+
+  function check(v: DecisionView, wait: number): void {
+    const state = stateOf(v);
+    forget(v.id, state);
+    const action = actionOf(state.picked);
+    if (!action || !checkable(v, state.picked)) return;
+    state.check = 'running';
+    const current = runs.start(v.id);
+    const settle = (answer: Simulation): void => {
+      if (!current()) return;
+      state.check = answer;
+      draw();
+      if (!answer.ok && refusalCode(answer.message) === '3') hooks.lookAgain();
+    };
+    state.timer = setTimeout(() => {
+      hooks.check(action, usesKey(v), v.id).then(settle, () => {
+        settle({ ok: false, unavailable: true, message: 'The check did not run.' });
+      });
+    }, wait);
+  }
+
+  function pick(choice: Choice, wait = CHECK_WAIT_MS): void {
+    if (!view) return;
+    const state = stateOf(view);
+    state.picked = choice;
+    state.touched = true;
+    state.expanded = true;
+    state.query = '';
+    state.active = undefined;
+    check(view, wait);
+    draw();
+  }
+
+  function choose(id: string): void {
+    if (!view) return;
+    pick(`credit:${id}`);
+    focus(orderedOwners(view).some((o) => o.id === id) ? `p-credit:${id}` : 'p-other');
+  }
+
+  function searchAgain(): void {
+    pick('other');
+    focus('q');
+  }
+
+  function act(name: string): void {
+    if (!view) return;
+    const state = stateOf(view);
+    if (name === 'connect') hooks.connect();
+    else if (name === 'look') hooks.lookAgain();
+    else if (name === 'unsolo' || name === 'change') searchAgain();
+    else if (name === 'recheck') {
+      check(view, 0);
+      draw();
+    } else if (name === 'approve') {
+      const action = actionOf(state.picked);
+      if (!action || state.pressed) return;
+      state.pressed = true;
+      const key = usesKey(view);
+      draw();
+      hooks.approve(action, key);
+    }
+  }
+
+  host.addEventListener('click', ({ target }) => {
+    const origin = target as Element;
+    const option = origin.closest<HTMLElement>('[data-c]');
+    if (option) {
+      choose(option.dataset['c'] ?? '');
+      return;
+    }
+    const button = origin.closest<HTMLElement>('[data-a]');
+    if (button && button.getAttribute('aria-disabled') !== 'true') act(button.dataset['a'] ?? '');
+  });
+
+  host.addEventListener('change', ({ target }) => {
+    const input = target as HTMLInputElement;
+    if (input.type === 'radio') pick(input.value as Choice);
+    else if (input.dataset['f'] === 'pq' && view) {
+      postQuantum = input.checked;
+      check(view, CHECK_WAIT_MS);
+      draw();
+    }
+  });
+
+  host.addEventListener('input', ({ target }) => {
+    const input = target as HTMLInputElement;
+    if (input.dataset['f'] !== 'q' || !view) return;
+    const state = stateOf(view);
+    state.query = input.value;
+    state.active = input.value === '' ? undefined : 0;
+    draw();
+  });
+
+  host.addEventListener('keydown', (event) => {
+    if (!view) return;
+    const menu = event.key === 'Escape' ? host.querySelector<HTMLDetailsElement>('.menu-pop[open]') : null;
+    if (menu) {
+      menu.open = false;
+      focus('more');
+      return;
+    }
+    if ((event.target as HTMLElement).dataset['f'] !== 'q') return;
+    const state = stateOf(view);
+    const { hits } = searchCustomers(view.customers, state.query ?? '');
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (hits.length === 0) return;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const from = state.active ?? (step === 1 ? -1 : 0);
+      state.active = (from + step + hits.length) % hits.length;
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      const hit = state.active === undefined ? undefined : hits[state.active];
+      if (hit) choose(hit.id);
+      return;
+    } else if (event.key === 'Escape') {
+      state.query = '';
+      state.active = undefined;
+    } else return;
+    draw();
+  });
+
+  function tick(): void {
+    const clock = find('[data-clock]');
+    if (clock && view?.progress) clock.textContent = clockText(view.progress, now());
+  }
+
+  return {
+    show(next: DecisionView): void {
+      view = next;
+      const state = stateOf(next);
+      state.pressed = false;
+      const before = state.picked;
+      if (!state.touched || next.approvals?.second === 'other') state.picked = defaultPick(next);
+      if (state.picked !== before) forget(next.id, state);
+      if (checkable(next, state.picked)) {
+        if (state.check === undefined) check(next, CHECK_WAIT_MS);
+      } else if (next.approval !== 'signing') forget(next.id, state);
+      draw();
+      clearInterval(ticking);
+      if (next.progress?.state === 'sending') ticking = setInterval(tick, 1000);
+    },
+    focusAmount(): void {
+      focus('amount');
+    },
+  };
+}

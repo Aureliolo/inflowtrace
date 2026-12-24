@@ -1,9 +1,9 @@
 import type { DeskItem } from '../demo/demo.ts';
 import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
-import { chainLabel, exactIfRounded, formatRounded, moneyText } from '../recovery/format.ts';
+import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
-import { actionsOf, outcomeHtml, suggestsFirst, type Outcome, type StrayAction } from './actions.ts';
+import { type Outcome, type StrayAction } from './actions.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
@@ -12,29 +12,20 @@ import { displayAddress } from '../recovery/address.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain, toCctpAmount } from '../burn/chains.ts';
 import {
-  IRREVERSIBLE,
-  PICK_HINT,
-  SAVED_HINT,
-  amountBlock,
   amountText,
   customerLabel,
   customerName,
-  customerOf,
   PQ_LABEL,
-  decided,
-  details,
-  keyOf,
-  kvBlock,
-  shareActions,
-  ownersBlock,
   reasonOf,
-  reasonSentence,
   resolution,
+  RESOLUTION,
+  statusOf,
 } from './stray-rows.ts';
+import { decisionView, type DecisionView, type Progress } from './decision-card.ts';
+import { pqApproverMatches } from '../refund/pq.ts';
+import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'json' };
 
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
-
-const FALLBACK_CUSTOMER = 43n;
 
 export const MAX_OPEN_STRAYS = 5;
 export const TEST_AMOUNT_UNITS = 1_000_000n;
@@ -83,12 +74,6 @@ export function sandboxConfig({ deployments, customers, treasury }: WebConfig): 
 }
 
 export const isOpenCard = (card: StrayItem): boolean => card.deposit.chain?.settled === undefined;
-
-export const hasOpenWork = (
-  pendingCount: number,
-  cards: readonly StrayItem[],
-  pinned: ReadonlyMap<string, unknown>,
-): boolean => pendingCount > 0 || cards.some((c) => isOpenCard(c) && !pinned.has(c.deposit.txHash));
 
 export const isOpenStray = (item: DeskItem): item is StrayItem => item.status === 'stray' && isOpenCard(item);
 
@@ -162,43 +147,6 @@ export function readCards(
   return cards;
 }
 
-export function sandboxResult(
-  action: StrayAction,
-  outcome: Outcome,
-  customers: readonly Customer[] = [],
-  postQuantum = false,
-): string {
-  const how = postQuantum ? `, approved with the ${PQ_LABEL.toLowerCase()}` : '';
-  return outcomeHtml(
-    outcome,
-    action.kind === 'refund'
-      ? `Refund sent${how}.`
-      : `Credit booked to ${customerName(action.customerId, customers)}${how}.`,
-  );
-}
-
-export function sandboxChoices(
-  item: StrayItem,
-  customers: readonly Customer[] = [],
-): { action: StrayAction; label: string; primary: boolean }[] {
-  const actions = actionsOf(item);
-  if (actions.length === 0) return [];
-  const suggested = decided(item);
-  const listed = actions.find((a) => a.kind === 'credit');
-  const credit: StrayAction = {
-    kind: 'credit',
-    customerId: suggested.kind === 'credit' ? suggested.customerId : (listed?.customerId ?? FALLBACK_CUSTOMER),
-  };
-  const refunds = actions.filter((a) => a.kind === 'refund');
-  const all: StrayAction[] = [...refunds, credit];
-  const top = !suggestsFirst(item) ? undefined : suggested.kind === 'credit' ? credit : (refunds[0] ?? credit);
-  return all.map((action) => ({
-    action,
-    label: action.kind === 'refund' ? 'Refund sender' : `Credit ${customerName(action.customerId, customers)}`,
-    primary: action === top,
-  }));
-}
-
 const CENT = 100_000n;
 
 const cents = (units: bigint): bigint => (units + CENT / 2n) / CENT;
@@ -221,9 +169,6 @@ export const balanceHtml = (units: bigint, breakdown = ''): string =>
   `<div class="kpi-h">Test mode balance</div><div class="kpi-v">${formatRounded(units)}<small>USDC</small></div>` +
   `<div class="kpi-c">Test treasury, separate from the main treasury</div>` +
   (breakdown === '' ? '' : `<div class="kpi-c">${escapeHtml(breakdown)}</div>`);
-
-export const sandboxBodyHtml = (waiting: string, empty: string, cards: string, credited: string): string =>
-  waiting + empty + cards + credited;
 
 interface Credit {
   customerId: bigint;
@@ -372,11 +317,6 @@ export function pollWhile(
     })();
   };
 }
-
-export const sentNoteHtml = (note: string, pending: readonly PendingPayment[], now: number): string =>
-  note !== '' && pending.some((p) => !isLate(p, now))
-    ? `<div class="res" role="status" aria-live="polite"><span>${note}</span></div>`
-    : '';
 
 export const pendingHtml = (
   { txHash, customerId, outcome, amount }: PendingPayment,
@@ -607,12 +547,11 @@ export function noteRefund(
   else signedAt.set(tx, now);
 }
 
-function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string][] {
+function legRow(item: StrayItem, leg: RefundLeg, now: number): [string, string] {
   const link = (url: string, text: string): string =>
     `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${escapeHtml(text)}</a>`;
   const name = escapeHtml(chainLabel(item.deposit.sourceChain));
   const chain = chainOfDomain(item.deposit.sourceChain);
-  const burned: [string, string] = ['Refund sent from Stellar', link(STELLAR_EXPLORER + leg.burn, shortId(leg.burn))];
   const { answer } = leg;
   const recipient =
     chain === undefined
@@ -624,188 +563,177 @@ function legRows(item: StrayItem, leg: RefundLeg, now: number): [string, string]
         ) +
         `.`;
   if (answer === undefined && leg.unavailable === true)
-    return [burned, [`Arrival on ${name}`, `Arrival could not be read just now. The refund was sent.${recipient}`]];
+    return [`Arrival on ${name}`, `Arrival could not be read just now. The refund was sent.${recipient}`];
   if (answer?.kind === 'foreign')
     return [
-      burned,
-      [
-        'Refund receive',
-        'The relayer did not complete it, because the transfer does not match one payment to the refunded sender for this amount.',
-      ],
+      'Refund receive',
+      'The relayer did not complete it, because the transfer does not match one payment to the refunded sender for this amount.',
     ];
   if (answer?.kind === 'received')
     return [
-      burned,
-      [
-        `Arrived on ${name}`,
-        answer.tx !== undefined && chain !== undefined
-          ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx))
-          : `Arrived.${recipient}`,
-      ],
+      `Arrived on ${name}`,
+      answer.tx !== undefined && chain !== undefined
+        ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx))
+        : `Arrived.${recipient}`,
     ];
   if (isDelayed(leg, now))
     return [
-      burned,
-      [
-        `Arrival on ${name}`,
-        leg.checked === true
-          ? `Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. ` +
-            `The Stellar transaction above shows the refund was sent.${recipient}`
-          : 'Checking arrival',
-      ],
+      `Arrival on ${name}`,
+      leg.checked === true
+        ? `Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. ` +
+          `The Stellar transaction above shows the refund was sent.${recipient}`
+        : 'Checking arrival',
     ];
-  return [burned, [`Arrival on ${name}`, `Arriving on ${name}, usually within 5 minutes`]];
+  return [`Arrival on ${name}`, `Arriving on ${name}, usually within 5 minutes`];
 }
 
-export interface PanelUi {
-  customers?: readonly Customer[];
-  chosen?: ReadonlyMap<string, string>;
-  trials?: ReadonlyMap<string, string>;
-  fresh?: boolean;
-  postQuantum?: boolean;
-  saved?: boolean;
+export function legNote(item: StrayItem, leg: RefundLeg | undefined, now: number): string {
+  if (!leg || leg.answer?.kind === 'received' || (leg.answer === undefined && leg.unavailable !== true)) return '';
+  return `<div class="res warn" role="status">${icon('alert')}<span>${legRow(item, leg, now)[1]}</span></div>`;
 }
 
-export function pickedChoice(
+export interface Approval {
+  readonly choice: StrayAction;
+  readonly at: number;
+  readonly postQuantum: boolean;
+  tx?: string;
+  doneAt?: number;
+}
+
+function progressOf(item: StrayItem, approval: Approval, leg: RefundLeg | undefined): Progress {
+  const { choice, at, tx, doneAt, postQuantum } = approval;
+  const chain = chainOfDomain(item.deposit.sourceChain);
+  const answer = leg?.answer?.kind === 'received' ? leg.answer : undefined;
+  return {
+    state: doneAt === undefined ? 'sending' : 'arrived',
+    choice,
+    at,
+    by: postQuantum ? `Test mode with a ${PQ_LABEL.toLowerCase()}` : 'Test mode',
+    ...(tx !== undefined && { tx }),
+    ...(doneAt !== undefined && { doneAt }),
+    ...(answer?.tx !== undefined &&
+      chain !== undefined && { arrival: { hash: answer.tx, url: CHAINS[chain].explorer + answer.tx } }),
+  };
+}
+
+export function testView(
   item: StrayItem,
-  chosen: ReadonlyMap<string, string> = new Map(),
-  customers: readonly Customer[] = [],
-): ReturnType<typeof sandboxChoices>[number] | undefined {
-  const choices = sandboxChoices(item, customers);
-  return choices.find((c) => keyOf(c.action) === chosen.get(item.deposit.txHash)) ?? choices.find((c) => c.primary);
+  {
+    config,
+    treasury,
+    issued,
+    saved,
+    noFunds,
+    unanswered,
+    approval,
+    leg,
+  }: {
+    config: WebConfig;
+    treasury: Treasury;
+    issued: readonly string[];
+    saved?: boolean;
+    noFunds?: boolean;
+    unanswered?: boolean;
+    approval?: Approval | undefined;
+    leg?: RefundLeg | undefined;
+  },
+): DecisionView {
+  return {
+    ...decisionView(item, { customers: config.customers, treasury, issued }),
+    ...(pqApproverMatches(config.deployments.pqApprover, sandboxPqKey.publicKey) && { pqSwitch: true }),
+    ...(saved === true && { saved }),
+    ...(noFunds === true && { noFunds }),
+    ...(unanswered === true && { approval: 'unanswered' as const }),
+    ...(approval && { progress: progressOf(item, approval, leg) }),
+  };
 }
 
-export function uncheckedPicks(
+export function testCards(
   cards: readonly StrayItem[],
   pinned: ReadonlyMap<string, unknown>,
-  trials: ReadonlyMap<string, string>,
-  chosen: ReadonlyMap<string, string>,
-  customers: readonly Customer[],
-): { action: StrayAction; item: StrayItem }[] {
-  const out: { action: StrayAction; item: StrayItem }[] = [];
-  for (const item of cards) {
-    const tx = item.deposit.txHash;
-    const picked =
-      isOpenCard(item) && !pinned.has(tx) && !trials.has(tx) ? pickedChoice(item, chosen, customers) : undefined;
-    if (picked) out.push({ action: picked.action, item });
-  }
-  return out;
+  openTx: string | undefined,
+  approved: ReadonlyMap<string, unknown>,
+): { current: StrayItem | undefined; waiting: StrayItem[]; done: StrayItem[] } {
+  const held = (item: StrayItem): boolean => item.deposit.txHash === openTx && approved.has(openTx);
+  const open = (item: StrayItem): boolean =>
+    held(item) || (isOpenCard(item) && pinned.get(item.deposit.txHash) !== 'settled');
+  const live = cards.filter(open).sort((x, y) => Number(isExample(y)) - Number(isExample(x)));
+  const current = live.find((item) => item.deposit.txHash === openTx) ?? live[0];
+  return { current, waiting: live.filter((item) => item !== current), done: cards.filter((item) => !open(item)) };
 }
 
-function historyLine(
-  item: StrayItem,
-  done: NonNullable<Deposit['chain']>['settled'],
-  customers: readonly Customer[],
-): string {
-  const link = `<a href="${STELLAR_EXPLORER}${escapeHtml(done?.txHash ?? '')}" target="_blank" rel="noreferrer noopener">View transaction</a>`;
-  const what =
-    done?.kind === 'refund'
-      ? `Refunded to ${escapeHtml(shortId(item.deposit.sender))}`
-      : done?.kind === 'credit' && done.customerId !== undefined
-        ? `Credited to ${escapeHtml(customerName(BigInt(done.customerId), customers))}`
-        : escapeHtml(resolution(item));
-  return `${what}${done?.postQuantum === true ? ` with a ${PQ_LABEL.toLowerCase()}` : ''}. ${link}`;
-}
-
-function openCard(
-  item: StrayItem,
-  treasury: Treasury,
-  register: (action: StrayAction) => string,
-  result: string | undefined,
-  busy: boolean,
-  ui: PanelUi,
-): string {
-  const choices = sandboxChoices(item, ui.customers);
-  const picked = pickedChoice(item, ui.chosen, ui.customers);
-  const off = busy || ui.saved ? ' disabled' : '';
-  const options = choices
-    .map(
-      ({ action, label }) =>
-        `<button type="button" aria-pressed="${String(picked !== undefined && keyOf(picked.action) === keyOf(action))}" ` +
-        `data-pick="${escapeHtml(item.deposit.txHash)}" data-key="${escapeHtml(keyOf(action))}"${off}>` +
-        `${escapeHtml(label)}</button>`,
-    )
-    .join('');
-  const noun = picked?.action.kind ?? 'decision';
-  const approve = picked === undefined || ui.saved ? ' disabled' : ` data-sandbox="${register(picked.action)}"${off}`;
-  const tx = escapeHtml(item.deposit.txHash);
+export function waitingRowHtml(item: StrayItem, treasury: Treasury, busy = false): string {
+  const { label, tone, glyph } = statusOf(item);
   return (
-    `<div class="det${ui.fresh ? ' fresh' : ''}"><div class="det-h"><div>${amountBlock(item, treasury)}` +
-    `<div class="muted" style="margin-top:4px">${escapeHtml(reasonOf(item, treasury))}</div></div>` +
-    `<div class="actcol"><div class="acts"><button type="button" class="btn primary"${approve}>Approve ${noun}` +
-    `</button>` +
-    (ui.postQuantum === true
-      ? `<button type="button" class="btn"${approve} data-pq="true">Approve with ${PQ_LABEL.toLowerCase()}</button>`
-      : '') +
-    `</div><div class="hint">${ui.saved ? SAVED_HINT : picked === undefined ? PICK_HINT : IRREVERSIBLE}</div></div>` +
-    `</div>
-${reasonSentence(item)}<div class="trial" data-tx="${tx}" aria-live="polite">` +
-    `${ui.trials?.get(item.deposit.txHash) ?? ''}</div><div class="res" data-tx="${tx}" aria-live="polite">` +
-    `${result ?? ''}</div>
-<div class="sec"><h2>Decision</h2><div class="opt" role="group" aria-label="Decision">${options}</div></div>` +
-    `${ownersBlock(item, [], new Set(), ui.customers ?? [])}${kvBlock(item)}
-${details(item, treasury)}</div>`
+    `<button class="row" type="button" data-open="${escapeHtml(item.deposit.txHash)}"${busy ? ' disabled' : ''}>` +
+    `<span class="amt">${escapeHtml(amountText(item, treasury))}</span><span class="badge ${tone}">` +
+    `${icon(glyph)}${label}</span><span class="sub"><span>${escapeHtml(reasonOf(item, treasury))}</span>` +
+    `<span>${when(item.deposit)}</span></span></button>`
   );
 }
 
-export function sandboxCardsHtml(
-  cards: readonly StrayItem[],
-  pinned: ReadonlyMap<string, unknown>,
-  panel: (item: StrayItem) => string,
-): string {
-  const done = (item: StrayItem): boolean => !isOpenCard(item) || pinned.has(item.deposit.txHash);
-  const history = cards.filter(done).map(panel).join('');
-  return (
-    cards
-      .filter((item) => !done(item))
-      .sort((x, y) => Number(isExample(y)) - Number(isExample(x)))
-      .map(panel)
-      .join('') +
-    (history === ''
-      ? ''
-      : `<section class="sec frame-sec" aria-labelledby="sandbox-history"><h2 id="sandbox-history">History</h2><div class="hist">${history}</div></section>`)
-  );
+function settledOf(item: StrayItem, approval: Approval | undefined): Deposit['chain'] {
+  const { chain } = item.deposit;
+  if (!chain || chain.settled || approval?.tx === undefined) return chain;
+  const { choice, tx, at, postQuantum } = approval;
+  return {
+    ...chain,
+    settled: {
+      kind: choice.kind,
+      txHash: tx,
+      at,
+      ...(postQuantum && { postQuantum }),
+      ...(choice.kind === 'credit' && { customerId: String(choice.customerId) }),
+    },
+  };
 }
 
-export function sandboxPanel(
-  item: StrayItem,
-  treasury: Treasury,
-  register: (action: StrayAction) => string,
-  results: ReadonlyMap<string, string> = new Map(),
-  settled = false,
-  busy = false,
-  leg?: RefundLeg,
-  now = 0,
-  ui: PanelUi = {},
+export function historyHtml(
+  done: readonly StrayItem[],
+  {
+    treasury,
+    customers = [],
+    approved = new Map(),
+    legs = new Map(),
+    expanded = new Set(),
+    now = 0,
+  }: {
+    treasury: Treasury;
+    customers?: readonly Customer[];
+    approved?: ReadonlyMap<string, Approval>;
+    legs?: ReadonlyMap<string, RefundLeg>;
+    expanded?: ReadonlySet<string>;
+    now?: number;
+  },
 ): string {
-  const result = results.get(item.deposit.txHash);
-  const done = settled || item.deposit.chain?.settled !== undefined;
-  if (!done)
-    return sandboxChoices(item, ui.customers).length === 0 && result === undefined
-      ? ''
-      : openCard(item, treasury, register, result, busy, ui);
-  const resolved = item.deposit.chain?.settled;
-  const tx = escapeHtml(item.deposit.txHash);
-  const arrival = leg ? legRows(item, leg, now)[1] : undefined;
-  const head = `<div class="hist-h"><span class="amt">${escapeHtml(amountText(item, treasury))}</span>${resolved === undefined ? '' : resolution(item)}</div>`;
-  const res =
-    resolved === undefined
-      ? `${head}<div class="res" data-tx="${tx}" aria-live="polite">${result ?? ''}</div>`
-      : `${head}<div class="sub"><span>${historyLine(item, resolved, ui.customers ?? [])}</span><span>` +
-        (resolved.at === undefined ? 'Time not recorded' : `${when({ ledgerTime: resolved.at })} UTC`) +
-        `</span></div>`;
-  const arrives =
-    arrival === undefined ? '' : `<div class="sub"><span>${arrival[0]}</span><span>${arrival[1]}</span></div>`;
-  const exact = exactIfRounded(item.deposit.amount, moneyText(item.deposit.amount, treasury.minAmount));
-  const rows: [string, string][] = [
-    ...(exact === undefined ? [] : [['Exact amount', `${exact} USDC`] as [string, string]]),
-    ['Named customer', escapeHtml(customerOf(item.deposit, ui.customers ?? []))],
-    ['Received', `${when(item.deposit)} UTC`],
-    ...(leg ? legRows(item, leg, now) : []),
-  ];
-  return (
-    `<div class="det hist-row${ui.fresh ? ' fresh' : ''}" data-tx="${tx}">${res}${arrives}<details class="dt">` +
-    `<summary>${icon('chev')}Details</summary><dl class="kv">` +
-    `${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>${shareActions(item, treasury)}</div>`
-  );
+  const rows = done.map((item) => {
+    const { txHash } = item.deposit;
+    const chain = settledOf(item, approved.get(txHash));
+    const settled = chain?.settled;
+    if (!chain || !settled) return '';
+    const tx = escapeHtml(txHash);
+    const open = expanded.has(txHash);
+    const url = STELLAR_EXPLORER + escapeHtml(settled.txHash);
+    const link = (text: string): string => `<a href="${url}" target="_blank" rel="noreferrer noopener">${text}</a>`;
+    const leg = legs.get(txHash);
+    const to =
+      settled.kind === 'credit' && settled.customerId !== undefined
+        ? `${escapeHtml(customerName(BigInt(settled.customerId), customers))}, `
+        : '';
+    const facts: [string, string][] = [
+      ...(leg ? [legRow(item, leg, now)] : []),
+      [RESOLUTION[settled.kind], to + link(escapeHtml(shortId(settled.txHash)))],
+      ['Signed with', settled.postQuantum === true ? PQ_LABEL : 'Stellar test key'],
+    ];
+    return (
+      `<div class="dc-hr"><button type="button" class="xb" aria-expanded="${String(open)}" data-hist="${tx}">` +
+      `${icon('chev')}${escapeHtml(amountText(item, treasury))}</button>` +
+      resolution({ ...item, deposit: { ...item.deposit, chain } }) +
+      `<span class="muted">${settled.at === undefined ? 'Time not recorded' : `${when({ ledgerTime: settled.at })} UTC`}</span>` +
+      link('View') +
+      (open ? `<dl class="kv">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : '') +
+      '</div>'
+    );
+  });
+  return done.length === 0 ? '' : `<div class="dc-hist"><h3>History</h3>${rows.join('')}</div>`;
 }
