@@ -138,6 +138,19 @@ describe('runAttack', () => {
     expect(code).toBe(0);
   });
 
+  it('signs as the approver the record names, and as the deployer when it names none', async () => {
+    const approver = 'GCKLSF7PQXYISQCO22FXMW3QLZRRDXQRIJHZNT2QYVEFIRSM4TWTCILM';
+    for (const [change, signer] of [
+      [{}, deployments.deployer],
+      [{ 'deployments.json': JSON.stringify({ ...deployments, approver }) }, approver],
+    ] as const) {
+      const run = io({ change });
+      await runAttack([], run);
+      const call = run.calls.find((c) => c.method === 'release_unrecorded');
+      expect(call?.args[0] && scValToNative(call.args[0])).toBe(signer);
+    }
+  });
+
   it('reads the pinned deposits from the main contracts and checks the made-up one is absent', async () => {
     const run = io();
     await runAttack([], run);

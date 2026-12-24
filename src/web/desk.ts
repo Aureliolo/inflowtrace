@@ -4,6 +4,7 @@ import { rpc } from '@stellar/stellar-sdk';
 import customersJson from '../../data/customers.json?raw';
 import deploymentsJson from '../../data/deployments.json?raw';
 import approversJson from '../../data/approvers.json?raw';
+import { approverOf } from '../deploy/record.ts';
 import snapshotJson from '../../data/desk-snapshot.json?raw';
 import { escapeHtml, groupDesk } from '../demo/page.ts';
 import { parseConfig } from './config.ts';
@@ -474,7 +475,7 @@ async function tryIt({ action, item }: { action: StrayAction; item: StrayItem })
       item,
       new rpc.Server(TESTNET_RPC),
       treasury,
-      config.deployments.deployer,
+      approverOf(config.deployments, treasury),
       TESTNET_PASSPHRASE,
     );
     html = simulationHtml(result);
