@@ -1909,6 +1909,14 @@ details.dt pre {
   font-variant-numeric: tabular-nums;
 }
 
+.ifig + .ifig {
+  margin-top: var(--s3);
+}
+
+.ifig + .ifig .t:first-child {
+  text-align: left;
+}
+
 .cbox {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
