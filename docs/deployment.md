@@ -77,6 +77,8 @@ Two more real unmatched deposits are left open on purpose. They are not in the o
 
 They stay open because settling needs the treasury's approver, which is the deployer key. The live desk shows them with their suggested decision and no approval.
 
+Customer 43 is demo data. Its invoice INV-4302 is a recurring charge of 1.35 USDC, so it stays open after each payment and the Test mode example keeps working. INV-4301 is a one-time invoice and closes once paid.
+
 The offline replay holds the five real unmatched deposits above that were burned in the recorded run, and three hand-written ones with no chain record: 800 USDC from a Stellar account, 1200 USDC from Base Sepolia and 250 USDC from Base Sepolia. The demo approval is committed already signed, so the replay is the same every run and no key is kept. The other approvals in `test/fixtures/demo/approvals.json` are signed by the treasury approver. The list of keys that may approve is `data/approvers.json`.
 
 ## Webhooks

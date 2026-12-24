@@ -19,6 +19,18 @@ const file = (changes: Record<string, unknown>): string =>
     },
   ]);
 
+describe('parseCustomers', () => {
+  it('reads which invoice is a recurring charge', () => {
+    const openInvoices = [
+      { amount: '1', reference: 'A' },
+      { amount: '2', reference: 'B', recurring: true },
+    ];
+    const customer = { id: '43', label: 'x', knownSenders: [], usualAmounts: [], openInvoices };
+    const file = JSON.stringify({ treasury: { assets: [] }, customers: [customer] });
+    expect(parseCustomers(file).customers[0]?.openInvoices.map((i) => i.recurring)).toEqual([undefined, true]);
+  });
+});
+
 describe('parseDeposits', () => {
   it('refuses an integer given as a JSON number', () => {
     expect(() => parseDeposits(file({ hookCustomerId: 0 }).replace('0', '9007199254740993'))).toThrow();

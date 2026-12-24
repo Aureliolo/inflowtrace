@@ -1,5 +1,5 @@
 import { parseDestination, sameAddress } from './address.ts';
-import type { Customer, Exception } from './types.ts';
+import type { Customer, Deposit, Exception, Invoice } from './types.ts';
 import { formatUsdc } from './format.ts';
 import { isOwnKey } from './own-keys.ts';
 import { MAX_FAST_BPS } from '../burn/fee.ts';
@@ -23,6 +23,10 @@ const BPS_DENOMINATOR = 10_000n;
 
 const withinFastFee = (paid: bigint, owed: bigint): boolean =>
   paid > owed && (paid - owed) * BPS_DENOMINATOR <= owed * BigInt(MAX_FAST_BPS);
+
+export const invoiceFor = (invoices: readonly Invoice[], { amount, sourceChain }: Deposit): Invoice | undefined =>
+  invoices.find((i) => i.amount === amount) ??
+  (typeof sourceChain === 'number' ? invoices.find((i) => withinFastFee(amount, i.amount)) : undefined);
 
 export function nearMiss(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < MIN_NEAR_LENGTH) return false;
@@ -54,23 +58,18 @@ function evidenceFor(
       text: 'The same sender address was seen before for this customer.',
     });
 
-  const invoice = customer.openInvoices.find((i) => i.amount === deposit.amount);
-  const feeSurplus = invoice
-    ? undefined
-    : typeof deposit.sourceChain === 'number'
-      ? customer.openInvoices.find((i) => withinFastFee(deposit.amount, i.amount))
-      : undefined;
+  const invoice = invoiceFor(customer.openInvoices, deposit);
   if (invoice) {
+    const name = `${invoice.recurring ? 'recurring charge' : 'open invoice'} ${invoice.reference}`;
+    const stays = invoice.recurring ? ' A recurring charge stays open after a payment.' : '';
     found.push({
       kind: 'invoice',
       score: SCORE.invoice,
-      text: `The amount ${formatUsdc(deposit.amount)} equals open invoice ${invoice.reference}.`,
-    });
-  } else if (feeSurplus) {
-    found.push({
-      kind: 'invoice',
-      score: SCORE.invoice,
-      text: `The amount ${formatUsdc(deposit.amount)} is open invoice ${feeSurplus.reference} (${formatUsdc(feeSurplus.amount)}) plus at most the ${String(MAX_FAST_BPS)} basis points a fast transfer can add.`,
+      text:
+        (invoice.amount === deposit.amount
+          ? `The amount ${formatUsdc(deposit.amount)} equals ${name}.`
+          : `The amount ${formatUsdc(deposit.amount)} is ${name} (${formatUsdc(invoice.amount)}) plus at most the ${String(MAX_FAST_BPS)} basis points a fast transfer can add.`) +
+        stays,
     });
   } else if (customer.usualAmounts.includes(deposit.amount)) {
     found.push({

@@ -248,7 +248,7 @@ function pqAttacks(
 ): { attacks: Attack[]; skipped: Skipped[] } {
   if (open === undefined) {
     const why =
-      'could not run, since the Test mode treasury has no open unmatched deposit right now. Press "Send test payment" on https://inflowtrace.pages.dev with the default customer id, wait about two minutes and run this again. The hourly refill also makes one on its own, which can take over an hour';
+      'could not run, since the Test mode treasury has no open unmatched deposit right now. Press "Send test payment" on https://inflowtrace.pages.dev with the default customer id, wait about two minutes and run this again. Test mode also makes one on its own, unless today’s share is used up';
     return { attacks: [], skipped: Object.values(PQ).map((entry) => ({ ...entry, why })) };
   }
   const listed = (signature: string): Call => pqRefund(treasury, key.publicKey, Buffer.from(signature, 'hex'), open);
