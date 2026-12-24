@@ -1,10 +1,10 @@
 import { CHAINS, STELLAR_EXPLORER } from '../burn/chains.ts';
-import type { DeskItem } from '../demo/demo.ts';
-import { amountHtml, escapeHtml, when } from '../demo/page.ts';
+import type { Approver, DeskItem } from '../demo/demo.ts';
+import { amountHtml, escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import { treasuriesOf, type Deployments } from '../deploy/record.ts';
 import { contractOf, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
-import { chainLabel, formatExact, moneyText, underMinimum } from '../recovery/format.ts';
+import { chainLabel, exactIfRounded, formatExact, moneyText, underMinimum } from '../recovery/format.ts';
 import type { Customer, SourceChain, Treasury } from '../recovery/types.ts';
 import {
   amountFacet,
@@ -18,7 +18,7 @@ import {
 } from './filters.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
-import { PAYOUT_LABEL, customerCell, reasonOf, who } from './stray-rows.ts';
+import { PAYOUT_LABEL, RESOLUTION, customerCell, ownersOf, reasonOf, unitOf, who } from './stray-rows.ts';
 import { csvText, shortId } from './shared.ts';
 import { isDelayed, type Transit } from './transit.ts';
 
@@ -61,6 +61,21 @@ export interface PaymentRow {
   unrecorded?: true;
   outAt?: number;
   recipient?: string;
+  audit?: Audit;
+  only?: Movement['direction'];
+}
+
+interface Audit {
+  namedId?: bigint;
+  bookedId?: bigint;
+  bookedName?: string;
+  reason?: string;
+  decision?: string;
+  approvedBy?: string;
+  settlementTx?: string;
+  settledAt?: number;
+  creditTx?: string;
+  creditApprovedBy?: string | undefined;
 }
 
 const BURN_TO_STELLAR = 10n;
@@ -140,6 +155,36 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
   ];
 }
 
+function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treasury): Audit {
+  const settled = item.deposit.chain?.settled;
+  const named = namedId(item.deposit);
+  const creditedId = settled?.kind === 'credit' || settled?.kind === 'release' ? settled.customerId : undefined;
+  const bookedId = item.status === 'paid' ? item.customerId : creditedId;
+  const booked = bookedId === undefined ? undefined : who(bookedId, customers);
+  const approval = item.status === 'stray' ? item.approval : null;
+  const signer =
+    approval?.signature === 'valid' && approval.choice.kind === settled?.kind ? approval.decision.decidedBy : undefined;
+  // A release after a credit carries the credit's approver, who did not approve the release.
+  const creditTx = settled?.creditTx;
+  const approvedBy = creditTx === undefined ? (settled?.approver ?? signer) : signer;
+  return {
+    ...(named !== null && { namedId: named }),
+    ...(bookedId !== undefined && { bookedId: BigInt(bookedId) }),
+    ...(booked?.name !== undefined && { bookedName: booked.name }),
+    ...(item.status === 'stray' && { reason: reasonOf(item, treasury) }),
+    ...(settled !== undefined && { decision: RESOLUTION[settled.kind], settlementTx: settled.txHash }),
+    ...(approvedBy !== undefined && { approvedBy }),
+    ...(creditTx !== undefined && { creditTx, creditApprovedBy: settled?.approver }),
+    ...(settled?.at !== undefined && { settledAt: settled.at }),
+  };
+}
+
+const landedRows = (items: readonly DeskItem[], customers: readonly Customer[], treasury: Treasury): PaymentRow[] =>
+  items.flatMap((item) => {
+    const audit = auditOf(item, customers, treasury);
+    return arrived(item, customers, treasury).map((row) => ({ ...row, audit }));
+  });
+
 export function paymentRows(
   items: readonly DeskItem[],
   treasury: Treasury,
@@ -147,9 +192,11 @@ export function paymentRows(
   transit: Transit | undefined,
   now: number,
 ): PaymentRow[] {
-  const landed = items
-    .filter((item) => treasury.assets.includes(item.deposit.asset))
-    .flatMap((item) => arrived(item, customers, treasury));
+  const landed = landedRows(
+    items.filter((item) => treasury.assets.includes(item.deposit.asset)),
+    customers,
+    treasury,
+  );
   const waiting = (transit?.burns ?? []).map((burn): PaymentRow => ({
     status: isDelayed(burn, now) ? 'Delayed' : 'In transit',
     amount: burn.amount * BURN_TO_STELLAR,
@@ -222,17 +269,20 @@ interface Movement {
   tx: string | undefined;
 }
 
+function legsOf(row: PaymentRow): Movement[] {
+  if (OPEN.has(row.status)) return [{ row, direction: 'Pending', at: row.time, tx: row.stellarTx }];
+  if (row.status === 'Paid out') return [{ row, direction: 'Out', at: row.time, tx: row.refundTx }];
+  const leaving: Movement[] =
+    row.status === 'Refunded' || row.status === 'Released'
+      ? [{ row, direction: 'Out', at: row.outAt ?? row.time, tx: row.refundTx }]
+      : [];
+  return [{ row, direction: 'In', at: row.time, tx: row.stellarTx }, ...leaving];
+}
+
 function movements(rows: readonly PaymentRow[]): Movement[] {
-  const legs = (row: PaymentRow): Movement[] => {
-    if (OPEN.has(row.status)) return [{ row, direction: 'Pending', at: row.time, tx: row.stellarTx }];
-    if (row.status === 'Paid out') return [{ row, direction: 'Out', at: row.time, tx: row.refundTx }];
-    const leaving: Movement[] =
-      row.status === 'Refunded' || row.status === 'Released'
-        ? [{ row, direction: 'Out', at: row.outAt ?? row.time, tx: row.refundTx }]
-        : [];
-    return [{ row, direction: 'In', at: row.time, tx: row.stellarTx }, ...leaving];
-  };
-  return rows.flatMap(legs).toSorted((a, b) => b.at - a.at);
+  return rows
+    .flatMap((row) => legsOf(row).filter((leg) => row.only === undefined || leg.direction === row.only))
+    .toSorted((a, b) => b.at - a.at);
 }
 
 const counterpartyOf = ({ row, direction }: Movement): string | undefined => {
@@ -253,6 +303,8 @@ function paymentRow(move: Movement, i: number): string {
   const out = direction === 'Out';
   const network = chainLabel(row.domain);
   const search = searchText(row);
+  const exact = exactIfRounded(row.amount, shownAmount(row));
+  const exactLine = exact === undefined ? '' : `<dt>Exact amount</dt><dd>${exact} USDC</dd>`;
   const stellar =
     row.stellarTx === undefined ? '<span class="muted">Not yet on Stellar</span>' : stellarLink(row.stellarTx);
   const party = counterpartyOf(move);
@@ -286,7 +338,7 @@ function paymentRow(move: Movement, i: number): string {
     `${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${direction}, ${stamp}, ${network}</div>` +
     `</td><td class="hide-sm">${arrow}</td><td>${statusBadge(row.status)}</td><td>${customerCell(row)}</td>` +
     `<td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td>` +
-    `</tr><tr class="ex" id="${id}" hidden><td colspan="7"><dl class="kv"><dt>Stellar transaction</dt><dd>${stellar}` +
+    `</tr><tr class="ex" id="${id}" hidden><td colspan="7"><dl class="kv">${exactLine}<dt>Stellar transaction</dt><dd>${stellar}` +
     `</dd>${refund}${paidTo}${sender}<dt>Network</dt><dd>${network}</dd><dt>` +
     `${direction === 'In' ? 'Received' : 'Sent'}</dt><dd>${stamp} UTC</dd></dl></td></tr>`
   );
@@ -346,7 +398,14 @@ export const filterPayments = (
     amountMatches(row, needle) ||
     (needle.length >= HASH_MIN &&
       [row.stellarTx, row.refundTx, row.sourceTx].some((tx) => tx?.toLowerCase().includes(needle) === true));
-  return applyFacets(rows, paymentFacets, picks, now).filter(match);
+  const inPicks = (row: PaymentRow): PaymentRow[] => {
+    const legs = legsOf(row);
+    const kept = legs.filter((leg) => applyFacets([{ ...row, time: leg.at }], paymentFacets, picks, now).length > 0);
+    const [first] = kept;
+    if (first === undefined) return [];
+    return [kept.length === legs.length ? row : { ...row, only: first.direction }];
+  };
+  return rows.flatMap(inPicks).filter(match);
 };
 
 export function exportWarning(rows: readonly PaymentRow[], state: PaymentsState, now: number): string | undefined {
@@ -359,10 +418,19 @@ export function exportWarning(rows: readonly PaymentRow[], state: PaymentsState,
     : undefined;
 }
 
-export function paymentsCsv(rows: readonly PaymentRow[]): string {
+const isoTime = (time: number): string => new Date(time * 1000).toISOString();
+
+interface ExtraColumns {
+  head: readonly string[];
+  cells: (row: PaymentRow) => readonly string[];
+}
+
+export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): string {
+  // An export with extra columns names each asset in one of them.
+  const unit = more === undefined ? ' (USDC)' : '';
   const head = [
-    'Amount (USDC)',
-    'Exact amount (USDC)',
+    `Amount${unit}`,
+    `Exact amount${unit}`,
     'Movement',
     'Status',
     'Customer',
@@ -370,6 +438,18 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
     'Network',
     'Date (ISO 8601, UTC)',
     'Stellar transaction',
+    'Source transaction',
+    'Sender',
+    'Customer ID first named',
+    'Booked to customer ID',
+    'Booked to customer name',
+    'Unmatched reason',
+    'Decision',
+    'Approved by',
+    'Settlement transaction',
+    'Settlement date (ISO 8601, UTC)',
+    'Credit transaction',
+    'Credit approved by',
   ];
   const shown = (row: PaymentRow): string =>
     row.belowMinimum === true ? underMinimum(row.amount) : moneyText(row.amount, 0n);
@@ -378,6 +458,7 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
     .map((move) => {
       const sign = move.direction === 'Out' ? '-' : '';
       const { row } = move;
+      const audit = row.audit ?? {};
       return [
         `${sign}${shown(row)}`,
         `${sign}${formatExact(row.amount)}`,
@@ -386,11 +467,58 @@ export function paymentsCsv(rows: readonly PaymentRow[]): string {
         row.customer,
         counterpartyOf(move) ?? '',
         chainLabel(row.domain),
-        new Date(move.at * 1000).toISOString(),
+        isoTime(move.at),
         move.tx ?? '',
+        row.sourceTx ?? '',
+        row.sender ?? '',
+        String(audit.namedId ?? ''),
+        String(audit.bookedId ?? ''),
+        audit.bookedName ?? '',
+        audit.reason ?? '',
+        audit.decision ?? '',
+        audit.approvedBy ?? '',
+        audit.settlementTx ?? '',
+        audit.settledAt === undefined ? '' : isoTime(audit.settledAt),
+        audit.creditTx ?? '',
+        audit.creditApprovedBy ?? '',
+        ...(more?.cells(row) ?? []),
       ];
     });
-  return csvText(head, lines);
+  return csvText([...head, ...(more?.head ?? [])], lines);
+}
+
+export function resolvedCsv(
+  done: readonly StrayItem[],
+  treasury: Treasury,
+  customers: readonly Customer[],
+  approvers: readonly Approver[],
+  earlier: readonly DeskItem[],
+): string {
+  const items = new Map(done.map((item) => [item.deposit.txHash, item]));
+  const nameOf = (key: string | undefined): string => approvers.find((a) => a.publicKey === key)?.name ?? '';
+  return paymentsCsv(landedRows(done, customers, treasury), {
+    head: [
+      'Asset',
+      'Arrival date (ISO 8601, UTC)',
+      'Arrival transaction',
+      'Likely owner',
+      'Evidence',
+      'Approver name',
+      'Credit approver name',
+    ],
+    cells: (row) => {
+      const item = items.get(row.stellarTx ?? '');
+      if (item === undefined) return [];
+      return [
+        unitOf(item, treasury),
+        isoTime(item.deposit.ledgerTime),
+        item.deposit.txHash,
+        ...ownersOf(item, earlier, customers),
+        nameOf(row.audit?.approvedBy),
+        nameOf(row.audit?.creditApprovedBy),
+      ];
+    },
+  });
 }
 
 export function paymentsHtml(
@@ -407,7 +535,7 @@ export function paymentsHtml(
     (t.received > 0n ? line(RECEIVED_LABEL, usdc(t.received)) : '') +
     `${t.paidOut > 0n ? line('Paid out', `−${usdc(t.paidOut)}`) : ''}${line('Balance', usdc(t.balance), true)}` +
     `</tbody></table>`;
-  const filtered = rows.length > 0 && filterPayments(rows, state, now).length < rows.length;
+  const filtered = movements(filterPayments(rows, state, now)).length < movements(rows).length;
   const recon =
     `${statement}${filtered ? '<p class="recon">Totals cover all payments.</p>' : ''}` +
     (state.saved === undefined ? '' : `<p class="recon">${asOfHtml(state.saved)} ${IN_TRANSIT_UNKNOWN}</p>`);

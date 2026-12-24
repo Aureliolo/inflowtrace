@@ -7,6 +7,9 @@ export { formatUsdc };
 export const formatExact = (units: bigint): string =>
   `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;
 
+export const exactIfRounded = (units: bigint, shown: string): string | undefined =>
+  Number(formatExact(units)) === Number(shown) ? undefined : formatExact(units);
+
 export function formatRounded(units: bigint): string {
   const cents = (units + 50_000n) / 100_000n;
   return `${String(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
