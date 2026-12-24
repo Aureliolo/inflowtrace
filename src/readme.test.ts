@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { resolvedCsv } from './web/payments.ts';
 import { MAX_OPEN_STRAYS } from './web/sandbox-model.ts';
+import { config } from './web/testing.ts';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 const readme = read('../README.md');
@@ -168,13 +170,14 @@ describe('install scripts', () => {
 describe('README quality and comparison', () => {
   it('shows the gate badge and a Quality section', () => {
     expect(readme).toContain('actions/workflows/gate.yml/badge.svg');
-    expect(readme).toContain('## Quality');
+    expect(readme).toMatch(/^### Quality$/mu);
   });
 
   it('compares against named public repositories and says where the others lead', () => {
     for (const name of ['Landfall', 'Wharf', 'Waybill', 'Counterfoil', 'Doorbell', 'OrbitKit', 'Rillo'])
       expect(comparison).toContain(`[${name}](https://github.com/`);
     expect(comparison).toContain('lead on refund routes');
+    expect(comparison).toContain('back to Ethereum Sepolia or Base Sepolia');
   });
 
   it('names the buyer, the issued pay link and the ranking figures from the evaluation', () => {
@@ -206,6 +209,7 @@ describe('README at a glance', () => {
       'Three links, two minutes',
       'What you can check',
       'What it does',
+      'Add it to your stack',
       'How to run and test',
       'How it works',
       'What the contract enforces',
@@ -254,6 +258,24 @@ describe('README at a glance', () => {
     for (const page of pages) expect(build, page).toContain(`'src/web/${page}'`);
   });
 
+  it('links the threat model itself, not only a section of it', () => {
+    expect(readme).toContain('](docs/threat-model.md)');
+  });
+
+  it('says what the owner figures leave out and what the desk cannot settle', () => {
+    expect(readme).toContain('10 have a possible owner and 100 have none');
+    expect(readme).toContain('so this is not a blind test');
+    expect(readme).toContain('Kraken and Binance list only a network fee');
+    expect(readme).toContain('it only names an owner');
+    expect(readme).toContain('names the wrong issued customer counts as paid');
+  });
+
+  it('shows the webhook check exactly as docs/webhooks.md has it', () => {
+    const verify = /```js\n([\s\S]*?)```/u.exec(webhooks)?.[1] ?? '';
+    expect(verify).toContain('function verify');
+    expect(readme).toContain(verify);
+  });
+
   it('links each page it moved detail to', () => {
     for (const doc of ['comparison', 'webhooks', 'guard']) expect(readme).toContain(`](docs/${doc}.md)`);
   });
@@ -266,6 +288,31 @@ describe('docs/comparison.md', () => {
     expect(landfall).toContain('CCTP V2 from Base Sepolia,');
     expect(landfall).toContain('signed webhooks');
     expect(comparison).not.toContain('source chains and');
+  });
+});
+
+describe('docs pictures', () => {
+  it('keeps no picture the README does not show', () => {
+    const pictures = readdirSync(new URL('../docs/', import.meta.url)).filter((n) => n.endsWith('.png'));
+    for (const picture of pictures) expect(readme).toContain(`(docs/${picture})`);
+  });
+});
+
+describe('the Try to break it panel and the Resolved export', () => {
+  const threats = read('../docs/threat-model.md');
+
+  it('are described in the reference and the threat model', () => {
+    for (const text of [reference, threats]) {
+      expect(text).toContain('Try to break it');
+      expect(text).toContain('Resolved');
+    }
+  });
+
+  it('lists every column of the Resolved export', () => {
+    const [header = ''] = resolvedCsv([], config.treasury, [], [], []).split('\n');
+    const columns = [...header.matchAll(/"([^"]*)"|([^,]+)/gu)].map((m) => m[1] ?? m[2] ?? '');
+    expect(columns.length).toBeGreaterThan(20);
+    for (const column of columns) expect(reference).toContain(column);
   });
 });
 
