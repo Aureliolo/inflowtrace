@@ -7,6 +7,9 @@ import {
   testAmount,
   testCountdown,
   testRefusal,
+  sendNote,
+  CHECKING,
+  HOLD_HINT,
   HOLD_MS,
   holdAfter,
   answerTestPayment,
@@ -216,7 +219,15 @@ describe('asking before the press', () => {
     });
   });
 
-  it('says why, points to an open deposit, and lets an issued customer past two open ones', () => {
+  it('gives a reason by the button while it is checking or held, and points to the waiting deposit', () => {
+    expect(sendNote(undefined, false, false, false)).toBe(`<span>${CHECKING}</span>`);
+    expect(sendNote(undefined, false, false, true)).toContain('<a href="#sandbox">');
+    expect(sendNote({}, true, false, true)).toContain(HOLD_HINT);
+    expect(sendNote({}, true, false, true)).toContain('<a href="#sandbox">');
+    expect(sendNote({}, false, false, true)).toBe('');
+  });
+
+  it('says why, points to an open deposit, and lets an issued customer past a full Test mode', () => {
     expect(testRefusal(full, true, true)).toContain(
       `<span><span class="bad">${SANDBOX_FULL}</span> <a href="#sandbox">Settle the open deposit in Test mode</a>`,
     );

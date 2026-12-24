@@ -1,9 +1,17 @@
-import { createPublicClient, custom, http, parseAbi, TransactionReceiptNotFoundError, type Hex } from 'viem';
-import { CHAINS } from '../burn/chains.ts';
+import {
+  createPublicClient,
+  custom,
+  http,
+  parseAbi,
+  TransactionReceiptNotFoundError,
+  type Address,
+  type Hex,
+} from 'viem';
+import { CHAINS, USDC_ASSET, type ChainName } from '../burn/chains.ts';
 import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan, type ScannedDeposit } from '../scan/scan.ts';
 import type { WebConfig } from './config.ts';
-import { rpc } from '@stellar/stellar-sdk';
+import { Asset, Networks, rpc } from '@stellar/stellar-sdk';
 import {
   arrivalsOf,
   attribute,
@@ -87,6 +95,25 @@ export async function pollOnce(
   return { session: { ...next, receivedAt: now, network: want.network }, progress };
 }
 
+async function usdcOf(network: ChainName, address: Address): Promise<bigint> {
+  const chain = CHAINS[network];
+  const client = createPublicClient({ chain: chain.viemChain, transport: http() });
+  const units = await client.readContract({
+    address: chain.usdc,
+    abi: balanceAbi,
+    functionName: 'balanceOf',
+    args: [address],
+  });
+  return units * STELLAR_SCALE;
+}
+
+export async function walletBalance(network: NetworkId, account: string): Promise<bigint | undefined> {
+  if (network !== 'stellar') return usdcOf(network, account as Address);
+  const [code, issuer] = USDC_ASSET.split(':') as [string, string];
+  const reply = await new rpc.Server(TESTNET_RPC).getAssetBalance(account, new Asset(code, issuer), Networks.TESTNET);
+  return reply.balanceEntry && BigInt(reply.balanceEntry.amount);
+}
+
 export function readsOf({ deployments }: WebConfig, customerId: bigint): Reads {
   const stellar = new rpc.Server(TESTNET_RPC);
   return {
@@ -126,17 +153,7 @@ export function readsOf({ deployments }: WebConfig, customerId: bigint): Reads {
     held: async (network) => {
       if (network === 'stellar') return 0n;
       const address = depositAddressOf(deployments, network, customerId);
-      if (!address) return 0n;
-      const chain = CHAINS[network];
-      const client = createPublicClient({ chain: chain.viemChain, transport: http() });
-      return (
-        (await client.readContract({
-          address: chain.usdc,
-          abi: balanceAbi,
-          functionName: 'balanceOf',
-          args: [address],
-        })) * STELLAR_SCALE
-      );
+      return address ? usdcOf(network, address) : 0n;
     },
     deposits: async (fromLedger) =>
       (

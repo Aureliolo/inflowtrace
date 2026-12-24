@@ -126,13 +126,22 @@ export const testAmount = (customerId: bigint | undefined): string =>
     ? ''
     : `Sends ${usdcText(formatUnits(customerId === BigInt(TEST_CUSTOMER) ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS, USDC_DECIMALS))} USDC from Ethereum Sepolia.`;
 
-export const testRefusal = (refused: Availability['refused'], stray: boolean, hasOpen: boolean): string => {
-  if (!refused || (refused.status === 409 && !stray)) return '';
-  const why = `<span class="bad">${escapeHtml(refused.error)}</span>`;
-  return hasOpen
+export const CHECKING = 'Checking whether a payment can be sent now.';
+
+const withWaiting = (why: string, hasOpen: boolean): string =>
+  hasOpen
     ? `<span>${why} <a href="#sandbox">Settle the open deposit in Test mode</a>. You send nothing for that.</span>`
     : why;
-};
+
+export const testRefusal = (refused: Availability['refused'], stray: boolean, hasOpen: boolean): string =>
+  !refused || (refused.status === 409 && !stray)
+    ? ''
+    : withWaiting(`<span class="bad">${escapeHtml(refused.error)}</span>`, hasOpen);
+
+export function sendNote(check: Check | undefined, held: boolean, stray: boolean, hasOpen: boolean): string {
+  if (held) return withWaiting(`<span>${HOLD_HINT}</span>`, hasOpen);
+  return check ? testRefusal(check.refused, stray, hasOpen) : withWaiting(`<span>${CHECKING}</span>`, hasOpen);
+}
 
 export function testCountdown(seconds: number): string {
   const [hours, minutes, rest] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];

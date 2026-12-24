@@ -7,6 +7,7 @@ import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { sharedStrays } from './strays.ts';
 import { stray } from '../web/testing.ts';
 import { CHAINS } from '../burn/chains.ts';
+import { FAST_FINALITY } from '../burn/fee.ts';
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
@@ -14,13 +15,21 @@ const HOUR = 3_600_000;
 const FIRST_RUN = 40 * HOUR;
 const idOf = ({ hookData }: { hookData: Hex }): bigint | undefined => parseCustomerHook(hexToBytes(hookData));
 
-function deps(open: number, balance: bigint, newestAgeS?: number): RefillDeps & { send: ReturnType<typeof vi.fn> } {
+const HEAD = 10_000n;
+const burnsAgo = (count: number, age: bigint) => (): Promise<bigint[]> =>
+  Promise.resolve(Array.from({ length: count }, (_, i) => HEAD - age - BigInt(i) * 60n));
+
+function deps(over: Partial<RefillDeps> = {}): RefillDeps & { send: ReturnType<typeof vi.fn> } {
   return {
-    openStrays: () => Promise.resolve(open),
-    newestOpenAt: () => Promise.resolve(newestAgeS === undefined ? undefined : FIRST_RUN / 1000 - newestAgeS),
-    balance: () => Promise.resolve(balance),
+    openStrays: () => Promise.resolve(0),
+    waiting: () => Promise.resolve(false),
+    head: () => Promise.resolve(HEAD),
+    visitorBurns: () => Promise.resolve([]),
+    feeBps: () => Promise.resolve(1.3),
+    balance: () => Promise.resolve(20_000_000n),
     send: vi.fn(() => Promise.resolve(`0x${'ab'.repeat(32)}` as const)),
-  };
+    ...over,
+  } as RefillDeps & { send: ReturnType<typeof vi.fn> };
 }
 
 describe('the live refill RPC', () => {
@@ -83,95 +92,66 @@ describe('the live refill approval', () => {
   });
 });
 
+const relayerStray = (over: Parameters<typeof stray>[0] = {}): ReturnType<typeof stray> =>
+  stray({ sender: sandboxSender.address, hookCustomerId: 443n, amount: 13_500_000n, ...over });
+
+const liveWith = (...items: ReturnType<typeof stray>[]): RefillDeps =>
+  liveRefill(
+    { EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` },
+    sharedStrays(() => Promise.resolve(items)),
+  );
+
 describe('the live refill cap', () => {
   it('counts the relayer burns and ignores the rest', async () => {
-    const strays = sharedStrays(() =>
-      Promise.resolve([stray({ sender: sandboxSender.address }), stray({ txHash: 'b'.repeat(64) })]),
-    );
-    const live = liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, strays);
+    const live = liveWith(stray({ sender: sandboxSender.address }), stray({ txHash: 'b'.repeat(64) }));
     expect(await live.openStrays()).toBe(1);
-    expect(await live.newestOpenAt?.()).toBe(stray({ sender: sandboxSender.address }).deposit.ledgerTime);
   });
 
-  it('leaves a visitor slot once a renewal burn has landed beside the old deposit', async () => {
-    const now = Date.now() / 1000;
-    const strays = sharedStrays(() =>
-      Promise.resolve([
-        stray({ sender: sandboxSender.address, ledgerTime: now - 4.5 * 3600 }),
-        stray({ txHash: 'b'.repeat(64), sender: sandboxSender.address, ledgerTime: now - 600 }),
-      ]),
-    );
-    const live = liveRefill({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, strays);
-    expect(await live.openStrays()).toBe(1);
+  it('counts only a 1.35 USDC deposit for ID 443 from the relayer as waiting', async () => {
+    expect(await liveWith(relayerStray()).waiting()).toBe(true);
+    expect(await liveWith(relayerStray({ amount: 10_000_000n })).waiting()).toBe(false);
+    expect(await liveWith(relayerStray({ amount: 13_499_999n })).waiting()).toBe(false);
+    expect(await liveWith(relayerStray({ hookCustomerId: 999n })).waiting()).toBe(false);
+    expect(await liveWith(stray({ hookCustomerId: 443n, amount: 13_500_000n })).waiting()).toBe(false);
   });
 });
 
 describe('the sandbox refill', () => {
-  it('burns 1 USDC to the sandbox receiver with an unissued hook id when no stray is open', async () => {
-    const d = deps(0, 20_000_000n);
-    await refillSandbox(d, RECEIVER, FIRST_RUN);
+  it('burns 1.35 USDC fast for ID 443 as soon as none is waiting, not only at the top of the hour', async () => {
+    const d = deps();
+    await refillSandbox(d, RECEIVER, FIRST_RUN + 25 * 60_000);
     expect(d.send).toHaveBeenCalledOnce();
     const [call] = d.send.mock.calls[0] as [BurnCall];
     expect(call).toMatchObject({
-      amount: 1_000_000n,
       chain: 'ethereum-sepolia',
       mintRecipient: bytesToHex(StrKey.decodeContract(RECEIVER)),
+      minFinalityThreshold: FAST_FINALITY,
     });
-    expect([443n, 888n, 999n]).toContain(idOf(call));
+    expect(call.amount - call.maxFee).toBeGreaterThanOrEqual(1_350_000n);
+    expect(idOf(call)).toBe(443n);
   });
 
-  it('keeps one slot free for a visitor: sends nothing when one stray is open', async () => {
-    const d = deps(1, 20_000_000n);
-    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('1 open strays');
+  it.each([
+    ['a deposit is waiting', { waiting: () => Promise.resolve(true) }, 'is waiting'],
+    ['an earlier payment has not arrived', { unarrived: () => Promise.resolve(true) }, 'not arrived yet'],
+    ['10 sends were made today', { visitorBurns: burnsAgo(10, 100n) }, 'kept for visitors'],
+    ['a payment left under 10 minutes ago', { visitorBurns: burnsAgo(1, 49n) }, 'under 10 minutes'],
+    ['the key holds too little', { balance: () => Promise.resolve(1_350_000n) }, 'too little'],
+  ])('sends nothing when %s', async (_name, over, line) => {
+    const d = deps(over);
+    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain(line);
     expect(d.send).not.toHaveBeenCalled();
   });
 
-  it('renews a lone open deposit once it is older than 4 hours', async () => {
-    const d = deps(1, 20_000_000n, 4 * 3600 + 1);
+  it('still sends after nine sends today, once 10 minutes have passed', async () => {
+    const d = deps({ visitorBurns: burnsAgo(9, 50n) });
     await refillSandbox(d, RECEIVER, FIRST_RUN);
     expect(d.send).toHaveBeenCalledOnce();
   });
 
-  it('keeps a lone open deposit that is 4 hours old or less', async () => {
-    const d = deps(1, 20_000_000n, 4 * 3600);
-    await refillSandbox(d, RECEIVER, FIRST_RUN);
-    expect(d.send).not.toHaveBeenCalled();
-  });
-
-  it('does not renew when the key holds under 1 USDC', async () => {
-    const d = deps(1, 999_999n, 5 * 3600);
-    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('under 1 USDC');
-    expect(d.send).not.toHaveBeenCalled();
-  });
-
-  it('sends nothing when two strays are already open', async () => {
-    const d = deps(2, 20_000_000n);
-    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('2 open strays');
-    expect(d.send).not.toHaveBeenCalled();
-  });
-
-  it('sends nothing when the key holds under 1 USDC', async () => {
-    const d = deps(0, 999_999n);
-    await expect(refillSandbox(d, RECEIVER, FIRST_RUN)).resolves.toContain('under 1 USDC');
-    expect(d.send).not.toHaveBeenCalled();
-  });
-
-  it('keeps sending down to the last USDC', async () => {
-    const d = deps(0, 1_000_000n);
-    await refillSandbox(d, RECEIVER, FIRST_RUN);
-    expect(d.send).toHaveBeenCalledOnce();
-  });
-
-  it('burns at most once in any hour of one-minute runs', async () => {
-    const d = deps(0, 20_000_000n);
+  it('looks only on every fifth one-minute run', async () => {
+    const d = deps();
     for (let run = 0; run < 60; run += 1) await refillSandbox(d, RECEIVER, FIRST_RUN + run * 60_000);
-    expect(d.send).toHaveBeenCalledOnce();
-  });
-
-  it('cycles the hook id from hour to hour', async () => {
-    const d = deps(0, 20_000_000n);
-    for (let hour = 0; hour < 3; hour += 1) await refillSandbox(d, RECEIVER, FIRST_RUN + hour * HOUR);
-    const ids = d.send.mock.calls.map(([call]) => idOf(call as BurnCall));
-    expect(new Set(ids)).toEqual(new Set([443n, 888n, 999n]));
+    expect(d.send).toHaveBeenCalledTimes(12);
   });
 });

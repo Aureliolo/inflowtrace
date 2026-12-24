@@ -238,8 +238,15 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
   if (seen.burn !== undefined && seen.burn > 0n && seen.held === 0n && seen.arrivals.length === 0)
     return { stage: 'sent', sent: seen.burn };
   if (received === 0n) return seen.earlier ? { stage: 'waiting', earlier: seen.earlier } : { stage: 'waiting' };
-  if (received + feeAllowance(requested) < requested)
-    return { stage: 'underpaid', received, remaining: requested - received };
+  if (received + feeAllowance(requested) < requested) {
+    const together = seen.held + (seen.burn ?? 0n) + feeAllowance(requested);
+    return {
+      stage: 'underpaid',
+      received,
+      remaining: requested - received,
+      ...(seen.held > 0n && together >= requested && { sent: true as const }),
+    };
+  }
   return {
     stage: seen.receivedAt !== undefined && seen.now - seen.receivedAt > DELAYED_AFTER_MS ? 'delayed' : 'received',
     received,
@@ -416,13 +423,19 @@ export const restToPay = (remaining: bigint, minimum: bigint, network: NetworkId
 };
 
 export interface Headline {
-  tone: 'ok' | 'warn';
+  tone: 'ok' | 'warn' | 'info';
   icon: 'check' | 'alert' | 'clock';
   title: string;
   sub: string;
 }
 
 export const clockTime = (at: number): string => new Date(at).toLocaleTimeString('en-GB', { hour12: false });
+
+export const shortTime = (at: number): string =>
+  new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+export const expectedMs = (network: NetworkId, viaWallet: boolean): number =>
+  (network === 'stellar' ? 1 : viaWallet ? 20 : 5) * 60_000;
 
 export const feeOf = (requested: bigint, bps: number): bigint => {
   const ppm = BigInt(Math.round(bps * 100));
@@ -435,7 +448,7 @@ export function headline(progress: Progress, requested: bigint, network: Network
       return undefined;
     case 'sent':
       return {
-        tone: 'ok',
+        tone: 'info',
         icon: 'clock',
         title: 'Payment sent',
         sub:
@@ -453,32 +466,27 @@ export function headline(progress: Progress, requested: bigint, network: Network
     case 'underpaid':
       return progress.sent
         ? {
-            tone: 'ok',
+            tone: 'info',
             icon: 'clock',
             title: 'Payment sent',
-            sub: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC is credited so far.`,
+            sub: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC has arrived so far. The rest is on its way.`,
           }
         : {
             tone: 'warn',
             icon: 'alert',
-            title: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC received`,
-            sub: 'Pay the rest with the options below.',
+            title: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC arrived`,
+            sub: `Pay ${formatRounded(progress.remaining)} USDC more.`,
           };
     case 'delayed':
       return { tone: 'warn', icon: 'clock', title: 'Delayed', sub: 'Received, not yet credited.' };
     case 'credited':
-    case 'overpaid': {
-      const more = progress.stage === 'overpaid' ? ', more than requested' : '';
+    case 'overpaid':
       return {
         tone: 'ok',
         icon: 'check',
-        title: `Credited${more}`,
-        sub:
-          network === 'stellar'
-            ? `${exactText(progress.credited)} USDC reached your ${MERCHANT_NAME} account. You can close this page.`
-            : `This account was credited ${exactText(progress.credited)} USDC.`,
+        title: 'Payment complete',
+        sub: `${MERCHANT_NAME} credited ${exactText(progress.credited)} USDC to your account.`,
       };
-    }
   }
 }
 
@@ -496,13 +504,7 @@ export const WALLET_WAIT = 'about 15 to 20 minutes';
 
 export const SCAN_WAIT = 'usually under 5 minutes';
 
-export function timeline(
-  progress: Progress,
-  network: NetworkId,
-  openedAt: number,
-  unfound?: boolean,
-  viaWallet = false,
-): StepView[] {
+export function timeline(progress: Progress, network: NetworkId, openedAt: number, unfound?: boolean): StepView[] {
   const stage = progress.stage;
   const arrived = stage === 'credited' || stage === 'overpaid';
   const sent = stage === 'sent';
@@ -524,7 +526,7 @@ export function timeline(
               ? 'Transfer completed'
               : stage === 'delayed'
                 ? 'Transfer in progress'
-                : `Sending to Stellar, ${viaWallet ? WALLET_WAIT : SCAN_WAIT}`,
+                : 'Sending to Stellar',
           },
         ];
   return [

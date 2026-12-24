@@ -20,6 +20,15 @@ describe('suggest', () => {
   it('holds a wrong-asset deposit even when one owner is certain', () => {
     expect(suggest(exception('WRONG_ASSET'), [candidate(1n, 100)])).toEqual({ kind: 'hold' });
   });
+  it('holds a Stellar deposit nobody is named for, and refunds one burned on another chain', () => {
+    const stellar = { ...exception('NO_MEMO'), deposit: deposit({ sourceChain: 'stellar' }) };
+    expect(suggest(stellar, [])).toEqual({ kind: 'hold' });
+    expect(suggest(exception('NO_MEMO'), [])).toEqual({ kind: 'refund' });
+  });
+  it('sends a never-issued id with only a steady sender to review', () => {
+    const steady = candidate(1n, 65, ['steadySender']);
+    expect(suggest(exception('HOOK_RECIPIENT_INVALID'), [steady])).toEqual({ kind: 'review' });
+  });
   it('credits a top score that clears the threshold with a clear lead', () => {
     expect(suggest(exception('NO_MEMO'), [candidate(1n, 65), candidate(2n, 30)])).toEqual({
       kind: 'credit',
@@ -39,7 +48,7 @@ describe('suggest', () => {
     });
   });
   it('sends a never-issued id to review when only the sender and a usual amount match', () => {
-    for (const reason of ['HOOK_RECIPIENT_INVALID', 'UNKNOWN_MUXED_ID'] as const) {
+    for (const reason of ['HOOK_RECIPIENT_INVALID', 'UNKNOWN_MUXED_ID', 'UNKNOWN_MEMO', 'MEMO_WRONG_TYPE'] as const) {
       expect(suggest(exception(reason), [candidate(1n, 65, ['sender', 'usualAmount'])])).toEqual({ kind: 'review' });
     }
   });
