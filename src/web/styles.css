@@ -1795,6 +1795,23 @@ details.dt pre {
   cursor: pointer;
   font: 600 var(--t-sm) var(--f);
 }
+.memo-form,
+#memo-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+#memo-strip:empty,
+#memo-body:empty {
+  display: none;
+}
+#memo-body .show-sm a {
+  white-space: nowrap;
+}
+.memo-form input {
+  flex: 1;
+  min-width: 0;
+}
 .panel.t {
   padding: var(--s4) 0 0;
   overflow: hidden;

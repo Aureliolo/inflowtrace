@@ -2,7 +2,8 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { describe, expect, it, vi } from 'vitest';
 import { run } from '../cli.ts';
 import { runMemos } from './cli.ts';
-import { NETWORKS, type GetFetch } from './horizon.ts';
+import { horizon, NETWORKS, type GetFetch } from './horizon.ts';
+import { memosInWindow, ownerOfDeposit } from './rows.ts';
 import { OWN_KEYS } from '../recovery/own-keys.ts';
 
 const address = (seed: number): string => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, seed));
@@ -408,5 +409,51 @@ describe('memos --check-from', () => {
     expect(out).toContain(`${DESK}\n  deposits checked: 1`);
     expect(out).toContain('Total\n  deposits checked: 1');
     expect(out).toContain("the sender's last memo: 0 right, 0 wrong, 1 silent");
+  });
+});
+
+describe('reading for a caller that draws as it goes', () => {
+  const week = async (sent: Sent[]) => {
+    const { io, urls } = ledger(sent);
+    const read = await horizon(NETWORKS.public, io).deposits(DESK, DESK, { cursor: undefined });
+    return { io, urls, payments: read?.payments ?? [] };
+  };
+
+  it('hands over each page as it is read, before the read ends', async () => {
+    const { io, urls } = ledger(Array.from({ length: 201 }, (_, i) => ({ day: i === 0 ? 19 : 20 })));
+    const pages: unknown[] = [];
+    await horizon(NETWORKS.public, io).deposits(DESK, DESK, {
+      cursor: undefined,
+      onPage: (payments, oldestAt) =>
+        pages.push({ requests: urls.length, count: payments.length, first: payments[0]?.hash, oldestAt }),
+    });
+    expect(pages).toEqual([
+      { requests: 1, count: 200, first: 'tx1', oldestAt: '2026-12-20T10:00:00Z' },
+      { requests: 2, count: 1, first: 'tx0', oldestAt: '2026-12-19T10:00:00Z' },
+    ]);
+  });
+
+  it('keeps the pace and the waits it is given', async () => {
+    const { io, urls } = ledger([], [429, 429]);
+    const read = horizon(NETWORKS.public, io, { paceMs: 300, waitsMs: [2000] }).deposits(DESK, DESK, {
+      cursor: undefined,
+    });
+    await expect(read).rejects.toThrow('after 2 tries');
+    expect(urls).toHaveLength(2);
+    expect(io.sleep.mock.calls).toEqual([[2000], [300]]);
+  });
+
+  it("counts a sender's memos in the week with no request", async () => {
+    const { urls, payments } = await week([...earlier(ALICE, ['a', 'a', 'b']), ...earlier(BOB, ['c']), {}]);
+    expect([ALICE, BOB, CAROL].map((sender) => memosInWindow(payments, sender))).toEqual([2, 1, 0]);
+    expect(urls).toHaveLength(1);
+  });
+
+  it("names the owner of one deposit from the sender's earlier payments only", async () => {
+    const { io, payments } = await week([{ memo: 'a', day: 10 }, {}, { memo: 'b', day: 21 }]);
+    const deposit = payments.find((payment) => payment.memo === null);
+    if (deposit === undefined) throw new Error('no deposit without a memo');
+    const found = await ownerOfDeposit(horizon(NETWORKS.public, io), DESK, '2026-12-16', payments, deposit);
+    expect(found).toMatchObject({ answer: 'possible', owner: 'a', earlier: 1, memos: 1 });
   });
 });
