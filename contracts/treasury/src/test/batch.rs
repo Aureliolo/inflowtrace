@@ -1,7 +1,4 @@
 use super::*;
-use soroban_sdk::testutils::cost_estimate::{
-    InvocationResourceLimits, NetworkInvocationResourceLimits as _,
-};
 
 fn deposits(f: &Fixture, ids: &[u8]) -> Vec<(u32, BytesN<32>)> {
     let mut list = Vec::new(&f.env);
@@ -138,11 +135,8 @@ fn fifty_customers(credited: bool) {
     }
     let list = deposits(&f, &ids);
     let to = Address::generate(&f.env);
-    f.env
-        .cost_estimate()
-        .enforce_resource_limits(InvocationResourceLimits::mainnet());
     // The test host copies the authorisations out on this budget after the call, and 50 deposits
-    // exceed it. The limits above are still checked against the call.
+    // exceed it. The default mainnet limits are still checked against the call.
     f.env
         .cost_estimate()
         .budget()

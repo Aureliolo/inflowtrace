@@ -44,14 +44,14 @@ describe('docs/reference.md', () => {
 });
 
 describe('webhook events', () => {
-  it('are all listed in the README and the reference', () => {
+  it('are all listed in the webhooks page and the reference', () => {
     const types = new Set(
       [...read('./webhook/events.ts').matchAll(/'((?:unmatched_)?deposit\.[a-z_]+)'|unmatched\('([a-z]+)'/gu)].map(
         ([, type, unmatched]) => type ?? `unmatched_deposit.${unmatched ?? ''}`,
       ),
     );
     expect(types.size).toBe(6);
-    const listed = readme.split('\n').find((line) => line.includes('The events are')) ?? '';
+    const listed = webhooks.split('\n').find((line) => line.includes('The events are')) ?? '';
     for (const type of types) {
       expect(listed).toContain(`\`${type}\``);
       expect(read('../docs/reference.md')).toContain(`| \`${type}\` |`);

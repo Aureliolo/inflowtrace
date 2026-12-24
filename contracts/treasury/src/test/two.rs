@@ -179,12 +179,27 @@ fn a_removed_post_quantum_key_cannot_be_listed_again() {
         f.treasury.try_add_pq_approver(&key, &0),
         Err(Ok(Error::KeyRetired.into()))
     );
+    assert_kept(
+        &f,
+        &Key::RetiredPq(f.env.crypto().sha256(&Bytes::from(key.clone())).to_bytes()),
+    );
     assert!(!refund_by(&f, &f.approver, 1));
     assert_eq!(
         pq_refund(&f, 1, &key, &signature),
         refused(Error::NotPqApprover)
     );
     assert_waiting(&f, 1);
+}
+
+#[test]
+fn removing_a_key_that_was_never_listed_retires_it() {
+    let f = limited();
+    let key = key_of(&f.env, SEED);
+    f.treasury.remove_pq_approver(&key);
+    assert_eq!(
+        f.treasury.try_add_pq_approver(&key, &LIMIT),
+        Err(Ok(Error::KeyRetired.into()))
+    );
 }
 
 #[test]
