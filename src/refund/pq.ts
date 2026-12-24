@@ -1,7 +1,7 @@
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Address, hash, nativeToScVal, type xdr } from '@stellar/stellar-sdk';
 import { invoke, type StellarAccess } from '../relayer/stellar.ts';
-import type { Settler } from './stellar.ts';
+import { sentOf, type Sent, type Settler } from './stellar.ts';
 
 export const SANDBOX_PQ_KEY_FILE = 'data/sandbox-pq-approver.json';
 
@@ -75,7 +75,7 @@ export function createPqSettler(options: PqSettlerOptions): Pick<Settler, 'settl
     target: Buffer,
     extra: xdr.ScVal[],
     onSigned?: (hash: string, expires: number) => void,
-  ): Promise<string> => {
+  ): Promise<Sent> => {
     const signature = signApproval(key.secret, { networkPassphrase, treasury, action, domain, nonce, amount, target });
     const args = [
       nativeToScVal(publicKey, { type: 'bytes' }),
@@ -84,7 +84,7 @@ export function createPqSettler(options: PqSettlerOptions): Pick<Settler, 'settl
       nativeToScVal(Buffer.from(nonce.replace(/^0x/, ''), 'hex'), { type: 'bytes' }),
       ...extra,
     ];
-    return (await invoke(options, treasury, method, args, onSigned)).hash;
+    return sentOf(await invoke(options, treasury, method, args, onSigned));
   };
   return {
     settleRefund: (domain, nonce, onSigned) =>

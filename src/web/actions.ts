@@ -3,7 +3,7 @@ import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { icon } from './icons.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { FailedError, RejectedError, VALID_SECONDS } from '../relayer/stellar.ts';
-import { plainSettleError, type Settler } from '../refund/stellar.ts';
+import { RECORDED, plainSettleError, type Settler } from '../refund/stellar.ts';
 
 export const approvalImportHtml = (): string =>
   `<details class="menu-pop"><summary class="btn">Import approval file</summary><div class="pop">` +
@@ -80,10 +80,11 @@ export async function perform(
     signed = signedOf(hash);
   };
   try {
-    const hash =
+    const { hash, settled } =
       action.kind === 'refund'
         ? await settler.settleRefund(arrival.sourceDomain, arrival.nonce, onSigned)
         : await settler.settleCredit(arrival.sourceDomain, arrival.nonce, action.customerId, onSigned);
+    if (!settled) return { ok: false, message: RECORDED, signed: signedOf(hash) };
     return { ok: true, ...signedOf(hash) };
   } catch (error) {
     return {
@@ -106,7 +107,9 @@ export function outcomeHtml(outcome: Outcome, headline = 'Settled on chain.'): s
     }
     const said = unanswered
       ? 'The transaction was sent and its result is unknown, so do not send it again.'
-      : `The transaction did not go through: ${escapeHtml(message)}.`;
+      : message === RECORDED
+        ? message
+        : `The transaction did not go through: ${escapeHtml(message)}.`;
     return (
       `<span><span class="bad">${said}</span> <a href="${escapeHtml(signed.url)}" target="_blank" rel="noreferrer">` +
       `Check it on stellar.expert</a></span>`

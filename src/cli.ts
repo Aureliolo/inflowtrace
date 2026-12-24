@@ -14,7 +14,8 @@ import { realExec, setting, type Exec } from './stellar-cli.ts';
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const DEPLOYMENTS = 'data/deployments.json';
 const DEPLOY_USAGE =
-  'inflowtrace deploy [--out <file>] [--force] [--customers <ids>] [--sandbox [--rotate-approver] ' +
+  'inflowtrace deploy [--out <file>] [--force] [--customers <ids>] [--approver <address>] [--limit <usdc>] ' +
+  '[--pq-limit <usdc>] [--sandbox [--rotate-approver] ' +
   '[--rotate-pq-approver] [--approver-secret-file <file>] [--approver-secret-out <file>] [--pq-secret-out <file>]]';
 
 export interface Io {
@@ -106,6 +107,9 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
         force: { type: 'boolean' },
         out: { type: 'string' },
         customers: { type: 'string' },
+        approver: { type: 'string' },
+        limit: { type: 'string' },
+        'pq-limit': { type: 'string' },
         sandbox: { type: 'boolean' },
         'rotate-approver': { type: 'boolean' },
         'rotate-pq-approver': { type: 'boolean' },
@@ -124,7 +128,10 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     const rotate = { approver: options['rotate-approver'] === true, pq: options['rotate-pq-approver'] === true };
     return rotate.approver || rotate.pq
       ? rotateSandbox(io, target, rotate, secretFile, out)
-      : deploySandbox(io, target, options.out ?? DEPLOYMENTS, options.force === true, secretFile, out);
+      : deploySandbox(io, target, options.out ?? DEPLOYMENTS, options.force === true, secretFile, out, {
+          approver: options.limit,
+          pq: options['pq-limit'],
+        });
   }
   if (!options.force && recordExists(io, target)) {
     return {
@@ -137,7 +144,11 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     const ids = options.customers === undefined ? [] : options.customers.split(',');
     if (!ids.every((id) => /^[0-9]+$/.test(id)))
       throw new Error('--customers must be whole numbers separated by commas.');
-    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids);
+    const { approver } = options;
+    if (approver === undefined)
+      throw new Error('--approver <address> is needed. The admin cannot be the approver, so name a separate key.');
+    const limit = await limitOf(options.limit, '--limit');
+    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids, { key: approver, limit });
     const { history, sandbox, ...previous } = earlierDeployment(io, target);
     const record =
       'network' in previous
@@ -161,6 +172,14 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
 const SANDBOX_CUSTOMERS = ['7', '43'];
 const FRIENDBOT = 'https://friendbot.stellar.org/';
 const ALREADY_FUNDED = 400;
+
+async function limitOf(text: string | undefined, flag: string): Promise<bigint> {
+  const { STELLAR_DECIMALS } = await import('./burn/chains.ts');
+  const { parseUnits } = await import('viem');
+  if (text === undefined || !/^[0-9]+(\.[0-9]{1,7})?$/.test(text))
+    throw new Error(`${flag} <usdc> is needed, in whole USDC with up to 7 decimals. 0 means always two approvers.`);
+  return parseUnits(text, STELLAR_DECIMALS);
+}
 
 async function fundApprover(io: Io, publicKey: string): Promise<void> {
   const response = await io.fetch(`${FRIENDBOT}?addr=${encodeURIComponent(publicKey)}`, {
@@ -230,36 +249,41 @@ async function rotateSandbox(
     const { SANDBOX_PQ_KEY_FILE, pqKeyId } = await import('./refund/pq.ts');
     const { SIGNATURE_FILE, signatureFile } = await import('./attack/signatures.ts');
     const lines: string[] = [];
+    const changed: Record<string, string> = {};
     if (rotate.approver) {
       const old = JSON.parse(io.read(root(SANDBOX_KEY_FILE))) as { publicKey: string };
       const key = newSandboxKey(secretOf(io, secretFile));
       if (secretFile !== undefined) refusePublicKey(io, key.publicKey, raw);
       await fundApprover(io, key.publicKey);
       keepSecret(io, approverOut, key.secret);
-      rotateApprover(io.exec, io.env, root('contracts'), sandbox.treasury.id, key.publicKey, old.publicKey);
+      rotateApprover(io.exec, io.env, root('contracts'), sandbox.treasury.id, key.publicKey, old.publicKey, {
+        limit: sandbox.approverLimit,
+      });
       io.write(root(SANDBOX_KEY_FILE), publicKeyFile(key.publicKey));
+      if (sandbox.approver !== undefined) changed['approver'] = key.publicKey;
       lines.push(`Test mode approver is now ${key.publicKey}`);
     }
     if (rotate.pq) {
       const old = JSON.parse(io.read(root(SANDBOX_PQ_KEY_FILE))) as { publicKey: string };
       const key = newPqKey();
       keepSecret(io, pqOut, key.secret);
-      rotateApprover(io.exec, io.env, root('contracts'), sandbox.treasury.id, key.publicKey, old.publicKey, true);
+      rotateApprover(io.exec, io.env, root('contracts'), sandbox.treasury.id, key.publicKey, old.publicKey, {
+        postQuantum: true,
+        limit: sandbox.pqApproverLimit,
+      });
       io.write(root(SANDBOX_PQ_KEY_FILE), publicKeyFile(key.publicKey, PQ_NOTE));
       io.write(
         root(SIGNATURE_FILE),
         signatureFile(key.secret, sandbox.treasury.id, parseDeployments(JSON.stringify(raw)).treasury.id),
       );
-      io.write(
-        target,
-        JSON.stringify(
-          { ...raw, sandbox: { ...(raw['sandbox'] as object), pqApprover: pqKeyId(key.publicKey) } },
-          null,
-          2,
-        ) + '\n',
-      );
+      changed['pqApprover'] = pqKeyId(key.publicKey);
       lines.push(`Test mode post-quantum approver is now ${pqKeyId(key.publicKey)}`);
     }
+    if (Object.keys(changed).length > 0)
+      io.write(
+        target,
+        JSON.stringify({ ...raw, sandbox: { ...(raw['sandbox'] as object), ...changed } }, null, 2) + '\n',
+      );
     return {
       code: 0,
       out: `${lines.join('\n')}\nCommit the public files, set the Worker secrets and run npm run deploy:relayer and npm run deploy:web.`,
@@ -276,6 +300,7 @@ async function deploySandbox(
   force: boolean,
   secretFile: string | undefined,
   out: SandboxOut,
+  limits: { approver: string | undefined; pq: string | undefined },
 ): Promise<CliResult> {
   try {
     const raw = JSON.parse(io.read(target)) as Record<string, unknown>;
@@ -284,6 +309,8 @@ async function deploySandbox(
     const main = parseDeployments(JSON.stringify(raw));
     const approverOut = secretTarget(out.approver, '--approver-secret-out', secretFile === undefined);
     const pqOut = secretTarget(out.pq, '--pq-secret-out', true);
+    const limit = await limitOf(limits.approver, '--limit');
+    const pqLimit = await limitOf(limits.pq, '--pq-limit');
     const { newSandboxKey, newPqKey, publicKeyFile, PQ_NOTE, SANDBOX_KEY_FILE } =
       await import('./deploy/sandbox-key.ts');
     const key = newSandboxKey(secretOf(io, secretFile));
@@ -295,7 +322,15 @@ async function deploySandbox(
     await fundApprover(io, key.publicKey);
     keepSecret(io, approverOut, key.secret);
     keepSecret(io, pqOut, pq.secret);
-    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, SANDBOX_CUSTOMERS, key.publicKey, pq.publicKey);
+    const fresh = deploy(
+      io.exec,
+      io.env,
+      root('contracts'),
+      io.now,
+      SANDBOX_CUSTOMERS,
+      { key: key.publicKey, limit },
+      { key: pq.publicKey, limit: pqLimit },
+    );
     io.write(root(SANDBOX_KEY_FILE), publicKeyFile(key.publicKey));
     io.write(root(SANDBOX_PQ_KEY_FILE), publicKeyFile(pq.publicKey, PQ_NOTE));
     io.write(root(SIGNATURE_FILE), signatureFile(pq.secret, fresh.treasury.id, main.treasury.id));
@@ -536,10 +571,10 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   release: {
-    summary: 'Have the admin release one paid arrival or credited deposit to an address.',
+    summary: 'Have the admin release paid arrivals or credited deposits to an address.',
     options: [
-      '--tx <hash>  The deposit to release, as the receive transaction hash.',
-      '--deposits <file>  The deposits file from scan. The deposit must have an arrival.',
+      '--tx <hash>  A deposit to release, as the receive transaction hash. Repeat it for up to 50 deposits.',
+      '--deposits <file>  The deposits file from scan. Each deposit must have an arrival.',
       '--to <address>  The Stellar address that is paid. Any G or C address.',
       '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads STELLAR_IDENTITY and STELLAR_SECRET_KEY. The stellar key must be the treasury admin.',
@@ -713,6 +748,9 @@ const COMMANDS: Record<string, Command> = {
     options: [
       '--out <file>  Write the record there instead of data/deployments.json.',
       '--force       Overwrite an existing record.',
+      '--approver <address>  The Stellar approver of the new treasury. It cannot be the admin. Not used with --sandbox.',
+      '--limit <usdc>  The most the Stellar approver settles alone. 0 means always two approvers.',
+      '--pq-limit <usdc>  With --sandbox: the same limit for the post-quantum approver.',
       '--sandbox     Add a Test mode receiver and treasury to the existing record. ' +
         'Its approvers are a fresh Stellar key and a fresh post-quantum key. ' +
         'Only their public keys are kept, in data/sandbox-approver.json and data/sandbox-pq-approver.json.',

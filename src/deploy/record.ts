@@ -31,6 +31,8 @@ export interface Deployments extends Partial<Record<FactoryField, DepositFactory
   customerIds?: string[];
   approver?: string;
   pqApprover?: string;
+  approverLimit?: string;
+  pqApproverLimit?: string;
   note?: string;
   history?: Omit<Deployments, 'history' | 'sandbox'>[];
   sandbox?: Omit<Deployments, 'history' | 'sandbox'>;
@@ -103,6 +105,13 @@ export function parseDeployments(json: string): Deployments {
   if (approver !== undefined && typeof approver !== 'string') throw new Error('approver must be a string.');
   if (pqApprover !== undefined && (typeof pqApprover !== 'string' || !/^[0-9a-f]{64}$/.test(pqApprover)))
     throw new Error('pqApprover must be the SHA-256 of the key, in lower-case hex.');
+  const limits = ['approverLimit', 'pqApproverLimit'].flatMap((field) => {
+    const limit = raw[field];
+    if (limit === undefined) return [];
+    if (typeof limit !== 'string' || !/^[0-9]+$/.test(limit))
+      throw new Error(`${field} must be a whole number of stroops, as a string.`);
+    return [[field, limit] as const];
+  });
   const { history } = raw;
   if (history !== undefined && !Array.isArray(history))
     throw new Error('history must be a list of earlier deployments.');
@@ -135,6 +144,7 @@ export function parseDeployments(json: string): Deployments {
     ...Object.fromEntries(factories),
     ...(approver !== undefined && { approver }),
     ...(pqApprover !== undefined && { pqApprover }),
+    ...Object.fromEntries(limits),
     ...(customerIds && { customerIds: customerIds as string[] }),
     ...(earlier && { history: earlier }),
     ...(sandbox && { sandbox }),

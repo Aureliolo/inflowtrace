@@ -122,8 +122,8 @@ describe('perform', () => {
   });
 
   const settler = () => ({
-    settleRefund: vi.fn(() => Promise.resolve('r'.repeat(64))),
-    settleCredit: vi.fn(() => Promise.resolve('c'.repeat(64))),
+    settleRefund: vi.fn(() => Promise.resolve({ hash: 'r'.repeat(64), settled: true })),
+    settleCredit: vi.fn(() => Promise.resolve({ hash: 'c'.repeat(64), settled: true })),
   });
 
   it('credits the arrival to the customer and links the transaction', async () => {
@@ -136,6 +136,16 @@ describe('perform', () => {
       url: `https://stellar.expert/explorer/testnet/tx/${'c'.repeat(64)}`,
     });
     expect(outcomeHtml(outcome)).toContain('stellar.expert');
+  });
+
+  it('says an approval was only recorded, not settled', async () => {
+    const s = settler();
+    s.settleRefund.mockResolvedValue({ hash: 'r'.repeat(64), settled: false });
+    const outcome = await perform({ kind: 'refund' }, stray(), s);
+    expect(outcome.ok).toBe(false);
+    const html = outcomeHtml(outcome, 'Refund sent.');
+    expect(html).toContain('Approval recorded. A second approver must make the same choice.');
+    expect(html).not.toMatch(/Refund sent|did not go through/);
   });
 
   it('keeps the result in one element and puts no full stop after the link', () => {

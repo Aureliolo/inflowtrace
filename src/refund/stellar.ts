@@ -1,18 +1,39 @@
-import { nativeToScVal, rpc, type xdr } from '@stellar/stellar-sdk';
+import { nativeToScVal, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { FailedError, RejectedError, VALID_SECONDS, invoke, type StellarAccess } from '../relayer/stellar.ts';
 
+export interface Sent {
+  hash: string;
+  settled: boolean;
+}
+
+interface Arrival {
+  domain: number;
+  nonce: string;
+}
+
+export const sentOf = ({ hash, value }: { hash: string; value: unknown }): Sent => ({
+  hash,
+  settled: value !== false,
+});
+
+export const RECORDED = 'Approval recorded. A second approver must make the same choice.';
+
+export const recordedText = (label: string, hash: string): string =>
+  `${RECORDED}\n  ${label}: ${hash} ${STELLAR_EXPLORER}${hash}`;
+
 export interface Settler {
-  settleRefund(domain: number, nonce: string, onSigned?: (hash: string, expires: number) => void): Promise<string>;
+  settleRefund(domain: number, nonce: string, onSigned?: (hash: string, expires: number) => void): Promise<Sent>;
   settleCredit(
     domain: number,
     nonce: string,
     customerId: bigint,
     onSigned?: (hash: string, expires: number) => void,
-  ): Promise<string>;
+  ): Promise<Sent>;
+  releasePaidBatch(deposits: readonly Arrival[], to: string, onSigned?: (hash: string) => void): Promise<string>;
   releasePaid(domain: number, nonce: string, to: string, onSigned?: (hash: string) => void): Promise<string>;
-  releaseUnrecorded(amount: bigint, to: string, deposit: string, onSigned?: (hash: string) => void): Promise<string>;
-  settle(hash: string, expires: number): Promise<'success' | 'failed' | 'unknown'>;
+  releaseUnrecorded(amount: bigint, to: string, deposit: string, onSigned?: (hash: string) => void): Promise<Sent>;
+  settle(hash: string, expires: number): Promise<'success' | 'recorded' | 'failed' | 'unknown'>;
 }
 
 export interface SettlerOptions extends StellarAccess {
@@ -30,14 +51,27 @@ export function createSettler(options: SettlerOptions): Settler {
   const stray = (domain: number, nonce: string): xdr.ScVal[] => [approver(), ...arrival(domain, nonce)];
   return {
     settleRefund: async (domain, nonce, onSigned) =>
-      (await invoke(options, treasury, 'settle_refund', stray(domain, nonce), onSigned)).hash,
+      sentOf(await invoke(options, treasury, 'settle_refund', stray(domain, nonce), onSigned)),
     settleCredit: async (domain, nonce, customerId, onSigned) =>
-      (
+      sentOf(
         await invoke(
           options,
           treasury,
           'settle_credit',
           [...stray(domain, nonce), nativeToScVal(customerId, { type: 'u64' })],
+          onSigned,
+        ),
+      ),
+    releasePaidBatch: async (deposits, to, onSigned) =>
+      (
+        await invoke(
+          options,
+          treasury,
+          'release_paid_batch',
+          [
+            xdr.ScVal.scvVec(deposits.map(({ domain, nonce }) => xdr.ScVal.scvVec(arrival(domain, nonce)))),
+            nativeToScVal(to, { type: 'address' }),
+          ],
           onSigned,
         )
       ).hash,
@@ -52,7 +86,7 @@ export function createSettler(options: SettlerOptions): Settler {
         )
       ).hash,
     releaseUnrecorded: async (amount, to, deposit, onSigned) =>
-      (
+      sentOf(
         await invoke(
           options,
           treasury,
@@ -64,11 +98,12 @@ export function createSettler(options: SettlerOptions): Settler {
             nativeToScVal(Buffer.from(deposit, 'hex'), { type: 'bytes' }),
           ],
           onSigned,
-        )
-      ).hash,
+        ),
+      ),
     async settle(hash, expires) {
       const found = await server.getTransaction(hash);
-      if (found.status === rpc.Api.GetTransactionStatus.SUCCESS) return 'success';
+      if (found.status === rpc.Api.GetTransactionStatus.SUCCESS)
+        return found.returnValue && scValToNative(found.returnValue) === false ? 'recorded' : 'success';
       if (found.status === rpc.Api.GetTransactionStatus.FAILED) return 'failed';
       const expired = expires > 0 && found.latestLedgerCloseTime > expires;
       return expired && found.oldestLedgerCloseTime <= expires - VALID_SECONDS ? 'failed' : 'unknown';
@@ -87,6 +122,8 @@ export const CONTRACT_REFUSALS: Record<string, string> = {
   '10': 'the amount is more than the unrecorded funds',
   '11': 'that deposit was already paid out',
   '12': 'the post-quantum key is not listed on the treasury',
+  '13': 'the admin cannot be an approver',
+  '14': 'the batch holds more than 50 deposits',
 };
 
 export function sentLine(signed: string | undefined, error: unknown): string {
