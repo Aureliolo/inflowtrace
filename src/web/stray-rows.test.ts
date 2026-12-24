@@ -294,6 +294,9 @@ describe('unmatched approval flow', () => {
     }
     expect(detail(item, { wallet: approver })).not.toContain('class="res warn why"');
     expect(detail(item, { wallet: approver })).toMatch(/data-action="0"/);
+    const held = detail(item, { wallet: approver, sent: new Set([item.deposit.txHash]) });
+    expect(held).not.toMatch(/data-action=/);
+    expect(held).toContain('Already sent. Do not approve it again.');
     for (const wallet of [{ status: 'missing' }, { status: 'outsider', address: 'G' }] as const) {
       expect(detail(item, { wallet, sandbox: true })).toContain('data-go="sandbox">Try it in Test mode</a>');
     }

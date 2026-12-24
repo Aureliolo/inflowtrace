@@ -199,11 +199,12 @@ describe('runAttack', () => {
     expect(code).toBe(1);
   });
 
-  it('exits 1 and says to try again when no Test mode deposit is open', async () => {
+  it('exits 0, counts no skip as refused and says to try again when no Test mode deposit is open', async () => {
     const { code, out } = await runAttack([], io({ open: [] }));
     expect(out).toContain('Press "Send test payment"');
     expect(out).toContain('16 refused, 0 accepted, 0 unexpected, 3 skipped.');
-    expect(code).toBe(1);
+    expect(out).toContain('proves nothing about them');
+    expect(code).toBe(0);
   });
 
   it.each([

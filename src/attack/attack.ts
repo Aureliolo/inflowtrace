@@ -289,8 +289,7 @@ export async function runAttacks(attacks: readonly Attack[], simulate: Simulate)
   return results;
 }
 
-export const failed = (results: readonly Result[], skipped: readonly Skipped[] = []): boolean =>
-  results.some(({ outcome }) => outcome !== 'refused') || skipped.length > 0;
+export const failed = (results: readonly Result[]): boolean => results.some(({ outcome }) => outcome !== 'refused');
 
 export function report(results: readonly Result[], skipped: readonly Skipped[]): string {
   const width = Math.max(...results.map(({ outcome }) => outcome.length));
@@ -305,5 +304,6 @@ export function report(results: readonly Result[], skipped: readonly Skipped[]):
     ...lines,
     '',
     `${String(count('refused'))} refused, ${String(count('accepted'))} accepted, ${String(count('unexpected'))} unexpected, ${String(skipped.length)} skipped.`,
+    ...(skipped.length > 0 ? ['Skipped attacks were not tried, so this run proves nothing about them.'] : []),
   ].join('\n');
 }

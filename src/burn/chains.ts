@@ -1,5 +1,6 @@
 import type { Hex } from 'viem';
 import { arbitrumSepolia, avalancheFuji, baseSepolia, optimismSepolia, sepolia } from 'viem/chains';
+import { TESTNET_USDC } from '../cctp.ts';
 
 export const STELLAR_DOMAIN = 27;
 
@@ -12,7 +13,7 @@ export const CHAINS = {
     viemChain: sepolia,
     label: 'Ethereum Sepolia',
     domain: 0,
-    usdc: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+    usdc: TESTNET_USDC[0],
     tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
     messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
     explorer: 'https://sepolia.etherscan.io/tx/',
@@ -26,7 +27,7 @@ export const CHAINS = {
     viemChain: baseSepolia,
     label: 'Base Sepolia',
     domain: 6,
-    usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+    usdc: TESTNET_USDC[6],
     tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
     messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
     explorer: 'https://sepolia.basescan.org/tx/',
@@ -40,7 +41,7 @@ export const CHAINS = {
     viemChain: arbitrumSepolia,
     label: 'Arbitrum Sepolia',
     domain: 3,
-    usdc: '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d',
+    usdc: TESTNET_USDC[3],
     tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
     messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
     explorer: 'https://sepolia.arbiscan.io/tx/',
@@ -53,7 +54,7 @@ export const CHAINS = {
     viemChain: optimismSepolia,
     label: 'OP Sepolia',
     domain: 2,
-    usdc: '0x5fd84259d66Cd46123540766Be93DFE6D43130D7',
+    usdc: TESTNET_USDC[2],
     tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
     messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
     explorer: 'https://sepolia-optimism.etherscan.io/tx/',
@@ -66,7 +67,7 @@ export const CHAINS = {
     viemChain: avalancheFuji,
     label: 'Avalanche Fuji',
     domain: 1,
-    usdc: '0x5425890298aed601595a70AB815c96711a31Bc65',
+    usdc: TESTNET_USDC[1],
     tokenMessenger: '0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA',
     messageTransmitter: '0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275',
     explorer: 'https://testnet.snowtrace.io/tx/',

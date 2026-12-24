@@ -6,7 +6,7 @@ import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'jso
 import { pqApproverMatches } from '../refund/pq.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
-import type { StrayAction } from './actions.ts';
+import { LAPSED_HTML, SENT_HOLD_SECONDS, releaseSent, type StrayAction } from './actions.ts';
 import {
   REFUND_LEG_ENDPOINT,
   RELAY_ENDPOINT,
@@ -100,6 +100,7 @@ export function mountSandbox(
   const runs = trialRuns();
   const fresh = new Set<string>();
   const pinned: Pins = new Map();
+  const sentAt = new Map<string, number>();
   const signedAt = new Map<string, number>();
   let pending: PendingPayment[] = [];
   let sentNote = '';
@@ -227,11 +228,17 @@ export function mountSandbox(
 
   async function refresh(keepPinned = false): Promise<void> {
     try {
+      const readFrom = nowSeconds();
       const read = await openSandboxStrays(rpcFetch, config, lookup && { lookup });
       if (!read) return;
       shown = read.config;
       onRead(read.view, read.config);
       if (!keepPinned) pinned.clear();
+      for (const tx of releaseSent(sentAt, readFrom))
+        if (pinned.get(tx) === 'sent') {
+          pinned.delete(tx);
+          say(tx, LAPSED_HTML);
+        }
       cards = readAndTrack(cards ?? [], read.view.items, pinned, signedAt, legs, watcher.track, nowSeconds());
       treasury = read.view.treasury;
       const matches = matchPending(pending, read.view.deposits);
@@ -293,6 +300,10 @@ export function mountSandbox(
     if (action.kind === 'refund') noteRefund(tx, outcome, signedAt, watcher.track, nowSeconds());
     trials.delete(tx);
     cards = pinAfterSettle(cards ?? [], pinned, tx, outcome);
+    if (!outcome.ok && outcome.unanswered) {
+      sentAt.set(tx, nowSeconds());
+      setTimeout(() => void refresh(true), (SENT_HOLD_SECONDS + 1) * 1000);
+    }
     render();
     await refresh(true);
     acting = false;
