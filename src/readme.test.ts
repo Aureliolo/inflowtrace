@@ -117,6 +117,15 @@ describe('README', () => {
   });
 });
 
+describe('approval limits', () => {
+  it('says when two approvers are needed and no longer that none ever is', () => {
+    expect(readme).not.toMatch(/No decision needs two approvers|does not require two approvers/u);
+    expect(readme).toContain('1.35 takes one press and 2.00 takes both');
+    expect(reference).toContain('## Approval limits');
+    expect(reference).toContain('at 1.50 USDC each');
+  });
+});
+
 describe('attack check claims', () => {
   it('names Rust tests that exist for what the live check cannot show', () => {
     const paragraph = readme.split('\n').find((line) => line.includes('npm run attack')) ?? '';
