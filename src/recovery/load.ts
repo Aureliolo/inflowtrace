@@ -96,6 +96,8 @@ function settledRecord(value: unknown): Settled {
   const creditAt = s['creditAt'] === undefined ? undefined : ledgerTime(s['creditAt']);
   const approver = s['approver'] === undefined ? undefined : text(s['approver'], 'settled approver');
   const at = s['at'] === undefined ? undefined : ledgerTime(s['at']);
+  const firstApprover =
+    s['firstApprover'] === undefined ? undefined : text(s['firstApprover'], 'settled firstApprover');
   const amount = s['amount'] === undefined ? undefined : big(s['amount'], 'settled amount');
   const to = s['to'] === undefined ? undefined : text(s['to'], 'settled to');
   return {
@@ -107,6 +109,7 @@ function settledRecord(value: unknown): Settled {
     ...(creditTx !== undefined && { creditTx }),
     ...(creditAt !== undefined && { creditAt }),
     ...(approver !== undefined && { approver }),
+    ...(firstApprover !== undefined && { firstApprover }),
     ...(at !== undefined && { at }),
     ...(amount !== undefined && { amount }),
   };

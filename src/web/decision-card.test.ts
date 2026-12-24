@@ -204,7 +204,7 @@ const STATES: Row[] = [
     '1 of 2, you signed',
     { ...strong, link: '#tx', approvals: { ...approvals, second: 'other' } },
     undefined,
-    'You approved this credit. One more approver must agree.',
+    'No money has moved. Send the link to the second approver.',
     ALICE,
     'Copy link for the second approver',
     false,

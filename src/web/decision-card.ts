@@ -8,6 +8,7 @@ import type { Customer, Exception, Treasury } from '../recovery/types.ts';
 import { CONTRACT_REFUSALS } from '../refund/stellar.ts';
 import { sameAddress } from '../recovery/address.ts';
 import { actionsOf, type StrayAction } from './actions.ts';
+import type { Approvals } from './approvals.ts';
 import { SETTLED_BADGES, badge } from './badges.ts';
 import { icon, type IconName } from './icons.ts';
 import { shortId } from './shared.ts';
@@ -42,13 +43,6 @@ export type ClaimFault =
   | 'wrong-signer'
   | 'unknown-customer'
   | 'settled';
-
-interface Approvals {
-  readonly by: string;
-  readonly at: number;
-  readonly choice: StrayAction;
-  readonly second: 'you' | 'other' | 'postQuantum' | 'stellar';
-}
 
 export interface Progress {
   readonly state: 'sending' | 'arrived' | 'resolved';
@@ -91,6 +85,7 @@ export interface DecisionView {
   readonly noFunds?: boolean;
   readonly pqSwitch?: boolean;
   readonly needsSecond?: boolean;
+  readonly unread?: boolean;
   readonly approvals?: Approvals;
   readonly approval?: 'signing' | 'rejected' | 'failed' | 'unanswered';
   readonly progress?: Progress;
@@ -236,6 +231,7 @@ export const checkable = (view: DecisionView, picked: Choice | undefined): boole
   !view.progress &&
   !view.direct &&
   !view.saved &&
+  !view.unread &&
   !view.noFunds &&
   !view.wallet &&
   view.approval !== 'signing' &&
@@ -243,7 +239,10 @@ export const checkable = (view: DecisionView, picked: Choice | undefined): boole
   view.approvals?.second !== 'other';
 
 const locked = (view: DecisionView): boolean =>
-  view.approval === 'signing' || view.approval === 'unanswered' || view.approvals?.second === 'other';
+  view.approval === 'signing' ||
+  view.approval === 'unanswered' ||
+  view.approvals?.second === 'other' ||
+  view.approvals?.only === true;
 
 export interface Status {
   readonly tone: '' | 'warn' | 'bad' | 'ok-i' | 'sr';
@@ -331,14 +330,22 @@ function statusLine(view: DecisionView, ui: DecisionUi): Status {
     );
   if (view.approval === 'signing')
     return line('', 'wallet', 'Sign it in your wallet window. Nothing is sent before that.');
-  if (view.approvals?.second === 'other')
-    return line('', 'info', `You approved this ${view.approvals.choice.kind}. One more approver must agree.`);
+  if (view.approvals?.second === 'other') {
+    const next = view.link === undefined ? 'A second approver must agree.' : 'Send the link to the second approver.';
+    return line('', 'info', `No money has moved. ${next}`);
+  }
   const refusal = refusalOf(ui);
   if (refusal !== undefined) {
     const customer = escapeHtml(nameOf(view, creditId(picked) ?? ''));
     return line('bad', 'x', refusalText(nounOf(picked), refusalCode(refusal), customer));
   }
   if (view.saved) return line('', 'info', 'Showing saved data. Approving needs a live connection.');
+  if (view.unread)
+    return line(
+      'warn',
+      'alert',
+      `The approvals could not be read, so approving is off. ${linkButton('look', 'Look again')}`,
+    );
   if (view.noFunds) return line('warn', 'alert', 'Test mode cannot sign right now. It is restored within a day.');
   if (view.claimFault && !ui.touched)
     return line('warn', 'alert', escapeHtml(claimLine(view.claimFault.reason, view.claimFault.customerId)));
@@ -499,17 +506,28 @@ function decisionHtml(view: DecisionView, ui: DecisionUi): string {
     : listHtml(view, ui);
 }
 
-function approvalsHtml({ approvals, progress }: DecisionView): string {
+function approvalsHtml(view: DecisionView): string {
+  const { approvals, progress } = view;
   if (!approvals || progress) return '';
-  const second = {
-    you: 'Your approval is the second',
-    other: 'Waiting for a second approver',
-    postQuantum: 'The post-quantum key is the second approver',
-    stellar: 'The Stellar test key is the second approver',
-  }[approvals.second];
+  const { by, at, choice, against } = approvals;
+  const chose = (said: NonNullable<Approvals['against']>): string =>
+    `${escapeHtml(said.by)} chose ` +
+    (said.choice.kind === 'refund'
+      ? 'a refund.'
+      : `credit to ${escapeHtml(nameOf(view, String(said.choice.customerId)))}.`);
+  const second = against
+    ? `${chose(approvals)} ${chose(against)} Two approvers must pick the same.`
+    : {
+        you: 'Your approval is the second',
+        other: 'Waiting for a second approver',
+        open: 'Waiting for a second approver',
+        postQuantum: 'The post-quantum key is the second approver',
+        stellar: 'The Stellar test key is the second approver',
+      }[approvals.second];
+  const when = at === undefined ? '' : `, ${utc(at)}`;
   return (
     '<ul class="dc-two" aria-label="Approvals">' +
-    tick('check', `${escapeHtml(approvals.by)} approved this ${approvals.choice.kind}, ${utc(approvals.at)}`) +
+    tick('check', `${escapeHtml(by)} approved this ${choice.kind}${when}`) +
     tick('clock', second, 'wait') +
     '</ul>'
   );

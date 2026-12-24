@@ -4,6 +4,7 @@ import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { type Outcome, type StrayAction } from './actions.ts';
+import { approvalsOf, approvedBefore, ruleOf } from './approvals.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
@@ -25,11 +26,13 @@ import { decisionView, type DecisionView, type Progress } from './decision-card.
 import { pqApproverMatches } from '../refund/pq.ts';
 import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'json' };
 
+import sandboxApprover from '../../data/sandbox-approver.json' with { type: 'json' };
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 
 export const MAX_OPEN_STRAYS = 5;
 export const TEST_AMOUNT_UNITS = 1_000_000n;
 export const TEST_INVOICE_UNITS = 1_350_000n;
+export const TEST_LARGE_UNITS = 2_000_000n;
 export const EXAMPLE_ID = 443n;
 
 export const SANDBOX_FULL =
@@ -600,15 +603,31 @@ export interface Approval {
   doneAt?: number;
 }
 
-function progressOf(item: StrayItem, approval: Approval, leg: RefundLeg | undefined): Progress {
+const testName = (id: string | undefined, pq: string | undefined): string => {
+  if (id === sandboxApprover.publicKey) return 'Test mode';
+  return id !== undefined && id === pq ? `Test mode with a ${PQ_LABEL.toLowerCase()}` : 'Another approver';
+};
+
+function testApprovals({ decisions = [] }: Deposit, pq: string | undefined): DecisionView['approvals'] {
+  const decided = decisions.map((d) => d.approver.id);
+  const test = sandboxApprover.publicKey;
+  const keys: string[] = pq === undefined ? [test] : [test, pq];
+  const signer = keys.find((k) => !decided.includes(k)) ?? decided.find((id) => keys.includes(id)) ?? test;
+  return approvalsOf(decisions, signer, (a) => testName(a.id, pq), signer === pq ? 'postQuantum' : 'stellar');
+}
+
+function progressOf(item: StrayItem, approval: Approval, leg: RefundLeg | undefined, pq: string | undefined): Progress {
   const { choice, at, tx, doneAt, postQuantum } = approval;
+  const signer = postQuantum ? pq : sandboxApprover.publicKey;
+  const first = approvedBefore(item.deposit, choice, signer ?? '')?.id ?? item.deposit.chain?.settled?.firstApprover;
+  const before = first === undefined ? '' : `${testName(first, pq)} and `;
   const chain = chainOfDomain(item.deposit.sourceChain);
   const answer = leg?.answer?.kind === 'received' ? leg.answer : undefined;
   return {
     state: doneAt === undefined ? 'sending' : 'arrived',
     choice,
     at,
-    by: postQuantum ? `Test mode with a ${PQ_LABEL.toLowerCase()}` : 'Test mode',
+    by: before + testName(signer, pq),
     ...(tx !== undefined && { tx }),
     ...(doneAt !== undefined && { doneAt }),
     ...(answer?.tx !== undefined &&
@@ -638,13 +657,18 @@ export function testView(
     leg?: RefundLeg | undefined;
   },
 ): DecisionView {
+  const pqSwitch = pqApproverMatches(config.deployments.pqApprover, sandboxPqKey.publicKey);
+  const pq = pqSwitch ? config.deployments.pqApprover : undefined;
+  const approvals = approval ? undefined : testApprovals(item.deposit, pq);
   return {
     ...decisionView(item, { customers: config.customers, treasury, issued }),
-    ...(pqApproverMatches(config.deployments.pqApprover, sandboxPqKey.publicKey) && { pqSwitch: true }),
+    ...ruleOf(item.deposit, config.deployments),
+    ...(approvals && { approvals }),
+    ...(pqSwitch && { pqSwitch }),
     ...(saved === true && { saved }),
     ...(noFunds === true && { noFunds }),
     ...(unanswered === true && { approval: 'unanswered' as const }),
-    ...(approval && { progress: progressOf(item, approval, leg) }),
+    ...(approval && { progress: progressOf(item, approval, leg, pq) }),
   };
 }
 

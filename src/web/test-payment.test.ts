@@ -28,6 +28,24 @@ import {
 const answer = (status: number, body: unknown) =>
   vi.fn(() => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) }));
 
+describe('a 2.00 USDC test payment', () => {
+  it('asks the service for a large one and says what it sends', async () => {
+    const bodies: string[] = [];
+    await requestTestPayment(
+      (_url, init) => {
+        bodies.push(init.body);
+        return Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({}) });
+      },
+      'https://relayer.example/test-payment',
+      443n,
+      true,
+    );
+    expect(bodies).toEqual(['{"customerId":"443","large":true}']);
+    expect(testAmount(443n, true)).toBe('Sends 2.00 USDC from Ethereum Sepolia.');
+    expect(testPaymentDialog()).toContain('id="test-payment-large"');
+  });
+});
+
 describe('requestTestPayment', () => {
   it('posts the id as a string and returns the burn', async () => {
     const fetchFn = answer(200, { txHash: '0xab', customerId: '7', outcome: 'paid', amount: '1' });

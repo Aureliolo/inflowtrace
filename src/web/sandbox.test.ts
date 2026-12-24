@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'json' };
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { CHECK_WAIT_MS } from './decision-card-mount.ts';
 import { LAPSED_HTML, SENT_HOLD_SECONDS } from './actions.ts';
@@ -7,11 +8,14 @@ import type * as Model from './sandbox-model.ts';
 import type * as Simulate from './simulate.ts';
 import { sandboxConfig } from './sandbox-model.ts';
 import { mountSandbox } from './sandbox.ts';
+import { pqKeyId } from '../refund/pq.ts';
+import { RECORDED } from '../refund/stellar.ts';
 import { SANDBOX_TREASURY, stray, withSandboxTreasury } from './testing.ts';
 
 const chain = vi.hoisted(() => ({
   read: undefined as (() => unknown) | undefined,
   checks: [] as { kind: string; answer: (result: unknown) => void }[],
+  limit: undefined as string | undefined,
 }));
 
 vi.mock('./sandbox-model.ts', async (original) => {
@@ -73,7 +77,17 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   const base = withSandboxTreasury(SANDBOX_TREASURY);
   const pair = base.deployments.sandbox;
   if (!pair) throw new Error('no sandbox pair');
-  const config = { ...base, deployments: { ...base.deployments, sandbox: { ...pair, customerIds: ['7', '43'] } } };
+  const config = {
+    ...base,
+    deployments: {
+      ...base.deployments,
+      sandbox: {
+        ...pair,
+        customerIds: ['7', '43'],
+        ...(chain.limit && { approverLimit: chain.limit, pqApprover: pqKeyId(sandboxPqKey.publicKey) }),
+      },
+    },
+  };
   const sandbox = sandboxConfig(config);
   if (!sandbox) throw new Error('no sandbox');
   const store = new Map<string, string>();
@@ -154,6 +168,7 @@ describe('the decision card on Test mode', () => {
   });
   afterEach(() => {
     chain.read = undefined;
+    chain.limit = undefined;
     chain.checks.length = 0;
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -168,6 +183,40 @@ describe('the decision card on Test mode', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('is booked to Alice Ltd');
     expect(page.card()).toContain('data-a="approve"');
+  });
+
+  it('takes a 2.00 USDC deposit to the second key, which settles it on the same button', async () => {
+    chain.limit = '15000000';
+    const answers = [
+      { ok: false, message: RECORDED, signed: 'b'.repeat(64) },
+      { ok: true, hash: 'c'.repeat(64) },
+    ];
+    const sent: { postQuantum?: boolean }[] = [];
+    const fetchFn = (url?: string, init?: { body: string }): Promise<unknown> => {
+      if (!init || !url?.includes('settle')) return never();
+      sent.push(JSON.parse(init.body) as { postQuantum?: boolean });
+      return Promise.resolve({ json: () => Promise.resolve(answers.shift()) });
+    };
+    const page = await live(
+      fetchFn,
+      stray({
+        destination: SANDBOX_TREASURY,
+        sender: sandboxSender.address,
+        hookCustomerId: 443n,
+        amount: 20_000_000n,
+      }),
+    );
+    chain.read = () => Promise.reject(new Error('down'));
+    page.pick('refund');
+    page.press('approve');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.card()).toContain('1 of 2 approvals');
+    expect(page.card()).toContain('checked disabled');
+    expect(page.card()).not.toContain('did not go through');
+    page.press('approve');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sent.map((s) => s.postQuantum === true)).toEqual([false, true]);
+    expect(page.card()).toContain('Test mode and Test mode with a post-quantum key');
   });
 
   it('opens a deposit with no owner on the refund', async () => {

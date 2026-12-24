@@ -300,6 +300,12 @@ function resolutionParty(item: StrayItem, customers: readonly Customer[]): strin
   return ` to sender ${shortId(item.deposit.sender)}`;
 }
 
+export function approverName(id: string, approvers: readonly Approver[]): string {
+  const name = approvers.find((a) => a.publicKey === id)?.name;
+  if (name !== undefined) return `${name} ${shortId(id)}`;
+  return id.startsWith('G') ? shortId(id) : `${PQ_LABEL} ${shortId(id)}`;
+}
+
 export function approvalOf(
   item: StrayItem,
   approvers: readonly Approver[],
@@ -345,8 +351,10 @@ export function resolvedTable(
       tx === undefined
         ? EMPTY
         : `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
+    const first = settled?.firstApprover;
     const approver = approval
-      ? (settled?.postQuantum === true ? `${PQ_LABEL} ` : '') +
+      ? (first === undefined ? '' : `${escapeHtml(approverName(first, approvers))} and `) +
+        (settled?.postQuantum === true ? `${PQ_LABEL} ` : '') +
         (approval.name === undefined ? '' : `${escapeHtml(approval.name)} `) +
         `<span class="mono muted" title="${escapeHtml(approval.by)}">${escapeHtml(approval.short)}</span>`
       : settled?.kind === 'release'
@@ -410,6 +418,7 @@ export function straysCsv(
     const { deposit } = item;
     const settled = deposit.chain?.settled;
     const approval = approvalOf(item, approvers);
+    const first = settled?.firstApprover === undefined ? '' : `${approverName(settled.firstApprover, approvers)} and `;
     return [
       new Date(deposit.ledgerTime * 1000).toISOString(),
       formatExact(settledAmount(deposit)),
@@ -419,7 +428,7 @@ export function straysCsv(
       reasonOf(item, treasury),
       ...ownersOf(item, earlier, customers),
       settled === undefined ? statusOf(item).label : `${RESOLUTION[settled.kind]}${resolutionParty(item, customers)}`,
-      approval === undefined ? '' : `${approval.name === undefined ? '' : `${approval.name} `}${approval.by}`,
+      approval === undefined ? '' : `${first}${approval.name === undefined ? '' : `${approval.name} `}${approval.by}`,
       deposit.txHash,
       settled?.txHash ?? '',
     ];

@@ -1,7 +1,8 @@
-import { depositFactoriesOf } from '../deploy/record.ts';
+import { depositFactoriesOf, type Deployments } from '../deploy/record.ts';
 import { deskItems, type DeskItem } from '../demo/demo.ts';
 import type { Approver } from '../demo/demo.ts';
 import type { Decision } from '../recovery/decide.ts';
+import { withDecisions } from '../scan/decisions.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import { depositsJson, scan } from '../scan/scan.ts';
 import { mergeDeposits, parseDeposits } from '../recovery/load.ts';
@@ -9,7 +10,7 @@ import type { Deposit, Treasury } from '../recovery/types.ts';
 import { cachePut } from './cache.ts';
 import type { WebConfig } from './config.ts';
 import { updatedText } from './home.ts';
-import { dateOf, dayOf } from './payments.ts';
+import { dateOf, dayOf, settlingTreasury } from './payments.ts';
 import { icon } from './icons.ts';
 import { addSourceLinks, type IrisLookup, type KeyValueStore } from './iris.ts';
 
@@ -68,6 +69,26 @@ export async function snapshotDesk(
   };
 }
 
+// The scan counts approvals only for the deposits inside its event window.
+async function recounted(
+  fetchFn: RpcFetch,
+  rpcUrl: string,
+  deployments: Deployments,
+  deposits: Deposit[],
+  live: ReadonlySet<string>,
+): Promise<Deposit[]> {
+  let all = deposits;
+  for (const record of [deployments, ...(deployments.history ?? [])]) {
+    if ((record.approverLimit ?? record.pqApproverLimit) === undefined) continue;
+    const treasury = record.treasury.id;
+    const old = all.filter((d) => !live.has(d.txHash) && settlingTreasury(d, deployments) === treasury);
+    if (old.length === 0) continue;
+    const read = new Map((await withDecisions(fetchFn, rpcUrl, treasury, old)).map((d) => [d.txHash, d]));
+    all = all.map((d) => read.get(d.txHash) ?? d);
+  }
+  return all;
+}
+
 export async function loadDesk(
   fetchFn: RpcFetch,
   config: WebConfig,
@@ -84,7 +105,8 @@ export async function loadDesk(
     receiver: deployments.receiver.id,
     recentLedgers,
   });
-  const deposits = mergeDeposits(snapshot, read.deposits);
+  const live = new Set(read.deposits.map((d) => d.txHash));
+  const deposits = await recounted(fetchFn, rpcUrl, deployments, mergeDeposits(snapshot, read.deposits), live);
   return {
     items: await arrange(deposits, config, signed),
     treasury,

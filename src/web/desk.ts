@@ -11,7 +11,9 @@ import { REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
+import { RECORDED } from '../refund/stellar.ts';
 import { SENT_HOLD_SECONDS, releaseSent, type StrayAction } from './actions.ts';
+import { approvedBefore, ruleOf, withApproval } from './approvals.ts';
 import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
 import { claimLine, moreHtml } from './decision-card.ts';
 import { mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
@@ -66,7 +68,16 @@ import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { mountMemos } from './memos.ts';
 import { mountSandbox } from './sandbox.ts';
-import { depositHash, linkedTx, openView, resolvedTable, searched, straysCsv, visibleOpen } from './stray-rows.ts';
+import {
+  depositHash,
+  linkedTx,
+  openView,
+  resolvedTable,
+  searched,
+  straysCsv,
+  visibleOpen,
+  approverName,
+} from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
 import {
   THEME_SWITCH,
@@ -399,6 +410,8 @@ function viewFor(item: StrayItem, desk: DeskView) {
     claim: claims.get(tx),
     approval: sent.has(tx) ? 'unanswered' : signing.get(tx),
     progress: progressOf(item, flight, leg, { customers: config.customers, approvers }),
+    rule: ruleOf(item.deposit, config.deployments),
+    approvers,
   });
 }
 
@@ -412,7 +425,7 @@ const hooks: DecisionHooks = {
       item,
       new rpc.Server(TESTNET_RPC),
       treasury,
-      approverOf(config.deployments, treasury),
+      wallet?.status === 'approver' ? wallet.address : approverOf(config.deployments, treasury),
       TESTNET_PASSPHRASE,
     );
   },
@@ -664,7 +677,9 @@ async function approve(action: StrayAction): Promise<void> {
   }
   acting = true;
   const tx = item.deposit.txHash;
-  const by = approverLabel(wallet.name, wallet.address);
+  const signer = wallet.address;
+  const first = approvedBefore(item.deposit, action, signer);
+  const by = (first ? `${approverName(first.id, approvers)} and ` : '') + approverLabel(wallet.name, signer);
   const flying = (hash: string): void => {
     held = tx;
     signing.delete(tx);
@@ -692,6 +707,15 @@ async function approve(action: StrayAction): Promise<void> {
     const flight = flights.get(tx);
     if (action.kind === 'refund') watcher.track(tx, outcome.hash, now());
     else if (flight) flight.doneAt = now();
+  } else if (outcome.message === RECORDED) {
+    flights.delete(tx);
+    const approver = { kind: 'stellar' as const, id: signer };
+    current &&= {
+      ...current,
+      items: current.items.map((i) =>
+        i.status === 'stray' && i.deposit.txHash === tx ? withApproval(i, approver, action, now()) : i,
+      ),
+    };
   } else {
     flights.delete(tx);
     console.warn(outcome.message);
