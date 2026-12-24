@@ -124,6 +124,64 @@ describe('one dead target', () => {
   });
 });
 
+describe('refused events', () => {
+  const paid = (id: string, treasury: string, amount = '1.00'): WebhookEvent => ({
+    id,
+    type: 'deposit.credited',
+    created: 1,
+    data: { amount, treasury },
+  });
+  const many = (prefix: string, count: number, treasury: string, amount?: string): WebhookEvent[] =>
+    Array.from({ length: count }, (_, i) => paid(`${prefix}${String(i)}`, treasury, amount));
+
+  const neverPosted = async (events: WebhookEvent[]): Promise<string[]> => {
+    const posted = new Set<string>();
+    let minute = 0;
+    const only = target((body) => {
+      const { id } = JSON.parse(body) as WebhookEvent;
+      if (id.startsWith('bad')) return Promise.resolve(false);
+      posted.add(id);
+      return Promise.resolve(true);
+    });
+    const run: WebhookDeps = { ...deps(events, [only]), mainTreasury: 'main', now: () => NOW + 60 * minute };
+    for (; minute < 360; minute += 1) await deliverPending(run);
+    return events.map(({ id }) => id).filter((id) => !id.startsWith('bad') && !posted.has(id));
+  };
+
+  it.each([
+    ['one good payment behind four refused ones', [...many('bad', 4, 'main'), paid('good', 'main')]],
+    [
+      'good payments at the fifth and tenth places of ten',
+      [...many('bad', 4, 'main'), paid('good4', 'main'), ...many('bad-b', 4, 'main'), paid('good9', 'main')],
+    ],
+  ])('never costs the first kind %s', async (_, events) => {
+    expect(await neverPosted([...events, paid('bad-test', 'test')])).toEqual([]);
+    const flooded = await neverPosted([...events, ...many('dust', 400, 'test', '0.0000001')]);
+    expect(flooded.filter((id) => id.startsWith('good'))).toEqual([]);
+  });
+
+  it.each([
+    [
+      'one refused event of the next kind',
+      [
+        ...many('bad', 5, 'main'),
+        paid('bad-test', 'test'),
+        paid('good-test-1', 'test'),
+        paid('good-test-2', 'test'),
+        paid('good-dust', 'main', '0.0000001'),
+      ],
+    ],
+    ['three and two refused', [...many('bad', 3, 'main'), ...many('bad-t', 2, 'test'), paid('small', 'main', '0.50')]],
+    ['one and four refused', [paid('bad', 'main'), ...many('bad-t', 4, 'test'), paid('small', 'main', '0.50')]],
+    [
+      'a flood of one later kind',
+      [...many('bad', 5, 'main'), ...many('bad-t', 400, 'test'), paid('small', 'main', '0.50')],
+    ],
+  ])('leave the later kinds a turn despite %s', async (_, events) => {
+    expect(await neverPosted(events)).toEqual([]);
+  });
+});
+
 describe('a flood of dust', () => {
   it('never keeps a real event from being posted, and lets the main treasury go first', async () => {
     const reached: string[] = [];
@@ -148,6 +206,40 @@ describe('a flood of dust', () => {
     reached.length = 0;
     await deliverPending(run);
     expect(reached.slice(0, 2).sort()).toEqual(['refunded', 'test']);
+  });
+});
+
+describe('the lower ranks', () => {
+  const paid = (id: string, treasury: string): WebhookEvent => ({
+    id,
+    type: 'deposit.credited',
+    created: 1,
+    data: { amount: '1.00', treasury },
+  });
+  const main = (n: number) => Array.from({ length: n }, (_, i) => paid(`main${String(i)}`, 'main'));
+  const test = ['test0', 'test1', 'test2'].map((id) => paid(id, 'test'));
+  const run = (events: WebhookEvent[], refuse: boolean) => {
+    const reached: string[] = [];
+    const to = target((body) => {
+      const { id } = JSON.parse(body) as WebhookEvent;
+      if (refuse && id.startsWith('main')) return Promise.resolve(false);
+      reached.push(id);
+      return Promise.resolve(true);
+    });
+    return { reached, deps: { ...deps(events, [to]), mainTreasury: 'main' } };
+  };
+
+  it('are posted while a target keeps refusing a full run of higher ones', async () => {
+    const { reached, deps: refusing } = run([...main(MAX_PER_RUN), ...test], true);
+    for (let n = 0; n < 3; n += 1) await deliverPending(refusing);
+    expect(reached.sort()).toEqual(test.map((e) => e.id));
+  });
+
+  it('get a slot when more higher ones wait than one run takes', async () => {
+    const { reached, deps: busy } = run([...main(MAX_PER_RUN + 1), ...test], false);
+    await deliverPending(busy);
+    expect(reached).toHaveLength(MAX_PER_RUN);
+    expect(reached).toContain('test0');
   });
 });
 
