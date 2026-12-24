@@ -9,6 +9,20 @@ export function memosInWindow(deposits: readonly Payment[], sender: string): num
   return historyOf(deposits.filter((d) => d.sender === sender)).memos.size;
 }
 
+export type SenderRead = Awaited<ReturnType<Ledger['deposits']>>;
+
+export function readSender(ledger: Ledger, account: string, deposit: Payment): Promise<SenderRead> {
+  return ledger.deposits(deposit.sender, account, { cursor: deposit.token, maxPages: SENDER_PAGES });
+}
+
+export function ownerFrom(sent: SenderRead, from: string, deposits: readonly Payment[], deposit: Payment): Owner {
+  const seen = [...deposits, ...(sent?.payments ?? [])].filter(
+    (d) => d.token < deposit.token && d.sender === deposit.sender,
+  );
+  const cutOffAt = sent === undefined ? from : sent.opened ? undefined : (sent.oldestAt ?? deposit.time);
+  return ownerOf(historyOf(seen), cutOffAt);
+}
+
 export async function ownerOfDeposit(
   ledger: Ledger,
   account: string,
@@ -16,9 +30,5 @@ export async function ownerOfDeposit(
   deposits: readonly Payment[],
   deposit: Payment,
 ): Promise<Owner> {
-  const sent = await ledger.deposits(deposit.sender, account, { cursor: deposit.token, maxPages: SENDER_PAGES });
-  const window = deposits.filter((d) => d.token < deposit.token);
-  const seen = [...window, ...(sent?.payments ?? [])].filter((d) => d.sender === deposit.sender);
-  const cutOffAt = sent === undefined ? from : sent.opened ? undefined : (sent.oldestAt ?? deposit.time);
-  return ownerOf(historyOf(seen), cutOffAt);
+  return ownerFrom(await readSender(ledger, account, deposit), from, deposits, deposit);
 }
