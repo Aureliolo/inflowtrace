@@ -100,9 +100,22 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.leng
 
 function forwarderMismatch(field: string, value: Uint8Array, network: Network): string | undefined {
   const expected = StrKey.decodeContract(FORWARDERS[network]);
-  return sameBytes(value, expected)
-    ? undefined
-    : `${field} must be the ${network} CctpForwarder ${FORWARDERS[network]} as 32 bytes. Anything else can strand the funds.`;
+  if (sameBytes(value, expected)) return undefined;
+  const base = `${field} must be the ${network} CctpForwarder ${FORWARDERS[network]} as 32 bytes. Anything else can strand the funds.`;
+  const other = network === 'mainnet' ? 'testnet' : 'mainnet';
+  return isForwarder(value, other)
+    ? `${base} It is the ${other} CctpForwarder, so the plan names the wrong network's forwarder.`
+    : base;
+}
+
+const isForwarder = (value: Uint8Array, network: Network): boolean =>
+  sameBytes(value, StrKey.decodeContract(FORWARDERS[network]));
+
+function walletAsRecipient(value: Uint8Array): string {
+  // Twelve leading zero bytes are a left-padded EVM address or all zeros, never a wallet key.
+  if (value.length !== 32 || value.subarray(0, 12).every((b) => b === 0)) return '';
+  if (isForwarder(value, 'testnet') || isForwarder(value, 'mainnet')) return '';
+  return ` Stellar reads these bytes as the contract ${StrKey.encodeContract(value)}. They also spell the wallet ${StrKey.encodeEd25519PublicKey(value)}. If you meant that wallet, there is no contract to move the USDC.`;
 }
 
 function receiverMismatch(field: string, value: Uint8Array, receiver: Uint8Array): string | undefined {
@@ -370,7 +383,13 @@ export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
   ] as const;
   for (const [field, value, code] of fields) {
     const message = forwarderMismatch(field, value, plan.network);
-    if (message) refusals.push({ code, message, fix: `Set ${field} to the ${plan.network} forwarder contract id.` });
+    if (!message) continue;
+    const wallet = field === 'mintRecipient' ? walletAsRecipient(value) : '';
+    refusals.push({
+      code,
+      message: message + wallet,
+      fix: `Set ${field} to the ${plan.network} forwarder contract id.`,
+    });
   }
   const hook = checkHook(plan);
   refusals.push(...hook.refusals);

@@ -1,5 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { checkBurn, checkTrustline, FORWARDERS, type BurnPlan, type RefusalCode, type Route } from './check.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { formatUsdc } from '../recovery/format.ts';
@@ -281,6 +281,33 @@ describe('issued ids on the forwarder route', () => {
 
   it('stays quiet when the hook carries no customer id', () => {
     expect(warned(good({ hookData: buildHookData({ recipient: C }) }))).toEqual([]);
+  });
+});
+
+describe('the wallet sentence for a wrong mintRecipient', () => {
+  const message = (mintRecipient: Uint8Array): string | undefined =>
+    checkBurn(good({ network: 'mainnet', mintRecipient }), fwd).refusals.find(
+      (r) => r.code === 'MINT_RECIPIENT_NOT_FORWARDER',
+    )?.message;
+  const padded = new Uint8Array(32).fill(5).fill(0, 0, 12);
+
+  it.each([
+    ['all zeros', new Uint8Array(32)],
+    ['a left-padded EVM address', padded],
+  ])('is left out for %s', (_, value) => {
+    expect(message(value)).not.toContain('wallet');
+  });
+
+  it("names the wrong network's forwarder instead", () => {
+    expect(message(forwarder('testnet'))).toContain("the plan names the wrong network's forwarder");
+    expect(message(forwarder('testnet'))).not.toContain('wallet');
+  });
+
+  it('is built without a global Buffer', () => {
+    vi.stubGlobal('Buffer', undefined);
+    const text = message(new Uint8Array(32).fill(1));
+    vi.unstubAllGlobals();
+    expect(text).toContain(`the wallet ${G}`);
   });
 });
 
