@@ -6,7 +6,7 @@ import { depositFactoriesOf, parseDeployments, treasuriesOf, type Deployments } 
 import type { RecoverContext } from './recovery/cli.ts';
 import type { GetFetch } from './memos/horizon.ts';
 import { parse, usageError } from './live/args.ts';
-import { commandHelp, HELP_FLAGS, overview, type Command } from './help.ts';
+import { dispatch, netIo, type Command } from './help.ts';
 import { memosCommand } from './memos/command.ts';
 import type { Live } from './live/live.ts';
 import type { CliResult } from './result.ts';
@@ -47,14 +47,10 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
     write: writeFileAtomic,
     env,
     exec: realExec,
-    fetch: (url: string, init: RequestInit) => fetch(url, init),
+    ...netIo,
     live: (deploymentsPath = root(DEPLOYMENTS)) => {
       if (realLive === undefined) throw new Error('This command needs no live access.');
       return realLive(env, read, deploymentsPath);
-    },
-    now: () => new Date(),
-    say: (line) => {
-      console.log(line);
     },
   };
 }
@@ -713,14 +709,6 @@ const COMMANDS: Record<string, Command<Io>> = {
   },
 };
 
-export async function run(args: string[], io?: Io): Promise<CliResult> {
-  const [name, ...rest] = args;
-  if (name === undefined) return { code: 2, out: overview(COMMANDS) };
-  if (HELP_FLAGS.has(name) || name === 'help') return { code: 0, out: overview(COMMANDS) };
-  if (name === '--version')
-    return { code: 0, out: (JSON.parse(readFileSync(root('package.json'), 'utf8')) as { version: string }).version };
-  const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
-  if (command === undefined) return { code: 2, out: `Unknown command: ${name}\n\n${overview(COMMANDS)}` };
-  if (rest.some((arg) => HELP_FLAGS.has(arg))) return { code: 0, out: await commandHelp(command) };
-  return command.run(rest, io ?? (await realIo(command.needsLive)));
+export function run(args: string[], io?: Io): Promise<CliResult> {
+  return dispatch(args, COMMANDS, root('package.json'), async (command) => io ?? (await realIo(command.needsLive)));
 }
