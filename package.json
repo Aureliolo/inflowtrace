@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "vitest run --dir src --maxWorkers=4 --testTimeout=30000",
-    "mutants": "cd contracts && cargo mutants --in-place",
+    "mutants": "cd contracts && cargo mutants --in-place --cargo-arg=--jobs=4",
     "gate:rust": "cargo fmt --all --manifest-path contracts/Cargo.toml --check && cargo clippy -j 4 --manifest-path contracts/Cargo.toml --all-targets -- -D warnings -W clippy::pedantic && cargo test -j 4 --manifest-path contracts/Cargo.toml && cargo shear contracts",
     "build:contract": "cd contracts && stellar contract build",
     "build:evm": "hardhat build",
