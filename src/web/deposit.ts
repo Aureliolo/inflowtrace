@@ -14,6 +14,7 @@ import {
   type Found,
   type Reads,
 } from './deposit-model.ts';
+import { openSource } from './deposit-address.ts';
 import {
   badHashHtml,
   claimNoteHtml,
@@ -30,7 +31,7 @@ import { byId, control, initCopy, initTheme, irisFetch, rpcFetch } from './share
 
 const config = parseConfig(deploymentsJson, customersJson);
 const tx = (new URLSearchParams(location.search).get('tx') ?? '').trim();
-const reads: Reads = { iris: pacedFetch(irisFetch), rpc: rpcFetch, sourceTime, code: codeOf };
+const reads: Reads = { iris: pacedFetch(irisFetch), rpc: rpcFetch, sourceTime, code: codeOf, open: openSource };
 
 initTheme();
 initCopy();

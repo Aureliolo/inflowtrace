@@ -1,6 +1,8 @@
-import { CHAINS, STELLAR_EXPLORER } from '../burn/chains.ts';
+import { formatUnits } from 'viem';
+import { CHAINS, STELLAR_EXPLORER, USDC_DECIMALS } from '../burn/chains.ts';
 import { claimLink } from '../claim/claim.ts';
 import { escapeHtml } from '../demo/page.ts';
+import { MIN_SWEEP } from '../deposit/sweep.ts';
 import { formatUsdc } from '../recovery/format.ts';
 import { EXAMPLE_TX, type Failure, type Found, type State } from './deposit-model.ts';
 import { icon, type IconName } from './icons.ts';
@@ -43,11 +45,30 @@ function headline(state: State): [Tone, IconName, string, string] {
         'info',
         'clock',
         'Not found yet',
-        'A transfer can take a few minutes to show. A payment to a deposit address or from an exchange is not found ' +
-          'by your own hash, so contact the business.',
+        'A transfer can take a few minutes to show. Check the hash, then check again.',
       ];
     case 'elsewhere':
       return ['warn', 'alert', 'This transfer did not go to this business.', 'Check the hash, or ask who you paid.'];
+    case 'foreign':
+      return ['warn', 'alert', 'This payment did not go to an Inflowtrace address.', 'Check where you sent it.'];
+    case 'waiting':
+      return state.low
+        ? [
+            'warn',
+            'clock',
+            'Waiting at the deposit address',
+            `It moves on once the address holds at least ${formatUnits(MIN_SWEEP, USDC_DECIMALS)} USDC.`,
+          ]
+        : ['info', 'clock', 'Received at the deposit address', 'It has not been swept yet.'];
+    case 'received':
+      return [
+        'info',
+        'info',
+        'Received at the deposit address',
+        'This page cannot tell whether it has been swept. Ask the business.',
+      ];
+    case 'swept':
+      return ['info', 'clock', 'Swept, on its way to Stellar', 'The sweep is made and has not arrived yet.'];
     case 'confirming':
       return ['info', 'clock', 'Confirming on the source network', 'The payment is seen and not yet final.'];
     case 'on-the-way':
@@ -75,10 +96,15 @@ const row = (label: string, value: string): string => `<div class="row"><dt>${la
 const txLink = (base: string, tx: string): string =>
   `<a class="mono" href="${escapeHtml(base + tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
 
-function details({ state, transfer, deposit, time }: Found): string {
-  if (!transfer) return '';
+function details({ state, transfer, deposit, time, payment }: Found): string {
+  const own = payment
+    ? (payment.amount === undefined ? '' : row('Your amount', `${formatUsdc(payment.amount)} USDC`)) +
+      row('Your transaction', txLink(CHAINS[payment.chain].explorer, payment.tx))
+    : '';
+  if (!transfer)
+    return payment ? `<dl class="ot">${row('Source network', CHAINS[payment.chain].label)}${own}</dl>` : '';
   const chain = CHAINS[transfer.chain];
-  const source = row('Source transaction', txLink(chain.explorer, transfer.tx));
+  const source = row(payment ? 'Sweep transaction' : 'Source transaction', txLink(chain.explorer, transfer.tx));
   const network = row('Source network', chain.label);
   if (state.kind === 'elsewhere') return `<dl class="ot">${network}${source}</dl>`;
   const amount = deposit?.amount ?? transfer.amount;
@@ -86,8 +112,9 @@ function details({ state, transfer, deposit, time }: Found): string {
   const stellar = deposit?.txHash ?? transfer.arrivedTx;
   return (
     '<dl class="ot">' +
-    (amount === undefined ? '' : row('Amount', `${formatUsdc(amount)} USDC`)) +
+    (amount === undefined ? '' : row(payment ? 'Swept amount' : 'Amount', `${formatUsdc(amount)} USDC`)) +
     network +
+    own +
     row('Customer ID on the payment', named === undefined ? 'None' : String(named)) +
     (time === undefined ? '' : row('Time', `${dateOf(time)} UTC`)) +
     (transfer.target
@@ -140,13 +167,28 @@ export function claimedHtml(code: string): string {
   );
 }
 
-const WAITING: readonly State['kind'][] = ['not-found', 'confirming', 'on-the-way', 'arrived'];
+const WAITING: readonly State['kind'][] = [
+  'not-found',
+  'confirming',
+  'on-the-way',
+  'arrived',
+  'waiting',
+  'received',
+  'swept',
+];
+
+const SWEPT =
+  '<p class="muted">Your transfer reached the deposit address and was swept. A sweep moves all the address holds.</p>';
 
 export function resultHtml(found: Found): string {
   const { kind } = found.state;
   return (
-    status(...headline(found.state), details(found) + (WAITING.includes(kind) ? again(CHECK_AGAIN) : '')) +
-    claimHtml(found)
+    status(
+      ...headline(found.state),
+      (found.payment && found.transfer ? SWEPT : '') +
+        details(found) +
+        (WAITING.includes(kind) ? again(CHECK_AGAIN) : ''),
+    ) + claimHtml(found)
   );
 }
 
@@ -154,6 +196,7 @@ const FAILURES: Record<Failure, string> = {
   'iris-down': "Circle's transfer service did not answer.",
   'rate-limited': "Circle's transfer service is limiting requests. Wait a minute.",
   'rpc-down': 'The Stellar testnet did not answer.',
+  'source-down': 'A source network did not answer, so your hash could not be checked.',
 };
 
 export const failureHtml = (failure: Failure): string =>

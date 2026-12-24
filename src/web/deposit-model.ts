@@ -17,6 +17,7 @@ import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
 import { parseCctpMessage } from '../scan/message.ts';
 import type { WebConfig } from './config.ts';
+import { findPayment, findSweep, type OpenSource } from './deposit-address.ts';
 import { irisLookup } from './iris.ts';
 import { sourceTransport } from './transit.ts';
 import { connect } from './wallet.ts';
@@ -98,7 +99,7 @@ function transferOf(chain: ChainName, tx: string, item: IrisMessage, targets: re
   };
 }
 
-export type Failure = 'iris-down' | 'rate-limited' | 'rpc-down';
+export type Failure = 'iris-down' | 'rate-limited' | 'rpc-down' | 'source-down';
 
 export class LookupFailed extends Error {
   override name = 'LookupFailed';
@@ -143,7 +144,8 @@ export async function findTransfer(
 }
 
 export type State =
-  | { kind: 'not-found' | 'elsewhere' | 'confirming' | 'on-the-way' | 'arrived' }
+  | { kind: 'not-found' | 'elsewhere' | 'confirming' | 'on-the-way' | 'arrived' | 'foreign' | 'swept' | 'received' }
+  | { kind: 'waiting'; low: boolean }
   | { kind: 'by-hand' }
   | { kind: 'credited'; customerId: string }
   | { kind: 'held'; unknownId: boolean }
@@ -155,6 +157,7 @@ export interface Found {
   deposit?: Deposit;
   time?: number;
   payer?: SenderKind | 'unchecked';
+  payment?: { chain: ChainName; tx: string; amount?: bigint };
 }
 
 type SenderKind = 'wallet' | 'contract';
@@ -166,6 +169,7 @@ export interface Reads {
   rpc: RpcFetch;
   sourceTime(chain: ChainName, tx: string): Promise<number | undefined>;
   code: ReadCode;
+  open: OpenSource;
 }
 
 async function depositOf(
@@ -226,6 +230,24 @@ async function stateOf(reads: Reads, config: WebConfig, chain: ChainName, deposi
   return { kind: 'held', unknownId: !known };
 }
 
+async function fromAddress(reads: Reads, config: WebConfig, tx: string, snapshot: readonly Deposit[]): Promise<Found> {
+  let paid, sweep;
+  try {
+    paid = await findPayment(reads.open, config, tx as Hex);
+    if (!paid) return { state: { kind: 'not-found' } };
+    if ('foreign' in paid) return { state: { kind: 'foreign' }, payment: { chain: paid.chain, tx } };
+    sweep = await findSweep(paid);
+  } catch {
+    throw new LookupFailed('source-down');
+  }
+  const payment = { chain: paid.chain, tx, amount: paid.amount * STELLAR_SCALE };
+  if (sweep.kind === 'unknown') return { state: { kind: 'received' }, payment };
+  if (sweep.kind === 'waiting') return { state: sweep, payment };
+  const burn = await findTransfer(reads.iris, sweep.tx, targetsOf(config.deployments));
+  if (!burn) return { state: { kind: 'swept' }, payment };
+  return { ...(await follow(reads, config, burn, snapshot)), payment };
+}
+
 export async function lookUp(
   reads: Reads,
   config: WebConfig,
@@ -233,7 +255,16 @@ export async function lookUp(
   snapshot: readonly Deposit[],
 ): Promise<Found> {
   const transfer = await findTransfer(reads.iris, tx, targetsOf(config.deployments));
-  if (!transfer) return { state: { kind: 'not-found' } };
+  return transfer ? follow(reads, config, transfer, snapshot) : fromAddress(reads, config, tx, snapshot);
+}
+
+async function follow(
+  reads: Reads,
+  config: WebConfig,
+  transfer: Transfer,
+  snapshot: readonly Deposit[],
+): Promise<Found> {
+  const { tx } = transfer;
   const [held, sent] = await Promise.all([
     transfer.target && transfer.complete ? depositOf(reads, transfer, transfer.target, snapshot) : undefined,
     reads.sourceTime(transfer.chain, tx).catch(() => undefined),

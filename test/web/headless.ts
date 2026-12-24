@@ -75,6 +75,7 @@ try {
   const evmReply = (method: string): unknown => {
     if (method === 'eth_blockNumber') return '0x100000';
     if (method === 'eth_getLogs') return [];
+    if (method === 'eth_getTransactionReceipt') return null;
     if (method === 'eth_call') return '0x' + '0'.repeat(64);
     return '0x0';
   };
