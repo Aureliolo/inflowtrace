@@ -102,7 +102,7 @@ This test uses real Stellar mainnet deposits that carried a memo. The memo is hi
 | 20 to 22 December | 10148 | 0 right, 0 wrong | 807 right, 2 wrong | 1880 right, 7533 wrong |
 | 23 December | 4396 | 0 right, 0 wrong | 305 right, 1 wrong | 655 right, 3510 wrong |
 
-"Today's rule" in the table is the old desk, before the steady sender rule. The desk now applies that rule. It credits nothing here, because seeing the sender before scores 50 and a credit needs 60. With invoices or usual amounts it would credit some. "The sender's last memo" is the simple rule: name whatever the sender wrote last.
+"Today's rule" in the table is the old desk, before the steady sender rule. The desk now applies that rule. The old desk credits nothing here, because seeing the sender before scores 50 and a credit needs 60. With invoices or usual amounts it would credit some. "The sender's last memo" is the simple rule: name whatever the sender wrote last.
 
 The new rule suggested a credit for 5,982 of 88,733 deposits. It was right for 5,943 and wrong for 39. The other 82,751 stay with a person. On the two periods not seen when the bar was chosen, it was right 3,745 times out of 3,775 and 305 times out of 306.
 
