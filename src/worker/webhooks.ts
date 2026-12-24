@@ -1,9 +1,14 @@
+import { MIN_ATTRIBUTABLE } from '../minimum.ts';
+import { UNIT } from '../recovery/usdc.ts';
 import { setting } from '../stellar-cli.ts';
+import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
+import type { WebConfig } from '../web/config.ts';
 import { eventsOf, type WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
 import { ALLOWED_ORIGIN, foreignOrigin, readCapped, visitorKey } from './test-payment.ts';
-import { namespaceHooks, type Delivery, type GateNamespace, type HookLog } from './send-lock.ts';
+import { namespaceGate, namespaceHooks, type Delivery, type GateNamespace, type HookLog } from './send-lock.ts';
 import type { LiveStrays } from './strays.ts';
+import { traced, treasuryEvents } from './treasury-events.ts';
 
 export const RECEIVER_PATH = '/webhook-receiver';
 export const DELIVERIES_PATH = '/webhooks';
@@ -16,6 +21,7 @@ const SEND_TIMEOUT_MS = 5000;
 export interface Target {
   key: string;
   secret: string;
+  treasury?: string | undefined;
   post: (body: string, signature: string, nowSeconds: number) => Promise<boolean>;
 }
 
@@ -24,6 +30,21 @@ export interface WebhookDeps {
   hooks: HookLog;
   targets: Target[];
   now: () => number;
+  mainTreasury?: string;
+}
+
+const RECEIVED = new Set(['deposit.credited', 'unmatched_deposit.received']);
+
+// Lower goes first: anything before dust, then the main treasury before Test mode.
+function rank({ type, data }: WebhookEvent, mainTreasury: string | undefined): number {
+  const dust = RECEIVED.has(type) && Number(data['amount']) * Number(UNIT) < Number(MIN_ATTRIBUTABLE);
+  return (dust ? 2 : 0) + (data['treasury'] === mainTreasury ? 0 : 1);
+}
+
+// Events of one rank take turns, so refused ones do not hold up the rest.
+function inTurn(events: WebhookEvent[], nowSeconds: number): WebhookEvent[] {
+  const start = events.length > MAX_PER_RUN ? (Math.floor(nowSeconds / 60) * MAX_PER_RUN) % events.length : 0;
+  return [...events.slice(start), ...events.slice(0, start)];
 }
 
 export async function deliverPending(deps: WebhookDeps): Promise<string> {
@@ -32,9 +53,19 @@ export async function deliverPending(deps: WebhookDeps): Promise<string> {
   const done: string[] = [];
   let due = 0;
   for (const target of deps.targets) {
-    const waiting = events.filter((event) => !sent.has(sentKey(target, event)));
-    const start = waiting.length > MAX_PER_RUN ? (Math.floor(deps.now() / 60) * MAX_PER_RUN) % waiting.length : 0;
-    const pending = [...waiting.slice(start), ...waiting.slice(0, start)].slice(0, MAX_PER_RUN);
+    const waiting = events.filter(
+      (event) =>
+        !sent.has(sentKey(target, event)) &&
+        (target.treasury === undefined || event.data['treasury'] === target.treasury),
+    );
+    const pending = [0, 1, 2, 3]
+      .flatMap((level) =>
+        inTurn(
+          waiting.filter((event) => rank(event, deps.mainTreasury) === level),
+          deps.now(),
+        ),
+      )
+      .slice(0, MAX_PER_RUN);
     due += pending.length;
     for (const event of pending) {
       const body = JSON.stringify(event);
@@ -98,10 +129,16 @@ export function liveWebhooks(
   env: Record<string, string | undefined>,
   namespace: GateNamespace,
   strays: Pick<LiveStrays, 'items'>,
+  config: WebConfig,
+  fetchFn: RpcFetch = (url, init) => fetch(url, init),
 ): WebhookDeps {
   const hooks = namespaceHooks(namespace);
+  const notes = namespaceGate(namespace);
+  const sandbox = config.deployments.sandbox;
+  const operators = operatorTargets(env);
   const builtIn: Target = {
     key: 'built-in',
+    treasury: sandbox?.treasury.id,
     secret: SANDBOX_SECRET,
     post: async (body, signature, nowSeconds) =>
       (
@@ -117,9 +154,27 @@ export function liveWebhooks(
       ).ok,
   };
   return {
-    events: async () => eventsOf(await strays.items()),
+    events: async () => {
+      const main =
+        operators.length === 0
+          ? []
+          : await treasuryEvents(config, notes, fetchFn, setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC).catch(
+              (error: unknown) => {
+                console.log(`main treasury events: ${error instanceof Error ? error.name : 'Error'}`);
+                return [];
+              },
+            );
+      const test = sandbox
+        ? eventsOf(await traced(await strays.items(), notes), {
+            treasury: sandbox.treasury.id,
+            network: sandbox.network,
+          })
+        : [];
+      return [...test, ...main];
+    },
     hooks,
-    targets: [builtIn, ...operatorTargets(env)],
+    targets: [builtIn, ...operators],
+    mainTreasury: config.deployments.treasury.id,
     now: () => Math.floor(Date.now() / 1000),
   };
 }
