@@ -264,11 +264,9 @@ describe('treasury list', () => {
     ).toContain('Previous contract');
   });
 
-  it('shows the balance with a vault icon and no second movements table', () => {
+  it('shows the balance with a vault icon', () => {
     const html = treasuryList(config.deployments, config.treasury, rows);
     expect(html).toContain('href="#i-vault"');
     expect(html).toContain('<span title="1.20">1.20</span><small>USDC</small>');
-    expect(html).not.toContain('Recent movements');
-    expect(html).not.toContain('<table');
   });
 });

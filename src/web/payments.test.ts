@@ -175,13 +175,52 @@ describe('payments table', () => {
     expect(html).toContain('<tr class="net"><th scope="row">Balance</th>');
   });
 
-  it('says the totals cover all payments once a filter or search hides rows, and offers to clear a search', () => {
+  it('shows one result line instead of the statement while searching, and names a search that finds nothing', () => {
     const rows = paymentRows([paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
-    expect(paymentsHtml(rows)).not.toContain('Totals cover all payments.');
-    const searched = paymentsHtml(rows, { query: 'zzz', picks: {}, page: 0 }, T);
-    expect(searched).toContain('Totals cover all payments.');
-    expect(searched).toContain('data-clear-search');
-    expect(searched.indexOf('zzz')).toBeGreaterThan(searched.indexOf('class="stmt"'));
+    const found = paymentsHtml(rows, { query: 'bob', picks: {}, page: 0 }, T);
+    expect(found).not.toContain('class="stmt"');
+    expect(found).toContain('<p class="recon">1 result: <span title="1.00">1.00</span> USDC in.</p>');
+    const none = paymentsHtml(rows, { query: '<zzz', picks: {}, page: 0 }, T);
+    expect(none).toContain('No payments match "&lt;zzz"');
+    expect(none).toContain('Search by customer, amount, network, sender or transaction.');
+    expect(none).toContain('data-clear-search');
+    expect(paymentsHtml(rows)).toContain('class="stmt"');
+  });
+
+  it('leads an opened payment with why it was matched, then its steps with only the times that are known', () => {
+    const item = {
+      ...paid(T - 100, 10_000_000n),
+      via: 'hook, via deposit address',
+      links: [{ label: 'Sent from Ethereum Sepolia', value: `0x${'ab'.repeat(32)}` }],
+    } as DeskItem;
+    const at = paymentsHtml(paymentRows([item], config.treasury, config.customers, undefined, T));
+    const detail = at.slice(at.indexOf('class="ex"'));
+    expect(detail).toContain('<p class="why">Matched by customer ID 7 in the deposit address.</p>');
+    const steps = [...detail.matchAll(/<li>.*?<\/li>/g)].map(([li]) => li.replace(/<[^>]*>/g, ' '));
+    expect(steps.map((s) => s.trim().split(/\s{2,}/)[0])).toEqual([
+      'Sent from Ethereum Sepolia',
+      'Received on Stellar',
+      'Matched',
+    ]);
+    expect(steps[0]).not.toContain('UTC');
+    expect(detail).toContain(`href="https://sepolia.etherscan.io/tx/0x${'ab'.repeat(32)}"`);
+    expect(steps[1]).toContain('UTC');
+    expect(steps[2]).not.toContain('UTC');
+    expect(detail).not.toContain('<dt>Network</dt>');
+  });
+
+  it('says which invoice or memo matched, and why an open deposit did not', () => {
+    const memo = (value: string): DeskItem => {
+      const item = paid(T - 100, 10_000_000n);
+      return { ...item, via: 'memo', deposit: { ...item.deposit, memo: { type: 'text', value } } } as DeskItem;
+    };
+    const reference = config.customers.flatMap((c) => c.openInvoices)[0]?.reference ?? '';
+    const why = (item: DeskItem): string | undefined =>
+      paymentRows([item], config.treasury, config.customers, undefined, T)[0]?.why;
+    expect(why(memo(reference))).toBe(`Matched by invoice ${reference} in the memo.`);
+    expect(why(memo('7'))).toBe('Matched by customer ID 7 in the memo.');
+    expect(paymentsHtml(rowsOf())).toContain('<p class="why">Not matched. Below 1.00 minimum.</p>');
+    expect(paymentsHtml(rowsOf())).toContain('<p class="why">Credited to customer ID 43 after review.</p>');
   });
 
   it('states the reconciliation in the table only, with no sentence repeating its figures', () => {

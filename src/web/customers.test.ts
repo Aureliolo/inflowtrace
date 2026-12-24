@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
-import { customersHtml } from './customers.ts';
+import { customersHtml, payLinkDialog, payLinkHtml } from './customers.ts';
 import { paymentRows } from './payments.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn } from '../deploy/record.ts';
@@ -88,16 +88,16 @@ describe('customers list', () => {
       config.customers,
       rows,
     );
-    for (const label of ['Arbitrum Sepolia', 'OP Sepolia', 'Avalanche Fuji']) {
-      expect(more).toContain(`<dt>${label} deposit address</dt>`);
-      expect(more).toContain(`aria-label="Copy ${label} deposit address"`);
-    }
-    expect(more).toContain(
-      `data-copy="${depositAddress(FACTORY, 7n)}" aria-label="Copy Arbitrum Sepolia deposit address"`,
+    const shared = 'Arbitrum Sepolia, OP Sepolia and Avalanche Fuji deposit address';
+    expect(more).toContain(`<dt>${shared}</dt>`);
+    expect(more).toContain(`aria-label="Copy ${shared}"`);
+    expect(more.split(`data-copy="${depositAddress(FACTORY, 7n)}"`)).toHaveLength(
+      config.customers.length === 0 ? 1 : 2,
     );
+    expect(more).toContain(`data-copy="${depositAddress(FACTORY, 7n)}" aria-label="Copy `);
   });
 
-  it('keeps four columns, no separate ID, and the addresses in the detail row however many networks there are', () => {
+  it('keeps six columns, no separate ID, and the addresses in the detail row however many networks there are', () => {
     const more = customersHtml(
       {
         ...config.deployments,
@@ -109,9 +109,9 @@ describe('customers list', () => {
       rows,
     );
     for (const out of [html, more]) {
-      expect(out.match(/<th[ >]/g)).toHaveLength(4);
+      expect(out.match(/<th[ >]/g)).toHaveLength(6);
       expect(out).not.toContain('<th>ID</th>');
-      expect(out).toContain('<td colspan="4">');
+      expect(out).toContain('<td colspan="6">');
       expect(out).not.toContain('<td class="num">7</td>');
     }
   });
@@ -123,10 +123,49 @@ describe('customers list', () => {
     );
   });
 
+  it('counts payments and open invoices, and leads the opened row with a pay link and the last payments', () => {
+    const invoiced = config.customers.map((c) =>
+      c.id === 7n ? { ...c, openInvoices: [{ reference: 'INV-9', amount: 13_500_000n }] } : c,
+    );
+    const out = customersHtml(config.deployments, invoiced, rows);
+    expect(out).toContain('<th class="hide-sm">Payments</th><th class="hide-sm">Open invoices</th>');
+    const bob = out.slice(out.indexOf('data-cid="7"'));
+    expect(bob).toContain(
+      '<td class="hide-sm num">1</td><td class="hide-sm num"><span title="1.35">1.35</span> USDC</td>',
+    );
+    expect(bob).toContain('data-paylink="7">Create pay link</button>');
+    expect(bob).toContain('<li>INV-9<b class="num">');
+    expect(bob.indexOf('data-paylink')).toBeLessThan(bob.indexOf('Last payments'));
+    expect(bob.indexOf('Last payments')).toBeLessThan(bob.indexOf('Addresses'));
+  });
+
   it('copies exactly the address it shows', () => {
     const copies = [...html.matchAll(/data-copy="([^"]+)" aria-label="Copy [^"]+ address"/g)];
     expect(copies.length).toBeGreaterThanOrEqual(config.customers.length * 3);
     for (const [, address = ''] of copies) expect(html).toContain(`<span class="mono">${address}</span>`);
     expect(copies.some(([, address]) => address?.startsWith('W'))).toBe(true);
+  });
+});
+
+describe('pay link', () => {
+  const link = (amount: string): string =>
+    payLinkHtml(config, 'https://example.test/index.html#customers', '7', amount);
+
+  it('offers every customer in the dialog', () => {
+    const html = payLinkDialog(config);
+    for (const { id } of config.customers) expect(html).toContain(`data-customer="${String(id)}"`);
+  });
+
+  it('makes the link the pay page reads, with a copy button and a QR code', () => {
+    const html = link(' 2.5 ');
+    expect(html).toContain('data-copy="https://example.test/pay.html?id=7&amp;amount=2.5"');
+    expect(html).toContain('Show QR code');
+    expect(html).toContain('<svg');
+  });
+
+  it('says what is wrong with an amount and offers no link, and stays quiet while empty', () => {
+    expect(link('1,5')).toContain('Use a dot for decimals');
+    expect(link('1,5')).not.toContain('data-copy');
+    expect(link('')).toBe('');
   });
 });
