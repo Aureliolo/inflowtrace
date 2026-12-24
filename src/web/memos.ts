@@ -23,11 +23,11 @@ export function mountMemos(host: HTMLElement): void {
     byId('memo-strip').innerHTML = stripHtml(read);
     byId('memo-body').innerHTML = bodyHtml(read);
   };
-  const open = async (account: string): Promise<void> => {
+  const open = async (account: string, again = false): Promise<void> => {
     latest += 1;
     const mine = latest;
     shown = account;
-    const saved = finished.get(account);
+    const saved = again ? undefined : finished.get(account);
     if (saved) {
       show(saved);
       return;
@@ -38,7 +38,7 @@ export function mountMemos(host: HTMLElement): void {
   };
   host.addEventListener('submit', (event) => {
     event.preventDefault();
-    void open(field.value.trim());
+    void open(field.value.trim(), true);
   });
   host.addEventListener('click', ({ target }) => {
     if (!(target instanceof Element)) return;
@@ -47,7 +47,7 @@ export function mountMemos(host: HTMLElement): void {
       field.value = example;
       void open(example);
     }
-    if (target.closest('[data-memo-retry]')) void open(shown);
+    if (target.closest('[data-memo-retry]')) void open(shown, true);
   });
   const [[, first]] = EXAMPLES;
   field.value = first;

@@ -10,12 +10,14 @@ interface Sent {
   from?: string;
   day?: number;
   memo?: string;
+  opens?: boolean;
 }
 
 const records = (sent: Sent[]) =>
-  sent.map(({ from = ALICE, day = 23, memo }, i) => ({
+  sent.map(({ from = ALICE, day = 23, memo, opens = false }, i) => ({
     paging_token: String((BigInt(day) << 32n) + BigInt(i)),
-    type: 'payment',
+    type: opens ? 'create_account' : 'payment',
+    ...(opens && { account: DESK }),
     transaction_successful: true,
     created_at: `2026-12-${String(day).padStart(2, '0')}T10:00:00Z`,
     transaction_hash: `hash${String(i)}`,
@@ -93,17 +95,30 @@ describe('the missing memos page', () => {
     ]);
     expect(text(strip)).toContain('No memo, last 7 days 4 Of 11 deposits. 4,002.00 XLM and 0.00 USDC.');
     expect(text(strip)).toContain('Owner 1 likely, 1 possible 1 from a shared sender, 1 from an unknown sender.');
+    expect(text(strip)).not.toContain('Not safe to refund');
     const shown = text(body);
     expect(shown).toContain('Likely owner Memo "a". All 4 earlier deposits from this sender used it.');
     expect(shown).toContain('Possible owner Memo "b", on 1 earlier deposit. Confirm before crediting.');
     expect(shown).toContain('Shared sender This sender used 2 memos this week. Ask before refunding.');
     expect(shown).toContain('Unknown sender No earlier deposit from this sender was seen. Ask the sender.');
+    expect(shown).toContain(
+      'We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665, possible owners 422 times out of 518.',
+    );
     expect(statusText(last)).toBe('Done. 11 deposits read, back to 17 Dec 2026, 12:00 UTC.');
   });
 
-  it('says 0 named and counts several senders of a kind', async () => {
+  it('leads with shared senders when no owner is named', async () => {
+    const { strip } = await read([...past(ALICE, ['a', 'b']), {}, {}, { from: BOB }]);
+    expect(text(strip)).toContain(
+      'Owner 2 from shared senders Not safe to refund to the sender. 1 from an unknown sender.',
+    );
+    expect(strip).not.toContain('0 named');
+  });
+
+  it('counts unknown senders when there is nothing else to show', async () => {
     const { strip } = await read([{ from: BOB }, { from: CAROL }]);
-    expect(text(strip)).toContain('Owner 0 named 2 from unknown senders.');
+    expect(text(strip)).toContain('Owner 2 from unknown senders');
+    expect(strip).not.toContain('0 named');
   });
 
   it('asks nothing about a sender that used two memos in the week', async () => {
@@ -124,6 +139,37 @@ describe('the missing memos page', () => {
   it('gives no name from a later deposit alone', async () => {
     const { body } = await read([{ day: 20 }, { memo: 'b', day: 21 }]);
     expect(text(body)).toContain('Unknown sender');
+  });
+
+  it('names nobody on one earlier memo where every order has a new one', async () => {
+    const orders = past(
+      BOB,
+      Array.from({ length: 30 }, (_, i) => `order${String(i)}`),
+    );
+    const { body, strip } = await read([...orders, ...past(ALICE, ['a']), {}]);
+    expect(text(body)).toContain(
+      'No owner named This account gets a new memo for almost every deposit. Ask the sender.',
+    );
+    expect(text(strip)).toContain('Owner 1 with no owner named');
+  });
+
+  it('reads each deposit a few times to draw a large table, not once per row', () => {
+    let reads = 0;
+    const deposits = Array.from({ length: 200 }, (_, i) => ({
+      token: BigInt(i),
+      time: '2026-12-23T10:00:00Z',
+      get sender() {
+        reads += 1;
+        return ALICE;
+      },
+      amount: 10_000_000n,
+      asset: 'XLM' as const,
+      memo: null,
+      hash: `hash${String(i)}`,
+    }));
+    const owners = new Map(deposits.map(({ token }) => [token, { answer: 'unknown' as const, earlier: 0, memos: 0 }]));
+    bodyHtml({ phase: 'done', now: Date.parse('2026-12-24T12:00:00Z'), deposits, owners, capped: false });
+    expect(reads).toBeLessThan(2000);
   });
 
   it('renders a hostile memo harmless', async () => {
@@ -221,6 +267,12 @@ describe('the missing memos page', () => {
     expect(text(strip)).toContain('30 possible');
   });
 
+  it('draws a handful of times for 300 deposits from one sender', async () => {
+    const { seen, strip } = await read([...Array.from({ length: 300 }, () => ({})), ...past(ALICE, ['a'])]);
+    expect(seen.length).toBeLessThan(10);
+    expect(text(strip)).toContain('300 possible');
+  });
+
   it('counts only payments before a deposit when it reuses a sender', async () => {
     const { body } = await read([{ day: 20 }, { memo: 'a', day: 21 }, { day: 22 }]);
     expect(text(body)).toContain('Unknown sender');
@@ -230,7 +282,7 @@ describe('the missing memos page', () => {
   it('stops asking about senders at the limit of one read, and says so', async () => {
     const { body, strip, urls } = await read(Array.from({ length: 250 }, (_, i) => ({ from: address((i % 250) + 5) })));
     expect(urls).toHaveLength(202);
-    expect(body).toContain('This read checks no more senders.');
+    expect(body).toContain('This read used all its sender requests. Some deposits are not checked.');
     expect(text(strip)).toContain('50 not checked');
   });
 
@@ -242,13 +294,20 @@ describe('the missing memos page', () => {
     expect(strip).toContain('No memo, since 23 Dec');
   });
 
+  it('takes an account opened this week as read in full, even on the last page', async () => {
+    const sent: Sent[] = [{ opens: true }, ...Array.from({ length: 3899 }, () => ({ memo: 'a' }))];
+    const { body, urls } = await read(sent);
+    expect(urls).toHaveLength(20);
+    expect(body).not.toContain('Very busy account');
+  });
+
   it('reports progress while it reads and checks', async () => {
     const { seen } = await read([{ day: 19, from: BOB }]);
     expect(seen.map(statusText)).toEqual(
       expect.arrayContaining([
         'Reading the last 7 days.',
         'Reading the last 7 days. Back to 19 Dec 2026, 10:00 UTC.',
-        'Checking sender 1 of 1.',
+        'Checking deposit 1 of 1.',
       ]),
     );
   });

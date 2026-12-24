@@ -85,9 +85,9 @@ describe('docs agree with each other and the code', () => {
   });
 
   it('has a How to run heading and compares the four closest CCTP entries', () => {
-    const readme = read('README.md');
-    expect(readme).toContain('\n## How to run\n');
+    expect(read('README.md')).toContain('\n## How to run and test\n');
+    const comparison = read('docs/comparison.md');
     for (const name of ['ClearRail', 'Grubstake', 'Orbitra', 'Scrub'])
-      expect(readme).toContain(`[${name}](https://github.com/`);
+      expect(comparison).toContain(`[${name}](https://github.com/`);
   });
 });

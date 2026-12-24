@@ -31,7 +31,7 @@ type Refusal =
 
 export type Verdict = { ok: true; customerId: string; signer: Address } | { ok: false; reason: Refusal };
 
-const isCustomerId = (text: string): boolean => /^(0|[1-9]\d{0,19})$/.test(text);
+export const isCustomerId = (text: string): boolean => /^(0|[1-9]\d{0,19})$/.test(text) && BigInt(text) < 2n ** 64n;
 
 export function claimFields(deposit: Deposit, customerId: string): ClaimFields | undefined {
   const cctp = deposit.chain?.cctp;

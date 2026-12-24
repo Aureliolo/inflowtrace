@@ -70,7 +70,8 @@ const rangeHtml = (id: string, picked: string): string => {
   const [from = '', to = ''] = picked.split(RANGE);
   const input = (end: string, label: string, value: string): string =>
     `<label>${label}<input type="date" data-facet="${id}" data-end="${end}" min="2000-01-01" value="${escapeHtml(value)}"></label>`;
-  return `<span class="drange">${input('from', 'From', from)}${input('to', 'To', to)}<span>UTC dates</span></span>`;
+  const hint = from !== '' && to !== '' && from > to ? 'From is after To.' : 'UTC dates';
+  return `<span class="drange">${input('from', 'From', from)}${input('to', 'To', to)}<span>${hint}</span></span>`;
 };
 
 export const applyFacets = <T>(rows: readonly T[], facets: readonly Facet<T>[], picks: Picks, now: number): T[] =>
