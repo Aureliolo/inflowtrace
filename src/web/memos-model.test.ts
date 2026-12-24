@@ -101,6 +101,7 @@ describe('the missing memos page', () => {
     expect(shown).toContain('Possible owner Memo "b", on 1 earlier deposit. Confirm before crediting.');
     expect(shown).toContain('Shared sender This sender used 2 memos this week. Ask before refunding.');
     expect(shown).toContain('Unknown sender No earlier deposit from this sender was seen. Ask the sender.');
+    expect(shown).toContain('We hid the memos of 10,148 real deposits. Likely owners were right 657 times out of 665.');
     expect(statusText(last)).toBe('Done. 11 deposits read, back to 17 Dec 2026, 12:00 UTC.');
   });
 
