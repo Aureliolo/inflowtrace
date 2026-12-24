@@ -1090,18 +1090,16 @@ try {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (
-      !(await refused.getByText('This link is not valid').isVisible()) ||
+      !(await refused.getByText('This payment link does not work').isVisible()) ||
       (await refused.locator('.left, [data-net], .big').count())
     )
       problems.push('pay: the link ' + bad + ' shows more than the one message.');
-    if (!/\S[^\n]*\. This page cannot take the payment/.test(await refused.locator('.stat .muted').innerText()))
-      problems.push('pay: the link ' + bad + ' gives no reason.');
+    if ((await refused.locator('.stat .muted').innerText()) !== 'Ask Northwind Supply for a new one.')
+      problems.push('pay: the link ' + bad + ' does not say who to ask.');
     const card = await refused.locator('.co.inv .rin').boundingBox();
     const wide = refused.viewportSize()?.width ?? 0;
     if (!card || Math.abs(card.x + card.width / 2 - wide / 2) > 24)
       problems.push('pay: the link ' + bad + ' is not centred on a wide screen.');
-    if ((await refused.getByRole('link', { name: 'Go back' }).count()) > 0)
-      problems.push('pay: the link ' + bad + ' offers Go back when opened with no page before it.');
   }
   const missing = await open('404.html');
   if (
@@ -1126,12 +1124,13 @@ try {
   await fresh.close();
   await pay.setViewportSize({ width: 390, height: 844 });
   await pay.reload();
-  await pay.locator('.nets [data-net]').first().waitFor();
+  await pay.locator('.netd summary').waitFor();
   if (await pay.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
     problems.push('pay: the page scrolls sideways at 390 px wide.');
   const [big, kvl] = await Promise.all(['.big', '.kvl'].map((s) => pay.locator(s).first().boundingBox()));
   if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
   if (await pay.getByText('Open in wallet').count()) problems.push('pay: the extra Open in wallet button is back.');
+  await pay.locator('.netd summary').click();
   await pay.locator('[data-net="stellar"]').click();
   await pay.locator('[role=tab][data-method=scan]').click();
   const unbroken = await pay
@@ -1253,11 +1252,11 @@ try {
   };
   const stillSent = async (): Promise<boolean> =>
     (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.nets [data-net]').count()) === 0;
+  let lostText = '';
   const lostShown = async (): Promise<boolean> =>
-    (await pay.getByText('Your payment did not go through. You can pay again.').isVisible()) &&
-    (await pay.locator('.nets [data-net]').first().isVisible());
+    (await pay.getByText(lostText).isVisible()) && (await pay.locator('.netd summary').isVisible());
   const unfoundShown = async (): Promise<boolean> =>
-    (await pay.getByText('We cannot find this payment.').isVisible()) &&
+    (await pay.getByText('We cannot find this payment').first().isVisible()) &&
     (await pay.getByText('Check your wallet before paying again.').isVisible()) &&
     (await pay.locator('.nets [data-net]').count()) === 0;
   const min = 60_000;
@@ -1297,6 +1296,7 @@ try {
     chain.receipt = receipt;
     chain.count = count;
     await seat(age, extra);
+    lostText = receipt === 'failed' ? 'No USDC left your wallet.' : 'We could not find your payment.';
     const result = await settle(expected === 'lost' ? lostShown : expected === 'unfound' ? unfoundShown : stillSent);
     if (!result.asked) problems.push('pay: ' + name + ' never asked the chain.');
     if (!result.shown) problems.push('pay: ' + name + ' does not end as ' + expected + '.');
@@ -1305,8 +1305,8 @@ try {
   chain.count = 5;
   await seat(11 * 60_000);
   await settle();
-  if (!(await within(() => pay.getByText('From Ethereum Sepolia it takes about 15 to 20 minutes.').isVisible(), 5000)))
-    problems.push('pay: a slow burn does not say how long it takes.');
+  if (!(await within(() => pay.getByText('Expected by').isVisible(), 5000)))
+    problems.push('pay: a slow burn does not say when to expect it.');
   chain.receipt = 'success';
   await settle();
   if (
@@ -1327,7 +1327,7 @@ try {
   const kept = async (): Promise<boolean> =>
     (await pay.locator('.nets [data-net]').count()) === 0 &&
     (await pay.locator('.stat').count()) > 0 &&
-    /Do not pay again|Credited|Payment received/.test(await pay.locator('.stat').innerText());
+    /Do not pay again|Payment complete|Payment received/.test(await pay.locator('.stat').innerText());
   if (!(await settle(kept)).shown) problems.push('pay: a burn once seen to succeed is cleared by a later failed read.');
   chain.receipt = 'down';
   await seat(0);

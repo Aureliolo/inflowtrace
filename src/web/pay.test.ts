@@ -15,6 +15,9 @@ const hold = vi.hoisted(() => ({
   answerStellar: undefined as ((account: string) => void) | undefined,
   contract: undefined as Promise<boolean> | undefined,
   connects: 0,
+  phone: false,
+  balance: undefined as bigint | undefined,
+  source: 'pending',
   answer: undefined as ((account: string) => void) | undefined,
   refuse: undefined as ((error: unknown) => void) | undefined,
   rejectStellar: undefined as ((error: unknown) => void) | undefined,
@@ -63,8 +66,9 @@ vi.mock('./pay-stellar.ts', async (original) => ({
   },
 }));
 vi.mock('./pay-follow.ts', () => ({
-  readsOf: () => ({ latestLedger: () => Promise.resolve(100), source: () => Promise.resolve({ state: 'pending' }) }),
+  readsOf: () => ({ latestLedger: () => Promise.resolve(100), source: () => Promise.resolve({ state: hold.source }) }),
   walletNonce: () => Promise.resolve(undefined),
+  walletBalance: () => Promise.resolve(hold.balance),
   pollOnce: (_reads: unknown, want: { burn?: bigint; network: string }, previous: object | undefined) =>
     (hold.gate ?? Promise.resolve()).then(() =>
       hold.offline && (hold.offlineOn === undefined || hold.offlineOn === want.network)
@@ -113,12 +117,13 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
     setItem: (key: string, value: string) => store.set(key, value),
     removeItem: (key: string) => store.delete(key),
   });
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined }));
+  vi.stubGlobal('matchMedia', () => ({ matches: hold.phone, addEventListener: () => undefined }));
   vi.stubGlobal('document', {
     title: '',
     referrer,
     activeElement: null,
     documentElement: { dataset: {} },
+    querySelector: () => null,
     querySelectorAll: () => [],
     addEventListener: () => undefined,
     getElementById: (id: string) => (id === 'app' ? app : null),
@@ -219,8 +224,8 @@ describe('pay page wallet request', () => {
     hold.offline = true;
     await page.wait(10_000);
     const html = page.page();
-    expect(html).toContain('Cannot check for payments right now.');
-    expect(html.indexOf('Cannot check for payments')).toBeLessThan(html.indexOf('Confirm the request in your wallet'));
+    expect(html).toContain('Cannot check right now.');
+    expect(html.indexOf('Cannot check right now')).toBeLessThan(html.indexOf('Confirm the request in your wallet'));
   });
 
   it('keeps the picker and the address on screen when the check fails, and scopes the failure to its network', async () => {
@@ -228,15 +233,15 @@ describe('pay page wallet request', () => {
     hold.offline = true;
     hold.offlineOn = 'ethereum-sepolia';
     await page.wait(10_000);
-    expect(page.page()).toContain('Cannot check for payments right now.');
+    expect(page.page()).toContain('Cannot check right now.');
     expect(page.page()).not.toContain('Waiting for payment');
     expect(page.page()).toContain('aria-label="Copy address"');
     await page.press({ net: 'base-sepolia' });
     await page.wait(0);
     expect(page.page()).toContain('Waiting for payment');
-    expect(page.page()).not.toContain('Cannot check for payments');
+    expect(page.page()).not.toContain('Cannot check right now');
     await page.press({ net: 'ethereum-sepolia' });
-    expect(page.page()).toContain('Cannot check for payments right now.');
+    expect(page.page()).toContain('Cannot check right now.');
   });
 
   it('shows the fee cap once the rate cannot be read, never Calculating for good', async () => {
@@ -254,12 +259,12 @@ describe('pay page wallet request', () => {
   it('shows the demo checkout, not an error, for a link with no id and no amount', async () => {
     const page = await boot('');
     expect(page.page()).toContain('Demo business checkout');
-    expect(page.page()).not.toContain('This link is not valid');
+    expect(page.page()).not.toContain('This payment link does not work');
   });
 
   it('never links to the return address from the invalid page', async () => {
     const page = await boot('?id=999999&amount=2&return=' + encodeURIComponent('https://inflowtrace.pages.dev/done'));
-    expect(page.page()).toContain('This link is not valid');
+    expect(page.page()).toContain('This payment link does not work');
     expect(page.page()).not.toContain('inflowtrace.pages.dev');
   });
 
@@ -540,7 +545,7 @@ describe('pay page wallet button focus', () => {
     vi.stubGlobal('document', {
       referrer: '',
       activeElement: new FakeElement({ act: 'connect' }),
-      querySelector: (selector: string) => (selector === '[data-act]' ? { focus } : null),
+      querySelector: (selector: string) => (selector === '.pay' ? { focus } : null),
     });
     await page.press({ act: 'connect' });
     expect(focus).toHaveBeenCalled();
@@ -670,5 +675,59 @@ describe('pay page after a reload', () => {
     hold.signed?.({ hash: 'ab'.repeat(32), expires: 9 });
     await page.wait(0);
     await resumes(page, 'stellar');
+  });
+});
+
+describe('pay page controls', () => {
+  afterEach(() => {
+    hold.phone = false;
+    hold.balance = undefined;
+    hold.source = 'pending';
+  });
+
+  it('opens on Connect wallet on a phone with a wallet', async () => {
+    hold.phone = true;
+    expect((await boot()).page()).toContain('data-method="wallet" aria-selected="true"');
+  });
+
+  it('sends nothing when the wallet holds less than the payment', async () => {
+    hold.balance = 1n;
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    await page.wait(0);
+    expect(page.page()).toContain('less than this payment');
+    await page.press({ act: 'pay' });
+    expect(hold.requests).not.toContain('burn');
+  });
+
+  it('asks the wallet for another account on Change', async () => {
+    const page = await boot();
+    await page.press({ method: 'wallet' });
+    await page.press({ act: 'connect' });
+    await page.wait(0);
+    const request = vi.fn(() => Promise.resolve([]));
+    Object.assign(window, { ethereum: { request } });
+    const before = hold.connects;
+    await page.press({ act: 'change' });
+    await page.wait(0);
+    expect(request).toHaveBeenCalledWith({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
+    expect(hold.connects).toBe(before + 1);
+  });
+
+  it('says no USDC left the wallet when the sent transaction failed', async () => {
+    const page = await openEvmRequest();
+    hold.source = 'failed';
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await page.wait(10_000);
+    expect(page.page()).toContain('This payment failed. No USDC left your wallet.');
+  });
+
+  it('prints on Save receipt', async () => {
+    const page = await boot();
+    const print = vi.fn();
+    Object.assign(window, { print });
+    await page.press({ act: 'receipt' });
+    expect(print).toHaveBeenCalled();
   });
 });
