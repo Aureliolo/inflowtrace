@@ -60,6 +60,12 @@ describe('analyse', () => {
     expect(senderKinds([payment(), sentStray()])).toContain('sender');
   });
 
+  it('suggests the one customer of four earlier deposit transactions from the sender', () => {
+    const paid = [1, 2, 3, 4].map((n) => deposit({ txHash: `p${String(n)}`, destination: muxedAccount(bob.id) }));
+    const item = analyse([...paid, deposit({ txHash: 'late' })], [bob], treasury).at(-1);
+    expect(item?.status === 'exception' ? item.candidates[0]?.kinds : []).toEqual(['steadySender']);
+  });
+
   it('keeps a credited invoice open for an unmatched deposit that arrived before the credit', () => {
     expect(kindsOfStray([stray, credited('credit')])).toContain('invoice');
   });
