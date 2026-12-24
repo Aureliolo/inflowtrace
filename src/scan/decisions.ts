@@ -17,6 +17,11 @@ function choiceOf([variant, first, second]: Enum): RecordedChoice {
   return { kind: 'payout', amount: first as bigint, to: second as string };
 }
 
+const sameChoice = (a: RecordedChoice, b: RecordedChoice): boolean => {
+  const other: Record<string, unknown> = { ...b };
+  return Object.entries(a).every(([field, value]) => other[field] === value);
+};
+
 export const depositKey = ({ txHash, chain }: Pick<Deposit, 'txHash' | 'chain'>): string =>
   chain?.cctp ? `${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce}` : txHash;
 
@@ -45,8 +50,16 @@ export function tallyEvent(tally: Tally, name: unknown, data: unknown, ledger: n
   const choice: RecordedChoice =
     name === 'proposed' ? choiceOf(event.choice) : { kind: 'payout', amount: event.amount, to: event.to };
   const decisions = tally.get(key) ?? new Map<string, RecordedDecision>();
+  const was = decisions.get(approver.id);
+  const began = was && sameChoice(was.choice, choice) ? (was.began ?? was.ledger) : undefined;
   decisions.delete(approver.id);
-  decisions.set(approver.id, { approver, choice, ledger, ...(Number.isFinite(at) && { at }) });
+  decisions.set(approver.id, {
+    approver,
+    choice,
+    ledger,
+    ...(Number.isFinite(at) && { at }),
+    ...(began !== undefined && { began }),
+  });
   tally.set(key, decisions);
 }
 

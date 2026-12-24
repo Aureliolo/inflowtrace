@@ -70,7 +70,7 @@ export function approvalEvents(
   origin: Record<string, string>,
   key: string,
 ): WebhookEvent[] {
-  return decisions.map(({ approver, choice, ledger, at: recorded }) => {
+  return decisions.map(({ approver, choice, ledger, began, at: recorded }) => {
     const target: Record<string, string> =
       choice.kind === 'credit'
         ? { customerId: choice.customerId }
@@ -89,7 +89,7 @@ export function approvalEvents(
         approverKind: approver.kind,
         secondApprovalNeeded: 'true',
       },
-      [key, approver.id, choice.kind, ...Object.values(target), String(ledger)].join(':'),
+      [key, approver.id, choice.kind, ...Object.values(target), String(began ?? ledger)].join(':'),
     );
   });
 }

@@ -4,6 +4,7 @@ import { deposit } from '../recovery/fixtures.ts';
 import { depositsJson, depositsFrom, type RawEvent } from './scan.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Deposit } from '../recovery/types.ts';
+import { approvalEvents } from '../webhook/events.ts';
 import { withDecisions } from './decisions.ts';
 import { readPersistent } from './entries.ts';
 import type { RpcFetch } from './rpc.ts';
@@ -91,6 +92,7 @@ describe('decisions from events', () => {
         choice: { kind: 'credit', customerId: '7' },
         ledger: 102,
         at: 1797768000,
+        began: 101,
       },
       {
         approver: { kind: 'pq', id: keyId.toString('hex') },
@@ -99,6 +101,16 @@ describe('decisions from events', () => {
         at: 1797768000,
       },
     ]);
+  });
+
+  it('keeps the webhook id of a repeated choice and gives a changed one a new id', async () => {
+    const idAfter = async (...customers: number[]) => {
+      const { decisions } = await read(customers.map((c, i) => arrivalProposed(stellar(ann), c, 101 + i)));
+      return approvalEvents([...decisions.values()].flat(), 0, {}, {}, 'k')[0]?.id;
+    };
+    const first = await idAfter(7);
+    expect(await idAfter(7, 7, 7)).toBe(first);
+    expect(await idAfter(7, 43, 7)).not.toBe(first);
   });
 
   it('puts the decisions on the open deposit they are about', async () => {

@@ -57,6 +57,7 @@ export interface RecordedDecision {
   choice: RecordedChoice;
   ledger: number;
   at?: number;
+  began?: number;
 }
 
 export interface ChainRecord {
