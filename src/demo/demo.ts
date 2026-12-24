@@ -13,6 +13,7 @@ import {
   type Customer,
   type Deposit,
   type Exception,
+  type RecordedDecision,
   type Settled,
   type Treasury,
 } from '../recovery/types.ts';
@@ -387,6 +388,20 @@ function settledLine(settled: Settled): string {
   return `  ${lines[settled.kind]}`;
 }
 
+export const WAITING = 'Waiting for a second approver.';
+
+export function recordedLine({ approver, choice, at }: RecordedDecision): string {
+  const who = `${approver.kind === 'pq' ? 'Post-quantum key' : 'Stellar address'} ${short(approver.id)}`;
+  const what =
+    choice.kind === 'credit'
+      ? `a credit to customer ${choice.customerId}`
+      : choice.kind === 'refund'
+        ? 'a refund to the payer'
+        : `a payout of ${formatAmount(choice.amount)} USDC to ${short(choice.to)}`;
+  const when = at === undefined ? '' : ` on ${new Date(at * 1000).toISOString().slice(0, 10)}`;
+  return `${who} chose ${what}${when}.`;
+}
+
 export function decidedDifferently(item: DeskItem & { status: 'stray' }): string | null {
   const { approval } = item;
   if (
@@ -410,6 +425,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
     ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
     `  Suggested decision: ${item.verdict}.`,
     ...(decidedDifferently(item) === null ? [] : [`  ${decidedDifferently(item) ?? ''}`]),
+    ...(d.decisions ? [`  ${WAITING}`, ...d.decisions.map((r) => `  ${recordedLine(r)}`)] : []),
     ...(settled
       ? [settledLine(settled)]
       : approval?.signature === 'valid'
@@ -421,7 +437,9 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
           ? [
               `  Not approved. The record signed by ${approval.by} at ${approval.at}: ${approval.signature === 'unlisted' ? 'signed by a key not on the approvers list' : 'signature does not match'}.`,
             ]
-          : ['  Not approved yet.']),
+          : d.decisions
+            ? []
+            : ['  Not approved yet.']),
     ...(item.state === 'done' ? [`  ${doneLine(settled)}`] : []),
     ...(item.state === 'alert' ? ['  WARNING: the refund has run without a valid approval.'] : []),
   ];
