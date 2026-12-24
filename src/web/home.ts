@@ -325,8 +325,8 @@ export function introHtml(sandboxed: boolean): string {
   return (
     `<section class="panel intro" aria-label="What Inflowtrace does"><div>` +
     `<h2>A customer typed 443 instead of 43. Whose money is it?</h2>` +
-    `<p class="muted">Inflowtrace weighs the evidence and names an owner only when it is strong. ` +
-    `A person approves before anything moves. The figures belong to a demo business.</p></div>` +
+    `<p class="muted">Inflowtrace suggests a credit only on strong evidence. ` +
+    `Unmatched money in the main treasury waits for a person’s approval. The figures belong to a demo business.</p></div>` +
     `<div class="acts">${open}<a href="inflowtrace-demo.mp4" target="_blank" rel="noreferrer">Demo video</a>` +
     `<a href="${SOURCE}" target="_blank" rel="noreferrer noopener">Source code</a></div></section>`
   );
