@@ -140,15 +140,21 @@ describe('the main treasury events', () => {
   });
 
   it('names a refund of a deposit from before it started by the settlement', async () => {
-    expect(await read(await started(), rpc([[settled(900, 'refunded', tx(2))]]).fetchFn)).toMatchObject([
-      { id: `unmatched_deposit.refunded:${KEY}`, data: { settlementTx: tx(2), sourceChain: 'ethereum-sepolia' } },
+    const notes = await started();
+    await notes.remember(`origin:${KEY}`, JSON.stringify({ sender: BURNER, sourceTx: BURN_TX }));
+    expect(await read(notes, rpc([[settled(900, 'refunded', tx(2))]]).fetchFn)).toMatchObject([
+      {
+        id: `unmatched_deposit.refunded:${KEY}`,
+        data: { settlementTx: tx(2), sourceChain: 'ethereum-sepolia', sender: BURNER, sourceTx: BURN_TX },
+      },
     ]);
   });
 
   it('writes nothing on a quiet run and moves its start once the window is full', async () => {
     const notes = await started();
+    await read(notes, rpc([arrival(110, 7n)]).fetchFn);
     const write = vi.spyOn(notes, 'remember');
-    await read(notes, rpc([], 200).fetchFn);
+    await read(notes, rpc([arrival(110, 7n)], 200).fetchFn);
     expect(write).not.toHaveBeenCalled();
     const latest = 100 + STRAY_SCAN_LEDGERS + 721;
     await read(notes, rpc([], latest).fetchFn);
@@ -296,6 +302,22 @@ describe('noting where a relayed payment came from', () => {
     await expect(wiring.receiveClient().receive(Uint8Array.from(message), new Uint8Array())).resolves.toBe(done);
     expect(log).toHaveBeenCalledWith('origin: TypeError');
     log.mockRestore();
+  });
+
+  it('keeps them when the confirmation of a receive fails', async () => {
+    const notes = memory();
+    const wiring = noting<Pick<WatchWiring, 'attestOnce' | 'receiveClient'>>(
+      {
+        attestOnce: () => Promise.resolve(undefined),
+        receiveClient: () => ({ receive: () => Promise.reject(new Error('no confirmation')) }),
+      },
+      notes,
+      receiver.id,
+    );
+    await expect(wiring.receiveClient().receive(Uint8Array.from(message), new Uint8Array())).rejects.toThrow(
+      'no confirmation',
+    );
+    expect(await notes.pending(`origin:${KEY}`)).toContain(BURNER);
   });
 
   it('adds the source transaction to a Test mode unmatched deposit', async () => {

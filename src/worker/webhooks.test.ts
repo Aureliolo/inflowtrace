@@ -151,6 +151,40 @@ describe('a flood of dust', () => {
   });
 });
 
+describe('the lower ranks', () => {
+  const paid = (id: string, treasury: string): WebhookEvent => ({
+    id,
+    type: 'deposit.credited',
+    created: 1,
+    data: { amount: '1.00', treasury },
+  });
+  const main = (n: number) => Array.from({ length: n }, (_, i) => paid(`main${String(i)}`, 'main'));
+  const test = ['test0', 'test1', 'test2'].map((id) => paid(id, 'test'));
+  const run = (events: WebhookEvent[], refuse: boolean) => {
+    const reached: string[] = [];
+    const to = target((body) => {
+      const { id } = JSON.parse(body) as WebhookEvent;
+      if (refuse && id.startsWith('main')) return Promise.resolve(false);
+      reached.push(id);
+      return Promise.resolve(true);
+    });
+    return { reached, deps: { ...deps(events, [to]), mainTreasury: 'main' } };
+  };
+
+  it('are posted while a target keeps refusing a full run of higher ones', async () => {
+    const { reached, deps: refusing } = run([...main(MAX_PER_RUN), ...test], true);
+    for (let n = 0; n < 3; n += 1) await deliverPending(refusing);
+    expect(reached.sort()).toEqual(test.map((e) => e.id));
+  });
+
+  it('get a slot when more higher ones wait than one run takes', async () => {
+    const { reached, deps: busy } = run([...main(MAX_PER_RUN + 1), ...test], false);
+    await deliverPending(busy);
+    expect(reached).toHaveLength(MAX_PER_RUN);
+    expect(reached).toContain('test0');
+  });
+});
+
 describe('events a target keeps refusing', () => {
   it('never hold up newer ones, within the same calls per run', async () => {
     const reached: string[] = [];
