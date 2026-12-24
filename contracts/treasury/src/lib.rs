@@ -56,6 +56,7 @@ enum Key {
     Open,
     Decisions(u32, BytesN<32>),
     PayoutDecisions(BytesN<32>),
+    RetiredPq(BytesN<32>),
 }
 
 #[contracttype]
@@ -114,6 +115,7 @@ pub enum Error {
     NotPqApprover = 12,
     AdminIsApprover = 13,
     BatchTooLarge = 14,
+    KeyRetired = 15,
 }
 
 pub type PqKey = BytesN<1312>;
@@ -327,7 +329,7 @@ fn decide(env: &Env, key: &Key, approver: &Approver, choice: &Choice, alone: boo
     let agreed = alone
         || decisions.iter().any(|d| {
             d.choice == *choice
-                && listing(env, &d.approver).is_some_and(|listed| listed.since <= d.ledger)
+                && listing(env, &d.approver).is_some_and(|listed| listed.since < d.ledger)
         });
     decisions.push_back(Decision {
         approver: approver.clone(),
@@ -620,12 +622,18 @@ impl Treasury {
 
     pub fn add_pq_approver(env: Env, key: PqKey, limit: i128) {
         require_admin(&env);
-        list(&env, Approver::Pq(pq_id(&env, &key)), limit);
+        let id = pq_id(&env, &key);
+        if env.storage().persistent().has(&Key::RetiredPq(id.clone())) {
+            panic_with_error!(&env, Error::KeyRetired);
+        }
+        list(&env, Approver::Pq(id), limit);
     }
 
     pub fn remove_pq_approver(env: Env, key: PqKey) {
         require_admin(&env);
-        unlist(&env, Approver::Pq(pq_id(&env, &key)));
+        let id = pq_id(&env, &key);
+        put(&env, &Key::RetiredPq(id.clone()), &true);
+        unlist(&env, Approver::Pq(id));
     }
 
     pub fn issue_customer(env: Env, customer_id: u64) {
