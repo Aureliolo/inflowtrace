@@ -1,7 +1,7 @@
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { sameAddress, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
-import { chainLabel, exactIfRounded, formatExact, formatRounded, moneyText } from '../recovery/format.ts';
+import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import type { Approver, DeskItem } from '../demo/demo.ts';
@@ -12,11 +12,7 @@ import { amountFacet, applyFacets, chipsHtml, dateFacet, type Facet, type Picks 
 import { icon, type IconName } from './icons.ts';
 import { csvText, shortId } from './shared.ts';
 import type { PastDeposit } from '../recovery/rank.ts';
-import { OWN_KEY_NOTE, isOwnAccount, isOwnKey } from '../recovery/own-keys.ts';
-
-export const IRREVERSIBLE = 'Settles on Stellar. Cannot be undone.';
-export const PICK_HINT = 'Pick a decision to check it.';
-export const SAVED_HINT = 'Needs a live read from the testnet.';
+import { isOwnAccount } from '../recovery/own-keys.ts';
 
 export const keyOf = (action: StrayAction): string =>
   action.kind === 'refund' ? 'refund' : `credit:${String(action.customerId)}`;
@@ -59,7 +55,7 @@ export function reasonOf({ exception, deposit }: StrayItem, { minAmount }: Treas
   return plain[exception.reason] ?? exception.explanation;
 }
 
-export const customerOf = (deposit: Deposit, customers: readonly Customer[]): string =>
+const customerOf = (deposit: Deposit, customers: readonly Customer[]): string =>
   customerLabel(namedId(deposit), customers);
 
 export const PAYOUT_LABEL = 'Unrecorded funds paid out';
@@ -133,8 +129,6 @@ function evidenceOf(
   return candidate.evidence.join(' ');
 }
 
-const refusedKey = (item: StrayItem, key: string): string => `${item.deposit.txHash}:${key}`;
-
 export function pastDeposits(item: StrayItem, earlier: readonly DeskItem[]): PastDeposit[] {
   return earlier
     .filter((o) => o.deposit.txHash !== item.deposit.txHash && sameAddress(o.deposit.sender, item.deposit.sender))
@@ -145,63 +139,13 @@ export function pastDeposits(item: StrayItem, earlier: readonly DeskItem[]): Pas
     );
 }
 
-export function ownersBlock(
-  item: StrayItem,
-  earlier: readonly DeskItem[],
-  refused: ReadonlySet<string>,
-  customers: readonly Customer[],
-): string {
-  const rows = item.candidates.map((c) => {
-    const strong = item.choice.kind === 'credit' && item.choice.customerId === c.customerId;
-    const refusedHere = refused.has(refusedKey(item, `credit:${String(c.customerId)}`));
-    const badge = refusedHere
-      ? '<span class="badge bad">Credit refused</span>'
-      : `<span class="badge${strong ? ' ok' : ''}">${strong ? 'Strong' : 'Possible'} match</span>`;
-    return (
-      `<div class="own"><b>${customerCell(customerRef(c.customerId, customers))}</b>${badge}<span class="muted">` +
-      `${escapeHtml(evidenceOf(item, c, earlier, customers))}</span></div>`
-    );
-  });
-  const own = isOwnKey(item.deposit.sender) ? `<div class="muted">${escapeHtml(OWN_KEY_NOTE)}</div>` : '';
-  return `<div class="sec"><h2>Likely owners</h2>${rows.length ? rows.join('') : '<div class="muted">None found</div>'}${own}</div>`;
-}
-
 export const PQ_LABEL = 'Post-quantum key';
-
-export const reasonSentence = ({ exception }: StrayItem): string =>
-  `<p class="sentence">${escapeHtml(exception.explanation)}</p>`;
-
-export function kvBlock(item: StrayItem): string {
-  const { deposit } = item;
-  const sender = displayAddress(deposit.sender);
-  return (
-    `<dl class="kv sec"><dt>Sender</dt><dd><span class="mono" title="${escapeHtml(sender)}">` +
-    `${escapeHtml(shortId(sender))}</span></dd><dt>Network</dt><dd>${escapeHtml(chainLabel(deposit.sourceChain))}` +
-    `</dd><dt>Received</dt><dd>${when(deposit)} UTC</dd></dl>`
-  );
-}
 
 export const unitOf = ({ deposit }: StrayItem, treasury: Treasury): string =>
   treasury.assets.includes(deposit.asset) ? 'USDC' : deposit.asset;
 
 export const amountText = (item: StrayItem, treasury: Treasury): string =>
   `${moneyText(item.deposit.amount, treasury.minAmount)} ${unitOf(item, treasury)}`;
-
-export const amountBlock = (item: StrayItem, treasury: Treasury): string => {
-  const shown = moneyText(item.deposit.amount, treasury.minAmount);
-  const unit = escapeHtml(unitOf(item, treasury));
-  const exact = exactIfRounded(item.deposit.amount, shown);
-  return (
-    `<div class="amt">${escapeHtml(shown)}<small>${unit}</small></div>` +
-    (exact === undefined ? '' : `<div class="muted">Exactly ${exact} ${unit}</div>`)
-  );
-};
-
-function depositAddressLabel(deposit: Deposit): string {
-  const id = namedId(deposit);
-  if (!deposit.destination.startsWith('W')) return 'Treasury';
-  return id === null ? 'Deposit address' : `Deposit address for Customer ${String(id)}`;
-}
 
 export const depositHash = (tx: string): string => `#unmatched/${tx}`;
 
@@ -227,44 +171,6 @@ export function replyText(item: StrayItem, treasury: Treasury): string {
     replyOutcome(item),
     ...(links.length === 0 ? [] : ['', 'Transactions:', ...links]),
   ].join('\n');
-}
-
-const copyButton = (label: string, value: string, extra = ''): string =>
-  `<button class="btn" type="button" data-copy="${escapeHtml(value)}"${extra}>${icon('copy')}${label}</button>`;
-
-export const shareActions = (item: StrayItem, treasury: Treasury, linkable = false): string =>
-  `<div class="acts" style="margin-top:12px">` +
-  (linkable ? copyButton('Copy link', depositHash(item.deposit.txHash), ' data-link') : '') +
-  `${copyButton('Copy reply to sender', replyText(item, treasury))}</div>`;
-
-export function details(item: StrayItem, treasury: Treasury, linkable = false): string {
-  const { deposit } = item;
-  const rows: [string, string][] = [
-    [
-      'Transaction',
-      `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(deposit.txHash)}" target="_blank" rel="noreferrer ` +
-        `noopener">${escapeHtml(shortId(deposit.txHash))}</a>`,
-    ],
-    [
-      depositAddressLabel(deposit),
-      `<span class="mono" title="${escapeHtml(deposit.destination)}">${escapeHtml(shortId(deposit.destination))}</span>` +
-        (deposit.destination.startsWith('W') ? ' <a href="#treasury" data-go="treasury">Treasury</a>' : ''),
-    ],
-    ...(item.deployment === undefined ? [] : [['Deployment', escapeHtml(item.deployment)] as [string, string]]),
-    ...(deposit.chain?.cctp?.burnTx === undefined
-      ? []
-      : [
-          [
-            'Sending transaction',
-            `<span class="mono" title="${escapeHtml(deposit.chain.cctp.burnTx)}">${escapeHtml(shortId(deposit.chain.cctp.burnTx))}</span>`,
-          ] as [string, string],
-        ]),
-  ];
-  return (
-    `<details class="dt"><summary>${icon('chev')}Details</summary><dl class="kv">` +
-    `${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></details>` +
-    shareActions(item, treasury, linkable)
-  );
 }
 
 export const sharedSenders = ({ candidates }: StrayItem): number =>

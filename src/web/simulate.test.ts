@@ -1,6 +1,6 @@
 import { Account, Networks, nativeToScVal, type rpc, type Transaction } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { simulationHtml, trialRuns, trySettlement } from './simulate.ts';
+import { trialRuns, trySettlement } from './simulate.ts';
 import { config, stray } from './testing.ts';
 
 const SOURCE = config.deployments.deployer;
@@ -66,8 +66,6 @@ describe('trySettlement', () => {
     server.simulateTransaction.mockRejectedValueOnce(new Error('fetch failed'));
     const result = await run({ kind: 'refund' }, server);
     expect(result).toEqual({ ok: false, unavailable: true, message: 'The testnet could not be reached.' });
-    expect(simulationHtml(result)).toMatch(/check could not run\. The testnet could not be reached\./);
-    expect(simulationHtml(result)).not.toMatch(/would refuse/);
   });
 
   it('blames the testnet, not the account, when the account read fails', async () => {
@@ -89,28 +87,6 @@ describe('trySettlement', () => {
     });
     expect(result).toEqual({ ok: false, message: 'The deposit has no arrival on chain.' });
     expect(simulateTransaction).not.toHaveBeenCalled();
-  });
-});
-
-describe('simulationHtml', () => {
-  it('says in one or two plain lines what the decision would do and that nothing was sent', () => {
-    const html = simulationHtml({ ok: true, events: ['Refund: 1.00 USDC would go back to the sender.'] });
-    expect(html).toBe(
-      '<div>Refund: 1.00 USDC would go back to the sender.</div><div>This was only a check. Nothing was sent.</div>',
-    );
-    expect(html).not.toMatch(/approver|simulat|XLM|fee/i);
-    expect(simulationHtml({ ok: true, events: [] })).toBe(
-      '<div>The treasury would accept this.</div><div>This was only a check. Nothing was sent.</div>',
-    );
-  });
-
-  it('says a refusal or an unreachable testnet once, with nothing sent', () => {
-    expect(simulationHtml({ ok: false, message: 'The treasury refused: x.' })).toMatch(
-      /would refuse: The treasury refused: x\..*Nothing was sent\.$/s,
-    );
-    expect(simulationHtml({ ok: false, unavailable: true, message: 'The testnet could not be reached.' })).toMatch(
-      /The check could not run\. The testnet could not be reached\..*Nothing was sent\.$/s,
-    );
   });
 });
 

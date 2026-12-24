@@ -35,11 +35,6 @@ export function actionsOf(item: StrayItem): StrayAction[] {
   );
 }
 
-export function suggestsFirst(item: StrayItem): boolean {
-  const { kind } = item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
-  return kind !== 'hold' && kind !== 'review';
-}
-
 interface Signed {
   hash: string;
   url: string;
