@@ -135,6 +135,19 @@ describe('analyse', () => {
     expect(item?.status === 'exception' ? item.candidates[0]?.kinds : []).toContain('invoice');
   });
 
+  it('closes an invoice that a fast transfer paid with its surplus', () => {
+    const fast = { ...credited('credit'), amount: invoiceAmount + 27_000n, sourceChain: 0 };
+    expect(kindsOfStray([fast, stray])).not.toContain('invoice');
+  });
+
+  it('keeps a recurring charge open after a payment and says what it is', () => {
+    const charge = { ...alice, openInvoices: alice.openInvoices.map((i) => ({ ...i, recurring: true as const })) };
+    const item = analyse([credited('credit'), stray], [charge], treasury)[1];
+    expect(item?.status === 'exception' ? item.candidates[0]?.evidence.join(' ') : '').toContain(
+      'recurring charge INV-1042',
+    );
+  });
+
   it.each(['credit', 'release'] as const)(
     'does not match an unmatched deposit to an invoice a settled %s already paid',
     (kind) => {
