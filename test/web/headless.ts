@@ -255,6 +255,11 @@ try {
   const memoText = await desk.locator('[data-view="memos"]').innerText();
   for (const part of ['Possible owner', 'Check with the memo hidden', 'Of 3 deposits. 25.00 XLM'])
     if (!memoText.includes(part)) problems.push(`desk: Missing memos does not show ${part}.`);
+  const again = desk.waitForRequest('https://horizon.stellar.org/**', { timeout: 10_000 });
+  await desk.locator('#memo-form button[type="submit"]').click();
+  await again.catch(() => {
+    problems.push('desk: Check account does not read the same account again.');
+  });
   await go('home');
   await desk.setViewportSize({ width: 390, height: 844 });
   for (const view of ['home', 'unmatched', 'payments', 'customers', 'treasury', 'memos']) {
