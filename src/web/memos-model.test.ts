@@ -186,6 +186,12 @@ describe('the missing memos page', () => {
     expect(text(body)).toContain('We named nobody for the other 1.');
   });
 
+  it('counts a deposit on an account of new memos among those it named nobody for', async () => {
+    const orders = Array.from({ length: 30 }, (_, i) => `order${String(i)}`);
+    const { body } = await read([...past(BOB, orders), ...past(ALICE, ['a']), { memo: 'a' }]);
+    expect(text(body)).toContain('We named nobody for the other 1.');
+  });
+
   it('refuses a bad address before any request', async () => {
     const { io, urls } = horizonOf([]);
     const last = await readMemos(

@@ -51,7 +51,11 @@ const AMOUNT = /^[0-9]+(\.[0-9]{1,6})?$/;
 const WHOLE_ID = /^[0-9]{1,20}$/;
 const MAX_USDC = 10_000_000n;
 
-export function linkProblem({ customerId, amount }: PayLink, config: WebConfig): string | undefined {
+export function linkProblem(
+  { customerId, amount }: PayLink,
+  config: WebConfig,
+  subject = 'The amount in the link',
+): string | undefined {
   if (customerId === undefined) return 'The link has no customer ID.';
   if (!/^[0-9]+$/.test(customerId)) return 'The customer ID in the link is not a whole number.';
   if (!WHOLE_ID.test(customerId) || BigInt(customerId) > U64_MAX) return 'The customer ID in the link is too long.';
@@ -61,11 +65,11 @@ export function linkProblem({ customerId, amount }: PayLink, config: WebConfig):
   if (/^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$/.test(amount)) return 'Write the amount without thousands separators.';
   if (/^[0-9]+,[0-9]{1,2}$/.test(amount)) return 'Use a dot for decimals, for example 2.50.';
   if (/^[0-9]+\.[0-9]{7,}$/.test(amount)) return 'The amount has more than 6 decimal places.';
-  if (!AMOUNT.test(amount) || Number(amount) <= 0) return 'The amount in the link is not a positive number of USDC.';
+  if (!AMOUNT.test(amount) || Number(amount) <= 0) return `${subject} is not a positive number of USDC.`;
   if (toStellarUnits(amount) > toStellarUnits(String(MAX_USDC)))
-    return `The amount in the link is above the ${MAX_USDC.toLocaleString('en-US')} USDC this page accepts.`;
+    return `${subject} is above the ${MAX_USDC.toLocaleString('en-US')} USDC limit.`;
   if (toStellarUnits(amount) < config.treasury.minAmount)
-    return `The amount in the link is below the ${formatRounded(config.treasury.minAmount)} USDC minimum.`;
+    return `${subject} is below the ${formatRounded(config.treasury.minAmount)} USDC minimum.`;
   const plans = (Object.keys(CHAINS) as ChainName[]).map((chain) => planPayment({ chain, amount, customerId }, config));
   return plans.some((plan) => plan.ok) ? undefined : 'No network can take this payment.';
 }

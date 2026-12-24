@@ -250,6 +250,7 @@ describe('pay link', () => {
 
   it('speaks of the amount, not of a link, while the operator types one', () => {
     expect(link('0.5')).toContain('The amount is below the 1.00 USDC minimum.');
+    expect(link('99999999999')).toContain('The amount is above the 10,000,000 USDC limit.');
   });
 
   it('offers every customer in the dialog', () => {
