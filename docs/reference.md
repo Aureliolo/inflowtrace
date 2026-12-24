@@ -76,10 +76,13 @@ The hosted Worker posts these to the endpoints set as in [deployment.md](deploym
 | --- | --- |
 | `deposit.credited` | A payment matched a customer. |
 | `deposit.released` | The admin paid out a matched or credited payment. |
+| `deposit.approval_recorded` | One approver chose what to do with a payment, and a second approver is still needed. |
 | `unmatched_deposit.received` | A payment matched no customer. |
 | `unmatched_deposit.refunded` | An approver refunded it. |
 | `unmatched_deposit.credited` | An approver credited it to a customer. |
 
 Every `data` has `treasury` (the contract id), `network`, `amount` and `txHash` (the payment on Stellar). Settlements add `settlementTx`, credits and releases add `customerId`, and a release adds `to`. The `unmatched_deposit` events add `sender`, `sourceChain` and `sourceTx` when the Worker knows them. It knows the sender and source transaction of a cross-chain payment only if it relayed that payment itself.
 
-The `id` is the type and then the payment: its CCTP source domain and nonce, or the chain event id of a plain transfer. A payment that arrived before the Worker started watching has no `txHash` in its later events.
+`deposit.approval_recorded` also has `choice` (`refund`, `credit` or `payout`), `approver`, `approverKind` (`stellar` or `pq`) and `secondApprovalNeeded`. A refund adds `burner`, a credit adds `customerId`, and a payout adds `payoutAmount` and `to`. It has `sender`, `sourceChain` and `sourceTx` when the Worker knows them.
+
+The `id` is the type and then the payment: its CCTP source domain and nonce, or the chain event id of a plain transfer. The `id` of an approval also names the approver and the choice. A payment that arrived before the Worker started watching has no `txHash` in its later events.

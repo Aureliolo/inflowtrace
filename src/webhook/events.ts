@@ -64,7 +64,7 @@ export function settlementEvents(
 }
 
 // One event for each approver and choice, however often the chain reports it.
-function approvalEvents(
+export function approvalEvents(
   decisions: readonly RecordedDecision[],
   at: number,
   base: Record<string, string>,

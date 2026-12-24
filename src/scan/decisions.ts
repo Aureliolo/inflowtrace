@@ -103,7 +103,7 @@ export async function withDecisions<T extends Deposit>(
     if (!list) return deposit;
     const { decisions: known = [], ...rest } = deposit;
     const counted: RecordedDecision[] = list
-      .filter((d) => (since.get(d.approver.id) ?? Infinity) < d.ledger)
+      .filter((d) => (since.get(d.approver.id) ?? Infinity) <= d.ledger)
       .map((d) => ({ ...d, ...known.find((k) => sameDecision(k, d)) }));
     return (counted.length ? { ...rest, decisions: counted } : rest) as T;
   });
