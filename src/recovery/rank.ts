@@ -36,7 +36,10 @@ const BPS_DENOMINATOR = 10_000n;
 const withinFastFee = (paid: bigint, owed: bigint): boolean =>
   paid > owed && (paid - owed) * BPS_DENOMINATOR <= owed * BigInt(MAX_FAST_BPS);
 
-export const invoiceFor = (invoices: readonly Invoice[], { amount, sourceChain }: Deposit): Invoice | undefined =>
+export const invoiceFor = (
+  invoices: readonly Invoice[],
+  { amount, sourceChain }: Pick<Deposit, 'amount' | 'sourceChain'>,
+): Invoice | undefined =>
   invoices.find((i) => i.amount === amount) ??
   (typeof sourceChain === 'number' ? invoices.find((i) => withinFastFee(amount, i.amount)) : undefined);
 
