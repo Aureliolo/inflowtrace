@@ -46,7 +46,7 @@ import { createSettler } from '../refund/stellar.ts';
 import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
 import { homeHtml, homeLoadingHtml, introHtml, PERIODS, TRY_KEY, updatedText, type Mine, type Period } from './home.ts';
-import { customersHtml } from './customers.ts';
+import { customersHtml, mountPayLink, payLinkButton } from './customers.ts';
 import {
   exportWarning,
   filterPayments,
@@ -187,7 +187,7 @@ ${THEME_SWITCH}
 <main class="page" id="main">
 
 <div data-view="home">
-<div class="titlerow"><h1>Home</h1><span class="upd" id="updated"></span>` +
+<div class="titlerow"><h1>Home</h1><span class="upd" id="updated" data-upd></span>` +
   `</div>
 ${introHtml(sandboxed)}
 <div class="res warn offline" data-offline role="status"></div>
@@ -215,7 +215,8 @@ ${approvalImportHtml()}<button class="btn" type="button" id="export-strays">${ic
 </div>
 
 <div data-view="payments">
-<div class="titlerow"><h1>Payments</h1><div class="acts"><button class="btn" type="button" id="export">` +
+<div class="titlerow"><h1>Payments</h1><div class="acts"><span class="upd" data-upd></span>` +
+  `${payLinkButton()}<button class="btn" type="button" id="export">` +
   `${icon('out')}Export</button></div></div>
 <div class="res warn offline" data-offline role="status"></div>
 <div id="payments-body">${listLoadingHtml()}</div>
@@ -224,7 +225,8 @@ ${approvalImportHtml()}<button class="btn" type="button" id="export-strays">${ic
 <div data-view="memos"></div>
 
 <div data-view="customers">
-<div class="titlerow"><h1>Customers</h1></div>
+<div class="titlerow"><h1>Customers</h1><div class="acts"><span class="upd" data-upd></span>` +
+  `${payLinkButton()}</div></div>
 <div class="res warn offline" data-offline role="status"></div>
 <div data-search-chip></div>
 <div id="customers-body">${listLoadingHtml()}</div>
@@ -237,7 +239,7 @@ ${approvalImportHtml()}<button class="btn" type="button" id="export-strays">${ic
   `
 
 <div data-view="treasury">
-<div class="titlerow"><h1>Treasury</h1></div>
+<div class="titlerow"><h1>Treasury</h1><span class="upd" data-upd></span></div>
 <div class="res warn offline" data-offline role="status"></div>
 <div id="treasury-body">${listLoadingHtml()}</div>
 </div>
@@ -247,6 +249,7 @@ ${approvalImportHtml()}<button class="btn" type="button" id="export-strays">${ic
 initTheme();
 initCopy();
 initExpand();
+mountPayLink(config);
 
 const register =
   (item: StrayItem) =>
@@ -469,7 +472,8 @@ function showHome(): void {
     mine,
   );
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
-  byId('updated').innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
+  for (const slot of document.querySelectorAll('[data-upd]'))
+    slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
 }
 
 function applySearch(): void {
