@@ -4,25 +4,69 @@ import deploymentsJson from '../../data/deployments.json?raw';
 import snapshotJson from '../../data/desk-snapshot.json?raw';
 import { parseDeposits } from '../recovery/load.ts';
 import { parseConfig } from './config.ts';
-import { LookupFailed, isTxHash, lookUp, sourceTime, type Reads } from './deposit-model.ts';
-import { badHashHtml, failureHtml, loadingHtml, pageHtml, resultHtml } from './deposit-view.ts';
+import {
+  LookupFailed,
+  codeOf,
+  isTxHash,
+  lookUp,
+  signClaim,
+  sourceTime,
+  type Found,
+  type Reads,
+} from './deposit-model.ts';
+import {
+  badHashHtml,
+  claimNoteHtml,
+  claimedHtml,
+  failureHtml,
+  loadingHtml,
+  pageHtml,
+  resultHtml,
+  wrongWalletHtml,
+} from './deposit-view.ts';
 import { ICONS } from './icons.ts';
 import { pacedFetch } from './iris.ts';
-import { byId, initTheme, irisFetch, rpcFetch } from './shared.ts';
+import { byId, control, initCopy, initTheme, irisFetch, rpcFetch } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const tx = (new URLSearchParams(location.search).get('tx') ?? '').trim();
-const reads: Reads = { iris: pacedFetch(irisFetch), rpc: rpcFetch, sourceTime };
+const reads: Reads = { iris: pacedFetch(irisFetch), rpc: rpcFetch, sourceTime, code: codeOf };
 
 initTheme();
+initCopy();
 byId('app').innerHTML = ICONS + pageHtml(tx);
 const result = byId('result');
+
+function offerClaim({ deposit }: Found): void {
+  const form = document.getElementById('claim');
+  if (!deposit || !form) return;
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void claim(deposit);
+  });
+}
+
+async function claim(deposit: NonNullable<Found['deposit']>): Promise<void> {
+  const out = byId('claimed');
+  const { ethereum } = window;
+  if (!ethereum) {
+    out.innerHTML = claimNoteHtml('bad', "No wallet was found. Open this page in your wallet's browser.");
+    return;
+  }
+  try {
+    const signed = await signClaim(ethereum, deposit, control('customer', HTMLInputElement).value);
+    out.innerHTML = 'code' in signed ? claimedHtml(signed.code) : wrongWalletHtml(signed.wrongWallet, deposit.sender);
+  } catch {
+    out.innerHTML = claimNoteHtml('warn', 'Nothing was signed. Try again when you are ready.');
+  }
+}
 
 async function show(): Promise<void> {
   result.innerHTML = loadingHtml;
   try {
     const found = await lookUp(reads, config, tx.toLowerCase(), parseDeposits(snapshotJson));
     result.innerHTML = resultHtml(found);
+    offerClaim(found);
   } catch (error) {
     if (!(error instanceof LookupFailed)) throw error;
     result.innerHTML = failureHtml(error.failure);

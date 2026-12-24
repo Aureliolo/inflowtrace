@@ -1,4 +1,5 @@
-import { createPublicClient, type Hex } from 'viem';
+import { createPublicClient, createWalletClient, custom, type Address, type EIP1193Provider, type Hex } from 'viem';
+import { claimCode, claimFields, claimMessage } from '../claim/claim.ts';
 import {
   CHAINS,
   STELLAR_DECIMALS,
@@ -8,7 +9,7 @@ import {
   type ChainName,
 } from '../burn/chains.ts';
 import { depositFactoriesOf, type Deployments } from '../deploy/record.ts';
-import { deskItems } from '../demo/demo.ts';
+import { deskItems, viaDepositAddress } from '../demo/demo.ts';
 import { attestationUrl, type FetchFn } from '../relayer/attestation.ts';
 import { mergeDeposits } from '../recovery/load.ts';
 import type { Deposit } from '../recovery/types.ts';
@@ -18,6 +19,7 @@ import { parseCctpMessage } from '../scan/message.ts';
 import type { WebConfig } from './config.ts';
 import { irisLookup } from './iris.ts';
 import { sourceTransport } from './transit.ts';
+import { connect } from './wallet.ts';
 
 export const EXAMPLE_TX = '0xc73cf0c66b836c017fd0a1e1f349087cce82ea0f6f920b869e8407f38612a7a8';
 
@@ -152,12 +154,18 @@ export interface Found {
   transfer?: Transfer;
   deposit?: Deposit;
   time?: number;
+  payer?: SenderKind | 'unchecked';
 }
+
+type SenderKind = 'wallet' | 'contract';
+
+type ReadCode = (chain: ChainName, address: Address) => Promise<Hex | undefined>;
 
 export interface Reads {
   iris: FetchFn;
   rpc: RpcFetch;
   sourceTime(chain: ChainName, tx: string): Promise<number | undefined>;
+  code: ReadCode;
 }
 
 async function depositOf(
@@ -177,6 +185,11 @@ async function depositOf(
   } catch {
     throw new LookupFailed('rpc-down');
   }
+}
+
+function withSource(deposit: Deposit, tx: string): Deposit {
+  const { chain } = deposit;
+  return chain?.cctp ? { ...deposit, chain: { ...chain, cctp: { ...chain.cctp, burnTx: tx } } } : deposit;
 }
 
 async function refundOf(
@@ -221,10 +234,11 @@ export async function lookUp(
 ): Promise<Found> {
   const transfer = await findTransfer(reads.iris, tx, targetsOf(config.deployments));
   if (!transfer) return { state: { kind: 'not-found' } };
-  const [deposit, sent] = await Promise.all([
+  const [held, sent] = await Promise.all([
     transfer.target && transfer.complete ? depositOf(reads, transfer, transfer.target, snapshot) : undefined,
     reads.sourceTime(transfer.chain, tx).catch(() => undefined),
   ]);
+  const deposit = held && withSource(held, tx);
   const time = sent ?? deposit?.ledgerTime;
   const state: State = transfer.elsewhere
     ? { kind: 'elsewhere' }
@@ -233,7 +247,9 @@ export async function lookUp(
       : !transfer.complete
         ? { kind: 'confirming' }
         : { kind: transfer.arrivedTx === undefined ? 'on-the-way' : 'arrived' };
-  return { state, transfer, ...(deposit && { deposit }), ...(time !== undefined && { time }) };
+  const payer =
+    state.kind === 'held' && deposit ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked') : undefined;
+  return { state, transfer, ...(deposit && { deposit }), ...(time !== undefined && { time }), ...(payer && { payer }) };
 }
 
 const sourceClient = (chain: ChainName) =>
@@ -243,4 +259,38 @@ export async function sourceTime(chain: ChainName, tx: string): Promise<number> 
   const client = sourceClient(chain);
   const { blockNumber } = await client.getTransactionReceipt({ hash: tx as Hex });
   return Number((await client.getBlock({ blockNumber })).timestamp);
+}
+
+export const codeOf: ReadCode = (chain, address) => sourceClient(chain).getCode({ address });
+
+// A delegating account keeps its own key. Its code is 0xef0100 followed by the delegate's address.
+const DELEGATED = /^0xef0100[0-9a-f]{40}$/i;
+
+async function senderKind(
+  { deployments }: WebConfig,
+  deposit: Deposit,
+  code: ReadCode,
+): Promise<SenderKind | undefined> {
+  if (viaDepositAddress(deposit, depositFactoriesOf(deployments))) return 'contract';
+  const chain = chainOfDomain(deposit.sourceChain);
+  if (!chain) return undefined;
+  try {
+    const found = await code(chain, deposit.sender as Address);
+    return found === undefined || found === '0x' || DELEGATED.test(found) ? 'wallet' : 'contract';
+  } catch {
+    return undefined;
+  }
+}
+
+export type Signed = { code: string } | { wrongWallet: Address };
+
+export async function signClaim(provider: EIP1193Provider, deposit: Deposit, customerId: string): Promise<Signed> {
+  const account = await connect(provider);
+  if (account.toLowerCase() !== deposit.sender.toLowerCase()) return { wrongWallet: account };
+  const fields = claimFields(deposit, customerId);
+  if (!fields) throw new Error('The deposit cannot be claimed.');
+  const signature = await createWalletClient({ account, transport: custom(provider) }).signMessage({
+    message: claimMessage(fields),
+  });
+  return { code: claimCode({ ...fields, sourceDomain: Number(fields.sourceDomain), signer: account, signature }) };
 }

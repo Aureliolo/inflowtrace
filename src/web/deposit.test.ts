@@ -1,9 +1,21 @@
 import { readFileSync } from 'node:fs';
+import type { EIP1193Provider } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { verifyClaim } from '../claim/claim.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { scan, type ScannedDeposit } from '../scan/scan.ts';
-import { EXAMPLE_TX, LookupFailed, findTransfer, isTxHash, lookUp, targetsOf, type Reads } from './deposit-model.ts';
-import { badHashHtml, failureHtml, pageHtml, resultHtml } from './deposit-view.ts';
+import {
+  EXAMPLE_TX,
+  LookupFailed,
+  findTransfer,
+  isTxHash,
+  lookUp,
+  signClaim,
+  targetsOf,
+  type Reads,
+} from './deposit-model.ts';
+import { badHashHtml, claimedHtml, failureHtml, pageHtml, resultHtml, wrongWalletHtml } from './deposit-view.ts';
 import { SANDBOX_TREASURY, config, withSandboxTreasury } from './testing.ts';
 
 vi.mock('../scan/scan.ts', () => ({ scan: vi.fn() }));
@@ -36,6 +48,7 @@ const reads = (item: Item | undefined, refund?: string): Reads => ({
   iris: irisOf(item, refund),
   rpc: () => Promise.reject(new Error('unused')),
   sourceTime: () => Promise.resolve(1798104826),
+  code: () => Promise.resolve(undefined),
 });
 
 const NONCE = '0x828a7142abc8925677cdcabbcdd7d57997c888b547ae4af962dcdc6c2699192a';
@@ -198,6 +211,29 @@ describe('the lookup', () => {
     await expect(shown(reads(real()))).rejects.toMatchObject({ failure: 'rpc-down' });
   });
 
+  it.each([
+    ['an ordinary wallet', undefined, 'This is my payment'],
+    ['a delegating wallet', `0xef0100${'1'.repeat(40)}`, 'This is my payment'],
+    ['a contract wallet', '0x6080', 'cannot sign this way'],
+  ])('offers %s the right way to claim a held payment', async (_, code, text) => {
+    scanned(deposit(null));
+    const html = await shown({ ...reads(real()), code: () => Promise.resolve(code as `0x${string}` | undefined) });
+    expect(html).toContain(text);
+    expect(html.includes('id="claim"')).toBe(text === 'This is my payment');
+  });
+
+  it('does not offer to sign when the paying wallet cannot be checked', async () => {
+    scanned(deposit(null));
+    const html = await shown({ ...reads(real()), code: () => Promise.reject(new Error('down')) });
+    expect(html).toContain('could not check the paying wallet');
+    expect(html).not.toContain('id="claim"');
+  });
+
+  it('offers no claim on a payment that is already credited', async () => {
+    scanned(deposit(43n));
+    expect(await shown(reads(real()))).not.toContain('This is my payment');
+  });
+
   it('asks for the hash in one field, keeps it in the address and offers the example', () => {
     const html = pageHtml('"><b>');
     expect(html).toContain('name="tx"');
@@ -205,5 +241,38 @@ describe('the lookup', () => {
     expect(html).toContain(`deposit.html?tx=${EXAMPLE_TX}`);
     expect(html).not.toContain('<b>');
     expect(html).toContain('role="status"');
+  });
+});
+
+const account = privateKeyToAccount(`0x${'11'.repeat(32)}`);
+
+const wallet = (address: string): EIP1193Provider => ({
+  on: () => undefined,
+  removeListener: () => undefined,
+  request: (async ({ method, params }: { method: string; params?: unknown[] }) => {
+    if (method === 'eth_requestAccounts') return [address];
+    if (method !== 'personal_sign') throw new Error(`unexpected ${method}`);
+    return account.signMessage({ message: { raw: params?.[0] as `0x${string}` } });
+  }) as EIP1193Provider['request'],
+});
+
+describe('signing a claim', () => {
+  const held = (): Deposit => {
+    const paid = deposit(null);
+    const { chain } = paid;
+    if (!chain?.cctp) throw new Error('no CCTP record');
+    return { ...paid, sender: account.address, chain: { ...chain, cctp: { ...chain.cctp, burnTx: EXAMPLE_TX } } };
+  };
+
+  it('gives a link the claim module accepts', async () => {
+    const signed = await signClaim(wallet(account.address), held(), '43');
+    if (!('code' in signed)) throw new Error('not signed');
+    expect(await verifyClaim(signed.code, held())).toMatchObject({ ok: true, customerId: '43' });
+    expect(claimedHtml(signed.code)).toContain(`data-copy="index.html#claim=${signed.code}"`);
+  });
+
+  it('tells a wallet that did not pay, before any signature', async () => {
+    expect(await signClaim(wallet(PAYER), held(), '43')).toEqual({ wrongWallet: PAYER });
+    expect(wrongWalletHtml(PAYER, account.address)).toContain('did not send the payment');
   });
 });
