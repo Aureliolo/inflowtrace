@@ -71,6 +71,7 @@ interface World {
 const expected = [
   '#1',
   '#1',
+  '#1',
   '#2',
   '#4',
   '#5',
@@ -132,7 +133,7 @@ describe('runAttack', () => {
     const run = io();
     const { code, out } = await runAttack([], run);
     expect(out).toContain('simulated only');
-    expect(out).toContain('18 refused, 0 accepted, 0 unexpected, 0 skipped.');
+    expect(out).toContain('19 refused, 0 accepted, 0 unexpected, 0 skipped.');
     expect(out).toContain('a_signature_for_another_deposit_amount_or_customer_is_refused');
     expect(run.calls.filter((c) => c.method === 'settle_refund_pq')).toHaveLength(3);
     expect(code).toBe(0);
@@ -173,7 +174,7 @@ describe('runAttack', () => {
   it('says the payout attack proves nothing when the whole balance is paid out', async () => {
     const { code, out } = await runAttack(
       [],
-      io({ answer: (call, i) => (call.method === 'release_unrecorded' && i === 6 ? undefined : refusals[i]) }),
+      io({ answer: (call, i) => (call.method === 'release_unrecorded' && i === 7 ? undefined : refusals[i]) }),
     );
     expect(out).toContain('Either the whole balance is unrecorded');
     expect(code).toBe(1);
@@ -201,7 +202,7 @@ describe('runAttack', () => {
   it('exits 1 and says to try again when no Test mode deposit is open', async () => {
     const { code, out } = await runAttack([], io({ open: [] }));
     expect(out).toContain('Press "Send test payment"');
-    expect(out).toContain('15 refused, 0 accepted, 0 unexpected, 3 skipped.');
+    expect(out).toContain('16 refused, 0 accepted, 0 unexpected, 3 skipped.');
     expect(code).toBe(1);
   });
 

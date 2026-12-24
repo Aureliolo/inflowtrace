@@ -37,6 +37,7 @@ export interface Pinned {
 export interface MainPair {
   treasury: string;
   receiver: string;
+  admin: string;
   approver: string;
   open: Pinned;
   paid: Pinned;
@@ -117,6 +118,7 @@ function treasuryAttacks(pair: MainPair, outsider: string): Attack[] {
       settle('settle_credit', outsider, never, u64(7n)),
       1,
     ),
+    refused('settle_refund signed by the admin', 'T3', settle('settle_refund', pair.admin, never), 1),
     refused('settle_refund of a deposit that never arrived', 'T4', settle('settle_refund', pair.approver, never), 2),
     refused('settle_refund of a paid arrival', 'T6', settle('settle_refund', pair.approver, paid), 4),
     refused(
