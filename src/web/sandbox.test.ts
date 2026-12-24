@@ -102,7 +102,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   });
   vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('fetch', fetchFn);
-  mountSandbox(byId('app') as unknown as HTMLElement, config);
+  const refresh = mountSandbox(byId('app') as unknown as HTMLElement, config);
   const host = byId('sandbox-card');
   const card = (): string => [...host.children.values()].map((slot) => slot.innerHTML).join('');
   const press = (action: string): void => {
@@ -123,6 +123,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
     pick,
     storage,
     sandbox,
+    refresh,
   };
 }
 
@@ -164,7 +165,7 @@ describe('the decision card on Test mode', () => {
     expect(checked(page.card())).toBe('credit:43');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
     expect(chain.checks.map((c) => c.kind)).toEqual(['credit']);
-    chain.checks[0]?.answer({ ok: true, events: [] });
+    chain.checks[0]?.answer({ ok: true });
     await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('is booked to Alice Ltd');
     expect(page.card()).toContain('data-a="approve"');
@@ -175,7 +176,7 @@ describe('the decision card on Test mode', () => {
     const page = await live(never, item);
     expect(page.card()).toContain('No likely owner. Refund it.');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    chain.checks[0]?.answer({ ok: true, events: [] });
+    chain.checks[0]?.answer({ ok: true });
     await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('Approve refund');
   });
@@ -192,7 +193,7 @@ describe('the decision card on Test mode', () => {
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
     page.pick('refund');
     await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
-    chain.checks[1]?.answer({ ok: true, events: [] });
+    chain.checks[1]?.answer({ ok: true });
     await vi.advanceTimersByTimeAsync(10);
     const before = page.card();
     chain.checks[0]?.answer(failed);
@@ -231,6 +232,7 @@ describe('Test mode on saved data', () => {
   it('gives the approve button back once an unanswered transaction can no longer land', async () => {
     vi.useFakeTimers();
     const page = await live(() => Promise.reject(new TypeError('fetch failed')));
+    page.pick('refund');
     page.press('approve');
     await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('do not approve it again');
@@ -238,6 +240,31 @@ describe('Test mode on saved data', () => {
     await vi.advanceTimersByTimeAsync((SENT_HOLD_SECONDS + 2) * 1000);
     expect(page.card()).not.toContain('do not approve it again');
     expect(page.rest.innerHTML).toContain(LAPSED_HTML);
+  });
+
+  it('takes the approve button away when a later read fails', async () => {
+    vi.useFakeTimers();
+    const page = await live(never, exact());
+    expect(page.card()).not.toContain('Approving needs a live connection.');
+    chain.read = () => Promise.reject(new TypeError('fetch failed'));
+    await page.refresh?.();
+    expect(page.card()).toContain('Showing saved data. Approving needs a live connection.');
+  });
+
+  it('offers a decision again a while after the Test mode key could not sign', async () => {
+    vi.useFakeTimers();
+    const answer = { ok: false, message: 'Account not found: GABC' };
+    let reply = never;
+    const page = await live(() => reply(), exact());
+    reply = () => {
+      reply = never;
+      return Promise.resolve(new Response(JSON.stringify(answer)));
+    };
+    page.press('approve');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.card()).toContain('Test mode cannot sign right now.');
+    await vi.advanceTimersByTimeAsync((SENT_HOLD_SECONDS + 2) * 1000);
+    expect(page.card()).not.toContain('Test mode cannot sign right now.');
   });
 
   it('keeps the failure notice and the balance mark when a choice is picked', async () => {

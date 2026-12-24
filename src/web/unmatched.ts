@@ -85,6 +85,8 @@ export interface UnmatchedFacts {
   readonly saved?: boolean;
   readonly claim?: ClaimRead | undefined;
   readonly approval?: DecisionView['approval'];
+  readonly failure?: string | undefined;
+  readonly busy?: boolean;
   readonly progress?: Progress | undefined;
 }
 
@@ -95,7 +97,7 @@ function walletOf(wallet: Wallet | undefined, accepted: string): DecisionView['w
 }
 
 export function unmatchedView(item: StrayItem, facts: UnmatchedFacts): DecisionView {
-  const { treasury, customers, issued, claim, approval, progress } = facts;
+  const { treasury, customers, issued, claim, approval, failure, progress } = facts;
   const history = pastDeposits(item, facts.earlier);
   const claimed = claim?.claim;
   const known = claimed !== undefined && issued.includes(claimed);
@@ -110,6 +112,8 @@ export function unmatchedView(item: StrayItem, facts: UnmatchedFacts): DecisionV
     ...(known && { claim: claimed }),
     ...(reason !== undefined && { claimFault: { reason, ...(claimed !== undefined && { customerId: claimed }) } }),
     ...(approval !== undefined && { approval }),
+    ...(failure !== undefined && { failure }),
+    ...(facts.busy === true && { busy: true }),
     ...(progress && { progress }),
   };
 }
