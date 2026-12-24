@@ -24,9 +24,9 @@ describe('README quick start', () => {
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(readme.indexOf('## How it works'));
     const block = quickPath();
-    expect(block).toContain('https://inflowtrace.pages.dev');
+    expect(block).toContain('https://inflowtrace.paradisia.ch');
     expect(block).toContain('npm run demo');
-    expect(block).toContain('https://inflowtrace.pages.dev/#sandbox');
+    expect(block).toContain('https://inflowtrace.paradisia.ch/#sandbox');
     expect(block).not.toContain('settle an unmatched deposit yourself');
   });
 

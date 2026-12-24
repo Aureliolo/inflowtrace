@@ -4,8 +4,8 @@
 
 Inflowtrace gets USDC sent to Stellar from another chain to the right customer, for a business that credits many customers from one Stellar account, such as an exchange, a wallet or an anchor.
 
-- [Live desk](https://inflowtrace.pages.dev), on testnet
-- [Pay page](https://inflowtrace.pages.dev/pay.html?id=43&amount=2), on testnet
+- [Live desk](https://inflowtrace.paradisia.ch), on testnet
+- [Pay page](https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2), on testnet
 - [Demo video](docs/inflowtrace-demo.mp4), 2 min 12 s, with [subtitles](docs/inflowtrace-demo.srt)
 
 ![The Unmatched page of the live desk: three open unmatched deposits, one selected with its reason, its likely owner and the result of the check](docs/desk.png)
@@ -29,9 +29,9 @@ Recovery can cost the depositor money. Binance.US, for one, [charges 5%](https:/
 
 No wallet and no account are needed.
 
-1. **[Test mode](https://inflowtrace.pages.dev/#sandbox).** A 1.35 USDC deposit for ID 443 waits, unmatched, because that ID was never issued. The desk ranks Alice Ltd first, since her customer ID 43 is one edit away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link on stellar.expert. If none is waiting, press "Send test payment". It takes about 1 to 2 minutes to arrive. Alice Ltd and her invoices are demo data.
-2. Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 tops up customer 43 at the demo business Northwind Supply, which credits many customers from one Stellar account. Choose a network to see the deposit address and QR code. Each network also has "Connect wallet". On Stellar it works with Varial (formerly Freighter).
-3. **[Live desk](https://inflowtrace.pages.dev).** Open Home. The treasury balance says the books agree with the USDC balance on chain. Payments holds the statement behind that figure.
+1. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox).** A 1.35 USDC deposit for ID 443 waits, unmatched, because that ID was never issued. The desk ranks Alice Ltd first, since her customer ID 43 is one edit away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link on stellar.expert. If none is waiting, press "Send test payment". It takes about 1 to 2 minutes to arrive. Alice Ltd and her invoices are demo data.
+2. Pay page: https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2 tops up customer 43 at the demo business Northwind Supply, which credits many customers from one Stellar account. Choose a network to see the deposit address and QR code. Each network also has "Connect wallet". On Stellar it works with Varial (formerly Freighter).
+3. **[Live desk](https://inflowtrace.paradisia.ch).** Open Home. The treasury balance says the books agree with the USDC balance on chain. Payments holds the statement behind that figure.
 
 Test mode is shared by all visitors, so you may meet a limit:
 
@@ -92,7 +92,7 @@ Every command is in [docs/reference.md](docs/reference.md). Testnet ids, recorde
 
 `npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, vitest, unused-code and duplicate checks. `npm run check:web` loads the pages in a headless browser and is run separately. The treasury has a seeded sequence test (`random_sequences_keep_the_treasury_invariants`) of 2,000 random steps over five seeds, and a proptest (`any_mix_of_settlement_routes_conserves_the_balance_and_settles_each_deposit_once`).
 
-`npm run attack` simulates attacks on the deployed testnet contracts, submits nothing and needs no secret. It exits 1 if an attack is accepted or fails for an unexpected reason. A skipped attack is reported and does not fail the run. The post-quantum attacks need an open unmatched deposit in Test mode: if there is none, press "Send test payment" on https://inflowtrace.pages.dev, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
+`npm run attack` simulates attacks on the deployed testnet contracts, submits nothing and needs no secret. It exits 1 if an attack is accepted or fails for an unexpected reason. A skipped attack is reported and does not fail the run. The post-quantum attacks need an open unmatched deposit in Test mode: if there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
 
 ## How it works
 
