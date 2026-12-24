@@ -18,6 +18,7 @@ import { STELLAR_TOKEN_MESSENGER_MINTER } from '../../src/scan/message.ts';
 import { chromium } from 'playwright';
 import { EXAMPLES } from '../../src/web/memos-model.ts';
 import { config } from '../../src/web/testing.ts';
+import { EXAMPLE_TX } from '../../src/web/deposit-model.ts';
 import { approverOf } from '../../src/deploy/record.ts';
 import { preview } from 'vite';
 
@@ -377,6 +378,8 @@ try {
     problems.push('desk: the phone header Send test payment button keeps its label instead of folding to the icon.');
   if ((await desk.locator('#side nav a[href^="pay.html"]').getAttribute('href')) !== 'pay.html?id=43&amount=2')
     problems.push('desk: the sidebar Pay page link is not the demo pay page.');
+  if ((await desk.locator('#side nav a[href="deposit.html"]').count()) !== 1)
+    problems.push('desk: the sidebar does not link to Find a deposit.');
   await go('home');
   const answers = (status: number, body: object) => ({
     status,
@@ -1135,6 +1138,17 @@ try {
   const skipped = await open('#main');
   if ((await skipped.locator('[data-view]:not([hidden])').count()) !== 1)
     problems.push('desk: an unknown fragment does not show exactly the home view.');
+
+  const lookup = await open(`deposit.html?tx=${EXAMPLE_TX}`);
+  await lookup.getByRole('heading', { name: 'Not found yet' }).waitFor();
+  if ((await lookup.locator('main').count()) !== 1)
+    problems.push('deposit: the page has more or fewer than one main landmark.');
+  if ((await lookup.locator('#tx').inputValue()) !== EXAMPLE_TX)
+    problems.push('deposit: the field does not hold the hash from the address.');
+  await lookup.setViewportSize({ width: 390, height: 844 });
+  if (await lookup.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
+    problems.push('deposit: the page scrolls sideways on a phone.');
+  await lookup.close();
 
   const payPath = 'pay.html?id=7&amount=2';
   const pay = await open(payPath);

@@ -16,13 +16,13 @@ it('has a 404 page that links back to the desk and the pay page from any path de
 });
 
 it('links an icon that exists in the public folder from every page', () => {
-  for (const page of ['./index.html', './pay.html', './404.html'])
+  for (const page of ['./index.html', './pay.html', './deposit.html', './404.html'])
     expect(read(page)).toContain('<link rel="icon" type="image/svg+xml" href="./favicon.svg">');
   expect(read('./public/favicon.svg')).toContain('<svg');
 });
 
 it('loads the design tokens in every page and defines light, dark and system themes', () => {
-  for (const page of ['./index.html', './pay.html', './404.html'])
+  for (const page of ['./index.html', './pay.html', './deposit.html', './404.html'])
     expect(read(page)).toContain('<link rel="stylesheet" href="./tokens.css">');
   const tokens = read('./tokens.css');
   expect(tokens).toContain('@media (prefers-color-scheme: dark)');
@@ -31,7 +31,7 @@ it('loads the design tokens in every page and defines light, dark and system the
 });
 
 it('styles every page from the one component stylesheet, with no inline style block', () => {
-  for (const page of ['./index.html', './pay.html', './404.html']) {
+  for (const page of ['./index.html', './pay.html', './deposit.html', './404.html']) {
     expect(read(page)).toContain('<link rel="stylesheet" href="./styles.css">');
     expect(read(page)).not.toContain('<style');
   }
@@ -48,7 +48,7 @@ it('has one main landmark on the desk and on the pay page', () => {
 });
 
 it('gives a shared link a preview on both pages, with an image the build emits', () => {
-  for (const page of ['./index.html', './pay.html']) {
+  for (const page of ['./index.html', './pay.html', './deposit.html']) {
     for (const tag of ['og:title', 'og:description', 'og:image', 'twitter:card', 'twitter:title', 'twitter:image'])
       expect(read(page)).toContain(`="${tag}" content="`);
     expect(read(page)).toContain('content="https://inflowtrace.pages.dev/desk.png"');

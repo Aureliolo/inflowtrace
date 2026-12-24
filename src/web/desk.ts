@@ -162,6 +162,7 @@ byId('app').innerHTML =
   `
 <h4>Public</h4>
 <a href="pay.html?id=43&amp;amount=2">${icon('card')}Pay page</a>
+<a href="deposit.html">${icon('search')}Find a deposit</a>
 </nav>
 ${THEME_SWITCH}
 </div>` +
