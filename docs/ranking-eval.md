@@ -111,7 +111,7 @@ The simple rule was right far more often, 16,624 times, but wrong 64,439 times. 
 Where the credits and the misses came from:
 
 - The credits came from 495 senders. The 8 busiest gave 2044 of the 5982.
-- Payments from one listed account to another gave 728 of the credits, 726 right, 2 wrong.
+- Payments from one listed account to another gave 754 of the credits, 752 right, 2 wrong.
 - The 39 wrong credits came from 38 senders, at most 2 from one.
 - A miss is a sender that had always used one memo and then used another.
 

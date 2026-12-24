@@ -558,9 +558,11 @@ describe('asking whether a test payment can be sent', () => {
     expect((await look(deps(over))).refused).toEqual(refused);
   });
 
-  it("names the visitor's own limit with no chain read", async () => {
+  it("names the visitor's own limit at the second payment with no chain read", async () => {
     const head = vi.fn(() => Promise.resolve(HEAD));
-    const answer = await look(deps({ head }), { gate: { ...config.gate, visits: vi.fn(() => Promise.resolve(5)) } });
+    const at = (visits: number) => ({ gate: { ...config.gate, visits: vi.fn(() => Promise.resolve(visits)) } });
+    expect((await look(deps(), at(1))).refused).toBeUndefined();
+    const answer = await look(deps({ head }), at(2));
     expect(answer.refused?.error).toBe('Each visitor can send 2 test payments a day.');
     expect(answer.refused?.retryAfter).toBeGreaterThan(0);
     expect(head).not.toHaveBeenCalled();
