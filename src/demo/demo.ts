@@ -388,9 +388,9 @@ function settledLine(settled: Settled): string {
   return `  ${lines[settled.kind]}`;
 }
 
-export const WAITING = 'Waiting for a second approver.';
+const WAITING = 'Waiting for a second approver.';
 
-export function recordedLine({ approver, choice, at }: RecordedDecision): string {
+function recordedLine({ approver, choice, at }: RecordedDecision): string {
   const who = `${approver.kind === 'pq' ? 'Post-quantum key' : 'Stellar address'} ${short(approver.id)}`;
   const what =
     choice.kind === 'credit'
@@ -400,6 +400,14 @@ export function recordedLine({ approver, choice, at }: RecordedDecision): string
         : `a payout of ${formatAmount(choice.amount)} USDC to ${short(choice.to)}`;
   const when = at === undefined ? '' : ` on ${new Date(at * 1000).toISOString().slice(0, 10)}`;
   return `${who} chose ${what}${when}.`;
+}
+
+export function approvalLines({ deposit, state }: DeskItem & { status: 'stray' }): string[] {
+  if (deposit.chain?.settled || state === 'done' || state === 'alert') return [];
+  return [
+    ...(deposit.approvalsUnread ? ['Approvals could not be read.'] : []),
+    ...(deposit.decisions ? [WAITING, ...deposit.decisions.map(recordedLine)] : []),
+  ];
 }
 
 export function decidedDifferently(item: DeskItem & { status: 'stray' }): string | null {
@@ -418,6 +426,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
   const d = item.deposit;
   const { approval } = item;
   const settled = d.chain?.settled;
+  const waiting = approvalLines(item);
   return [
     `UNMATCHED ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
     ...recordLines(item),
@@ -425,7 +434,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
     ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
     `  Suggested decision: ${item.verdict}.`,
     ...(decidedDifferently(item) === null ? [] : [`  ${decidedDifferently(item) ?? ''}`]),
-    ...(d.decisions ? [`  ${WAITING}`, ...d.decisions.map((r) => `  ${recordedLine(r)}`)] : []),
+    ...waiting.map((line) => `  ${line}`),
     ...(settled
       ? [settledLine(settled)]
       : approval?.signature === 'valid'
@@ -437,7 +446,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
           ? [
               `  Not approved. The record signed by ${approval.by} at ${approval.at}: ${approval.signature === 'unlisted' ? 'signed by a key not on the approvers list' : 'signature does not match'}.`,
             ]
-          : d.decisions
+          : waiting.length
             ? []
             : ['  Not approved yet.']),
     ...(item.state === 'done' ? [`  ${doneLine(settled)}`] : []),

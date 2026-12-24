@@ -58,6 +58,7 @@ export interface RecordedDecision {
   choice: RecordedChoice;
   ledger: number;
   at?: number;
+  began?: number;
 }
 
 export interface ChainRecord {
@@ -89,6 +90,7 @@ export interface Deposit {
   readonly chain?: ChainRecord;
   // Present only while the deposit waits for a second approver.
   readonly decisions?: readonly RecordedDecision[];
+  readonly approvalsUnread?: true;
 }
 
 export interface Treasury {

@@ -46,6 +46,14 @@ describe('parseDeposits', () => {
   });
 });
 
+describe('parseDeposits decisions', () => {
+  it('reads an empty list as no decision and keeps the unread mark', () => {
+    const [parsed] = parseDeposits(file({ decisions: [], approvalsUnread: true }));
+    expect(parsed).not.toHaveProperty('decisions');
+    expect(parsed).toHaveProperty('approvalsUnread', true);
+  });
+});
+
 describe('parseDeposits settled', () => {
   it('keeps where a payout went', () => {
     const chain = { network: 'testnet', ledger: 1, eventId: 'e' };

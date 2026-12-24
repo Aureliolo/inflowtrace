@@ -1,7 +1,8 @@
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import type { StrayItem } from '../demo/page.ts';
-import { createPqSettler, pqApproverMatches } from '../refund/pq.ts';
+import type { RecordedDecision } from '../recovery/types.ts';
+import { createPqSettler, pqApproverMatches, pqKeyId } from '../refund/pq.ts';
 import { createSettler, type Settler } from '../refund/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { setting } from '../stellar-cli.ts';
@@ -29,7 +30,31 @@ export interface SettleConfig {
 
 export interface SettleDeps {
   strays: () => Promise<StrayItem[]>;
-  settler: (item: StrayItem, postQuantum: boolean) => Pick<Settler, 'settleRefund' | 'settleCredit'> | undefined;
+  settler: (item: StrayItem, postQuantum: boolean) => ApproverSettler | undefined;
+}
+
+type ApproverSettler = Pick<Settler, 'settleRefund' | 'settleCredit'> & { approver: string };
+
+// The contract records a repeat again. It settles one only when another approver holds the same choice.
+export function repeats(item: StrayItem, approver: string, action: StrayAction): boolean {
+  const held = holders(item, action);
+  return held.length === 1 && held[0]?.approver.id === approver;
+}
+
+function holders(item: StrayItem, action: StrayAction): RecordedDecision[] {
+  return (item.deposit.decisions ?? []).filter(({ choice }) =>
+    action.kind === 'refund'
+      ? choice.kind === 'refund'
+      : choice.kind === 'credit' && choice.customerId === String(action.customerId),
+  );
+}
+
+// A changed choice is a new approval event, so one approver could make them without end.
+function mayChoose(item: StrayItem, approver: string, action: StrayAction): boolean {
+  return (
+    !item.deposit.decisions?.some((d) => d.approver.id === approver) ||
+    holders(item, action).some((d) => d.approver.id !== approver)
+  );
 }
 
 function parseRequest(text: string): SettleRequest | undefined {
@@ -94,6 +119,11 @@ async function route(request: Request, deps: SettleDeps, { treasury, issued, all
     return refuse(409, 'The desk does not offer that action for this deposit.');
   const settler = deps.settler(item, asked.postQuantum === true);
   if (!settler) return refuse(503, 'Test mode settlement is unavailable.');
+  if (!mayChoose(item, settler.approver, action))
+    return refuse(
+      409,
+      'This approver has already made a choice for this deposit. Two approvers must now agree on one.',
+    );
   return reply(200, await perform(action, item, settler));
 }
 
@@ -111,17 +141,18 @@ export function liveSettler(
     const approver = setting(env, 'TEST_MODE_APPROVER_SECRET');
     if (approver === undefined) return undefined;
     const signer = Keypair.fromSecret(approver);
-    if (!postQuantum) return createSettler({ ...access(), signer });
+    if (!postQuantum) return { ...createSettler({ ...access(), signer }), approver: signer.publicKey() };
     const secret = setting(env, 'TEST_MODE_PQ_SECRET');
     if (secret === undefined) return undefined;
     const publicKey = Buffer.from(ml_dsa44.keygen(Buffer.from(secret, 'hex')).publicKey).toString('hex');
     if (!pqApproverMatches(pqApprover, publicKey)) return undefined;
-    return createPqSettler({
+    const pq = createPqSettler({
       ...access(),
       signer,
       key: { publicKey, secret },
       amount: item.deposit.amount,
       burner: item.deposit.sender,
     });
+    return { ...pq, approver: pqKeyId(publicKey) };
   };
 }

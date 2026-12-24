@@ -284,6 +284,30 @@ describe('review page', () => {
     expect(page).not.toMatch(/<script|src=|https?:\/\/[^"]*\.(css|js)/);
   });
 
+  it('prints no waiting line once a deposit is settled, and says when approvals could not be read', () => {
+    const decisions = [
+      { approver: { kind: 'pq' as const, id: 'ab' }, choice: { kind: 'credit' as const, customerId: '7' }, ledger: 1 },
+    ];
+    const settled = { kind: 'refund' as const, txHash: 'f'.repeat(64) };
+    const chain = { network: 'testnet' as const, ledger: 1, eventId: 'e' };
+    const render = (extra: object) => {
+      const items = deskItems({
+        deposits: [deposit({ chain, ...extra })],
+        records: [],
+        customers: [alice],
+        treasury,
+      });
+      const [item] = items.flatMap((i) => (i.status === 'stray' ? [i] : []));
+      if (!item) throw new Error('no stray');
+      return `${strayLines(item).join('\n')}\n${deskBody(items, treasury, [])}`;
+    };
+    expect(render({ decisions })).toContain('Waiting for a second approver.');
+    expect(render({ decisions, chain: { ...chain, settled } })).not.toContain('Waiting for a second approver.');
+    const unread = render({ approvalsUnread: true });
+    expect(unread).toContain('Approvals could not be read.');
+    expect(unread).not.toContain('Not approved yet.');
+  });
+
   it('writes the approval state as its own sentence with a capital letter', async () => {
     const page = await demoPage();
     const strays = cards(page);

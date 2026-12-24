@@ -2,7 +2,7 @@ import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
 import type { StrayItem } from '../demo/page.ts';
 import { createSettler, RECORDED } from '../refund/stellar.ts';
 import { setting } from '../stellar-cli.ts';
-import { liveSettler } from './settle.ts';
+import { liveSettler, repeats } from './settle.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { actionsOf, perform, type Outcome } from '../web/actions.ts';
 import type { WebConfig } from '../web/config.ts';
@@ -44,9 +44,10 @@ export function liveExpire(
   if (!sandbox) throw new Error('No sandbox is recorded.');
   const secret = setting(env, 'TEST_MODE_APPROVER_SECRET');
   if (secret === undefined) throw new Error('TEST_MODE_APPROVER_SECRET is not set.');
+  const signer = Keypair.fromSecret(secret);
   const settler = createSettler({
     server: new rpc.Server(setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC),
-    signer: Keypair.fromSecret(secret),
+    signer,
     networkPassphrase: Networks.TESTNET,
     treasury: sandbox.deployments.treasury.id,
   });
@@ -54,10 +55,13 @@ export function liveExpire(
   return {
     strays: strays.list,
     refund: async (item) => {
-      let outcome = await perform({ kind: 'refund' }, item, settler);
+      let outcome: Outcome = repeats(item, signer.publicKey(), { kind: 'refund' })
+        ? { ok: false, message: RECORDED }
+        : await perform({ kind: 'refund' }, item, settler);
       if (!outcome.ok && outcome.message === RECORDED) {
         const second = settlers(item, true);
-        if (second) outcome = await perform({ kind: 'refund' }, item, second);
+        if (second && !repeats(item, second.approver, { kind: 'refund' }))
+          outcome = await perform({ kind: 'refund' }, item, second);
       }
       if (outcome.ok) strays.settled(item.deposit.txHash);
       return outcome;

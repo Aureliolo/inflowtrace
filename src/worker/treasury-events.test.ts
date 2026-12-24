@@ -164,10 +164,10 @@ describe('the main treasury events', () => {
     const [late, ...rest] = await read(notes, rpc([[approval(900)]]).fetchFn);
     expect(rest).toEqual([]);
     expect(late).toMatchObject({
-      id: `deposit.approval_recorded:${KEY}:${approver}:credit:7`,
+      id: `deposit.approval_recorded:${KEY}:${approver}:credit:7:900`,
       data: { txHash: tx(1), amount: '1.00', choice: 'credit', customerId: '7', approver, ...source },
     });
-    const together = await read(await started(), rpc([[...arrival(110), approval(120)]]).fetchFn);
+    const together = await read(await started(), rpc([[...arrival(110), approval(900)]]).fetchFn);
     expect(together.map((e) => e.id)).toContain(late?.id);
   });
 
@@ -194,7 +194,7 @@ describe('the main treasury events', () => {
     await read(notes, rpc([[transfer]]).fetchFn);
     expect(await read(notes, rpc([[proposed]]).fetchFn)).toMatchObject([
       {
-        id: `deposit.approval_recorded:${transfer.id}:${approver}:payout:1.00:${approver}`,
+        id: `deposit.approval_recorded:${transfer.id}:${approver}:payout:1.00:${approver}:900`,
         data: { txHash: hash, amount: '1.00', sender: approver, sourceChain: 'stellar', payoutAmount: '1.00' },
       },
     ]);
