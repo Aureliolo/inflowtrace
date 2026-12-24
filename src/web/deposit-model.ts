@@ -177,7 +177,7 @@ export type State =
   | { kind: 'waiting'; low: boolean }
   | { kind: 'by-hand' }
   | { kind: 'credited'; customerId: string }
-  | { kind: 'held'; unknownId: boolean }
+  | { kind: 'held'; badId?: bigint | null }
   | { kind: 'refunded'; refund?: { tx: string; url: string } };
 
 export interface Found {
@@ -268,7 +268,7 @@ async function stateOf(
   });
   if (item?.status === 'paid') return { kind: 'credited', customerId: String(item.customerId) };
   const known = customers.some((c) => c.id === deposit.hookCustomerId);
-  return { kind: 'held', unknownId: !known };
+  return { kind: 'held', ...(!known && { badId: deposit.hookCustomerId }) };
 }
 
 async function fromAddress(reads: Reads, config: WebConfig, tx: string, snapshot: readonly Deposit[]): Promise<Found> {
@@ -328,7 +328,7 @@ async function follow(
 function unmatchedState({ complete, arrivedTx, unbooked }: Transfer): State {
   if (!complete) return { kind: 'confirming' };
   if (arrivedTx === undefined) return { kind: 'on-the-way' };
-  return unbooked ? { kind: 'held', unknownId: false } : { kind: 'arrived' };
+  return unbooked ? { kind: 'held' } : { kind: 'arrived' };
 }
 
 const sourceClient = (chain: ChainName) =>

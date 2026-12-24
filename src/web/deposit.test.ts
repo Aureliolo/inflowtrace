@@ -209,13 +209,13 @@ describe('the lookup', () => {
   });
 
   it.each([
-    ['no ID', null],
-    ['an unknown ID', 999n],
-  ])('holds a payment with %s for a person', async (_, id) => {
+    ['no ID', null, 'The payment names no customer ID.'],
+    ['an unknown ID', 999n, 'The payment names customer ID 999, which does not exist.'],
+  ])('holds a payment with %s for a person', async (_, id, said) => {
     scanned(deposit(id));
     const html = await shown(reads(real()));
     expect(html).toContain('Held for review');
-    expect(html).toContain('The payment named no ID, or an ID that does not exist.');
+    expect(html).toContain(said);
     expect(html).toContain('nothing is lost');
   });
 

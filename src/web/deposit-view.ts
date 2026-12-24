@@ -35,7 +35,12 @@ const status = (tone: Tone, name: IconName, title: string, text: string, body = 
   `<div class="stat"><div class="sh"><span class="badge-i ${tone}">${icon(name)}</span><h2>${title}</h2></div>` +
   `<p class="muted">${text}</p>${body}</div>`;
 
-const HELD_ID = 'The payment named no ID, or an ID that does not exist. ';
+const heldId = (badId: bigint | null | undefined): string => {
+  if (badId === undefined) return '';
+  return badId === null
+    ? 'The payment names no customer ID. '
+    : `The payment names customer ID ${String(badId)}, which does not exist. `;
+};
 const REVIEW = 'A person at the business reviews it, and nothing is lost.';
 
 function headline(state: State): [Tone, IconName, string, string] {
@@ -97,7 +102,7 @@ function headline(state: State): [Tone, IconName, string, string] {
     case 'credited':
       return ['ok', 'check', `Credited to customer ID ${escapeHtml(state.customerId)}`, 'Nothing more to do.'];
     case 'held':
-      return ['warn', 'alert', 'Held for review', (state.unknownId ? HELD_ID : '') + REVIEW];
+      return ['warn', 'alert', 'Held for review', heldId(state.badId) + REVIEW];
     case 'by-hand':
       return ['ok', 'check', 'Credited by hand', 'A person at the business credited this payment.'];
     case 'refunded':
