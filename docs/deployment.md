@@ -2,7 +2,7 @@
 
 ## Current testnet deployment
 
-From `data/deployments.json`. Every transaction below is a real testnet transaction.
+From `data/deployments.json`. Every transaction below is a real testnet transaction. The table is the main pair, whose treasury keeps the older build. The pair that runs the current source is the [Test mode pair](#test-mode-pair-with-two-approvers).
 
 | Contract | Id |
 | --- | --- |
@@ -62,11 +62,11 @@ The same Worker path is proven from Base Sepolia too. Customer 7 burned 1.000156
 
 The current main treasury books a plain Stellar payment on chain too. A payment of 1 USDC from the deployer account to customer 43 went through the receiver's `pay` in [`af622d3c...b7b0`](https://stellar.expert/explorer/testnet/tx/af622d3c9a9627bd27634cc42967be7719439094e48fedbfdb0607cfa123b7b0) and the desk reads it as a paid arrival of customer 43. The treasury minimum is 1 USDC, so a smaller payment is refused.
 
-The Test mode treasury also books a plain Stellar payment on chain.
+An earlier Test mode treasury also booked a plain Stellar payment on chain.
 
 | What | Burn | Stellar testnet |
 | --- | --- | --- |
-| Plain Stellar payment: 1 USDC from a Stellar account to customer 7 of the Test mode treasury, booked on chain as a paid arrival through the receiver's `pay`. A payment to the never-issued id 999 was refused and nothing was sent |  | [pay `0c8c3d6f...24592d`](https://stellar.expert/explorer/testnet/tx/0c8c3d6f9bf4396af4ed4d56222faaec303b230db6e7256b9186715dd824592d) |
+| Plain Stellar payment: 1 USDC from a Stellar account to customer 7 of that Test mode treasury, booked on chain as a paid arrival through the receiver's `pay`. A payment to the never-issued id 999 was refused and nothing was sent |  | [pay `0c8c3d6f...24592d`](https://stellar.expert/explorer/testnet/tx/0c8c3d6f9bf4396af4ed4d56222faaec303b230db6e7256b9186715dd824592d) |
 
 Two more real unmatched deposits are left open on purpose. They are not in the offline replay.
 
@@ -82,6 +82,8 @@ Customer 43 is demo data. Its invoice INV-4302 is a recurring charge of 1.35 USD
 The offline replay holds the five real unmatched deposits above that were burned in the recorded run, and four hand-written ones with no chain record: 800 USDC from a Stellar account, 1200 USDC from Base Sepolia, 250 USDC from Base Sepolia and 2 USDC from Base Sepolia. The last one holds one recorded decision and waits for a second approver. The demo approval is committed already signed, so the replay is the same every run and no key is kept. The other approvals in `test/fixtures/demo/approvals.json` are signed by the earlier treasury approver. The list of keys that may approve is `data/approvers.json`.
 
 ## Main treasury approver
+
+The main treasury has one approver and no limit, so one approval settles any amount there. It has no batch release and no recorded decisions. A new main pair would need a separate approver and a limit: `inflowtrace deploy --approver <G address> --limit <usdc>`.
 
 The admin of the main treasury is the `deployer` and its approver is the `approver`, both in `data/deployments.json`. The deployer was its approver until the two were split on the live contract:
 
@@ -105,11 +107,18 @@ npm run deploy:relayer
 
 The main treasury is read only while an endpoint is set. The first run ever sends nothing and notes the newest ledger, so earlier events are never sent. If you remove the endpoints and set them again later, events from the pause can still be sent. The Worker sends events only while `data/deployments.json` records a Test mode pair.
 
-## Test mode pair with a post-quantum approver
+## Test mode pair with two approvers
 
-The treasury has no upgrade path, so the post-quantum approver ships as a new Test mode pair. `npm run build:contract` builds the wasm, then `inflowtrace deploy --sandbox --force` deploys the pair and lists two fresh approvers, a Stellar key and an ML-DSA-44 key, and refuses to run without `--approver-secret-out <file>` and `--pq-secret-out <file>`. Both files must sit outside the repository. The public keys go to `data/sandbox-approver.json` and `data/sandbox-pq-approver.json`. It records the id of the post-quantum key as `pqApprover` under `sandbox` in `data/deployments.json`, and the desk shows the post-quantum button only when that field is present. Then set the two Worker secrets from those files with `npx wrangler secret put TEST_MODE_APPROVER_SECRET` and `npx wrangler secret put TEST_MODE_PQ_SECRET`, and publish with `npm run deploy:relayer` and `npm run deploy:web`. To rotate, run `inflowtrace deploy --sandbox --rotate-approver --rotate-pq-approver --approver-secret-out <file> --pq-secret-out <file>` (either rotation alone is fine), put the new secrets and deploy again. A new post-quantum key also rewrites `data/attack-signatures.json`, which the attack check presents, so commit it with the public keys. Until the secrets are set, Test mode settlement and the hourly expiry fail. The Worker bundles `data/deployments.json`, so until the relayer is deployed it keeps burning to, relaying for and expiring on the old Test mode pair. The main pair is not touched.
+| Contract | Id |
+| --- | --- |
+| Treasury | NEW_TREASURY |
+| Receiver | NEW_RECEIVER |
 
-Live proof on this pair: 1.25 USDC burned on Ethereum Sepolia to the id 999, which no customer has ([burn `0xf0a2cd4f...2546b3`](https://sepolia.etherscan.io/tx/0xf0a2cd4ff5ea3d3ec5d517c79f4bda46930f8edc4cc43c8bfeefc9dd962546b3)), arrived as an unmatched deposit ([receive `b79c67d1...c39f94`](https://stellar.expert/explorer/testnet/tx/b79c67d18839d9da7fa706490dda29a07619dd2cddaa4e02ea020fdcbcc39f94)). It was then credited to customer 43 from the live desk with the post-quantum key ([credit `f257fa3a...b47f54`](https://stellar.expert/explorer/testnet/tx/f257fa3ad997a57788bd13449f82e64f1b1c9bab3f3e42a49df4f5457bb47f54)).
+Deployed at ledger NEW_BLOCK. It has one Stellar approver and one ML-DSA-44 approver, each with a limit of 1.50 USDC per deposit.
+
+The treasury has no upgrade path, so the two-approver rule ships as a new Test mode pair. `npm run build:contract` builds the wasm, then `inflowtrace deploy --sandbox --force --limit 1.5 --pq-limit 1.5` deploys the pair and lists two fresh approvers, a Stellar key and an ML-DSA-44 key. It refuses to run without `--approver-secret-out <file>` and `--pq-secret-out <file>`. Both files must sit outside the repository. The public keys go to `data/sandbox-approver.json` and `data/sandbox-pq-approver.json`. It records the id of the post-quantum key as `pqApprover` under `sandbox` in `data/deployments.json`, and the desk shows the post-quantum button only when that field is present. Then set the two Worker secrets from those files with `npx wrangler secret put TEST_MODE_APPROVER_SECRET` and `npx wrangler secret put TEST_MODE_PQ_SECRET`, and publish with `npm run deploy:relayer` and `npm run deploy:web`. To rotate, run `inflowtrace deploy --sandbox --rotate-approver --rotate-pq-approver --approver-secret-out <file> --pq-secret-out <file>` (either rotation alone is fine), put the new secrets and deploy again. Rotation keeps the recorded limits. The old post-quantum key is retired and can never be listed again, and decisions that wait on a removed key stop counting. A new post-quantum key also rewrites `data/attack-signatures.json`, which the attack check presents, so commit it with the public keys. Until the secrets are set, Test mode settlement and the hourly expiry fail. The Worker bundles `data/deployments.json`, so until the relayer is deployed it keeps burning to, relaying for and expiring on the old Test mode pair. The main pair is not touched.
+
+Live proof on an earlier Test mode pair: 1.25 USDC burned on Ethereum Sepolia to the id 999, which no customer has ([burn `0xf0a2cd4f...2546b3`](https://sepolia.etherscan.io/tx/0xf0a2cd4ff5ea3d3ec5d517c79f4bda46930f8edc4cc43c8bfeefc9dd962546b3)), arrived as an unmatched deposit ([receive `b79c67d1...c39f94`](https://stellar.expert/explorer/testnet/tx/b79c67d18839d9da7fa706490dda29a07619dd2cddaa4e02ea020fdcbcc39f94)). It was then credited to customer 43 from the live desk with the post-quantum key ([credit `f257fa3a...b47f54`](https://stellar.expert/explorer/testnet/tx/f257fa3ad997a57788bd13449f82e64f1b1c9bab3f3e42a49df4f5457bb47f54)).
 
 ## Keep the contracts alive
 
@@ -136,7 +145,7 @@ sha256sum treasury.wasm receiver.wasm
 
 - Put the `stellar` binary on `PATH`, or run `./stellar` from the folder it was unpacked in. Use one of the two install lines, not both. A `RUSTC_WRAPPER` such as sccache must be installed or unset.
 - The build prints a `Wasm Hash` for each contract. It is the same SHA-256 that `sha256sum` gives and that the network stores.
-- The main pair keeps the treasury it was deployed with. It was built from the source at commit `956f6a3`, the last commit on `contracts/treasury` before the post-quantum approver, and its treasury hash is `1f5cb758...d74a64c`. To reproduce it, check out `956f6a3` and rebuild. The current source builds a different treasury, since it adds the post-quantum entry points, and the main pair is not redeployed. The receiver is the same in both, with hash `e2685a60...e67ac79`.
-- The Test mode pair runs the current treasury source, with treasury hash `68a8038a...de450e0`, also recorded in `data/deployments.json`. Fetch it the same way with the ids in that file.
+- The main pair keeps the treasury it was deployed with. It was built from the source at commit `956f6a3`, the last commit on `contracts/treasury` before the post-quantum approver, and its treasury hash is `1f5cb758...d74a64c`. To reproduce it, check out `956f6a3` and rebuild. The current source builds a different treasury, since it adds post-quantum approvers, approval limits and batch release, and the main pair is not redeployed. The main receiver has hash `e2685a60...e67ac79`. The current receiver also checks the recipient in the message (I7), so its hash differs.
+- The Test mode pair runs the current source, with both hashes recorded under `sandbox` in `data/deployments.json`. Fetch them the same way with the ids in that file.
 - The earlier main pairs in the history were built from older source, so their hashes differ. Each recorded hash can be checked the same way.
 - `data/deployments.json` holds each id, wasm hash and the upload and deploy transactions, which you can open on stellar.expert.

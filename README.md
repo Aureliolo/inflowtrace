@@ -29,7 +29,7 @@ Recovery can cost the depositor money. Binance.US, for one, [charges 5%](https:/
 
 No wallet and no account are needed.
 
-1. **[Test mode](https://inflowtrace.pages.dev/#sandbox).** A 1.35 USDC deposit for ID 443 waits, unmatched, because that ID was never issued. The desk ranks Alice Ltd first, since her customer ID 43 is one edit away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link on stellar.expert. If none is waiting, press "Send test payment". It takes about 1 to 2 minutes to arrive. Alice Ltd and her invoices are demo data.
+1. **[Test mode](https://inflowtrace.pages.dev/#sandbox).** A 1.35 USDC deposit for ID 443 waits, unmatched, because that ID was never issued. The desk ranks Alice Ltd first, since her customer ID 43 is one edit away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link on stellar.expert. 1.35 is under the 1.50 USDC limit of each Test mode approver, so one press settles it. A 2.00 USDC deposit takes both: "Approve credit" only records the choice, and "Approve with post-quantum key" settles it. If none is waiting, press "Send test payment". It takes about 1 to 2 minutes to arrive. Alice Ltd and her invoices are demo data.
 2. Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 tops up customer 43 at the demo business Northwind Supply, which credits many customers from one Stellar account. Choose a network to see the deposit address and QR code. Each network also has "Connect wallet". On Stellar it works with Varial (formerly Freighter).
 3. **[Live desk](https://inflowtrace.pages.dev).** Open Home. The treasury balance says the books agree with the USDC balance on chain. Payments holds the statement behind that figure.
 
@@ -55,7 +55,7 @@ The dialog names the limit you meet. The full rules are in [public routes and ab
 - **Guard.** It refuses a cross-chain burn whose `destinationCaller` or recipient would strand the mint, before anything is sent. It also refuses bad hook data, a customer ID never issued, a wrong destination domain, a bad amount, a `burnToken` that is not testnet USDC and a `maxFee` that could leave a fast transfer under 1 USDC. It warns about fields it does not read. Use it from the command line or [in your own sender](docs/guard.md).
 - **Deposit from another chain.** Circle CCTP V2 brings USDC from five EVM testnets into our receiver contract, with the customer ID attached.
 - **One contract, many deposit addresses.** The treasury contract books each customer at a muxed W address (CAP-84). Each customer ID also has an address on each of the five EVM testnets that takes a plain transfer. See [deposit addresses](docs/reference.md#deposit-addresses-on-the-evm-testnets).
-- **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain.
+- **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain. In the current contract source, a deposit above the approver's limit needs two approvers.
 - **Missing memos.** `inflowtrace memos <G address>` and the desk's Missing memos page list what a pooled account received with no memo, and whose each likely is. On 10,148 real mainnet deposits with the memo hidden, it named a likely owner for 665 and was right for 657 ([method](docs/real-deposits.md)).
 - **Post-quantum key.** On Test mode only, an ML-DSA-44 key (CAP-87) can approve a settlement. It is an approver, not an account. See [the post-quantum approver](docs/reference.md#post-quantum-approver-on-test-mode).
 - **Webhooks.** Signed `POST` requests tell your own system about each event. See [docs/webhooks.md](docs/webhooks.md).
@@ -101,7 +101,7 @@ burn on an EVM testnet --(Circle attests)--> receiver --> treasury, W(treasury, 
                                                     |
           id issued, 1 USDC or more: paid  <--------+--------> anything else: unmatched
           admin release, once                                     desk: reason, owners, decision
-                                                                  approver signs one decision
+                                                                  approvers sign the decision
                                               refund: treasury burns it back to the burner
                                               credit: booked to a customer, admin releases once
                                               payout: only for USDC that has no arrival record
@@ -109,23 +109,32 @@ burn on an EVM testnet --(Circle attests)--> receiver --> treasury, W(treasury, 
 
 - **Guard.** `inflowtrace guard check` and `inflowtrace burn` read a burn plan before anything is sent. `burn` refuses less than 1 USDC.
 - **Arrival.** The burn names our receiver as `mintRecipient` and as the only allowed `destinationCaller`, with the 8-byte customer ID as hook data. The receiver reads the ID from the attested message, pays the treasury at `W(treasury, id)` and stores the arrival under its source domain and CCTP nonce. A Stellar payment made through the receiver's `pay` is booked the same way. A plain transfer that skips it is matched by its W address off chain only.
-- **Recovery.** The desk shows each unmatched deposit with a suggested decision. A listed approver signs one decision with their own key, and `refund`, `credit`, `release` or `payout` settles it on chain.
+- **Recovery.** The desk shows each unmatched deposit with a suggested decision. A listed approver signs a decision with their own key, and `refund`, `credit`, `release` or `payout` settles it on chain. Where the treasury has limits, one approval settles a deposit up to the approver's limit. Above it, a second approver must make the same choice.
 
 ## What the contract enforces
 
 The money rules are in the contract, not the CLI. Each has a test, listed in [docs/invariants.md](docs/invariants.md).
 
-It enforces that:
+Testnet runs two builds of the treasury. The **main treasury** keeps the older one: its approver settles any amount alone, pays out unrecorded funds alone, and there is no batch release. The **Test mode treasury** runs the source in this repo, with approval limits.
+
+Both enforce that:
 
 - A refund goes only to the original burner, and happens once.
 - A credit happens once, and a release happens once.
 - A paid arrival is never refunded or credited.
 - An approver can pay out only funds that have no arrival record.
 
+The source in this repo also enforces that:
+
+- Each approver has a limit per deposit. Up to it, one approver settles alone. Above it, two different approvers must make the same choice. A limit of 0 always needs two. Test mode has one Stellar and one ML-DSA-44 approver at 1.50 USDC each, so 1.35 takes one press and 2.00 takes both.
+- A payout of unrecorded funds needs two Stellar approvers, whatever their limits. Test mode has one, so it cannot pay out.
+- A decision counts for a second approver only if its approver was listed in an earlier ledger. A removed approver's decisions stop counting, and a removed post-quantum key can never be listed again.
+- The admin releases up to 50 deposits in one call, all or nothing.
+
 It does not enforce these:
 
-- **The admin alone can take every booked deposit.** It can release paid and credited arrivals to any address. It can also list its own approver, credit the rest and release them. A stolen admin key can do all of this.
-- No decision needs two approvers to agree, and an approver has no spending limit beyond the unrecorded balance.
+- **The admin alone can take every booked deposit.** It can release paid and credited arrivals to any address. It can also list its own approvers, credit the rest and release them. A stolen admin key can do all of this.
+- The limit is per deposit, so many small deposits each pass alone. One person can hold two listed keys.
 - The `payout` command checks its tag against the scan file off chain. The contract does not.
 
 ## How well the suggestions work
@@ -155,7 +164,7 @@ A summary of public repos. The [full table](docs/comparison.md) gives the commit
 - The hosted relayer delivers within about 1 to 2 minutes of a fast transfer on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
 - Four of the replay's nine unmatched deposits are hand-written, because testnet cannot make them cheaply.
-- The main treasury's admin lists approvers and cannot settle. Earlier treasuries keep one key for both. Production needs the admin on a multisig account that is not in the approver set, and more approvers. The contract does not require two approvers to agree on a decision: that agreement would be kept off chain. The contract sets no spending limit for an approver beyond the open total.
+- The main treasury's admin lists approvers and cannot settle. Earlier treasuries keep one key for both. Production needs the admin on a multisig account that is not in the approver set, and approvers held by different people. The main treasury has one approver and no limit, so nothing on chain makes a second person agree there. The newer limits are per deposit, with no daily or total limit.
 - `scan` sees only about seven days of events. The demo replay keeps the recorded run.
 
 ## How AI was used
