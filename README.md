@@ -10,7 +10,7 @@ It builds on two things that are new for Stellar in 2026: Circle CCTP V2 on Stel
 
 This is an entry for Stellar Hacks: Full Orbit, version 0.1.0. It runs on Stellar testnet only and takes USDC from five EVM testnets.
 
-- Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Customers, Test mode and Treasury.
+- Live desk: https://inflowtrace.pages.dev (testnet). Pages: Home, Payments, Unmatched, Missing memos, Customers, Test mode and Treasury.
 - Pay page: https://inflowtrace.pages.dev/pay.html?id=43&amount=2 (testnet, customer 43 topping up its account at the demo business Northwind Supply, which credits many customers from one Stellar account). Pay from Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji or Stellar, by QR code and address or by wallet.
 - Threat model: [docs/threat-model.md](docs/threat-model.md)
 - Demo video (2 min 12 s, with subtitles in [docs/inflowtrace-demo.srt](docs/inflowtrace-demo.srt)): [docs/inflowtrace-demo.mp4](docs/inflowtrace-demo.mp4), also served at [inflowtrace.pages.dev](https://inflowtrace.pages.dev/inflowtrace-demo.mp4). Its opening figure is the 5% fee Binance.US charges to recover a deposit sent without a memo ([source](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool)).
@@ -25,7 +25,7 @@ Two things this entry adds to what the entries in [How it compares](#how-it-comp
 
 - A plan guard that refuses a cross-chain burn whose `destinationCaller` or recipient would strand the mint, before anything is sent. It protects a sender that calls it, through our CLI or as a package in its own code.
 - Ranked likely owners, with the evidence, for a deposit that arrives with no valid customer. Each also gets a typed reason, as some of the others give. The desk calls such a deposit unmatched. It happens when a person mistypes or forgets a memo, or when a sender's own system writes a wrong ID or none. Our pay page and deposit addresses carry the ID for the payer, so they avoid it.
-- Also: `inflowtrace memos <G address>` lists the deposits a pooled Stellar account received with no memo, and whose each likely is by the sender's past payments. It only reads mainnet and needs no key. On 10,148 real mainnet deposits with the memo hidden, it named a likely owner for 665 and was right for 657 ([docs/real-deposits.md](docs/real-deposits.md)).
+- Also: `inflowtrace memos <G address>` and the desk's Missing memos page list the deposits a pooled Stellar account received with no memo, and whose each likely is by the sender's past payments. No key needed. On 10,148 real mainnet deposits with the memo hidden, it named a likely owner for 665 and was right for 657 ([docs/real-deposits.md](docs/real-deposits.md)).
 - Also: a refund of an unmatched deposit that the treasury burns back to the original burner through CCTP, settled on chain after a listed approver signs.
 - Also: deposit addresses that a plain wallet or exchange can pay and that can only ever burn to one receiver.
 - Also: a post-quantum approver (ML-DSA-44) that can settle an unmatched deposit on Test mode only, where our server holds the key, and signed webhooks (HMAC-SHA256) that tell your own system about each event.
@@ -206,7 +206,7 @@ To try it, open the Test mode page, pick a decision and press "Approve with post
 
 ## What is not covered
 
-- Testnet only. There is no mainnet deployment. The hosted desk and pay page read the testnet only. `inflowtrace memos` reads mainnet and sends nothing.
+- Testnet only. There is no mainnet deployment. Only the Missing memos page and `inflowtrace memos` read mainnet, and they send nothing.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck. The pay page warns about this after connecting.
 - The hosted relayer (a scheduled Cloudflare Worker) reads only the last 150 blocks of Ethereum Sepolia (about 30 minutes), the last 9,000 blocks of Base Sepolia (about 5 hours) and as far back as 2 to 5 hours on the other three, and only the 10 newest burns of at least 1 USDC per chain. One it saw but could not finish is retried for 24 hours (at most 5 per chain). One never seen, such as during an outage, or smaller, needs `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
 - The hosted relayer delivers within about 1 to 2 minutes of a fast transfer on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.

@@ -1,0 +1,332 @@
+import { StrKey } from '@stellar/stellar-sdk/base';
+import { escapeHtml } from '../demo/page.ts';
+import { check } from '../memos/check.ts';
+import { horizon, NETWORKS, type GetFetch, type HorizonIo, type Payment } from '../memos/horizon.ts';
+import { printable, type Owner } from '../memos/owner.ts';
+import { memosInWindow, ownerOfDeposit } from '../memos/rows.ts';
+import { UNIT } from '../recovery/usdc.ts';
+import { badge } from './badges.ts';
+import { icon } from './icons.ts';
+import { dateOf, dayOf } from './payments.ts';
+import { rowsSkeletonHtml, shortId } from './shared.ts';
+
+export const EXAMPLES = [
+  ['Kraken', 'GA5XIGA5C7QTPTWXQHY6MCJRMTRZDOSHR6EFIBNDQTCQHG262N4GGKTM'],
+  ['Coinbase', 'GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37'],
+  ['Bitpanda', 'GABRNO3RCFT5VS3JZ5K6A5PBVI47BKKNO6SH3XFQQHIPCW5AWIU3F4SL'],
+  ['Gate.io', 'GBC6NRTTQLRCABQHIR5J4R4YDJWFWRAO4ZRQIM2SVI5GSIZ2HZ42RINW'],
+] as const;
+
+const DAY_MS = 86_400_000;
+const WEEK_DAYS = 7;
+const HIDDEN_DAYS = 3;
+const ENOUGH_DAYS = 4;
+const MAX_PAGES = 20;
+const PACE = { paceMs: 300, waitsMs: [2000] };
+const EXPERT = 'https://stellar.expert/explorer/public';
+const REAL_DEPOSITS = 'https://github.com/Aureliolo/inflowtrace/blob/main/docs/real-deposits.md';
+
+export interface MemoRead {
+  readonly phase: 'reading' | 'checking' | 'done' | 'invalid' | 'missing' | 'busy' | 'offline';
+  readonly now: number;
+  readonly deposits: readonly Payment[];
+  readonly owners: ReadonlyMap<bigint, Owner | 'failed'>;
+  readonly oldestAt?: string;
+  readonly capped: boolean;
+  readonly checking?: readonly [number, number];
+}
+
+const iso = (time: number): string => `${new Date(time).toISOString().slice(0, 19)}Z`;
+const sinceOf = ({ now }: MemoRead): string => iso(now - WEEK_DAYS * DAY_MS);
+const backTo = (read: MemoRead): string => {
+  const since = sinceOf(read);
+  if (!read.capped && (read.phase === 'checking' || read.phase === 'done')) return since;
+  const oldest = read.oldestAt ?? since;
+  return oldest > since ? oldest : since;
+};
+
+const noMemo = ({ deposits }: MemoRead): Payment[] =>
+  deposits.filter((deposit) => deposit.memo === null).toSorted((a, b) => Number(b.token - a.token));
+
+function withLater(found: Owner, week: readonly Payment[], sender: string): Owner {
+  const another = week.some((d) => d.sender === sender && d.memo !== null && d.memo !== found.owner);
+  return found.owner !== undefined && another ? { answer: 'shared', earlier: found.earlier, memos: 2 } : found;
+}
+
+export async function readMemos(
+  account: string,
+  io: HorizonIo,
+  current: () => boolean,
+  show: (read: MemoRead) => void,
+): Promise<MemoRead> {
+  const owners = new Map<bigint, Owner | 'failed'>();
+  let read: MemoRead = { phase: 'reading', now: io.now().getTime(), deposits: [], owners, capped: false };
+  const update = (change: Partial<MemoRead>): MemoRead => {
+    read = { ...read, ...change };
+    if (current()) show(read);
+    return read;
+  };
+  if (!StrKey.isValidEd25519PublicKey(account)) return update({ phase: 'invalid' });
+  let status = 0;
+  // A RangeError is not retried by the reader, so a run that was replaced stops at once.
+  const fetch: GetFetch = async (url, init) => {
+    if (!current()) throw new RangeError('This read was replaced.');
+    status = 0;
+    const response = await io.fetch(url, init);
+    status = response.status;
+    return response;
+  };
+  const ledger = horizon(NETWORKS.public, { ...io, fetch, say: () => undefined }, PACE);
+  const since = sinceOf(update({}));
+  let pages = 0;
+  try {
+    const all = await ledger.deposits(account, account, {
+      cursor: undefined,
+      since,
+      maxPages: MAX_PAGES,
+      onPage: (payments, oldestAt) => {
+        pages += 1;
+        update({
+          deposits: [...read.deposits, ...payments],
+          ...(oldestAt !== undefined && { oldestAt }),
+          capped: pages === MAX_PAGES && oldestAt !== undefined && oldestAt >= since,
+        });
+      },
+    });
+    if (all === undefined) return update({ phase: 'missing' });
+  } catch {
+    return update({ phase: status === 429 || status >= 500 ? 'busy' : 'offline' });
+  }
+  const week = read.deposits.toSorted((a, b) => Number(a.token - b.token));
+  const asked: Payment[] = [];
+  for (const deposit of noMemo(read)) {
+    const memos = memosInWindow(week, deposit.sender);
+    if (memos >= 2) owners.set(deposit.token, { answer: 'shared', earlier: 0, memos });
+    else asked.push(deposit);
+  }
+  update({ phase: 'checking' });
+  for (const [i, deposit] of asked.entries()) {
+    if (!current()) return read;
+    update({ checking: [i + 1, asked.length] });
+    try {
+      const found = await ownerOfDeposit(ledger, account, since, week, deposit);
+      owners.set(deposit.token, withLater(found, week, deposit.sender));
+    } catch {
+      owners.set(deposit.token, 'failed');
+    }
+  }
+  return update({ phase: 'done' });
+}
+
+const count = (n: number): string => n.toLocaleString('en-GB');
+const plural = (n: number, word: string): string => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
+const money = (units: bigint): string =>
+  (Number(units) / Number(UNIT)).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const day = (time: string): string =>
+  new Date(time).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+const stamp = (time: string): string => `${day(time)}, ${time.slice(11, 16)} UTC`;
+const shortDay = (time: string): string => dayOf(Date.parse(time) / 1000);
+const periodOf = (read: MemoRead): string => (read.capped ? `since ${shortDay(backTo(read))}` : 'in the last 7 days');
+
+export function statusText(read: MemoRead): string {
+  if (read.phase === 'reading')
+    return 'Reading the last 7 days.' + (read.oldestAt === undefined ? '' : ` Back to ${stamp(backTo(read))}.`);
+  if (read.phase === 'checking') {
+    const [at, of] = read.checking ?? [];
+    return at === undefined ? 'Checking senders.' : `Checking sender ${String(at)} of ${String(of)}.`;
+  }
+  return read.phase === 'done'
+    ? `Done. ${plural(read.deposits.length, 'deposit')} read, back to ${stamp(backTo(read))}.`
+    : '';
+}
+
+const failed = ({ phase }: MemoRead): boolean => phase === 'busy' || phase === 'offline';
+
+function ownerLine(rows: readonly (Owner | 'failed' | undefined)[], read: MemoRead): [string, string] {
+  const of = (answer: Owner['answer']): number =>
+    rows.filter((row) => row !== 'failed' && row?.answer === answer).length;
+  const [likely, possible, shared, unknown] = [of('likely'), of('possible'), of('shared'), of('unknown')];
+  const named = [likely > 0 ? `${count(likely)} likely` : '', possible > 0 ? `${count(possible)} possible` : '']
+    .filter(Boolean)
+    .join(', ');
+  const pending = rows.filter((row) => row === undefined).length;
+  const unchecked = rows.filter((row) => row === 'failed').length + (failed(read) ? pending : 0);
+  const from = (n: number, kind: string): string =>
+    n === 0
+      ? ''
+      : `${count(n)} from ${n === 1 ? `${kind === 'unknown' ? 'an' : 'a'} ${kind} sender` : `${kind} senders`}`;
+  const rest = [
+    from(shared, 'shared'),
+    from(unknown, 'unknown'),
+    unchecked > 0 ? `${count(unchecked)} not checked` : '',
+    !failed(read) && pending > 0 ? `${count(pending)} still to check` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return [named === '' ? '0 named' : named, rest === '' ? '' : `${rest}.`];
+}
+
+const cell = (label: string, value: string, caption: string): string =>
+  `<section class="cell"><div class="kpi-h">${label}</div><div class="kpi-v">${value}</div>` +
+  `<div class="kpi-c">${caption}</div></section>`;
+
+export function stripHtml(read: MemoRead): string {
+  if (read.deposits.length === 0) return '';
+  const rows = noMemo(read);
+  const sum = (asset: Payment['asset']): string =>
+    money(rows.filter((row) => row.asset === asset).reduce((total, row) => total + row.amount, 0n));
+  const label = read.capped ? `No memo, since ${shortDay(backTo(read))}` : 'No memo, last 7 days';
+  const [named, rest] = ownerLine(
+    rows.map((row) => read.owners.get(row.token)),
+    read,
+  );
+  return (
+    `<div class="strip">` +
+    cell(
+      label,
+      count(rows.length),
+      `Of ${plural(read.deposits.length, 'deposit')}. ${sum('XLM')} XLM and ${sum('USDC')} USDC.` +
+        (failed(read) ? ' Incomplete.' : ''),
+    ) +
+    cell('Owner', named, rest) +
+    `</div>`
+  );
+}
+
+const external = (path: string, text: string): string =>
+  `<a class="mono" href="${EXPERT}/${escapeHtml(path)}" target="_blank" rel="noreferrer noopener">` +
+  `${escapeHtml(shortId(text))}</a>`;
+
+const memoText = (memo: string): string => `Memo "${escapeHtml(printable(memo))}"`;
+
+function answerHtml(found: Owner, week: boolean): string {
+  const { answer, owner = '', earlier, memos, historyCutOffAt } = found;
+  const [tone, glyph, label, line] = {
+    likely: [
+      'ok',
+      'check',
+      'Likely owner',
+      `${memoText(owner)}. All ${count(earlier)} earlier deposits from this sender used it.`,
+    ],
+    possible: [
+      'warn',
+      'alert',
+      'Possible owner',
+      `${memoText(owner)}, on ${plural(earlier, 'earlier deposit')}. Confirm before crediting.`,
+    ],
+    shared: [
+      '',
+      'wallet',
+      'Shared sender',
+      `This sender used ${count(memos)} memos${week ? ' this week' : ''}. Ask before refunding.`,
+    ],
+    unknown: ['', 'search', 'Unknown sender', 'No earlier deposit from this sender was seen. Ask the sender.'],
+  }[answer] as [string, 'check' | 'alert' | 'wallet' | 'search', string, string];
+  const cut = historyCutOffAt === undefined ? '' : ` Read back to ${day(historyCutOffAt)} only.`;
+  return `${badge(tone, glyph, label)}<div class="muted sm">${line}${cut}</div>`;
+}
+
+function rowHtml(deposit: Payment, read: MemoRead): string {
+  const found = read.owners.get(deposit.token);
+  const received = `${dateOf(Date.parse(deposit.time) / 1000)} UTC`;
+  const from = external(`account/${deposit.sender}`, deposit.sender);
+  const transaction = external(`tx/${deposit.hash}`, deposit.hash);
+  const owner =
+    found === undefined
+      ? `<span class="muted">${failed(read) ? 'Not checked' : 'Checking'}</span>`
+      : found === 'failed'
+        ? '<span class="muted">Not checked</span>'
+        : answerHtml(found, memosInWindow(read.deposits, deposit.sender) >= 2);
+  return (
+    `<tr><td class="hide-sm muted">${received}</td><td><span class="num">${money(deposit.amount)} ${deposit.asset}</span>` +
+    `<div class="show-sm muted sm">${received}<br>From ${from}<br>Transaction ${transaction}</div></td>` +
+    `<td class="hide-sm">${from}</td><td>${owner}</td><td class="hide-sm">${transaction}</td></tr>`
+  );
+}
+
+const empty = (glyph: 'check' | 'card', text: string): string =>
+  `<div class="tbl"><div class="empty">${icon(glyph)}<b>${text}</b></div></div>`;
+
+function depositsHtml(read: MemoRead): string {
+  const rows = noMemo(read);
+  const reading = read.phase === 'reading';
+  if (rows.length === 0) {
+    if (reading) return `<div class="tbl">${rowsSkeletonHtml('Reading Stellar mainnet.')}</div>`;
+    if (failed(read)) return '';
+    const all = read.deposits.length;
+    return empty(
+      'check',
+      all === 1
+        ? `None. The only deposit ${periodOf(read)} carries a memo.`
+        : `None. All ${count(all)} deposits ${periodOf(read)} carry a memo.`,
+    );
+  }
+  return (
+    `<section class="panel t" aria-label="Deposits with no memo"><div class="ph"><h2>Deposits with no memo</h2>` +
+    `${failed(read) ? badge('warn', 'alert', 'Incomplete') : ''}</div><table><thead><tr><th class="hide-sm">Received</th>` +
+    `<th>Amount</th><th class="hide-sm">From</th><th>Owner</th><th class="hide-sm">Transaction</th></tr></thead>` +
+    `<tbody>${rows.map((row) => rowHtml(row, read)).join('')}</tbody></table></section>`
+  );
+}
+
+function checkHtml(read: MemoRead): string {
+  if (read.phase !== 'checking' && read.phase !== 'done') return '';
+  const head = `<section class="panel t" aria-label="Check with the memo hidden"><div class="ph"><div><h2>Check with the memo hidden</h2>`;
+  if (backTo(read) > iso(read.now - ENOUGH_DAYS * DAY_MS))
+    return `${head}<p class="lede">Not enough history was read to run this check.</p></div></div></section>`;
+  const tally = check(
+    read.deposits.toSorted((a, b) => Number(a.token - b.token)),
+    iso(read.now - HIDDEN_DAYS * DAY_MS),
+  );
+  const { likely, possible, lastMemo } = tally;
+  const line = (rule: string, { right, wrong }: { right: number; wrong: number }): string =>
+    `<tr><td>${rule}</td><td class="num">${count(right)}</td><td class="num">${count(wrong)}</td></tr>`;
+  return (
+    `${head}<p class="lede">We hid the memo of ${plural(tally.checked, 'deposit')} from the last 3 days and named the owner ` +
+    `from earlier deposits only.</p></div></div><table><thead><tr><th>Rule</th><th>Right</th><th>Wrong</th></tr></thead>` +
+    `<tbody>${line('Likely owner', likely)}${line('Possible owner', possible)}` +
+    `${line("Sender's last memo (simple rule)", lastMemo)}</tbody></table><div class="ph"><p class="lede">` +
+    `We named nobody for the other ${count(tally.shared + tally.unknown)}. ` +
+    `<a href="${REAL_DEPOSITS}" target="_blank" rel="noreferrer noopener">The same check on 10,148 deposits</a></p></div></section>`
+  );
+}
+
+const message = (tone: string, text: string, action = ''): string =>
+  `<div class="res ${tone}" role="alert">${icon('alert')}<span>${text}</span>${action}</div>`;
+
+const RETRY = '<button class="btn" type="button" data-memo-retry>Retry</button>';
+
+export function bodyHtml(read: MemoRead): string {
+  if (read.phase === 'invalid')
+    return message('warn', 'That is not a Stellar account address. It starts with G and has 56 characters.');
+  if (read.phase === 'missing') return message('warn', 'There is no account with this address on Stellar mainnet.');
+  if (read.phase === 'done' && read.deposits.length === 0)
+    return empty('card', `No XLM or USDC deposits ${periodOf(read)}.`);
+  const notes = [
+    read.phase === 'busy' ? message('warn', 'Horizon is busy.', RETRY) : '',
+    read.phase === 'offline' ? message('warn', 'Could not reach Horizon.', RETRY) : '',
+    read.capped ? message('info', `Very busy account. Read back to ${stamp(backTo(read))} only.`) : '',
+    read.phase === 'done' && noMemo(read).length * 2 > read.deposits.length
+      ? message('warn', 'Most deposits here carry no memo, so this may not be a pooled account.')
+      : '',
+  ].join('');
+  if (failed(read) && read.deposits.length === 0) return notes;
+  return `${notes}${depositsHtml(read)}${checkHtml(read)}`;
+}
+
+export const memosShellHtml = (): string =>
+  `<div class="titlerow"><h1>Missing memos</h1><span class="upd" id="memo-status" role="status"></span></div>` +
+  `<div id="memo-strip"></div>` +
+  `<p class="muted lead">Find the deposits a pooled Stellar account received with no memo, and what the sender's ` +
+  `earlier payments say about the owner.</p>` +
+  `<form class="panel memo-form" id="memo-form" novalidate><div class="fld"><label for="memo-account">Pooled account</label>` +
+  `<div class="acts"><input class="mono" id="memo-account" placeholder="G…" autocomplete="off" spellcheck="false">` +
+  `<button class="btn primary" type="submit">Check account</button></div></div><div class="acts"><span>Or try</span>` +
+  EXAMPLES.map(
+    ([name, address]) => `<button class="btn" type="button" data-memo-example="${address}">${name}</button>`,
+  ).join('') +
+  `</div><p class="hint">Your browser asks Stellar's public Horizon server directly. The address is not sent to us.</p></form>` +
+  `<div id="memo-body"></div>` +
+  `<p class="foot">A memo is not proof of ownership, and the account's owner may already have credited these deposits. ` +
+  `Account names come from the StellarExpert directory.<br>To settle a deposit yourself, ` +
+  `<a href="#sandbox">open Test mode</a>.</p>`;
