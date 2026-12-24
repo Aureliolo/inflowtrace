@@ -1,0 +1,325 @@
+import { readFileSync } from 'node:fs';
+import type { EIP1193Provider } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { StrKey } from '@stellar/stellar-sdk/base';
+import { verifyClaim } from '../claim/claim.ts';
+import { FORWARDERS } from '../guard/check.ts';
+import { parseDeposits } from '../recovery/load.ts';
+import type { Deposit } from '../recovery/types.ts';
+import { scan, type ScannedDeposit } from '../scan/scan.ts';
+import {
+  EXAMPLE_TX,
+  LookupFailed,
+  findTransfer,
+  isTxHash,
+  lookUp,
+  signClaim,
+  targetsOf,
+  type Reads,
+} from './deposit-model.ts';
+import { badHashHtml, claimedHtml, failureHtml, pageHtml, resultHtml, wrongWalletHtml } from './deposit-view.ts';
+import { SANDBOX_TREASURY, config, withSandboxTreasury } from './testing.ts';
+
+vi.mock('../scan/scan.ts', () => ({ scan: vi.fn() }));
+
+const fixture = readFileSync(new URL('../../test/fixtures/iris-base-deposit.json', import.meta.url), 'utf8');
+
+interface Item {
+  message: string;
+  status: string;
+  destinationMintTxHash?: string | undefined;
+  decodedMessage: { destinationDomain: string };
+}
+
+const real = (): Item => {
+  const [item] = (JSON.parse(fixture) as { messages: Item[] }).messages;
+  if (!item) throw new Error('the fixture holds no message');
+  return item;
+};
+
+const reply = (status: number, body: unknown) => ({ ok: status === 200, status, json: () => Promise.resolve(body) });
+
+const irisOf =
+  (item: Item | undefined, refund?: string) =>
+  (url: string): ReturnType<Reads['iris']> => {
+    if (url.includes('/27?')) return Promise.resolve(reply(200, { messages: [{ destinationMintTxHash: refund }] }));
+    return Promise.resolve(item && url.includes('/6?') ? reply(200, { messages: [item] }) : reply(404, {}));
+  };
+
+const reads = (item: Item | undefined, refund?: string): Reads => ({
+  iris: irisOf(item, refund),
+  rpc: () => Promise.reject(new Error('unused')),
+  sourceTime: () => Promise.resolve(1798104826),
+  code: () => Promise.resolve(undefined),
+  open: () => Promise.resolve(undefined),
+});
+
+const NONCE = '0x828a7142abc8925677cdcabbcdd7d57997c888b547ae4af962dcdc6c2699192a';
+const PAYER = '0x9eF2513068b57e791e193D9bB176216cA7182Fc6';
+
+function deposit(
+  hookCustomerId: bigint | null,
+  settled?: NonNullable<Deposit['chain']>['settled'],
+  amount = 15_000_390n,
+): Deposit {
+  return {
+    txHash: 'b'.repeat(64),
+    ledgerTime: 1798104849,
+    sourceChain: 6,
+    sender: PAYER,
+    amount,
+    asset: 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+    destination: config.deployments.treasury.id,
+    memo: null,
+    hookCustomerId,
+    chain: {
+      network: 'testnet',
+      ledger: 1,
+      eventId: 'e',
+      cctp: { sourceDomain: 6, nonce: NONCE, sender: PAYER },
+      ...(settled && { settled }),
+    },
+  };
+}
+
+const scanned = (...deposits: Deposit[]): void => {
+  vi.mocked(scan).mockResolvedValue({ deposits: deposits as ScannedDeposit[], fromLedger: 1, latestLedger: 2 });
+};
+
+const shown = async (from: Reads, snapshot: Deposit[] = []): Promise<string> =>
+  resultHtml(await lookUp(from, config, EXAMPLE_TX, snapshot));
+
+beforeEach(() => {
+  vi.mocked(scan).mockReset();
+  scanned();
+});
+
+describe('the lookup', () => {
+  it('takes only 0x and 64 hex digits as a hash', () => {
+    expect(isTxHash(EXAMPLE_TX)).toBe(true);
+    expect(isTxHash(EXAMPLE_TX.slice(0, -1))).toBe(false);
+    expect(badHashHtml).toContain('not a transaction hash');
+  });
+
+  it('asks the five source chains once each and reads the one that answers', async () => {
+    const iris = vi.fn(irisOf(real()));
+    const found = await findTransfer(iris, EXAMPLE_TX, targetsOf(config.deployments));
+    expect(iris).toHaveBeenCalledTimes(5);
+    expect(found).toMatchObject({ chain: 'base-sepolia', customerId: 999n, amount: 15_002_340n, nonce: NONCE });
+    expect(found?.target?.kind).toBe('main');
+  });
+
+  it('says not found yet and offers to check again', async () => {
+    const html = await shown(reads(undefined));
+    expect(html).toContain('Not found yet');
+    expect(html).toContain('Check again');
+  });
+
+  it('says a transfer to another business is not ours', async () => {
+    const other = real();
+    other.message = other.message.replace(
+      /9d4500487d81899ce56f3427e399e47ea9b07be9e42394de9fc723355a25ba90/g,
+      '11'.repeat(32),
+    );
+    const html = await shown(reads(other));
+    expect(html).toContain('This transfer did not go to this business.');
+    expect(html).not.toContain('999');
+  });
+
+  it('says confirming while the source network has not finished', async () => {
+    const pending = { ...real(), status: 'pending_confirmations', message: '0x', destinationMintTxHash: undefined };
+    expect(await shown(reads(pending))).toContain('Confirming on the source network');
+  });
+
+  it('says on its way to Stellar before the arrival', async () => {
+    const html = await shown(reads({ ...real(), destinationMintTxHash: undefined }));
+    expect(html).toContain('On its way to Stellar');
+    expect(html).toContain('1.500234 USDC');
+    expect(html).toContain('Base Sepolia');
+    expect(html).toContain('sepolia.basescan.org/tx/' + EXAMPLE_TX);
+  });
+
+  it('says it arrived when Stellar no longer holds the events', async () => {
+    const html = await shown(reads(real()));
+    expect(html).toContain('Arrived on Stellar');
+    expect(html).toContain('04a12f8ad946');
+  });
+
+  it('still shows the example result once the RPC has dropped its events', async () => {
+    const recorded = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
+    const html = await shown(reads(real()), recorded);
+    expect(html).toContain('Refunded to the sender');
+  });
+
+  it('does not credit a Test mode payment under an ID that treasury never issued', async () => {
+    const test = withSandboxTreasury(SANDBOX_TREASURY);
+    const { sandbox } = test.deployments;
+    if (!sandbox) throw new Error('no Test mode treasury');
+    sandbox.receiver = { ...sandbox.receiver, id: config.deployments.receiver.id };
+    const only = {
+      ...test,
+      deployments: { ...test.deployments, receiver: { ...sandbox.receiver, id: SANDBOX_TREASURY }, history: [] },
+    };
+    scanned({ ...deposit(43n), destination: SANDBOX_TREASURY });
+    const html = resultHtml(await lookUp(reads(real()), only, EXAMPLE_TX, []));
+    expect(html).toContain('Held for review');
+    expect(html).toContain('does not exist');
+    expect(html).not.toContain('id="claim"');
+  });
+
+  const mintingTo = (contract: string): Item => ({
+    ...real(),
+    message: real().message.replaceAll(
+      Buffer.from(StrKey.decodeContract(config.deployments.receiver.id)).toString('hex'),
+      Buffer.from(StrKey.decodeContract(contract)).toString('hex'),
+    ),
+  });
+
+  it('holds a transfer minted straight to the treasury', async () => {
+    const html = await shown(reads(mintingTo(config.deployments.treasury.id)));
+    expect(html).toContain('Held for review');
+    expect(html).toContain('Main treasury');
+    expect(html).not.toContain('did not go to this business');
+  });
+
+  it('says it cannot tell where a forwarded transfer went', async () => {
+    const html = await shown(reads(mintingTo(FORWARDERS.testnet)));
+    expect(html).toContain('This page cannot tell');
+    expect(html).not.toContain('did not go to this business');
+  });
+
+  it('says credited to the customer ID the payment named, with no name', async () => {
+    scanned(deposit(43n));
+    const html = await shown(reads(real()));
+    expect(html).toContain('Credited to customer ID 43');
+    expect(html).toContain('1.500039 USDC');
+    expect(html).toContain('UTC');
+    for (const { label } of config.customers) expect(html).not.toContain(label);
+  });
+
+  it.each([
+    ['no ID', null],
+    ['an unknown ID', 999n],
+  ])('holds a payment with %s for a person', async (_, id) => {
+    scanned(deposit(id));
+    const html = await shown(reads(real()));
+    expect(html).toContain('Held for review');
+    expect(html).toContain('The payment named no ID, or an ID that does not exist.');
+    expect(html).toContain('nothing is lost');
+  });
+
+  it('holds a tiny payment without blaming the ID', async () => {
+    scanned(deposit(43n, undefined, 1n));
+    const html = await shown(reads(real()));
+    expect(html).toContain('Held for review');
+    expect(html).not.toContain('does not exist');
+  });
+
+  it('says credited by hand, from the saved file when the chain no longer has it', async () => {
+    const settled = { kind: 'credit' as const, txHash: 'c'.repeat(64), customerId: '43' };
+    const html = await shown(reads(real()), [deposit(999n, settled)]);
+    expect(html).toContain('Credited by hand');
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  it('says refunded and links the refund on the source network', async () => {
+    const settled = { kind: 'refund' as const, txHash: 'c'.repeat(64) };
+    const refund = '0x' + 'd'.repeat(64);
+    const html = await shown(reads(real(), refund), [deposit(999n, settled)]);
+    expect(html).toContain('Refunded to the sender');
+    expect(html).toContain('sepolia.basescan.org/tx/' + refund);
+  });
+
+  it('finds a Test mode payment and says which treasury it went to', async () => {
+    const test = withSandboxTreasury(SANDBOX_TREASURY);
+    const { sandbox } = test.deployments;
+    if (!sandbox) throw new Error('no Test mode treasury');
+    sandbox.receiver = { ...sandbox.receiver, id: config.deployments.receiver.id };
+    const only = {
+      ...test,
+      deployments: { ...test.deployments, receiver: { ...sandbox.receiver, id: SANDBOX_TREASURY }, history: [] },
+    };
+    const html = resultHtml(await lookUp(reads({ ...real(), destinationMintTxHash: undefined }), only, EXAMPLE_TX, []));
+    expect(html).toContain('Test mode treasury');
+  });
+
+  it.each([
+    [429, 'rate-limited'],
+    [500, 'iris-down'],
+  ])('reports status %i from Iris as %s', async (status, failure) => {
+    const from = { ...reads(undefined), iris: () => Promise.resolve(reply(status, {})) };
+    await expect(shown(from)).rejects.toEqual(new LookupFailed(failure as 'iris-down'));
+    expect(failureHtml(failure as 'iris-down')).toContain('Try again');
+  });
+
+  it('reports a Stellar read that fails', async () => {
+    vi.mocked(scan).mockRejectedValue(new Error('down'));
+    await expect(shown(reads(real()))).rejects.toMatchObject({ failure: 'rpc-down' });
+  });
+
+  it.each([
+    ['an ordinary wallet', undefined, 'This is my payment'],
+    ['a delegating wallet', `0xef0100${'1'.repeat(40)}`, 'This is my payment'],
+    ['a contract wallet', '0x6080', 'cannot sign this way'],
+  ])('offers %s the right way to claim a held payment', async (_, code, text) => {
+    scanned(deposit(null));
+    const html = await shown({ ...reads(real()), code: () => Promise.resolve(code as `0x${string}` | undefined) });
+    expect(html).toContain(text);
+    expect(html.includes('id="claim"')).toBe(text === 'This is my payment');
+  });
+
+  it('does not offer to sign when the paying wallet cannot be checked', async () => {
+    scanned(deposit(null));
+    const html = await shown({ ...reads(real()), code: () => Promise.reject(new Error('down')) });
+    expect(html).toContain('could not check the paying wallet');
+    expect(html).not.toContain('id="claim"');
+  });
+
+  it('offers no claim on a payment that is already credited', async () => {
+    scanned(deposit(43n));
+    expect(await shown(reads(real()))).not.toContain('This is my payment');
+  });
+
+  it('asks for the hash in one field, keeps it in the address and offers the example', () => {
+    const html = pageHtml('"><b>');
+    expect(html).toContain('name="tx"');
+    expect(html).toContain('method="get"');
+    expect(html).toContain(`deposit.html?tx=${EXAMPLE_TX}`);
+    expect(html).not.toContain('<b>');
+    expect(html).toContain('role="status"');
+  });
+});
+
+const account = privateKeyToAccount(`0x${'11'.repeat(32)}`);
+
+const wallet = (address: string): EIP1193Provider => ({
+  on: () => undefined,
+  removeListener: () => undefined,
+  request: (async ({ method, params }: { method: string; params?: unknown[] }) => {
+    if (method === 'eth_requestAccounts') return [address];
+    if (method !== 'personal_sign') throw new Error(`unexpected ${method}`);
+    return account.signMessage({ message: { raw: params?.[0] as `0x${string}` } });
+  }) as EIP1193Provider['request'],
+});
+
+describe('signing a claim', () => {
+  const held = (): Deposit => {
+    const paid = deposit(null);
+    const { chain } = paid;
+    if (!chain?.cctp) throw new Error('no CCTP record');
+    return { ...paid, sender: account.address, chain: { ...chain, cctp: { ...chain.cctp, burnTx: EXAMPLE_TX } } };
+  };
+
+  it('gives a link the claim module accepts', async () => {
+    const signed = await signClaim(wallet(account.address), held(), '43');
+    if (!('code' in signed)) throw new Error('not signed');
+    expect(await verifyClaim(signed.code, held())).toMatchObject({ ok: true, customerId: '43' });
+    expect(claimedHtml(signed.code)).toContain(`data-copy="index.html#claim=${signed.code}"`);
+  });
+
+  it('tells a wallet that did not pay, before any signature', async () => {
+    expect(await signClaim(wallet(PAYER), held(), '43')).toEqual({ wrongWallet: PAYER });
+    expect(wrongWalletHtml(PAYER, account.address)).toContain('did not send the payment');
+  });
+});

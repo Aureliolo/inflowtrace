@@ -780,9 +780,6 @@ nav.menu {
 .more .file {
   width: fit-content;
 }
-.why {
-  margin: var(--s2) 0 0;
-}
 .lead {
   margin: 0;
   color: var(--head);
@@ -1557,9 +1554,6 @@ details.dt pre {
   .actcol {
     margin-left: auto;
   }
-  .resolved tr.ex .kv {
-    display: none;
-  }
   .cust .kv {
     grid-template-columns: 220px minmax(0, 1fr);
   }
@@ -2277,7 +2271,7 @@ tr:has(.xb) {
 .resolved .ex .dc .det-h {
   display: none;
 }
-.resolved:has(.dc) .badge {
+.resolved .badge {
   vertical-align: middle;
 }
 .dc .det-h {
@@ -2782,15 +2776,16 @@ tr:has(.xb) {
   grid-column: 1/-1;
   padding: var(--s1) 0 var(--s1) 22px;
 }
-.resolved:has(.dc) :is(td, th) {
+.resolved :is(td, th) {
   white-space: nowrap;
 }
-.resolved:has(.dc) tr.ex td {
+.resolved tr.ex td,
+#strays-done .resolved td:nth-child(2) {
   white-space: normal;
   padding: 0;
   background: var(--surface);
 }
-.tbl:has(.dc) .table-wrap {
+.tbl:has(.resolved) .table-wrap {
   border: 0;
   box-shadow: none;
   border-radius: 0;
@@ -2889,18 +2884,18 @@ tr:has(.xb) {
   .dc-hr .kv {
     padding-left: 0;
   }
-  .table-wrap .resolved:has(.dc) tr:not(.ex) {
+  .table-wrap .resolved tr:not(.ex) {
     display: grid;
     grid-template-columns: 1fr auto;
     gap: var(--s1) var(--s3);
   }
-  .table-wrap .resolved:has(.dc) tr.ex {
+  .table-wrap .resolved tr.ex {
     padding: 0;
   }
-  .table-wrap .resolved:has(.dc) tr:not(.ex) td:nth-child(n + 4) {
+  .table-wrap .resolved tr:not(.ex) td:nth-child(n + 4) {
     color: var(--muted);
   }
-  .table-wrap .resolved:has(.dc) tr:not(.ex) td:nth-child(3) {
+  .table-wrap .resolved tr:not(.ex) td:nth-child(3) {
     display: none;
   }
 }

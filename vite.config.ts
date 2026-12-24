@@ -17,6 +17,6 @@ export default defineConfig({
     outDir: '../../dist-web',
     emptyOutDir: true,
     target: 'es2024',
-    rolldownOptions: { input: ['src/web/index.html', 'src/web/pay.html', 'src/web/404.html'] },
+    rolldownOptions: { input: ['src/web/index.html', 'src/web/pay.html', 'src/web/deposit.html', 'src/web/404.html'] },
   },
 });
