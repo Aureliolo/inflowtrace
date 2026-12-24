@@ -155,6 +155,16 @@ describe('cachedLookup', () => {
     expect(inner).toHaveBeenCalledTimes(2);
   });
 
+  it('gives the answer when the browser store is full', async () => {
+    const lookup = cachedLookup(() => Promise.resolve({ sourceTxHash: burn }), {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    });
+    expect(await lookup(0, { nonce: 'n' })).toEqual({ sourceTxHash: burn });
+  });
+
   it('keeps a refund only once its mint is known', async () => {
     const inner = vi
       .fn<IrisLookup>()
