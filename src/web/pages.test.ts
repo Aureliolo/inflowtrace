@@ -67,6 +67,10 @@ it('sends framing and base-uri protection headers with every page', () => {
     expect(headers).toContain(line);
 });
 
+it('draws the saved-data chip in the text colour that passes contrast on its grey', () => {
+  expect(read('./styles.css')).toMatch(/\.asof \{[^}]*\n {2}color: var\(--text\);/);
+});
+
 it('keeps the pay page free of inline styles and hard-coded colours', () => {
   for (const file of ['./pay.ts', './pay-view.ts']) {
     expect(read(file)).not.toContain('style=');
@@ -77,7 +81,7 @@ it('keeps the pay page free of inline styles and hard-coded colours', () => {
 
 it('folds Send test payment to its icon on a phone and keeps the top bar buttons square', () => {
   const css = read('./styles.css');
-  expect(css).toContain('.tsend {\n    width: 32px;\n    padding: 0;\n  }\n  .tsend .tl {\n    display: none;\n  }');
+  expect(css).toContain('.tsend {\n    width: 32px;\n    padding: 0;\n  }\n\n  .tsend .tl {\n    display: none;\n  }');
   expect(css).toContain('.top .btn {\n    flex: none;\n  }');
 });
 

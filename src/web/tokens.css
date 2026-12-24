@@ -34,7 +34,7 @@
   --arb: #28a0f0;
   --op: #ff0420;
   --avax: #e84142;
-  --shadow: 0 1px 1px rgba(10, 37, 64, 0.06), 0 2px 5px rgba(10, 37, 64, 0.04);
+  --shadow: 0 1px 1px rgb(10 37 64 / 6%), 0 2px 5px rgb(10 37 64 / 4%);
   --r: 6px;
   --s1: 4px;
   --s2: 8px;
@@ -53,6 +53,7 @@
 }
 
 /* Plain CSS cannot share one block between the media query and the explicit dark theme. */
+
 /* jscpd:ignore-start */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -83,6 +84,7 @@
     --neu: #aab4cf;
     --side: #121a2e;
     --shadow: none;
+
     color-scheme: dark;
   }
 }
@@ -115,6 +117,8 @@
   --neu: #aab4cf;
   --side: #121a2e;
   --shadow: none;
+
   color-scheme: dark;
 }
+
 /* jscpd:ignore-end */
