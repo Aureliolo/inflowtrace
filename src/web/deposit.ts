@@ -56,7 +56,9 @@ async function claim(deposit: NonNullable<Found['deposit']>): Promise<void> {
   }
   try {
     const signed = await signClaim(ethereum, deposit, control('customer', HTMLInputElement).value);
-    out.innerHTML = 'code' in signed ? claimedHtml(signed.code) : wrongWalletHtml(signed.wrongWallet, deposit.sender);
+    if ('code' in signed) out.innerHTML = claimedHtml(signed.code, location.href);
+    else if ('badId' in signed) out.innerHTML = claimNoteHtml('bad', 'That is not a customer ID. Check the number.');
+    else out.innerHTML = wrongWalletHtml(signed.wrongWallet, deposit.sender);
   } catch {
     out.innerHTML = claimNoteHtml('warn', 'Nothing was signed. Try again when you are ready.');
   }
