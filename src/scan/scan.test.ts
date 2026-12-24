@@ -321,6 +321,15 @@ describe('scan with synthetic RPC answers', () => {
         customerId: '43',
         ...pq,
       });
+      const [released] = await scanned([
+        pqEvent(3, 'credited_pq', { customer_id: 43n }),
+        settleEvent(4, 'released', { customer_id: 43n }),
+      ]);
+      expect(released?.chain.settled).toMatchObject({
+        kind: 'release',
+        approver: pq.approver,
+        postQuantum: true,
+      });
     });
 
     it('reads the settlement, its approver and the delivery from fee-bumped transactions', async () => {
