@@ -5,7 +5,7 @@ import type { DeployedContract, Deployments } from './record.ts';
 
 export const TESTNET_TRANSMITTER = 'CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY';
 export const TESTNET_MESSENGER = 'CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP';
-export const TESTNET_USDC = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
+export const TESTNET_USDC_CONTRACT = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
 
 const WASM_DIR = 'target/wasm32v1-none/release';
 
@@ -112,7 +112,7 @@ export function deploy(
     '--admin',
     deployer,
     '--usdc',
-    TESTNET_USDC,
+    TESTNET_USDC_CONTRACT,
     '--messenger',
     TESTNET_MESSENGER,
     '--min_attributed',
@@ -122,7 +122,7 @@ export function deploy(
     '--treasury',
     treasury.id,
     '--usdc',
-    TESTNET_USDC,
+    TESTNET_USDC_CONTRACT,
     '--transmitter',
     TESTNET_TRANSMITTER,
     '--messenger',
@@ -138,7 +138,7 @@ export function deploy(
     network: 'testnet',
     deployedAt: now().toISOString(),
     deployer,
-    usdc: TESTNET_USDC,
+    usdc: TESTNET_USDC_CONTRACT,
     transmitter: TESTNET_TRANSMITTER,
     treasury,
     receiver,

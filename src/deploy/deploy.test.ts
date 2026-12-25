@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { identitySecret, stellarBin, type Exec } from '../stellar-cli.ts';
-import { TESTNET_MESSENGER, TESTNET_TRANSMITTER, TESTNET_USDC, deploy, rotateApprover } from './deploy.ts';
+import { TESTNET_MESSENGER, TESTNET_TRANSMITTER, TESTNET_USDC_CONTRACT, deploy, rotateApprover } from './deploy.ts';
 import { approverOf, depositFactoriesOf, depositFactoryOn, parseDeployments } from './record.ts';
 
 const TREASURY = 'CDHYX4EQACINBOFBWWHE723RY6XKXGTRNIOQGQZQKR4I4FFRKOG2JVJ7';
@@ -71,16 +71,16 @@ describe('deploy', () => {
     expect(calls[8]?.join(' ')).toContain('add_approver --approver GAPPROVER --limit 15000000');
     const receiverDeploy = calls[6]?.join(' ') ?? '';
     expect(receiverDeploy).toContain(
-      `--treasury ${TREASURY} --usdc ${TESTNET_USDC} --transmitter ${TESTNET_TRANSMITTER} --messenger ${TESTNET_MESSENGER}`,
+      `--treasury ${TREASURY} --usdc ${TESTNET_USDC_CONTRACT} --transmitter ${TESTNET_TRANSMITTER} --messenger ${TESTNET_MESSENGER}`,
     );
     expect(calls[4]?.join(' ')).toContain(
-      `--admin ${DEPLOYER} --usdc ${TESTNET_USDC} --messenger ${TESTNET_MESSENGER} --min_attributed ${MIN_ATTRIBUTABLE.toString()}`,
+      `--admin ${DEPLOYER} --usdc ${TESTNET_USDC_CONTRACT} --messenger ${TESTNET_MESSENGER} --min_attributed ${MIN_ATTRIBUTABLE.toString()}`,
     );
     expect(record).toEqual({
       network: 'testnet',
       deployedAt: '2026-12-15T10:00:00.000Z',
       deployer: DEPLOYER,
-      usdc: TESTNET_USDC,
+      usdc: TESTNET_USDC_CONTRACT,
       transmitter: TESTNET_TRANSMITTER,
       treasury: { id: TREASURY, wasmHash: '0'.repeat(63) + '1', uploadTx: '1'.repeat(64), deployTx: '3'.repeat(64) },
       receiver: { id: RECEIVER, wasmHash: '0'.repeat(63) + '2', uploadTx: '2'.repeat(64), deployTx: '4'.repeat(64) },
