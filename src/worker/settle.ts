@@ -75,23 +75,35 @@ export async function handleSettle(request: Request, deps: SettleDeps, config: S
   }
 }
 
-const wasSent = (outcome: Outcome): boolean =>
-  outcome.ok || (outcome.signed !== undefined && outcome.code === undefined);
+const wasSent = (outcome: Outcome): boolean => outcome.ok || (outcome.signed !== undefined && !outcome.refused);
+
+const countKey = (visitor: string): string => `settle:${visitor}`;
+
+async function overCap(visitors: Visitors, visitor: string): Promise<Response | undefined> {
+  if ((await visitors.visits(countKey(visitor))) < SETTLE_DAILY) return undefined;
+  return refuse(429, `Each visitor can settle ${String(SETTLE_DAILY)} deposits a day. Try again tomorrow.`);
+}
 
 async function sendCounted(
   { lock, visitors }: SettleConfig,
   visitor: string,
   send: () => Promise<Outcome>,
 ): Promise<Response> {
-  const counted = `settle:${visitor}`;
+  let unanswered = false;
   try {
-    return await guarded(lock, async () => {
-      if ((await visitors.visits(counted)) >= SETTLE_DAILY)
-        return refuse(429, `Each visitor can settle ${String(SETTLE_DAILY)} deposits a day. Try again tomorrow.`);
-      const outcome = await send();
-      if (wasSent(outcome)) await visitors.note(counted).catch(() => undefined);
-      return reply(200, outcome);
-    });
+    return await guarded(
+      lock,
+      async () => {
+        const over = await overCap(visitors, visitor);
+        if (over) return over;
+        const outcome = await send();
+        unanswered = !outcome.ok && outcome.unanswered === true;
+        if (wasSent(outcome)) await visitors.note(countKey(visitor)).catch(() => undefined);
+        return reply(200, outcome);
+      },
+      false,
+      () => unanswered,
+    );
   } catch (error) {
     if (error instanceof SendBusy) return refuse(409, 'Another settlement is being sent. Try again in a moment.');
     throw error;
@@ -110,6 +122,8 @@ async function route(request: Request, deps: SettleDeps, config: SettleConfig): 
   if (asked.treasury !== treasury) return refuse(403, 'That is not the Test mode treasury.');
   const visitor = visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
   if (!(await allow(visitor))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
+  const over = await overCap(config.visitors, visitor);
+  if (over) return over;
   const item = (await deps.strays(asked.deposit)).find((s) => s.deposit.txHash === asked.deposit);
   if (!item) return refuse(409, 'That unmatched deposit is not open.');
   const action: StrayAction =
