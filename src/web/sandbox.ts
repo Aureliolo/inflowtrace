@@ -27,7 +27,6 @@ import {
   balanceHtml,
   creditedHtml,
   historyHtml,
-  isLate,
   legMemory,
   legNote,
   isOpenCard,
@@ -43,6 +42,7 @@ import {
   testCards,
   testView,
   settledItems,
+  transferClock,
   waitingRowHtml,
   type Approval,
   type PendingPayment,
@@ -99,6 +99,7 @@ export function mountSandbox(
   let freeAt: number | undefined;
   let checks = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
+  let clocking: ReturnType<typeof setInterval> | undefined;
   let typed = false;
   let toSettle: string | undefined;
   const pinned: Pins = new Map();
@@ -162,6 +163,14 @@ export function mountSandbox(
       toSettle === undefined && (sending || held || availability === undefined || id === undefined || refusal !== '');
   }
 
+  function tickPending(): void {
+    const now = nowSeconds();
+    for (const payment of pending) {
+      const clock = top.querySelector(`[data-pending="${payment.txHash}"] [data-clock]`);
+      if (clock) clock.textContent = transferClock(payment, now);
+    }
+  }
+
   function render(): void {
     if (!cards || !treasury) return;
     const table = treasury;
@@ -179,7 +188,9 @@ export function mountSandbox(
     top.innerHTML =
       note +
       arrivedHtml(landed, items, table, shown.customers, pinned).html +
-      pending.map((p) => pendingHtml(p, isLate(p, now), shown.customers)).join('');
+      pending.map((p) => pendingHtml(p, now, shown.customers)).join('');
+    clearInterval(clocking);
+    if (pending.length > 0) clocking = setInterval(tickPending, 1000);
     const view = testCards(cards, pinned, openTx, approved, limitOf(shown.deployments));
     current = view.current;
     openTx = current?.deposit.txHash;

@@ -266,12 +266,20 @@ function duration(seconds: number): string {
   return whole < 60 ? `${String(whole)} s` : `${String(Math.floor(whole / 60))} min ${String(whole % 60)} s`;
 }
 
-export function clockText(progress: Progress, now: number): string {
-  const seconds = Math.max(0, Math.floor(now - (progress.at ?? now)));
+export function elapsedText(elapsed: number, limit: number, about: string): string {
+  const seconds = Math.max(0, Math.floor(elapsed));
   const clock = `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
-  const [limit, about] = progress.choice.kind === 'refund' ? [300, '5 min'] : [10, '10 s'];
   return seconds > limit ? `Taking longer than usual, ${clock}` : `${clock} of about ${about}`;
 }
+
+export function clockText(progress: Progress, now: number): string {
+  const [limit, about] = progress.choice.kind === 'refund' ? [300, '5 min'] : [10, '10 s'];
+  return elapsedText(now - (progress.at ?? now), limit, about);
+}
+
+export const stepHtml = (state: string, label: string, lines: readonly string[]): string =>
+  `<li class="${state}"${state === 'active' ? ' aria-current="step"' : ''}><span class="sd">${state === 'done' ? icon('check') : ''}</span>` +
+  `<b>${label}</b>${lines.map((l) => `<span>${l}</span>`).join('')}</li>`;
 
 function progressStatus({ progress }: DecisionView): Status {
   if (!progress || progress.state === 'resolved') return { tone: '', html: '' };
@@ -555,9 +563,6 @@ function stepsHtml(view: DecisionView, now: number): string {
   if (!progress || progress.first || (progress.tx === undefined && progress.state === 'resolved')) return '';
   const refund = progress.choice.kind === 'refund';
   const done = progress.state !== 'sending' && progress.unconfirmed !== true;
-  const step = (state: string, label: string, lines: readonly string[]): string =>
-    `<li class="${state}"${state === 'active' ? ' aria-current="step"' : ''}><span class="sd">${state === 'done' ? icon('check') : ''}</span>` +
-    `<b>${label}</b>${lines.map((l) => `<span>${l}</span>`).join('')}</li>`;
   let confirming = [`<span data-clock>${clockText(progress, now)}</span>`];
   if (done)
     confirming =
@@ -576,9 +581,9 @@ function stepsHtml(view: DecisionView, now: number): string {
   const arrived = refund ? 'Arrived' : 'Booked';
   return (
     '<ol class="dc-steps" aria-label="Progress">' +
-    step(unsent ? 'active' : 'done', 'Sent', sent) +
-    step(done ? 'done' : unsent ? '' : 'active', 'Confirming', confirming) +
-    step(done ? 'done' : '', arrived, place) +
+    stepHtml(unsent ? 'active' : 'done', 'Sent', sent) +
+    stepHtml(done ? 'done' : unsent ? '' : 'active', 'Confirming', confirming) +
+    stepHtml(done ? 'done' : '', arrived, place) +
     '</ol>'
   );
 }

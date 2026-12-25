@@ -25,7 +25,7 @@ import {
   statusOf,
   pastDeposits,
 } from './stray-rows.ts';
-import { decisionView, type DecisionView, type Progress } from './decision-card.ts';
+import { decisionView, elapsedText, stepHtml, type DecisionView, type Progress } from './decision-card.ts';
 import { pqApproverMatches, pqKeyId } from '../refund/pq.ts';
 import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'json' };
 
@@ -326,11 +326,12 @@ export function pollWhile(
   };
 }
 
-export const pendingHtml = (
-  { txHash, customerId, outcome, amount }: PendingPayment,
-  late = false,
-  customers: readonly Customer[] = [],
-): string => {
+export const transferClock = ({ sentAt }: { sentAt: number }, now: number): string =>
+  elapsedText(now - sentAt, 120, '2 min');
+
+export const pendingHtml = (payment: PendingPayment, now: number, customers: readonly Customer[] = []): string => {
+  const { txHash, customerId, outcome, amount } = payment;
+  const late = isLate(payment, now);
   const burn =
     `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">` +
     `${escapeHtml(shortId(txHash))}</a>`;
@@ -338,15 +339,20 @@ export const pendingHtml = (
     outcome === 'paid'
       ? `It lands paid for ${escapeHtml(customerName(BigInt(customerId), customers))}.`
       : 'It lands in Test mode unmatched.';
-  const text = late
-    ? `Taking longer than usual. Check the transfer ${burn} on Ethereum Sepolia. ${lands}`
-    : `Sent from Ethereum Sepolia: ${burn}. It arrives in about 2 minutes. ${lands}`;
   return (
     `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">` +
     `${usdcText(amount)}<small>USDC</small></div><div class="muted">` +
     `${escapeHtml(customerLabel(customerId, customers))}</div></div><span class="badge info">` +
-    `${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div><div class="res info">` +
-    `${icon('info')}<span>${text}</span></div></div>`
+    `${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div>` +
+    '<ol class="dc-steps" aria-label="Progress">' +
+    stepHtml('done', 'Sent', [`From Ethereum Sepolia: ${burn}`]) +
+    stepHtml('active', 'Confirming', [`<span data-clock>${transferClock(payment, now)}</span>`]) +
+    stepHtml('', 'Arrived', [lands]) +
+    '</ol>' +
+    (late
+      ? `<div class="res info">${icon('info')}<span>Check the transfer ${burn} on Ethereum Sepolia.</span></div>`
+      : '') +
+    '</div>'
   );
 };
 
