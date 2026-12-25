@@ -585,9 +585,12 @@ nav.menu {
 }
 
 .wal {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
+  display: contents;
+}
+
+.top .tsend,
+.top #connect {
+  order: 1;
 }
 
 .page {
@@ -3196,11 +3199,7 @@ tr:has(.xb) {
   margin-left: 0;
 }
 
-#wal .wget {
-  margin-left: var(--s2);
-}
-
-@media (width <= 860px) {
+@media (width <= 1000px) {
   #wal .wget {
     display: none;
   }

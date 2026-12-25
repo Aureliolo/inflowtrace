@@ -894,7 +894,7 @@ try {
   if ((await desk.locator('#payments-body .xb[aria-expanded="true"]').count()) === 0)
     problems.push('desk: a click anywhere on a payment row does not open its detail.');
   await go('home');
-  if (await desk.locator('.top #wal').isVisible())
+  if (await desk.locator('.top #connect').isVisible())
     problems.push('desk: Install wallet shows on Home, where no wallet action exists.');
   await desk
     .locator('#home-body .tryit')
@@ -909,7 +909,7 @@ try {
   )
     problems.push('desk: dismissing Try it does not keep it dismissed.');
   await go('sandbox');
-  if (await desk.locator('.top #wal').isVisible())
+  if (await desk.locator('.top #connect').isVisible())
     problems.push('desk: Install wallet shows in Test mode, where no wallet is needed.');
   await go('unmatched');
   const install = desk.locator('.top #wal a', { hasText: 'Install wallet' });
@@ -943,7 +943,7 @@ try {
     problems.push('desk: the reason it cannot be approved is not under the deposit header.');
   if (!(await banner.innerText()).startsWith('No wallet found.'))
     problems.push('desk: with no wallet installed the card does not say so.');
-  if ((await detail.locator('button[data-a="connect"]').count()) !== 1)
+  if ((await detail.locator('button[data-a="connect"]', { hasText: /^Connect to approve$/ }).count()) !== 1)
     problems.push('desk: with no wallet installed the card does not offer Connect to approve.');
   if ((await detail.locator('#approvals').count()) !== 1 || (await detail.locator('details.dc-from').count()) !== 1)
     problems.push('desk: Import approval file or the From disclosure is missing.');
@@ -1245,10 +1245,16 @@ try {
 
   const steady = await context.newPage();
   await steady.goto(`${base}#unmatched`);
-  const walletWidth = async () => (await steady.locator('#connect').boundingBox())?.width;
-  const early = await walletWidth();
+  const headerAt = async () => {
+    const [wallet, send] = await Promise.all(
+      ['#connect', '.top .tsend'].map((selector) => steady.locator(selector).boundingBox()),
+    );
+    return JSON.stringify([wallet?.width, send?.x]);
+  };
+  const early = await headerAt();
   await steady.locator('.top #wal a', { hasText: 'Install wallet' }).waitFor({ timeout: 30_000 });
-  if (early !== (await walletWidth())) problems.push('desk: the wallet button changes width while Varial is detected.');
+  if (early !== (await headerAt()))
+    problems.push('desk: the header Send test payment or wallet button moves while Varial is detected.');
   await steady.close();
 
   const skipped = await open('#main');

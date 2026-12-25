@@ -40,6 +40,7 @@ describe('instant search answers', () => {
       label: 'INV-4301, Open, Alice Ltd, Customer 43',
       view: 'customers',
       open: '#customers-body tr[data-cid="43"] .xb',
+      exact: ['INV-4301'],
     });
     const paidRows = paymentRows(
       [
@@ -169,16 +170,35 @@ describe('the search box', () => {
     expect([list.hidden, box.blurred]).toEqual([true, 1]);
   });
 
-  it('takes Enter to the first suggestion, also after Escape, and drops the filters that would hide it', () => {
-    const { picks, submit, show, type, key } = mounted();
-    type('3.00');
-    key('Enter');
-    expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ group: 'Payments' }));
-    expect(picks).toEqual({ status: '' });
-    type('INV-4301');
-    key('Escape');
-    key('Enter');
-    expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ group: 'Invoices' }));
+  it.each(['base', 'b'])('keeps %s as a search on Enter, also after Escape, since it finds several', (text) => {
+    const two = rows.flatMap((row) => [
+      { ...row, domain: 6 },
+      { ...row, key: 'other', domain: 6 },
+    ]);
+    const { box, picks, submit, show, type, key } = mounted(false, false, () => two);
+    expect(suggestions(text, { customers: config.customers, rows: two, pages }, T).length).toBeGreaterThan(1);
+    for (const keys of [['Enter'], ['Escape', 'Enter']]) {
+      type(text);
+      for (const name of keys) key(name);
+    }
+    expect(show).not.toHaveBeenCalled();
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect([box.value, box.blurred, picks]).toEqual([text, 0, { status: 'Refunded' }]);
+  });
+
+  it.each([
+    ['the only suggestion', '3.00', 'Payments'],
+    ['a pasted hash', rows[0]?.stellarTx ?? rows[0]?.sourceTx ?? '', 'Payments'],
+    ['an invoice number', 'inv-4301', 'Invoices'],
+    ['a customer ID', '43', 'Customers'],
+  ])('takes Enter to %s, also after Escape', (_, text, group) => {
+    const { submit, show, type, key } = mounted();
+    for (const keys of [['Enter'], ['Escape', 'Enter']]) {
+      show.mockClear();
+      type(text);
+      for (const name of keys) key(name);
+      expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ group }));
+    }
     expect(submit).not.toHaveBeenCalled();
   });
 
