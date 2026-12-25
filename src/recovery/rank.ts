@@ -19,6 +19,7 @@ export interface Candidate {
   readonly score: number;
   readonly evidence: readonly string[];
   readonly kinds: readonly (keyof typeof SCORE)[];
+  readonly invoice?: Invoice;
 }
 
 export const SCORE = {
@@ -38,6 +39,7 @@ export interface Paid {
   fee?: bigint | undefined;
   sourceChain?: Deposit['sourceChain'] | undefined;
   reference?: string | undefined;
+  time?: number;
 }
 
 export const unrecorded = ({ fee, sourceChain }: Paid): boolean => fee === undefined && typeof sourceChain === 'number';
@@ -115,7 +117,7 @@ function evidenceFor(
   customer: Customer,
   history: readonly PastDeposit[],
   steady: ReturnType<typeof steadyFrom>,
-): { score: number; evidence: string[]; kinds: (keyof typeof SCORE)[] } {
+): { score: number; evidence: string[]; kinds: (keyof typeof SCORE)[]; invoice?: Invoice } {
   const { deposit } = exception;
   const found: { kind: keyof typeof SCORE; score: number; text: string }[] = [];
   const seen =
@@ -202,6 +204,7 @@ function evidenceFor(
     score: found.reduce((sum, f) => sum + f.score, 0),
     evidence: found.map((f) => f.text),
     kinds: found.map((f) => f.kind),
+    ...(invoice && { invoice }),
   };
 }
 

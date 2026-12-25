@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskView } from './desk-model.ts';
 import type { ChainBalance } from './payments.ts';
-import { backoff, readAgreeing, rereadTurn, shownTime, type Reads, type Shown } from './reread.ts';
+import { backoff, owedRefresh, readAgreeing, rereadTurn, shownTime, type Reads, type Shown } from './reread.ts';
 import type { Transit, TransitBurn } from './transit.ts';
 
 const viewAt = (...times: number[]): DeskView =>
@@ -52,6 +52,30 @@ describe('a re-read turn', () => {
     expect(pair).toEqual([2, balance(2n)]);
   });
 
+  it('reads twice when a difference appears, then once while it lasts', async () => {
+    let asked = 0;
+    const { shown, reads } = desk({
+      newer: (view) => {
+        asked += 1;
+        return Promise.resolve({ view: { ...view }, changed: false });
+      },
+      chain: () => Promise.resolve(balance(6n)),
+      agrees: (_, chain) => chain[0]?.balance === 5n,
+    });
+    await rereadTurn(reads);
+    expect(asked).toBe(2);
+    shown.chain = balance(6n);
+    expect(await rereadTurn(reads)).toMatchObject({ complete: true });
+    expect(asked).toBe(3);
+  });
+
+  it('asks for a full refresh when the RPC no longer keeps everything since the last read', async () => {
+    const { reads } = desk({
+      newer: (view) => Promise.resolve({ view: { ...view, movedFrom: 80 }, changed: false }),
+    });
+    expect(await rereadTurn(reads)).toMatchObject({ behind: true });
+  });
+
   it('never compares new books with the old balance, and says the turn was not whole', async () => {
     const failed = { chain: () => Promise.resolve(undefined) };
     const moved = desk({ ...failed, newer: (view) => Promise.resolve({ view: { ...view }, changed: true }) });
@@ -94,6 +118,23 @@ describe('after a failed turn', () => {
     waits.ran(true);
     expect(waits.skips()).toBe(false);
     expect(gap()).toBe(1);
+  });
+});
+
+describe('a full refresh after falling behind', () => {
+  it('stays owed while it fails and counts each failure, then is done', async () => {
+    let failures = 0;
+    const answers = [false, false, true];
+    const full = owedRefresh(
+      () => Promise.resolve(answers.shift() === true),
+      () => (failures += 1),
+    );
+    expect(full.owed()).toBe(false);
+    await full.run();
+    await full.run();
+    expect([full.owed(), failures]).toEqual([true, 2]);
+    await full.run();
+    expect([full.owed(), failures]).toEqual([false, 2]);
   });
 });
 

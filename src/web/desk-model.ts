@@ -22,6 +22,7 @@ export interface DeskView {
   intro: string[];
   recordedOnly?: true;
   savedAt?: number;
+  movedFrom?: number;
 }
 
 export interface Signed {
@@ -104,6 +105,7 @@ export async function loadDesk(
     deposits,
     fromLedger: read.fromLedger,
     latestLedger: read.latestLedger,
+    ...(read.movedFrom !== undefined && { movedFrom: read.movedFrom }),
     intro: [
       `Read live from the Stellar testnet. Receiver ${deployments.receiver.id}. Treasury ${deployments.treasury.id}.`,
       SNAPSHOT_NOTE,
