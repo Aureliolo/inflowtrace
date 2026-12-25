@@ -113,6 +113,8 @@ npx vite preview --outDir ../../dist-web
 
 Open the printed address for the desk, `/pay.html` for the pay page and `/deposit.html` for Find a deposit. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads all three pages in a headless browser and runs an axe-core accessibility audit on them. It needs `npx playwright install chromium` once.
 
+A pay page opened for an invoice that is already paid says so, and asks for a second press ("Pay anyway") before it shows a way to pay.
+
 A pay page whose amount is an open invoice says it is paid only when one payment closes that invoice. Several payments, or one above the amount plus Circle's fee, are shown as received for the shop to match.
 
 ## Find a deposit

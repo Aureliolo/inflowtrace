@@ -673,12 +673,6 @@ nav.menu {
   }
 }
 
-@media (width <= 700px) {
-  .stats {
-    grid-template-columns: 1fr;
-  }
-}
-
 .total {
   border-top: 1px solid var(--border);
   padding-top: var(--s3);
@@ -900,12 +894,6 @@ nav.menu {
   background: transparent;
   color: var(--ink);
   font: inherit;
-}
-
-.sentence {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--t-sm);
 }
 
 #sandbox-body {
@@ -1413,49 +1401,6 @@ tr:last-child td {
   border-top: 1px solid var(--border);
 }
 
-.opt {
-  display: inline-flex;
-  border: 1px solid var(--border-2);
-  border-radius: var(--r);
-  overflow: hidden;
-  background: var(--surface);
-  flex-wrap: wrap;
-  width: fit-content;
-  max-width: 100%;
-}
-
-.opt button {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font: 600 var(--t-sm) var(--f);
-  height: 30px;
-  padding: 0 12px;
-  cursor: pointer;
-}
-
-.opt button + button {
-  border-left: 1px solid var(--border-2);
-}
-
-.opt button[aria-pressed='true'] {
-  background: var(--accent-soft);
-  color: var(--ink);
-}
-
-.opt button:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.opt button .ic {
-  width: 12px;
-  height: 12px;
-}
-
 details.dt summary {
   cursor: pointer;
   color: var(--muted);
@@ -1754,16 +1699,6 @@ dialog :is(form, .plink) {
 
 tr.ex td {
   background: var(--surface-2);
-}
-
-.dis {
-  margin-top: var(--s3);
-  padding-top: var(--s3);
-  border-top: 1px solid var(--border);
-}
-
-.kv.cols {
-  grid-template-columns: 140px 1fr 140px 1fr;
 }
 
 .addr {
@@ -2410,10 +2345,6 @@ tr:has(.xb) {
 
   #routes {
     order: 2;
-  }
-
-  .kv.cols {
-    grid-template-columns: 110px 1fr;
   }
 
   body .show-sm {
@@ -3494,10 +3425,6 @@ tr:has(.xb) {
 
   body:has(.dc) .toast {
     bottom: 84px;
-  }
-
-  .unm-x {
-    display: none;
   }
 }
 

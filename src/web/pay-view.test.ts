@@ -49,6 +49,24 @@ describe('credited row in transit', () => {
   });
 });
 
+describe('an invoice that is already paid', () => {
+  const paid = { reference: 'INV-4301', date: '15 Dec 11:26' };
+
+  it('holds the address and the networks back until the second press', () => {
+    const held = payHtml(view({ paid }));
+    expect(held).toContain('Invoice INV-4301 is already paid.');
+    expect(held).toContain('Paid on 15 Dec 11:26 (UTC).');
+    expect(held).toContain('data-act="anyway">Pay anyway');
+    expect(held).not.toContain('data-net=');
+    expect(held).not.toContain('Deposit address');
+    const open = payHtml(view({ paid: { ...paid, anyway: true } }));
+    expect(open).toContain('Invoice INV-4301 is already paid.');
+    expect(open).not.toContain('Pay anyway');
+    expect(open).toContain('data-net=');
+    expect(open).toContain('Deposit address');
+  });
+});
+
 describe('waiting view', () => {
   it('says before payment how a Stellar transfer to the address is credited', () => {
     const note = 'Your customer number is part of this address.';

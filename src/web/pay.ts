@@ -41,8 +41,9 @@ import {
   UnconfirmedError,
   type Signed,
 } from './pay-stellar.ts';
-import { demoHtml, invalidHtml, payHtml, type Method, type WalletView } from './pay-view.ts';
-import { byId, initTheme } from './shared.ts';
+import type { AlreadyPaid } from './pay-paid.ts';
+import { demoHtml, invalidHtml, invoiced, payHtml, type Method, type WalletView } from './pay-view.ts';
+import { byId, initTheme, rpcFetch } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
 const POLL_MS = 10_000;
@@ -77,6 +78,8 @@ function start(customerId: string, amount: string): void {
   let stellarAccount: string | undefined;
   let lost: 'failed' | 'unfound' | undefined;
   const checkedAt = new Map<NetworkId, number>();
+  let alreadyPaid: AlreadyPaid | undefined;
+  let anyway = false;
   const unreadable = new Set<NetworkId>();
   let paymentOpen = false;
   let attempts = 0;
@@ -113,6 +116,7 @@ function start(customerId: string, amount: string): void {
       method,
       wallet: { ...wallet, stuck },
       progress,
+      ...(alreadyPaid && !sent && !paymentOpen && { paid: { ...alreadyPaid, ...(anyway && { anyway }) } }),
       openedAt: session?.openedAt ?? Date.now(),
       ...(sent && {
         sourceTx: sent.tx,
@@ -584,6 +588,9 @@ function start(customerId: string, amount: string): void {
     else if (act === 'change') {
       event.preventDefault();
       void changeWallet();
+    } else if (act === 'anyway') {
+      anyway = true;
+      render();
     } else if (act === 'check' && control) void checkNow(control);
     else if (act === 'receipt') window.print();
     else if (act === 'pay') {
@@ -604,9 +611,17 @@ function start(customerId: string, amount: string): void {
   window.addEventListener('beforeprint', () => {
     for (const details of document.querySelectorAll('details')) details.open = true;
   });
+  const checkPaid = async (): Promise<void> => {
+    if (sent || !invoiced({ config, customerId, amount })) return;
+    const read = await import('./pay-paid.ts');
+    alreadyPaid = await read.alreadyPaid(rpcFetch, config, BigInt(customerId), requested);
+    render();
+  };
+
   loadFee();
   render();
   void poll();
+  void checkPaid().catch(() => undefined);
 }
 
 document.addEventListener('click', (event) => {

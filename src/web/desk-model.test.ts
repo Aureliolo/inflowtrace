@@ -25,7 +25,7 @@ import {
   isSaved,
   asSaved,
 } from './desk-model.ts';
-import { config, envelopeFrom, stray } from './testing.ts';
+import { config, emptyRpc as empty, envelopeFrom, stray } from './testing.ts';
 
 const payer = Keypair.random().publicKey();
 const asset = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
@@ -62,13 +62,6 @@ function testnet(): { fetchFn: RpcFetch; urls: string[] } {
   };
   return { fetchFn, urls };
 }
-
-const empty: RpcFetch = (_url, init) => {
-  const { method } = JSON.parse(init.body) as { method: string };
-  const result =
-    method === 'getHealth' ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor, latestLedger: 1000 };
-  return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
-};
 
 const recorded = (eventId: string) => ({
   ...deposit({ txHash: eventId.padEnd(64, '0') }),
@@ -245,6 +238,9 @@ describe('reading again', () => {
     const same = await readNewer(testnet().fetchFn, config, view);
     expect(same.changed).toBe(false);
     expect(same.view.fromLedger).toBe(view.fromLedger);
+    expect(same.view.movedFrom).toBeUndefined();
+    const asleep = await readNewer(testnet().fetchFn, config, { ...view, latestLedger: 50 });
+    expect(asleep.view.movedFrom).toBe(30);
     const quiet = testnet();
     expect((await readNewer(empty, config, view)).changed).toBe(false);
     const first = await loadDesk(empty, config);

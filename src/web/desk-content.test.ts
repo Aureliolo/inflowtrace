@@ -76,6 +76,20 @@ describe('the statement and the search key hint', () => {
   });
 });
 
+describe('a re-read on the desk', () => {
+  const desk = readFileSync(new URL('./desk.ts', import.meta.url), 'utf8');
+
+  it('moves the Updated line also when nothing changed', () => {
+    expect(desk).toContain("showRows(current);\n      byId('status').innerHTML = statusLine(current, readAt);");
+  });
+
+  it('refreshes in full after falling behind, and keeps the minute pace while books and chain differ', () => {
+    expect(desk).toContain('if (turn.behind) {\n      await refresh();');
+    expect(desk).toContain('void reread();');
+    expect(desk).toContain('waits.ran(turn.complete);');
+  });
+});
+
 describe('a pressed button', () => {
   it('goes a shade darker and 1 px down, and stays still under reduced motion', () => {
     const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');

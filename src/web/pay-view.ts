@@ -2,6 +2,7 @@ import { CHAINS, STELLAR_EXPLORER, type ChainName } from '../burn/chains.ts';
 import { escapeHtml } from '../demo/page.ts';
 import { formatRounded, formatUsdc } from '../recovery/format.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
+import type { AlreadyPaid } from './pay-paid.ts';
 import { LOGO, icon, type IconName } from './icons.ts';
 import {
   NETWORKS,
@@ -70,6 +71,7 @@ export interface PayView {
   here?: string;
   canBack: boolean;
   feeBps?: number;
+  paid?: AlreadyPaid & { anyway?: true };
 }
 
 const MARK = (letters: string): string =>
@@ -165,7 +167,7 @@ function offer(v: PayView, method: Method): string {
   return `${price}, under 5 min`;
 }
 
-const invoiced = ({ config, customerId, amount }: PayView): boolean =>
+export const invoiced = ({ config, customerId, amount }: Pick<PayView, 'config' | 'customerId' | 'amount'>): boolean =>
   config.customers
     .find((c) => c.id === BigInt(customerId))
     ?.openInvoices.some((i) => !i.recurring && i.amount === toStellarUnits(amount)) === true;
@@ -454,8 +456,22 @@ function rest(v: PayView, remaining: bigint): string {
   );
 }
 
+function paidNotice({ reference, date }: AlreadyPaid): string {
+  return alertNote(
+    'info',
+    'info',
+    `<b>Invoice ${escapeHtml(reference)} is already paid.</b> Paid on ${date} (UTC).`,
+    'note',
+  );
+}
+
 function picker(v: PayView, target: ScanTarget): string {
-  const { method } = v;
+  const { method, paid } = v;
+  if (paid && !paid.anyway)
+    return (
+      `${lostNote(v)}${paidNotice(paid)}` +
+      '<div class="acts"><button class="btn" type="button" data-act="anyway">Pay anyway</button></div>'
+    );
   const open = v.wallet.paying === true;
   const nets = NETWORKS.map(
     (n) =>
@@ -463,7 +479,7 @@ function picker(v: PayView, target: ScanTarget): string {
       `${MARKS[n]}${networkLabel(n)}${n === v.network ? icon('check') : ''}</button>`,
   ).join('');
   return (
-    `${lostNote(v)}<span class="label" id="pf">Pay from</span><details class="netd"${v.phone ? '' : ' open'}>` +
+    `${lostNote(v)}${paid ? paidNotice(paid) : ''}<span class="label" id="pf">Pay from</span><details class="netd"${v.phone ? '' : ' open'}>` +
     `<summary>${MARKS[v.network]}${networkLabel(v.network)}<span>Change</span></summary>` +
     `<div class="nets" role="group" aria-labelledby="pf">${nets}</div></details>
 ${methodTabs(v, target)}
