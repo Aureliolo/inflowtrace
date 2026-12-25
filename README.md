@@ -56,16 +56,16 @@ The full rules are in [public routes and abuse](docs/threat-model.md#public-rout
 - **Guard.** It refuses a cross-chain burn whose `destinationCaller` or recipient would strand the mint, before anything is sent. It also refuses bad hook data, a customer ID never issued, a wrong destination domain, a bad amount, a `burnToken` that is not testnet USDC and a `maxFee` that could leave a fast transfer under 1 USDC. It warns about fields it does not read. Use it from the command line or [in your own sender](docs/guard.md).
 - **Deposit from another chain.** Circle CCTP V2 brings USDC from five EVM testnets into our receiver contract, with the customer ID attached.
 - **One contract, many deposit addresses.** The treasury contract books each customer at a muxed W address (CAP-84). Each customer ID also has an address on each of the five EVM testnets that takes a plain transfer. See [deposit addresses](docs/reference.md#deposit-addresses-on-the-evm-testnets).
-- **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain.
+- **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain. Above a set limit, two approvers must agree.
 - **[Find a deposit](https://inflowtrace.paradisia.ch/deposit.html).** It shows where a payment is from its source transaction hash. On a payment the main treasury holds, an ordinary paying wallet can sign a claim link for the business. The link proves only that this wallet asks, and a person still decides.
 - **Missing memos.** `inflowtrace memos <G address>` and the desk's Missing memos page list what a pooled account received with no memo, and whose each likely is. On 10,148 real mainnet deposits with the memo hidden, it named a likely owner for 665 and was right for 657 ([method](docs/real-deposits.md)). We saw that whole week before we set the rule, so this is not a blind test.
 - **Post-quantum key.** On Test mode only, an ML-DSA-44 key (CAP-87) can approve a settlement. To try it, open the Test mode page, pick a decision, turn on Post-quantum key and approve. See [the post-quantum approver](docs/reference.md#post-quantum-approver-on-test-mode).
 
 ## Add it to your stack
 
-The example below needs Node 24 or newer. Save it as an `.mjs` file and run it with `node`.
+Save this example as an `.mjs` file and run it with Node 24 or newer.
 
-**Check a transfer before you send it.** Install with `npm install --allow-git=root github:Aureliolo/inflowtrace`. It prints `safe to burn`. The ids are our testnet receiver. More in [docs/guard.md](docs/guard.md).
+**Check a transfer before you send it.** Install with `npm install --allow-git=root github:Aureliolo/inflowtrace`. It prints `safe to burn`. The ids are our testnet receiver.
 
 ```js
 import { buildCustomerHook, checkBurn } from 'inflowtrace/guard';
@@ -83,7 +83,7 @@ const { ok, refusals } = checkBurn(
 console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
 ```
 
-**Verify a webhook.** Each request carries an `Inflowtrace-Signature` header. [docs/webhooks.md](docs/webhooks.md) has a `verify` function to copy, with no install.
+**Receive webhooks.** Your system gets a request for each event, with an `Inflowtrace-Signature` header. [docs/webhooks.md](docs/webhooks.md) has a `verify` function to copy, with no install.
 
 ## How to run and test
 
