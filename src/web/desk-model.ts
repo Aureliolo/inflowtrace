@@ -76,6 +76,7 @@ export async function loadDesk(
   snapshot: readonly Deposit[] = [],
   recentLedgers?: number,
   lookups?: Lookups,
+  fromLedger?: number,
 ): Promise<DeskView> {
   const { deployments, treasury } = config;
   const read = await scan(fetchFn, {
@@ -85,13 +86,16 @@ export async function loadDesk(
     receiver: deployments.receiver.id,
     recentLedgers,
     lookups,
+    fromLedger,
   });
   const recorded = snapshot.map((deposit) => {
     const { chain, txHash } = deposit;
     if (!chain) return deposit;
     const cctp = chain.cctp;
     const live = read.settlements.get(cctp ? `${String(cctp.sourceDomain)}:${cctp.nonce}` : txHash);
-    return live ? { ...deposit, chain: { ...chain, settled: afterCredit(chain.settled, live) } } : deposit;
+    return live && live.txHash !== chain.settled?.txHash
+      ? { ...deposit, chain: { ...chain, settled: afterCredit(chain.settled, live) } }
+      : deposit;
   });
   const deposits = mergeDeposits(recorded, read.deposits);
   return {
@@ -107,6 +111,32 @@ export async function loadDesk(
         'A listed approver can settle an unmatched deposit here through Varial (formerly Freighter). ' +
         'Otherwise the page only reads, and the command line tool does the same.',
     ],
+  };
+}
+
+// A node behind the same address can be a few ledgers late, so the next read starts a little before the last one ended.
+const OVERLAP = 20;
+
+const sameDeposits = (a: readonly Deposit[], b: readonly Deposit[]): boolean => {
+  const sorted = (deposits: readonly Deposit[]): string =>
+    deposits
+      .map((deposit) => depositsJson([deposit]))
+      .sort()
+      .join('');
+  return sorted(a) === sorted(b);
+};
+
+export async function readNewer(
+  fetchFn: RpcFetch,
+  config: WebConfig,
+  view: DeskView,
+  signed?: Signed,
+): Promise<{ view: DeskView; changed: boolean }> {
+  const from = view.latestLedger - OVERLAP;
+  const next = await loadDesk(fetchFn, config, undefined, signed, view.deposits, undefined, undefined, from);
+  return {
+    view: { ...next, fromLedger: view.fromLedger },
+    changed: !sameDeposits(view.deposits, next.deposits),
   };
 }
 

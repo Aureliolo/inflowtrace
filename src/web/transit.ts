@@ -21,6 +21,7 @@ export interface RangeStore {
 export interface Transit {
   burns: readonly TransitBurn[];
   failed: readonly number[];
+  at?: number;
 }
 
 export const DELAYED_AFTER = 30 * 60;
