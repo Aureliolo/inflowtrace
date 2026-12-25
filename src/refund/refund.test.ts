@@ -5,6 +5,7 @@ import { USDC_ASSET } from '../burn/chains.ts';
 import { DEPLOYMENTS, fakeLive } from '../live/fake.ts';
 import type { Live } from '../live/live.ts';
 import { depositAddress } from '../deposit/address.ts';
+import { runCredit } from './credit.ts';
 import { json } from '../recovery/approve.ts';
 import { propose, sign, type Decision } from '../recovery/decide.ts';
 import { parseDeposits } from '../recovery/load.ts';
@@ -123,6 +124,41 @@ function desk(decision: Decision, refundClient: RefundClient, record?: string, l
     );
   return { run, files };
 }
+
+describe('two approvers in one approvals file', () => {
+  const second = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 6));
+  const both = json({ approvers: [...approvers, { name: 'Second', publicKey: second.publicKey() }] });
+
+  it('refuses a refund and a credit while their choices differ, and sends nothing', async () => {
+    const settleRefund = vi.fn();
+    const settleCredit = vi.fn();
+    const { run, files } = desk(approval(), client({ settleRefund }));
+    files.set('approvers.json', both);
+    files.set('approvals.json', json({ approvals: [approval(), approval({ kind: 'credit', signer: second })] }));
+    const credit = await runCredit(
+      ['approvals.json', '--tx', STRAY, '--approvers', 'approvers.json', '--deposits', 'deposits.json'],
+      (p) => files.get(p) ?? missing(),
+      fakeLive({ creditClient: () => ({ settleCredit }), preflight: () => second.publicKey() }),
+    );
+    for (const r of [await run(), credit]) {
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(`${second.publicKey()} chose credit to customer 43`);
+      expect(r.out).toContain(`${approver.publicKey()} chose a refund to ${SENDER}`);
+    }
+    expect(settleRefund).not.toHaveBeenCalled();
+    expect(settleCredit).not.toHaveBeenCalled();
+  });
+
+  it('uses the record of the key in use when a second approver agreed later', async () => {
+    const { run, files } = desk(approval(), client());
+    files.set('approvers.json', both);
+    files.set('approvals.json', json({ approvals: [approval(), approval({ signer: second })] }));
+    expect((await run()).code).toBe(0);
+    expect(JSON.parse(files.get('refunds.json') ?? '')).toMatchObject({
+      refunds: [{ approval: { signature: approval().signature } }],
+    });
+  });
+});
 
 describe('the demo refund record', () => {
   it('is found wherever the command is run from', async () => {

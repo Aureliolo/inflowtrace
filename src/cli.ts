@@ -260,6 +260,7 @@ async function rotateSandbox(
   secretFile: string | undefined,
   out: SandboxOut,
 ): Promise<CliResult> {
+  const lines: string[] = [];
   try {
     const raw = JSON.parse(io.read(target)) as Record<string, unknown>;
     const { sandbox } = parseDeployments(JSON.stringify(raw));
@@ -273,7 +274,6 @@ async function rotateSandbox(
     const { rotateApprover } = await import('./deploy/deploy.ts');
     const { SANDBOX_PQ_KEY_FILE, pqKeyId } = await import('./refund/pq.ts');
     const { SIGNATURE_FILE, signatureFile } = await import('./attack/signatures.ts');
-    const lines: string[] = [];
     let recorded = raw['sandbox'] as object;
     const record = (field: string, value: string): void => {
       recorded = { ...recorded, [field]: value };
@@ -313,7 +313,7 @@ async function rotateSandbox(
       out: `${lines.join('\n')}\nCommit the public files, set the Worker secrets and run npm run deploy:relayer and npm run deploy:web.`,
     };
   } catch (error) {
-    return { code: 1, out: `Rotation failed: ${messageOf(error)}` };
+    return { code: 1, out: [...lines, `Rotation failed: ${messageOf(error)}`].join('\n') };
   }
 }
 

@@ -3,7 +3,7 @@ import type { Live } from '../live/live.ts';
 import { formatExact } from '../recovery/format.ts';
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { notStarted, type CliResult } from '../result.ts';
-import { approverRefusal, loadApproved } from './refund.ts';
+import { approverRefusal, loadApproved, ownApproval } from './refund.ts';
 import { plainSettleError, recordedText, sentLine, type Settler } from './stellar.ts';
 
 export const CREDIT_USAGE =
@@ -41,13 +41,14 @@ export async function runCredit(args: string[], read: (path: string) => string, 
       'credit',
     );
     if ('code' in approved) return approved;
-    const { decision, arrival } = approved;
+    const { arrival } = approved;
     let approver: string;
     try {
       approver = live.preflight({ evm: false });
     } catch (error) {
       return notStarted(error);
     }
+    const decision = ownApproval(approved, approver);
     const mismatch = approverRefusal(decision, approver);
     if (mismatch !== undefined) return { code: 1, out: `Refused: ${mismatch}` };
     const { customerId } = decision;
