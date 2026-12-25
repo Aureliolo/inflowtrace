@@ -217,10 +217,11 @@ export function mountSandbox(
     byId('test-payment-amount').textContent = testAmount(id, twice() && large.checked);
     customer.setAttribute('aria-invalid', String(id === undefined));
     hint.className = id === undefined ? 'hint bad' : 'hint';
-    hint.textContent =
+    const advice =
       id === undefined || (!held && refusal === '')
         ? testPaymentHint(id, stray, customer.value.trim() === '', customerName(id ?? 0n, shown.customers))
         : '';
+    if (hint.textContent !== advice) hint.textContent = advice;
     byId('test-payment-left').textContent = held || rejected || refusal !== '' ? '' : testLeft(availability?.left);
     const ready = toSettle === undefined ? 'Send payment' : 'Go to open deposit';
     const label = availability === undefined && !held ? `${spinIcon}Checking` : ready;

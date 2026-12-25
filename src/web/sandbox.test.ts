@@ -585,6 +585,23 @@ describe('the decision card on Test mode', () => {
     expect(page.byId('test-payment-hint').className).toBe('hint');
   });
 
+  it('writes the dialog hint only when it changes', async () => {
+    const page = await live(availability(), exact());
+    await page.openSend();
+    const hint = page.byId('test-payment-hint');
+    let text = hint.textContent;
+    let writes = 0;
+    Object.defineProperty(hint, 'textContent', {
+      get: () => text,
+      set: (next: string) => {
+        text = next;
+        writes += 1;
+      },
+    });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(writes).toBe(0);
+  });
+
   it('shows the steps and no second button once Approve is pressed', async () => {
     const page = await live(never, exact());
     await approve(page);
