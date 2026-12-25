@@ -113,6 +113,7 @@ interface Tab {
   page: () => string;
   press: (dataset: Record<string, string>, target?: FakeElement) => Promise<FakeElement>;
   wait: (ms: number) => Promise<void>;
+  said: { textContent: string };
   storage: () => Promise<void>;
   dispatch: (name: string) => void;
 }
@@ -123,7 +124,13 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
   const app = {
     innerHTML: '',
     addEventListener: (name: string, fn: (event: unknown) => void) => listeners.set(name, fn),
+    contains: () => false,
+    querySelectorAll: (selector: string) =>
+      selector.startsWith('.sh h2')
+        ? [...app.innerHTML.matchAll(/<h2>(.*?)<\/h2>/g)].map(([, text = '']) => ({ textContent: text }))
+        : [],
   };
+  const said = { textContent: '' };
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('location', { search, hostname: 'inflowtrace.paradisia.ch' });
@@ -147,7 +154,7 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
     querySelector: () => null,
     querySelectorAll: () => [],
     addEventListener: () => undefined,
-    getElementById: (id: string) => (id === 'app' ? app : null),
+    getElementById: (id: string) => (id === 'app' ? app : id === 'said' ? said : null),
   });
   vi.stubGlobal('window', {
     ethereum: {},
@@ -173,7 +180,7 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
     await wait(0);
   };
   const dispatch = (name: string): void => windowListeners.get(name)?.({});
-  return { page: () => app.innerHTML, press, wait, storage, dispatch };
+  return { page: () => app.innerHTML, press, wait, said, storage, dispatch };
 }
 
 async function connected(network?: string): Promise<Tab> {
@@ -634,6 +641,36 @@ describe('pay page connect that is no longer current', () => {
   });
 });
 
+describe('pay page announcements', () => {
+  it('says a new headline once, not again on each redraw', async () => {
+    const page = await openEvmRequest();
+    hold.burn?.onStep?.('burn', 'ab'.repeat(32));
+    await page.wait(0);
+    const heading = /<h2>(.*?)<\/h2>/.exec(page.page())?.[1] ?? '';
+    expect(page.said.textContent).toBe(`${heading}.`);
+    page.said.textContent = '';
+    hold.offline = true;
+    await page.wait(10_000);
+    expect(page.said.textContent).toBe('');
+  });
+
+  it('says Copied after a copy button named by its label', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
+    const page = await boot();
+    await page.press({ copy: '2' });
+    expect(page.said.textContent).toBe('Copied');
+  });
+
+  it('leaves a later message in place when the copy label goes back', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
+    const page = await boot();
+    await page.press({ copy: '2' });
+    page.said.textContent = 'Payment received.';
+    await page.wait(1500);
+    expect(page.said.textContent).toBe('Payment received.');
+  });
+});
+
 describe('pay page wallet button focus', () => {
   it('keeps focus on the button through the busy redraw and starts no second connect', async () => {
     hold.hangConnect = true;
@@ -650,6 +687,19 @@ describe('pay page wallet button focus', () => {
     expect(page.page()).not.toMatch(/data-act="connect"[^>]* disabled/);
     await page.press({ act: 'connect' });
     expect(hold.connects).toBe(1);
+  });
+
+  it('keeps the focus on Change through a redraw, never moving it to Pay', async () => {
+    const page = await connected();
+    const focus = vi.fn();
+    vi.stubGlobal('document', {
+      activeElement: new FakeElement({ act: 'change' }),
+      getElementById: () => null,
+      querySelector: (selector: string) => (selector === '[data-act="change"]' ? { focus } : null),
+    });
+    hold.offline = true;
+    await page.wait(10_000);
+    expect(focus).toHaveBeenCalled();
   });
 });
 
