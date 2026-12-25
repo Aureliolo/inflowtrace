@@ -18,6 +18,7 @@ interface Desk {
   transits: ((read: unknown) => void)[];
   again: Mock<() => void>;
   test: Mock<() => Promise<void>>;
+  mine: unknown;
 }
 
 const voted = (kind: 'stellar' | 'pq', id: string): unknown => ({
@@ -36,6 +37,7 @@ const desk = vi.hoisted((): Desk => ({
   transits: [],
   again: vi.fn(),
   test: vi.fn(() => Promise.resolve()),
+  mine: undefined,
 }));
 
 vi.mock('../../data/deployments.json?raw', async () => {
@@ -44,7 +46,12 @@ vi.mock('../../data/deployments.json?raw', async () => {
 });
 vi.mock('./polyfill.ts', () => ({}));
 vi.mock('./memos.ts', () => ({ mountMemos: vi.fn() }));
-vi.mock('./sandbox.ts', () => ({ mountSandbox: () => desk.test }));
+vi.mock('./sandbox.ts', () => ({
+  mountSandbox: (...args: unknown[]) => {
+    desk.mine = args[4];
+    return desk.test;
+  },
+}));
 vi.mock('./customers.ts', () => ({ mountPayLink: vi.fn(), customersHtml: () => '', payLinkButton: () => '' }));
 vi.mock('./transit.ts', async (original) => ({
   ...(await original<object>()),
@@ -209,6 +216,18 @@ describe('approving on the main desk above the approver limit', () => {
     const spied = document as unknown as { addEventListener: Mock<(type: string, listen: () => void) => void> };
     for (const [type, listen] of spied.addEventListener.mock.calls) if (type === 'visibilitychange') listen();
     expect(desk.again).toHaveBeenCalledOnce();
+  });
+
+  it('counts the late payment from when it was sent, so a reload does not restart the wait', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_800_000_000_000);
+    vi.resetModules();
+    await open('#home');
+    const later = vi.spyOn(globalThis, 'setTimeout');
+    const onMine = desk.mine as (payment: unknown, arrived: boolean) => void;
+    onMine({ txHash: '0xa', amount: '1', sentAt: Date.now() / 1000 - 29 * 60 }, false);
+    expect(later).toHaveBeenLastCalledWith(expect.any(Function), 60_000);
+    later.mockRestore();
   });
 
   it('takes Enter from Unmatched to the payment the search suggested, also after Escape', async () => {
