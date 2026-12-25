@@ -554,6 +554,14 @@ describe('the arrival of a test payment', () => {
     expect(html).not.toContain('res ok');
   });
 
+  it('only says the arrival of the deposit whose card is open, with no banner to move the card', () => {
+    const item = landed(999n, 'f');
+    const matches = matchPending([strayPayment], [item.deposit]);
+    const { html, said } = arrivedHtml(matches, [item], config.treasury, [], new Map(), tx('f'));
+    expect(html).toBe('');
+    expect(said).toMatch(/^Arrived\. Held for review: 1\.00 USDC\. /);
+  });
+
   it('drops the held banner once the deposit it names is settled', () => {
     const item = landed(999n, 'f');
     const settled = stray(
@@ -569,7 +577,7 @@ describe('the arrival of a test payment', () => {
   });
 
   it('says nothing while nothing has arrived', () => {
-    expect(arrivedHtml(matchPending([payment], []), [], config.treasury)).toEqual({ html: '', fresh: [] });
+    expect(arrivedHtml(matchPending([payment], []), [], config.treasury)).toEqual({ html: '', said: '', fresh: [] });
   });
 });
 

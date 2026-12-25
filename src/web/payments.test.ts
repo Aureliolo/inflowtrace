@@ -300,7 +300,7 @@ describe('the Resolved export', () => {
     { kind: 'refund', txHash: 'aa'.repeat(32), at: T },
   );
   const table = (items: StrayItem[]) =>
-    csvRecords(resolvedCsv(items, config.treasury, config.customers, approvers, items));
+    csvRecords(resolvedCsv(items, config.treasury, config.customers, approvers, items, T));
 
   it('holds the audit columns and the facts of each deposit, with no column twice', () => {
     const { names, lines } = table([released]);
@@ -321,6 +321,14 @@ describe('the Resolved export', () => {
       });
     expect(lines[0]?.['Likely owner']).not.toBeUndefined();
     expect(lines[0]?.['Evidence']).not.toBeUndefined();
+  });
+
+  it('calls both rows of a refund just sent Refund sent, as the page does', () => {
+    const { lines } = table([foreign]);
+    expect(lines.map((line) => [line['Decision'], line['Status']])).toEqual([
+      ['Refund', 'Refund sent'],
+      ['Refund', 'Refund sent'],
+    ]);
   });
 
   it('keeps a deposit in another asset and names that asset', () => {
@@ -739,6 +747,10 @@ describe('payments table', () => {
     expect(html).not.toContain('class="tag"');
     expect(html).toContain('<td class="hide-sm">Ethereum Sepolia</td>');
     expect(html).not.toMatch(/0x[0-9a-fA-F…]+ \(/);
+  });
+
+  it('names the Refunded status Refunds in the Status filter', () => {
+    expect(paymentsHtml(rowsOf())).toContain('<option value="Refunded">Refunds</option>');
   });
 
   it('shows a payout as a negative amount, names what it paid out and mutes the row', () => {

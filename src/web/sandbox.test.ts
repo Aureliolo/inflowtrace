@@ -623,12 +623,21 @@ describe('Test mode on saved data', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps the room of the saved note once the read is live', async () => {
+    const page = await live(never, large());
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.balance.innerHTML).toContain('<div class="kpi-c off">');
+    expect(page.balance.innerHTML).not.toContain('role="status"');
+  });
+
   it('marks the balance and offers no decision while the live read runs', async () => {
     const page = mount(never);
     await vi.waitFor(() => {
-      expect(page.top.innerHTML).toContain('Updating.');
+      expect(page.balance.innerHTML).toContain('<div class="kpi-c">');
     });
+    expect(page.balance.innerHTML).toContain('Updating.');
     expect(page.balance.innerHTML).toContain('As of');
+    expect(page.top.innerHTML).not.toContain('Saved data');
     expect(page.card()).toContain('Showing saved data. Approving needs a live connection.');
   });
 
@@ -1042,29 +1051,39 @@ describe('a card the visitor is looking at', () => {
     expect(cardShown(page)).toBe(true);
   });
 
-  it('gives a finished card one untouched minute before the next open one', async () => {
+  it('leaves a finished card up until the next one is asked for', async () => {
     const page = await live(settling({ ok: true, hash: 'c'.repeat(64) }), older, other);
     chain.read = () => new Promise(() => undefined);
     page.pick('credit:7');
     await approve(page);
-    await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(600_000);
     expect(page.card()).toContain('data-next');
-    Object.assign(document, { hidden: true });
-    await vi.advanceTimersByTimeAsync(120_000);
     expect(page.rest.innerHTML).toContain(`data-open="${other.deposit.txHash}"`);
-    Object.assign(document, { hidden: false });
-    page.byId('sandbox-card').contains = () => true;
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(page.rest.innerHTML).toContain(`data-open="${other.deposit.txHash}"`);
-    page.byId('sandbox-card').contains = () => false;
-    click(page, {});
-    await vi.advanceTimersByTimeAsync(59_000);
-    click(page, {});
-    await vi.advanceTimersByTimeAsync(59_000);
-    expect(page.rest.innerHTML).toContain(`data-open="${other.deposit.txHash}"`);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(page.rest.innerHTML).not.toContain(`data-open="${other.deposit.txHash}"`);
-    expect(page.card()).not.toContain('data-next');
+  });
+
+  it('takes no Approve press for half a second after the next deposit is shown', async () => {
+    let settles = 0;
+    const base = settling({ ok: true, hash: 'c'.repeat(64) });
+    const page = await live(
+      (url?: string, init?: { body: string }) => {
+        if (url?.includes('settle')) settles += 1;
+        return base(url, init);
+      },
+      older,
+      other,
+    );
+    chain.read = () => new Promise(() => undefined);
+    page.pick('credit:7');
+    await approve(page);
+    await vi.advanceTimersByTimeAsync(10);
+    click(page, { next: '' });
+    page.pick('refund');
+    await approve(page);
+    expect(settles).toBe(1);
+    await vi.advanceTimersByTimeAsync(500);
+    page.press('approve');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settles).toBe(2);
   });
 
   it('focuses the block in transit once and leaves the page alone while its clock runs', async () => {
