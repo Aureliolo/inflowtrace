@@ -213,7 +213,6 @@ ${THEME_SWITCH}
 ` +
   `<button type="button" class="btn dc-back" id="dc-back">${icon('back')}Unmatched</button>
 ` +
-  `` +
   (sandboxed
     ? `<button class="btn tsend" type="button" aria-label="Send test payment">${icon('flask')}<span class="tl">Send test<span class="tx"> payment</span></span></button>`
     : '') +
@@ -717,6 +716,10 @@ async function reread(): Promise<void> {
       arrived: (items) => arrivedVia(items, lookup),
     });
     if (!turn) return;
+    if (turn.behind) {
+      await refresh();
+      return;
+    }
     waits.ran(turn.complete);
     if (!turn.complete && !turn.changed) return;
     current = turn.view;
@@ -725,7 +728,10 @@ async function reread(): Promise<void> {
     if (turn.complete) readAt = shownTime(Date.now(), current);
     keepDesk(localStorage, config, current, readAt);
     if (turn.changed) show(current);
-    else showRows(current);
+    else {
+      showRows(current);
+      byId('status').innerHTML = statusLine(current, readAt);
+    }
   } catch (error) {
     console.warn(error);
     waits.ran(false);

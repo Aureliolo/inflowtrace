@@ -18,6 +18,7 @@ import type { Simulation } from './simulate.ts';
 import { SETTLED_LINK } from './home-live.ts';
 import { lateText } from './stray-rows.ts';
 import { config, stray } from './testing.ts';
+import { deskItems } from '../demo/demo.ts';
 
 const NOW = Date.UTC(2026, 11, 24, 9, 0) / 1000;
 const ALICE: Choice = 'credit:43';
@@ -407,6 +408,19 @@ describe('the decision card', () => {
     expect(refusalText('credit', undefined, '')).toContain('it gave no reason we know.');
     expect(clockText({ ...sent, state: 'sending', at: NOW - 42 }, NOW)).toBe('0:42 of about 5 min');
     expect(clockText({ ...sent, state: 'sending', at: NOW - 370 }, NOW)).toBe('Taking longer than usual, 6:10');
+  });
+
+  it('names no invoice that an earlier matched payment already paid', () => {
+    const open = stray({ hookCustomerId: 443n, amount: 11_000_220n }).deposit;
+    const matched = { ...open, txHash: 'b'.repeat(64), hookCustomerId: 43n };
+    const invoiceOn = (deposits: (typeof open)[]) => {
+      const item = deskItems({ deposits, records: [], customers: config.customers, treasury: config.treasury }).at(-1);
+      if (item?.status !== 'stray') throw new Error('expected a stray');
+      const context = { customers: config.customers, treasury: config.treasury, issued: ['43'] };
+      return decisionView(item, context).owners.find((o) => o.id === '43')?.invoice?.reference;
+    };
+    expect(invoiceOn([open])).toBe('INV-4301');
+    expect(invoiceOn([matched, open])).toBeUndefined();
   });
 
   it('builds the view from a deposit', () => {
