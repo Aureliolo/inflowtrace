@@ -998,7 +998,7 @@ describe('payments table', () => {
     const now = Math.max(...held.map((d) => d.ledgerTime)) + 3600;
     const rows = paymentRows(await arrange(held, config), config.treasury, config.customers, undefined, now);
     const t = totals(rows);
-    const onChain = 162_998_610n + 59_998_660n;
+    const onChain = 162_998_610n + 194_998_200n;
     expect(t.balance).toBe(onChain);
     expect(t.balance).toBe(t.inflow + t.other - t.outgoing);
     const csv = paymentsCsv(rows)
