@@ -66,7 +66,7 @@ describe('payment rows', () => {
   it('names the customer, or says the id is unknown', () => {
     expect(rowsOf().map((row) => row.customer)).toEqual([
       'Unknown customer ID 99',
-      'None',
+      'Not recorded',
       'Customer 43',
       'Customer 7',
     ]);
@@ -543,6 +543,15 @@ describe('payments table', () => {
     expect(out.filter((cells) => cells[3] !== 'Refunded').map((cells) => cells[5])).toEqual([to, to]);
     expect(paymentsHtml(rows)).toContain(`<dt>Paid to</dt><dd class="mono">${to}</dd>`);
     expect(out.map((cells) => cells[5])).toContain(rows.find((row) => row.status === 'Refunded')?.sender);
+  });
+
+  it('says the other party of a payout is not recorded when the chain does not say', () => {
+    const payout = plain(
+      { ledgerTime: T - 5, amount: 5_000_000n },
+      { kind: 'payout', txHash: 'cc'.repeat(32), amount: 5_000_000n, at: T },
+    );
+    const rows = paymentRows([payout], config.treasury, config.customers, undefined, T);
+    expect(paymentsHtml(rows)).toContain('<td class="hide-sm">Not recorded</td>');
   });
 
   it('shows a paid arrival the admin released as released, not credited, in the rows, the export and the balance', () => {

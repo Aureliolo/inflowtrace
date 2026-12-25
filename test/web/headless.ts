@@ -202,16 +202,21 @@ try {
     problems.push('desk: Home explains how the transit read works.');
   if ((await desk.locator('#routes').innerText()).includes('No recent delivery'))
     problems.push('desk: an idle route says No recent delivery.');
-  const reviewed = async (n: number): Promise<{ want: string; got: string; focused: boolean }> => {
+  const reviewed = async (n: number): Promise<{ want: string; got: string; focused: boolean; ring: string }> => {
     await go('home');
     const button = desk.locator('#home-body [data-review]').nth(n);
     const want = (await button.getAttribute('data-review')) ?? '';
-    await button.click();
+    await button.press('Enter');
     return desk.evaluate((tx) => {
       const rows = [...document.querySelectorAll<HTMLElement>('#strays-open .row')];
       const index = rows.findIndex((row) => row.hasAttribute('aria-current'));
       const amount = document.querySelector('#strays-open .det-wrap [data-f="amount"]');
-      return { want: tx, got: rows[index]?.dataset['tx'] ?? '', focused: document.activeElement === amount };
+      return {
+        want: tx,
+        got: rows[index]?.dataset['tx'] ?? '',
+        focused: document.activeElement === amount,
+        ring: amount === null ? '' : getComputedStyle(amount).outlineStyle,
+      };
     }, want);
   };
   const reviewCount = await desk.locator('#home-body [data-review]').count();
@@ -220,6 +225,8 @@ try {
     const result = await reviewed(n);
     if (result.got !== result.want || !result.focused)
       problems.push(`desk: Review ${String(n)} opens ${result.got} instead of ${result.want}.`);
+    if (result.ring !== 'solid')
+      problems.push(`desk: the focused amount has a ${result.ring} ring, not the solid one.`);
   }
   await go('unmatched');
   await desk.selectOption('#strays-open select[data-facet="date"]', 'day');
@@ -238,15 +245,13 @@ try {
   const heads = await desk.locator('#strays-done th').allInnerTexts();
   if (heads.join('|') !== 'Amount|Result|ID given|Approved by|When (UTC)|Transaction')
     problems.push(`desk: the Resolved columns are ${heads.join('|')}.`);
-  await desk
-    .locator('#strays-open .det-wrap [role="status"]', {
-      hasText: /No wallet found\.|Only a listed wallet can approve here\./,
-    })
-    .first()
-    .waitFor({ state: 'attached', timeout: 15_000 })
-    .catch(() => {
-      problems.push('desk: with no wallet connected an open deposit does not say why it cannot be approved.');
-    });
+  const noWallet = desk
+    .locator('#strays-open .det-wrap [role="status"]', { hasText: 'No wallet found.' })
+    .filter({ has: desk.locator('a[href="#sandbox"]', { hasText: 'Try it in Test mode' }) })
+    .first();
+  await noWallet.waitFor({ state: 'attached', timeout: 15_000 }).catch(() => {
+    problems.push('desk: with no wallet connected an open deposit does not say why it cannot be approved.');
+  });
   if (text.includes('No paid arrivals.') && text.includes('No open deposits.'))
     problems.push('desk: the recorded run is not shown.');
   const [title, tabs0] = await Promise.all([
@@ -341,12 +346,7 @@ try {
   await go('unmatched');
   const row = desk.locator('#strays-open .row').first();
   await row.click();
-  if (
-    !(await desk
-      .locator('#strays-open .det-wrap [role="status"]', { hasText: /No wallet found\.|Only a listed wallet/ })
-      .first()
-      .isVisible())
-  )
+  if (!(await noWallet.isVisible()))
     problems.push('desk: an open deposit shows no reason it cannot be approved at 390 px wide.');
   await desk.goBack();
   if (
@@ -712,26 +712,41 @@ try {
     const [end, dot] = [[...link.getClientRects()].at(-1), stop.getBoundingClientRect()];
     return end !== undefined && Math.abs(dot.left - end.right) <= 1 && Math.abs(dot.top - end.top) <= 2;
   });
-  if (!flows)
-    problems.push(
-      'desk: a refusal with a link is split into columns.' + (await stale.locator('#test-payment-refused').innerHTML()),
-    );
+  if (!flows) problems.push('desk: a refusal with a link is split into columns.');
   await stale.close();
   const waiter = await context.newPage();
+  listen(waiter, () => 'desk: Open Test mode');
+  await waiter.addInitScript(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('desk-read:')) localStorage.removeItem(key);
+  });
   await waiter.setViewportSize({ width: 1440, height: 400 });
   await openDeposits(waiter);
+  let drawSandbox: () => void = () => undefined;
+  const clicked = new Promise<void>((done) => {
+    drawSandbox = done;
+  });
   await waiter.route('https://soroban-testnet.stellar.org/**', async (route) => {
-    await new Promise((done) => setTimeout(done, 1500));
+    if ((route.request().postData() ?? '').includes(at(sandbox.treasury.id))) await clicked;
     await route.fallback();
   });
   await waiter.goto(base + '#home');
   await waiter.locator('[data-waiting]').click();
+  drawSandbox();
   await waiter.locator('#sandbox-desk .det.dc').waitFor({ timeout: 60_000 });
   await waiter
     .waitForFunction(() => window.scrollY > 0, undefined, { timeout: 5000 })
     .catch(() => {
       problems.push('desk: Open Test mode does not scroll to the waiting deposit once it is drawn.');
     });
+  await waiter.evaluate(() => {
+    location.hash = 'home';
+  });
+  await waiter.locator('#home-body [data-try-dismiss]').press('Enter');
+  if (!(await waiter.evaluate(() => document.querySelector('#home-body')?.contains(document.activeElement) === true)))
+    problems.push('desk: dismissing Try it drops the focus.');
+  await waiter.evaluate(() => {
+    localStorage.removeItem('inflowtrace-try-dismissed');
+  });
   await waiter.close();
   contractSays = 'accept';
   const both = await context.newPage();
@@ -1228,6 +1243,10 @@ try {
     problems.push('deposit: the page has more or fewer than one main landmark.');
   if ((await lookup.locator('#tx').inputValue()) !== EXAMPLE_TX)
     problems.push('deposit: the field does not hold the hash from the address.');
+  await lookup.locator('#tx').press('Enter');
+  await lookup.getByRole('heading', { name: 'Not found yet' }).waitFor();
+  if ((await lookup.evaluate(() => document.activeElement?.id)) !== 'tx')
+    problems.push('deposit: Find by Enter drops the focus.');
   await lookup.setViewportSize({ width: 390, height: 844 });
   if (await lookup.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
     problems.push('deposit: the page scrolls sideways on a phone.');

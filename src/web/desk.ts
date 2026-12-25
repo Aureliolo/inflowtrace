@@ -90,6 +90,8 @@ import {
   initExpand,
   initTheme,
   listLoadingHtml,
+  redraw,
+  untilDrawn,
 } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
@@ -606,17 +608,8 @@ function savedAt(): number | undefined {
 }
 
 function showHome(): void {
-  byId('home-body').innerHTML = homeHtml(
-    rows,
-    transit,
-    shownAt,
-    period,
-    failed,
-    chainBalance,
-    savedAt(),
-    sandboxed && localStorage.getItem(TRY_KEY) === null,
-    mine,
-  );
+  const guide = sandboxed && localStorage.getItem(TRY_KEY) === null;
+  redraw(byId('home-body'), homeHtml(rows, transit, shownAt, period, failed, chainBalance, savedAt(), guide, mine));
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   for (const slot of document.querySelectorAll('[data-upd]'))
     slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
@@ -800,6 +793,7 @@ byId('home-body').addEventListener('click', ({ target }) => {
   if (target.closest('[data-try-dismiss]')) {
     localStorage.setItem(TRY_KEY, '1');
     showHome();
+    byId('home-body').querySelector<HTMLElement>('a[href], button')?.focus();
   }
 });
 document.addEventListener('change', ({ target }) => {
@@ -1048,11 +1042,7 @@ function showWaiting(): void {
     card?.scrollIntoView({ block: 'nearest' });
     return card !== null;
   };
-  if (scrolled()) return;
-  const drawn = new MutationObserver(() => {
-    if (view !== 'sandbox' || scrolled()) drawn.disconnect();
-  });
-  drawn.observe(byId('sandbox-body'), { childList: true, subtree: true });
+  untilDrawn(byId('sandbox-body'), () => view !== 'sandbox' || scrolled());
 }
 document.addEventListener('click', (event) => {
   const { target } = event;
