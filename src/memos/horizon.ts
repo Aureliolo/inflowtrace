@@ -1,5 +1,7 @@
+import { Networks } from '@stellar/stellar-sdk/base';
 import { parseUnits } from 'viem';
-import { STELLAR_DECIMALS, USDC_ASSET } from '../burn/chains.ts';
+import { STELLAR_DECIMALS } from '../burn/chains.ts';
+import { STELLAR_USDC_ISSUER } from '../cctp.ts';
 import { UNIT } from '../recovery/usdc.ts';
 import { messageOf } from '../result.ts';
 
@@ -18,9 +20,14 @@ export interface HorizonIo {
 export const NETWORKS = {
   public: {
     url: 'https://horizon.stellar.org',
-    usdcIssuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
+    usdcIssuer: STELLAR_USDC_ISSUER.mainnet,
+    directory: 'https://api.stellar.expert/explorer/directory/',
   },
-  testnet: { url: 'https://horizon-testnet.stellar.org', usdcIssuer: USDC_ASSET.slice('USDC:'.length) },
+  testnet: {
+    url: 'https://horizon-testnet.stellar.org',
+    usdcIssuer: STELLAR_USDC_ISSUER.testnet,
+    passphrase: Networks.TESTNET,
+  },
 } as const;
 
 export type Network = (typeof NETWORKS)[keyof typeof NETWORKS];
@@ -35,7 +42,7 @@ export interface Payment {
   readonly hash: string;
 }
 
-interface Operation {
+export interface Operation {
   paging_token: string;
   type: string;
   transaction_successful: boolean;
@@ -44,6 +51,7 @@ interface Operation {
   account?: string;
   from?: string;
   to?: string;
+  from_muxed?: string;
   to_muxed?: string;
   amount?: string;
   asset_type?: string;
@@ -52,14 +60,36 @@ interface Operation {
   transaction: { memo_type: string; memo?: string };
 }
 
+export interface AccountRecord {
+  sequence: string;
+  data: Record<string, string>;
+  balances: {
+    balance: string;
+    limit?: string;
+    buying_liabilities?: string;
+    asset_code?: string;
+    asset_issuer?: string;
+    is_authorized?: boolean;
+  }[];
+}
+
 const PAGE = 200;
 const PACE_MS = 1000;
 const WAITS_MS = [5000, 15_000, 60_000];
 const FEW_PAGES = 3;
 const PROGRESS_EVERY = 5;
-const PAYMENT_TYPES = new Set(['payment', 'path_payment_strict_send', 'path_payment_strict_receive']);
+export const PAYMENT_TYPES = new Set(['payment', 'path_payment_strict_send', 'path_payment_strict_receive']);
 
-function depositOf(op: Operation, account: string, network: Network): Payment | undefined {
+export function assetOf(op: Operation, network: Network): Payment['asset'] | undefined {
+  if (op.asset_type === 'native') return 'XLM';
+  return op.asset_code === 'USDC' && op.asset_issuer === network.usdcIssuer ? 'USDC' : undefined;
+}
+
+export function memoOf({ transaction: { memo_type: type, memo = '' } }: Operation): string | null {
+  return (type === 'text' || type === 'id') && memo !== '' ? memo : null;
+}
+
+export function depositOf(op: Operation, account: string, network: Network): Payment | undefined {
   if (
     !op.transaction_successful ||
     !PAYMENT_TYPES.has(op.type) ||
@@ -68,15 +98,10 @@ function depositOf(op: Operation, account: string, network: Network): Payment | 
     op.to_muxed !== undefined
   )
     return undefined;
-  const asset =
-    op.asset_type === 'native'
-      ? 'XLM'
-      : op.asset_code === 'USDC' && op.asset_issuer === network.usdcIssuer
-        ? 'USDC'
-        : undefined;
+  const asset = assetOf(op, network);
   if (asset === undefined || op.from === undefined || op.amount === undefined) return undefined;
   const amount = parseUnits(op.amount, STELLAR_DECIMALS);
-  const { memo_type: type, memo = '' } = op.transaction;
+  const { memo_type: type } = op.transaction;
   if (amount < UNIT || type === 'hash' || type === 'return') return undefined;
   return {
     token: BigInt(op.paging_token),
@@ -84,7 +109,7 @@ function depositOf(op: Operation, account: string, network: Network): Payment | 
     sender: op.from,
     amount,
     asset,
-    memo: (type === 'text' || type === 'id') && memo !== '' ? memo : null,
+    memo: memoOf(op),
     hash: op.transaction_hash,
   };
 }
@@ -171,7 +196,19 @@ export function horizon(
     return { payments: found.reverse(), opened, oldestAt: oldest?.created_at };
   }
 
-  return { cursorAt, deposits };
+  async function records(path: string): Promise<Operation[] | undefined> {
+    const body = (await get(path)) as { _embedded: { records: Operation[] } } | undefined;
+    return body?._embedded.records;
+  }
+
+  const account = async (id: string): Promise<AccountRecord | undefined> =>
+    (await get(`/accounts/${id}`)) as AccountRecord | undefined;
+  const recent = (id: string): Promise<Operation[] | undefined> =>
+    records(`/accounts/${id}/payments?order=desc&limit=${String(PAGE)}&join=transactions`);
+  const paymentsIn = (hash: string): Promise<Operation[] | undefined> =>
+    records(`/transactions/${hash}/payments?limit=${String(PAGE)}&join=transactions`);
+
+  return { cursorAt, deposits, account, recent, paymentsIn };
 }
 
 interface ReadOptions {

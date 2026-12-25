@@ -299,8 +299,15 @@ function markCurrent(element: Element, value: 'page' | 'true' | undefined): void
   else element.setAttribute('aria-current', value);
 }
 
+const DEMO = `${icon('flask')}Testnet. Nothing is sent from this page.`;
+
 let view = 'home';
 let memosMounted = false;
+let memoDemo = false;
+function paintNet(): void {
+  const memos = memoDemo ? DEMO : MAINNET;
+  byId('net').innerHTML = view === 'memos' ? memos : TESTNET;
+}
 function paint(): void {
   document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} - Inflowtrace desk`;
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]'))
@@ -309,13 +316,17 @@ function paint(): void {
     markCurrent(button, button.dataset['go'] === view ? 'page' : undefined);
   byId('wal').hidden = view !== 'unmatched';
   const memos = view === 'memos';
-  byId('net').innerHTML = memos ? MAINNET : TESTNET;
+  paintNet();
   const send = document.querySelector<HTMLElement>('.tsend');
   if (send) send.hidden = memos;
   if (memos && !memosMounted) {
     memosMounted = true;
     const section = document.querySelector<HTMLElement>('[data-view="memos"]');
-    if (section) mountMemos(section);
+    if (section)
+      mountMemos(section, (testnet) => {
+        memoDemo = testnet;
+        paintNet();
+      });
   }
   markOpen();
   setMenu(false);

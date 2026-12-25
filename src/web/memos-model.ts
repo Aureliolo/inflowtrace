@@ -1,14 +1,24 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { escapeHtml } from '../demo/page.ts';
 import { check } from '../memos/check.ts';
-import { horizon, NETWORKS, type GetFetch, type HorizonIo, type Payment } from '../memos/horizon.ts';
+import { horizon, NETWORKS, type GetFetch, type HorizonIo, type Network, type Payment } from '../memos/horizon.ts';
 import { historyOf, printable, type Owner } from '../memos/owner.ts';
 import { historiesBySender, ownerFrom, readSender, type SenderRead } from '../memos/rows.ts';
+import {
+  fieldsOf,
+  headingOf,
+  MAINNET_NEXT,
+  passLines,
+  questionOf,
+  unsignedOf,
+  type SendBack,
+} from '../memos/send-back.ts';
 import { UNIT } from '../recovery/usdc.ts';
 import { badge } from './badges.ts';
 import { icon } from './icons.ts';
+import { oddMemosHtml } from './odd-memos.ts';
 import { dateOf, dayOf } from './payments.ts';
-import { rowsSkeletonHtml, shortId } from './shared.ts';
+import { copyHtml, rowsSkeletonHtml, shortId } from './shared.ts';
 
 export const EXAMPLES = [
   ['Kraken', 'GA5XIGA5C7QTPTWXQHY6MCJRMTRZDOSHR6EFIBNDQTCQHG262N4GGKTM'],
@@ -17,17 +27,23 @@ export const EXAMPLES = [
   ['Gate.io', 'GBC6NRTTQLRCABQHIR5J4R4YDJWFWRAO4ZRQIM2SVI5GSIZ2HZ42RINW'],
 ] as const;
 
+export const DEMO_ACCOUNT = 'GBOZ72DK4DV642KVXCCOBAMUVGF4KRMEMVHNPQ7BRHXDHMDHDQLG4N2E';
+
+export const networkOf = (account: string): Network => (account === DEMO_ACCOUNT ? NETWORKS.testnet : NETWORKS.public);
+
 const DAY_MS = 86_400_000;
 const WEEK_DAYS = 7;
+const DEMO_DAYS = 90;
 const HIDDEN_DAYS = 3;
 const ENOUGH_DAYS = 4;
 const MAX_PAGES = 20;
 const MAX_SENDER_REQUESTS = 200;
-const PACE = { paceMs: 300, waitsMs: [2000] };
-const EXPERT = 'https://stellar.expert/explorer/public';
+export const PACE = { paceMs: 300, waitsMs: [2000] };
+const EXPERT = 'https://stellar.expert/explorer';
 const REAL_DEPOSITS = 'https://github.com/Aureliolo/inflowtrace/blob/main/docs/real-deposits.md';
 
 export interface MemoRead {
+  readonly network: Network;
   readonly phase: 'reading' | 'checking' | 'done' | 'invalid' | 'missing' | 'busy' | 'offline';
   readonly now: number;
   readonly deposits: readonly Payment[];
@@ -40,7 +56,9 @@ export interface MemoRead {
 }
 
 const iso = (time: number): string => `${new Date(time).toISOString().slice(0, 19)}Z`;
-const sinceOf = ({ now }: MemoRead): string => iso(now - WEEK_DAYS * DAY_MS);
+const daysOf = ({ network }: MemoRead): number => (network === NETWORKS.testnet ? DEMO_DAYS : WEEK_DAYS);
+const nameOf = ({ network }: MemoRead): string => (network === NETWORKS.testnet ? 'testnet' : 'mainnet');
+const sinceOf = (read: MemoRead): string => iso(read.now - daysOf(read) * DAY_MS);
 const backTo = (read: MemoRead): string => {
   const since = sinceOf(read);
   if (!read.capped && (read.phase === 'checking' || read.phase === 'done')) return since;
@@ -61,9 +79,10 @@ export async function readMemos(
   io: HorizonIo,
   current: () => boolean,
   show: (read: MemoRead) => void,
+  network: Network = NETWORKS.public,
 ): Promise<MemoRead> {
   const owners = new Map<bigint, Owner | 'failed'>();
-  let read: MemoRead = { phase: 'reading', now: io.now().getTime(), deposits: [], owners, capped: false };
+  let read: MemoRead = { network, phase: 'reading', now: io.now().getTime(), deposits: [], owners, capped: false };
   const update = (change: Partial<MemoRead>): MemoRead => {
     read = { ...read, ...change };
     if (current()) show(read);
@@ -81,7 +100,7 @@ export async function readMemos(
     status = response.status;
     return response;
   };
-  const ledger = horizon(NETWORKS.public, { ...io, fetch, say: () => undefined }, PACE);
+  const ledger = horizon(network, { ...io, fetch, say: () => undefined }, PACE);
   const since = sinceOf(update({}));
   let pages = 0;
   let opened: boolean;
@@ -151,11 +170,14 @@ const day = (time: string): string =>
   new Date(time).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 const stamp = (time: string): string => `${day(time)}, ${time.slice(11, 16)} UTC`;
 const shortDay = (time: string): string => dayOf(Date.parse(time) / 1000);
-const periodOf = (read: MemoRead): string => (read.capped ? `since ${shortDay(backTo(read))}` : 'in the last 7 days');
+const periodOf = (read: MemoRead): string =>
+  read.capped ? `since ${shortDay(backTo(read))}` : `in the last ${String(daysOf(read))} days`;
 
 export function statusText(read: MemoRead): string {
-  if (read.phase === 'reading')
-    return 'Reading the last 7 days.' + (read.oldestAt === undefined ? '' : ` Back to ${stamp(backTo(read))}.`);
+  if (read.phase === 'reading') {
+    const back = read.oldestAt === undefined ? '' : ` Back to ${stamp(backTo(read))}.`;
+    return `Reading the last ${String(daysOf(read))} days.${back}`;
+  }
   if (read.phase === 'checking') {
     const [at, of] = read.checking ?? [];
     return at === undefined ? 'Checking senders.' : `Checking deposit ${String(at)} of ${String(of)}.`;
@@ -203,7 +225,7 @@ export function stripHtml(read: MemoRead): string {
   const rows = noMemo(read);
   const sum = (asset: Payment['asset']): string =>
     money(rows.filter((row) => row.asset === asset).reduce((total, row) => total + row.amount, 0n));
-  const label = read.capped ? `No memo, since ${shortDay(backTo(read))}` : 'No memo, last 7 days';
+  const label = read.capped ? `No memo, since ${shortDay(backTo(read))}` : `No memo, last ${String(daysOf(read))} days`;
   const [owner, others] = ownerLine(
     rows.map((row) => read.owners.get(row.token)),
     read,
@@ -221,8 +243,8 @@ export function stripHtml(read: MemoRead): string {
   );
 }
 
-const external = (path: string, text: string): string =>
-  `<a class="mono" href="${EXPERT}/${escapeHtml(path)}" target="_blank" rel="noreferrer noopener">` +
+const external = (path: string, text: string, network: Network): string =>
+  `<a class="mono" href="${EXPERT}/${network === NETWORKS.testnet ? 'testnet' : 'public'}/${escapeHtml(path)}" target="_blank" rel="noreferrer noopener">` +
   `${escapeHtml(shortId(text))}</a>`;
 
 const memoText = (memo: string): string => `Memo "${escapeHtml(printable(memo))}"`;
@@ -262,11 +284,57 @@ function answerHtml(found: Owner, week: boolean): string {
   return `${badge(tone, glyph, label)}<div class="muted sm">${line}${cut}</div>`;
 }
 
-function rowHtml(deposit: Payment, read: MemoRead, mixed: boolean): string {
+export interface Panel {
+  readonly token: bigint;
+  readonly html: string;
+}
+
+export const CHECKING_HTML =
+  '<p class="muted" role="status">Checking the sender and earlier payments. Nothing is sent.</p>';
+
+const checkButton = (token: bigint, label: string): string =>
+  `<button class="btn" type="button" data-memo-check="${String(token)}">${label}</button>`;
+
+const copyButton = (value: string, label: string): string =>
+  `<button class="btn" type="button" data-copy="${escapeHtml(value)}">${label}</button>`;
+
+export function panelHtml(result: SendBack, token: bigint, account: string, network: Network, now: Date): string {
+  const head = `<h3>${headingOf(result)}</h3>`;
+  const line = (text: string): string => `<p>${text}</p>`;
+  if (!result.ok) {
+    const { link, deposit } = result;
+    const value = link?.slice(link.indexOf('/') + 1);
+    const plain = escapeHtml(result.text);
+    const text =
+      link === undefined || value === undefined ? plain : plain.replace(value, () => external(link, value, network));
+    const again = result.code === 'unread' ? checkButton(token, 'Check again') : '';
+    const ask = result.ask && deposit ? copyButton(questionOf(deposit, deposit.sender), 'Copy question') : '';
+    return head + line(text) + again + ask;
+  }
+  const paths: Partial<Record<string, string>> = { 'Pay to': 'account', 'Return memo': 'tx' };
+  const fields = fieldsOf(result.deposit).map(([name, value]) => {
+    const path = paths[name];
+    const shown = path === undefined ? undefined : external(`${path}/${value}`, value, network);
+    return `<dt>${name}</dt><dd class="addr">${copyHtml(value, name.toLowerCase(), shown)}</dd>`;
+  });
+  const unsigned = unsignedOf(result, account, network, now);
+  return (
+    head +
+    passLines(result, network)
+      .map((text) => line(escapeHtml(text)))
+      .join('') +
+    `<dl class="kv">${fields.join('')}</dl>` +
+    (unsigned ? copyButton(unsigned.xdr, 'Copy unsigned transaction') + line(unsigned.note) : line(MAINNET_NEXT))
+  );
+}
+
+function rowHtml(deposit: Payment, read: MemoRead, mixed: boolean, panel: Panel | undefined): string {
   const found = read.owners.get(deposit.token);
   const received = `${dateOf(Date.parse(deposit.time) / 1000)} UTC`;
-  const from = external(`account/${deposit.sender}`, deposit.sender);
-  const transaction = external(`tx/${deposit.hash}`, deposit.hash);
+  const from = external(`account/${deposit.sender}`, deposit.sender, read.network);
+  const transaction = external(`tx/${deposit.hash}`, deposit.hash, read.network);
+  const check = read.phase === 'done' ? `<div>${checkButton(deposit.token, 'Check refund')}</div>` : '';
+  const opened = panel?.token === deposit.token ? `<tr class="ex"><td colspan="5">${panel.html}</td></tr>` : '';
   const owner =
     found === undefined
       ? `<span class="muted">${failed(read) ? 'Not checked' : 'Checking'}</span>`
@@ -276,18 +344,19 @@ function rowHtml(deposit: Payment, read: MemoRead, mixed: boolean): string {
   return (
     `<tr><td class="hide-sm muted">${received}</td><td><span class="num">${money(deposit.amount)} ${deposit.asset}</span>` +
     `<div class="show-sm muted sm">${received}<br>From ${from}<br>Transaction ${transaction}</div></td>` +
-    `<td class="hide-sm">${from}</td><td>${owner}</td><td class="hide-sm">${transaction}</td></tr>`
+    `<td class="hide-sm">${from}</td><td>${owner}${check}</td><td class="hide-sm">${transaction}</td></tr>` +
+    opened
   );
 }
 
 const empty = (glyph: 'check' | 'card', text: string): string =>
   `<div class="tbl"><div class="empty">${icon(glyph)}<b>${text}</b></div></div>`;
 
-function depositsHtml(read: MemoRead): string {
+function depositsHtml(read: MemoRead, panel: Panel | undefined): string {
   const rows = noMemo(read);
   const reading = read.phase === 'reading';
   if (rows.length === 0) {
-    if (reading) return `<div class="tbl">${rowsSkeletonHtml('Reading Stellar mainnet.')}</div>`;
+    if (reading) return `<div class="tbl">${rowsSkeletonHtml(`Reading Stellar ${nameOf(read)}.`)}</div>`;
     if (failed(read)) return '';
     const all = read.deposits.length;
     return empty(
@@ -304,7 +373,7 @@ function depositsHtml(read: MemoRead): string {
     `possible owners 422 times out of 518.</p></div>` +
     `${failed(read) ? badge('warn', 'alert', 'Incomplete') : ''}</div><table><thead><tr><th class="hide-sm">Received</th>` +
     `<th>Amount</th><th class="hide-sm">From</th><th>Owner</th><th class="hide-sm">Transaction</th></tr></thead>` +
-    `<tbody>${rows.map((row) => rowHtml(row, read, (senders.get(row.sender)?.memos.size ?? 0) >= 2)).join('')}</tbody></table></section>`
+    `<tbody>${rows.map((row) => rowHtml(row, read, (senders.get(row.sender)?.memos.size ?? 0) >= 2, panel)).join('')}</tbody></table></section>`
   );
 }
 
@@ -335,10 +404,11 @@ const message = (tone: string, text: string, action = ''): string =>
 
 const RETRY = '<button class="btn" type="button" data-memo-retry>Retry</button>';
 
-export function bodyHtml(read: MemoRead): string {
+export function bodyHtml(read: MemoRead, panel?: Panel): string {
   if (read.phase === 'invalid')
     return message('warn', 'That is not a Stellar account address. It starts with G and has 56 characters.');
-  if (read.phase === 'missing') return message('warn', 'There is no account with this address on Stellar mainnet.');
+  if (read.phase === 'missing')
+    return message('warn', `There is no account with this address on Stellar ${nameOf(read)}.`);
   if (read.phase === 'done' && read.deposits.length === 0)
     return empty('card', `No XLM or USDC deposits ${periodOf(read)}.`);
   const notes = [
@@ -351,7 +421,11 @@ export function bodyHtml(read: MemoRead): string {
       : '',
   ].join('');
   if (failed(read) && read.deposits.length === 0) return notes;
-  return `${notes}${depositsHtml(read)}${checkHtml(read)}`;
+  const odd =
+    read.phase === 'checking' || read.phase === 'done'
+      ? oddMemosHtml(read.deposits, money, (path, text) => external(path, text, read.network))
+      : '';
+  return `${notes}${depositsHtml(read, panel)}${odd}${checkHtml(read)}`;
 }
 
 export const earlierText = ({ now }: MemoRead): string => `Showing the result read at ${stamp(iso(now))}.`;
@@ -369,10 +443,10 @@ export const memosShellHtml = (): string =>
   `<form class="panel memo-form" id="memo-form" novalidate><div class="fld"><label for="memo-account">Pooled account</label>` +
   `<div class="acts"><input class="mono" id="memo-account" placeholder="G…" autocomplete="off" spellcheck="false">` +
   `<button class="btn primary" type="submit">Check account</button></div></div><div class="acts"><span>Or try</span>` +
-  EXAMPLES.map(
-    ([name, address]) => `<button class="btn" type="button" data-memo-example="${address}">${name}</button>`,
-  ).join('') +
-  `</div><p class="hint">Your browser asks Stellar's public Horizon server directly. The address is not sent to us.</p></form>` +
+  [...EXAMPLES, ['Testnet demo', DEMO_ACCOUNT]]
+    .map(([name, address]) => `<button class="btn" type="button" data-memo-example="${address}">${name}</button>`)
+    .join('') +
+  `</div><p class="hint">Your browser asks Stellar's public Horizon server directly. Checking a refund also asks StellarExpert about the sender. No address is sent to us.</p></form>` +
   `<div id="memo-body"></div>` +
   `<p class="foot">A memo is not proof of ownership, and the account's owner may already have credited these deposits. ` +
   `Account names come from the StellarExpert directory.<br>To settle a deposit yourself, ` +

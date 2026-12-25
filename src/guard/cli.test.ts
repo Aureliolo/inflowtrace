@@ -77,10 +77,10 @@ describe('guard CLI', () => {
     expect(one.out.split('\n')[0]).toBe('Passed with a warning: read it before you send this burn.');
     expect(one.out).toContain('ISSUED_IDS_NOT_GIVEN');
     const account = StrKey.encodeEd25519PublicKey(new Uint8Array(32).fill(1));
-    const two = run(
-      ['check', 'p.json'],
-      plan({ hookData: hex(buildHookData({ recipient: account, customerId: 1n })) }),
+    const muxed = StrKey.encodeMed25519PublicKey(
+      Buffer.from([...StrKey.decodeEd25519PublicKey(account), ...buildCustomerHook(1n)]),
     );
+    const two = run(['check', 'p.json'], plan({ hookData: hex(buildHookData({ recipient: muxed })) }));
     expect(two.out.split('\n')[0]).toBe('Passed with warnings: read them before you send this burn.');
     expect(run(['check', 'p.json'], plan()).out).toBe('Ok: the burn is safe to send.');
   });
