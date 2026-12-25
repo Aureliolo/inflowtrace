@@ -384,7 +384,7 @@ const skeletonPanel = (name: string, body: string): string =>
 
 export function homeLoadingHtml(): string {
   const strip =
-    `<div class="strip" aria-label="Treasury summary"><section class="cell"><div class="kpi-h">Treasury balance</div>` +
+    `<div class="strip" role="group" aria-label="Treasury summary"><section class="cell"><div class="kpi-h">Treasury balance</div>` +
     `${bone('45%', 28, 6)}${bone('100%', 6, 16)}${bone('70%', 14, 12)}</section><section class="cell">` +
     `<div class="kpi-h">In transit</div>${bone('45%', 28, 6)}${bone('70%', 14, 12)}</section></div>`;
   const lines = [100, 80, 60, 90].map((width) => bone(`${String(width)}%`, 14, 12)).join('');
@@ -540,7 +540,7 @@ export function homeHtml(
       (transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`) +
       `</div><div class="kpi-c">${caption}</div>${asOf}</section>`;
   const strip =
-    `<div class="strip${updating ? ' stale' : ''}" aria-label="Treasury summary">` +
+    `<div class="strip${updating ? ' stale' : ''}" role="group" aria-label="Treasury summary">` +
     `<section class="cell" aria-label="Treasury balance">` +
     `<div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div>` +
     split +
