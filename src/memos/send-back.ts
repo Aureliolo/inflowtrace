@@ -263,7 +263,7 @@ export function passLines({ deposit, owner }: Extract<SendBack, { ok: true }>, n
       ? 'StellarExpert does not list it.'
       : 'StellarExpert lists mainnet accounts only, so it was not asked.',
     `Its last 200 payments show no sign of several customers. Since the deposit, this account has sent it no ${deposit.asset}, apart from any refund whose return memo names another transaction.`,
-    'This is not proof. An exchange that nobody has listed can pass. Check your own books first. It does not see claimable balances or refunds from or to other accounts.',
+    'This is not proof. An exchange that nobody has listed can pass. Check your own books first. This check does not see claimable balances or refunds from or to other accounts.',
   ];
   if (owner.answer === 'likely' || owner.answer === 'possible')
     lines.push(

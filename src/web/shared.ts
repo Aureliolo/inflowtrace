@@ -163,6 +163,8 @@ const MARKS = [
   'data-act',
   'data-net',
   'data-method',
+  'data-memo-check',
+  'data-memo-retry',
 ];
 const HALF_ENTERED = 'select, input[type="date"]';
 
@@ -171,7 +173,7 @@ const markOf = (element: Element): string => {
   return [
     element.tagName,
     around?.getAttribute('id') ?? around?.getAttribute('aria-label') ?? '',
-    ...MARKS.map((name) => element.getAttribute(name) ?? ''),
+    ...MARKS.map((name) => element.getAttribute(name) ?? '-'),
   ].join(' ');
 };
 

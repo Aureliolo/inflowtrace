@@ -173,10 +173,12 @@ const shortDay = (time: string): string => dayOf(Date.parse(time) / 1000);
 const periodOf = (read: MemoRead): string =>
   read.capped ? `since ${shortDay(backTo(read))}` : `in the last ${String(daysOf(read))} days`;
 
+const readingText = (read: MemoRead): string => `Reading the last ${String(daysOf(read))} days.`;
+
 export function statusText(read: MemoRead): string {
   if (read.phase === 'reading') {
     const back = read.oldestAt === undefined ? '' : ` Back to ${stamp(backTo(read))}.`;
-    return `Reading the last ${String(daysOf(read))} days.${back}`;
+    return `${readingText(read)}${back}`;
   }
   if (read.phase === 'checking') {
     const [at, of] = read.checking ?? [];
@@ -186,6 +188,8 @@ export function statusText(read: MemoRead): string {
     ? `Done. ${plural(read.deposits.length, 'deposit')} read, back to ${stamp(backTo(read))}.`
     : '';
 }
+
+export const saidText = (read: MemoRead): string => (read.phase === 'reading' ? readingText(read) : statusText(read));
 
 const failed = ({ phase }: MemoRead): boolean => phase === 'busy' || phase === 'offline';
 
@@ -289,11 +293,11 @@ export interface Panel {
   readonly html: string;
 }
 
-export const CHECKING_HTML =
-  '<p class="muted" role="status">Checking the sender and earlier payments. Nothing is sent.</p>';
+export const CHECKING_TEXT = 'Checking the sender and earlier payments. Nothing is sent.';
+export const CHECKING_HTML = `<p class="muted">${CHECKING_TEXT}</p>`;
 
-const checkButton = (token: bigint, label: string): string =>
-  `<button class="btn" type="button" data-memo-check="${String(token)}">${label}</button>`;
+const checkButton = (token: bigint, label: string, attributes = ''): string =>
+  `<button class="btn" type="button" data-memo-check="${String(token)}"${attributes}>${label}</button>`;
 
 const copyButton = (value: string, label: string): string =>
   `<button class="btn" type="button" data-copy="${escapeHtml(value)}">${label}</button>`;
@@ -333,8 +337,11 @@ function rowHtml(deposit: Payment, read: MemoRead, mixed: boolean, panel: Panel 
   const received = `${dateOf(Date.parse(deposit.time) / 1000)} UTC`;
   const from = external(`account/${deposit.sender}`, deposit.sender, read.network);
   const transaction = external(`tx/${deposit.hash}`, deposit.hash, read.network);
-  const check = read.phase === 'done' ? `<div>${checkButton(deposit.token, 'Check refund')}</div>` : '';
-  const opened = panel?.token === deposit.token ? `<tr class="ex"><td colspan="5">${panel.html}</td></tr>` : '';
+  const own = panel?.token === deposit.token ? panel : undefined;
+  const name = `Check refund of ${money(deposit.amount)} ${deposit.asset} from ${shortId(deposit.sender)}`;
+  const attributes = ` aria-label="${escapeHtml(name)}" aria-expanded="${String(own !== undefined)}"`;
+  const check = read.phase === 'done' ? `<div>${checkButton(deposit.token, 'Check refund', attributes)}</div>` : '';
+  const opened = own ? `<tr class="ex"><td colspan="5">${own.html}</td></tr>` : '';
   const owner =
     found === undefined
       ? `<span class="muted">${failed(read) ? 'Not checked' : 'Checking'}</span>`
@@ -342,7 +349,7 @@ function rowHtml(deposit: Payment, read: MemoRead, mixed: boolean, panel: Panel 
         ? '<span class="muted">Not checked</span>'
         : answerHtml(found, mixed);
   return (
-    `<tr><td class="hide-sm muted">${received}</td><td><span class="num">${money(deposit.amount)} ${deposit.asset}</span>` +
+    `<tr id="memo-${String(deposit.token)}"><td class="hide-sm muted">${received}</td><td><span class="num">${money(deposit.amount)} ${deposit.asset}</span>` +
     `<div class="show-sm muted sm">${received}<br>From ${from}<br>Transaction ${transaction}</div></td>` +
     `<td class="hide-sm">${from}</td><td>${owner}${check}</td><td class="hide-sm">${transaction}</td></tr>` +
     opened
@@ -399,21 +406,23 @@ function checkHtml(read: MemoRead): string {
   );
 }
 
-const message = (tone: string, text: string, action = ''): string =>
-  `<div class="res ${tone}" role="alert">${icon('alert')}<span>${text}</span>${action}</div>`;
+const message = (tone: string, text: string, action = '', attributes = ''): string =>
+  `<div class="res ${tone}"${attributes}>${icon('alert')}<span>${text}</span>${action}</div>`;
+
+const alertMessage = (text: string, action = ''): string => message('warn', text, action, ' role="alert"');
 
 const RETRY = '<button class="btn" type="button" data-memo-retry>Retry</button>';
 
 export function bodyHtml(read: MemoRead, panel?: Panel): string {
   if (read.phase === 'invalid')
-    return message('warn', 'That is not a Stellar account address. It starts with G and has 56 characters.');
+    return alertMessage('That is not a Stellar account address. It starts with G and has 56 characters.');
   if (read.phase === 'missing')
-    return message('warn', `There is no account with this address on Stellar ${nameOf(read)}.`);
+    return alertMessage(`There is no account with this address on Stellar ${nameOf(read)}.`);
   if (read.phase === 'done' && read.deposits.length === 0)
     return empty('card', `No XLM or USDC deposits ${periodOf(read)}.`);
   const notes = [
-    read.phase === 'busy' ? message('warn', 'Horizon is busy.', RETRY) : '',
-    read.phase === 'offline' ? message('warn', 'Could not reach Horizon.', RETRY) : '',
+    read.phase === 'busy' ? alertMessage('Horizon is busy.', RETRY) : '',
+    read.phase === 'offline' ? alertMessage('Could not reach Horizon.', RETRY) : '',
     read.limited ? message('info', 'This read used all its sender requests. Some deposits are not checked.') : '',
     read.capped ? message('info', `Very busy account. Read back to ${stamp(backTo(read))} only.`) : '',
     read.phase === 'done' && noMemo(read).length * 2 > read.deposits.length
@@ -430,13 +439,16 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
 
 export const earlierText = ({ now }: MemoRead): string => `Showing the result read at ${stamp(iso(now))}.`;
 
-export const rereadFailedHtml = (read: MemoRead): string =>
-  failed(read)
-    ? bodyHtml({ ...read, deposits: [], capped: false })
-    : message('warn', 'Could not check every sender.', RETRY);
+export function rereadReason({ phase }: MemoRead): string {
+  if (phase === 'busy') return 'Horizon is busy.';
+  return phase === 'offline' ? 'Could not reach Horizon.' : 'Could not check every sender.';
+}
+
+export const rereadFailedHtml = (read: MemoRead): string => message('warn', rereadReason(read), RETRY);
 
 export const memosShellHtml = (): string =>
-  `<div class="titlerow"><h1>Missing memos</h1><span class="upd" id="memo-status" role="status"></span></div>` +
+  `<div class="titlerow"><h1>Missing memos</h1><span class="upd" id="memo-status"></span>` +
+  `<span class="sr" id="memo-said" role="status"></span></div>` +
   `<div id="memo-strip"></div>` +
   `<p class="muted lead">Find the deposits a pooled Stellar account received with no memo, and what the sender's ` +
   `earlier payments say about the owner.</p>` +
