@@ -126,6 +126,41 @@ describe('the recorded snapshot', () => {
   });
 });
 
+describe('a settlement read live for a recorded deposit', () => {
+  it('replaces the recorded credit with a later release', async () => {
+    const nonce = '0x' + '07'.repeat(32);
+    const released = {
+      ...event,
+      contractId: config.deployments.treasury.id,
+      topic: [nativeToScVal('released', { type: 'symbol' }).toXdr('base64')],
+      value: nativeToScVal({
+        amount: 9n,
+        customer_id: 43n,
+        nonce: new Uint8Array(32).fill(7),
+        source_domain: 0,
+      }).toXdr('base64'),
+    };
+    const fetchFn: RpcFetch = (url, init) => {
+      const { method } = JSON.parse(init.body) as { method: string };
+      return method === 'getEvents'
+        ? Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () => Promise.resolve({ result: { events: [released], cursor, latestLedger: 1000 } }),
+          })
+        : empty(url, init);
+    };
+    const base = recorded('old');
+    const credit = { kind: 'credit' as const, txHash: 'cd'.repeat(32), customerId: '43' };
+    const held = {
+      ...base,
+      chain: { ...base.chain, cctp: { sourceDomain: 0, nonce, sender: base.sender }, settled: credit },
+    };
+    const { deposits } = await loadDesk(fetchFn, config, undefined, undefined, [held]);
+    expect(deposits[0]?.chain?.settled).toMatchObject({ kind: 'release', creditTx: credit.txHash });
+  });
+});
+
 describe('a live read that fails after a good one', () => {
   it('marks the view as saved, and keeps the older mark of one already saved', async () => {
     const live = await loadDesk(empty, config);
