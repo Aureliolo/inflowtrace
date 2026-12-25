@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 const HELP_FLAGS = new Set(['--help', '-h']);
+export const CLONE_ONLY = new Set(('guard recover approve w deposit-address burn relay watch refund receive-refund credit release ' +
+    'payout pay scan attack demo deploy-factory deploy').split(' '));
 export const netIo = {
     fetch: (url, init) => fetch(url, init),
     now: () => new Date(),

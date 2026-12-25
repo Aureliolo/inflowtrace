@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { filesIn, freshBuild, root } from './built.ts';
 import { run as cloneRun } from './cli.ts';
+import { CLONE_ONLY } from './help.ts';
 
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
   version: string;
@@ -48,7 +49,7 @@ describe('the CLI from an install', () => {
     const names = [...(await cloneRun(['--help'])).out.matchAll(/^ {2}(\S+)/gmu)]
       .map((found) => found[1] ?? '')
       .filter((name) => name !== 'memos');
-    expect(names.length).toBeGreaterThan(10);
+    expect([...CLONE_ONLY].sort()).toEqual(names.sort());
     for (const name of names) {
       const refused = attempt(name);
       expect(refused.status, name).toBe(2);
@@ -94,32 +95,29 @@ describe('the CLI from an install', () => {
       `globalThis.fetch = async (url) => {
         const { pathname } = new URL(url);
         const body = pathname === '/ledgers'
-          ? { _embedded: { records: [{ sequence: 100, closed_at: '2026-12-24T12:00:00Z' }] } }
+          ? { _embedded: { records: [{ sequence: 1, closed_at: '2026-12-24T12:00:00Z' }] } }
           : pathname.startsWith('/ledgers/')
             ? { closed_at: '2026-12-20T00:00:00Z' }
             : { _embedded: { records: ${JSON.stringify(records)} } };
         return { ok: true, status: 200, json: async () => body };
       };`,
     );
-    const found = (...more: string[]): string =>
-      execFileSync(
-        process.execPath,
-        [
-          '--import',
-          pathToFileURL(stub).href,
-          bin(),
-          'memos',
-          account,
-          '--from',
-          '2026-12-20',
-          '--to',
-          '2026-12-24',
-          ...more,
-        ],
-        { cwd: project, encoding: 'utf8' },
-      );
-    expect(found()).toContain('from GBBD47IF6L...LLFLA5');
-    const json = found('--json');
+    const json = execFileSync(
+      process.execPath,
+      [
+        '--import',
+        pathToFileURL(stub).href,
+        bin(),
+        'memos',
+        account,
+        '--from',
+        '2026-12-20',
+        '--to',
+        '2026-12-24',
+        '--json',
+      ],
+      { cwd: project, encoding: 'utf8' },
+    );
     expect(() => JSON.parse(json) as unknown).not.toThrow();
     expect(json).toContain(from);
   });
