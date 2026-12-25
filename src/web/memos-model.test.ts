@@ -349,6 +349,7 @@ describe('the missing memos page', () => {
     expect(body).toContain(`aria-label="Check refund of 1,000.50 XLM from ${shortId(BOB)}" aria-expanded="false"`);
     const token = last.deposits[0]?.token ?? 0n;
     expect(bodyHtml(last, { token, html: '' })).toContain('aria-expanded="true"');
+    expect(body).toContain(`<tr id="memo-${String(token)}">`);
   });
 
   it('raises an alert for an error and not for a note', async () => {

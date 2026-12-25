@@ -349,7 +349,7 @@ function rowHtml(deposit: Payment, read: MemoRead, mixed: boolean, panel: Panel 
         ? '<span class="muted">Not checked</span>'
         : answerHtml(found, mixed);
   return (
-    `<tr><td class="hide-sm muted">${received}</td><td><span class="num">${money(deposit.amount)} ${deposit.asset}</span>` +
+    `<tr id="memo-${String(deposit.token)}"><td class="hide-sm muted">${received}</td><td><span class="num">${money(deposit.amount)} ${deposit.asset}</span>` +
     `<div class="show-sm muted sm">${received}<br>From ${from}<br>Transaction ${transaction}</div></td>` +
     `<td class="hide-sm">${from}</td><td>${owner}${check}</td><td class="hide-sm">${transaction}</td></tr>` +
     opened
@@ -439,10 +439,12 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
 
 export const earlierText = ({ now }: MemoRead): string => `Showing the result read at ${stamp(iso(now))}.`;
 
-export const rereadFailedHtml = (read: MemoRead): string =>
-  failed(read)
-    ? bodyHtml({ ...read, deposits: [], capped: false })
-    : message('warn', 'Could not check every sender.', RETRY);
+export function rereadReason({ phase }: MemoRead): string {
+  if (phase === 'busy') return 'Horizon is busy.';
+  return phase === 'offline' ? 'Could not reach Horizon.' : 'Could not check every sender.';
+}
+
+export const rereadFailedHtml = (read: MemoRead): string => message('warn', rereadReason(read), RETRY);
 
 export const memosShellHtml = (): string =>
   `<div class="titlerow"><h1>Missing memos</h1><span class="upd" id="memo-status"></span>` +

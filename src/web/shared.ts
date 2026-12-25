@@ -170,7 +170,7 @@ const markOf = (element: Element): string => {
   return [
     element.tagName,
     around?.getAttribute('id') ?? around?.getAttribute('aria-label') ?? '',
-    ...MARKS.map((name) => element.getAttribute(name) ?? ''),
+    ...MARKS.map((name) => element.getAttribute(name) ?? '-'),
   ].join(' ');
 };
 
