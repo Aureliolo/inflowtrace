@@ -22,3 +22,31 @@ for (const w of warnings) console.log(w.message);
 This prints `DESTINATION_CALLER_NOT_RECEIVER`, because the all-zero `destinationCaller` would let anyone deliver the message. Set it to `receiverBytes` and it prints `safe to burn`. Without `issuedCustomerIds` the guard only warns that it could not check the id. The test `src/guard/package.test.ts` runs this block as written.
 
 A plan may also carry `maxFee`, `minFinalityThreshold` and `burnToken`. What the guard refuses or warns about for them is in [reference.md](reference.md#commands).
+
+## On the account you already have
+
+Circle's forwarder, the contract that passes a CCTP mint on to a Stellar account, pays a muxed address too: your G account plus a customer number. You need no contract of ours. Of 63,298 CCTP deliveries to Stellar mainnet through it between 27 April and 24 December 2026, [3 carried a muxed address](market.md#how-often-a-cross-chain-deposit-carries-a-customer-number).
+
+This runs offline and sends nothing. Install the package as above, save the code as `check.mjs` and pass your own account: `node check.mjs <your G address>`. The code reads it from `process.argv[2]`, so there is no sample address to send money to by mistake.
+
+```js
+import { encodeMuxedAccount, encodeMuxedAccountToAddress, StrKey } from '@stellar/stellar-sdk';
+import { buildHookData, checkBurn, FORWARDERS } from 'inflowtrace/guard';
+
+const account = process.argv[2];
+const recipient = encodeMuxedAccountToAddress(encodeMuxedAccount(account, '43'));
+const forwarder = StrKey.decodeContract(FORWARDERS.mainnet);
+const plan = {
+  sourceDomain: 0, destinationDomain: 27, sourceDecimals: 6, network: 'mainnet', amount: '25',
+  mintRecipient: forwarder, destinationCaller: forwarder, hookData: buildHookData({ recipient }),
+  issuedCustomerIds: [7n, 43n, 258n], hasTrustline: true,
+};
+const { ok, refusals } = checkBurn(plan, { kind: 'forwarder' });
+console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
+```
+
+It prints `safe to burn`. Change `'43'` to `'443'` and it prints `UNKNOWN_CUSTOMER_ID`. Use the plan's `mintRecipient`, `destinationCaller` and `hookData` in your call to Circle's `depositForBurnWithHook`.
+
+When it arrives, Horizon shows the number as `destination_muxed_id` on the transfer. [This mainnet arrival](https://horizon.stellar.org/transactions/3d9ee633a13c1c4b1c01b0108b171e541aa3e9dc278861ecd6ae2c4b688813d0/operations) of 0.50 USDC carries 10019. It is not ours.
+
+Limits: your system must read that number, and [not every wallet or exchange supports muxed addresses](https://developers.stellar.org/docs/build/guides/transactions/pooled-accounts-muxed-accounts-memos). It works for transfers you build yourself, such as on your own deposit page. The desk does not settle on this account.

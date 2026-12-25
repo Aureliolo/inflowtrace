@@ -1,3 +1,4 @@
+import { StrKey } from '@stellar/stellar-sdk';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,16 +9,13 @@ const dist = join(root, 'dist');
 const scratch = join(dist, 'package-test');
 const doc = readFileSync(join(root, 'docs', 'guard.md'), 'utf8');
 const example = /## Use the guard in your own sender[\s\S]*?```js\n([\s\S]*?)```/u.exec(doc)?.[1] ?? '';
+const ownAccount = /## On the account you already have[\s\S]*?```js\n([\s\S]*?)```/u.exec(doc)?.[1] ?? '';
+const account = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
 
-const readme = readFileSync(join(root, 'README.md'), 'utf8');
-const snippets = [
-  ...(/## Add it to your stack\n([\s\S]*?)\n## /u.exec(readme)?.[1] ?? '').matchAll(/```js\n([\s\S]*?)```/gu),
-];
-
-function run(source: string): string {
+function run(source: string, ...args: string[]): string {
   const file = join(scratch, 'example.mjs');
   writeFileSync(file, source);
-  return execFileSync(process.execPath, [file], { encoding: 'utf8' }).trim();
+  return execFileSync(process.execPath, [file, ...args], { encoding: 'utf8' }).trim();
 }
 
 describe('the guard as a package', () => {
@@ -50,8 +48,10 @@ describe('the guard as a package', () => {
     expect(run(unlisted)).toContain('could not check that customer id 43 was issued');
   });
 
-  it('runs the README snippets as written', () => {
-    expect(snippets.map((found) => run(found[1] ?? ''))).toEqual(['safe to burn']);
+  it('checks a muxed address on the account the reader passes, as docs/guard.md shows', () => {
+    expect(ownAccount).toContain("from 'inflowtrace/guard'");
+    expect(run(ownAccount, account)).toBe('safe to burn');
+    expect(run(ownAccount.replace("'43'", "'443'"), account)).toBe('UNKNOWN_CUSTOMER_ID');
   });
 
   it('runs the verify function of docs/webhooks.md', () => {
