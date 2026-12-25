@@ -97,7 +97,7 @@ export function approvalEvents(
 export function eventsOf(items: readonly DeskItem[], source: Source): WebhookEvent[] {
   return items.flatMap((item): WebhookEvent[] => {
     const { deposit } = item;
-    if (item.status === 'own') return [];
+    if (item.status === 'own' || deposit.chain?.unread) return [];
     const base = { txHash: deposit.txHash, amount: formatUsdc(deposit.amount), ...source };
     const origin = originOf(deposit);
     const cctp = deposit.chain?.cctp;

@@ -267,7 +267,8 @@ export async function runScheduled(
 ): Promise<void> {
   const failures: Error[] = [];
   const gate = namespaceGate(env.SEND_GATE);
-  const strays = liveStrays(configOf(record), env);
+  const lookups = { first: '', max: SETTLE_LOOKUPS };
+  const strays = liveStrays(configOf(record), env, undefined, undefined, undefined, lookups);
   const steps = [
     async () => {
       if (!record.sandbox || !firstRunOfHour(scheduledTime)) return;
