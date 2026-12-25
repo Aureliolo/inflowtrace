@@ -4,11 +4,11 @@ import { claimLink } from '../claim/claim.ts';
 import { escapeHtml } from '../demo/page.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
 import { formatUsdc, joinList } from '../recovery/format.ts';
-import { EXAMPLE_TX, isStellarHash, isTxHash, type Failure, type Found, type State } from './deposit-model.ts';
+import { EXAMPLE_TX, type Failure, type Found, type State } from './deposit-model.ts';
 import { icon, type IconName } from './icons.ts';
 import { FOOT, brand, footer } from './pay-view.ts';
 import { dateOf } from './payments.ts';
-import { shortId } from './shared.ts';
+import { isStellarHash, isTxHash, shortId } from './shared.ts';
 
 const refused = (tx: string): boolean => tx !== '' && !isTxHash(tx) && !isStellarHash(tx);
 

@@ -1033,7 +1033,9 @@ describe('pay page small faults', () => {
     Object.assign(document, {
       activeElement: new FakeElement({ net: 'base-sepolia' }),
       querySelector: (selector: string) =>
-        selector.startsWith('.eta') ? null : { open: false, focus: () => focused.push(selector) },
+        selector === '.logo' || selector.startsWith('.eta')
+          ? null
+          : { open: false, focus: () => focused.push(selector) },
     });
     await redraw(page);
     expect(focused).toEqual(['[data-net="base-sepolia"],[data-method="base-sepolia"]']);
@@ -1109,6 +1111,19 @@ describe('pay page invoice link', () => {
     hold.bill = { reference: 'INV-4301', date: '14 Dec 2026' };
     const page = await boot('?id=43&amount=1.100022');
     expect(page.page()).toContain('Invoice INV-4301 is already paid.');
+  });
+
+  it('keeps focus on the network after Pay anyway', async () => {
+    hold.bill = { reference: 'INV-4301', date: '14 Dec 2026' };
+    const page = await boot('?id=43&amount=1.100022');
+    const focused: string[] = [];
+    const button = new FakeElement({ act: 'anyway' });
+    Object.assign(document, {
+      activeElement: button,
+      querySelector: (selector: string) => (selector.startsWith('[') ? { focus: () => focused.push(selector) } : null),
+    });
+    await page.press({ act: 'anyway' }, button);
+    expect(focused).toEqual(['[data-net="ethereum-sepolia"],[data-method="ethereum-sepolia"]']);
   });
 
   it('takes the amount from the named invoice when the link has none', async () => {

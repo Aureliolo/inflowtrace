@@ -177,7 +177,7 @@ export async function handleTestPayment(
 const nextStray = (visits: number): bigint => STRAY_IDS[visits === 0 ? 0 : STRAY_IDS.length - 1] ?? 0n;
 
 const spent = (): Response =>
-  refuse(429, `Each network address can send ${String(VISITOR_DAILY)} test payments a day.`, {
+  refuse(429, `Each internet connection can send ${String(VISITOR_DAILY)} test payments a day.`, {
     'retry-after': String(DAY_SECONDS - (Math.floor(Date.now() / 1000) % DAY_SECONDS)),
   });
 
