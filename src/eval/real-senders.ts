@@ -134,7 +134,13 @@ export function measure(sample: string): SenderResult {
 const pair = ({ right, wrong }: Count): string => `${String(right)} right, ${String(wrong)} wrong`;
 
 export function renderPeriods({ periods }: SenderResult): string {
-  const head = ['Deposits of', 'Checked', "Today's rule", 'Steady sender rule', "The sender's last memo"];
+  const head = [
+    'Deposits of',
+    'Checked',
+    'Before the steady sender rule',
+    'Steady sender rule',
+    "The sender's last memo",
+  ];
   const rows = periods.map((p, i) => [
     PERIODS[i] ?? '',
     String(p.deposits),

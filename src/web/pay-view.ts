@@ -29,6 +29,7 @@ import {
   type StepView,
 } from './pay-model.ts';
 import { qrHtml } from './qr.ts';
+import { shortId } from './shared.ts';
 
 export type Method = 'scan' | 'wallet';
 
@@ -141,8 +142,6 @@ const row = (label: string, value: string, extra = ''): string =>
 const usdc = (text: string): string => `${text} USDC`;
 
 const roundedDown = (units: bigint): string => formatRounded(units - (units % 100_000n));
-
-const shortId = (id: string): string => (id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id);
 
 const alertNote = (tone: string, name: IconName, html: string, role = 'alert'): string =>
   `<div class="res ${tone}" role="${role}">${icon(name)}<span>${html}</span></div>`;

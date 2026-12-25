@@ -1,7 +1,7 @@
 import { custom, encodeAbiParameters, encodeEventTopics, erc20Abi, pad, type Address, type Hex, type Log } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
-import { openSource, type OpenSource, type SourceTx } from './deposit-address.ts';
+import { openSource, paysDepositAddress, type OpenSource, type SourceTx } from './deposit-address.ts';
 import { lookUp, type Reads } from './deposit-model.ts';
 import { resultHtml } from './deposit-view.ts';
 import { depositAddressOf } from './pay-model.ts';
@@ -61,6 +61,16 @@ const shown = async (from: Reads): Promise<string> => resultHtml(await lookUp(fr
 const swept = () => source({ sent: () => Promise.resolve([{ tx: SWEEP, block: 101n, index: 0 }]) });
 
 describe('a plain transfer', () => {
+  it('knows the deposit address of an earlier Test mode pair', async () => {
+    const main = { ...config.deployments, history: [] };
+    const factory = main.depositFactory;
+    if (!factory || !main.sandbox) throw new Error('no factory or Test mode pair');
+    const old = { ...main.sandbox, depositFactory: { ...factory, address: FOREIGN } };
+    const earlier = { ...config, deployments: { ...main, sandbox: { ...main.sandbox, history: [old] } } };
+    const to = depositAddressOf(old, CHAIN, 43n) ?? '0x';
+    expect(await paysDepositAddress(on(source({ to })), earlier, CHAIN, PAID)).toBe(true);
+  });
+
   it('follows the sweep to the arrival on Stellar', async () => {
     const html = await shown(reads(on(swept())));
     expect(html).toContain('Arrived on Stellar');

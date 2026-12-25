@@ -474,7 +474,15 @@ export function historyNote(items: readonly DeskItem[]): string {
 
 export function tell(input: StoryInput): string {
   const order = (i: DeskItem): number =>
-    i.status === 'stray' ? (i.deposit.chain ? 0 : 1) : i.status === 'paid' ? 2 : 3;
+    i.status === 'stray'
+      ? i.deposit.chain
+        ? decidedDifferently(i) === null
+          ? 0
+          : 1
+        : 2
+      : i.status === 'paid'
+        ? 3
+        : 4;
   const items = deskItems(input).map((item) => ({
     ...item,
     links: item.links.filter((l) => !SCANNED_LABELS.has(l.label)),

@@ -46,7 +46,8 @@ export function targetsOf({ history = [], sandbox, ...current }: Deployments): T
     usdc: d.usdc,
     customerIds: d.customerIds,
   });
-  return [...[current, ...history].map((d) => target('main', d)), ...(sandbox ? [target('test', sandbox)] : [])];
+  const test = sandbox ? [sandbox, ...(sandbox.history ?? [])] : [];
+  return [...[current, ...history].map((d) => target('main', d)), ...test.map((d) => target('test', d))];
 }
 
 export interface Transfer {

@@ -39,8 +39,13 @@ export async function expireStale(deps: ExpireDeps, nowSeconds: number): Promise
     if (!outcome.ok && outcome.message === RECORDED) waiting += 1;
     else tried += 1;
     if (outcome.ok) refunded += 1;
+    else if (outcome.unanswered) {
+      console.log('Sandbox expiry: a refund has no known result yet, so this run sends no more.');
+      break;
+    }
   }
-  return `Sandbox expiry: refunded ${String(refunded)} of ${String(tried + waiting)} unmatched deposits older than an hour.`;
+  const due = Math.max(tried + waiting, Math.min(stale.length, MAX_EXPIRED));
+  return `Sandbox expiry: refunded ${String(refunded)} of ${String(due)} unmatched deposits older than an hour.`;
 }
 
 export function liveExpire(

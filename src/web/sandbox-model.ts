@@ -9,6 +9,7 @@ import { approvalsOf, approvedBefore, ruleOf } from './approvals.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
+import { DELAYED_AFTER } from './transit.ts';
 import { usdcText } from './test-payment.ts';
 import { displayAddress } from '../recovery/address.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
@@ -366,9 +367,7 @@ export interface RefundLeg {
 
 const RECEIVE_HASH = /^0x[0-9a-f]{64}$/i;
 
-const DELAYED_S = 10 * 60;
-
-const isDelayed = (leg: RefundLeg, now: number): boolean => now - leg.sentAt >= DELAYED_S;
+const isDelayed = (leg: RefundLeg, now: number): boolean => now - leg.sentAt > DELAYED_AFTER;
 
 const MAX_READ_FAILURES = 10;
 const MAX_COOLDOWN_TICKS = 8;

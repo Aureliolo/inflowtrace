@@ -274,7 +274,13 @@ export async function runScheduled(
       try {
         const deps = expire(env, strays);
         const lock = namespaceGate(env.SEND_GATE, APPROVER_LOCK);
-        const refund: ExpireDeps['refund'] = (item) => guarded(lock, () => deps.refund(item));
+        const refund: ExpireDeps['refund'] = (item) =>
+          guarded(
+            lock,
+            () => deps.refund(item),
+            false,
+            (outcome) => !outcome.ok && outcome.unanswered === true,
+          );
         console.log(await expireStale({ ...deps, refund }, Math.floor(scheduledTime / 1000)));
       } catch (error) {
         if (error instanceof SendBusy) {
