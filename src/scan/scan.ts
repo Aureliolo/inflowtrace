@@ -330,7 +330,6 @@ export async function depositsFrom(
     const chain: ChainRecord = { network: 'testnet', ledger: event.ledger, eventId: event.id };
     const arrival = booked.get(event.id);
     const fromStellar = arrival?.sourceDomain === STELLAR_DOMAIN;
-    // The arrival event names the domain and nonce, so an unread cross-chain deposit keeps its identity.
     if (arrival && (fromStellar || unread)) chain.cctp = { ...arrival, sender: fromStellar ? transfer.from : '' };
     else if (
       unread &&
