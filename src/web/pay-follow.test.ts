@@ -38,6 +38,45 @@ describe('readsOf', () => {
   });
 });
 
+describe('readsOf on a source chain', () => {
+  const sent = {
+    network: 'base-sepolia' as const,
+    tx: '0xabc',
+    from: `0x${'2'.repeat(40)}`,
+    nonce: 5,
+    units: 1n,
+    at: 0,
+  };
+  const follow = async (network: 'base-sepolia' | 'ethereum-sepolia', dead: number) => {
+    const hosts: string[] = [];
+    vi.stubGlobal('fetch', (input: string, init: RequestInit) => {
+      const { host } = new URL(input);
+      if (!hosts.includes(host)) hosts.push(host);
+      if (hosts.indexOf(host) < dead) return Promise.reject(new TypeError('Failed to fetch'));
+      const { id, method } = JSON.parse(init.body as string) as { id: number; method: string };
+      const result = method === 'eth_getTransactionReceipt' ? { status: '0x1' } : '0x6';
+      return Promise.resolve(Response.json({ jsonrpc: '2.0', id, result }));
+    });
+    const report = await readsOf(config, 7n).source({ ...sent, network }, 0);
+    vi.unstubAllGlobals();
+    return { report, hosts };
+  };
+
+  it('goes on following a payment when the first address fails', async () => {
+    const { report, hosts } = await follow('base-sepolia', 1);
+    expect(report).toEqual({ state: 'success' });
+    expect(hosts[0]).toBe('base-sepolia-rpc.publicnode.com');
+    expect(hosts).toHaveLength(2);
+  });
+
+  it('goes on following a payment when the first two addresses fail', async () => {
+    const { report, hosts } = await follow('ethereum-sepolia', 2);
+    expect(report).toEqual({ state: 'success' });
+    expect(hosts.slice(0, 2)).toEqual(['ethereum-sepolia-rpc.publicnode.com', 'sepolia.gateway.tenderly.co']);
+    expect(hosts).toHaveLength(3);
+  });
+});
+
 describe('walletNonce', () => {
   const tx = {
     hash: '0xabc',

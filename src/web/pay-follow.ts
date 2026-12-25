@@ -1,12 +1,4 @@
-import {
-  createPublicClient,
-  custom,
-  http,
-  parseAbi,
-  TransactionReceiptNotFoundError,
-  type Address,
-  type Hex,
-} from 'viem';
+import { createPublicClient, custom, parseAbi, TransactionReceiptNotFoundError, type Address, type Hex } from 'viem';
 import { CHAINS, USDC_ASSET, type ChainName } from '../burn/chains.ts';
 import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan, type ScannedDeposit } from '../scan/scan.ts';
@@ -24,6 +16,7 @@ import {
   type SourceReport,
 } from './pay-model.ts';
 import { browserFetch, rpcFetch } from './shared.ts';
+import { sourceTransport } from './transit.ts';
 import { BURN_TO_STELLAR } from '../scan/message.ts';
 
 const balanceAbi = parseAbi(['function balanceOf(address account) view returns (uint256)']);
@@ -97,7 +90,7 @@ export async function pollOnce(
 
 async function usdcOf(network: ChainName, address: Address): Promise<bigint> {
   const chain = CHAINS[network];
-  const client = createPublicClient({ chain: chain.viemChain, transport: http() });
+  const client = createPublicClient({ chain: chain.viemChain, transport: sourceTransport(network) });
   const units = await client.readContract({
     address: chain.usdc,
     abi: balanceAbi,
@@ -128,7 +121,7 @@ export function readsOf({ deployments }: WebConfig, customerId: bigint): Reads {
           return { state: 'error' };
         }
       }
-      const client = createPublicClient({ chain: CHAINS[network].viemChain, transport: http() });
+      const client = createPublicClient({ chain: CHAINS[network].viemChain, transport: sourceTransport(network) });
       try {
         const known: { from: string; nonce: number } | undefined =
           nonce !== undefined && from !== undefined

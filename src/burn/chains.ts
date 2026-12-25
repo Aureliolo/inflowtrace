@@ -19,7 +19,7 @@ export const CHAINS = {
     explorer: 'https://sepolia.etherscan.io/tx/',
     explorerName: 'Etherscan',
     rpc: 'https://ethereum-sepolia-rpc.publicnode.com',
-
+    backup: 'https://sepolia.gateway.tenderly.co',
     logRange: 1000n,
     recentBlocks: 50n,
   },
@@ -88,6 +88,7 @@ export const CHAINS = {
     explorer: string;
     explorerName: string;
     rpc: string;
+    backup?: string;
     logRange: bigint;
     recentBlocks: bigint;
   }
