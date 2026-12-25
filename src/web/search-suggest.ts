@@ -202,8 +202,9 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
     } else if (key === 'Enter') {
       if (found.length === 0) answer(box.value);
       const typed = box.value.trim().toLowerCase();
-      const [first, second] = found.filter((s) => names(s, typed));
-      const twins = first?.group === 'Invoices' && second?.group === 'Invoices';
+      const named = found.filter((s) => names(s, typed));
+      const [first] = named;
+      const twins = first?.group === 'Invoices' && named.some((s) => s.group === 'Invoices' && s.open !== first.open);
       const pick = found[active] ?? (found.length === 1 ? found[0] : twins ? undefined : first);
       if (pick) {
         event.preventDefault();

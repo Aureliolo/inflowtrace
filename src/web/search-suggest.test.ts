@@ -227,6 +227,13 @@ describe('the search box', () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 
+  it('takes Enter to the customer when both invoices with the typed number are theirs', () => {
+    const { show, type, key } = mounted(false, false, () => rows, [owing(1n, 'INV-4302', 'RE-4302')]);
+    type('4302');
+    key('Enter');
+    expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ group: 'Invoices' }));
+  });
+
   it('closes on Escape, then leaves the searching state on the next one', () => {
     const { list, setSearching, type, key } = mounted();
     type('99');

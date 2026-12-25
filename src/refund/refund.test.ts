@@ -162,16 +162,17 @@ describe('two approvers in one approvals file', () => {
     expect(settleRefund).not.toHaveBeenCalled();
   });
 
-  it('resumes a half-done refund with the second key, so the treasury burns once', async () => {
+  it('lets the first approver finish a refund the second one half did, so the treasury burns once', async () => {
     const half = unanswered('success');
-    const { run, files } = desk(approval(), half, undefined, { preflight: () => second.publicKey() });
+    const preflight = vi.fn().mockReturnValueOnce(second.publicKey()).mockReturnValue(approver.publicKey());
+    const { run, files } = desk(approval(), half, undefined, { preflight });
     files.set('approvers.json', both);
     files.set('approvals.json', json({ approvals: [approval(), approval({ signer: second })] }));
     expect((await run()).code).toBe(1);
     expect((await run()).code).toBe(0);
     expect(half.settleRefund).toHaveBeenCalledTimes(1);
     expect(JSON.parse(files.get('refunds.json') ?? '')).toMatchObject({
-      refunds: [{ approval: { signature: approval({ signer: second }).signature }, settleTx: 'pending-settle' }],
+      refunds: [{ approval: { signature: approval().signature }, settleTx: 'pending-settle' }],
     });
   });
 
