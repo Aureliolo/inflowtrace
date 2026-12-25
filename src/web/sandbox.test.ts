@@ -11,6 +11,8 @@ import { sandboxConfig } from './sandbox-model.ts';
 import { mountSandbox } from './sandbox.ts';
 import { pqKeyId } from '../refund/pq.ts';
 import { RECORDED } from '../refund/stellar.ts';
+import snapshotJson from '../../data/desk-snapshot.json?raw';
+import { parseDeposits } from '../recovery/load.ts';
 import { SANDBOX_TREASURY, stray, withSandboxTreasury } from './testing.ts';
 
 const chain = vi.hoisted(() => ({
@@ -697,6 +699,30 @@ describe('Test mode on saved data', () => {
     await vi.advanceTimersByTimeAsync(15_000);
     expect(page.top.innerHTML).not.toContain(title);
     expect(page.recovered).toHaveBeenCalledTimes(1);
+  });
+
+  const recorded =
+    /Recorded run: <a href="#unmatched\/([0-9a-f]{64})">1\.10 USDC for unknown ID 443, credited to customer 43 on 21 Dec<\/a> \(main treasury\)\./;
+
+  it('links a recorded run, settled in the embedded data, when the data did not load', async () => {
+    vi.useFakeTimers();
+    chain.read = () => Promise.reject(new TypeError('fetch failed'));
+    chain.unsaved = true;
+    const page = mount(never);
+    await vi.advanceTimersByTimeAsync(10);
+    const hash = recorded.exec(page.top.innerHTML)?.[1];
+    const run = parseDeposits(snapshotJson).find((deposit) => deposit.txHash === hash);
+    expect(run?.chain?.settled?.kind).toBe('credit');
+  });
+
+  it('links a recorded run when nothing waits', async () => {
+    vi.useFakeTimers();
+    const open: { read?: unknown } = {};
+    chain.read = () => open.read;
+    const page = mount(never);
+    open.read = { view: { items: [], deposits: [], treasury: SANDBOX_TREASURY }, strays: [], config: page.sandbox };
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.rest.innerHTML).toMatch(recorded);
   });
 
   it('keeps the failure notice and the balance mark when a choice is picked', async () => {
