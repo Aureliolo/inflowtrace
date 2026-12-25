@@ -47,6 +47,7 @@ In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 
 
 - 27 of the 114 left an account labelled as Binance's own and went to another exchange, so even a withdrawal from a large exchange arrives without a memo.
 - 28 came from one sender that pays Binance several times a day. Without that sender the count is 86.
+- Sending the money straight back would often go wrong. On 25 December 2026 the [refund check](reference.md#check-a-refund) read all 114. 58 came from accounts the StellarExpert directory lists under an exchange's name (Binance 28, WhiteBIT 28, Coinbase 2), 12 from a sender that looks shared, and 1 may already be sent back. The other 43, with 15,306 USDC and 31,806 XLM, showed no such sign, which is not proof. None of the senders sets the on-chain flag that asks for a memo (SEP-29).
 - The accounts are the first 100 that the [public StellarExpert directory](https://stellar.expert/directory) tags as memo-required, less those that are not an exchange, wallet or custodian, are marked unsafe or no longer exist. That leaves 76. Payments between two of those 100 are left out.
 - Payments and memos come from Stellar's public Horizon API. Only XLM and Circle's USDC are counted.
 - The ledger shows that the memo is missing. It does not show whether the exchange found the owner another way or sent the money back.
