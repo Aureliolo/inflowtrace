@@ -47,6 +47,7 @@ export type ClaimFault =
 export interface Progress {
   readonly state: 'sending' | 'arrived' | 'resolved';
   readonly choice: StrayAction;
+  readonly badge?: 'Released' | 'Paid out';
   readonly by?: string;
   readonly at?: number;
   readonly said?: string;
@@ -145,7 +146,7 @@ export function whyText(
 function badgesHtml(view: DecisionView, now: number): string {
   const { progress, suggested } = view;
   if (progress && progress.state !== 'sending')
-    return SETTLED_BADGES[progress.choice.kind === 'refund' ? 'Refunded' : 'Credited'];
+    return SETTLED_BADGES[progress.badge ?? (progress.choice.kind === 'refund' ? 'Refunded' : 'Matched by hand')];
   const late = lateText(view.time, now);
   const state = (): string => {
     if (progress?.first) return badge('info', 'clock', 'Recording the first approval');
@@ -499,7 +500,7 @@ const utc = (at: number): string => `${approvedWhen(new Date(at * 1000).toISOStr
 function saidHtml(view: DecisionView, progress: Progress): string {
   const { choice } = progress;
   const now = progress.state === 'sending';
-  const verb = choice.kind === 'refund' ? ['Refund to', 'Refunded to'] : ['Credit to', 'Credited to'];
+  const verb = choice.kind === 'refund' ? ['Refund to', 'Refunded to'] : ['Credit to', 'Matched by hand to'];
   const id = choice.kind === 'credit' ? String(choice.customerId) : undefined;
   const who = id === undefined ? 'the sender' : `${escapeHtml(nameOf(view, id))}, Customer ${id}`;
   const approved =
@@ -603,7 +604,7 @@ export function moreHtml({ reply, link, files }: { reply?: string; link?: string
     (reply === undefined ? '' : copy(reply, 'Copy reply to sender')) +
     (link === undefined ? '' : copy(link, 'Copy link', ' data-link'));
   const page = files
-    ? `<button type="button" id="export-strays">${icon('out')}Export all as CSV</button>` +
+    ? `<button type="button" id="export-strays">${icon('out')}Export as CSV</button>` +
       `<label>${icon('up')}Import approval file<input id="approvals" class="sr" type="file" ` +
       'accept="application/json,.json" aria-label="Signed approval file"></label>'
     : '';

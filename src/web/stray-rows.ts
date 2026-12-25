@@ -24,8 +24,16 @@ export const keyOf = (action: StrayAction): string =>
 export const decided = (item: StrayItem): StrayItem['choice'] =>
   item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
 
-export function statusOf(item: StrayItem): { label: string; tone: string; glyph: 'check' | 'return' | 'alert' } {
+const WAITS_FOR_SECOND = 'Waiting for second approval';
+
+export function statusOf(item: StrayItem): {
+  label: string;
+  tone: string;
+  glyph: 'check' | 'return' | 'alert' | 'clock';
+} {
   if (item.state === 'alert') return { label: 'Refunded, not approved', tone: 'bad', glyph: 'alert' };
+  const given = item.deposit.decisions?.some(({ choice }) => choice.kind === 'refund' || choice.kind === 'credit');
+  if (given && item.state !== 'done') return { label: WAITS_FOR_SECOND, tone: 'info', glyph: 'clock' };
   const { kind } = decided(item);
   const approved = item.state === 'approved';
   if (kind === 'credit')
@@ -171,7 +179,7 @@ function replyOutcome({ deposit }: StrayItem): string {
     const to = deposit.chain?.settled?.to;
     return to === undefined ? 'We released it.' : `We released it to ${shortId(to)}.`;
   }
-  return kind === 'payout' ? 'We paid it out.' : 'We credited it to an account.';
+  return kind === 'payout' ? 'We paid it out.' : 'We matched it to an account by hand.';
 }
 
 export function replyText(item: StrayItem, treasury: Treasury): string {
@@ -206,7 +214,14 @@ function strayRow(item: StrayItem, treasury: Treasury, now: number): string {
   );
 }
 
-const STATUS_LABELS = ['Needs review', 'Credit suggested', 'Refund suggested', 'Credit approved', 'Refund approved'];
+const STATUS_LABELS = [
+  'Needs review',
+  'Credit suggested',
+  'Refund suggested',
+  'Credit approved',
+  'Refund approved',
+  WAITS_FOR_SECOND,
+];
 
 const strayFacets = (items: readonly StrayItem[], picks: Picks): readonly Facet<StrayItem>[] => {
   const present = new Set(items.map((item) => statusOf(item).label));
@@ -281,7 +296,12 @@ export function openView(
   };
 }
 
-export const RESOLUTION = { refund: 'Refunded', credit: 'Credited', release: 'Released', payout: 'Paid out' } as const;
+export const RESOLUTION = {
+  refund: 'Refunded',
+  credit: 'Matched by hand',
+  release: 'Released',
+  payout: 'Paid out',
+} as const;
 
 export const resolution = (item: StrayItem): string =>
   SETTLED_BADGES[RESOLUTION[item.deposit.chain?.settled?.kind ?? 'refund']];
@@ -438,37 +458,21 @@ export function straysCsv(
     'Decision',
     'Approver',
     'Arrival transaction',
-    'Settlement transaction',
-    'Settlement date (ISO 8601, UTC)',
-    'Credit transaction',
-    'Credit date (ISO 8601, UTC)',
-    'Credit approved by',
   ];
-  const isoTime = (seconds: number | undefined): string =>
-    seconds === undefined ? '' : new Date(seconds * 1000).toISOString();
   const rows = items.map((item) => {
     const { deposit } = item;
-    const settled = deposit.chain?.settled;
     const approval = approvalOf(item, approvers);
-    const first = settled?.firstApprover === undefined ? '' : `${approverName(settled.firstApprover, approvers)} and `;
     return [
       new Date(deposit.ledgerTime * 1000).toISOString(),
-      formatExact(settledAmount(deposit)),
+      formatExact(deposit.amount),
       unitOf(item, treasury),
       chainLabel(deposit.sourceChain),
       displayAddress(deposit.sender),
       reasonOf(item, treasury),
       ...ownersOf(item, earlier, customers),
-      settled === undefined ? statusOf(item).label : `${RESOLUTION[settled.kind]}${resolutionParty(item, customers)}`,
-      approval === undefined || settled?.creditTx !== undefined
-        ? ''
-        : `${first}${approval.name === undefined ? '' : `${approval.name} `}${approval.by}`,
+      statusOf(item).label,
+      approval === undefined ? '' : `${approval.name === undefined ? '' : `${approval.name} `}${approval.by}`,
       deposit.txHash,
-      settled?.txHash ?? '',
-      isoTime(settled?.at),
-      settled?.creditTx ?? '',
-      isoTime(settled?.creditAt),
-      settled?.creditTx === undefined ? '' : signedBy(settled.firstApprover, settled.postQuantum, settled.approver),
     ];
   });
   return csvText(head, rows);

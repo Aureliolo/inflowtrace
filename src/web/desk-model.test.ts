@@ -13,6 +13,7 @@ import {
   failureLine,
   loadDesk,
   noDataHtml,
+  readNewer,
   recordedNotice,
   staleNotice,
   snapshotDesk,
@@ -235,6 +236,20 @@ describe('loadDesk', () => {
     const forged = file.map((d) => ({ ...d, signature: Buffer.alloc(64, 1).toString('base64') }));
     expect(await shown(approvers, forged)).toContain('Signature does not match.');
     expect(await shown(approvers, [])).toContain('Not approved yet.');
+  });
+});
+
+describe('reading again', () => {
+  it('asks only for the newest ledgers, and says whether anything changed', async () => {
+    const view = await loadDesk(testnet().fetchFn, config);
+    const same = await readNewer(testnet().fetchFn, config, view);
+    expect(same.changed).toBe(false);
+    expect(same.view.fromLedger).toBe(view.fromLedger);
+    const quiet = testnet();
+    expect((await readNewer(empty, config, view)).changed).toBe(false);
+    const first = await loadDesk(empty, config);
+    expect((await readNewer(quiet.fetchFn, config, first)).changed).toBe(true);
+    expect(quiet.urls.length).toBeLessThanOrEqual(5);
   });
 });
 

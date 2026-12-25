@@ -16,6 +16,7 @@ describe('the retry after a failed read', () => {
     vi.useFakeTimers();
     [worked, reads, page] = [false, 0, Object.assign(new EventTarget(), { hidden: false })];
     vi.stubGlobal('document', page);
+    vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -94,5 +95,34 @@ describe('the retry after a failed read', () => {
     answers[1]?.(true);
     await first;
     expect(answers).toHaveLength(2);
+  });
+
+  it.each(['pointermove', 'visibilitychange'])('reads at once on %s after 30 idle minutes', async (type) => {
+    await retrying(read)();
+    await pass(40 * 60);
+    const stopped = reads;
+    touch(type);
+    await pass(0);
+    expect(reads).toBe(stopped + 1);
+  });
+
+  it('reads at once when the connection returns after a failed read', async () => {
+    const run = retrying(read);
+    touch('online');
+    expect(reads).toBe(0);
+    await run();
+    touch('online');
+    await pass(0);
+    expect(reads).toBe(2);
+  });
+
+  it('keeps reading after a read that throws', async () => {
+    const run = retrying(() => {
+      reads += 1;
+      return Promise.reject(new Error('broken'));
+    });
+    await run();
+    await pass(15);
+    expect(reads).toBe(2);
   });
 });

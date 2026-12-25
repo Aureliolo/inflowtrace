@@ -78,6 +78,7 @@ import {
 import { spinIcon } from './icons.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
+const REREAD_ONCE_MS = 15_000;
 
 export function mountSandbox(
   app: HTMLElement,
@@ -112,6 +113,7 @@ export function mountSandbox(
   const sentAt = new Map<string, number>();
   const signedAt = new Map<string, number>();
   let pending: PendingPayment[] = loadPending(sessionStorage, nowSeconds(), config.deployments.sandbox.customerIds);
+  for (const payment of pending) onMine(payment, false);
   let landed: ReturnType<typeof matchPending> = [];
   let items: DeskView['items'] = [];
   let cards: StrayItem[] | undefined;
@@ -269,12 +271,23 @@ export function mountSandbox(
     render();
   }
 
+  let reread = false;
+  const readOnceMore = (behind: boolean): void => {
+    if (behind && !reread) setTimeout(() => void refresh(), REREAD_ONCE_MS);
+    reread = behind;
+  };
+
   async function readLive(): Promise<boolean> {
+    let changed = false;
     try {
       const readFrom = nowSeconds();
       const read = await openSandboxStrays(rpcFetch, config, lookup && { lookup });
       // A node that is behind answers with an older ledger than one already shown.
-      if (!read || read.view.latestLedger < counted.ledger) return !failed;
+      if (!read) return !failed;
+      if (read.view.latestLedger < counted.ledger) {
+        if (!failed) readOnceMore(true);
+        return !failed;
+      }
       shown = read.config;
       for (const [tx, { action, signer }] of unheard) {
         const item = read.view.items.find((i) => i.deposit.txHash === tx);
@@ -288,6 +301,7 @@ export function mountSandbox(
         }
       cards = readAndTrack(cards ?? [], read.view.items, pinned, signedAt, legs, watcher.track, nowSeconds());
       treasury = read.view.treasury;
+      changed = true;
       const matches = matchPending(pending, read.view.deposits, read.view.items);
       pending = matches.filter((m) => m.deposit === undefined).map((m) => m.payment);
       savePending(sessionStorage, pending, nowSeconds());
@@ -313,6 +327,7 @@ export function mountSandbox(
       counted = { items: read.view.items, held, ledger: read.view.latestLedger };
       showBalance();
       render();
+      readOnceMore(heldAfterRefunds(held, read.view.items, approved) !== held);
       void readDeliveries(browserGet, WEBHOOKS_ENDPOINT).then((hooks) => {
         if (!hooks) return;
         deliveries = deliveriesHtml(hooks);
@@ -323,7 +338,7 @@ export function mountSandbox(
       const before = failed;
       failed = true;
       if (cards && treasury) {
-        if (!before) render();
+        if (!before || changed) render();
         return false;
       }
       const html = noDataHtml(navigator.onLine);

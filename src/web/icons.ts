@@ -4,7 +4,8 @@ const SPRITE =
   '<symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2 14.5 13h-13zM8 6.5v3M8 11.3v.1"/></symbol>' +
   '<symbol id="i-check" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="m5.3 8.2 1.9 1.9 3.5-3.8"/>' +
   '</symbol><symbol id="i-x" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/>' +
-  '<path d="m5.8 5.8 4.4 4.4M10.2 5.8l-4.4 4.4"/></symbol><symbol id="i-down" viewBox="0 0 16 16">' +
+  '<path d="m5.8 5.8 4.4 4.4M10.2 5.8l-4.4 4.4"/></symbol><symbol id="i-cross" viewBox="0 0 16 16">' +
+  '<path d="m4 4 8 8M12 4l-8 8"/></symbol><symbol id="i-down" viewBox="0 0 16 16">' +
   '<path d="M8 2.5v10M3.5 8.5 8 13l4.5-4.5"/></symbol><symbol id="i-wallet" viewBox="0 0 16 16">' +
   '<path d="M2.5 4.5h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM2.5 4.5l9-2v2M10.5 9h1.5"/></symbol>' +
   '<symbol id="i-flask" viewBox="0 0 16 16">' +
@@ -43,6 +44,7 @@ export type IconName =
   | 'alert'
   | 'check'
   | 'x'
+  | 'cross'
   | 'down'
   | 'wallet'
   | 'flask'

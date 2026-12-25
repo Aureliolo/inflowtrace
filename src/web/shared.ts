@@ -142,6 +142,8 @@ const MARKS = [
   'data-copy',
   'data-go',
   'data-waiting',
+  'data-open',
+  'data-hist',
   'data-review',
   'data-per',
   'data-try-send',

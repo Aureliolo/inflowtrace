@@ -59,7 +59,7 @@ describe('a burn that already arrived while Iris does not answer', () => {
     expect(failing.transit.burns).toEqual([]);
     expect(failing.transit.failed).toEqual([0]);
     expect(failing.rows).toEqual(passing.rows);
-    expect(failing.routes[0]?.text).toBe('Unknown, live read failed.');
+    expect(failing.routes[0]?.state).toBe('none');
     expect(failing.home).not.toBe(passing.home);
   });
 

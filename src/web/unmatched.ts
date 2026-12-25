@@ -68,6 +68,8 @@ export function progressOf(
       settled.kind === 'credit' && booked !== null
         ? { kind: 'credit', customerId: BigInt(booked) }
         : { kind: 'refund' },
+    ...(settled.kind === 'release' && { badge: 'Released' as const }),
+    ...(settled.kind === 'payout' && { badge: 'Paid out' as const }),
     ...(approval &&
       settled.creditTx === undefined && {
         by: `${before}${settled.postQuantum === true ? `${PQ_LABEL} ` : ''}${approval.name === undefined ? '' : `${approval.name} `}${approval.short}`,

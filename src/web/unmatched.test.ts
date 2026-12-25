@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StrayItem } from '../demo/page.ts';
+import { SETTLED_BADGES } from './badges.ts';
 import { checkable, decisionCard, defaultPick, type DecisionView } from './decision-card.ts';
 import type { Wallet } from './freighter.ts';
 import type { Simulation } from './simulate.ts';
@@ -55,6 +56,17 @@ describe('the card on Unmatched', () => {
     expect(decisionCard(view, { picked: defaultPick(view), check: OK }, NOW)).toContain(
       'The treasury that holds this deposit accepts only the key GOTHER.',
     );
+  });
+
+  it.each([
+    ['release', 'Released'],
+    ['payout', 'Paid out'],
+  ] as const)('badges the card of a %s with its own word', (kind, label) => {
+    const done = stray({}, { kind, txHash: 'b'.repeat(64) });
+    const progress = progressOf(done, undefined, undefined, { customers: config.customers, approvers: [] });
+    const html = decisionCard(unmatchedView(done, { ...facts, progress }), {}, NOW);
+    expect(html).toContain(SETTLED_BADGES[label]);
+    expect(html).not.toContain(SETTLED_BADGES.Refunded);
   });
 
   it('runs no check for a visitor with no wallet', () => {

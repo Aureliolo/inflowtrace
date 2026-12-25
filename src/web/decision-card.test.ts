@@ -15,6 +15,7 @@ import {
 } from './decision-card.ts';
 import { CHECK_WAIT_MS, mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
 import type { Simulation } from './simulate.ts';
+import { SETTLED_LINK } from './home-live.ts';
 import { lateText } from './stray-rows.ts';
 import { config, stray } from './testing.ts';
 
@@ -320,7 +321,7 @@ describe('the decision card', () => {
     expect(text(sending.html)).toContain('Refund to the sender Approved by Treasury approver GCKL…CILM, 24 Dec, 08:58');
     expect(sending.html).toContain('Sending refund');
     const done = read({ ...strong, progress: { ...sent, state: 'resolved', choice: approvals.choice } }, {});
-    expect(text(done.html)).toContain('Credited to Alice Ltd, Customer 43');
+    expect(text(done.html)).toContain('Matched by hand to Alice Ltd, Customer 43');
   });
 
   it('names the finished step Confirmed and never says it took 0 s', () => {
@@ -656,6 +657,13 @@ describe('the decision card on a page', () => {
     expect(page.html()).toContain('aria-label="Progress"');
     expect(page.html()).not.toContain('View transaction');
     expect(page.html()).not.toContain('data-a="approve"');
+  });
+
+  it('keeps the transaction link in the steps, which Home reads to tick its settle step', () => {
+    expect(SETTLED_LINK).toBe('#sandbox-card .dc-steps [data-f="tx"]');
+    const page = mount();
+    page.card.show({ ...strong, progress: { ...sent, state: 'sending' } as never });
+    expect(page.html()).toMatch(/<ol class="dc-steps"[^>]*>(?:(?!<\/ol>).)*data-f="tx"/);
   });
 
   it('keeps the focus through an update, and moves it to the amount once sent', async () => {

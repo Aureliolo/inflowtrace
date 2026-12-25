@@ -102,7 +102,6 @@ interface Audit {
 
 const BADGES: Record<PaymentStatus, string> = {
   ...SETTLED_BADGES,
-  'Matched by hand': SETTLED_BADGES.Credited,
   Received: `<span class="badge ok">${icon('down')}Received</span>`,
   Delayed: `<span class="badge warn">${icon('alert')}Delayed</span>`,
   Unmatched: `<a class="badge warn" href="#unmatched" data-go="unmatched">Unmatched${icon('chev')}</a>`,

@@ -241,6 +241,14 @@ describe('redraw', () => {
     expect(page.activeElement).toBe(nodes.findLast((n) => n.matches('a')));
   });
 
+  it.each(['data-open', 'data-hist'])('keeps the focus on its own %s button when a row lands above', (name) => {
+    const at = (tx: string): string => `<button type="button" ${name}="${tx}"></button>`;
+    draw(at('old'));
+    by(name, 'old')?.focus();
+    draw(at('new') + at('old'));
+    expect(page.activeElement?.getAttribute(name)).toBe('old');
+  });
+
   it('puts the focus on the next heading, and keeps it there over a redraw', () => {
     const html = '<section aria-label="Inflow"><h2></h2></section>';
     draw(html);
