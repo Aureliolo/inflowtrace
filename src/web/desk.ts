@@ -978,9 +978,6 @@ function clearSearch(): void {
   searchBox.value = '';
   refilter();
 }
-function clearPicks(): void {
-  for (const key of Object.keys(paying.picks)) paying.picks[key] = '';
-}
 const PAGES: readonly Page[] = [
   ...VIEWS.map(([id, label]) => ({ label, view: id })),
   { label: 'Find a deposit', href: 'deposit.html' },
@@ -1010,17 +1007,11 @@ const search = mountSearch({
   pages: PAGES,
   picks: paying.picks,
   rows: () => rows,
-  view: () => view,
   now: () => shownAt,
   menuOpen: () => byId('side').classList.contains('open'),
   setSearching,
-  submit: (to) => {
-    if (to === undefined) runSearch();
-    else {
-      if (filterPayments(rows, { ...paying, query: searchBox.value }, shownAt).length === 0) clearPicks();
-      go(to, true);
-      refilter();
-    }
+  submit: () => {
+    runSearch();
     setSearching(false);
   },
   show: showPick,

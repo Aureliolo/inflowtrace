@@ -429,7 +429,7 @@ describe('payments table', () => {
     expect(found).toContain('<p class="recon">1 result: <span title="1.00">1.00</span> USDC in.</p>');
     const none = paymentsHtml(rows, { query: '<zzz', picks: {}, page: 0 }, T);
     expect(none).toContain('No payments match "&lt;zzz"');
-    expect(none).toContain('Search by customer, amount, reference, network, sender or transaction.');
+    expect(none).toContain('Search by customer, amount, reference, invoice, network, sender or transaction.');
     expect(none).toContain('data-clear-search');
     expect(paymentsHtml(rows)).toContain('class="stmt"');
   });
@@ -656,7 +656,7 @@ describe('payments table', () => {
       .slice(1)
       .map((line) => line.split(','));
     const out = lines.filter((cells) => cells[2] === 'Out');
-    expect(out.filter((cells) => cells[3] !== 'Refunded').map((cells) => cells[5])).toEqual([to, to]);
+    expect(out.filter((cells) => cells[3] !== 'Refund sent').map((cells) => cells[5])).toEqual([to, to]);
     expect(paymentsHtml(rows)).toContain(`<dt>Paid to</dt><dd class="mono">${to}</dd>`);
     expect(out.map((cells) => cells[5])).toContain(rows.find((row) => row.status === 'Refunded')?.sender);
   });
@@ -894,10 +894,10 @@ describe('payments table', () => {
     ]);
   });
 
-  it('says how many rows a filtered export will hold, and just Export when nothing narrows it', () => {
+  it('says how many rows the export will hold, filtered or not', () => {
     const rows = rowsOf();
-    expect(exportButton(rows, freshPayments, T)).toEqual({ label: 'Export', disabled: false });
     for (const state of [
+      freshPayments,
       { ...freshPayments, query: 'bob' },
       { ...freshPayments, picks: { status: 'Refunded' } },
     ]) {
@@ -906,7 +906,8 @@ describe('payments table', () => {
         .slice(1);
       const count = String(file.length);
       expect(exportButton(rows, state, T).label).toBe(`Export ${count} ${file.length === 1 ? 'row' : 'rows'}`);
-      expect(paymentsHtml(rows, state, T)).toContain(`${count} ${file.length === 1 ? 'result' : 'results'}`);
+      if (state !== freshPayments)
+        expect(paymentsHtml(rows, state, T)).toContain(`${count} ${file.length === 1 ? 'result' : 'results'}`);
     }
     expect(exportButton(rows, { ...freshPayments, query: 'zzzz' }, T)).toEqual({
       label: 'Export 0 rows',
@@ -922,6 +923,20 @@ describe('payments table', () => {
     expect(exportButton(open, state, T).label).toBe(
       `Export ${String(paymentsCsv(filterPayments(open, state, T)).split('\n').length - 1)} row`,
     );
+  });
+
+  it('names a row left out of an unfiltered export only when there is one', () => {
+    const open = rowsOf({ burns: [burn(T - 60)], failed: [] });
+    expect(paymentsHtml(open, freshPayments, T)).toContain('<p class="recon">1 still in transit, not exported.</p>');
+    expect(paymentsHtml(rowsOf(), freshPayments, T)).not.toContain('not exported');
+  });
+
+  it('writes Refund sent on the outgoing half in the file, and finds it by those words', () => {
+    const statuses = csvRecords(paymentsCsv(rowsOf())).lines.map((line) => [line['Movement'], line['Status']]);
+    expect(statuses).toContainEqual(['Out', 'Refund sent']);
+    expect(statuses).toContainEqual(['In', 'Refunded']);
+    expect(statuses).not.toContainEqual(['Out', 'Refunded']);
+    expect(filterPayments(rowsOf(), { ...freshPayments, query: 'refund sent' }, T)).not.toEqual([]);
   });
 
   it('calls the money sent back Refund sent, and the arrival it belongs to Refunded', () => {

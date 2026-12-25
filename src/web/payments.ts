@@ -112,7 +112,8 @@ const BADGES: Record<PaymentStatus, string> = {
 
 const REFUND_SENT = `<span class="badge ret">${icon('return')}Refund sent</span>`;
 
-export const statusBadge = (status: PaymentStatus): string => BADGES[status];
+export const statusBadge = (status: PaymentStatus, out = false): string =>
+  out && status === 'Refunded' ? REFUND_SENT : BADGES[status];
 
 const OPEN: ReadonlySet<PaymentStatus> = new Set(['In transit', 'Delayed']);
 export const arrivedRows = (rows: readonly PaymentRow[]): PaymentRow[] => rows.filter((row) => !OPEN.has(row.status));
@@ -406,6 +407,7 @@ const searchText = (row: PaymentRow): string =>
     row.sender ?? '',
     row.status,
     row.status === 'Matched by hand' ? 'Credited' : '',
+    row.status === 'Refunded' ? 'Refund sent' : '',
   ].join(' ');
 const HASH_MIN = 4;
 
@@ -494,7 +496,7 @@ function paymentRow(move: Movement, referenced: boolean): string {
     `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td>` +
     `<button class="xb" type="button" aria-expanded="false" aria-controls="${id}"${fromMark(move)}>${icon('chev')}<span class="num">` +
     `${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${stamp}, ${network}${reference === undefined ? '' : `, ${reference}`}</div>` +
-    `</td><td>${out && row.status === 'Refunded' ? REFUND_SENT : statusBadge(row.status)}</td><td>${customerCell(row)}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
+    `</td><td>${statusBadge(row.status, out)}</td><td>${customerCell(row)}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
     `<td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td>` +
     `</tr><tr class="ex" id="${id}" hidden><td colspan="${referenced ? '7' : '6'}">${reasonLine(row)}${timeline(row)}` +
     (exactLine === '' && paidTo === '' && sender === '' && referenceLine === ''
@@ -579,7 +581,6 @@ export function exportButton(
   state: PaymentsState,
   now: number,
 ): { label: string; disabled: boolean } {
-  if (!narrowed(state)) return { label: 'Export', disabled: false };
   const count = exportable(movements(filterPayments(rows, state, now))).length;
   return { label: `Export ${String(count)} ${count === 1 ? 'row' : 'rows'}`, disabled: count === 0 };
 }
@@ -630,7 +631,7 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
       `${sign}${shown(row)}`,
       `${sign}${formatExact(row.amount)}`,
       move.direction,
-      row.status,
+      move.direction === 'Out' && row.status === 'Refunded' ? 'Refund sent' : row.status,
       row.customer,
       counterpartyOf(move) ?? '',
       chainLabel(row.domain),
@@ -716,6 +717,8 @@ export function statementHtml(t: Totals): string {
   );
 }
 
+const leftOut = (waiting: number): string => `${String(waiting)} still in transit, not exported.`;
+
 function resultLine(moves: readonly Movement[]): string {
   const sum = (direction: Movement['direction']): bigint =>
     moves.filter((move) => move.direction === direction).reduce((total, move) => total + move.row.amount, 0n);
@@ -723,7 +726,7 @@ function resultLine(moves: readonly Movement[]): string {
   const parts = [into > 0n ? `${usdc(into)} in` : '', out > 0n ? `${usdc(out)} out` : ''].filter((p) => p !== '');
   const count = `${String(moves.length)} ${moves.length === 1 ? 'result' : 'results'}`;
   const waiting = moves.length - exportable(moves).length;
-  const left = waiting === 0 ? '' : ` ${String(waiting)} still in transit, not exported.`;
+  const left = waiting === 0 ? '' : ` ${leftOut(waiting)}`;
   return `<p class="recon">${count}${parts.length === 0 ? '' : `: ${parts.join(', ')}`}.${left}</p>`;
 }
 
@@ -752,7 +755,7 @@ export function paymentsHtml(
         (state.query.trim() === ''
           ? '<b>No payments match</b><span>Clear a filter above to see more.</span>'
           : `<b>No payments match "${escapeHtml(state.query.trim())}"</b>` +
-            '<span>Search by customer, amount, reference, network, sender or transaction.</span>' +
+            '<span>Search by customer, amount, reference, invoice, network, sender or transaction.</span>' +
             '<button class="btn" type="button" data-clear-search>Clear search</button>') +
         `</div>`
       : `<table><thead><tr><th>Amount</th><th>Status</th><th>Customer</th>${referenced ? '<th class="hide-sm">Reference</th>' : ''}` +
@@ -766,6 +769,8 @@ export function paymentsHtml(
         `<button class="btn" type="button" data-ppage="-1"${page === 0 ? ' disabled' : ''}>Previous</button>` +
         `<button class="btn" type="button" data-ppage="1"${page >= pages - 1 ? ' disabled' : ''}>Next</button></span>` +
         `</div>`;
-  const summary = searching && shownMoves.length > 0 ? resultLine(shownMoves) : '';
+  const waiting = shownMoves.length - exportable(shownMoves).length;
+  const unsent = waiting === 0 ? '' : `<p class="recon">${leftOut(waiting)}</p>`;
+  const summary = searching && shownMoves.length > 0 ? resultLine(shownMoves) : unsent;
   return `${recon}${chips}${summary}<div class="tbl">${table}${pager}</div>`;
 }

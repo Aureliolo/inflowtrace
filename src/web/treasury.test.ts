@@ -28,6 +28,15 @@ describe('treasury page', () => {
     expect(text).toContain('Money out');
   });
 
+  it('calls the money sent back Refund sent among the money out', () => {
+    const refund = stray(
+      { ledgerTime: T - DAY, amount: 30_000_000n, hookCustomerId: 99n },
+      { kind: 'refund', txHash: 'dd'.repeat(32), at: T },
+    );
+    const back = paymentRows([refund], config.treasury, config.customers, undefined, T);
+    expect(treasuryList(config.deployments, config.treasury, back)).toContain('Refund sent</span></td></tr>');
+  });
+
   it('keeps the contracts in a closed section and the network outside it', () => {
     const closed = html.slice(html.indexOf('<details'), html.indexOf('</details>'));
     expect(closed).toContain('Current contract');

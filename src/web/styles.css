@@ -3184,6 +3184,24 @@ tr:has(.xb) {
   padding: 0 var(--s4);
 }
 
+.dc-foot .wget {
+  margin-left: auto;
+}
+
+.dc-foot .wget + .main-act {
+  margin-left: 0;
+}
+
+#wal .wget {
+  margin-left: var(--s2);
+}
+
+@media (width <= 860px) {
+  #wal .wget {
+    display: none;
+  }
+}
+
 .dc .btn[aria-disabled='true'],
 .dc .btn[aria-disabled='true']:hover {
   background: var(--neu-bg);
@@ -3424,6 +3442,7 @@ tr:has(.xb) {
   }
 
   .dc-foot {
+    flex-wrap: wrap;
     position: sticky;
     bottom: 0;
     z-index: 4;
@@ -3519,6 +3538,11 @@ tr:has(.xb) {
   .about {
     display: block;
     color: var(--head);
+  }
+
+  .table-wrap .resolved tr:not(.ex) td:is(:nth-child(2), :nth-child(5)) {
+    justify-self: end;
+    text-align: right;
   }
 
   .table-wrap .resolved tr.ex {

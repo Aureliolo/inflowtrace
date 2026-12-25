@@ -1,14 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detailId, paymentRows } from './payments.ts';
-import {
-  enterTarget,
-  mountSearch,
-  opensSearch,
-  stepOption,
-  suggestHtml,
-  suggestions,
-  type Page,
-} from './search-suggest.ts';
+import { mountSearch, opensSearch, stepOption, suggestHtml, suggestions, type Page } from './search-suggest.ts';
 import { config, stray } from './testing.ts';
 
 const T = 20_800 * 86_400;
@@ -64,18 +56,6 @@ describe('instant search answers', () => {
     const found = suggestions('inv-4301', { customers: config.customers, rows: paidRows, pages }, T);
     expect(found.map((s) => s.group)).toEqual(['Invoices', 'Payments']);
     expect(found[0]?.label).toBe('INV-4301, Paid, Alice Ltd, Customer 43');
-  });
-
-  it('sends Enter where the suggestions promised, on every page', () => {
-    const enter = (query: string, view: string) => enterTarget(find(query), query, view, rows);
-    expect(enter('INV-4301', 'payments')).toMatchObject({ group: 'Invoices' });
-    expect(enter('99', 'customers')).toBe('payments');
-    expect(enter('99', 'home')).toBe('payments');
-    expect(enter('99', 'unmatched')).toBeUndefined();
-    expect(enter('alice', 'customers')).toBeUndefined();
-    expect(enter('alice', 'payments')).toMatchObject({ group: 'Customers' });
-    expect(enter('deposit', 'home')).toMatchObject({ group: 'Pages' });
-    expect(enter('zzzz', 'customers')).toBeUndefined();
   });
 
   it('lists the options with listbox roles, marks the active one and escapes the text', () => {
@@ -161,7 +141,6 @@ describe('the search box', () => {
       pages,
       picks,
       rows: () => live(),
-      view: () => 'customers',
       now: () => T,
       menuOpen: () => menu,
       setSearching,
@@ -190,14 +169,17 @@ describe('the search box', () => {
     expect([list.hidden, box.blurred]).toEqual([true, 1]);
   });
 
-  it('takes Enter to the payments it listed when the page has none of its own', () => {
-    const { submit, show, type, key } = mounted();
-    type('99');
+  it('takes Enter to the first suggestion, also after Escape, and drops the filters that would hide it', () => {
+    const { picks, submit, show, type, key } = mounted();
+    type('3.00');
     key('Enter');
-    expect(submit).toHaveBeenCalledWith('payments');
+    expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ group: 'Payments' }));
+    expect(picks).toEqual({ status: '' });
     type('INV-4301');
+    key('Escape');
     key('Enter');
-    expect(show).toHaveBeenCalledWith(expect.objectContaining({ group: 'Invoices' }));
+    expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ group: 'Invoices' }));
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it('closes on Escape, then leaves the searching state on the next one', () => {

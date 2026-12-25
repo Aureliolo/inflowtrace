@@ -118,7 +118,7 @@ const STATES: Row[] = [
     undefined,
     'No wallet found. Try it in Test mode',
     ALICE,
-    undefined,
+    'Connect to approve',
     false,
   ],
   [
@@ -313,6 +313,12 @@ describe('the decision card', () => {
       button,
       off,
     });
+  });
+
+  it('keeps the button when no wallet is found, with Install wallet beside it', () => {
+    const view: DecisionView = { ...strong, wallet: { kind: 'none', missing: true } };
+    const html = decisionCard(view, { picked: defaultPick(view), check: OK }, NOW);
+    expect(html).toMatch(/Install wallet<\/a><button [^>]*data-a="connect"/);
   });
 
   it('says one status line, the first that applies', () => {

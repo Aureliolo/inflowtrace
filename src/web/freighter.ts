@@ -4,6 +4,7 @@ import type { Approver } from '../demo/demo.ts';
 import { approverOf, parseDeployments, treasuriesOf } from '../deploy/record.ts';
 import { escapeHtml } from '../demo/page.ts';
 import { icon } from './icons.ts';
+import { installWallet } from './shared.ts';
 import type { RemoteSigner } from '../relayer/stellar.ts';
 
 interface Reply {
@@ -95,9 +96,11 @@ export function connectButton(wallet: Wallet | undefined, missing: boolean | und
     );
   if (wallet === undefined && missing === undefined)
     return `<button class="btn" type="button" id="connect" disabled>${icon('wallet')}Wallet</button>`;
-  if (missing === true || wallet?.status === 'missing')
-    return `<a class="btn" id="connect" href="https://varialwallet.com" target="_blank" rel="noreferrer noopener">${icon('ext')}Install wallet</a>`;
-  return `<button class="btn primary" type="button" id="connect" title="${CONNECT_TITLE}">${icon('wallet')}Connect wallet</button>`;
+  const absent = wallet === undefined ? missing === true : wallet.status === 'missing';
+  return (
+    `<button class="btn primary" type="button" id="connect" title="${CONNECT_TITLE}">${icon('wallet')}Connect wallet</button>` +
+    (absent ? installWallet() : '')
+  );
 }
 
 export const walletHtml = (wallet: Wallet, sandboxed: boolean): string =>
