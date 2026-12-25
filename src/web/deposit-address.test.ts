@@ -137,7 +137,16 @@ describe('a plain transfer', () => {
       sent: (_, from, to) =>
         Promise.resolve(from <= 90_100n && 90_100n <= to ? [{ tx: SWEEP, block: 90_100n, index: 0 }] : []),
     });
-    const payment = { chain: 'avalanche-fuji', source: late, to: ADDRESS, amount: 1n, block: 100n, index: 0 } as const;
+    const payment = {
+      chain: 'avalanche-fuji',
+      source: late,
+      tx: pad('0x01'),
+      to: ADDRESS,
+      amount: 1n,
+      more: false,
+      block: 100n,
+      index: 0,
+    } as const;
     expect(await findSweep(payment)).toEqual({ kind: 'swept', tx: SWEEP });
   });
 
