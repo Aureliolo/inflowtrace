@@ -88,7 +88,7 @@ export async function runGuard(args: string[], readFile: (path: string) => strin
   }
   const { plan, route, offline } = checked;
   let result = offline;
-  if (live === true) {
+  if (live === true && offline.ok) {
     try {
       result = checkBurn(plan, route, await lookupRecipient(plan, route, io));
     } catch (error) {

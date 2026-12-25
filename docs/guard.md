@@ -2,7 +2,7 @@
 
 ## Use the guard in your own sender
 
-The plan guard is a separate entry point of this package. Install it with `npm install --allow-git=root github:Aureliolo/inflowtrace` (Node 24 or newer) and import it as `inflowtrace/guard`. The import loads only the guard files, the small readers they use, `@stellar/stellar-sdk` and `viem`. The built guard in `dist/` is committed, so an install from git needs no build step.
+The plan guard is a separate entry point of this package. Install it with `npm install --allow-git=root github:Aureliolo/inflowtrace` (Node 24 or newer) and import it as `inflowtrace/guard`. The import loads only the guard files and `@stellar/stellar-sdk`. `lookupRecipient` loads its readers and `viem` on its first call. The built guard in `dist/` is committed, so an install from git needs no build step.
 
 ```js
 import { buildCustomerHook, checkBurn } from 'inflowtrace/guard';
@@ -29,7 +29,8 @@ A plan may also carry `maxFee`, `minFinalityThreshold` and `burnToken`. What the
 
 - A G or muxed recipient on the forwarder route is read from Horizon. It is refused when the account does not exist (`RECIPIENT_ACCOUNT_MISSING`), has no trustline to Circle's USDC (`TRUSTLINE_MISSING`), has one that is not authorized (`TRUSTLINE_NOT_AUTHORIZED`) or cannot take the amount under its limit (`TRUSTLINE_LIMIT_TOO_LOW`). A good trustline removes the `TRUSTLINE_REQUIRED` warning.
 - A contract recipient, and the receiver of the inflowtrace route, is read from the testnet RPC and refused when no contract exists there (`CONTRACT_NOT_FOUND`). On mainnet it is not looked up, and the guard warns (`CONTRACT_NOT_LOOKED_UP`).
-- A lookup that fails exits 2 and confirms nothing.
+- A plan that fails the other checks exits 1 with its refusals, and nothing is looked up.
+- A lookup that fails or takes too long exits 2 and confirms nothing.
 
 The answer holds for the moment of the lookup. The account can change before the mint. In your own sender, pass what the lookup found to the check, and treat a thrown error as not checked:
 

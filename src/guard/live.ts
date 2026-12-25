@@ -8,6 +8,9 @@ import { parseHookData } from './hook.ts';
 
 const STELLAR_DECIMALS = 7;
 const WAITS_MS = [1000, 3000];
+const TIMEOUT_MS = 10_000;
+
+const limit = <T extends object>(init: T): T => ({ ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
 
 export interface LiveIo {
   fetch?: RpcFetch & GetFetch;
@@ -28,23 +31,25 @@ export async function lookupRecipient(plan: BurnPlan, route: Route, io: LiveIo =
   const id = recipientOf(plan, route);
   if (id === undefined) return undefined;
   const { network } = plan;
+  const post: RpcFetch = (url, init) => fetchFn(url, limit(init));
+  const get: GetFetch = (url, init) => fetchFn(url, limit(init));
   if (StrKey.isValidContract(id)) {
     if (network === 'mainnet') return { kind: 'contract', network, id, exists: 'not looked up' };
-    const [instance] = await readPersistent(fetchFn, TESTNET_RPC, id, [xdr.ScVal.scvLedgerKeyContractInstance()]);
+    const [instance] = await readPersistent(post, TESTNET_RPC, id, [xdr.ScVal.scvLedgerKeyContractInstance()]);
     return { kind: 'contract', network, id, exists: instance !== undefined };
   }
   if (route.kind !== 'forwarder' || !StrKey.isValidEd25519PublicKey(id)) return undefined;
   const reader = network === 'mainnet' ? NETWORKS.public : NETWORKS.testnet;
   const ledger = horizon(
     reader,
-    { fetch: fetchFn, sleep, now: () => new Date(), say: () => undefined },
+    { fetch: get, sleep, now: () => new Date(), say: () => undefined },
     { waitsMs: WAITS_MS },
   );
   const record = await ledger.account(id);
   if (record === undefined) return { kind: 'account', network, id, exists: false };
   const line = record.balances.find((b) => b.asset_code === 'USDC' && b.asset_issuer === reader.usdcIssuer);
   if (line === undefined) return { kind: 'account', network, id, exists: true };
-  const units = (value = '0'): bigint => parseUnits(value, STELLAR_DECIMALS);
+  const units = (value = ''): bigint => parseUnits(value, STELLAR_DECIMALS);
   const room = units(line.limit) - units(line.balance) - units(line.buying_liabilities);
   return { kind: 'account', network, id, exists: true, trustline: { authorized: line.is_authorized === true, room } };
 }
