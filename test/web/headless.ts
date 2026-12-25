@@ -1277,7 +1277,7 @@ try {
   }
   const missing = await open('404.html');
   if (
-    !(await missing.locator('.co.inv .bn', { hasText: 'Inflowtrace' }).isVisible()) ||
+    !(await missing.locator('.co.inv .bn', { hasText: 'Northwind Supply' }).isVisible()) ||
     !(await missing.getByRole('link', { name: 'Go to the desk' }).isVisible())
   )
     problems.push('404: the page lacks the brand or the way to the desk.');

@@ -414,13 +414,6 @@ code {
 }
 
 .logo {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: var(--accent);
-  display: grid;
-  place-items: center;
-  color: var(--on-accent);
   flex: none;
 }
 
