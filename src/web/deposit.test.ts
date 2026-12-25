@@ -532,8 +532,8 @@ describe("Circle's transfer, step by step", () => {
   const MINT = `0x${'d'.repeat(64)}`;
   const refunded = { kind: 'refund' as const, txHash: 'c'.repeat(64), at: SENT };
   const at = (time: number): string => `${new Date(time * 1000).toISOString().slice(11, 19)} UTC`;
-  const clocked = (refund = MINT): Reads => ({
-    ...reads(real(), refund),
+  const clocked = (): Reads => ({
+    ...reads(real(), MINT),
     sourceTime: (_, tx) => Promise.resolve(tx === MINT ? BACK : BURNED),
   });
   const times = (html: string): string[] => html.match(/\d\d:\d\d:\d\d UTC/g) ?? [];
@@ -577,8 +577,9 @@ describe("Circle's transfer, step by step", () => {
   it('times a release with no earlier credit, and a hand credit before a release', async () => {
     const release = { kind: 'release' as const, txHash: 'c'.repeat(64), customerId: '43', at: SENT };
     const alone = await steps(clocked(), [deposit(43n, release)]);
+    expect(alone).toContain('Credited to customer ID 43');
+    expect(alone).toContain('In the same transaction.');
     expect(alone).toContain('Released for customer ID 43');
-    expect(alone).not.toContain('In the same transaction.');
     expect(times(alone).at(-1)).toBe(at(SENT));
     const matched = await steps(clocked(), [deposit(999n, { ...release, creditTx: 'e'.repeat(64), creditAt: BACK })]);
     expect(matched).toContain('Matched by hand');
@@ -697,7 +698,7 @@ describe('signing a claim', () => {
   };
 
   it('gives a link the claim module accepts', async () => {
-    const signed = await signClaim(wallet(account.address), held(), '43');
+    const signed = await signClaim(wallet(account.address), held(), '43', irisOf(real()));
     if (!('code' in signed)) throw new Error('not signed');
     expect(await verifyClaim(signed.code, held())).toMatchObject({ ok: true, customerId: '43' });
     const html = claimedHtml(signed.code, 'https://desk.example/deposit?tx=1');
@@ -706,13 +707,23 @@ describe('signing a claim', () => {
     expect(html).toContain(`data-copy="${link}"`);
   });
 
+  it('reads the burn again when the page could not', async () => {
+    const unread = { ...deposit(43n), sender: account.address };
+    const iris: Reads['iris'] = () => Promise.resolve(reply(200, { sourceTxHash: EXAMPLE_TX }));
+    expect(await signClaim(wallet(account.address), unread, '43', iris)).toHaveProperty('code');
+  });
+
   it('refuses a customer ID past the 64-bit limit before asking the wallet', async () => {
-    expect(await signClaim(wallet(account.address), held(), '18446744073709551616')).toEqual({ badId: true });
-    expect(await signClaim(wallet(account.address), held(), '18446744073709551615')).toHaveProperty('code');
+    expect(await signClaim(wallet(account.address), held(), '18446744073709551616', irisOf(real()))).toEqual({
+      badId: true,
+    });
+    expect(await signClaim(wallet(account.address), held(), '18446744073709551615', irisOf(real()))).toHaveProperty(
+      'code',
+    );
   });
 
   it('tells a wallet that did not pay, before any signature', async () => {
-    expect(await signClaim(wallet(PAYER), held(), '43')).toEqual({ wrongWallet: PAYER });
+    expect(await signClaim(wallet(PAYER), held(), '43', irisOf(real()))).toEqual({ wrongWallet: PAYER });
     expect(wrongWalletHtml(PAYER, account.address)).toContain('did not send the payment');
   });
 });

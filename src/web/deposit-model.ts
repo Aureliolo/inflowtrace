@@ -454,11 +454,16 @@ async function senderKind(
 
 export type Signed = { code: string } | { wrongWallet: Address } | { badId: true };
 
-export async function signClaim(provider: EIP1193Provider, deposit: Deposit, customerId: string): Promise<Signed> {
+export async function signClaim(
+  provider: EIP1193Provider,
+  deposit: Deposit,
+  customerId: string,
+  iris: Reads['iris'],
+): Promise<Signed> {
   if (!isCustomerId(customerId)) return { badId: true };
   const account = await connect(provider);
   if (account.toLowerCase() !== deposit.sender.toLowerCase()) return { wrongWallet: account };
-  const fields = claimFields(deposit, customerId);
+  const fields = claimFields(await withBurn(deposit, irisLookup(iris)), customerId);
   if (!fields) throw new Error('The deposit cannot be claimed.');
   const signature = await createWalletClient({ account, transport: custom(provider) }).signMessage({
     message: claimMessage(fields),
