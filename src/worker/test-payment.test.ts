@@ -537,7 +537,7 @@ describe('asking whether a test payment can be sent', () => {
   it('answers without sending and reads the chain once a minute', async () => {
     const head = vi.fn(() => Promise.resolve(HEAD));
     const d = deps({ head });
-    for (let i = 0; i < 4; i++) expect(await look(d)).toEqual({ customerId: '443' });
+    for (let i = 0; i < 4; i++) expect(await look(d)).toEqual({ customerId: '443', left: 2 });
     expect(head).toHaveBeenCalledTimes(1);
     expect(d.send).not.toHaveBeenCalled();
   });
@@ -589,7 +589,7 @@ describe('asking whether a test payment can be sent', () => {
     expect((await ask(d)).status).toBe(409);
     expect((await look(d)).refused?.status).toBe(409);
     open = 4;
-    expect(await look(d)).toEqual({ customerId: '443' });
+    expect(await look(d)).toEqual({ customerId: '443', left: 2 });
     expect((await ask(d, '{"customerId":443}')).status).toBe(200);
   });
 

@@ -96,7 +96,7 @@ const STATES: Row[] = [
     'refund picked',
     { ...strong, amount: '1.50' },
     { picked: 'refund', check: OK },
-    'Checked. 1.50 USDC goes back to the sender in about 5 minutes. Cannot be undone.',
+    'Checked. 1.50 USDC goes back to the sender, usually in 1 to 5 minutes. Cannot be undone.',
     'refund',
     'Approve refund',
     false,
@@ -335,7 +335,10 @@ describe('the decision card', () => {
   it('shows the resolved and sending states in words with the approver', () => {
     const sending = read({ ...strong, progress: { ...sent, state: 'sending' } }, {});
     expect(text(sending.html)).toContain('Refund to the sender Approved by Treasury approver GCKL…CILM, 24 Dec, 08:58');
-    expect(sending.html).toContain('Sending refund');
+    expect(sending.html).toContain('Refund sent</span>');
+    const { choice, by, at } = sent;
+    const unsent = read({ ...strong, progress: { choice, by, at, state: 'sending' } }, {});
+    expect(unsent.html).toContain('Sending refund');
     const done = read({ ...strong, progress: { ...sent, state: 'resolved', choice: approvals.choice } }, {});
     expect(text(done.html)).toContain('Matched by hand to Alice Ltd, Customer 43');
   });
@@ -358,7 +361,7 @@ describe('the decision card', () => {
     const got = read(noOwner);
     expect(text(got.html)).toContain('No likely owner. Refund it. Credit a customer instead');
     expect(got).toMatchObject({ button: 'Approve refund', off: false });
-    expect(got.status).toBe('Checked. 1.50 USDC goes back to the sender in about 5 minutes. Cannot be undone.');
+    expect(got.status).toBe('Checked. 1.50 USDC goes back to the sender, usually in 1 to 5 minutes. Cannot be undone.');
   });
 
   it('turns a blocked refund off with its reason and warns on a shared sender', () => {
@@ -421,7 +424,7 @@ describe('the decision card', () => {
     expect(refusalCode('The treasury refused: the arrival was already settled.')).toBe('3');
     expect(refusalText('refund', '12', '')).toBe('The treasury refuses this refund: this key is not an approver.');
     expect(refusalText('credit', undefined, '')).toContain('it gave no reason we know.');
-    expect(clockText({ ...sent, state: 'sending', at: NOW - 42 }, NOW)).toBe('0:42 of about 5 min');
+    expect(clockText({ ...sent, state: 'sending', at: NOW - 42 }, NOW)).toBe('0:42, usually 1 to 5 minutes');
     expect(clockText({ ...sent, state: 'sending', at: NOW - 370 }, NOW)).toBe('Taking longer than usual, 6:10');
   });
 
@@ -729,6 +732,8 @@ describe('what the Unmatched page asks of the card', () => {
     const view: DecisionView = { ...strong, progress: { ...sent, state: 'resolved', unconfirmed: true } };
     const shown = text(read(view).html);
     expect(shown).toContain('Arrival not confirmed yet');
+    expect(read(view).html).toContain('Refund sent</span>');
+    expect(read(view).html).not.toContain('Refunded</span>');
     expect(read(view).html).toContain('<li class=""><span class="sd"></span><b>Arrived</b>');
   });
 });

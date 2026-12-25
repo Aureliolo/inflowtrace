@@ -46,6 +46,10 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).toContain('Arrived on Ethereum Sepolia');
     expect(html).toContain('Refunded</span>');
     expect(html).not.toContain('>Arrived</span>');
+    expect(panel(leg)).toContain('Refund sent</span>');
+    expect(panel(leg)).not.toContain('Refunded');
+    expect(panel({ ...leg, unavailable: true })).toContain('Refund sent</span>');
+    expect(panel(leg, leg.sentAt + 1801)).not.toContain('Refunded');
     expect(html).toContain(`https://sepolia.etherscan.io/tx/${receive}`);
     expect(html).not.toContain('Arriving');
   });
@@ -60,7 +64,7 @@ describe('the refund legs on a settled sandbox card', () => {
     ]) {
       expect(await readRefundLeg(fetchFn, 'https://w.example/refund-leg', burn)).toBeUndefined();
     }
-    expect(panel(leg)).toContain('Arriving on Ethereum Sepolia, usually within 5 minutes');
+    expect(panel(leg)).toContain('Arriving on Ethereum Sepolia, usually 1 to 5 minutes');
   });
 
   it('reports an unreachable or failing route as unavailable, and shows it on the card', async () => {
@@ -300,7 +304,8 @@ describe('the refund watcher', () => {
     expect(asked).toBeLessThan(12);
     const html = panel(read ?? leg, leg.sentAt + 7200);
     expect(html).toContain('Arrival could not be read just now.');
-    expect(html).toContain('Refunded</span>');
+    expect(html).toContain('Refund sent</span>');
+    expect(html).not.toContain('Refunded');
     expect(html).not.toContain('In transit');
     expect(html).not.toContain('Checking arrival');
   });

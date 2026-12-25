@@ -23,6 +23,7 @@ export interface DecisionHooks {
   approve(action: StrayAction, postQuantum: boolean): void;
   connect(): void;
   lookAgain(): void;
+  touched?(): void;
 }
 
 export const CHECK_WAIT_MS = 300;
@@ -119,6 +120,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
     state.expanded = true;
     state.query = '';
     state.active = undefined;
+    hooks.touched?.();
     check(view, wait);
     draw();
   }
@@ -170,6 +172,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
     if (input.type === 'radio') pick(input.value as Choice);
     else if (input.dataset['f'] === 'pq' && view) {
       postQuantum = input.checked;
+      hooks.touched?.();
       check(view, CHECK_WAIT_MS);
       draw();
     }

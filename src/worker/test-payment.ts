@@ -60,6 +60,7 @@ export interface TestPaymentConfig {
 
 export interface Availability {
   customerId: string;
+  left: number;
   refused?: { status: number; error: string; retryAfter?: number };
 }
 
@@ -213,6 +214,7 @@ async function availability(
   }
   const body: Availability = {
     customerId: String(nextStray(visits)),
+    left: Math.max(0, VISITOR_DAILY - visits),
     ...(refusal && {
       refused: { status: refusal.status, ...((await refusal.json()) as { error: string; retryAfter?: number }) },
     }),
