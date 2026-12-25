@@ -100,6 +100,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
     getElementById: byId,
     querySelectorAll: () => [],
   });
+  vi.stubGlobal('addEventListener', () => undefined);
   vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('fetch', fetchFn);
   const refresh = mountSandbox(byId('app') as unknown as HTMLElement, config);
