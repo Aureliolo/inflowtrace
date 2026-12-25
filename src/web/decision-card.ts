@@ -10,7 +10,7 @@ import { sameAddress } from '../recovery/address.ts';
 import { actionsOf, reasonSentence, type StrayAction } from './actions.ts';
 import type { Approvals } from './approvals.ts';
 import { SETTLED_BADGES, badge } from './badges.ts';
-import { icon, type IconName } from './icons.ts';
+import { icon, type IconName, spinIcon } from './icons.ts';
 import { shortId } from './shared.ts';
 import type { Simulation } from './simulate.ts';
 import { approvedWhen, decided, keyOf, lateText, replyText, sharedSenders } from './stray-rows.ts';
@@ -629,8 +629,7 @@ function buttonHtml(view: DecisionView, ui: DecisionUi): string {
   if (ui.check === 'running' && view.approval === undefined) busy = 'Checking';
   const ready = !ui.pressed && !view.busy && checkable(view, ui.picked) && typeof ui.check === 'object' && ui.check.ok;
   const off = ready && busy === '' ? '' : ` aria-disabled="true" aria-describedby="dc-status${ui.uid ?? ''}"`;
-  const label =
-    busy === '' ? `Approve ${nounOf(ui.picked)}` : `${icon('refresh').replace('class="ic"', 'class="ic spin"')}${busy}`;
+  const label = busy === '' ? `Approve ${nounOf(ui.picked)}` : `${spinIcon}${busy}`;
   return `<button type="button" class="btn primary main-act" data-a="approve" data-f="main"${off}>${label}</button>`;
 }
 

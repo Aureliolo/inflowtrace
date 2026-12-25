@@ -352,7 +352,7 @@ describe('the decision card on Test mode', () => {
     const used = { status: 429, error: 'The daily limit of test payments is used up.', retryAfter: 600 };
     const page = await live(availability(used), exact());
     const send = await page.openSend();
-    expect(send.textContent).toBe('Settle open deposit');
+    expect(send.innerHTML).toBe('Settle open deposit');
     expect(send.disabled).toBe(false);
     page.submit();
     expect(page.place.hash).toBe('#sandbox');
@@ -362,8 +362,33 @@ describe('the decision card on Test mode', () => {
   it('keeps Send when a payment can be sent', async () => {
     const page = await live(availability(), exact());
     const send = await page.openSend();
-    expect(send.textContent).toBe('Send payment');
+    expect(send.innerHTML).toBe('Send payment');
     expect(send.disabled).toBe(false);
+  });
+
+  it('says Checking on Send while the check runs', async () => {
+    const page = await live(never, exact());
+    const send = await page.openSend();
+    expect(send.innerHTML).toContain('Checking');
+    expect(send.innerHTML).toContain('spin');
+    expect(send.disabled).toBe(true);
+  });
+
+  it('marks a wrong customer ID on the field and says what to type', async () => {
+    const page = await live(availability(), exact());
+    await page.openSend();
+    const input = page.byId('test-payment-customer');
+    const type = (text: string): void => {
+      input.value = text;
+      input.listeners.get('input')?.({});
+    };
+    type('abc');
+    expect(input.dataset['aria-invalid']).toBe('true');
+    expect(page.byId('test-payment-hint').className).toBe('hint bad');
+    expect(page.byId('test-payment-hint').textContent).toBe('Use a whole number, such as 443.');
+    type('43');
+    expect(input.dataset['aria-invalid']).toBe('false');
+    expect(page.byId('test-payment-hint').className).toBe('hint');
   });
 
   it('shows the steps and no second button once Approve is pressed', async () => {
