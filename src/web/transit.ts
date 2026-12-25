@@ -1,4 +1,4 @@
-import { fallback, http, type Hex, type Transport } from 'viem';
+import { fallback, http, numberToHex, type Hex, type Transport } from 'viem';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { inBatches } from '../in-batches.ts';
 import type { Burn, TimedReader } from '../watch/reader.ts';
@@ -47,21 +47,80 @@ const withoutRetryAfter =
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
 
+const DEAD_FOR_MS = 5 * 60 * 1000;
+const restUntil = new Map<string, number>();
+if (typeof window !== 'undefined')
+  window.addEventListener('online', () => {
+    restUntil.clear();
+  });
+const resting = (url: string): number => Number(Date.now() < (restUntil.get(url) ?? 0));
+
+// A browser reports an unresolved name or a refused connection as a TypeError, and a timeout aborts the signal.
+const restingOnFailure =
+  (url: string, base: typeof fetch): typeof fetch =>
+  async (input, init) => {
+    try {
+      const response = await base(input, init);
+      restUntil.delete(url);
+      return response;
+    } catch (error) {
+      if (error instanceof TypeError || init?.signal?.aborted) restUntil.set(url, Date.now() + DEAD_FOR_MS);
+      throw error;
+    }
+  };
+
+const MAX_SPANS = 20;
+const PARALLEL_SPANS = 4;
+const inSpans =
+  (transport: Transport, span: bigint): Transport =>
+  (args) => {
+    const inner = transport(args);
+    const request: typeof inner.request = async (body, options) => {
+      const call = body as { method: string; params: [{ fromBlock: Hex; toBlock: Hex }] };
+      if (call.method !== 'eth_getLogs') return inner.request(body, options);
+      const [filter] = call.params;
+      const last = BigInt(filter.toBlock);
+      const spans: [bigint, bigint][] = [];
+      for (let from = BigInt(filter.fromBlock); from <= last; from += span) {
+        if (spans.length === MAX_SPANS) throw new Error('block range too wide for this address');
+        spans.push([from, from + span - 1n < last ? from + span - 1n : last]);
+      }
+      const pages = await inBatches(spans, PARALLEL_SPANS, async ([from, to]): Promise<unknown> => {
+        const params = [{ ...filter, fromBlock: numberToHex(from), toBlock: numberToHex(to) }];
+        return inner.request({ method: call.method, params }, options);
+      });
+      return (pages as unknown[][]).flat() as never;
+    };
+    return { ...inner, request };
+  };
+
+// Addresses that failed lately go last, so they are asked only when every other one has failed.
 export const sourceTransports = (
   name: ChainName,
-  tuning: { fetchFn?: typeof fetch; retryDelay?: number } = {},
-): [Transport, Transport] => {
+  tuning: { fetchFn?: typeof fetch; retryDelay?: number; timeout?: number } = {},
+): Transport[] => {
+  const chain: { rpc: string; backup?: string; defaultLogRange?: bigint } = CHAINS[name];
+  const fallbackUrl = CHAINS[name].viemChain.rpcUrls.default.http[0];
   const options = {
-    timeout: 4000,
+    timeout: tuning.timeout ?? 4000,
     retryCount: 1,
     retryDelay: tuning.retryDelay ?? RETRY_WAIT_MS,
-    fetchFn: withoutRetryAfter(tuning.fetchFn),
   };
-  return [http(CHAINS[name].rpc, options), http(undefined, options)];
+  const fetchFn = withoutRetryAfter(tuning.fetchFn);
+  return [chain.rpc, ...(chain.backup ? [chain.backup] : []), fallbackUrl]
+    .toSorted((a, b) => resting(a) - resting(b))
+    .map((url) => {
+      const transport = http(url, { ...options, fetchFn: restingOnFailure(url, fetchFn) });
+      return url === fallbackUrl && chain.defaultLogRange ? inSpans(transport, chain.defaultLogRange) : transport;
+    });
 };
 
-export const sourceTransport = (name: ChainName, tuning?: Parameters<typeof sourceTransports>[1]): Transport =>
-  fallback(sourceTransports(name, tuning), { retryCount: 0 });
+export const sourceTransport =
+  (name: ChainName, tuning?: Parameters<typeof sourceTransports>[1]): Transport =>
+  (args) => {
+    const ordered = () => fallback(sourceTransports(name, tuning), { retryCount: 0 })(args);
+    return { ...ordered(), request: (...call) => ordered().request(...call) };
+  };
 
 export const isDelayed = (burn: TransitBurn, now: number): boolean => now - burn.time > DELAYED_AFTER;
 

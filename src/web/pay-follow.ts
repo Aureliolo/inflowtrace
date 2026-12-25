@@ -1,12 +1,4 @@
-import {
-  createPublicClient,
-  custom,
-  http,
-  parseAbi,
-  TransactionReceiptNotFoundError,
-  type Address,
-  type Hex,
-} from 'viem';
+import { createPublicClient, custom, parseAbi, TransactionReceiptNotFoundError, type Address, type Hex } from 'viem';
 import { CHAINS, USDC_ASSET, type ChainName } from '../burn/chains.ts';
 import { rpcCall, TESTNET_RPC } from '../scan/rpc.ts';
 import { scan, type ScannedDeposit } from '../scan/scan.ts';
@@ -24,6 +16,7 @@ import {
   type SourceReport,
 } from './pay-model.ts';
 import { browserFetch, rpcFetch } from './shared.ts';
+import { sourceTransport, sourceTransports } from './transit.ts';
 import { BURN_TO_STELLAR } from '../scan/message.ts';
 
 const balanceAbi = parseAbi(['function balanceOf(address account) view returns (uint256)']);
@@ -97,7 +90,7 @@ export async function pollOnce(
 
 async function usdcOf(network: ChainName, address: Address): Promise<bigint> {
   const chain = CHAINS[network];
-  const client = createPublicClient({ chain: chain.viemChain, transport: http() });
+  const client = createPublicClient({ chain: chain.viemChain, transport: sourceTransport(network) });
   const units = await client.readContract({
     address: chain.usdc,
     abi: balanceAbi,
@@ -114,10 +107,43 @@ export async function walletBalance(network: NetworkId, account: string): Promis
   return reply.balanceEntry && BigInt(reply.balanceEntry.amount);
 }
 
+// The nonce and the receipt come from one address, and one lagging address cannot call a payment missing.
+async function evmSource(
+  network: ChainName,
+  hash: Hex,
+  sentAt: number,
+  sent: { from: string; nonce: number } | undefined,
+): Promise<SourceReport> {
+  let known = sent;
+  let misses = 0;
+  for (const transport of sourceTransports(network)) {
+    const client = createPublicClient({ chain: CHAINS[network].viemChain, transport });
+    try {
+      known ??= await client.getTransaction({ hash }).then(
+        (found) => ({ from: found.from, nonce: Number(found.nonce) }),
+        () => undefined,
+      );
+      const count = known && (await client.getTransactionCount({ address: known.from as Hex, blockTag: 'latest' }));
+      const receipt = await client.getTransactionReceipt({ hash }).catch((error: unknown) => {
+        if (error instanceof TransactionReceiptNotFoundError) return null;
+        throw error;
+      });
+      if (receipt) return { state: receipt.status === 'success' ? 'success' : 'failed' };
+      if (!known || count === undefined || count <= known.nonce) return { state: 'pending', ...known };
+      misses += 1;
+      if (misses > 1 || (await client.getBlock()).timestamp * 1000n > BigInt(sentAt))
+        return { state: 'missing', ...known };
+    } catch {
+      continue;
+    }
+  }
+  return misses > 0 ? { state: 'pending', ...known } : { state: 'error' };
+}
+
 export function readsOf({ deployments }: WebConfig, customerId: bigint): Reads {
   const stellar = new rpc.Server(TESTNET_RPC);
   return {
-    source: async ({ network, tx, from, nonce, expires }, nowSeconds) => {
+    source: async ({ network, tx, from, nonce, expires, at }, nowSeconds) => {
       if (network === 'stellar') {
         try {
           const { status } = await stellar.getTransaction(tx);
@@ -128,25 +154,7 @@ export function readsOf({ deployments }: WebConfig, customerId: bigint): Reads {
           return { state: 'error' };
         }
       }
-      const client = createPublicClient({ chain: CHAINS[network].viemChain, transport: http() });
-      try {
-        const known: { from: string; nonce: number } | undefined =
-          nonce !== undefined && from !== undefined
-            ? { from, nonce }
-            : await client.getTransaction({ hash: tx as Hex }).then(
-                (found) => ({ from: found.from, nonce: Number(found.nonce) }),
-                () => undefined,
-              );
-        const count = known && (await client.getTransactionCount({ address: known.from as Hex, blockTag: 'latest' }));
-        const receipt = await client.getTransactionReceipt({ hash: tx as Hex }).catch((error: unknown) => {
-          if (error instanceof TransactionReceiptNotFoundError) return null;
-          throw error;
-        });
-        if (receipt) return { state: receipt.status === 'success' ? 'success' : 'failed' };
-        return { state: known && count !== undefined && count > known.nonce ? 'missing' : 'pending', ...known };
-      } catch {
-        return { state: 'error' };
-      }
+      return evmSource(network, tx as Hex, at, nonce !== undefined && from !== undefined ? { from, nonce } : undefined);
     },
     latestLedger: async () =>
       ((await rpcCall(browserFetch, TESTNET_RPC, 'getLatestLedger')) as { sequence: number }).sequence,

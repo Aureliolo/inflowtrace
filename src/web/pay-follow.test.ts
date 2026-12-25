@@ -21,6 +21,20 @@ const reads = (over: Partial<Reads> = {}): Reads => ({
   ...over,
 });
 
+type Answer = (position: number, method: string) => Promise<Response> | { result: unknown };
+
+const stubAddresses = (answer: Answer): string[] => {
+  const hosts: string[] = [];
+  vi.stubGlobal('fetch', (input: string, init: RequestInit) => {
+    const { host } = new URL(input);
+    if (!hosts.includes(host)) hosts.push(host);
+    const { id, method } = JSON.parse(init.body as string) as { id: number; method: string };
+    const reply = answer(hosts.indexOf(host), method);
+    return reply instanceof Promise ? reply : Promise.resolve(Response.json({ jsonrpc: '2.0', id, ...reply }));
+  });
+  return hosts;
+};
+
 describe('readsOf', () => {
   it('asks a refused scan call once more, as the desk does', async () => {
     const answers = [
@@ -35,6 +49,81 @@ describe('readsOf', () => {
     vi.stubGlobal('fetch', fetchFn);
     await expect(readsOf(config, 7n).deposits(600)).resolves.toEqual([]);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('readsOf on a source chain', () => {
+  const sent = {
+    network: 'base-sepolia' as const,
+    tx: '0xabc',
+    from: `0x${'2'.repeat(40)}`,
+    nonce: 5,
+    units: 1n,
+    at: 0,
+  };
+  const follow = async (network: 'base-sepolia' | 'ethereum-sepolia', dead: number) => {
+    const hosts = stubAddresses((position, method) =>
+      position < dead
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : { result: method === 'eth_getTransactionReceipt' ? { status: '0x1' } : '0x6' },
+    );
+    const report = await readsOf(config, 7n).source({ ...sent, network }, 0);
+    vi.unstubAllGlobals();
+    return { report, hosts };
+  };
+
+  it('goes on following a payment when the first address fails', async () => {
+    const { report, hosts } = await follow('base-sepolia', 1);
+    expect(report).toEqual({ state: 'success' });
+    expect(hosts[0]).toBe('base-sepolia-rpc.publicnode.com');
+    expect(hosts).toHaveLength(2);
+  });
+
+  it('goes on following a payment when the first two addresses fail', async () => {
+    const { report, hosts } = await follow('ethereum-sepolia', 2);
+    expect(report).toEqual({ state: 'success' });
+    expect(hosts.slice(0, 2)).toEqual(['ethereum-sepolia-rpc.publicnode.com', 'sepolia.gateway.tenderly.co']);
+    expect(hosts).toHaveLength(3);
+  });
+});
+
+describe('readsOf when a send looks missing', () => {
+  const sent = {
+    network: 'arbitrum-sepolia' as const,
+    tx: '0xabc',
+    from: `0x${'2'.repeat(40)}`,
+    nonce: 5,
+    units: 1n,
+    at: 10_000,
+  };
+  type Node = 'behind' | 'current' | 'has it' | 'down';
+  const report = async (...nodes: Node[]) => {
+    const hosts = stubAddresses((position, method) => {
+      const node = nodes[position] ?? 'down';
+      if (node === 'down') return Promise.resolve(new Response('down', { status: 400 }));
+      const results: Record<string, unknown> = {
+        eth_getTransactionCount: '0x6',
+        eth_getTransactionReceipt: node === 'has it' ? { status: '0x1' } : null,
+        eth_getBlockByNumber: { timestamp: node === 'current' ? '0x14' : '0x1', transactions: [] },
+      };
+      return { result: results[method] };
+    });
+    const { state } = await readsOf(config, 7n).source(sent, 0);
+    vi.unstubAllGlobals();
+    return { state, asked: hosts.length };
+  };
+
+  it('takes the word of one address whose latest block is newer than the payment', async () => {
+    expect(await report('current')).toEqual({ state: 'missing', asked: 1 });
+  });
+
+  it('asks a second address when the first is behind', async () => {
+    expect(await report('behind', 'behind')).toEqual({ state: 'missing', asked: 2 });
+    expect(await report('behind', 'has it')).toEqual({ state: 'success', asked: 2 });
+  });
+
+  it('keeps waiting when only one lagging address answers', async () => {
+    expect((await report('behind', 'down')).state).toBe('pending');
   });
 });
 
