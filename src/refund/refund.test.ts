@@ -149,6 +149,32 @@ describe('two approvers in one approvals file', () => {
     expect(settleCredit).not.toHaveBeenCalled();
   });
 
+  it('calls a damaged record damaged and names its key, not a choice', async () => {
+    const settleRefund = vi.fn();
+    const { run, files } = desk(approval(), client({ settleRefund }));
+    files.set('approvers.json', both);
+    const damaged = { ...approval({ kind: 'credit', signer: second }), customerId: 7n };
+    files.set('approvals.json', json({ approvals: [approval(), damaged] }));
+    const r = await run();
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`The saved record under ${second.publicKey()} is damaged`);
+    expect(r.out).not.toContain('chose');
+    expect(settleRefund).not.toHaveBeenCalled();
+  });
+
+  it('resumes a half-done refund with the second key, so the treasury burns once', async () => {
+    const half = unanswered('success');
+    const { run, files } = desk(approval(), half, undefined, { preflight: () => second.publicKey() });
+    files.set('approvers.json', both);
+    files.set('approvals.json', json({ approvals: [approval(), approval({ signer: second })] }));
+    expect((await run()).code).toBe(1);
+    expect((await run()).code).toBe(0);
+    expect(half.settleRefund).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(files.get('refunds.json') ?? '')).toMatchObject({
+      refunds: [{ approval: { signature: approval({ signer: second }).signature }, settleTx: 'pending-settle' }],
+    });
+  });
+
   it('uses the record of the key in use when a second approver agreed later', async () => {
     const { run, files } = desk(approval(), client());
     files.set('approvers.json', both);
