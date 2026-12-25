@@ -145,6 +145,8 @@ const burnsKnown = (items: readonly DeskItem[]): Set<string> =>
 
 const messageKey = (domain: number, nonce: string): string => `${String(domain)}:${nonce.toLowerCase()}`;
 
+const bare = (tx: string): string => tx.toLowerCase().replace(/^0x/, '');
+
 const keysOfBurns = new WeakMap<IrisLookup, Map<string, string>>();
 
 export function arrivedVia(
@@ -155,7 +157,7 @@ export function arrivedVia(
   const booked = new Set(
     items.flatMap(({ deposit }) => {
       const cctp = deposit.chain?.cctp;
-      return cctp ? [messageKey(cctp.sourceDomain, cctp.nonce)] : [];
+      return [bare(deposit.txHash), ...(cctp ? [messageKey(cctp.sourceDomain, cctp.nonce)] : [])];
     }),
   );
   const keys = keysOfBurns.get(lookup) ?? new Map<string, string>();
@@ -167,7 +169,7 @@ export function arrivedVia(
     if (answer === undefined) return undefined;
     const nonce = answer.hit?.nonce;
     if (nonce !== undefined) keys.set(burn, messageKey(domain, nonce));
-    return answer.hit?.destinationMintTxHash !== undefined || booked.has(keys.get(burn) ?? '');
+    return booked.has(keys.get(burn) ?? '') || booked.has(bare(answer.hit?.destinationMintTxHash ?? ''));
   };
 }
 

@@ -59,7 +59,7 @@ import {
   type TryStep,
 } from './home.ts';
 import { REREAD_MS, idleClock, isLive, onRevisit, onTestPayment, rereadDue, watchSettled } from './home-live.ts';
-import { backoff, readAgreeing, rereadTurn, shownTime } from './reread.ts';
+import { backoff, owedRefresh, readAgreeing, rereadTurn, shownTime } from './reread.ts';
 import { customersHtml, mountPayLink, payLinkButton } from './customers.ts';
 import {
   exportWarning,
@@ -129,6 +129,12 @@ let mine: Mine | undefined;
 const landings = landingTracker();
 let reading = 0;
 const waits = backoff();
+const fullRefresh = owedRefresh(
+  () => refresh(),
+  () => {
+    waits.ran(false);
+  },
+);
 let shownAt = Math.floor(Date.now() / 1000);
 let readAt = shownAt;
 let period: Period = '7d';
@@ -401,7 +407,9 @@ const now = (): number => Math.floor(Date.now() / 1000);
 
 const watcher = refundWatcher({
   pending: () => [],
-  refresh: () => refresh(),
+  refresh: async () => {
+    await refresh();
+  },
   fetchFn: (url) => fetch(url),
   endpoint: REFUND_LEG_ENDPOINT,
   now,
@@ -703,10 +711,10 @@ async function reread(): Promise<void> {
     });
     if (!turn) return;
     if (turn.behind) {
-      await refresh();
+      await fullRefresh.run();
       return;
     }
-    waits.ran(turn.complete && !turn.differs);
+    waits.ran(turn.complete);
     if (!turn.complete && !turn.changed) return;
     current = turn.view;
     chainBalance = turn.chain;
@@ -799,7 +807,7 @@ async function approve(action: StrayAction): Promise<void> {
   await refresh();
 }
 
-async function refresh(): Promise<void> {
+async function refresh(): Promise<boolean> {
   byId('status').textContent = 'Reading the testnet.';
   reading += 1;
   try {
@@ -822,6 +830,7 @@ async function refresh(): Promise<void> {
     releaseSent(sent, readFrom);
     show(current);
     void readSources(current.items);
+    return true;
   } catch {
     const first = current === undefined;
     current ??= await snapshotDesk(snapshot, config, { approvals, approvers });
@@ -836,6 +845,7 @@ async function refresh(): Promise<void> {
     }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
     void readSources(current.items);
+    return false;
   } finally {
     reading -= 1;
   }
@@ -1191,15 +1201,16 @@ onRevisit(window, () => {
 });
 const idle = idleClock(window);
 window.setInterval(() => {
+  const owed = fullRefresh.owed() && !isLive(current, failed);
   const state = {
     hidden: document.hidden,
     view,
-    live: isLive(current, failed),
+    live: owed || isLive(current, failed),
     dialog: document.querySelector('dialog[open]') !== null,
     reading: reading > 0,
     idleMs: idle(),
   };
-  if (rereadDue(state) && !waits.skips()) void reread();
+  if (rereadDue(state) && !waits.skips()) void (owed ? fullRefresh.run() : reread());
 }, REREAD_MS);
 window.addEventListener('hashchange', () => {
   arrive(location.hash);

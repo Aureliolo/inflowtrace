@@ -140,7 +140,7 @@ export function analyse(deposits: readonly Deposit[], customers: readonly Custom
         result,
         withoutPaidInvoices(
           customers,
-          paid.filter((p) => before(p.at)),
+          paid.filter((p) => p.at !== at),
         ),
         history(deposit.sender).filter((h) => before(h.at)),
         named(deposit.sender).filter((n) => before(n.at)),
