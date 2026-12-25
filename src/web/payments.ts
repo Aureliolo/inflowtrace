@@ -77,6 +77,7 @@ export interface PaymentRow {
   recipient?: string;
   why?: string;
   memo?: string;
+  invoice?: string;
   key?: string;
   inAt?: number;
   creditTx?: string;
@@ -108,6 +109,8 @@ const BADGES: Record<PaymentStatus, string> = {
   Unmatched: `<a class="badge warn" href="#unmatched" data-go="unmatched">Unmatched${icon('chev')}</a>`,
   'In transit': `<span class="badge">${icon('clock')}In transit</span>`,
 };
+
+const REFUND_SENT = `<span class="badge ret">${icon('return')}Refund sent</span>`;
 
 export const statusBadge = (status: PaymentStatus): string => BADGES[status];
 
@@ -283,7 +286,16 @@ export function paymentRows(
     sourceTx: burn.tx,
     ...who(burn.customerId, customers),
   }));
-  return [...landed, ...waiting].sort((a, b) => b.time - a.time);
+  const all = [...landed, ...waiting].sort((a, b) => b.time - a.time);
+  for (const customer of customers)
+    for (const { invoice, time } of customerInvoices(customer, all).settled) {
+      const payer = all.find(
+        (row) =>
+          row.customerId === customer.id && SETTLES.has(row.status) && row.time === time && row.invoice === undefined,
+      );
+      if (payer) payer.invoice = invoice.reference;
+    }
+  return all;
 }
 
 export interface Totals {
@@ -389,6 +401,7 @@ const searchText = (row: PaymentRow): string =>
     row.name ?? '',
     shownAmount(row),
     row.memo ?? '',
+    row.invoice ?? '',
     chainLabel(row.domain),
     row.sender ?? '',
     row.status,
@@ -481,7 +494,7 @@ function paymentRow(move: Movement, referenced: boolean): string {
     `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td>` +
     `<button class="xb" type="button" aria-expanded="false" aria-controls="${id}"${fromMark(move)}>${icon('chev')}<span class="num">` +
     `${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${stamp}, ${network}${reference === undefined ? '' : `, ${reference}`}</div>` +
-    `</td><td>${statusBadge(row.status)}</td><td>${customerCell(row)}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
+    `</td><td>${out && row.status === 'Refunded' ? REFUND_SENT : statusBadge(row.status)}</td><td>${customerCell(row)}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
     `<td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td>` +
     `</tr><tr class="ex" id="${id}" hidden><td colspan="${referenced ? '7' : '6'}">${reasonLine(row)}${timeline(row)}` +
     (exactLine === '' && paidTo === '' && sender === '' && referenceLine === ''
@@ -556,14 +569,19 @@ export const filterPayments = (
   return rows.flatMap(inPicks).filter(match);
 };
 
-export function exportWarning(rows: readonly PaymentRow[], state: PaymentsState, now: number): string | undefined {
-  const total = arrivedRows(rows).length;
-  const shown = arrivedRows(filterPayments(rows, state, now)).length;
-  if (shown === 0)
-    return 'No payments match the current search or filters, so the file would have no rows. Export it anyway?';
-  return shown < total
-    ? `Only ${String(shown)} of ${String(total)} payments match the current search or filters. Export just those?`
-    : undefined;
+const narrowed = ({ picks, query }: PaymentsState): boolean =>
+  query.trim() !== '' || Object.values(picks).some((value) => value !== '');
+
+const exportable = (moves: readonly Movement[]): Movement[] => moves.filter((move) => move.direction !== 'Pending');
+
+export function exportButton(
+  rows: readonly PaymentRow[],
+  state: PaymentsState,
+  now: number,
+): { label: string; disabled: boolean } {
+  if (!narrowed(state)) return { label: 'Export', disabled: false };
+  const count = exportable(movements(filterPayments(rows, state, now))).length;
+  return { label: `Export ${String(count)} ${count === 1 ? 'row' : 'rows'}`, disabled: count === 0 };
 }
 
 const isoTime = (time: number): string => new Date(time * 1000).toISOString();
@@ -603,40 +621,38 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
   ];
   const shown = (row: PaymentRow): string =>
     row.belowMinimum === true ? underMinimum(row.amount) : moneyText(row.amount, 0n);
-  const lines = movements(rows)
-    .filter((move) => move.direction !== 'Pending')
-    .map((move) => {
-      const sign = move.direction === 'Out' ? '-' : '';
-      const { row } = move;
-      const audit = row.audit ?? {};
-      const credited = audit.creditTx !== undefined;
-      return [
-        `${sign}${shown(row)}`,
-        `${sign}${formatExact(row.amount)}`,
-        move.direction,
-        row.status,
-        row.customer,
-        counterpartyOf(move) ?? '',
-        chainLabel(row.domain),
-        isoTime(move.at),
-        move.tx ?? '',
-        row.sourceTx ?? '',
-        row.sender ?? '',
-        row.memo ?? '',
-        String(audit.namedId ?? ''),
-        String(audit.bookedId ?? ''),
-        audit.bookedName ?? '',
-        audit.reason ?? '',
-        audit.decision ?? '',
-        credited ? (audit.approvedBy ?? '') : signedBy(audit.firstApprover, audit.postQuantum, audit.approvedBy),
-        audit.settlementTx ?? '',
-        audit.settledAt === undefined ? '' : isoTime(audit.settledAt),
-        audit.creditTx ?? '',
-        audit.creditAt === undefined ? '' : isoTime(audit.creditAt),
-        credited ? signedBy(audit.firstApprover, audit.postQuantum, audit.creditApprovedBy) : '',
-        ...(more?.cells(row) ?? []),
-      ];
-    });
+  const lines = exportable(movements(rows)).map((move) => {
+    const sign = move.direction === 'Out' ? '-' : '';
+    const { row } = move;
+    const audit = row.audit ?? {};
+    const credited = audit.creditTx !== undefined;
+    return [
+      `${sign}${shown(row)}`,
+      `${sign}${formatExact(row.amount)}`,
+      move.direction,
+      row.status,
+      row.customer,
+      counterpartyOf(move) ?? '',
+      chainLabel(row.domain),
+      isoTime(move.at),
+      move.tx ?? '',
+      row.sourceTx ?? '',
+      row.sender ?? '',
+      row.memo ?? '',
+      String(audit.namedId ?? ''),
+      String(audit.bookedId ?? ''),
+      audit.bookedName ?? '',
+      audit.reason ?? '',
+      audit.decision ?? '',
+      credited ? (audit.approvedBy ?? '') : signedBy(audit.firstApprover, audit.postQuantum, audit.approvedBy),
+      audit.settlementTx ?? '',
+      audit.settledAt === undefined ? '' : isoTime(audit.settledAt),
+      audit.creditTx ?? '',
+      audit.creditAt === undefined ? '' : isoTime(audit.creditAt),
+      credited ? signedBy(audit.firstApprover, audit.postQuantum, audit.creditApprovedBy) : '',
+      ...(more?.cells(row) ?? []),
+    ];
+  });
   return csvText([...head, ...(more?.head ?? [])], lines);
 }
 
@@ -706,7 +722,9 @@ function resultLine(moves: readonly Movement[]): string {
   const [into, out] = [sum('In'), sum('Out')];
   const parts = [into > 0n ? `${usdc(into)} in` : '', out > 0n ? `${usdc(out)} out` : ''].filter((p) => p !== '');
   const count = `${String(moves.length)} ${moves.length === 1 ? 'result' : 'results'}`;
-  return `<p class="recon">${count}${parts.length === 0 ? '' : `: ${parts.join(', ')}`}.</p>`;
+  const waiting = moves.length - exportable(moves).length;
+  const left = waiting === 0 ? '' : ` ${String(waiting)} still in transit, not exported.`;
+  return `<p class="recon">${count}${parts.length === 0 ? '' : `: ${parts.join(', ')}`}.${left}</p>`;
 }
 
 export function paymentsHtml(
@@ -714,7 +732,7 @@ export function paymentsHtml(
   state: PaymentsState = freshPayments,
   now: number = Math.floor(Date.now() / 1000),
 ): string {
-  const searching = state.query.trim() !== '' || Object.values(state.picks).some((value) => value !== '');
+  const searching = narrowed(state);
   const unknown =
     state.saved === undefined ? '' : `<p class="recon">${asOfHtml(state.saved)} ${IN_TRANSIT_UNKNOWN}</p>`;
   const recon = `${searching && rows.length > 0 ? '' : statementHtml(totals(rows))}${unknown}`;

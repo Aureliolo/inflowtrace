@@ -94,12 +94,14 @@ export interface UnmatchedFacts {
   readonly approval?: DecisionView['approval'];
   readonly failure?: string | undefined;
   readonly busy?: boolean;
+  readonly looking?: boolean;
   readonly progress?: Progress | undefined;
   readonly rule?: ReturnType<typeof ruleOf>;
   readonly approvers?: readonly Approver[];
 }
 
-function walletOf(wallet: Wallet | undefined, accepted: string): DecisionView['wallet'] {
+function walletOf(wallet: Wallet | undefined, accepted: string, looking: boolean): DecisionView['wallet'] {
+  if (looking) return { kind: 'none', looking };
   if (wallet?.status === 'approver') return wallet.address === accepted ? undefined : { kind: 'wrong-key', accepted };
   if (wallet?.status === 'outsider') return { kind: 'outsider', address: wallet.address };
   return { kind: 'none', ...(wallet?.status === 'missing' && { missing: true }) };
@@ -116,7 +118,9 @@ export function unmatchedView(item: StrayItem, facts: UnmatchedFacts): DecisionV
     ? undefined
     : approvalsOf(item.deposit.decisions, me, (a) => (a.id === me ? 'You' : approverName(a.id, facts.approvers ?? [])));
   const shared = approvals !== undefined || facts.rule?.needsSecond === true;
-  const wallet = progress ? undefined : walletOf(facts.wallet, shared && me !== undefined ? me : facts.approver);
+  const wallet = progress
+    ? undefined
+    : walletOf(facts.wallet, shared && me !== undefined ? me : facts.approver, facts.looking === true);
   return {
     ...decisionView(item, { customers, treasury, issued, history }),
     link: depositHash(item.deposit.txHash),

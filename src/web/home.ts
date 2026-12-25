@@ -108,7 +108,7 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
     previousTips,
     begun: starts.filter((from) => from < end).length,
     previousLabel: today ? `Yesterday until ${clock(now)}` : `Previous ${String(days)} days, to this time`,
-    change: previous > 0n ? Math.round(Number(((total - previous) * 100n) / previous)) : undefined,
+    change: previous > 0n ? Math.round((Number(total - previous) * 100) / Number(previous)) : undefined,
   };
 }
 

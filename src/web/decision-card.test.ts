@@ -118,8 +118,17 @@ const STATES: Row[] = [
     undefined,
     'No wallet found. Try it in Test mode',
     ALICE,
-    'Connect to approve',
+    undefined,
     false,
+  ],
+  [
+    'looking for a wallet',
+    { ...strong, wallet: { kind: 'none', looking: true } },
+    undefined,
+    'Only a listed wallet can approve here. Try it in Test mode',
+    ALICE,
+    'Looking for a wallet',
+    true,
   ],
   [
     'wallet not on the list',

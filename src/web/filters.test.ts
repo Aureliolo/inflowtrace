@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { amountFacet, applyFacets, chipsHtml, dateFacet, rangeOf, searchChipHtml, type Facet } from './filters.ts';
+import {
+  amountFacet,
+  applyFacets,
+  chipsHtml,
+  dateFacet,
+  pickFacet,
+  rangeOf,
+  searchChipHtml,
+  type Facet,
+} from './filters.ts';
 import { shortId } from './shared.ts';
 
 interface Row {
@@ -81,8 +90,23 @@ describe('a custom date range', () => {
   });
 
   it('says when From is after To', () => {
-    expect(chipsHtml(facets, { date: '2026-12-20..2026-12-02' })).toContain('<span>From is after To.</span>');
+    expect(chipsHtml(facets, { date: '2026-12-20..2026-12-02' })).toContain(
+      '<span class="bad" role="alert">From is after To.</span>',
+    );
     expect(chipsHtml(facets, { date: '2026-12-02..2026-12-02' })).toContain('<span>UTC dates</span>');
+  });
+
+  it('marks a reversed range on the fields and keeps the list as it was', () => {
+    const picks: Record<string, string> = {};
+    pickFacet(picks, 'date', '2026-12-24..');
+    pickFacet(picks, 'date', '2026-12-24..2026-12-22');
+    expect(picks['date']).toBe('2026-12-24..');
+    const html = chipsHtml(facets, picks);
+    expect(html).toContain('value="2026-12-22" aria-invalid="true"');
+    expect(html).toContain('From is after To.');
+    pickFacet(picks, 'date', '2026-12-20..2026-12-22');
+    expect(picks['date']).toBe('2026-12-20..2026-12-22');
+    expect(chipsHtml(facets, picks)).not.toContain('aria-invalid');
   });
 
   it('waits for a whole year before it takes a typed date', () => {
