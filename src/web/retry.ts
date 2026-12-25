@@ -22,7 +22,7 @@ export function retrying(read: (auto: boolean) => Promise<boolean>): (auto?: boo
       let answered: number;
       do {
         answered = asked;
-        worked = await read(unasked);
+        worked = await read(unasked).catch(() => false);
         unasked = false;
       } while (answered !== asked);
       running = undefined;
@@ -33,23 +33,19 @@ export function retrying(read: (auto: boolean) => Promise<boolean>): (auto?: boo
   };
 
   function waited(): void {
-    if (Date.now() - visitedAt >= IDLE_MS) return;
-    if (document.hidden) due = true;
+    if (document.hidden || Date.now() - visitedAt >= IDLE_MS) due = true;
     else void run(true);
   }
 
-  for (const type of ['pointerdown', 'pointermove', 'keydown', 'scroll'])
-    document.addEventListener(
-      type,
-      () => {
-        visitedAt = Date.now();
-      },
-      { capture: true, passive: true },
-    );
-  document.addEventListener('visibilitychange', () => {
+  const visited = (): void => {
     if (document.hidden) return;
     visitedAt = Date.now();
     if (due) void run(true);
+  };
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'scroll', 'visibilitychange'])
+    document.addEventListener(type, visited, { capture: true, passive: true });
+  addEventListener('online', () => {
+    if (failures > 0) waited();
   });
   return run;
 }

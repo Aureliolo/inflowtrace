@@ -126,6 +126,7 @@ async function open(): Promise<void> {
     matchMedia: () => ({ matches: false }),
     addEventListener: vi.fn(),
     setTimeout: vi.fn(),
+    setInterval: vi.fn(),
     clearTimeout: vi.fn(),
     scrollTo: vi.fn(),
   });
@@ -139,6 +140,14 @@ async function open(): Promise<void> {
     addEventListener: vi.fn(),
   });
   vi.stubGlobal('location', { hash: '#unmatched' });
+  vi.stubGlobal('addEventListener', vi.fn());
+  vi.stubGlobal(
+    'MutationObserver',
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
   vi.stubGlobal('history', { state: null, replaceState: vi.fn(), pushState: vi.fn() });
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
   vi.stubGlobal('CSS', { escape: (value: string) => value });

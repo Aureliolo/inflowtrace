@@ -18,6 +18,7 @@ const chain = vi.hoisted(() => ({
   checks: [] as { kind: string; answer: (result: unknown) => void }[],
   limit: undefined as string | undefined,
   unsaved: false,
+  noBalance: false,
 }));
 
 vi.mock('./sandbox-model.ts', async (original) => {
@@ -28,7 +29,9 @@ vi.mock('./sandbox-model.ts', async (original) => {
       : model.openSandboxStrays(...args);
   return { ...model, openSandboxStrays };
 });
-vi.mock('../scan/balance.ts', () => ({ readBalance: () => Promise.resolve(80_000_000n) }));
+vi.mock('../scan/balance.ts', () => ({
+  readBalance: () => (chain.noBalance ? Promise.reject(new TypeError('fetch failed')) : Promise.resolve(80_000_000n)),
+}));
 vi.mock('./simulate.ts', async (original) => ({
   ...(await original<typeof Simulate>()),
   trySettlement: (action: { kind: string }) =>
@@ -40,6 +43,7 @@ const net = { onLine: true };
 afterEach(() => {
   tab.clear();
   net.onLine = true;
+  chain.noBalance = false;
 });
 
 class FakeElement {
@@ -394,6 +398,36 @@ describe('the decision card on Test mode', () => {
     expect(page.balance.innerHTML).toContain(total);
   });
 
+  const reading = (answer: () => unknown): { count: number } => {
+    const reads = { count: 0 };
+    chain.read = () => {
+      reads.count += 1;
+      return answer();
+    };
+    return reads;
+  };
+
+  it('reads once more while an approved refund still shows the deposit open', async () => {
+    const page = await live(settleWith(settledOk), exact());
+    const before = chain.read?.();
+    const reads = reading(() => before);
+    page.pick('refund');
+    await approve(page);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(reads.count).toBe(1);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(reads.count).toBe(2);
+  });
+
+  it('reads once more after a read from a node that is behind', async () => {
+    const page = await live(never, exact());
+    const before = chain.read?.() as { view: DeskView };
+    const reads = reading(() => ({ ...before, view: { ...before.view, latestLedger: 1 } }));
+    await page.refresh?.();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(reads.count).toBe(2);
+  });
+
   it('keeps the total of a later read when an older one arrives', async () => {
     const page = await live(never, exact());
     const before = chain.read?.() as { view: DeskView };
@@ -433,8 +467,11 @@ describe('the decision card on Test mode', () => {
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(page.top.innerHTML).toBe('untouched');
     chain.read = before;
+    chain.noBalance = true;
     await page.refresh?.();
     expect(page.top.innerHTML).not.toBe('untouched');
+    chain.noBalance = false;
+    await page.refresh?.();
     expect(page.recovered).toHaveBeenCalledTimes(1);
   });
 

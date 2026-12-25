@@ -23,7 +23,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `receive-refund --chain <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji> <refundBurnTxHash>` | Finishes a refund the desk started: attests the treasury's burn and receives it on the source chain. Reads the same keys as `refund`. |
 | `attack [--deployments <file>]` | Simulates attacks on the deployed treasury and receiver and checks each is refused with the expected contract error, naming the invariant it proves. Nothing is submitted and no secret is needed. Reads the pinned deposits in `data/attack-deposits.json` and the signatures in `data/attack-signatures.json`. Exits 1 if an attack is accepted, fails another way or the check cannot run. An attack with nothing to test is reported as skipped, not refused, and does not change the exit code. |
 | `refund` and `credit` | `<approvals.json> --tx <hash> --approvers <file> --deposits <scan.json>`. Settle an approved decision on chain. Above the approver's [limit](#approval-limits) the call is only recorded. `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. |
-| `release --tx <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or a credited unmatched deposit, once. Repeat `--tx` for up to 50 deposits, released in one transaction, all or nothing. A treasury with no batch release, such as the main one, releases them one by one. |
+| `release --tx <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or an unmatched deposit that was matched by hand, once. Repeat `--tx` for up to 50 deposits, released in one transaction, all or nothing. A treasury with no batch release, such as the main one, releases them one by one. |
 | `payout --deposit <hash> --deposits <scan.json> --amount <usdc> --to <address>` | An approver pays out unrecorded funds for one deposit, once. On the current build two Stellar approvers run the same command: the first only records it, and the second with the same amount and address pays it. |
 | `pay --customer <id> --amount <usdc>` | Pays USDC from your Stellar account to an issued customer through the receiver, and books it on chain as a paid arrival (I11 to I13). Reads `STELLAR_IDENTITY` and `STELLAR_SECRET_KEY`. |
 | `deposit-address <customerId> [--network <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji>]` | Prints the customer's deposit address on that network (default Ethereum Sepolia) from the recorded factory. USDC sent there is burned to our receiver under that id when `watch` sweeps it. Anyone may trigger the sweep. |
@@ -70,7 +70,7 @@ This is the current contract source, which the Test mode treasury runs. The main
 - A payout of unrecorded funds always takes two Stellar approvers with the same amount, address and deposit tag, whatever their limits.
 - On chain, each approver has one decision per deposit, and a new one replaces their old one. Test mode's `/settle` is stricter: an approver cannot change a choice once made, except to the one another approver already holds (409). A decision counts for a second approver only if its approver was listed in an earlier ledger.
 - Removing an approver stops their waiting decisions counting. A Stellar address can be listed again and decides afresh. A removed post-quantum key can never be listed again.
-- The admin can list and remove approvers, issue customer IDs and release paid or credited deposits, up to 50 at once. It cannot be listed as a Stellar approver, settle with the admin key, or change the receiver, USDC token or CCTP messenger. It can still list two keys of its own, so keep it on a multisig account.
+- The admin can list and remove approvers, issue customer IDs and release deposits that are paid or matched by hand, up to 50 at once. It cannot be listed as a Stellar approver, settle with the admin key, or change the receiver, USDC token or CCTP messenger. It can still list two keys of its own, so keep it on a multisig account.
 
 In Test mode the hourly expiry refunds with the Stellar key. When the amount is above that key's limit, it also signs with the post-quantum key.
 
@@ -86,18 +86,19 @@ The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", si
 
 "Export CSV" on the Unmatched page's Resolved tab saves `resolved.csv`, one line per movement of money on the resolved deposits. Its columns are:
 
-- The movement: Amount, Exact amount, Asset, Movement, Status, Customer, Counterparty, Network, Date (ISO 8601, UTC).
-- The transactions: Stellar transaction, Source transaction, Sender, Reference, Arrival date (ISO 8601, UTC), Arrival transaction.
-- The decision: Customer ID first named, Booked to customer ID, Booked to customer name, Unmatched reason, Likely owner, Evidence, Decision.
-- The settlement: Approved by, Approver name, Settlement transaction, Settlement date (ISO 8601, UTC), Credit transaction, Credit date (ISO 8601, UTC), Credit approved by, Credit approver name.
+- The movement: Amount, Exact amount, Movement, Status, Customer, Counterparty, Network, Date (ISO 8601, UTC).
+- The transactions: Stellar transaction, Source transaction, Sender, Reference.
+- The decision: Customer ID first named, Booked to customer ID, Booked to customer name, Unmatched reason, Decision.
+- The settlement: Approved by, Settlement transaction, Settlement date (ISO 8601, UTC), Credit transaction, Credit date (ISO 8601, UTC), Credit approved by.
+- The deposit: Asset, Arrival date (ISO 8601, UTC), Arrival transaction, Likely owner, Evidence, Approver name, Credit approver name.
 
-The Payments export has the same columns, except Asset, Arrival date, Arrival transaction, Likely owner, Evidence, Approver name and Credit approver name. Its two amount columns are Amount (USDC) and Exact amount (USDC).
+The Payments page's "Export" saves the same columns without the last group, and its two amount columns are Amount (USDC) and Exact amount (USDC). Reference is the memo the payment carried.
 
-Status and Decision read "Matched by hand" for a deposit an approver credited to a customer, and the Credit columns name that credit. The Payments page's "Export" has the same columns up to Credit approved by, with amounts in USDC, including Reference, the memo the payment carried.
+Status and Decision read "Matched by hand" for a deposit an approver matched to a customer, and the settlement columns name that decision. The Credit columns stay empty until the deposit is released. Status then reads "Released" and they name the match.
 
 The Resolved export has no date filter: it holds every resolved deposit, and the date columns let you cut a period in a spreadsheet. A From and To date range, in UTC, is on the Payments page, whose "Export" follows the filters, and on the open Unmatched list.
 
-The live desk can also settle unmatched deposits. Each open one has a decision card with its reason, likely owners and "Refund sender". A suggested credit is already picked, and so is a refund where no owner is likely. A held deposit has nothing picked. With no likely owner the card says "No likely owner. Refund it." and offers "Credit a customer instead". Without a connected wallet its button is "Connect to approve". "More" copies a reply to the sender and a link to the deposit, exports all as CSV and imports an approval file. If the connected account is listed in `data/approvers.json` and the treasury that holds the deposit accepts it, the button reads "Approve refund" or "Approve credit". It sends the same `settle_refund` or `settle_credit` call that the `refund` and `credit` commands make. Varial signs it, and the desk shows the transaction on stellar.expert and refreshes. Where the deposit is above the approver's [limit](#approval-limits), the first press is only recorded. The card then shows "1 of 2 approvals" and "Copy link for the second approver". Without Varial, or with an account that is not listed, the desk stays read-only. The treasury checks its own approver set. The main treasury lists the `approver` in `data/deployments.json`, and earlier ones list the deployer. A deposit whose treasury refuses the connected key names the key it accepts instead. No treasury accepts the committed demo approver. A refund is burned on Stellar by the desk. The hosted relayer receives it on the source chain within about a minute, at most two per run for each of the two treasuries. Without the relayer, the second leg is `inflowtrace receive-refund --chain <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji> <burnTxHash>` with `EVM_PRIVATE_KEY` set.
+The live desk can also settle unmatched deposits. Each open one has a decision card with its reason, likely owners and "Refund sender". A suggested credit is already picked, and so is a refund where no owner is likely. A held deposit has nothing picked. With no likely owner the card says "No likely owner. Refund it." and offers "Credit a customer instead". Without a connected wallet its button is "Connect to approve". "More" copies a reply to the sender and a link to the deposit, exports as CSV and imports an approval file. If the connected account is listed in `data/approvers.json` and the treasury that holds the deposit accepts it, the button reads "Approve refund" or "Approve credit". It sends the same `settle_refund` or `settle_credit` call that the `refund` and `credit` commands make. Varial signs it, and the desk shows the transaction on stellar.expert and refreshes. Where the deposit is above the approver's [limit](#approval-limits), the first press is only recorded. The card then shows "1 of 2 approvals", its row reads "Waiting for second approval" and "Copy link for the second approver". Without Varial, or with an account that is not listed, the desk stays read-only. The treasury checks its own approver set. The main treasury lists the `approver` in `data/deployments.json`, and earlier ones list the deployer. A deposit whose treasury refuses the connected key names the key it accepts instead. No treasury accepts the committed demo approver. A refund is burned on Stellar by the desk. The hosted relayer receives it on the source chain within about a minute, at most two per run for each of the two treasuries. Without the relayer, the second leg is `inflowtrace receive-refund --chain <ethereum-sepolia|base-sepolia|arbitrum-sepolia|op-sepolia|avalanche-fuji> <burnTxHash>` with `EVM_PRIVATE_KEY` set.
 
 The pay page offers six networks: Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Avalanche Fuji and Stellar. Each shows the amount, the customer's deposit address (a W address on Stellar) and a QR code to scan or copy. Or connect a wallet. An EVM wallet (any EIP-1193 wallet) runs the same guard as `burn`, signs the burn and the page follows Circle's attestation. On Stellar, Varial signs a call to the receiver's `pay`, which books the payment on chain. A plain transfer to the copied Stellar address skips `pay`. Stellar payments arrive in seconds. The page does not deliver the attested burn itself. The hosted relayer does. A fast transfer usually lands within 1 to 2 minutes, and the page says under 5 to allow for a slow one. `inflowtrace relay` delivers an older burn by hand.
 
@@ -112,7 +113,7 @@ npx vite preview --outDir ../../dist-web
 
 Open the printed address for the desk, `/pay.html` for the pay page and `/deposit.html` for Find a deposit. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads all three pages in a headless browser and runs an axe-core accessibility audit on them. It needs `npx playwright install chromium` once.
 
-A pay page whose amount is an open invoice says it is paid only when one payment closes that invoice; several payments, or one above the amount plus Circle's fee, are shown as received for the shop to match.
+A pay page whose amount is an open invoice says it is paid only when one payment closes that invoice. Several payments, or one above the amount plus Circle's fee, are shown as received for the shop to match.
 
 ## Find a deposit
 
@@ -127,11 +128,11 @@ The hosted Worker posts these to the endpoints set as in [deployment.md](deploym
 | Type | When |
 | --- | --- |
 | `deposit.credited` | A payment matched a customer. |
-| `deposit.released` | The admin paid out a matched or credited payment. |
+| `deposit.released` | The admin paid out a payment that was matched, automatically or by hand. |
 | `deposit.approval_recorded` | One approver chose what to do with a payment, and a second approver is still needed. |
 | `unmatched_deposit.received` | A payment matched no customer. |
 | `unmatched_deposit.refunded` | An approver refunded it. |
-| `unmatched_deposit.credited` | An approver credited it to a customer. |
+| `unmatched_deposit.credited` | An approver matched it to a customer by hand. |
 
 An endpoint that fails is tried again for about 7 days for a Test mode event and for 6 to 7 hours for a main treasury event. After that the event is dropped. [webhooks.md](webhooks.md) says what happens after a pause.
 

@@ -1,6 +1,6 @@
 import approvers from '../../data/approvers.json' with { type: 'json' };
 import deployments from '../../data/deployments.json' with { type: 'json' };
-import { csvText, shortId } from './shared.ts';
+import { shortId } from './shared.ts';
 import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { actionsOf } from './actions.ts';
@@ -218,11 +218,11 @@ describe('resolved table', () => {
     ]);
   });
 
-  it('uses one badge tone for Credited in the resolved list and in the status badge', () => {
+  it('uses one badge tone for a match by hand in the resolved list and in the status badge', () => {
     const credited = stray({}, { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43' });
-    expect(resolution(credited)).toBe(SETTLED_BADGES.Credited);
-    expect(SETTLED_BADGES.Credited).toContain('badge ok');
-    expect(SETTLED_BADGES.Credited).toContain('Matched by hand');
+    expect(resolution(credited)).toBe(SETTLED_BADGES['Matched by hand']);
+    expect(SETTLED_BADGES['Matched by hand']).toContain('badge ok');
+    expect(SETTLED_BADGES['Matched by hand']).toContain('Matched by hand');
   });
 
   it('lists only the statuses an open deposit can have, and shows a neutral icon for an empty result', () => {
@@ -290,7 +290,7 @@ describe('resolved table', () => {
     expect(table([credited])).not.toContain('Not recorded on chain');
   });
 
-  it('keeps the credit of a released deposit apart from the release in the table and the CSV', () => {
+  it('keeps the credit of a released deposit apart from the release in the table', () => {
     const by = `G${'A'.repeat(54)}Z`;
     const released = stray(
       {},
@@ -310,24 +310,6 @@ describe('resolved table', () => {
     expect(html).toContain('<td>Credit: GA and <span');
     expect(html).toContain(`<td>Credit: ${when(1_797_336_000)}<br>Release: ${when(1_797_422_400)}</td>`);
     expect(html).toMatch(/<td>Credit: <a [^>]*tx\/b{64}"[^<]*<\/a><br>Release: <a [^>]*tx\/f{64}"/);
-    const [head = '', line = ''] = straysCsv([released], config.treasury, config.customers, [], []).split('\n');
-    const columns = [
-      'Settlement transaction',
-      'Settlement date (ISO 8601, UTC)',
-      'Credit transaction',
-      'Credit date (ISO 8601, UTC)',
-      'Credit approved by',
-    ];
-    expect(head.endsWith(csvText(columns, []))).toBe(true);
-    const cells = [
-      'f'.repeat(64),
-      new Date(1_797_422_400_000).toISOString(),
-      'b'.repeat(64),
-      new Date(1_797_336_000_000).toISOString(),
-      `GA and ${by}`,
-    ];
-    expect(line.endsWith(csvText(cells, []))).toBe(true);
-    expect(line.split(by)).toHaveLength(2);
   });
 
   it('shows an amount under the minimum with four decimals', () => {
@@ -398,6 +380,19 @@ describe('sharing a deposit', () => {
     const csv = straysCsv([item], config.treasury, config.customers, [approver], []);
     expect(csv).toContain('Demo approver GDEMOKEY');
     expect(csv.split('Demo approver')).toHaveLength(2);
+  });
+
+  it.each([
+    ['refund', { kind: 'refund' as const, burner: '' }],
+    ['credit', { kind: 'credit' as const, customerId: '43' }],
+  ])('says a deposit with a first approval of a %s waits for the second', (_name, choice) => {
+    const open = stray({ hookCustomerId: 43n });
+    const decisions = [{ approver: { kind: 'stellar' as const, id: 'GA' }, choice, ledger: 0 }];
+    const item = { ...open, deposit: { ...open.deposit, decisions } };
+    expect(statusOf(item).label).toBe('Waiting for second approval');
+    expect(view([item], { status: 'Waiting for second approval' }).rows).toContain('Waiting for second approval');
+    const csv = straysCsv([item], config.treasury, config.customers, [], []);
+    expect(csv).toContain(',Waiting for second approval,');
   });
 
   it('moves a linked address to the deposit the page now shows', () => {

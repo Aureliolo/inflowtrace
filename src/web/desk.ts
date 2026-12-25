@@ -27,6 +27,7 @@ import {
   isSaved,
   keepDesk,
   loadDesk,
+  readNewer,
   recordedAt,
   recordedNotice,
   savedDesk,
@@ -46,7 +47,21 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
-import { homeHtml, homeLoadingHtml, introHtml, PERIODS, TRY_KEY, updatedText, type Mine, type Period } from './home.ts';
+import {
+  homeHtml,
+  homeLoadingHtml,
+  introHtml,
+  landingTracker,
+  PERIODS,
+  TRY_KEY,
+  tryDone,
+  updatedText,
+  type Mine,
+  type Period,
+  type TryStep,
+} from './home.ts';
+import { REREAD_MS, idleClock, isLive, onRevisit, onTestPayment, rereadDue, watchSettled } from './home-live.ts';
+import { backoff, readAgreeing, rereadTurn, shownTime } from './reread.ts';
 import { customersHtml, mountPayLink, payLinkButton } from './customers.ts';
 import {
   exportWarning,
@@ -115,6 +130,9 @@ let acting: string | undefined;
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
 let mine: Mine | undefined;
+const landings = landingTracker();
+let reading = 0;
+const waits = backoff();
 let shownAt = Math.floor(Date.now() / 1000);
 let readAt = shownAt;
 let period: Period = '7d';
@@ -585,7 +603,7 @@ function showOffline(next: DeskView): void {
 }
 
 function showRows(next: DeskView): void {
-  shownAt = Math.floor(Date.now() / 1000);
+  shownAt = shownTime(Date.now(), next);
   rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
   showPayments();
   replace('customers', byId('customers-body'), customersHtml(deployments, config.customers, rows, savedAt()));
@@ -627,13 +645,23 @@ function savedAt(): number | undefined {
   return failed ? readAt : undefined;
 }
 
+const tried = (step?: TryStep): TryStep[] => tryDone(localStorage, Object.keys(localStorage), step);
+
 function showHome(): void {
-  const guide = sandboxed && localStorage.getItem(TRY_KEY) === null;
-  replace(
-    'home',
-    byId('home-body'),
-    homeHtml(rows, transit, shownAt, period, failed, chainBalance, savedAt(), guide, mine),
+  const fresh = landings(rows, isLive(current, failed), Date.now());
+  const html = homeHtml(
+    rows,
+    transit,
+    shownAt,
+    period,
+    failed,
+    chainBalance,
+    savedAt(),
+    sandboxed && localStorage.getItem(TRY_KEY) === null ? tried() : undefined,
+    mine,
+    fresh,
   );
+  replace('home', byId('home-body'), html);
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   for (const slot of document.querySelectorAll('[data-upd]'))
     slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
@@ -659,8 +687,44 @@ function applySearch(): void {
 }
 
 async function readSources(items: DeskView['items']): Promise<void> {
-  transit = await readTransit(readers, arrivedVia(items, lookup), localStorage);
-  if (current) showRows(current);
+  reading += 1;
+  try {
+    const read = await readTransit(readers, arrivedVia(items, lookup), localStorage);
+    transit = { ...read, at: Math.floor(Date.now() / 1000) };
+    if (current) showRows(current);
+  } finally {
+    reading -= 1;
+  }
+}
+
+const agrees = (view: DeskView, chain: readonly ChainBalance[]): boolean => booksOf(view) === sumOf(chain);
+
+async function reread(): Promise<void> {
+  reading += 1;
+  try {
+    const turn = await rereadTurn({
+      shown: () => current && { view: current, chain: chainBalance, transit },
+      newer: (view) => readNewer(rpcFetch, config, view, { approvals, approvers, lookup }),
+      chain: readChain,
+      agrees,
+      arrived: (items) => arrivedVia(items, lookup),
+    });
+    if (!turn) return;
+    waits.ran(turn.complete);
+    if (!turn.complete && !turn.changed) return;
+    current = turn.view;
+    chainBalance = turn.chain;
+    transit = turn.transit;
+    if (turn.complete) readAt = shownTime(Date.now(), current);
+    keepDesk(localStorage, config, current, readAt);
+    if (turn.changed) show(current);
+    else showRows(current);
+  } catch (error) {
+    console.warn(error);
+    waits.ran(false);
+  } finally {
+    reading -= 1;
+  }
 }
 
 function showWallet(): void {
@@ -753,20 +817,23 @@ async function approve(action: StrayAction): Promise<void> {
 async function readDesk(auto: boolean): Promise<boolean> {
   const repeat = auto && failed;
   if (!repeat) byId('status').textContent = 'Reading the testnet.';
+  reading += 1;
   try {
     const version = approvalsVersion;
     const readFrom = Math.floor(Date.now() / 1000);
-    const readBoth = () =>
-      Promise.all([loadDesk(rpcFetch, config, undefined, { approvals, approvers, lookup }, snapshot), readChain()]);
-    let [read, chain] = await readBoth();
-    if (chain !== undefined && booksOf(read) !== sumOf(chain)) [read, chain] = await readBoth();
+    const [read, chain] = await readAgreeing(
+      () => loadDesk(rpcFetch, config, undefined, { approvals, approvers, lookup }, snapshot),
+      readChain,
+      agrees,
+    );
     chainBalance = chain;
-    readAt = Math.floor(Date.now() / 1000);
+    readAt = shownTime(Date.now(), read);
     current =
       version === approvalsVersion
         ? read
         : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
+    waits.ran(true);
     keepDesk(localStorage, config, read, readAt);
     for (const [tx, { action, signer }] of unheard) {
       const item = current.items.find((i) => i.deposit.txHash === tx);
@@ -795,6 +862,8 @@ async function readDesk(auto: boolean): Promise<boolean> {
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
     void readSources(current.items);
     return false;
+  } finally {
+    reading -= 1;
   }
 }
 
@@ -1149,6 +1218,21 @@ document.addEventListener('click', (event) => {
     if (go_.dataset['waiting'] !== undefined) showWaiting();
   }
 });
+onRevisit(window, () => {
+  if (current) showHome();
+});
+const idle = idleClock(window);
+window.setInterval(() => {
+  const state = {
+    hidden: document.hidden,
+    view,
+    live: isLive(current, failed),
+    dialog: document.querySelector('dialog[open]') !== null,
+    reading: reading > 0,
+    idleMs: idle(),
+  };
+  if (rereadDue(state) && !waits.skips()) void reread();
+}, REREAD_MS);
 window.addEventListener('hashchange', () => {
   arrive(location.hash);
 });
@@ -1170,6 +1254,11 @@ freighter
     if (current) show(current);
   });
 if (sandboxed)
+  watchSettled(byId('sandbox-body'), tried().includes('settle'), () => {
+    tried('settle');
+    if (current) showHome();
+  });
+if (sandboxed)
   sandboxRefresh = mountSandbox(
     byId('sandbox-body'),
     config,
@@ -1178,8 +1267,9 @@ if (sandboxed)
       go('sandbox', true);
     },
     (payment, arrived) => {
-      if (arrived && payment.txHash !== mine?.txHash) return;
-      mine = { txHash: payment.txHash, amount: payment.amount, arrived };
+      const next = onTestPayment(mine, payment, arrived, tried);
+      if (!next) return;
+      mine = next;
       if (current) showHome();
       if (!arrived)
         setTimeout(() => {
