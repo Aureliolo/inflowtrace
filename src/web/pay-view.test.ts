@@ -65,6 +65,19 @@ describe('an invoice that is already paid', () => {
     expect(open).toContain('data-net=');
     expect(open).toContain('Deposit address');
   });
+
+  it('keeps what happens next back until the second press', () => {
+    expect(payHtml(view({ paid }))).not.toContain('What happens next');
+    expect(payHtml(view({ paid: { ...paid, anyway: true } }))).toContain('What happens next');
+  });
+
+  it('names the invoice instead of a top-up', () => {
+    const html = payHtml(view({ customerId: '43', amount: '1.100022' }));
+    expect(html).toContain(`Invoice INV-4301 from ${MERCHANT_NAME}</h1>`);
+    expect(rows(html)).toContain('Invoice INV-4301=1.100022 USDC');
+    expect(html).not.toContain('Top up your');
+    expect(html).not.toContain('Account top-up');
+  });
 });
 
 describe('waiting view', () => {

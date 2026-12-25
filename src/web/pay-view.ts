@@ -167,10 +167,14 @@ function offer(v: PayView, method: Method): string {
   return `${price}, under 5 min`;
 }
 
-export const invoiced = ({ config, customerId, amount }: Pick<PayView, 'config' | 'customerId' | 'amount'>): boolean =>
+type Billed = Pick<PayView, 'config' | 'customerId' | 'amount'>;
+
+const invoiceOf = ({ config, customerId, amount }: Billed): string | undefined =>
   config.customers
     .find((c) => c.id === BigInt(customerId))
-    ?.openInvoices.some((i) => !i.recurring && i.amount === toStellarUnits(amount)) === true;
+    ?.openInvoices.find((i) => !i.recurring && i.amount === toStellarUnits(amount))?.reference;
+
+export const invoiced = (v: Billed): boolean => invoiceOf(v) !== undefined;
 
 function feeWarning(v: PayView): string {
   if (v.network === 'stellar' || (plannedFee(v) ?? 1n) === 0n) return '';
@@ -208,6 +212,8 @@ function summary(v: PayView): string {
   const { progress: p } = v;
   const requested = amountView(v.amount).text;
   const paid = p.stage === 'credited' || p.stage === 'overpaid';
+  const reference = v.paid?.reference ?? invoiceOf(v);
+  const invoice = reference === undefined ? undefined : `Invoice ${escapeHtml(reference)}`;
   const heading =
     isInTransit(p) && v.unfound !== true
       ? `On its way to ${MERCHANT_NAME}`
@@ -215,7 +221,9 @@ function summary(v: PayView): string {
         ? 'Still to pay'
         : paid
           ? `Paid to ${MERCHANT_NAME}`
-          : `Top up your ${MERCHANT_NAME} account`;
+          : invoice === undefined
+            ? `Top up your ${MERCHANT_NAME} account`
+            : `${invoice} from ${MERCHANT_NAME}`;
   const big =
     p.stage === 'overpaid'
       ? formatRounded(p.received)
@@ -244,7 +252,9 @@ function summary(v: PayView): string {
 <details class="sum"${v.phone && !paid ? '' : ' open'}><summary>${icon('chev')}Order details</summary>
 <dl class="ot"><div class="row th"><dt>Description</dt><dd>Amount</dd></div>
 ` +
-    (paid && !known ? '' : row(paid ? 'Paid' : 'Account top-up', usdc(paid ? exactText(p.received) : requested))) +
+    (paid && !known
+      ? ''
+      : row(paid ? 'Paid' : (invoice ?? 'Account top-up'), usdc(paid ? exactText(p.received) : requested))) +
     (p.stage === 'underpaid' ? row('Received so far', usdc(partText(p.received))) : '') +
     `${feeRow}${total}</dl>` +
     feeNote(v) +
@@ -252,7 +262,7 @@ function summary(v: PayView): string {
 <dl class="ot">${row('Reference', escapeHtml(customerLabel(v.customerId)))}` +
     `${paid ? row('Date', new Date(p.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'long' })) : ''}</dl></details>
 ` +
-    (p.stage !== 'waiting'
+    (p.stage !== 'waiting' || (v.paid !== undefined && !v.paid.anyway)
       ? ''
       : `<div class="next"><span class="label">What happens next</span><ol><li>` +
         (v.network === 'stellar' ? 'You send USDC on Stellar.' : `You pay on ${networkLabel(v.network)}.`) +
