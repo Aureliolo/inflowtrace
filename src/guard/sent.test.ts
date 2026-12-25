@@ -105,7 +105,8 @@ describe('guard check --tx', () => {
   it('refuses a caller that is not the receiver', async () => {
     const { code, out } = await check(mined({ caller: OTHER }).io);
     expect([code, codes(out)]).toEqual([1, ['DESTINATION_CALLER_NOT_RECEIVER']]);
-    expect(out).toContain('Only the address named as destinationCaller can deliver this burn');
+    expect(out.split('\n')[0]).toBe('The receiver cannot deliver this burn:');
+    expect(out).toContain('Only the address named as destinationCaller can deliver it');
     expect(out).not.toContain('spend the message');
   });
 
@@ -121,6 +122,18 @@ describe('guard check --tx', () => {
     const { code, out } = await check(mined({ ...forwarded(), caller: ZERO }).io);
     expect([code, codes(out)]).toEqual([0, ['DESTINATION_CALLER_NOT_FORWARDER', 'TRUSTLINE_REQUIRED']]);
     expect(out).toContain("Deliver it through the forwarder's mint_and_forward.");
+  });
+
+  it('gives no delivery advice for an open caller on a burn the forwarder refuses', async () => {
+    const { code, out } = await check(mined({ ...forwarded(), caller: ZERO, hook: new Uint8Array(4) }).io);
+    expect([code, codes(out)]).toEqual([1, ['HOOK_MALFORMED']]);
+    expect(out).not.toContain('mint_and_forward');
+  });
+
+  it('says how to deliver an open caller burn to our receiver', async () => {
+    const { out } = await check(mined({ caller: ZERO }).io);
+    expect(out).toContain('Deliver it with inflowtrace relay.');
+    expect(out).not.toContain('must be the Inflowtrace receiver');
   });
 
   it('says a contract recipient was not looked up', async () => {
