@@ -876,6 +876,21 @@ fn the_arrival_record_matches_the_receivers() {
 }
 
 #[test]
+fn the_receivers_treasury_interface_matches_the_treasury() {
+    let (_, rest) = include_str!("../../receiver/src/lib.rs")
+        .split_once("pub trait Treasury {")
+        .unwrap();
+    let declared = rest.split_once('}').unwrap().0;
+    assert!(declared.contains("fn "));
+    for signature in declared.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        assert!(
+            include_str!("lib.rs").contains(&std::format!("pub {signature} {{")),
+            "{signature}"
+        );
+    }
+}
+
+#[test]
 #[should_panic(expected = "Error(Contract, #6)")]
 fn the_receiver_binds_once() {
     let f = Fixture::new();

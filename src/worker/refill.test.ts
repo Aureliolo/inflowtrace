@@ -1,9 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import { StrKey } from '@stellar/stellar-sdk/base';
-import { bytesToHex, decodeFunctionData, hexToBytes, parseAbi, parseTransaction, toHex, type Hex } from 'viem';
+import {
+  bytesToHex,
+  decodeFunctionData,
+  hexToBytes,
+  pad,
+  parseAbi,
+  parseTransaction,
+  toEventSelector,
+  toHex,
+  type Hex,
+} from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import { parseCustomerHook } from '../guard/hook.ts';
 import { planBurn, type BurnCall } from '../burn/plan.ts';
-import { liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
+import { liveRefill, recentBurns, refillSandbox, type RefillDeps } from './refill.ts';
 import { sharedStrays } from './strays.ts';
 import { stray } from '../web/testing.ts';
 import { CHAINS } from '../burn/chains.ts';
@@ -46,6 +57,43 @@ describe('the live refill RPC', () => {
     await live.balance().catch(() => undefined);
     vi.unstubAllGlobals();
     expect(urls[0]?.replace(/\/$/, '')).toBe(CHAINS['ethereum-sepolia'].rpc);
+  });
+});
+
+describe('the live refill log query', () => {
+  it('asks for the fast burns of its own key on the TokenMessenger over the last 7200 blocks', async () => {
+    const key = `0x${'11'.repeat(32)}` as const;
+    const queries: { address: string; topics: unknown[]; fromBlock: Hex; toBlock: Hex }[] = [];
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const { id, method, params } = (await new Request(input, init).json()) as {
+        id: number;
+        method: string;
+        params?: unknown[];
+      };
+      if (method === 'eth_getLogs') queries.push(params?.[0] as (typeof queries)[number]);
+      return Response.json({ jsonrpc: '2.0', id, result: method === 'eth_blockNumber' ? toHex(100_000n) : [] });
+    });
+    await recentBurns(
+      liveRefill(
+        { EVM_PRIVATE_KEY: key },
+        sharedStrays(() => Promise.resolve([])),
+      ),
+    );
+    vi.unstubAllGlobals();
+    const topics = [
+      toEventSelector('DepositForBurn(address,uint256,address,bytes32,uint32,bytes32,bytes32,uint256,uint32,bytes)'),
+      null,
+      pad(privateKeyToAccount(key).address).toLowerCase(),
+      pad(toHex(FAST_FINALITY)),
+    ];
+    let next = 92_800n;
+    for (const query of queries) {
+      expect(query.address).toBe(CHAINS['ethereum-sepolia'].tokenMessenger);
+      expect(query.topics).toEqual(topics);
+      expect(BigInt(query.fromBlock)).toBe(next);
+      next = BigInt(query.toBlock) + 1n;
+    }
+    expect(next).toBe(100_001n);
   });
 });
 
