@@ -43,6 +43,7 @@ import {
   visitorKey,
   type TestPaymentDeps,
 } from './test-payment.ts';
+import { errorName } from '../result.ts';
 
 export { SendGateObject };
 
@@ -100,7 +101,7 @@ export async function relayOnce(
     problems += await completeRefunds(legs(target), gate, (line) => {
       console.log(line);
     }).catch((error: unknown) => {
-      console.log(`refund legs: ${error instanceof Error ? error.name : 'Error'}`);
+      console.log(`refund legs: ${errorName(error)}`);
       return 1;
     });
   }
@@ -109,8 +110,6 @@ export async function relayOnce(
       `The relayer met ${String(problems)} problem${problems === 1 ? '' : 's'}. See the log lines above.`,
     );
 }
-
-const errorName = (error: unknown): string => (error instanceof Error ? error.name : 'Error');
 
 function readPending(text: string | undefined): WatchState {
   try {
@@ -288,7 +287,7 @@ export async function runScheduled(
           console.log('Test mode expiry: another send holds the approver key, skipped.');
           return;
         }
-        throw new Error(`The sandbox expiry failed: ${error instanceof Error ? error.name : 'Error'}`, {
+        throw new Error(`The sandbox expiry failed: ${errorName(error)}`, {
           cause: error,
         });
       }
@@ -310,7 +309,7 @@ export async function runScheduled(
           console.log('Test mode refill: another send holds the relayer key, skipped.');
           return;
         }
-        throw new Error(`The sandbox refill failed: ${error instanceof Error ? error.name : 'Error'}`, {
+        throw new Error(`The sandbox refill failed: ${errorName(error)}`, {
           cause: error,
         });
       }
@@ -322,7 +321,7 @@ export async function runScheduled(
       try {
         console.log(await deliverPending(hooks(env, strays)));
       } catch (error) {
-        throw new Error(`The webhook delivery failed: ${error instanceof Error ? error.name : 'Error'}`, {
+        throw new Error(`The webhook delivery failed: ${errorName(error)}`, {
           cause: error,
         });
       }
@@ -390,7 +389,7 @@ async function fetchRelay(
   try {
     return Response.json({ done: (await work) === 'done' }, { headers });
   } catch (error) {
-    console.error(`relay now: ${error instanceof Error ? error.name : 'Error'}`);
+    console.error(`relay now: ${errorName(error)}`);
     return new Response('The relay could not run right now.', { status: 502, headers });
   }
 }
