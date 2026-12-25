@@ -2,9 +2,9 @@ import { CHAINS, USDC_DECIMALS, type ChainName } from '../burn/chains.ts';
 import { grossUp, type FastBurnAmounts } from '../burn/fee.ts';
 import { planBurn } from '../burn/plan.ts';
 import { formatUnits, parseUnits } from 'viem';
-import { notStarted, type CliResult } from '../result.ts';
+import { messageOf, notStarted, type CliResult } from '../result.ts';
 import { parseCustomers } from '../recovery/load.ts';
-import { formatAmount } from '../recovery/format.ts';
+import { formatExact } from '../recovery/format.ts';
 import type { Attestation } from '../relayer/attestation.ts';
 import { deliver, type DeliverResult, type ReceiveClient } from '../relayer/deliver.ts';
 import { customerOf, parse, usageError } from './args.ts';
@@ -67,7 +67,7 @@ export async function runBurn(args: string[], live: Live, readFile: (path: strin
         const want = parseUnits(values.amount, USDC_DECIMALS);
         fast = grossUp(want, await live.fastFeeBps(chain));
       } catch (error) {
-        return { code: 1, out: error instanceof Error ? error.message : String(error) };
+        return { code: 1, out: messageOf(error) };
       }
     }
     const plan = planBurn({
@@ -116,7 +116,7 @@ function describeDelivery(delivery: DeliverResult): CliResult {
     return { code: 0, out: 'Already delivered: this burn was received before and nothing moved again.' };
   const { arrival } = delivery;
   const where = arrival
-    ? `${formatAmount(arrival.amount)} USDC to ${arrival.to}${arrival.toMuxedId === undefined ? ' (no customer id, plain treasury)' : ` (customer ${String(arrival.toMuxedId)})`}`
+    ? `${formatExact(arrival.amount)} USDC to ${arrival.to}${arrival.toMuxedId === undefined ? ' (no customer id, plain treasury)' : ` (customer ${String(arrival.toMuxedId)})`}`
     : 'no USDC transfer found in the events';
   return { code: 0, out: `Arrived: ${where}\nStellar transaction ${delivery.hash}` };
 }
@@ -142,6 +142,6 @@ export async function runRelay(args: string[], live: Live): Promise<CliResult> {
   try {
     return describeDelivery(await receiveAttested(live.receiveClient(), await live.attest(chain, burnTx)));
   } catch (error) {
-    return { code: 1, out: error instanceof Error ? error.message : String(error) };
+    return { code: 1, out: messageOf(error) };
   }
 }

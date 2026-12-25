@@ -25,6 +25,12 @@ describe('the events of a desk', () => {
     });
   });
 
+  it('gives no event for a deposit whose transaction was not read', () => {
+    const chain = { network: 'testnet', ledger: 1, eventId: 'e', unread: true } as const;
+    const item = stray();
+    expect(eventsOf([{ ...item, deposit: { ...item.deposit, chain } }])).toEqual([]);
+  });
+
   it('gives an open unmatched deposit one unmatched_deposit.received event with its reason', () => {
     const item = stray();
     expect(eventsOf([item])).toEqual([

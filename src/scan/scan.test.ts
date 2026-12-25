@@ -183,6 +183,15 @@ describe('scan with a limit on lookups', () => {
   });
 });
 
+describe('a direct transfer past the limit on lookups', () => {
+  it('is marked as not read', async () => {
+    const events = [transferEvent(1, target.treasury, amount(5n))];
+    const { fetchFn } = replay([health(10), eventsPage(events, 1000), eventsPage([], 1000)]);
+    const { deposits } = await scan(fetchFn, { ...target, lookups: { first: '', max: 0 } });
+    expect(deposits[0]?.chain.unread).toBe(true);
+  });
+});
+
 describe('fetchEvents', () => {
   it('asks for a long window as ledger ranges side by side, and merges them in order', async () => {
     const asked: [number, number | undefined][] = [];
@@ -571,6 +580,18 @@ describe('scan with synthetic RPC answers', () => {
       return (await scan(fetchFn, target)).deposits;
     };
     const paid = { source_domain: 27, customer_id: 43n, amount: 9n };
+
+    it('keeps the domain and nonce of a cross-chain payment it does not look up', async () => {
+      const events = [
+        transferEvent(1, target.treasury, muxed, target.receiver),
+        arrivalEvent(2, { ...paid, source_domain: 6 }),
+      ];
+      const { fetchFn } = replay([health(10), eventsPage(events, 1000), eventsPage([], 1000)]);
+      const [deposit] = (await scan(fetchFn, { ...target, lookups: { first: '', max: 0 } })).deposits;
+      expect(deposit).toMatchObject({ sourceChain: 6, sender: `unknown (arrived through ${target.receiver})` });
+      expect(deposit?.chain.cctp).toEqual({ sourceDomain: 6, nonce: NONCE_HEX, sender: '' });
+      expect(deposit?.chain.unread).toBeUndefined();
+    });
 
     it.each([false, true])('lists a payment with the arrival it was booked under, nonce topic %s', async (inTopic) => {
       const events = [transferEvent(1, target.treasury, muxed, payer), arrivalEvent(2, paid, inTopic)];

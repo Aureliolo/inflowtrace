@@ -310,6 +310,23 @@ describe('what the desk tells a screen reader and keeps from slow reads', () => 
     expect(byId('app').innerHTML).not.toContain('<h4');
   });
 
+  it('shows the first source read while a newer one is still out', async () => {
+    vi.resetModules();
+    desk.transits = [];
+    const byId = await open('#home');
+    await vi.waitFor(() => {
+      expect(desk.transits).toHaveLength(1);
+    });
+    hooks().lookAgain();
+    await vi.waitFor(() => {
+      expect(desk.transits).toHaveLength(2);
+    });
+    desk.transits[0]?.({ burns: [], failed: [] });
+    await vi.waitFor(() => {
+      expect(byId('home-body').innerHTML).toContain('No payments in transit');
+    });
+  });
+
   it('keeps the newer source read when an older one answers last', async () => {
     vi.resetModules();
     desk.transits = [];

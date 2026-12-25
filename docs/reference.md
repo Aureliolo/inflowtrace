@@ -20,7 +20,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `memos <G address> ...` | For a pooled account that names customers by memo. Lists the deposits of the last seven days that arrived with no memo and whose each likely is, from the public ledger, with no key. `--from`, `--to` and `--testnet` set the window and network, `--json` for machine output. `--check-from <date>` hides the memos from that day on and counts how often the answer is right. `--send-back <transaction hash>` [checks a refund](#check-a-refund) of one of them. It only reads. See [real deposits](real-deposits.md). |
 | `recover <deposits.json> <customers.json>` | The unmatched desk, as a page or files. Add `--html <out.html>`, `--decisions <out.json>`, or `--approvals <file> --approvers <file> [--csv <out.csv>]`. |
 | `approve <decisions.json> --tx <hash> --approvers <file>` | Signs one decision with `STELLAR_APPROVER_SECRET`. `--decision credit:<id>\|refund\|hold` picks another. |
-| `receive-refund --chain <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji> <refundBurnTxHash>` | Finishes a refund the desk started: attests the treasury's burn and receives it on the source chain. Reads the same keys as `refund`. |
+| `receive-refund --chain <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji> <refundBurnTxHash>` | Finishes a refund the desk started: attests the treasury's burn and receives it on the source chain. It refuses a burn the treasury did not send. A refund that had already arrived is reported as such and exits 0. `refund` does the same when its record holds no receive, and refuses with exit 1 one its record already finished. Reads the same keys as `refund`. |
 | `attack [--deployments <file>]` | Simulates attacks on the deployed treasury and receiver and checks each is refused with the expected contract error, naming the invariant it proves. Nothing is submitted and no secret is needed. Reads the pinned deposits in `data/attack-deposits.json` and the signatures in `data/attack-signatures.json`. Exits 1 if an attack is accepted, fails another way or the check cannot run. An attack with nothing to test is reported as skipped, not refused, and does not change the exit code. |
 | `refund` and `credit` | `<approvals.json> --tx <hash> --approvers <file> --deposits <scan.json>`. Settle an approved decision on chain. Above the approver's [limit](#approval-limits) the call is only recorded. `refund` also needs `EVM_PRIVATE_KEY` for the receive on the source chain. |
 | `release --tx <hash> --deposits <scan.json> --to <address>` | The admin pays out a paid arrival or an unmatched deposit that was matched by hand, once. Repeat `--tx` for up to 50 deposits, released in one transaction, all or nothing. A treasury with no batch release, such as the main one, releases them one by one. |
@@ -28,12 +28,12 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 | `pay --customer <id> --amount <usdc>` | Pays USDC from your Stellar account to an issued customer through the receiver, and books it on chain as a paid arrival (I11 to I13). Reads `STELLAR_IDENTITY` and `STELLAR_SECRET_KEY`. |
 | `deposit-address <customerId> [--network <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji>]` | Prints the customer's deposit address on that network (default Ethereum Sepolia) from the recorded factory. USDC sent there is burned to our receiver under that id when `watch` sweeps it. Anyone may trigger the sweep. |
 | `deploy-factory [--network <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji>] [--replace]` | Deploys the deposit factory on that network (default Ethereum Sepolia) with `EVM_PRIVATE_KEY`. `--replace` keeps the old factory of that network in the history. Build it first with `npm run build:evm`. |
-| `deploy` | Deploys your own treasury and receiver, with `--approver <address>` and `--limit <usdc>`. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. `--sandbox` adds the Test mode pair to the existing record, with fresh approver keys. It needs `--limit <usdc>`, `--pq-limit <usdc>`, `--approver-secret-out <file>` and `--pq-secret-out <file>`, outside the repository, for the new secrets (`--approver-secret-file <file>` names a Stellar key instead). `--sandbox --rotate-approver` and `--sandbox --rotate-pq-approver` replace one key each. |
+| `deploy` | Deploys your own treasury and receiver, with `--approver <address>` and `--limit <usdc>`. It refuses to overwrite `data/deployments.json` without `--force`, and `--out <file>` writes elsewhere. A damaged record is never overwritten, even with `--force`. `--sandbox` adds the Test mode pair to the existing record, with fresh approver keys. It needs `--limit <usdc>`, `--pq-limit <usdc>`, `--approver-secret-out <file>` and `--pq-secret-out <file>`, outside the repository, for the new secrets (`--approver-secret-file <file>` names a Stellar key instead). `--sandbox --rotate-approver` and `--sandbox --rotate-pq-approver` replace one key each. |
 | `demo` | The replay. `--live` does it for real, see below. |
 
 A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read.
 
-The commands that work on a deployed pair read `data/deployments.json`, or the file given by `--deployments <file>`.
+The commands that work on a deployed pair read `data/deployments.json`. All but `demo`, `w`, `deposit-address` and `deploy-factory` also take another file with `--deployments <file>`.
 
 ### Live use
 
@@ -84,7 +84,7 @@ Any visitor can pick a decision on an open unmatched deposit. On the Test mode p
 
 The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", simulates four attacks on the main treasury and receiver, not the Test mode pair: a refund signed by a key that is not an approver, a second refund of a refunded deposit, a payout of the whole treasury balance, and an altered Circle message with its real attestation. Each line then says whether the contract refused it, with the error number and a link to the contract. Nothing is sent, so there is no transaction. `npm run attack` runs the full set from a clone.
 
-"Export CSV" on the Unmatched page's Resolved tab saves `resolved.csv`, one line per movement of money on the resolved deposits. Its columns are:
+"Export as CSV" under "More" on the Unmatched page's Resolved tab saves `resolved.csv`, one line per movement of money on the resolved deposits. Its columns are:
 
 - The movement: Amount, Exact amount, Movement, Status, Customer, Counterparty, Network, Date (ISO 8601, UTC).
 - The transactions: Stellar transaction, Source transaction, Sender, Reference.
@@ -159,7 +159,7 @@ Every `data` has `treasury` (the contract id), `network`, `amount` and `txHash` 
 
 `deposit.approval_recorded` also has `choice` (`refund`, `credit` or `payout`), `approver`, `approverKind` (`stellar` or `pq`) and `secondApprovalNeeded`. A refund adds `burner`, a credit adds `customerId`, and a payout adds `payoutAmount` and `to`. It has `sender`, `sourceChain` and `sourceTx` when the Worker knows them.
 
-The `id` is the type and then the payment: its CCTP source domain and nonce, or the chain event id of a plain transfer. The `id` of an approval also names the approver and the choice. A payment that arrived before the Worker started watching has no `txHash` in its later events.
+The `id` is the type and then the payment: its CCTP source domain and nonce, or the chain event id of a plain transfer. The `id` of an approval also names the approver and the choice. A cross-chain payment that arrived before the Worker started watching has no `txHash` in its later events. The approval events of any payment from before then have no `amount`.
 
 ## Deposit addresses on the EVM testnets
 

@@ -177,7 +177,7 @@ export async function handleTestPayment(
 const nextStray = (visits: number): bigint => STRAY_IDS[visits === 0 ? 0 : STRAY_IDS.length - 1] ?? 0n;
 
 const spent = (): Response =>
-  refuse(429, `Each visitor can send ${String(VISITOR_DAILY)} test payments a day.`, {
+  refuse(429, `Each internet connection can send ${String(VISITOR_DAILY)} test payments a day.`, {
     'retry-after': String(DAY_SECONDS - (Math.floor(Date.now() / 1000) % DAY_SECONDS)),
   });
 
@@ -345,5 +345,7 @@ async function send(
 }
 
 export function liveTestPayment(env: Record<string, string | undefined>, config: WebConfig): TestPaymentDeps {
-  return liveRefill(env, liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS), RECEIPT_TIMEOUT_MS);
+  const lookups = { first: '', max: DAY_LIMIT };
+  const strays = liveStrays(config, env, undefined, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS, lookups);
+  return liveRefill(env, strays, RECEIPT_TIMEOUT_MS);
 }

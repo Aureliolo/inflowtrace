@@ -1,6 +1,6 @@
 import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
-import { formatAmount } from '../recovery/format.ts';
+import { formatExact } from '../recovery/format.ts';
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { notStarted, type CliResult } from '../result.ts';
 import { approverRefusal, loadApproved } from './refund.ts';
@@ -50,7 +50,8 @@ export async function runCredit(args: string[], read: (path: string) => string, 
     }
     const mismatch = approverRefusal(decision, approver);
     if (mismatch !== undefined) return { code: 1, out: `Refused: ${mismatch}` };
-    const customerId = decision.customerId ?? 0n;
+    const { customerId } = decision;
+    if (customerId === null) throw new Error('The credit names no customer.');
     const { hash, settled } = await live
       .creditClient()
       .settleCredit(arrival.sourceDomain, arrival.nonce, customerId, (h) => {
@@ -59,7 +60,7 @@ export async function runCredit(args: string[], read: (path: string) => string, 
     if (!settled) return { code: 0, out: recordedText('Settle transaction', hash) };
     return {
       code: 0,
-      out: `Credited ${formatAmount(decision.amount)} USDC of deposit ${decision.txHash} to customer ${String(customerId)} on chain.\n  Settle transaction: ${hash} ${STELLAR_EXPLORER}${hash}`,
+      out: `Credited ${formatExact(decision.amount)} USDC of deposit ${decision.txHash} to customer ${String(customerId)} on chain.\n  Settle transaction: ${hash} ${STELLAR_EXPLORER}${hash}`,
     };
   } catch (error) {
     return { code: 1, out: `Credit failed: ${plainSettleError(error)}\n${sentLine(signed, error)}` };

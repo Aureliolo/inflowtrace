@@ -140,7 +140,7 @@ describe('redraw', () => {
     hidden: boolean;
     open = false;
     scrollLeft = 0;
-    parentElement: { closest: () => Node | undefined } | null = null;
+    parentElement: { closest: () => Node | undefined; querySelector: (selector: string) => Node | null } | null = null;
     readonly tagName: string;
     private readonly attributes: Map<string, string>;
     constructor(tagName: string, attributes: string) {
@@ -176,7 +176,13 @@ describe('redraw', () => {
         ([, tag = '', attributes = '']) => {
           const node = new Node(tag, attributes);
           const around = section;
-          node.parentElement = { closest: () => around };
+          node.parentElement = {
+            closest: () => around,
+            querySelector: (selector) =>
+              selector === 'button:not([disabled])'
+                ? (nodes.find((n) => n.tagName === 'button' && n.getAttribute('disabled') === null) ?? null)
+                : null,
+          };
           if (tag === 'section') section = node;
           return node;
         },
@@ -328,6 +334,15 @@ describe('redraw', () => {
     draw(answer('new') + answer('old'));
     expect(by('id', 'old')?.open).toBe(true);
     expect(by('id', 'new')?.open).toBe(false);
+  });
+
+  it('moves the focus to Previous when the redrawn Next is disabled', () => {
+    const pager = (next: string): string =>
+      `<button type="button" data-ppage="0"></button><button type="button" data-ppage="2"${next}></button>`;
+    draw(pager(''));
+    by('data-ppage', '2')?.focus();
+    draw(pager(' disabled'));
+    expect(page.activeElement).toBe(by('data-ppage', '0'));
   });
 
   it('takes no focus it did not hold', () => {

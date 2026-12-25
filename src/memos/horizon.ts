@@ -2,6 +2,7 @@ import { Networks } from '@stellar/stellar-sdk/base';
 import { parseUnits } from 'viem';
 import { STELLAR_DECIMALS, USDC_ASSET } from '../burn/chains.ts';
 import { UNIT } from '../recovery/usdc.ts';
+import { messageOf } from '../result.ts';
 
 export type GetFetch = (
   url: string,
@@ -134,7 +135,7 @@ export function horizon(
         failure = `it answered ${String(response.status)}`;
       } catch (error) {
         if (error instanceof RangeError) throw error;
-        failure = error instanceof Error ? error.message : String(error);
+        failure = messageOf(error);
       }
       const wait = waitsMs[attempt];
       if (wait === undefined)
