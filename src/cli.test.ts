@@ -551,6 +551,30 @@ describe('inflowtrace CLI', () => {
     expect(exec).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['--limit', ['--rotate-approver', '--limit', '1.5']],
+    ['--pq-limit', ['--rotate-pq-approver', '--pq-limit', '1.5']],
+    ['--force', ['--rotate-approver', '--force']],
+  ])('refuses %s with a rotation and sends nothing', async (flag, flags) => {
+    const exec = vi.fn();
+    const r = await run(['deploy', '--sandbox', ...flags], io({ exec }));
+    expect(r.code).toBe(2);
+    expect(r.out.startsWith(`${flag} is not used with a rotation.`)).toBe(true);
+    expect(exec).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['--approver-secret-file', '--rotate-approver', '--rotate-pq-approver'],
+    ['--approver-secret-out', '--rotate-approver', '--rotate-pq-approver'],
+    ['--pq-secret-out', '--rotate-pq-approver', '--rotate-approver'],
+  ])('refuses %s without %s and sends nothing', async (flag, needed, rotation) => {
+    const exec = vi.fn();
+    const r = await run(['deploy', '--sandbox', rotation, flag, 'k.txt'], io({ exec }));
+    expect(r.code).toBe(2);
+    expect(r.out.startsWith(`${flag} is only used with ${needed} here.`)).toBe(true);
+    expect(exec).not.toHaveBeenCalled();
+  });
+
   it('refuses a mistyped --approver before anything is built', async () => {
     const exec = vi.fn(deployExec);
     const r = await run(['deploy', '--approver', 'GTYPO', '--limit', '1.5'], io({ exec, read: missing }));
@@ -718,8 +742,18 @@ describe('inflowtrace CLI', () => {
   });
 
   it.each([
-    ['deploy', ['--sandbox'], ['--approver-secret-out', 'repo', '--pq-secret-out', OUT.pq], '--approver-secret-out'],
-    ['deploy', ['--sandbox'], ['--approver-secret-out', OUT.approver, '--pq-secret-out', 'repo'], '--pq-secret-out'],
+    [
+      'deploy',
+      ['--sandbox', ...LIMITS],
+      ['--approver-secret-out', 'repo', '--pq-secret-out', OUT.pq],
+      '--approver-secret-out',
+    ],
+    [
+      'deploy',
+      ['--sandbox', ...LIMITS],
+      ['--approver-secret-out', OUT.approver, '--pq-secret-out', 'repo'],
+      '--pq-secret-out',
+    ],
     ['rotate', ['--sandbox', '--rotate-approver'], ['--approver-secret-out', 'repo'], '--approver-secret-out'],
     ['rotate', ['--sandbox', '--rotate-pq-approver'], ['--pq-secret-out', 'repo'], '--pq-secret-out'],
   ])('refuses a secret file inside the repository on %s (%s %s)', async (_name, mode, args, flag) => {
@@ -731,7 +765,7 @@ describe('inflowtrace CLI', () => {
       ...(mode.includes('--rotate-approver') || mode.includes('--rotate-pq-approver') ? { sandbox: DEPLOYMENTS } : {}),
     });
     const r = await run(
-      ['deploy', ...LIMITS, ...mode, ...args.map((a) => (a === 'repo' ? inside : a))],
+      ['deploy', ...mode, ...args.map((a) => (a === 'repo' ? inside : a))],
       io({
         write,
         exec,

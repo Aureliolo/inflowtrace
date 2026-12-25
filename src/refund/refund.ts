@@ -74,7 +74,8 @@ export function refusalOf(
 ): string | undefined {
   if (!approvers.some((a) => a.publicKey === decision.decidedBy))
     return `${decision.decidedBy} is not on the approvers list, so its approval does not count.`;
-  if (!verify(decision, decision.decidedBy)) return 'The signature does not match the approval, so it is not trusted.';
+  if (!verify(decision, decision.decidedBy))
+    return `The saved record under ${decision.decidedBy} is damaged: its signature does not match, so it is not trusted. Approve again with that key and --replace.`;
   if (decision.kind !== kind) return `This approval is for a ${decision.kind}, not a ${kind}.`;
   if (decision.asset !== USDC_ASSET) return `The asset ${decision.asset} is not the USDC the treasury holds.`;
   if (kind === 'credit') return decision.customerId === null ? 'The credit names no customer.' : undefined;
@@ -136,7 +137,8 @@ export function loadApproved(
       ? undefined
       : `${decision.decidedBy} chose ${choiceOf(decision)}, ${other.decidedBy} chose ${choiceOf(other)}. One of them must approve again with --replace.`;
   const invalid = (d: Decision): string | undefined => refusalOf(d, approvers, kind) ?? depositRefusal(d, deposits);
-  const refusal = clash ?? invalid(decision) ?? loop;
+  const damaged = latest.find((d) => (d === decision || d === other) && !verify(d, d.decidedBy));
+  const refusal = (damaged === undefined ? clash : refusalOf(damaged, approvers, kind)) ?? invalid(decision) ?? loop;
   const cctp = deposit?.chain?.cctp;
   return refusal === undefined && cctp !== undefined
     ? {
@@ -281,7 +283,12 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
         code: 1,
         out: `Refused: deposit ${decision.txHash} was already refunded, receive ${earlier.receiveTx}.`,
       };
-    if (earlier !== undefined && earlier.approval.signature !== decision.signature)
+    if (
+      earlier !== undefined &&
+      (!verify(earlier.approval, earlier.approval.decidedBy) ||
+        choiceOf(earlier.approval) !== choiceOf(decision) ||
+        earlier.approval.amount !== decision.amount)
+    )
       return {
         code: 1,
         out: `Refused: the record holds a different approval for deposit ${decision.txHash} than the one given.`,
