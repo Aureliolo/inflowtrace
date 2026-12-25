@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
 import { alice, bob, deposit, treasury } from '../recovery/fixtures.ts';
-import { deskItems } from './demo.ts';
+import { deskItems } from './items.ts';
 
 const factory = { address: `0x${'ab'.repeat(20)}`, initCodeHash: `0x${'cd'.repeat(32)}` } as const;
 const desk = (deposits: ReturnType<typeof deposit>[], depositFactories: readonly (typeof factory)[] = [factory]) =>

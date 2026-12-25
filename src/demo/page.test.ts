@@ -5,11 +5,11 @@ import { fakeLive } from '../live/fake.ts';
 import { runRecover } from '../recovery/cli.ts';
 import { formatUsdc } from '../recovery/format.ts';
 import { alice, bob, deposit, evmSender, treasury } from '../recovery/fixtures.ts';
-import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from './demo.ts';
+import { demoApprovals, deskItems, depositOf, parseArrivals, strayLines } from '../desk/items.ts';
 import { Keypair } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
-import { renderPage, STYLE } from './document.ts';
-import { DESK_TITLE, deskBody, escapeHtml } from './page.ts';
+import { renderPage, STYLE } from '../desk/document.ts';
+import { DESK_TITLE, deskBody, escapeHtml } from '../desk/html.ts';
 import { runDemo } from './run.ts';
 import { readRefunds } from '../refund/refund.ts';
 

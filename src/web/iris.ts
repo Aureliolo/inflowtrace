@@ -1,7 +1,7 @@
 import { CHAINS, STELLAR_DOMAIN, chainOfDomain } from '../burn/chains.ts';
 import { IRIS_SANDBOX, attestationUrl, type FetchFn } from '../relayer/attestation.ts';
 import { chainLabel } from '../recovery/format.ts';
-import type { ChainLink, DeskItem } from '../demo/demo.ts';
+import type { ChainLink, DeskItem } from '../desk/items.ts';
 import { cachePut } from './cache.ts';
 import type { Deposit } from '../recovery/types.ts';
 
