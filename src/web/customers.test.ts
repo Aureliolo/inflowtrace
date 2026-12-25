@@ -84,6 +84,8 @@ describe('customers list', () => {
 
   it('says when a customer has no payments yet and draws no paging for a short list', () => {
     expect(html).toContain('<span class="muted">No payments yet</span>');
+    expect(html).toContain('<td class="hide-sm muted">None</td>');
+    expect(html).not.toContain('—');
     expect(html).not.toContain('Previous');
     expect(html).not.toContain('Showing');
     expect(html).toContain('data-cid="7"');
