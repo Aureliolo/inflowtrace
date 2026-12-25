@@ -461,6 +461,68 @@ describe('invalid link', () => {
   });
 });
 
+describe('transfer fee', () => {
+  const invoice = '1.100022';
+  const line = `<p class="fee-note">Paid in full. ${MERCHANT_NAME} covers the 0.001002 USDC transfer fee.</p>`;
+  const fee = { fee: 10_020n };
+
+  it('says the shop covers it on a paid invoice', () => {
+    expect(
+      payHtml(view({ customerId: '43', amount: invoice, progress: credited({ ...fee, credited: 10_990_200n }) })),
+    ).toContain(line);
+  });
+
+  it('credits the shop only with the part of the fee it covered', () => {
+    const progress = credited({ ...fee, credited: 10_995_220n });
+    expect(payHtml(view({ customerId: '43', amount: invoice, progress }))).toContain('covers the 0.0005 USDC');
+  });
+
+  it('says on an invoice before payment that the shop covers the fee', () => {
+    const html = payHtml(view({ customerId: '43', amount: invoice, feeBps: 5.01 }));
+    expect(html).toContain(`Circle's transfer fee is covered by ${MERCHANT_NAME}.`);
+    expect(html).not.toContain('The fee comes out of your payment');
+  });
+
+  it('does not call an invoice paid in full when several payments reached it', () => {
+    const progress = credited({ ...fee, credited: 10_990_200n, loose: 2 });
+    const html = payHtml(view({ customerId: '43', amount: invoice, progress }));
+    expect(html).not.toContain('Paid in full');
+    expect(html).not.toContain('Payment complete');
+    expect(html).toContain('received in 2 payments');
+  });
+
+  it('says nothing about covering on a top-up, or when the arrival alone reached the amount', () => {
+    const topUp = payHtml(view({ progress: credited(fee) }));
+    expect(topUp).not.toContain('covers');
+    expect(rows(topUp).some((r) => r.startsWith('Network fee='))).toBe(true);
+    for (const progress of [credited(), credited({ stage: 'overpaid' })])
+      expect(payHtml(view({ customerId: '43', amount: invoice, progress }))).not.toContain('covers');
+  });
+});
+
+describe('names and marks', () => {
+  it('heads every pay page with the logo file, the shop, a Demo tag and the one Testnet badge', () => {
+    for (const html of [payHtml(view()), demoHtml(), invalidHtml()]) {
+      expect(html).toContain('<img class="logo" src="./favicon.svg"');
+      expect(html).toContain(`<span class="bn">${MERCHANT_NAME}</span><span class="badge">Demo</span>`);
+      expect(html).toContain('<span class="badge tm">');
+    }
+  });
+
+  it('draws a plain letter mark for the chains whose terms forbid their logo', () => {
+    const html = payHtml(view());
+    for (const letters of ['B', 'Ar', 'Av']) expect(html).toContain(`dominant-baseline="central">${letters}</text>`);
+  });
+
+  it('draws the Ethereum, OP and Stellar brand kit marks, readable in both themes', () => {
+    const html = payHtml(view());
+    expect(html).toContain('<svg class="mark eth" viewBox="0 0 1920 1920"');
+    expect(html).toContain('<path class="c1"');
+    expect(html).toContain('<svg class="mark op" viewBox="841 529 817 817"');
+    expect(html).toContain('<svg class="mark xlm" viewBox="0 -12.7 186.54 186.54"');
+  });
+});
+
 describe('the bare pay page', () => {
   it('says it is a demo checkout and offers the example payment and the desk', () => {
     const html = demoHtml();

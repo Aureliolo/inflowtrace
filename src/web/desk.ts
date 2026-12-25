@@ -7,7 +7,7 @@ import approversJson from '../../data/approvers.json?raw';
 import { approverOf } from '../deploy/record.ts';
 import snapshotJson from '../../data/desk-snapshot.json?raw';
 import { groupDesk } from '../demo/page.ts';
-import { REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
+import { MERCHANT_NAME, REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
@@ -37,7 +37,7 @@ import {
 } from './desk-model.ts';
 import { mountSearch, type Page, type Suggestion } from './search-suggest.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
-import { ICONS, icon, type IconName } from './icons.ts';
+import { ICONS, LOGO, icon, type IconName } from './icons.ts';
 import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
@@ -161,7 +161,7 @@ byId('app').innerHTML =
 <div class="app">
 <aside class="side" id="side" aria-label="Sidebar"><div class="side-in">
 <button class="btn icb sclose" type="button" id="menu-close" aria-label="Close menu">${icon('x')}</button>
-<div class="acct"><span class="logo">${icon('down')}</span><span>Inflowtrace<small>Demo business</small></span>` +
+<div class="acct">${LOGO}<span>Inflowtrace<small>${MERCHANT_NAME} <span class="badge">Demo</span></small></span>` +
   `</div>
 <nav class="menu" aria-label="Main">
 ` +
@@ -170,7 +170,7 @@ byId('app').innerHTML =
   ).join('\n') +
   `
 <h4>Public</h4>
-<a href="pay.html?id=43&amp;amount=2">${icon('card')}Pay page</a>
+<a href="pay.html?id=43&amp;amount=2">${icon('link')}Pay page</a>
 <a href="deposit.html">${icon('search')}Find a deposit</a>
 </nav>
 ${THEME_SWITCH}
@@ -180,7 +180,7 @@ ${THEME_SWITCH}
 <header class="top">
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" ` +
   `aria-label="Menu">${icon('menu')}</button>
-<a class="brand" href="#home" data-go="home" aria-label="Inflowtrace"><span class="logo">${icon('down')}</span><span class="bn">Inflowtrace</span></a>
+<a class="brand" href="#home" data-go="home" aria-label="Inflowtrace">${LOGO}<span class="bn">Inflowtrace</span></a>
 <button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
   `${icon('search')}</button>
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}` +

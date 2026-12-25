@@ -1,6 +1,6 @@
 import { classify, namedId } from './classify.ts';
-import { invoiceFor, rankCandidates } from './rank.ts';
-import type { Candidate, NamedDeposit, PastDeposit } from './rank.ts';
+import { exactInvoice, nearInvoice, rankCandidates } from './rank.ts';
+import type { Candidate, NamedDeposit, Paid, PastDeposit } from './rank.ts';
 import type { Customer, Deposit, Exception, Invoice, Treasury } from './types.ts';
 
 const TOP = 3;
@@ -13,31 +13,63 @@ export type Analysed =
   | { status: 'own'; deposit: Deposit }
   | { status: 'exception'; exception: Exception; candidates: Candidate[] };
 
-type PaidAmount = Pick<Deposit, 'amount' | 'sourceChain'> & { reference?: string | undefined };
+export interface PaidInvoice {
+  invoice: Invoice;
+  covered?: bigint;
+}
 
-export function openAfter(invoices: readonly Invoice[], paid: readonly PaidAmount[]): Invoice[] {
+export function matchInvoices(
+  invoices: readonly Invoice[],
+  paid: readonly Paid[],
+): { open: Invoice[]; settled: PaidInvoice[] } {
   const left = [...invoices];
-  const named = (p: PaidAmount): number => Number(p.reference !== undefined);
+  const settled: PaidInvoice[] = [];
+  const close = (p: Paid, invoice: Invoice): void => {
+    if (invoice.recurring) return;
+    left.splice(left.indexOf(invoice), 1);
+    settled.push({
+      invoice,
+      ...(p.amount < invoice.amount && p.fee !== undefined && { covered: invoice.amount - p.amount }),
+    });
+  };
+  const named = (p: Paid): number => Number(p.reference !== undefined);
+  const others: Paid[] = [];
   for (const p of paid.toSorted((a, b) => named(b) - named(a))) {
-    const invoice = left.find((i) => i.amount === p.amount && i.reference === p.reference) ?? invoiceFor(left, p);
-    if (invoice && !invoice.recurring) left.splice(left.indexOf(invoice), 1);
+    const exact = exactInvoice(left, p);
+    if (exact) close(p, exact);
+    else others.push(p);
   }
-  return left;
+  for (const p of others) {
+    const near = nearInvoice(
+      left.filter((i) => !i.recurring),
+      p,
+    );
+    if (near) close(p, near);
+  }
+  return { open: left, settled };
 }
 
 function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly Deposit[]): Customer[] {
   const paid = earlier.flatMap((d) => {
     const s = d.chain?.settled;
     return (s?.kind === 'credit' || s?.kind === 'release') && s.customerId !== undefined
-      ? [{ customerId: s.customerId, amount: d.amount, sourceChain: d.sourceChain, reference: d.memo?.value }]
+      ? [
+          {
+            customerId: s.customerId,
+            amount: d.amount,
+            fee: d.fee,
+            sourceChain: d.sourceChain,
+            reference: d.memo?.value,
+          },
+        ]
       : [];
   });
   return customers.map((c) => ({
     ...c,
-    openInvoices: openAfter(
+    openInvoices: matchInvoices(
       c.openInvoices,
       paid.filter((x) => x.customerId === String(c.id)),
-    ),
+    ).open,
   }));
 }
 

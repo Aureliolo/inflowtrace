@@ -68,6 +68,7 @@ export interface Deposit {
   readonly memo: Memo | null;
   readonly hookCustomerId: bigint | null;
   readonly hookLength?: number;
+  readonly fee?: bigint;
   readonly chain?: ChainRecord;
 }
 
