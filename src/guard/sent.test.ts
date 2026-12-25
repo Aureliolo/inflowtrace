@@ -54,13 +54,14 @@ function log({
   return { address: MESSENGER, topics: TOPICS, data: `0x${data.join('')}` };
 }
 
-function chain(receipt: object | null, horizon = 200) {
+function chain(receipt: object | null, horizon = 200, account: object = {}) {
   const urls: string[] = [];
   const fetch = (url: string, init: RequestInit) => {
     urls.push(url);
     const rpc = init.method === 'POST';
     const status = rpc ? 200 : horizon;
-    const body = rpc ? { result: receipt } : {};
+    const entries = typeof init.body === 'string' && init.body.includes('getLedgerEntries');
+    const body = rpc ? { result: entries ? { entries: [], latestLedger: 1 } : receipt } : account;
     return Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body) });
   };
   return { io: { fetch, sleep: () => Promise.resolve() }, urls };
@@ -71,6 +72,18 @@ const check = (io: ReturnType<typeof chain>['io'], ...more: string[]) =>
   runGuard(['check', '--tx', HASH, '--chain', 'ethereum-sepolia', ...more], () => '', io, receivers);
 
 const NOTHING = 'Nothing in this burn stops the mint.';
+const UNREAD = 'The recipient was not looked up. Add --live to check that it exists and can hold USDC.';
+const ACCOUNT = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
+const forwarded = (recipient: string = ACCOUNT): Sent => ({
+  recipient: FORWARDER,
+  caller: FORWARDER,
+  hook: buildHookData({ recipient }),
+});
+const withMagic = (): Uint8Array => {
+  const hook = buildHookData({ recipient: ACCOUNT });
+  hook.set(Buffer.from('cctp-forward'));
+  return hook;
+};
 const codes = (out: string): string[] => out.match(/(?<=^- (warning )?)[A-Z_]+/gm) ?? [];
 
 describe('guard check --tx', () => {
@@ -80,16 +93,68 @@ describe('guard check --tx', () => {
     expect(rpc.urls).toEqual(['https://ethereum-sepolia-rpc.publicnode.com']);
   });
 
-  it('says a burn to an unknown contract would strand, with the refusal codes', async () => {
+  it('does not call a burn to a contract it does not know lost', async () => {
     const { code, out } = await check(mined({ recipient: OTHER }).io);
     expect(code).toBe(1);
-    expect(out.split('\n')[0]).toBe('This burn would strand the USDC:');
-    expect(codes(out)).toEqual(['MINT_RECIPIENT_NOT_FORWARDER', 'DESTINATION_CALLER_NOT_FORWARDER', 'HOOK_MALFORMED']);
+    expect(out.split('\n')[0]).toBe(
+      'This burn mints to a contract the guard does not know. Unless that contract exists and can pay the USDC out, it is stuck:',
+    );
+    expect(codes(out)).toEqual(['MINT_RECIPIENT_NOT_FORWARDER']);
   });
 
   it('refuses a caller that is not the receiver', async () => {
     const { code, out } = await check(mined({ caller: OTHER }).io);
     expect([code, codes(out)]).toEqual([1, ['DESTINATION_CALLER_NOT_RECEIVER']]);
+    expect(out).toContain('Only the address named as destinationCaller can deliver this burn');
+    expect(out).not.toContain('spend the message');
+  });
+
+  it.each([
+    ["Circle's magic bytes", withMagic()],
+    ['a 4-byte payload', Buffer.concat([buildHookData({ recipient: ACCOUNT }), Buffer.alloc(4, 1)])],
+  ])('passes a forwarder hook with %s', async (_name, hook) => {
+    const { code, out } = await check(mined({ ...forwarded(), hook }).io);
+    expect([code, out.split('\n').slice(0, 2)]).toEqual([0, [NOTHING, UNREAD]]);
+  });
+
+  it('only warns about an open caller on the forwarder route', async () => {
+    const { code, out } = await check(mined({ ...forwarded(), caller: ZERO }).io);
+    expect([code, codes(out)]).toEqual([0, ['DESTINATION_CALLER_NOT_FORWARDER', 'TRUSTLINE_REQUIRED']]);
+    expect(out).toContain("Deliver it through the forwarder's mint_and_forward.");
+  });
+
+  it('says a contract recipient was not looked up', async () => {
+    const { code, out } = await check(mined(forwarded(StrKey.encodeContract(Buffer.alloc(32, 3)))).io);
+    expect([code, out]).toEqual([0, `${NOTHING}\n${UNREAD}`]);
+  });
+
+  it('says nothing about the desk for a small forwarder burn', async () => {
+    const { out } = await check(mined({ ...forwarded(), amount: 500_000 }).io);
+    expect(codes(out)).toEqual(['TRUSTLINE_REQUIRED']);
+  });
+
+  it.each([
+    ['RECIPIENT_ACCOUNT_MISSING', 404, {}, 'Create the account'],
+    ['TRUSTLINE_MISSING', 200, { sequence: '1', data: {}, balances: [] }, 'Add a trustline'],
+  ])('says %s can still be repaired', async (refused, status, account, repair) => {
+    const rpc = chain({ status: '0x1', logs: [log(forwarded())] }, status, account);
+    const { code, out } = await check(rpc.io, '--live');
+    expect([code, codes(out)]).toEqual([1, [refused]]);
+    expect(out.split('\n').slice(0, 2)).toEqual([
+      'This burn cannot be delivered yet. The USDC is not lost:',
+      'If it has already arrived, ignore this.',
+    ]);
+    expect(out).toContain(repair);
+    expect(out).not.toContain('before the burn');
+  });
+
+  it('keeps a missing contract as stranded, without telling to act before the burn', async () => {
+    const io = mined(forwarded(StrKey.encodeContract(Buffer.alloc(32, 3)))).io;
+    const { out } = await check(io, '--live', '--json');
+    const { refusals } = JSON.parse(out) as { refusals: { code: string; fix: string }[] };
+    expect(refusals.map((r) => [r.code, r.fix])).toEqual([
+      ['CONTRACT_NOT_FOUND', 'Check the address on a Stellar explorer.'],
+    ]);
   });
 
   it.each([
@@ -102,9 +167,7 @@ describe('guard check --tx', () => {
   });
 
   it('looks the forwarder recipient up with --live, and prints JSON with --json', async () => {
-    const account = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
-    const sent = { recipient: FORWARDER, caller: FORWARDER, hook: buildHookData({ recipient: account }) };
-    const io = chain({ status: '0x1', logs: [log(sent)] }, 404);
+    const io = chain({ status: '0x1', logs: [log(forwarded())] }, 404);
     expect((await check(io.io)).code).toBe(0);
     const { code, out } = await check(io.io, '--live', '--json');
     const { refusals } = JSON.parse(out) as { refusals: { code: string }[] };
@@ -115,12 +178,23 @@ describe('guard check --tx', () => {
     ['no such transaction', null, 'There is no transaction'],
     ['a reverted one', { status: '0x0', logs: [] }, 'reverted'],
     ['no burn', { status: '0x1', logs: [] }, 'holds no CCTP burn'],
+    [
+      'a burn logged by another contract',
+      { status: '0x1', logs: [{ ...log({}), address: `0x${'11'.repeat(20)}` }] },
+      'holds no CCTP burn',
+    ],
     ['two burns', { status: '0x1', logs: [log({}), log({})] }, 'more than one burn'],
     ['a burn to another chain', { status: '0x1', logs: [log({ domain: 0 })] }, 'not sent to Stellar'],
   ])('cannot read %s', async (_name, receipt, reason) => {
     const { code, out } = await check(chain(receipt).io);
     expect(code).toBe(2);
     expect(out).toMatch(new RegExp(`^Cannot read the burn: .*${reason}`));
+  });
+
+  it('asks the backup node before giving up', async () => {
+    const rpc = chain(null);
+    await check(rpc.io);
+    expect(rpc.urls[1]).toBe('https://sepolia.gateway.tenderly.co');
   });
 
   it.each([

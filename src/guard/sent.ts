@@ -14,7 +14,6 @@ export interface SentResult {
   warnings: (Refusal | Warning)[];
 }
 
-// The mint goes through with these. Only the desk minds them.
 const DESK_ONLY = new Set<RefusalCode>([
   'AMOUNT_BELOW_MINIMUM',
   'MAX_FEE_BELOW_MINIMUM',
@@ -23,11 +22,30 @@ const DESK_ONLY = new Set<RefusalCode>([
   'HOOK_NOT_CUSTOMER_ID',
 ]);
 
+const REPAIRS: Partial<Record<RefusalCode, string>> = {
+  RECIPIENT_ACCOUNT_MISSING: "Create the account, add a trustline to Circle's USDC, then deliver the burn.",
+  TRUSTLINE_MISSING: "Add a trustline to Circle's USDC from that account, then deliver the burn.",
+  TRUSTLINE_NOT_AUTHORIZED: 'Ask the USDC issuer to authorize the trustline, then deliver the burn.',
+  TRUSTLINE_LIMIT_TOO_LOW: 'Raise the trustline limit or move USDC out of the account, then deliver the burn.',
+};
+
+const OPEN_CALLER =
+  "This burn names no caller, so anyone can deliver it. Deliver it through the forwarder's mint_and_forward. A direct receive_message call would leave the USDC in the forwarder.";
+
+// The forwarder reads neither the first 24 bytes nor what follows the recipient, unlike the guard for a plan.
+function forwarderHook(hook: Buffer): Buffer {
+  if (hook.length < 32) return hook;
+  const out = Buffer.from(hook).fill(0, 0, 24);
+  const end = 32 + out.readUInt32BE(28);
+  return end <= out.length && out.length - end !== 8 ? out.subarray(0, end) : out;
+}
+
 async function receiptOf(hash: string, name: ChainName, fetchFn: RpcFetch) {
-  const { rpc, viemChain, label } = CHAINS[name];
+  const { viemChain, label } = CHAINS[name];
+  const { rpc, backup }: { rpc: string; backup?: string } = CHAINS[name];
   let failure: Error | undefined;
   // A pruned node answers null for an old receipt, so a second node is asked.
-  for (const url of [rpc, viemChain.rpcUrls.default.http[0]]) {
+  for (const url of [rpc, ...(backup ? [backup] : []), viemChain.rpcUrls.default.http[0]]) {
     try {
       const receipt = await rpcCall((u, init) => fetchFn(u, limit(init)), url, 'eth_getTransactionReceipt', [hash]);
       if (receipt) return receipt as { status?: unknown; logs?: unknown };
@@ -59,6 +77,11 @@ export async function readSentBurn(
   const { args } = burn;
   if (args.destinationDomain !== STELLAR_DOMAIN) throw new Error('The burn was not sent to Stellar.');
   const bytes = (value: string): Buffer => Buffer.from(value.slice(2), 'hex');
+  const recipient = StrKey.encodeContract(bytes(args.mintRecipient));
+  const route: Route = receivers.includes(recipient)
+    ? { kind: 'inflowtrace', receiver: recipient }
+    : { kind: 'forwarder' };
+  const hook = bytes(args.hookData);
   const plan: BurnPlan = {
     sourceDomain: domain,
     destinationDomain: args.destinationDomain,
@@ -66,27 +89,62 @@ export async function readSentBurn(
     destinationCaller: bytes(args.destinationCaller),
     amount: formatUnits(args.amount, USDC_DECIMALS),
     sourceDecimals: USDC_DECIMALS,
-    hookData: bytes(args.hookData),
+    hookData: route.kind === 'forwarder' ? forwarderHook(hook) : hook,
     network: 'testnet',
     maxFee: formatUnits(args.maxFee, USDC_DECIMALS),
     minFinalityThreshold: args.minFinalityThreshold,
     burnToken: args.burnToken,
   };
-  const recipient = StrKey.encodeContract(bytes(args.mintRecipient));
-  const route: Route = receivers.includes(recipient)
-    ? { kind: 'inflowtrace', receiver: recipient }
-    : { kind: 'forwarder' };
   return { plan, route };
 }
 
-export function sentResult(plan: BurnPlan, { refusals, warnings }: CheckResult): SentResult {
+export function sentResult(plan: BurnPlan, route: Route, { refusals, warnings }: CheckResult): SentResult {
   const anyCaller = plan.destinationCaller.every((b) => b === 0);
+  const deskless = ({ code }: Refusal): boolean =>
+    route.kind === 'forwarder' && (code === 'AMOUNT_BELOW_MINIMUM' || code === 'MAX_FEE_BELOW_MINIMUM');
   const harmless = ({ code }: Refusal): boolean =>
-    DESK_ONLY.has(code) || (anyCaller && code === 'DESTINATION_CALLER_NOT_RECEIVER');
-  const stops = refusals.filter((r) => !harmless(r));
+    DESK_ONLY.has(code) ||
+    (anyCaller && (code === 'DESTINATION_CALLER_NOT_RECEIVER' || code === 'DESTINATION_CALLER_NOT_FORWARDER'));
+  const reword = (r: Refusal): Refusal => {
+    if (r.code === 'DESTINATION_CALLER_NOT_FORWARDER' && anyCaller) return { ...r, message: OPEN_CALLER };
+    if (r.code === 'DESTINATION_CALLER_NOT_RECEIVER' && !anyCaller) {
+      const message = 'Only the address named as destinationCaller can deliver this burn, and it is not the receiver.';
+      return { ...r, message };
+    }
+    if (r.code === 'CONTRACT_NOT_FOUND') return { ...r, fix: 'Check the address on a Stellar explorer.' };
+    return { ...r, fix: REPAIRS[r.code] ?? r.fix };
+  };
+  const kept = refusals.filter((r) => !deskless(r)).map(reword);
+  const stops = kept.filter((r) => !harmless(r));
+  // The caller and the hook matter only to the forwarder, and this burn mints elsewhere.
+  const elsewhere = stops.filter((r) => r.code === 'MINT_RECIPIENT_NOT_FORWARDER');
+  if (elsewhere.length > 0) return { ok: false, refusals: elsewhere, warnings: [] };
   return {
     ok: stops.length === 0,
     refusals: stops,
-    warnings: [...refusals.filter(harmless), ...warnings.filter((w) => w.code !== 'ISSUED_IDS_NOT_GIVEN')],
+    warnings: [...kept.filter(harmless), ...warnings.filter((w) => w.code !== 'ISSUED_IDS_NOT_GIVEN')],
   };
+}
+
+function headline({ ok, refusals }: SentResult): string[] {
+  if (ok) return ['Nothing in this burn stops the mint.'];
+  if (refusals.every((r) => Object.hasOwn(REPAIRS, r.code)))
+    return ['This burn cannot be delivered yet. The USDC is not lost:', 'If it has already arrived, ignore this.'];
+  if (refusals.some((r) => r.code === 'MINT_RECIPIENT_NOT_FORWARDER'))
+    return [
+      'This burn mints to a contract the guard does not know. Unless that contract exists and can pay the USDC out, it is stuck:',
+    ];
+  return ['This burn would strand the USDC:'];
+}
+
+export function formatSent(result: SentResult, unread: boolean): string {
+  const lines = headline(result);
+  if (unread && result.ok)
+    lines.push('The recipient was not looked up. Add --live to check that it exists and can hold USDC.');
+  for (const r of result.refusals) {
+    const repair = Object.hasOwn(REPAIRS, r.code) ? ` ${r.fix}` : '';
+    lines.push(`- ${r.code}: ${r.message}${repair}`);
+  }
+  for (const w of result.warnings) lines.push(`- warning ${w.code}: ${w.message}`);
+  return lines.join('\n');
 }

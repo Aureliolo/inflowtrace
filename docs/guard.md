@@ -47,9 +47,15 @@ const result = checkBurn(plan, route, facts);
 npx inflowtrace guard check --chain ethereum-sepolia --tx 0x992d6154648ba851838d22b135e0118d62b265fabde16d44b76083f909137d5e
 ```
 
-This is [a burn of ours to customer 7](deployment.md), and it prints `Nothing in this burn stops the mint.` A burn that would strand prints `This burn would strand the USDC:` with the refusal codes and exits 1. A burn that cannot be read exits 2. A refusal that only concerns the desk, such as an amount below 1 USDC, shows as a warning.
+This is [a burn of ours to customer 7](deployment.md), and it prints `Nothing in this burn stops the mint.` Otherwise it exits 1 with the refusal codes under one of three lines:
 
-A burn to one of the receivers recorded in `data/deployments.json` is checked on the inflowtrace route, and any other on the forwarder route. Mainnet burns are not read.
+- `This burn would strand the USDC:`
+- `This burn mints to a contract the guard does not know.` The USDC is stuck unless that contract exists and can pay it out.
+- `This burn cannot be delivered yet. The USDC is not lost:` With `--live`, when only the account or its trustline is at fault. Each code says what to do.
+
+A burn that cannot be read exits 2. A burn that names no caller shows as a warning, because anyone can deliver it. So does a refusal that only concerns the desk, such as an amount below 1 USDC on the inflowtrace route.
+
+A burn to one of the receivers recorded in `data/deployments.json` is checked on the inflowtrace route, and any other on the forwarder route. Without `--live`, a forwarder burn's recipient is not looked up, and the answer says so. It does not look up whether the burn has already arrived. Mainnet burns are not read.
 
 ## On the account you already have
 
