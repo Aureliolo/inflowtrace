@@ -44,20 +44,8 @@
 .co .bar-top {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   height: 36px;
-}
-
-.co .logo {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: var(--head);
-  display: grid;
-  place-items: center;
-  color: var(--surface);
-  font-weight: 700;
-  font-size: 15px;
 }
 
 .co .bn {
@@ -70,6 +58,43 @@
   margin-left: auto;
   background: var(--test);
   color: var(--test-ink);
+}
+
+.co .bar-top .bn {
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.co .bar-top .badge {
+  flex: none;
+}
+
+.co .mark.xlm {
+  fill: light-dark(#000, #fff);
+}
+
+.co .mark.eth .disc {
+  fill: #fff;
+}
+
+.co .mark.eth .c1 {
+  fill: #8a92b2;
+}
+
+.co .mark.eth .c2 {
+  fill: #62688f;
+}
+
+.co .mark.eth .c3 {
+  fill: #454a75;
+}
+
+.co .mark.op .bg {
+  fill: #ff0421;
+}
+
+.co .mark.op .fg {
+  fill: #fafaf9;
 }
 
 .co .label {
@@ -151,6 +176,13 @@
 
 .co .ot + .ot {
   border-top: 0;
+}
+
+.co .fee-note {
+  margin: 0;
+  padding: 16px 0;
+  font-size: var(--t-md);
+  color: var(--muted);
 }
 
 .co .sum summary {
@@ -895,32 +927,13 @@
   fill: var(--on-accent);
 }
 
-.co .mark.eth .bg {
-  fill: var(--eth);
+.co .mark.letter .bg {
+  fill: var(--accent);
 }
 
-.co .mark.base .bg {
-  fill: var(--base);
-}
-
-.co .mark.arb .bg {
-  fill: var(--arb);
-}
-
-.co .mark.op .bg {
-  fill: var(--op);
-}
-
-.co .mark.avax .bg {
-  fill: var(--avax);
-}
-
-.co .mark.xlm .bg {
-  fill: var(--head);
-}
-
-.co .mark.xlm .fg {
-  fill: var(--surface);
+.co .mark.letter text {
+  font-size: 9px;
+  font-weight: 700;
 }
 
 .co .how li.done .n {

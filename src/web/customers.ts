@@ -2,11 +2,11 @@ import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
 import { escapeHtml } from '../demo/page.ts';
-import { openAfter } from '../recovery/analyse.ts';
-import { joinList } from '../recovery/format.ts';
+import { matchInvoices, type PaidInvoice } from '../recovery/analyse.ts';
+import { formatUsdc, joinList } from '../recovery/format.ts';
 import type { Customer } from '../recovery/types.ts';
 import { muxedContractAddress } from '../strkey.ts';
-import type { WebConfig } from './config.ts';
+import { MERCHANT_NAME, type WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { linkProblem } from './pay-model.ts';
 import { asOfHtml, dateOf, rowAmount, statusBadge, usdc, type PaymentRow } from './payments.ts';
@@ -51,6 +51,21 @@ function recentHtml(rows: readonly PaymentRow[]): string {
   return `<h3>Last payments (UTC)</h3><ul class="recent">${lines.join('')}</ul>`;
 }
 
+const invoiceList = (title: string, items: readonly PaidInvoice[], note: (item: PaidInvoice) => string): string =>
+  items.length === 0
+    ? ''
+    : `<h3>${title}</h3><ul class="recent">` +
+      items
+        .map(
+          (item) =>
+            `<li>${escapeHtml(item.invoice.reference)}<b class="num">${usdc(item.invoice.amount)}</b>${note(item)}</li>`,
+        )
+        .join('') +
+      `</ul>`;
+
+const paidNote = ({ covered }: PaidInvoice): string =>
+  `<span class="muted">Paid${covered === undefined ? '' : `, ${MERCHANT_NAME} covered the ${formatUsdc(covered)} USDC transfer fee`}</span>`;
+
 export function customersHtml(
   deployments: Deployments,
   customers: readonly Customer[],
@@ -71,9 +86,9 @@ export function customersHtml(
     const id = `c${String(i)}`;
     const search = `Customer ${String(c.id)} ${c.label} ${addresses.map((a) => a.address).join(' ')}`;
     const name = who(c.id, customers);
-    const invoices = openAfter(
+    const { open: invoices, settled } = matchInvoices(
       c.openInvoices,
-      paid.map((row) => ({ amount: row.amount, sourceChain: row.domain, reference: row.memo })),
+      paid.map((row) => ({ amount: row.amount, fee: row.fee, sourceChain: row.domain, reference: row.memo })),
     );
     const owed = invoices.reduce((sum, invoice) => sum + invoice.amount, 0n);
     const detail = (label: string, address: string, extra = ''): string =>
@@ -87,11 +102,12 @@ export function customersHtml(
       (invoices.length === 0 ? 'None' : usdc(owed)) +
       `</td><td class="hide-sm muted">${last > 0 ? dateOf(last) : 'None'}</td></tr><tr class="ex" id="${id}" hidden>` +
       `<td colspan="6">${payLinkButton(String(c.id))}` +
-      (invoices.length === 0
-        ? ''
-        : `<h3>Open invoices</h3><ul class="recent">` +
-          invoices.map((v) => `<li>${escapeHtml(v.reference)}<b class="num">${usdc(v.amount)}</b></li>`).join('') +
-          `</ul>`) +
+      invoiceList(
+        'Open invoices',
+        invoices.map((invoice) => ({ invoice })),
+        () => '',
+      ) +
+      invoiceList('Paid invoices', settled, paidNote) +
       recentHtml(own) +
       `<h3>Addresses</h3><dl class="kv">` +
       addresses.map((a) => detail(a.label, a.address)).join('') +

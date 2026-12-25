@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { merchantName } from '../../vite.config.ts';
+import { MERCHANT_NAME } from './config.ts';
 import { THEME_SWITCH } from './shared.ts';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -13,6 +15,13 @@ it('has a 404 page that links back to the desk and the pay page from any path de
   expect(page).toContain('href="/pay.html?id=43&amp;amount=2"');
   expect(page).not.toContain('stray desk');
   expect(read('../../vite.config.ts')).toContain('src/web/404.html');
+});
+
+it('names the demo shop on the 404 page, with the logo file, a Demo tag and the Testnet badge', () => {
+  const missing = merchantName.transformIndexHtml(read('./404.html'));
+  expect(missing).toContain(`<span class="bn">${MERCHANT_NAME}</span><span class="badge">Demo</span>`);
+  expect(missing).toContain('<span class="badge tm">Testnet</span>');
+  expect(missing).toContain('src="./favicon.svg"');
 });
 
 it('links an icon that exists in the public folder from every page', () => {

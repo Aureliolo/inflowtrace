@@ -144,6 +144,9 @@ try {
   };
 
   const desk = await open('');
+  const sidebar = (await desk.locator('.acct').textContent()) ?? '';
+  if (!sidebar.includes('Northwind Supply Demo'))
+    problems.push('desk: the sidebar does not name the demo shop: ' + sidebar);
   const go = (view: string): Promise<void> =>
     desk.evaluate((v) => document.querySelector<HTMLElement>(`nav [data-go="${v}"]`)?.click(), view);
   if ((await desk.locator('main').count()) !== 1)
@@ -1358,7 +1361,7 @@ try {
   }
   const missing = await open('404.html');
   if (
-    !(await missing.locator('.co.inv .bn', { hasText: 'Inflowtrace' }).isVisible()) ||
+    !(await missing.locator('.co.inv .bn', { hasText: 'Northwind Supply' }).isVisible()) ||
     !(await missing.getByRole('link', { name: 'Go to the desk' }).isVisible())
   )
     problems.push('404: the page lacks the brand or the way to the desk.');

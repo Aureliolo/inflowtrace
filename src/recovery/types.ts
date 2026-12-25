@@ -88,6 +88,7 @@ export interface Deposit {
   readonly memo: Memo | null;
   readonly hookCustomerId: bigint | null;
   readonly hookLength?: number;
+  readonly fee?: bigint;
   readonly chain?: ChainRecord;
   // Present only while the deposit waits for a second approver.
   readonly decisions?: readonly RecordedDecision[];

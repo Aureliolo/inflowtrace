@@ -1,3 +1,4 @@
+import { BURN_TO_STELLAR } from '../scan/message.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
 import type { Approver, DeskItem } from '../demo/demo.ts';
 import { amountHtml, escapeHtml, when, type StrayItem } from '../demo/page.ts';
@@ -73,6 +74,7 @@ export interface PaymentRow {
   name?: string;
   sender?: string;
   domain: SourceChain;
+  fee?: bigint;
   time: number;
   stellarTx?: string;
   refundTx?: string;
@@ -107,8 +109,6 @@ interface Audit {
   creditAt?: number | undefined;
   creditApprovedBy?: string | undefined;
 }
-
-const BURN_TO_STELLAR = 10n;
 
 const BADGES: Record<PaymentStatus, string> = {
   ...SETTLED_BADGES,
@@ -149,6 +149,7 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
     domain: deposit.sourceChain,
     time: deposit.ledgerTime,
     stellarTx: deposit.txHash,
+    ...(deposit.fee !== undefined && { fee: deposit.fee }),
     ...(sourceTx !== undefined && { sourceTx }),
     ...(item.status === 'paid' && { why: matchedBy(item, customers) }),
     ...(deposit.memo && { memo: deposit.memo.value }),
@@ -183,8 +184,11 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
         };
   if (item.status === 'paid' && settled?.kind === 'release')
     return [{ ...base, ...below, status: 'Released', ...who(item.customerId, customers), ...moved }];
-  if (item.status === 'paid')
-    return [...out, { ...base, ...below, status: 'Matched', ...who(item.customerId, customers) }];
+  if (item.status === 'paid') {
+    const outcome =
+      settled?.kind === 'refund' ? { status: 'Refunded' as const, ...moved } : { status: 'Matched' as const };
+    return [...out, { ...base, ...below, ...outcome, ...who(item.customerId, customers) }];
+  }
   if (settled === undefined)
     return [
       { ...base, ...below, status: 'Unmatched', ...who(namedId(deposit), customers), reason: reasonOf(item, treasury) },
