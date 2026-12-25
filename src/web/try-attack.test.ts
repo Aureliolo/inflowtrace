@@ -130,11 +130,17 @@ describe('tryAttack', () => {
     expect(serverOptions).toContainEqual({ timeout: 20_000 });
   });
 
-  it('gives the focus back to the Run button once the check is done', async () => {
+  it.each([
+    ['gives the focus back to the Run button once the check is done', false],
+    ['leaves the focus where the visitor moved it during the check', true],
+  ])('%s', async (_name, moved) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const page = { activeElement: undefined as unknown, body: {} };
     class Control {
       readonly dataset = { attack: '0' };
+      off = false;
       set disabled(on: boolean) {
+        this.off = on;
         if (on && page.activeElement === this) page.activeElement = page.body;
       }
       focus(): void {
@@ -145,9 +151,10 @@ describe('tryAttack', () => {
       }
     }
     const button = new Control();
+    const slot = { className: '', textContent: '', innerHTML: '' };
     let click: ((event: { target: unknown }) => void) | undefined;
     const panel = {
-      querySelectorAll: (selector: string) => (selector === '[data-attack]' ? [button] : []),
+      querySelectorAll: (selector: string) => (selector === '[data-attack]' ? [button] : [slot]),
       addEventListener: (_: string, listener: typeof click) => {
         click = listener;
       },
@@ -157,9 +164,14 @@ describe('tryAttack', () => {
     mountAttacks(panel as unknown as HTMLElement, config);
     button.focus();
     click?.({ target: button });
+    expect([button.off, slot.textContent]).toEqual([true, 'Checking on the testnet. Nothing is sent.']);
+    const elsewhere = {};
+    if (moved) page.activeElement = elsewhere;
     await vi.waitFor(() => {
-      expect(page.activeElement).toBe(button);
+      expect(button.off).toBe(false);
     });
+    expect(slot.innerHTML).toContain('could not run');
+    expect(page.activeElement).toBe(moved ? elsewhere : button);
     vi.unstubAllGlobals();
   });
 

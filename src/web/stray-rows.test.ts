@@ -102,6 +102,15 @@ describe('unmatched status and reason', () => {
     expect(text({})).not.toContain('booked for');
   });
 
+  it('leaves the customer out of a result when the deposit names none', () => {
+    const credited = stray({}, { kind: 'credit', txHash: 'c'.repeat(64) });
+    const released = stray({}, { kind: 'release', txHash: 'd'.repeat(64), to: deployments.deployer });
+    const html = table([credited, released]);
+    const text = html.replace(/<[^>]*>/g, '');
+    expect(text).toContain(`to ${shortId(deployments.deployer)}`);
+    expect(text).not.toMatch(/to None|to Not recorded|booked for/);
+  });
+
   it('calls a released deposit Released here as on every other page', () => {
     const released = stray({ hookCustomerId: 43n }, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '43' });
     expect(resolution(released)).toContain('Released');
@@ -228,7 +237,7 @@ describe('resolved table', () => {
     expect(view(items, {}, 'nothing like it').empty).toContain('No open deposits match');
   });
 
-  it('shows the approver and time from the chain event, and None when nothing is known', () => {
+  it('shows the approver and time from the chain event, and Not recorded when nothing is known', () => {
     const G = `G${'A'.repeat(54)}Z`;
     const signed = stray(
       { hookCustomerId: 43n },
@@ -239,7 +248,7 @@ describe('resolved table', () => {
     expect(html).toContain('<td>15 Dec, 12:00</td>');
     expect(html).not.toContain('Automatic');
     const unknown = table([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })]);
-    expect(unknown).toContain('<td>None</td><td>None</td>');
+    expect(unknown).toContain('<td>Not recorded</td><td>Not recorded</td>');
     expect(unknown).not.toContain('Automatic');
   });
 
