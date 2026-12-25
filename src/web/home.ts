@@ -395,11 +395,13 @@ export function homeLoadingHtml(): string {
   );
 }
 
-const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined): string => {
+const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined, unread: boolean): string => {
   if (balances === undefined) return '<div class="kpi-c recon"></div>';
   const chain = balances.reduce((sum, { balance }) => sum + balance, 0n);
   if (books === chain) return `<div class="kpi-c recon">Matches the balance held on Stellar.</div>`;
   const gap = books - chain;
+  if (unread)
+    return `<div class="kpi-c recon">This page can no longer read some older payments. Stellar holds ${usdc(gap < 0n ? -gap : gap)} ${gap < 0n ? 'more' : 'less'} than it shows.</div>`;
   return `<div class="kpi-c recon bad">Books ${usdc(books)}, chain ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
 };
 
@@ -497,6 +499,7 @@ export function homeHtml(
   guide?: readonly TryStep[],
   mine?: Mine,
   fresh: ReadonlyMap<string, number> = new Map(),
+  unread = false,
 ): string {
   const t = totals(rows);
   const updating = saved !== undefined && !offline;
@@ -543,7 +546,7 @@ export function homeHtml(
     split +
     (updating
       ? `<div class="kpi-c recon">${asOfHtml(saved)}</div>`
-      : reconHtml(t.balance, offline ? undefined : chain)) +
+      : reconHtml(t.balance, offline ? undefined : chain, unread)) +
     `</section>${moving}</div>`;
   const health = offline
     ? ''

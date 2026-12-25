@@ -676,6 +676,7 @@ function showHome(): void {
     sandboxed && localStorage.getItem(TRY_KEY) === null ? tried() : undefined,
     mine,
     fresh,
+    current?.unread,
   );
   replace('home', byId('home-body'), html);
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
