@@ -3,7 +3,7 @@ import { deskItems, type DeskItem } from '../demo/demo.ts';
 import type { Approver } from '../demo/demo.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
-import { depositsJson, scan, type Lookups } from '../scan/scan.ts';
+import { afterCredit, depositsJson, scan, type Lookups } from '../scan/scan.ts';
 import { mergeDeposits, parseDeposits } from '../recovery/load.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
 import { cachePut } from './cache.ts';
@@ -88,10 +88,10 @@ export async function loadDesk(
   });
   const recorded = snapshot.map((deposit) => {
     const { chain, txHash } = deposit;
-    if (!chain || chain.settled) return deposit;
+    if (!chain) return deposit;
     const cctp = chain.cctp;
-    const settled = read.settlements.get(cctp ? `${String(cctp.sourceDomain)}:${cctp.nonce}` : txHash);
-    return settled ? { ...deposit, chain: { ...chain, settled } } : deposit;
+    const live = read.settlements.get(cctp ? `${String(cctp.sourceDomain)}:${cctp.nonce}` : txHash);
+    return live ? { ...deposit, chain: { ...chain, settled: afterCredit(chain.settled, live) } } : deposit;
   });
   const deposits = mergeDeposits(recorded, read.deposits);
   return {
