@@ -119,8 +119,9 @@ export function mountSandbox(
   app.innerHTML =
     `<section class="panel" id="sandbox-balance" aria-label="Test mode balance">` +
     `<div class="kpi-h">Test mode balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div>` +
-    `</section><div class="sr" role="status" id="sandbox-said"></div><div class="card" id="sandbox-desk"><div id="sandbox-top">${rowsSkeletonHtml()}</div>` +
-    `<div id="sandbox-card" hidden></div><div id="sandbox-rest"></div></div>${attackPanelHtml()}`;
+    `</section><div class="card" id="sandbox-desk"><div id="sandbox-top">${rowsSkeletonHtml()}</div>` +
+    `<div id="sandbox-card" hidden></div><div id="sandbox-rest"></div>` +
+    `<div class="sr" role="status" id="sandbox-said"></div></div>${attackPanelHtml()}`;
   mountAttacks(byId('try-attack'), config);
   document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
   const desk = byId('sandbox-desk');
