@@ -19,6 +19,7 @@ export interface Suggestion {
   href?: string;
   find?: string;
   open?: string;
+  exact?: readonly string[];
 }
 
 export type Page = { label: string } & ({ view: string } | { href: string });
@@ -42,6 +43,7 @@ function invoiceSuggestions(needle: string, customers: readonly Customer[], rows
         label: `${invoice.reference}, ${state}, ${customerLabel(c.id, customers)}`,
         view: 'customers',
         open: customerRow(c.id),
+        exact: [invoice.reference],
       }));
   });
 }
@@ -64,6 +66,7 @@ export function suggestions(
       label: customerLabel(c.id, customers),
       view: 'customers',
       open: customerRow(c.id),
+      exact: [String(c.id)],
     }));
   const payments = filterPayments(rows, { ...freshPayments, query }, now)
     .slice(0, PER_GROUP)
@@ -73,6 +76,7 @@ export function suggestions(
       view: 'payments',
       find: (row.stellarTx ?? row.sourceTx ?? '').slice(0, 16),
       open: `#payments-body .xb[aria-controls="${detailId(row)}"]`,
+      exact: [row.stellarTx, row.refundTx, row.sourceTx].filter((hash) => hash !== undefined),
     }));
   const places = pages
     .filter((page) => page.label.toLowerCase().includes(needle))
@@ -193,7 +197,9 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
       paint();
     } else if (key === 'Enter') {
       if (found.length === 0) answer(box.value);
-      const pick = found[active] ?? found[0];
+      const typed = box.value.trim().toLowerCase();
+      const named = (s: Suggestion): boolean => s.exact?.some((key) => key.toLowerCase() === typed) === true;
+      const pick = found[active] ?? (found.length === 1 ? found[0] : found.find(named));
       if (pick) {
         event.preventDefault();
         choose(pick);
