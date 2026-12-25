@@ -360,6 +360,7 @@ function go(next: string, push = false): void {
   paint();
   if (inside && view !== before) focusTitle();
   if (view !== before) window.scrollTo(0, 0);
+  if (view !== before) byId('filtered').textContent = '';
   if (view !== before && !['payments', 'customers', 'unmatched'].includes(view)) clearSearch();
   forgetLink();
   const tx = view === 'unmatched' ? linkedTx(`#${next}`) : undefined;
@@ -710,7 +711,7 @@ function showHome(): void {
     current?.unread,
   );
   replace('home', byId('home-body'), html);
-  const news = sayDelayed(rows);
+  const news = sayDelayed(rows, transit?.failed);
   if (news !== undefined) byId('delayed-said').textContent = news;
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   for (const slot of document.querySelectorAll('[data-upd]'))
@@ -965,7 +966,7 @@ async function retry(): Promise<void> {
     const next = pressed.isConnected
       ? pressed
       : document.querySelector<HTMLElement>(`[data-view="${view}"] [data-retry]`);
-    if (next) next.focus();
+    if (next) next.focus({ preventScroll: true });
     else focusTitle();
   }
 }

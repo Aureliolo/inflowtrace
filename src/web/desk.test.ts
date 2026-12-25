@@ -389,6 +389,7 @@ describe('where the keyboard and the screen reader are left', () => {
   };
 
   async function start(hash: string) {
+    desk.hooks = undefined;
     vi.resetModules();
     const byId = await open(hash);
     await vi.waitFor(() => {
@@ -407,6 +408,15 @@ describe('where the keyboard and the screen reader are left', () => {
     fire(page(), 'click', link);
     expect(heading.setAttribute).toHaveBeenCalledWith('tabindex', '-1');
     expect(heading.focus).toHaveBeenCalled();
+  });
+
+  it('empties the result count when another page opens', async () => {
+    const byId = await start('#customers');
+    byId('filtered').textContent = 'No customers match';
+    const link = pressed('[data-go]');
+    link.dataset = { go: 'treasury' };
+    fire(page(), 'click', link);
+    expect(byId('filtered').textContent).toBe('');
   });
 
   it('makes the page behind the phone menu inert until the menu closes', async () => {

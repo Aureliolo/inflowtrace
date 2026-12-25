@@ -373,16 +373,14 @@ function delayedBanner(rows: readonly PaymentRow[], now: number): string {
   }).join('');
 }
 
-export function delayedNews(): (rows: readonly PaymentRow[]) => string | undefined {
-  let heard: readonly string[] = [];
-  return (rows) => {
-    const late = DOMAINS.filter((domain) => rows.some((row) => row.status === 'Delayed' && row.domain === domain)).map(
-      (domain) => chainLabel(domain),
-    );
-    const fresh = late.filter((route) => !heard.includes(route));
-    heard = late;
+export function delayedNews(): (rows: readonly PaymentRow[], failed?: readonly number[]) => string | undefined {
+  let heard: readonly number[] = [];
+  return (rows, failed = []) => {
+    const late = DOMAINS.filter((domain) => rows.some((row) => row.status === 'Delayed' && row.domain === domain));
+    const fresh = late.filter((domain) => !heard.includes(domain));
+    heard = [...late, ...heard.filter((domain) => failed.includes(domain) && !late.includes(domain))];
     if (late.length === 0) return '';
-    return fresh.length === 0 ? undefined : fresh.map((route) => `${route} delayed.`).join(' ');
+    return fresh.length === 0 ? undefined : fresh.map((domain) => `${chainLabel(domain)} delayed.`).join(' ');
   };
 }
 

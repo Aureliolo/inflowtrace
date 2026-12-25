@@ -414,6 +414,14 @@ describe('the spoken delay', () => {
     expect(say([])).toBe('');
     expect(say(late)).toBe('Ethereum Sepolia delayed.');
   });
+
+  it('does not repeat a route whose read failed in between', () => {
+    const say = delayedNews();
+    const late = rowsOf([], { burns: [burn(0, NOW - 4140)], failed: [] });
+    say(late);
+    expect(say([], [0])).toBe('');
+    expect(say(late)).toBeUndefined();
+  });
 });
 
 describe('home page', () => {
