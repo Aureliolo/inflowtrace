@@ -36,12 +36,21 @@ const BPS_DENOMINATOR = 10_000n;
 const withinFastFee = (paid: bigint, owed: bigint): boolean =>
   paid > owed && (paid - owed) * BPS_DENOMINATOR <= owed * BigInt(MAX_FAST_BPS);
 
+export const covers = ({ amount, fee }: { amount: bigint; fee?: bigint | undefined }, asked: bigint): boolean =>
+  amount + (fee ?? 0n) >= asked;
+
+export const feeExplains = (paid: { amount: bigint; fee?: bigint | undefined }, asked: bigint): boolean =>
+  covers(paid, asked) && paid.amount <= asked + (paid.fee ?? 0n);
+
 export const invoiceFor = (
   invoices: readonly Invoice[],
-  { amount, sourceChain }: Pick<Deposit, 'amount' | 'sourceChain'>,
-): Invoice | undefined =>
-  invoices.find((i) => i.amount === amount) ??
-  (typeof sourceChain === 'number' ? invoices.find((i) => withinFastFee(amount, i.amount)) : undefined);
+  { amount, sourceChain, fee }: Pick<Deposit, 'amount' | 'sourceChain' | 'fee'>,
+): Invoice | undefined => {
+  const exact = invoices.find((i) => i.amount === amount);
+  if (exact) return exact;
+  if (fee !== undefined) return invoices.find((i) => feeExplains({ amount, fee }, i.amount));
+  return typeof sourceChain === 'number' ? invoices.find((i) => withinFastFee(amount, i.amount)) : undefined;
+};
 
 export function nearMiss(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < MIN_NEAR_LENGTH) return false;
@@ -110,7 +119,9 @@ function evidenceFor(
       text:
         (invoice.amount === deposit.amount
           ? `The amount ${formatUsdc(deposit.amount)} equals ${name}.`
-          : `The amount ${formatUsdc(deposit.amount)} is ${name} (${formatUsdc(invoice.amount)}) plus at most the ${String(MAX_FAST_BPS)} basis points a fast transfer can add.`) +
+          : deposit.fee !== undefined
+            ? `The amount ${formatUsdc(deposit.amount)} matches ${name} (${formatUsdc(invoice.amount)}) once the ${formatUsdc(deposit.fee)} USDC transfer fee is counted.`
+            : `The amount ${formatUsdc(deposit.amount)} is ${name} (${formatUsdc(invoice.amount)}) plus at most the ${String(MAX_FAST_BPS)} basis points a fast transfer can add.`) +
         stays,
     });
   } else if (customer.usualAmounts.includes(deposit.amount)) {

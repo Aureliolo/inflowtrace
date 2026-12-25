@@ -6,7 +6,7 @@ import { matchInvoices, type PaidInvoice } from '../recovery/analyse.ts';
 import { formatUsdc, joinList } from '../recovery/format.ts';
 import type { Customer } from '../recovery/types.ts';
 import { muxedContractAddress } from '../strkey.ts';
-import type { WebConfig } from './config.ts';
+import { MERCHANT_NAME, type WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { linkProblem } from './pay-model.ts';
 import { asOfHtml, dateOf, rowAmount, statusBadge, usdc, type PaymentRow } from './payments.ts';
@@ -64,7 +64,7 @@ const invoiceList = (title: string, items: readonly PaidInvoice[], note: (item: 
       `</ul>`;
 
 const paidNote = ({ fee }: PaidInvoice): string =>
-  `<span class="muted">Paid${fee === undefined ? '' : `, ${formatUsdc(fee)} USDC transfer fee`}</span>`;
+  `<span class="muted">Paid${fee === undefined ? '' : `, ${MERCHANT_NAME} covered the ${formatUsdc(fee)} USDC transfer fee`}</span>`;
 
 export function customersHtml(
   deployments: Deployments,
@@ -88,7 +88,7 @@ export function customersHtml(
     const name = who(c.id, customers);
     const { open: invoices, settled } = matchInvoices(
       c.openInvoices,
-      paid.map((row) => ({ amount: row.amount, fee: row.fee, sourceChain: row.domain, reference: row.memo })),
+      paid.map((row) => ({ amount: row.amount, fee: row.fee, reference: row.memo })),
     );
     const owed = invoices.reduce((sum, invoice) => sum + invoice.amount, 0n);
     const detail = (label: string, address: string, extra = ''): string =>

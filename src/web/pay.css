@@ -178,6 +178,13 @@
   border-top: 0;
 }
 
+.co .fee-note {
+  margin: 0;
+  padding: 16px 0;
+  font-size: var(--t-md);
+  color: var(--muted);
+}
+
 .co .sum summary {
   display: none;
 }
@@ -916,16 +923,13 @@
   fill: var(--on-accent);
 }
 
-.co .mark.base .bg {
-  fill: var(--base);
+.co .mark.letter .bg {
+  fill: var(--accent);
 }
 
-.co .mark.arb .bg {
-  fill: var(--arb);
-}
-
-.co .mark.avax .bg {
-  fill: var(--avax);
+.co .mark.letter text {
+  font-size: 9px;
+  font-weight: 700;
 }
 
 .co .how li.done .n {

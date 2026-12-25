@@ -162,8 +162,11 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
         };
   if (item.status === 'paid' && settled?.kind === 'release')
     return [{ ...base, ...below, status: 'Released', ...who(item.customerId, customers), ...moved }];
-  if (item.status === 'paid')
-    return [...out, { ...base, ...below, status: 'Matched', ...who(item.customerId, customers) }];
+  if (item.status === 'paid') {
+    const outcome =
+      settled?.kind === 'refund' ? { status: 'Refunded' as const, ...moved } : { status: 'Matched' as const };
+    return [...out, { ...base, ...below, ...outcome, ...who(item.customerId, customers) }];
+  }
   if (settled === undefined)
     return [
       { ...base, ...below, status: 'Unmatched', ...who(namedId(deposit), customers), reason: reasonOf(item, treasury) },

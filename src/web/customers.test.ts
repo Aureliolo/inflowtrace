@@ -191,7 +191,7 @@ describe('customers list', () => {
     const bob = out.slice(out.indexOf('data-cid="7"'), out.indexOf('data-cid="43"'));
     expect(bob).not.toContain('<h3>Open invoices</h3>');
     expect(out).toContain('<h3>Paid invoices</h3>');
-    expect(out).toContain('<span class="muted">Paid, 0.0002 USDC transfer fee</span>');
+    expect(out).toContain('<span class="muted">Paid, Northwind Supply covered the 0.0002 USDC transfer fee</span>');
   });
 
   it('closes an invoice once its amount is matched, credited or released to the customer', () => {
@@ -230,6 +230,24 @@ describe('customers list', () => {
     expect(both).toContain('<td class="hide-sm num"><span title="0.50">0.50</span> USDC</td>');
   });
 
+  it('keeps an invoice open when the payment that would close it was refunded', () => {
+    const invoiced = config.customers.map((c) =>
+      c.id === 7n ? { ...c, openInvoices: [{ reference: 'INV-9', amount: 12_000_000n }] } : c,
+    );
+    const refunded = {
+      ...paid,
+      deposit: {
+        ...paid.deposit,
+        chain: { network: 'testnet', ledger: 1, eventId: 'r', settled: { kind: 'refund', txHash: 'ee'.repeat(32) } },
+      },
+    } as DeskItem;
+    const made = paymentRows([refunded], config.treasury, invoiced, undefined, 1_797_334_000);
+    expect(made.map((row) => row.status)).toEqual(['Refunded']);
+    const out = customersHtml(config.deployments, invoiced, made);
+    expect(out).toContain('<h3>Open invoices</h3>');
+    expect(out).not.toContain('<h3>Paid invoices</h3>');
+  });
+
   it('closes an invoice a fast transfer overpaid by its fee, and leaves a recurring charge open', () => {
     const invoiced = config.customers.map((c) =>
       c.id === 7n
@@ -242,7 +260,10 @@ describe('customers list', () => {
           }
         : c,
     );
-    const fast = { ...paid, deposit: { ...paid.deposit, amount: 10_001_000_000n, sourceChain: 6 } } as DeskItem;
+    const fast = {
+      ...paid,
+      deposit: { ...paid.deposit, amount: 10_001_000_000n, fee: 1_300_000n, sourceChain: 6 },
+    } as DeskItem;
     const charge = { ...paid, deposit: { ...paid.deposit, amount: 5_000_000n, txHash: 'ab'.repeat(32) } } as DeskItem;
     const made = paymentRows([fast, charge], config.treasury, invoiced, undefined, 1_797_334_000);
     const out = customersHtml(config.deployments, invoiced, made);

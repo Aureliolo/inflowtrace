@@ -1,5 +1,5 @@
 import { classify, namedId } from './classify.ts';
-import { invoiceFor, rankCandidates } from './rank.ts';
+import { feeExplains, rankCandidates } from './rank.ts';
 import type { Candidate, NamedDeposit, PastDeposit } from './rank.ts';
 import type { Customer, Deposit, Exception, Invoice, Treasury } from './types.ts';
 
@@ -13,7 +13,7 @@ export type Analysed =
   | { status: 'own'; deposit: Deposit }
   | { status: 'exception'; exception: Exception; candidates: Candidate[] };
 
-type PaidAmount = Pick<Deposit, 'amount' | 'sourceChain'> & {
+type PaidAmount = Pick<Deposit, 'amount'> & {
   fee?: bigint | undefined;
   reference?: string | undefined;
 };
@@ -29,16 +29,25 @@ export function matchInvoices(
 ): { open: Invoice[]; settled: PaidInvoice[] } {
   const left = [...invoices];
   const settled: PaidInvoice[] = [];
+  const close = (p: PaidAmount, invoice: Invoice): void => {
+    if (invoice.recurring) return;
+    left.splice(left.indexOf(invoice), 1);
+    settled.push({ invoice, ...(p.amount < invoice.amount && p.fee !== undefined && { fee: p.fee }) });
+  };
   const named = (p: PaidAmount): number => Number(p.reference !== undefined);
+  const others: PaidAmount[] = [];
   for (const p of paid.toSorted((a, b) => named(b) - named(a))) {
     const sent = p.amount + (p.fee ?? 0n);
-    const invoice =
+    const exact =
       left.find((i) => (i.amount === p.amount || i.amount === sent) && i.reference === p.reference) ??
-      invoiceFor(left, p) ??
-      invoiceFor(left, { amount: sent, sourceChain: p.sourceChain });
-    if (!invoice || invoice.recurring) continue;
-    left.splice(left.indexOf(invoice), 1);
-    settled.push({ invoice, ...(p.fee !== undefined && { fee: p.fee }) });
+      left.find((i) => i.amount === p.amount) ??
+      left.find((i) => i.amount === sent);
+    if (exact) close(p, exact);
+    else others.push(p);
+  }
+  for (const p of others) {
+    const near = left.find((i) => !i.recurring && feeExplains(p, i.amount));
+    if (near) close(p, near);
   }
   return { open: left, settled };
 }
@@ -52,7 +61,6 @@ function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly D
             customerId: s.customerId,
             amount: d.amount,
             fee: d.fee,
-            sourceChain: d.sourceChain,
             reference: d.memo?.value,
           },
         ]

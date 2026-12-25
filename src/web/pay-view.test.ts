@@ -462,11 +462,20 @@ describe('invalid link', () => {
 });
 
 describe('transfer fee', () => {
-  const line = `<p class="hint">${MERCHANT_NAME} covers the transfer fee.</p>`;
+  const invoice = '1.100022';
+  const line = `<p class="fee-note">Paid in full. ${MERCHANT_NAME} covers the 0.001002 USDC transfer fee.</p>`;
+  const fee = { fee: 10_020n };
 
-  it('says who carries it under the credited line, only when there was one', () => {
-    expect(payHtml(view({ progress: credited({ fee: 10_020n }) }))).toContain(line);
-    expect(payHtml(view({ progress: credited() }))).not.toContain(line);
+  it('says the shop covers it on a paid invoice', () => {
+    expect(payHtml(view({ customerId: '43', amount: invoice, progress: credited(fee) }))).toContain(line);
+  });
+
+  it('says nothing about covering on a top-up, or when the arrival alone reached the amount', () => {
+    const topUp = payHtml(view({ progress: credited(fee) }));
+    expect(topUp).not.toContain('covers');
+    expect(rows(topUp).some((r) => r.startsWith('Network fee='))).toBe(true);
+    for (const progress of [credited(), credited({ stage: 'overpaid' })])
+      expect(payHtml(view({ customerId: '43', amount: invoice, progress }))).not.toContain('covers');
   });
 });
 
@@ -477,6 +486,11 @@ describe('names and marks', () => {
       expect(html).toContain(`<span class="bn">${MERCHANT_NAME}</span><span class="badge">Demo</span>`);
       expect(html).toContain('<span class="badge tm">');
     }
+  });
+
+  it('draws a plain letter mark for the chains whose terms forbid their logo', () => {
+    const html = payHtml(view());
+    for (const letters of ['B', 'Ar', 'Av']) expect(html).toContain(`dominant-baseline="central">${letters}</text>`);
   });
 
   it('draws the Ethereum, OP and Stellar brand kit marks, readable in both themes', () => {

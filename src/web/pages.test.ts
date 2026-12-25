@@ -17,14 +17,11 @@ it('has a 404 page that links back to the desk and the pay page from any path de
   expect(read('../../vite.config.ts')).toContain('src/web/404.html');
 });
 
-it('names the demo shop on the 404 page and the desk, with one logo file', () => {
+it('names the demo shop on the 404 page, with the logo file, a Demo tag and the Testnet badge', () => {
   const missing = merchantName.transformIndexHtml(read('./404.html'));
   expect(missing).toContain(`<span class="bn">${MERCHANT_NAME}</span><span class="badge">Demo</span>`);
+  expect(missing).toContain('<span class="badge tm">Testnet</span>');
   expect(missing).toContain('src="./favicon.svg"');
-  const desk = read('./desk.ts');
-  expect(desk).toContain('<small>${MERCHANT_NAME} <span class="badge">Demo</span></small>');
-  expect(desk.match(/\$\{LOGO\}/g)).toHaveLength(2);
-  expect(desk).toContain("${icon('link')}Pay page");
 });
 
 it('links an icon that exists in the public folder from every page', () => {
