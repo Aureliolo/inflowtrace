@@ -16,6 +16,7 @@ import {
 import { UNIT } from '../recovery/usdc.ts';
 import { badge } from './badges.ts';
 import { icon } from './icons.ts';
+import { oddMemosHtml } from './odd-memos.ts';
 import { dateOf, dayOf } from './payments.ts';
 import { copyHtml, rowsSkeletonHtml, shortId } from './shared.ts';
 
@@ -429,7 +430,11 @@ export function bodyHtml(read: MemoRead, panel?: Panel): string {
       : '',
   ].join('');
   if (failed(read) && read.deposits.length === 0) return notes;
-  return `${notes}${depositsHtml(read, panel)}${checkHtml(read)}`;
+  const odd =
+    read.phase === 'checking' || read.phase === 'done'
+      ? oddMemosHtml(read.deposits, money, (path, text) => external(path, text, read.network))
+      : '';
+  return `${notes}${depositsHtml(read, panel)}${odd}${checkHtml(read)}`;
 }
 
 export const earlierText = ({ now }: MemoRead): string => `Showing the result read at ${stamp(iso(now))}.`;
