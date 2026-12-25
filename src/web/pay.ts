@@ -44,7 +44,7 @@ import {
 } from './pay-stellar.ts';
 import type { AlreadyPaid } from './pay-paid.ts';
 import { demoHtml, invalidHtml, invoiced, payHtml, type Method, type WalletView } from './pay-view.ts';
-import { announce, byId, initTheme, redraw, rpcFetch, unsay } from './shared.ts';
+import { announce, byId, initCopy, initTheme, redraw, rpcFetch } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
 const POLL_MS = 10_000;
@@ -63,6 +63,7 @@ const app = byId('app');
 
 document.title = `Pay ${MERCHANT_NAME}`;
 initTheme();
+initCopy();
 
 function start(customerId: string, amount: string): void {
   const requested = toStellarUnits(amount);
@@ -70,6 +71,7 @@ function start(customerId: string, amount: string): void {
   const refusedKey = `${key}:refused`;
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;
+  const current = (): Session => session ?? { openedAt: Date.now(), held: 0n, base: 0n };
   let network: NetworkId = session?.network ?? sent?.network ?? 'ethereum-sepolia';
   const preferred = (on: NetworkId): Method =>
     phoneQuery.matches && window.ethereum && on !== 'stellar' ? 'wallet' : 'scan';
@@ -222,7 +224,7 @@ function start(customerId: string, amount: string): void {
         wallet = { done: 0, busy: paymentOpen, paying: paymentOpen, connected: false, missing: false };
       }
       network = onDisk.network;
-      session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+      session = { ...current(), sent };
       if (progress.stage === 'waiting') progress = { stage: 'sent', sent: onDisk.units };
       render();
     }
@@ -238,7 +240,7 @@ function start(customerId: string, amount: string): void {
     const had = sent !== undefined;
     sent = next && { ...next, at: Date.now() };
     lost = dropped;
-    const base = session ?? { openedAt: Date.now(), held: 0n, base: 0n };
+    const base = current();
     session = { ...base, ...(base.ledger === undefined && ledger !== undefined && { ledger }), sent };
     if (next || had) saveSession(localStorage, key, session);
     else save();
@@ -256,7 +258,7 @@ function start(customerId: string, amount: string): void {
     const nonce = await walletNonce(provider, hash);
     if (nonce === undefined || sent?.tx !== hash || sent.nonce !== undefined) return;
     sent = { ...sent, nonce };
-    session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+    session = { ...current(), sent };
     save();
   };
 
@@ -292,7 +294,7 @@ function start(customerId: string, amount: string): void {
           remember(undefined, report.state === 'failed' || report.state === 'dropped' ? 'failed' : 'unfound');
         else {
           sent = judged.sent;
-          session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+          session = { ...current(), sent };
           save();
         }
       }
@@ -575,29 +577,6 @@ function start(customerId: string, amount: string): void {
     render();
   };
 
-  const copy = (button: HTMLElement): void => {
-    const label = button.querySelector('span');
-    if (!label) return;
-    const before = button.dataset['label'] ?? label.textContent;
-    button.dataset['label'] = before;
-    const say = (text: string): void => {
-      label.textContent = text;
-      announce(text);
-      window.setTimeout(() => {
-        unsay(text);
-        label.textContent = before;
-      }, COPIED_MS);
-    };
-    navigator.clipboard.writeText(button.dataset['copy'] ?? '').then(
-      () => {
-        say('Copied');
-      },
-      () => {
-        say('Not copied');
-      },
-    );
-  };
-
   const checkNow = async (button: HTMLElement): Promise<void> => {
     const label = button.textContent;
     if (label === 'Checking' || label === 'Checked') return;
@@ -615,7 +594,6 @@ function start(customerId: string, amount: string): void {
     const picked = target?.closest<HTMLElement>('[data-method]');
     const control = target?.closest<HTMLElement>('[data-act]');
     const act = control?.dataset['act'];
-    const copying = target?.closest<HTMLElement>('[data-copy]');
     if (net) select(net as NetworkId);
     else if (picked) {
       event.preventDefault();
@@ -634,7 +612,7 @@ function start(customerId: string, amount: string): void {
     else if (act === 'pay') {
       const short = wallet.balance !== undefined && wallet.balance < payUnits();
       if (!short) void (network === 'stellar' ? payStellar() : payEvm());
-    } else if (copying) copy(copying);
+    }
   });
   app.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;

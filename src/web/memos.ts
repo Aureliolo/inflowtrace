@@ -19,15 +19,13 @@ import {
   type MemoRead,
   type Panel,
 } from './memos-model.ts';
+import { wait } from './retry.ts';
 import { browserGet, byId, control, redraw } from './shared.ts';
 
 const io: HorizonIo = {
   fetch: browserGet,
   now: () => new Date(),
-  sleep: (ms) =>
-    new Promise((resolve) => {
-      setTimeout(resolve, ms);
-    }),
+  sleep: wait,
   say: () => undefined,
 };
 
