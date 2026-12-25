@@ -177,13 +177,14 @@ export type State =
   | { kind: 'by-hand' }
   | { kind: 'credited'; customerId: string }
   | { kind: 'held'; badId?: bigint | null }
-  | { kind: 'refunded'; refund?: { tx: string; url: string } };
+  | { kind: 'refunded'; refund?: { tx: string; url: string; chain: ChainName; at?: number | 'reading' | undefined } };
 
 export interface Found {
   state: State;
   transfer?: Transfer;
   deposit?: Deposit;
-  time?: number;
+  settled?: Settlement;
+  burnAt?: number | undefined;
   payer?: SenderKind | 'unchecked';
   payment?: { chain: ChainName; tx: string; amount?: bigint; more?: boolean };
   into?: Target;
@@ -248,12 +249,14 @@ async function refundOf(
   reads: Reads,
   chain: ChainName | undefined,
   txHash: string,
-): Promise<{ tx: string; url: string } | undefined> {
+): Promise<Extract<State, { kind: 'refunded' }>['refund']> {
   try {
     const hit = await irisLookup(reads.iris)(STELLAR_DOMAIN, { transactionHash: txHash });
     const tx = hit?.destinationMintTxHash;
     const back = chainOfDomain(hit?.destinationDomain) ?? chain;
-    return tx === undefined || back === undefined ? undefined : { tx, url: CHAINS[back].explorer + tx };
+    return tx === undefined || back === undefined
+      ? undefined
+      : { tx, url: CHAINS[back].explorer + tx, chain: back, at: 'reading' };
   } catch {
     return undefined;
   }
@@ -334,7 +337,9 @@ async function fromArrival(reads: Reads, config: WebConfig, tx: string, snapshot
       chain && state.kind === 'held' && target.kind === 'main'
         ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked')
         : undefined;
-    return { state, deposit, into: target, time: deposit.ledgerTime, ...(payer && { payer }) };
+    const burn = deposit.chain?.cctp?.burnTx;
+    const burnAt = chain && burn !== undefined ? await reads.sourceTime(chain, burn).catch(() => undefined) : undefined;
+    return { state, deposit, into: target, burnAt, settled, ...(payer && { payer }) };
   }
   return { state: { kind: 'stellar-unknown' } };
 }
@@ -369,7 +374,6 @@ async function follow(
     reads.sourceTime(transfer.chain, tx).catch(() => undefined),
   ]);
   const deposit = held?.deposit && withSource(held.deposit, tx);
-  const time = sent ?? deposit?.ledgerTime;
   const state: State = transfer.elsewhere
     ? { kind: 'elsewhere' }
     : transfer.forwarded
@@ -380,7 +384,21 @@ async function follow(
           unmatchedState(transfer, deposit !== undefined));
   const claimable = state.kind === 'held' && transfer.target?.kind === 'main';
   const payer = claimable && deposit ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked') : undefined;
-  return { state, transfer, ...(deposit && { deposit }), ...(time !== undefined && { time }), ...(payer && { payer }) };
+  return {
+    state,
+    transfer,
+    burnAt: sent,
+    settled: held?.settled,
+    ...(deposit && { deposit }),
+    ...(payer && { payer }),
+  };
+}
+
+export async function withRefundTime(reads: Reads, found: Found): Promise<Found | undefined> {
+  const { state } = found;
+  if (state.kind !== 'refunded' || !state.refund) return undefined;
+  const at = await reads.sourceTime(state.refund.chain, state.refund.tx).catch(() => undefined);
+  return { ...found, state: { ...state, refund: { ...state.refund, at } } };
 }
 
 function unmatchedState({ complete, arrivedTx, unbooked }: Transfer, read: boolean): State {

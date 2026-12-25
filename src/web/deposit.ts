@@ -10,6 +10,7 @@ import {
   isStellarHash,
   isTxHash,
   lookUp,
+  withRefundTime,
   signClaim,
   sourceTime,
   type Found,
@@ -23,6 +24,7 @@ import {
   loadingHtml,
   pageHtml,
   resultHtml,
+  stepsHtml,
   wrongWalletHtml,
 } from './deposit-view.ts';
 import { ICONS } from './icons.ts';
@@ -70,6 +72,9 @@ async function show(): Promise<void> {
     const found = await lookUp(reads, config, tx.toLowerCase(), parseDeposits(snapshotJson));
     result.innerHTML = resultHtml(found);
     offerClaim(found);
+    const timed = await withRefundTime(reads, found);
+    const steps = result.querySelector('.steps-of');
+    if (timed && steps) steps.outerHTML = stepsHtml(timed);
   } catch (error) {
     if (!(error instanceof LookupFailed)) throw error;
     result.innerHTML = failureHtml(error.failure);
