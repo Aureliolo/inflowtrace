@@ -11,11 +11,11 @@ import deployments from '../../data/deployments.json' with { type: 'json' };
 import sender from '../../data/sandbox-sender.json' with { type: 'json' };
 import relayer, { fetchPublic, relayOnce, runScheduled, type Env } from './relayer.ts';
 import { envelopeFrom, stray } from '../web/testing.ts';
-import { SETTLE_LOOKUPS, SETTLE_SCAN_BUDGET } from './strays.ts';
+import { SETTLE_LOOKUPS, SETTLE_SCAN_BUDGET, type LiveStrays } from './strays.ts';
 import type { RefundLegDeps } from './refund-leg.ts';
 import type { Outcome } from '../web/actions.ts';
 import { APPROVER_LOCK, namespaceGate, SendGateObject, SendLock, type Gate, type GateNamespace } from './send-lock.ts';
-import { memoryStorage } from './testing.ts';
+import { memoryStorage, transfersRpc } from './testing.ts';
 import { Address, Keypair, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
 
 const bindings = {
@@ -1108,6 +1108,37 @@ describe('the webhook routes and step', () => {
     await runScheduled(withGate(), 0, withSandbox(), () => Promise.resolve(), refill, noExpiry, hooks);
     expect(seen).toHaveLength(2);
     expect(seen[1]).toBe(seen[0]);
+    log.mockRestore();
+  });
+
+  it('reads only so many transactions of the scan however much dust the treasury holds', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const stranger = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
+    const record = withSandbox();
+    const { usdc, treasury } = record.sandbox ?? record;
+    const dust = Array.from({ length: SETTLE_LOOKUPS + 20 }, (_, i) => ({
+      from: stranger,
+      ledger: 100_000 - i,
+      envelopeXdr: envelopeFrom(stranger),
+    }));
+    const chain = transfersRpc({ usdc, treasury: treasury.id }, dust, 100_000);
+    vi.stubGlobal('fetch', chain.fetch);
+    let listed = 0;
+    await runScheduled(
+      withGate(),
+      0,
+      record,
+      () => Promise.resolve(),
+      () => fakeRefill({ openStrays: () => Promise.resolve(2) }),
+      noExpiry,
+      (_env, strays: LiveStrays) => ({
+        ...noHooks(),
+        events: async () => ((listed = (await strays.list()).length), []),
+      }),
+    );
+    vi.unstubAllGlobals();
+    expect(listed).toBe(dust.length);
+    expect(chain.lookups()).toBe(SETTLE_LOOKUPS);
     log.mockRestore();
   });
 
