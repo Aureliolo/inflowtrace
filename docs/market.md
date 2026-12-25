@@ -58,7 +58,7 @@ In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 
 
 ## What happens to such a deposit
 
-We traced 185 deposits that reached Binance from 25 November to 23 December 2026 (UTC) with no memo or a memo that is not nine digits, leaving out 40 from senders with a directory label. At least 66 came back to the sender within 14 days, from an account labelled as Binance's own, as the amount less exactly 1 USDC or 0.004 XLM. Each is listed with both transactions in [returned-deposits.csv](returned-deposits.csv). Of the 118 that were at least 14 days old, at least 47 came back.
+We traced 185 deposits that reached Binance from 25 November to 23 December 2026 (UTC) with no memo or a memo that is not nine digits, leaving out 40 from senders with a directory label. At least 66 came back to the sender within 14 days, from an account labelled as Binance's own, as the amount less exactly 1 USDC or 0.004 XLM. Each is listed with both transactions in [returned-deposits.csv](returned-deposits.csv), where an extra digit means a memo of ten digits and a missing digit one of eight. Of the 118 that were at least 14 days old, at least 47 came back.
 
 - 56 had no memo and 10 had a memo that is not nine digits, 2 of them an empty text memo.
 - They held 11,017.64 USDC and 79,857.62 XLM.

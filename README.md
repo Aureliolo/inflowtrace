@@ -35,7 +35,7 @@ USDC from another chain almost never names a customer: [3 of 63,298 deliveries](
 
 One wrong digit happens on mainnet too. On 13 December 2026 a sender paid Binance 20.14 USDC with [memo 3992454321](https://stellar.expert/explorer/public/tx/20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54), one digit more than the 399245431 on its payment 12 minutes before. 19.14 USDC [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later, from an account the StellarExpert directory lists as Binance.
 
-Of 185 deposits we traced that reached Binance without a nine-digit memo, at least 66 came back to the sender, less 1 USDC or 0.004 XLM, after a median 67 hours ([list and method](docs/market.md#what-happens-to-such-a-deposit)). These are plain Stellar payments. The desk settles cross-chain ones, where the same mistake happens before the money arrives.
+Of 185 deposits we traced that reached Binance without a nine-digit memo, at least 66 came back to the sender, less 1 USDC or 0.004 XLM, after a median 67 hours ([list and method](docs/market.md#what-happens-to-such-a-deposit)). These are plain Stellar payments. The desk settles USDC from another chain, where we have shown this mistake only with our own test payments.
 
 ## Three links, two minutes
 
@@ -52,6 +52,8 @@ Test mode is shared by all visitors, so you may meet a limit:
 - Each visitor can approve 8 times a day in Test mode. A 2.00 USDC deposit takes two.
 - The refill that keeps the ID 443 deposit waiting looks every five minutes. It shares the 20 a day and stops once 10 have left in a day.
 
+Full rules: [public routes and abuse](docs/threat-model.md#public-routes-and-abuse).
+
 ## What you can check
 
 The contracts are on testnet only. The credit and refund at the top ran in Test mode, which runs the source in this repo. The main treasury keeps an [older build](#what-the-contract-enforces).
@@ -62,7 +64,7 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 | The contracts refuse attacks | Press "Run all" under "Try to break it", at the end of Test mode, or open [a second credit of one deposit](https://stellar.expert/explorer/testnet/tx/9a9e40b402a01ec7a7c91b8a2a529f627edf4fc580f8711ef0d3583b0604a76d) | "Refused by the contract" for four simulated attacks on the main contracts. The second credit was really sent, in Test mode, and failed with error 3 |
 | **Innovation:** the guard stops a burn that would strand USDC | The second command at the top | `Refused: do not send this burn.` and `MINT_RECIPIENT_NOT_FORWARDER` |
 | A sender's history can name the customer | `npm run eval:senders` ([method](docs/ranking-eval.md#real-deposits-the-steady-sender-rule)) | [3,745 right, 30 wrong](#how-well-the-suggestions-work) on real mainnet deposits |
-| **Market fit:** deposits wait for days | [Returned deposits](docs/returned-deposits.csv) | At least 66 came back. [Who pays](docs/market.md) is argued, not tested |
+| **Market fit:** deposits wait for days | [Returned deposits](docs/returned-deposits.csv) | At least 66 came back, 55 of them after more than a day. [Who pays](docs/market.md) is argued, not tested |
 | **Code quality:** each contract rule has a test | [Contract rules](docs/invariants.md), [threat model](docs/threat-model.md), [Quality](#quality) and the gate badge | The test names beside each rule, and the last gate run |
 
 ## What it does
