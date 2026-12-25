@@ -95,14 +95,14 @@ This test uses real Stellar mainnet deposits that carried a memo. The memo is hi
 - Only earlier transactions of the same sender count as history. The desk is given no invoices and no usual amounts.
 - The bar of four was chosen after seeing 16 to 22 December. 2 to 15 December and 23 December were not seen then.
 
-| Deposits of | Checked | Today's rule | Steady sender rule | The sender's last memo |
+| Deposits of | Checked | Before the steady sender rule | Steady sender rule | The sender's last memo |
 | --- | --- | --- | --- | --- |
 | 2 to 15 December | 57848 | 0 right, 0 wrong | 3745 right, 30 wrong | 10819 right, 41690 wrong |
 | 16 to 19 December | 16341 | 0 right, 0 wrong | 1086 right, 6 wrong | 3270 right, 11706 wrong |
 | 20 to 22 December | 10148 | 0 right, 0 wrong | 807 right, 2 wrong | 1880 right, 7533 wrong |
 | 23 December | 4396 | 0 right, 0 wrong | 305 right, 1 wrong | 655 right, 3510 wrong |
 
-"Today's rule" in the table is the old desk, before the steady sender rule. The desk now applies that rule. The old desk credits nothing here, because seeing the sender before scores 50 and a credit needs 60. With invoices or usual amounts it would credit some. "The sender's last memo" is the simple rule: name whatever the sender wrote last.
+"Before the steady sender rule" in the table is the desk as it was without that rule. The desk now applies that rule. The desk without it credits nothing here, because seeing the sender before scores 50 and a credit needs 60. With invoices or usual amounts it would credit some. "The sender's last memo" is the simple rule: name whatever the sender wrote last.
 
 The new rule suggested a credit for 5,982 of 88,733 deposits. It was right for 5,943 and wrong for 39. The other 82,751 stay with a person. On the two periods not seen when the bar was chosen, it was right 3,745 times out of 3,775 and 305 times out of 306.
 
