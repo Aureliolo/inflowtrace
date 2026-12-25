@@ -58,7 +58,7 @@ cargo-mutants changes the contract code one small piece at a time and runs the R
 npm run mutants
 ```
 
-It edits the sources in place, since some tests read files outside `contracts/`, so do not edit them while it runs. After a stopped run, check `git diff contracts`, since a changed line can stay behind. Delete any `proptest-regressions/` folder it leaves. It takes too long for the gate, so run it after a change to the contracts. The last run caught 66 changes in the receiver and 62 in the treasury. None survived and none timed out. 15 did not compile.
+It edits the sources in place, since some tests read files outside `contracts/`, so do not edit them while it runs. After a stopped run, check `git diff contracts`, since a changed line can stay behind. Delete any `proptest-regressions/` folder it leaves. It takes too long for the gate, so run it after a change to the contracts. The last run caught 67 changes in the receiver and 97 in the treasury. None survived and none timed out. 24 did not compile.
 
 ## Approval limits
 
