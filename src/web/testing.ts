@@ -3,6 +3,7 @@ import { USDC_ASSET } from '../burn/chains.ts';
 import { deskItems } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import type { Deposit } from '../recovery/types.ts';
+import type { RpcFetch } from '../scan/rpc.ts';
 import { Account, Asset, Networks, Operation, StrKey, TransactionBuilder } from '@stellar/stellar-sdk';
 import { parseConfig, type WebConfig } from './config.ts';
 
@@ -49,6 +50,14 @@ export function stray(overrides: Partial<Deposit> = {}, settled?: NonNullable<De
   if (item?.status !== 'stray') throw new Error('expected a stray');
   return item;
 }
+
+export const emptyRpc: RpcFetch = (_url, init) => {
+  const { method } = JSON.parse(init.body) as { method: string };
+  const cursor = `${(1000n << 32n).toString().padStart(19, '0')}-0000000000`;
+  const result =
+    method === 'getHealth' ? { oldestLedger: 10, latestLedger: 1000 } : { events: [], cursor, latestLedger: 1000 };
+  return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+};
 
 export const envelopeFrom = (payer: string): string =>
   new TransactionBuilder(new Account(payer, '1'), { fee: '100', networkPassphrase: Networks.TESTNET })

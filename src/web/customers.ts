@@ -2,21 +2,29 @@ import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
 import { escapeHtml } from '../demo/page.ts';
-import { matchInvoices, type PaidInvoice } from '../recovery/analyse.ts';
+import type { PaidInvoice } from '../recovery/analyse.ts';
 import { formatUsdc, joinList } from '../recovery/format.ts';
 import type { Customer } from '../recovery/types.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { linkProblem } from './pay-model.ts';
-import { asOfHtml, dateOf, rowAmount, statusBadge, usdc, type PaymentRow } from './payments.ts';
+import {
+  asOfHtml,
+  customerInvoices,
+  dateOf,
+  rowAmount,
+  SETTLES,
+  statusBadge,
+  usdc,
+  type PaymentRow,
+} from './payments.ts';
 import { qrHtml } from './qr.ts';
 import { byId, control, copyHtml, shortId } from './shared.ts';
 import { customerCell, who } from './stray-rows.ts';
 
 const CHAIN_LIST = Object.keys(CHAINS) as ChainName[];
 const COUNTED: ReadonlySet<PaymentRow['status']> = new Set(['Matched', 'Matched by hand']);
-const SETTLES: ReadonlySet<PaymentRow['status']> = new Set([...COUNTED, 'Released']);
 const RECENT = 5;
 
 const issuedOf = ({ customerIds }: Deployments, customers: readonly Customer[]): Customer[] =>
@@ -86,10 +94,7 @@ export function customersHtml(
     const id = `c${String(i)}`;
     const search = `Customer ${String(c.id)} ${c.label} ${addresses.map((a) => a.address).join(' ')}`;
     const name = who(c.id, customers);
-    const { open: invoices, settled } = matchInvoices(
-      c.openInvoices,
-      paid.map(({ amount, fee, domain, memo, time }) => ({ amount, fee, sourceChain: domain, reference: memo, time })),
-    );
+    const { open: invoices, settled } = customerInvoices(c, own);
     const owed = invoices.reduce((sum, invoice) => sum + invoice.amount, 0n);
     const detail = (label: string, address: string, extra = ''): string =>
       `<dt>${label}</dt><dd class="addr">${copyHtml(address, label)}${extra}</dd>`;

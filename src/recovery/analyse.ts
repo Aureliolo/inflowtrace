@@ -16,6 +16,7 @@ export type Analysed =
 export interface PaidInvoice {
   invoice: Invoice;
   covered?: bigint;
+  time?: number;
 }
 
 export function matchInvoices(
@@ -29,6 +30,7 @@ export function matchInvoices(
     left.splice(left.indexOf(invoice), 1);
     settled.push({
       invoice,
+      ...(p.time !== undefined && { time: p.time }),
       ...(p.amount < invoice.amount && p.fee !== undefined && { covered: invoice.amount - p.amount }),
     });
   };

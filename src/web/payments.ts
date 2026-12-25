@@ -4,6 +4,7 @@ import type { Approver, DeskItem } from '../demo/demo.ts';
 import { amountHtml, escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import { approverOf, treasuriesOf, type Deployments } from '../deploy/record.ts';
 import { contractOf, displayAddress } from '../recovery/address.ts';
+import { matchInvoices } from '../recovery/analyse.ts';
 import { namedId } from '../recovery/classify.ts';
 import { chainLabel, exactIfRounded, formatExact, formatUsdc, moneyText, underMinimum } from '../recovery/format.ts';
 import type { Customer, SourceChain, Treasury } from '../recovery/types.ts';
@@ -245,6 +246,17 @@ const landedRows = (items: readonly DeskItem[], customers: readonly Customer[], 
     const key = `${item.deposit.txHash}-${item.deposit.chain?.eventId ?? ''}`;
     return arrived(item, customers, treasury).map((row) => ({ ...row, key, audit }));
   });
+
+export const SETTLES: ReadonlySet<PaymentRow['status']> = new Set(['Matched', 'Matched by hand', 'Released']);
+
+export function customerInvoices(customer: Customer, rows: readonly PaymentRow[]): ReturnType<typeof matchInvoices> {
+  return matchInvoices(
+    customer.openInvoices,
+    rows
+      .filter((row) => row.customerId === customer.id && SETTLES.has(row.status))
+      .map(({ amount, fee, domain, memo, time }) => ({ amount, fee, sourceChain: domain, reference: memo, time })),
+  );
+}
 
 export function paymentRows(
   items: readonly DeskItem[],
