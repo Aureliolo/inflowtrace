@@ -27,6 +27,8 @@ export type Page = { label: string } & ({ view: string } | { href: string });
 const PER_GROUP = 4;
 const REFERENCE_MIN = 3;
 
+const names = (s: Suggestion, typed: string): boolean => s.exact?.some((key) => key.toLowerCase() === typed) === true;
+
 const customerRow = (id: bigint): string => `#customers-body tr[data-cid="${String(id)}"] .xb`;
 
 function invoiceSuggestions(needle: string, customers: readonly Customer[], rows: readonly PaymentRow[]): Suggestion[] {
@@ -81,7 +83,9 @@ export function suggestions(
   const places = pages
     .filter((page) => page.label.toLowerCase().includes(needle))
     .map((page): Suggestion => ({ group: 'Pages', ...page }));
-  const invoices = invoiceSuggestions(needle, customers, rows).slice(0, PER_GROUP);
+  const invoices = invoiceSuggestions(needle, customers, rows)
+    .sort((a, b) => Number(names(b, needle)) - Number(names(a, needle)))
+    .slice(0, PER_GROUP);
   return [...people, ...invoices, ...payments, ...places];
 }
 
@@ -198,8 +202,10 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
     } else if (key === 'Enter') {
       if (found.length === 0) answer(box.value);
       const typed = box.value.trim().toLowerCase();
-      const named = (s: Suggestion): boolean => s.exact?.some((key) => key.toLowerCase() === typed) === true;
-      const pick = found[active] ?? (found.length === 1 ? found[0] : found.find(named));
+      const named = found.filter((s) => names(s, typed));
+      const [first] = named;
+      const twins = first?.group === 'Invoices' && named.some((s) => s.group === 'Invoices' && s.open !== first.open);
+      const pick = found[active] ?? (found.length === 1 ? found[0] : twins ? undefined : first);
       if (pick) {
         event.preventDefault();
         choose(pick);
