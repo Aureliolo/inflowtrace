@@ -84,7 +84,7 @@ describe('the sandbox cards after a settlement', () => {
     ]);
   });
 
-  it('shows only the three newest resolved cards on a first read, after the open ones', () => {
+  it('lists every resolved card on a first read, newest first, after the open ones', () => {
     const resolved = ['1', '2', '3', '4'].map((c, n) =>
       stray({ txHash: tx(c), ledgerTime: 1797333000 + n }, { kind: 'refund', txHash: tx('b') }),
     );
@@ -94,6 +94,7 @@ describe('the sandbox cards after a settlement', () => {
       tx('4'),
       tx('3'),
       tx('2'),
+      tx('1'),
     ]);
   });
 
@@ -119,7 +120,8 @@ describe('the sandbox cards after a settlement', () => {
       approved: new Map([[txHash, approval]]),
       expanded: new Set([txHash]),
     });
-    expect(html).toContain('Refunded</span>');
+    expect(html).toContain('Refund sent</span>');
+    expect(html).not.toContain('Refunded');
     expect(html).toContain('Post-quantum key');
     expect(html).toContain(`${when({ ledgerTime: 1_797_333_000 })} UTC`);
   });

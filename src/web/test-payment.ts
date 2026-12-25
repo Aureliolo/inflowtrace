@@ -68,7 +68,7 @@ export async function requestTestPayment(
   };
 }
 
-export type Check = Partial<Pick<Availability, 'customerId'>> & Pick<Availability, 'refused'>;
+export type Check = Partial<Pick<Availability, 'customerId' | 'left'>> & Pick<Availability, 'refused'>;
 
 export const UNCHECKED = 'The test payment service could not be asked. The desk asks again in a minute.';
 
@@ -120,8 +120,16 @@ export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Test mode unmatched.
 
 export const BAD_ID = 'Use a whole number, such as 443.';
 
-export const testPaymentHint = (customerId: bigint | undefined, stray: boolean): string =>
-  customerId === undefined ? BAD_ID : stray ? NO_SUCH_CUSTOMER : '';
+export function testPaymentHint(customerId: bigint | undefined, stray: boolean, empty = false, name = ''): string {
+  if (customerId === undefined) return BAD_ID;
+  if (stray) return NO_SUCH_CUSTOMER;
+  return empty ? `Left empty, it uses customer ID ${String(customerId)} and lands paid.` : `Lands paid for ${name}.`;
+}
+
+export const testLeft = (left?: number): string =>
+  left === undefined
+    ? `You can send ${String(VISITOR_DAILY)} test payments a day.`
+    : `${String(left)} of ${String(VISITOR_DAILY)} test payments left today.`;
 
 export const testCustomer = (text: string, known: readonly string[]): bigint | undefined => {
   const id = text.trim() === '' ? (known[0] ?? '') : text.trim();
@@ -137,6 +145,8 @@ export function testAmount(customerId: bigint | undefined, large = false): strin
 
 export const CHECKING = 'Checking whether a payment can be sent now.';
 
+const TRY_AGAIN = ' <button class="btn" type="button">Try again</button>';
+
 const withWaiting = (why: string, hasOpen: boolean): string =>
   hasOpen
     ? `<span>${why} <a href="#sandbox">Settle the open deposit in Test mode</a>. You send nothing for that.</span>`
@@ -147,9 +157,25 @@ export const testRefusal = (refused: Availability['refused'], stray: boolean, ha
     ? ''
     : withWaiting(`<span class="bad">${escapeHtml(refused.error)}</span>`, hasOpen);
 
-export function sendNote(check: Check | undefined, held: boolean, stray: boolean, hasOpen: boolean): string {
+export const STILL_CHECKING =
+  'Still waiting for the test payment service to read the test wallet and the last payments.';
+
+function checking(waited: number): string {
+  if (waited < 4) return `<span>${CHECKING}</span>`;
+  const again = waited < 10 ? '' : TRY_AGAIN;
+  return `<span>${STILL_CHECKING}${again}</span>`;
+}
+
+export function sendNote(
+  check: Check | undefined,
+  held: boolean,
+  stray: boolean,
+  hasOpen: boolean,
+  waited = 0,
+): string {
   if (held) return withWaiting(`<span>${HOLD_HINT}</span>`, hasOpen);
-  return check ? testRefusal(check.refused, stray, hasOpen) : withWaiting(`<span>${CHECKING}</span>`, hasOpen);
+  if (!check) return withWaiting(checking(waited), hasOpen);
+  return testRefusal(check.refused, stray, hasOpen) + (check.refused?.status === 0 ? TRY_AGAIN : '');
 }
 
 export function testCountdown(seconds: number): string {
@@ -168,7 +194,7 @@ export const testPaymentDialog = (customerId = TEST_CUSTOMER): string =>
   `</div>
 <label class="dc-sw" id="test-payment-two" hidden><input type="checkbox" role="switch" id="test-payment-large">Send 2.00 USDC, which needs two approvers</label>
 <div class="hint" id="test-payment-amount">${testAmount(testCustomer(customerId, []))}</div>
-<div class="hint">You can send ${String(VISITOR_DAILY)} test payments a day.</div>
+<div class="hint" id="test-payment-left">${testLeft()}</div>
 <div class="res" id="test-payment-refused" role="status"></div><div class="hint" id="test-payment-wait"></div>
 <div class="res" id="test-payment-result" role="status" aria-live="polite"></div>
 <div class="dfoot"><button class="btn" type="button" id="test-payment-cancel">Cancel</button>` +

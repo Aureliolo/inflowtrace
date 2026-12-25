@@ -2595,6 +2595,17 @@ tr:has(.xb) {
   }
 }
 
+@media (width <= 360px) {
+  .top .tsend .tl {
+    display: none;
+  }
+
+  .top .tsend {
+    width: 32px;
+    padding: 0;
+  }
+}
+
 .matchwhy {
   margin: 0 0 var(--s3);
   font-weight: 600;
@@ -3331,6 +3342,15 @@ tr:has(.xb) {
 
 .dc-hr .xb {
   white-space: nowrap;
+}
+
+.dc-who {
+  grid-column: 1/-1;
+  padding-left: 22px;
+}
+
+.dc-hist > .btn {
+  margin-top: var(--s3);
 }
 
 .dc-hr .kv {

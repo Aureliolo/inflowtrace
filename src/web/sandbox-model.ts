@@ -6,6 +6,7 @@ import type { RpcFetch } from '../scan/rpc.ts';
 import type { Lookups } from '../scan/scan.ts';
 import { type Outcome, type StrayAction } from './actions.ts';
 import { approvalsOf, approvedBefore, ruleOf } from './approvals.ts';
+import { badge, SETTLED_BADGES } from './badges.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
@@ -99,7 +100,8 @@ export async function openSandboxStrays(
 
 export type Pins = Map<string, 'settled' | 'failed' | 'sent'>;
 
-const RESOLVED_SHOWN = 3;
+export const RESOLVED_SHOWN = 3;
+export const RESOLVED_MORE = 10;
 
 const resolvedAt = (card: StrayItem): number => card.deposit.chain?.settled?.at ?? card.deposit.ledgerTime;
 
@@ -124,10 +126,7 @@ export function sandboxCards(
   const visit = (card: StrayItem): boolean => pinned.has(card.deposit.txHash) || signed.has(card.deposit.txHash);
   return [
     ...all.filter((card) => isOpenCard(card) || visit(card)),
-    ...all
-      .filter((card) => !isOpenCard(card) && !visit(card))
-      .sort(newestResolved)
-      .slice(0, RESOLVED_SHOWN),
+    ...all.filter((card) => !isOpenCard(card) && !visit(card)).sort(newestResolved),
   ];
 }
 
@@ -396,7 +395,7 @@ export const pendingHtml = (payment: PendingPayment, now: number, customers: rea
       ? `It lands paid for ${escapeHtml(customerName(BigInt(customerId), customers))}.`
       : 'It lands in Test mode unmatched.';
   return (
-    `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">` +
+    `<div class="det pending" data-pending="${escapeHtml(txHash)}" tabindex="-1"><div class="det-h"><div><div class="amt">` +
     `${usdcText(amount)}<small>USDC</small></div><div class="muted">` +
     `${escapeHtml(customerLabel(customerId, customers))}</div></div><span class="badge info">` +
     `${icon('clock')}${longer ? 'Taking longer than usual' : 'In transit'}</span></div>` +
@@ -598,9 +597,15 @@ export function readAndTrack(
   legs: ReadonlyMap<string, RefundLeg>,
   track: Track,
   now: number,
+  shown = RESOLVED_SHOWN,
 ): StrayItem[] {
   const cards = readCards(previous, items, pinned, signedAt);
-  trackSettledRefunds(cards, legs, signedAt, track, now, pinned);
+  let older = shown;
+  const listed = cards.filter(
+    ({ deposit }) =>
+      deposit.chain?.settled === undefined || pinned.has(deposit.txHash) || signedAt.has(deposit.txHash) || older-- > 0,
+  );
+  trackSettledRefunds(listed, legs, signedAt, track, now, pinned);
   return cards;
 }
 
@@ -652,7 +657,7 @@ function legRow(item: StrayItem, leg: RefundLeg, now: number): [string, string] 
           `The Stellar transaction shows the refund was sent.${recipient}`
         : 'Checking arrival',
     ];
-  return [`Arrival on ${name}`, `Arriving on ${name}, usually within 5 minutes`];
+  return [`Arrival on ${name}`, `Arriving on ${name}, usually 1 to 5 minutes`];
 }
 
 export function legNote(item: StrayItem, leg: RefundLeg | undefined, now: number): string {
@@ -776,13 +781,33 @@ export function testCards(
   return { current, waiting: live.filter((item) => item !== current), done: cards.filter((item) => !open(item)) };
 }
 
-export function waitingRowHtml(item: StrayItem, treasury: Treasury, busy = false): string {
+export const YOURS = 'Your test payment';
+
+export const olderLine = (count: number): string =>
+  count === 0
+    ? ''
+    : `<div class="res info">${icon('clock')}<span>${String(count)} older ` +
+      `${count === 1 ? 'deposit is' : 'deposits are'} waiting</span></div>`;
+
+function refundState(leg: RefundLeg | undefined, now: number): 'Refunded' | 'Refund on its way' | 'Refund sent' {
+  if (leg?.answer?.kind === 'received') return 'Refunded';
+  return !leg || leg.answer || leg.unavailable === true || isDelayed(leg, now) ? 'Refund sent' : 'Refund on its way';
+}
+
+const refundBadge = (state: ReturnType<typeof refundState>): string =>
+  state === 'Refunded'
+    ? SETTLED_BADGES.Refunded
+    : state === 'Refund sent'
+      ? badge('ret', 'return', state)
+      : badge('info', 'clock', state);
+
+export function waitingRowHtml(item: StrayItem, treasury: Treasury, busy = false, arrived = false): string {
   const { label, tone, glyph } = statusOf(item);
   return (
     `<button class="row" type="button" data-open="${escapeHtml(item.deposit.txHash)}"${busy ? ' disabled' : ''}>` +
     `<span class="amt">${escapeHtml(amountText(item, treasury))}</span><span class="badge ${tone}">` +
     `${icon(glyph)}${label}</span><span class="sub"><span>${escapeHtml(reasonOf(item, treasury))}</span>` +
-    `<span>${when(item.deposit)}</span></span></button>`
+    `<span>${when(item.deposit)}</span>${arrived ? `<span><b>${YOURS}, just arrived</b></span>` : ''}</span></button>`
   );
 }
 
@@ -837,6 +862,7 @@ export function historyHtml(
     legs = new Map(),
     expanded = new Set(),
     now = 0,
+    shown = done.length,
   }: {
     treasury: Treasury;
     customers?: readonly Customer[];
@@ -844,9 +870,10 @@ export function historyHtml(
     legs?: ReadonlyMap<string, RefundLeg>;
     expanded?: ReadonlySet<string>;
     now?: number;
+    shown?: number;
   },
 ): string {
-  const rows = done.map((item) => {
+  const rows = done.slice(0, shown).map((item) => {
     const { txHash } = item.deposit;
     const chain = settledOf(item, approved.get(txHash));
     const settled = chain?.settled;
@@ -862,7 +889,10 @@ export function historyHtml(
         : '';
     const facts: [string, string][] = [
       ...(leg ? [legRow(item, leg, now)] : []),
-      [RESOLUTION[settled.kind], to + link(escapeHtml(shortId(settled.txHash)))],
+      [
+        settled.kind === 'refund' ? refundState(leg, now) : RESOLUTION[settled.kind],
+        to + link(escapeHtml(shortId(settled.txHash))),
+      ],
       [
         settled.kind === 'release' && settled.postQuantum === true ? 'Credit approved with' : 'Signed with',
         (settled.firstApprover === undefined ? '' : `${keyName(settled.firstApprover)} and `) +
@@ -872,12 +902,18 @@ export function historyHtml(
     return (
       `<div class="dc-hr"><button type="button" class="xb" aria-expanded="${String(open)}" data-hist="${tx}">` +
       `${icon('chev')}${escapeHtml(amountText(item, treasury))}</button>` +
-      resolution({ ...item, deposit: { ...item.deposit, chain } }) +
+      (settled.kind === 'refund'
+        ? refundBadge(refundState(leg, now))
+        : resolution({ ...item, deposit: { ...item.deposit, chain } })) +
       `<span class="muted">${settled.at === undefined ? 'Time not recorded' : `${when({ ledgerTime: settled.at })} UTC`}</span>` +
       link('View') +
+      `<span class="muted dc-who">${escapeHtml(
+        `${customerLabel(settled.customerId ?? item.deposit.hookCustomerId, customers)}, from ${shortId(displayAddress(item.deposit.sender))}`,
+      )}</span>` +
       (open ? `<dl class="kv">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : '') +
       '</div>'
     );
   });
-  return done.length === 0 ? '' : `<div class="dc-hist"><h3>History</h3>${rows.join('')}</div>`;
+  const more = done.length > shown ? '<button class="btn" type="button" data-more>Show more</button>' : '';
+  return done.length === 0 ? '' : `<div class="dc-hist"><h3>History</h3>${rows.join('')}${more}</div>`;
 }
