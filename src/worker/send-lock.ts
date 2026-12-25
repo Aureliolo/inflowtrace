@@ -31,6 +31,8 @@ interface RefundLog {
 interface PendingLog {
   pending: (treasury: string) => Promise<string | undefined>;
   remember: (treasury: string, list: string) => Promise<void>;
+  pendingAll: (keys: readonly string[]) => Promise<(string | undefined)[]>;
+  rememberAll: (entries: readonly (readonly [string, string])[]) => Promise<void>;
 }
 
 export interface Delivery {
@@ -51,7 +53,8 @@ export interface HookLog {
 export type Gate = SendGate & Visitors & RefundLog & PendingLog;
 
 export const KEEP_DELIVERIES = 10;
-export const KEEP_SENT = 800;
+// A Durable Object value holds 2 MB at most, and one id for one endpoint is under 250 bytes.
+export const KEEP_SENT = 6000;
 
 export class SendBusy extends Error {
   override name = 'SendBusy';
@@ -59,7 +62,12 @@ export class SendBusy extends Error {
 
 export const burnWasSent = (error: unknown): boolean => error instanceof BurnSentError;
 
-export async function guarded<T>(gate: SendGate, work: () => Promise<T>, spaced = false): Promise<T> {
+export async function guarded<T>(
+  gate: SendGate,
+  work: () => Promise<T>,
+  spaced = false,
+  mayStillLand: (result: T) => boolean = () => false,
+): Promise<T> {
   const owner = crypto.randomUUID();
   if (!(await gate.claim(spaced, owner))) throw new SendBusy('Another send holds the relayer key.');
   let sent = false;
@@ -67,6 +75,7 @@ export async function guarded<T>(gate: SendGate, work: () => Promise<T>, spaced 
   try {
     const result = await work();
     sent = spaced;
+    unknown = mayStillLand(result);
     return result;
   } catch (error) {
     unknown = burnWasSent(error);
@@ -133,6 +142,14 @@ export class SendLock implements SendGate, Visitors, RefundLog, PendingLog, Hook
     return this.storage.put(`pending:${treasury}`, list);
   }
 
+  pendingAll(keys: readonly string[]): Promise<(string | undefined)[]> {
+    return Promise.all(keys.map((key) => this.pending(key)));
+  }
+
+  async rememberAll(entries: readonly (readonly [string, string])[]): Promise<void> {
+    for (const [key, list] of entries) await this.remember(key, list);
+  }
+
   private async list<T>(key: string): Promise<T[]> {
     const stored = await this.storage.get(key);
     return typeof stored === 'string' ? (JSON.parse(stored) as T[]) : [];
@@ -186,6 +203,12 @@ export class SendGateObject {
     if (pathname === '/pending') return this.lock.pending(key).then((value) => Response.json(value ?? null));
     if (pathname === '/remember')
       return request.json().then((list) => run(() => this.lock.remember(key, list as string)));
+    if (pathname === '/pending-all')
+      return request
+        .json()
+        .then((keys) => this.lock.pendingAll(keys as string[]).then((found) => Response.json(found)));
+    if (pathname === '/remember-all')
+      return request.json().then((entries) => run(() => this.lock.rememberAll(entries as [string, string][])));
     if (pathname === '/deliveries') return this.lock.deliveries().then((value) => Response.json(value));
     if (pathname === '/sent') return this.lock.sent().then((value) => Response.json(value));
     if (pathname === '/keep') return request.json().then((entry) => run(() => this.lock.keep(entry as Delivery)));
@@ -253,6 +276,11 @@ export function namespaceGate(namespace: GateNamespace, name?: string): Gate {
     },
     remember: async (treasury, list) => {
       await call('remember', { key: treasury }, list);
+    },
+    pendingAll: async (keys) =>
+      ((await call('pending-all', {}, keys)) as (string | null)[]).map((found) => found ?? undefined),
+    rememberAll: async (entries) => {
+      await call('remember-all', {}, entries);
     },
   };
 }
