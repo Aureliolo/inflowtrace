@@ -282,14 +282,6 @@ describe('README at a glance', () => {
     expect(readme).toContain('names the wrong issued customer counts as paid');
   });
 
-  it('lets npm 12 fetch from git in every install command', () => {
-    for (const text of [readme, read('../docs/guard.md')]) {
-      const commands = text.match(/npm install [^`\n]*github:[^`\n]*/gu) ?? [];
-      expect(commands.length).toBeGreaterThan(0);
-      for (const command of commands) expect(command).toContain('--allow-git=root');
-    }
-  });
-
   it('calls 5% the dearest fee only for a missing memo, beside the fee it means', () => {
     const paragraph = readme.split('\n').find((line) => line.includes('[charges 5%]')) ?? '';
     expect(paragraph).toContain('dearest missing-memo fee we found');
@@ -436,6 +428,13 @@ describe('docs', () => {
 
   it.each(names)('%s calls an arrival with no valid customer unmatched, never a stray, outside code', (name) => {
     expect(prose(read(name))).not.toMatch(/\bstrays?\b/iu);
+  });
+
+  it('lets npm 12 fetch from git in every install and npx command', () => {
+    const commands = names.flatMap((name) => read(name).match(/(?:npm install|npx) [^`\n]*github:[^`\n]*/gu) ?? []);
+    expect(commands.some((command) => command.startsWith('npx '))).toBe(true);
+    expect(commands.some((command) => command.startsWith('npm install '))).toBe(true);
+    for (const command of commands) expect(command).toContain('--allow-git=root');
   });
 
   it('keeps runtime data out of docs', () => {
