@@ -14,7 +14,7 @@ import { FORWARDERS } from '../guard/check.ts';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import type { WebConfig } from './config.ts';
 import { findPayment, findSweep, paysDepositAddress, type OpenSource } from './deposit-address.ts';
-import { irisLookup } from './iris.ts';
+import { irisLookup, withBurn } from './iris.ts';
 import { sourceTransport } from './transit.ts';
 import { connect } from './wallet.ts';
 import { BURN_TO_STELLAR } from '../scan/message.ts';
@@ -177,13 +177,18 @@ export type State =
   | { kind: 'by-hand' }
   | { kind: 'credited'; customerId: string }
   | { kind: 'held'; badId?: bigint | null }
-  | { kind: 'refunded'; refund?: { tx: string; url: string } };
+  | {
+      kind: 'refunded';
+      refund?: { tx: string; url: string; chain: ChainName; at?: number | 'reading' | undefined };
+      unread?: true;
+    };
 
 export interface Found {
   state: State;
   transfer?: Transfer;
   deposit?: Deposit;
-  time?: number;
+  settled?: Settlement;
+  burnAt?: number | 'reading' | undefined;
   payer?: SenderKind | 'unchecked';
   payment?: { chain: ChainName; tx: string; amount?: bigint; more?: boolean };
   into?: Target;
@@ -248,14 +253,16 @@ async function refundOf(
   reads: Reads,
   chain: ChainName | undefined,
   txHash: string,
-): Promise<{ tx: string; url: string } | undefined> {
+): Promise<Pick<Extract<State, { kind: 'refunded' }>, 'refund' | 'unread'>> {
   try {
     const hit = await irisLookup(reads.iris)(STELLAR_DOMAIN, { transactionHash: txHash });
     const tx = hit?.destinationMintTxHash;
     const back = chainOfDomain(hit?.destinationDomain) ?? chain;
-    return tx === undefined || back === undefined ? undefined : { tx, url: CHAINS[back].explorer + tx };
+    return tx === undefined || back === undefined
+      ? {}
+      : { refund: { tx, url: CHAINS[back].explorer + tx, chain: back, at: 'reading' } };
   } catch {
-    return undefined;
+    return { unread: true };
   }
 }
 
@@ -267,8 +274,7 @@ async function settledState(
   if (settled?.kind === 'payout')
     return { kind: 'paid-out', tx: settled.txHash, ...(settled.amount !== undefined && { amount: settled.amount }) };
   if (settled?.kind === 'refund') {
-    const refund = await refundOf(reads, chain, settled.txHash);
-    return { kind: 'refunded', ...(refund && { refund }) };
+    return { kind: 'refunded', ...(await refundOf(reads, chain, settled.txHash)) };
   }
   if (settled?.kind === 'release' && settled.creditTx === undefined && settled.customerId !== undefined)
     return { kind: 'credited', customerId: settled.customerId };
@@ -334,7 +340,8 @@ async function fromArrival(reads: Reads, config: WebConfig, tx: string, snapshot
       chain && state.kind === 'held' && target.kind === 'main'
         ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked')
         : undefined;
-    return { state, deposit, into: target, time: deposit.ledgerTime, ...(payer && { payer }) };
+    const burnAt = chain && deposit.chain?.cctp ? ('reading' as const) : undefined;
+    return { state, deposit, into: target, burnAt, settled, ...(payer && { payer }) };
   }
   return { state: { kind: 'stellar-unknown' } };
 }
@@ -369,7 +376,6 @@ async function follow(
     reads.sourceTime(transfer.chain, tx).catch(() => undefined),
   ]);
   const deposit = held?.deposit && withSource(held.deposit, tx);
-  const time = sent ?? deposit?.ledgerTime;
   const state: State = transfer.elsewhere
     ? { kind: 'elsewhere' }
     : transfer.forwarded
@@ -380,7 +386,34 @@ async function follow(
           unmatchedState(transfer, deposit !== undefined));
   const claimable = state.kind === 'held' && transfer.target?.kind === 'main';
   const payer = claimable && deposit ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked') : undefined;
-  return { state, transfer, ...(deposit && { deposit }), ...(time !== undefined && { time }), ...(payer && { payer }) };
+  return {
+    state,
+    transfer,
+    burnAt: sent,
+    settled: held?.settled,
+    ...(deposit && { deposit }),
+    ...(payer && { payer }),
+  };
+}
+
+const timeOf = (reads: Reads, chain: ChainName, tx: string): Promise<number | undefined> =>
+  reads.sourceTime(chain, tx).catch(() => undefined);
+
+async function burnOf(reads: Reads, found: Found): Promise<Found> {
+  if (found.burnAt !== 'reading' || !found.deposit) return found;
+  const deposit = await withBurn(found.deposit, irisLookup(reads.iris));
+  const cctp = deposit.chain?.cctp;
+  const chain = chainOfDomain(cctp?.sourceDomain);
+  const burnAt = chain && cctp?.burnTx !== undefined ? await timeOf(reads, chain, cctp.burnTx) : undefined;
+  return { ...found, deposit, burnAt };
+}
+
+export async function readLate(reads: Reads, found: Found): Promise<Found | undefined> {
+  const { state, burnAt } = found;
+  const refund = state.kind === 'refunded' ? state.refund : undefined;
+  if (burnAt !== 'reading' && !refund) return undefined;
+  const [read, at] = await Promise.all([burnOf(reads, found), refund && timeOf(reads, refund.chain, refund.tx)]);
+  return { ...read, ...(refund && { state: { kind: 'refunded' as const, refund: { ...refund, at } } }) };
 }
 
 function unmatchedState({ complete, arrivedTx, unbooked }: Transfer, read: boolean): State {
@@ -421,11 +454,16 @@ async function senderKind(
 
 export type Signed = { code: string } | { wrongWallet: Address } | { badId: true };
 
-export async function signClaim(provider: EIP1193Provider, deposit: Deposit, customerId: string): Promise<Signed> {
+export async function signClaim(
+  provider: EIP1193Provider,
+  deposit: Deposit,
+  customerId: string,
+  iris: Reads['iris'],
+): Promise<Signed> {
   if (!isCustomerId(customerId)) return { badId: true };
   const account = await connect(provider);
   if (account.toLowerCase() !== deposit.sender.toLowerCase()) return { wrongWallet: account };
-  const fields = claimFields(deposit, customerId);
+  const fields = claimFields(await withBurn(deposit, irisLookup(iris)), customerId);
   if (!fields) throw new Error('The deposit cannot be claimed.');
   const signature = await createWalletClient({ account, transport: custom(provider) }).signMessage({
     message: claimMessage(fields),

@@ -3,6 +3,7 @@ import { IRIS_SANDBOX, attestationUrl, type FetchFn } from '../relayer/attestati
 import { chainLabel } from '../recovery/format.ts';
 import type { ChainLink, DeskItem } from '../demo/demo.ts';
 import { cachePut } from './cache.ts';
+import type { Deposit } from '../recovery/types.ts';
 
 type IrisQuery = { nonce: string } | { transactionHash: string };
 
@@ -99,6 +100,15 @@ export function irisLookup(fetchFn: FetchFn, baseUrl: string = IRIS_SANDBOX): Ir
         : new IrisUnavailable(error instanceof Error ? error.message : 'Iris did not answer');
     }
   };
+}
+
+export async function withBurn(deposit: Deposit, lookup: IrisLookup): Promise<Deposit> {
+  const { chain } = deposit;
+  const cctp = chain?.cctp;
+  if (!cctp || cctp.burnTx !== undefined) return deposit;
+  const hit = await lookup(cctp.sourceDomain, { nonce: cctp.nonce }).catch(() => undefined);
+  const burnTx = hit?.sourceTxHash;
+  return burnTx === undefined ? deposit : { ...deposit, chain: { ...chain, cctp: { ...cctp, burnTx } } };
 }
 
 export interface KeyValueStore {

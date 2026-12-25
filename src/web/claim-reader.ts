@@ -1,6 +1,6 @@
 import { readClaim, verifyClaim } from '../claim/claim.ts';
 import type { Deposit } from '../recovery/types.ts';
-import type { IrisLookup } from './iris.ts';
+import { withBurn, type IrisLookup } from './iris.ts';
 import { claimLine, type ClaimFault } from './decision-card.ts';
 
 export const linkedClaim = (hash: string): string | undefined => /^#claim=(.*)$/.exec(hash)?.[1];
@@ -10,15 +10,6 @@ export interface ClaimRead {
   tx?: string;
   claim?: string;
   fault?: ClaimFault;
-}
-
-async function withBurn(deposit: Deposit, lookup: IrisLookup): Promise<Deposit> {
-  const { chain } = deposit;
-  const cctp = chain?.cctp;
-  if (!cctp || cctp.burnTx !== undefined) return deposit;
-  const hit = await lookup(cctp.sourceDomain, { nonce: cctp.nonce }).catch(() => undefined);
-  const burnTx = hit?.sourceTxHash;
-  return burnTx === undefined ? deposit : { ...deposit, chain: { ...chain, cctp: { ...cctp, burnTx } } };
 }
 
 export async function readDeskClaim(
