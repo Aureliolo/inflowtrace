@@ -989,7 +989,9 @@ describe('a card the visitor is looking at', () => {
   it('says how many payments are left today', async () => {
     const { page } = await reading(older);
     await page.openSend();
-    expect(page.byId('test-payment-left').textContent).toBe('1 of 2 test payments left today.');
+    expect(page.byId('test-payment-left').textContent).toBe(
+      'Each internet connection can send 2 test payments a day. 1 left today.',
+    );
   });
 
   it('waits 30 seconds for the check, says so and offers another try after 10', async () => {
@@ -1039,7 +1041,7 @@ describe('a card the visitor is looking at', () => {
 
   it.each([
     ['the daily limit', 2, { status: 429, error: 'The daily limit of test payments is used up.' }, ''],
-    ['nothing', 0, undefined, '0 of 2 test payments left today.'],
+    ['nothing', 0, undefined, 'Each internet connection can send 2 test payments a day. 0 left today.'],
   ])('shows the count only when no refusal is shown: %s', async (_name, left, refused, words) => {
     const page = await live((url?: string) => {
       if (!url?.includes('test-payment')) return new Promise(() => undefined);

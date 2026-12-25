@@ -452,7 +452,7 @@ describe('the docs match what the code does', () => {
       Number(new RegExp(`const ${name} = ([\\d_]+)`, 'u').exec(read(path))?.[1]?.replaceAll('_', ''));
     const daily = String(constant('./worker/settle.ts', 'SETTLE_DAILY'));
     const minute = /"SETTLE_LIMIT".*"limit": (\d+), "period": 60 /u.exec(read('../wrangler.jsonc'))?.[1] ?? '';
-    expect(readme).toContain(`Each visitor can approve ${daily} times a day in Test mode.`);
+    expect(readme).toContain(`Each internet connection can approve ${daily} times a day in Test mode.`);
     expect(reference).toContain(`within ${minute} calls a minute and ${daily} settlements a UTC day`);
     expect(threats).toContain(`\`SETTLE_LIMIT\` (${minute} a minute)`);
     expect(threats).toContain(`at most ${daily} approvals a UTC day, reset at 00:00 UTC`);

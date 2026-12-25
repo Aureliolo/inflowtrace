@@ -197,7 +197,7 @@ describe('the test payment answer', () => {
     expect(dialog).toContain('id="test-payment-customer"');
     expect(dialog).toContain('<label for="test-payment-customer">Customer ID</label>');
     expect(dialog).toContain('Sends 1.00 USDC from Ethereum Sepolia.');
-    expect(dialog).toContain('You can send 2 test payments a day.');
+    expect(dialog).toContain('Each internet connection can send 2 test payments a day.');
     expect(dialog).toContain('value="7"');
     expect(dialog.match(/class="hint"/g)).toHaveLength(4);
     expect(dialog).not.toContain('test-payment-block');
