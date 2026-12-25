@@ -29,6 +29,3 @@ export function chainLabel(domain) {
     return Object.values(CHAINS).find((chain) => chain.domain === domain)?.label ?? String(domain);
 }
 export const joinList = (items) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`;
-export function formatAmount(units) {
-    return `${String(units / UNIT)}.${String(units % UNIT).padStart(7, '0')}`;
-}

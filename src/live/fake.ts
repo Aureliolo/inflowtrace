@@ -60,6 +60,7 @@ export function fakeLive(overrides: Partial<Live> = {}): Live {
       settle: vi.fn(() => Promise.resolve('success' as const)),
       settleRefund: vi.fn(() => Promise.resolve({ hash: 'b'.repeat(64), settled: true })),
       attest: vi.fn(() => Promise.resolve({ message: '0x0102', attestation: '0x03' })),
+      received: vi.fn(() => Promise.resolve(false)),
       receive: vi.fn(() => Promise.resolve(`0x${'e'.repeat(64)}`)),
     }),
     ...overrides,

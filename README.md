@@ -94,7 +94,7 @@ npm test
 ```
 
 - `plan.json` is safe, so the guard exits 0.
-- `npm test` needs no Rust. `npm run gate` runs every check and needs Rust stable, set up like this:
+- `npm test` needs no Rust. `npm run gate` needs Rust stable, set up like this:
 
 ```sh
 rustup toolchain install stable --profile minimal --component rustfmt --component clippy --target wasm32v1-none

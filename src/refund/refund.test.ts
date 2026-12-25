@@ -123,6 +123,17 @@ function desk(decision: Decision, refundClient: RefundClient, record?: string, l
   return { run, files };
 }
 
+describe('a refund that already arrived', () => {
+  it('is reported as already received, exit 0, and is not received again', async () => {
+    const receive = vi.fn(() => Promise.reject(new Error('Nonce already used')));
+    const { run } = desk(approval(), client({ received: () => Promise.resolve(true), receive }));
+    const result = await run();
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('The refund had already been received on ethereum-sepolia');
+    expect(receive).not.toHaveBeenCalled();
+  });
+});
+
 describe('refusalOf', () => {
   it('accepts a refund signed by a listed approver', () => {
     expect(refusalOf(approval(), approvers)).toBeUndefined();
