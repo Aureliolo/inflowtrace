@@ -6,6 +6,7 @@ const NAMES: Record<IconName, true> = {
   alert: true,
   check: true,
   x: true,
+  cross: true,
   down: true,
   wallet: true,
   flask: true,
