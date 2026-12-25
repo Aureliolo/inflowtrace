@@ -1,13 +1,15 @@
 extern crate std;
 
 use super::{
-    ArrivalRecord, Credited, CustomerIssued, Error, Key, PaidOut, ReceiverBound, Refunded,
-    Released, Settlement, Treasury, TreasuryClient,
+    Approver, ApproverAdded, ApproverRemoved, ArrivalRecord, Choice, Credited, CreditedPq,
+    CustomerIssued, Error, Key, PaidOut, PayoutProposed, Proposed, ReceiverBound, Refunded,
+    RefundedPq, Released, Settlement, Treasury, TreasuryClient,
 };
 use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::{
-    Address, BytesN, Env, Event, IntoVal, Vec, contract, contractimpl, contracttype, token,
+    Address, BytesN, Env, Event, IntoVal, Symbol, Vec, contract, contractimpl, contracttype, token,
+    vec,
 };
 
 type Outcome = Result<bool, Result<soroban_sdk::Error, soroban_sdk::InvokeError>>;
@@ -908,6 +910,138 @@ fn binding_the_receiver_emits_one_event() {
         [event.to_xdr(&env, &treasury.address)]
     );
     assert_eq!(event.topics(&env).len(), 2);
+}
+
+#[test]
+#[allow(clippy::too_many_lines, reason = "one table over every event")]
+fn every_treasury_event_is_indexed_by_the_field_that_identifies_it() {
+    let env = Env::default();
+    let who = Address::generate(&env);
+    let id = nonce(&env, 1);
+    let other = burner(&env);
+    let approver = Approver::Stellar(who.clone());
+    macro_rules! indexed {
+        ($name:literal, $field:expr, $event:expr) => {
+            assert_eq!(
+                $event.topics(&env),
+                vec![
+                    &env,
+                    Symbol::new(&env, $name).into_val(&env),
+                    $field.into_val(&env)
+                ],
+                $name
+            );
+        };
+    }
+    indexed!(
+        "refunded",
+        id,
+        Refunded {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            burner: other.clone(),
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "refunded_pq",
+        id,
+        RefundedPq {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            burner: other.clone(),
+            approver: other.clone()
+        }
+    );
+    indexed!(
+        "credited",
+        id,
+        Credited {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            customer_id: 7,
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "credited_pq",
+        id,
+        CreditedPq {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            customer_id: 7,
+            approver: other.clone()
+        }
+    );
+    indexed!(
+        "released",
+        id,
+        Released {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            customer_id: 7,
+            to: who.clone()
+        }
+    );
+    indexed!(
+        "proposed",
+        id,
+        Proposed {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            choice: Choice::Credit(7),
+            approver: approver.clone()
+        }
+    );
+    indexed!(
+        "paid_out",
+        id,
+        PaidOut {
+            deposit: id.clone(),
+            amount: 1,
+            to: who.clone(),
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "payout_proposed",
+        id,
+        PayoutProposed {
+            deposit: id.clone(),
+            amount: 1,
+            to: who.clone(),
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "approver_added",
+        approver,
+        ApproverAdded {
+            approver: approver.clone(),
+            limit: 1
+        }
+    );
+    indexed!(
+        "approver_removed",
+        approver,
+        ApproverRemoved {
+            approver: approver.clone()
+        }
+    );
+    indexed!("customer_issued", 7u64, CustomerIssued { customer_id: 7 });
+    indexed!(
+        "receiver_bound",
+        who,
+        ReceiverBound {
+            receiver: who.clone()
+        }
+    );
 }
 
 #[test]
