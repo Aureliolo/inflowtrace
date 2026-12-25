@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
 import { muxedContractAddress } from '../strkey.ts';
@@ -489,6 +490,64 @@ describe('invalid link', () => {
     expect(html).not.toContain('Get test USDC');
     expect(html).not.toMatch(/href="(https?:|mailto:)/);
     expect(count(html, '<main')).toBe(1);
+  });
+});
+
+describe('who pays the fee', () => {
+  const owed = (reference: string, recurring?: true) => ({
+    reference,
+    amount: 25_000_000n,
+    ...(recurring && { recurring }),
+  });
+  const billing = (...openInvoices: ReturnType<typeof owed>[]): PayView['config'] => ({
+    ...config,
+    customers: config.customers.map((c) => (c.id === BigInt(customerId) ? { ...c, openInvoices } : c)),
+  });
+  const title = (over: Partial<PayView>): string =>
+    /<h1 class="label">(.*?)<\/h1>/.exec(payHtml(view({ amount: '2.5', ...over })))?.[1] ?? '';
+
+  it('says the shop covers it on an invoice link, and that the invoice is paid in full', () => {
+    const html = payHtml(view({ customerId: '43', amount: '1.100022', feeBps: 5.01 }));
+    expect(rows(html)).toContain(`Network fee=Covered by ${MERCHANT_NAME}`);
+    expect(rows(html)).toContain('To be credited=Invoice paid in full');
+    expect(html).toContain('Fee covered, under 5 min');
+    expect(html).not.toContain('Up to');
+    expect(html).not.toContain('At least');
+  });
+
+  it('keeps saying so once credited', () => {
+    const progress = credited({ received: 11_000_220n, credited: 10_990_200n, burnKnown: true });
+    expect(rows(payHtml(view({ customerId: '43', amount: '1.100022', progress })))).toContain(
+      `Network fee=Covered by ${MERCHANT_NAME}`,
+    );
+  });
+
+  it('takes it off a top-up and says nothing is covered', () => {
+    const html = payHtml(view({ amount: '2.5', feeBps: 5.01 }));
+    expect(rows(html).find((r) => r.startsWith('To be credited='))).toContain('At least');
+    expect(html).toContain('The fee comes out of your payment');
+    expect(html.toLowerCase()).not.toContain('covered');
+  });
+
+  it('names the invoice the link carries when two share an amount', () => {
+    const both = billing(owed('INV-1'), owed('INV-2'));
+    expect(title({ config: both, invoice: 'INV-2' })).toBe(`Invoice INV-2 from ${MERCHANT_NAME}`);
+    expect(title({ config: both, invoice: 'INV-9' })).toBe(`Invoice INV-1 from ${MERCHANT_NAME}`);
+  });
+
+  it('names a recurring invoice only when the link carries it', () => {
+    const monthly = billing(owed('INV-3', true));
+    expect(title({ config: monthly, invoice: 'INV-3' })).toBe(`Invoice INV-3 from ${MERCHANT_NAME}`);
+    for (const invoice of ['INV-9', undefined])
+      expect(title({ config: monthly, ...(invoice && { invoice }) })).toBe(`Top up your ${MERCHANT_NAME} account`);
+  });
+});
+
+describe('the copy buttons beside the amount and the address', () => {
+  it('share the side padding of one rule', () => {
+    const css = readFileSync(new URL('pay.css', import.meta.url), 'utf8');
+    const rules = [...css.matchAll(/\.co \.kr\.ad \{([^}]*)\}/g)].map(([, body]) => body);
+    expect(rules.join('')).not.toMatch(/padding(-inline|-left|-right)?:/);
   });
 });
 

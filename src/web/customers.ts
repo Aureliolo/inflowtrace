@@ -8,7 +8,7 @@ import type { Customer } from '../recovery/types.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
 import { icon } from './icons.ts';
-import { linkProblem } from './pay-model.ts';
+import { billed, exactText, fromStellarUnits, linkProblem, toStellarUnits } from './pay-model.ts';
 import {
   asOfHtml,
   customerInvoices,
@@ -146,18 +146,48 @@ export function payLinkDialog({ deployments, customers }: WebConfig): string {
     `<dialog id="pay-link-dialog" aria-labelledby="pay-link-title"><div class="plink">` +
     `<h2 id="pay-link-title">Create pay link</h2>` +
     `<div class="fld"><span>Customer</span><div class="seg" id="pay-link-customer" role="group" aria-label="Customer">` +
-    `${choices}</div></div><div class="fld"><label for="pay-link-amount">Amount (USDC)</label>` +
+    `${choices}</div></div><div id="pay-link-invoices"></div><div class="fld"><label for="pay-link-amount">Amount (USDC)</label>` +
     `<input id="pay-link-amount" inputmode="decimal" autocomplete="off"></div>` +
     `<div id="pay-link-out" aria-live="polite"></div><div class="dfoot"><button class="btn" type="button" id="pay-link-close">Close</button></div></div></dialog>`
   );
 }
 
-export function payLinkHtml(config: WebConfig, base: string, customerId: string, amount: string): string {
+export function payLinkInvoices(
+  { customers }: WebConfig,
+  rows: readonly PaymentRow[],
+  customerId: string,
+  picked?: string,
+): string {
+  const customer = customers.find((c) => String(c.id) === customerId);
+  const { open } = customer ? customerInvoices(customer, rows) : { open: [] };
+  if (open.length === 0) return '';
+  const choices = open
+    .map(
+      ({ reference, amount }) =>
+        `<button type="button" data-invoice="${escapeHtml(reference)}" data-amount="${fromStellarUnits(amount)}" ` +
+        `aria-pressed="${String(reference === picked)}">${escapeHtml(reference)}, ${exactText(amount)} USDC</button>`,
+    )
+    .join('');
+  return `<div class="fld"><span>Open invoice</span><div class="seg" role="group" aria-label="Open invoice">${choices}</div></div>`;
+}
+
+export function payLinkHtml(
+  config: WebConfig,
+  base: string,
+  customerId: string,
+  amount: string,
+  invoice?: string,
+): string {
   const value = amount.trim();
   if (value === '') return '';
   const problem = linkProblem({ customerId, amount: value }, config, 'The amount');
   if (problem !== undefined) return `<p class="res warn">${escapeHtml(problem)}</p>`;
-  const url = new URL(`pay.html?${new URLSearchParams({ id: customerId, amount: value }).toString()}`, base).href;
+  const query = new URLSearchParams({ id: customerId, amount: value });
+  if (invoice !== undefined) {
+    const [first, second] = billed(config, customerId, toStellarUnits(value));
+    if (first?.reference !== invoice || second) query.set('invoice', invoice);
+  }
+  const url = new URL(`pay.html?${query.toString()}`, base).href;
   return (
     `<p class="mono">${escapeHtml(url)}</p>` +
     `<button class="btn primary" type="button" data-copy="${escapeHtml(url)}">Copy link</button>` +
@@ -165,23 +195,37 @@ export function payLinkHtml(config: WebConfig, base: string, customerId: string,
   );
 }
 
-export function mountPayLink(config: WebConfig): void {
+export function mountPayLink(config: WebConfig, rows: () => readonly PaymentRow[]): void {
   document.body.insertAdjacentHTML('beforeend', payLinkDialog(config));
   const dialog = control('pay-link-dialog', HTMLDialogElement);
   const amount = control('pay-link-amount', HTMLInputElement);
   const choices = [...byId('pay-link-customer').querySelectorAll<HTMLElement>('button')];
   let customer = '';
+  let invoice: string | undefined;
   const show = (): void => {
     for (const choice of choices) choice.setAttribute('aria-pressed', String(choice.dataset['customer'] === customer));
-    byId('pay-link-out').innerHTML = payLinkHtml(config, location.href, customer, amount.value);
+    byId('pay-link-invoices').innerHTML = payLinkInvoices(config, rows(), customer, invoice);
+    byId('pay-link-out').innerHTML = payLinkHtml(config, location.href, customer, amount.value, invoice);
   };
-  amount.addEventListener('input', show);
+  amount.addEventListener('input', () => {
+    invoice = undefined;
+    show();
+  });
+  byId('pay-link-invoices').addEventListener('click', ({ target }) => {
+    if (!(target instanceof HTMLElement) || target.dataset['invoice'] === undefined) return;
+    invoice = target.dataset['invoice'];
+    amount.value = target.dataset['amount'] ?? '';
+    show();
+    byId('pay-link-invoices').querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+  });
   byId('pay-link-close').addEventListener('click', () => {
     dialog.close();
   });
   byId('pay-link-customer').addEventListener('click', ({ target }) => {
     if (!(target instanceof HTMLElement) || target.dataset['customer'] === undefined) return;
     customer = target.dataset['customer'];
+    if (invoice !== undefined) amount.value = '';
+    invoice = undefined;
     show();
   });
   document.addEventListener('click', ({ target }) => {
@@ -190,6 +234,7 @@ export function mountPayLink(config: WebConfig): void {
     const picked = opener.dataset['paylink'];
     customer = picked === undefined || picked === '' ? (choices[0]?.dataset['customer'] ?? '') : picked;
     amount.value = '';
+    invoice = undefined;
     show();
     dialog.showModal();
   });

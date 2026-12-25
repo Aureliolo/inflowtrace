@@ -282,7 +282,7 @@ ${introHtml(sandboxed)}
 initTheme();
 initCopy();
 initExpand();
-mountPayLink(config);
+mountPayLink(config, () => rows);
 
 const TESTNET = `${icon('flask')}Testnet. Test USDC only.`;
 const MAINNET = `${icon('search')}Reads public Stellar mainnet. Sends nothing.`;

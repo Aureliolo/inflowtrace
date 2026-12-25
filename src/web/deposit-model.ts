@@ -5,6 +5,7 @@ import { depositFactoriesOf, type Deployments } from '../deploy/record.ts';
 import { deskItems, viaDepositAddress } from '../demo/demo.ts';
 import { attestationUrl, type FetchFn } from '../relayer/attestation.ts';
 import { mergeDeposits } from '../recovery/load.ts';
+import { contractOf } from '../recovery/address.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import { scan } from '../scan/scan.ts';
@@ -21,6 +22,8 @@ import { BURN_TO_STELLAR } from '../scan/message.ts';
 export const EXAMPLE_TX = '0xc73cf0c66b836c017fd0a1e1f349087cce82ea0f6f920b869e8407f38612a7a8';
 
 export const isTxHash = (text: string): boolean => /^0x[0-9a-f]{64}$/i.test(text);
+
+export const isStellarHash = (text: string): boolean => /^[0-9a-f]{64}$/i.test(text);
 
 type TreasuryKind = 'main' | 'test';
 
@@ -166,7 +169,8 @@ export type State =
         | 'arrived'
         | 'foreign'
         | 'swept'
-        | 'received';
+        | 'received'
+        | 'stellar-unknown';
     }
   | { kind: 'paid-out'; tx: string; amount?: bigint }
   | { kind: 'waiting'; low: boolean; unread?: true }
@@ -182,6 +186,7 @@ export interface Found {
   time?: number;
   payer?: SenderKind | 'unchecked';
   payment?: { chain: ChainName; tx: string; amount?: bigint; more?: boolean };
+  into?: Target;
 }
 
 type SenderKind = 'wallet' | 'contract';
@@ -198,12 +203,7 @@ export interface Reads {
 
 type Settlement = NonNullable<Deposit['chain']>['settled'];
 
-async function depositOf(
-  reads: Reads,
-  transfer: Transfer,
-  target: Target,
-  snapshot: readonly Deposit[],
-): Promise<{ deposit: Deposit | undefined; settled: Settlement }> {
+function transferKeys(transfer: Transfer): [(d: Deposit) => boolean, () => string] {
   const domain = CHAINS[transfer.chain].domain;
   const nonce = transfer.nonce?.toLowerCase();
   // A direct mint has no arrival record, so only its Stellar transaction names it.
@@ -211,13 +211,25 @@ async function depositOf(
     nonce === undefined
       ? d.txHash === transfer.arrivedTx
       : d.chain?.cctp?.sourceDomain === domain && d.chain.cctp.nonce.toLowerCase() === nonce;
+  return [same, () => (nonce === undefined ? String(transfer.arrivedTx) : `${String(domain)}:${nonce}`)];
+}
+
+const settlementKey = ({ txHash, chain }: Deposit): string =>
+  chain?.cctp ? `${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce.toLowerCase()}` : txHash;
+
+async function depositOf(
+  reads: Reads,
+  [same, keyOf]: [(d: Deposit) => boolean, (d: Deposit | undefined) => string],
+  target: Target,
+  snapshot: readonly Deposit[],
+): Promise<{ deposit: Deposit | undefined; settled: Settlement }> {
   const saved = snapshot.find(same);
   if (saved?.chain?.settled) return { deposit: saved, settled: saved.chain.settled };
   try {
     const { deposits, settlements } = await scan(reads.rpc, { rpcUrl: TESTNET_RPC, ...target });
     const deposit = mergeDeposits(saved ? [saved] : [], deposits).find(same);
     // The scan sets no settlement on a saved arrival the RPC has already dropped.
-    const settled = settlements.get(nonce === undefined ? String(transfer.arrivedTx) : `${String(domain)}:${nonce}`);
+    const settled = settlements.get(keyOf(deposit));
     return {
       deposit: deposit?.chain && settled ? { ...deposit, chain: { ...deposit.chain, settled } } : deposit,
       settled,
@@ -234,20 +246,24 @@ function withSource(deposit: Deposit, tx: string): Deposit {
 
 async function refundOf(
   reads: Reads,
-  chain: ChainName,
+  chain: ChainName | undefined,
   txHash: string,
 ): Promise<{ tx: string; url: string } | undefined> {
   try {
     const hit = await irisLookup(reads.iris)(STELLAR_DOMAIN, { transactionHash: txHash });
     const tx = hit?.destinationMintTxHash;
     const back = chainOfDomain(hit?.destinationDomain) ?? chain;
-    return tx === undefined ? undefined : { tx, url: CHAINS[back].explorer + tx };
+    return tx === undefined || back === undefined ? undefined : { tx, url: CHAINS[back].explorer + tx };
   } catch {
     return undefined;
   }
 }
 
-async function settledState(reads: Reads, chain: ChainName, settled: Settlement): Promise<State | undefined> {
+async function settledState(
+  reads: Reads,
+  chain: ChainName | undefined,
+  settled: Settlement,
+): Promise<State | undefined> {
   if (settled?.kind === 'payout')
     return { kind: 'paid-out', tx: settled.txHash, ...(settled.amount !== undefined && { amount: settled.amount }) };
   if (settled?.kind === 'refund') {
@@ -262,7 +278,7 @@ async function settledState(reads: Reads, chain: ChainName, settled: Settlement)
 async function stateOf(
   reads: Reads,
   config: WebConfig,
-  chain: ChainName,
+  chain: ChainName | undefined,
   deposit: Deposit,
   target: Target,
 ): Promise<State> {
@@ -300,12 +316,32 @@ async function fromAddress(reads: Reads, config: WebConfig, tx: string, snapshot
   return { ...(await follow(reads, config, burn, snapshot)), payment };
 }
 
+async function fromArrival(reads: Reads, config: WebConfig, tx: string, snapshot: readonly Deposit[]): Promise<Found> {
+  const targets = targetsOf(config.deployments);
+  const saved = snapshot.find((d) => d.txHash === tx);
+  const paidTo = saved && targets.find((t) => t.treasury === contractOf(saved.destination));
+  for (const target of paidTo ? [paidTo] : targets) {
+    const { deposit, settled } = await depositOf(
+      reads,
+      [(d) => d.txHash === tx, (d) => (d ? settlementKey(d) : tx)],
+      target,
+      snapshot,
+    );
+    if (!deposit) continue;
+    const chain = chainOfDomain(deposit.chain?.cctp?.sourceDomain ?? deposit.sourceChain);
+    const state = (await settledState(reads, chain, settled)) ?? (await stateOf(reads, config, chain, deposit, target));
+    return { state, deposit, into: target, time: deposit.ledgerTime };
+  }
+  return { state: { kind: 'stellar-unknown' } };
+}
+
 export async function lookUp(
   reads: Reads,
   config: WebConfig,
   tx: string,
   snapshot: readonly Deposit[],
 ): Promise<Found> {
+  if (isStellarHash(tx)) return fromArrival(reads, config, tx, snapshot);
   const transfer = await findTransfer(reads.iris, tx, targetsOf(config.deployments));
   if (!transfer) return fromAddress(reads, config, tx, snapshot);
   const [found, alsoPlain] = await Promise.all([
@@ -325,7 +361,7 @@ async function follow(
   const { tx } = transfer;
   const paidTo = transfer.target ?? transfer.unbooked;
   const [held, sent] = await Promise.all([
-    paidTo && transfer.complete ? depositOf(reads, transfer, paidTo, snapshot) : undefined,
+    paidTo && transfer.complete ? depositOf(reads, transferKeys(transfer), paidTo, snapshot) : undefined,
     reads.sourceTime(transfer.chain, tx).catch(() => undefined),
   ]);
   const deposit = held?.deposit && withSource(held.deposit, tx);

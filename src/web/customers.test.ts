@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
-import { customersHtml, payLinkDialog, payLinkHtml } from './customers.ts';
+import { customersHtml, payLinkDialog, payLinkHtml, payLinkInvoices } from './customers.ts';
 import { paymentRows, rowAmount } from './payments.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn } from '../deploy/record.ts';
@@ -320,6 +320,37 @@ describe('pay link', () => {
     expect(html).toContain('data-copy="https://example.test/pay.html?id=7&amp;amount=2.5"');
     expect(html).toContain('Show QR code');
     expect(html).toContain('<svg');
+  });
+
+  it('offers the open invoices of the chosen customer and not the paid one', () => {
+    const settled = paymentRows(
+      [{ ...paid, customerId: 43n, deposit: { ...paid.deposit, amount: 11_000_220n } } as unknown as DeskItem],
+      config.treasury,
+      config.customers,
+      undefined,
+      1_797_334_000,
+    );
+    const html = payLinkInvoices(config, settled, '43', 'INV-4302');
+    expect(html).toContain('data-amount="1.35" aria-pressed="true">INV-4302, 1.35 USDC');
+    expect(html).not.toContain('INV-4301');
+    expect(payLinkInvoices(config, [], '43')).toContain('INV-4301, 1.100022 USDC');
+    expect(payLinkInvoices(config, [], '7')).toBe('');
+  });
+
+  it('carries the invoice reference only where the amount alone would not name it', () => {
+    const made = (amount: string, invoice: string, at = config): string =>
+      payLinkHtml(at, 'https://example.test/', '43', amount, invoice);
+    expect(made('1.35', 'INV-4302')).toContain('amount=1.35&amp;invoice=INV-4302"');
+    expect(made('1.100022', 'INV-4301')).not.toContain('invoice=');
+    const twice = {
+      ...config,
+      customers: config.customers.map((c) =>
+        c.id === 43n
+          ? { ...c, openInvoices: ['INV-1', 'INV-2'].map((reference) => ({ reference, amount: 25_000_000n })) }
+          : c,
+      ),
+    };
+    expect(made('2.5', 'INV-1', twice)).toContain('invoice=INV-1"');
   });
 
   it('says what is wrong with an amount and offers no link, and stays quiet while empty', () => {

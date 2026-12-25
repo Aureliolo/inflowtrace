@@ -10,6 +10,7 @@ import {
   STELLAR_ISSUER,
   WALLET_WAIT,
   amountView,
+  billed,
   clockTime,
   customerLabel,
   exactText,
@@ -54,6 +55,7 @@ export interface PayView {
   phone: boolean;
   customerId: string;
   amount: string;
+  invoice?: string;
   network: NetworkId;
   method: Method;
   wallet: WalletView;
@@ -163,16 +165,21 @@ function offer(v: PayView, method: Method): string {
   if (v.network === 'stellar') return 'No fee, in seconds';
   if (method === 'wallet') return 'No fee, 15 to 20 min';
   const fee = plannedFee(v);
-  const price = fee === undefined ? 'Small fee' : fee === 0n ? 'No fee' : `Up to ${exactText(fee)} USDC fee`;
+  const price =
+    fee === 0n
+      ? 'No fee'
+      : invoiced(v)
+        ? 'Fee covered'
+        : fee === undefined
+          ? 'Small fee'
+          : `Up to ${exactText(fee)} USDC fee`;
   return `${price}, under 5 min`;
 }
 
-type Billed = Pick<PayView, 'config' | 'customerId' | 'amount'>;
+type Billed = Pick<PayView, 'config' | 'customerId' | 'amount' | 'invoice'>;
 
-const invoiceOf = ({ config, customerId, amount }: Billed): string | undefined =>
-  config.customers
-    .find((c) => c.id === BigInt(customerId))
-    ?.openInvoices.find((i) => !i.recurring && i.amount === toStellarUnits(amount))?.reference;
+const invoiceOf = ({ config, customerId, amount, invoice }: Billed): string | undefined =>
+  billed(config, customerId, toStellarUnits(amount), invoice)[0]?.reference;
 
 export const invoiced = (v: Billed): boolean => invoiceOf(v) !== undefined;
 
@@ -185,9 +192,12 @@ function feeWarning(v: PayView): string {
   );
 }
 
+const COVERED = `Covered by ${MERCHANT_NAME}`;
+
 function planned(v: PayView, method: Method | 'wallet'): { fee: string; credited: string } {
   const units = toStellarUnits(v.amount);
   if (v.network === 'stellar' || method === 'wallet') return { fee: 'None', credited: usdc(exactText(units)) };
+  if (invoiced(v) && plannedFee(v) !== 0n) return { fee: COVERED, credited: 'Invoice paid in full' };
   if (v.feeBps === undefined) return { fee: 'Calculating', credited: 'Calculating' };
   const fee = feeOf(units, v.feeBps);
   if (fee === 0n) return { fee: 'None', credited: usdc(exactText(units)) };
@@ -242,7 +252,14 @@ function summary(v: PayView): string {
       ? ''
       : v.network === 'stellar'
         ? ''
-        : row('Network fee', p.received > p.credited ? usdc(exactText(p.received - p.credited)) : 'None')
+        : row(
+            'Network fee',
+            p.received <= p.credited
+              ? 'None'
+              : invoiced(v) && p.loose === undefined
+                ? COVERED
+                : usdc(exactText(p.received - p.credited)),
+          )
     : p.stage === 'waiting'
       ? row('Network fee', planned(v, v.method).fee)
       : '';

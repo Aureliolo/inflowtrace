@@ -80,6 +80,7 @@ function start(customerId: string, amount: string): void {
   const checkedAt = new Map<NetworkId, number>();
   let alreadyPaid: AlreadyPaid | undefined;
   let anyway = false;
+  let { invoice } = link;
   const unreadable = new Set<NetworkId>();
   let paymentOpen = false;
   let attempts = 0;
@@ -112,6 +113,7 @@ function start(customerId: string, amount: string): void {
       phone: phoneQuery.matches,
       customerId,
       amount,
+      ...(invoice && { invoice }),
       network,
       method,
       wallet: { ...wallet, stuck },
@@ -612,9 +614,12 @@ function start(customerId: string, amount: string): void {
     for (const details of document.querySelectorAll('details')) details.open = true;
   });
   const checkPaid = async (): Promise<void> => {
-    if (sent || !invoiced({ config, customerId, amount })) return;
+    if (sent || !invoiced({ config, customerId, amount, ...(invoice && { invoice }) })) return;
     const read = await import('./pay-paid.ts');
-    alreadyPaid = await read.alreadyPaid(rpcFetch, config, BigInt(customerId), requested);
+    const bill = await read.alreadyPaid(rpcFetch, config, BigInt(customerId), requested, invoice);
+    if (bill === undefined) return;
+    invoice = bill.reference;
+    if (bill.date !== undefined) alreadyPaid = bill;
     render();
   };
 

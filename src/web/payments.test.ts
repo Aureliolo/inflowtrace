@@ -464,7 +464,7 @@ describe('payments table', () => {
     expect(marks([waiting])).toHaveLength(1);
   });
 
-  it('says a released payment was matched by hand', () => {
+  it('says a released payment was matched to the customer', () => {
     expect(SETTLED_BADGES.Released).toContain('title="Matched to the customer, then sent out of the treasury."');
   });
 

@@ -7,6 +7,7 @@ import { parseConfig } from './config.ts';
 import {
   LookupFailed,
   codeOf,
+  isStellarHash,
   isTxHash,
   lookUp,
   signClaim,
@@ -16,7 +17,6 @@ import {
 } from './deposit-model.ts';
 import { openSource } from './deposit-address.ts';
 import {
-  badHashHtml,
   claimNoteHtml,
   claimedHtml,
   failureHtml,
@@ -76,5 +76,4 @@ async function show(): Promise<void> {
   }
 }
 
-if (isTxHash(tx)) await show();
-else if (tx !== '') result.innerHTML = badHashHtml;
+if (isTxHash(tx) || isStellarHash(tx)) await show();
