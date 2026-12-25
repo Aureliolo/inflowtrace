@@ -43,7 +43,19 @@ import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
-import { homeHtml, homeLoadingHtml, introHtml, PERIODS, TRY_KEY, updatedText, type Mine, type Period } from './home.ts';
+import {
+  homeHtml,
+  homeLoadingHtml,
+  introHtml,
+  landingTracker,
+  PERIODS,
+  TRY_KEY,
+  tryDone,
+  updatedText,
+  type Mine,
+  type Period,
+  type TryStep,
+} from './home.ts';
 import { customersHtml, mountPayLink, payLinkButton } from './customers.ts';
 import {
   exportWarning,
@@ -106,6 +118,7 @@ let acting: string | undefined;
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
 let mine: Mine | undefined;
+const landings = landingTracker();
 let shownAt = Math.floor(Date.now() / 1000);
 let readAt = shownAt;
 let period: Period = '7d';
@@ -609,6 +622,8 @@ function savedAt(): number | undefined {
   return failed ? readAt : undefined;
 }
 
+const tried = (step?: TryStep): TryStep[] => tryDone(localStorage, Object.keys(localStorage), step);
+
 function showHome(): void {
   byId('home-body').innerHTML = homeHtml(
     rows,
@@ -618,8 +633,9 @@ function showHome(): void {
     failed,
     chainBalance,
     savedAt(),
-    sandboxed && localStorage.getItem(TRY_KEY) === null,
+    sandboxed && localStorage.getItem(TRY_KEY) === null ? tried() : undefined,
     mine,
+    landings(rows, current !== undefined && !isSaved(current) && !failed, Date.now()),
   );
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   for (const slot of document.querySelectorAll('[data-upd]'))
@@ -1060,6 +1076,9 @@ document.addEventListener('click', (event) => {
       document.querySelector('#sandbox-body .det:not(.hist-row, .pending)')?.scrollIntoView({ block: 'nearest' });
   }
 });
+window.addEventListener('pageshow', ({ persisted }) => {
+  if (persisted && current) showHome();
+});
 window.addEventListener('hashchange', () => {
   arrive(location.hash);
 });
@@ -1081,6 +1100,12 @@ freighter
     if (current) show(current);
   });
 if (sandboxed)
+  new MutationObserver(() => {
+    if (tried().includes('settle') || !document.querySelector('#sandbox-card .dc-steps [data-f="tx"]')) return;
+    tried('settle');
+    if (current) showHome();
+  }).observe(byId('sandbox-body'), { childList: true, subtree: true });
+if (sandboxed)
   sandboxRefresh = mountSandbox(
     byId('sandbox-body'),
     config,
@@ -1091,6 +1116,7 @@ if (sandboxed)
     (payment, arrived) => {
       if (arrived && payment.txHash !== mine?.txHash) return;
       mine = { txHash: payment.txHash, amount: payment.amount, arrived };
+      tried('send');
       if (current) showHome();
     },
   );

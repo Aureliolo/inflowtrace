@@ -3,6 +3,7 @@ import { amountHtml, escapeHtml } from '../demo/page.ts';
 import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
 import { icon } from './icons.ts';
+import { SESSION_PREFIX } from './pay-model.ts';
 import { customerCell } from './stray-rows.ts';
 import { usdcText } from './test-payment.ts';
 import {
@@ -46,6 +47,8 @@ export interface Inflow {
   labels: string[];
   dates: string[];
   previous: bigint;
+  previousBars: bigint[];
+  previousDates: string[];
   previousLabel: string;
   change: number | undefined;
 }
@@ -63,7 +66,6 @@ const startOf = (now: number, period: Period): number =>
 
 export function inflow(all: readonly PaymentRow[], now: number, period: Period): Inflow {
   const rows = counted(all);
-  const midnight = Math.floor(now / DAY) * DAY;
   const today = period === 'today';
   const days = period === '3d' ? 3 : 7;
   const start = startOf(now, period);
@@ -82,9 +84,13 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
         ? dayOf(start + i * DAY)
         : String(new Date((start + i * DAY) * 1000).getUTCDate()),
   );
-  const dates = bars.map((_, i) =>
-    today ? `${dayOf(midnight)}, ${String(i).padStart(2, '0')}:00` : dayOf(start + i * DAY),
+  const span = (today ? 1 : days) * DAY;
+  const previousBars = bars.map((_, i) =>
+    sumIn(rows, start + i * step - span, Math.min(start + (i + 1) * step, end) - span),
   );
+  const dated = (from: number): string[] =>
+    bars.map((_, i) => (today ? `${dayOf(from)}, ${String(i).padStart(2, '0')}:00` : dayOf(from + i * DAY)));
+  const dates = dated(start);
   return {
     total,
     count: rows.filter((row) => row.time >= start && row.time < end).length,
@@ -92,6 +98,8 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
     labels,
     dates,
     previous,
+    previousBars,
+    previousDates: dated(start - span),
     previousLabel: today ? `Yesterday until ${clock(now)}` : `Previous ${String(days)} days`,
     change: previous > 0n ? Math.round(Number(((total - previous) * 100n) / previous)) : undefined,
   };
@@ -162,7 +170,7 @@ export function ageText(seconds: number): string {
 export interface Route {
   name: string;
   state: 'ok' | 'idle' | 'warn' | 'none' | 'wait' | 'empty';
-  text: string;
+  time: string;
 }
 
 const DOMAINS: readonly SourceChain[] = [...Object.values(CHAINS).map((chain) => chain.domain), 'stellar'];
@@ -174,34 +182,30 @@ export function routes(rows: readonly PaymentRow[], transit: Transit | undefined
   const landed = arrivedRows(rows).filter((row) => row.status !== 'Paid out');
   return DOMAINS.map((domain) => {
     const last = newest(landed, domain);
-    const lastText = last > 0 ? `Last delivery ${ageText(now - last)} ago.` : 'No deliveries yet.';
     const late = (transit?.burns ?? []).filter((burn) => burn.domain === domain && isDelayed(burn, now));
     const unread = typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain));
     const name = chainLabel(domain);
-    if (unread)
-      return {
-        name,
-        state: transit === undefined ? 'wait' : 'none',
-        text: transit === undefined ? 'Still checking.' : 'Unknown, live read failed.',
-      };
+    if (unread) return { name, state: transit === undefined ? 'wait' : 'none', time: '' };
     if (late.length > 0)
-      return {
-        name,
-        state: 'warn',
-        text: `Delayed ${ageText(now - Math.min(...late.map((burn) => burn.time)))}. ${CLEARS} ${lastText}`,
-      };
-    return { name, state: last === 0 ? 'empty' : now - last <= FRESH_WITHIN ? 'ok' : 'idle', text: lastText };
+      return { name, state: 'warn', time: `${ageText(now - Math.min(...late.map((burn) => burn.time)))} waiting` };
+    if (last === 0) return { name, state: 'empty', time: '' };
+    return { name, state: now - last <= FRESH_WITHIN ? 'ok' : 'idle', time: `${ageText(now - last)} ago` };
   });
 }
 
 const BADGE = {
-  ok: `<span class="badge ok">${icon('check')}Last 24 hours</span>`,
-  idle: '<span class="badge">Idle</span>',
+  ok: `<span class="badge ok">${icon('check')}Working</span>`,
+  idle: '<span class="badge">Quiet</span>',
   warn: `<span class="badge warn">${icon('alert')}Delayed</span>`,
   none: '<span class="badge">Unknown</span>',
   empty: '<span class="badge">No deliveries</span>',
-  wait: '<span class="skel" style="width:96px;height:20px"></span>',
+  wait: '<span class="skel" style="width:72px;height:20px"></span><span class="sr">Still checking</span>',
 };
+
+const ROUTE_HINT =
+  `Working: a delivery in the last 24 hours. Quiet: none in that time. ` +
+  `Delayed: a payment has waited over ${String(DELAYED_AFTER / 60)} min. Unknown: the network could not be read. ` +
+  `The time is the last delivery, or how long a delayed payment has waited.`;
 
 const niceMax = (value: number): number => {
   if (value <= 0) return 1;
@@ -237,28 +241,35 @@ function inflowPanel(
   updating: boolean,
 ): string {
   const flow = inflow(all, now, period);
-  const peak = niceMax(Number(flow.bars.reduce((a, b) => (b > a ? b : a), 0n)) / UNIT);
+  const peak = niceMax(Number([...flow.bars, ...flow.previousBars].reduce((a, b) => (b > a ? b : a), 0n)) / UNIT);
   const name = PERIODS.find(([id]) => id === period)?.[1] ?? '';
   const span = period === 'today' ? 'today' : `in the last ${period === '3d' ? '3' : '7'} days`;
   const dated = dateSpan(flow.dates, period);
   const window = offline ? `${period === 'today' ? ' ' : ', '}${dated.replace(/^from /, '')}` : ` ${span}`;
-  const change =
-    flow.change !== undefined ? `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%` : '';
-  const arrivals = `${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'}${window}${change}`;
-  const bar = (v: bigint, tip: string): string => {
-    if (v === 0n) return `<div class="bk" data-tip="${tip}"></div>`;
-    const height = `${String((Number(v) / UNIT / peak) * 100)}%`;
+  const chip =
+    updating || flow.change === undefined
+      ? ''
+      : `<span class="badge chg" title="Against the ${flow.previousLabel.toLowerCase()}">` +
+        `${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%</span>`;
+  const arrivals = `${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'}${window}`;
+  const height = (v: bigint): string => `${String((Number(v) / UNIT / peak) * 100)}%`;
+  const bar = (v: bigint, i: number): string => {
+    const before = flow.previousBars[i] ?? 0n;
+    const figures = [
+      `${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC`,
+      `${flow.previousDates[i] ?? ''}: ${formatRounded(before)} USDC`,
+    ];
+    const tip = figures.join('&#10;');
+    if (v === 0n && before === 0n) return `<div class="bk" data-tip="${tip}"></div>`;
+    const part = (name: string, value: bigint): string =>
+      value === 0n ? '' : `<div class="${name}" style="height:${height(value)}"></div>`;
     return (
-      `<div class="bk" data-tip="${tip}" tabindex="0" role="img" aria-label="${tip}" style="--h:${height}">` +
-      `<div class="bar" style="height:${height}"></div></div>`
+      `<div class="bk" data-tip="${tip}" tabindex="0" role="img" aria-label="${figures.join(', ')}" ` +
+      `style="--h:${height(v > before ? v : before)}">${part('prev', before)}${part('bar', v)}</div>`
     );
   };
   const empty = flow.count === 0;
-  const bars = empty
-    ? updating
-      ? ''
-      : noneText(all, now, period, dated, offline)
-    : flow.bars.map((v, i) => bar(v, `${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC`)).join('');
+  const bars = empty ? (updating ? '' : noneText(all, now, period, dated, offline)) : flow.bars.map(bar).join('');
   const half = String(Number((peak / 2).toFixed(2)));
   const scale = empty ? '' : `<span>${String(peak)}</span><span>${half}</span><span>0</span>`;
   const previousLabel = offline ? flow.previousLabel.replace('Yesterday', 'Day before') : flow.previousLabel;
@@ -270,7 +281,7 @@ function inflowPanel(
         `<button type="button" data-per="${id}" aria-pressed="${String(id === period)}">${label}</button>`,
     ).join('') +
     `</div></div>
-<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small></div><div class="kpi-c">` +
+<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small>${chip}</div><div class="kpi-c">` +
     `${updating ? '&nbsp;' : arrivals}</div>` +
     `<div class="kpi-c">Paid and unmatched arrivals. Direct transfers and payouts are not counted.</div></div>` +
     `<div class="t"><div class="kpi-h">${updating ? '&nbsp;' : previousLabel}</div>` +
@@ -284,12 +295,12 @@ function inflowPanel(
   );
 }
 
-function recentPanel(rows: readonly PaymentRow[]): string {
+function recentPanel(rows: readonly PaymentRow[], fresh: ReadonlySet<string>): string {
   const body = rows
     .slice(0, 5)
     .map(
       (row) =>
-        `<tr><td>${customerCell(row)}<div class="show-sm muted sm">${dateOf(row.time)}, ${chainLabel(row.domain)}</div>` +
+        `<tr${fresh.has(row.stellarTx ?? '') ? ' class="landed"' : ''}><td>${customerCell(row)}<div class="show-sm muted sm">${dateOf(row.time)}, ${chainLabel(row.domain)}</div>` +
         `</td><td class="num"><b>${rowAmount(row)}</b></td><td class="hide-sm">${chainLabel(row.domain)}</td><td>` +
         `${statusBadge(row.status)}</td><td class="hide-sm muted">${dateOf(row.time)}</td></tr>`,
     )
@@ -393,14 +404,60 @@ function mineRow({ amount, arrived }: Mine): string {
 }
 
 export const TRY_KEY = 'inflowtrace-try-dismissed';
+export const TRY_DONE_KEY = 'inflowtrace-try-done';
 
-function tryItHtml(offline: boolean): string {
+const TRY_STEPS = ['send', 'settle', 'pay'] as const;
+export type TryStep = (typeof TRY_STEPS)[number];
+
+export function tryDone(
+  store: Pick<Storage, 'getItem' | 'setItem'>,
+  stored: readonly string[],
+  step?: TryStep,
+): TryStep[] {
+  const kept = (store.getItem(TRY_DONE_KEY) ?? '').split(',');
+  const paid = stored.some((key) => key.startsWith(SESSION_PREFIX));
+  const done = TRY_STEPS.filter((s) => s === step || kept.includes(s) || (s === 'pay' && paid));
+  if (done.length > 0) store.setItem(TRY_DONE_KEY, done.join(','));
+  return done;
+}
+
+const LAND_MS = 2000;
+
+export function landingTracker(): (rows: readonly PaymentRow[], live: boolean, at: number) => ReadonlySet<string> {
+  let seen: Set<string> | undefined;
+  const until = new Map<string, number>();
+  return (rows, live, at) => {
+    if (live) {
+      const txs = arrivedRows(rows).flatMap((row) => row.stellarTx ?? []);
+      for (const tx of txs) if (seen && !seen.has(tx)) until.set(tx, at + LAND_MS);
+      seen = new Set([...(seen ?? []), ...txs]);
+    }
+    return new Set([...until].filter(([, end]) => end > at).map(([tx]) => tx));
+  };
+}
+
+function tryItHtml(offline: boolean, done: readonly TryStep[]): string {
+  const steps: Record<TryStep, [string, string]> = {
+    send: [
+      'Send a test payment',
+      `<button class="btn" type="button" data-try-send${offline ? ' disabled title="Offline"' : ''}>Send payment</button>`,
+    ],
+    settle: ['Settle it in Test mode', '<a class="btn" href="#sandbox" data-go="sandbox">Open Test mode</a>'],
+    pay: ['Open a pay page', '<a class="btn" href="pay.html?id=43&amp;amount=2">Open pay page</a>'],
+  };
+  const cells = TRY_STEPS.map((step, i) => {
+    const ticked = done.includes(step);
+    const [title, action] = steps[step];
+    return (
+      `<li${ticked ? ' class="done"' : ''}><span class="tn" aria-hidden="true">${ticked ? icon('check') : String(i + 1)}</span>` +
+      `<b>${title}${ticked ? '<span class="sr">, done</span>' : ''}</b>${action}</li>`
+    );
+  }).join('');
   return (
-    `<section class="panel tryit" aria-label="Try it"><h2>Try it</h2><ol><li>` +
-    `<button class="lnk" type="button" data-try-send${offline ? ' disabled title="Offline"' : ''}>Send a test payment</button></li><li>` +
-    `<a href="#sandbox" data-go="sandbox">Settle it in Test mode</a></li><li>` +
-    `<a href="pay.html?id=43&amp;amount=2">Open a pay page</a></li></ol>` +
-    `<button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('x')}</button></section>`
+    `<section class="panel tryit" aria-label="Try it"><div class="ph"><h2>Try it</h2>` +
+    `<span class="muted sm">${String(done.length)} of ${String(TRY_STEPS.length)}</span>` +
+    `<button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('cross')}</button></div>` +
+    `<ol>${cells}</ol></section>`
   );
 }
 
@@ -412,8 +469,9 @@ export function homeHtml(
   offline = false,
   chain?: readonly ChainBalance[],
   saved?: number,
-  guide = false,
+  guide?: readonly TryStep[],
   mine?: Mine,
+  fresh: ReadonlySet<string> = new Set(),
 ): string {
   const t = totals(rows);
   const updating = saved !== undefined && !offline;
@@ -462,16 +520,16 @@ export function homeHtml(
     ? ''
     : `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div>` +
       `<ul class="routes">${routes(rows, transit, now)
-        .map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="sub">${r.text}</span></li>`)
-        .join('')}</ul></section>`;
-  const fresh =
+        .map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="when">${r.time}</span></li>`)
+        .join('')}</ul><p class="hint">${ROUTE_HINT}</p></section>`;
+  const none =
     `<div class="res info fault" role="status">${icon('down')}<span>` +
     `<b>No deposits yet.</b> Share the pay page to receive the first one. <a href="pay.html">Open pay page</a></span>` +
     `</div>`;
   const grid = empty
     ? health && `<div class="hgrid solo"><div class="rcol">${health}</div></div>`
-    : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period, offline, updating)}${recentPanel(rows)}</div>` +
+    : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period, offline, updating)}${recentPanel(rows, fresh)}</div>` +
       `<div class="rcol">${unmatchedPanel(rows, now)}${health}</div></div>`;
   const row = mine === undefined ? '' : mineRow(mine);
-  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline) : ''}${empty && !offline && !updating ? fresh : ''}${strip}${grid}`;
+  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline, guide) : ''}${empty && !offline && !updating ? none : ''}${strip}${grid}`;
 }
