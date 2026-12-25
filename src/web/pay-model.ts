@@ -339,8 +339,8 @@ export const SESSION_TTL_MS = 60 * 60_000;
 
 export const SESSION_PREFIX = 'inflowtrace-pay:';
 
-export const sessionKey = (treasury: string, customerId: string, amount: string): string =>
-  `${SESSION_PREFIX}${treasury}:${customerId}:${amount}`;
+export const sessionKey = (treasury: string, customerId: string, amount: string, invoice?: string): string =>
+  `${SESSION_PREFIX}${treasury}:${customerId}:${amount}${invoice ? `:${invoice}` : ''}`;
 
 export function loadSession(store: Pick<Storage, 'getItem'>, key: string, now: number): Session | undefined {
   try {

@@ -28,7 +28,7 @@ Any address or post-quantum key in the treasury's approver set, listed with a li
 
 - Can: settle unmatched deposits on the Test mode treasury, which has two approvers, one Stellar key and one post-quantum key, so that any visitor can try a real settlement. Each has a limit of 1.50 USDC per deposit. Up to it one key settles alone, and above it both must choose the same. Paying out unrecorded funds needs two listed Stellar addresses, so these two keys cannot do it (T19).
 - Cannot: touch the main treasury, whose approver set does not list it (`only_a_listed_approver_settles`, S1 in the invariants). Release a credit, issue ids or change the approver set, which need the admin. Take more than Test mode holds, which is a few 1 USDC test burns.
-- If it leaks: it holds only testnet rights on the Test mode treasury. Replace it with `inflowtrace deploy --sandbox --rotate-approver --rotate-pq-approver`, then `wrangler secret put` both names. Someone may disable it, and then the desk says so.
+- If it leaks: it holds only testnet rights on the Test mode treasury. Replace it with `inflowtrace deploy --sandbox --rotate-approver --rotate-pq-approver --approver-secret-out <file> --pq-secret-out <file>`. Then publish both new secrets with the Worker in one go, `npm run deploy:relayer -- --secrets-file <file>`, as [deployment.md](deployment.md) describes. Do not set them one by one with `wrangler secret put`, since each call goes live at once. Someone may disable it, and then the desk says so.
 - Mainnet: no equivalent. Test mode is testnet only.
 
 ## The relayer's EVM key

@@ -56,6 +56,7 @@ export interface PayView {
   customerId: string;
   amount: string;
   invoice?: string;
+  part?: true;
   network: NetworkId;
   method: Method;
   wallet: WalletView;
@@ -165,6 +166,7 @@ function offer(v: PayView, method: Method): string {
   if (v.network === 'stellar') return 'No fee, in seconds';
   if (method === 'wallet') return 'No fee, 15 to 20 min';
   const fee = plannedFee(v);
+  if (v.part && fee !== 0n) return 'Under 5 min';
   const price =
     fee === 0n
       ? 'No fee'
@@ -184,7 +186,7 @@ const invoiceOf = ({ config, customerId, amount, invoice }: Billed): string | un
 export const invoiced = (v: Billed): boolean => invoiceOf(v) !== undefined;
 
 function feeWarning(v: PayView): string {
-  if (v.network === 'stellar' || (plannedFee(v) ?? 1n) === 0n) return '';
+  if (v.part || v.network === 'stellar' || (plannedFee(v) ?? 1n) === 0n) return '';
   if (invoiced(v)) return `<p class="hint">Circle's transfer fee is covered by ${MERCHANT_NAME}.</p>`;
   return (
     `<p class="hint">The fee comes out of your payment, so slightly less than ${amountView(v.amount).text} USDC ` +
@@ -197,7 +199,8 @@ const COVERED = `Covered by ${MERCHANT_NAME}`;
 function planned(v: PayView, method: Method | 'wallet'): { fee: string; credited: string } {
   const units = toStellarUnits(v.amount);
   if (v.network === 'stellar' || method === 'wallet') return { fee: 'None', credited: usdc(exactText(units)) };
-  if (invoiced(v) && plannedFee(v) !== 0n) return { fee: COVERED, credited: 'Invoice paid in full' };
+  if (invoiced(v) && plannedFee(v) !== 0n)
+    return { fee: COVERED, credited: `${usdc(amountView(v.amount).text)} in full` };
   if (v.feeBps === undefined) return { fee: 'Calculating', credited: 'Calculating' };
   const fee = feeOf(units, v.feeBps);
   if (fee === 0n) return { fee: 'None', credited: usdc(exactText(units)) };
@@ -469,6 +472,7 @@ function rest(v: PayView, remaining: bigint): string {
     ...v,
     amount: fromStellarUnits(units),
     method: target.kind === 'unavailable' ? 'wallet' : v.method,
+    ...(invoiced(v) && { part: true as const }),
   };
   const why =
     units > remaining
@@ -477,6 +481,7 @@ function rest(v: PayView, remaining: bigint): string {
   return (
     lostNote(v) +
     why +
+    (due.part ? `<p class="hint">${MERCHANT_NAME} will match your payments to this invoice.</p>` : '') +
     (target.kind === 'unavailable' ? `<p class="hint">${escapeHtml(target.reason)}</p>` : '') +
     methodTabs(due, target) +
     (due.method === 'scan' ? scanPane(due, target, false) : walletPane(due))
