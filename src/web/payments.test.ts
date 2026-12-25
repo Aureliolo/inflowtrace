@@ -15,6 +15,7 @@ import {
   paymentsCsv,
   paymentsHtml,
   resolvedCsv,
+  statementHtml,
   totals,
   type PaymentRow,
 } from './payments.ts';
@@ -107,7 +108,7 @@ describe('the export for reconciliation', () => {
   it('adds the reconciliation columns after the ones a reader already has', () => {
     const [head = ''] = paymentsCsv([]).split('\n');
     expect(head).toMatch(
-      /^Amount \(USDC\),.*,Stellar transaction,Source transaction,Sender,Customer ID first named,Booked to customer ID,Booked to customer name,Unmatched reason,Decision,Approved by,Settlement transaction,"Settlement date/,
+      /^Amount \(USDC\),.*,Stellar transaction,Source transaction,Sender,Reference,Customer ID first named,Booked to customer ID,Booked to customer name,Unmatched reason,Decision,Approved by,Settlement transaction,"Settlement date/,
     );
   });
 
@@ -348,7 +349,7 @@ describe('payments filters, paging and export', () => {
       'Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,"Date (ISO 8601, UTC)",Stellar transaction,',
     );
     expect(line).toBe(
-      `1.50,1.4998050,In,Matched by hand,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(12)}`,
+      `1.50,1.4998050,In,Matched by hand,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(13)}`,
     );
     expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(
       /^0\.9999,0\.9999000,/,
@@ -394,7 +395,7 @@ describe('payments table', () => {
     const terms = [...html.matchAll(/<div(?: data-op="(.)")?><dt>([^<]*)<\/dt>/g)].map(([, op = '', label]) =>
       [op, label].join(' ').trim(),
     );
-    expect(terms).toEqual(['Matched', '+ Unmatched', '+ Other transfers', '− Paid out', '= Balance']);
+    expect(terms).toEqual(['Matched', '+ Unmatched', '+ Received', '− Paid out', '= Balance']);
     expect(html).not.toMatch(/<dd class="num">−/);
   });
 
@@ -408,6 +409,47 @@ describe('payments table', () => {
     expect(none).toContain('Search by customer, amount, reference, network, sender or transaction.');
     expect(none).toContain('data-clear-search');
     expect(paymentsHtml(rows)).toContain('class="stmt"');
+  });
+
+  it('prints a sum that adds up, keeping the exact figures in the titles', () => {
+    const html = statementHtml({ ...totals([]), credited: 10_040_000n, unmatched: 10_040_000n, balance: 20_080_000n });
+    expect([...html.matchAll(/<span title="([^"]*)">([^<]*)</g)].map(([, exact, shown]) => [exact, shown])).toEqual([
+      ['1.004', '1.01'],
+      ['1.004', '1.00'],
+      ['2.008', '2.01'],
+    ]);
+  });
+
+  it('finds a reference of digits, and a hand match by either word or the Matched filter', () => {
+    const item = paid(T - 100, 10_000_000n);
+    const memo = { type: 'text', value: '20260012' };
+    const rows = paymentRows(
+      [{ ...item, deposit: { ...item.deposit, memo } } as DeskItem, credited],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
+    const found = (query: string, picks = {}): string[] =>
+      filterPayments(rows, { query, picks, page: 0 }, T).map((row) => row.status);
+    expect(found('20260012')).toEqual(['Matched']);
+    expect(found('credited')).toEqual(['Matched by hand']);
+    expect(found('matched')).toEqual(['Matched by hand', 'Matched']);
+    expect(found('', { status: 'Matched' })).toEqual(['Matched by hand', 'Matched']);
+    expect(found('', { status: 'Matched by hand' })).toEqual(['Matched by hand']);
+    expect(paymentsCsv(rows).split('\r\n')[0]).toContain(',Sender,Reference,');
+  });
+
+  it('gives the payments of one Stellar transaction their own detail rows, and shows a long reference in full', () => {
+    const item = paid(T - 100, 10_000_000n);
+    const memo = { type: 'text', value: 'INV-2026-000000000000000000000042' };
+    const of = (eventId: string): DeskItem =>
+      ({ ...item, deposit: { ...item.deposit, memo, chain: { ...item.deposit.chain, eventId } } }) as DeskItem;
+    const html = paymentsHtml(paymentRows([of('1'), of('2')], config.treasury, config.customers, undefined, T));
+    const ids = [...html.matchAll(/aria-controls="(x-[^"]*)"/g)].map(([, id]) => id);
+    expect(new Set(ids).size).toBe(2);
+    expect(html).toContain(`title="${memo.value}"`);
+    expect(html).toContain(`<dt>Reference</dt><dd class="mono">${memo.value}</dd>`);
   });
 
   it('leads an opened payment with why it was matched, then its steps with only the times that are known', () => {
@@ -455,6 +497,28 @@ describe('payments table', () => {
     expect(html).toContain('<td class="hide-sm">INV-&lt;9&gt;</td>');
     expect(html).not.toContain('Direction');
     expect(filterPayments(rows, { ...freshPayments, query: 'inv-<9' }, T)).toHaveLength(1);
+  });
+
+  it('leaves the reference column out when no payment in the whole list carries one', () => {
+    const rows = paymentRows([paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    const html = paymentsHtml(rows);
+    expect(html).not.toContain('Reference</th>');
+    expect(html).not.toContain('<td class="hide-sm">—</td>');
+    expect(html).toContain('<td colspan="6">');
+  });
+
+  it('keeps the id of a payment detail when a newer payment arrives above it', () => {
+    const early = { ...paid(T - 100, 10_000_000n) };
+    const older = { ...early, deposit: { ...early.deposit, txHash: 'a1'.repeat(32) } } as DeskItem;
+    const newer = { ...early, deposit: { ...early.deposit, txHash: 'b2'.repeat(32), ledgerTime: T - 5 } } as DeskItem;
+    const ids = (items: DeskItem[]): string[] =>
+      [
+        ...paymentsHtml(paymentRows(items, config.treasury, config.customers, undefined, T)).matchAll(
+          /aria-controls="(x-[^"]*)"/g,
+        ),
+      ].map(([, id = '']) => id);
+    const [before] = ids([older]);
+    expect(ids([older, newer])[1]).toBe(before);
   });
 
   it('states the reconciliation in the table only, with no sentence repeating its figures', () => {

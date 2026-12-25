@@ -16,7 +16,7 @@ import {
   type Facet,
   type Picks,
 } from './filters.ts';
-import { SETTLED_BADGES, badge } from './badges.ts';
+import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
 import { PAYOUT_LABEL, PQ_LABEL, RESOLUTION, customerCell, ownersOf, reasonOf, unitOf, who } from './stray-rows.ts';
 import { csvText, shortId } from './shared.ts';
@@ -74,6 +74,7 @@ export interface PaymentRow {
   recipient?: string;
   why?: string;
   memo?: string;
+  key?: string;
   inAt?: number;
   creditTx?: string;
   creditAt?: number;
@@ -99,7 +100,7 @@ const BURN_TO_STELLAR = 10n;
 
 const BADGES: Record<PaymentStatus, string> = {
   ...SETTLED_BADGES,
-  'Matched by hand': badge('ok', 'user', 'Matched by hand'),
+  'Matched by hand': SETTLED_BADGES.Credited,
   Received: `<span class="badge ok">${icon('down')}Received</span>`,
   Delayed: `<span class="badge warn">${icon('alert')}Delayed</span>`,
   Unmatched: `<a class="badge warn" href="#unmatched" data-go="unmatched">Unmatched${icon('chev')}</a>`,
@@ -237,7 +238,8 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
 const landedRows = (items: readonly DeskItem[], customers: readonly Customer[], treasury: Treasury): PaymentRow[] =>
   items.flatMap((item) => {
     const audit = auditOf(item, customers, treasury);
-    return arrived(item, customers, treasury).map((row) => ({ ...row, audit }));
+    const key = `${item.deposit.txHash}-${item.deposit.chain?.eventId ?? ''}`;
+    return arrived(item, customers, treasury).map((row) => ({ ...row, key, audit }));
   });
 
 export function paymentRows(
@@ -343,6 +345,9 @@ function legsOf(row: PaymentRow): Movement[] {
   return [{ row, direction: 'In', at: row.time, tx: row.stellarTx }, ...leaving];
 }
 
+export const detailId = (row: PaymentRow, direction = legsOf(row)[0]?.direction): string =>
+  `x-${direction ?? ''}-${row.key ?? row.sourceTx ?? ''}`;
+
 export function movements(rows: readonly PaymentRow[]): Movement[] {
   return rows
     .flatMap((row) => legsOf(row).filter((leg) => row.only === undefined || leg.direction === row.only))
@@ -368,6 +373,7 @@ const searchText = (row: PaymentRow): string =>
     chainLabel(row.domain),
     row.sender ?? '',
     row.status,
+    row.status === 'Matched by hand' ? 'Credited' : '',
   ].join(' ');
 const HASH_MIN = 4;
 
@@ -416,9 +422,9 @@ const reasonLine = ({ why, reason }: PaymentRow): string => {
 const REFERENCE_MAX = 28;
 const shortReference = (memo: string): string => (memo.length > REFERENCE_MAX ? shortId(memo) : memo);
 
-function paymentRow(move: Movement, i: number): string {
+function paymentRow(move: Movement, referenced: boolean): string {
   const { row, direction, at } = move;
-  const id = `x${String(i)}`;
+  const id = escapeHtml(detailId(row, direction));
   const out = direction === 'Out';
   const network = chainLabel(row.domain);
   const search = searchText(row);
@@ -443,14 +449,19 @@ function paymentRow(move: Movement, i: number): string {
         ? escapeHtml(party)
         : `<span class="mono">${escapeHtml(shortId(party))}</span>`;
   const reference = row.memo === undefined ? undefined : escapeHtml(shortReference(row.memo));
+  const fullReference = row.memo === undefined ? '' : escapeHtml(row.memo);
+  const referenceLine = fullReference === '' ? '' : `<dt>Reference</dt><dd class="mono">${fullReference}</dd>`;
+  const referenceTitle = reference === fullReference ? '' : ` title="${fullReference}"`;
   return (
     `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td>` +
     `<button class="xb" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}<span class="num">` +
     `${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${stamp}, ${network}${reference === undefined ? '' : `, ${reference}`}</div>` +
-    `</td><td>${statusBadge(row.status)}</td><td>${customerCell(row)}</td><td class="hide-sm">${reference ?? '—'}</td>` +
+    `</td><td>${statusBadge(row.status)}</td><td>${customerCell(row)}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
     `<td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td>` +
-    `</tr><tr class="ex" id="${id}" hidden><td colspan="7">${reasonLine(row)}${timeline(row)}` +
-    (exactLine === '' && paidTo === '' && sender === '' ? '' : `<dl class="kv">${exactLine}${paidTo}${sender}</dl>`) +
+    `</tr><tr class="ex" id="${id}" hidden><td colspan="${referenced ? '7' : '6'}">${reasonLine(row)}${timeline(row)}` +
+    (exactLine === '' && paidTo === '' && sender === '' && referenceLine === ''
+      ? ''
+      : `<dl class="kv">${exactLine}${referenceLine}${paidTo}${sender}</dl>`) +
     `</td></tr>`
   );
 }
@@ -476,7 +487,7 @@ const paymentFacets: readonly Facet<PaymentRow>[] = [
     id: 'status',
     label: 'Status',
     options: STATUSES.map((status) => [status, status]),
-    matches: (row, value) => row.status === value,
+    matches: (row, value) => row.status === value || (value === 'Matched' && row.status === 'Matched by hand'),
   },
   {
     id: 'network',
@@ -487,7 +498,7 @@ const paymentFacets: readonly Facet<PaymentRow>[] = [
 ];
 
 export interface PaymentsState {
-  picks: Picks;
+  readonly picks: Picks;
   query: string;
   page: number;
   saved?: number | undefined;
@@ -507,8 +518,9 @@ export const filterPayments = (
   const match = (row: PaymentRow): boolean =>
     own(row) ||
     amountMatches(row, needle) ||
+    row.memo?.toLowerCase() === needle ||
     (needle.length >= HASH_MIN &&
-      [row.stellarTx, row.refundTx, row.sourceTx].some((tx) => tx?.toLowerCase().includes(needle) === true));
+      [row.stellarTx, row.refundTx, row.sourceTx, row.memo].some((t) => t?.toLowerCase().includes(needle) === true));
   const inPicks = (row: PaymentRow): PaymentRow[] => {
     const legs = legsOf(row);
     const kept = legs.filter((leg) => applyFacets([{ ...row, time: leg.at }], paymentFacets, picks, now).length > 0);
@@ -551,6 +563,7 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
     'Stellar transaction',
     'Source transaction',
     'Sender',
+    'Reference',
     'Customer ID first named',
     'Booked to customer ID',
     'Booked to customer name',
@@ -584,6 +597,7 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
         move.tx ?? '',
         row.sourceTx ?? '',
         row.sender ?? '',
+        row.memo ?? '',
         String(audit.namedId ?? ''),
         String(audit.bookedId ?? ''),
         audit.bookedName ?? '',
@@ -634,15 +648,26 @@ export function resolvedCsv(
   });
 }
 
+const toCent = (units: bigint): bigint =>
+  units > 0n && units < 50_000n ? units : ((units + 50_000n) / 100_000n) * 100_000n;
+
 export function statementHtml(t: Totals): string {
-  const term = (op: string, label: string, value: bigint): string =>
-    `<div${op === '' ? '' : ` data-op="${op}"`}><dt>${label}</dt><dd class="num">${usdc(value)}</dd></div>`;
+  const terms = [
+    { op: '', label: 'Matched', sign: 1n, exact: t.credited },
+    { op: '+', label: 'Unmatched', sign: 1n, exact: t.unmatched },
+    ...(t.received > 0n ? [{ op: '+', label: 'Received', sign: 1n, exact: t.received }] : []),
+    ...(t.paidOut > 0n ? [{ op: '−', label: 'Paid out', sign: -1n, exact: t.paidOut }] : []),
+  ].map((term) => ({ ...term, shown: toCent(term.exact) }));
+  // The printed line has to add up, so the largest term takes the rounding difference.
+  const [largest] = terms.toSorted((x, y) => Number(y.exact - x.exact));
+  const off = toCent(t.balance) - terms.reduce((sum, term) => sum + term.sign * term.shown, 0n);
+  if (largest) largest.shown += largest.sign * off;
+  const line = (op: string, label: string, shown: bigint, exact: bigint): string =>
+    `<div${op === '' ? '' : ` data-op="${op}"`}><dt>${label}</dt><dd class="num">${grouped(amountHtml(shown, exact))} USDC</dd></div>`;
   return (
     `<dl class="stmt" role="group" aria-label="Reconciliation">` +
-    `${term('', 'Matched', t.credited)}${term('+', 'Unmatched', t.unmatched)}` +
-    (t.received > 0n ? term('+', 'Other transfers', t.received) : '') +
-    (t.paidOut > 0n ? term('−', 'Paid out', t.paidOut) : '') +
-    `${term('=', 'Balance', t.balance)}</dl>`
+    terms.map(({ op, label, shown, exact }) => line(op, label, shown, exact)).join('') +
+    `${line('=', 'Balance', toCent(t.balance), t.balance)}</dl>`
   );
 }
 
@@ -673,6 +698,7 @@ export function paymentsHtml(
   const first = page * PAGE_SIZE;
   const shown = shownMoves.slice(first, first + PAGE_SIZE);
   const chips = `${searchChipHtml(state.query)}${chipsHtml(paymentFacets, state.picks)}`;
+  const referenced = rows.some((row) => row.memo !== undefined);
   const table =
     shown.length === 0
       ? `<div class="empty">` +
@@ -682,9 +708,9 @@ export function paymentsHtml(
             '<span>Search by customer, amount, reference, network, sender or transaction.</span>' +
             '<button class="btn" type="button" data-clear-search>Clear search</button>') +
         `</div>`
-      : `<table><thead><tr><th>Amount</th><th>Status</th><th>Customer</th><th class="hide-sm">Reference</th>` +
+      : `<table><thead><tr><th>Amount</th><th>Status</th><th>Customer</th>${referenced ? '<th class="hide-sm">Reference</th>' : ''}` +
         `<th class="hide-sm">Counterparty</th><th class="hide-sm">Network</th><th class="hide-sm">Date (UTC)</th></tr>` +
-        `</thead><tbody>${shown.map(paymentRow).join('')}</tbody></table>`;
+        `</thead><tbody>${shown.map((move) => paymentRow(move, referenced)).join('')}</tbody></table>`;
   const range = shownMoves.length === 0 ? '0' : `${String(first + 1)}-${String(first + shown.length)}`;
   const pager =
     shownMoves.length === 0

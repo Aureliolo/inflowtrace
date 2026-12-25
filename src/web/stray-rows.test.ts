@@ -202,6 +202,7 @@ describe('resolved table', () => {
     const credited = stray({}, { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43' });
     expect(resolution(credited)).toBe(SETTLED_BADGES.Credited);
     expect(SETTLED_BADGES.Credited).toContain('badge ok');
+    expect(SETTLED_BADGES.Credited).toContain('Matched by hand');
   });
 
   it('lists only the statuses an open deposit can have, and shows a neutral icon for an empty result', () => {

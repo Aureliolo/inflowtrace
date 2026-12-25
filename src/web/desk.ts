@@ -35,7 +35,7 @@ import {
   viewOf,
   type DeskView,
 } from './desk-model.ts';
-import { opensSearch, stepOption, suggestHtml, suggestions, type Page, type Suggestion } from './search-suggest.ts';
+import { mountSearch, type Page, type Suggestion } from './search-suggest.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
@@ -90,6 +90,7 @@ import {
   initExpand,
   initTheme,
   listLoadingHtml,
+  redraw,
 } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
@@ -180,7 +181,7 @@ ${THEME_SWITCH}
 <button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
   `${icon('search')}</button>
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}` +
-  `<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="top-suggest"></label>` +
+  `<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="top-suggest"><kbd aria-hidden="true">/</kbd></label>` +
   `<div class="sugg" id="top-suggest" role="listbox" aria-label="Search results" hidden></div>
 <span class="sp"></span>
 ` +
@@ -452,7 +453,7 @@ function drawCards(): void {
 
 function replace(id: string, element: Element, html: string): void {
   if (drawn.get(id) === html) return;
-  element.innerHTML = html;
+  redraw(element, html);
   drawn.set(id, html);
 }
 
@@ -508,11 +509,13 @@ function showResolved(desk: DeskView): void {
     done.length > 0 && found.length === 0
       ? `<div class="card"><div class="empty">${icon('search')}<b>No resolved deposits match</b></div></div>`
       : resolvedTable(found, desk.treasury, config.customers, approvers, opened);
+  const focused = document.activeElement;
   replace('done', byId('strays-done'), html);
   for (const slot of byId('strays-done').querySelectorAll<HTMLElement>('[data-card]')) {
     const item = done.find((i) => i.deposit.txHash === slot.dataset['card']);
     if (item && opened.has(item.deposit.txHash)) showRow(item, slot, desk);
   }
+  if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true });
   byId('count-done').textContent = String(done.length);
 }
 
@@ -577,16 +580,21 @@ function showRows(next: DeskView): void {
   shownAt = Math.floor(Date.now() / 1000);
   rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
   showPayments();
-  byId('customers-body').innerHTML = customersHtml(deployments, config.customers, rows, savedAt());
-  byId('treasury-body').innerHTML = treasuryList(deployments, config.treasury, rows, savedAt(), chainBalance, booked);
+  replace('customers', byId('customers-body'), customersHtml(deployments, config.customers, rows, savedAt()));
+  replace(
+    'treasury',
+    byId('treasury-body'),
+    treasuryList(deployments, config.treasury, rows, savedAt(), chainBalance, booked),
+  );
   showHome();
   applySearch();
+  search.refresh();
 }
 
 function showPayments(): void {
   paying.query = control('top-search', HTMLInputElement).value;
   paying.saved = failed ? savedAt() : undefined;
-  byId('payments-body').innerHTML = paymentsHtml(rows, paying, shownAt);
+  replace('payments', byId('payments-body'), paymentsHtml(rows, paying, shownAt));
 }
 
 let chainBalance: readonly ChainBalance[] | undefined;
@@ -612,16 +620,20 @@ function savedAt(): number | undefined {
 }
 
 function showHome(): void {
-  byId('home-body').innerHTML = homeHtml(
-    rows,
-    transit,
-    shownAt,
-    period,
-    failed,
-    chainBalance,
-    savedAt(),
-    sandboxed && localStorage.getItem(TRY_KEY) === null,
-    mine,
+  replace(
+    'home',
+    byId('home-body'),
+    homeHtml(
+      rows,
+      transit,
+      shownAt,
+      period,
+      failed,
+      chainBalance,
+      savedAt(),
+      sandboxed && localStorage.getItem(TRY_KEY) === null,
+      mine,
+    ),
   );
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   for (const slot of document.querySelectorAll('[data-upd]'))
@@ -831,112 +843,62 @@ function refilter(): void {
   showUnmatched();
   followSelection();
 }
-function runSearch(): void {
-  if (searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(view)) go('payments', true);
+function runSearch(move = true): void {
+  if (move && searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(view))
+    go('payments', true);
   refilter();
 }
 function clearSearch(): void {
-  suggest('');
+  search.close();
   setSearching(false);
   if (searchBox.value === '') return;
   searchBox.value = '';
   refilter();
 }
-const listbox = byId('top-suggest');
 const PAGES: readonly Page[] = [
   ...VIEWS.map(([id, label]) => ({ label, view: id })),
   { label: 'Find a deposit', href: 'deposit.html' },
 ];
-let found: readonly Suggestion[] = [];
-let active = -1;
-function paintSuggest(): void {
-  const open = found.length > 0;
-  listbox.innerHTML = suggestHtml(found, active);
-  listbox.hidden = !open;
-  searchBox.setAttribute('aria-expanded', String(open));
-  const field = searchBox.parentElement;
-  if (field) {
-    listbox.style.left = `${String(field.offsetLeft)}px`;
-    listbox.style.width = `${String(field.offsetWidth)}px`;
-  }
-  if (active < 0) searchBox.removeAttribute('aria-activedescendant');
-  else searchBox.setAttribute('aria-activedescendant', `sugg-${String(active)}`);
-  document.getElementById(`sugg-${String(active)}`)?.scrollIntoView({ block: 'nearest' });
-}
-function suggest(query: string): void {
-  found = suggestions(query, { customers: config.customers, rows, pages: PAGES }, shownAt);
-  active = -1;
-  paintSuggest();
-}
-function choose(pick: Suggestion): void {
-  suggest('');
-  searchBox.blur();
-  setSearching(false);
+function showPick(pick: Suggestion): void {
   if (pick.href !== undefined) {
     location.assign(pick.href);
     return;
   }
   searchBox.value = pick.find ?? '';
-  if (pick.find !== undefined) paying.picks = {};
   go(pick.view ?? '', true);
   refilter();
-  const row = pick.open === undefined ? null : document.querySelector<HTMLElement>(pick.open);
+  if (pick.open === undefined) {
+    const heading = document.querySelector<HTMLElement>(`[data-view="${view}"] h1`);
+    heading?.setAttribute('tabindex', '-1');
+    heading?.focus({ preventScroll: true });
+    return;
+  }
+  const row = document.querySelector<HTMLElement>(pick.open);
   if (row?.getAttribute('aria-expanded') === 'false') row.click();
   row?.focus();
 }
-const typed = debounce(() => {
-  if (searchBox.value !== applied) runSearch();
-}, SEARCH_MS);
-searchBox.addEventListener('input', () => {
-  suggest(searchBox.value);
-  typed();
-});
-searchBox.addEventListener('keydown', (event) => {
-  const { key } = event;
-  if ((key === 'ArrowDown' || key === 'ArrowUp') && found.length > 0) {
-    event.preventDefault();
-    active = stepOption(active, key, found.length);
-    paintSuggest();
-  } else if (key === 'Enter') {
-    const pick = found[active];
-    if (pick) {
-      event.preventDefault();
-      choose(pick);
-      return;
-    }
-    suggest('');
+const search = mountSearch({
+  box: searchBox,
+  list: byId('top-suggest'),
+  customers: config.customers,
+  pages: PAGES,
+  picks: paying.picks,
+  rows: () => rows,
+  now: () => shownAt,
+  menuOpen: () => byId('side').classList.contains('open'),
+  setSearching,
+  submit: () => {
     runSearch();
     setSearching(false);
-  } else if (key === 'Escape') {
-    if (found.length === 0) setSearching(false);
-    else {
-      event.preventDefault();
-      suggest('');
-    }
-  }
+  },
+  show: showPick,
 });
-listbox.addEventListener('mousedown', (event) => {
-  event.preventDefault();
-});
-listbox.addEventListener('click', ({ target }) => {
-  const option = target instanceof Element ? target.closest<HTMLElement>('[data-i]') : null;
-  const pick = found[Number(option?.dataset['i'] ?? -1)];
-  if (pick) choose(pick);
-});
-document.addEventListener('keydown', (event) => {
-  const typing =
-    event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]') !== null;
-  if (byId('side').classList.contains('open') || !opensSearch(event, typing)) return;
-  event.preventDefault();
-  setSearching(true);
-  searchBox.select();
-});
+const typed = debounce(() => {
+  if (searchBox.value !== applied) runSearch(!search.pagesOnly());
+}, SEARCH_MS);
+searchBox.addEventListener('input', typed);
 byId('search-open').addEventListener('click', () => {
   setSearching(!(topBar?.classList.contains('searching') ?? false));
-});
-searchBox.addEventListener('blur', () => {
-  suggest('');
-  if (searchBox.value === '') setSearching(false);
 });
 document.addEventListener('click', ({ target }) => {
   if (target instanceof Element && target.closest('[data-clear-search]')) clearSearch();

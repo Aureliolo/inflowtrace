@@ -1,7 +1,7 @@
 import { escapeHtml } from '../demo/page.ts';
 import type { Customer } from '../recovery/types.ts';
-import { idQuery } from './filters.ts';
-import { dayOf, filterPayments, freshPayments, shownAmount, type PaymentRow } from './payments.ts';
+import { idQuery, type Picks } from './filters.ts';
+import { detailId, dayOf, filterPayments, freshPayments, shownAmount, type PaymentRow } from './payments.ts';
 import { customerLabel } from './stray-rows.ts';
 
 export interface Suggestion {
@@ -43,7 +43,7 @@ export function suggestions(
       label: `${row.status === 'Paid out' ? '−' : ''}${shownAmount(row)} USDC, ${row.name ?? row.customer}, ${row.status}, ${dayOf(row.time)}`,
       view: 'payments',
       find: (row.stellarTx ?? row.sourceTx ?? '').slice(0, 16),
-      open: '#payments-body .xb',
+      open: `#payments-body .xb[aria-controls="${detailId(row)}"]`,
     }));
   const places = pages
     .filter((page) => page.label.toLowerCase().includes(needle))
@@ -79,10 +79,126 @@ interface Press {
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
+  shiftKey: boolean;
 }
 
-export function opensSearch({ key, ctrlKey, metaKey, altKey }: Press, typing: boolean): boolean {
+export function opensSearch({ key, ctrlKey, metaKey, altKey, shiftKey }: Press, typing: boolean): boolean {
   if (altKey) return false;
-  if (ctrlKey || metaKey) return key.toLowerCase() === 'k';
+  if (ctrlKey || metaKey) return !shiftKey && key.toLowerCase() === 'k';
+  // Swiss and German keyboards type "/" with Shift.
   return key === '/' && !typing;
+}
+
+interface SearchBox {
+  box: HTMLInputElement;
+  list: HTMLElement;
+  customers: readonly Customer[];
+  pages: readonly Page[];
+  picks: Picks;
+  rows: () => readonly PaymentRow[];
+  now: () => number;
+  menuOpen: () => boolean;
+  setSearching: (open: boolean) => void;
+  submit: () => void;
+  show: (pick: Suggestion) => void;
+}
+
+export function mountSearch(desk: SearchBox): { refresh: () => void; close: () => void; pagesOnly: () => boolean } {
+  const { box, list } = desk;
+  let found: readonly Suggestion[] = [];
+  let asked = '';
+  let active = -1;
+
+  function paint(): void {
+    const open = found.length > 0;
+    list.innerHTML = suggestHtml(found, active);
+    list.hidden = !open;
+    box.setAttribute('aria-expanded', String(open));
+    const field = box.parentElement;
+    if (field) {
+      list.style.left = `${String(field.offsetLeft)}px`;
+      list.style.width = `${String(field.offsetWidth)}px`;
+    }
+    if (active < 0) box.removeAttribute('aria-activedescendant');
+    else box.setAttribute('aria-activedescendant', `sugg-${String(active)}`);
+    document.getElementById(`sugg-${String(active)}`)?.scrollIntoView({ block: 'nearest' });
+  }
+  function answer(query: string, keep = -1): void {
+    asked = query;
+    const data = { customers: desk.customers, rows: desk.rows(), pages: desk.pages };
+    found = suggestions(query, data, desk.now());
+    active = keep < found.length ? keep : -1;
+    paint();
+  }
+  const close = (): void => {
+    answer('');
+  };
+  function choose(pick: Suggestion): void {
+    close();
+    box.blur();
+    desk.setSearching(false);
+    // Emptied in place: the filter chips hold this object.
+    if (pick.find !== undefined) for (const key of Object.keys(desk.picks)) desk.picks[key] = '';
+    desk.show(pick);
+  }
+
+  box.addEventListener('input', () => {
+    answer(box.value);
+  });
+  box.addEventListener('focus', () => {
+    answer(box.value);
+  });
+  box.addEventListener('blur', () => {
+    close();
+    if (box.value === '') desk.setSearching(false);
+  });
+  box.addEventListener('keydown', (event) => {
+    const { key } = event;
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      if (found.length === 0) answer(box.value);
+      if (found.length === 0) return;
+      event.preventDefault();
+      active = stepOption(active, key, found.length);
+      paint();
+    } else if (key === 'Enter') {
+      const pick = found[active];
+      if (pick) {
+        event.preventDefault();
+        choose(pick);
+        return;
+      }
+      close();
+      desk.submit();
+    } else if (key === 'Escape') {
+      if (found.length === 0) desk.setSearching(false);
+      else {
+        event.preventDefault();
+        close();
+      }
+    }
+  });
+  list.addEventListener('mousedown', (event) => {
+    event.preventDefault();
+  });
+  list.addEventListener('click', ({ target }) => {
+    const option = target instanceof Element ? target.closest<HTMLElement>('[data-i]') : null;
+    const pick = found[Number(option?.dataset['i'] ?? -1)];
+    if (pick) choose(pick);
+  });
+  document.addEventListener('keydown', (event) => {
+    const typing =
+      event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]') !== null;
+    if (desk.menuOpen() || document.querySelector('dialog[open]') || !opensSearch(event, typing)) return;
+    event.preventDefault();
+    desk.setSearching(true);
+    box.select();
+  });
+
+  return {
+    refresh: () => {
+      if (asked !== '') answer(asked, active);
+    },
+    close,
+    pagesOnly: () => found.length > 0 && found.every((s) => s.group === 'Pages'),
+  };
 }
