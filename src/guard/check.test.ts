@@ -332,14 +332,34 @@ describe('a muxed recipient on the forwarder route', () => {
     expect(codes(to(muxed(43n), { issuedCustomerIds }, 43n))).toEqual([]);
     expect(codes(to(muxed(43n), { issuedCustomerIds }, 7n))).toEqual(['CUSTOMER_ID_MISMATCH']);
     expect(codes(to(muxed(43n), {}, 7n))).toEqual(['CUSTOMER_ID_MISMATCH']);
-    expect(codes(to(muxed(7n), { issuedCustomerIds }, 443n))).toEqual(['CUSTOMER_ID_MISMATCH', 'UNKNOWN_CUSTOMER_ID']);
+    expect(codes(to(muxed(7n), { issuedCustomerIds }, 443n))).toEqual(['CUSTOMER_ID_MISMATCH']);
+    expect(checkBurn(to(muxed(43n), {}, 7n), fwd).warnings[0]?.message).toContain('customer id 43');
   });
 
-  it('still takes the number of a G or C recipient from the id bytes only', () => {
-    for (const recipient of [G, C]) {
-      expect(codes(to(recipient, { issuedCustomerIds }, 43n))).toEqual([]);
-      expect(codes(to(recipient, { issuedCustomerIds }))).toEqual(['UNKNOWN_CUSTOMER_ID']);
-    }
+  it('still takes the number of a C recipient from the id bytes', () => {
+    expect(codes(to(C, { issuedCustomerIds }, 43n))).toEqual([]);
+    expect(codes(to(C, { issuedCustomerIds }))).toEqual(['UNKNOWN_CUSTOMER_ID']);
+  });
+
+  it('refuses id bytes after a G address, which the forwarder ignores', () => {
+    expect(codes(to(G, { issuedCustomerIds }, 43n))).toEqual(['CUSTOMER_ID_IGNORED']);
+    expect(codes(to(G, {}, 43n))).toEqual(['CUSTOMER_ID_IGNORED']);
+  });
+
+  it('refuses a byte order mark before the address, which the forwarder cannot parse', () => {
+    expect(codes(to(`\u{FEFF}${muxed(43n)}`))).toEqual(['RECIPIENT_INVALID']);
+  });
+
+  it.each([
+    ['testnet', 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA'],
+    ['mainnet', 'CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75'],
+  ] as const)('refuses the %s USDC token contract as recipient', (network, token) => {
+    const plan = to(token, {
+      network,
+      mintRecipient: forwarder(network),
+      destinationCaller: forwarder(network),
+    });
+    expect(codes(plan)).toEqual(['HOOK_RECIPIENT_IS_USDC']);
   });
 });
 

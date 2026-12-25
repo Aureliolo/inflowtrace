@@ -80,8 +80,8 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 ## Add it to your stack
 
 1. **See what is missing, on your mainnet account today.** `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>` lists the deposits with no memo. It only reads.
-2. **Put a customer number on the next one, with the account you have.** Circle's forwarder accepts a muxed address, which is your account plus a number. The guard checks that number against your list before any money moves. Only 3 of 63,298 forwarder deliveries to mainnet carried one. [The code to copy, and its limits](docs/guard.md#on-the-account-you-already-have).
-3. **Settle on chain, on testnet for now.** `inflowtrace deploy` makes [your own treasury and receiver](docs/reference.md#commands). [Webhooks](docs/webhooks.md) tell your system about each event.
+2. **Put a customer number on USDC from another chain, with the account you have.** For transfers you build yourself. Circle's forwarder accepts a muxed address, your account plus a number. The guard checks that number against your list before any money moves. Only 3 of 63,298 forwarder deliveries carried one. [The code to copy, and its limits](docs/guard.md#on-the-account-you-already-have).
+3. **Settle on chain, on testnet for now.** From a clone, `inflowtrace deploy` makes [your own treasury and receiver](docs/reference.md#commands). [Webhooks](docs/webhooks.md) tell your system about each event.
 
 ## How to run and test
 
