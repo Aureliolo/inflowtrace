@@ -54,7 +54,7 @@ function recentHtml(rows: readonly PaymentRow[]): string {
     .map(
       (row) =>
         `<li><span class="muted">${dateOf(row.time)}</span>` +
-        `<b class="num">${rowAmount(row)}</b>${statusBadge(row.status)}</li>`,
+        `<b class="num">${rowAmount(row)}</b>${statusBadge(row)}</li>`,
     );
   return `<h3>Last payments (UTC)</h3><ul class="recent">${lines.join('')}</ul>`;
 }

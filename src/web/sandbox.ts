@@ -163,6 +163,8 @@ export function mountSandbox(
   const chosen = (): boolean => openTx !== undefined && openTx === opened;
   const settledElsewhere = (card: StrayItem | undefined): boolean =>
     card?.deposit.chain?.settled !== undefined && !approved.has(card.deposit.txHash);
+  const keeps = (card: StrayItem | undefined): boolean =>
+    chosen() || settledElsewhere(card) || mine.has(card?.deposit.txHash ?? '');
   const results = new Map<string, string>();
   const expanded = new Set<string>();
   const top = byId('sandbox-top');
@@ -237,8 +239,7 @@ export function mountSandbox(
         balance + (saved || failed ? `<div class="kpi-c">${asOfHtml(readAt)}</div>` : '');
     }
     const view = testCards(cards, pinned, openTx, limitOf(shown.deployments));
-    const kept = chosen() || settledElsewhere(view.current) || mine.has(view.current?.deposit.txHash ?? '');
-    const folded = !kept && pending.some((p) => !isLate(p, now));
+    const folded = !keeps(view.current) && pending.some((p) => !isLate(p, now));
     current = folded ? undefined : view.current;
     const waiting = folded && view.current ? [view.current, ...view.waiting] : view.waiting;
     openTx = current?.deposit.txHash;
@@ -274,8 +275,9 @@ export function mountSandbox(
         approval !== undefined &&
         (approval.doneAt !== undefined ||
           (approval.choice.kind === 'refund' && leg !== undefined && !legWaiting(leg, now)));
-      card.show(
-        testView(current, {
+      const offer = view.waiting.length > 0 && (elsewhere || finished);
+      card.show({
+        ...testView(current, {
           config: shown,
           treasury: table,
           issued: known,
@@ -288,12 +290,12 @@ export function mountSandbox(
           elsewhere: elsewhere ? (unansweredOnce.has(tx) ? 'Settled' : 'Settled in another tab') : undefined,
           now,
         }),
-      );
+        ...(offer && { next: true as const }),
+      });
       const result = results.get(tx);
       below =
         (result === undefined ? '' : `<div class="res" aria-live="polite">${result}</div>`) +
-        legNote(current, leg, now) +
-        (elsewhere || finished ? '<button class="btn" type="button" data-next>Show next deposit</button>' : '');
+        legNote(current, leg, now);
     }
     restOn(finished ? current?.deposit.txHash : undefined);
     redraw(
@@ -330,12 +332,22 @@ export function mountSandbox(
     if (tx === resting) return;
     clearTimeout(restTimer);
     resting = tx;
-    if (tx !== undefined) restTimer = setTimeout(showNext, REST_MS);
+    if (tx !== undefined) holdRest();
+  }
+
+  function holdRest(): void {
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => {
+      if (document.hidden || cardHost.contains(document.activeElement)) holdRest();
+      else showNext();
+    }, REST_MS);
   }
 
   function showNext(): void {
-    openTx = [...mine].reverse().find((tx) => cards?.some((c) => c.deposit.txHash === tx && isOpenCard(c)));
-    opened = undefined;
+    const waiting = testCards(cards ?? [], pinned, openTx, limitOf(shown.deployments)).waiting.map(
+      (c) => c.deposit.txHash,
+    );
+    openTx = opened = [...mine].reverse().find((tx) => waiting.includes(tx)) ?? waiting[0];
     render();
   }
 
@@ -392,7 +404,7 @@ export function mountSandbox(
       shown = read.config;
       for (const [tx, { action, signer }] of unheard) {
         const item = read.view.items.find((i) => i.deposit.txHash === tx);
-        if (!item || !holdsVote(item.deposit, action, signer)) continue;
+        if (!item || !(item.deposit.chain?.settled || holdsVote(item.deposit, action, signer))) continue;
         for (const held of [unheard, sentAt, pinned, results]) held.delete(tx);
       }
       for (const tx of releaseSent(sentAt, readFrom))
@@ -424,8 +436,10 @@ export function mountSandbox(
       if (arrivals.length > 0) saveMine(sessionStorage, mine);
       if (arrivals.length > 0) {
         landed = arrivals;
-        const [first] = arrivedHtml(arrivals, items, read.view.treasury).fresh;
-        const held = chosen() || settledElsewhere(cards.find((c) => c.deposit.txHash === openTx));
+        const first = arrivedHtml(arrivals, items, read.view.treasury).fresh.find((tx) =>
+          cards?.some((c) => c.deposit.txHash === tx),
+        );
+        const held = keeps(cards.find((c) => c.deposit.txHash === openTx));
         if (first !== undefined && !held) openTx = first;
       }
       const held = await readBalance(
@@ -679,7 +693,7 @@ export function mountSandbox(
       void settle(action, current, postQuantum);
     },
     touched: () => {
-      opened = openTx;
+      openTx = opened = current?.deposit.txHash;
     },
     connect: () => undefined,
     lookAgain: () => void refresh(),
@@ -688,10 +702,7 @@ export function mountSandbox(
   desk.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest('button') : null;
     if (target instanceof Element && target.closest('#deliveries > summary')) readHooks();
-    if (resting !== undefined) {
-      clearTimeout(restTimer);
-      restTimer = setTimeout(showNext, REST_MS);
-    }
+    if (resting !== undefined) holdRest();
     if (button?.dataset['next'] !== undefined) {
       showNext();
       card.focusAmount();
