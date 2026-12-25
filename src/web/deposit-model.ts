@@ -330,7 +330,11 @@ async function fromArrival(reads: Reads, config: WebConfig, tx: string, snapshot
     if (!deposit) continue;
     const chain = chainOfDomain(deposit.chain?.cctp?.sourceDomain ?? deposit.sourceChain);
     const state = (await settledState(reads, chain, settled)) ?? (await stateOf(reads, config, chain, deposit, target));
-    return { state, deposit, into: target, time: deposit.ledgerTime };
+    const payer =
+      chain && state.kind === 'held' && target.kind === 'main'
+        ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked')
+        : undefined;
+    return { state, deposit, into: target, time: deposit.ledgerTime, ...(payer && { payer }) };
   }
   return { state: { kind: 'stellar-unknown' } };
 }

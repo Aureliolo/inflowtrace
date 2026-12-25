@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
 import { muxedContractAddress } from '../strkey.ts';
@@ -506,10 +505,10 @@ describe('who pays the fee', () => {
   const title = (over: Partial<PayView>): string =>
     /<h1 class="label">(.*?)<\/h1>/.exec(payHtml(view({ amount: '2.5', ...over })))?.[1] ?? '';
 
-  it('says the shop covers it on an invoice link, and that the invoice is paid in full', () => {
+  it('says the shop covers it on an invoice link, and that its whole amount is credited', () => {
     const html = payHtml(view({ customerId: '43', amount: '1.100022', feeBps: 5.01 }));
     expect(rows(html)).toContain(`Network fee=Covered by ${MERCHANT_NAME}`);
-    expect(rows(html)).toContain('To be credited=Invoice paid in full');
+    expect(rows(html)).toContain('To be credited=1.100022 USDC in full');
     expect(html).toContain('Fee covered, under 5 min');
     expect(html).not.toContain('Up to');
     expect(html).not.toContain('At least');
@@ -540,14 +539,6 @@ describe('who pays the fee', () => {
     expect(title({ config: monthly, invoice: 'INV-3' })).toBe(`Invoice INV-3 from ${MERCHANT_NAME}`);
     for (const invoice of ['INV-9', undefined])
       expect(title({ config: monthly, ...(invoice && { invoice }) })).toBe(`Top up your ${MERCHANT_NAME} account`);
-  });
-});
-
-describe('the copy buttons beside the amount and the address', () => {
-  it('share the side padding of one rule', () => {
-    const css = readFileSync(new URL('pay.css', import.meta.url), 'utf8');
-    const rules = [...css.matchAll(/\.co \.kr\.ad \{([^}]*)\}/g)].map(([, body]) => body);
-    expect(rules.join('')).not.toMatch(/padding(-inline|-left|-right)?:/);
   });
 });
 
@@ -1102,6 +1093,14 @@ describe('rest paid by wallet', () => {
     );
     expect(html).toContain('data-copy="1.001002"');
     expect(html).not.toContain('Use Connect wallet.');
+  });
+  it('says only what the books will do once an invoice is part paid', () => {
+    const progress = { stage: 'underpaid' as const, received: 5_000_000n, remaining: 6_000_220n };
+    const html = payHtml(view({ customerId: '43', amount: '1.100022', feeBps: 5.01, progress }));
+    expect(html).toContain(`${MERCHANT_NAME} will match your payments to this invoice.`);
+    expect(html).toContain('<small>Under 5 min</small>');
+    expect(html).not.toContain('The fee comes out of your payment');
+    expect(html.toLowerCase()).not.toContain('covered');
   });
   it('does not say a payment can be left while it cannot be found', () => {
     expect(payHtml(view({ unfound: true, progress: { stage: 'delayed', received: 1n } }))).not.toContain(

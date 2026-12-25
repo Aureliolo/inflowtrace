@@ -20,6 +20,7 @@ const hold = vi.hoisted(() => ({
   balance: undefined as bigint | Promise<bigint> | undefined,
   progress: undefined as object | undefined,
   source: 'pending',
+  bill: undefined as { reference: string; date?: string } | undefined,
   answer: undefined as ((account: string) => void) | undefined,
   refuse: undefined as ((error: unknown) => void) | undefined,
   rejectStellar: undefined as ((error: unknown) => void) | undefined,
@@ -67,6 +68,7 @@ vi.mock('./pay-stellar.ts', async (original) => ({
     });
   },
 }));
+vi.mock('./pay-paid.ts', () => ({ alreadyPaid: () => Promise.resolve(hold.bill) }));
 vi.mock('./pay-follow.ts', () => ({
   readsOf: () => ({ latestLedger: () => Promise.resolve(100), source: () => Promise.resolve({ state: hold.source }) }),
   walletNonce: () => Promise.resolve(undefined),
@@ -203,6 +205,7 @@ beforeEach(() => {
   hold.progress = undefined;
   hold.balance = undefined;
   hold.source = 'pending';
+  hold.bill = undefined;
 });
 
 afterEach(() => {
@@ -1026,5 +1029,24 @@ describe('pay page small faults', () => {
     const { expectedMs } = await import('./pay-model.ts');
     await page.wait(expectedMs('ethereum-sepolia', true) / 2);
     expect(bar.style.width).toBe('50%');
+  });
+});
+
+describe('pay page invoice link', () => {
+  it('says on opening that the invoice is paid', async () => {
+    hold.bill = { reference: 'INV-4301', date: '14 Dec 2026' };
+    const page = await boot('?id=43&amount=1.100022');
+    expect(page.page()).toContain('Invoice INV-4301 is already paid.');
+  });
+
+  it('keeps the payment of one invoice off the link of another with the same amount', async () => {
+    const first = await boot('?id=43&amount=2&invoice=INV-A');
+    await first.press({ method: 'wallet' });
+    await first.press({ act: 'connect' });
+    await first.press({ act: 'pay' });
+    hold.burn?.onStep?.('burn', `0x${'ab'.repeat(32)}`);
+    await first.wait(0);
+    expect((await boot('?id=43&amount=2&invoice=INV-A')).page()).toContain('Do not pay again');
+    expect((await boot('?id=43&amount=2&invoice=INV-B')).page()).not.toContain('Do not pay again');
   });
 });

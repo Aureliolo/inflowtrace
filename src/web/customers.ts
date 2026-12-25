@@ -162,6 +162,7 @@ export function payLinkInvoices(
   const { open } = customer ? customerInvoices(customer, rows) : { open: [] };
   if (open.length === 0) return '';
   const choices = open
+    .filter((invoice, i) => open.findIndex((other) => other.amount === invoice.amount) === i)
     .map(
       ({ reference, amount }) =>
         `<button type="button" data-invoice="${escapeHtml(reference)}" data-amount="${fromStellarUnits(amount)}" ` +

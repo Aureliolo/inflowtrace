@@ -2643,6 +2643,10 @@ tr:has(.xb) {
   overflow-wrap: anywhere;
 }
 
+.plink .mono {
+  margin-bottom: var(--s4);
+}
+
 .plink .dt {
   margin-top: var(--s2);
   text-align: center;

@@ -17,7 +17,7 @@ export const pageHtml = (tx: string): string =>
   `<div class="sh"><h1>Find a deposit</h1></div><p class="muted">Paid and cannot see the money? Look it up here.</p>` +
   `<form class="find" action="deposit.html" method="get"><div class="fld"><label for="tx">Transaction hash</label>` +
   `<input class="mono" id="tx" name="tx" value="${escapeHtml(tx)}"${tx === '' ? '' : ' autofocus'} ` +
-  `placeholder="0x…" autocomplete="off" spellcheck="false" aria-describedby="tx-hint"${refused(tx) ? ' aria-invalid="true"' : ''}>` +
+  `required placeholder="0x…" autocomplete="off" spellcheck="false" aria-describedby="tx-hint"${refused(tx) ? ' aria-invalid="true"' : ''}>` +
   (refused(tx) ? badHashHtml : '') +
   `<p class="hint" id="tx-hint">0x and 64 hex digits from the network you paid on, or the hash of its arrival on Stellar.</p></div>` +
   `<button class="btn primary" type="submit">${icon('search')}Find</button></form>` +
@@ -102,7 +102,7 @@ function headline(state: State): [Tone, IconName, string, string] {
         'info',
         'info',
         'No arrival with this Stellar hash',
-        `For Stellar, this lookup finds only arrivals already in the books. Otherwise it takes source transactions on ${joinList(Object.values(CHAINS).map((c) => c.label))}.`,
+        `For Stellar, this lookup finds only arrivals already in the books. Otherwise it takes source transactions, written with 0x in front, on ${joinList(Object.values(CHAINS).map((c) => c.label))}.`,
       ];
     case 'swept':
       return ['info', 'clock', 'Swept, on its way to Stellar', 'The sweep is made and has not arrived yet.'];

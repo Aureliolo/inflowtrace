@@ -63,7 +63,7 @@ initTheme();
 
 function start(customerId: string, amount: string): void {
   const requested = toStellarUnits(amount);
-  const key = sessionKey(config.deployments.treasury.id, customerId, amount);
+  const key = sessionKey(config.deployments.treasury.id, customerId, amount, link.invoice);
   const refusedKey = `${key}:refused`;
   let session: Session | undefined = loadSession(localStorage, key, Date.now());
   let sent: Sent | undefined = session?.sent;

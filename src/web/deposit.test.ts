@@ -117,7 +117,7 @@ describe('the lookup', () => {
     const html = pageHtml('0x123');
     expect(html).toContain('aria-invalid="true"><div class="res bad" role="alert">');
     expect(html).not.toContain('pattern=');
-    expect(html).not.toContain('required');
+    expect(html).toContain(' required ');
     expect(pageHtml(EXAMPLE_TX)).not.toContain('not a transaction hash');
     expect(pageHtml('b'.repeat(64))).not.toContain('not a transaction hash');
   });
@@ -143,7 +143,7 @@ describe('the lookup', () => {
   it('says which networks it covers for any other Stellar hash', async () => {
     const html = resultHtml(await lookUp(reads(real()), config, 'a'.repeat(64), []));
     expect(html).toContain('No arrival with this Stellar hash');
-    expect(html).toContain('source transactions on Ethereum Sepolia, Base Sepolia');
+    expect(html).toContain('source transactions, written with 0x in front, on Ethereum Sepolia, Base Sepolia');
   });
 
   it('asks the five source chains once each and reads the one that answers', async () => {
@@ -480,6 +480,12 @@ describe('the lookup', () => {
     const html = await shown({ ...reads(real()), code: () => Promise.resolve(code as `0x${string}` | undefined) });
     expect(html).toContain(text);
     expect(html.includes('id="claim"')).toBe(text === 'This is my payment');
+  });
+
+  it('offers the claim form on a held payment found by its Stellar hash', async () => {
+    scanned(deposit(null));
+    const html = resultHtml(await lookUp(reads(real()), config, deposit(null).txHash, []));
+    expect(html).toContain('id="claim"');
   });
 
   it('does not offer to sign when the paying wallet cannot be checked', async () => {

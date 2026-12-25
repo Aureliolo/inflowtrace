@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
 import { customersHtml, payLinkDialog, payLinkHtml, payLinkInvoices } from './customers.ts';
@@ -337,6 +338,30 @@ describe('pay link', () => {
     expect(payLinkInvoices(config, [], '7')).toBe('');
   });
 
+  it('offers only the invoice the books would close next among those of one amount', () => {
+    const twice = {
+      ...config,
+      customers: config.customers.map((c) =>
+        c.id === 43n
+          ? { ...c, openInvoices: ['INV-1', 'INV-2'].map((reference) => ({ reference, amount: 12_000_000n })) }
+          : c,
+      ),
+    };
+    const first = payLinkInvoices(twice, [], '43');
+    expect(first).toContain('INV-1, 1.20 USDC');
+    expect(first).not.toContain('INV-2');
+    const after = paymentRows(
+      [{ ...paid, customerId: 43n } as unknown as DeskItem],
+      config.treasury,
+      config.customers,
+      undefined,
+      1_797_334_000,
+    );
+    const next = payLinkInvoices(twice, after, '43');
+    expect(next).toContain('INV-2, 1.20 USDC');
+    expect(next).not.toContain('INV-1');
+  });
+
   it('carries the invoice reference only where the amount alone would not name it', () => {
     const made = (amount: string, invoice: string, at = config): string =>
       payLinkHtml(at, 'https://example.test/', '43', amount, invoice);
@@ -357,5 +382,10 @@ describe('pay link', () => {
     expect(link('1,5')).toContain('Use a dot for decimals');
     expect(link('1,5')).not.toContain('data-copy');
     expect(link('')).toBe('');
+  });
+
+  it('keeps the gap of the dialog between the address and its button', () => {
+    const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    expect(css).toContain('.plink .mono {\n  margin-bottom: var(--s4);');
   });
 });
