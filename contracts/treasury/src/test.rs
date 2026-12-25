@@ -1,8 +1,8 @@
 extern crate std;
 
 use super::{
-    ArrivalRecord, Credited, Error, Key, PaidOut, Refunded, Released, Settlement, Treasury,
-    TreasuryClient,
+    ArrivalRecord, Credited, CustomerIssued, Error, Key, PaidOut, ReceiverBound, Refunded,
+    Released, Settlement, Treasury, TreasuryClient,
 };
 use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke};
@@ -278,14 +278,8 @@ fn a_refund_emits_one_event_and_marks_the_arrival_settled() {
         burner: burner(&f.env),
         approver: f.approver.clone(),
     };
-    assert!(
-        f.env
-            .events()
-            .all()
-            .filter_by_contract(&f.treasury.address)
-            .events()
-            .contains(&event.to_xdr(&f.env, &f.treasury.address))
-    );
+    assert!(f.emitted(&event));
+    assert_eq!(event.topics(&f.env).len(), 2);
     assert_eq!(
         f.treasury.settlement(&DOMAIN, &nonce(&f.env, 1)),
         Some(Settlement::Refunded)
@@ -884,6 +878,36 @@ fn the_arrival_record_matches_the_receivers() {
 fn the_receiver_binds_once() {
     let f = Fixture::new();
     f.treasury.bind_receiver(&Address::generate(&f.env));
+}
+
+#[test]
+fn issuing_a_customer_emits_one_event_once() {
+    let f = Fixture::new();
+    let event = CustomerIssued { customer_id: 500 };
+    f.treasury.issue_customer(&500);
+    assert!(f.emitted(&event));
+    assert_eq!(event.topics(&f.env).len(), 2);
+    f.treasury.issue_customer(&500);
+    assert!(!f.emitted(&event));
+}
+
+#[test]
+fn binding_the_receiver_emits_one_event() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let treasury = TreasuryClient::new(
+        &env,
+        &env.register(Treasury, (&admin, &admin, &admin, &MINIMUM)),
+    );
+    let receiver = Address::generate(&env);
+    treasury.bind_receiver(&receiver);
+    let event = ReceiverBound { receiver };
+    assert_eq!(
+        env.events().all().events(),
+        [event.to_xdr(&env, &treasury.address)]
+    );
+    assert_eq!(event.topics(&env).len(), 2);
 }
 
 #[test]
