@@ -3,7 +3,7 @@ import type { DeskView } from './desk-model.ts';
 import { idleClock, isLive, onRevisit, onTestPayment, rereadDue, watchSettled, type Reread } from './home-live.ts';
 import { sessionKey } from './pay-model.ts';
 
-const due: Reread = { hidden: false, view: 'home', live: true, dialog: false, reading: false, idleMs: 0 };
+const due: Reread = { hidden: false, view: 'home', live: true, card: false, dialog: false, reading: false, idleMs: 0 };
 
 describe('reading again', () => {
   it('reads on Home and Payments only, while someone is there and nothing else is going on', () => {
@@ -18,6 +18,13 @@ describe('reading again', () => {
       { idleMs: 30 * 60_000 },
     ])
       expect(rereadDue({ ...due, ...off })).toBe(false);
+  });
+
+  it('reads in Test mode only while no unfinished deposit card is shown, whatever the main desk says', () => {
+    const empty: Reread = { ...due, view: 'sandbox', live: false };
+    expect(rereadDue(empty)).toBe(true);
+    for (const off of [{ card: true }, { hidden: true }, { dialog: true }, { idleMs: 30 * 60_000 }])
+      expect(rereadDue({ ...empty, ...off })).toBe(false);
   });
 
   it('counts the time since the visitor last did something', () => {

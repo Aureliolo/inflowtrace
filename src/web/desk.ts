@@ -1249,17 +1249,24 @@ document.addEventListener('click', (event) => {
 onRevisit(window, () => {
   if (current) showHome();
 });
+const openTestCard = (): boolean => {
+  const slot = document.getElementById('sandbox-card');
+  return slot?.hidden === false && slot.dataset['over'] !== 'true';
+};
 const idle = idleClock(window);
 window.setInterval(() => {
   const state = {
     hidden: document.hidden,
     view,
     live: isLive(current, failed),
+    card: openTestCard(),
     dialog: document.querySelector('dialog[open]') !== null,
     reading: reading > 0,
     idleMs: idle(),
   };
-  if (rereadDue(state) && !waits.skips()) void reread();
+  if (!rereadDue(state)) return;
+  if (view === 'sandbox') void sandboxRefresh?.();
+  else if (!waits.skips()) void reread();
 }, REREAD_MS);
 window.addEventListener('hashchange', () => {
   arrive(location.hash);
