@@ -72,6 +72,19 @@ class FakeElement {
   closest(): this {
     return this;
   }
+  open = false;
+  showModal(): void {
+    this.open = true;
+  }
+  close(): void {
+    this.open = false;
+  }
+  focus(): void {
+    this.open = false;
+  }
+  setAttribute(name: string, value: string): void {
+    this.dataset[name] = value;
+  }
 }
 
 function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof stray>[]) {
@@ -113,8 +126,10 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
     body: new FakeElement(),
     activeElement: null,
     getElementById: byId,
-    querySelectorAll: () => [],
+    querySelectorAll: (selector: string) => (selector === '.tsend' ? [byId('tsend')] : []),
   });
+  const place = { hash: '' };
+  vi.stubGlobal('location', place);
   vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('fetch', fetchFn);
   const refresh = mountSandbox(byId('app') as unknown as HTMLElement, config);
@@ -130,7 +145,18 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   const pick = (value: string): void => {
     host.listeners.get('change')?.({ target: { type: 'radio', value, dataset: {} } });
   };
+  const openSend = async (): Promise<FakeElement> => {
+    byId('tsend').listeners.get('click')?.({});
+    await vi.advanceTimersByTimeAsync(10);
+    return byId('test-payment-send');
+  };
+  const submit = (): void => {
+    byId('test-payment-form').listeners.get('submit')?.({ preventDefault: () => undefined });
+  };
   return {
+    openSend,
+    submit,
+    place,
     top: byId('sandbox-top'),
     rest: byId('sandbox-rest'),
     desk: byId('sandbox-desk'),
@@ -311,6 +337,33 @@ describe('the decision card on Test mode', () => {
     await approve(page);
     await vi.advanceTimersByTimeAsync(10);
     expect(page.balance.innerHTML).toContain(total);
+  });
+
+  const availability = (refused?: object) => (url?: string) =>
+    url?.includes('test-payment')
+      ? Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ customerId: '443', ...(refused && { refused }) }),
+        })
+      : never();
+
+  it('turns Send into a way to the open deposit while the shared limit of test payments is used up', async () => {
+    const used = { status: 429, error: 'The daily limit of test payments is used up.', retryAfter: 600 };
+    const page = await live(availability(used), exact());
+    const send = await page.openSend();
+    expect(send.textContent).toBe('Settle open deposit');
+    expect(send.disabled).toBe(false);
+    page.submit();
+    expect(page.place.hash).toBe('#sandbox');
+    expect(page.byId('test-payment-dialog').open).toBe(false);
+  });
+
+  it('keeps Send when a payment can be sent', async () => {
+    const page = await live(availability(), exact());
+    const send = await page.openSend();
+    expect(send.textContent).toBe('Send payment');
+    expect(send.disabled).toBe(false);
   });
 
   it('shows the steps and no second button once Approve is pressed', async () => {
