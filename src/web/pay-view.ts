@@ -154,8 +154,8 @@ const usdc = (text: string): string => `${text} USDC`;
 
 const roundedDown = (units: bigint): string => formatRounded(units - (units % 100_000n));
 
-const alertNote = (tone: string, name: IconName, html: string, role = 'alert'): string =>
-  `<div class="res ${tone}" role="${role}">${icon(name)}<span>${html}</span></div>`;
+const alertNote = (tone: string, name: IconName, html: string, role?: 'note'): string =>
+  `<div class="res ${tone}"${role ? ` role="${role}"` : ''}>${icon(name)}<span>${html}</span></div>`;
 
 const isInTransit = (p: Progress): boolean =>
   p.stage === 'sent' || p.stage === 'received' || p.stage === 'delayed' || (p.stage === 'underpaid' && p.sent === true);
@@ -270,7 +270,7 @@ function summary(v: PayView): string {
   return (
     `<section class="left" aria-label="Order summary"><div class="lin">${brand(backLink(v.returnUrl, v.canBack))}
 <div><h1 class="label">${heading}</h1><div class="big${fit(big)}">${big}<small>USDC</small></div></div>
-<details class="sum"${v.phone && !paid ? '' : ' open'}><summary>${icon('chev')}Order details</summary>
+<details id="pay-order" class="sum"${v.phone && !paid ? '' : ' open'}><summary>${icon('chev')}Order details</summary>
 <dl class="ot"><div class="row th"><dt>Description</dt><dd>Amount</dd></div>
 ` +
     (paid && !known
@@ -332,7 +332,7 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
     ` ${faucetOf(v.network)}</span></div>`;
   return (
     `
-<div class="sg"><details class="qrd"${v.phone ? '' : ' open'}><summary>${icon('chev')}Show QR code</summary>` +
+<div class="sg"><details id="pay-qr" class="qrd"${v.phone ? '' : ' open'}><summary>${icon('chev')}Show QR code</summary>` +
     qrHtml(target.kind === 'evm' ? target.uri : target.address, `QR code for the ${label} payment`) +
     `<p class="hint cap">Scan with your phone</p></details>
 <div class="kvl"><div class="kr"><div><span class="fl">Amount</span><span class="fv${fit(amount)}">` +
@@ -344,10 +344,10 @@ function scanPane(v: PayView, target: ScanTarget, waiting: boolean): string {
 ` +
     (waiting && !v.offline ? '<div class="live"><span><span class="d"></span>Waiting for payment</span></div>' : '') +
     (v.offline
-      ? `<details class="more net"><summary>${icon('chev')}Before you send</summary>${note}</details>`
+      ? `<details id="pay-before" class="more net"><summary>${icon('chev')}Before you send</summary>${note}</details>`
       : note) +
     (waiting
-      ? `<details class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl></details>`
+      ? `<details id="pay-more" class="more"><summary>${icon('chev')}Details</summary><dl class="kv">${more}</dl></details>`
       : '')
   );
 }
@@ -409,9 +409,10 @@ function walletPane(v: PayView): string {
     .map((s, i) => {
       const active = i === w.done && w.busy;
       return (
-        `<li class="${i < w.done ? 'done' : active ? 'active' : ''}"><span class="n">` +
-        `${i < w.done ? icon('check') : String(i + 1)}</span><div>${s}` +
-        (active ? '<span class="wait">Confirm the request in your wallet</span>' : '') +
+        `<li class="${i < w.done ? 'done' : active ? 'active' : ''}"${active ? ' aria-current="step"' : ''}><span class="n">` +
+        `${i < w.done ? `<span class="sr">Done</span>${icon('check')}` : String(i + 1)}</span><div>` +
+        `${active ? '<span class="sr">In progress. </span>' : ''}${s}` +
+        (active ? ' <span class="wait">Confirm the request in your wallet</span>' : '') +
         `</div></li>`
       );
     })
@@ -533,11 +534,16 @@ ${open ? `<p class="hint">${REQUEST_OPEN}</p>` : ''}` +
   );
 }
 
-const stepHtml = (s: StepView): string =>
-  `<li class="step ${s.state === 'todo' ? '' : s.state}"><span class="sd">` +
-  `${s.state === 'done' ? icon('check') : ''}</span><div class="st"><b>${s.label}</b>` +
-  `${s.detail ? `<span>${escapeHtml(s.detail)}</span>` : ''}</div><span class="tm2">` +
-  `${s.at === undefined ? '' : clockTime(s.at)}</span></li>`;
+const stepHtml = (s: StepView): string => {
+  const current = s.state === 'active' || s.state === 'warn';
+  const said = s.state === 'done' ? 'Done' : current ? 'In progress' : '';
+  return (
+    `<li class="step ${s.state === 'todo' ? '' : s.state}"${current ? ' aria-current="step"' : ''}><span class="sd">` +
+    `${said && `<span class="sr">${said}</span>`}${s.state === 'done' ? icon('check') : ''}</span><div class="st"><b>${s.label}</b>` +
+    `${s.detail ? `<span>${escapeHtml(s.detail)}</span>` : ''}</div><span class="tm2">` +
+    `${s.at === undefined ? '' : clockTime(s.at)}</span></li>`
+  );
+};
 
 function status(v: PayView): string {
   const { progress: p, network } = v;
@@ -635,7 +641,7 @@ function status(v: PayView): string {
         .join('')
     : '';
   const details = ids.length
-    ? `<details class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary>` +
+    ? `<details id="pay-record" class="more"${p.stage === 'sent' ? ' open' : ''}><summary>${icon('chev')}Details</summary>` +
       `<dl class="kv">${exact}` +
       ids
         .map(

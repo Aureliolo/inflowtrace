@@ -28,7 +28,17 @@ import {
 } from './deposit-view.ts';
 import { ICONS } from './icons.ts';
 import { pacedFetch } from './iris.ts';
-import { byId, control, initCopy, initTheme, irisFetch, isStellarHash, isTxHash, rpcFetch } from './shared.ts';
+import {
+  announce,
+  byId,
+  control,
+  initCopy,
+  initTheme,
+  irisFetch,
+  isStellarHash,
+  isTxHash,
+  rpcFetch,
+} from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const tx = (new URLSearchParams(location.search).get('tx') ?? '').trim();
@@ -56,6 +66,7 @@ async function press(button: HTMLButtonElement, read: Promise<Found>): Promise<v
   out.innerHTML = '';
   if (deposit) await claim(deposit);
   button.disabled = false;
+  if (document.activeElement === document.body) button.focus();
 }
 
 async function claim(deposit: NonNullable<Found['deposit']>): Promise<void> {
@@ -77,9 +88,11 @@ async function claim(deposit: NonNullable<Found['deposit']>): Promise<void> {
 
 async function show(): Promise<void> {
   result.innerHTML = loadingHtml;
+  announce('Looking for the payment.');
   try {
     const found = await lookUp(reads, config, tx.toLowerCase(), parseDeposits(snapshotJson));
     result.innerHTML = resultHtml(found);
+    announce(result.querySelector('h2')?.textContent ?? '');
     const late = readLate(reads, found);
     offerClaim(late.then((read) => read ?? found));
     const read = await late;

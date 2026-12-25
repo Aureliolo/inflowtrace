@@ -44,7 +44,7 @@ import {
 } from './pay-stellar.ts';
 import type { AlreadyPaid } from './pay-paid.ts';
 import { demoHtml, invalidHtml, invoiced, payHtml, type Method, type WalletView } from './pay-view.ts';
-import { byId, initTheme, rpcFetch } from './shared.ts';
+import { announce, byId, initTheme, redraw, rpcFetch } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
 const POLL_MS = 10_000;
@@ -54,6 +54,7 @@ const STUCK_MS = 60_000;
 const FEE_WAIT_MS = 5000;
 const CHECK_WAIT_MS = 2000;
 const REFUSED_TTL_MS = 24 * 60 * 60_000;
+const SPOKEN = '.sh h2, .sh p, .stat > p.muted, .res:not(.o-warn) > span, .how .active > div';
 const config = parseConfig(deploymentsJson, customersJson);
 const link = withInvoiceAmount(parsePayLink(location.search, location.hostname), config);
 const phoneQuery = matchMedia('(max-width: 900px)');
@@ -91,6 +92,7 @@ function start(customerId: string, amount: string): void {
   let stuckTimer: number | undefined;
   let stuck = false;
   let shown = '';
+  let heard: string[] = [];
   let timer: number | undefined;
   const reads = readsOf(config, BigInt(customerId));
   const stellarServer = new rpc.Server(TESTNET_RPC);
@@ -105,6 +107,13 @@ function start(customerId: string, amount: string): void {
     if (!bar || from === undefined) return;
     const span = expectedMs(session?.network ?? network, sent !== undefined);
     bar.style.width = `${String(Math.min(100, Math.round(((Date.now() - from) * 100) / span)))}%`;
+  };
+
+  const speak = (): void => {
+    const lines = [...app.querySelectorAll(SPOKEN)].map((line) => line.textContent.replace(/([^.!?])$/, '$1.'));
+    const fresh = lines.filter((line) => !heard.includes(line));
+    heard = lines;
+    if (fresh.length > 0) announce(fresh.join(' '));
   };
 
   const render = (): void => {
@@ -161,15 +170,16 @@ function start(customerId: string, amount: string): void {
           ? '.netd summary'
           : focus && `[data-net="${focus}"],[data-method="${focus}"]`;
     const logo = document.querySelector('.logo');
-    app.innerHTML = `${ICONS}<div class="co">${html}</div>`;
+    redraw(app, `${ICONS}<div class="co">${html}</div>`);
     if (logo) document.querySelector('.logo')?.replaceWith(logo);
-    const nets = netsOpen ? document.querySelector<HTMLDetailsElement>('.netd') : null;
-    if (nets) nets.open = true;
+    const nets = phoneQuery.matches ? document.querySelector<HTMLDetailsElement>('.netd') : null;
+    if (nets) nets.open = netsOpen;
     if (selector)
       (
         document.querySelector<HTMLElement>(selector) ??
         (act && act !== 'anyway' ? document.querySelector<HTMLElement>('[data-act]') : null)
       )?.focus();
+    speak();
     fillEta();
   };
 
@@ -572,7 +582,9 @@ function start(customerId: string, amount: string): void {
     button.dataset['label'] = before;
     const say = (text: string): void => {
       label.textContent = text;
+      announce(text);
       window.setTimeout(() => {
+        announce('');
         label.textContent = before;
       }, COPIED_MS);
     };

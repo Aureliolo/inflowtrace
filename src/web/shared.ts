@@ -156,11 +156,14 @@ const MARKS = [
   'data-try-send',
   'data-try-dismiss',
   'data-day',
+  'data-act',
+  'data-net',
+  'data-method',
 ];
 const HALF_ENTERED = 'select, input[type="date"]';
 
 const markOf = (element: Element): string => {
-  const around = element.parentElement?.closest('section, tr[id]');
+  const around = element.parentElement?.closest('section, tr[id], details[id]');
   return [
     element.tagName,
     around?.getAttribute('id') ?? around?.getAttribute('aria-label') ?? '',
@@ -265,6 +268,11 @@ export function focusHeading(host: Element): void {
   heading?.focus();
 }
 
+export function announce(text: string): void {
+  const box = document.getElementById('said');
+  if (box) box.textContent = text;
+}
+
 export function initCopy(): void {
   document.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest<HTMLElement>('[data-copy]') : null;
@@ -273,7 +281,9 @@ export function initCopy(): void {
     button.dataset['label'] = label;
     const say = (text: string): void => {
       button.textContent = text;
+      announce(text);
       setTimeout(() => {
+        announce('');
         button.innerHTML = label;
       }, 1500);
     };
