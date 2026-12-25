@@ -8,6 +8,8 @@ const MINT_RECIPIENT_AT = HEADER + 36;
 const SENDER_AT = HEADER + 100;
 const HOOK_AT = HEADER + 228;
 const AMOUNT_AT = HEADER + 68;
+const FEE_AT = HEADER + 164;
+export const BURN_TO_STELLAR = 10n;
 
 export const STELLAR_TOKEN_MESSENGER_MINTER = StrKey.decodeContract(
   'CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP',
@@ -18,6 +20,7 @@ export interface CctpMessage {
   nonce: string;
   sender: string;
   hookLength: number;
+  fee: bigint;
 }
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
@@ -91,5 +94,6 @@ export function parseCctpMessage(message: Uint8Array, receiver: string): CctpMes
     nonce: `0x${hex(message.subarray(12, 44))}`,
     sender: getAddress(`0x${hex(message.subarray(SENDER_AT + 12, SENDER_AT + 32))}`),
     hookLength: hookLengthOf(message),
+    fee: BigInt(`0x0${hex(message.subarray(FEE_AT, FEE_AT + 32))}`) * BURN_TO_STELLAR,
   };
 }

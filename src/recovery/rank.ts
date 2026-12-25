@@ -33,15 +33,50 @@ export const SCORE = {
 const MIN_NEAR_LENGTH = 2;
 const BPS_DENOMINATOR = 10_000n;
 
-const withinFastFee = (paid: bigint, owed: bigint): boolean =>
-  paid > owed && (paid - owed) * BPS_DENOMINATOR <= owed * BigInt(MAX_FAST_BPS);
+export interface Paid {
+  amount: bigint;
+  fee?: bigint | undefined;
+  sourceChain?: Deposit['sourceChain'] | undefined;
+  reference?: string | undefined;
+}
+
+export const unrecorded = ({ fee, sourceChain }: Paid): boolean => fee === undefined && typeof sourceChain === 'number';
+
+const withinFastFee = (gap: bigint, asked: bigint): boolean => gap * BPS_DENOMINATOR <= asked * BigInt(MAX_FAST_BPS);
+
+export const covers = (paid: Paid, asked: bigint, margin = unrecorded(paid)): boolean => {
+  const short = asked - paid.amount - (paid.fee ?? 0n);
+  return short <= 0n || (margin && withinFastFee(short, asked));
+};
+
+export const closes = (paid: Paid, asked: bigint): boolean =>
+  covers(paid, asked) &&
+  (paid.amount <= asked + (paid.fee ?? 0n) || (unrecorded(paid) && withinFastFee(paid.amount - asked, asked)));
+
+export const exactInvoice = (invoices: readonly Invoice[], { amount, fee, reference }: Paid): Invoice | undefined => {
+  const sent = amount + (fee ?? 0n);
+  return (
+    invoices.find((i) => (i.amount === amount || i.amount === sent) && i.reference === reference) ??
+    invoices.find((i) => i.amount === amount) ??
+    invoices.find((i) => i.amount === sent)
+  );
+};
+
+export const nearInvoice = (invoices: readonly Invoice[], paid: Paid): Invoice | undefined => {
+  const sent = paid.amount + (paid.fee ?? 0n);
+  const gap = ({ amount }: Invoice): bigint => (amount > sent ? amount - sent : sent - amount);
+  return invoices
+    .filter((i) => closes(paid, i.amount))
+    .toSorted((a, b) => Number(a.recurring === true) - Number(b.recurring === true) || Number(gap(a) - gap(b)))[0];
+};
 
 export const invoiceFor = (
   invoices: readonly Invoice[],
-  { amount, sourceChain }: Pick<Deposit, 'amount' | 'sourceChain'>,
-): Invoice | undefined =>
-  invoices.find((i) => i.amount === amount) ??
-  (typeof sourceChain === 'number' ? invoices.find((i) => withinFastFee(amount, i.amount)) : undefined);
+  { amount, sourceChain, fee, memo }: Pick<Deposit, 'amount' | 'sourceChain' | 'fee' | 'memo'>,
+): Invoice | undefined => {
+  const paid = { amount, sourceChain, fee, reference: memo?.value };
+  return exactInvoice(invoices, paid) ?? nearInvoice(invoices, paid);
+};
 
 export function nearMiss(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < MIN_NEAR_LENGTH) return false;
@@ -110,7 +145,11 @@ function evidenceFor(
       text:
         (invoice.amount === deposit.amount
           ? `The amount ${formatUsdc(deposit.amount)} equals ${name}.`
-          : `The amount ${formatUsdc(deposit.amount)} is ${name} (${formatUsdc(invoice.amount)}) plus at most the ${String(MAX_FAST_BPS)} basis points a fast transfer can add.`) +
+          : deposit.fee !== undefined
+            ? `The amount ${formatUsdc(deposit.amount)} matches ${name} (${formatUsdc(invoice.amount)}) once the ${formatUsdc(deposit.fee)} USDC transfer fee is counted.`
+            : deposit.amount > invoice.amount
+              ? `The amount ${formatUsdc(deposit.amount)} is ${name} (${formatUsdc(invoice.amount)}) plus at most the ${String(MAX_FAST_BPS)} basis points a fast transfer can add.`
+              : `The amount ${formatUsdc(deposit.amount)} is ${name} (${formatUsdc(invoice.amount)}) less at most the ${String(MAX_FAST_BPS)} basis points a fast transfer can take.`) +
         stays,
     });
   } else if (customer.usualAmounts.includes(deposit.amount)) {

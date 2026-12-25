@@ -38,6 +38,9 @@ describe('parseDeposits', () => {
   it('refuses an empty, negative or oversized integer string', () => {
     for (const amount of ['', '-5', '18446744073709551616']) expect(() => parseDeposits(file({ amount }))).toThrow();
   });
+  it('reads the transfer fee where one was taken', () => {
+    expect(parseDeposits(file({ fee: '2000' }))[0]?.fee).toBe(2000n);
+  });
   it('keeps a u64 id exact', () => {
     expect(parseDeposits(file({ hookCustomerId: '9007199254740993' }))[0]?.hookCustomerId).toBe(9007199254740993n);
   });

@@ -1,13 +1,6 @@
 import { createPublicClient, createWalletClient, custom, type Address, type EIP1193Provider, type Hex } from 'viem';
 import { claimCode, claimFields, claimMessage, isCustomerId } from '../claim/claim.ts';
-import {
-  CHAINS,
-  STELLAR_DECIMALS,
-  STELLAR_DOMAIN,
-  USDC_DECIMALS,
-  chainOfDomain,
-  type ChainName,
-} from '../burn/chains.ts';
+import { CHAINS, STELLAR_DOMAIN, chainOfDomain, type ChainName } from '../burn/chains.ts';
 import { depositFactoriesOf, type Deployments } from '../deploy/record.ts';
 import { deskItems, viaDepositAddress } from '../demo/demo.ts';
 import { attestationUrl, type FetchFn } from '../relayer/attestation.ts';
@@ -23,6 +16,7 @@ import { findPayment, findSweep, paysDepositAddress, type OpenSource } from './d
 import { irisLookup } from './iris.ts';
 import { sourceTransport } from './transit.ts';
 import { connect } from './wallet.ts';
+import { BURN_TO_STELLAR } from '../scan/message.ts';
 
 export const EXAMPLE_TX = '0xc73cf0c66b836c017fd0a1e1f349087cce82ea0f6f920b869e8407f38612a7a8';
 
@@ -67,7 +61,6 @@ export interface Transfer {
 
 const HEX_BYTES = /^0x([0-9a-f]{2})+$/i;
 const HEADER_AND_BODY = 376;
-const STELLAR_SCALE = 10n ** BigInt(STELLAR_DECIMALS - USDC_DECIMALS);
 const FORWARDER = `0x${Buffer.from(StrKey.decodeContract(FORWARDERS.testnet)).toString('hex')}`;
 
 interface IrisMessage {
@@ -110,7 +103,7 @@ function transferOf(chain: ChainName, tx: string, item: IrisMessage, targets: re
       (readable || (destination !== undefined && Number(destination) !== STELLAR_DOMAIN)),
     ...(unbooked && { unbooked }),
     ...(found && { target: found.target, nonce: found.parsed.nonce }),
-    ...(amount !== undefined && { amount: amount * STELLAR_SCALE }),
+    ...(amount !== undefined && { amount: amount * BURN_TO_STELLAR }),
     ...(hook !== undefined && { customerId: BigInt(hook) }),
     ...(mint !== '' && mint !== '0x' && { arrivedTx: mint.replace(/^0x/, '') }),
   };
@@ -299,7 +292,7 @@ async function fromAddress(reads: Reads, config: WebConfig, tx: string, snapshot
     throw new LookupFailed('source-down');
   }
   const { chain, amount, more } = paid;
-  const payment = { chain, tx, amount: amount * STELLAR_SCALE, ...(more && { more }) };
+  const payment = { chain, tx, amount: amount * BURN_TO_STELLAR, ...(more && { more }) };
   if (sweep.kind === 'unknown') return { state: { kind: 'received' }, payment };
   if (sweep.kind === 'waiting') return { state: sweep, payment };
   const burn = await findTransfer(reads.iris, sweep.tx, targetsOf(config.deployments));

@@ -112,6 +112,8 @@ npx vite preview --outDir ../../dist-web
 
 Open the printed address for the desk, `/pay.html` for the pay page and `/deposit.html` for Find a deposit. The built pages use module scripts, so a browser blocks them over `file://`. `npm run check:web` builds and loads all three pages in a headless browser and runs an axe-core accessibility audit on them. It needs `npx playwright install chromium` once.
 
+A pay page whose amount is an open invoice says it is paid only when one payment closes that invoice; several payments, or one above the amount plus Circle's fee, are shown as received for the shop to match.
+
 ## Find a deposit
 
 `/deposit.html` takes the source transaction hash of a payment. From the browser it asks Circle's Iris sandbox about all five source networks, reads Stellar testnet and reads the transaction, its time and the paying wallet's code from the source network. For a plain transfer to a deposit address it also looks for the sweep. It uses the embedded snapshot for what the RPC no longer keeps.
@@ -167,3 +169,7 @@ A visitor sees Test mode's open unmatched deposits with the same cards, reasons 
 An approver can be an ML-DSA-44 key (FIPS 204) instead of a Stellar key. The treasury lists the key's SHA-256, and `settle_refund_pq` and `settle_credit_pq` settle an unmatched deposit when the host verifies the signature (CAP-87). Each signed message names one deposit, so a signature settles it once. The key has a limit like a Stellar approver, and above it a second approver must make the same choice. The rules are T14 to T16 in [invariants.md](invariants.md). Only the Test mode treasury lists such a key. The Worker holds its secret.
 
 To try it, open the Test mode page, pick a decision ("Refund sender" or a credit), turn on "Post-quantum key" and approve. The Worker signs the message with its post-quantum secret and sends the public key, the Test mode Stellar key pays the fee, and the card links the transaction on stellar.expert. To run your own, see [deployment.md](deployment.md).
+
+## Trademarks
+
+"Stellar" is a trademark of the Stellar Development Foundation. All rights reserved. Inflowtrace is independent and not affiliated with or endorsed by Stellar or Circle.
