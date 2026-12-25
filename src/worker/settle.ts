@@ -108,7 +108,7 @@ async function overCap(visitors: Visitors, visitor: string): Promise<Response | 
   if ((await visitors.visits(countKey(visitor))) < SETTLE_DAILY) return undefined;
   return refuse(
     429,
-    `Each visitor can approve ${String(SETTLE_DAILY)} times a day in Test mode. A 2.00 USDC deposit takes two.`,
+    `Each internet connection can approve ${String(SETTLE_DAILY)} times a day in Test mode. A 2.00 USDC deposit takes two.`,
   );
 }
 

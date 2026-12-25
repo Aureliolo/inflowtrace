@@ -225,7 +225,7 @@ describe('README quality and comparison', () => {
     expect(readme).toContain('pay.html?id=43&amount=2');
     expect(readme).toContain('the true owner is in the top three in 64% of owner cases (first in 56%)');
     expect(readme).toContain(
-      'decided 76 itself, 54 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 140 to a person',
+      'suggested an answer for 76: 54 were right, 2 credited the wrong customer and 20 were refunds where an owner existed. It left 140 to a person',
     );
   });
 
@@ -267,6 +267,17 @@ describe('README at a glance', () => {
     }
     for (const limit of ['114 had no memo', '28 of the 114 come from one sender', 'Only 4 have a likely owner'])
       expect(readme).toContain(limit);
+  });
+
+  it('lists every muxed delivery docs/market.md counts, with the address cut short', () => {
+    const market = read('../docs/market.md');
+    const rows = read('../docs/muxed-arrivals.csv').trim().split('\n').slice(1);
+    expect(market).toContain(`${String(rows.length)} carried a muxed address`);
+    expect(market).toContain('(muxed-arrivals.csv)');
+    for (const row of rows)
+      expect(row).toMatch(
+        /,M[A-Z2-7]{5}\.{3}[A-Z2-7]{4},\d+,https:\/\/stellar\.expert\/explorer\/public\/tx\/[0-9a-f]{64}$/u,
+      );
   });
 
   it('states the returned deposits as docs/returned-deposits.csv lists them', () => {
@@ -311,7 +322,7 @@ describe('README at a glance', () => {
 
   it('leads the ranking figures with what refunding everything would do', () => {
     expect(readme.indexOf('162 wrong refunds')).toBeGreaterThan(0);
-    expect(readme.indexOf('162 wrong refunds')).toBeLessThan(readme.indexOf('decided 76 itself'));
+    expect(readme.indexOf('162 wrong refunds')).toBeLessThan(readme.indexOf('suggested an answer for 76'));
   });
 
   it('points at the stranded transfers', () => {
@@ -452,7 +463,7 @@ describe('the docs match what the code does', () => {
       Number(new RegExp(`const ${name} = ([\\d_]+)`, 'u').exec(read(path))?.[1]?.replaceAll('_', ''));
     const daily = String(constant('./worker/settle.ts', 'SETTLE_DAILY'));
     const minute = /"SETTLE_LIMIT".*"limit": (\d+), "period": 60 /u.exec(read('../wrangler.jsonc'))?.[1] ?? '';
-    expect(readme).toContain(`Each visitor can approve ${daily} times a day in Test mode.`);
+    expect(readme).toContain(`Each internet connection can approve ${daily} times a day in Test mode.`);
     expect(reference).toContain(`within ${minute} calls a minute and ${daily} settlements a UTC day`);
     expect(threats).toContain(`\`SETTLE_LIMIT\` (${minute} a minute)`);
     expect(threats).toContain(`at most ${daily} approvals a UTC day, reset at 00:00 UTC`);

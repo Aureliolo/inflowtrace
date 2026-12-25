@@ -652,8 +652,7 @@ function status(v: PayView): string {
         .join('') +
       `</dl>` +
       (credited && network === 'stellar'
-        ? '<p class="hint">The payment is matched to your account by the customer ID in the address. ' +
-          'It is not booked on chain.</p>'
+        ? '<p class="hint">The payment is matched to your account by the customer ID in the address.</p>'
         : '') +
       `</details>`
     : '';

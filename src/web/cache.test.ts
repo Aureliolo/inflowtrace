@@ -18,11 +18,25 @@ function storage(room = Infinity) {
 }
 
 describe('cachePut', () => {
-  it('makes room in a full store by removing cached reads, and nothing else', () => {
+  it('makes room in a full store by removing cached reads, and keeps the saved desk read', () => {
     const store = storage(4);
     for (const key of ['theme', 'iris:a', 'logs:b', 'desk-read:c']) store.setItem(key, '1');
     cachePut(store, 'iris:new', '2');
-    expect([...store.map.keys()]).toEqual(['theme', 'iris:new']);
+    expect([...store.map.keys()]).toEqual(['theme', 'desk-read:c', 'iris:new']);
+  });
+
+  it('never gives up the saved desk read for a small write', () => {
+    const store = storage(2);
+    for (const key of ['theme', 'desk-read:c']) store.setItem(key, '1');
+    cachePut(store, 'iris:new', '2');
+    expect([...store.map.keys()]).toEqual(['theme', 'desk-read:c']);
+  });
+
+  it('gives up the saved desk read when nothing else makes room', () => {
+    const store = storage(2);
+    for (const key of ['theme', 'desk-read:c']) store.setItem(key, '1');
+    cachePut(store, 'desk-read:new', '2');
+    expect([...store.map.keys()]).toEqual(['theme', 'desk-read:new']);
   });
 
   it('never lets the cached reads grow past the limit', () => {

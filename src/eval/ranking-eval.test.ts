@@ -56,8 +56,9 @@ describe('ranking evaluation numbers', () => {
   });
 
   it('leads the doc with the safety result', () => {
-    expect(doc.split('\n')[2]).toContain(`credited a wrong owner twice (under 1%)`);
+    expect(doc.split('\n')[2]).toContain('2 credited a wrong owner and 20 were refunds although an owner existed');
     expect(all?.wrongCredit).toBe(2);
+    expect(all?.missed).toBe(20);
   });
 
   it('credit the wrong customer in under 2% of cases and decide every case one way', () => {
