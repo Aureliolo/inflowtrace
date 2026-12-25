@@ -288,6 +288,7 @@ export function mountSandbox(
         (approval.doneAt !== undefined ||
           (approval.choice.kind === 'refund' && leg !== undefined && !legWaiting(leg, now)));
       const offer = view.waiting.length > 0 && (elsewhere || finished);
+      cardHost.dataset['over'] = String(!acting && (finished || (elsewhere && !(leg && legWaiting(leg, now)))));
       card.show({
         ...testView(current, {
           config: shown,

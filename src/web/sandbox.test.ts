@@ -834,6 +834,24 @@ describe('a card the visitor is looking at', () => {
     expect(page.card()).not.toContain(mine.deposit.txHash);
   });
 
+  it('keeps a finished card and offers the next deposit when a read brings one', async () => {
+    const page = await live(settling({ ok: true, hash: 'c'.repeat(64) }), older);
+    const over = (): string | undefined => page.byId('sandbox-card').dataset['over'];
+    const before = chain.read?.() as { view: DeskView };
+    expect(over()).toBe('false');
+    page.pick('credit:7');
+    await approve(page);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(over()).toBe('true');
+    const items = [settledNow(older), theirs];
+    chain.read = () => ({ ...before, view: { ...before.view, items, deposits: items.map((item) => item.deposit) } });
+    await page.refresh?.();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.card()).toContain(older.deposit.txHash);
+    expect(page.card()).toContain('Show next deposit');
+    expect(page.rest.innerHTML).toContain(`data-open="${theirs.deposit.txHash}"`);
+  });
+
   it('drops the unknown result and the lapsed line once a read shows the deposit settled', async () => {
     const page = await live(
       settleWith(() => Promise.reject(new Error('lost'))),

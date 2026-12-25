@@ -16,6 +16,7 @@ interface Desk {
   reads: number;
   down: boolean;
   again: Mock<() => void>;
+  test: Mock<() => Promise<void>>;
 }
 
 const voted = (kind: 'stellar' | 'pq', id: string): unknown => ({
@@ -32,6 +33,7 @@ const desk = vi.hoisted((): Desk => ({
   reads: 0,
   down: false,
   again: vi.fn(),
+  test: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('../../data/deployments.json?raw', async () => {
@@ -40,7 +42,7 @@ vi.mock('../../data/deployments.json?raw', async () => {
 });
 vi.mock('./polyfill.ts', () => ({}));
 vi.mock('./memos.ts', () => ({ mountMemos: vi.fn() }));
-vi.mock('./sandbox.ts', () => ({ mountSandbox: () => () => Promise.resolve() }));
+vi.mock('./sandbox.ts', () => ({ mountSandbox: () => desk.test }));
 vi.mock('./customers.ts', () => ({ mountPayLink: vi.fn(), customersHtml: () => '', payLinkButton: () => '' }));
 vi.mock('./transit.ts', async (original) => ({
   ...(await original<object>()),
@@ -128,7 +130,7 @@ class Fake {
   focus = vi.fn();
 }
 
-async function open(): Promise<(id: string) => Fake> {
+async function open(hash = '#unmatched'): Promise<(id: string) => Fake> {
   const elements = new Map<string, Fake>();
   const byId = (id: string): Fake => {
     const found = elements.get(id) ?? new Fake();
@@ -152,11 +154,11 @@ async function open(): Promise<(id: string) => Fake> {
     documentElement: new Fake(),
     activeElement: null,
     getElementById: byId,
-    querySelector: () => null,
+    querySelector: (): Fake | null => null,
     querySelectorAll: () => [],
     addEventListener: vi.fn(),
   });
-  vi.stubGlobal('location', { hash: '#unmatched' });
+  vi.stubGlobal('location', { hash });
   vi.stubGlobal('addEventListener', vi.fn());
   vi.stubGlobal(
     'MutationObserver',
@@ -263,5 +265,69 @@ describe('approving on the main desk above the approver limit', () => {
     });
     expect(view().progress).toBeUndefined();
     expect(view().approvals?.second).toBe('you');
+  });
+});
+
+describe('the minute read on the Test mode page', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function testMode() {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const byId = await open('#sandbox');
+    const { setInterval, addEventListener } = window as unknown as Record<string, Mock<(...args: unknown[]) => void>>;
+    const tick = setInterval?.mock.calls.find(([, every]) => every === 60_000)?.[0] as () => void;
+    const move = (): void => {
+      for (const [type, listen] of addEventListener?.mock.calls ?? [])
+        if (type === 'pointermove') (listen as () => void)();
+    };
+    const card = byId('sandbox-card');
+    card.hidden = true;
+    desk.test.mockClear();
+    const reads = (): number => {
+      desk.test.mockClear();
+      tick();
+      return desk.test.mock.calls.length;
+    };
+    return { card, move, reads };
+  }
+
+  it('reads once a minute while no deposit card is shown', async () => {
+    const { reads } = await testMode();
+    expect(reads()).toBe(1);
+    expect(reads()).toBe(1);
+  });
+
+  it('makes no read while a card is open', async () => {
+    const { card, reads } = await testMode();
+    card.hidden = false;
+    expect(reads()).toBe(0);
+    card.hidden = true;
+    expect(reads()).toBe(1);
+  });
+
+  it('reads while the card shown is finished', async () => {
+    const { card, reads } = await testMode();
+    card.hidden = false;
+    card.dataset['over'] = 'true';
+    expect(reads()).toBe(1);
+  });
+
+  it('makes no read while hidden, in a dialog or idle, and reads again after a pointer move', async () => {
+    const { move, reads } = await testMode();
+    const page = document as unknown as { hidden: boolean; querySelector: () => Fake | null };
+    page.hidden = true;
+    expect(reads()).toBe(0);
+    page.hidden = false;
+    page.querySelector = () => new Fake();
+    expect(reads()).toBe(0);
+    page.querySelector = () => null;
+    vi.advanceTimersByTime(30 * 60_000);
+    expect(reads()).toBe(0);
+    move();
+    expect(reads()).toBe(1);
   });
 });
