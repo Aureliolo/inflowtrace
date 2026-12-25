@@ -41,6 +41,8 @@ const map = (fields: Record<string, xdr.ScVal>): xdr.ScVal =>
 const IDENTIFIES: Record<string, string> = {
   proposed: 'nonce',
   refunded: 'nonce',
+  credited: 'nonce',
+  released: 'nonce',
   paid_out: 'deposit',
   payout_proposed: 'deposit',
   approver_added: 'approver',

@@ -324,6 +324,13 @@ describe('scan with synthetic RPC answers', () => {
   describe('settle events from the treasury', () => {
     const NONCE = Buffer.alloc(32, 0x12);
     const message = () => burnMessage((m) => NONCE.copy(m, 12));
+    const fromTreasury = (index: number, name: string, data: ReturnType<typeof nativeToScVal>, inTopic = false) => ({
+      ...transferEvent(index, target.treasury, data),
+      contractId: target.treasury,
+      topic: [nativeToScVal(name, { type: 'symbol' }), ...(inTopic ? [nativeToScVal(NONCE)] : [])].map((t) =>
+        t.toXdr('base64'),
+      ),
+    });
     const settleEvent = (index: number, name: string, extra: Record<string, bigint | string>, inTopic = false) => {
       const data = nativeToScVal(
         {
@@ -344,13 +351,7 @@ describe('scan with synthetic RPC answers', () => {
           },
         },
       );
-      return {
-        ...transferEvent(index, target.treasury, data),
-        contractId: target.treasury,
-        topic: [nativeToScVal(name, { type: 'symbol' }), ...(inTopic ? [nativeToScVal(NONCE)] : [])].map((t) =>
-          t.toXdr('base64'),
-        ),
-      };
+      return fromTreasury(index, name, data, inTopic);
     };
     const onChain = { at: 1_797_336_000, amount: 9n };
     const proof = { approver: payer, ...onChain };
@@ -369,11 +370,11 @@ describe('scan with synthetic RPC answers', () => {
       expect(deposit?.chain.settled).toEqual({ kind: 'refund', txHash: '2'.padStart(64, '0'), ...proof });
     });
 
-    it('marks a refund or a credit that a post-quantum key approved, naming the key by its id', async () => {
+    it.each([false, true])('names the post-quantum key of a refund or a credit, nonce topic %s', async (inTopic) => {
       const id = Buffer.alloc(32, 7);
       const pqEvent = (index: number, name: string, extra: Record<string, bigint>) => {
         const data = nativeToScVal(
-          { amount: 9n, approver: id, nonce: NONCE, source_domain: 0, ...extra },
+          { amount: 9n, approver: id, ...(!inTopic && { nonce: NONCE }), source_domain: 0, ...extra },
           {
             type: {
               amount: ['symbol', 'i128'],
@@ -384,11 +385,7 @@ describe('scan with synthetic RPC answers', () => {
             },
           },
         );
-        return {
-          ...transferEvent(index, target.treasury, data),
-          contractId: target.treasury,
-          topic: [nativeToScVal(name, { type: 'symbol' }).toXdr('base64')],
-        };
+        return fromTreasury(index, name, data, inTopic);
       };
       const pq = { ...onChain, approver: id.toString('hex'), postQuantum: true };
       const [refunded] = await scanned([pqEvent(2, 'refunded_pq', {})]);
@@ -402,7 +399,7 @@ describe('scan with synthetic RPC answers', () => {
       });
       const [released] = await scanned([
         pqEvent(3, 'credited_pq', { customer_id: 43n }),
-        settleEvent(4, 'released', { customer_id: 43n }),
+        settleEvent(4, 'released', { customer_id: 43n }, inTopic),
       ]);
       expect(released?.chain.settled).toMatchObject({
         kind: 'release',
@@ -443,17 +440,12 @@ describe('scan with synthetic RPC answers', () => {
           },
         },
       );
-      const event = {
-        ...transferEvent(2, target.treasury, data),
-        contractId: target.treasury,
-        topic: [nativeToScVal('released_pq', { type: 'symbol' }).toXdr('base64')],
-      };
-      const [deposit] = await scanned([event]);
+      const [deposit] = await scanned([fromTreasury(2, 'released_pq', data)]);
       expect(deposit?.chain.settled).toBeUndefined();
     });
 
-    it('marks a credited deposit with the customer it went to', async () => {
-      const [deposit] = await scanned([settleEvent(3, 'credited', { customer_id: 43n })]);
+    it.each([false, true])('marks a credited deposit with its customer, nonce topic %s', async (inTopic) => {
+      const [deposit] = await scanned([settleEvent(3, 'credited', { customer_id: 43n }, inTopic)]);
       expect(deposit?.chain.settled).toEqual({
         kind: 'credit',
         txHash: '3'.padStart(64, '0'),
@@ -462,8 +454,8 @@ describe('scan with synthetic RPC answers', () => {
       });
     });
 
-    it('marks an arrival the admin released, and a release after a credit replaces the credit', async () => {
-      const [released] = await scanned([settleEvent(4, 'released', { customer_id: 43n })]);
+    it.each([false, true])('marks a release, also one after a credit, nonce topic %s', async (inTopic) => {
+      const [released] = await scanned([settleEvent(4, 'released', { customer_id: 43n }, inTopic)]);
       expect(released?.chain.settled).toEqual({
         kind: 'release',
         txHash: '4'.padStart(64, '0'),
@@ -471,8 +463,8 @@ describe('scan with synthetic RPC answers', () => {
         ...onChain,
       });
       const [after] = await scanned([
-        settleEvent(3, 'credited', { customer_id: 43n }),
-        settleEvent(4, 'released', { customer_id: 43n }),
+        settleEvent(3, 'credited', { customer_id: 43n }, inTopic),
+        settleEvent(4, 'released', { customer_id: 43n }, inTopic),
       ]);
       expect(after?.chain.settled).toEqual({
         kind: 'release',
