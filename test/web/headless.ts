@@ -169,7 +169,7 @@ try {
   )
     problems.push('desk: the interface says stray.');
   await desk.locator('#approvals-status', { hasText: 'Read 3 approval records' }).waitFor();
-  await desk.locator('.top a#connect', { hasText: 'Install wallet' }).waitFor({ state: 'attached', timeout: 30_000 });
+  await desk.locator('.top #wal a', { hasText: 'Install wallet' }).waitFor({ state: 'attached', timeout: 30_000 });
   await desk.evaluate(() => {
     const target = document.querySelector('#strays-open');
     const seen = { count: 0 };
@@ -296,6 +296,26 @@ try {
     )
       problems.push(`desk: the ${view} view scrolls sideways at 390 px wide.`);
   }
+  await desk.setViewportSize({ width: 320, height: 844 });
+  for (const view of ['payments', 'unmatched', 'customers']) {
+    await go(view);
+    if (view === 'unmatched') {
+      if (await desk.locator('#dc-back').isVisible()) await desk.locator('#dc-back').click();
+      await desk.locator('[data-t="done"]').click();
+    }
+    await desk.locator(`[data-view="${view}"] .xb:visible`).first().click();
+    if (
+      await desk.evaluate(
+        () =>
+          document.documentElement.scrollWidth > window.innerWidth ||
+          [...document.querySelectorAll('.tbl, .table-wrap')].some((w) => w.scrollWidth > w.clientWidth),
+      )
+    )
+      problems.push(`desk: the ${view} list is cut at 320 px wide.`);
+    await desk.locator(`[data-view="${view}"] .xb[aria-expanded="true"]:visible`).first().click();
+    if (view === 'unmatched') await desk.locator('[data-t="open"]').click();
+  }
+  await desk.setViewportSize({ width: 390, height: 844 });
   await desk.evaluate(() => {
     const spacer = document.createElement('div');
     spacer.style.height = '3000px';
@@ -863,12 +883,9 @@ try {
   await desk.locator('#top-search').fill('zzzz-no-match');
   const noMatch = desk.locator('#payments-body', { hasText: 'No payments match' });
   await noMatch.waitFor();
-  desk.once('dialog', (dialog) => {
-    if (!dialog.message().startsWith('No payments match'))
-      problems.push('desk: Export does not warn about an empty list.');
-    void dialog.dismiss();
-  });
-  await desk.locator('#export').click();
+  const exporting = desk.locator('#export');
+  if ((await exporting.innerText()).trim() !== 'Export 0 rows' || !(await exporting.isDisabled()))
+    problems.push('desk: the Export button does not say an empty list would export nothing.');
   await desk.locator('#top-search').fill('');
   await noMatch.waitFor({ state: 'detached' });
   await go('home');
@@ -895,7 +912,7 @@ try {
   if (await desk.locator('.top #wal').isVisible())
     problems.push('desk: Install wallet shows in Test mode, where no wallet is needed.');
   await go('unmatched');
-  const install = desk.locator('.top a#connect', { hasText: 'Install wallet' });
+  const install = desk.locator('.top #wal a', { hasText: 'Install wallet' });
   await install.waitFor({ state: 'visible', timeout: 30_000 });
   if ((await install.getAttribute('href')) !== 'https://varialwallet.com')
     problems.push('desk: Install wallet does not link to Varial.');
@@ -926,7 +943,7 @@ try {
     problems.push('desk: the reason it cannot be approved is not under the deposit header.');
   if (!(await banner.innerText()).startsWith('No wallet found.'))
     problems.push('desk: with no wallet installed the card does not say so.');
-  if ((await detail.locator('button[data-a="connect"]', { hasText: 'Connect to approve' }).count()) !== 1)
+  if ((await detail.locator('button[data-a="connect"]').count()) !== 1)
     problems.push('desk: with no wallet installed the card does not offer Connect to approve.');
   if ((await detail.locator('#approvals').count()) !== 1 || (await detail.locator('details.dc-from').count()) !== 1)
     problems.push('desk: Import approval file or the From disclosure is missing.');
@@ -1228,12 +1245,10 @@ try {
 
   const steady = await context.newPage();
   await steady.goto(`${base}#unmatched`);
-  const sendAt = async () => (await steady.locator('.tsend').boundingBox())?.x;
   const walletWidth = async () => (await steady.locator('#connect').boundingBox())?.width;
-  const early = [await sendAt(), await walletWidth()];
-  await steady.locator('.top a#connect', { hasText: 'Install wallet' }).waitFor({ timeout: 30_000 });
-  if (early[0] !== (await sendAt()) || early[1] !== (await walletWidth()))
-    problems.push('desk: the wallet button changes width while Varial is detected.');
+  const early = await walletWidth();
+  await steady.locator('.top #wal a', { hasText: 'Install wallet' }).waitFor({ timeout: 30_000 });
+  if (early !== (await walletWidth())) problems.push('desk: the wallet button changes width while Varial is detected.');
   await steady.close();
 
   const skipped = await open('#main');

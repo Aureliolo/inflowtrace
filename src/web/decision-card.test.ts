@@ -122,6 +122,15 @@ const STATES: Row[] = [
     false,
   ],
   [
+    'looking for a wallet',
+    { ...strong, wallet: { kind: 'none', looking: true } },
+    undefined,
+    'Only a listed wallet can approve here. Try it in Test mode',
+    ALICE,
+    'Looking for a wallet',
+    true,
+  ],
+  [
     'wallet not on the list',
     { ...strong, wallet: { kind: 'outsider', address: `GDEM${'A'.repeat(48)}O71A` } },
     undefined,
@@ -304,6 +313,12 @@ describe('the decision card', () => {
       button,
       off,
     });
+  });
+
+  it('keeps the button when no wallet is found, with Install wallet beside it', () => {
+    const view: DecisionView = { ...strong, wallet: { kind: 'none', missing: true } };
+    const html = decisionCard(view, { picked: defaultPick(view), check: OK }, NOW);
+    expect(html).toMatch(/Install wallet<\/a><button [^>]*data-a="connect"/);
   });
 
   it('says one status line, the first that applies', () => {

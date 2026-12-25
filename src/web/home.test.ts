@@ -66,6 +66,11 @@ describe('inflow', () => {
     const more = rowsOf([paid(NOW - 10, 30_000_000n), paid(MIDNIGHT - 3 * DAY, 10_000_000n)]);
     expect(inflow(more, NOW, '3d').change).toBe(200);
   });
+
+  it('rounds the change to the nearest whole number', () => {
+    const more = rowsOf([paid(NOW - 10, 236_000_000n), paid(MIDNIGHT - 3 * DAY, 189_000_000n)]);
+    expect(inflow(more, NOW, '3d').change).toBe(25);
+  });
 });
 
 describe('comparison window', () => {

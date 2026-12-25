@@ -42,6 +42,13 @@ describe('the card on Unmatched', () => {
     expect(button(view)).not.toContain('aria-disabled="true"');
   });
 
+  it('says it is looking for a wallet as soon as the press is made', () => {
+    expect(unmatchedView(strong, { ...facts, wallet: undefined, looking: true }).wallet).toEqual({
+      kind: 'none',
+      looking: true,
+    });
+  });
+
   it('hands the card the reason of a failed approval and whether another one is running', () => {
     expect(unmatchedView(strong, { ...facts, failure: 'No.', busy: true })).toMatchObject({
       failure: 'No.',

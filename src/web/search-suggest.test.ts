@@ -34,6 +34,30 @@ describe('instant search answers', () => {
     expect(find('deposit')).toContainEqual({ group: 'Pages', label: 'Find a deposit', href: 'deposit.html' });
   });
 
+  it('names an invoice with its state and customer, open or paid', () => {
+    expect(find('INV-4301').find((s) => s.group === 'Invoices')).toEqual({
+      group: 'Invoices',
+      label: 'INV-4301, Open, Alice Ltd, Customer 43',
+      view: 'customers',
+      open: '#customers-body tr[data-cid="43"] .xb',
+    });
+    const paidRows = paymentRows(
+      [
+        stray(
+          { ledgerTime: T, amount: 11_000_220n, hookCustomerId: 999n },
+          { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '43' },
+        ),
+      ],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
+    const found = suggestions('inv-4301', { customers: config.customers, rows: paidRows, pages }, T);
+    expect(found.map((s) => s.group)).toEqual(['Invoices', 'Payments']);
+    expect(found[0]?.label).toBe('INV-4301, Paid, Alice Ltd, Customer 43');
+  });
+
   it('lists the options with listbox roles, marks the active one and escapes the text', () => {
     const html = suggestHtml([{ group: 'Pages', label: '<b>', view: 'home' }], 0);
     expect(html).toContain('role="group" aria-label="Pages"');
@@ -143,6 +167,19 @@ describe('the search box', () => {
     expect(show).toHaveBeenCalledWith(expect.objectContaining({ group: 'Payments' }));
     expect(picks).toEqual({ status: '' });
     expect([list.hidden, box.blurred]).toEqual([true, 1]);
+  });
+
+  it('takes Enter to the first suggestion, also after Escape, and drops the filters that would hide it', () => {
+    const { picks, submit, show, type, key } = mounted();
+    type('3.00');
+    key('Enter');
+    expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ group: 'Payments' }));
+    expect(picks).toEqual({ status: '' });
+    type('INV-4301');
+    key('Escape');
+    key('Enter');
+    expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ group: 'Invoices' }));
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it('closes on Escape, then leaves the searching state on the next one', () => {
