@@ -1,6 +1,6 @@
 # Webhooks
 
-The hosted Worker tells your own system about each event, so you need not poll. It sends a signed `POST` with a JSON body to each endpoint you set. The events are `deposit.credited`, `unmatched_deposit.received`, `unmatched_deposit.refunded`, `unmatched_deposit.credited`, `deposit.released`, which is sent when the admin pays out a payment, and `deposit.approval_recorded`, which is sent while a second approver is still needed. Each has an `id` that is the same on every retry, so drop an id you have seen. The fields of each are in [reference.md](reference.md#webhook-events).
+The Worker can tell your own system about each event, so you need not poll. Its operator sets the endpoints. It sends a signed `POST` with a JSON body to each endpoint you set. The events are `deposit.credited`, `unmatched_deposit.received`, `unmatched_deposit.refunded`, `unmatched_deposit.credited`, `deposit.released`, which is sent when the admin pays out a payment, and `deposit.approval_recorded`, which is sent while a second approver is still needed. Each has an `id` that is the same on every retry, so drop an id you have seen. The fields of each are in [reference.md](reference.md#webhook-events).
 
 ```json
 { "id": "deposit.credited:<source domain>:<nonce>", "type": "deposit.credited", "created": 1797333998, "data": { "treasury": "<contract id>", "network": "testnet", "txHash": "<tx hash>", "amount": "1.20", "customerId": "7" } }
