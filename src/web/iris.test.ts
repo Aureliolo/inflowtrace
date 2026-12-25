@@ -72,6 +72,15 @@ describe('irisLookup', () => {
     expect(fetchFn).toHaveBeenCalledWith('https://iris.test/v2/messages/27?transactionHash=ab');
   });
 
+  it('reads the message key of a burn that is not minted yet', async () => {
+    const body = { messages: [{ eventNonce: '0xabc', decodedMessage: { destinationDomain: 27 } }] };
+    expect(await irisLookup(answer(body))(0, { transactionHash: 'ab' })).toEqual({
+      nonce: '0xabc',
+      destinationDomain: 27,
+    });
+    expect(await irisLookup(answer(body))(0, { nonce: '0xabc' })).toBeUndefined();
+  });
+
   it('reads an empty answer and a 404 as not found', async () => {
     expect(
       await irisLookup(answer({ messages: [{ destinationMintTxHash: '0x' }] }))(0, { nonce: 'n' }),
@@ -186,6 +195,15 @@ describe('arrivedVia', () => {
     const lookup = vi.fn<IrisLookup>();
     expect(await arrivedVia(await linked(), lookup)(0, burn.toUpperCase().replace('0X', '0x'))).toBe(true);
     expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('knows a landed burn by its message key while Iris does not answer', async () => {
+    const lookup = vi
+      .fn<IrisLookup>()
+      .mockResolvedValueOnce({ nonce: '0xABC' })
+      .mockRejectedValue(new IrisUnavailable('429'));
+    expect(await arrivedVia([], lookup)(0, burn)).toBe(false);
+    expect(await arrivedVia(items(), lookup)(0, burn)).toBe(true);
   });
 
   it('asks Iris for any other burn, and says unknown when Iris does not answer', async () => {

@@ -10,6 +10,7 @@ interface IrisHit {
   sourceTxHash?: string;
   destinationMintTxHash?: string;
   destinationDomain?: number;
+  nonce?: string;
 }
 
 export type IrisLookup = (domain: number, query: IrisQuery) => Promise<IrisHit | undefined>;
@@ -76,7 +77,12 @@ export function irisLookup(fetchFn: FetchFn, baseUrl: string = IRIS_SANDBOX): Ir
       if (!response.ok) throw new IrisUnavailable(`Iris answered ${String(response.status)}`);
       const body = (await response.json()) as { sourceTxHash?: unknown; messages?: unknown } | null;
       const first = (Array.isArray(body?.messages) ? body.messages[0] : undefined) as
-        { destinationMintTxHash?: unknown; decodedMessage?: { destinationDomain?: unknown } | null } | undefined;
+        | {
+            eventNonce?: unknown;
+            destinationMintTxHash?: unknown;
+            decodedMessage?: { destinationDomain?: unknown } | null;
+          }
+        | undefined;
       const destination = Number(first?.decodedMessage?.destinationDomain);
       const hit: IrisHit = {};
       const source = str(body?.sourceTxHash);
@@ -84,7 +90,9 @@ export function irisLookup(fetchFn: FetchFn, baseUrl: string = IRIS_SANDBOX): Ir
       if (source) hit.sourceTxHash = source;
       if (mint) hit.destinationMintTxHash = mint;
       if (Number.isInteger(destination)) hit.destinationDomain = destination;
-      return source || mint ? hit : undefined;
+      const nonce = 'transactionHash' in query ? str(first?.eventNonce) : undefined;
+      if (nonce) hit.nonce = nonce;
+      return source || mint || nonce ? hit : undefined;
     } catch (error) {
       throw error instanceof IrisUnavailable
         ? error
@@ -135,16 +143,31 @@ const burnsKnown = (items: readonly DeskItem[]): Set<string> =>
     ),
   );
 
+const messageKey = (domain: number, nonce: string): string => `${String(domain)}:${nonce.toLowerCase()}`;
+
+const keysOfBurns = new WeakMap<IrisLookup, Map<string, string>>();
+
 export function arrivedVia(
   items: readonly DeskItem[],
   lookup: IrisLookup,
 ): (domain: number, tx: string) => Promise<boolean | undefined> {
   const known = burnsKnown(items);
+  const booked = new Set(
+    items.flatMap(({ deposit }) => {
+      const cctp = deposit.chain?.cctp;
+      return cctp ? [messageKey(cctp.sourceDomain, cctp.nonce)] : [];
+    }),
+  );
+  const keys = keysOfBurns.get(lookup) ?? new Map<string, string>();
+  keysOfBurns.set(lookup, keys);
   return async (domain, tx) => {
-    if (known.has(tx.toLowerCase())) return true;
+    const burn = tx.toLowerCase();
+    if (known.has(burn) || booked.has(keys.get(burn) ?? '')) return true;
     const answer = await attempt(lookup, domain, { transactionHash: tx });
     if (answer === undefined) return undefined;
-    return answer.hit?.destinationMintTxHash !== undefined;
+    const nonce = answer.hit?.nonce;
+    if (nonce !== undefined) keys.set(burn, messageKey(domain, nonce));
+    return answer.hit?.destinationMintTxHash !== undefined || booked.has(keys.get(burn) ?? '');
   };
 }
 

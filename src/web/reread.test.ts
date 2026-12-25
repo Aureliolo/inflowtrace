@@ -52,6 +52,30 @@ describe('a re-read turn', () => {
     expect(pair).toEqual([2, balance(2n)]);
   });
 
+  it('reads twice when a difference appears, then once while it lasts, and says they differ', async () => {
+    let asked = 0;
+    const { shown, reads } = desk({
+      newer: (view) => {
+        asked += 1;
+        return Promise.resolve({ view: { ...view }, changed: false });
+      },
+      chain: () => Promise.resolve(balance(6n)),
+      agrees: (_, chain) => chain[0]?.balance === 5n,
+    });
+    expect(await rereadTurn(reads)).toMatchObject({ differs: true });
+    expect(asked).toBe(2);
+    shown.chain = balance(6n);
+    expect(await rereadTurn(reads)).toMatchObject({ differs: true });
+    expect(asked).toBe(3);
+  });
+
+  it('asks for a full refresh when the RPC no longer keeps everything since the last read', async () => {
+    const { reads } = desk({
+      newer: (view) => Promise.resolve({ view: { ...view, movedFrom: 80 }, changed: false }),
+    });
+    expect(await rereadTurn(reads)).toMatchObject({ behind: true });
+  });
+
   it('never compares new books with the old balance, and says the turn was not whole', async () => {
     const failed = { chain: () => Promise.resolve(undefined) };
     const moved = desk({ ...failed, newer: (view) => Promise.resolve({ view: { ...view }, changed: true }) });

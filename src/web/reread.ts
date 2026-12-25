@@ -20,6 +20,8 @@ export interface Reads {
 export interface Turn extends Shown {
   changed: boolean;
   complete: boolean;
+  differs: boolean;
+  behind: boolean;
 }
 
 export async function readAgreeing<R>(
@@ -39,10 +41,13 @@ export async function rereadTurn(reads: Reads): Promise<Turn | undefined> {
   const before = reads.shown();
   if (!before) return undefined;
   const from = before.view;
+  const differs = (view: DeskView, chain: readonly ChainBalance[] | undefined): boolean =>
+    chain !== undefined && !reads.agrees(view, chain);
+  const differed = differs(from, before.chain);
   const [{ view, changed }, chain] = await readAgreeing(
     () => reads.newer(from),
     reads.chain,
-    (read, balances) => reads.agrees(read.view, balances),
+    (read, balances) => differed || reads.agrees(read.view, balances),
   );
   const asked = reads.shown()?.transit;
   const arrived = reads.arrived(view.items);
@@ -59,6 +64,8 @@ export async function rereadTurn(reads: Reads): Promise<Turn | undefined> {
     transit,
     changed: changed || dropped || balancesOf(balances) !== balancesOf(after.chain),
     complete: chain !== undefined,
+    differs: differs(view, chain),
+    behind: view.movedFrom !== undefined,
   };
 }
 
