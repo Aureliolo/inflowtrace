@@ -16,6 +16,7 @@ class FakeElement {
   controls: FakeElement[] = [];
   redrawn: FakeElement[] = [];
   readonly written: string[] = [];
+  readonly drawn: string[] = [];
   private html = '';
   private text = '';
   get innerHTML(): string {
@@ -23,6 +24,7 @@ class FakeElement {
   }
   set innerHTML(html: string) {
     this.html = html;
+    this.drawn.push(html);
     this.controls = this.redrawn;
   }
   get textContent(): string {
@@ -39,7 +41,9 @@ class FakeElement {
     this.focused = 'itself';
   }
   matches(selector: string): boolean {
-    return Object.entries(this.attributes).some(([name, value]) => selector === `[${name}="${value}"]`);
+    return Object.entries(this.attributes).some(([name, value]) =>
+      [`[${name}]`, `[${name}="${value}"]`].includes(selector),
+    );
   }
   contains(element: FakeElement): boolean {
     return this.controls.includes(element);
@@ -112,8 +116,21 @@ function mount() {
       expect(byId('memo-status').textContent + byId('memo-body').innerHTML).toContain(part);
     });
   };
-  return { byId, page, answer, banner, click, submit, shows };
+  return { byId, host, page, answer, banner, click, submit, shows };
 }
+
+const unmemoed = (): object => ({
+  paging_token: '1',
+  type: 'payment',
+  transaction_successful: true,
+  created_at: new Date().toISOString(),
+  transaction_hash: 'hash',
+  from: SENDER,
+  to: EXAMPLES[0][1],
+  amount: '5.0000000',
+  asset_type: 'native',
+  transaction: { memo_type: 'none' },
+});
 
 const button = (attributes: Record<string, string> = {}): FakeElement =>
   Object.assign(new FakeElement(), { attributes });
@@ -208,7 +225,7 @@ describe('drawing the page again', () => {
   it.each<[string, Record<string, string>]>([
     ['a Retry button', { 'data-memo-retry': '' }],
     ['a Check refund button', { 'data-memo-check': TOKEN }],
-  ])('keeps the focus on %s', async (_name, attributes) => {
+  ])('keeps the focus on %s through a redraw', async (_name, attributes) => {
     const { byId, page, submit, shows } = mount();
     await shows('Done. 0 deposits read');
     const [old, other, next] = [button(attributes), button(), button(attributes)];
@@ -220,23 +237,29 @@ describe('drawing the page again', () => {
     expect([other.focused, next.focused]).toEqual(['', 'itself']);
   });
 
+  it('moves the focus to Check account when Retry is pressed by keyboard', async () => {
+    const { host, page, click, shows } = mount();
+    await shows('Done. 0 deposits read');
+    page.activeElement = button({ 'data-memo-retry': '' });
+    click('memoRetry');
+    expect(host.focused).toBe('#memo-form [type="submit"]');
+  });
+
+  it('writes the same skeleton once in a read', async () => {
+    const { byId, answer, submit, shows } = mount();
+    await shows('Done. 0 deposits read');
+    answer.records = [{ ...unmemoed(), transaction: { memo_type: 'text', memo: '1' } }];
+    const body = byId('memo-body');
+    const before = body.drawn.length;
+    submit();
+    await shows('Done. 1 deposit read');
+    expect(body.drawn.slice(before).filter((html) => html.includes('rows-skel'))).toHaveLength(1);
+  });
+
   it('announces the start and the end of a read, not its counter', async () => {
     const { byId, answer, submit, shows } = mount();
     await shows('Done. 0 deposits read');
-    answer.records = [
-      {
-        paging_token: '1',
-        type: 'payment',
-        transaction_successful: true,
-        created_at: new Date().toISOString(),
-        transaction_hash: 'hash',
-        from: SENDER,
-        to: EXAMPLES[0][1],
-        amount: '5.0000000',
-        asset_type: 'native',
-        transaction: { memo_type: 'none' },
-      },
-    ];
+    answer.records = [unmemoed()];
     const said = byId('memo-said');
     const before = said.written.length;
     submit();
@@ -260,19 +283,6 @@ describe('checking an account again', () => {
     expect(byId('memo-status').textContent).toContain('Done. 0 deposits read');
   });
 
-  const unmemoed = (): object => ({
-    paging_token: '1',
-    type: 'payment',
-    transaction_successful: true,
-    created_at: new Date().toISOString(),
-    transaction_hash: 'hash',
-    from: SENDER,
-    to: EXAMPLES[0][1],
-    amount: '5.0000000',
-    asset_type: 'native',
-    transaction: { memo_type: 'none' },
-  });
-
   it('keeps a complete result, and says when it was read, when senders cannot be checked again', async () => {
     const { byId, answer, submit, shows } = mount();
     answer.records = [unmemoed()];
@@ -281,6 +291,8 @@ describe('checking an account again', () => {
     answer.sender = 500;
     submit();
     await shows('Could not check every sender.');
+    expect(byId('memo-body').innerHTML).not.toContain('role="alert"');
+    expect(byId('memo-said').textContent).toBe(`Could not check every sender. ${byId('memo-status').textContent}`);
     expect(byId('memo-status').textContent).toMatch(/^Showing the result read at .+ UTC\.$/);
     expect(byId('memo-strip').innerHTML).toContain('No memo');
     expect(byId('memo-body').innerHTML).toContain('Unknown sender');
@@ -296,6 +308,8 @@ describe('checking an account again', () => {
     submit();
     await shows('Horizon is busy.');
     expect(byId('memo-status').textContent).toContain('Showing the result read at');
+    expect(byId('memo-body').innerHTML).not.toContain('role="alert"');
+    expect(byId('memo-said').textContent).toBe(`Horizon is busy. ${byId('memo-status').textContent}`);
     expect(byId('memo-body').innerHTML).toContain('Not checked');
   });
 

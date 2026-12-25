@@ -12,6 +12,7 @@ import {
   panelHtml,
   readMemos,
   rereadFailedHtml,
+  rereadReason,
   saidText,
   statusText,
   stripHtml,
@@ -38,6 +39,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
   let shown = '';
   let drawn: MemoRead | undefined;
   let notice = '';
+  let written = '';
   let panel: Panel | undefined;
   let checking = 0;
   const say = (text: string): void => {
@@ -45,13 +47,18 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     if (said.textContent !== text) said.textContent = text;
   };
   const draw = (): void => {
-    if (drawn) redraw(byId('memo-body'), notice + bodyHtml(drawn, panel));
+    if (!drawn) return;
+    const html = notice + bodyHtml(drawn, panel);
+    // Writing the same skeleton again reads its status out again.
+    if (html === written) return;
+    written = html;
+    redraw(byId('memo-body'), html);
   };
   const show = (read: MemoRead, above = ''): void => {
     drawn = read;
     notice = above;
     byId('memo-status').textContent = statusText(read);
-    if (read.phase !== 'checking') say(saidText(read));
+    if (!above && read.phase !== 'checking') say(saidText(read));
     redraw(byId('memo-strip'), stripHtml(read));
     draw();
   };
@@ -81,6 +88,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     const mine = latest;
     shown = account;
     panel = undefined;
+    written = '';
     const network = networkOf(account);
     banner(network === NETWORKS.testnet);
     const earlier = finished.get(account);
@@ -94,7 +102,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     if (earlier && lost) {
       show(earlier, rereadFailedHtml(read));
       byId('memo-status').textContent = earlierText(earlier);
-      say(earlierText(earlier));
+      say(`${rereadReason(read)} ${earlierText(earlier)}`);
     } else if (read.phase === 'done') finished.set(account, read);
   };
   host.addEventListener('submit', (event) => {
@@ -108,7 +116,12 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
       field.value = example;
       void open(example);
     }
-    if (target.closest('[data-memo-retry]')) void open(shown, true);
+    if (target.closest('[data-memo-retry]')) {
+      // The reading state has no Retry button to keep the focus.
+      if (document.activeElement?.matches('[data-memo-retry]'))
+        host.querySelector<HTMLElement>('#memo-form [type="submit"]')?.focus();
+      void open(shown, true);
+    }
     const token = target.closest<HTMLElement>('[data-memo-check]')?.dataset['memoCheck'];
     if (token !== undefined) void check(BigInt(token));
   });
