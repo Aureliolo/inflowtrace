@@ -668,6 +668,9 @@ describe('home page', () => {
   it('states the problem and the answer first, with one main action and quiet links', () => {
     const html = introHtml(true);
     expect(html).toContain('typed 443 instead of 43');
+    expect(html).toContain('one memo digit too many');
+    expect(html).toContain('/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28"');
+    expect(html).toContain('came back 35 hours later</a>.');
     expect(html).toContain('suggests a credit only on strong evidence.');
     expect(html).toContain('Unmatched money in the main treasury waits for a person’s approval.');
     expect(html).not.toContain('before anything moves');
