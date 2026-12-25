@@ -82,7 +82,7 @@ const LOOKBACK: Record<ChainName, bigint> = {
   'op-sepolia': 9000n,
   'avalanche-fuji': 9000n,
 };
-const LOG_RANGE = { 'base-sepolia': 10_000n } as const;
+const LOG_RANGE = { 'base-sepolia': 10_000n, 'avalanche-fuji': 10_000n } as const;
 const MAX_PENDING = 5;
 const NO_SCAN = 2n ** 64n;
 
