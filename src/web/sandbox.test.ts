@@ -1049,22 +1049,26 @@ describe('a card the visitor is looking at', () => {
     expect(cardShown(page)).toBe(true);
   });
 
-  async function refundApproved(...more: (typeof older)[]) {
-    let legs = 0;
+  async function counting(route: string, ...items: (typeof older)[]) {
+    let calls = 0;
     const base = settling({ ok: true, hash: 'c'.repeat(64) });
     const page = await live(
       (url?: string, init?: { body: string }) => {
-        if (url?.includes('refund-leg')) legs += 1;
+        if (url?.includes(route)) calls += 1;
         return base(url, init);
       },
-      older,
-      ...more,
+      ...items,
     );
     chain.read = () => new Promise(() => undefined);
+    return { page, asked: () => calls };
+  }
+
+  async function refundApproved(...more: (typeof older)[]) {
+    const { page, asked } = await counting('refund-leg', older, ...more);
     page.pick('refund');
     await approve(page);
     await vi.advanceTimersByTimeAsync(10);
-    return { page, asked: () => legs };
+    return { page, asked };
   }
 
   it('says Refund sent with no running clock when the arrival cannot be seen', async () => {
@@ -1098,28 +1102,18 @@ describe('a card the visitor is looking at', () => {
   });
 
   it('takes no Approve press for half a second after the next deposit is shown', async () => {
-    let settles = 0;
-    const base = settling({ ok: true, hash: 'c'.repeat(64) });
-    const page = await live(
-      (url?: string, init?: { body: string }) => {
-        if (url?.includes('settle')) settles += 1;
-        return base(url, init);
-      },
-      older,
-      other,
-    );
-    chain.read = () => new Promise(() => undefined);
+    const { page, asked } = await counting('settle', older, other);
     page.pick('credit:7');
     await approve(page);
     await vi.advanceTimersByTimeAsync(10);
     click(page, { next: '' });
     page.pick('refund');
     await approve(page);
-    expect(settles).toBe(1);
+    expect(asked()).toBe(1);
     await vi.advanceTimersByTimeAsync(500);
     page.press('approve');
     await vi.advanceTimersByTimeAsync(10);
-    expect(settles).toBe(2);
+    expect(asked()).toBe(2);
   });
 
   it('focuses the block in transit once and leaves the page alone while its clock runs', async () => {
