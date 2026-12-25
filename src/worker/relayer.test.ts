@@ -351,6 +351,7 @@ describe('the scheduled relayer', () => {
     for (const name of ['ethereum-sepolia', 'base-sepolia', 'arbitrum-sepolia', 'op-sepolia', 'avalanche-fuji']) {
       expect(reads[name]?.every(([from, to]) => to - from < 10_000n)).toBe(true);
     }
+    expect(reads['avalanche-fuji']).toEqual(reads['op-sepolia']);
     log.mockRestore();
   });
 
