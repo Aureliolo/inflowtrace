@@ -308,6 +308,12 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(out).not.toMatch(/^ {2}(Ledger|Event|CCTP nonce):/m);
   });
 
+  it('opens on a deposit decided as suggested, and shows the one decided differently later', async () => {
+    const blocks = strayBlocks((await runDemo([], io())).out);
+    expect(blocks[0]).not.toContain('Decided on');
+    expect(blocks.findIndex((b) => b.includes('Decided on'))).toBeGreaterThan(0);
+  });
+
   it('says that the ranking depends on the paid arrivals it was given', async () => {
     const { out } = await runDemo([], io());
     expect(out).toContain(
