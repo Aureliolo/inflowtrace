@@ -183,7 +183,7 @@ export async function treasuryEvents(
   }
   if (arrivals.length > 0) await notes.rememberAll(arrivals);
   const { done, latestLedger } = read;
-  const last = watch.mark ?? latestLedger;
+  const last = watch.mark ?? Math.min(latestLedger, start + STRAY_SCAN_LEDGERS);
   const paused = latestLedger - last > 2 * SLACK_LEDGERS;
   const marking = watch.mark === undefined || latestLedger - last >= SLACK_LEDGERS;
   const mark = done && marking ? latestLedger : watch.mark;

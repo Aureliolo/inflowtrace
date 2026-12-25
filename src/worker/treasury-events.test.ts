@@ -369,6 +369,13 @@ describe('catching up after a pause', () => {
     log.mockRestore();
   });
 
+  it('holds what a pause held back on a watch saved without a mark', async () => {
+    const notes = await started();
+    await notes.remember(`watch:${treasury.id}`, JSON.stringify({ from: 100, seen: 99 }));
+    await read(notes, ledgers([], 10_000).fetchFn);
+    expect(await watched(notes)).toMatchObject({ until: 10_000 + STRAY_SCAN_LEDGERS });
+  });
+
   it('keeps what the pause held back in the window for as long as usual', async () => {
     const notes = await started();
     const rpcs = ledgers(gap, 30_100);
