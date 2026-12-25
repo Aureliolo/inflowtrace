@@ -68,9 +68,27 @@ export interface TxFacts {
 
 const scVal = (b64: string): xdr.ScVal => xdr.ScVal.fromXdr(b64, 'base64');
 
+// The second topic names one field of the event. Contracts deployed earlier keep that field in the data.
+const TOPIC_FIELDS = new Map<unknown, string>([
+  ...['arrival', 'proposed', 'refunded', 'refunded_pq', 'credited', 'credited_pq', 'released'].map(
+    (name) => [name, 'nonce'] as const,
+  ),
+  ['paid_out', 'deposit'],
+  ['payout_proposed', 'deposit'],
+  ['approver_added', 'approver'],
+  ['approver_removed', 'approver'],
+]);
+
+function eventData([name, id]: readonly xdr.ScVal[], value: string): unknown {
+  const data = scValToNative(scVal(value)) as object;
+  const field = name && TOPIC_FIELDS.get(scValToNative(name));
+  return field && id ? { ...data, [field]: scValToNative(id) as unknown } : data;
+}
+
 export function filters({ usdc, treasury, receiver }: ScanTarget): object[] {
   const symbol = nativeToScVal('transfer', { type: 'symbol' }).toXdr('base64');
   const mint = nativeToScVal('mint', { type: 'symbol' }).toXdr('base64');
+  const arrival = nativeToScVal('arrival', { type: 'symbol' }).toXdr('base64');
   const address = (id: string): string => new Address(id).toScVal().toXdr('base64');
   return [
     { type: 'contract', contractIds: [usdc], topics: [[symbol, '*', address(treasury), '*']] },
@@ -78,11 +96,7 @@ export function filters({ usdc, treasury, receiver }: ScanTarget): object[] {
     // A CCTP mint straight to the treasury emits only a mint event, never a transfer.
     { type: 'contract', contractIds: [usdc], topics: [[mint, address(treasury), '*']] },
     { type: 'contract', contractIds: [treasury] },
-    {
-      type: 'contract',
-      contractIds: [receiver],
-      topics: [[nativeToScVal('arrival', { type: 'symbol' }).toXdr('base64')]],
-    },
+    { type: 'contract', contractIds: [receiver], topics: [[arrival], [arrival, '*']] },
   ];
 }
 
@@ -174,7 +188,7 @@ export function bookedArrivals(events: readonly RawEvent[], receiver: string): M
         ]);
       continue;
     }
-    const data = scValToNative(scVal(event.value)) as {
+    const data = eventData(event.topic.map(scVal), event.value) as {
       source_domain: number;
       nonce: Uint8Array;
       customer_id?: bigint | null;
@@ -214,7 +228,7 @@ const onChain = (
 export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string; settled: Settled } | undefined {
   const name: unknown = topics[0] && scValToNative(topics[0]);
   if (name === 'paid_out') {
-    const { deposit, amount, approver, to } = scValToNative(scVal(event.value)) as {
+    const { deposit, amount, approver, to } = eventData(topics, event.value) as {
       deposit: Uint8Array;
       amount: bigint;
       approver: string;
@@ -228,7 +242,7 @@ export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string;
   const postQuantum = name === 'refunded_pq' || name === 'credited_pq';
   const what = postQuantum ? name.slice(0, -3) : name;
   if (what !== 'refunded' && what !== 'credited' && what !== 'released') return undefined;
-  const data = scValToNative(scVal(event.value)) as {
+  const data = eventData(topics, event.value) as {
     source_domain: number;
     nonce: Uint8Array;
     customer_id?: bigint;
@@ -290,7 +304,7 @@ export async function depositsFrom(
         settlements.set(found.key, afterCredit(settlements.get(found.key), found.settled));
       } else if (topics[0]) {
         const at = Math.floor(Date.parse(event.ledgerClosedAt) / 1000);
-        tallyEvent(tally, scValToNative(topics[0]), scValToNative(scVal(event.value)), event.ledger, at);
+        tallyEvent(tally, scValToNative(topics[0]), eventData(topics, event.value), event.ledger, at);
       }
       continue;
     }
