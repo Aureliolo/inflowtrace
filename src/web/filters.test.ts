@@ -91,7 +91,7 @@ describe('a custom date range', () => {
 
   it('says when From is after To', () => {
     expect(chipsHtml(facets, { date: '2026-12-20..2026-12-02' })).toContain(
-      '<span class="bad" role="alert">From is after To.</span>',
+      '<span class="bad" role="alert" id="date-range">From is after To.</span>',
     );
     expect(chipsHtml(facets, { date: '2026-12-02..2026-12-02' })).toContain('<span>UTC dates</span>');
   });
@@ -103,7 +103,8 @@ describe('a custom date range', () => {
     expect(picks['date']).toBe('2026-12-24..');
     const html = chipsHtml(facets, picks);
     expect(html).toContain('value="2026-12-22" aria-invalid="true"');
-    expect(html).toContain('From is after To.');
+    expect(html).toContain('aria-describedby="date-range"');
+    expect(html).toContain('id="date-range">From is after To.');
     pickFacet(picks, 'date', '2026-12-20..2026-12-22');
     expect(picks['date']).toBe('2026-12-20..2026-12-22');
     expect(chipsHtml(facets, picks)).not.toContain('aria-invalid');

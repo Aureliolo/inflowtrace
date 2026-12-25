@@ -81,8 +81,10 @@ const rangeHtml = (id: string, picked: string): string => {
   const [from = '', to = ''] = picked.split(RANGE);
   const bad = reversed(picked);
   const input = (end: string, label: string, value: string): string =>
-    `<label>${label}<input type="date" data-facet="${id}" data-end="${end}" min="2000-01-01" value="${escapeHtml(value)}"${bad ? ' aria-invalid="true"' : ''}></label>`;
-  const hint = bad ? '<span class="bad" role="alert">From is after To.</span>' : '<span>UTC dates</span>';
+    `<label>${label}<input type="date" data-facet="${id}" data-end="${end}" min="2000-01-01" value="${escapeHtml(value)}"${bad ? ` aria-invalid="true" aria-describedby="${id}-range"` : ''}></label>`;
+  const hint = bad
+    ? `<span class="bad" role="alert" id="${id}-range">From is after To.</span>`
+    : '<span>UTC dates</span>';
   return `<span class="drange">${input('from', 'From', from)}${input('to', 'To', to)}${hint}</span>`;
 };
 
