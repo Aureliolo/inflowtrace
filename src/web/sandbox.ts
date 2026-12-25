@@ -256,8 +256,7 @@ export function mountSandbox(
     done = view.done;
     const arrival = arrivedHtml(landed, items, table, shown.customers, pinned, openTx);
     const said = byId('sandbox-said');
-    if (arrival.said !== '' && said.dataset['html'] !== arrival.said)
-      said.innerHTML = said.dataset['html'] = arrival.said;
+    if (said.dataset['html'] !== arrival.said) said.innerHTML = said.dataset['html'] = arrival.said;
     const html =
       note +
       arrival.html +

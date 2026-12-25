@@ -3414,6 +3414,11 @@ tr:has(.xb) {
   margin-top: var(--s2);
 }
 
+#sandbox-desk .empty + .hint {
+  padding: 0 var(--s5) var(--s6);
+  text-align: center;
+}
+
 #sandbox-rest > .res {
   margin: var(--s3) var(--s5);
 }
