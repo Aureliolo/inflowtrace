@@ -1,5 +1,6 @@
 import { parseUnits } from 'viem';
-import { STELLAR_DECIMALS, USDC_ASSET } from '../burn/chains.ts';
+import { STELLAR_DECIMALS } from '../burn/chains.ts';
+import { STELLAR_USDC_ISSUER } from '../cctp.ts';
 import { UNIT } from '../recovery/usdc.ts';
 import { messageOf } from '../result.ts';
 
@@ -18,9 +19,9 @@ export interface HorizonIo {
 export const NETWORKS = {
   public: {
     url: 'https://horizon.stellar.org',
-    usdcIssuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
+    usdcIssuer: STELLAR_USDC_ISSUER.mainnet,
   },
-  testnet: { url: 'https://horizon-testnet.stellar.org', usdcIssuer: USDC_ASSET.slice('USDC:'.length) },
+  testnet: { url: 'https://horizon-testnet.stellar.org', usdcIssuer: STELLAR_USDC_ISSUER.testnet },
 } as const;
 
 export type Network = (typeof NETWORKS)[keyof typeof NETWORKS];
