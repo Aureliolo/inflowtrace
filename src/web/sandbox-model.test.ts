@@ -385,7 +385,7 @@ describe('the sandbox desk', () => {
       });
       const html = creditedHtml([...credits.reverse(), stray()]);
       expect(html).toMatch(
-        /^<details class="dt sec frame-sec"><summary>.*Credited to customers<\/summary><dl class="kv cr">/,
+        /^<details class="dt sec frame-sec" id="credited"><summary>.*Credited to customers<\/summary><dl class="kv cr">/,
       );
       expect(html.match(/<dt>/g)).toHaveLength(4);
       expect(html).toContain('<dt>Customer 7</dt><dd>1.00 USDC, received');

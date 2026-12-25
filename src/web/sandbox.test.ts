@@ -35,6 +35,13 @@ vi.mock('./simulate.ts', async (original) => ({
     new Promise((answer) => chain.checks.push({ kind: action.kind, answer })),
 }));
 
+const tab = new Map<string, string>();
+const net = { onLine: true };
+afterEach(() => {
+  tab.clear();
+  net.onLine = true;
+});
+
 class FakeElement {
   innerHTML = '';
   textContent = '';
@@ -128,15 +135,20 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
     activeElement: null,
     getElementById: byId,
     querySelectorAll: (selector: string) => (selector === '.tsend' ? [byId('tsend')] : []),
+    addEventListener: () => undefined,
   });
-  const place = { hash: '' };
-  vi.stubGlobal('location', place);
+  vi.stubGlobal('navigator', net);
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => tab.get(key) ?? null,
+    setItem: (key: string, value: string) => tab.set(key, value),
+  });
   vi.stubGlobal('addEventListener', () => undefined);
   vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('fetch', fetchFn);
   const recovered = vi.fn();
+  const sent = vi.fn();
   const app = byId('app') as unknown as HTMLElement;
-  const refresh = mountSandbox(app, config, undefined, undefined, undefined, recovered);
+  const refresh = mountSandbox(app, config, undefined, sent, undefined, recovered);
   const host = byId('sandbox-card');
   const card = (): string => [...host.children.values()].map((slot) => slot.innerHTML).join('');
   const press = (action: string): void => {
@@ -161,7 +173,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
     recovered,
     openSend,
     submit,
-    place,
+    sent,
     top: byId('sandbox-top'),
     rest: byId('sandbox-rest'),
     desk: byId('sandbox-desk'),
@@ -344,6 +356,88 @@ describe('the decision card on Test mode', () => {
     expect(page.balance.innerHTML).toContain(total);
   });
 
+  const settledOk = () => Promise.resolve({ json: () => Promise.resolve({ ok: true, hash: 'c'.repeat(64) }) });
+  const gate = (): { read: Promise<unknown>; end: (value: unknown) => void } => {
+    let end: (value: unknown) => void = () => undefined;
+    const read = new Promise((resolve) => {
+      end = resolve;
+    });
+    return {
+      read,
+      end: (value) => {
+        end(value);
+      },
+    };
+  };
+
+  it.each([
+    ['still shows the deposit open', false, '0.00 open unmatched, 6.65 held for customers'],
+    ['shows it settled', true, '0.00 open unmatched, 8.00 held for customers'],
+  ])('corrects the total once when a read that %s ends during a refund', async (_name, settled, total) => {
+    let finish: (value: unknown) => void = () => undefined;
+    const page = await live(
+      settleWith(() => new Promise((resolve) => (finish = resolve))),
+      exact(),
+    );
+    const before = chain.read?.() as { view: DeskView };
+    const open = gate();
+    chain.read = () => open.read;
+    void page.refresh?.();
+    chain.read = never;
+    page.pick('refund');
+    await approve(page);
+    const items = before.view.items.map((item) => (settled ? { ...item, status: 'refunded' } : item));
+    open.end({ ...before, view: { ...before.view, items } });
+    await vi.advanceTimersByTimeAsync(10);
+    finish(await settledOk());
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.balance.innerHTML).toContain(total);
+  });
+
+  it('keeps the total of a later read when an older one arrives', async () => {
+    const page = await live(never, exact());
+    const before = chain.read?.() as { view: DeskView };
+    chain.read = () => ({ ...before, view: { ...before.view, latestLedger: 1, items: [] } });
+    const shown = page.balance.innerHTML;
+    await page.refresh?.();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.balance.innerHTML).toBe(shown);
+  });
+
+  it('shows the steps of a sent payment again after a reload, until 30 minutes have passed', async () => {
+    vi.setSystemTime(1_797_336_000_000);
+    const txHash = `0x${'ab'.repeat(32)}`;
+    const fetchFn = (url?: string, init?: { body: string }): Promise<unknown> => {
+      if (!url?.includes('test-payment')) return never();
+      const body = init ? { txHash, customerId: '43', outcome: 'paid', amount: '1' } : { customerId: '43' };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    };
+    const first = await live(fetchFn, exact());
+    await first.openSend();
+    first.submit();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(first.sent).toHaveBeenCalledTimes(1);
+    expect((await live(never, exact())).top.innerHTML).toContain(txHash);
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    expect((await live(never, exact())).top.innerHTML).not.toContain(txHash);
+  });
+
+  it('draws once over several failed reads, then recovers', async () => {
+    const page = await live(never, exact());
+    const before = chain.read;
+    chain.read = () => Promise.reject(new TypeError('fetch failed'));
+    await page.refresh?.();
+    expect(page.top.innerHTML).toContain('The live read failed');
+    page.top.innerHTML = 'untouched';
+    await page.refresh?.();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(page.top.innerHTML).toBe('untouched');
+    chain.read = before;
+    await page.refresh?.();
+    expect(page.top.innerHTML).not.toBe('untouched');
+    expect(page.recovered).toHaveBeenCalledTimes(1);
+  });
+
   const availability = (refused?: object) => (url?: string) =>
     url?.includes('test-payment')
       ? Promise.resolve({
@@ -353,15 +447,53 @@ describe('the decision card on Test mode', () => {
         })
       : never();
 
-  it('turns Send into a way to the open deposit while the shared limit of test payments is used up', async () => {
+  const full = { status: 409, error: 'Test mode already holds five open unmatched deposits.', retryAfter: 60 };
+  const unknown = (page: ReturnType<typeof mount>): void => {
+    page.byId('test-payment-customer').value = '999';
+    page.byId('test-payment-customer').listeners.get('input')?.({});
+  };
+
+  it('turns Send into a way to the open deposit while Test mode holds five of them', async () => {
+    const page = await live(availability(full), exact());
+    const send = await page.openSend();
+    unknown(page);
+    expect(send.innerHTML).toBe('Go to open deposit');
+    expect(send.disabled).toBe(false);
+    page.submit();
+    expect(page.sent).toHaveBeenCalledTimes(1);
+    expect(page.byId('test-payment-dialog').open).toBe(false);
+  });
+
+  it('offers no way to the open deposit on another refusal', async () => {
     const used = { status: 429, error: 'The daily limit of test payments is used up.', retryAfter: 600 };
     const page = await live(availability(used), exact());
     const send = await page.openSend();
-    expect(send.innerHTML).toBe('Settle open deposit');
+    unknown(page);
+    expect(send.innerHTML).toBe('Send payment');
+    expect(send.disabled).toBe(true);
+    expect(page.byId('test-payment-wait').textContent).toContain('You can send in');
+  });
+
+  it('offers no way to the open deposit while a settlement is in progress', async () => {
+    const page = await live(availability(full), exact());
+    chain.read = never;
+    page.pick('refund');
+    await approve(page);
+    const send = await page.openSend();
+    unknown(page);
+    expect(send.innerHTML).toBe('Send payment');
+  });
+
+  it('keeps Send off for a second after a countdown ends', async () => {
+    let refused: object | undefined = { status: 429, error: 'Wait.', retryAfter: 3 };
+    const page = await live((url?: string) => availability(refused)(url), exact());
+    const send = await page.openSend();
+    refused = undefined;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(send.innerHTML).toBe('Send payment');
+    expect(send.disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(send.disabled).toBe(false);
-    page.submit();
-    expect(page.place.hash).toBe('#sandbox');
-    expect(page.byId('test-payment-dialog').open).toBe(false);
   });
 
   it('keeps Send when a payment can be sent', async () => {
@@ -483,19 +615,23 @@ describe('Test mode on saved data', () => {
     expect(page.card()).not.toContain('Test mode cannot sign right now.');
   });
 
-  it('says it needs a connection when nothing is saved, and recovers by itself', async () => {
+  it.each([
+    [true, 'Test mode data did not load'],
+    [false, 'Test mode needs a connection'],
+  ])('says so when nothing is saved and recovers by itself, online %s', async (online, title) => {
     vi.useFakeTimers();
+    net.onLine = online;
     const open: { read?: unknown } = {};
     chain.read = () => Promise.reject(new TypeError('fetch failed'));
     chain.unsaved = true;
     const page = mount(never);
     await vi.advanceTimersByTimeAsync(10);
-    expect(page.top.innerHTML).toContain('Test mode needs a connection');
+    expect(page.top.innerHTML).toContain(title);
     expect(page.top.innerHTML).toContain('data-retry');
     open.read = { view: { items: [], deposits: [], treasury: SANDBOX_TREASURY }, strays: [], config: page.sandbox };
     chain.read = () => open.read;
     await vi.advanceTimersByTimeAsync(15_000);
-    expect(page.top.innerHTML).not.toContain('needs a connection');
+    expect(page.top.innerHTML).not.toContain(title);
     expect(page.recovered).toHaveBeenCalledTimes(1);
   });
 
