@@ -216,10 +216,10 @@ describe('waiting view', () => {
   });
 
   it('folds the order details and the QR on a phone and opens them on a desktop', () => {
-    expect(payHtml(view({ phone: false }))).toContain('<details class="sum" open>');
-    expect(payHtml(view({ phone: false }))).toContain('<details class="qrd" open>');
-    expect(payHtml(view({ phone: true }))).toContain('<details class="sum">');
-    expect(payHtml(view({ phone: true }))).toContain('<details class="qrd">');
+    expect(payHtml(view({ phone: false }))).toContain('<details id="pay-order" class="sum" open>');
+    expect(payHtml(view({ phone: false }))).toContain('<details id="pay-qr" class="qrd" open>');
+    expect(payHtml(view({ phone: true }))).toContain('<details id="pay-order" class="sum">');
+    expect(payHtml(view({ phone: true }))).toContain('<details id="pay-qr" class="qrd">');
   });
 });
 
@@ -411,7 +411,7 @@ describe('following the money', () => {
     expect(html).toContain('<h2>Payment complete</h2>');
     expect(html).toContain('Northwind Supply credited 1.998998 USDC to your account.');
     expect(html).toContain('You can close this page.');
-    expect(html).toContain('<details class="more"><summary>');
+    expect(html).toContain('<details id="pay-more" class="more"><summary>');
     expect(html).toContain('not booked on chain');
     expect(html).not.toMatch(/ttributed/);
   });
@@ -939,7 +939,7 @@ describe('a payment that arrives for this customer', () => {
       const html = payHtml(view({ canBack: false, phone: true, progress }));
       expect(html).toContain('You can close this page.');
       expect(html).toContain('<button class="btn primary" type="button" data-act="receipt">Save receipt</button>');
-      expect(html).toContain('<details class="sum" open>');
+      expect(html).toContain('<details id="pay-order" class="sum" open>');
       expect(html).toContain('<span class="prn">stellartx</span>');
       expect(html).not.toContain('Return to');
       expect(html).not.toContain('data-back');
@@ -988,7 +988,7 @@ describe('polling and the wallet', () => {
   it('keeps the picker, the QR, the address and Copy, and puts the failed check in the status line instead of Waiting for payment', () => {
     const html = payHtml(view({ offline: true }));
     expect(html).not.toContain('Waiting for payment');
-    expect(html).toContain('<div class="res warn" role="alert">');
+    expect(html).toContain('<div class="res warn">');
     expect(html).toContain('data-act="check">Check now</button>');
     expect(html).toContain(
       '<summary><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>Before you send</summary>',
@@ -1147,5 +1147,23 @@ describe('picking a network and paying by wallet', () => {
 
   it('leaves Pay on when the balance is unknown', () => {
     expect(payHtml(view({ method: 'wallet', wallet: paid }))).toContain('data-act="pay">');
+  });
+});
+
+describe('what a screen reader hears', () => {
+  it('names the state of each payment step and marks the current one', () => {
+    const html = payHtml(view({ progress: { stage: 'sent', sent: toStellarUnits('2') } }));
+    expect(html).toContain('<li class="step done"><span class="sd"><span class="sr">Done</span>');
+    expect(html).toContain(
+      '<li class="step active" aria-current="step"><span class="sd"><span class="sr">In progress</span>',
+    );
+  });
+
+  it('names the state of each wallet step', () => {
+    const wallet = { done: 1, busy: true, connected: true, missing: false };
+    const html = payHtml(view({ method: 'wallet', wallet }));
+    expect(html).toContain('<li class="done"><span class="n"><span class="sr">Done</span>');
+    expect(html).toContain('<li class="active" aria-current="step">');
+    expect(html).toContain('<span class="sr">In progress. </span>Approve USDC spending');
   });
 });
