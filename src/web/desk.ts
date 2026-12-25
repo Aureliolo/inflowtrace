@@ -416,7 +416,7 @@ const watcher = refundWatcher({
       window.setTimeout(resolve, ms);
     }),
   render: () => {
-    drawCards();
+    queueMicrotask(showUnmatched);
   },
   memory: legMemory(localStorage),
 });
@@ -547,7 +547,14 @@ function showResolved(desk: DeskView): void {
   const html =
     done.length > 0 && found.length === 0
       ? `<div class="card"><div class="empty">${icon('search')}<b>No resolved deposits match</b></div></div>`
-      : resolvedTable(found, desk.treasury, config.customers, approvers, opened);
+      : resolvedTable(
+          found,
+          desk.treasury,
+          config.customers,
+          approvers,
+          opened,
+          (tx) => watcher.legs.get(tx)?.answer?.kind === 'received',
+        );
   const focused = document.activeElement;
   replace('done', byId('strays-done'), html);
   for (const slot of byId('strays-done').querySelectorAll<HTMLElement>('[data-card]')) {

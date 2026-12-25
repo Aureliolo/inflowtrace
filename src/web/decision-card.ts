@@ -9,7 +9,7 @@ import { CONTRACT_REFUSALS } from '../refund/stellar.ts';
 import { sameAddress } from '../recovery/address.ts';
 import { actionsOf, reasonSentence, type StrayAction } from './actions.ts';
 import type { Approvals } from './approvals.ts';
-import { SETTLED_BADGES, badge } from './badges.ts';
+import { REFUND_SENT, SETTLED_BADGES, badge } from './badges.ts';
 import { icon, type IconName, spinIcon } from './icons.ts';
 import { installWallet, shortId } from './shared.ts';
 import type { Simulation } from './simulate.ts';
@@ -145,6 +145,9 @@ export function whyText(
 
 function badgesHtml(view: DecisionView, now: number): string {
   const { progress, suggested } = view;
+  const refund = progress?.choice.kind === 'refund' && progress.badge === undefined && progress.first !== true;
+  if (refund && (progress.state === 'sending' ? progress.tx !== undefined : progress.unconfirmed === true))
+    return REFUND_SENT;
   if (progress && progress.state !== 'sending')
     return SETTLED_BADGES[progress.badge ?? (progress.choice.kind === 'refund' ? 'Refunded' : 'Matched by hand')];
   const late = lateText(view.time, now);
@@ -268,15 +271,17 @@ function duration(seconds: number): string {
   return whole < 60 ? `${String(whole)} s` : `${String(Math.floor(whole / 60))} min ${String(whole % 60)} s`;
 }
 
-export function elapsedText(elapsed: number, limit: number, about: string): string {
+export function elapsedText(elapsed: number, limit: number, usual: string): string {
   const seconds = Math.max(0, Math.floor(elapsed));
   const clock = `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
-  return seconds > limit ? `Taking longer than usual, ${clock}` : `${clock} of about ${about}`;
+  return seconds > limit ? `Taking longer than usual, ${clock}` : `${clock}${usual}`;
 }
 
 export function clockText(progress: Progress, now: number): string {
-  const [limit, about] = progress.choice.kind === 'refund' ? [300, '5 min'] : [10, '10 s'];
-  return elapsedText(now - (progress.at ?? now), limit, about);
+  const elapsed = now - (progress.at ?? now);
+  return progress.choice.kind === 'refund'
+    ? elapsedText(elapsed, 300, ', usually 1 to 5 minutes')
+    : elapsedText(elapsed, 10, ' of about 10 s');
 }
 
 export const stepHtml = (state: string, label: string, lines: readonly string[]): string =>
@@ -325,7 +330,7 @@ function checkedStatus(view: DecisionView, choice: Choice, postQuantum: boolean)
   const tail = !approvals && needsSecond ? 'A second approver must agree.' : 'Cannot be undone.';
   const goes =
     id === undefined
-      ? `${view.amount} USDC goes back to the sender in about 5 minutes.`
+      ? `${view.amount} USDC goes back to the sender, usually in 1 to 5 minutes.`
       : `${view.amount} USDC is booked to ${escapeHtml(nameOf(view, id))}.`;
   const checked = postQuantum ? 'Checked with the Stellar test key.' : 'Checked.';
   return line('ok-i', 'check', `${checked} ${approvals ? 'If you approve, ' : ''}${goes} ${tail}`);

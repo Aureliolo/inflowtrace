@@ -5,7 +5,7 @@ import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/f
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import type { Approver, DeskItem } from '../demo/demo.ts';
-import { SETTLED_BADGES } from './badges.ts';
+import { REFUND_SENT, SETTLED_BADGES } from './badges.ts';
 import type { StrayAction } from './actions.ts';
 import { amountFacet, applyFacets, chipsHtml, dateFacet, type Facet, type Picks } from './filters.ts';
 import { icon, type IconName } from './icons.ts';
@@ -311,8 +311,10 @@ export const RESOLUTION = {
   payout: 'Paid out',
 } as const;
 
-export const resolution = (item: StrayItem): string =>
-  SETTLED_BADGES[RESOLUTION[item.deposit.chain?.settled?.kind ?? 'refund']];
+export const resolution = (item: StrayItem, arrived = false): string => {
+  const kind = item.deposit.chain?.settled?.kind ?? 'refund';
+  return kind === 'refund' && !arrived ? REFUND_SENT : SETTLED_BADGES[RESOLUTION[kind]];
+};
 
 export function approvedWhen(at: string): string {
   const date = new Date(at);
@@ -390,6 +392,7 @@ export function resolvedTable(
   customers: readonly Customer[],
   approvers: readonly Approver[],
   opened: ReadonlySet<string> = new Set(),
+  arrived: (tx: string) => boolean = () => false,
 ): string {
   if (items.length === 0) return emptyCard('check', 'Nothing resolved yet');
   const newest = items.toSorted((a, b) => settledTime(b) - settledTime(a));
@@ -426,7 +429,7 @@ export function resolvedTable(
     return (
       `<tr data-tx="${hash}"><td><button class="xb" type="button" aria-expanded="${String(open)}" ` +
       `aria-controls="${id}">${icon('chev')}<span class="num">${escapeHtml(shown)} USDC</span></button></td>` +
-      `<td>${resolution(item)}<span class="dc-hide-md">${escapeHtml(party)}</span></td>` +
+      `<td>${resolution(item, arrived(item.deposit.txHash))}<span class="dc-hide-md">${escapeHtml(party)}</span></td>` +
       `<td>${given === null ? EMPTY : String(given)}</td><td><span class="about">${escapeHtml(about)}</span>${creditTx !== undefined && approval ? 'Credit: ' : ''}${approver}</td>` +
       `<td>${both(escapeHtml(creditAt), at === undefined ? UNKNOWN : escapeHtml(at))}</td>` +
       `<td>${both(link(creditTx), link(settled?.txHash))}</td></tr>` +

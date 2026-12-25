@@ -12,3 +12,10 @@ export const SETTLED_BADGES = {
   Refunded: badge('ret', 'return', 'Refunded'),
   Released: badge('out', 'up', 'Released', RELEASED_HINT),
 } as const;
+
+export const REFUND_SENT = badge('ret', 'return', 'Refund sent');
+
+export type RefundState = 'Refunded' | 'Refund sent';
+
+export const refundBadge = (state: RefundState): string =>
+  state === 'Refunded' ? SETTLED_BADGES.Refunded : REFUND_SENT;
