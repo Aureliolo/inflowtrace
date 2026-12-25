@@ -8,10 +8,17 @@ import { limit, netFetch, type LiveIo } from './live.ts';
 
 type Refusal = CheckResult['refusals'][number];
 
+// After the burn there is often nothing to do, so a finding may carry no fix.
+interface SentFinding {
+  code: RefusalCode | Warning['code'];
+  message: string;
+  fix?: string;
+}
+
 export interface SentResult {
   ok: boolean;
-  refusals: Refusal[];
-  warnings: (Refusal | Warning)[];
+  refusals: SentFinding[];
+  warnings: SentFinding[];
 }
 
 const DESK_ONLY = new Set<RefusalCode>([
@@ -22,7 +29,7 @@ const DESK_ONLY = new Set<RefusalCode>([
   'HOOK_NOT_CUSTOMER_ID',
 ]);
 
-const REPAIRS: Partial<Record<RefusalCode, string>> = {
+const REPAIRS: Partial<Record<RefusalCode | Warning['code'], string>> = {
   RECIPIENT_ACCOUNT_MISSING: "Create the account, add a trustline to Circle's USDC, then deliver the burn.",
   TRUSTLINE_MISSING: "Add a trustline to Circle's USDC from that account, then deliver the burn.",
   TRUSTLINE_NOT_AUTHORIZED: 'Ask the USDC issuer to authorize the trustline, then deliver the burn.',
@@ -31,6 +38,12 @@ const REPAIRS: Partial<Record<RefusalCode, string>> = {
 
 const OPEN_CALLER =
   "This burn names no caller, so anyone can deliver it. Deliver it through the forwarder's mint_and_forward. A direct receive_message call would leave the USDC in the forwarder.";
+
+const OPEN_CALLER_RECEIVER =
+  'This burn names no caller, so anyone can deliver it. Deliver it with inflowtrace relay. If someone else calls receive_message directly, it arrives without its customer number.';
+
+const NAMED_CALLER =
+  "Only the address named as destinationCaller can deliver it, and that is not the receiver. If you control that address, call receive_message on Circle's MessageTransmitter from it, then sweep on the receiver. The USDC then reaches the treasury without its customer number. If nobody controls it, the USDC is stuck.";
 
 // The forwarder reads neither the first 24 bytes nor what follows the recipient, unlike the guard for a plan.
 function forwarderHook(hook: Buffer): Buffer {
@@ -107,22 +120,26 @@ export function sentResult(plan: BurnPlan, route: Route, { refusals, warnings }:
     (anyCaller && (code === 'DESTINATION_CALLER_NOT_RECEIVER' || code === 'DESTINATION_CALLER_NOT_FORWARDER'));
   const reword = (r: Refusal): Refusal => {
     if (r.code === 'DESTINATION_CALLER_NOT_FORWARDER' && anyCaller) return { ...r, message: OPEN_CALLER };
-    if (r.code === 'DESTINATION_CALLER_NOT_RECEIVER' && !anyCaller) {
-      const message = 'Only the address named as destinationCaller can deliver this burn, and it is not the receiver.';
-      return { ...r, message };
-    }
-    if (r.code === 'CONTRACT_NOT_FOUND') return { ...r, fix: 'Check the address on a Stellar explorer.' };
-    return { ...r, fix: REPAIRS[r.code] ?? r.fix };
+    if (r.code === 'DESTINATION_CALLER_NOT_RECEIVER')
+      return { ...r, message: anyCaller ? OPEN_CALLER_RECEIVER : NAMED_CALLER };
+    return r;
+  };
+  const afterBurn = ({ code, message }: SentFinding): SentFinding => {
+    const fix = code === 'CONTRACT_NOT_FOUND' ? 'Check the address on a Stellar explorer.' : REPAIRS[code];
+    return { code, message, ...(fix !== undefined && { fix }) };
   };
   const kept = refusals.filter((r) => !deskless(r)).map(reword);
   const stops = kept.filter((r) => !harmless(r));
-  // The caller and the hook matter only to the forwarder, and this burn mints elsewhere.
+  // The hook matters only to the forwarder, and this burn mints elsewhere.
   const elsewhere = stops.filter((r) => r.code === 'MINT_RECIPIENT_NOT_FORWARDER');
-  if (elsewhere.length > 0) return { ok: false, refusals: elsewhere, warnings: [] };
+  if (elsewhere.length > 0) return { ok: false, refusals: elsewhere.map(afterBurn), warnings: [] };
+  // Advice to deliver is wrong while the contracts would refuse the burn for good.
+  const stuck = stops.some((r) => !Object.hasOwn(REPAIRS, r.code));
+  const minded = kept.filter((r) => harmless(r) && !(stuck && r.code.startsWith('DESTINATION_CALLER_')));
   return {
     ok: stops.length === 0,
-    refusals: stops,
-    warnings: [...kept.filter(harmless), ...warnings.filter((w) => w.code !== 'ISSUED_IDS_NOT_GIVEN')],
+    refusals: stops.map(afterBurn),
+    warnings: [...minded, ...warnings.filter((w) => w.code !== 'ISSUED_IDS_NOT_GIVEN')].map(afterBurn),
   };
 }
 
@@ -130,6 +147,8 @@ function headline({ ok, refusals }: SentResult): string[] {
   if (ok) return ['Nothing in this burn stops the mint.'];
   if (refusals.every((r) => Object.hasOwn(REPAIRS, r.code)))
     return ['This burn cannot be delivered yet. The USDC is not lost:', 'If it has already arrived, ignore this.'];
+  if (refusals.every((r) => r.code === 'DESTINATION_CALLER_NOT_RECEIVER'))
+    return ['The receiver cannot deliver this burn:'];
   if (refusals.some((r) => r.code === 'MINT_RECIPIENT_NOT_FORWARDER'))
     return [
       'This burn mints to a contract the guard does not know. Unless that contract exists and can pay the USDC out, it is stuck:',
@@ -142,8 +161,8 @@ export function formatSent(result: SentResult, unread: boolean): string {
   if (unread && result.ok)
     lines.push('The recipient was not looked up. Add --live to check that it exists and can hold USDC.');
   for (const r of result.refusals) {
-    const repair = Object.hasOwn(REPAIRS, r.code) ? ` ${r.fix}` : '';
-    lines.push(`- ${r.code}: ${r.message}${repair}`);
+    const repair = REPAIRS[r.code];
+    lines.push(`- ${r.code}: ${r.message}${repair === undefined ? '' : ` ${repair}`}`);
   }
   for (const w of result.warnings) lines.push(`- warning ${w.code}: ${w.message}`);
   return lines.join('\n');
