@@ -487,8 +487,22 @@ describe('a held deposit', () => {
   it('has nothing picked and gives the reason of the policy', () => {
     expect(defaultPick(held)).toBeUndefined();
     const shown = text(read(held).html);
-    expect(shown).toContain('Held. An amount below the minimum or a deposit in the wrong asset is never credited.');
+    expect(shown).toContain('Held. Below the minimum or in the wrong asset, so nothing is suggested.');
+    expect(shown).not.toContain('never credited');
     expect(shown).not.toContain('No likely owner');
+  });
+
+  it('says an approver held it when the approval file does', () => {
+    const item = stray({ amount: 50_000_000n });
+    const approval = { signature: 'valid', verdict: 'hold', choice: { kind: 'hold' } };
+    const view = decisionView({ ...item, approval } as unknown as typeof item, {
+      customers: config.customers,
+      treasury: config.treasury,
+      issued: ['43'],
+    });
+    const shown = text(read(view).html);
+    expect(shown).toContain('Held. An approver decided to hold it.');
+    expect(shown).not.toContain('Stellar account');
   });
 });
 
@@ -498,6 +512,19 @@ describe('a card while an approval is failed or running', () => {
     expect(read({ ...strong, approval: 'failed', failure }).status).toBe(
       'It did not go through. No money moved. Stellar ran it and it failed. Try again.',
     );
+  });
+
+  it('gives the advice of a refusal once', () => {
+    const failure = 'Stellar is busy and did not take the transaction. Try again in a minute.';
+    expect(read({ ...strong, approval: 'failed', failure }).status).toBe(
+      `It did not go through. No money moved. ${failure}`,
+    );
+  });
+
+  it('names the key it checked when the post-quantum key is switched on', () => {
+    const view = { ...strong, pqSwitch: true };
+    const status = read(view, { picked: defaultPick(view), check: OK, postQuantum: true }).status;
+    expect(status).toMatch(/^Checked with the Stellar test key\. /);
   });
 
   it('turns the button off and says another approval is running', () => {

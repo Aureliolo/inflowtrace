@@ -224,9 +224,10 @@ async function depositOf(
     const deposit = mergeDeposits(saved ? [saved] : [], deposits).find(same);
     // The scan sets no settlement on a saved arrival the RPC has already dropped.
     const settled = settlements.get(nonce === undefined ? String(transfer.arrivedTx) : `${String(domain)}:${nonce}`);
-    return deposit?.chain && settled
-      ? { deposit: { ...deposit, chain: { ...deposit.chain, settled } }, settled }
-      : { deposit, settled: settled ?? deposit?.chain?.settled };
+    return {
+      deposit: deposit?.chain && settled ? { ...deposit, chain: { ...deposit.chain, settled } } : deposit,
+      settled,
+    };
   } catch {
     throw new LookupFailed('rpc-down');
   }
@@ -252,6 +253,18 @@ async function refundOf(
   }
 }
 
+async function settledState(reads: Reads, chain: ChainName, settled: Settlement): Promise<State | undefined> {
+  if (settled?.kind === 'payout')
+    return { kind: 'paid-out', tx: settled.txHash, ...(settled.amount !== undefined && { amount: settled.amount }) };
+  if (settled?.kind === 'refund') {
+    const refund = await refundOf(reads, chain, settled.txHash);
+    return { kind: 'refunded', ...(refund && { refund }) };
+  }
+  if (settled?.kind === 'release' && settled.creditTx === undefined && settled.customerId !== undefined)
+    return { kind: 'credited', customerId: settled.customerId };
+  return settled?.customerId === undefined ? undefined : { kind: 'by-hand' };
+}
+
 async function stateOf(
   reads: Reads,
   config: WebConfig,
@@ -259,14 +272,8 @@ async function stateOf(
   deposit: Deposit,
   target: Target,
 ): Promise<State> {
-  const settled = deposit.chain?.settled;
-  if (settled?.kind === 'refund') {
-    const refund = await refundOf(reads, chain, settled.txHash);
-    return { kind: 'refunded', ...(refund && { refund }) };
-  }
-  if (settled?.kind === 'release' && settled.creditTx === undefined && settled.customerId !== undefined)
-    return { kind: 'credited', customerId: settled.customerId };
-  if (settled?.customerId !== undefined) return { kind: 'by-hand' };
+  const settled = await settledState(reads, chain, deposit.chain?.settled);
+  if (settled) return settled;
   const customers = config.customers.filter((c) => target.customerIds?.includes(String(c.id)) ?? true);
   const [item] = deskItems({
     deposits: [deposit],
@@ -328,7 +335,6 @@ async function follow(
     reads.sourceTime(transfer.chain, tx).catch(() => undefined),
   ]);
   const deposit = held?.deposit && withSource(held.deposit, tx);
-  const settled = held?.settled;
   const time = sent ?? deposit?.ledgerTime;
   const state: State = transfer.elsewhere
     ? { kind: 'elsewhere' }
@@ -336,9 +342,8 @@ async function follow(
       ? { kind: 'forwarded' }
       : deposit && transfer.target
         ? await stateOf(reads, config, transfer.chain, deposit, transfer.target)
-        : settled?.kind === 'payout'
-          ? { kind: 'paid-out', tx: settled.txHash, ...(settled.amount !== undefined && { amount: settled.amount }) }
-          : unmatchedState(transfer, deposit !== undefined);
+        : ((await settledState(reads, transfer.chain, held?.settled)) ??
+          unmatchedState(transfer, deposit !== undefined));
   const claimable = state.kind === 'held' && transfer.target?.kind === 'main';
   const payer = claimable && deposit ? ((await senderKind(config, deposit, reads.code)) ?? 'unchecked') : undefined;
   return { state, transfer, ...(deposit && { deposit }), ...(time !== undefined && { time }), ...(payer && { payer }) };

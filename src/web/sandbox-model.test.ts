@@ -135,6 +135,17 @@ describe('the sandbox cards after a settlement', () => {
     expect(view.owners.find((o) => o.id === '43')?.paid).toBe(3);
   });
 
+  it('counts an approved credit as paid before', () => {
+    const past = (c: string) => stray({ txHash: tx(c) }, { kind: 'credit', customerId: '43', txHash: tx('b') });
+    const view = testView(stray({ hookCustomerId: 443n }), {
+      config,
+      treasury: config.treasury,
+      issued: ['7', '43'],
+      items: [past('1'), past('2'), past('3')],
+    });
+    expect(view.owners.find((o) => o.id === '43')?.paid).toBe(3);
+  });
+
   it('does not say a release was signed with the key that approved its credit', () => {
     const released = stray({}, { kind: 'release', txHash: tx('b'), postQuantum: true });
     const html = historyHtml([released], {

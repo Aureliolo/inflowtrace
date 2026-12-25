@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
 import { deposit } from '../recovery/fixtures.ts';
+import type * as Scan from '../scan/scan.ts';
 import { loadDesk } from './desk-model.ts';
 import { config } from './testing.ts';
 
@@ -18,7 +19,8 @@ const gone = deposit({
   chain: { network: 'testnet', ledger: 1, eventId: 'e', cctp: { sourceDomain: 0, nonce: '0x01', sender: '0x02' } },
 });
 
-vi.mock('../scan/scan.ts', () => ({
+vi.mock('../scan/scan.ts', async () => ({
+  ...(await vi.importActual<typeof Scan>('../scan/scan.ts')),
   scan: () =>
     Promise.resolve({
       deposits: [stray],
