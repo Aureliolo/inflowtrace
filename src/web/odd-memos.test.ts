@@ -7,7 +7,8 @@ function deposit(memo: string, token = 1n, sender = 'GA'): Payment {
   return { token, time, sender, amount: 10_000_000n, asset: 'XLM', memo, hash: `tx${String(token)}` };
 }
 
-const numbers = (count: number): Payment[] => Array.from({ length: count }, (_, i) => deposit(String(i), 1n, 'GB'));
+const numbers = (count: number): Payment[] =>
+  Array.from({ length: count }, (_, i) => deposit(String(i % 5), BigInt(100 + i), 'GB'));
 const html = (...deposits: Payment[]): string =>
   oddMemosHtml(
     [...numbers(40), ...deposits],
@@ -21,7 +22,7 @@ describe('the table of memos that are not a number', () => {
   });
 
   it('says when every memo is a number', () => {
-    expect(html()).toContain('None. Every memo read is a number.');
+    expect(html()).toContain('None. Every text or ID memo read is a number.');
     expect(html()).not.toContain('<table>');
   });
 
@@ -33,6 +34,10 @@ describe('the table of memos that are not a number', () => {
     expect(shown).not.toMatch(/role=|aria-live/u);
   });
 
+  it('says the owner of the account may have credited them', () => {
+    expect(html(deposit('kraken'))).toContain("This account's owner may already have credited these deposits.");
+  });
+
   it('escapes HTML in a memo', () => {
     const shown = html(deposit('<img src=x>'));
     expect(shown).toContain('&lt;img src=x&gt;');
@@ -40,7 +45,9 @@ describe('the table of memos that are not a number', () => {
   });
 
   it('names the number a sender used only when it used exactly one', () => {
-    expect(html(deposit('7'), deposit('kraken'))).toContain('The same sender also used 7. Confirm before crediting.');
-    expect(html(deposit('7'), deposit('8'), deposit('kraken'))).not.toContain('The same sender');
+    expect(html(deposit('7'), deposit('kraken'))).toContain(
+      "In the deposits read, this sender's only number was 7. Confirm before crediting.",
+    );
+    expect(html(deposit('7'), deposit('8'), deposit('kraken'))).not.toContain('only number was');
   });
 });
