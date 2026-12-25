@@ -12,7 +12,7 @@ import type { Decision } from '../recovery/decide.ts';
 import { readRefunds, type RefundRecord } from '../refund/refund.ts';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import { messageOf, type CliResult } from '../result.ts';
-import { renderPage } from './document.ts';
+import { renderPage } from '../desk/document.ts';
 import {
   depositOf,
   deskItems,
@@ -23,7 +23,7 @@ import {
   tell,
   type DeskItem,
   type RecordedArrival,
-} from './demo.ts';
+} from '../desk/items.ts';
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${String(n)} ${n === 1 ? one : many}`;
 

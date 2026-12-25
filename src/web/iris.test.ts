@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { deskItems, type DeskItem } from '../demo/demo.ts';
+import { deskItems, type DeskItem } from '../desk/items.ts';
 import { alice, bob, deposit, treasury } from '../recovery/fixtures.ts';
 import type { Settled } from '../recovery/types.ts';
 import type { FetchFn } from '../relayer/attestation.ts';

@@ -1,4 +1,4 @@
-import type { Approver, DeskItem } from '../demo/demo.ts';
+import type { Approver, DeskItem } from '../desk/items.ts';
 import type { Choice, Decision, Stray } from './decide.ts';
 import { big, chain, fields, list, text } from './load.ts';
 import { REASONS, SETTLED_KINDS, type Reason, type SettledKind } from './types.ts';
