@@ -5,18 +5,22 @@ type CacheStore = Pick<Storage, 'setItem'> & Partial<Pick<Storage, 'length' | 'k
 
 export function cachePut(store: CacheStore, key: string, value: string): void {
   const old = Array.from({ length: store.length ?? 0 }, (_, i) => store.key?.(i) ?? '').filter((k) => CACHED.test(k));
-  const drop = (): void => {
-    for (const k of old) store.removeItem?.(k);
+  const reads = old.filter((k) => !k.startsWith('desk-read:'));
+  const drop = (keys: string[]): void => {
+    for (const k of keys) store.removeItem?.(k);
   };
-  if (old.length >= CACHE_LIMIT) drop();
-  try {
-    store.setItem(key, value);
-  } catch {
-    drop();
+  const put = (): boolean => {
     try {
       store.setItem(key, value);
+      return true;
     } catch {
-      return;
+      return false;
     }
-  }
+  };
+  if (old.length >= CACHE_LIMIT) drop(reads);
+  if (put()) return;
+  drop(reads);
+  if (put()) return;
+  drop(old);
+  put();
 }
