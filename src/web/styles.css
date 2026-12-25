@@ -475,7 +475,7 @@ nav.menu {
   font-weight: 600;
 }
 
-.menu h4 {
+.menu p {
   margin: var(--s4) 10px 4px;
   font-size: var(--t-xs);
   color: var(--muted);

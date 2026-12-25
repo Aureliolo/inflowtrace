@@ -24,6 +24,7 @@ export interface DeskView {
   recordedOnly?: true;
   savedAt?: number;
   movedFrom?: number;
+  unread?: boolean;
 }
 
 export interface Signed {
@@ -119,6 +120,7 @@ export async function loadDesk(
       ? { ...deposit, chain: { ...chain, settled: afterCredit(chain.settled, live) } }
       : deposit;
   });
+  const recordedTo = Math.max(...snapshot.map((d) => d.chain?.ledger ?? 0));
   const live = new Set(read.deposits.map((d) => d.txHash));
   const deposits = await recounted(fetchFn, rpcUrl, deployments, mergeDeposits(recorded, read.deposits), live);
   return {
@@ -127,6 +129,7 @@ export async function loadDesk(
     deposits,
     fromLedger: read.fromLedger,
     latestLedger: read.latestLedger,
+    unread: read.fromLedger > recordedTo + 1,
     ...(read.movedFrom !== undefined && { movedFrom: read.movedFrom }),
     intro: [
       `Read live from the Stellar testnet. Receiver ${deployments.receiver.id}. Treasury ${deployments.treasury.id}.`,
@@ -159,7 +162,7 @@ export async function readNewer(
   const from = view.latestLedger - OVERLAP;
   const next = await loadDesk(fetchFn, config, undefined, signed, view.deposits, undefined, undefined, from);
   return {
-    view: { ...next, fromLedger: view.fromLedger },
+    view: { ...next, fromLedger: view.fromLedger, unread: view.unread ?? false },
     changed: !sameDeposits(view.deposits, next.deposits),
   };
 }

@@ -19,7 +19,7 @@ import {
 import { trialRuns, type Simulation } from './simulate.ts';
 
 export interface DecisionHooks {
-  check(action: StrayAction, postQuantum: boolean, id: string): Promise<Simulation>;
+  check(action: StrayAction, id: string): Promise<Simulation>;
   approve(action: StrayAction, postQuantum: boolean): void;
   connect(): void;
   lookAgain(): void;
@@ -105,7 +105,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
       if (!answer.ok && refusalCode(answer.message) === '3') hooks.lookAgain();
     };
     state.timer = setTimeout(() => {
-      hooks.check(action, usesKey(v), v.id).then(settle, () => {
+      hooks.check(action, v.id).then(settle, () => {
         settle({ ok: false, unavailable: true, message: 'The check did not run.' });
       });
     }, wait);
