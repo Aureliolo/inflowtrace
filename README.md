@@ -61,7 +61,7 @@ The contracts are on testnet only. The credit and refund at the top ran on the m
 | Claim | How to check it | What you see |
 | --- | --- | --- |
 | **Working product:** a person settles an unmatched deposit on chain | Step 1 above, or the credit at the top | A testnet transaction on stellar.expert |
-| The main contracts refuse four attacks | Press "Run all" under "Try to break it", at the end of the Test mode page | "Refused by the contract" and an error number for each. The attacks are simulated and nothing is sent |
+| The contracts refuse attacks | Press "Run all" under "Try to break it", at the end of the Test mode page, or open [a second credit of one deposit](https://stellar.expert/explorer/testnet/tx/9a9e40b402a01ec7a7c91b8a2a529f627edf4fc580f8711ef0d3583b0604a76d) | "Refused by the contract" for four simulated attacks. The second credit was really sent and failed with error 3 |
 | **Innovation:** the guard stops a burn that would strand USDC | The second command at the top | `Refused: do not send this burn.` and `MINT_RECIPIENT_NOT_FORWARDER` |
 | A sender's history can name the customer | `npm run eval:senders` ([method](docs/ranking-eval.md#real-deposits-the-steady-sender-rule)) | [3,745 right, 30 wrong](#how-well-the-suggestions-work) on real mainnet deposits |
 | **Market fit:** deposits arrive with no memo | Any row of the [one-week list](docs/missing-memo-week.csv) | 114 mainnet deposits, each with its transaction. [Who pays](docs/market.md) is argued, not tested |
@@ -75,7 +75,7 @@ The contracts are on testnet only. The credit and refund at the top ran on the m
 - **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain.
 - **[Find a deposit](https://inflowtrace.paradisia.ch/deposit.html).** It shows where a payment is from its source transaction hash. On a payment the main treasury holds, an ordinary paying wallet can sign a claim link for the business. The link proves only that this wallet asks, and a person still decides.
 - **Missing memos.** `inflowtrace memos <G address>` and the desk's Missing memos page list what a pooled account received with no memo, and whose each likely is. [Tested on real deposits](docs/real-deposits.md).
-- **Post-quantum signatures.** On Test mode only, an ML-DSA-44 key (CAP-87) can approve a settlement. To try it, open the Test mode page, pick a decision, turn on Post-quantum key and approve. See [the post-quantum approver](docs/reference.md#post-quantum-approver-on-test-mode).
+- **Post-quantum signatures.** On Test mode only, an ML-DSA-44 key (CAP-87) can approve a settlement ([try it](docs/reference.md#post-quantum-approver-on-test-mode)).
 
 ## Add it to your stack
 
@@ -118,8 +118,7 @@ rustup toolchain install stable --profile minimal --component rustfmt --componen
 cargo install cargo-shear
 ```
 
-To check any Stellar account without a clone, run `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>`. npm 11 needs no `--allow-git` flag.
-
+To check any Stellar account without a clone, run `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>`.
 Every command is in [docs/reference.md](docs/reference.md). Testnet ids, recorded cases and the wasm check are in [docs/deployment.md](docs/deployment.md).
 
 ### Quality
