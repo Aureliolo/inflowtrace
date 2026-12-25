@@ -1,6 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { describe, expect, it, vi } from 'vitest';
-import type { HorizonIo } from '../memos/horizon.ts';
+import { NETWORKS, type HorizonIo } from '../memos/horizon.ts';
 import { bodyHtml, EXAMPLES, memosShellHtml, readMemos, statusText, stripHtml, type MemoRead } from './memos-model.ts';
 
 const address = (seed: number): string => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, seed));
@@ -168,7 +168,14 @@ describe('the missing memos page', () => {
       hash: `hash${String(i)}`,
     }));
     const owners = new Map(deposits.map(({ token }) => [token, { answer: 'unknown' as const, earlier: 0, memos: 0 }]));
-    bodyHtml({ phase: 'done', now: Date.parse('2026-12-24T12:00:00Z'), deposits, owners, capped: false });
+    bodyHtml({
+      phase: 'done',
+      now: Date.parse('2026-12-24T12:00:00Z'),
+      deposits,
+      owners,
+      capped: false,
+      network: NETWORKS.public,
+    });
     expect(reads).toBeLessThan(2000);
   });
 
@@ -332,6 +339,6 @@ describe('the missing memos page', () => {
   it('offers the four examples, Kraken first', () => {
     expect(EXAMPLES.map(([name]) => name)).toEqual(['Kraken', 'Coinbase', 'Bitpanda', 'Gate.io']);
     for (const [, account] of EXAMPLES) expect(StrKey.isValidEd25519PublicKey(account)).toBe(true);
-    expect(memosShellHtml()).toContain('The address is not sent to us.');
+    expect(memosShellHtml()).toContain('No address is sent to us.');
   });
 });

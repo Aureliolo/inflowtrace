@@ -295,6 +295,74 @@ describe('issued ids on the forwarder route', () => {
   });
 });
 
+describe('a muxed recipient on the forwarder route', () => {
+  const muxed = (id: bigint): string =>
+    StrKey.encodeMed25519PublicKey(Buffer.from([...new Uint8Array(32).fill(1), ...buildCustomerHook(id)]));
+  const to = (recipient: string, over: Partial<BurnPlan> = {}, customerId?: bigint): BurnPlan =>
+    good({
+      hookData: buildHookData(customerId === undefined ? { recipient } : { recipient, customerId }),
+      hasTrustline: true,
+      ...over,
+    });
+  const issuedCustomerIds = [7n, 43n];
+
+  it('passes a listed number from the address', () => {
+    expect(checkBurn(to(muxed(43n), { issuedCustomerIds }), fwd)).toEqual({ ok: true, refusals: [], warnings: [] });
+  });
+
+  it('refuses an unlisted number from the address', () => {
+    const { refusals } = checkBurn(to(muxed(443n), { issuedCustomerIds }), fwd);
+    expect(refusals.map((r) => [r.code, r.message])).toEqual([
+      ['UNKNOWN_CUSTOMER_ID', 'Customer id 443 has not been issued.'],
+    ]);
+  });
+
+  it('warns that it could not check the number when no list is given', () => {
+    const { ok, warnings } = checkBurn(to(muxed(43n)), fwd);
+    expect(ok).toBe(true);
+    expect(warnings.map((w) => w.code)).toEqual(['ISSUED_IDS_NOT_GIVEN']);
+  });
+
+  it('warns about the trustline of the account inside the address', () => {
+    const plan = good({ hookData: buildHookData({ recipient: muxed(43n) }), issuedCustomerIds });
+    expect(checkBurn(plan, fwd).warnings.map((w) => w.code)).toEqual(['TRUSTLINE_REQUIRED']);
+  });
+
+  it('accepts id bytes that repeat the number and refuses ones that differ', () => {
+    expect(codes(to(muxed(43n), { issuedCustomerIds }, 43n))).toEqual([]);
+    expect(codes(to(muxed(43n), { issuedCustomerIds }, 7n))).toEqual(['CUSTOMER_ID_MISMATCH']);
+    expect(codes(to(muxed(43n), {}, 7n))).toEqual(['CUSTOMER_ID_MISMATCH']);
+    expect(codes(to(muxed(7n), { issuedCustomerIds }, 443n))).toEqual(['CUSTOMER_ID_MISMATCH']);
+    expect(checkBurn(to(muxed(43n), {}, 7n), fwd).warnings[0]?.message).toContain('customer id 43');
+  });
+
+  it('still takes the number of a C recipient from the id bytes', () => {
+    expect(codes(to(C, { issuedCustomerIds }, 43n))).toEqual([]);
+    expect(codes(to(C, { issuedCustomerIds }))).toEqual(['UNKNOWN_CUSTOMER_ID']);
+  });
+
+  it('refuses id bytes after a G address, which the forwarder ignores', () => {
+    expect(codes(to(G, { issuedCustomerIds }, 43n))).toEqual(['CUSTOMER_ID_IGNORED']);
+    expect(codes(to(G, {}, 43n))).toEqual(['CUSTOMER_ID_IGNORED']);
+  });
+
+  it('refuses a byte order mark before the address, which the forwarder cannot parse', () => {
+    expect(codes(to(`\u{FEFF}${muxed(43n)}`))).toEqual(['RECIPIENT_INVALID']);
+  });
+
+  it.each([
+    ['testnet', 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA'],
+    ['mainnet', 'CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75'],
+  ] as const)('refuses the %s USDC token contract as recipient', (network, token) => {
+    const plan = to(token, {
+      network,
+      mintRecipient: forwarder(network),
+      destinationCaller: forwarder(network),
+    });
+    expect(codes(plan)).toEqual(['HOOK_RECIPIENT_IS_USDC']);
+  });
+});
+
 describe('the wallet sentence for a wrong mintRecipient', () => {
   const message = (mintRecipient: Uint8Array): string | undefined =>
     checkBurn(good({ network: 'mainnet', mintRecipient }), fwd).refusals.find(

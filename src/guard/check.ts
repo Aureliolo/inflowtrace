@@ -1,5 +1,5 @@
-import { StrKey } from '@stellar/stellar-sdk/base';
-import { FAST_FINALITY, TESTNET_USDC } from '../cctp.ts';
+import { Asset, Networks, StrKey } from '@stellar/stellar-sdk/base';
+import { FAST_FINALITY, STELLAR_USDC_ISSUER, TESTNET_USDC } from '../cctp.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 import { parseCustomerHook, parseHookData } from './hook.ts';
@@ -16,6 +16,11 @@ export const FORWARDERS: Record<Network, string> = {
   testnet: 'CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ',
   mainnet: 'CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T',
 };
+
+const usdcContract = (network: Network): string =>
+  new Asset('USDC', STELLAR_USDC_ISSUER[network]).contractId(
+    network === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET,
+  );
 
 export interface BurnPlan {
   sourceDomain: number;
@@ -40,6 +45,7 @@ export type RefusalCode =
   | 'SOURCE_DOMAIN_STELLAR'
   | 'SOURCE_DECIMALS_MISMATCH'
   | 'HOOK_RECIPIENT_IS_FORWARDER'
+  | 'HOOK_RECIPIENT_IS_USDC'
   | 'MINT_RECIPIENT_NOT_FORWARDER'
   | 'DESTINATION_CALLER_NOT_FORWARDER'
   | 'MINT_RECIPIENT_NOT_RECEIVER'
@@ -56,7 +62,9 @@ export type RefusalCode =
   | 'BURN_TOKEN_NOT_USDC'
   | 'MAX_FEE_INVALID'
   | 'MAX_FEE_BELOW_MINIMUM'
-  | 'UNKNOWN_CUSTOMER_ID';
+  | 'UNKNOWN_CUSTOMER_ID'
+  | 'CUSTOMER_ID_MISMATCH'
+  | 'CUSTOMER_ID_IGNORED';
 
 interface Finding<C extends string> {
   code: C;
@@ -307,7 +315,10 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; c
       ],
     };
   }
-  const { recipient, customerId } = parsed.hook;
+  const { recipient, customerId: hookId } = parsed.hook;
+  const muxed = StrKey.isValidMed25519PublicKey(recipient) ? StrKey.decodeMed25519PublicKey(recipient) : undefined;
+  const addressId = muxed && parseCustomerHook(muxed.subarray(32));
+  const customerId = addressId ?? hookId;
   const refusals: Refusal[] = [];
   if (StrKey.isValidMuxedContract(recipient)) {
     refusals.push({
@@ -334,6 +345,28 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; c
       fix: 'Set the hook recipient to the receiver contract or the destination account.',
     });
   }
+  if (recipient === usdcContract(plan.network)) {
+    refusals.push({
+      code: 'HOOK_RECIPIENT_IS_USDC',
+      message:
+        'The hook recipient is the USDC token contract. The forwarder rejects it on every redeem and the funds would strand.',
+      fix: 'Set the hook recipient to the receiver contract or the destination account.',
+    });
+  }
+  if (hookId !== undefined && StrKey.isValidEd25519PublicKey(recipient)) {
+    refusals.push({
+      code: 'CUSTOMER_ID_IGNORED',
+      message: 'The forwarder ignores the id bytes after a G address, so the customer number would be lost.',
+      fix: 'Use the muxed address, which carries the number.',
+    });
+  }
+  if (hookId !== undefined && addressId !== undefined && hookId !== addressId) {
+    refusals.push({
+      code: 'CUSTOMER_ID_MISMATCH',
+      message: `The muxed address carries customer id ${String(addressId)} but the hook bytes carry ${String(hookId)}. The forwarder uses the address and ignores the bytes.`,
+      fix: 'Make both numbers the same, or leave the id bytes out of the hook data.',
+    });
+  }
   if (plan.issuedCustomerIds && (customerId === undefined || !plan.issuedCustomerIds.includes(customerId))) {
     refusals.push(
       unknownCustomer(
@@ -343,7 +376,8 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; c
       ),
     );
   }
-  return { refusals, recipient, customerId };
+  const account = muxed ? StrKey.encodeEd25519PublicKey(muxed.subarray(0, 32)) : recipient;
+  return { refusals, recipient: account, customerId };
 }
 
 export function checkBurn(plan: BurnPlan, route: Route): CheckResult {

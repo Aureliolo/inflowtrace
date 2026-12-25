@@ -826,6 +826,17 @@ describe('the scheduled relayer', () => {
     expect(expire).toHaveBeenCalledTimes(1);
   });
 
+  it('logs every failed step by error name, not only the first', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fail = (): Promise<never> => Promise.reject(new TypeError('https://rpc.example/key123'));
+    const expire = () => ({ strays: fail, refund: vi.fn() });
+    await expect(run(withGate(), 0, withSandbox(), fail, () => fakeRefill({}), expire)).rejects.toThrow(
+      /^The sandbox expiry failed: TypeError$/,
+    );
+    expect(errors.mock.calls).toEqual([['The sandbox expiry failed: TypeError'], ['The relay failed: TypeError']]);
+    errors.mockRestore();
+  });
+
   it('names only the error when the expiry fails, and still relays', async () => {
     const relay = vi.fn(() => Promise.resolve());
     const refill = () => fakeRefill({});
