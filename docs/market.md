@@ -69,7 +69,9 @@ We traced 185 deposits that reached Binance from 25 November to 23 December 2026
 
 ## How often a cross-chain deposit carries a customer number
 
-Of 63,298 CCTP deliveries to Stellar mainnet through Circle's forwarder between 27 April and 24 December 2026, 3 carried a muxed address and 63,268 went to a plain account. The count holds every fast transfer in that span but standard transfers only from 17 December, and it leaves out failed calls and burns never submitted.
+Of 63,298 CCTP deliveries to Stellar mainnet through Circle's forwarder between 27 April and 24 December 2026, 3 carried a muxed address and 63,268 went to a plain account. The count holds every fast transfer in that span but standard transfers only from 17 December, and it leaves out failed calls and burns never submitted. The three are listed in [muxed-arrivals.csv](muxed-arrivals.csv). Each is about 0.50 USDC, so they may be tests.
+
+To repeat the fast transfers from 27 April 2026 21:16 to 24 December 2026 06:28 UTC, page through [`/accounts/GBICEF24L2X36FCOAQ4WNYPUK5M3R4XJKWRIX4MECTG3RKMLUM7GOHOR/operations?limit=200&order=asc&include_failed=true`](https://horizon.stellar.org/accounts/GBICEF24L2X36FCOAQ4WNYPUK5M3R4XJKWRIX4MECTG3RKMLUM7GOHOR/operations?limit=200&order=asc&include_failed=true) (Circle's fee recipient) on the public Horizon API, take the CCTP message from each contract call and count the forwarder recipients in its hook data that start with M. The standard transfers since 17 December came from the Soroban RPC `getEvents` call on MessageTransmitter `CACMENFFJPJMSDAJQLX4R7K3SFZIW2LJSE3R2UMLGSWHFHS353FVXAZV`, which keeps only about seven days, so that part cannot be read again this way.
 
 So today's cross-chain deposits almost never carry a customer number. The product offers a way to add one. There is no proof yet that such deposits go astray.
 
