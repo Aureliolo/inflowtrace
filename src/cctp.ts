@@ -1,4 +1,7 @@
 export const FAST_FINALITY = 1000;
+export const STELLAR_DOMAIN = 27;
+export const STELLAR_DECIMALS = 7;
+export const U64_MAX = 2n ** 64n - 1n;
 
 export const STELLAR_USDC_ISSUER = {
   testnet: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
