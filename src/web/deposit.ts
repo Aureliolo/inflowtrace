@@ -4,17 +4,7 @@ import deploymentsJson from '../../data/deployments.json?raw';
 import snapshotJson from '../../data/desk-snapshot.json?raw';
 import { parseDeposits } from '../recovery/load.ts';
 import { parseConfig } from './config.ts';
-import {
-  LookupFailed,
-  codeOf,
-  isStellarHash,
-  isTxHash,
-  lookUp,
-  signClaim,
-  sourceTime,
-  type Found,
-  type Reads,
-} from './deposit-model.ts';
+import { LookupFailed, codeOf, lookUp, signClaim, sourceTime, type Found, type Reads } from './deposit-model.ts';
 import { openSource } from './deposit-address.ts';
 import {
   claimNoteHtml,
@@ -27,7 +17,7 @@ import {
 } from './deposit-view.ts';
 import { ICONS } from './icons.ts';
 import { pacedFetch } from './iris.ts';
-import { byId, control, initCopy, initTheme, irisFetch, rpcFetch } from './shared.ts';
+import { byId, control, initCopy, initTheme, irisFetch, isStellarHash, isTxHash, rpcFetch } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const tx = (new URLSearchParams(location.search).get('tx') ?? '').trim();

@@ -9,17 +9,9 @@ import { FORWARDERS } from '../guard/check.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { scan, type ScanResult, type ScannedDeposit } from '../scan/scan.ts';
-import {
-  EXAMPLE_TX,
-  LookupFailed,
-  findTransfer,
-  isTxHash,
-  lookUp,
-  signClaim,
-  targetsOf,
-  type Reads,
-} from './deposit-model.ts';
+import { EXAMPLE_TX, LookupFailed, findTransfer, lookUp, signClaim, targetsOf, type Reads } from './deposit-model.ts';
 import { badHashHtml, claimedHtml, failureHtml, pageHtml, resultHtml, wrongWalletHtml } from './deposit-view.ts';
+import { isTxHash } from './shared.ts';
 import { depositAddressOf } from './pay-model.ts';
 import { SANDBOX_TREASURY, config, withSandboxTreasury } from './testing.ts';
 
