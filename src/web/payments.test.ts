@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseDeposits } from '../recovery/load.ts';
+import { SETTLED_BADGES } from './badges.ts';
 import { arrange } from './desk-model.ts';
 import { inflow } from './home.ts';
 import type { DeskItem } from '../demo/demo.ts';
 import type { StrayItem } from '../demo/page.ts';
 import {
   bookedTreasuries,
+  detailId,
   settlingTreasury,
   exportWarning,
   filterPayments,
@@ -418,6 +420,33 @@ describe('payments table', () => {
       ['1.004', '1.00'],
       ['2.008', '2.01'],
     ]);
+  });
+
+  it('prints exact figures when a part of the line is under half a cent, so it still adds up', () => {
+    const html = statementHtml({ ...totals([]), credited: 10_000_000n, unmatched: 40_000n, balance: 10_040_000n });
+    expect([...html.matchAll(/<dd class="num">([^<]*) USDC/g)].map(([, shown]) => shown)).toEqual([
+      '1.00',
+      '0.004',
+      '1.004',
+    ]);
+  });
+
+  it('gives two waiting burns of one transaction their own rows, and keeps one mark from burn to arrival', () => {
+    const twins = rowsOf({ burns: [burn(T - 60), burn(T - 60)], failed: [] }).filter((r) => r.status === 'In transit');
+    expect(new Set(twins.map((row) => detailId(row))).size).toBe(2);
+    const marks = (rows: readonly PaymentRow[]): string[] =>
+      [...paymentsHtml(rows, freshPayments, T).matchAll(/data-from="([^"]*)"/g)].map(([, from = '']) => from);
+    const [waiting] = twins;
+    if (!waiting) throw new Error('no waiting burn');
+    const landed: PaymentRow = { ...waiting, status: 'Matched', key: 'tx-event', stellarTx: 'ab'.repeat(32) };
+    expect(marks([landed])).toEqual(marks([waiting]));
+    expect(marks([waiting])).toHaveLength(1);
+  });
+
+  it('says a released payment was matched by hand', () => {
+    expect(SETTLED_BADGES.Released).toContain(
+      'title="Matched by hand to the customer, then sent out of the treasury."',
+    );
   });
 
   it('finds a reference of digits, and a hand match by either word or the Matched filter', () => {

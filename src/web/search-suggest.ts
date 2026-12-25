@@ -103,6 +103,8 @@ interface SearchBox {
   show: (pick: Suggestion) => void;
 }
 
+const targetOf = ({ group, view, href, open }: Suggestion): string => [group, view, href, open].join(' ');
+
 export function mountSearch(desk: SearchBox): { refresh: () => void; close: () => void; pagesOnly: () => boolean } {
   const { box, list } = desk;
   let found: readonly Suggestion[] = [];
@@ -123,11 +125,11 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
     else box.setAttribute('aria-activedescendant', `sugg-${String(active)}`);
     document.getElementById(`sugg-${String(active)}`)?.scrollIntoView({ block: 'nearest' });
   }
-  function answer(query: string, keep = -1): void {
+  function answer(query: string, keep?: Suggestion): void {
     asked = query;
     const data = { customers: desk.customers, rows: desk.rows(), pages: desk.pages };
     found = suggestions(query, data, desk.now());
-    active = keep < found.length ? keep : -1;
+    active = keep === undefined ? -1 : found.findIndex((s) => targetOf(s) === targetOf(keep));
     paint();
   }
   const close = (): void => {
@@ -196,7 +198,7 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
 
   return {
     refresh: () => {
-      if (asked !== '') answer(asked, active);
+      if (asked !== '') answer(asked, found[active]);
     },
     close,
     pagesOnly: () => found.length > 0 && found.every((s) => s.group === 'Pages'),

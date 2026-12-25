@@ -97,7 +97,7 @@ describe('the search box', () => {
     };
   }
 
-  function mounted(dialog = false, menu = false) {
+  function mounted(dialog = false, menu = false, live = () => rows) {
     const box = new Fake();
     const list = new Fake();
     const page = Object.assign(new Fake(), {
@@ -116,7 +116,7 @@ describe('the search box', () => {
       customers: config.customers,
       pages,
       picks,
-      rows: () => rows,
+      rows: () => live(),
       now: () => T,
       menuOpen: () => menu,
       setSearching,
@@ -166,6 +166,21 @@ describe('the search box', () => {
     key('Escape');
     key('ArrowDown');
     expect(list.hidden).toBe(false);
+  });
+
+  it('keeps the highlight on the same answer when a newer payment arrives above it', () => {
+    let now = rows;
+    const { search, show, type, key } = mounted(false, false, () => now);
+    type('99');
+    key('ArrowDown');
+    const first = now.find((row) => row.customer.includes('99'));
+    if (!first) throw new Error('no payment to copy');
+    now = [{ ...first, key: 'newer', time: first.time + 1 }, ...now];
+    search.refresh();
+    key('Enter');
+    expect(show).toHaveBeenCalledWith(
+      expect.objectContaining({ open: expect.stringContaining(detailId(first)) as string }),
+    );
   });
 
   it('redraws an open list when new data lands, and leaves a closed one closed', () => {

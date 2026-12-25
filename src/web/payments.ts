@@ -4,7 +4,7 @@ import { amountHtml, escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import { approverOf, treasuriesOf, type Deployments } from '../deploy/record.ts';
 import { contractOf, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
-import { chainLabel, exactIfRounded, formatExact, moneyText, underMinimum } from '../recovery/format.ts';
+import { chainLabel, exactIfRounded, formatExact, formatUsdc, moneyText, underMinimum } from '../recovery/format.ts';
 import type { Customer, SourceChain, Treasury } from '../recovery/types.ts';
 import {
   amountFacet,
@@ -20,7 +20,7 @@ import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
 import { PAYOUT_LABEL, PQ_LABEL, RESOLUTION, customerCell, ownersOf, reasonOf, unitOf, who } from './stray-rows.ts';
 import { csvText, shortId } from './shared.ts';
-import { isDelayed, type Transit } from './transit.ts';
+import { isDelayed, type Transit, type TransitBurn } from './transit.ts';
 
 export type PaymentStatus =
   | 'Matched'
@@ -254,7 +254,10 @@ export function paymentRows(
     customers,
     treasury,
   );
-  const waiting = (transit?.burns ?? []).map((burn): PaymentRow => ({
+  const burns = transit?.burns ?? [];
+  const sameAs = (burn: TransitBurn): string => [burn.tx, burn.amount, burn.customerId].join('-');
+  const waiting = burns.map((burn, i): PaymentRow => ({
+    key: `${sameAs(burn)}-${String(burns.slice(0, i).filter((other) => sameAs(other) === sameAs(burn)).length)}`,
     status: isDelayed(burn, now) ? 'Delayed' : 'In transit',
     amount: burn.amount * BURN_TO_STELLAR,
     domain: burn.domain,
@@ -422,6 +425,12 @@ const reasonLine = ({ why, reason }: PaymentRow): string => {
 const REFERENCE_MAX = 28;
 const shortReference = (memo: string): string => (memo.length > REFERENCE_MAX ? shortId(memo) : memo);
 
+// A payment keeps this mark from the burn to the arrival, though its id changes.
+const fromMark = ({ row, direction }: Movement): string =>
+  direction === 'Out' || row.sourceTx === undefined
+    ? ''
+    : ` data-from="${escapeHtml(`${row.sourceTx}-${String(row.amount)}`)}"`;
+
 function paymentRow(move: Movement, referenced: boolean): string {
   const { row, direction, at } = move;
   const id = escapeHtml(detailId(row, direction));
@@ -454,7 +463,7 @@ function paymentRow(move: Movement, referenced: boolean): string {
   const referenceTitle = reference === fullReference ? '' : ` title="${fullReference}"`;
   return (
     `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td>` +
-    `<button class="xb" type="button" aria-expanded="false" aria-controls="${id}">${icon('chev')}<span class="num">` +
+    `<button class="xb" type="button" aria-expanded="false" aria-controls="${id}"${fromMark(move)}>${icon('chev')}<span class="num">` +
     `${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${stamp}, ${network}${reference === undefined ? '' : `, ${reference}`}</div>` +
     `</td><td>${statusBadge(row.status)}</td><td>${customerCell(row)}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
     `<td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td>` +
@@ -648,8 +657,7 @@ export function resolvedCsv(
   });
 }
 
-const toCent = (units: bigint): bigint =>
-  units > 0n && units < 50_000n ? units : ((units + 50_000n) / 100_000n) * 100_000n;
+const toCent = (units: bigint): bigint => ((units + 50_000n) / 100_000n) * 100_000n;
 
 export function statementHtml(t: Totals): string {
   const terms = [
@@ -662,8 +670,9 @@ export function statementHtml(t: Totals): string {
   const [largest] = terms.toSorted((x, y) => Number(y.exact - x.exact));
   const off = toCent(t.balance) - terms.reduce((sum, term) => sum + term.sign * term.shown, 0n);
   if (largest) largest.shown += largest.sign * off;
+  const tiny = [t.balance, ...terms.map((term) => term.exact)].some((v) => v !== 0n && v > -50_000n && v < 50_000n);
   const line = (op: string, label: string, shown: bigint, exact: bigint): string =>
-    `<div${op === '' ? '' : ` data-op="${op}"`}><dt>${label}</dt><dd class="num">${grouped(amountHtml(shown, exact))} USDC</dd></div>`;
+    `<div${op === '' ? '' : ` data-op="${op}"`}><dt>${label}</dt><dd class="num">${grouped(tiny ? formatUsdc(exact) : amountHtml(shown, exact))} USDC</dd></div>`;
   return (
     `<dl class="stmt" role="group" aria-label="Reconciliation">` +
     terms.map(({ op, label, shown, exact }) => line(op, label, shown, exact)).join('') +
