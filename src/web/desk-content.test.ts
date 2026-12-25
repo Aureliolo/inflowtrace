@@ -58,6 +58,17 @@ describe('payments', () => {
   });
 });
 
+describe('a pressed button', () => {
+  it('goes a shade darker and 1 px down, and stays still under reduced motion', () => {
+    const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    const block = /@media \(prefers-reduced-motion: no-preference\) \{[^@]*?:active \{[^}]*\}/.exec(css)?.[0];
+    expect(block).toContain(':is(button, .btn):not(:disabled):active');
+    expect(block).toContain('filter: brightness(0.92);');
+    expect(block).toContain('translate: 0 1px;');
+    expect(block).toContain('translate 120ms');
+  });
+});
+
 describe('the card headings', () => {
   it('keeps a gap between a heading icon and its label', () => {
     expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain(
