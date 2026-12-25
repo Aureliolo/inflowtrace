@@ -10,6 +10,7 @@ export const memosCommand: Command<Omit<HorizonIo, 'sleep'>> = {
     '--check-from <date>  Hide the memos from this day on and count how often the owner is named right.',
     '--testnet  Read Stellar testnet instead of the public network.',
     '--json  Print the result as JSON.',
+    '--send-back <hash>  Check whether one deposit with no memo can be sent back. Sends nothing.',
   ],
   needsLive: false,
   usage: async () => (await import('./cli.ts')).MEMOS_USAGE,

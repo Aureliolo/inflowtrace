@@ -6,7 +6,7 @@ import { contractOf, displayAddress, isValidSender, sameAddress } from '../recov
 import { decide, verify, type Choice, type Decision } from '../recovery/decide.ts';
 import { suggest } from '../recovery/policy.ts';
 import { analyse, candidateLine } from '../recovery/analyse.ts';
-import { chainLabel, formatAmount, hash6, short } from '../recovery/format.ts';
+import { chainLabel, formatExact, hash6, short } from '../recovery/format.ts';
 import type { Candidate } from '../recovery/rank.ts';
 import {
   SETTLED_DONE,
@@ -134,7 +134,6 @@ function refundLinks(refund: RefundRecord | undefined): ChainLink[] {
   const { explorer, domain } = CHAINS[chain];
   return [
     ...stellar('Refund sent back by the treasury', refund.settleTx),
-    ...stellar('Refund withdrawn from the treasury', refund.withdrawTx),
     ...stellar('Refund burn on Stellar', refund.burnTx),
     ...(refund.receiveTx === undefined
       ? []
@@ -397,7 +396,7 @@ function recordedLine({ approver, choice, at }: RecordedDecision): string {
       ? `a credit to customer ${choice.customerId}`
       : choice.kind === 'refund'
         ? 'a refund to the payer'
-        : `a payout of ${formatAmount(choice.amount)} USDC to ${short(choice.to)}`;
+        : `a payout of ${formatExact(choice.amount)} USDC to ${short(choice.to)}`;
   const when = at === undefined ? '' : ` on ${new Date(at * 1000).toISOString().slice(0, 10)}`;
   return `${who} chose ${what}${when}.`;
 }
@@ -428,7 +427,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
   const settled = d.chain?.settled;
   const waiting = approvalLines(item);
   return [
-    `UNMATCHED ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
+    `UNMATCHED ${item.sender} sent ${formatExact(d.amount)} USDC.`,
     ...recordLines(item),
     `  Reason ${item.exception.reason}: ${item.exception.explanation}`,
     ...(item.candidates.length ? item.candidates.map(candidateLine) : ['  No likely owner.']),
@@ -455,7 +454,7 @@ export function strayLines(item: DeskItem & { status: 'stray' }): string[] {
 }
 
 export const ownLines = (item: DeskItem & { status: 'own' }): string[] => [
-  `OWN   ${item.sender} sent ${formatAmount(item.deposit.amount)} USDC. It is the treasury's own transfer, not a deposit.`,
+  `OWN   ${item.sender} sent ${formatExact(item.deposit.amount)} USDC. It is the treasury's own transfer, not a deposit.`,
   ...recordLines(item),
 ];
 
@@ -494,7 +493,7 @@ export function tell(input: StoryInput): string {
       const d = item.deposit;
       if (item.status === 'own') return ownLines(item);
       return [
-        `PAID  ${item.sender} sent ${formatAmount(d.amount)} USDC.`,
+        `PAID  ${item.sender} sent ${formatExact(d.amount)} USDC.`,
         `  It reached ${item.customer} (customer ${String(item.customerId)}) at ${d.destination}, attributed by its ${item.via}.`,
         ...recordLines(item),
       ];

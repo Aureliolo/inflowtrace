@@ -11,7 +11,7 @@ USDC from another chain to Stellar, with a guard, an arrival path and a desk for
 
 ## Commands
 - `npm run demo`: replay, no keys and no network.
-- `npm run gate`: every check. It does not build the wasm. `npm run build:contract` does.
+- `npm run gate`: every check except `check:web` and `mutants`. It does not build the wasm. `npm run build:contract` does.
 
 ## Hard rules
 - Never commit secrets. Use `.env.example` for placeholders.

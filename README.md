@@ -33,7 +33,7 @@ Its limits:
 - Only 4 have a likely owner by the sender's past payments. 10 have a possible owner and 100 have none.
 - It does not say whether an exchange later found the owner.
 
-USDC from another chain almost never names a customer: [3 of 63,298 deliveries](docs/market.md) through Circle's forwarder did. Inflowtrace adds the ID. It also handles an ID that the sender's own system wrote wrongly. We cannot yet show how often such deposits go astray.
+USDC from another chain almost never names a customer: [3 of 63,298 deliveries](docs/market.md) through Circle's forwarder, its contract that passes the USDC on to a Stellar account, did. Inflowtrace adds the ID. It also handles an ID that the sender's own system wrote wrongly. We cannot yet show how often such deposits go astray.
 
 Binance.US [charges 5%](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool) to recover a deposit sent without a memo, paid by the depositor, the dearest missing-memo fee we found. Kraken and Binance list only a network fee for one ([fees and times](docs/market.md)).
 
@@ -79,25 +79,9 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 
 ## Add it to your stack
 
-**Check a transfer before you send it.** Install with `npm install --allow-git=root github:Aureliolo/inflowtrace`, save this as an `.mjs` file and run it. It prints `safe to burn`. The ids are our testnet receiver.
-
-```js
-import { buildCustomerHook, checkBurn } from 'inflowtrace/guard';
-
-const receiver = 'CDU5IUAEQ7MBRGOOK3ZUE7RZTZD6VGYHX2PEEOKN5H6HEM2VUJN2SHX4';
-const receiverBytes = Buffer.from('e9d4500487d81899ce56f3427e399e47ea9b07be9e42394de9fc723355a25ba9', 'hex');
-const { ok, refusals } = checkBurn(
-  {
-    sourceDomain: 0, destinationDomain: 27, sourceDecimals: 6, network: 'testnet', amount: '25',
-    mintRecipient: receiverBytes, destinationCaller: receiverBytes, hookData: buildCustomerHook(43n),
-    issuedCustomerIds: [43n],
-  },
-  { kind: 'inflowtrace', receiver },
-);
-console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
-```
-
-**Receive webhooks.** Your system gets a request for each event, with an `Inflowtrace-Signature` header. [docs/webhooks.md](docs/webhooks.md) has a `verify` function to copy.
+1. **See what is missing, on your mainnet account today.** `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>` lists the deposits with no memo. It only reads.
+2. **Put a customer number on USDC from another chain, with the account you have.** For transfers you build yourself. Circle's forwarder accepts a muxed address, your account plus a number. The guard checks that number against your list before any money moves. Only 3 of 63,298 forwarder deliveries carried one. [The code to copy, and its limits](docs/guard.md#on-the-account-you-already-have).
+3. **Settle on chain, on testnet for now.** From a clone, `inflowtrace deploy` makes [your own treasury and receiver](docs/reference.md#commands). [Webhooks](docs/webhooks.md) tell your system about each event.
 
 ## How to run and test
 
@@ -110,14 +94,13 @@ npm test
 ```
 
 - `plan.json` is safe, so the guard exits 0.
-- `npm test` needs no Rust. `npm run gate` runs every check and needs Rust stable, set up like this:
+- `npm test` needs no Rust. `npm run gate` needs Rust stable, set up like this:
 
 ```sh
 rustup toolchain install stable --profile minimal --component rustfmt --component clippy --target wasm32v1-none
 cargo install cargo-shear
 ```
 
-To check any Stellar account without a clone, run `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>`.
 Every command is in [docs/reference.md](docs/reference.md). Testnet ids, recorded cases and the wasm check are in [docs/deployment.md](docs/deployment.md).
 
 ### Quality

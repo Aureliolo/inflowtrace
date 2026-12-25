@@ -193,6 +193,21 @@ describe('watch limits for the cron', () => {
     await watch(setup({ deposits: [make(true)] }).deps, once);
     expect(sweep).toHaveBeenCalledOnce();
   });
+
+  it('says the gas balance could not be read, not that gas is low', async () => {
+    const sweep = vi.fn(() => Promise.resolve(tx(3)));
+    const down: DepositSweeps = {
+      chain: 'ethereum-sepolia',
+      customerIds: [7n],
+      balance: () => Promise.resolve(MIN_SWEEP),
+      sweep,
+      enoughGas: () => Promise.reject(new Error('rpc down')),
+    };
+    const s = setup({ deposits: [down] });
+    await watch(s.deps, once);
+    expect(sweep).not.toHaveBeenCalled();
+    expect(s.lines.join('\n')).toContain('could not read the gas balance, sweeps skipped');
+  });
 });
 
 describe('watch', () => {

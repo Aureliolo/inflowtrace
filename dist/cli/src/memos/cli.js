@@ -2,6 +2,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { parse, usageError } from "../live/args.js";
 import { short } from "../recovery/format.js";
 import { formatUsdc } from "../recovery/usdc.js";
+import { messageOf } from "../result.js";
 import { check, total } from "./check.js";
 import { horizon, NETWORKS } from "./horizon.js";
 import { ANSWERS, evidence, printable } from "./owner.js";
@@ -130,6 +131,6 @@ export async function runMemos(args, io) {
         return { code: 0, out: await read(asked, io) };
     }
     catch (error) {
-        return { code: 1, out: error instanceof Error ? error.message : String(error) };
+        return { code: 1, out: messageOf(error) };
     }
 }
