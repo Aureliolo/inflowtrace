@@ -7,11 +7,50 @@ import { fakeWorld, HASH, record, SENDER as DEPOSITOR } from '../memos/send-back
 const SENDER = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 2));
 
 class FakeElement {
-  innerHTML = '';
-  textContent = '';
   value = '';
   dataset: Record<string, string> = {};
   focused = '';
+  tagName = 'BUTTON';
+  parentElement = null;
+  attributes: Record<string, string> = {};
+  controls: FakeElement[] = [];
+  redrawn: FakeElement[] = [];
+  readonly written: string[] = [];
+  readonly drawn: string[] = [];
+  private html = '';
+  private text = '';
+  get innerHTML(): string {
+    return this.html;
+  }
+  set innerHTML(html: string) {
+    this.html = html;
+    this.drawn.push(html);
+    this.controls = this.redrawn;
+  }
+  get textContent(): string {
+    return this.text;
+  }
+  set textContent(text: string) {
+    this.text = text;
+    this.written.push(text);
+  }
+  getAttribute(name: string): string | null {
+    return this.attributes[name] ?? null;
+  }
+  focus(): void {
+    this.focused = 'itself';
+  }
+  matches(selector: string): boolean {
+    return Object.entries(this.attributes).some(([name, value]) =>
+      [`[${name}]`, `[${name}="${value}"]`].includes(selector),
+    );
+  }
+  contains(element: FakeElement): boolean {
+    return this.controls.includes(element);
+  }
+  querySelectorAll(selector: string): FakeElement[] {
+    return selector.startsWith('a, ') ? this.controls : [];
+  }
   querySelector(selector: string): { focus: () => void } {
     return {
       focus: () => {
@@ -52,7 +91,8 @@ function mount() {
   const answer = { status: 200, sender: 200, asked: 0, records: [] as object[] };
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('HTMLInputElement', FakeElement);
-  vi.stubGlobal('document', { getElementById: byId });
+  const page: { activeElement?: FakeElement; getElementById: typeof byId } = { getElementById: byId };
+  vi.stubGlobal('document', page);
   vi.stubGlobal('fetch', (url: string) => {
     answer.asked += 1;
     const asked = url.includes(SENDER) ? { records: [], status: answer.sender } : answer;
@@ -76,8 +116,24 @@ function mount() {
       expect(byId('memo-status').textContent + byId('memo-body').innerHTML).toContain(part);
     });
   };
-  return { byId, answer, banner, click, submit, shows };
+  return { byId, host, page, answer, banner, click, submit, shows };
 }
+
+const unmemoed = (): object => ({
+  paging_token: '1',
+  type: 'payment',
+  transaction_successful: true,
+  created_at: new Date().toISOString(),
+  transaction_hash: 'hash',
+  from: SENDER,
+  to: EXAMPLES[0][1],
+  amount: '5.0000000',
+  asset_type: 'native',
+  transaction: { memo_type: 'none' },
+});
+
+const button = (attributes: Record<string, string> = {}): FakeElement =>
+  Object.assign(new FakeElement(), { attributes });
 
 const POOLED = EXAMPLES[0][1];
 const TOKEN = String(20n << 32n);
@@ -102,11 +158,38 @@ describe('checking a refund on the page', () => {
     click('memoCheck', TOKEN);
     await shows('No sign against a refund');
     const body = byId('memo-body').innerHTML;
-    expect(byId('memo-body').focused).toBe(`[data-memo-check="${TOKEN}"]`);
     for (const label of ['pay to', 'asset', 'amount', 'return memo'])
       expect(body).toContain(`aria-label="Copy ${label}"`);
     expect(body).not.toContain('Copy unsigned transaction');
     expect(body).not.toContain('AAAA');
+  });
+
+  it('announces the check and then its answer', async () => {
+    const { byId, click, shows } = await withDeposit();
+    const said = byId('memo-said');
+    const before = said.written.length;
+    click('memoCheck', TOKEN);
+    await shows('No sign against a refund');
+    expect(said.written.slice(before)).toEqual([
+      'Checking the sender and earlier payments. Nothing is sent.',
+      'No sign against a refund',
+    ]);
+  });
+
+  it('puts the focus back on the row button when it was on the pressed button', async () => {
+    const { byId, page, click, shows } = await withDeposit();
+    page.activeElement = button({ 'data-memo-check': TOKEN });
+    click('memoCheck', TOKEN);
+    await shows('No sign against a refund');
+    expect(byId('memo-body').focused).toBe(`[data-memo-check="${TOKEN}"]`);
+  });
+
+  it('leaves the focus of somebody typing elsewhere', async () => {
+    const { byId, page, click, shows } = await withDeposit();
+    page.activeElement = button({ id: 'memo-account' });
+    click('memoCheck', TOKEN);
+    await shows('No sign against a refund');
+    expect(byId('memo-body').focused).toBe('');
   });
 
   it('escapes the name StellarExpert gives and offers the question', async () => {
@@ -138,6 +221,57 @@ describe('checking a refund on the page', () => {
   });
 });
 
+describe('drawing the page again', () => {
+  it.each<[string, Record<string, string>]>([
+    ['a Retry button', { 'data-memo-retry': '' }],
+    ['a Check refund button', { 'data-memo-check': TOKEN }],
+  ])('keeps the focus on %s through a redraw', async (_name, attributes) => {
+    const { byId, page, submit, shows } = mount();
+    await shows('Done. 0 deposits read');
+    const [old, other, next] = [button(attributes), button(), button(attributes)];
+    const body = byId('memo-body');
+    body.controls = [old];
+    body.redrawn = [other, next];
+    page.activeElement = old;
+    submit();
+    expect([other.focused, next.focused]).toEqual(['', 'itself']);
+  });
+
+  it('moves the focus to Check account when Retry is pressed by keyboard', async () => {
+    const { host, page, click, shows } = mount();
+    await shows('Done. 0 deposits read');
+    page.activeElement = button({ 'data-memo-retry': '' });
+    click('memoRetry');
+    expect(host.focused).toBe('#memo-form [type="submit"]');
+  });
+
+  it('writes the same skeleton once in a read', async () => {
+    const { byId, answer, submit, shows } = mount();
+    await shows('Done. 0 deposits read');
+    answer.records = [{ ...unmemoed(), transaction: { memo_type: 'text', memo: '1' } }];
+    const body = byId('memo-body');
+    const before = body.drawn.length;
+    submit();
+    await shows('Done. 1 deposit read');
+    expect(body.drawn.slice(before).filter((html) => html.includes('rows-skel'))).toHaveLength(1);
+  });
+
+  it('announces the start and the end of a read, not its counter', async () => {
+    const { byId, answer, submit, shows } = mount();
+    await shows('Done. 0 deposits read');
+    answer.records = [unmemoed()];
+    const said = byId('memo-said');
+    const before = said.written.length;
+    submit();
+    await shows('Done. 1 deposit read');
+    expect(byId('memo-status').written).toContain('Checking deposit 1 of 1.');
+    expect(said.written.slice(before)).toEqual([
+      'Reading the last 7 days.',
+      expect.stringContaining('Done. 1 deposit read'),
+    ]);
+  });
+});
+
 describe('checking an account again', () => {
   it('keeps the earlier result when the new read fails', async () => {
     const { byId, answer, click, submit, shows } = mount();
@@ -149,19 +283,6 @@ describe('checking an account again', () => {
     expect(byId('memo-status').textContent).toContain('Done. 0 deposits read');
   });
 
-  const unmemoed = (): object => ({
-    paging_token: '1',
-    type: 'payment',
-    transaction_successful: true,
-    created_at: new Date().toISOString(),
-    transaction_hash: 'hash',
-    from: SENDER,
-    to: EXAMPLES[0][1],
-    amount: '5.0000000',
-    asset_type: 'native',
-    transaction: { memo_type: 'none' },
-  });
-
   it('keeps a complete result, and says when it was read, when senders cannot be checked again', async () => {
     const { byId, answer, submit, shows } = mount();
     answer.records = [unmemoed()];
@@ -170,6 +291,8 @@ describe('checking an account again', () => {
     answer.sender = 500;
     submit();
     await shows('Could not check every sender.');
+    expect(byId('memo-body').innerHTML).not.toContain('role="alert"');
+    expect(byId('memo-said').textContent).toBe(`Could not check every sender. ${byId('memo-status').textContent}`);
     expect(byId('memo-status').textContent).toMatch(/^Showing the result read at .+ UTC\.$/);
     expect(byId('memo-strip').innerHTML).toContain('No memo');
     expect(byId('memo-body').innerHTML).toContain('Unknown sender');
@@ -185,6 +308,8 @@ describe('checking an account again', () => {
     submit();
     await shows('Horizon is busy.');
     expect(byId('memo-status').textContent).toContain('Showing the result read at');
+    expect(byId('memo-body').innerHTML).not.toContain('role="alert"');
+    expect(byId('memo-said').textContent).toBe(`Horizon is busy. ${byId('memo-status').textContent}`);
     expect(byId('memo-body').innerHTML).toContain('Not checked');
   });
 
