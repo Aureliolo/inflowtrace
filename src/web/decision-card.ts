@@ -275,8 +275,10 @@ export function elapsedText(elapsed: number, limit: number, about: string): stri
 }
 
 export function clockText(progress: Progress, now: number): string {
-  const [limit, about] = progress.choice.kind === 'refund' ? [300, '5 min'] : [10, '10 s'];
-  return elapsedText(now - (progress.at ?? now), limit, about);
+  const elapsed = now - (progress.at ?? now);
+  if (progress.choice.kind !== 'refund') return elapsedText(elapsed, 10, '10 s');
+  const text = elapsedText(elapsed, 300, '5 min');
+  return text.replace(' of about 5 min', ', usually 1 to 5 minutes');
 }
 
 export const stepHtml = (state: string, label: string, lines: readonly string[]): string =>
@@ -325,7 +327,7 @@ function checkedStatus(view: DecisionView, choice: Choice, postQuantum: boolean)
   const tail = !approvals && needsSecond ? 'A second approver must agree.' : 'Cannot be undone.';
   const goes =
     id === undefined
-      ? `${view.amount} USDC goes back to the sender in about 5 minutes.`
+      ? `${view.amount} USDC goes back to the sender, usually in 1 to 5 minutes.`
       : `${view.amount} USDC is booked to ${escapeHtml(nameOf(view, id))}.`;
   const checked = postQuantum ? 'Checked with the Stellar test key.' : 'Checked.';
   return line('ok-i', 'check', `${checked} ${approvals ? 'If you approve, ' : ''}${goes} ${tail}`);

@@ -696,3 +696,162 @@ describe('Test mode on saved data', () => {
     expect(page.balance.innerHTML).toContain('As of');
   });
 });
+
+describe('a card the visitor is looking at', () => {
+  const NOW = 1_797_336_000;
+  const burn = `0x${'ab'.repeat(32)}`;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW * 1000);
+  });
+  afterEach(() => {
+    chain.read = undefined;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const deposit = (digit: string, ledgerTime: number) =>
+    stray({ destination: SANDBOX_TREASURY, txHash: digit.repeat(64), hookCustomerId: 999n, ledgerTime });
+  const older = deposit('1', NOW - 3600);
+  const mine = deposit('2', NOW + 60);
+  const theirs = deposit('3', NOW + 60);
+
+  const service = (url?: string, init?: { body: string }): Promise<unknown> => {
+    if (!url?.includes('test-payment')) return new Promise(() => undefined);
+    const body = init?.body
+      ? { txHash: burn, customerId: '999', outcome: 'stray', amount: '1' }
+      : { customerId: '999', left: 1 };
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  };
+
+  async function reading(...first: (typeof older)[]) {
+    const page = await live(service, ...first);
+    const before = chain.read?.() as { view: DeskView };
+    const arrive = async (...items: (typeof older)[]): Promise<void> => {
+      const view = { ...before.view, items, deposits: items.map((item) => item.deposit) };
+      chain.read = () => ({ ...before, view });
+      await page.refresh?.();
+      await vi.advanceTimersByTimeAsync(10);
+    };
+    return { page, arrive };
+  }
+
+  async function send(page: ReturnType<typeof mount>): Promise<void> {
+    await page.openSend();
+    page.submit();
+    await vi.advanceTimersByTimeAsync(10);
+  }
+
+  const click = (page: ReturnType<typeof mount>, dataset: Record<string, string>): void => {
+    const button = new FakeElement();
+    button.dataset = dataset;
+    page.desk.listeners.get('click')?.({ target: button });
+  };
+  const cardShown = (page: ReturnType<typeof mount>): boolean => !page.byId('sandbox-card').hidden;
+
+  it('folds older deposits into rows while the payment travels, then opens the arrival as theirs', async () => {
+    const { page, arrive } = await reading(older);
+    expect(cardShown(page)).toBe(true);
+    const focus = vi.fn();
+    const block = page.top.querySelector(`[data-pending="${burn}"]`);
+    if (block) block.focus = focus;
+    await send(page);
+    expect(focus).toHaveBeenCalled();
+    expect(cardShown(page)).toBe(false);
+    expect(page.rest.innerHTML).toContain('1 older deposit is waiting');
+    expect(page.rest.innerHTML).toContain(`data-open="${older.deposit.txHash}"`);
+    await arrive(older, mine);
+    expect(cardShown(page)).toBe(true);
+    expect(page.top.innerHTML).toContain('Your test payment');
+    expect(page.rest.innerHTML).toContain(`data-open="${older.deposit.txHash}"`);
+    expect(page.rest.innerHTML).not.toContain('older deposit is waiting');
+  });
+
+  it('keeps a card the visitor opened and lists their arrival as a row', async () => {
+    const { page, arrive } = await reading(older);
+    click(page, { open: older.deposit.txHash });
+    await send(page);
+    expect(cardShown(page)).toBe(true);
+    await arrive(older, mine);
+    expect(page.top.innerHTML).not.toContain('Your test payment');
+    expect(page.rest.innerHTML).toContain(`data-open="${mine.deposit.txHash}"`);
+    expect(page.rest.innerHTML).toContain('Your test payment, just arrived');
+    click(page, { open: mine.deposit.txHash });
+    expect(page.top.innerHTML).toContain('Your test payment');
+  });
+
+  it('lists an arrival that is not theirs as a row', async () => {
+    const { page, arrive } = await reading(older);
+    await arrive(older, theirs);
+    expect(page.rest.innerHTML).toContain(`data-open="${theirs.deposit.txHash}"`);
+    expect(page.rest.innerHTML).not.toContain(`data-open="${older.deposit.txHash}"`);
+    expect(page.rest.innerHTML).not.toContain('just arrived');
+  });
+
+  it('says how many payments are left today', async () => {
+    const { page } = await reading(older);
+    await page.openSend();
+    expect(page.byId('test-payment-left').textContent).toBe('1 of 2 test payments left today.');
+  });
+
+  it('says what the check waits for after 4 seconds and offers another try after 10', async () => {
+    let asked = 0;
+    const page = await live((url?: string) => {
+      if (url?.includes('test-payment')) asked += 1;
+      return new Promise(() => undefined);
+    }, older);
+    await page.openSend();
+    const note = page.byId('test-payment-refused');
+    expect(note.innerHTML).toContain('Checking whether');
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(note.innerHTML).toContain('Still waiting for the test payment service');
+    expect(note.innerHTML).not.toContain('Try again');
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(note.innerHTML).toContain('Try again');
+    note.listeners.get('click')?.({ target: new FakeElement() });
+    expect(asked).toBe(2);
+    expect(note.innerHTML).toContain('Checking whether');
+  });
+
+  it('reads the webhook list again when it is opened', async () => {
+    let reads = 0;
+    const page = await live((url?: string) => {
+      if (url?.includes('webhook')) reads += 1;
+      return new Promise(() => undefined);
+    }, older);
+    const before = reads;
+    page.desk.listeners.get('click')?.({ target: new FakeElement() });
+    expect(reads).toBe(before + 1);
+  });
+
+  const refunded = (n: number) =>
+    stray(
+      { destination: SANDBOX_TREASURY, txHash: n.toString(16).padStart(64, '0') },
+      { kind: 'refund', txHash: n.toString(16).padStart(64, 'f'), at: NOW - 60 - n },
+    );
+  const rows = (html: string): number => html.split('data-hist=').length - 1;
+
+  it('opens older rows ten at a time', async () => {
+    const all = Array.from({ length: 15 }, (_, n) => refunded(n + 1));
+    const page = await live(never, ...all);
+    expect(rows(page.rest.innerHTML)).toBe(3);
+    click(page, { more: '' });
+    expect(rows(page.rest.innerHTML)).toBe(13);
+    click(page, { more: '' });
+    expect(rows(page.rest.innerHTML)).toBe(15);
+    expect(page.rest.innerHTML).not.toContain('Show more');
+  });
+
+  it.each([
+    ['not seen yet', 404, {}, 'Refund on its way'],
+    ['seen', 200, { chain: 'ethereum-sepolia' }, 'Refunded'],
+    ['unreadable', 500, {}, 'Refund sent'],
+  ])('after a reload calls a refund whose arrival is %s by its state', async (_name, status, body, words) => {
+    const page = await live(
+      (url?: string) =>
+        url?.includes('refund-leg') ? Promise.resolve(new Response(JSON.stringify(body), { status })) : never(),
+      refunded(1),
+    );
+    expect(page.rest.innerHTML).toContain(`${words}</span>`);
+  });
+});

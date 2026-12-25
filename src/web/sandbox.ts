@@ -29,6 +29,7 @@ import {
   historyHtml,
   legMemory,
   legNote,
+  isLate,
   isOpenCard,
   matchPending,
   openSandboxStrays,
@@ -45,7 +46,12 @@ import {
   loadPending,
   savePending,
   settledItems,
+  trackSettledRefunds,
   transferClock,
+  olderLine,
+  RESOLVED_MORE,
+  RESOLVED_SHOWN,
+  YOURS,
   waitingRowHtml,
   type Approval,
   type PendingPayment,
@@ -72,10 +78,12 @@ import {
   testPaymentHint,
   testPaymentHtml,
   sendNote,
+  testLeft,
   testRefusal,
   type Check,
 } from './test-payment.ts';
-import { spinIcon } from './icons.ts';
+import { icon, spinIcon } from './icons.ts';
+import { customerName } from './stray-rows.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 const REREAD_ONCE_MS = 15_000;
@@ -105,6 +113,7 @@ export function mountSandbox(
   let availability: Check | undefined;
   let freeAt: number | undefined;
   let checks = 0;
+  let checkedAt = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
   let clocking: ReturnType<typeof setInterval> | undefined;
   let typed = false;
@@ -137,6 +146,11 @@ export function mountSandbox(
   let noFunds = false;
   let openTx: string | undefined;
   let current: StrayItem | undefined;
+  let opened: string | undefined;
+  let done: StrayItem[] = [];
+  let shownResolved = RESOLVED_SHOWN;
+  const mine = new Set<string>();
+  const chosen = (): boolean => openTx !== undefined && (openTx === opened || approved.has(openTx));
   const approved = new Map<string, Approval>();
   const results = new Map<string, string>();
   const expanded = new Set<string>();
@@ -160,7 +174,7 @@ export function mountSandbox(
     const stray = id !== undefined && !known.includes(String(id));
     const refusal = testRefusal(availability?.refused, stray, false);
     const open = cards?.find((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash))?.deposit.txHash;
-    const note = sendNote(availability, held, stray, open !== undefined);
+    const note = sendNote(availability, held, stray, open !== undefined, (Date.now() - checkedAt) / 1000);
     toSettle = !held && !acting && refusal !== '' && availability?.refused?.status === 409 ? open : undefined;
     const refused = byId('test-payment-refused');
     if (refused.dataset['html'] !== note) refused.innerHTML = refused.dataset['html'] = note;
@@ -172,7 +186,11 @@ export function mountSandbox(
     byId('test-payment-amount').textContent = testAmount(id, twice() && large.checked);
     customer.setAttribute('aria-invalid', String(id === undefined));
     hint.className = id === undefined ? 'hint bad' : 'hint';
-    hint.textContent = id === undefined || (!held && refusal === '') ? testPaymentHint(id, stray) : '';
+    hint.textContent =
+      id === undefined || (!held && refusal === '')
+        ? testPaymentHint(id, stray, customer.value.trim() === '', customerName(id ?? 0n, shown.customers))
+        : '';
+    byId('test-payment-left').textContent = testLeft(availability?.left);
     const ready = toSettle === undefined ? 'Send payment' : 'Go to open deposit';
     const label = availability === undefined && !held ? `${spinIcon}Checking` : ready;
     if (send.dataset['label'] !== label) send.innerHTML = send.dataset['label'] = label;
@@ -203,17 +221,27 @@ export function mountSandbox(
       byId('sandbox-balance').innerHTML =
         balance + (saved || failed ? `<div class="kpi-c">${asOfHtml(readAt)}</div>` : '');
     }
+    const view = testCards(cards, pinned, openTx, approved, limitOf(shown.deployments));
+    const folded = !chosen() && pending.some((p) => !isLate(p, now));
+    current = folded ? undefined : view.current;
+    const waiting = folded && view.current ? [view.current, ...view.waiting] : view.waiting;
+    openTx = current?.deposit.txHash;
+    done = view.done;
     const html =
       note +
       arrivedHtml(landed, items, table, shown.customers, pinned).html +
-      pending.map((p) => pendingHtml(p, now, shown.customers)).join('');
+      pending.map((p) => pendingHtml(p, now, shown.customers)).join('') +
+      (openTx !== undefined && mine.has(openTx)
+        ? `<div class="res info">${icon('user')}<span>${YOURS}</span></div>`
+        : '');
+    const focused = (document.activeElement as HTMLElement | null)?.dataset['pending'];
     // A status line inserted again is read out again.
-    if (top.dataset['html'] !== html) top.innerHTML = top.dataset['html'] = html;
+    if (top.dataset['html'] !== html) {
+      top.innerHTML = top.dataset['html'] = html;
+      if (focused !== undefined) focusPending(focused);
+    }
     clearInterval(clocking);
     if (pending.length > 0) clocking = setInterval(tickPending, 1000);
-    const view = testCards(cards, pinned, openTx, approved, limitOf(shown.deployments));
-    current = view.current;
-    openTx = current?.deposit.txHash;
     cardHost.hidden = !current;
     let below = '';
     if (current) {
@@ -242,14 +270,35 @@ export function mountSandbox(
     redraw(
       rest,
       below +
-        view.waiting.map((item) => waitingRowHtml(item, table, acting)).join('') +
+        (folded ? olderLine(waiting.length) : '') +
+        waiting.map((item) => waitingRowHtml(item, table, acting, mine.has(item.deposit.txHash))).join('') +
         (current || pending.length > 0 ? '' : emptyHtml()) +
-        historyHtml(view.done, { treasury: table, customers: shown.customers, approved, legs, expanded, now }) +
+        historyHtml(done, {
+          treasury: table,
+          customers: shown.customers,
+          approved,
+          legs,
+          expanded,
+          now,
+          shown: shownResolved,
+        }) +
         credited +
         deliveries,
     );
     updateSend();
   }
+
+  function focusPending(tx: string): void {
+    top.querySelector<HTMLElement>(`[data-pending="${tx}"]`)?.focus();
+  }
+
+  const readHooks = (): void => {
+    void readDeliveries(browserGet, WEBHOOKS_ENDPOINT).then((hooks) => {
+      if (!hooks) return;
+      deliveries = deliveriesHtml(hooks);
+      render();
+    });
+  };
 
   function showBalance(): void {
     const held = heldAfterRefunds(counted.held, counted.items, approved);
@@ -302,7 +351,16 @@ export function mountSandbox(
           pinned.delete(tx);
           results.set(tx, LAPSED_HTML);
         }
-      cards = readAndTrack(cards ?? [], read.view.items, pinned, signedAt, legs, watcher.track, nowSeconds());
+      cards = readAndTrack(
+        cards ?? [],
+        read.view.items,
+        pinned,
+        signedAt,
+        legs,
+        watcher.track,
+        nowSeconds(),
+        shownResolved,
+      );
       treasury = read.view.treasury;
       changed = true;
       const matches = matchPending(pending, read.view.deposits, read.view.items);
@@ -310,11 +368,14 @@ export function mountSandbox(
       savePending(sessionStorage, pending, nowSeconds());
       items = read.view.items;
       const arrivals = matches.filter((m) => m.deposit !== undefined);
-      for (const { payment } of arrivals) onMine(payment, true);
+      for (const { payment, deposit } of arrivals) {
+        if (deposit) mine.add(deposit.txHash);
+        onMine(payment, true);
+      }
       if (arrivals.length > 0) {
         landed = arrivals;
         const [first] = arrivedHtml(arrivals, items, read.view.treasury).fresh;
-        if (first !== undefined && !approved.has(openTx ?? '')) openTx = first;
+        if (first !== undefined && !chosen()) openTx = first;
       }
       const held = await readBalance(
         rpcFetch,
@@ -333,11 +394,7 @@ export function mountSandbox(
       reread = false;
       if (settledSinceRead) setTimeout(() => void refresh(), REREAD_ONCE_MS);
       settledSinceRead = false;
-      void readDeliveries(browserGet, WEBHOOKS_ENDPOINT).then((hooks) => {
-        if (!hooks) return;
-        deliveries = deliveriesHtml(hooks);
-        render();
-      });
+      readHooks();
       return true;
     } catch {
       const before = failed;
@@ -415,6 +472,7 @@ export function mountSandbox(
 
   function checkAgain(waited = false): void {
     freeAt = undefined;
+    checkedAt = Date.now();
     updateSend();
     const turn = ++checks;
     void checkTestPayment(browserGet, TEST_PAYMENT_ENDPOINT).then((answer) => {
@@ -454,7 +512,10 @@ export function mountSandbox(
     });
   }
   byId('test-payment-refused').addEventListener('click', ({ target }) => {
-    if (target instanceof HTMLAnchorElement) dialog.close();
+    if (target instanceof HTMLButtonElement) {
+      availability = undefined;
+      checkAgain();
+    } else if (target instanceof HTMLAnchorElement) dialog.close();
   });
   byId('test-payment-cancel').addEventListener('click', () => {
     dialog.close();
@@ -469,7 +530,7 @@ export function mountSandbox(
     if (send.disabled) return;
     if (toSettle !== undefined) {
       dialog.close();
-      openTx = toSettle;
+      openTx = opened = toSettle;
       sent();
       render();
       card.focusAmount();
@@ -508,6 +569,7 @@ export function mountSandbox(
         onMine(payment, false);
         sent();
         render();
+        focusPending(payment.txHash);
         watcher.watch();
         void pokeRelay(
           (url, init) => fetch(url, init),
@@ -561,11 +623,20 @@ export function mountSandbox(
 
   desk.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest('button') : null;
+    if (target instanceof Element && target.closest('#deliveries > summary')) readHooks();
     const open = button?.dataset['open'];
     if (open !== undefined) {
-      openTx = open;
+      openTx = opened = open;
       render();
       card.focusAmount();
+      return;
+    }
+    if (button?.dataset['more'] !== undefined) {
+      const next = done[shownResolved]?.deposit.txHash;
+      shownResolved += RESOLVED_MORE;
+      trackSettledRefunds(done.slice(0, shownResolved), legs, signedAt, watcher.track, nowSeconds(), pinned);
+      render();
+      desk.querySelector<HTMLElement>(`[data-hist="${next ?? ''}"]`)?.focus();
       return;
     }
     const past = button?.dataset['hist'];

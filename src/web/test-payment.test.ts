@@ -9,6 +9,7 @@ import {
   testRefusal,
   sendNote,
   CHECKING,
+  STILL_CHECKING,
   HOLD_HINT,
   HOLD_MS,
   holdAfter,
@@ -91,7 +92,8 @@ describe('testPaymentHint', () => {
   it('names a bad ID or an unknown customer, and nothing for a listed one', () => {
     expect(testPaymentHint(888n, true)).toBe(NO_SUCH_CUSTOMER);
     expect(testPaymentHint(undefined, false)).toBe(BAD_ID);
-    expect(testPaymentHint(7n, false)).toBe('');
+    expect(testPaymentHint(7n, false, false, 'Alice Ltd')).toBe('Lands paid for Alice Ltd.');
+    expect(testPaymentHint(7n, false, true)).toBe('Left empty, it uses customer ID 7 and lands paid.');
   });
 });
 
@@ -248,6 +250,10 @@ describe('asking before the press', () => {
 
   it('gives a reason by the button while it is checking or held, and points to the waiting deposit', () => {
     expect(sendNote(undefined, false, false, false)).toBe(`<span>${CHECKING}</span>`);
+    expect(sendNote(undefined, false, false, false, 4)).toBe(`<span>${STILL_CHECKING}</span>`);
+    expect(sendNote(undefined, false, false, false, 10)).toContain('>Try again</button>');
+    const unasked = { refused: { status: 0, error: UNCHECKED, retryAfter: 60 } };
+    expect(sendNote(unasked, false, false, false)).toContain('>Try again</button>');
     expect(sendNote(undefined, false, false, true)).toContain('<a href="#sandbox">');
     expect(sendNote({}, true, false, true)).toContain(HOLD_HINT);
     expect(sendNote({}, true, false, true)).toContain('<a href="#sandbox">');

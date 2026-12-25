@@ -96,7 +96,7 @@ const STATES: Row[] = [
     'refund picked',
     { ...strong, amount: '1.50' },
     { picked: 'refund', check: OK },
-    'Checked. 1.50 USDC goes back to the sender in about 5 minutes. Cannot be undone.',
+    'Checked. 1.50 USDC goes back to the sender, usually in 1 to 5 minutes. Cannot be undone.',
     'refund',
     'Approve refund',
     false,
@@ -343,7 +343,7 @@ describe('the decision card', () => {
     const got = read(noOwner);
     expect(text(got.html)).toContain('No likely owner. Refund it. Credit a customer instead');
     expect(got).toMatchObject({ button: 'Approve refund', off: false });
-    expect(got.status).toBe('Checked. 1.50 USDC goes back to the sender in about 5 minutes. Cannot be undone.');
+    expect(got.status).toBe('Checked. 1.50 USDC goes back to the sender, usually in 1 to 5 minutes. Cannot be undone.');
   });
 
   it('turns a blocked refund off with its reason and warns on a shared sender', () => {
@@ -406,7 +406,7 @@ describe('the decision card', () => {
     expect(refusalCode('The treasury refused: the arrival was already settled.')).toBe('3');
     expect(refusalText('refund', '12', '')).toBe('The treasury refuses this refund: this key is not an approver.');
     expect(refusalText('credit', undefined, '')).toContain('it gave no reason we know.');
-    expect(clockText({ ...sent, state: 'sending', at: NOW - 42 }, NOW)).toBe('0:42 of about 5 min');
+    expect(clockText({ ...sent, state: 'sending', at: NOW - 42 }, NOW)).toBe('0:42, usually 1 to 5 minutes');
     expect(clockText({ ...sent, state: 'sending', at: NOW - 370 }, NOW)).toBe('Taking longer than usual, 6:10');
   });
 
