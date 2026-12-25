@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { CHAINS } from './burn/chains.ts';
 
 const read = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -31,6 +32,12 @@ describe('docs match the recorded deployments', () => {
 
 describe('docs agree with each other and the code', () => {
   it('names the five EVM chains in reference.md and the deploy help', () => {
+    const chains = Object.keys(CHAINS);
+    expect(chains).toHaveLength(5);
+    const help = /--network <([^>]+)> +Where to deploy/u.exec(read('src/cli.ts'))?.[1];
+    expect(help?.split('|')).toEqual(chains);
+    const row = /deploy-factory \[--network <([^>]+)>/u.exec(read('docs/reference.md'))?.[1];
+    expect(row?.split('\\|')).toEqual(chains);
     expect(read('docs/reference.md')).not.toContain('both chains');
     expect(read('src/cli.ts')).not.toContain('whose only approver');
   });
