@@ -32,7 +32,8 @@ const SPRITE =
   '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.2 1.5"/></symbol><symbol id="i-plus" viewBox="0 0 16 16">' +
   '<path d="M8 3.5v9M3.5 8h9"/></symbol><symbol id="i-vault" viewBox="0 0 16 16">' +
   '<rect x="2" y="2.5" width="12" height="10" rx="1.5"/><circle cx="8" cy="7.5" r="2.2"/>' +
-  '<path d="M8 5.3v1.4M5 12.5v1.5M11 12.5v1.5"/></symbol><symbol id="i-out" viewBox="0 0 16 16">' +
+  '<path d="M8 5.3v1.4M5 12.5v1.5M11 12.5v1.5"/></symbol><symbol id="i-user" viewBox="0 0 16 16"><circle cx="8" cy="5" r="2.8"/><path d="M2.8 14a5.2 5.2 0 0 1 10.4 0"/></symbol>' +
+  '<symbol id="i-out" viewBox="0 0 16 16">' +
   '<path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></symbol></defs></svg>';
 
 export type IconName =
@@ -60,7 +61,8 @@ export type IconName =
   | 'clock'
   | 'plus'
   | 'out'
-  | 'vault';
+  | 'vault'
+  | 'user';
 
 export const icon = (name: IconName): string => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 

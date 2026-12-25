@@ -35,6 +35,7 @@ import {
   viewOf,
   type DeskView,
 } from './desk-model.ts';
+import { mountSearch, type Page, type Suggestion } from './search-suggest.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
@@ -86,6 +87,7 @@ import {
   debounce,
   irisFetch,
   control,
+  focusHeading,
   initCopy,
   initExpand,
   initTheme,
@@ -182,7 +184,8 @@ ${THEME_SWITCH}
 <button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
   `${icon('search')}</button>
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}` +
-  `<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off"></label>
+  `<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="top-suggest"><kbd aria-hidden="true">/</kbd></label>` +
+  `<div class="sugg" id="top-suggest" role="listbox" aria-label="Search results" hidden></div>
 <span class="sp"></span>
 ` +
   `<button type="button" class="btn dc-back" id="dc-back">${icon('back')}Unmatched</button>
@@ -451,9 +454,12 @@ function drawCards(): void {
   }
 }
 
+// True while a list is redrawn for the reader's own choice, which must not wait.
+let asked = false;
+
 function replace(id: string, element: Element, html: string): void {
   if (drawn.get(id) === html) return;
-  element.innerHTML = html;
+  redraw(element, html, asked);
   drawn.set(id, html);
 }
 
@@ -509,11 +515,13 @@ function showResolved(desk: DeskView): void {
     done.length > 0 && found.length === 0
       ? `<div class="card"><div class="empty">${icon('search')}<b>No resolved deposits match</b></div></div>`
       : resolvedTable(found, desk.treasury, config.customers, approvers, opened);
+  const focused = document.activeElement;
   replace('done', byId('strays-done'), html);
   for (const slot of byId('strays-done').querySelectorAll<HTMLElement>('[data-card]')) {
     const item = done.find((i) => i.deposit.txHash === slot.dataset['card']);
     if (item && opened.has(item.deposit.txHash)) showRow(item, slot, desk);
   }
+  if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true });
   byId('count-done').textContent = String(done.length);
 }
 
@@ -573,16 +581,21 @@ function showRows(next: DeskView): void {
   shownAt = Math.floor(Date.now() / 1000);
   rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
   showPayments();
-  byId('customers-body').innerHTML = customersHtml(deployments, config.customers, rows, savedAt());
-  byId('treasury-body').innerHTML = treasuryList(deployments, config.treasury, rows, savedAt(), chainBalance, booked);
+  replace('customers', byId('customers-body'), customersHtml(deployments, config.customers, rows, savedAt()));
+  replace(
+    'treasury',
+    byId('treasury-body'),
+    treasuryList(deployments, config.treasury, rows, savedAt(), chainBalance, booked),
+  );
   showHome();
   applySearch();
+  search.refresh();
 }
 
 function showPayments(): void {
   paying.query = control('top-search', HTMLInputElement).value;
   paying.saved = failed ? savedAt() : undefined;
-  byId('payments-body').innerHTML = paymentsHtml(rows, paying, shownAt);
+  replace('payments', byId('payments-body'), paymentsHtml(rows, paying, shownAt));
 }
 
 let chainBalance: readonly ChainBalance[] | undefined;
@@ -609,7 +622,11 @@ function savedAt(): number | undefined {
 
 function showHome(): void {
   const guide = sandboxed && localStorage.getItem(TRY_KEY) === null;
-  redraw(byId('home-body'), homeHtml(rows, transit, shownAt, period, failed, chainBalance, savedAt(), guide, mine));
+  replace(
+    'home',
+    byId('home-body'),
+    homeHtml(rows, transit, shownAt, period, failed, chainBalance, savedAt(), guide, mine),
+  );
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   for (const slot of document.querySelectorAll('[data-upd]'))
     slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
@@ -793,7 +810,7 @@ byId('home-body').addEventListener('click', ({ target }) => {
   if (target.closest('[data-try-dismiss]')) {
     localStorage.setItem(TRY_KEY, '1');
     showHome();
-    byId('home-body').querySelector<HTMLElement>('a[href], button')?.focus();
+    focusHeading(byId('home-body'));
   }
 });
 document.addEventListener('change', ({ target }) => {
@@ -810,36 +827,71 @@ const setSearching = (open: boolean): void => {
   byId('search-open').setAttribute('aria-expanded', String(open));
   if (open) searchBox.focus();
 };
+let applied = '';
 function refilter(): void {
+  applied = searchBox.value;
   applySearch();
   paying.page = 0;
   showPayments();
   showUnmatched();
   followSelection();
 }
-function runSearch(): void {
-  if (searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(view)) go('payments', true);
+function runSearch(move = true): void {
+  if (move && searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(view))
+    go('payments', true);
   refilter();
 }
 function clearSearch(): void {
+  search.close();
   setSearching(false);
   if (searchBox.value === '') return;
   searchBox.value = '';
   refilter();
 }
-const typed = debounce(runSearch, SEARCH_MS);
-searchBox.addEventListener('input', typed);
-searchBox.addEventListener('keydown', ({ key }) => {
-  if (key === 'Enter') {
+const PAGES: readonly Page[] = [
+  ...VIEWS.map(([id, label]) => ({ label, view: id })),
+  { label: 'Find a deposit', href: 'deposit.html' },
+];
+function showPick(pick: Suggestion): void {
+  if (pick.href !== undefined) {
+    location.assign(pick.href);
+    return;
+  }
+  searchBox.value = pick.find ?? '';
+  go(pick.view ?? '', true);
+  refilter();
+  if (pick.open === undefined) {
+    const heading = document.querySelector<HTMLElement>(`[data-view="${view}"] h1`);
+    heading?.setAttribute('tabindex', '-1');
+    heading?.focus({ preventScroll: true });
+    return;
+  }
+  const row = document.querySelector<HTMLElement>(pick.open);
+  if (row?.getAttribute('aria-expanded') === 'false') row.click();
+  row?.focus();
+}
+const search = mountSearch({
+  box: searchBox,
+  list: byId('top-suggest'),
+  customers: config.customers,
+  pages: PAGES,
+  picks: paying.picks,
+  rows: () => rows,
+  now: () => shownAt,
+  menuOpen: () => byId('side').classList.contains('open'),
+  setSearching,
+  submit: () => {
     runSearch();
     setSearching(false);
-  } else if (key === 'Escape') setSearching(false);
+  },
+  show: showPick,
 });
+const typed = debounce(() => {
+  if (searchBox.value !== applied) runSearch(!search.pagesOnly());
+}, SEARCH_MS);
+searchBox.addEventListener('input', typed);
 byId('search-open').addEventListener('click', () => {
   setSearching(!(topBar?.classList.contains('searching') ?? false));
-});
-searchBox.addEventListener('blur', () => {
-  if (searchBox.value === '') setSearching(false);
 });
 document.addEventListener('click', ({ target }) => {
   if (target instanceof Element && target.closest('[data-clear-search]')) clearSearch();
@@ -885,7 +937,9 @@ function wireFacets(id: string, picks: Picks, redraw: () => void): void {
   const host = byId(id);
   const apply = (facet: string, value: string, focus = `[data-facet="${facet}"]`): void => {
     picks[facet] = value;
+    asked = true;
     redraw();
+    asked = false;
     host.querySelector<HTMLElement>(focus)?.focus();
   };
   const dayIn = (end: string): string => host.querySelector<HTMLInputElement>(`[data-end="${end}"]`)?.value ?? '';
@@ -917,7 +971,6 @@ document.addEventListener('click', ({ target }) => {
   if (next) {
     period = next;
     showHome();
-    byId('home-body').querySelector<HTMLElement>(`[data-per="${next}"]`)?.focus();
   }
 });
 byId('menu').addEventListener('click', () => {
