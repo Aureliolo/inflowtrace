@@ -54,15 +54,27 @@ function namedCustomer(deposit: Deposit, customers: readonly Customer[]): bigint
   return named?.id ?? null;
 }
 
-function arrivedBefore(deposits: readonly Deposit[], at: number): Set<number> {
+function arrivedBefore(deposits: readonly Deposit[], at: number): (i: number) => boolean {
   const stray = deposits[at]?.chain?.ledger;
-  return new Set(
-    deposits.flatMap((d, i) => {
-      const ledger = d.chain?.ledger;
-      const before = ledger !== undefined && stray !== undefined && ledger !== stray ? ledger < stray : i < at;
-      return before ? [i] : [];
-    }),
-  );
+  return (i) => {
+    const ledger = deposits[i]?.chain?.ledger;
+    return ledger !== undefined && stray !== undefined && ledger !== stray ? ledger < stray : i < at;
+  };
+}
+
+type Placed<T> = T & { at: number };
+
+const senderKey = (sender: string): string => (sender.startsWith('0x') ? sender.toLowerCase() : sender);
+
+function bySender<T extends { sender: string }>(entries: readonly T[]): (sender: string) => readonly T[] {
+  const groups = new Map<string, T[]>();
+  for (const entry of entries) {
+    const key = senderKey(entry.sender);
+    const group = groups.get(key);
+    if (group) group.push(entry);
+    else groups.set(key, [entry]);
+  }
+  return (sender) => groups.get(senderKey(sender)) ?? [];
 }
 
 export function analyse(deposits: readonly Deposit[], customers: readonly Customer[], treasury: Treasury): Analysed[] {
@@ -74,32 +86,31 @@ export function analyse(deposits: readonly Deposit[], customers: readonly Custom
         ? ({ status: 'own' } as const)
         : classify(deposit, customers, treasury),
   }));
-  const history = (before: ReadonlySet<number>): PastDeposit[] =>
-    results.flatMap(({ deposit, result }, i) =>
-      before.has(i) && result.status === 'attributed'
-        ? [{ sender: deposit.sender, customerId: result.customerId, txHash: deposit.txHash }]
-        : [],
-    );
-  const unattributed = (before: ReadonlySet<number>): NamedDeposit[] =>
-    results.flatMap(({ deposit, result }, i) => {
-      if (!before.has(i) || result.status !== 'exception') return [];
-      const customerId = namedCustomer(deposit, customers);
-      return customerId === undefined ? [] : [{ sender: deposit.sender, customerId, txHash: deposit.txHash }];
-    });
+  const attributed: Placed<PastDeposit>[] = [];
+  const unattributed: Placed<NamedDeposit>[] = [];
+  results.forEach(({ deposit: { sender, txHash }, result }, at) => {
+    if (result.status === 'attributed') attributed.push({ at, sender, txHash, customerId: result.customerId });
+    if (result.status !== 'exception') return;
+    const customerId = namedCustomer(result.deposit, customers);
+    if (customerId !== undefined) unattributed.push({ at, sender, txHash, customerId });
+  });
+  const history = bySender(attributed);
+  const named = bySender(unattributed);
+  const settled = deposits.flatMap((d, at) => (d.chain?.settled ? [{ at, deposit: d }] : []));
   return results.map(({ deposit, result }, at): Analysed => {
     if (result.status === 'own') return { status: 'own', deposit };
     if (result.status === 'attributed')
       return { status: 'attributed', deposit, customerId: result.customerId, via: result.via };
     const before = arrivedBefore(deposits, at);
-    const earlier = deposits.filter((_, i) => before.has(i));
+    const earlier = settled.filter((s) => before(s.at)).map((s) => s.deposit);
     return {
       status: 'exception',
       exception: result,
       candidates: rankCandidates(
         result,
         withoutPaidInvoices(customers, earlier),
-        history(before),
-        unattributed(before),
+        history(deposit.sender).filter((h) => before(h.at)),
+        named(deposit.sender).filter((n) => before(n.at)),
       ).slice(0, TOP),
     };
   });

@@ -1,14 +1,10 @@
-import { Account, Networks, nativeToScVal, type rpc, type Transaction } from '@stellar/stellar-sdk';
+import { Account, Networks, type rpc, type Transaction } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { forgetChanged, simulationHtml, trialRuns, trySettlement } from './simulate.ts';
+import { trialRuns, trySettlement } from './simulate.ts';
 import { config, stray } from './testing.ts';
 
 const SOURCE = config.deployments.deployer;
 const TREASURY = config.deployments.treasury.id;
-
-const event = (name: string, data: Record<string, bigint>) => ({
-  event: { body: { v0: { topics: [nativeToScVal(name, { type: 'symbol' })], data: nativeToScVal(data) } } },
-});
 
 function fake(reply: unknown) {
   const simulateTransaction = vi.fn<(tx: Transaction) => Promise<rpc.Api.SimulateTransactionResponse>>(() =>
@@ -25,34 +21,28 @@ const run = (
 ) => trySettlement(action, item, server, TREASURY, SOURCE, Networks.TESTNET);
 
 describe('trySettlement', () => {
-  it('simulates settle_credit from the public account and reads the events', async () => {
+  it('simulates settle_credit from the public account', async () => {
     const { server, simulateTransaction, getAccount } = fake({
       transactionData: {},
       minResourceFee: '3910208',
-      events: [event('fn_call', {}), event('credited', { amount: 1_100_022n, customer_id: 43n })],
+      events: [],
     });
     const result = await run({ kind: 'credit', customerId: 43n }, server);
-    expect(result).toEqual({
-      ok: true,
-      events: ['Credit: <span title="0.1100022">0.11</span> USDC would be booked to Customer 43.'],
-    });
+    expect(result).toEqual({ ok: true });
     expect(getAccount).toHaveBeenCalledExactlyOnceWith(SOURCE);
     expect(simulateTransaction).toHaveBeenCalledOnce();
     const sent = simulateTransaction.mock.calls[0]?.[0];
     expect(atob(sent?.toXdr() ?? '')).toContain('settle_credit');
   });
 
-  it('simulates settle_refund and says the payer gets the burn', async () => {
+  it('simulates settle_refund when the choice is a refund', async () => {
     const { server, simulateTransaction } = fake({
       transactionData: {},
       minResourceFee: '100',
-      events: [event('refunded', { amount: 15_000_000n })],
+      events: [],
     });
     const result = await run({ kind: 'refund' }, server);
-    expect(result).toEqual({
-      ok: true,
-      events: ['Refund: <span title="1.50">1.50</span> USDC would go back to the sender.'],
-    });
+    expect(result).toEqual({ ok: true });
     expect(atob(simulateTransaction.mock.calls[0]?.[0].toXdr() ?? '')).toContain('settle_refund');
   });
 
@@ -66,8 +56,6 @@ describe('trySettlement', () => {
     server.simulateTransaction.mockRejectedValueOnce(new Error('fetch failed'));
     const result = await run({ kind: 'refund' }, server);
     expect(result).toEqual({ ok: false, unavailable: true, message: 'The testnet could not be reached.' });
-    expect(simulationHtml(result)).toMatch(/check could not run\. The testnet could not be reached\./);
-    expect(simulationHtml(result)).not.toMatch(/would refuse/);
   });
 
   it('blames the testnet, not the account, when the account read fails', async () => {
@@ -92,55 +80,11 @@ describe('trySettlement', () => {
   });
 });
 
-describe('simulationHtml', () => {
-  it('says in one or two plain lines what the decision would do and that nothing was sent', () => {
-    const html = simulationHtml({ ok: true, events: ['Refund: 1.00 USDC would go back to the sender.'] });
-    expect(html).toBe(
-      '<div>Refund: 1.00 USDC would go back to the sender.</div><div>This was only a check. Nothing was sent.</div>',
-    );
-    expect(html).not.toMatch(/approver|simulat|XLM|fee/i);
-    expect(simulationHtml({ ok: true, events: [] })).toBe(
-      '<div>The treasury would accept this.</div><div>This was only a check. Nothing was sent.</div>',
-    );
-  });
-
-  it('says a refusal or an unreachable testnet once, with nothing sent', () => {
-    expect(simulationHtml({ ok: false, message: 'The treasury refused: x.' })).toMatch(
-      /would refuse: The treasury refused: x\..*Nothing was sent\.$/s,
-    );
-    expect(simulationHtml({ ok: false, unavailable: true, message: 'The testnet could not be reached.' })).toMatch(
-      /The check could not run\. The testnet could not be reached\..*Nothing was sent\.$/s,
-    );
-  });
-});
-
 describe('trialRuns', () => {
-  it('drops an answer that arrives after a newer press, a Refresh or a state change', () => {
+  it('drops an answer that arrives after a newer press', () => {
     const runs = trialRuns();
     const first = runs.start('a');
     const second = runs.start('a');
     expect([first(), second()]).toEqual([false, true]);
-    runs.clear();
-    expect(second()).toBe(false);
-    const third = runs.start('a');
-    runs.keepOnly(new Map());
-    expect(third()).toBe(false);
-    const kept = runs.start('b');
-    runs.keepOnly(new Map([['b', 'x']]));
-    expect(kept()).toBe(true);
-  });
-});
-
-describe('forgetChanged', () => {
-  it('drops a stored result when the stray changes state and keeps it otherwise', () => {
-    const open = stray();
-    const settled = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
-    const results = new Map([[open.deposit.txHash, 'result']]);
-    const seen = new Map<string, string>();
-    forgetChanged(results, seen, [open]);
-    forgetChanged(results, seen, [open]);
-    expect(results.get(open.deposit.txHash)).toBe('result');
-    forgetChanged(results, seen, [settled]);
-    expect(results.has(open.deposit.txHash)).toBe(false);
   });
 });

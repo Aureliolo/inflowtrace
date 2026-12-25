@@ -118,12 +118,13 @@ export const CONTRACT_REFUSALS: Record<string, string> = {
   '4': 'the arrival belongs to an issued customer, so it is not an unmatched deposit',
   '5': 'the customer is not issued on the treasury',
   '8': 'the arrival is neither a paid arrival nor a credited deposit',
-  '9': 'the amount must be more than zero',
+  '9': 'there is nothing to pay',
   '10': 'the amount is more than the unrecorded funds',
   '11': 'that deposit was already paid out',
   '12': 'the post-quantum key is not listed on the treasury',
   '13': 'the admin cannot be an approver',
   '14': 'the batch holds more than 50 deposits',
+  '15': 'that post-quantum key was removed, so it can never be listed again',
 };
 
 export function sentLine(signed: string | undefined, error: unknown): string {

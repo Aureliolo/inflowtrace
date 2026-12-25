@@ -10,8 +10,13 @@ import {
   type rpc,
 } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
+import approversJson from '../../data/approvers.json?raw';
+import deploymentsJson from '../../data/deployments.json?raw';
+import { approverOf, parseDeployments, treasuriesOf } from '../deploy/record.ts';
+import { parseApprovers } from '../recovery/approve.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { connectApprover, connectButton, walletHtml, walletLine, type Freighter } from './freighter.ts';
+import { settlingApprover } from './payments.ts';
 
 const approverKey = Keypair.random();
 const outsiderKey = Keypair.random();
@@ -73,9 +78,38 @@ describe('connectButton', () => {
 
 describe('connectApprover', () => {
   it('names a connected approver and gives a signer for its account', async () => {
-    const wallet = await connectApprover(fake(approverKey), approvers, Networks.TESTNET);
+    const wallet = await connectApprover(fake(approverKey), approvers, Networks.TESTNET, [approverKey.publicKey()]);
     expect(wallet).toMatchObject({ status: 'approver', address: approverKey.publicKey(), name: 'Test approver' });
     expect(walletLine(wallet)).toContain('Connected as Test approver');
+  });
+
+  it('tells a listed key that the treasury does not accept, and keeps the desk read-only', async () => {
+    const listed = [...approvers, { name: 'Other approver', publicKey: outsiderKey.publicKey() }];
+    const wallet = await connectApprover(fake(outsiderKey), listed, Networks.TESTNET, [approverKey.publicKey()]);
+    expect(wallet).toEqual({ status: 'outsider', address: outsiderKey.publicKey(), listedAs: 'Other approver' });
+    expect(walletLine(wallet)).toBe(
+      `This treasury does not accept the listed key ${outsiderKey.publicKey()}, Other approver, so this desk only reads.`,
+    );
+  });
+
+  it('accepts the approver of any treasury, since earlier ones still hold deposits', async () => {
+    const listed = parseApprovers(approversJson);
+    const record = parseDeployments(deploymentsJson);
+    const accepted = treasuriesOf(record).map((t) => approverOf(record, t.treasury));
+    expect(new Set(accepted).size).toBeGreaterThan(1);
+    for (const { publicKey } of listed) {
+      const freighter = fake(approverKey, { requestAccess: () => Promise.resolve({ address: publicKey }) });
+      const wallet = await connectApprover(freighter, listed, Networks.TESTNET);
+      expect(wallet.status).toBe(accepted.includes(publicKey) ? 'approver' : 'outsider');
+    }
+  });
+
+  it('asks for the key of the treasury that holds each deposit', () => {
+    const record = parseDeployments(deploymentsJson);
+    const earlier = record.history?.at(-1)?.treasury.id ?? '';
+    expect(settlingApprover({ destination: earlier }, record)).toBe(approverOf(record, earlier));
+    expect(settlingApprover({ destination: record.treasury.id }, record)).toBe(record.approver);
+    expect(approverOf(record, earlier)).not.toBe(record.approver);
   });
 
   it('keeps an account that is not a listed approver read-only', async () => {
@@ -88,7 +122,7 @@ describe('connectApprover', () => {
     const absent = fake(approverKey, { isConnected: () => Promise.resolve({ isConnected: false }) });
     const broken = fake(approverKey, { isConnected: () => Promise.reject(new Error('no extension')) });
     for (const freighter of [absent, broken]) {
-      const wallet = await connectApprover(freighter, approvers, Networks.TESTNET);
+      const wallet = await connectApprover(freighter, approvers, Networks.TESTNET, [approverKey.publicKey()]);
       expect(wallet).toEqual({ status: 'missing' });
       expect(walletLine(wallet)).toContain(
         'Varial (formerly Freighter) was not found in this browser. This desk only reads.',
@@ -111,7 +145,7 @@ describe('connectApprover', () => {
     const refusing = fake(approverKey, {
       requestAccess: () => Promise.resolve({ address: '', error: { message: 'The user rejected this request.' } }),
     });
-    const wallet = await connectApprover(refusing, approvers, Networks.TESTNET);
+    const wallet = await connectApprover(refusing, approvers, Networks.TESTNET, [approverKey.publicKey()]);
     expect(wallet).toEqual({ status: 'refused', reason: 'The user rejected this request.' });
   });
 });
@@ -128,7 +162,7 @@ describe('the Freighter signer', () => {
       },
       pollTransaction: () => Promise.resolve({ status: 'SUCCESS', events: { contractEventsXdr: [[]] } }),
     } as unknown as rpc.Server;
-    return connectApprover(freighter, approvers, Networks.TESTNET).then((wallet) => {
+    return connectApprover(freighter, approvers, Networks.TESTNET, [approverKey.publicKey()]).then((wallet) => {
       if (wallet.status !== 'approver') throw new Error('expected an approver');
       return {
         sent,
@@ -145,7 +179,7 @@ describe('the Freighter signer', () => {
   it('sends the same settle_credit call the command line makes, signed by Freighter', async () => {
     const sign = signing(approverKey);
     const { sent, settle } = await settler(fake(approverKey, {}, sign));
-    await expect(settle.settleCredit(0, NONCE, 43n)).resolves.toBe('h'.repeat(64));
+    await expect(settle.settleCredit(0, NONCE, 43n)).resolves.toEqual({ hash: 'h'.repeat(64), settled: true });
     const op = sent[0]?.operations[0];
     if (op?.type !== 'invokeHostFunction') throw new Error('expected a contract call');
     const call = op.func.value as xdr.InvokeContractArgs;

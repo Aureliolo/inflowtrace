@@ -6,6 +6,7 @@ import { config, stray } from '../web/testing.ts';
 import { SendLock } from './send-lock.ts';
 import { STRAY_SCAN_LEDGERS } from './strays.ts';
 import { memoryStorage } from './testing.ts';
+import { deliverPending } from './webhooks.ts';
 import { noting, traced, treasuryEvents, type Notes } from './treasury-events.ts';
 
 const { receiver, treasury } = config.deployments;
@@ -32,7 +33,7 @@ const event = (ledger: number, contractId: string, hash: string, topic: xdr.ScVa
   value: value.toXdr('base64'),
 });
 
-function arrival(ledger: number, customerId?: bigint) {
+function arrival(ledger: number, customerId?: bigint, id = NONCE) {
   const to = new Address(treasury.id).toScVal();
   const data =
     customerId === undefined ? amount : map({ amount, to_muxed_id: nativeToScVal(customerId, { type: 'u64' }) });
@@ -47,7 +48,7 @@ function arrival(ledger: number, customerId?: bigint) {
       map({
         amount,
         ...(customerId !== undefined && { customer_id: nativeToScVal(customerId, { type: 'u64' }) }),
-        nonce,
+        nonce: nativeToScVal(id, { type: 'bytes' }),
         source_domain: u32,
       }),
     ),
@@ -69,13 +70,17 @@ const settled = (ledger: number, name: string, hash: string) =>
     }),
   );
 
+const cursorAt = (ledger: number): string => `${String(BigInt(ledger) << 32n)}-0`;
+
 function rpc(pages: unknown[][], latest = 1000) {
   const calls: { method: string; startLedger?: number | undefined }[] = [];
   const fetchFn: RpcFetch = (_url, init) => {
     const { method, params } = JSON.parse(init.body) as { method: string; params?: { startLedger: number } };
     calls.push({ method, startLedger: params?.startLedger });
     const result =
-      method === 'getHealth' ? { latestLedger: latest } : { events: pages.shift() ?? [], latestLedger: latest };
+      method === 'getHealth'
+        ? { latestLedger: latest }
+        : { events: pages.shift() ?? [], cursor: cursorAt(latest), latestLedger: latest };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
   };
   return { fetchFn, calls };
@@ -164,10 +169,10 @@ describe('the main treasury events', () => {
     const [late, ...rest] = await read(notes, rpc([[approval(900)]]).fetchFn);
     expect(rest).toEqual([]);
     expect(late).toMatchObject({
-      id: `deposit.approval_recorded:${KEY}:${approver}:credit:7`,
+      id: `deposit.approval_recorded:${KEY}:${approver}:credit:7:900`,
       data: { txHash: tx(1), amount: '1.00', choice: 'credit', customerId: '7', approver, ...source },
     });
-    const together = await read(await started(), rpc([[...arrival(110), approval(120)]]).fetchFn);
+    const together = await read(await started(), rpc([[...arrival(110), approval(900)]]).fetchFn);
     expect(together.map((e) => e.id)).toContain(late?.id);
   });
 
@@ -194,7 +199,7 @@ describe('the main treasury events', () => {
     await read(notes, rpc([[transfer]]).fetchFn);
     expect(await read(notes, rpc([[proposed]]).fetchFn)).toMatchObject([
       {
-        id: `deposit.approval_recorded:${transfer.id}:${approver}:payout:1.00:${approver}`,
+        id: `deposit.approval_recorded:${transfer.id}:${approver}:payout:1.00:${approver}:900`,
         data: { txHash: hash, amount: '1.00', sender: approver, sourceChain: 'stellar', payoutAmount: '1.00' },
       },
     ]);
@@ -223,19 +228,95 @@ describe('the main treasury events', () => {
     await read(notes, next.fetchFn);
     expect(next.calls[0]?.startLedger).toBe(latest - STRAY_SCAN_LEDGERS);
   });
+});
 
-  it('starts again when the RPC no longer keeps its start ledger', async () => {
+// Like the RPC: one call looks at 10,000 ledgers at most and refuses a start it no longer holds.
+function ledgers(events: ReturnType<typeof arrival>, latest: number, oldest = 1) {
+  const starts: number[] = [];
+  const chain = { latest };
+  const fetchFn: RpcFetch = (_url, init) => {
+    const { method, params } = JSON.parse(init.body) as {
+      method: string;
+      params: { startLedger?: number; pagination: { cursor?: string } };
+    };
+    const answer = (body: object) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    if (method === 'getHealth') return answer({ result: { latestLedger: chain.latest, oldestLedger: oldest } });
+    const { startLedger, pagination } = params;
+    const from = startLedger ?? Number(BigInt(pagination.cursor?.split('-')[0] ?? 0) >> 32n) + 1;
+    if (from < oldest) return answer({ error: { message: 'startLedger must be within the ledger range' } });
+    starts.push(from);
+    const to = Math.min(from + 9999, chain.latest);
+    const found = events.filter((e) => e.ledger >= from && e.ledger <= to);
+    return answer({ result: { events: found, cursor: cursorAt(to), latestLedger: chain.latest } });
+  };
+  return { fetchFn, starts, chain };
+}
+
+const paidAt = (ledger: number, n: number) => arrival(ledger, 7n, Buffer.alloc(32, n));
+const paidId = (n: number): string => `deposit.credited:0:0x${Buffer.alloc(32, n).toString('hex')}`;
+
+function delivering(notes: SendLock, fetchFn: RpcFetch, requests?: number) {
+  const sent: string[] = [];
+  const run = () =>
+    deliverPending({
+      events: () => treasuryEvents(config, notes, fetchFn, 'https://rpc.test', requests),
+      hooks: notes,
+      targets: [
+        {
+          key: 'operator',
+          secret: 'whsec_test',
+          post: (body) => Promise.resolve(sent.push((JSON.parse(body) as { id: string }).id) > 0),
+        },
+      ],
+      now: () => 0,
+    });
+  return { run, sent };
+}
+
+describe('catching up after a pause', () => {
+  const gap = [paidAt(150, 1), paidAt(12_000, 2), paidAt(21_000, 3), paidAt(30_000, 4)].flat();
+  const all = [1, 2, 3, 4].map(paidId);
+
+  it.each([undefined, 1])('sends every event of 30,000 ledgers once and in order, budget %s', async (requests) => {
+    const rpcs = ledgers(gap, 30_100);
+    const { run, sent } = delivering(await started(), rpcs.fetchFn, requests);
+    for (let i = 0; i < 6; i += 1) {
+      await run();
+      rpcs.chain.latest += 12;
+    }
+    expect(sent).toEqual(all);
+  });
+
+  it('moves the start only as far as it has read when the budget runs out', async () => {
     const notes = await started();
-    const gone: RpcFetch = () =>
-      Promise.resolve({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ error: { message: 'startLedger must be within the ledger range' } }),
-      });
-    await expect(read(notes, gone)).rejects.toThrow('ledger range');
-    const next = rpc([], 5000);
-    await read(notes, next.fetchFn);
-    expect(next.calls).toEqual([{ method: 'getHealth' }]);
+    const { fetchFn, starts } = ledgers(gap, 30_100);
+    for (let i = 0; i < 2; i += 1) await treasuryEvents(config, notes, fetchFn, 'https://rpc.test', 2);
+    expect(starts).toEqual([100, 10_100, 20_099, 30_099]);
+  });
+
+  it('keeps what the pause held back in the window for as long as usual', async () => {
+    const notes = await started();
+    const rpcs = ledgers(gap, 30_100);
+    await read(notes, rpcs.fetchFn);
+    rpcs.chain.latest += STRAY_SCAN_LEDGERS - 1;
+    expect((await read(notes, rpcs.fetchFn)).map((e) => e.id)).toEqual(all);
+    rpcs.chain.latest += 1;
+    await read(notes, rpcs.fetchFn);
+    expect(await read(notes, rpcs.fetchFn)).toEqual([]);
+  });
+
+  it('starts at the oldest ledger the RPC holds and logs the ledgers lost', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const notes = await started();
+    const rpcs = ledgers([paidAt(150, 1), paidAt(60_000, 2)].flat(), 150_000, 50_000);
+    expect((await read(notes, rpcs.fetchFn)).map((e) => e.id)).toEqual([paidId(2)]);
+    expect(rpcs.starts[0]).toBe(50_000);
+    expect(log.mock.calls).toEqual([
+      [
+        'main treasury events: the RPC no longer holds ledgers 100 to 49999, so any event in them that was not sent is lost.',
+      ],
+    ]);
+    log.mockRestore();
   });
 });
 
@@ -350,6 +431,22 @@ describe('noting where a relayed payment came from', () => {
       hookLength: 0,
       sourceTx: BURN_TX,
     });
+  });
+
+  it('writes the note once when the same message is received twice', async () => {
+    const notes = memory();
+    const write = vi.spyOn(notes, 'remember');
+    const wiring = noting<Pick<WatchWiring, 'attestOnce' | 'receiveClient'>>(
+      {
+        attestOnce: () => Promise.resolve(undefined),
+        receiveClient: () => ({ receive: () => Promise.resolve({ hash: 'h', events: [] }) }),
+      },
+      notes,
+      receiver.id,
+    );
+    await wiring.receiveClient().receive(Uint8Array.from(message), new Uint8Array());
+    await wiring.receiveClient().receive(Uint8Array.from(message), new Uint8Array());
+    expect(write).toHaveBeenCalledOnce();
   });
 
   it('does not fail a receive when the note cannot be written', async () => {

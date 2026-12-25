@@ -6,6 +6,8 @@ import { depositFactoriesOf, parseDeployments, treasuriesOf, type Deployments } 
 import type { RecoverContext } from './recovery/cli.ts';
 import type { GetFetch } from './memos/horizon.ts';
 import { parse, usageError } from './live/args.ts';
+import { dispatch, netIo, type Command } from './help.ts';
+import { memosCommand } from './memos/command.ts';
 import type { Live } from './live/live.ts';
 import type { CliResult } from './result.ts';
 import type { RpcFetch } from './scan/rpc.ts';
@@ -46,14 +48,10 @@ async function realIo(needsLive: boolean, env: Record<string, string | undefined
     write: writeFileAtomic,
     env,
     exec: realExec,
-    fetch: (url: string, init: RequestInit) => fetch(url, init),
+    ...netIo,
     live: (deploymentsPath = root(DEPLOYMENTS)) => {
       if (realLive === undefined) throw new Error('This command needs no live access.');
       return realLive(env, read, deploymentsPath);
-    },
-    now: () => new Date(),
-    say: (line) => {
-      console.log(line);
     },
   };
 }
@@ -144,12 +142,12 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     const ids = options.customers === undefined ? [] : options.customers.split(',');
     if (!ids.every((id) => /^[0-9]+$/.test(id)))
       throw new Error('--customers must be whole numbers separated by commas.');
-    const { approver } = options;
+    const { history, sandbox, ...previous } = earlierDeployment(io, target);
+    const approver = options.approver ?? previous.approver;
     if (approver === undefined)
       throw new Error('--approver <address> is needed. The admin cannot be the approver, so name a separate key.');
     const limit = await limitOf(options.limit, '--limit');
     const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids, { key: approver, limit });
-    const { history, sandbox, ...previous } = earlierDeployment(io, target);
     const record =
       'network' in previous
         ? { ...fresh, history: [...(history ?? []), previous], ...(sandbox && { sandbox }) }
@@ -346,15 +344,7 @@ async function deploySandbox(
   }
 }
 
-interface Command {
-  summary: string;
-  options: string[];
-  needsLive: boolean;
-  usage: () => Promise<string>;
-  run: (args: string[], io: Io) => CliResult | Promise<CliResult>;
-}
-
-const COMMANDS: Record<string, Command> = {
+const COMMANDS: Record<string, Command<Io>> = {
   guard: {
     summary: 'Check a planned cross-chain burn and refuse one that would strand the USDC.',
     options: [
@@ -511,7 +501,8 @@ const COMMANDS: Record<string, Command> = {
       '--tx <hash>  The unmatched deposit to refund. Its approval must be a refund signed by a listed approver.',
       '--approvers <file>  The public keys that may approve. Required.',
       '--deposits <file>  The deposits file from scan. The approval must match the deposit it refunds.',
-      '--record <file>  The refund record, which stops an unmatched deposit being refunded twice. Defaults to refunds.json.',
+      '--record <file>  The refund record, which stops an unmatched deposit being refunded twice. Defaults to refunds.json. ' +
+        'A live run also writes refunds.json in the working folder.',
       '--deployments <file>  The contract record to read. Defaults to data/deployments.json.',
       'Reads EVM_PRIVATE_KEY, STELLAR_IDENTITY and STELLAR_SECRET_KEY as burn and relay do. ' +
         'The stellar key must be the approver who signed, and an approver on the treasury.',
@@ -691,24 +682,7 @@ const COMMANDS: Record<string, Command> = {
       }
     },
   },
-  memos: {
-    summary: 'List the deposits to a pooled account that arrived with no memo and whose each likely is. Read only.',
-    options: [
-      '<G address>  One or more pooled accounts that name customers by memo.',
-      '--from <date>  The first UTC day. Defaults to seven days before --to.',
-      '--to <date>  The UTC day to stop before. Defaults to tomorrow.',
-      '--check-from <date>  Hide the memos from this day on and count how often the owner is named right.',
-      '--testnet  Read Stellar testnet instead of the public network.',
-      '--json  Print the result as JSON.',
-    ],
-    needsLive: false,
-    usage: async () => (await import('./memos/cli.ts')).MEMOS_USAGE,
-    run: async (args, io) =>
-      (await import('./memos/cli.ts')).runMemos(args, {
-        ...io,
-        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      }),
-  },
+  memos: memosCommand,
   demo: {
     summary: 'Replay the recorded testnet run from fixtures, with no keys.',
     options: [
@@ -748,7 +722,8 @@ const COMMANDS: Record<string, Command> = {
     options: [
       '--out <file>  Write the record there instead of data/deployments.json.',
       '--force       Overwrite an existing record.',
-      '--approver <address>  The Stellar approver of the new treasury. It cannot be the admin. Not used with --sandbox.',
+      '--approver <address>  The Stellar approver of the new treasury. It cannot be the admin. ' +
+        'Defaults to the approver of the record it replaces. Not used with --sandbox.',
       '--limit <usdc>  The most the Stellar approver settles alone. 0 means always two approvers.',
       '--pq-limit <usdc>  With --sandbox: the same limit for the post-quantum approver.',
       '--sandbox     Add a Test mode receiver and treasury to the existing record. ' +
@@ -767,43 +742,6 @@ const COMMANDS: Record<string, Command> = {
   },
 };
 
-const commandNames = Object.keys(COMMANDS);
-
-function overview(): string {
-  const width = Math.max(...commandNames.map((name) => name.length));
-  const lines = Object.entries(COMMANDS).map(([name, { summary }]) => `  ${name.padEnd(width)}  ${summary}`);
-  return [
-    'Usage: inflowtrace <command> [options]',
-    '       inflowtrace --version',
-    '',
-    'Commands:',
-    ...lines,
-    '',
-    'Run "inflowtrace <command> --help" for the usage of one command.',
-  ].join('\n');
-}
-
-async function commandHelp(command: Command): Promise<string> {
-  return [
-    `Usage: ${await command.usage()}`,
-    '',
-    command.summary,
-    '',
-    'Options:',
-    ...command.options.map((line) => `  ${line}`),
-  ].join('\n');
-}
-
-const HELP_FLAGS = new Set(['--help', '-h']);
-
-export async function run(args: string[], io?: Io): Promise<CliResult> {
-  const [name, ...rest] = args;
-  if (name === undefined) return { code: 2, out: overview() };
-  if (HELP_FLAGS.has(name) || name === 'help') return { code: 0, out: overview() };
-  if (name === '--version')
-    return { code: 0, out: (JSON.parse(readFileSync(root('package.json'), 'utf8')) as { version: string }).version };
-  const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
-  if (command === undefined) return { code: 2, out: `Unknown command: ${name}\n\n${overview()}` };
-  if (rest.some((arg) => HELP_FLAGS.has(arg))) return { code: 0, out: await commandHelp(command) };
-  return command.run(rest, io ?? (await realIo(command.needsLive)));
+export function run(args: string[], io?: Io): Promise<CliResult> {
+  return dispatch(args, COMMANDS, root('package.json'), async (command) => io ?? (await realIo(command.needsLive)));
 }

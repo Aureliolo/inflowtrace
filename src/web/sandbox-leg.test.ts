@@ -6,7 +6,8 @@ import {
   readAndTrack,
   readRefundLeg,
   refundWatcher,
-  sandboxPanel,
+  historyHtml,
+  legNote,
   shouldPoll,
   trackSettledRefunds,
   type PendingPayment,
@@ -17,28 +18,17 @@ import { config, stray } from './testing.ts';
 const burn = 'f'.repeat(64);
 const receive = `0x${'ab'.repeat(32)}`;
 const leg: RefundLeg = { burn, sentAt: 1_797_333_000 };
-const historyPanel = (l: RefundLeg, now: number): string =>
-  sandboxPanel(
-    stray({}, { kind: 'refund', txHash: burn, at: l.sentAt }),
-    config.treasury,
-    () => '0',
-    new Map(),
-    false,
-    false,
-    l,
+const done = (l: RefundLeg) => stray({}, { kind: 'refund', txHash: burn, at: l.sentAt });
+const panel = (l: RefundLeg, now = l.sentAt + 60): string => {
+  const item = done(l);
+  const { txHash } = item.deposit;
+  return historyHtml([item], {
+    treasury: config.treasury,
+    legs: new Map([[txHash, l]]),
+    expanded: new Set([txHash]),
     now,
-  );
-const panel = (l: RefundLeg, now = l.sentAt + 60): string =>
-  sandboxPanel(
-    stray(),
-    config.treasury,
-    () => '0',
-    new Map([[stray().deposit.txHash, 'Refund sent.']]),
-    true,
-    false,
-    l,
-    now,
-  );
+  });
+};
 const pins = new Map([[stray().deposit.txHash, 'settled']]);
 const answer = (status: number, body: unknown) => (): Promise<Response> =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -53,12 +43,9 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(received).toEqual({ kind: 'received', tx: receive });
     const html = panel({ ...leg, ...(received?.kind === 'received' && { answer: received }) });
     expect(html).toContain(`https://stellar.expert/explorer/testnet/tx/${burn}`);
-    expect(html).toContain('Refund sent from Stellar');
     expect(html).toContain('Arrived on Ethereum Sepolia');
-    const row = historyPanel({ ...leg, answer: { kind: 'received', tx: receive } }, leg.sentAt + 60);
-    expect(row).toContain('Refunded</span>');
-    expect(row).not.toContain('>Arrived</span>');
-    expect(row).toContain('Arrived on Ethereum Sepolia');
+    expect(html).toContain('Refunded</span>');
+    expect(html).not.toContain('>Arrived</span>');
     expect(html).toContain(`https://sepolia.etherscan.io/tx/${receive}`);
     expect(html).not.toContain('Arriving');
   });
@@ -99,9 +86,10 @@ describe('the refund legs on a settled sandbox card', () => {
   it('says Delayed with a next step once the expected time has passed and the route has been asked', () => {
     const html = panel({ ...leg, checked: true }, leg.sentAt + 1800);
     expect(html).toContain(
-      'Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly.',
+      'Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. ' +
+        'The Stellar transaction shows the refund was sent.',
     );
-    expect(historyPanel({ ...leg, checked: true }, leg.sentAt + 1800)).not.toContain('>Delayed</span>');
+    expect(html).not.toContain('>Delayed</span>');
     expect(html).not.toContain('Arriving');
     expect(panel({ ...leg, checked: true }, leg.sentAt + 300)).toContain('Arriving on Ethereum Sepolia');
   });
@@ -113,22 +101,21 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).not.toContain('>Delayed</span>');
   });
 
-  it('shows a compact History row with the arrival, never a sent banner without the transaction', () => {
-    const done = stray({}, { kind: 'refund', txHash: burn, at: leg.sentAt });
-    const html = sandboxPanel(
-      done,
-      config.treasury,
-      () => '0',
-      new Map(),
-      false,
-      false,
-      { ...leg, answer: { kind: 'received', tx: receive } },
-      leg.sentAt + 60,
-    );
-    expect(html).toContain('Refunded to');
-    expect(html).toContain(`stellar.expert/explorer/testnet/tx/${burn}`);
-    expect(html).not.toContain('Refund sent.');
-    expect(html).not.toContain('class="res');
+  it('keeps the arrival inside the opened History row', () => {
+    const item = done(leg);
+    const closed = historyHtml([item], { treasury: config.treasury, legs: new Map([[item.deposit.txHash, leg]]) });
+    expect(closed).toContain('aria-expanded="false"');
+    expect(closed).toContain(`stellar.expert/explorer/testnet/tx/${burn}`);
+    expect(closed).not.toContain('Arriv');
+    expect(closed).not.toContain('class="res');
+  });
+
+  it('notes a foreign or unreadable arrival beside the card, and nothing while it is on its way', () => {
+    const item = done(leg);
+    expect(legNote(item, { ...leg, answer: { kind: 'foreign' } }, leg.sentAt)).toContain('did not complete it');
+    expect(legNote(item, { ...leg, unavailable: true }, leg.sentAt)).toContain('could not be read');
+    expect(legNote(item, leg, leg.sentAt)).toBe('');
+    expect(legNote(item, { ...leg, answer: { kind: 'received' } }, leg.sentAt)).toBe('');
   });
 
   it('says a refund received outside the relayer is received, linking the refunded address', async () => {
@@ -310,8 +297,7 @@ describe('the refund watcher', () => {
     expect(read?.answer).toBeUndefined();
     expect(asked).toBeGreaterThan(2);
     expect(asked).toBeLessThan(12);
-    const done = stray({}, { kind: 'refund', txHash: burn, at: leg.sentAt });
-    const html = sandboxPanel(done, config.treasury, () => '0', new Map(), false, false, read, leg.sentAt + 7200);
+    const html = panel(read ?? leg, leg.sentAt + 7200);
     expect(html).toContain('Arrival could not be read just now.');
     expect(html).toContain('Refunded</span>');
     expect(html).not.toContain('In transit');
@@ -347,8 +333,7 @@ describe('the refund watcher', () => {
   });
 
   it('says only that it is checking, not in transit, for an old refund whose read is still out', () => {
-    const done = stray({}, { kind: 'refund', txHash: burn, at: leg.sentAt });
-    const html = sandboxPanel(done, config.treasury, () => '0', new Map(), false, false, leg, leg.sentAt + 7200);
+    const html = panel(leg, leg.sentAt + 7200);
     expect(html).toContain('Checking arrival');
     expect(html).not.toContain('In transit');
   });

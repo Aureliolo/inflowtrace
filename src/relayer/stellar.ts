@@ -158,6 +158,9 @@ export async function invoke(
       code,
     );
   }
+  if (sent.status === 'TRY_AGAIN_LATER') {
+    throw new RejectedError('Stellar is busy and did not take the transaction. Try again in a minute.');
+  }
   const done = await server.pollTransaction(sent.hash);
   if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
     const Kind = done.status === rpc.Api.GetTransactionStatus.FAILED ? FailedError : Error;

@@ -206,20 +206,23 @@ describe('sourceMatches', () => {
 
 describe('parsePayLink', () => {
   it('reads the customer id and the amount from the query', () => {
-    expect(parsePayLink('?id=43&amount=2.5', 'inflowtrace.pages.dev')).toEqual({ customerId: '43', amount: '2.5' });
+    expect(parsePayLink('?id=43&amount=2.5', 'inflowtrace.paradisia.ch')).toEqual({ customerId: '43', amount: '2.5' });
   });
 
   it('leaves out what the link does not carry', () => {
-    expect(parsePayLink('', 'inflowtrace.pages.dev')).toEqual({});
-    expect(parsePayLink('?id=&amount=', 'inflowtrace.pages.dev')).toEqual({});
+    expect(parsePayLink('', 'inflowtrace.paradisia.ch')).toEqual({});
+    expect(parsePayLink('?id=&amount=', 'inflowtrace.paradisia.ch')).toEqual({});
   });
 
   it('accepts a return address only on the allowed hosts, over https or on localhost', () => {
-    const link = (url: string, host = 'inflowtrace.pages.dev'): unknown =>
+    const link = (url: string, host = 'inflowtrace.paradisia.ch'): unknown =>
       parsePayLink('?id=1&amount=2&return=' + encodeURIComponent(url), host);
-    expect(link('https://inflowtrace.pages.dev/#payments')).toEqual({
+    expect(link('https://inflowtrace.paradisia.ch/#payments')).toEqual({
       customerId: '1',
       amount: '2',
+      returnUrl: 'https://inflowtrace.paradisia.ch/#payments',
+    });
+    expect(link('https://inflowtrace.pages.dev/#payments')).toMatchObject({
       returnUrl: 'https://inflowtrace.pages.dev/#payments',
     });
     expect(link('http://localhost:5173/done', 'localhost')).toMatchObject({ returnUrl: 'http://localhost:5173/done' });
@@ -227,9 +230,9 @@ describe('parsePayLink', () => {
       expect(link(local)).toEqual({ customerId: '1', amount: '2' });
     for (const bad of [
       'https://shop.example/done',
-      'https://inflowtrace.pages.dev.evil.example/',
-      'http://inflowtrace.pages.dev/',
-      'https://u:p@inflowtrace.pages.dev',
+      'https://inflowtrace.paradisia.ch.evil.example/',
+      'http://inflowtrace.paradisia.ch/',
+      'https://u:p@inflowtrace.paradisia.ch',
       'javascript:alert(1)',
       '/relative',
       'data:text/html,x',
@@ -271,7 +274,7 @@ describe('linkProblem', () => {
     );
     expect(linkProblem({ customerId: issued, amount: '10000000' }, config)).toBeUndefined();
     expect(linkProblem({ customerId: issued, amount: '99999999999' }, config)).toBe(
-      'The amount in the link is above the 10,000,000 USDC this page accepts.',
+      'The amount in the link is above the 10,000,000 USDC limit.',
     );
   });
 

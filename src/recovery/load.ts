@@ -93,8 +93,11 @@ function settledRecord(value: unknown): Settled {
   if (kind === undefined) throw new Error('settled kind must be "refund", "credit", "release" or "payout".');
   const customerId = s['customerId'] === undefined ? undefined : big(s['customerId'], 'settled customerId');
   const creditTx = s['creditTx'] === undefined ? undefined : text(s['creditTx'], 'settled creditTx');
+  const creditAt = s['creditAt'] === undefined ? undefined : ledgerTime(s['creditAt']);
   const approver = s['approver'] === undefined ? undefined : text(s['approver'], 'settled approver');
   const at = s['at'] === undefined ? undefined : ledgerTime(s['at']);
+  const firstApprover =
+    s['firstApprover'] === undefined ? undefined : text(s['firstApprover'], 'settled firstApprover');
   const amount = s['amount'] === undefined ? undefined : big(s['amount'], 'settled amount');
   const to = s['to'] === undefined ? undefined : text(s['to'], 'settled to');
   return {
@@ -104,7 +107,9 @@ function settledRecord(value: unknown): Settled {
     txHash: text(s['txHash'], 'settled txHash'),
     ...(customerId !== undefined && { customerId: String(customerId) }),
     ...(creditTx !== undefined && { creditTx }),
+    ...(creditAt !== undefined && { creditAt }),
     ...(approver !== undefined && { approver }),
+    ...(firstApprover !== undefined && { firstApprover }),
     ...(at !== undefined && { at }),
     ...(amount !== undefined && { amount }),
   };
@@ -151,6 +156,7 @@ function deposit(value: unknown): Deposit {
   const d = fields(value, 'deposit');
   const hook = d['hookCustomerId'];
   const record = chainRecord(d['chain']);
+  const decisions = d['decisions'] === undefined ? [] : list(d['decisions'], 'decisions').map(decision);
   return {
     txHash: text(d['txHash'], 'txHash'),
     ledgerTime: ledgerTime(d['ledgerTime']),
@@ -162,7 +168,8 @@ function deposit(value: unknown): Deposit {
     memo: memo(d['memo']),
     hookCustomerId: hook === null || hook === undefined ? null : big(hook, 'hookCustomerId'),
     ...(record && { chain: record }),
-    ...(d['decisions'] !== undefined && { decisions: list(d['decisions'], 'decisions').map(decision) }),
+    ...(decisions.length > 0 && { decisions }),
+    ...(d['approvalsUnread'] === true && { approvalsUnread: true as const }),
   };
 }
 

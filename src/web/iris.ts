@@ -2,6 +2,7 @@ import { CHAINS, STELLAR_DOMAIN, chainOfDomain } from '../burn/chains.ts';
 import { IRIS_SANDBOX, attestationUrl, type FetchFn } from '../relayer/attestation.ts';
 import { chainLabel } from '../recovery/format.ts';
 import type { ChainLink, DeskItem } from '../demo/demo.ts';
+import { cachePut } from './cache.ts';
 
 type IrisQuery = { nonce: string } | { transactionHash: string };
 
@@ -108,7 +109,7 @@ export function cachedLookup(inner: IrisLookup, store: KeyValueStore): IrisLooku
       inner(domain, query)
         .then((hit) => {
           if (hit && ('nonce' in query || hit.destinationMintTxHash !== undefined))
-            store.setItem(key, JSON.stringify(hit));
+            cachePut(store, key, JSON.stringify(hit));
           return hit;
         })
         .finally(() => asking.delete(key));

@@ -3,7 +3,7 @@ import { CHAINS, USDC_DECIMALS } from '../burn/chains.ts';
 import { escapeHtml } from '../demo/page.ts';
 import { VISITOR_DAILY } from '../worker/send-lock.ts';
 import type { Availability, TestPayment } from '../worker/test-payment.ts';
-import { TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS } from './sandbox-model.ts';
+import { TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS, TEST_LARGE_UNITS } from './sandbox-model.ts';
 
 interface FetchResponse {
   ok: boolean;
@@ -39,8 +39,12 @@ export async function requestTestPayment(
   fetchFn: Fetch,
   endpoint: string,
   customerId?: bigint,
+  large = false,
 ): Promise<TestPaymentResult> {
-  const body = JSON.stringify(customerId === undefined ? {} : { customerId: String(customerId) });
+  const body = JSON.stringify({
+    ...(customerId !== undefined && { customerId: String(customerId) }),
+    ...(large && { large }),
+  });
   const response = await fetchFn(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
   const answer = (await response.json().catch(() => ({}))) as Partial<TestPayment> & {
     error?: string;
@@ -121,10 +125,12 @@ export const testCustomer = (text: string, known: readonly string[]): bigint | u
   return /^\d{1,20}$/.test(id) && BigInt(id) < 1n << 64n ? BigInt(id) : undefined;
 };
 
-export const testAmount = (customerId: bigint | undefined): string =>
-  customerId === undefined
-    ? ''
-    : `Sends ${usdcText(formatUnits(customerId === BigInt(TEST_CUSTOMER) ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS, USDC_DECIMALS))} USDC from Ethereum Sepolia.`;
+export function testAmount(customerId: bigint | undefined, large = false): string {
+  if (customerId === undefined) return '';
+  const usual = customerId === BigInt(TEST_CUSTOMER) ? TEST_INVOICE_UNITS : TEST_AMOUNT_UNITS;
+  const units = large ? TEST_LARGE_UNITS : usual;
+  return `Sends ${usdcText(formatUnits(units, USDC_DECIMALS))} USDC from Ethereum Sepolia.`;
+}
 
 export const CHECKING = 'Checking whether a payment can be sent now.';
 
@@ -157,6 +163,7 @@ export const testPaymentDialog = (customerId = TEST_CUSTOMER): string =>
   `<input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off">` +
   `<div class="hint" id="test-payment-hint" role="status"></div>` +
   `</div>
+<label class="dc-sw"><input type="checkbox" role="switch" id="test-payment-large">Send 2.00 USDC, which needs two approvers</label>
 <div class="hint" id="test-payment-amount">${testAmount(testCustomer(customerId, []))}</div>
 <div class="hint">You can send ${String(VISITOR_DAILY)} test payments a day.</div>
 <div class="res" id="test-payment-refused" role="status"></div><div class="hint" id="test-payment-wait"></div>
@@ -197,8 +204,9 @@ export const answerTestPayment = (
   fetchFn: Fetch,
   endpoint: string,
   customerId: bigint | undefined,
+  large?: boolean,
 ): Promise<TestPaymentResult> =>
-  requestTestPayment(fetchFn, endpoint, customerId).catch((): TestPaymentResult => ({
+  requestTestPayment(fetchFn, endpoint, customerId, large).catch((): TestPaymentResult => ({
     ok: false,
     status: 0,
     message: NO_ANSWER,

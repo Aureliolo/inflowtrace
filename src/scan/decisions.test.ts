@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { deposit } from '../recovery/fixtures.ts';
 import { depositsJson, depositsFrom, type RawEvent } from './scan.ts';
 import { parseDeposits } from '../recovery/load.ts';
+import type { Deposit } from '../recovery/types.ts';
+import { approvalEvents } from '../webhook/events.ts';
 import { withDecisions } from './decisions.ts';
+import { readPersistent } from './entries.ts';
 import type { RpcFetch } from './rpc.ts';
 
 const treasury = StrKey.encodeContract(Buffer.alloc(32, 2));
@@ -89,6 +92,7 @@ describe('decisions from events', () => {
         choice: { kind: 'credit', customerId: '7' },
         ledger: 102,
         at: 1797768000,
+        began: 101,
       },
       {
         approver: { kind: 'pq', id: keyId.toString('hex') },
@@ -97,6 +101,42 @@ describe('decisions from events', () => {
         at: 1797768000,
       },
     ]);
+  });
+
+  it('names the first approver of a settled deposit', async () => {
+    const settled = event(
+      'refunded',
+      {
+        source_domain: u32(6),
+        nonce: bytes(nonce),
+        amount: nativeToScVal(1, { type: 'i128' }),
+        approver: address(ben),
+      },
+      102,
+    );
+    const choice = xdr.ScVal.scvVec([sym('Refund'), bytes(Buffer.alloc(32, 4))]);
+    const first = event(
+      'proposed',
+      { source_domain: u32(6), nonce: bytes(nonce), amount: u32(1), choice, approver: stellar(ann) },
+      101,
+    );
+    const { settlements } = await read([first, settled]);
+    expect(settlements.get(`6:0x${nonce.toString('hex')}`)).toMatchObject({ approver: ben, firstApprover: ann });
+    const held = deposit({
+      txHash,
+      chain: { network: 'testnet', ledger: 100, eventId: 'e', settled: { kind: 'refund', txHash, firstApprover: ann } },
+    });
+    expect(parseDeposits(depositsJson([held]))[0]?.chain?.settled?.firstApprover).toBe(ann);
+  });
+
+  it('keeps the webhook id of a repeated choice and gives a changed one a new id', async () => {
+    const idAfter = async (...customers: number[]) => {
+      const { decisions } = await read(customers.map((c, i) => arrivalProposed(stellar(ann), c, 101 + i)));
+      return approvalEvents([...decisions.values()].flat(), 0, {}, {}, 'k')[0]?.id;
+    };
+    const first = await idAfter(7);
+    expect(await idAfter(7, 7, 7)).toBe(first);
+    expect(await idAfter(7, 43, 7)).not.toBe(first);
   });
 
   it('puts the decisions on the open deposit they are about', async () => {
@@ -165,6 +205,33 @@ function holding(held: [xdr.ScVal, xdr.ScVal][]): RpcFetch {
   };
 }
 
+const credit7 = { kind: 'credit' as const, customerId: '7' };
+
+describe('entries the RPC holds', () => {
+  const answering =
+    (result: unknown): RpcFetch =>
+    () =>
+      Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result }) });
+  const read = (fetchFn: RpcFetch, keys = [u32(1)]) => readPersistent(fetchFn, 'https://rpc.test', treasury, keys);
+
+  it('are asked for at most 200 at a time', async () => {
+    const sizes: number[] = [];
+    const counting: RpcFetch = (url, init) => {
+      sizes.push((JSON.parse(init.body) as { params: { keys: string[] } }).params.keys.length);
+      return answering({ entries: [] })(url, init);
+    };
+    const keys = Array.from({ length: 401 }, (_, i) => u32(i));
+    expect(await read(counting, keys)).toHaveLength(401);
+    expect(sizes).toEqual([200, 200, 1]);
+  });
+
+  it('are not nothing when the answer is malformed', async () => {
+    for (const result of [undefined, null, {}, { entries: 'none' }])
+      await expect(read(answering(result))).rejects.toThrow('not a list of entries');
+    expect(await read(answering({ entries: null, latestLedger: 5 }))).toEqual([undefined]);
+  });
+});
+
 describe('decisions the contract holds', () => {
   const nonceHex = `0x${nonce.toString('hex')}`;
   const open = deposit({
@@ -212,11 +279,12 @@ describe('decisions the contract holds', () => {
     ]);
   });
 
-  it('leave out an approver who is not listed by the ledger of the decision', async () => {
+  it('leave out an approver who is not listed in an earlier ledger than the decision', async () => {
     const kinds = async (...held: [xdr.ScVal, xdr.ScVal][]) =>
       (await run([list, keyListed, ...held]))?.map((d) => d.approver.kind);
     expect(await kinds()).toEqual(['pq']);
-    expect(await kinds(annListed(101))).toEqual(['stellar', 'pq']);
+    expect(await kinds(annListed(100))).toEqual(['stellar', 'pq']);
+    expect(await kinds(annListed(101))).toEqual(['pq']);
     expect(await kinds(annListed(102))).toEqual(['pq']);
   });
 
@@ -227,5 +295,46 @@ describe('decisions the contract holds', () => {
 
   it('leave a deposit as it was on a build that holds none', async () => {
     expect(await run([])).toBeUndefined();
+  });
+
+  const saved = {
+    ...open,
+    decisions: [{ approver: { kind: 'stellar' as const, id: ann }, choice: credit7, ledger: 101 }],
+  };
+  const reading = (fetchFn: RpcFetch, from: Deposit) =>
+    withDecisions(fetchFn, 'https://rpc.test', treasury, [from]).then(([d]) => d);
+
+  it('drop what was saved for a deposit that was settled since or whose approver was removed', async () => {
+    const settledKey: [xdr.ScVal, xdr.ScVal] = [xdr.ScVal.scvVec([sym('Settled'), ...id]), sym('Refunded')];
+    expect(await reading(holding([settledKey]), saved)).not.toHaveProperty('decisions');
+    expect(await reading(holding([list]), saved)).not.toHaveProperty('decisions');
+    const chain = { network: 'testnet' as const, ledger: 100, eventId: 'e' };
+    const done = { ...saved, chain: { ...chain, settled: { kind: 'refund' as const, txHash: 'f' } } };
+    expect(await reading(holding([]), done)).not.toHaveProperty('decisions');
+  });
+
+  it('say that approvals could not be read when a read fails, and keep what was known', async () => {
+    const down: RpcFetch = () => Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({}) });
+    const failed = await reading(down, saved);
+    expect(failed).toMatchObject({ approvalsUnread: true, decisions: saved.decisions });
+    const back = await reading(holding([]), { ...saved, approvalsUnread: true });
+    expect(back).not.toHaveProperty('approvalsUnread');
+  });
+
+  it('are read for a plain transfer under its payout keys', async () => {
+    const plain = deposit({ txHash, chain: { network: 'testnet', ledger: 100, eventId: 'e' } });
+    const hash = bytes(Buffer.from(txHash, 'hex'));
+    const payout = xdr.ScVal.scvVec([sym('Payout'), nativeToScVal(5n, { type: 'i128' }), address(ben)]);
+    const held: [xdr.ScVal, xdr.ScVal][] = [
+      [
+        xdr.ScVal.scvVec([sym('PayoutDecisions'), hash]),
+        xdr.ScVal.scvVec([map({ approver: stellar(ann), choice: payout, ledger: u32(101) })]),
+      ],
+      annListed(1),
+    ];
+    const one = (entries: [xdr.ScVal, xdr.ScVal][]) =>
+      withDecisions(holding(entries), 'https://rpc.test', treasury, [plain]).then(([d]) => d?.decisions);
+    expect((await one(held))?.map((d) => d.choice)).toEqual([{ kind: 'payout', amount: 5n, to: ben }]);
+    expect(await one([...held, [xdr.ScVal.scvVec([sym('PaidOut'), hash]), sym('Paid')]])).toBeUndefined();
   });
 });

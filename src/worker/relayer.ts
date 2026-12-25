@@ -3,7 +3,7 @@ import customersJson from '../../data/customers.json' with { type: 'json' };
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parseConfig, type WebConfig } from '../web/config.ts';
 import { expireStale, liveExpire, type ExpireDeps } from './expire.ts';
-import { liveStrays, type LiveStrays, type SharedStrays } from './strays.ts';
+import { liveStrays, SETTLE_LOOKUPS, SETTLE_SCAN_BUDGET, type LiveStrays, type SharedStrays } from './strays.ts';
 import { firstRunOfHour, liveRefill, refillSandbox, type RefillDeps } from './refill.ts';
 import { GIVE_UP_MS, parseState, watch, type WatchDeps, type WatchOptions, type WatchState } from '../watch/watch.ts';
 import { receiveAttested } from '../live/commands.ts';
@@ -12,6 +12,7 @@ import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { FOREIGN, completeRefunds, liveRefundLegs, type RefundLegDeps } from './refund-leg.ts';
 import {
+  APPROVER_LOCK,
   guarded,
   namespaceGate,
   namespaceHooks,
@@ -22,26 +23,19 @@ import {
   type GateNamespace,
 } from './send-lock.ts';
 import { relayNow } from './relay-now.ts';
-import {
-  DELIVERIES_PATH,
-  RECEIVER_PATH,
-  deliverPending,
-  fetchDeliveries,
-  fetchReceiver,
-  liveWebhooks,
-  type WebhookDeps,
-} from './webhooks.ts';
+import { deliverPending, fetchDeliveries, fetchReceiver, liveWebhooks, type WebhookDeps } from './webhooks.ts';
 import { noting } from './treasury-events.ts';
 import ownSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { sameAddress } from '../recovery/address.ts';
 import type { Burn } from '../watch/reader.ts';
-import { handleSettle, liveSettler, SETTLE_PATH } from './settle.ts';
+import { handleSettle, liveSettler } from './settle.ts';
+import { DELIVERIES_PATH, LEG_PATH, RECEIVER_PATH, RELAY_PATH, SETTLE_PATH, TEST_PATH } from './routes.ts';
 import {
   ALLOWED_ORIGIN,
+  ALLOWED_ORIGINS,
   foreignOrigin,
   handleTestPayment,
   liveTestPayment,
-  TEST_PATH,
   visitorKey,
   type TestPaymentDeps,
 } from './test-payment.ts';
@@ -87,8 +81,6 @@ const LOG_RANGE = { 'base-sepolia': 10_000n } as const;
 const MAX_PENDING = 5;
 const NO_SCAN = 2n ** 64n;
 
-const LEG_PATH = '/refund-leg';
-const RELAY_PATH = '/relay';
 const BURN_TX = /^0x[0-9a-f]{64}$/;
 
 export async function relayOnce(
@@ -275,8 +267,15 @@ export async function runScheduled(
     async () => {
       if (!record.sandbox || !firstRunOfHour(scheduledTime)) return;
       try {
-        console.log(await expireStale(expire(env, strays), Math.floor(scheduledTime / 1000)));
+        const deps = expire(env, strays);
+        const lock = namespaceGate(env.SEND_GATE, APPROVER_LOCK);
+        const refund: ExpireDeps['refund'] = (item) => guarded(lock, () => deps.refund(item));
+        console.log(await expireStale({ ...deps, refund }, Math.floor(scheduledTime / 1000)));
       } catch (error) {
+        if (error instanceof SendBusy) {
+          console.log('Test mode expiry: another send holds the approver key, skipped.');
+          return;
+        }
         throw new Error(`The sandbox expiry failed: ${error instanceof Error ? error.name : 'Error'}`, {
           cause: error,
         });
@@ -304,6 +303,8 @@ export async function runScheduled(
         });
       }
     },
+    () => relay(env),
+    // Delivery reads events anyone can emit, so a CPU kill there must come after the relay.
     async () => {
       if (!record.sandbox) return;
       try {
@@ -314,7 +315,6 @@ export async function runScheduled(
         });
       }
     },
-    () => relay(env),
   ];
   for (const step of steps) {
     try {
@@ -382,7 +382,15 @@ async function fetchRelay(
   }
 }
 
-export function fetchPublic(
+export async function fetchPublic(...args: Parameters<typeof routePublic>): Promise<Response> {
+  const response = await routePublic(...args);
+  const origin = args[0].headers.get('origin') ?? '';
+  if (ALLOWED_ORIGINS.includes(origin) && response.headers.has('access-control-allow-origin'))
+    response.headers.set('access-control-allow-origin', origin);
+  return response;
+}
+
+function routePublic(
   request: Request,
   env: Env,
   bindings: Bindings,
@@ -403,11 +411,18 @@ export function fetchPublic(
     const config = parseConfig(JSON.stringify(record), JSON.stringify(customersJson));
     return handleSettle(
       request,
-      { strays: liveStrays(config, env).list, settler: liveSettler(env, sandbox.treasury.id, sandbox.pqApprover) },
+      {
+        strays: (first) =>
+          liveStrays(config, env, undefined, SETTLE_SCAN_BUDGET, undefined, { first, max: SETTLE_LOOKUPS }).list(),
+        settler: liveSettler(env, sandbox.treasury.id, sandbox.pqApprover),
+      },
       {
         treasury: sandbox.treasury.id,
         issued: sandbox.customerIds ?? [],
         allow: async (key) => (await bindings.SETTLE_LIMIT.limit({ key })).success,
+        lock: namespaceGate(bindings.SEND_GATE, APPROVER_LOCK),
+        visitors: namespaceGate(bindings.SEND_GATE),
+        ...(keepAlive && { keepAlive }),
       },
     );
   }
