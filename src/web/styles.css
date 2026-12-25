@@ -1415,7 +1415,8 @@ tr:last-child td {
   white-space: nowrap;
 }
 
-#sandbox-desk .det + .det {
+#sandbox-desk .det + .det,
+#sandbox-top:has(.pending) + #sandbox-card:not([hidden]) {
   border-top: 1px solid var(--border);
 }
 
@@ -3394,6 +3395,10 @@ tr:has(.xb) {
     padding: var(--s3) var(--s5) calc(var(--s3) + env(safe-area-inset-bottom));
     background: var(--surface);
     border-radius: 0 0 8px 8px;
+  }
+
+  .dc-foot:not(:has(.main-act)) {
+    position: static;
   }
 
   .dc-foot .btn {

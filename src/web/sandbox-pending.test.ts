@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { isLate, pendingHtml, pollWhile, stillPending, type PendingPayment } from './sandbox-model.ts';
+import {
+  isLate,
+  loadPending,
+  matchPending,
+  pendingHtml,
+  pollWhile,
+  savePending,
+  stillPending,
+  type PendingPayment,
+} from './sandbox-model.ts';
 import { stray } from './testing.ts';
 
 const sent: PendingPayment = {
@@ -48,6 +57,46 @@ describe('the pending test payment', () => {
     const late = pendingHtml(sent, sent.sentAt + 1800);
     expect(late).toContain('Taking longer than usual');
     expect(late).toContain(`https://sepolia.etherscan.io/tx/${sent.txHash}`);
+  });
+});
+
+describe('a sent payment kept for the tab', () => {
+  const tab = (value?: string) => {
+    let kept = value;
+    return { getItem: () => kept ?? null, setItem: (_key: string, next: string) => void (kept = next) };
+  };
+
+  it('keeps five facts and reads them back', () => {
+    const storage = tab();
+    savePending(storage, [sent], sent.sentAt);
+    expect(Object.keys((JSON.parse(storage.getItem() ?? '') as object[])[0] ?? {})).toEqual([
+      'hash',
+      'chain',
+      'id',
+      'amount',
+      'sentAt',
+    ]);
+    expect(loadPending(storage, sent.sentAt + 60, ['7'])).toEqual([sent]);
+    expect(loadPending(storage, sent.sentAt + 60)).toEqual([{ ...sent, outcome: 'stray' }]);
+    expect(loadPending(storage, sent.sentAt + 1800, ['7'])).toEqual([]);
+  });
+
+  it.each(['{', '{}', '[null]', '[{"hash":"<img>","chain":"ethereum-sepolia","id":"7","amount":"1","sentAt":1}]'])(
+    'ignores the broken value %s',
+    (value) => {
+      expect(loadPending(tab(value), sent.sentAt)).toEqual([]);
+    },
+  );
+
+  it('matches by the source transaction, whatever the clock of the visitor says', () => {
+    const item = (value: string) => {
+      const found = stray({ hookCustomerId: 7n, ledgerTime: sent.sentAt - 3600 });
+      return { ...found, links: [{ label: 'Sent from Ethereum Sepolia', value }] };
+    };
+    const matched = (value: string) =>
+      matchPending([sent], [item(value).deposit], [item(value)])[0]?.deposit !== undefined;
+    expect(matched(sent.txHash)).toBe(true);
+    expect(matched(`0x${'ee'.repeat(32)}`)).toBe(false);
   });
 });
 
@@ -108,6 +157,11 @@ describe('pollWhile', () => {
     const html = pendingHtml(sent, sent.sentAt + 42);
     expect([...html.matchAll(/<b>(\w+)<\/b>/g)].map((m) => m[1])).toEqual(['Sent', 'Confirming', 'Arrived']);
     expect(html).toContain('<span data-clock>0:42 of about 2 min</span>');
-    expect(pendingHtml(sent, sent.sentAt + 121)).toContain('<span data-clock>Taking longer than usual, 2:01</span>');
+    expect(pendingHtml(sent, sent.sentAt + 300)).toContain('<span data-clock>5:00 of about 2 min</span>');
+    expect(pendingHtml(sent, sent.sentAt + 300)).toContain('In transit');
+    const longer = pendingHtml(sent, sent.sentAt + 301);
+    expect(longer).toContain('<span data-clock>Taking longer than usual, 5:01</span>');
+    expect(longer).not.toContain('In transit');
+    expect(longer).not.toContain('Check the transfer');
   });
 });

@@ -263,6 +263,7 @@ const testMode = (label: string): string => `<a href="#sandbox" data-go="sandbox
 
 function duration(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
+  if (whole < 1) return 'under a second';
   return whole < 60 ? `${String(whole)} s` : `${String(Math.floor(whole / 60))} min ${String(whole % 60)} s`;
 }
 
@@ -287,7 +288,7 @@ function progressStatus({ progress }: DecisionView): Status {
   if (progress.state === 'sending') return line('sr', 'check', 'Sent. Confirming.');
   const what = progress.choice.kind === 'refund' ? 'Refund arrived' : 'Credit booked';
   const after =
-    progress.doneAt === undefined || progress.at === undefined
+    progress.doneAt === undefined || progress.at === undefined || progress.doneAt - progress.at < 1
       ? ''
       : ` after ${duration(progress.doneAt - progress.at)}`;
   return line('sr', 'check', `${what}${after}.`);
@@ -578,7 +579,7 @@ function stepsHtml(view: DecisionView, now: number): string {
   return (
     '<ol class="dc-steps" aria-label="Progress">' +
     stepHtml(unsent ? 'active' : 'done', 'Sent', sent) +
-    stepHtml(done ? 'done' : unsent ? '' : 'active', 'Confirming', confirming) +
+    stepHtml(done ? 'done' : unsent ? '' : 'active', done ? 'Confirmed' : 'Confirming', confirming) +
     stepHtml(done ? 'done' : '', arrived, place) +
     '</ol>'
   );

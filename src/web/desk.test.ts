@@ -12,6 +12,8 @@ interface Desk {
   views: unknown[];
   decisions: unknown[];
   answer: () => Promise<unknown>;
+  reads: number;
+  down: boolean;
 }
 
 const voted = (kind: 'stellar' | 'pq', id: string): unknown => ({
@@ -25,6 +27,8 @@ const desk = vi.hoisted((): Desk => ({
   views: [],
   decisions: [],
   answer: () => new Promise(() => undefined),
+  reads: 0,
+  down: false,
 }));
 
 vi.mock('../../data/deployments.json?raw', async () => {
@@ -70,7 +74,10 @@ vi.mock('./desk-model.ts', async (original) => {
     ...real,
     keepDesk: vi.fn(),
     savedDesk: async (_storage: unknown, config: Parameters<typeof read>[0]) => ({ view: await read(config) }),
-    loadDesk: (_fetch: unknown, config: Parameters<typeof read>[0]) => read(config),
+    loadDesk: (_fetch: unknown, config: Parameters<typeof read>[0]) => {
+      desk.reads += 1;
+      return desk.down ? Promise.reject(new TypeError('fetch failed')) : read(config);
+    },
   };
 });
 
@@ -143,7 +150,21 @@ const view = (): DecisionView => desk.views.at(-1) as DecisionView;
 
 describe('approving on the main desk above the approver limit', () => {
   afterEach(() => {
+    desk.down = false;
+    vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('tries a failed desk read again by itself', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    desk.down = true;
+    await open();
+    await vi.advanceTimersByTimeAsync(100);
+    const before = desk.reads;
+    desk.down = false;
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(desk.reads).toBe(before + 1);
   });
 
   it('records the first approval, then keeps it when the second one is refused', async () => {

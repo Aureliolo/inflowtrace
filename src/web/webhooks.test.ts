@@ -18,7 +18,7 @@ describe('the webhook deliveries on the Sandbox page', () => {
     expect(html).toContain('Signature valid');
     expect(html).toContain('UTC');
     expect(html).toMatch(
-      /<details class="dt"><summary>.*Details<\/summary><pre>[\s\S]*&quot;amount&quot;: &quot;1.20&quot;/,
+      /<details class="dt" id="delivery-[^"]+"><summary>.*Details<\/summary><pre>[\s\S]*&quot;amount&quot;: &quot;1.20&quot;/,
     );
   });
 

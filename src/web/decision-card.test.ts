@@ -323,6 +323,13 @@ describe('the decision card', () => {
     expect(text(done.html)).toContain('Credited to Alice Ltd, Customer 43');
   });
 
+  it('names the finished step Confirmed and never says it took 0 s', () => {
+    const done = read({ ...strong, progress: { ...sent, state: 'arrived', doneAt: sent.at } });
+    expect(text(done.html)).toContain('Confirmed Took under a second');
+    expect(done.status).toBe('Refund arrived.');
+    expect(text(done.html)).not.toContain('Confirming');
+  });
+
   it('writes the two approval lines and locks the switch', () => {
     const view: DecisionView = { ...strong, pqSwitch: true, approvals: { ...approvals, second: 'postQuantum' } };
     const { html } = read(view);

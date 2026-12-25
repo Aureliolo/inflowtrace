@@ -162,6 +162,8 @@ const markOf = (element: Element): string => {
 const marked = (host: Element, mark: string): HTMLElement[] =>
   [...host.querySelectorAll<HTMLElement>(CONTROLS)].filter((element) => markOf(element) === mark);
 
+const detailsKey = (details: Element, i: number): string => details.getAttribute('id') ?? String(i);
+
 const rowButtons = (host: Element): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('.xb')];
 
 const held = new WeakMap<Element, string>();
@@ -206,7 +208,7 @@ export function redraw(host: Element, html: string, asked = false): void {
   const before = rowButtons(host);
   const known = new Set(before.map((button) => button.getAttribute('aria-controls')));
   const opened = before.filter((button) => button.getAttribute('aria-expanded') === 'true');
-  const unfolded = [...host.querySelectorAll('details')].map((details) => details.open);
+  const unfolded = new Set([...host.querySelectorAll('details')].flatMap((d, i) => (d.open ? [detailsKey(d, i)] : [])));
   const scrolled = [...host.querySelectorAll('.table-wrap')].map((wrap) => wrap.scrollLeft);
   const inside = focused && host.contains(focused) ? focused : undefined;
   const mark = inside ? markOf(inside) : '';
@@ -234,7 +236,8 @@ export function redraw(host: Element, html: string, asked = false): void {
     button.setAttribute('aria-expanded', 'true');
     detail.hidden = false;
   }
-  for (const [i, details] of [...host.querySelectorAll('details')].entries()) if (unfolded[i]) details.open = true;
+  for (const [i, details] of [...host.querySelectorAll('details')].entries())
+    if (unfolded.has(detailsKey(details, i))) details.open = true;
   for (const [i, wrap] of [...host.querySelectorAll('.table-wrap')].entries()) wrap.scrollLeft = scrolled[i] ?? 0;
   if (!inside || place < 0) return;
   const target =

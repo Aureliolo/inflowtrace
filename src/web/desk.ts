@@ -70,6 +70,7 @@ import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { mountMemos } from './memos.ts';
 import { mountSandbox } from './sandbox.ts';
+import { retrying } from './retry.ts';
 import { GIVE_UP_S } from './sandbox-model.ts';
 import {
   depositHash,
@@ -749,8 +750,9 @@ async function approve(action: StrayAction): Promise<void> {
   await refresh();
 }
 
-async function refresh(): Promise<void> {
-  byId('status').textContent = 'Reading the testnet.';
+async function readDesk(auto: boolean): Promise<boolean> {
+  const repeat = auto && failed;
+  if (!repeat) byId('status').textContent = 'Reading the testnet.';
   try {
     const version = approvalsVersion;
     const readFrom = Math.floor(Date.now() / 1000);
@@ -775,7 +777,10 @@ async function refresh(): Promise<void> {
     releaseSent(sent, readFrom);
     show(current);
     void readSources(current.items);
+    return true;
   } catch {
+    // Nothing changed, so a repeat failure draws nothing.
+    if (repeat) return false;
     const first = current === undefined;
     current ??= await snapshotDesk(snapshot, config, { approvals, approvers });
     failed = true;
@@ -789,8 +794,11 @@ async function refresh(): Promise<void> {
     }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
     void readSources(current.items);
+    return false;
   }
 }
+
+const refresh = retrying(readDesk);
 
 async function showSaved(): Promise<void> {
   const signed = { approvals, approvers };
@@ -804,6 +812,10 @@ async function retry(): Promise<void> {
     button.textContent = 'Retrying';
   }
   await Promise.all([refresh(), sandboxRefresh?.()]);
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-retry]')) {
+    button.disabled = false;
+    button.textContent = 'Retry';
+  }
 }
 
 async function loadApprovals(input: HTMLInputElement): Promise<void> {
@@ -1142,7 +1154,7 @@ window.addEventListener('hashchange', () => {
 });
 arrive(location.hash || '#home');
 showWallet();
-void showSaved().then(refresh);
+void showSaved().then(() => refresh());
 freighter
   .isConnected()
   .then(

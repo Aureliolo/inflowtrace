@@ -12,6 +12,7 @@ import {
   arrange,
   failureLine,
   loadDesk,
+  noDataHtml,
   recordedNotice,
   staleNotice,
   snapshotDesk,
@@ -327,5 +328,12 @@ describe('saved reads', () => {
       keepDesk(full, config, view, 1);
     }).not.toThrow();
     expect(await savedDesk(full, config)).toBeUndefined();
+  });
+});
+
+describe('a page with nothing to show', () => {
+  it('blames the connection only when the browser is offline', () => {
+    expect(noDataHtml(true)).toContain('Test mode data did not load');
+    expect(noDataHtml(false)).toContain('Test mode needs a connection');
   });
 });

@@ -312,6 +312,16 @@ describe('redraw', () => {
     expect(nodes).toContain(page.activeElement);
   });
 
+  it('keeps a named answer open when a new one is added above it', () => {
+    const answer = (id: string): string => `<details id="${id}"></details>`;
+    draw(answer('old'));
+    const old = by('id', 'old');
+    if (old) old.open = true;
+    draw(answer('new') + answer('old'));
+    expect(by('id', 'old')?.open).toBe(true);
+    expect(by('id', 'new')?.open).toBe(false);
+  });
+
   it('takes no focus it did not hold', () => {
     page.activeElement = null;
     draw(table(row('a')));

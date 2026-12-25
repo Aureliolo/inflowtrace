@@ -217,7 +217,7 @@ export function creditedHtml(
   );
   if (rest > 0n)
     rows.push(`<dt>Earlier credits</dt><dd>${centsText(rest)} USDC, from before the seven days this page reads</dd>`);
-  return `<details class="dt sec frame-sec"><summary>${icon('chev')}Credited to customers</summary><dl class="kv cr">${rows.join('')}</dl></details>`;
+  return `<details class="dt sec frame-sec" id="credited"><summary>${icon('chev')}Credited to customers</summary><dl class="kv cr">${rows.join('')}</dl></details>`;
 }
 
 const createdBy = (strays: readonly StrayItem[]): StrayItem[] =>
@@ -247,6 +247,9 @@ export interface PendingPayment {
 }
 
 const CLOCK_SLACK_S = 120;
+const LONGER_S = 5 * 60;
+const PENDING_KEY = 'inflowtrace.test-payments';
+const PENDING_CHAIN = 'ethereum-sepolia';
 export const GIVE_UP_S = 30 * 60;
 const POLL_MS = 60_000;
 
@@ -257,12 +260,64 @@ interface Match {
   deposit?: Deposit;
 }
 
-export function matchPending(pending: readonly PendingPayment[], deposits: readonly Deposit[]): Match[] {
-  const free = deposits.filter((d) => d.sourceChain === CHAINS['ethereum-sepolia'].domain);
+function storedPayment(entry: unknown, now: number, issued: readonly string[]): PendingPayment | undefined {
+  const { hash, chain, id, amount, sentAt } = (entry ?? {}) as Partial<Record<string, unknown>>;
+  if (typeof hash !== 'string' || !/^0x[0-9a-f]{64}$/i.test(hash) || chain !== PENDING_CHAIN) return undefined;
+  if (typeof id !== 'string' || !/^\d{1,20}$/.test(id)) return undefined;
+  if (typeof amount !== 'string' || !/^\d{1,12}(\.\d{1,6})?$/.test(amount)) return undefined;
+  if (typeof sentAt !== 'number' || !Number.isFinite(sentAt) || isLate({ sentAt }, now)) return undefined;
+  return { txHash: hash, customerId: id, outcome: issued.includes(id) ? 'paid' : 'stray', amount, sentAt };
+}
+
+export function loadPending(
+  storage: Pick<Storage, 'getItem'>,
+  now: number,
+  issued: readonly string[] = [],
+): PendingPayment[] {
+  try {
+    const stored: unknown = JSON.parse(storage.getItem(PENDING_KEY) ?? '[]');
+    return Array.isArray(stored) ? stored.flatMap((entry) => storedPayment(entry, now, issued) ?? []) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePending(storage: Pick<Storage, 'setItem'>, pending: readonly PendingPayment[], now: number): void {
+  const kept = pending
+    .filter((payment) => !isLate(payment, now))
+    .map(({ txHash, customerId, amount, sentAt }) => ({
+      hash: txHash,
+      chain: PENDING_CHAIN,
+      id: customerId,
+      amount,
+      sentAt,
+    }));
+  try {
+    storage.setItem(PENDING_KEY, JSON.stringify(kept));
+  } catch {
+    return;
+  }
+}
+
+const sourceOf = (item: DeskItem): string | undefined =>
+  item.links.find((l) => l.label.startsWith('Sent from'))?.value.toLowerCase();
+
+export function matchPending(
+  pending: readonly PendingPayment[],
+  deposits: readonly Deposit[],
+  items: readonly DeskItem[] = [],
+): Match[] {
+  const sources = new Map(items.map((item) => [item.deposit.txHash, sourceOf(item)]));
+  const free = deposits.filter((d) => d.sourceChain === CHAINS[PENDING_CHAIN].domain);
   return pending.map((payment) => {
-    const at = free.findIndex(
-      (d) => d.hookCustomerId === BigInt(payment.customerId) && d.ledgerTime >= payment.sentAt - CLOCK_SLACK_S,
-    );
+    let at = free.findIndex((d) => sources.get(d.txHash) === payment.txHash.toLowerCase());
+    if (at < 0)
+      at = free.findIndex(
+        (d) =>
+          sources.get(d.txHash) === undefined &&
+          d.hookCustomerId === BigInt(payment.customerId) &&
+          d.ledgerTime >= payment.sentAt - CLOCK_SLACK_S,
+      );
     const [deposit] = at < 0 ? [] : free.splice(at, 1);
     return deposit === undefined ? { payment } : { payment, deposit };
   });
@@ -327,11 +382,12 @@ export function pollWhile(
 }
 
 export const transferClock = ({ sentAt }: { sentAt: number }, now: number): string =>
-  elapsedText(now - sentAt, 120, '2 min');
+  elapsedText(now - sentAt, LONGER_S, '2 min');
 
 export const pendingHtml = (payment: PendingPayment, now: number, customers: readonly Customer[] = []): string => {
   const { txHash, customerId, outcome, amount } = payment;
   const late = isLate(payment, now);
+  const longer = now - payment.sentAt > LONGER_S;
   const burn =
     `<a href="${escapeHtml(CHAINS['ethereum-sepolia'].explorer + txHash)}" target="_blank" rel="noreferrer noopener">` +
     `${escapeHtml(shortId(txHash))}</a>`;
@@ -343,7 +399,7 @@ export const pendingHtml = (payment: PendingPayment, now: number, customers: rea
     `<div class="det pending" data-pending="${escapeHtml(txHash)}"><div class="det-h"><div><div class="amt">` +
     `${usdcText(amount)}<small>USDC</small></div><div class="muted">` +
     `${escapeHtml(customerLabel(customerId, customers))}</div></div><span class="badge info">` +
-    `${icon('clock')}${late ? 'Taking longer than usual' : 'In transit'}</span></div>` +
+    `${icon('clock')}${longer ? 'Taking longer than usual' : 'In transit'}</span></div>` +
     '<ol class="dc-steps" aria-label="Progress">' +
     stepHtml('done', 'Sent', [`From Ethereum Sepolia: ${burn}`]) +
     stepHtml('active', 'Confirming', [`<span data-clock>${transferClock(payment, now)}</span>`]) +
@@ -736,6 +792,18 @@ export const settledItems = (items: readonly DeskItem[], approved: ReadonlyMap<s
     const chain = settledOf(item, approved.get(item.deposit.txHash));
     return chain ? { ...item, deposit: { ...item.deposit, chain } } : item;
   });
+
+export const heldAfterRefunds = (
+  held: bigint | undefined,
+  items: readonly DeskItem[],
+  approved: ReadonlyMap<string, Approval>,
+): bigint | undefined =>
+  held === undefined
+    ? undefined
+    : items.filter(isOpenStray).reduce((sum, { deposit }) => {
+        const approval = approved.get(deposit.txHash);
+        return approval?.tx !== undefined && approval.choice.kind === 'refund' ? sum - deposit.amount : sum;
+      }, held);
 
 function settledOf(item: StrayItem, approval: Approval | undefined): Deposit['chain'] {
   const { chain } = item.deposit;

@@ -206,8 +206,8 @@ export const offlineHtml = (message: string): string =>
   `${icon('alert')}<span>${message}</span><button class="btn" type="button" data-retry>Retry</button>`;
 export const staleNotice = (readAt = 0): string => offlineHtml(savedLine(readAt));
 
-export const needsConnectionHtml =
-  `<div class="empty" role="status">${icon('alert')}<b>Test mode needs a connection</b>` +
+export const noDataHtml = (online: boolean): string =>
+  `<div class="empty" role="status">${icon('alert')}<b>Test mode ${online ? 'data did not load' : 'needs a connection'}</b>` +
   '<span>There is no saved data to show yet. The page tries again by itself.</span>' +
   '<button class="btn" type="button" data-retry>Retry</button></div>';
 
