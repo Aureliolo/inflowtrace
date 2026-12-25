@@ -129,6 +129,18 @@ describe('approve', () => {
     expect(records().map((r) => r.kind)).toEqual(['credit', 'refund']);
   });
 
+  it('takes a second approver without --replace and keeps both approvals', () => {
+    const { approve, records, files } = desk(refundCase);
+    const second = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 6));
+    const both = [approver, second].map((key, i) => ({ name: `Approver ${String(i)}`, publicKey: key.publicKey() }));
+    files.set('approvers.json', json({ approvers: both }));
+    approve(['--tx', 'tx1', '--decision', 'refund']);
+    const r = approve(['--tx', 'tx1', '--decision', 'refund'], { STELLAR_APPROVER_SECRET: second.secret() });
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain('Replaced');
+    expect(records().map((d) => d.decidedBy)).toEqual([approver.publicKey(), second.publicKey()]);
+  });
+
   it('stops on an approvals file it cannot read instead of overwriting it', () => {
     const { approve, files } = desk(refundCase);
     files.set('approvals.json', 'not json');
