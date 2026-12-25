@@ -439,7 +439,7 @@ describe('home page', () => {
     expect(html).not.toContain('Route health');
     expect(html).not.toContain('class="asof"');
     expect(html).not.toContain('live read failed');
-    expect(html).toContain('data-try-send disabled title="Offline"');
+    expect(html).toContain('data-try-send>');
     expect(html).not.toContain('class="strip stale"');
   });
 
@@ -480,13 +480,15 @@ describe('home page', () => {
   });
 
   it('shows the visitor own test payment as one row linked to Test mode', () => {
-    const row = (arrived: boolean) =>
+    const row = (arrived: boolean, late = false) =>
       homeHtml(rowsOf([]), undefined, NOW, '7d', false, undefined, undefined, false, {
         txHash: 'ab',
         amount: '0.9999',
         arrived,
+        late,
       });
     expect(row(false)).toContain('Your test payment, in transit.</b> 1.00 USDC.');
+    expect(row(false, true)).toContain('Your test payment is taking longer than usual.</b>');
     expect(row(true)).toContain('Your test payment has arrived.');
     expect(row(true).match(/data-go="sandbox">View in Test mode/g)).toHaveLength(1);
     expect(homeHtml(rowsOf([]), undefined, NOW, '7d')).not.toContain('Your test payment');
