@@ -16,7 +16,7 @@ import {
   WEBHOOKS_ENDPOINT,
   type WebConfig,
 } from './config.ts';
-import { keepDesk, savedDesk, savedNote, type DeskView } from './desk-model.ts';
+import { keepDesk, savedDesk, type DeskView } from './desk-model.ts';
 import { asOfHtml } from './payments.ts';
 import type { IrisLookup } from './iris.ts';
 import {
@@ -91,7 +91,7 @@ import { customerName } from './stray-rows.ts';
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 const REREAD_ONCE_MS = 15_000;
 const CHECK_TIMEOUT_MS = 30_000;
-const REST_MS = 60_000;
+const SECOND_TAP_MS = 500;
 
 export function mountSandbox(
   app: HTMLElement,
@@ -105,7 +105,7 @@ export function mountSandbox(
   app.innerHTML =
     `<section class="panel" id="sandbox-balance" aria-label="Test mode balance">` +
     `<div class="kpi-h">Test mode balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div>` +
-    `</section><div class="card" id="sandbox-desk"><div id="sandbox-top">${rowsSkeletonHtml()}</div>` +
+    `</section><div class="sr" role="status" id="sandbox-said"></div><div class="card" id="sandbox-desk"><div id="sandbox-top">${rowsSkeletonHtml()}</div>` +
     `<div id="sandbox-card" hidden></div><div id="sandbox-rest"></div></div>${attackPanelHtml()}`;
   mountAttacks(byId('try-attack'), config);
   document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
@@ -157,8 +157,7 @@ export function mountSandbox(
   const mine = loadMine(sessionStorage);
   const approved = new Map<string, Approval>();
   const unansweredOnce = new Set<string>();
-  let resting: string | undefined;
-  let restTimer: ReturnType<typeof setTimeout> | undefined;
+  let shownNextAt = 0;
   let rejected = false;
   const chosen = (): boolean => openTx !== undefined && openTx === opened;
   const settledElsewhere = (card: StrayItem | undefined): boolean =>
@@ -228,15 +227,12 @@ export function mountSandbox(
     if (!cards || !treasury) return;
     const table = treasury;
     const now = nowSeconds();
-    const note = failed
-      ? `<div class="res warn offline" role="status">${staleNotice(readAt)}</div>`
-      : saved
-        ? `<div class="res info" role="status">${savedNote(saved)}</div>`
-        : '';
+    const note = failed ? `<div class="res warn offline" role="status">${staleNotice(readAt)}</div>` : '';
     if (balance !== '') {
       byId('sandbox-balance').hidden = false;
       byId('sandbox-balance').innerHTML =
-        balance + (saved || failed ? `<div class="kpi-c">${asOfHtml(readAt)}</div>` : '');
+        `${balance}<div class="kpi-c${saved || failed ? '' : ' off'}">` +
+        `${asOfHtml(readAt)}${failed ? '' : ' Updating.'}</div>`;
     }
     const view = testCards(cards, pinned, openTx, limitOf(shown.deployments));
     const folded = !keeps(view.current) && pending.some((p) => !isLate(p, now));
@@ -244,9 +240,13 @@ export function mountSandbox(
     const waiting = folded && view.current ? [view.current, ...view.waiting] : view.waiting;
     openTx = current?.deposit.txHash;
     done = view.done;
+    const arrival = arrivedHtml(landed, items, table, shown.customers, pinned, openTx);
+    const said = byId('sandbox-said');
+    if (arrival.said !== '' && said.dataset['html'] !== arrival.said)
+      said.innerHTML = said.dataset['html'] = arrival.said;
     const html =
       note +
-      arrivedHtml(landed, items, table, shown.customers, pinned).html +
+      arrival.html +
       pending.map((p) => pendingHtml(p, now, shown.customers)).join('') +
       (openTx !== undefined && mine.has(openTx)
         ? `<div class="res info">${icon('user')}<span>${YOURS}</span></div>`
@@ -263,15 +263,13 @@ export function mountSandbox(
     if (pending.length > 0) clocking = setInterval(tickPending, 1000);
     cardHost.hidden = !current;
     let below = '';
-    let finished = false;
     if (current) {
       const tx = current.deposit.txHash;
       const approval = approved.get(tx);
       const leg = legs.get(tx);
       if (approval && leg?.answer?.kind === 'received') approval.doneAt ??= now;
       const elsewhere = settledElsewhere(current);
-      finished =
-        view.waiting.length > 0 &&
+      const finished =
         approval !== undefined &&
         (approval.doneAt !== undefined ||
           (approval.choice.kind === 'refund' && leg !== undefined && !legWaiting(leg, now)));
@@ -297,7 +295,6 @@ export function mountSandbox(
         (result === undefined ? '' : `<div class="res" aria-live="polite">${result}</div>`) +
         legNote(current, leg, now);
     }
-    restOn(finished ? current?.deposit.txHash : undefined);
     redraw(
       rest,
       below +
@@ -326,21 +323,6 @@ export function mountSandbox(
 
   function focusPending(tx: string): void {
     top.querySelector<HTMLElement>(`[data-pending="${tx}"]`)?.focus({ preventScroll: true });
-  }
-
-  function restOn(tx: string | undefined): void {
-    if (tx === resting) return;
-    clearTimeout(restTimer);
-    resting = tx;
-    if (tx !== undefined) holdRest();
-  }
-
-  function holdRest(): void {
-    clearTimeout(restTimer);
-    restTimer = setTimeout(() => {
-      if (document.hidden || cardHost.contains(document.activeElement)) holdRest();
-      else showNext();
-    }, REST_MS);
   }
 
   function showNext(): void {
@@ -689,6 +671,10 @@ export function mountSandbox(
     },
     approve: (action, postQuantum) => {
       if (!current) return;
+      if (Date.now() - shownNextAt < SECOND_TAP_MS) {
+        render();
+        return;
+      }
       opened = current.deposit.txHash;
       void settle(action, current, postQuantum);
     },
@@ -702,8 +688,8 @@ export function mountSandbox(
   desk.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest('button') : null;
     if (target instanceof Element && target.closest('#deliveries > summary')) readHooks();
-    if (resting !== undefined) holdRest();
     if (button?.dataset['next'] !== undefined) {
+      shownNextAt = Date.now();
       showNext();
       card.focusAmount();
       return;

@@ -728,6 +728,21 @@ describe('what the Unmatched page asks of the card', () => {
     expect(read(view, { picked: undefined }).status).toBe(claimLine('unknown-customer', '999'));
   });
 
+  it.each([
+    ['resolved', 'Refunded', 'Refunded to the sender'],
+    ['resolved', 'Refund sent', 'Refund sent to the sender'],
+    ['sending', 'Refunded', 'Refunded to the sender'],
+    ['sending', 'Refund sent', 'Refund to the sender'],
+  ] as const)('says one thing on a %s card that reads %s', (state, refund, sentence) => {
+    const { html, status } = read({ ...strong, progress: { ...sent, state, unconfirmed: true, refund } });
+    const done = refund === 'Refunded';
+    expect(html).toContain(`>${sentence}<`);
+    expect(html).toContain(`${refund}</span>`);
+    expect(html.includes('Arrival not confirmed yet')).toBe(!done);
+    expect(html.includes('<b>Confirmed</b>')).toBe(done);
+    expect(status.includes('Confirming')).toBe(!done && state === 'sending');
+  });
+
   it('does not tick a refund as arrived before the arrival is confirmed', () => {
     const view: DecisionView = {
       ...strong,

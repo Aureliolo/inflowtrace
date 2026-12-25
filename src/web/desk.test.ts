@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { RECORDED } from '../refund/stellar.ts';
 import type { Outcome } from './actions.ts';
 import type { DecisionView } from './decision-card.ts';
 import type { DecisionHooks } from './decision-card-mount.ts';
 import type * as Model from './desk-model.ts';
+import type * as SandboxModel from './sandbox-model.ts';
 import type * as Unmatched from './unmatched.ts';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 
@@ -14,6 +15,7 @@ interface Desk {
   answer: () => Promise<unknown>;
   reads: number;
   down: boolean;
+  again: Mock<() => void>;
 }
 
 const voted = (kind: 'stellar' | 'pq', id: string): unknown => ({
@@ -29,6 +31,7 @@ const desk = vi.hoisted((): Desk => ({
   answer: () => new Promise(() => undefined),
   reads: 0,
   down: false,
+  again: vi.fn(),
 }));
 
 vi.mock('../../data/deployments.json?raw', async () => {
@@ -56,6 +59,16 @@ vi.mock('./decision-card-mount.ts', () => ({
     return { show: (view: unknown) => desk.views.push(view), focusAmount: vi.fn() };
   },
 }));
+vi.mock('./sandbox-model.ts', async (original) => {
+  const real = await original<typeof SandboxModel>();
+  return {
+    ...real,
+    refundWatcher: (deps: Parameters<typeof real.refundWatcher>[0]) => ({
+      ...real.refundWatcher(deps),
+      again: desk.again,
+    }),
+  };
+});
 vi.mock('./unmatched.ts', async (original) => ({
   ...(await original<typeof Unmatched>()),
   approveChoice: (...args: Parameters<typeof Unmatched.approveChoice>) => {
@@ -179,6 +192,14 @@ describe('approving on the main desk above the approver limit', () => {
     desk.down = false;
     await vi.advanceTimersByTimeAsync(15_000);
     expect(desk.reads).toBe(before + 1);
+  });
+
+  it('asks about refunds again when the tab is shown again', async () => {
+    vi.resetModules();
+    await open();
+    const spied = document as unknown as { addEventListener: Mock<(type: string, listen: () => void) => void> };
+    for (const [type, listen] of spied.addEventListener.mock.calls) if (type === 'visibilitychange') listen();
+    expect(desk.again).toHaveBeenCalledOnce();
   });
 
   it('takes Enter from Unmatched to the payment the search suggested, also after Escape', async () => {

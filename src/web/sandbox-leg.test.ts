@@ -14,6 +14,7 @@ import {
   type RefundLeg,
 } from './sandbox-model.ts';
 import { config, stray } from './testing.ts';
+import { refundState } from './badges.ts';
 
 const burn = 'f'.repeat(64);
 const receive = `0x${'ab'.repeat(32)}`;
@@ -97,6 +98,13 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).not.toContain('>Delayed</span>');
     expect(html).not.toContain('Arriving');
     expect(panel({ ...leg, checked: true }, leg.sentAt + 300)).toContain('Arriving on Ethereum Sepolia');
+  });
+
+  it('says there is no arrival record, not Delayed, once the relayer has stopped looking', () => {
+    const html = panel({ ...leg, checked: true, unarrived: false }, leg.sentAt + 30_000);
+    expect(html).toContain('No arrival record. Check the refunded USDC on');
+    expect(html).toContain('Refunded</span>');
+    expect(html).not.toContain('Delayed');
   });
 
   it('says it is checking, not arriving or delayed, for an old refund the route has not been asked about yet', () => {
@@ -249,6 +257,17 @@ describe('the refund watcher', () => {
     await settle();
     expect(watcher.legs.get('card')?.checked).toBe(true);
     expect(calls.fetched).toHaveLength(1);
+  });
+
+  it.each([
+    [4000, 'Refund sent'],
+    [30_000, 'Refunded'],
+  ])('reads no record %i s after sending as %s', async (age, words) => {
+    const now = () => leg.sentAt + age;
+    const { watcher } = build(answer(404, 'x'), now);
+    watcher.track('card', burn, leg.sentAt);
+    await settle();
+    expect(refundState(watcher.legs.get('card'), leg.sentAt, now())).toBe(words);
   });
 
   it('reports a rate-limited answer as limited, not as no answer', async () => {

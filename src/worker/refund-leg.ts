@@ -12,11 +12,11 @@ import { rpcCall, TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import { fetchEvents, settlement } from '../scan/scan.ts';
 import { setting } from '../stellar-cli.ts';
 import { watchRpc } from '../watch/wiring.ts';
+import { REFUND_WINDOW_LEDGERS } from './routes.ts';
 import { guarded, SendBusy, type Gate } from './send-lock.ts';
 
 export const MAX_LEGS = 2;
 const MAX_CHECKED = 20;
-const WINDOW_LEDGERS = 5000;
 const RETENTION_MARGIN = 100;
 const usedNonces = parseAbi(['function usedNonces(bytes32 nonce) view returns (uint256)']);
 
@@ -88,7 +88,7 @@ export function liveRefundLegs(env: Record<string, string | undefined>, treasury
   return {
     refunds: async () => {
       const health = (await rpcCall(rpcFetch, rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
-      const from = Math.max(health.latestLedger - WINDOW_LEDGERS, health.oldestLedger + RETENTION_MARGIN);
+      const from = Math.max(health.latestLedger - REFUND_WINDOW_LEDGERS, health.oldestLedger + RETENTION_MARGIN);
       const events = await fetchEvents(rpcFetch, rpcUrl, [{ type: 'contract', contractIds: [treasury] }], from);
       return events.flatMap((event) => {
         const found = settlement(
