@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { writeFileAtomic } from './atomic-write.ts';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { depositFactoriesOf, parseDeployments, treasuriesOf, type Deployments } from './deploy/record.ts';
+import { depositFactoriesOf, parseDeployments, receiversOf, treasuriesOf, type Deployments } from './deploy/record.ts';
 import type { RecoverContext } from './recovery/cli.ts';
 import type { GetFetch } from './memos/horizon.ts';
 import { parse, usageError } from './live/args.ts';
@@ -362,12 +362,16 @@ const COMMANDS: Record<string, Command<Io>> = {
     summary: 'Check a planned cross-chain burn and refuse one that would strand the USDC.',
     options: [
       'check <plan.json>  The plan file. It names its route, inflowtrace or forwarder.',
+      '--tx <hash> --chain <name>  Read a testnet burn that was already sent, in place of the plan file.',
       '--live              Also look the recipient up on the network of the plan. Reads public data only.',
       '--json              Print the result as JSON.',
     ],
     needsLive: false,
     usage: async () => (await import('./guard/cli.ts')).GUARD_USAGE,
-    run: async (args, io) => (await import('./guard/cli.ts')).runGuard(args, io.read, { fetch: io.fetch }),
+    run: async (args, io) =>
+      (await import('./guard/cli.ts')).runGuard(args, io.read, { fetch: io.fetch }, () =>
+        receiversOf(parseDeployments(io.read(root(DEPLOYMENTS)))),
+      ),
   },
   recover: {
     summary: 'Explain deposits that cannot be attributed, with ranked likely owners.',

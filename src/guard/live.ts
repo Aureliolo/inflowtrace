@@ -10,14 +10,14 @@ const STELLAR_DECIMALS = 7;
 const WAITS_MS = [1000, 3000];
 const TIMEOUT_MS = 10_000;
 
-const limit = <T extends object>(init: T): T => ({ ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+export const limit = <T extends object>(init: T): T => ({ ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
 
 export interface LiveIo {
   fetch?: RpcFetch & GetFetch;
   sleep?: (ms: number) => Promise<void>;
 }
 
-const netFetch = (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
+export const netFetch = (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
 
 function recipientOf(plan: BurnPlan, route: Route): string | undefined {
   if (route.kind === 'inflowtrace') return route.receiver;
