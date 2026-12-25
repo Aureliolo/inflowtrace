@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyse } from './analyse.ts';
+import { analyse, matchInvoices } from './analyse.ts';
 import { account, alice, bob, contract, deposit, evmSender, muxedAccount, treasury } from './fixtures.ts';
 import { suggest } from './policy.ts';
 import type { Deposit } from './types.ts';
@@ -170,4 +170,30 @@ describe('analyse', () => {
       expect(kindsOfStray([credited(kind), stray])).not.toContain('invoice');
     },
   );
+});
+
+describe('matchInvoices', () => {
+  const invoice = { reference: 'INV-2', amount: 20_000_000n };
+  const match = (amount: bigint, fee?: bigint, sourceChain: Deposit['sourceChain'] = 0) =>
+    matchInvoices([invoice], [{ amount, fee, sourceChain }]);
+
+  it('counts what the payer sent, so an arrival short by the transfer fee is paid', () => {
+    expect(match(19_998_000n, 2000n)).toEqual({ open: [], settled: [{ invoice, fee: 2000n }] });
+  });
+
+  it('keeps an invoice open when the arrival is one unit short beyond the fee', () => {
+    expect(match(19_997_999n, 2000n).open).toEqual([invoice]);
+    expect(match(19_998_000n).open).toEqual([invoice]);
+  });
+
+  it('takes a small excess as paid and leaves a large one open, fee or not', () => {
+    expect(match(20_020_000n, 2000n).open).toEqual([]);
+    expect(match(20_020_001n, 2000n).open).toEqual([invoice]);
+  });
+
+  it('matches a plain Stellar payment by its exact amount only', () => {
+    expect(match(20_000_000n, undefined, 'stellar')).toEqual({ open: [], settled: [{ invoice }] });
+    expect(match(19_999_999n, undefined, 'stellar').open).toEqual([invoice]);
+    expect(match(20_000_001n, undefined, 'stellar').open).toEqual([invoice]);
+  });
 });

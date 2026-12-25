@@ -21,6 +21,7 @@ describe('parseCctpMessage', () => {
       nonce: '0xb77bc876471afea317b525c149697f4738e0f55d3de75a4fa58f93ab5cfd11a2',
       sender: first?.sender,
       hookLength: 8,
+      fee: 0n,
     });
   });
 
@@ -33,6 +34,12 @@ describe('parseCctpMessage', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('reads the transfer fee Circle took, in Stellar units', () => {
+    const message = bytes(first?.message ?? '');
+    message.set([0x07, 0xd0], 148 + 164 + 30);
+    expect(parseCctpMessage(message, RECEIVER)?.fee).toBe(20_000n);
   });
 
   it('returns nothing for a message too short to hold a burn body', () => {

@@ -461,6 +461,15 @@ describe('invalid link', () => {
   });
 });
 
+describe('transfer fee', () => {
+  const line = `<p class="hint">${MERCHANT_NAME} covers the transfer fee.</p>`;
+
+  it('says who carries it under the credited line, only when there was one', () => {
+    expect(payHtml(view({ progress: credited({ fee: 10_020n }) }))).toContain(line);
+    expect(payHtml(view({ progress: credited() }))).not.toContain(line);
+  });
+});
+
 describe('names and marks', () => {
   it('heads every pay page with the logo file, the shop, a Demo tag and the one Testnet badge', () => {
     for (const html of [payHtml(view()), demoHtml(), invalidHtml()]) {

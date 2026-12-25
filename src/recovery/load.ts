@@ -143,6 +143,7 @@ function deposit(value: unknown): Deposit {
     destination: text(d['destination'], 'destination'),
     memo: memo(d['memo']),
     hookCustomerId: hook === null || hook === undefined ? null : big(hook, 'hookCustomerId'),
+    ...(d['fee'] !== undefined && { fee: big(d['fee'], 'fee') }),
     ...(record && { chain: record }),
   };
 }
