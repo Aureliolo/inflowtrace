@@ -225,7 +225,7 @@ describe('README quality and comparison', () => {
     expect(readme).toContain('pay.html?id=43&amount=2');
     expect(readme).toContain('the true owner is in the top three in 64% of owner cases (first in 56%)');
     expect(readme).toContain(
-      'decided 76 itself, 54 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 140 to a person',
+      'suggested an answer for 76: 54 were right, 2 credited the wrong customer and 20 were refunds where an owner existed. It left 140 to a person',
     );
   });
 
@@ -322,7 +322,7 @@ describe('README at a glance', () => {
 
   it('leads the ranking figures with what refunding everything would do', () => {
     expect(readme.indexOf('162 wrong refunds')).toBeGreaterThan(0);
-    expect(readme.indexOf('162 wrong refunds')).toBeLessThan(readme.indexOf('decided 76 itself'));
+    expect(readme.indexOf('162 wrong refunds')).toBeLessThan(readme.indexOf('suggested an answer for 76'));
   });
 
   it('points at the stranded transfers', () => {
