@@ -674,9 +674,9 @@ export function statementHtml(t: Totals): string {
   const line = (op: string, label: string, shown: bigint, exact: bigint): string =>
     `<div${op === '' ? '' : ` data-op="${op}"`}><dt>${label}</dt><dd class="num">${grouped(tiny ? formatUsdc(exact) : amountHtml(shown, exact))} USDC</dd></div>`;
   return (
-    `<dl class="stmt" role="group" aria-label="Reconciliation">` +
+    `<div role="group" aria-label="Reconciliation"><dl class="stmt">` +
     terms.map(({ op, label, shown, exact }) => line(op, label, shown, exact)).join('') +
-    `${line('=', 'Balance', toCent(t.balance), t.balance)}</dl>`
+    `${line('=', 'Balance', toCent(t.balance), t.balance)}</dl></div>`
   );
 }
 
