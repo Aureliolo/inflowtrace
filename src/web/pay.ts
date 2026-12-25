@@ -44,7 +44,7 @@ import {
 } from './pay-stellar.ts';
 import type { AlreadyPaid } from './pay-paid.ts';
 import { demoHtml, invalidHtml, invoiced, payHtml, type Method, type WalletView } from './pay-view.ts';
-import { announce, byId, initTheme, redraw, rpcFetch } from './shared.ts';
+import { announce, byId, initTheme, redraw, rpcFetch, unsay } from './shared.ts';
 import { connect, isContract, useChain } from './wallet.ts';
 
 const POLL_MS = 10_000;
@@ -163,8 +163,8 @@ function start(customerId: string, amount: string): void {
       wasFolded && document.querySelector(`.netd[open] [data-net="${network}"][aria-pressed="true"]`) !== null;
     const selector =
       act && act !== 'anyway'
-        ? act === 'check'
-          ? '[data-act="check"]'
+        ? act === 'check' || act === 'change'
+          ? `[data-act="${act}"]`
           : '.pay'
         : onSummary || (phoneQuery.matches && netFocus && !netsOpen)
           ? '.netd summary'
@@ -584,7 +584,7 @@ function start(customerId: string, amount: string): void {
       label.textContent = text;
       announce(text);
       window.setTimeout(() => {
-        announce('');
+        unsay(text);
         label.textContent = before;
       }, COPIED_MS);
     };

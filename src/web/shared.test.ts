@@ -76,9 +76,13 @@ describe('copyHtml', () => {
 });
 
 describe('initCopy', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
-  it('says Copied to a screen reader, since the label hides the new button text', async () => {
+  const copied = async (): Promise<{ textContent: string }> => {
     const box = { textContent: '' };
     class Button {
       dataset = { copy: 'x' };
@@ -100,7 +104,18 @@ describe('initCopy', () => {
     initCopy();
     click({ target: new Button() });
     await Promise.resolve();
-    expect(box.textContent).toBe('Copied');
+    return box;
+  };
+
+  it('says Copied to a screen reader, since the label hides the new button text', async () => {
+    expect((await copied()).textContent).toBe('Copied');
+  });
+
+  it('leaves a later message in place when the copy label goes back', async () => {
+    const box = await copied();
+    box.textContent = 'Payment received.';
+    vi.advanceTimersByTime(1500);
+    expect(box.textContent).toBe('Payment received.');
   });
 });
 
@@ -300,6 +315,14 @@ describe('redraw', () => {
     draw(html);
     expect(page.activeElement).toBe(element('h2'));
     expect(page.activeElement?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('leaves the chosen tab in the Tab order when the focused one was not', () => {
+    const tab = (index: string): string => `<button type="button" data-method="wallet" tabindex="${index}"></button>`;
+    draw(tab('-1'));
+    by('data-method', 'wallet')?.focus();
+    draw(tab('0'));
+    expect(page.activeElement?.getAttribute('tabindex')).toBe('0');
   });
 
   it('waits while a date field or select has the focus, and draws once it is left', () => {

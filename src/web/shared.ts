@@ -255,7 +255,7 @@ export function redraw(host: Element, html: string, asked = false): void {
   const target =
     marked(host, mark)[place] ?? (inside.getAttribute('data-from') === null ? undefined : successor(inside));
   // A heading is only focusable once it is told to be.
-  if (tabindex === '-1') target?.setAttribute('tabindex', '-1');
+  if (tabindex === '-1' && target?.getAttribute('tabindex') === null) target.setAttribute('tabindex', '-1');
   const disabled = (target?.getAttribute('disabled') ?? null) !== null;
   const reachable =
     disabled && target ? target.parentElement?.querySelector<HTMLElement>('button:not([disabled])') : target;
@@ -273,6 +273,11 @@ export function announce(text: string): void {
   if (box) box.textContent = text;
 }
 
+export function unsay(text: string): void {
+  const box = document.getElementById('said');
+  if (box?.textContent === text) box.textContent = '';
+}
+
 export function initCopy(): void {
   document.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest<HTMLElement>('[data-copy]') : null;
@@ -283,7 +288,7 @@ export function initCopy(): void {
       button.textContent = text;
       announce(text);
       setTimeout(() => {
-        announce('');
+        unsay(text);
         button.innerHTML = label;
       }, 1500);
     };

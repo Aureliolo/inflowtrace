@@ -101,6 +101,7 @@ async function show(): Promise<void> {
   } catch (error) {
     if (!(error instanceof LookupFailed)) throw error;
     result.innerHTML = failureHtml(error.failure);
+    announce('');
   }
 }
 
