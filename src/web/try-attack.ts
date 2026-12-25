@@ -135,8 +135,7 @@ export function attackPanelHtml(): string {
     `<button class="btn" type="button" data-attack="all">Run all</button></div>${rows}` +
     `<p class="note">These attack the main treasury and receiver, not the Test mode pair. ` +
     `They are simulations, so they leave no transaction. ` +
-    `<a href="${SENT_URL}" target="_blank" rel="noreferrer noopener">Seven attacks were also sent for real and refused</a>, ` +
-    `as testnet transactions. ` +
+    `<a href="${SENT_URL}" target="_blank" rel="noreferrer noopener">Seven attacks were also sent for real to the Test mode pair and refused</a>. ` +
     `<a href="${README_URL}" target="_blank" rel="noreferrer noopener">Run the full set from a clone</a>.</p></section>`
   );
 }
