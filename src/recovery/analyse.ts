@@ -13,31 +13,57 @@ export type Analysed =
   | { status: 'own'; deposit: Deposit }
   | { status: 'exception'; exception: Exception; candidates: Candidate[] };
 
-type PaidAmount = Pick<Deposit, 'amount' | 'sourceChain'> & { reference?: string | undefined };
+type PaidAmount = Pick<Deposit, 'amount' | 'sourceChain'> & {
+  fee?: bigint | undefined;
+  reference?: string | undefined;
+};
 
-export function openAfter(invoices: readonly Invoice[], paid: readonly PaidAmount[]): Invoice[] {
+export interface PaidInvoice {
+  invoice: Invoice;
+  fee?: bigint;
+}
+
+export function matchInvoices(
+  invoices: readonly Invoice[],
+  paid: readonly PaidAmount[],
+): { open: Invoice[]; settled: PaidInvoice[] } {
   const left = [...invoices];
+  const settled: PaidInvoice[] = [];
   const named = (p: PaidAmount): number => Number(p.reference !== undefined);
   for (const p of paid.toSorted((a, b) => named(b) - named(a))) {
-    const invoice = left.find((i) => i.amount === p.amount && i.reference === p.reference) ?? invoiceFor(left, p);
-    if (invoice && !invoice.recurring) left.splice(left.indexOf(invoice), 1);
+    const sent = p.amount + (p.fee ?? 0n);
+    const invoice =
+      left.find((i) => (i.amount === p.amount || i.amount === sent) && i.reference === p.reference) ??
+      invoiceFor(left, p) ??
+      invoiceFor(left, { amount: sent, sourceChain: p.sourceChain });
+    if (!invoice || invoice.recurring) continue;
+    left.splice(left.indexOf(invoice), 1);
+    settled.push({ invoice, ...(p.fee !== undefined && { fee: p.fee }) });
   }
-  return left;
+  return { open: left, settled };
 }
 
 function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly Deposit[]): Customer[] {
   const paid = earlier.flatMap((d) => {
     const s = d.chain?.settled;
     return (s?.kind === 'credit' || s?.kind === 'release') && s.customerId !== undefined
-      ? [{ customerId: s.customerId, amount: d.amount, sourceChain: d.sourceChain, reference: d.memo?.value }]
+      ? [
+          {
+            customerId: s.customerId,
+            amount: d.amount,
+            fee: d.fee,
+            sourceChain: d.sourceChain,
+            reference: d.memo?.value,
+          },
+        ]
       : [];
   });
   return customers.map((c) => ({
     ...c,
-    openInvoices: openAfter(
+    openInvoices: matchInvoices(
       c.openInvoices,
       paid.filter((x) => x.customerId === String(c.id)),
-    ),
+    ).open,
   }));
 }
 

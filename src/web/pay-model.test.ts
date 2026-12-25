@@ -536,6 +536,12 @@ describe('follow', () => {
     expect(follow(units('2'), MIN, seen({ arrivals: [arrival('2.5')] })).stage).toBe('overpaid');
   });
 
+  it('keeps the transfer fee of a payment that sent the whole amount', () => {
+    const short = (amount: string) => follow(units('2'), MIN, seen({ arrivals: [{ ...arrival(amount), fee: 2000n }] }));
+    expect(short('1.9998')).toMatchObject({ stage: 'credited', fee: 2000n });
+    expect(short('1.999799')).not.toHaveProperty('fee');
+  });
+
   it('does not count an arrival below the minimum as credited', () => {
     expect(follow(units('2'), MIN, seen({ arrivals: [arrival('0.5')] }))).toMatchObject({ stage: 'underpaid' });
   });
@@ -802,6 +808,7 @@ describe('arrivalsOf', () => {
     const deposit = (hookCustomerId: bigint): ScannedDeposit =>
       ({ hookCustomerId, ledgerTime: 100, txHash: 'h', amount: units('1') }) as ScannedDeposit;
     expect(arrivalsOf([deposit(7n), deposit(8n)], 7n)).toEqual([{ amount: units('1'), txHash: 'h', at: 100_000 }]);
+    expect(arrivalsOf([{ ...deposit(7n), fee: 2000n }], 7n)).toMatchObject([{ fee: 2000n }]);
   });
 });
 

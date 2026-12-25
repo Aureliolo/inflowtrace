@@ -182,6 +182,7 @@ const DELAYED_AFTER_MS = 15 * 60_000;
 
 export interface Arrival {
   amount: bigint;
+  fee?: bigint;
   txHash: string;
   at: number;
 }
@@ -206,6 +207,7 @@ export type Progress =
       credited: bigint;
       at: number;
       txHash: string;
+      fee?: bigint;
       burnKnown?: true;
     };
 
@@ -228,12 +230,14 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
         remaining: requested - paid,
         ...(paid + (seen.burn ?? 0n) + feeAllowance(requested) >= requested && { sent: true as const }),
       };
+    const fee = total(credited.map((a) => a.fee ?? 0n));
     return {
       stage: received > requested + feeAllowance(requested) ? 'overpaid' : 'credited',
       received,
       credited: paid,
       at: last.at,
       txHash: last.txHash,
+      ...(fee > 0n && paid + fee >= requested && { fee }),
       ...(seen.burn !== undefined && seen.burn >= paid && { burnKnown: true as const }),
     };
   }
@@ -404,7 +408,12 @@ export const saveSession = (store: Pick<Storage, 'setItem'>, key: string, sessio
 export const arrivalsOf = (deposits: readonly ScannedDeposit[], customerId: bigint): Arrival[] =>
   deposits
     .filter((d) => d.hookCustomerId === customerId)
-    .map((d) => ({ amount: d.amount, txHash: d.txHash, at: d.ledgerTime * 1000 }));
+    .map((d) => ({
+      amount: d.amount,
+      ...(d.fee !== undefined && { fee: d.fee }),
+      txHash: d.txHash,
+      at: d.ledgerTime * 1000,
+    }));
 
 export function attribute(arrivals: readonly Arrival[], pending: bigint): { mine: Arrival[]; earlier: bigint } {
   const mine: Arrival[] = [];

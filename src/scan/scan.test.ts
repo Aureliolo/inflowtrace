@@ -281,6 +281,18 @@ describe('scan with synthetic RPC answers', () => {
     }
   });
 
+  it('carries the transfer fee of the message on the deposit, in Stellar units', async () => {
+    const message = burnMessage();
+    message.set([200], 148 + 164 + 31);
+    const { fetchFn } = replay([
+      health(10),
+      eventsPage([transferEvent(1, target.treasury, amount(9n), target.receiver)], 1000),
+      eventsPage([], 1000),
+      transaction(envelope(receiveCall(message))),
+    ]);
+    expect((await scan(fetchFn, target)).deposits[0]?.fee).toBe(2000n);
+  });
+
   describe('settle events from the treasury', () => {
     const NONCE = Buffer.alloc(32, 0x12);
     const message = () => burnMessage((m) => NONCE.copy(m, 12));

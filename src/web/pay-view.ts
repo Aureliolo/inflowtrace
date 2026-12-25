@@ -232,7 +232,11 @@ function summary(v: PayView): string {
 ` +
     (paid && !known ? '' : row(paid ? 'Paid' : 'Account top-up', usdc(paid ? exactText(p.received) : requested))) +
     (p.stage === 'underpaid' ? row('Received so far', usdc(formatRounded(p.received))) : '') +
-    `${feeRow}${total}</dl>
+    `${feeRow}${total}</dl>` +
+    ((p.stage === 'credited' || p.stage === 'overpaid') && p.fee !== undefined
+      ? `<p class="hint">${MERCHANT_NAME} covers the transfer fee.</p>`
+      : '') +
+    `
 <dl class="ot">${row('Reference', escapeHtml(customerLabel(v.customerId)))}` +
     `${paid ? row('Date', new Date(p.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'long' })) : ''}</dl></details>
 ` +
