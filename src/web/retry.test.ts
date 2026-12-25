@@ -116,6 +116,24 @@ describe('the retry after a failed read', () => {
     expect(reads).toBe(2);
   });
 
+  it('reads again when the connection returns during a read that then fails', async () => {
+    let fail = (): void => undefined;
+    const run = retrying(() => {
+      reads += 1;
+      if (reads > 1) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        fail = () => {
+          resolve(false);
+        };
+      });
+    });
+    const first = run();
+    touch('online');
+    fail();
+    await first;
+    expect(reads).toBe(2);
+  });
+
   it('keeps reading after a read that throws', async () => {
     const run = retrying(() => {
       reads += 1;

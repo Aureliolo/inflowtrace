@@ -287,7 +287,7 @@ function progressStatus({ progress }: DecisionView): Status {
   if (!progress || progress.state === 'resolved') return { tone: '', html: '' };
   if (progress.first) return line('sr', 'clock', 'Recording the first approval. No money moves yet.');
   if (progress.state === 'sending') return line('sr', 'check', 'Sent. Confirming.');
-  const what = progress.choice.kind === 'refund' ? 'Refund arrived' : 'Credit booked';
+  const what = progress.choice.kind === 'refund' ? 'Refund arrived' : 'Matched by hand';
   const after =
     progress.doneAt === undefined || progress.at === undefined || progress.doneAt - progress.at < 1
       ? ''

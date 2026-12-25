@@ -58,7 +58,7 @@ const APPROVED_TAGS = {
   review: 'Approved',
 };
 const DONE_TAGS = {
-  credit: 'Settled: credited',
+  credit: 'Settled: matched by hand',
   refund: 'Settled: refunded',
   hold: 'Settled: held',
   review: 'Settled',
@@ -116,7 +116,7 @@ function settledText({ kind, customerId }: Settled, approval: StrayItem['approva
   const customer = escapeHtml(customerId ?? '');
   const text = {
     refund: 'Refunded on chain by the treasury.',
-    credit: `Credited on chain by the treasury to customer ${customer}.`,
+    credit: `Matched by hand to customer ${customer} and settled on chain by the treasury.`,
     release: `Credited to customer ${customer} on chain by the treasury.`,
     payout: 'Paid out on chain by an approver, since no arrival record held it.',
   };

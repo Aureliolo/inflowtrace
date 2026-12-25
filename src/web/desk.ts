@@ -506,10 +506,17 @@ function openSlots(): { chips: Element; empty: Element; split: HTMLElement; list
 const rowOf = (tx: string): HTMLElement | null =>
   byId('strays-open').querySelector<HTMLElement>(`.row[data-tx="${CSS.escape(tx)}"]`);
 
+// A row under a signed and sent decision must not still ask for it.
+function asSent(item: StrayItem): StrayItem {
+  const flight = flights.get(item.deposit.txHash);
+  if (!flight || flight.first || item.state === 'done') return item;
+  return { ...item, state: 'approved', choice: flight.choice, deposit: { ...item.deposit, decisions: [] } };
+}
+
 function showOpen(desk: DeskView): void {
   const { open, done } = groupDesk(desk.items);
   const kept = done.find((i) => i.deposit.txHash === held && held === selected);
-  const list = openView(kept ? [...open, kept] : open, {
+  const list = openView((kept ? [...open, kept] : open).map(asSent), {
     treasury: desk.treasury,
     customers: config.customers,
     picks: strayPicks,
@@ -766,7 +773,7 @@ async function approve(action: StrayAction): Promise<void> {
     held = tx;
     signing.delete(tx);
     flights.set(tx, { choice: action, by, at: now(), tx: hash, ...(waits && { first: true as const }) });
-    drawCards();
+    showUnmatched();
   };
   signing.set(tx, 'signing');
   drawCards();
@@ -810,7 +817,7 @@ async function approve(action: StrayAction): Promise<void> {
     }
   }
   acting = undefined;
-  if (!outcome.ok) drawCards();
+  if (!outcome.ok) showUnmatched();
   await refresh();
 }
 

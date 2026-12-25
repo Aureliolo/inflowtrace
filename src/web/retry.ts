@@ -45,7 +45,8 @@ export function retrying(read: (auto: boolean) => Promise<boolean>): (auto?: boo
   for (const type of ['pointerdown', 'pointermove', 'keydown', 'scroll', 'visibilitychange'])
     document.addEventListener(type, visited, { capture: true, passive: true });
   addEventListener('online', () => {
-    if (failures > 0) waited();
+    if (running) asked += 1;
+    else if (failures > 0) waited();
   });
   return run;
 }

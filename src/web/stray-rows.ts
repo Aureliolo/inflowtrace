@@ -32,8 +32,11 @@ export function statusOf(item: StrayItem): {
   glyph: 'check' | 'return' | 'alert' | 'clock';
 } {
   if (item.state === 'alert') return { label: 'Refunded, not approved', tone: 'bad', glyph: 'alert' };
-  const given = item.deposit.decisions?.some(({ choice }) => choice.kind === 'refund' || choice.kind === 'credit');
-  if (given && item.state !== 'done') return { label: WAITS_FOR_SECOND, tone: 'info', glyph: 'clock' };
+  const given = item.deposit.decisions?.find(({ choice }) => choice.kind === 'refund' || choice.kind === 'credit');
+  if (given && item.state !== 'done') {
+    const first = given.choice.kind === 'refund' ? 'Refund' : 'Credit';
+    return { label: `${first} ${WAITS_FOR_SECOND.toLowerCase()}`, tone: 'info', glyph: 'clock' };
+  }
   const { kind } = decided(item);
   const approved = item.state === 'approved';
   if (kind === 'credit')
@@ -179,7 +182,7 @@ function replyOutcome({ deposit }: StrayItem): string {
     const to = deposit.chain?.settled?.to;
     return to === undefined ? 'We released it.' : `We released it to ${shortId(to)}.`;
   }
-  return kind === 'payout' ? 'We paid it out.' : 'We matched it to an account by hand.';
+  return kind === 'payout' ? 'We paid it out.' : 'Our team has since added it to the right account.';
 }
 
 export function replyText(item: StrayItem, treasury: Treasury): string {
@@ -223,8 +226,13 @@ const STATUS_LABELS = [
   WAITS_FOR_SECOND,
 ];
 
+const filterLabel = (item: StrayItem): string => {
+  const { label } = statusOf(item);
+  return label.endsWith(WAITS_FOR_SECOND.toLowerCase()) ? WAITS_FOR_SECOND : label;
+};
+
 const strayFacets = (items: readonly StrayItem[], picks: Picks): readonly Facet<StrayItem>[] => {
-  const present = new Set(items.map((item) => statusOf(item).label));
+  const present = new Set(items.map(filterLabel));
   return [
     {
       id: 'status',
@@ -233,7 +241,7 @@ const strayFacets = (items: readonly StrayItem[], picks: Picks): readonly Facet<
         label,
         label,
       ]),
-      matches: (item, value) => statusOf(item).label === value,
+      matches: (item, value) => filterLabel(item) === value,
     },
     amountFacet((item) => item.deposit.amount),
     dateFacet((item) => item.deposit.ledgerTime),

@@ -408,7 +408,7 @@ describe('demo replay', { timeout: 30_000 }, () => {
     expect(settledAs('refund')).toContain(
       `Refunded on chain: the treasury sent it back to the payer in ffffff...ffffff.`,
     );
-    expect(settledAs('credit')).toContain(`Credited on chain to customer 43 in ffffff...ffffff.`);
+    expect(settledAs('credit')).toContain(`Matched by hand to customer 43 and settled on chain in ffffff...ffffff.`);
     expect(settledAs('release')).toContain(`Credited to customer 43 and released on chain in ffffff...ffffff.`);
     expect(settledAs('payout')).toContain(
       `Paid out on chain by an approver, since no arrival record held it, in ffffff...ffffff.`,
