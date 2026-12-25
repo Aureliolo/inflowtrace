@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyHtml, debounce, focusHeading, redraw, rpcFetch } from './shared.ts';
+import { copyHtml, debounce, focusHeading, redraw, rpcFetch, untilDrawn } from './shared.ts';
 
 const ask = () => rpcFetch('https://rpc.test', { method: 'POST', headers: {}, body: '{}' });
 
@@ -72,6 +72,66 @@ describe('copyHtml', () => {
     const html = copyHtml('CABC<1>', 'treasury contract ID');
     expect(html).toContain('<span class="mono">CABC&lt;1&gt;</span>');
     expect(html).toContain('data-copy="CABC&lt;1&gt;" aria-label="Copy treasury contract ID"');
+  });
+});
+
+describe('untilDrawn', () => {
+  let change: () => void;
+  let watching: boolean;
+  let page: EventTarget;
+  let found: boolean;
+  let looked: number;
+  const look = (): boolean => {
+    looked += 1;
+    return found;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    [watching, found, looked] = [false, false, 0];
+    page = new EventTarget();
+    vi.stubGlobal('window', page);
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        constructor(run: () => void) {
+          change = () => {
+            if (watching) run();
+          };
+        }
+        observe(): void {
+          watching = true;
+        }
+        disconnect(): void {
+          watching = false;
+        }
+      },
+    );
+    untilDrawn({} as Node, look);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('looks again on each change until it is drawn', () => {
+    change();
+    found = true;
+    change();
+    change();
+    expect(looked).toBe(3);
+  });
+
+  it.each(['wheel', 'touchmove', 'keydown', 'pointerdown'])('stops waiting on the first %s', (type) => {
+    page.dispatchEvent(new Event(type));
+    expect(watching).toBe(false);
+  });
+
+  it('stops waiting after ten seconds', () => {
+    vi.advanceTimersByTime(9999);
+    expect(watching).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(watching).toBe(false);
   });
 });
 
@@ -250,6 +310,13 @@ describe('redraw', () => {
     expect(element('.table-wrap')?.scrollLeft).toBe(40);
     expect(page.activeElement?.getAttribute('data-copy')).toBe('b-address');
     expect(nodes).toContain(page.activeElement);
+  });
+
+  it('takes no focus it did not hold', () => {
+    page.activeElement = null;
+    draw(table(row('a')));
+    draw(table(row('a')));
+    expect(page.activeElement).toBeNull();
   });
 
   it('leaves the focus alone when it was outside the list', () => {

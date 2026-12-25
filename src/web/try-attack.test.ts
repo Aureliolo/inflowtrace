@@ -9,6 +9,10 @@ const serverOptions = vi.hoisted((): unknown[] => []);
 vi.mock('@stellar/stellar-sdk', async (original) => {
   const real = await original<typeof import('@stellar/stellar-sdk')>();
   class Server extends real.rpc.Server {
+    override getAccount(): Promise<never> {
+      return Promise.reject(new Error('offline'));
+    }
+
     constructor(...args: ConstructorParameters<typeof real.rpc.Server>) {
       super(...args);
       serverOptions.push(args[1]);
@@ -124,6 +128,51 @@ describe('tryAttack', () => {
   it('gives the RPC server a time limit', () => {
     mountAttacks({ querySelectorAll: () => [], addEventListener: () => undefined } as unknown as HTMLElement, config);
     expect(serverOptions).toContainEqual({ timeout: 20_000 });
+  });
+
+  it.each([
+    ['gives the focus back to the Run button once the check is done', false],
+    ['leaves the focus where the visitor moved it during the check', true],
+  ])('%s', async (_name, moved) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const page = { activeElement: undefined as unknown, body: {} };
+    class Control {
+      readonly dataset = { attack: '0' };
+      off = false;
+      set disabled(on: boolean) {
+        this.off = on;
+        if (on && page.activeElement === this) page.activeElement = page.body;
+      }
+      focus(): void {
+        page.activeElement = this;
+      }
+      closest(): this {
+        return this;
+      }
+    }
+    const button = new Control();
+    const slot = { className: '', textContent: '', innerHTML: '' };
+    let click: ((event: { target: unknown }) => void) | undefined;
+    const panel = {
+      querySelectorAll: (selector: string) => (selector === '[data-attack]' ? [button] : [slot]),
+      addEventListener: (_: string, listener: typeof click) => {
+        click = listener;
+      },
+    };
+    vi.stubGlobal('document', page);
+    vi.stubGlobal('Element', Control);
+    mountAttacks(panel as unknown as HTMLElement, config);
+    button.focus();
+    click?.({ target: button });
+    expect([button.off, slot.textContent]).toEqual([true, 'Checking on the testnet. Nothing is sent.']);
+    const elsewhere = {};
+    if (moved) page.activeElement = elsewhere;
+    await vi.waitFor(() => {
+      expect(button.off).toBe(false);
+    });
+    expect(slot.innerHTML).toContain('could not run');
+    expect(page.activeElement).toBe(moved ? elsewhere : button);
+    vi.unstubAllGlobals();
   });
 
   it('does not call another error a refusal', async () => {

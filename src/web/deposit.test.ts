@@ -451,6 +451,11 @@ describe('the lookup', () => {
     expect(html).not.toContain('<b>');
     expect(html).toContain('role="status"');
   });
+
+  it('puts the focus back in the field after a search, and takes none on a fresh page', () => {
+    expect(pageHtml(EXAMPLE_TX)).toContain(' autofocus ');
+    expect(pageHtml('')).not.toContain('autofocus');
+  });
 });
 
 const account = privateKeyToAccount(`0x${'11'.repeat(32)}`);

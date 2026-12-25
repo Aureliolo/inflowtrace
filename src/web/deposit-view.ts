@@ -14,7 +14,7 @@ export const pageHtml = (tx: string): string =>
   `<div class="co inv"><main class="right"><div class="rin">${brand('')}` +
   `<div class="sh"><h1>Find a deposit</h1></div><p class="muted">Paid and cannot see the money? Look it up here.</p>` +
   `<form class="find" action="deposit.html" method="get"><div class="fld"><label for="tx">Source transaction hash</label>` +
-  `<input class="mono" id="tx" name="tx" value="${escapeHtml(tx)}" required pattern="\\s*0x[0-9a-fA-F]{64}\\s*" ` +
+  `<input class="mono" id="tx" name="tx" value="${escapeHtml(tx)}"${tx === '' ? '' : ' autofocus'} required pattern="\\s*0x[0-9a-fA-F]{64}\\s*" ` +
   `title="0x and 64 hex digits" placeholder="0x…" autocomplete="off" spellcheck="false" aria-describedby="tx-hint">` +
   `<p class="hint" id="tx-hint">0x and 64 hex digits, from the wallet or network you paid on.</p></div>` +
   `<button class="btn primary" type="submit">${icon('search')}Find</button></form>` +

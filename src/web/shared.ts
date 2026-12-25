@@ -93,6 +93,24 @@ export function debounce(run: () => void, ms: number): () => void {
   };
 }
 
+const PATIENCE_MS = 10_000;
+
+export function untilDrawn(box: Node, drawn: () => boolean): void {
+  if (drawn()) return;
+  const over = new AbortController();
+  const watch = new MutationObserver(() => {
+    if (drawn()) end();
+  });
+  const end = (): void => {
+    watch.disconnect();
+    over.abort();
+  };
+  for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown'])
+    window.addEventListener(type, end, { signal: over.signal });
+  setTimeout(end, PATIENCE_MS);
+  watch.observe(box, { childList: true, subtree: true });
+}
+
 const INTERACTIVE = 'a, button, input, select, label, summary';
 
 export function initExpand(): void {
