@@ -1,4 +1,4 @@
-import type { DeskItem } from '../demo/demo.ts';
+import type { DeskItem } from '../desk/items.ts';
 import { recordedAt, type DeskView } from './desk-model.ts';
 import type { ChainBalance } from './payments.ts';
 import type { Arrived, Transit } from './transit.ts';

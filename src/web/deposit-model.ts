@@ -2,7 +2,7 @@ import { createPublicClient, createWalletClient, custom, type Address, type EIP1
 import { claimCode, claimFields, claimMessage, isCustomerId } from '../claim/claim.ts';
 import { CHAINS, STELLAR_DOMAIN, chainOfDomain, type ChainName } from '../burn/chains.ts';
 import { depositFactoriesOf, type Deployments } from '../deploy/record.ts';
-import { deskItems, viaDepositAddress } from '../demo/demo.ts';
+import { deskItems, viaDepositAddress } from '../desk/items.ts';
 import { attestationUrl, type FetchFn } from '../relayer/attestation.ts';
 import { mergeDeposits } from '../recovery/load.ts';
 import { contractOf } from '../recovery/address.ts';

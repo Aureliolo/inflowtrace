@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'json' };
 import sandboxApprover from '../../data/sandbox-approver.json' with { type: 'json' };
-import type { StrayItem } from '../demo/page.ts';
+import type { StrayItem } from '../desk/html.ts';
 import { pqKeyId } from '../refund/pq.ts';
 import type { RecordedDecision } from '../recovery/types.ts';
 import { withDecisions } from '../scan/decisions.ts';

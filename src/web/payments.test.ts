@@ -4,8 +4,8 @@ import { parseDeposits } from '../recovery/load.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { arrange } from './desk-model.ts';
 import { inflow } from './home.ts';
-import type { DeskItem } from '../demo/demo.ts';
-import type { StrayItem } from '../demo/page.ts';
+import type { DeskItem } from '../desk/items.ts';
+import type { StrayItem } from '../desk/html.ts';
 import {
   bookedTreasuries,
   detailId,

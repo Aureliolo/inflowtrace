@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { StrayItem } from '../demo/page.ts';
+import type { StrayItem } from '../desk/html.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { checkable, decisionCard, defaultPick, type DecisionView } from './decision-card.ts';
 import type { Wallet } from './freighter.ts';

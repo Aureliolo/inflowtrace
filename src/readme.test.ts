@@ -269,6 +269,17 @@ describe('README at a glance', () => {
       expect(readme).toContain(limit);
   });
 
+  it('lists every muxed delivery docs/market.md counts, with the address cut short', () => {
+    const market = read('../docs/market.md');
+    const rows = read('../docs/muxed-arrivals.csv').trim().split('\n').slice(1);
+    expect(market).toContain(`${String(rows.length)} carried a muxed address`);
+    expect(market).toContain('(muxed-arrivals.csv)');
+    for (const row of rows)
+      expect(row).toMatch(
+        /,M[A-Z2-7]{5}\.{3}[A-Z2-7]{4},\d+,https:\/\/stellar\.expert\/explorer\/public\/tx\/[0-9a-f]{64}$/u,
+      );
+  });
+
   it('states the returned deposits as docs/returned-deposits.csv lists them', () => {
     const market = read('../docs/market.md');
     const rows = read('../docs/returned-deposits.csv')

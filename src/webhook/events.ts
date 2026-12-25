@@ -1,5 +1,5 @@
 import { STELLAR_DOMAIN, chainOfDomain } from '../burn/chains.ts';
-import type { DeskItem } from '../demo/demo.ts';
+import type { DeskItem } from '../desk/items.ts';
 import type { Deposit, RecordedDecision, Settled } from '../recovery/types.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 
