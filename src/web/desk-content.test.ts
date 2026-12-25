@@ -58,6 +58,35 @@ describe('payments', () => {
   });
 });
 
+describe('the statement and the search key hint', () => {
+  const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+
+  it('turns into one line per figure with a ruled balance in a narrow card', () => {
+    expect(css).toContain('.tre > div {\n  container-type: inline-size;');
+    expect(css).toMatch(/@container \(width < 700px\) \{\s*\.stmt \{\s*flex-direction: column;/);
+    expect(css).toMatch(/\.stmt div:last-child \{\s*border-top: 1px solid/);
+  });
+
+  it('shows the slash key only where there is a pointer to hover, and not while focused or filled', () => {
+    expect(css).toMatch(/\.search kbd \{\s*display: none;/);
+    expect(css).toMatch(/@media \(hover: hover\) \{\s*\.search:not\(:focus-within\) input:placeholder-shown \+ kbd/);
+    expect(readFileSync(new URL('./desk.ts', import.meta.url), 'utf8')).toContain(
+      '<kbd aria-hidden="true">/</kbd></label>',
+    );
+  });
+});
+
+describe('a pressed button', () => {
+  it('goes a shade darker and 1 px down, and stays still under reduced motion', () => {
+    const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    const block = /@media \(prefers-reduced-motion: no-preference\) \{[^@]*?:active \{[^}]*\}/.exec(css)?.[0];
+    expect(block).toContain(':is(button, .btn):not(:disabled):active');
+    expect(block).toContain('filter: brightness(0.92);');
+    expect(block).toContain('translate: 0 1px;');
+    expect(block).toContain('translate 120ms');
+  });
+});
+
 describe('the card headings', () => {
   it('keeps a gap between a heading icon and its label', () => {
     expect(readFileSync(new URL('./styles.css', import.meta.url), 'utf8')).toContain(

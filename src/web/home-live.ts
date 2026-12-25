@@ -5,7 +5,6 @@ import { SESSION_PREFIX } from './pay-model.ts';
 export const REREAD_MS = 60_000;
 const IDLE_MS = 30 * 60_000;
 export const SETTLED_LINK = '#sandbox-card .dc-steps [data-f="tx"]';
-const UNKEYED = new Set(['aria-controls', 'aria-expanded', 'disabled', 'style']);
 
 export const isLive = (view: DeskView | undefined, failed: boolean): boolean =>
   view !== undefined && !isSaved(view) && !failed;
@@ -68,29 +67,4 @@ export function onRevisit(target: EventTarget, redraw: () => void): void {
   target.addEventListener('storage', (event) => {
     if ((event as StorageEvent).key?.startsWith(SESSION_PREFIX)) redraw();
   });
-}
-
-const identity = (element: Element): string =>
-  [
-    element.closest('tr')?.textContent ?? '',
-    element.tagName,
-    ...[...element.attributes].filter(({ name }) => !UNKEYED.has(name)).map(({ value }) => value),
-  ].join('|');
-
-export function redrawInPlace(host: HTMLElement, draw: () => void, active: Element | null): void {
-  const open = new Set([...host.querySelectorAll('.xb[aria-expanded="true"]')].map(identity));
-  const focused = active !== null && host.contains(active) ? active : undefined;
-  const alike = (): HTMLElement[] => (focused ? [...host.querySelectorAll<HTMLElement>(focused.tagName)] : []);
-  const at = focused ? alike().indexOf(focused as HTMLElement) : -1;
-  const wanted = focused && identity(focused);
-  draw();
-  for (const button of host.querySelectorAll('.xb')) {
-    if (!open.has(identity(button))) continue;
-    button.setAttribute('aria-expanded', 'true');
-    const detail = button.closest('tr')?.nextElementSibling;
-    if (detail) detail.removeAttribute('hidden');
-  }
-  if (!focused) return;
-  const next = alike();
-  (next.find((element) => identity(element) === wanted) ?? next[at])?.focus({ preventScroll: true });
 }

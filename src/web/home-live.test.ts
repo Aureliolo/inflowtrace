@@ -1,15 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskView } from './desk-model.ts';
-import {
-  idleClock,
-  isLive,
-  onRevisit,
-  onTestPayment,
-  redrawInPlace,
-  rereadDue,
-  watchSettled,
-  type Reread,
-} from './home-live.ts';
+import { idleClock, isLive, onRevisit, onTestPayment, rereadDue, watchSettled, type Reread } from './home-live.ts';
 import { sessionKey } from './pay-model.ts';
 
 const due: Reread = { hidden: false, view: 'home', live: true, dialog: false, reading: false, idleMs: 0 };
@@ -97,32 +88,5 @@ describe('the Try it wiring', () => {
     target.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
     target.dispatchEvent(Object.assign(new Event('storage'), { key: sessionKey('C', '43', '2') }));
     expect(draws).toBe(2);
-  });
-});
-
-describe('redrawing in place', () => {
-  const link = (href: string, focused: string[]) => ({
-    tagName: 'A',
-    attributes: [{ name: 'href', value: href }],
-    closest: () => null,
-    focus: () => void focused.push(href),
-  });
-
-  it('gives the focus back to the same control, even when a new one is drawn before it', () => {
-    const focused: string[] = [];
-    let links = [link('#a', focused), link('#b', focused)];
-    const held = links[1] as unknown as Element;
-    const host = {
-      contains: () => true,
-      querySelectorAll: (selector: string) => (selector === 'A' ? links : []),
-    } as unknown as HTMLElement;
-    redrawInPlace(
-      host,
-      () => {
-        links = ['#new', '#a', '#b'].map((href) => link(href, focused));
-      },
-      held,
-    );
-    expect(focused).toEqual(['#b']);
   });
 });

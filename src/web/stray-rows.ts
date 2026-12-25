@@ -354,7 +354,7 @@ export function resolvedTable(
 ): string {
   if (items.length === 0) return emptyCard('check', 'Nothing resolved yet');
   const newest = items.toSorted((a, b) => settledTime(b) - settledTime(a));
-  const rows = newest.map((item, i) => {
+  const rows = newest.map((item) => {
     const { settled } = item.deposit.chain ?? {};
     const approval = approvalOf(item, approvers);
     const tx = settled?.txHash;
@@ -374,7 +374,7 @@ export function resolvedTable(
       settled === undefined || settled.kind === 'refund' ? ' to the sender' : resolutionParty(item, customers);
     const given = settled?.kind === 'payout' ? null : namedId(item.deposit);
     const at = settled?.at === undefined ? approval?.at : approvedWhen(new Date(settled.at * 1000).toISOString());
-    const id = `r${String(i)}`;
+    const id = escapeHtml(`r-${item.deposit.txHash}-${item.deposit.chain?.eventId ?? ''}`);
     const open = opened.has(item.deposit.txHash);
     const hash = escapeHtml(item.deposit.txHash);
     return (
