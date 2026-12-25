@@ -23,6 +23,7 @@ import {
   failureHtml,
   loadingHtml,
   pageHtml,
+  readingHtml,
   resultHtml,
   stepsHtml,
   wrongWalletHtml,
@@ -41,10 +42,22 @@ byId('app').innerHTML = ICONS + pageHtml(tx);
 const result = byId('result');
 
 function offerClaim(read: Promise<Found>): void {
-  document.getElementById('claim')?.addEventListener('submit', (event) => {
+  const form = document.getElementById('claim');
+  const button = form?.querySelector('button');
+  form?.addEventListener('submit', (event) => {
     event.preventDefault();
-    void read.then(({ deposit }) => deposit && claim(deposit));
+    if (button) void press(button, read);
   });
+}
+
+async function press(button: HTMLButtonElement, read: Promise<Found>): Promise<void> {
+  const out = byId('claimed');
+  button.disabled = true;
+  out.innerHTML = readingHtml;
+  const { deposit } = await read;
+  out.innerHTML = '';
+  if (deposit) await claim(deposit);
+  button.disabled = false;
 }
 
 async function claim(deposit: NonNullable<Found['deposit']>): Promise<void> {
@@ -55,7 +68,7 @@ async function claim(deposit: NonNullable<Found['deposit']>): Promise<void> {
     return;
   }
   try {
-    const signed = await signClaim(ethereum, deposit, control('customer', HTMLInputElement).value);
+    const signed = await signClaim(ethereum, deposit, control('customer', HTMLInputElement).value, reads.iris);
     if ('code' in signed) out.innerHTML = claimedHtml(signed.code, location.href);
     else if ('badId' in signed) out.innerHTML = claimNoteHtml('bad', 'That is not a customer ID. Check the number.');
     else out.innerHTML = wrongWalletHtml(signed.wrongWallet, deposit.sender);

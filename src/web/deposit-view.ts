@@ -26,6 +26,8 @@ export const pageHtml = (tx: string): string =>
 
 export const loadingHtml = '<p class="live"><span class="spin" aria-hidden="true"></span> Looking for the payment.</p>';
 
+export const readingHtml = '<p class="live"><span class="spin" aria-hidden="true"></span> Reading the payment.</p>';
+
 export const badHashHtml = `<div class="res bad" role="alert">${icon('alert')}<span>That is not a transaction hash. It is 64 hex digits, with 0x in front on a source network.</span></div>`;
 
 type Tone = 'ok' | 'warn' | 'bad' | 'info';
@@ -162,9 +164,8 @@ function outcome(found: Found, from: ChainName): string {
   switch (state.kind) {
     case 'credited': {
       const to = `customer ID ${escapeHtml(state.customerId)}`;
-      return settled
-        ? done(`Released for ${to}`, settled.at, settled.txHash)
-        : step('done', `Credited to ${to}`, 'In the same transaction.');
+      const credit = step('done', `Credited to ${to}`, 'In the same transaction.');
+      return settled ? credit + done(`Released for ${to}`, settled.at, settled.txHash) : credit;
     }
     case 'by-hand':
       return done(
