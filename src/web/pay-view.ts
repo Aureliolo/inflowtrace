@@ -166,8 +166,14 @@ function offer(v: PayView, method: Method): string {
   return `${price}, under 5 min`;
 }
 
+const invoiced = ({ config, customerId, amount }: PayView): boolean =>
+  config.customers
+    .find((c) => c.id === BigInt(customerId))
+    ?.openInvoices.some((i) => !i.recurring && i.amount === toStellarUnits(amount)) === true;
+
 function feeWarning(v: PayView): string {
   if (v.network === 'stellar' || (plannedFee(v) ?? 1n) === 0n) return '';
+  if (invoiced(v)) return `<p class="hint">Circle's transfer fee is covered by ${MERCHANT_NAME}.</p>`;
   return (
     `<p class="hint">The fee comes out of your payment, so slightly less than ${amountView(v.amount).text} USDC ` +
     'is credited.</p>'
@@ -189,14 +195,11 @@ const viaWallet = (v: PayView): boolean =>
 const fit = (text: string): string =>
   text.length > 20 ? ' s3' : text.length > 16 ? ' s2' : text.length > 12 ? ' s1' : '';
 
-function feeNote({ progress: p, config, customerId, amount }: PayView): string {
-  if ((p.stage !== 'credited' && p.stage !== 'overpaid') || p.fee === undefined) return '';
-  const asked = toStellarUnits(amount);
-  const invoiced = config.customers
-    .find((c) => c.id === BigInt(customerId))
-    ?.openInvoices.some((i) => !i.recurring && i.amount === asked);
-  return invoiced
-    ? `<p class="fee-note">Paid in full. ${MERCHANT_NAME} covers the ${exactText(p.fee)} USDC transfer fee.</p>`
+function feeNote(v: PayView): string {
+  const { progress: p } = v;
+  if ((p.stage !== 'credited' && p.stage !== 'overpaid') || p.fee === undefined || p.loose !== undefined) return '';
+  return invoiced(v)
+    ? `<p class="fee-note">Paid in full. ${MERCHANT_NAME} covers the ${exactText(toStellarUnits(v.amount) - p.credited)} USDC transfer fee.</p>`
     : '';
 }
 
@@ -489,7 +492,7 @@ const stepHtml = (s: StepView): string =>
 
 function status(v: PayView): string {
   const { progress: p, network } = v;
-  const base = headline(p, toStellarUnits(v.amount), network);
+  const base = headline(p, toStellarUnits(v.amount), network, invoiced(v));
   if (!base) return '';
   const requested = amountView(v.amount).text;
   const credited = p.stage === 'credited' || p.stage === 'overpaid';

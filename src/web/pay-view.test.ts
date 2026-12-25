@@ -467,7 +467,28 @@ describe('transfer fee', () => {
   const fee = { fee: 10_020n };
 
   it('says the shop covers it on a paid invoice', () => {
-    expect(payHtml(view({ customerId: '43', amount: invoice, progress: credited(fee) }))).toContain(line);
+    expect(
+      payHtml(view({ customerId: '43', amount: invoice, progress: credited({ ...fee, credited: 10_990_200n }) })),
+    ).toContain(line);
+  });
+
+  it('credits the shop only with the part of the fee it covered', () => {
+    const progress = credited({ ...fee, credited: 10_995_220n });
+    expect(payHtml(view({ customerId: '43', amount: invoice, progress }))).toContain('covers the 0.0005 USDC');
+  });
+
+  it('says on an invoice before payment that the shop covers the fee', () => {
+    const html = payHtml(view({ customerId: '43', amount: invoice, feeBps: 5.01 }));
+    expect(html).toContain(`Circle's transfer fee is covered by ${MERCHANT_NAME}.`);
+    expect(html).not.toContain('The fee comes out of your payment');
+  });
+
+  it('does not call an invoice paid in full when several payments reached it', () => {
+    const progress = credited({ ...fee, credited: 10_990_200n, loose: 2 });
+    const html = payHtml(view({ customerId: '43', amount: invoice, progress }));
+    expect(html).not.toContain('Paid in full');
+    expect(html).not.toContain('Payment complete');
+    expect(html).toContain('received in 2 payments');
   });
 
   it('says nothing about covering on a top-up, or when the arrival alone reached the amount', () => {

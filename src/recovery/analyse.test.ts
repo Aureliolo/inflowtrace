@@ -183,7 +183,7 @@ describe('matchInvoices', () => {
   const match = (amount: bigint, fee?: bigint) => matchInvoices([invoice], [{ amount, fee }]);
 
   it('counts the transfer fee, so an arrival short by it is paid', () => {
-    expect(match(19_998_000n, 2000n)).toEqual({ open: [], settled: [{ invoice, fee: 2000n }] });
+    expect(match(19_998_000n, 2000n)).toEqual({ open: [], settled: [{ invoice, covered: 2000n }] });
   });
 
   it('keeps an invoice open when the arrival is one unit short beyond the fee', () => {
@@ -201,12 +201,20 @@ describe('matchInvoices', () => {
     expect(match(20_000_001n).open).toEqual([invoice]);
   });
 
+  it('allows 10 basis points for a fee not recorded, on a cross-chain arrival only', () => {
+    const arrived = (amount: bigint, sourceChain: 6 | 'stellar') => matchInvoices([invoice], [{ amount, sourceChain }]);
+    expect(arrived(19_998_000n, 6)).toEqual({ open: [], settled: [{ invoice }] });
+    expect(arrived(20_002_000n, 6).open).toEqual([]);
+    expect(arrived(19_979_999n, 6).open).toEqual([invoice]);
+    expect(arrived(19_998_000n, 'stellar').open).toEqual([invoice]);
+  });
+
   it('takes the exact amount before the one the fee reaches', () => {
     const low = { reference: 'INV-LOW', amount: 10_000_000_000n };
     const high = { reference: 'INV-HIGH', amount: 10_005_000_000n };
     const { open, settled } = matchInvoices([low, high], [{ amount: 10_003_700_000n, fee: 1_300_000n }]);
     expect(open).toEqual([low]);
-    expect(settled).toEqual([{ invoice: high, fee: 1_300_000n }]);
+    expect(settled).toEqual([{ invoice: high, covered: 1_300_000n }]);
     const both = matchInvoices([low, high], [{ amount: 10_003_700_000n, fee: 5_000_000n }, { amount: low.amount }]);
     expect(both.open).toEqual([]);
   });

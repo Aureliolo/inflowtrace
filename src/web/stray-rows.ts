@@ -103,7 +103,7 @@ export const customerName = (id: bigint, customers: readonly Customer[]): string
 
 function earlierKind(item: DeskItem, customerId: bigint): 'credited' | 'released' | undefined {
   const settled = item.deposit.chain?.settled;
-  if (item.status === 'paid' && settled?.kind !== 'release')
+  if (item.status === 'paid' && settled?.kind !== 'release' && settled?.kind !== 'refund')
     return item.customerId === customerId ? 'credited' : undefined;
   if (settled?.customerId !== String(customerId)) return undefined;
   if (settled.kind === 'release' && settled.to !== undefined && isOwnAccount(settled.to)) return undefined;

@@ -3,6 +3,7 @@ import { chainOfDomain } from '../burn/chains.ts';
 import { isValidSender } from './address.ts';
 import type { Candidate } from './rank.ts';
 import type { Customer, Exception, Reason, SourceChain } from './types.ts';
+import { BURN_TO_STELLAR } from '../scan/message.ts';
 
 export type Choice =
   { kind: 'credit'; customerId: bigint } | { kind: 'refund' } | { kind: 'hold' } | { kind: 'review' };
@@ -54,13 +55,11 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-const CCTP_STEP = 10n;
-
 export function refundRefusal(sourceChain: SourceChain, refundTo: string | null, amount: bigint): string | undefined {
   if (chainOfDomain(sourceChain) === undefined || refundTo === null || !isValidSender(sourceChain, refundTo)) {
     return 'The deposit did not come from a chain CCTP can refund to, or the refund address is not valid there.';
   }
-  return amount <= 0n || amount % CCTP_STEP !== 0n
+  return amount <= 0n || amount % BURN_TO_STELLAR !== 0n
     ? 'The amount is zero or has a seventh decimal that CCTP cannot carry.'
     : undefined;
 }
