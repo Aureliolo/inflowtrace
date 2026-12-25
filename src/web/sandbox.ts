@@ -1,6 +1,9 @@
 import type { Treasury } from '../recovery/types.ts';
 import { Networks, rpc } from '@stellar/stellar-sdk';
 import sandboxApprover from '../../data/sandbox-approver.json' with { type: 'json' };
+import snapshotJson from '../../data/desk-snapshot.json?raw';
+import { parseDeposits } from '../recovery/load.ts';
+import { moneyText } from '../recovery/format.ts';
 import type { StrayItem } from '../demo/page.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
@@ -17,7 +20,7 @@ import {
   type WebConfig,
 } from './config.ts';
 import { keepDesk, savedDesk, type DeskView } from './desk-model.ts';
-import { asOfHtml } from './payments.ts';
+import { asOfHtml, dayOf } from './payments.ts';
 import type { IrisLookup } from './iris.ts';
 import {
   SANDBOX_DISABLED,
@@ -86,12 +89,23 @@ import {
   type Check,
 } from './test-payment.ts';
 import { icon, spinIcon } from './icons.ts';
-import { customerName } from './stray-rows.ts';
+import { customerName, depositHash } from './stray-rows.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 const REREAD_ONCE_MS = 15_000;
 const CHECK_TIMEOUT_MS = 30_000;
 const SECOND_TAP_MS = 500;
+
+const RECORDED_RUN = '4b36c1a9f19d1046fe8e017b2019041f8641288935f12cecddb1b4fd66f4558b';
+
+function recordedRunHtml({ treasury }: WebConfig): string {
+  const run = parseDeposits(snapshotJson).find((deposit) => deposit.txHash === RECORDED_RUN);
+  const settled = run?.chain?.settled;
+  if (!run?.hookCustomerId || !settled?.customerId || settled.at === undefined) return '';
+  const amount = `${moneyText(run.amount, treasury.minAmount)} USDC`;
+  const text = `${amount} for unknown ID ${String(run.hookCustomerId)}, credited to customer ${settled.customerId} on ${dayOf(settled.at)}`;
+  return `<p class="hint">Recorded run: <a href="${depositHash(run.txHash)}">${text}</a> (main treasury).</p>`;
+}
 
 export function mountSandbox(
   app: HTMLElement,
@@ -300,7 +314,7 @@ export function mountSandbox(
       below +
         (folded ? waitingLine(waiting.length) : '') +
         waiting.map((item) => waitingRowHtml(item, table, acting, mine.has(item.deposit.txHash))).join('') +
-        (current || pending.length > 0 ? '' : emptyHtml()) +
+        (current || pending.length > 0 ? '' : emptyHtml() + recordedRunHtml(config)) +
         historyHtml(done, {
           treasury: table,
           customers: shown.customers,
@@ -450,7 +464,7 @@ export function mountSandbox(
         if (!before || changed) render();
         return false;
       }
-      const html = noDataHtml(navigator.onLine);
+      const html = noDataHtml(navigator.onLine) + recordedRunHtml(config);
       if (top.dataset['html'] === html) return false;
       byId('sandbox-balance').hidden = true;
       byId('sandbox-balance').replaceChildren();
