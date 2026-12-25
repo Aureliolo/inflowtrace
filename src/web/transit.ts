@@ -47,17 +47,36 @@ const withoutRetryAfter =
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
 
+const DEAD_FOR_MS = 5 * 60 * 1000;
+const deadUntil = new Map<string, number>();
+
+// A browser reports an unresolved name or a refused connection as a TypeError.
+const skippingDead =
+  (url: string, base: typeof fetch): typeof fetch =>
+  async (input, init) => {
+    if (Date.now() < (deadUntil.get(url) ?? 0)) throw new TypeError('address skipped after it failed');
+    try {
+      return await base(input, init);
+    } catch (error) {
+      if (error instanceof TypeError) deadUntil.set(url, Date.now() + DEAD_FOR_MS);
+      throw error;
+    }
+  };
+
 export const sourceTransports = (
   name: ChainName,
   tuning: { fetchFn?: typeof fetch; retryDelay?: number } = {},
-): [Transport, Transport] => {
+): Transport[] => {
+  const { rpc, backup }: { rpc: string; backup?: string } = CHAINS[name];
   const options = {
     timeout: 4000,
     retryCount: 1,
     retryDelay: tuning.retryDelay ?? RETRY_WAIT_MS,
     fetchFn: withoutRetryAfter(tuning.fetchFn),
   };
-  return [http(CHAINS[name].rpc, options), http(undefined, options)];
+  const skipped = (url: string): Transport => http(url, { ...options, fetchFn: skippingDead(url, options.fetchFn) });
+  // The last address is never skipped, so a page that was offline can still read at once.
+  return [...[rpc, ...(backup ? [backup] : [])].map(skipped), http(undefined, options)];
 };
 
 export const sourceTransport = (name: ChainName, tuning?: Parameters<typeof sourceTransports>[1]): Transport =>

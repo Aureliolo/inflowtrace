@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 import type { TimedReader } from '../watch/reader.ts';
 import { createPublicClient } from 'viem';
-import { sepolia } from 'viem/chains';
+import { arbitrumSepolia, sepolia } from 'viem/chains';
 import { DELAYED_AFTER, isDelayed, readTransit, sourceTransport } from './transit.ts';
 
 const tx = (n: number): Hex => `0x${String(n).repeat(64)}`;
@@ -228,6 +228,30 @@ describe('sourceTransport', () => {
     const started = Date.now();
     expect(await head(limited)).toBe(16n);
     expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('leaves an address that could not be reached alone for some minutes', async () => {
+    const hosts: string[] = [];
+    const blocked: typeof fetch = (input) => {
+      const { host } = new URL(input instanceof Request ? input.url : String(input));
+      hosts.push(host);
+      return host === 'arbitrum-sepolia-rpc.publicnode.com'
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve(answer());
+    };
+    const read = () =>
+      createPublicClient({
+        chain: arbitrumSepolia,
+        transport: sourceTransport('arbitrum-sepolia', { fetchFn: blocked, retryDelay: 1 }),
+      }).getBlockNumber({ cacheTime: 0 });
+    const asked = () => hosts.filter((host) => host === 'arbitrum-sepolia-rpc.publicnode.com').length;
+    await read();
+    await read();
+    expect(asked()).toBe(1);
+    vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+    await read();
+    vi.useRealTimers();
+    expect(asked()).toBe(2);
   });
 
   it('falls back to a second public endpoint when the first keeps answering 429', async () => {
