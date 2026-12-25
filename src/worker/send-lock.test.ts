@@ -167,17 +167,33 @@ describe('the shared send guard', () => {
     expect(await lock.claim(false, 'third')).toBe(true);
   });
 
-  it('passes the owner through the shared object, so a stale release frees nothing', async () => {
+  const sharedGate = (): ReturnType<typeof namespaceGate> => {
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
-    const gate = namespaceGate({
+    return namespaceGate({
       idFromName: (name) => name,
       get: () => ({ fetch: (url, init) => object.fetch(new Request(url, init)) }),
     });
+  };
+
+  it('passes the owner through the shared object, so a stale release frees nothing', async () => {
+    const gate = sharedGate();
     expect(await gate.claim(false, 'a')).toBe(true);
     await gate.release(false, 'b');
     expect(await gate.claim(false, 'c')).toBe(false);
     await gate.release(false, 'a');
     expect(await gate.claim(false, 'c')).toBe(true);
+  });
+
+  it('passes a hold through the shared object, so the flag runs out after it', async () => {
+    vi.useFakeTimers();
+    const gate = sharedGate();
+    await gate.claim(false, 'a');
+    await gate.release(false, 'a', 90);
+    vi.advanceTimersByTime(89_999);
+    expect(await gate.claim(false, 'b')).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(await gate.claim(false, 'b')).toBe(true);
+    vi.useRealTimers();
   });
 
   it.each([true, false])('keeps the flag until it runs out when a burn may be out (spaced %s)', async (spaced) => {
@@ -221,6 +237,20 @@ describe('the webhook log', () => {
     expect(sent).toHaveLength(KEEP_SENT);
     expect(sent.at(-1)).toBe('new');
     expect(sent).not.toContain('old0');
+  });
+
+  it('reads and writes many notes in one call each through the Durable Object routes', async () => {
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    const fetch = vi.fn((url: string, init?: { method: string; body?: string }) =>
+      object.fetch(new Request(url, init)),
+    );
+    const gate = namespaceGate({ idFromName: () => 'id', get: () => ({ fetch }) });
+    await gate.rememberAll([
+      ['a', '1'],
+      ['b', '2'],
+    ]);
+    expect(await gate.pendingAll(['a', 'none', 'b'])).toEqual(['1', undefined, '2']);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('reaches the same log through the Durable Object routes', async () => {
