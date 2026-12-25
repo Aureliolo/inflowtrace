@@ -28,6 +28,7 @@ function io(overrides: Partial<Io> = {}): Io {
 }
 
 const BURN_TX = `0x${'ab'.repeat(32)}`;
+const APPROVER = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
 const missingError = (): Error => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
 const missing = (): string => {
   throw missingError();
@@ -402,7 +403,7 @@ describe('inflowtrace CLI', () => {
     const read = () => JSON.stringify({ ...DEPLOYMENTS, approver: Keypair.random().publicKey() });
     const r = await run(['deploy', ...MAIN, '--force'], io({ write, exec: deployExec, read }));
     expect(r.code).toBe(0);
-    expect((JSON.parse(write.mock.calls[0]?.[1] as string) as { approver?: string }).approver).toBe('GAPPROVER');
+    expect((JSON.parse(write.mock.calls[0]?.[1] as string) as { approver?: string }).approver).toBe(APPROVER);
   });
 
   it('says a live refund also writes refunds.json in the working folder', async () => {
@@ -426,7 +427,7 @@ describe('inflowtrace CLI', () => {
   });
 
   const OUT = { approver: join(tmpdir(), 'inflowtrace-approver.txt'), pq: join(tmpdir(), 'inflowtrace-pq.txt') };
-  const MAIN = ['--approver', 'GAPPROVER', '--limit', '1.5'];
+  const MAIN = ['--approver', APPROVER, '--limit', '1.5'];
   const LIMITS = ['--limit', '1.5', '--pq-limit', '1.5'];
   const mainRecord = (path: string): string =>
     path.endsWith('deployments.json') ? JSON.stringify(DEPLOYMENTS) : readFileSync(path, 'utf8');
@@ -516,6 +517,48 @@ describe('inflowtrace CLI', () => {
     expect(exec.mock.calls[0]?.[1]).toContain(DEPLOYMENTS.treasury.id);
   });
 
+  it('records the first rotation even when the second one fails', async () => {
+    const write = vi.fn();
+    const exec = vi.fn((command: string, args: string[]) => {
+      if (args.includes('add_pq_approver')) throw new Error('no network');
+      return deployExec(command, args);
+    });
+    const record = JSON.stringify({ ...DEPLOYMENTS, sandbox: { ...DEPLOYMENTS, approver: 'GOLD' } });
+    const r = await run(
+      ['deploy', '--sandbox', '--rotate-approver', '--rotate-pq-approver', ...OUT_ARGS],
+      io({
+        write,
+        exec,
+        fetch: ok(),
+        read: (path) => (path.endsWith('deployments.json') ? record : JSON.stringify({ publicKey: 'GOLD' })),
+      }),
+    );
+    expect(r).toEqual({ code: 1, out: 'Rotation failed: no network' });
+    const key = JSON.parse(written(write, 'sandbox-approver.json')) as { publicKey: string };
+    expect(JSON.parse(written(write, 'deployments.json'))).toMatchObject({ sandbox: { approver: key.publicKey } });
+  });
+
+  it.each([
+    [['--sandbox', '--approver', APPROVER], '--approver is not used with --sandbox.'],
+    [['--sandbox', '--customers', '7'], '--customers is not used with --sandbox.'],
+    [['--rotate-approver'], '--rotate-approver is only used with --sandbox.'],
+    [['--pq-limit', '1.5'], '--pq-limit is only used with --sandbox.'],
+  ])('refuses deploy %j and sends nothing', async (flags, message) => {
+    const exec = vi.fn(deployExec);
+    const r = await run(['deploy', ...flags], io({ exec }));
+    expect(r.code).toBe(2);
+    expect(r.out.startsWith(message)).toBe(true);
+    expect(exec).not.toHaveBeenCalled();
+  });
+
+  it('refuses a mistyped --approver before anything is built', async () => {
+    const exec = vi.fn(deployExec);
+    const r = await run(['deploy', '--approver', 'GTYPO', '--limit', '1.5'], io({ exec, read: missing }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('--approver must be a Stellar account address');
+    expect(exec).not.toHaveBeenCalled();
+  });
+
   it('rotates the sandbox post-quantum approver: adds the new key, removes the old one, records the new key id', async () => {
     const write = vi.fn();
     const exec = vi.fn((command: string, args: string[]) => deployExec(command, args));
@@ -577,8 +620,8 @@ describe('inflowtrace CLI', () => {
 
   it.each([
     [['deploy'], '--approver <address>'],
-    [['deploy', '--approver', 'GAPPROVER'], '--limit <usdc>'],
-    [['deploy', '--approver', 'GAPPROVER', '--limit', '1.00000001'], '--limit <usdc>'],
+    [['deploy', '--approver', APPROVER], '--limit <usdc>'],
+    [['deploy', '--approver', APPROVER, '--limit', '1.00000001'], '--limit <usdc>'],
     [['deploy', '--sandbox', '--limit', '1.5', ...OUT_ARGS], '--pq-limit <usdc>'],
   ])('refuses %j before running anything', async (args, needed) => {
     const exec = vi.fn();
@@ -877,7 +920,7 @@ describe('inflowtrace CLI', () => {
 
   it('reports a failed deploy', async () => {
     const r = await run(
-      ['deploy', '--approver', 'GAPPROVER', '--limit', '1.5'],
+      ['deploy', '--approver', APPROVER, '--limit', '1.5'],
       io({
         read: missing,
         exec: () => {
