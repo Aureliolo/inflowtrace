@@ -541,6 +541,8 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
       const sign = move.direction === 'Out' ? '-' : '';
       const { row } = move;
       const audit = row.audit ?? {};
+      const approver = (name: string | undefined, here: boolean): string =>
+        `${audit.postQuantum === true && here ? `${PQ_LABEL} ` : ''}${name ?? ''}`;
       return [
         `${sign}${shown(row)}`,
         `${sign}${formatExact(row.amount)}`,
@@ -558,11 +560,11 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
         audit.bookedName ?? '',
         audit.reason ?? '',
         audit.decision ?? '',
-        `${audit.postQuantum === true && audit.creditTx === undefined ? `${PQ_LABEL} ` : ''}${audit.approvedBy ?? ''}`,
+        approver(audit.approvedBy, audit.creditTx === undefined),
         audit.settlementTx ?? '',
         audit.settledAt === undefined ? '' : isoTime(audit.settledAt),
         audit.creditTx ?? '',
-        `${audit.postQuantum === true && audit.creditTx !== undefined ? `${PQ_LABEL} ` : ''}${audit.creditApprovedBy ?? ''}`,
+        approver(audit.creditApprovedBy, audit.creditTx !== undefined),
         ...(more?.cells(row) ?? []),
       ];
     });
