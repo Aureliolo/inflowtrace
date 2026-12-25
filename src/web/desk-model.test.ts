@@ -232,6 +232,9 @@ describe('reading again', () => {
     const same = await readNewer(testnet().fetchFn, config, view);
     expect(same.changed).toBe(false);
     expect(same.view.fromLedger).toBe(view.fromLedger);
+    expect(same.view.movedFrom).toBeUndefined();
+    const asleep = await readNewer(testnet().fetchFn, config, { ...view, latestLedger: 50 });
+    expect(asleep.view.movedFrom).toBe(30);
     const quiet = testnet();
     expect((await readNewer(empty, config, view)).changed).toBe(false);
     const first = await loadDesk(empty, config);

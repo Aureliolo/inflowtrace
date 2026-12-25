@@ -88,7 +88,7 @@ export function customersHtml(
     const name = who(c.id, customers);
     const { open: invoices, settled } = matchInvoices(
       c.openInvoices,
-      paid.map((row) => ({ amount: row.amount, fee: row.fee, sourceChain: row.domain, reference: row.memo })),
+      paid.map(({ amount, fee, domain, memo, time }) => ({ amount, fee, sourceChain: domain, reference: memo, time })),
     );
     const owed = invoices.reduce((sum, invoice) => sum + invoice.amount, 0n);
     const detail = (label: string, address: string, extra = ''): string =>

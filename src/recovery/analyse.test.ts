@@ -170,6 +170,17 @@ describe('analyse', () => {
     );
   });
 
+  it('does not match an unmatched deposit to an invoice an earlier matched payment already paid', () => {
+    const matched = deposit({
+      txHash: 'paid',
+      amount: invoiceAmount,
+      sender: evmSender,
+      destination: muxedAccount(alice.id),
+    });
+    expect(kindsOfStray([matched, stray])).not.toContain('invoice');
+    expect(kindsOfStray([stray, matched])).toContain('invoice');
+  });
+
   it.each(['credit', 'release'] as const)(
     'does not match an unmatched deposit to an invoice a settled %s already paid',
     (kind) => {
@@ -181,6 +192,12 @@ describe('analyse', () => {
 describe('matchInvoices', () => {
   const invoice = { reference: 'INV-2', amount: 20_000_000n };
   const match = (amount: bigint, fee?: bigint) => matchInvoices([invoice], [{ amount, fee }]);
+
+  it('reads payments oldest first, whatever order they are listed in', () => {
+    const newer = { amount: 19_998_000n, fee: 2000n, time: 2 };
+    const older = { amount: 19_997_000n, fee: 3000n, time: 1 };
+    expect(matchInvoices([invoice], [newer, older]).settled).toEqual([{ invoice, covered: 3000n }]);
+  });
 
   it('counts the transfer fee, so an arrival short by it is paid', () => {
     expect(match(19_998_000n, 2000n)).toEqual({ open: [], settled: [{ invoice, covered: 2000n }] });

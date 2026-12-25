@@ -3,7 +3,7 @@ import { escapeHtml, type StrayItem } from '../demo/page.ts';
 import { namedId } from '../recovery/classify.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/format.ts';
-import { SCORE, invoiceFor, type Candidate, type PastDeposit } from '../recovery/rank.ts';
+import { SCORE, type Candidate, type PastDeposit } from '../recovery/rank.ts';
 import type { Customer, Exception, Treasury } from '../recovery/types.ts';
 import { CONTRACT_REFUSALS } from '../refund/stellar.ts';
 import { sameAddress } from '../recovery/address.ts';
@@ -673,7 +673,7 @@ export function decisionView(
       ? 'Held. An approver decided to hold it.'
       : 'Held. Below the minimum or in the wrong asset, so nothing is suggested.';
   const owners = item.candidates.map((c): DecisionOwner => {
-    const invoice = invoiceFor(customers.find((x) => x.id === c.customerId)?.openInvoices ?? [], deposit);
+    const { invoice } = c;
     const paid = history.filter(
       (h) => h.customerId === c.customerId && h.txHash !== deposit.txHash && sameAddress(h.sender, deposit.sender),
     ).length;
