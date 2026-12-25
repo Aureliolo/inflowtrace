@@ -283,7 +283,12 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
         code: 1,
         out: `Refused: deposit ${decision.txHash} was already refunded, receive ${earlier.receiveTx}.`,
       };
-    if (earlier !== undefined && earlier.approval.signature !== decision.signature)
+    if (
+      earlier !== undefined &&
+      (!verify(earlier.approval, earlier.approval.decidedBy) ||
+        choiceOf(earlier.approval) !== choiceOf(decision) ||
+        earlier.approval.amount !== decision.amount)
+    )
       return {
         code: 1,
         out: `Refused: the record holds a different approval for deposit ${decision.txHash} than the one given.`,

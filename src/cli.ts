@@ -149,6 +149,15 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
       const ignored = (['limit', 'pq-limit', 'force'] as const).find((name) => options[name] !== undefined);
       if (ignored !== undefined)
         return { code: 2, out: `--${ignored} is not used with a rotation.\nUsage: ${DEPLOY_USAGE}` };
+      const lone = (
+        [
+          ['approver-secret-file', rotate.approver, '--rotate-approver'],
+          ['approver-secret-out', rotate.approver, '--rotate-approver'],
+          ['pq-secret-out', rotate.pq, '--rotate-pq-approver'],
+        ] as const
+      ).find(([name, rotated]) => !rotated && options[name] !== undefined);
+      if (lone !== undefined)
+        return { code: 2, out: `--${lone[0]} is only used with ${lone[2]} here.\nUsage: ${DEPLOY_USAGE}` };
       return rotateSandbox(io, target, rotate, secretFile, out);
     }
     return deploySandbox(io, target, options.out ?? DEPLOYMENTS, options.force === true, secretFile, out, {
