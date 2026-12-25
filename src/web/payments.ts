@@ -18,8 +18,8 @@ import {
 } from './filters.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
-import { PAYOUT_LABEL, PQ_LABEL, RESOLUTION, customerCell, ownersOf, reasonOf, unitOf, who } from './stray-rows.ts';
-import { csvText, shortId } from './shared.ts';
+import { PAYOUT_LABEL, RESOLUTION, customerCell, ownersOf, reasonOf, signedBy, unitOf, who } from './stray-rows.ts';
+import { csvText, grouped, shortId } from './shared.ts';
 import { isDelayed, type Transit } from './transit.ts';
 
 export type PaymentStatus =
@@ -85,6 +85,7 @@ interface Audit {
   settlementTx?: string;
   settledAt?: number;
   creditTx?: string;
+  creditAt?: number | undefined;
   creditApprovedBy?: string | undefined;
 }
 
@@ -219,7 +220,7 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
     ...(approvedBy !== undefined && { approvedBy }),
     ...(settled?.firstApprover !== undefined && { firstApprover: settled.firstApprover }),
     ...(settled?.postQuantum === true && { postQuantum: true as const }),
-    ...(creditTx !== undefined && { creditTx, creditApprovedBy: settled?.approver }),
+    ...(creditTx !== undefined && { creditTx, creditAt: settled?.creditAt, creditApprovedBy: settled?.approver }),
     ...(settled?.at !== undefined && { settledAt: settled.at }),
   };
 }
@@ -295,8 +296,6 @@ export function totals(rows: readonly PaymentRow[]): Totals {
   };
 }
 
-const grouped = (text: string): string =>
-  text.replace(/(?<![.\d])\d{4,}/g, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ','));
 export const usdc = (units: bigint): string => `${grouped(amountHtml(units))} USDC`;
 export const rowAmount = (row: PaymentRow, out: boolean = row.status === 'Paid out'): string =>
   `${out ? '−' : ''}${row.belowMinimum === true ? `${underMinimum(row.amount)} USDC` : usdc(row.amount)}`;
@@ -533,6 +532,7 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
     'Settlement transaction',
     'Settlement date (ISO 8601, UTC)',
     'Credit transaction',
+    'Credit date (ISO 8601, UTC)',
     'Credit approved by',
   ];
   const shown = (row: PaymentRow): string =>
@@ -543,6 +543,7 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
       const sign = move.direction === 'Out' ? '-' : '';
       const { row } = move;
       const audit = row.audit ?? {};
+      const credited = audit.creditTx !== undefined;
       return [
         `${sign}${shown(row)}`,
         `${sign}${formatExact(row.amount)}`,
@@ -560,11 +561,12 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
         audit.bookedName ?? '',
         audit.reason ?? '',
         audit.decision ?? '',
-        `${audit.firstApprover === undefined ? '' : `${audit.firstApprover} and `}${audit.postQuantum === true && audit.creditTx === undefined ? `${PQ_LABEL} ` : ''}${audit.approvedBy ?? ''}`,
+        credited ? (audit.approvedBy ?? '') : signedBy(audit.firstApprover, audit.postQuantum, audit.approvedBy),
         audit.settlementTx ?? '',
         audit.settledAt === undefined ? '' : isoTime(audit.settledAt),
         audit.creditTx ?? '',
-        `${audit.postQuantum === true && audit.creditTx !== undefined ? `${PQ_LABEL} ` : ''}${audit.creditApprovedBy ?? ''}`,
+        audit.creditAt === undefined ? '' : isoTime(audit.creditAt),
+        credited ? signedBy(audit.firstApprover, audit.postQuantum, audit.creditApprovedBy) : '',
         ...(more?.cells(row) ?? []),
       ];
     });
@@ -580,6 +582,7 @@ export function resolvedCsv(
 ): string {
   const items = new Map(done.map((item) => [item.deposit.txHash, item]));
   const nameOf = (key: string | undefined): string => approvers.find((a) => a.publicKey === key)?.name ?? '';
+  const namesOf = (...keys: (string | undefined)[]): string => keys.map(nameOf).filter(Boolean).join(' and ');
   return paymentsCsv(landedRows(done, customers, treasury), {
     head: [
       'Asset',
@@ -593,13 +596,15 @@ export function resolvedCsv(
     cells: (row) => {
       const item = items.get(row.stellarTx ?? '');
       if (item === undefined) return [];
+      const { creditTx, firstApprover, approvedBy, creditApprovedBy } = row.audit ?? {};
+      const credited = creditTx !== undefined;
       return [
         unitOf(item, treasury),
         isoTime(item.deposit.ledgerTime),
         item.deposit.txHash,
         ...ownersOf(item, earlier, customers),
-        [row.audit?.firstApprover, row.audit?.approvedBy].map(nameOf).filter(Boolean).join(' and '),
-        nameOf(row.audit?.creditApprovedBy),
+        namesOf(credited ? undefined : firstApprover, approvedBy),
+        namesOf(credited ? firstApprover : undefined, creditApprovedBy),
       ];
     },
   });

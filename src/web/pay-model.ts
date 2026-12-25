@@ -10,6 +10,8 @@ import { chainLabel as domainLabel, formatRounded } from '../recovery/format.ts'
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { LOCAL_HOSTS, MERCHANT_NAME, RETURN_HOSTS, type WebConfig } from './config.ts';
+import { grouped } from './shared.ts';
+import { DELAYED_AFTER } from './transit.ts';
 
 export interface PaymentInput {
   chain: string;
@@ -79,9 +81,9 @@ export interface AmountView {
   valid: boolean;
 }
 
-const grouped = (text: string): string => {
+const twoDecimals = (text: string): string => {
   const [whole = '0', fraction = ''] = text.split('.');
-  return `${BigInt(whole).toLocaleString('en-US')}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`;
+  return `${grouped(String(BigInt(whole)))}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`;
 };
 
 export function amountView(raw: string): AmountView {
@@ -89,10 +91,10 @@ export function amountView(raw: string): AmountView {
   if (/^-[0-9]*\.?[0-9]+$/.test(text) || (AMOUNT.test(text) && Number(text) === 0))
     return { text: 'Amount must be above zero', valid: false };
   if (!AMOUNT.test(text)) return { text: 'Enter an amount', valid: false };
-  return { text: grouped(text), valid: true };
+  return { text: twoDecimals(text), valid: true };
 }
 
-export const exactText = (units: bigint): string => grouped(fromStellarUnits(units));
+export const exactText = (units: bigint): string => twoDecimals(fromStellarUnits(units));
 
 export const customerLabel = (raw: string): string => {
   const id = raw.trim();
@@ -178,8 +180,6 @@ export function scanTarget(
   };
 }
 
-const DELAYED_AFTER_MS = 15 * 60_000;
-
 export interface Arrival {
   amount: bigint;
   txHash: string;
@@ -250,7 +250,7 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
     };
   }
   return {
-    stage: seen.receivedAt !== undefined && seen.now - seen.receivedAt > DELAYED_AFTER_MS ? 'delayed' : 'received',
+    stage: seen.receivedAt !== undefined && seen.now - seen.receivedAt > DELAYED_AFTER * 1000 ? 'delayed' : 'received',
     received,
   };
 }

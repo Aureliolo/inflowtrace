@@ -1,7 +1,11 @@
 import { Address, Keypair, StrKey, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { deposit } from '../recovery/fixtures.ts';
-import { depositsJson, depositsFrom, type RawEvent } from './scan.ts';
+import type { Settled } from '../recovery/types.ts';
+import { resolvedCsv } from '../web/payments.ts';
+import { straysCsv } from '../web/stray-rows.ts';
+import { config, stray } from '../web/testing.ts';
+import { afterCredit, depositsJson, depositsFrom, type RawEvent } from './scan.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { approvalEvents } from '../webhook/events.ts';
@@ -127,6 +131,31 @@ describe('decisions from events', () => {
       chain: { network: 'testnet', ledger: 100, eventId: 'e', settled: { kind: 'refund', txHash, firstApprover: ann } },
     });
     expect(parseDeposits(depositsJson([held]))[0]?.chain?.settled?.firstApprover).toBe(ann);
+  });
+
+  it('keeps the first approver of a credit after the deposit is released', async () => {
+    const data = {
+      source_domain: u32(6),
+      nonce: bytes(nonce),
+      amount: nativeToScVal(1, { type: 'i128' }),
+      customer_id: nativeToScVal(43, { type: 'u64' }),
+    };
+    const { settlements } = await read([
+      arrivalProposed(stellar(ann), 43, 101),
+      event('credited', { ...data, approver: address(ben) }, 102),
+      event('released', data, 103),
+    ]);
+    const settled = settlements.get(`6:0x${nonce.toString('hex')}`);
+    expect(settled).toMatchObject({ kind: 'release', approver: ben, firstApprover: ann });
+    const item = stray({}, settled);
+    const exports = [
+      resolvedCsv([item], config.treasury, config.customers, [{ publicKey: ann, name: 'Ann' }], [item]),
+      straysCsv([item], config.treasury, config.customers, [], []),
+    ];
+    for (const csv of exports) expect(csv).toContain(`${ann} and ${ben}`);
+    expect(exports[0]).toMatch(/,,Ann$/m);
+    const recorded: Settled = { kind: 'credit', txHash, approver: ben, firstApprover: ann };
+    expect(afterCredit(recorded, { kind: 'release', txHash })).toMatchObject({ firstApprover: ann });
   });
 
   it('keeps the webhook id of a repeated choice and gives a changed one a new id', async () => {

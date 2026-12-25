@@ -68,15 +68,15 @@ describe('the events of a desk', () => {
   });
 
   it('keeps the credit of a released unmatched deposit under the credit transaction', () => {
-    const events = eventsOf([
-      plain({}, { kind: 'release', txHash: 'd'.repeat(64), creditTx: 'e'.repeat(64), customerId: '7' }),
-    ]);
+    const released = { kind: 'release', txHash: 'd'.repeat(64), at: 1_797_500_000, customerId: '7' } as const;
+    const events = eventsOf([plain({}, { ...released, creditTx: 'e'.repeat(64), creditAt: 1_797_400_000 })]);
     expect(events.map((e) => e.type)).toEqual([
       'unmatched_deposit.received',
       'unmatched_deposit.credited',
       'deposit.released',
     ]);
     expect(events[1]?.data['settlementTx']).toBe('e'.repeat(64));
+    expect(events.slice(1).map((e) => e.created)).toEqual([1_797_400_000, 1_797_500_000]);
   });
 
   it('reports each recorded approval once per decision, with the second one needed', () => {
