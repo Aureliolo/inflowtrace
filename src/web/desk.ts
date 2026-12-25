@@ -25,6 +25,7 @@ import {
   isSaved,
   keepDesk,
   loadDesk,
+  readNewer,
   recordedAt,
   recordedNotice,
   savedDesk,
@@ -56,6 +57,16 @@ import {
   type Period,
   type TryStep,
 } from './home.ts';
+import {
+  REREAD_MS,
+  idleClock,
+  isLive,
+  onRevisit,
+  onTestPayment,
+  redrawInPlace,
+  rereadDue,
+  watchSettled,
+} from './home-live.ts';
 import { customersHtml, mountPayLink, payLinkButton } from './customers.ts';
 import {
   exportWarning,
@@ -119,6 +130,8 @@ let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
 let mine: Mine | undefined;
 const landings = landingTracker();
+let reading = 0;
+let stalled = false;
 let shownAt = Math.floor(Date.now() / 1000);
 let readAt = shownAt;
 let period: Period = '7d';
@@ -594,10 +607,21 @@ function showRows(next: DeskView): void {
   applySearch();
 }
 
+function redraw(id: string, html: () => string): void {
+  const host = byId(id);
+  redrawInPlace(
+    host,
+    () => {
+      host.innerHTML = html();
+    },
+    document.activeElement,
+  );
+}
+
 function showPayments(): void {
   paying.query = control('top-search', HTMLInputElement).value;
   paying.saved = failed ? savedAt() : undefined;
-  byId('payments-body').innerHTML = paymentsHtml(rows, paying, shownAt);
+  redraw('payments-body', () => paymentsHtml(rows, paying, shownAt));
 }
 
 let chainBalance: readonly ChainBalance[] | undefined;
@@ -625,7 +649,8 @@ function savedAt(): number | undefined {
 const tried = (step?: TryStep): TryStep[] => tryDone(localStorage, Object.keys(localStorage), step);
 
 function showHome(): void {
-  byId('home-body').innerHTML = homeHtml(
+  const fresh = landings(rows, isLive(current, failed), Date.now());
+  const html = homeHtml(
     rows,
     transit,
     shownAt,
@@ -635,8 +660,9 @@ function showHome(): void {
     savedAt(),
     sandboxed && localStorage.getItem(TRY_KEY) === null ? tried() : undefined,
     mine,
-    landings(rows, current !== undefined && !isSaved(current) && !failed, Date.now()),
+    fresh,
   );
+  redraw('home-body', () => html);
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   for (const slot of document.querySelectorAll('[data-upd]'))
     slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
@@ -662,8 +688,46 @@ function applySearch(): void {
 }
 
 async function readSources(items: DeskView['items']): Promise<void> {
-  transit = await readTransit(readers, arrivedVia(items, lookup), localStorage);
-  if (current) showRows(current);
+  reading += 1;
+  try {
+    transit = await readTransit(readers, arrivedVia(items, lookup), localStorage);
+    if (current) showRows(current);
+  } finally {
+    reading -= 1;
+  }
+}
+
+async function dropArrived(items: DeskView['items']): Promise<void> {
+  if (!transit) return;
+  const arrived = arrivedVia(items, lookup);
+  const gone = await Promise.all(transit.burns.map(async ({ domain, tx }) => (await arrived(domain, tx)) === true));
+  transit = { ...transit, burns: transit.burns.filter((_, i) => !gone[i]) };
+}
+
+async function reread(): Promise<void> {
+  const before = current;
+  if (!before) return;
+  reading += 1;
+  try {
+    const [{ view: next, changed }, chain] = await Promise.all([
+      readNewer(rpcFetch, config, before, { approvals, approvers, lookup }),
+      readChain(),
+    ]);
+    if (current !== before) return;
+    const moved = chain !== undefined && (chainBalance === undefined || sumOf(chain) !== sumOf(chainBalance));
+    current = next;
+    if (!changed && !moved) return;
+    await dropArrived(next.items);
+    chainBalance = chain ?? chainBalance;
+    readAt = Math.floor(Date.now() / 1000);
+    keepDesk(localStorage, config, next, readAt);
+    show(next);
+  } catch (error) {
+    console.warn(error);
+    stalled = true;
+  } finally {
+    reading -= 1;
+  }
 }
 
 function showWallet(): void {
@@ -741,6 +805,7 @@ async function approve(action: StrayAction): Promise<void> {
 
 async function refresh(): Promise<void> {
   byId('status').textContent = 'Reading the testnet.';
+  reading += 1;
   try {
     const version = approvalsVersion;
     const readFrom = Math.floor(Date.now() / 1000);
@@ -755,6 +820,7 @@ async function refresh(): Promise<void> {
         ? read
         : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
+    stalled = false;
     keepDesk(localStorage, config, read, readAt);
     releaseSent(sent, readFrom);
     show(current);
@@ -773,6 +839,8 @@ async function refresh(): Promise<void> {
     }
     byId('status').innerHTML = `<span class="bad">${failureLine(current)}</span>`;
     void readSources(current.items);
+  } finally {
+    reading -= 1;
   }
 }
 
@@ -1076,9 +1144,21 @@ document.addEventListener('click', (event) => {
       document.querySelector('#sandbox-body .det:not(.hist-row, .pending)')?.scrollIntoView({ block: 'nearest' });
   }
 });
-window.addEventListener('pageshow', ({ persisted }) => {
-  if (persisted && current) showHome();
+onRevisit(window, () => {
+  if (current) showHome();
 });
+const idle = idleClock(window);
+window.setInterval(() => {
+  const state = {
+    hidden: document.hidden,
+    view,
+    live: isLive(current, failed) && !stalled,
+    dialog: document.querySelector('dialog[open]') !== null,
+    reading: reading > 0,
+    idleMs: idle(),
+  };
+  if (rereadDue(state)) void reread();
+}, REREAD_MS);
 window.addEventListener('hashchange', () => {
   arrive(location.hash);
 });
@@ -1100,11 +1180,10 @@ freighter
     if (current) show(current);
   });
 if (sandboxed)
-  new MutationObserver(() => {
-    if (tried().includes('settle') || !document.querySelector('#sandbox-card .dc-steps [data-f="tx"]')) return;
+  watchSettled(byId('sandbox-body'), tried().includes('settle'), () => {
     tried('settle');
     if (current) showHome();
-  }).observe(byId('sandbox-body'), { childList: true, subtree: true });
+  });
 if (sandboxed)
   sandboxRefresh = mountSandbox(
     byId('sandbox-body'),
@@ -1114,9 +1193,9 @@ if (sandboxed)
       go('sandbox', true);
     },
     (payment, arrived) => {
-      if (arrived && payment.txHash !== mine?.txHash) return;
-      mine = { txHash: payment.txHash, amount: payment.amount, arrived };
-      tried('send');
+      const next = onTestPayment(mine, payment, arrived, tried);
+      if (!next) return;
+      mine = next;
       if (current) showHome();
     },
   );

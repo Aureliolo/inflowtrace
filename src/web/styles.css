@@ -1914,9 +1914,7 @@ details.dt pre {
   gap: 6px;
   height: 160px;
   border-bottom: 1px solid var(--border-2);
-  background:
-    linear-gradient(var(--border), var(--border)) 0 0/100% 1px no-repeat,
-    linear-gradient(var(--border), var(--border)) 0 50%/100% 1px no-repeat;
+  background: repeating-linear-gradient(var(--border) 0 1px, transparent 1px calc(100% / var(--parts, 2)));
 }
 
 .bk {
@@ -2057,6 +2055,24 @@ details.dt pre {
   vertical-align: middle;
 }
 
+.key::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--accent);
+  margin-right: 6px;
+}
+
+.was::before {
+  opacity: 0.25;
+}
+
+.routes + .hint {
+  margin-top: var(--s3);
+}
+
 .prev {
   position: absolute;
   bottom: 0;
@@ -2073,7 +2089,7 @@ details.dt pre {
 
 @media (prefers-reduced-motion: no-preference) {
   .landed td {
-    animation: land 2s ease-out;
+    animation: land 2s ease-out var(--since, 0s);
   }
 }
 
