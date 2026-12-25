@@ -269,6 +269,34 @@ describe('README at a glance', () => {
       expect(readme).toContain(limit);
   });
 
+  it('states the returned deposits as docs/returned-deposits.csv lists them', () => {
+    const market = read('../docs/market.md');
+    const rows = read('../docs/returned-deposits.csv')
+      .trim()
+      .split('\n')
+      .slice(1)
+      .map((line) => {
+        const [, asset = '', amount = '', , , hours = '', memo = ''] = line.split(',');
+        return { asset, amount: Number(amount), hours: Number(hours), memo };
+      });
+    const sum = (asset: string): string =>
+      rows
+        .reduce((total, row) => total + (row.asset === asset ? row.amount : 0), 0)
+        .toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const hours = rows.map((row) => row.hours).sort((a, b) => a - b);
+    const middle = (hours.length - 1) / 2;
+    const median = ((hours[Math.floor(middle)] ?? 0) + (hours[Math.ceil(middle)] ?? 0)) / 2;
+    const absent = rows.filter((row) => row.memo === 'absent').length;
+    for (const figure of [
+      `${String(rows.length)} came back`,
+      `${String(absent)} had no memo and ${String(rows.length - absent)} had`,
+      `${sum('USDC')} USDC and ${sum('XLM')} XLM`,
+      `median time to come back was ${median.toFixed(1)} hours and the longest ${String(hours.at(-1))} hours`,
+      `${String(hours.filter((h) => h > 24).length)} took more than a day`,
+    ])
+      expect(market).toContain(figure);
+  });
+
   it('says the admin alone can take every booked deposit', () => {
     expect(readme).toContain('The admin alone can take every booked deposit');
     expect(readme).toContain('list its own approver');
