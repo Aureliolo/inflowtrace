@@ -2,6 +2,7 @@ import { CHAINS } from '../burn/chains.ts';
 import { amountHtml, escapeHtml } from '../demo/page.ts';
 import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
+import { cachePut } from './cache.ts';
 import { icon } from './icons.ts';
 import { SESSION_PREFIX } from './pay-model.ts';
 import { customerCell } from './stray-rows.ts';
@@ -48,7 +49,8 @@ export interface Inflow {
   dates: string[];
   previous: bigint;
   previousBars: bigint[];
-  previousDates: string[];
+  previousTips: { date: string; value: bigint }[];
+  begun: number;
   previousLabel: string;
   change: number | undefined;
 }
@@ -72,9 +74,12 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
   const step = today ? HOUR : DAY;
   const buckets = today ? 24 : days;
   const end = now + 1;
-  const bars = Array.from({ length: buckets }, (_, i) => sumIn(rows, start + i * step, start + (i + 1) * step));
+  const starts = Array.from({ length: buckets }, (_, i) => start + i * step);
+  const bars = starts.map((from) => sumIn(rows, from, from + step));
   const total = sumIn(rows, start, end);
-  const previous = today ? sumIn(rows, start - DAY, end - DAY) : sumIn(rows, start - days * DAY, start);
+  const span = (today ? 1 : days) * DAY;
+  const previous = sumIn(rows, start - span, end - span);
+  const previousBars = starts.map((from) => sumIn(rows, from - span, Math.min(from + step, end) - span));
   const labels = bars.map((_, i) =>
     today
       ? i % 3 === 0
@@ -84,13 +89,13 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
         ? dayOf(start + i * DAY)
         : String(new Date((start + i * DAY) * 1000).getUTCDate()),
   );
-  const span = (today ? 1 : days) * DAY;
-  const previousBars = bars.map((_, i) =>
-    sumIn(rows, start + i * step - span, Math.min(start + (i + 1) * step, end) - span),
-  );
-  const dated = (from: number): string[] =>
-    bars.map((_, i) => (today ? `${dayOf(from)}, ${String(i).padStart(2, '0')}:00` : dayOf(from + i * DAY)));
-  const dates = dated(start);
+  const dated = (time: number): string => (today ? `${dayOf(time)}, ${clock(time)}` : dayOf(time));
+  const previousTips = starts.map((from, i) => {
+    const date = dated(from - span);
+    if (from >= end) return { date, value: sumIn(rows, from - span, from + step - span) };
+    return { date: from + step > end ? `${date} until ${clock(now)}` : date, value: previousBars[i] ?? 0n };
+  });
+  const dates = starts.map(dated);
   return {
     total,
     count: rows.filter((row) => row.time >= start && row.time < end).length,
@@ -99,8 +104,9 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
     dates,
     previous,
     previousBars,
-    previousDates: dated(start - span),
-    previousLabel: today ? `Yesterday until ${clock(now)}` : `Previous ${String(days)} days`,
+    previousTips,
+    begun: starts.filter((from) => from < end).length,
+    previousLabel: today ? `Yesterday until ${clock(now)}` : `Previous ${String(days)} days, to this time`,
     change: previous > 0n ? Math.round(Number(((total - previous) * 100n) / previous)) : undefined,
   };
 }
@@ -178,18 +184,25 @@ const DOMAINS: readonly SourceChain[] = [...Object.values(CHAINS).map((chain) =>
 const newest = (landed: readonly PaymentRow[], domain: SourceChain): number =>
   Math.max(0, ...landed.filter((row) => domain === 'stellar' || row.domain === domain).map((row) => row.time));
 
-export function routes(rows: readonly PaymentRow[], transit: Transit | undefined, now: number): Route[] {
+export function routes(
+  rows: readonly PaymentRow[],
+  transit: Transit | undefined,
+  now: number,
+  updating = false,
+): Route[] {
   const landed = arrivedRows(rows).filter((row) => row.status !== 'Paid out');
   return DOMAINS.map((domain) => {
     const last = newest(landed, domain);
     const late = (transit?.burns ?? []).filter((burn) => burn.domain === domain && isDelayed(burn, now));
     const unread = typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain));
     const name = chainLabel(domain);
-    if (unread) return { name, state: transit === undefined ? 'wait' : 'none', time: '' };
+    const ago = last === 0 ? '' : `${ageText(now - last)} ago`;
+    if (updating || (unread && transit === undefined)) return { name, state: 'wait', time: ago };
+    if (unread) return { name, state: 'none', time: '' };
     if (late.length > 0)
       return { name, state: 'warn', time: `${ageText(now - Math.min(...late.map((burn) => burn.time)))} waiting` };
     if (last === 0) return { name, state: 'empty', time: '' };
-    return { name, state: now - last <= FRESH_WITHIN ? 'ok' : 'idle', time: `${ageText(now - last)} ago` };
+    return { name, state: now - last <= FRESH_WITHIN ? 'ok' : 'idle', time: ago };
   });
 }
 
@@ -205,13 +218,14 @@ const BADGE = {
 const ROUTE_HINT =
   `Working: a delivery in the last 24 hours. Quiet: none in that time. ` +
   `Delayed: a payment has waited over ${String(DELAYED_AFTER / 60)} min. Unknown: the network could not be read. ` +
-  `The time is the last delivery, or how long a delayed payment has waited.`;
+  `No deliveries: none recorded on this route. The time is the last delivery, or how long a delayed payment has waited.`;
 
-const niceMax = (value: number): number => {
-  if (value <= 0) return 1;
+function axis(value: number): { peak: number; parts: number } {
+  if (value <= 0) return { peak: 1, parts: 2 };
   const scale = 10 ** Math.floor(Math.log10(value));
-  return [1, 2, 2.5, 5, 10].map((m) => m * scale).find((m) => m >= value) ?? value;
-};
+  const top = [1, 1.5, 2, 2.5, 3, 5, 10].find((m) => m * scale >= value) ?? 10;
+  return { peak: top * scale, parts: top === 1.5 || top === 3 ? 3 : 2 };
+}
 
 function dateSpan(dates: readonly string[], period: Period): string {
   const [from = '', to = ''] = [dates[0], dates.at(-1)].map((date) => date?.split(',')[0]);
@@ -241,38 +255,42 @@ function inflowPanel(
   updating: boolean,
 ): string {
   const flow = inflow(all, now, period);
-  const peak = niceMax(Number([...flow.bars, ...flow.previousBars].reduce((a, b) => (b > a ? b : a), 0n)) / UNIT);
+  const { peak, parts } = axis(
+    Number([...flow.bars, ...flow.previousBars].reduce((a, b) => (b > a ? b : a), 0n)) / UNIT,
+  );
   const name = PERIODS.find(([id]) => id === period)?.[1] ?? '';
   const span = period === 'today' ? 'today' : `in the last ${period === '3d' ? '3' : '7'} days`;
   const dated = dateSpan(flow.dates, period);
   const window = offline ? `${period === 'today' ? ' ' : ', '}${dated.replace(/^from /, '')}` : ` ${span}`;
+  const previousLabel = offline ? flow.previousLabel.replace('Yesterday', 'Day before') : flow.previousLabel;
+  const against = `against ${previousLabel.startsWith('Yesterday') ? '' : 'the '}${previousLabel.toLowerCase()}`;
   const chip =
     updating || flow.change === undefined
       ? ''
-      : `<span class="badge chg" title="Against the ${flow.previousLabel.toLowerCase()}">` +
-        `${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%</span>`;
+      : `<span class="badge chg" title="A${against.slice(1)}">` +
+        `${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%<span class="sr"> ${against}</span></span>`;
   const arrivals = `${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'}${window}`;
   const height = (v: bigint): string => `${String((Number(v) / UNIT / peak) * 100)}%`;
   const bar = (v: bigint, i: number): string => {
-    const before = flow.previousBars[i] ?? 0n;
+    const drawn = flow.previousBars[i] ?? 0n;
+    const before = flow.previousTips[i] ?? { date: '', value: 0n };
     const figures = [
-      `${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC`,
-      `${flow.previousDates[i] ?? ''}: ${formatRounded(before)} USDC`,
+      ...(i < flow.begun ? [`${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC`] : []),
+      `${before.date}: ${formatRounded(before.value)} USDC`,
     ];
     const tip = figures.join('&#10;');
-    if (v === 0n && before === 0n) return `<div class="bk" data-tip="${tip}"></div>`;
+    if (v === 0n && before.value === 0n) return `<div class="bk" data-tip="${tip}"></div>`;
     const part = (name: string, value: bigint): string =>
       value === 0n ? '' : `<div class="${name}" style="height:${height(value)}"></div>`;
     return (
       `<div class="bk" data-tip="${tip}" tabindex="0" role="img" aria-label="${figures.join(', ')}" ` +
-      `style="--h:${height(v > before ? v : before)}">${part('prev', before)}${part('bar', v)}</div>`
+      `style="--h:${height(v > drawn ? v : drawn)}">${part('prev', drawn)}${part('bar', v)}</div>`
     );
   };
-  const empty = flow.count === 0;
+  const empty = flow.count === 0 && flow.previous === 0n;
   const bars = empty ? (updating ? '' : noneText(all, now, period, dated, offline)) : flow.bars.map(bar).join('');
-  const half = String(Number((peak / 2).toFixed(2)));
-  const scale = empty ? '' : `<span>${String(peak)}</span><span>${half}</span><span>0</span>`;
-  const previousLabel = offline ? flow.previousLabel.replace('Yesterday', 'Day before') : flow.previousLabel;
+  const ticks = Array.from({ length: parts + 1 }, (_, i) => Number(((peak * (parts - i)) / parts).toPrecision(3)));
+  const scale = empty ? '' : ticks.map((tick) => `<span>${String(tick)}</span>`).join('');
   return (
     `<section class="panel${updating ? ' stale' : ''}" aria-label="Inflow"><div class="ph"><h2>Inflow</h2>` +
     `<div class="seg" id="period" role="group" aria-label="Period">` +
@@ -281,26 +299,29 @@ function inflowPanel(
         `<button type="button" data-per="${id}" aria-pressed="${String(id === period)}">${label}</button>`,
     ).join('') +
     `</div></div>
-<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small>${chip}</div><div class="kpi-c">` +
+<div class="ifig"><div><div class="kpi-v">${amountHtml(flow.total)}<small>USDC</small>${chip}</div><div class="kpi-c${updating ? '' : ' key'}">` +
     `${updating ? '&nbsp;' : arrivals}</div>` +
     `<div class="kpi-c">Paid and unmatched arrivals. Direct transfers and payouts are not counted.</div></div>` +
-    `<div class="t"><div class="kpi-h">${updating ? '&nbsp;' : previousLabel}</div>` +
+    `<div class="t"><div class="kpi-h${updating ? '' : ' key was'}">${updating ? '&nbsp;' : previousLabel}</div>` +
     `<b>${updating ? '&nbsp;' : usdc(flow.previous)}</b></div></div>` +
     unmatchedHtml(unmatchedFigures(all, now, period), updating) +
     `
 <div class="cbox"><div class="yl" aria-hidden="true">${scale}` +
-    `</div><div class="bars" role="group" aria-label="Inflow, ${name}, ${formatRounded(flow.total)} ` +
+    `</div><div class="bars" style="--parts:${String(parts)}" role="group" aria-label="Inflow, ${name}, ${formatRounded(flow.total)} ` +
     `USDC">${bars}</div><div class="xl" aria-hidden="true">${flow.labels.map((l) => `<span>${l}</span>`).join('')}` +
     `</div></div></section>`
   );
 }
 
-function recentPanel(rows: readonly PaymentRow[], fresh: ReadonlySet<string>): string {
+const landing = (since: number | undefined): string =>
+  since === undefined ? '' : ` class="landed" style="--since:-${String(since)}ms"`;
+
+function recentPanel(rows: readonly PaymentRow[], fresh: ReadonlyMap<string, number>): string {
   const body = rows
     .slice(0, 5)
     .map(
       (row) =>
-        `<tr${fresh.has(row.stellarTx ?? '') ? ' class="landed"' : ''}><td>${customerCell(row)}<div class="show-sm muted sm">${dateOf(row.time)}, ${chainLabel(row.domain)}</div>` +
+        `<tr${landing(fresh.get(row.stellarTx ?? ''))}><td>${customerCell(row)}<div class="show-sm muted sm">${dateOf(row.time)}, ${chainLabel(row.domain)}</div>` +
         `</td><td class="num"><b>${rowAmount(row)}</b></td><td class="hide-sm">${chainLabel(row.domain)}</td><td>` +
         `${statusBadge(row.status)}</td><td class="hide-sm muted">${dateOf(row.time)}</td></tr>`,
     )
@@ -414,25 +435,30 @@ export function tryDone(
   stored: readonly string[],
   step?: TryStep,
 ): TryStep[] {
-  const kept = (store.getItem(TRY_DONE_KEY) ?? '').split(',');
+  const before = store.getItem(TRY_DONE_KEY) ?? '';
+  const kept = before.split(',');
   const paid = stored.some((key) => key.startsWith(SESSION_PREFIX));
   const done = TRY_STEPS.filter((s) => s === step || kept.includes(s) || (s === 'pay' && paid));
-  if (done.length > 0) store.setItem(TRY_DONE_KEY, done.join(','));
+  if (done.join(',') !== before) cachePut(store, TRY_DONE_KEY, done.join(','));
   return done;
 }
 
 const LAND_MS = 2000;
 
-export function landingTracker(): (rows: readonly PaymentRow[], live: boolean, at: number) => ReadonlySet<string> {
+export function landingTracker(): (
+  rows: readonly PaymentRow[],
+  live: boolean,
+  at: number,
+) => ReadonlyMap<string, number> {
   let seen: Set<string> | undefined;
-  const until = new Map<string, number>();
+  const landed = new Map<string, number>();
   return (rows, live, at) => {
     if (live) {
       const txs = arrivedRows(rows).flatMap((row) => row.stellarTx ?? []);
-      for (const tx of txs) if (seen && !seen.has(tx)) until.set(tx, at + LAND_MS);
+      for (const tx of txs) if (seen && !seen.has(tx)) landed.set(tx, at);
       seen = new Set([...(seen ?? []), ...txs]);
     }
-    return new Set([...until].filter(([, end]) => end > at).map(([tx]) => tx));
+    return new Map([...landed].flatMap(([tx, from]) => (at - from < LAND_MS ? [[tx, at - from] as const] : [])));
   };
 }
 
@@ -455,9 +481,9 @@ function tryItHtml(offline: boolean, done: readonly TryStep[]): string {
   }).join('');
   return (
     `<section class="panel tryit" aria-label="Try it"><div class="ph"><h2>Try it</h2>` +
-    `<span class="muted sm">${String(done.length)} of ${String(TRY_STEPS.length)}</span>` +
+    `<span class="muted sm">${String(done.length)} of ${String(TRY_STEPS.length)}<span class="sr"> done</span></span>` +
     `<button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('cross')}</button></div>` +
-    `<ol>${cells}</ol></section>`
+    `<ol role="list">${cells}</ol></section>`
   );
 }
 
@@ -471,7 +497,7 @@ export function homeHtml(
   saved?: number,
   guide?: readonly TryStep[],
   mine?: Mine,
-  fresh: ReadonlySet<string> = new Set(),
+  fresh: ReadonlyMap<string, number> = new Map(),
 ): string {
   const t = totals(rows);
   const updating = saved !== undefined && !offline;
@@ -519,7 +545,7 @@ export function homeHtml(
   const health = offline
     ? ''
     : `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div>` +
-      `<ul class="routes">${routes(rows, transit, now)
+      `<ul class="routes">${routes(rows, transit, now, updating)
         .map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="when">${r.time}</span></li>`)
         .join('')}</ul><p class="hint">${ROUTE_HINT}</p></section>`;
   const none =
