@@ -86,8 +86,12 @@ export const browserGet = (url: string): Promise<Response> => fetch(url, { signa
 
 export const irisFetch = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(LOOKUP_MS) });
 
-export const copyHtml = (value: string, what: string): string =>
-  `<span class="mono">${escapeHtml(value)}</span>` +
+export const copyHtml = (
+  value: string,
+  what: string,
+  shown = `<span class="mono">${escapeHtml(value)}</span>`,
+): string =>
+  shown +
   `<button class="btn icb" type="button" data-copy="${escapeHtml(value)}" aria-label="Copy ${what}">${icon('copy')}` +
   `</button>`;
 

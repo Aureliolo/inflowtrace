@@ -7,9 +7,10 @@ import { check, total, type Tally } from './check.ts';
 import { horizon, NETWORKS, type HorizonIo, type Network, type Payment } from './horizon.ts';
 import { ANSWERS, evidence, printable, type Owner } from './owner.ts';
 import { ownerOfDeposit } from './rows.ts';
+import { checkSendBack, fieldsOf, headingOf, MAINNET_NEXT, passLines, questionOf, unsignedOf } from './send-back.ts';
 
 export const MEMOS_USAGE =
-  'inflowtrace memos <G address> [more addresses] [--from <date>] [--to <date>] [--check-from <date>] [--testnet] [--json]';
+  'inflowtrace memos <G address> [more addresses] [--from <date>] [--to <date>] [--check-from <date>] [--testnet] [--json] [--send-back <hash>]';
 
 const DAY_MS = 86_400_000;
 const DEFAULT_DAYS = 7;
@@ -21,6 +22,7 @@ interface Request {
   checkFrom: string | undefined;
   network: Network;
   json: boolean;
+  sendBack: string | undefined;
 }
 
 function dayOf(text: string, option: string): number {
@@ -42,11 +44,19 @@ function request(args: string[], now: Date): Request {
       'check-from': { type: 'string' },
       testnet: { type: 'boolean' },
       json: { type: 'boolean' },
+      'send-back': { type: 'string' },
     },
   });
   if (positionals.length === 0) throw new Error('Name at least one account.');
   for (const account of positionals) {
     if (!StrKey.isValidEd25519PublicKey(account)) throw new Error(`${account} is not a Stellar G address.`);
+  }
+  const sendBack = values['send-back']?.toLowerCase();
+  if (sendBack !== undefined) {
+    const dated = values.from !== undefined || values.to !== undefined || values['check-from'] !== undefined;
+    if (positionals.length !== 1 || dated || values.json === true)
+      throw new Error('--send-back takes one account and no other option but --testnet.');
+    if (!/^[0-9a-f]{64}$/.test(sendBack)) throw new Error('--send-back needs a 64 character transaction hash.');
   }
   const tomorrow = (Math.floor(now.getTime() / DAY_MS) + 1) * DAY_MS;
   const to = values.to === undefined ? tomorrow : dayOf(values.to, '--to');
@@ -63,6 +73,7 @@ function request(args: string[], now: Date): Request {
     checkFrom: checkFrom === undefined ? undefined : iso(checkFrom),
     network: values.testnet === true ? NETWORKS.testnet : NETWORKS.public,
     json: values.json === true,
+    sendBack,
   };
 }
 
@@ -141,6 +152,23 @@ async function read({ accounts, from, to, checkFrom, network, json }: Request, i
   return printable(JSON.stringify({ from, to, deposits }, null, 2));
 }
 
+async function sendBackText(account: string, hash: string, network: Network, io: HorizonIo): Promise<CliResult> {
+  const result = await checkSendBack(horizon(network, io), io, network, account, hash);
+  const lines = [headingOf(result)];
+  if (!result.ok) {
+    lines.push(result.text);
+    if (result.ask && result.deposit) lines.push('Question:', questionOf(result.deposit, result.deposit.sender));
+  } else {
+    const unsigned = unsignedOf(result, account, network, io.now());
+    lines.push(
+      ...passLines(result, network),
+      ...fieldsOf(result.deposit).map(([name, value]) => `${name}: ${value}`),
+      ...(unsigned ? ['Unsigned transaction:', unsigned.xdr, unsigned.note] : [MAINNET_NEXT]),
+    );
+  }
+  return { code: result.ok ? 0 : 1, out: lines.join('\n') };
+}
+
 export async function runMemos(args: string[], io: HorizonIo): Promise<CliResult> {
   let asked: Request;
   try {
@@ -149,6 +177,9 @@ export async function runMemos(args: string[], io: HorizonIo): Promise<CliResult
     return usageError(error, MEMOS_USAGE);
   }
   try {
+    const [account] = asked.accounts;
+    if (asked.sendBack !== undefined && account !== undefined)
+      return await sendBackText(account, asked.sendBack, asked.network, io);
     return { code: 0, out: await read(asked, io) };
   } catch (error) {
     return { code: 1, out: error instanceof Error ? error.message : String(error) };

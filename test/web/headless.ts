@@ -98,6 +98,7 @@ try {
     const records = [deposit(1), deposit(2, '1234'), deposit(6, '1234')];
     return url.pathname.includes(POOL) ? records : [...records, opened];
   };
+  let directoryReads = 0;
   await context.route(
     (url) => !url.href.startsWith(base),
     (route) => {
@@ -109,8 +110,21 @@ try {
       const host = new URL(request.url()).hostname;
       const json = (data: unknown) =>
         route.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify(data) });
-      if (host === 'horizon.stellar.org')
-        return json({ _embedded: { records: horizonRecords(new URL(request.url())) } });
+      if ((host === 'horizon.stellar.org' || host === 'api.stellar.expert') && request.method() !== 'GET')
+        problems.push(`memos: ${request.method()} ${request.url()} is not a read.`);
+      if (host === 'api.stellar.expert') {
+        directoryReads += 1;
+        return directoryReads === 1
+          ? route.fulfill({ status: 404, headers: cors })
+          : json({ name: 'Binance', tags: ['exchange'] });
+      }
+      if (host === 'horizon.stellar.org') {
+        const url = new URL(request.url());
+        const [, root, , part] = url.pathname.split('/');
+        if (root === 'accounts' && part === undefined) return json({ sequence: '1', data: {}, balances: [] });
+        const records = horizonRecords(url);
+        return json({ _embedded: { records: root === 'transactions' ? records.slice(0, 1) : records } });
+      }
       if (host === 'soroban-testnet.stellar.org') return json({ jsonrpc: '2.0', id, ...stellarReply(method) });
       if (new URL(request.url()).pathname === '/webhooks')
         return json([
@@ -274,6 +288,22 @@ try {
   await again.catch(() => {
     problems.push('desk: Check account does not read the same account again.');
   });
+  const refund = desk.locator('#memo-body tr.ex');
+  await desk.locator('[data-memo-check]').click();
+  await refund.locator('h3', { hasText: 'No sign against a refund' }).waitFor({ timeout: 30_000 });
+  if ((await refund.locator('[data-copy]').count()) !== 4)
+    problems.push('desk: a passed refund check does not show four Copy buttons.');
+  if ((await refund.innerText()).includes('Copy unsigned transaction'))
+    problems.push('desk: a mainnet refund check offers a transaction.');
+  await desk.locator('[data-memo-check]').first().click();
+  await refund
+    .getByText('StellarExpert lists the sender as Binance.')
+    .waitFor({ timeout: 30_000 })
+    .catch(() => {
+      problems.push('desk: a listed sender is not named.');
+    });
+  if ((await refund.getByRole('button', { name: 'Copy question' }).count()) !== 1)
+    problems.push('desk: a refused refund does not offer the question.');
   await go('home');
   await desk.locator('#home-body [data-per="3d"]').press('Enter');
   if ((await desk.evaluate(() => document.activeElement?.getAttribute('data-per'))) !== '3d')
@@ -1779,6 +1809,11 @@ try {
           await audit.locator('#main [data-net]').first().waitFor({ state: 'attached' });
         if (path.startsWith('pay.html?id=999') || path === '404.html') await audit.locator('.co.inv').waitFor();
         await checkAccess(where);
+        if (path === '#memos') {
+          await audit.locator('[data-memo-check]').click();
+          await audit.locator('#memo-body h3', { hasText: 'Do not refund yet' }).waitFor({ timeout: 30_000 });
+          await checkAccess(`${where} refund check`);
+        }
         if (path === '#unmatched') {
           await audit.locator('[data-t="done"]').click();
           await checkAccess(`${where} resolved`);
