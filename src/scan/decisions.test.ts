@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { deposit } from '../recovery/fixtures.ts';
 import type { Settled } from '../recovery/types.ts';
 import { resolvedCsv } from '../web/payments.ts';
-import { straysCsv } from '../web/stray-rows.ts';
 import { config, stray } from '../web/testing.ts';
 import { afterCredit, depositsJson, depositsFrom, type RawEvent } from './scan.ts';
 import { parseDeposits } from '../recovery/load.ts';
@@ -169,10 +168,7 @@ describe.each([
     const settled = settlements.get(`6:0x${nonce.toString('hex')}`);
     expect(settled).toMatchObject({ kind: 'release', approver: ben, firstApprover: ann });
     const item = stray({}, settled);
-    const exports = [
-      resolvedCsv([item], config.treasury, config.customers, [{ publicKey: ann, name: 'Ann' }], [item]),
-      straysCsv([item], config.treasury, config.customers, [], []),
-    ];
+    const exports = [resolvedCsv([item], config.treasury, config.customers, [{ publicKey: ann, name: 'Ann' }], [item])];
     for (const csv of exports) expect(csv).toContain(`${ann} and ${ben}`);
     expect(exports[0]).toMatch(/,,Ann$/m);
     const recorded: Settled = { kind: 'credit', txHash, approver: ben, firstApprover: ann };

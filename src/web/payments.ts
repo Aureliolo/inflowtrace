@@ -230,7 +230,7 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
     ...(booked?.name !== undefined && { bookedName: booked.name }),
     ...(item.status === 'stray' && { reason: reasonOf(item, treasury) }),
     ...(settled !== undefined && {
-      decision: settled.kind === 'credit' ? 'Matched by hand' : RESOLUTION[settled.kind],
+      decision: RESOLUTION[settled.kind],
       settlementTx: settled.txHash,
     }),
     ...(approvedBy !== undefined && { approvedBy }),

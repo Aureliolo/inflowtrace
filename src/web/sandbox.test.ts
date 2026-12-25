@@ -419,6 +419,18 @@ describe('the decision card on Test mode', () => {
     expect(reads.count).toBe(2);
   });
 
+  it('reads once more after an approval even when a node that is behind answers first', async () => {
+    const page = await live(settleWith(settledOk), exact());
+    const before = chain.read?.() as { view: DeskView };
+    const reads: { count: number } = reading(() =>
+      reads.count === 1 ? { ...before, view: { ...before.view, latestLedger: 1 } } : before,
+    );
+    page.pick('refund');
+    await approve(page);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(reads.count).toBe(3);
+  });
+
   it('reads once more after a read from a node that is behind', async () => {
     const page = await live(never, exact());
     const before = chain.read?.() as { view: DeskView };
@@ -468,8 +480,10 @@ describe('the decision card on Test mode', () => {
     expect(page.top.innerHTML).toBe('untouched');
     chain.read = before;
     chain.noBalance = true;
+    page.byId('sandbox-rest').innerHTML = 'untouched';
     await page.refresh?.();
-    expect(page.top.innerHTML).not.toBe('untouched');
+    expect(page.byId('sandbox-rest').innerHTML).not.toBe('untouched');
+    expect(page.top.innerHTML).toBe('untouched');
     chain.noBalance = false;
     await page.refresh?.();
     expect(page.recovered).toHaveBeenCalledTimes(1);

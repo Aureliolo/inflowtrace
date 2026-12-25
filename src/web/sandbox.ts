@@ -203,10 +203,12 @@ export function mountSandbox(
       byId('sandbox-balance').innerHTML =
         balance + (saved || failed ? `<div class="kpi-c">${asOfHtml(readAt)}</div>` : '');
     }
-    top.innerHTML =
+    const html =
       note +
       arrivedHtml(landed, items, table, shown.customers, pinned).html +
       pending.map((p) => pendingHtml(p, now, shown.customers)).join('');
+    // A status line inserted again is read out again.
+    if (top.dataset['html'] !== html) top.innerHTML = top.dataset['html'] = html;
     clearInterval(clocking);
     if (pending.length > 0) clocking = setInterval(tickPending, 1000);
     const view = testCards(cards, pinned, openTx, approved, limitOf(shown.deployments));
@@ -272,6 +274,7 @@ export function mountSandbox(
   }
 
   let reread = false;
+  let settledSinceRead = false;
   const readOnceMore = (behind: boolean): void => {
     if (behind && !reread) setTimeout(() => void refresh(), REREAD_ONCE_MS);
     reread = behind;
@@ -327,7 +330,9 @@ export function mountSandbox(
       counted = { items: read.view.items, held, ledger: read.view.latestLedger };
       showBalance();
       render();
-      readOnceMore(heldAfterRefunds(held, read.view.items, approved) !== held);
+      reread = false;
+      if (settledSinceRead) setTimeout(() => void refresh(), REREAD_ONCE_MS);
+      settledSinceRead = false;
       void readDeliveries(browserGet, WEBHOOKS_ENDPOINT).then((hooks) => {
         if (!hooks) return;
         deliveries = deliveriesHtml(hooks);
@@ -402,6 +407,7 @@ export function mountSandbox(
       }
       if (action.kind === 'refund') noteRefund(tx, outcome, signedAt, watcher.track, nowSeconds());
     }
+    settledSinceRead ||= outcome.ok || outcome.message === RECORDED;
     acting = false;
     render();
     await refresh();

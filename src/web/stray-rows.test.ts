@@ -383,16 +383,17 @@ describe('sharing a deposit', () => {
   });
 
   it.each([
-    ['refund', { kind: 'refund' as const, burner: '' }],
-    ['credit', { kind: 'credit' as const, customerId: '43' }],
-  ])('says a deposit with a first approval of a %s waits for the second', (_name, choice) => {
+    ['Refund', { kind: 'refund' as const, burner: '' }],
+    ['Credit', { kind: 'credit' as const, customerId: '43' }],
+  ])('says a deposit with a first approval of a %s waits for the second', (name, choice) => {
     const open = stray({ hookCustomerId: 43n });
     const decisions = [{ approver: { kind: 'stellar' as const, id: 'GA' }, choice, ledger: 0 }];
     const item = { ...open, deposit: { ...open.deposit, decisions } };
-    expect(statusOf(item).label).toBe('Waiting for second approval');
-    expect(view([item], { status: 'Waiting for second approval' }).rows).toContain('Waiting for second approval');
+    const label = `${name} waiting for second approval`;
+    expect(statusOf(item).label).toBe(label);
+    expect(view([item], { status: 'Waiting for second approval' }).rows).toContain(label);
     const csv = straysCsv([item], config.treasury, config.customers, [], []);
-    expect(csv).toContain(',Waiting for second approval,');
+    expect(csv).toContain(`,${label},`);
   });
 
   it('moves a linked address to the deposit the page now shows', () => {

@@ -381,7 +381,7 @@ function settledLine(settled: Settled): string {
   const tx = hash6(settled.txHash);
   const lines = {
     refund: `Refunded on chain: the treasury sent it back to the payer in ${tx}.`,
-    credit: `Credited on chain to customer ${customer} in ${tx}.`,
+    credit: `Matched by hand to customer ${customer} and settled on chain in ${tx}.`,
     release: `Credited to customer ${customer} and released on chain in ${tx}.`,
     payout: `Paid out on chain by an approver, since no arrival record held it, in ${tx}.`,
   };
