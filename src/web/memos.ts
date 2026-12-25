@@ -1,8 +1,9 @@
 import { horizon, NETWORKS, type HorizonIo } from '../memos/horizon.ts';
-import { checkSendBack } from '../memos/send-back.ts';
+import { checkSendBack, headingOf } from '../memos/send-back.ts';
 import {
   bodyHtml,
   CHECKING_HTML,
+  CHECKING_TEXT,
   earlierText,
   EXAMPLES,
   memosShellHtml,
@@ -11,12 +12,13 @@ import {
   panelHtml,
   readMemos,
   rereadFailedHtml,
+  saidText,
   statusText,
   stripHtml,
   type MemoRead,
   type Panel,
 } from './memos-model.ts';
-import { browserGet, byId, control } from './shared.ts';
+import { browserGet, byId, control, redraw } from './shared.ts';
 
 const io: HorizonIo = {
   fetch: browserGet,
@@ -38,22 +40,27 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
   let notice = '';
   let panel: Panel | undefined;
   let checking = 0;
+  const say = (text: string): void => {
+    const said = byId('memo-said');
+    if (said.textContent !== text) said.textContent = text;
+  };
   const draw = (): void => {
-    if (drawn) byId('memo-body').innerHTML = notice + bodyHtml(drawn, panel);
+    if (drawn) redraw(byId('memo-body'), notice + bodyHtml(drawn, panel));
   };
   const show = (read: MemoRead, above = ''): void => {
     drawn = read;
     notice = above;
     byId('memo-status').textContent = statusText(read);
-    byId('memo-strip').innerHTML = stripHtml(read);
+    if (read.phase !== 'checking') say(saidText(read));
+    redraw(byId('memo-strip'), stripHtml(read));
     draw();
   };
   const drawPanel = (token: bigint, html: string): void => {
+    const button = `[data-memo-check="${String(token)}"]`;
+    const held = document.activeElement?.matches(button) ?? false;
     panel = { token, html };
     draw();
-    byId('memo-body')
-      .querySelector<HTMLElement>(`[data-memo-check="${String(token)}"]`)
-      ?.focus();
+    if (held) byId('memo-body').querySelector<HTMLElement>(button)?.focus();
   };
   const check = async (token: bigint): Promise<void> => {
     const read = drawn;
@@ -62,10 +69,12 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     const mine = latest;
     checking = mine;
     drawPanel(token, CHECKING_HTML);
+    say(CHECKING_TEXT);
     const result = await checkSendBack(horizon(read.network, io, PACE), io, read.network, shown, deposit.hash);
     if (mine !== latest) return;
     checking = 0;
     drawPanel(token, panelHtml(result, token, shown, read.network, io.now()));
+    say(headingOf(result));
   };
   const open = async (account: string, again = false): Promise<void> => {
     latest += 1;
@@ -85,6 +94,7 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     if (earlier && lost) {
       show(earlier, rereadFailedHtml(read));
       byId('memo-status').textContent = earlierText(earlier);
+      say(earlierText(earlier));
     } else if (read.phase === 'done') finished.set(account, read);
   };
   host.addEventListener('submit', (event) => {
