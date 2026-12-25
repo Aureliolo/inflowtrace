@@ -86,6 +86,7 @@ import {
   debounce,
   irisFetch,
   control,
+  focusHeading,
   initCopy,
   initExpand,
   initTheme,
@@ -451,9 +452,12 @@ function drawCards(): void {
   }
 }
 
+// True while a list is redrawn for the reader's own choice, which must not wait.
+let asked = false;
+
 function replace(id: string, element: Element, html: string): void {
   if (drawn.get(id) === html) return;
-  redraw(element, html);
+  redraw(element, html, asked);
   drawn.set(id, html);
 }
 
@@ -818,6 +822,7 @@ byId('home-body').addEventListener('click', ({ target }) => {
   if (target.closest('[data-try-dismiss]')) {
     localStorage.setItem(TRY_KEY, '1');
     showHome();
+    focusHeading(byId('home-body'));
   }
 });
 document.addEventListener('change', ({ target }) => {
@@ -944,7 +949,9 @@ function wireFacets(id: string, picks: Picks, redraw: () => void): void {
   const host = byId(id);
   const apply = (facet: string, value: string, focus = `[data-facet="${facet}"]`): void => {
     picks[facet] = value;
+    asked = true;
     redraw();
+    asked = false;
     host.querySelector<HTMLElement>(focus)?.focus();
   };
   const dayIn = (end: string): string => host.querySelector<HTMLInputElement>(`[data-end="${end}"]`)?.value ?? '';

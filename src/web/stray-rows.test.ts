@@ -177,9 +177,10 @@ describe('resolved table', () => {
   it('opens each row into the card of that deposit', () => {
     const done = stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const html = table([done]);
-    expect(html).toContain('aria-controls="r0"');
+    const id = `r-${done.deposit.txHash}-${done.deposit.chain?.eventId ?? ''}`;
+    expect(html).toContain(`aria-controls="${id}"`);
     expect(html).toContain(
-      `<tr class="ex" id="r0" hidden><td colspan="6"><div data-card="${done.deposit.txHash}"></div></td></tr>`,
+      `<tr class="ex" id="${id}" hidden><td colspan="6"><div data-card="${done.deposit.txHash}"></div></td></tr>`,
     );
   });
 
@@ -289,8 +290,21 @@ describe('sharing a deposit', () => {
     expect(linkedTx('#unmatched')).toBeUndefined();
     const html = resolvedTable([done], config.treasury, config.customers, [], new Set([done.deposit.txHash]));
     expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('<tr class="ex" id="r0"><td');
-    expect(table([done])).toContain('id="r0" hidden');
+    expect(html).toMatch(/<tr class="ex" id="r-[^"]*"><td/);
+    expect(table([done])).toMatch(/id="r-[^"]*" hidden/);
+  });
+
+  it('keeps the opened row on its own deposit when a newer one is settled above it', () => {
+    const done = stray({ hookCustomerId: 43n }, settled);
+    const newer = stray({ txHash: 'c'.repeat(64), ledgerTime: done.deposit.ledgerTime + 100 }, settled);
+    const opened = new Set([done.deposit.txHash]);
+    const draw = (items: readonly StrayItem[]): string[] =>
+      [
+        ...resolvedTable(items, config.treasury, config.customers, [], opened).matchAll(/<tr class="ex" id="[^>]*>/g),
+      ].map(([row]) => row);
+    const [before = ''] = draw([done]);
+    expect(before).not.toContain('hidden');
+    expect(draw([newer, done])).toEqual([expect.stringContaining(' hidden'), before]);
   });
 
   it('writes a reply for a refunded deposit that names no customer', () => {
