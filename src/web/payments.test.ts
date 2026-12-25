@@ -66,8 +66,16 @@ const creditedThenReleased = (approver: string) =>
       at: T,
     },
   );
-const rowsOf = (transit?: Transit) =>
-  paymentRows([paid(T - 100, 10_000_000n), refunded, credited, open], config.treasury, config.customers, transit, T);
+const seen = new Map([[refunded.deposit.txHash, { burn: '', sentAt: 0, answer: { kind: 'received' as const } }]]);
+const rowsOf = (transit?: Transit, legs = seen) =>
+  paymentRows(
+    [paid(T - 100, 10_000_000n), refunded, credited, open],
+    config.treasury,
+    config.customers,
+    transit,
+    T,
+    legs,
+  );
 
 describe('payment rows', () => {
   it('gives every deposit that reached the treasury its status, newest first', () => {
@@ -706,6 +714,7 @@ describe('payments table', () => {
         config.customers,
         undefined,
         T,
+        seen,
       ),
     );
     expect(html).toMatch(/class="badge ok"><svg[^>]*><use href="#i-user"[^>]*\/><\/svg>Matched by hand/);
@@ -944,6 +953,13 @@ describe('payments table', () => {
     expect(html.match(/Refund sent<\/span>/g)).toHaveLength(1);
     expect(html).toMatch(/<tr class="out"[^>]*>(?:(?!<\/tr>).)*Refund sent/);
     expect(html.match(/Refunded<\/span>/g)).toHaveLength(1);
+  });
+
+  it('calls the arrival Refund sent too while the refund is not confirmed', () => {
+    const rows = rowsOf(undefined, new Map());
+    expect(paymentsHtml(rows)).not.toContain('Refunded</span>');
+    const statuses = csvRecords(paymentsCsv(rows)).lines.map((line) => line['Status']);
+    expect(statuses).not.toContain('Refunded');
   });
 
   it('finds the payment that paid an invoice by the invoice number', () => {

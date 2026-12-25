@@ -416,7 +416,10 @@ const watcher = refundWatcher({
       window.setTimeout(resolve, ms);
     }),
   render: () => {
-    queueMicrotask(showUnmatched);
+    queueMicrotask(() => {
+      showUnmatched();
+      if (current) showRows(current);
+    });
   },
   memory: legMemory(localStorage),
 });
@@ -446,7 +449,7 @@ function viewFor(item: StrayItem, desk: DeskView) {
     failure: failures.get(tx),
     busy: acting !== undefined && acting !== tx,
     looking,
-    progress: progressOf(item, flight, leg, { customers: config.customers, approvers }),
+    progress: progressOf(item, flight, leg, { customers: config.customers, approvers, now: now() }),
     rule: ruleOf(item.deposit, config.deployments),
     approvers,
   });
@@ -523,6 +526,7 @@ function showOpen(desk: DeskView): void {
     picks: strayPicks,
     now: shownAt,
     query: searchText(),
+    legs: watcher.legs,
   });
   if (!list.shown.some((i) => i.deposit.txHash === selected)) {
     selected = list.shown[0]?.deposit.txHash;
@@ -547,14 +551,7 @@ function showResolved(desk: DeskView): void {
   const html =
     done.length > 0 && found.length === 0
       ? `<div class="card"><div class="empty">${icon('search')}<b>No resolved deposits match</b></div></div>`
-      : resolvedTable(
-          found,
-          desk.treasury,
-          config.customers,
-          approvers,
-          opened,
-          (tx) => watcher.legs.get(tx)?.answer?.kind === 'received',
-        );
+      : resolvedTable(found, desk.treasury, config.customers, approvers, opened, watcher.legs, now());
   const focused = document.activeElement;
   replace('done', byId('strays-done'), html);
   for (const slot of byId('strays-done').querySelectorAll<HTMLElement>('[data-card]')) {
@@ -619,7 +616,7 @@ function showOffline(next: DeskView): void {
 
 function showRows(next: DeskView): void {
   shownAt = shownTime(Date.now(), next);
-  rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt);
+  rows = paymentRows(next.items, next.treasury, config.customers, transit, shownAt, watcher.legs);
   showPayments();
   replace('customers', byId('customers-body'), customersHtml(deployments, config.customers, rows, savedAt()));
   replace(

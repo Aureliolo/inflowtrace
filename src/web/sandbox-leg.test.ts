@@ -304,8 +304,7 @@ describe('the refund watcher', () => {
     expect(asked).toBeLessThan(12);
     const html = panel(read ?? leg, leg.sentAt + 7200);
     expect(html).toContain('Arrival could not be read just now.');
-    expect(html).toContain('Refund sent</span>');
-    expect(html).not.toContain('Refunded');
+    expect(html).toContain('Refunded</span>');
     expect(html).not.toContain('In transit');
     expect(html).not.toContain('Checking arrival');
   });

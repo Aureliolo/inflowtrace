@@ -95,7 +95,7 @@ export function connectButton(wallet: Wallet | undefined, missing: boolean | und
       `</span></button>`
     );
   if (wallet === undefined && missing === undefined)
-    return `<button class="btn" type="button" id="connect" disabled>${icon('wallet')}Wallet</button>`;
+    return `<button class="btn" type="button" id="connect" disabled>${icon('wallet')}Connect wallet</button>`;
   const absent = wallet === undefined ? missing === true : wallet.status === 'missing';
   return (
     `<button class="btn primary" type="button" id="connect" title="${CONNECT_TITLE}">${icon('wallet')}Connect wallet</button>` +

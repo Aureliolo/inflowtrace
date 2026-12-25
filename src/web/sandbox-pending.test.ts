@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   isLate,
+  loadMine,
   loadPending,
   matchPending,
   pendingHtml,
   pollWhile,
+  saveMine,
   savePending,
   stillPending,
   type PendingPayment,
@@ -36,6 +38,19 @@ describe('the pending test payment', () => {
   it('lets one deposit clear one pending payment only', () => {
     const second = { ...sent, txHash: `0x${'cd'.repeat(32)}` };
     expect(stillPending([sent, second], [landed()])).toEqual([second]);
+  });
+
+  it('keeps the payments in transit and the marks of those that arrived apart', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    };
+    savePending(storage, [sent], sent.sentAt);
+    saveMine(storage, new Set(['arrived']));
+    expect(loadPending(storage, sent.sentAt, ['7'])).toEqual([sent]);
+    savePending(storage, [], sent.sentAt);
+    expect(loadMine(storage)).toEqual(new Set(['arrived']));
   });
 
   it('names the customer like the desk, never from the payment', () => {

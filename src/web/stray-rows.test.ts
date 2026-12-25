@@ -4,7 +4,7 @@ import { shortId } from './shared.ts';
 import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { actionsOf } from './actions.ts';
-import { SETTLED_BADGES } from './badges.ts';
+import { SETTLED_BADGES, refundState } from './badges.ts';
 import { icon } from './icons.ts';
 import {
   approvedWhen,
@@ -291,9 +291,21 @@ describe('resolved table', () => {
 
   it('calls a refund Refunded only once its arrival is confirmed', () => {
     const refund = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
-    const arrived = resolvedTable([refund], config.treasury, config.customers, [], new Set(), () => true);
+    const leg = { burn: 'b'.repeat(64), sentAt: 0, answer: { kind: 'received' as const } };
+    const legs = new Map([[refund.deposit.txHash, leg]]);
+    const arrived = resolvedTable([refund], config.treasury, config.customers, [], new Set(), legs);
     expect(table([refund])).not.toContain('Refunded</span>');
     expect(arrived).toContain('Refunded</span>');
+  });
+
+  it.each([
+    ['sent over an hour ago and never read', undefined, 3601, 'Refunded'],
+    ['sent within the hour', undefined, 3600, 'Refund sent'],
+    ['old but read as not arrived', { unarrived: true }, 3601, 'Refund sent'],
+    ['old but not completed by the relayer', { answer: { kind: 'foreign' as const } }, 3601, 'Refund sent'],
+    ['fresh and seen', { answer: { kind: 'received' as const } }, 1, 'Refunded'],
+  ])('words a refund %s', (_name, leg, age, words) => {
+    expect(refundState(leg, 1000, 1000 + age)).toBe(words);
   });
 
   it('says a release has no approver recorded on chain, and shows the credit approver when the chain has one', () => {

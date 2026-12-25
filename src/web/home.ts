@@ -324,7 +324,7 @@ function recentPanel(rows: readonly PaymentRow[], fresh: ReadonlyMap<string, num
       (row) =>
         `<tr${landing(fresh.get(row.stellarTx ?? ''))}><td>${customerCell(row)}<div class="show-sm muted sm">${dateOf(row.time)}, ${chainLabel(row.domain)}</div>` +
         `</td><td class="num"><b>${rowAmount(row)}</b></td><td class="hide-sm">${chainLabel(row.domain)}</td><td>` +
-        `${statusBadge(row.status)}</td><td class="hide-sm muted">${dateOf(row.time)}</td></tr>`,
+        `${statusBadge(row)}</td><td class="hide-sm muted">${dateOf(row.time)}</td></tr>`,
     )
     .join('');
   return (

@@ -18,13 +18,14 @@ import {
   type Facet,
   type Picks,
 } from './filters.ts';
-import { SETTLED_BADGES } from './badges.ts';
+import { REFUND_SENT, SETTLED_BADGES, refundState } from './badges.ts';
 import { icon } from './icons.ts';
 import { PAYOUT_LABEL, RESOLUTION, customerCell, ownersOf, reasonOf, signedBy, unitOf, who } from './stray-rows.ts';
 import { csvText, grouped, shortId } from './shared.ts';
 import { isDelayed, type Transit, type TransitBurn } from './transit.ts';
+import type { RefundLeg } from './sandbox-model.ts';
 
-export type PaymentStatus =
+type PaymentStatus =
   | 'Matched'
   | 'Matched by hand'
   | 'Unmatched'
@@ -69,6 +70,7 @@ export interface PaymentRow {
   time: number;
   stellarTx?: string;
   refundTx?: string;
+  refundSent?: true;
   sourceTx?: string;
   reason?: string;
   belowMinimum?: true;
@@ -110,10 +112,8 @@ const BADGES: Record<PaymentStatus, string> = {
   'In transit': `<span class="badge">${icon('clock')}In transit</span>`,
 };
 
-const REFUND_SENT = `<span class="badge ret">${icon('return')}Refund sent</span>`;
-
-export const statusBadge = (status: PaymentStatus, out = false): string =>
-  out && status === 'Refunded' ? REFUND_SENT : BADGES[status];
+export const statusBadge = ({ status, refundSent }: Pick<PaymentRow, 'status' | 'refundSent'>, out = false): string =>
+  status === 'Refunded' && (out || refundSent) ? REFUND_SENT : BADGES[status];
 
 const OPEN: ReadonlySet<PaymentStatus> = new Set(['In transit', 'Delayed']);
 export const arrivedRows = (rows: readonly PaymentRow[]): PaymentRow[] => rows.filter((row) => !OPEN.has(row.status));
@@ -270,6 +270,7 @@ export function paymentRows(
   customers: readonly Customer[],
   transit: Transit | undefined,
   now: number,
+  legs: ReadonlyMap<string, RefundLeg> = new Map(),
 ): PaymentRow[] {
   const landed = landedRows(
     items.filter((item) => treasury.assets.includes(item.deposit.asset)),
@@ -287,7 +288,12 @@ export function paymentRows(
     sourceTx: burn.tx,
     ...who(burn.customerId, customers),
   }));
-  const all = [...landed, ...waiting].sort((a, b) => b.time - a.time);
+  const unseen = landed.map((row): PaymentRow =>
+    row.status === 'Refunded' && refundState(legs.get(row.stellarTx ?? ''), row.outAt, now) === 'Refund sent'
+      ? { ...row, refundSent: true }
+      : row,
+  );
+  const all = [...unseen, ...waiting].sort((a, b) => b.time - a.time);
   for (const customer of customers)
     for (const { invoice, time } of customerInvoices(customer, all).settled) {
       const payer = all.find(
@@ -496,7 +502,7 @@ function paymentRow(move: Movement, referenced: boolean): string {
     `<tr${out ? ' class="out"' : ''} data-search="${escapeHtml(search)}"><td>` +
     `<button class="xb" type="button" aria-expanded="false" aria-controls="${id}"${fromMark(move)}>${icon('chev')}<span class="num">` +
     `${rowAmount(row, out)}</span></button><div class="show-sm muted sm">${stamp}, ${network}${reference === undefined ? '' : `, ${reference}`}</div>` +
-    `</td><td>${statusBadge(row.status, out)}</td><td>${customerCell(row)}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
+    `</td><td>${statusBadge(row, out)}</td><td>${customerCell(row)}</td>${referenced ? `<td class="hide-sm"${reference === undefined ? '' : referenceTitle}>${reference ?? '—'}</td>` : ''}` +
     `<td class="hide-sm">${shownParty}</td><td class="hide-sm">${network}</td><td class="hide-sm muted">${stamp}</td>` +
     `</tr><tr class="ex" id="${id}" hidden><td colspan="${referenced ? '7' : '6'}">${reasonLine(row)}${timeline(row)}` +
     (exactLine === '' && paidTo === '' && sender === '' && referenceLine === ''
@@ -631,7 +637,7 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
       `${sign}${shown(row)}`,
       `${sign}${formatExact(row.amount)}`,
       move.direction,
-      move.direction === 'Out' && row.status === 'Refunded' ? 'Refund sent' : row.status,
+      row.status === 'Refunded' && (move.direction === 'Out' || row.refundSent) ? 'Refund sent' : row.status,
       row.customer,
       counterpartyOf(move) ?? '',
       chainLabel(row.domain),
