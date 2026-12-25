@@ -280,7 +280,7 @@ describe('the settle route', () => {
     const over = await run.ask(refund, from);
     expect(over.status).toBe(429);
     expect(await over.json()).toEqual({
-      error: 'Each visitor can approve 8 times a day in Test mode. A 2.00 USDC deposit takes two.',
+      error: 'Each internet connection can approve 8 times a day in Test mode. A 2.00 USDC deposit takes two.',
     });
     expect(run.settleRefund).toHaveBeenCalledTimes(8);
     expect(run.strays).toHaveBeenCalledTimes(8);

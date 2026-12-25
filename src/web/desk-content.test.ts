@@ -79,6 +79,10 @@ describe('the statement and the search key hint', () => {
 describe('a re-read on the desk', () => {
   const desk = readFileSync(new URL('./desk.ts', import.meta.url), 'utf8');
 
+  it('says that the search box finds invoices', () => {
+    expect(desk).toContain('placeholder="Search customers, invoices, transactions"');
+  });
+
   it('moves the Updated line also when nothing changed', () => {
     expect(desk).toContain("showRows(current);\n      byId('status').innerHTML = statusLine(current, readAt);");
   });
