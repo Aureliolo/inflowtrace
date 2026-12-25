@@ -1,7 +1,7 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { APPROVE_USAGE, runApprove } from './approve-cli.ts';
-import { formatAmount } from './format.ts';
+import { formatExact } from './format.ts';
 import { runRecover } from './cli.ts';
 import { verify, type Decision } from './decide.ts';
 import { alice, bob, deposit, evmSender, treasury } from './fixtures.ts';
@@ -29,7 +29,7 @@ function desk(deposits: unknown[]) {
     runApprove(['decisions.json', '--approvers', 'approvers.json', ...args], {
       read: (p) => {
         const text = files.get(p);
-        if (text === undefined) throw new Error('missing');
+        if (text === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
         return text;
       },
       write: (p, text) => {
@@ -202,7 +202,7 @@ describe('approve', () => {
     const { approve } = desk(refundCase);
     const out = approve(['--tx', 'tx1']).out;
     expect(out).toContain(`refund to ${deposit({}).sender}`);
-    expect(out).toContain(formatAmount(deposit({}).amount));
+    expect(out).toContain(formatExact(deposit({}).amount));
     expect(out).toContain(deposit({}).asset);
     expect(approve(['--tx', 'tx1', '--decision', 'credit:258', '--replace']).out).toContain('credit to customer 258');
   });

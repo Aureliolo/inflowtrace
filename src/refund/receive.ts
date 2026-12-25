@@ -3,6 +3,7 @@ import { chainOf } from '../live/commands.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import { notStarted, type CliResult } from '../result.ts';
+import { alreadyReceived } from './refund.ts';
 import { plainSettleError } from './stellar.ts';
 
 export const RECEIVE_REFUND_USAGE = `inflowtrace receive-refund [--deployments <file>] --chain <${Object.keys(CHAINS).join('|')}> <refundBurnTxHash>`;
@@ -28,7 +29,9 @@ export async function runReceiveRefund(args: string[], live: Live): Promise<CliR
     const client = live.refundClient();
     if ((await client.settle(burnTx, 0)) !== 'success')
       return { code: 1, out: `Refused: ${burnTx} is not a settled Stellar transaction.` };
-    const receiveTx = await client.receive(chain, await client.attest(burnTx));
+    const attestation = await client.attest(burnTx);
+    if (await client.received(chain, attestation.message)) return alreadyReceived(chain, burnTx);
+    const receiveTx = await client.receive(chain, attestation);
     return {
       code: 0,
       out: `Received the refund on ${chain}: ${receiveTx} ${CHAINS[chain].explorer}${receiveTx}\n  Burned by the treasury on Stellar: ${burnTx} ${STELLAR_EXPLORER}${burnTx}`,
