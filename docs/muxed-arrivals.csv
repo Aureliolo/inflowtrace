@@ -1,0 +1,4 @@
+time_utc,asset,amount,customer_named_by,muxed_address,muxed_id,transaction
+2026-09-25T12:11:14Z,USDC,0.5,muxed address,MDJ4JZ...HFR4,23218377,https://stellar.expert/explorer/public/tx/02407e47569fbad841450cbbf3b6bbd71a0b14dce4a71309d4ca258cf8efc96f
+2026-09-25T13:33:34Z,USDC,0.5,muxed address,MDJ4JZ...HFR4,23218377,https://stellar.expert/explorer/public/tx/b62d602c7babf2210a1c2d6a39a93007c07111fe49e856f9b64f39d5a70727e9
+2026-11-13T14:52:52Z,USDC,0.500115,muxed address,MB3KJT...OSDW,10019,https://stellar.expert/explorer/public/tx/3d9ee633a13c1c4b1c01b0108b171e541aa3e9dc278861ecd6ae2c4b688813d0
