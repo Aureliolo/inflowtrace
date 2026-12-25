@@ -28,13 +28,13 @@ Real deposits with a memo show whether the answer is right, because the memo is 
 
 ## Repeat it
 
-From a fresh clone, run `npm ci`, then one line for each account in the table:
+From a fresh clone, run `npm ci`, then the command below. Name all 76 accounts on the one line to get the total:
 
 ```sh
 npx inflowtrace memos <address> --from 2026-12-16 --to 2026-12-23 --check-from 2026-12-20
 ```
 
-The command needs no key and only reads. It asks Horizon about one request a second. Most accounts take seconds, and the largest Binance account took about 3 minutes.
+The command needs no key and only reads. It asks Horizon about one request a second. Each run takes at least about half a minute, since it first finds the ledger at `--to`. The largest Binance account took about 3 minutes.
 
 ## Results
 
