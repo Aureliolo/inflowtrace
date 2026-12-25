@@ -143,6 +143,7 @@ export function mountAttacks(panel: HTMLElement, config: WebConfig): void {
   const buttons = [...panel.querySelectorAll<HTMLButtonElement>('[data-attack]')];
   const slots = [...panel.querySelectorAll<HTMLElement>('.res')];
   const run = async (indexes: readonly number[]): Promise<void> => {
+    const held = buttons.find((button) => button === document.activeElement);
     for (const button of buttons) button.disabled = true;
     for (const i of indexes) {
       const slot = slots[i];
@@ -154,6 +155,7 @@ export function mountAttacks(panel: HTMLElement, config: WebConfig): void {
       slot.innerHTML = html;
     }
     for (const button of buttons) button.disabled = false;
+    if (document.activeElement === document.body) held?.focus();
   };
   panel.addEventListener('click', ({ target }) => {
     const which =

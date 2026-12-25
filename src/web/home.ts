@@ -30,6 +30,7 @@ export interface Mine {
   txHash: string;
   amount: string;
   arrived: boolean;
+  late?: boolean;
 }
 
 export type Period = 'today' | '3d' | '7d';
@@ -384,20 +385,21 @@ export function introHtml(sandboxed: boolean): string {
   );
 }
 
-function mineRow({ amount, arrived }: Mine): string {
+function mineRow({ amount, arrived, late }: Mine): string {
+  const waiting = late === true ? ' is taking longer than usual' : ', in transit';
   return (
     `<div class="res ${arrived ? 'ok' : 'info'} fault mine" role="status">${icon(arrived ? 'check' : 'clock')}<span>` +
-    `<b>Your test payment${arrived ? ' has arrived' : ', in transit'}.</b> ${escapeHtml(usdcText(amount))} USDC. ` +
+    `<b>Your test payment${arrived ? ' has arrived' : waiting}.</b> ${escapeHtml(usdcText(amount))} USDC. ` +
     `<a href="#sandbox" data-go="sandbox">View in Test mode</a></span></div>`
   );
 }
 
 export const TRY_KEY = 'inflowtrace-try-dismissed';
 
-function tryItHtml(offline: boolean): string {
+function tryItHtml(): string {
   return (
     `<section class="panel tryit" aria-label="Try it"><h2>Try it</h2><ol><li>` +
-    `<button class="lnk" type="button" data-try-send${offline ? ' disabled title="Offline"' : ''}>Send a test payment</button></li><li>` +
+    `<button class="lnk" type="button" data-try-send>Send a test payment</button></li><li>` +
     `<a href="#sandbox" data-go="sandbox">Settle it in Test mode</a></li><li>` +
     `<a href="pay.html?id=43&amp;amount=2">Open a pay page</a></li></ol>` +
     `<button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('x')}</button></section>`
@@ -473,5 +475,5 @@ export function homeHtml(
     : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period, offline, updating)}${recentPanel(rows)}</div>` +
       `<div class="rcol">${unmatchedPanel(rows, now)}${health}</div></div>`;
   const row = mine === undefined ? '' : mineRow(mine);
-  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline) : ''}${empty && !offline && !updating ? fresh : ''}${strip}${grid}`;
+  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml() : ''}${empty && !offline && !updating ? fresh : ''}${strip}${grid}`;
 }
