@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebhookEvent } from '../webhook/events.ts';
 import { SIGNATURE_HEADER, signPayload, verifySignature } from '../webhook/sign.ts';
 import {
@@ -65,6 +65,24 @@ const post = async (
     body,
   });
 
+const unsigned = (): void => {
+  beforeEach(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const hashed = new Map<string, Promise<ArrayBuffer>>();
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation((algorithm, data) => {
+      const key = Buffer.from(data as Uint8Array).toString();
+      const hash = hashed.get(key) ?? digest(algorithm, data);
+      hashed.set(key, hash);
+      return hash;
+    });
+    vi.spyOn(crypto.subtle, 'importKey').mockResolvedValue({} as CryptoKey);
+    vi.spyOn(crypto.subtle, 'sign').mockResolvedValue(new ArrayBuffer(32));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+};
+
 describe('delivering events', () => {
   it('posts each new event once, signed for the target, oldest first', async () => {
     const seen: { body: string; signature: string }[] = [];
@@ -112,15 +130,17 @@ describe('delivering events', () => {
 });
 
 describe('a long catch-up', () => {
-  it('posts each of 1500 events once to each of four endpoints', async () => {
+  it('holds 1500 events for each of four endpoints as sent, and posts none twice', async () => {
     let posts = 0;
     const count = (): Target => target(() => Promise.resolve((posts += 1) > 0));
-    const run = deps(
-      Array.from({ length: 1500 }, (_, i) => event(i)),
-      [count(), count(), count(), count()],
-    );
-    for (let n = 0; n < 301; n += 1) await deliverPending(run);
-    expect(posts).toBe(6000);
+    const targets = [count(), count(), count(), count()];
+    const events = Array.from({ length: 1500 }, (_, i) => event(i));
+    const hooks = memory();
+    await hooks.mark(targets.flatMap(({ key }) => events.slice(0, -20).map(({ id }) => `${key}|${id}`)));
+    const run = deps(events, targets, hooks);
+    for (let n = 0; n < 20 / MAX_PER_RUN + 1; n += 1) await deliverPending(run);
+    expect(posts).toBe(80);
+    expect(await hooks.sent()).toHaveLength(6000);
   });
 });
 
@@ -156,6 +176,8 @@ describe('one dead target', () => {
 });
 
 describe('refused events', () => {
+  unsigned();
+
   const paid = (id: string, treasury: string, amount = '1.00'): WebhookEvent => ({
     id,
     type: 'deposit.credited',
