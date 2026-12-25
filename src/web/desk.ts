@@ -48,6 +48,7 @@ import { createSettler } from '../refund/stellar.ts';
 import { trySettlement } from './simulate.ts';
 import type { StrayItem } from '../demo/page.ts';
 import {
+  delayedNews,
   homeHtml,
   homeLoadingHtml,
   introHtml,
@@ -70,6 +71,7 @@ import {
   paymentRows,
   paymentsCsv,
   resolvedCsv,
+  filterLine,
   paymentsHtml,
   bookedTreasuries,
   settlingApprover,
@@ -162,6 +164,7 @@ const failures = new Map<string, string>();
 const claims = new Map<string, ClaimRead>();
 const drawn = new Map<string, string>();
 const phone = window.matchMedia('(max-width: 860px)');
+const sayDelayed = delayedNews();
 const sandboxed = config.deployments.sandbox !== undefined;
 const sent = new Map<string, number>();
 const unheard = new Map<string, { action: StrayAction; signer: string }>();
@@ -236,7 +239,7 @@ ${introHtml(sandboxed)}
 <div class="titlerow"><h1>Unmatched</h1><div class="acts">` +
   `<span class="upd" id="status" role="status">Reading the testnet.</span><span id="page-more"></span></div></div>
 <p class="res info" id="link-note" role="status"></p>
-<p class="res" id="approvals-status"></p>
+<p class="res" id="approvals-status" role="status"></p>
 <div class="res warn offline" data-offline role="status"></div>
 <div class="tabs" role="tablist" aria-label="Unmatched">
 <button type="button" role="tab" aria-selected="true" data-t="open">Open<span class="n" id="count-open"></span>` +
@@ -281,7 +284,8 @@ ${introHtml(sandboxed)}
 </div>
 
 </main></div>
-<div class="toast" id="wallet-status" role="status"></div></div>`;
+<div class="toast" id="wallet-status" role="status"></div>
+<div class="sr" role="status" id="delayed-said"></div><div class="sr" role="status" id="filtered"></div></div>`;
 initTheme();
 initCopy();
 initExpand();
@@ -295,8 +299,15 @@ function markCurrent(element: Element, value: 'page' | 'true' | undefined): void
   else element.setAttribute('aria-current', value);
 }
 
+const DEMO = `${icon('flask')}Testnet. Nothing is sent from this page.`;
+
 let view = 'home';
 let memosMounted = false;
+let memoDemo = false;
+function paintNet(): void {
+  const memos = memoDemo ? DEMO : MAINNET;
+  byId('net').innerHTML = view === 'memos' ? memos : TESTNET;
+}
 function paint(): void {
   document.title = `${VIEWS.find(([id]) => id === view)?.[1] ?? 'Home'} - Inflowtrace desk`;
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]'))
@@ -305,13 +316,17 @@ function paint(): void {
     markCurrent(button, button.dataset['go'] === view ? 'page' : undefined);
   byId('wal').hidden = view !== 'unmatched';
   const memos = view === 'memos';
-  byId('net').innerHTML = memos ? MAINNET : TESTNET;
+  paintNet();
   const send = document.querySelector<HTMLElement>('.tsend');
   if (send) send.hidden = memos;
   if (memos && !memosMounted) {
     memosMounted = true;
     const section = document.querySelector<HTMLElement>('[data-view="memos"]');
-    if (section) mountMemos(section);
+    if (section)
+      mountMemos(section, (testnet) => {
+        memoDemo = testnet;
+        paintNet();
+      });
   }
   markOpen();
   setMenu(false);
@@ -326,17 +341,26 @@ function setMenu(open: boolean): void {
   const wasOpen = byId('side').classList.contains('open');
   byId('side').classList.toggle('open', open);
   byId('menu').setAttribute('aria-expanded', String(open));
+  document.querySelector('.main')?.toggleAttribute('inert', open);
   if (open) byId('menu-close').focus();
   else if (wasOpen) byId('menu').focus();
 }
+function focusTitle(): void {
+  const heading = document.querySelector<HTMLElement>(`[data-view="${view}"] h1`);
+  heading?.setAttribute('tabindex', '-1');
+  heading?.focus({ preventScroll: true });
+}
 function go(next: string, push = false): void {
   const before = view;
+  const inside = byId('main').contains(document.activeElement);
   view = viewOf(
     next.split('/')[0] ?? '',
     VIEWS.map(([id]) => id),
   );
   paint();
+  if (inside && view !== before) focusTitle();
   if (view !== before) window.scrollTo(0, 0);
+  if (view !== before) byId('filtered').textContent = '';
   if (view !== before && !['payments', 'customers', 'unmatched'].includes(view)) clearSearch();
   forgetLink();
   const tx = view === 'unmatched' ? linkedTx(`#${next}`) : undefined;
@@ -614,10 +638,11 @@ function showOffline(next: DeskView): void {
     : next.recordedOnly === true
       ? recordedNotice(next)
       : staleNotice(savedAt());
-  for (const slot of document.querySelectorAll('[data-offline]')) {
+  for (const slot of document.querySelectorAll<HTMLElement>('[data-offline]')) {
     slot.classList.toggle('warn', failed);
     slot.classList.toggle('info', !failed);
-    slot.innerHTML = !failed && slot.closest('[data-view="home"]') ? '' : notice;
+    const html = !failed && slot.closest('[data-view="home"]') ? '' : notice;
+    if (slot.dataset['html'] !== html) slot.innerHTML = slot.dataset['html'] = html;
   }
 }
 
@@ -686,12 +711,14 @@ function showHome(): void {
     current?.unread,
   );
   replace('home', byId('home-body'), html);
+  const news = sayDelayed(rows, transit?.failed);
+  if (news !== undefined) byId('delayed-said').textContent = news;
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   for (const slot of document.querySelectorAll('[data-upd]'))
     slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
 }
 
-function applySearch(): void {
+function applySearch(): number {
   const raw = control('top-search', HTMLInputElement).value;
   for (const slot of document.querySelectorAll('[data-search-chip]')) slot.innerHTML = searchChipHtml(raw);
   const query = raw.trim().toLowerCase();
@@ -708,6 +735,7 @@ function applySearch(): void {
   }
   const none = document.querySelector<HTMLElement>('#customers-body [data-none]');
   if (none) none.hidden = shown !== 0;
+  return shown;
 }
 
 async function readSources(items: DeskView['items']): Promise<void> {
@@ -768,14 +796,23 @@ function showWallet(): void {
     ? `<span>${walletHtml(wallet, sandboxed)}</span><button class="btn icb" type="button" data-toast-close aria-label="Dismiss">${icon('x')}</button>`
     : '';
   byId('wal').innerHTML = connectButton(wallet, noFreighter);
-  if (wallet)
-    toastTimer = window.setTimeout(() => {
-      toast.replaceChildren();
-    }, TOAST_MS);
+  if (wallet) toastTimer = window.setTimeout(expireToast, TOAST_MS);
+}
+
+function expireToast(): void {
+  const toast = byId('wallet-status');
+  if (toast.contains(document.activeElement)) toastTimer = window.setTimeout(expireToast, TOAST_MS);
+  else toast.replaceChildren();
+}
+
+function focusWallet(): void {
+  if (byId('wal').hidden) focusTitle();
+  else byId('wal').querySelector<HTMLElement>('button, a')?.focus();
 }
 
 async function connect(fromCard = false): Promise<void> {
   const button = document.querySelector<HTMLButtonElement>('button#connect');
+  const hadFocus = button !== null && document.activeElement === button;
   if (button) button.disabled = true;
   looking = true;
   drawCards();
@@ -785,6 +822,7 @@ async function connect(fromCard = false): Promise<void> {
   if (fromCard && wallet.status === 'missing') byId('wallet-status').replaceChildren();
   if (current) show(current);
   if (button) button.disabled = false;
+  if (hadFocus && (document.activeElement === button || document.activeElement === document.body)) focusWallet();
 }
 
 async function approve(action: StrayAction): Promise<void> {
@@ -914,6 +952,7 @@ async function showSaved(): Promise<void> {
 }
 
 async function retry(): Promise<void> {
+  const pressed = document.activeElement?.closest<HTMLElement>('[data-retry]');
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-retry]')) {
     button.disabled = true;
     button.textContent = 'Retrying';
@@ -922,6 +961,13 @@ async function retry(): Promise<void> {
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-retry]')) {
     button.disabled = false;
     button.textContent = 'Retry';
+  }
+  if (pressed && (document.activeElement === pressed || document.activeElement === document.body)) {
+    const next = pressed.isConnected
+      ? pressed
+      : document.querySelector<HTMLElement>(`[data-view="${view}"] [data-retry]`);
+    if (next) next.focus({ preventScroll: true });
+    else focusTitle();
   }
 }
 
@@ -975,11 +1021,18 @@ const setSearching = (open: boolean): void => {
 let applied = '';
 function refilter(): void {
   applied = searchBox.value;
-  applySearch();
+  const customers = applySearch();
   paying.page = 0;
   showPayments();
   showUnmatched();
   followSelection();
+  if (view === 'payments') sayPayments();
+  else byId('filtered').textContent = view === 'customers' ? customersLine(customers) : '';
+}
+const customersLine = (count: number): string =>
+  count === 0 ? 'No customers match' : `${String(count)} ${count === 1 ? 'customer' : 'customers'}`;
+function sayPayments(): void {
+  byId('filtered').textContent = filterLine(rows, paying, shownAt);
 }
 function runSearch(move = true): void {
   if (move && searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(view))
@@ -1006,9 +1059,7 @@ function showPick(pick: Suggestion): void {
   go(pick.view ?? '', true);
   refilter();
   if (pick.open === undefined) {
-    const heading = document.querySelector<HTMLElement>(`[data-view="${view}"] h1`);
-    heading?.setAttribute('tabindex', '-1');
-    heading?.focus({ preventScroll: true });
+    focusTitle();
     return;
   }
   const row = document.querySelector<HTMLElement>(pick.open);
@@ -1039,7 +1090,10 @@ byId('search-open').addEventListener('click', () => {
   setSearching(!(topBar?.classList.contains('searching') ?? false));
 });
 document.addEventListener('click', ({ target }) => {
-  if (target instanceof Element && target.closest('[data-clear-search]')) clearSearch();
+  if (!(target instanceof Element) || !target.closest('[data-clear-search]')) return;
+  clearSearch();
+  if (phone.matches) focusTitle();
+  else searchBox.focus();
 });
 byId('export').addEventListener('click', () => {
   paying.query = searchBox.value;
@@ -1105,6 +1159,7 @@ function wireFacets(id: string, picks: Picks, redraw: () => void): void {
 wireFacets('payments-body', paying.picks, () => {
   paying.page = 0;
   showPayments();
+  sayPayments();
 });
 wireFacets('strays-open', strayPicks, () => {
   wanted = undefined;
@@ -1123,6 +1178,9 @@ byId('menu').addEventListener('click', () => {
   setMenu(!byId('side').classList.contains('open'));
 });
 byId('menu-close').addEventListener('click', () => {
+  setMenu(false);
+});
+phone.addEventListener('change', () => {
   setMenu(false);
 });
 document.addEventListener('keydown', (event) => {
@@ -1197,7 +1255,11 @@ byId('desk').addEventListener('click', ({ target }) => {
 document.addEventListener('click', ({ target }) => {
   const origin = target instanceof Element ? target : undefined;
   if (origin?.closest('[data-retry]')) void retry();
-  if (origin?.closest('[data-toast-close]')) byId('wallet-status').replaceChildren();
+  if (origin?.closest('[data-toast-close]')) {
+    const hadFocus = byId('wallet-status').contains(document.activeElement);
+    byId('wallet-status').replaceChildren();
+    if (hadFocus) focusWallet();
+  }
 });
 for (const button of document.querySelectorAll<HTMLElement>('[data-t]')) {
   button.addEventListener('click', () => {

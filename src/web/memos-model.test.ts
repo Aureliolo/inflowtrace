@@ -1,6 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { describe, expect, it, vi } from 'vitest';
-import type { HorizonIo } from '../memos/horizon.ts';
+import { NETWORKS, type HorizonIo } from '../memos/horizon.ts';
 import { bodyHtml, EXAMPLES, memosShellHtml, readMemos, statusText, stripHtml, type MemoRead } from './memos-model.ts';
 
 const address = (seed: number): string => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, seed));
@@ -168,7 +168,14 @@ describe('the missing memos page', () => {
       hash: `hash${String(i)}`,
     }));
     const owners = new Map(deposits.map(({ token }) => [token, { answer: 'unknown' as const, earlier: 0, memos: 0 }]));
-    bodyHtml({ phase: 'done', now: Date.parse('2026-12-24T12:00:00Z'), deposits, owners, capped: false });
+    bodyHtml({
+      phase: 'done',
+      now: Date.parse('2026-12-24T12:00:00Z'),
+      deposits,
+      owners,
+      capped: false,
+      network: NETWORKS.public,
+    });
     expect(reads).toBeLessThan(2000);
   });
 
@@ -221,6 +228,13 @@ describe('the missing memos page', () => {
     const { body } = await read([{ memo: 'a' }, { memo: 'a' }]);
     expect(text(body)).toContain('None. All 2 deposits in the last 7 days carry a memo.');
     expect(body).toContain('We hid the memo of');
+  });
+
+  it('lists memos that are not a number once the whole read is in', async () => {
+    const sent = [...Array.from({ length: 200 }, (_, i) => ({ memo: String(i % 5) })), { memo: 'kraken' }];
+    expect((await read(sent)).body).toContain('Memos that are not a number');
+    const cut = await read(sent, (_, asked) => (asked === 1 ? 200 : 500));
+    expect(cut.body).not.toContain('Memos that are not a number');
   });
 
   it('warns when most deposits carry no memo', async () => {
@@ -332,6 +346,6 @@ describe('the missing memos page', () => {
   it('offers the four examples, Kraken first', () => {
     expect(EXAMPLES.map(([name]) => name)).toEqual(['Kraken', 'Coinbase', 'Bitpanda', 'Gate.io']);
     for (const [, account] of EXAMPLES) expect(StrKey.isValidEd25519PublicKey(account)).toBe(true);
-    expect(memosShellHtml()).toContain('The address is not sent to us.');
+    expect(memosShellHtml()).toContain('No address is sent to us.');
   });
 });

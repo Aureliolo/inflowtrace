@@ -736,12 +736,19 @@ export function statementHtml(t: Totals): string {
 
 const leftOut = (waiting: number): string => `${String(waiting)} still in transit, not exported.`;
 
+const resultCount = (count: number): string => `${String(count)} ${count === 1 ? 'result' : 'results'}`;
+
+export function filterLine(rows: readonly PaymentRow[], state: PaymentsState, now: number): string {
+  const { length } = movements(filterPayments(rows, state, now));
+  return length === 0 ? 'No payments match' : resultCount(length);
+}
+
 function resultLine(moves: readonly Movement[]): string {
   const sum = (direction: Movement['direction']): bigint =>
     moves.filter((move) => move.direction === direction).reduce((total, move) => total + move.row.amount, 0n);
   const [into, out] = [sum('In'), sum('Out')];
   const parts = [into > 0n ? `${usdc(into)} in` : '', out > 0n ? `${usdc(out)} out` : ''].filter((p) => p !== '');
-  const count = `${String(moves.length)} ${moves.length === 1 ? 'result' : 'results'}`;
+  const count = resultCount(moves.length);
   const waiting = moves.length - exportable(moves).length;
   const left = waiting === 0 ? '' : ` ${leftOut(waiting)}`;
   return `<p class="recon">${count}${parts.length === 0 ? '' : `: ${parts.join(', ')}`}.${left}</p>`;
