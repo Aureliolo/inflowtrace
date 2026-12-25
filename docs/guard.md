@@ -39,6 +39,18 @@ const facts = await lookupRecipient(plan, route);
 const result = checkBurn(plan, route, facts);
 ```
 
+## Check a burn that was already sent
+
+`guard check --tx <burn transaction hash> --chain <source chain name>` reads a testnet burn from the source chain's public RPC, rebuilds the plan and runs the same checks. It signs and sends nothing. The chain names are those of `burn --chain`. It takes `--live` and `--json` too.
+
+```sh
+npx inflowtrace guard check --chain ethereum-sepolia --tx 0x992d6154648ba851838d22b135e0118d62b265fabde16d44b76083f909137d5e
+```
+
+This is [a burn of ours to customer 7](deployment.md), and it prints `Nothing in this burn stops the mint.` A burn that would strand prints `This burn would strand the USDC:` with the refusal codes and exits 1. A burn that cannot be read exits 2. A refusal that only concerns the desk, such as an amount below 1 USDC, shows as a warning.
+
+A burn to one of the receivers recorded in `data/deployments.json` is checked on the inflowtrace route, and any other on the forwarder route. Mainnet burns are not read.
+
 ## On the account you already have
 
 Circle's forwarder, the contract that passes a CCTP mint on to a Stellar account, pays a muxed address too: your G account plus a customer number. You need no contract of ours. Of 63,298 CCTP deliveries to Stellar mainnet through it between 27 April and 24 December 2026, [3 carried a muxed address](market.md#how-often-a-cross-chain-deposit-carries-a-customer-number).
