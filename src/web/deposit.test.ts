@@ -188,19 +188,75 @@ describe('the lookup', () => {
     ),
   });
 
+  const arrival = (item: Item): Deposit => ({
+    ...deposit(null),
+    txHash: (item.destinationMintTxHash ?? '').replace(/^0x/, ''),
+    chain: { network: 'testnet', ledger: 1, eventId: 'e' },
+  });
+
   it('holds a transfer minted straight to the treasury', async () => {
-    const html = await shown(reads(mintingTo(config.deployments.treasury.id)));
+    const item = mintingTo(config.deployments.treasury.id);
+    scanned(arrival(item));
+    const html = await shown(reads(item));
     expect(html).toContain('Held for review');
     expect(html).toContain('Main treasury');
     expect(html).not.toContain('did not go to this business');
+  });
+
+  it('says it arrived, not that it is held, when a direct transfer can no longer be read', async () => {
+    const html = await shown(reads(mintingTo(config.deployments.treasury.id)));
+    expect(html).toContain('Arrived on Stellar');
+    expect(html).not.toContain('Held for review');
+  });
+
+  it('says paid out when only the payout is still on chain', async () => {
+    const item = mintingTo(config.deployments.treasury.id);
+    settledOnChain(new Map([[arrival(item).txHash, { kind: 'payout', txHash: 'c'.repeat(64) }]]));
+    expect(await shown(reads(item))).toContain('Paid out');
+  });
+
+  it('shows what was paid out, not the larger amount sent, once the arrival is gone', async () => {
+    const item = mintingTo(config.deployments.treasury.id);
+    const payout = { kind: 'payout' as const, txHash: 'c'.repeat(64), amount: 15_000_390n };
+    settledOnChain(new Map([[arrival(item).txHash, payout]]));
+    const html = await shown(reads(item));
+    expect(html).toContain('Paid out amount</dt><dd>1.500039 USDC');
+    expect(html).not.toContain('1.500234');
+  });
+
+  it('names a refund or a credit it has read after the arrival is gone', async () => {
+    const txHash = 'c'.repeat(64);
+    const refund = '0x' + 'd'.repeat(64);
+    settledOnChain(new Map([[`6:${NONCE}`, { kind: 'refund', txHash }]]));
+    const refunded = await shown(reads(real(), refund));
+    expect(refunded).toContain('Refunded to the sender');
+    expect(refunded).toContain('sepolia.basescan.org/tx/' + refund);
+    settledOnChain(new Map([[`6:${NONCE}`, { kind: 'credit', txHash, customerId: '43' }]]));
+    expect(await shown(reads(real()))).toContain('Credited by hand');
+  });
+
+  it('links the payout and shows its amount when it is not the whole transfer', async () => {
+    const item = mintingTo(config.deployments.treasury.id);
+    const { txHash } = arrival(item);
+    const payout = { kind: 'payout' as const, txHash: 'c'.repeat(64) };
+    settledOnChain(new Map([[txHash, { ...payout, amount: 1_000_000n }]]), arrival(item));
+    const part = await shown(reads(item));
+    expect(part).toContain('Payout transaction');
+    expect(part).toContain(`/tx/${payout.txHash}`);
+    expect(part).toContain('Paid out amount</dt><dd>0.10 USDC');
+    settledOnChain(new Map([[txHash, { ...payout, amount: 15_000_390n }]]), arrival(item));
+    expect(await shown(reads(item))).not.toContain('Paid out amount');
   });
 
   it('says a transfer minted straight to the treasury was paid out', async () => {
     const item = mintingTo(config.deployments.treasury.id);
     const txHash = (item.destinationMintTxHash ?? '').replace(/^0x/, '');
     const settled = { kind: 'payout' as const, txHash: 'c'.repeat(64) };
-    const direct = { ...deposit(null), txHash, chain: { network: 'testnet' as const, ledger: 1, eventId: 'e' } };
-    scanned({ ...direct, chain: { ...direct.chain, settled } });
+    const direct = arrival(item);
+    settledOnChain(new Map([[txHash, settled]]), {
+      ...direct,
+      chain: { network: 'testnet', ledger: 1, eventId: 'e', settled },
+    });
     const live = await shown(reads(item));
     settledOnChain(new Map([[txHash, settled]]));
     for (const html of [live, await shown(reads(item), [direct])]) {
@@ -310,6 +366,22 @@ describe('the lookup', () => {
         balance: () => Promise.resolve(0n),
       });
     expect(await shown({ ...reads(real()), open })).toContain('more than one payment');
+  });
+
+  it('asks the deposit address question beside the Stellar read, not before it', async () => {
+    let started = (): void => undefined;
+    const scanning = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    vi.mocked(scan).mockImplementation(() => {
+      started();
+      return Promise.resolve({ deposits: [], settlements: new Map(), fromLedger: 1, latestLedger: 2 });
+    });
+    const open: Reads['open'] = async () => {
+      await scanning;
+      return undefined;
+    };
+    expect(await shown({ ...reads(real()), open })).toContain('Arrived on Stellar');
   });
 
   it('says refunded and links the refund on the source network', async () => {

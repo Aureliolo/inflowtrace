@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "vitest run --dir src --maxWorkers=4 --testTimeout=30000",
-    "mutants": "cd contracts && cargo mutants --in-place",
+    "mutants": "cd contracts && cargo mutants --in-place --cargo-arg=--jobs=4",
     "gate:rust": "cargo fmt --all --manifest-path contracts/Cargo.toml --check && cargo clippy -j 4 --manifest-path contracts/Cargo.toml --all-targets -- -D warnings -W clippy::pedantic && cargo test -j 4 --manifest-path contracts/Cargo.toml && cargo shear contracts",
     "build:contract": "cd contracts && stellar contract build",
     "build:evm": "hardhat build",
@@ -29,7 +29,7 @@
     "record:desk": "node bin/inflowtrace.js scan --merge --out data/desk-snapshot.json",
     "build:web": "vite build",
     "deploy:web": "npm run build:web && wrangler pages deploy --cwd pages --project-name inflowtrace --branch main",
-    "check:relayer": "wrangler deploy --dry-run --outdir node_modules/.cache/relayer",
+    "check:relayer": "wrangler deploy --dry-run --outdir node_modules/.cache/relayer && wrangler pages functions build --cwd pages --outdir ../node_modules/.cache/pages-function",
     "deploy:relayer": "wrangler deploy",
     "check:web": "npm run build:web && node test/web/headless.ts",
     "build:guard": "tsc -p tsconfig.guard.json",

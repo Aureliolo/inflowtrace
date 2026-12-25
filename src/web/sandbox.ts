@@ -180,7 +180,8 @@ export function mountSandbox(
           config: shown,
           treasury: table,
           issued: known,
-          saved: saved !== undefined,
+          items,
+          saved: saved !== undefined || failed,
           noFunds,
           unanswered: pinned.get(tx) === 'sent',
           approval,
@@ -216,6 +217,7 @@ export function mountSandbox(
     readAt = kept.view.savedAt;
     treasury = kept.view.treasury;
     cards = readAndTrack([], kept.view.items, pinned, signedAt, legs, () => undefined, nowSeconds());
+    items = kept.view.items;
     showBalance(kept.view, kept.held);
     render();
   }
@@ -299,8 +301,13 @@ export function mountSandbox(
       if (action.kind === 'credit') approval.doneAt = nowSeconds();
     } else {
       approved.delete(tx);
-      if (outcome.message === SANDBOX_DISABLED) noFunds = true;
-      else if (!outcome.unanswered || outcome.signed) results.set(tx, outcomeHtml(outcome));
+      if (outcome.message === SANDBOX_DISABLED) {
+        noFunds = true;
+        setTimeout(() => {
+          noFunds = false;
+          render();
+        }, SENT_HOLD_SECONDS * 1000);
+      } else if (!outcome.unanswered || outcome.signed) results.set(tx, outcomeHtml(outcome));
       if (outcome.unanswered) {
         sentAt.set(tx, nowSeconds());
         setTimeout(() => void refresh(true), (SENT_HOLD_SECONDS + 1) * 1000);

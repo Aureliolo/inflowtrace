@@ -387,6 +387,12 @@ describe('an account that gives every order a new memo', () => {
     expect(out).toContain('unknown sender 0, no owner named 1.');
   });
 
+  it('prints how many deposits it named no owner for', async () => {
+    const sent = [...orders(30, 0), ...earlier(ALICE, ['a'], 17), { from: ALICE, memo: 'a' }];
+    const { out } = await runMemos([DESK, '--check-from', '2026-12-20'], ledger(sent).io);
+    expect(out).toContain('no owner named: 1\n');
+  });
+
   it.each([
     [3, 'unnamed'],
     [4, 'possible'],
