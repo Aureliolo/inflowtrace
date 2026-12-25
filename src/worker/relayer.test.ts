@@ -13,6 +13,7 @@ import relayer, { fetchPublic, relayOnce, runScheduled, type Env } from './relay
 import { envelopeFrom, stray } from '../web/testing.ts';
 import { SETTLE_LOOKUPS, SETTLE_SCAN_BUDGET } from './strays.ts';
 import type { RefundLegDeps } from './refund-leg.ts';
+import type { Outcome } from '../web/actions.ts';
 import { APPROVER_LOCK, namespaceGate, SendGateObject, SendLock, type Gate, type GateNamespace } from './send-lock.ts';
 import { memoryStorage } from './testing.ts';
 import { Address, Keypair, nativeToScVal, StrKey, xdr } from '@stellar/stellar-sdk';
@@ -700,7 +701,7 @@ describe('the scheduled relayer', () => {
         return { fetch: (url, init) => object.fetch(new Request(url, init)) };
       },
     };
-    const refund = vi.fn(() => Promise.resolve({ ok: true as const, hash: 'h', url: 'u' }));
+    const refund = vi.fn((): Promise<Outcome> => Promise.resolve({ ok: true, hash: 'h', url: 'u' }));
     const old = [stray({ txHash: 'a'.repeat(64) }), stray({ txHash: 'b'.repeat(64) })];
     const expire = () => ({ strays: () => Promise.resolve(old), refund });
     const hour = () =>
@@ -720,6 +721,9 @@ describe('the scheduled relayer', () => {
     await namespaceGate(namespace).claim(false, 'payment');
     await hour();
     expect(refund).toHaveBeenCalled();
+    refund.mockResolvedValueOnce({ ok: false, message: 'No answer.', unanswered: true });
+    await hour();
+    expect(await namespaceGate(namespace, APPROVER_LOCK).claim(false, 'settle')).toBe(false);
     log.mockRestore();
   });
 

@@ -31,7 +31,14 @@ export async function expireStale(deps: ExpireDeps, nowSeconds: number): Promise
     .filter((item, index) => isStale(item, index) && actionsOf(item).some((a) => a.kind === 'refund'))
     .slice(0, MAX_EXPIRED);
   let refunded = 0;
-  for (const item of stale) if ((await deps.refund(item)).ok) refunded += 1;
+  for (const item of stale) {
+    const outcome = await deps.refund(item);
+    if (outcome.ok) refunded += 1;
+    else if (outcome.unanswered) {
+      console.log('Sandbox expiry: a refund has no known result yet, so this run sends no more.');
+      break;
+    }
+  }
   return `Sandbox expiry: refunded ${String(refunded)} of ${String(stale.length)} unmatched deposits older than an hour.`;
 }
 
