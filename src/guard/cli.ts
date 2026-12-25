@@ -1,6 +1,7 @@
 import { parse, usageError } from '../live/args.ts';
 import { messageOf, type CliResult } from '../result.ts';
 import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.ts';
+import { lookupRecipient, type LiveIo } from './live.ts';
 
 const hex = (value: unknown, field: string): Uint8Array => {
   if (typeof value !== 'string' || !/^(?:0x)?(?:[0-9a-f]{2})*$/i.test(value))
@@ -64,25 +65,36 @@ function formatResult(result: CheckResult): string {
   return lines.join('\n');
 }
 
-export const GUARD_USAGE = 'inflowtrace guard check <plan.json> [--json]';
+export const GUARD_USAGE = 'inflowtrace guard check <plan.json> [--live] [--json]';
 
-export function runGuard(args: string[], readFile: (path: string) => string): CliResult {
+export async function runGuard(args: string[], readFile: (path: string) => string, io?: LiveIo): Promise<CliResult> {
   let parsed;
   try {
-    parsed = parse({ args, allowPositionals: true, options: { json: { type: 'boolean' } } });
+    parsed = parse({ args, allowPositionals: true, options: { json: { type: 'boolean' }, live: { type: 'boolean' } } });
   } catch (error) {
     return usageError(error, GUARD_USAGE);
   }
   const {
-    values: { json },
+    values: { json, live },
     positionals: [sub, path, ...extra],
   } = parsed;
   if (sub !== 'check' || path === undefined || extra.length > 0) return { code: 2, out: `Usage: ${GUARD_USAGE}` };
+  let checked;
   try {
     const { plan, route } = parsePlan(readFile(path));
-    const result = checkBurn(plan, route);
-    return { code: result.ok ? 0 : 1, out: json === true ? JSON.stringify(result, null, 2) : formatResult(result) };
+    checked = { plan, route, offline: checkBurn(plan, route) };
   } catch (error) {
     return { code: 2, out: `Cannot read the plan: ${messageOf(error)}` };
   }
+  const { plan, route, offline } = checked;
+  let result = offline;
+  if (live === true && offline.ok) {
+    try {
+      result = checkBurn(plan, route, await lookupRecipient(plan, route, io));
+    } catch (error) {
+      const reason = messageOf(error).replaceAll(/\s+/g, ' ');
+      return { code: 2, out: `The lookup failed and nothing was confirmed: ${reason}` };
+    }
+  }
+  return { code: result.ok ? 0 : 1, out: json === true ? JSON.stringify(result, null, 2) : formatResult(result) };
 }
