@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { resolvedCsv } from './web/payments.ts';
+import { TRIES } from './web/try-attack.ts';
 import { MAX_OPEN_STRAYS } from './web/sandbox-model.ts';
 import { config } from './web/testing.ts';
 
@@ -277,16 +278,8 @@ describe('README at a glance', () => {
     expect(readme).toContain('10 have a possible owner and 100 have none');
     expect(readme).toContain('so this is not a blind test');
     expect(readme).toContain('Kraken and Binance list only a network fee');
-    expect(readme).toContain('it only names an owner');
+    expect(readme).toContain('at most it names a likely owner');
     expect(readme).toContain('names the wrong issued customer counts as paid');
-  });
-
-  it('lets npm 12 fetch from git in every install command', () => {
-    for (const text of [readme, read('../docs/guard.md')]) {
-      const commands = text.match(/npm install [^`\n]*github:[^`\n]*/gu) ?? [];
-      expect(commands.length).toBeGreaterThan(0);
-      for (const command of commands) expect(command).toContain('--allow-git=root');
-    }
   });
 
   it('calls 5% the dearest fee only for a missing memo, beside the fee it means', () => {
@@ -295,10 +288,9 @@ describe('README at a glance', () => {
     expect(readme).not.toContain('the dearest fee we found');
   });
 
-  it('shows the webhook check exactly as docs/webhooks.md has it', () => {
-    const verify = /```js\n([\s\S]*?)```/u.exec(webhooks)?.[1] ?? '';
-    expect(verify).toContain('function verify');
-    expect(readme).toContain(verify);
+  it('links the webhook check instead of repeating it', () => {
+    expect(webhooks).toContain('function verify');
+    expect(readme).not.toContain('function verify');
   });
 
   it('links each page it moved detail to', () => {
@@ -330,6 +322,9 @@ describe('the Try to break it panel and the Resolved export', () => {
     for (const text of [reference, threats]) {
       expect(text).toContain('Try to break it');
       expect(text).toContain('Resolved');
+      const count = ['zero', 'one', 'two', 'three', 'four', 'five'][TRIES.length];
+      expect(count).toBeDefined();
+      expect(text).toContain(`${String(count)} attacks`);
     }
   });
 
@@ -342,6 +337,11 @@ describe('the Try to break it panel and the Resolved export', () => {
 });
 
 describe('docs/webhooks.md', () => {
+  it('says how long an event can be delivered, also after a pause', () => {
+    expect(webhooks).toContain('6 to 7 hours');
+    expect(webhooks).toContain('about 6 more hours');
+  });
+
   it('names every event the Worker sends and shows where it came from', () => {
     const events = read('./webhook/events.ts');
     for (const sent of ["'deposit.credited'", "'deposit.released'", "'unmatched_deposit.received'"])
@@ -351,6 +351,69 @@ describe('docs/webhooks.md', () => {
     for (const type of ['received', 'refunded', 'credited'])
       expect(webhooks).toContain(`\`unmatched_deposit.${type}\``);
     expect(webhooks).toMatch(/"treasury": "[^"]+", "network": "testnet"/u);
+  });
+});
+
+describe('the docs match what the code does', () => {
+  const threats = read('../docs/threat-model.md');
+  const pkg = read('../package.json');
+
+  it.each([
+    'turn on Post-quantum key and approve.',
+    'npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>',
+    'cannot settle an unmatched deposit',
+    'Only the admin can `release`',
+    'commit `956f6a3`',
+    'Stylelint',
+    'axe-core accessibility audit',
+    'no workflow linter such as zizmor or actionlint runs.',
+  ])('has %s in the README', (sentence) => {
+    expect(readme).toContain(sentence);
+  });
+
+  it('names the Test mode limits the code sets', () => {
+    const constant = (path: string, name: string): number =>
+      Number(new RegExp(`const ${name} = ([\\d_]+)`, 'u').exec(read(path))?.[1]?.replaceAll('_', ''));
+    const daily = String(constant('./worker/settle.ts', 'SETTLE_DAILY'));
+    const minute = /"SETTLE_LIMIT".*"limit": (\d+), "period": 60 /u.exec(read('../wrangler.jsonc'))?.[1] ?? '';
+    expect(readme).toContain(`Each visitor can settle ${daily} deposits a day in Test mode.`);
+    expect(reference).toContain(`within ${minute} calls a minute and ${daily} settlements a UTC day`);
+    expect(threats).toContain(`\`SETTLE_LIMIT\` (${minute} a minute)`);
+    expect(threats).toContain(`at most ${daily} settlements a UTC day, reset at 00:00 UTC`);
+
+    const day = String(constant('./worker/refill.ts', 'DAY_LIMIT'));
+    const visitor = ['zero', 'one', 'two', 'three'][constant('./worker/send-lock.ts', 'VISITOR_DAILY')];
+    const gap = String((constant('./worker/refill.ts', 'GAP_BLOCKS') * 12) / 60);
+    expect(readme).toContain(
+      `${day} test payments a day across everyone, ${String(visitor)} for each visitor and one every ${gap} minutes.`,
+    );
+    const check = ['zero', 'one', 'two', 'three', 'four', 'five'][constant('./worker/refill.ts', 'CHECK_MS') / 60_000];
+    const refill = String(constant('./worker/refill.ts', 'REFILL_DAY_LIMIT'));
+    expect(readme).toContain(
+      `looks every ${String(check)} minutes. It shares the ${day} a day and stops once ${refill} have left in a day.`,
+    );
+  });
+
+  it('counts refund receives for both treasuries', () => {
+    expect(threats).toContain('at most 4 per run, 2 for each treasury');
+    expect(reference).toContain('two per run for each of the two treasuries');
+  });
+
+  it('lists the relay records and the three exports', () => {
+    expect(threats).toContain('`refund:relay:<burn hash>`');
+    expect(threats).toContain('`refund:relay-failed:<burn hash>`');
+    expect(threats).toContain('the open Unmatched list or Payments as CSV');
+    expect(threats).not.toContain('a few testnet USDC at most');
+  });
+
+  it('names the Home figures and the reason field', () => {
+    expect(reference).toContain('the median time to settle and the share that arrived unmatched');
+    expect(reference).toContain('`unmatched_deposit.received` also has `reason`');
+  });
+
+  it('limits the build jobs of the mutation check and says what a stopped run leaves', () => {
+    expect(pkg).toContain('cargo mutants --in-place --cargo-arg=--jobs=4');
+    expect(reference).toContain('After a stopped run, check `git diff contracts`');
   });
 });
 
@@ -365,6 +428,13 @@ describe('docs', () => {
 
   it.each(names)('%s calls an arrival with no valid customer unmatched, never a stray, outside code', (name) => {
     expect(prose(read(name))).not.toMatch(/\bstrays?\b/iu);
+  });
+
+  it('lets npm 12 fetch from git in every install and npx command', () => {
+    const commands = names.flatMap((name) => read(name).match(/(?:npm install|npx) [^`\n]*github:[^`\n]*/gu) ?? []);
+    expect(commands.some((command) => command.startsWith('npx '))).toBe(true);
+    expect(commands.some((command) => command.startsWith('npm install '))).toBe(true);
+    for (const command of commands) expect(command).toContain('--allow-git=root');
   });
 
   it('keeps runtime data out of docs', () => {

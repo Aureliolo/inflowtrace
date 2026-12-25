@@ -3,7 +3,7 @@ import { deskItems, type DeskItem } from '../demo/demo.ts';
 import type { Approver } from '../demo/demo.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
-import { depositsJson, scan, type Lookups } from '../scan/scan.ts';
+import { afterCredit, depositsJson, scan, type Lookups } from '../scan/scan.ts';
 import { mergeDeposits, parseDeposits } from '../recovery/load.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
 import { cachePut } from './cache.ts';
@@ -86,7 +86,14 @@ export async function loadDesk(
     recentLedgers,
     lookups,
   });
-  const deposits = mergeDeposits(snapshot, read.deposits);
+  const recorded = snapshot.map((deposit) => {
+    const { chain, txHash } = deposit;
+    if (!chain) return deposit;
+    const cctp = chain.cctp;
+    const live = read.settlements.get(cctp ? `${String(cctp.sourceDomain)}:${cctp.nonce}` : txHash);
+    return live ? { ...deposit, chain: { ...chain, settled: afterCredit(chain.settled, live) } } : deposit;
+  });
+  const deposits = mergeDeposits(recorded, read.deposits);
   return {
     items: await arrange(deposits, config, signed),
     treasury,
@@ -108,6 +115,9 @@ export const recordedAt = (view: Pick<DeskView, 'deposits'>): number =>
 
 export const isSaved = (view: Pick<DeskView, 'recordedOnly' | 'savedAt'>): boolean =>
   view.recordedOnly === true || view.savedAt !== undefined;
+
+export const asSaved = (view: DeskView, readAt: number): DeskView =>
+  isSaved(view) ? view : { ...view, savedAt: readAt };
 
 export function savedNote(view: Pick<DeskView, 'recordedOnly' | 'savedAt' | 'deposits'>): string {
   const from =

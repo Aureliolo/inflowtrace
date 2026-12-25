@@ -112,15 +112,33 @@ describe('delivering events', () => {
 });
 
 describe('a long catch-up', () => {
-  it('posts each of 300 events once to each of four endpoints', async () => {
+  it('posts each of 1500 events once to each of four endpoints', async () => {
     let posts = 0;
     const count = (): Target => target(() => Promise.resolve((posts += 1) > 0));
     const run = deps(
-      Array.from({ length: 300 }, (_, i) => event(i)),
+      Array.from({ length: 1500 }, (_, i) => event(i)),
       [count(), count(), count(), count()],
     );
-    for (let n = 0; n < 61; n += 1) await deliverPending(run);
-    expect(posts).toBe(1200);
+    for (let n = 0; n < 301; n += 1) await deliverPending(run);
+    expect(posts).toBe(6000);
+  });
+});
+
+describe('the sent list', () => {
+  it('holds a short hash in place of the endpoint URL', async () => {
+    const hooks = memory();
+    const long = { ...target(), key: `https://operator.example/${'x'.repeat(1000)}` };
+    await deliverPending(deps([event(1)], [long], hooks));
+    expect(await hooks.sent()).toEqual([expect.stringMatching(/^[0-9a-f]{16}\|deposit\.credited:1$/)]);
+  });
+
+  it('counts a key stored with the whole URL as sent', async () => {
+    const hooks = memory();
+    const post = vi.fn(() => Promise.resolve(true));
+    const known = target(post);
+    await hooks.mark([`${known.key}|${event(1).id}`]);
+    await deliverPending(deps([event(1)], [known], hooks));
+    expect(post).not.toHaveBeenCalled();
   });
 });
 

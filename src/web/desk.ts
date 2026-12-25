@@ -11,7 +11,7 @@ import { REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
-import { SENT_HOLD_SECONDS, releaseSent, type StrayAction } from './actions.ts';
+import { holdSent, releaseSent, type StrayAction } from './actions.ts';
 import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
 import { claimLine, moreHtml } from './decision-card.ts';
 import { mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
@@ -20,6 +20,7 @@ import { legMemory, refundWatcher } from './sandbox-model.ts';
 import {
   approvalsNote,
   arrange,
+  asSaved,
   failureLine,
   isSaved,
   keepDesk,
@@ -66,7 +67,16 @@ import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { mountMemos } from './memos.ts';
 import { mountSandbox } from './sandbox.ts';
-import { depositHash, linkedTx, openView, resolvedTable, searched, straysCsv, visibleOpen } from './stray-rows.ts';
+import {
+  depositHash,
+  linkedTx,
+  movedAddress,
+  openView,
+  resolvedTable,
+  searched,
+  straysCsv,
+  visibleOpen,
+} from './stray-rows.ts';
 import { treasuryList } from './treasury.ts';
 import {
   THEME_SWITCH,
@@ -92,7 +102,7 @@ let sandboxRefresh: (() => Promise<void>) | undefined;
 let approvalsVersion = 0;
 let wallet: Wallet | undefined;
 let noFreighter: boolean | undefined;
-let acting = false;
+let acting: string | undefined;
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
 let mine: Mine | undefined;
@@ -118,6 +128,7 @@ const rowCards = new Map<string, { host: HTMLElement; card: ReturnType<typeof mo
 const opened = new Set<string>();
 const flights = new Map<string, Flight>();
 const signing = new Map<string, 'signing' | 'rejected' | 'failed'>();
+const failures = new Map<string, string>();
 const claims = new Map<string, ClaimRead>();
 const drawn = new Map<string, string>();
 const phone = window.matchMedia('(max-width: 860px)');
@@ -352,6 +363,11 @@ function addressDeposit(tx: string): void {
   else history[inDetail() ? 'replaceState' : 'pushState']({ stray: true }, '', depositHash(tx));
 }
 
+function followSelection(): void {
+  const address = view === 'unmatched' && tab === 'open' ? movedAddress(location.hash, selected) : undefined;
+  if (address !== undefined) history.replaceState(history.state, '', address);
+}
+
 const inDetail = (): boolean => (history.state as { stray?: boolean } | null)?.stray === true;
 
 const strays = (): StrayItem[] => current?.items.filter((i): i is StrayItem => i.status === 'stray') ?? [];
@@ -398,6 +414,8 @@ function viewFor(item: StrayItem, desk: DeskView) {
     saved: isSaved(desk),
     claim: claims.get(tx),
     approval: sent.has(tx) ? 'unanswered' : signing.get(tx),
+    failure: failures.get(tx),
+    busy: acting !== undefined && acting !== tx,
     progress: progressOf(item, flight, leg, { customers: config.customers, approvers }),
   });
 }
@@ -650,7 +668,6 @@ async function connect(): Promise<void> {
   if (button) button.disabled = true;
   wallet = await connectApprover(freighter, approvers, TESTNET_PASSPHRASE);
   showWallet();
-  go('unmatched', true);
   if (current) show(current);
   if (button) button.disabled = false;
 }
@@ -658,12 +675,12 @@ async function connect(): Promise<void> {
 async function approve(action: StrayAction): Promise<void> {
   const item = strays().find((i) => i.deposit.txHash === selected);
   if (!item) return;
-  if (wallet?.status !== 'approver' || acting) {
+  if (wallet?.status !== 'approver' || acting !== undefined) {
     drawCards();
     return;
   }
-  acting = true;
   const tx = item.deposit.txHash;
+  acting = tx;
   const by = approverLabel(wallet.name, wallet.address);
   const flying = (hash: string): void => {
     held = tx;
@@ -695,13 +712,14 @@ async function approve(action: StrayAction): Promise<void> {
   } else {
     flights.delete(tx);
     console.warn(outcome.message);
-    if (outcome.unanswered) {
-      sent.set(tx, now());
-      window.setTimeout(() => void refresh(), (SENT_HOLD_SECONDS + 1) * 1000);
-    } else signing.set(tx, declined ? 'rejected' : 'failed');
+    if (outcome.unanswered) holdSent(sent, tx, now(), () => void refresh());
+    else {
+      signing.set(tx, declined ? 'rejected' : 'failed');
+      failures.set(tx, outcome.message);
+    }
   }
-  acting = false;
-  drawCards();
+  acting = undefined;
+  if (!outcome.ok) drawCards();
   await refresh();
 }
 
@@ -731,6 +749,8 @@ async function refresh(): Promise<void> {
     failed = true;
     if (first) show(current);
     else {
+      current = asSaved(current, readAt);
+      drawCards();
       showOffline(current);
       showRows(current);
       showLinked();
@@ -805,6 +825,7 @@ function refilter(): void {
   paying.page = 0;
   showPayments();
   showUnmatched();
+  followSelection();
 }
 function runSearch(): void {
   if (searchBox.value.trim() !== '' && !['payments', 'customers', 'unmatched'].includes(view)) go('payments', true);
@@ -898,6 +919,7 @@ wireFacets('payments-body', paying.picks, () => {
 wireFacets('strays-open', strayPicks, () => {
   wanted = undefined;
   showUnmatched();
+  followSelection();
 });
 document.addEventListener('click', ({ target }) => {
   const choice = target instanceof Element ? target.closest<HTMLElement>('[data-per]')?.dataset['per'] : undefined;

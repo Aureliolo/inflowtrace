@@ -340,6 +340,35 @@ describe('catching up after a pause', () => {
     await expect(read(notes, fetchFn)).rejects.toThrow('ledger range');
   });
 
+  const watched = async (notes: SendLock): Promise<unknown> =>
+    JSON.parse((await notes.pending(`watch:${treasury.id}`)) ?? '{}');
+
+  it('holds what a pause held back after a catch-up of several runs', async () => {
+    const log = logged();
+    const notes = await started();
+    const { fetchFn } = ledgers(gap, 30_100, 1, 1000);
+    for (let i = 0; i < 3; i += 1) await read(notes, fetchFn);
+    expect(await watched(notes)).toMatchObject({ until: 30_100 + STRAY_SCAN_LEDGERS });
+    log.mockRestore();
+  });
+
+  it('counts a pause of 3000 ledgers', async () => {
+    const notes = await started();
+    await read(notes, ledgers([], 3100).fetchFn);
+    expect(await watched(notes)).toMatchObject({ until: 3100 + STRAY_SCAN_LEDGERS });
+  });
+
+  it('takes a watch saved without a mark as no pause', async () => {
+    const log = logged();
+    const notes = await started();
+    await notes.remember(`watch:${treasury.id}`, JSON.stringify({ from: 100, seen: 99 }));
+    await read(notes, ledgers([], 5000).fetchFn);
+    expect(await watched(notes)).toMatchObject({ mark: 5000 });
+    expect(await watched(notes)).not.toHaveProperty('until');
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
   it('keeps what the pause held back in the window for as long as usual', async () => {
     const notes = await started();
     const rpcs = ledgers(gap, 30_100);
