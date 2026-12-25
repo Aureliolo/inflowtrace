@@ -92,12 +92,13 @@ export function customersHtml(
     const addresses = depositDetails(deployments, c.id);
     const stellar = muxedContractAddress(treasury.id, c.id);
     const id = `c${String(i)}`;
-    const search = `Customer ${String(c.id)} ${c.label} ${addresses.map((a) => a.address).join(' ')}`;
     const name = who(c.id, customers);
     const { open: invoices, settled } = customerInvoices(c, own);
+    const references = [...invoices, ...settled.map((item) => item.invoice)].map((invoice) => invoice.reference);
     const owed = invoices.reduce((sum, invoice) => sum + invoice.amount, 0n);
     const detail = (label: string, address: string, extra = ''): string =>
       `<dt>${label}</dt><dd class="addr">${copyHtml(address, label)}${extra}</dd>`;
+    const search = [`Customer ${String(c.id)}`, c.label, ...addresses.map((a) => a.address), ...references].join(' ');
     return (
       `<tr data-search="${escapeHtml(search)}" data-cid="${String(c.id)}"><td>` +
       `<button class="xb" type="button" aria-expanded="false" aria-controls="${id}">` +

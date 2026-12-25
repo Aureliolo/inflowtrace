@@ -11,7 +11,7 @@ import { actionsOf, reasonSentence, type StrayAction } from './actions.ts';
 import type { Approvals } from './approvals.ts';
 import { SETTLED_BADGES, badge } from './badges.ts';
 import { icon, type IconName, spinIcon } from './icons.ts';
-import { shortId } from './shared.ts';
+import { installWallet, shortId } from './shared.ts';
 import type { Simulation } from './simulate.ts';
 import { approvedWhen, decided, keyOf, lateText, replyText, sharedSenders } from './stray-rows.ts';
 
@@ -81,7 +81,7 @@ export interface DecisionView {
   readonly claim?: string;
   readonly claimFault?: { readonly reason: ClaimFault; readonly customerId?: string };
   readonly wallet?:
-    | { readonly kind: 'none'; readonly missing?: boolean }
+    | { readonly kind: 'none'; readonly missing?: boolean; readonly looking?: boolean }
     | { readonly kind: 'outsider'; readonly address: string }
     | { readonly kind: 'wrong-key'; readonly accepted: string };
   readonly saved?: boolean;
@@ -621,8 +621,12 @@ function buttonHtml(view: DecisionView, ui: DecisionUi): string {
       ? ''
       : `<button type="button" class="btn main-act" data-f="main" data-copy="${escapeHtml(view.link)}" data-link>` +
           `${icon('copy')}Copy link for the second approver</button>`;
-  if (view.wallet?.kind === 'none')
-    return '<button type="button" class="btn primary main-act" data-a="connect" data-f="main">Connect to approve</button>';
+  if (view.wallet?.kind === 'none') {
+    const attrs = 'type="button" class="btn primary main-act" data-f="main"';
+    if (view.wallet.looking) return `<button ${attrs} aria-disabled="true">${spinIcon}Looking for a wallet</button>`;
+    const get = view.wallet.missing ? installWallet() : '';
+    return `${get}<button ${attrs} data-a="connect">Connect to approve</button>`;
+  }
   let busy = view.approval === 'signing' ? 'Waiting for wallet' : '';
   if (ui.check === 'running' && view.approval === undefined) busy = 'Checking';
   const ready = !ui.pressed && !view.busy && checkable(view, ui.picked) && typeof ui.check === 'object' && ui.check.ok;

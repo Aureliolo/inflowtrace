@@ -66,12 +66,11 @@ describe('connectButton', () => {
     expect(html).not.toContain('Install wallet');
   });
 
-  it('offers Install wallet as a link to Varial when there is no wallet', () => {
+  it('keeps the button that asks again, with Install wallet beside it, when no wallet is found', () => {
     for (const html of [connectButton(undefined, true), connectButton({ status: 'missing' }, false)]) {
+      expect(html).toMatch(/<button [^>]*id="connect"[^>]*>(?:(?!<\/button>).)*Connect wallet<\/button><a /);
       expect(html).toContain('Install wallet');
       expect(html).toContain('href="https://varialwallet.com"');
-      expect(html).not.toContain('primary');
-      expect(html).not.toContain('Connect wallet');
     }
   });
 });
