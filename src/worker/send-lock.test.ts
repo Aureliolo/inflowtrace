@@ -223,6 +223,20 @@ describe('the webhook log', () => {
     expect(sent).not.toContain('old0');
   });
 
+  it('reads and writes many notes in one call each through the Durable Object routes', async () => {
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    const fetch = vi.fn((url: string, init?: { method: string; body?: string }) =>
+      object.fetch(new Request(url, init)),
+    );
+    const gate = namespaceGate({ idFromName: () => 'id', get: () => ({ fetch }) });
+    await gate.rememberAll([
+      ['a', '1'],
+      ['b', '2'],
+    ]);
+    expect(await gate.pendingAll(['a', 'none', 'b'])).toEqual(['1', undefined, '2']);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('reaches the same log through the Durable Object routes', async () => {
     const gate = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
     const hooks = namespaceHooks({

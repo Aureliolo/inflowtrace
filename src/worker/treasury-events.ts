@@ -4,14 +4,14 @@ import { deskItems, type DeskItem } from '../demo/demo.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 import { parseCctpMessage, type CctpMessage } from '../scan/message.ts';
 import { rpcCall, type RpcFetch } from '../scan/rpc.ts';
-import { bookedArrivals, depositsFrom, filters, type RawEvent } from '../scan/scan.ts';
+import { bookedArrivals, depositsFrom, filters, RETENTION_MARGIN, type RawEvent } from '../scan/scan.ts';
 import type { WatchWiring } from '../watch/wiring.ts';
 import type { WebConfig } from '../web/config.ts';
 import { eventsOf, originOf, settlementEvents, type WebhookEvent } from '../webhook/events.ts';
 import type { Gate } from './send-lock.ts';
 import { STRAY_SCAN_LEDGERS } from './strays.ts';
 
-export type Notes = Pick<Gate, 'pending' | 'remember'>;
+export type Notes = Pick<Gate, 'pending' | 'remember' | 'pendingAll' | 'rememberAll'>;
 
 // getEvents returns at most 10000 events in one call.
 const LIMIT = 10_000;
@@ -28,19 +28,24 @@ interface Arrived {
 
 const originKey = (sourceDomain: number, nonce: string): string => `origin:${String(sourceDomain)}:${nonce}`;
 
-async function recall<T>(notes: Notes, key: string): Promise<T | undefined> {
-  const found = await notes.pending(key);
-  return found ? (JSON.parse(found) as T) : undefined;
+type Note = Pick<Notes, 'pending' | 'remember'>;
+
+const parsed = (found: string | undefined): unknown => (found ? JSON.parse(found) : undefined);
+
+// One call for any number of notes, since a Worker may make only so many in a run.
+async function recallAll(notes: Notes, keys: readonly string[]): Promise<Map<string, string | undefined>> {
+  const found = keys.length > 0 ? await notes.pendingAll(keys) : [];
+  return new Map(keys.map((key, i) => [key, found[i]]));
 }
 
-const keep = (notes: Notes, key: string, value: unknown): Promise<void> => notes.remember(key, JSON.stringify(value));
-const keepChanged = async (notes: Notes, key: string, value: unknown): Promise<void> => {
+const keep = (notes: Note, key: string, value: unknown): Promise<void> => notes.remember(key, JSON.stringify(value));
+const keepChanged = async (notes: Note, key: string, value: unknown): Promise<void> => {
   if ((await notes.pending(key)) !== JSON.stringify(value)) await keep(notes, key, value);
 };
 
 export function noting<T extends Pick<WatchWiring, 'attestOnce' | 'receiveClient'>>(
   wiring: T,
-  notes: Notes,
+  notes: Note,
   receiver: string,
 ): T {
   const burns = new Map<string, string>();
@@ -56,9 +61,9 @@ export function noting<T extends Pick<WatchWiring, 'attestOnce' | 'receiveClient
       const client = wiring.receiveClient();
       return {
         receive: async (message, attestation) => {
-          const parsed = parseCctpMessage(message, receiver);
-          if (parsed) {
-            const { sourceDomain, nonce, sender, hookLength } = parsed;
+          const sent = parseCctpMessage(message, receiver);
+          if (sent) {
+            const { sourceDomain, nonce, sender, hookLength } = sent;
             const sourceTx = burns.get(hex(message));
             await keepChanged(notes, originKey(sourceDomain, nonce), { sender, hookLength, sourceTx }).catch(
               (error: unknown) => {
@@ -74,22 +79,26 @@ export function noting<T extends Pick<WatchWiring, 'attestOnce' | 'receiveClient
 }
 
 export async function traced(items: readonly DeskItem[], notes: Notes): Promise<DeskItem[]> {
-  return Promise.all(
-    items.map(async (item) => {
-      const { chain } = item.deposit;
-      if (item.status !== 'stray' || !chain?.cctp) return item;
-      const origin = await recall<Origin>(notes, originKey(chain.cctp.sourceDomain, chain.cctp.nonce));
-      if (origin?.sourceTx === undefined) return item;
-      const cctp = { ...chain.cctp, burnTx: origin.sourceTx };
-      return { ...item, deposit: { ...item.deposit, chain: { ...chain, cctp } } };
-    }),
+  const keyOf = ({ status, deposit: { chain } }: DeskItem): string | undefined =>
+    status === 'stray' && chain?.cctp ? originKey(chain.cctp.sourceDomain, chain.cctp.nonce) : undefined;
+  const notesOf = await recallAll(
+    notes,
+    items.flatMap((item) => keyOf(item) ?? []),
   );
+  return items.map((item) => {
+    const { chain } = item.deposit;
+    const key = keyOf(item);
+    const sourceTx = key === undefined ? undefined : (parsed(notesOf.get(key)) as Origin | undefined)?.sourceTx;
+    if (sourceTx === undefined || !chain?.cctp) return item;
+    const cctp = { ...chain.cctp, burnTx: sourceTx };
+    return { ...item, deposit: { ...item.deposit, chain: { ...chain, cctp } } };
+  });
 }
 
-async function readOn(fetchFn: RpcFetch, rpcUrl: string, filter: object[], startLedger: number, requests: number) {
+async function readOn(fetchFn: RpcFetch, rpcUrl: string, filter: object[], startLedger: number) {
   const events: RawEvent[] = [];
   let cursor: string | undefined;
-  for (let left = requests; ; left -= 1) {
+  for (let left = READ_BUDGET; ; left -= 1) {
     // The RPC refuses a start ledger together with a cursor.
     const page = (await rpcCall(fetchFn, rpcUrl, 'getEvents', {
       ...(cursor === undefined && { startLedger }),
@@ -110,7 +119,6 @@ export async function treasuryEvents(
   notes: Notes,
   fetchFn: RpcFetch,
   rpcUrl: string,
-  requests = READ_BUDGET,
 ): Promise<WebhookEvent[]> {
   const { deployments, customers, treasury } = config;
   const target = {
@@ -120,57 +128,80 @@ export async function treasuryEvents(
     receiver: deployments.receiver.id,
   };
   const watchKey = `watch:${target.treasury}`;
-  const watch = await recall<{ from: number; seen: number; until?: number }>(notes, watchKey);
-  if (!watch) {
-    const { latestLedger } = (await rpcCall(fetchFn, rpcUrl, 'getHealth')) as { latestLedger: number };
-    await keep(notes, watchKey, { from: latestLedger, seen: latestLedger - 1 });
+  const watch = parsed(await notes.pending(watchKey)) as
+    { from: number; seen: number; until?: number; mark?: number } | undefined;
+  const health = async () =>
+    (await rpcCall(fetchFn, rpcUrl, 'getHealth')) as { latestLedger: number; oldestLedger: number };
+  const startOver = async (latest: number): Promise<WebhookEvent[]> => {
+    await keep(notes, watchKey, { from: latest, seen: latest - 1, mark: latest });
     return [];
-  }
+  };
+  if (!watch) return startOver((await health()).latestLedger);
   let start = watch.from;
-  const readFrom = () => readOn(fetchFn, rpcUrl, filters(target), start, requests);
+  const readFrom = () => readOn(fetchFn, rpcUrl, filters(target), start);
   const read = await readFrom().catch(async (error: unknown) => {
     if (!(error instanceof Error && error.message.includes('ledger range'))) throw error;
-    const { oldestLedger } = (await rpcCall(fetchFn, rpcUrl, 'getHealth')) as { oldestLedger: number };
+    const { oldestLedger, latestLedger } = await health();
+    if (latestLedger < start) return latestLedger;
     if (oldestLedger <= start) throw error;
-    const unread = watch.until === undefined ? start : watch.until - STRAY_SCAN_LEDGERS + 1;
-    if (oldestLedger > unread)
-      console.log(
-        `main treasury events: the RPC no longer holds ledgers ${String(unread)} to ${String(oldestLedger - 1)}, so any event in them that was not sent is lost.`,
-      );
-    start = oldestLedger;
+    // The oldest ledger moves on between two calls.
+    const next = oldestLedger + RETENTION_MARGIN;
+    console.log(
+      `main treasury events: the RPC no longer holds ledgers ${String(start)} to ${String(next - 1)}, so any event in them that was not sent is lost.`,
+    );
+    start = next;
     return readFrom();
   });
+  if (typeof read === 'number') return startOver(read);
   const booked = bookedArrivals(read.events, target.receiver);
-  const receivedBy = async (eventId: string): Promise<CctpMessage | undefined> => {
+  const origins = await recallAll(
+    notes,
+    [...booked.values()]
+      .filter(({ sourceDomain }) => sourceDomain !== STELLAR_DOMAIN)
+      .map(({ sourceDomain, nonce }) => originKey(sourceDomain, nonce)),
+  );
+  const receivedBy = (eventId: string): Promise<CctpMessage | undefined> => {
     const arrival = booked.get(eventId);
-    if (!arrival || arrival.sourceDomain === STELLAR_DOMAIN) return undefined;
-    const origin = await recall<Origin>(notes, originKey(arrival.sourceDomain, arrival.nonce));
+    if (!arrival || arrival.sourceDomain === STELLAR_DOMAIN) return Promise.resolve(undefined);
+    const origin = parsed(origins.get(originKey(arrival.sourceDomain, arrival.nonce))) as Origin | undefined;
     const message = { ...arrival, sender: origin?.sender ?? '', hookLength: origin?.hookLength };
-    return message as CctpMessage;
+    return Promise.resolve(message as CctpMessage);
   };
   const noFacts = () => Promise.resolve({ memo: null, message: undefined, source: '' });
   const { deposits, settlements } = await depositsFrom(read.events, target, noFacts, receivedBy);
 
   const inWindow = new Set<string>();
+  const arrivals: [string, string][] = [];
   let { seen } = watch;
   for (const { txHash, sender, chain } of deposits) {
     if (!chain.cctp) continue;
     const key = `${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce}`;
     inWindow.add(key);
     if (chain.ledger <= watch.seen) continue;
-    await keep(notes, `arrived:${key}`, { txHash, sender });
+    arrivals.push([`arrived:${key}`, JSON.stringify({ txHash, sender })]);
     seen = Math.max(seen, chain.ledger);
   }
+  if (arrivals.length > 0) await notes.rememberAll(arrivals);
   const { done, latestLedger } = read;
-  const paused = latestLedger - (watch.until ?? start + STRAY_SCAN_LEDGERS) > 2 * SLACK_LEDGERS;
+  const last = watch.mark ?? start;
+  const paused = latestLedger - last > 2 * SLACK_LEDGERS;
+  const mark = done && latestLedger - last >= SLACK_LEDGERS ? latestLedger : watch.mark;
   const held = watch.until !== undefined && latestLedger < watch.until ? watch.until : undefined;
   const until = done ? (paused ? latestLedger + STRAY_SCAN_LEDGERS : held) : undefined;
   let from = start;
   if (!done) from = Math.max(start, read.readTo);
   else if (until === undefined && latestLedger - start > STRAY_SCAN_LEDGERS + SLACK_LEDGERS)
     from = latestLedger - STRAY_SCAN_LEDGERS;
-  if (from !== watch.from || seen !== watch.seen || until !== watch.until)
-    await keep(notes, watchKey, { from, seen, until });
+  if (!done)
+    console.log(
+      `main treasury events: one run reads at most ${String(READ_BUDGET)} pages, so any event before ledger ${String(from)} that was not sent is lost.`,
+    );
+  else if (watch.until !== undefined && until === undefined)
+    console.log(
+      `main treasury events: the catch-up is over, so any event before ledger ${String(from)} that was not sent is lost.`,
+    );
+  if (from !== watch.from || seen !== watch.seen || until !== watch.until || mark !== watch.mark)
+    await keep(notes, watchKey, { from, seen, until, mark });
 
   const source = { treasury: target.treasury, network: deployments.network };
   const items = deskItems({
@@ -181,28 +212,33 @@ export async function treasuryEvents(
     depositFactories: depositFactoriesOf(deployments),
   });
   // A settlement can come days after its deposit, which by then has left the window.
-  const late = await Promise.all(
-    [...settlements]
-      .filter(([key, settled]) => settled.kind !== 'payout' && !inWindow.has(key))
-      .map(async ([key, settled]) => {
-        const [domain = '', nonce = ''] = key.split(':');
-        const sourceDomain = Number(domain);
-        const arrived = await recall<Arrived>(notes, `arrived:${key}`);
-        const origin = await recall<Origin>(notes, originKey(sourceDomain, nonce));
-        const known = arrived && { ...arrived, sender: arrived.sender || (origin?.sender ?? '') };
-        const base = {
-          ...(known && { txHash: known.txHash }),
-          ...(settled.amount !== undefined && { amount: formatUsdc(settled.amount) }),
-          ...source,
-        };
-        const from = originOf({
-          txHash: known?.txHash,
-          sender: known?.sender ?? origin?.sender ?? '',
-          sourceChain: sourceDomain,
-        });
-        const withSource = { ...from, ...(origin?.sourceTx !== undefined && { sourceTx: origin.sourceTx }) };
-        return settlementEvents(settled, settled.at ?? 0, base, withSource, key);
-      }),
+  const gone = [...settlements]
+    .filter(([key, settled]) => settled.kind !== 'payout' && !inWindow.has(key))
+    .map(([key, settled]) => {
+      const [domain = '', nonce = ''] = key.split(':');
+      const sourceDomain = Number(domain);
+      return { key, settled, sourceDomain, arrival: `arrived:${key}`, sent: originKey(sourceDomain, nonce) };
+    });
+  const notesOf = await recallAll(
+    notes,
+    gone.flatMap(({ arrival, sent }) => [arrival, sent]),
   );
-  return [...eventsOf(await traced(items, notes), source), ...late.flat()];
+  const late = gone.flatMap(({ key, settled, sourceDomain, arrival, sent }) => {
+    const arrived = parsed(notesOf.get(arrival)) as Arrived | undefined;
+    const origin = parsed(notesOf.get(sent)) as Origin | undefined;
+    const known = arrived && { ...arrived, sender: arrived.sender || (origin?.sender ?? '') };
+    const base = {
+      ...(known && { txHash: known.txHash }),
+      ...(settled.amount !== undefined && { amount: formatUsdc(settled.amount) }),
+      ...source,
+    };
+    const from = originOf({
+      txHash: known?.txHash,
+      sender: known?.sender ?? origin?.sender ?? '',
+      sourceChain: sourceDomain,
+    });
+    const withSource = { ...from, ...(origin?.sourceTx !== undefined && { sourceTx: origin.sourceTx }) };
+    return settlementEvents(settled, settled.at ?? 0, base, withSource, key);
+  });
+  return [...eventsOf(await traced(items, notes), source), ...late];
 }

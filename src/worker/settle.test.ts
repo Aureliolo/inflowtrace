@@ -38,7 +38,7 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
       { strays, settler },
       config,
     );
-  return { ask, strays, settler, settleRefund, settleCredit, clock, lock, visitors };
+  return { ask, strays, settler, settleRefund, settleCredit, clock, lock, visitors, config };
 }
 
 const refund = { treasury: TREASURY, deposit: 'a'.repeat(64), action: 'refund' };
@@ -164,6 +164,23 @@ describe('the settle route', () => {
     await free();
   });
 
+  it('keeps the lock while a settlement with an unknown result can still land', async () => {
+    const run = setup();
+    run.settleRefund.mockImplementationOnce(signedThen(new Error('timeout')));
+    await run.ask(refund);
+    expect((await run.ask(refund)).status).toBe(409);
+    expect(run.settleRefund).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the settlement alive if the visitor leaves', async () => {
+    const run = setup();
+    const keepAlive = vi.fn<(work: Promise<unknown>) => void>();
+    run.config.keepAlive = keepAlive;
+    await run.ask(refund);
+    expect(keepAlive).toHaveBeenCalledOnce();
+    await expect(keepAlive.mock.calls[0]?.[0]).resolves.toBeInstanceOf(Response);
+  });
+
   it('allows eight settlements a visitor and UTC day', async () => {
     const run = setup();
     const from = { 'cf-connecting-ip': '203.0.113.7' };
@@ -172,6 +189,7 @@ describe('the settle route', () => {
     expect(over.status).toBe(429);
     expect(await over.json()).toEqual({ error: 'Each visitor can settle 8 deposits a day. Try again tomorrow.' });
     expect(run.settleRefund).toHaveBeenCalledTimes(8);
+    expect(run.strays).toHaveBeenCalledTimes(8);
     expect((await run.ask(refund, { 'cf-connecting-ip': '203.0.113.8' })).status).toBe(200);
     run.clock.now += 86_400_000;
     expect((await run.ask(refund, from)).status).toBe(200);
@@ -181,6 +199,7 @@ describe('the settle route', () => {
     ['failed on chain', signedThen(new FailedError('failed')), 1],
     ['with an unknown result', signedThen(new Error('timeout')), 1],
     ['rejected by the network', signedThen(new RejectedError('rejected', 'txBadSeq')), 0],
+    ['refused by the network with no code', signedThen(new RejectedError('rejected')), 0],
     ['that never signed', () => Promise.reject(new Error('simulation')), 0],
   ])('counts only a sent settlement: one %s', async (_name, send, counted) => {
     const run = setup();
