@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain, type ChainName } from '../burn/chains.ts';
 import { json, newestApproval, parseApprovals, parseApprovers, parseDecision } from '../recovery/approve.ts';
 import { refundRefusal, verify, type Decision } from '../recovery/decide.ts';
@@ -31,7 +32,7 @@ interface Pending {
 export interface RefundRecord {
   readonly stray: string;
   readonly approval: Decision;
-  readonly settlePending?: Pending;
+  readonly settlePending?: Pending | undefined;
   readonly settleTx?: string;
   readonly burnTx?: string;
   readonly receiveTx?: string;
@@ -139,7 +140,7 @@ export interface RefundIo {
 }
 
 const DEFAULT_RECORD = 'refunds.json';
-const DEMO_RECORD = 'test/fixtures/demo/refunds.json';
+const DEMO_RECORD = fileURLToPath(new URL('../../test/fixtures/demo/refunds.json', import.meta.url));
 
 export function readRefunds(read: (path: string) => string, path: string): RefundRecord[] {
   const source = readIfThere(read, path);
@@ -188,10 +189,7 @@ async function execute(
         step({ settleTx: sent.hash });
       } catch (error) {
         if (error instanceof RejectedError) {
-          record = Object.fromEntries(
-            Object.entries(record).filter(([key]) => key !== 'settlePending'),
-          ) as unknown as RefundRecord;
-          save(record);
+          step({ settlePending: undefined });
         }
         throw error;
       }

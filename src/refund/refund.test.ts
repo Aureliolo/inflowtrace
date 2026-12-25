@@ -1,4 +1,5 @@
 import { Keypair } from '@stellar/stellar-sdk';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { USDC_ASSET } from '../burn/chains.ts';
 import { DEPLOYMENTS, fakeLive } from '../live/fake.ts';
@@ -122,6 +123,15 @@ function desk(decision: Decision, refundClient: RefundClient, record?: string, l
     );
   return { run, files };
 }
+
+describe('the demo refund record', () => {
+  it('is found wherever the command is run from', async () => {
+    const demo = fileURLToPath(new URL('../../test/fixtures/demo/refunds.json', import.meta.url));
+    const { run, files } = desk(approval(), client());
+    files.set(demo, json({ refunds: [{ stray: STRAY, approval: approval(), receiveTx: 'demo-receive' }] }));
+    expect((await run()).out).toContain('was already refunded, receive demo-receive.');
+  });
+});
 
 describe('a refund that already arrived', () => {
   it('is reported as already received, exit 0, and is not received again', async () => {
