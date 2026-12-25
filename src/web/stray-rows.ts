@@ -418,6 +418,8 @@ export function resolvedTable(
     const given = settled?.kind === 'payout' ? null : namedId(item.deposit);
     const at = settled?.at === undefined ? approval?.at : ledgerWhen(settled.at);
     const creditAt = settled?.creditAt === undefined ? UNKNOWN : ledgerWhen(settled.creditAt);
+    const owner = settled?.kind === 'refund' ? namedId(item.deposit) : (settled?.customerId ?? namedId(item.deposit));
+    const about = owner === null ? 'No customer ID' : customerLabel(owner, customers);
     const id = escapeHtml(`r-${item.deposit.txHash}-${item.deposit.chain?.eventId ?? ''}`);
     const open = opened.has(item.deposit.txHash);
     const hash = escapeHtml(item.deposit.txHash);
@@ -425,7 +427,7 @@ export function resolvedTable(
       `<tr data-tx="${hash}"><td><button class="xb" type="button" aria-expanded="${String(open)}" ` +
       `aria-controls="${id}">${icon('chev')}<span class="num">${escapeHtml(shown)} USDC</span></button></td>` +
       `<td>${resolution(item)}<span class="dc-hide-md">${escapeHtml(party)}</span></td>` +
-      `<td>${given === null ? EMPTY : String(given)}</td><td>${creditTx !== undefined && approval ? 'Credit: ' : ''}${approver}</td>` +
+      `<td>${given === null ? EMPTY : String(given)}</td><td><span class="about">${escapeHtml(about)}</span>${creditTx !== undefined && approval ? 'Credit: ' : ''}${approver}</td>` +
       `<td>${both(escapeHtml(creditAt), at === undefined ? UNKNOWN : escapeHtml(at))}</td>` +
       `<td>${both(link(creditTx), link(settled?.txHash))}</td></tr>` +
       `<tr class="ex" id="${id}"${open ? '' : ' hidden'}><td colspan="6"><div data-card="${hash}"></div></td></tr>`

@@ -10,7 +10,7 @@ import {
   bookedTreasuries,
   detailId,
   settlingTreasury,
-  exportWarning,
+  exportButton,
   filterPayments,
   freshPayments,
   paymentRows,
@@ -255,7 +255,7 @@ describe('a date range over money that arrived and left in different months', ()
       ['2026-11-01..2026-11-30', 'In', ''],
     ] as const) {
       expect(exported(date)).toEqual([direction]);
-      expect(exportWarning(rows, state(date), T)).toBeUndefined();
+      expect(exportButton(rows, state(date), T).label).toBe('Export 1 row');
       const html = paymentsHtml(rows, state(date), T);
       expect(html).toContain('Showing 1-1 of 1');
       expect(html.includes('<tr class="out"')).toBe(direction === 'Out');
@@ -894,20 +894,52 @@ describe('payments table', () => {
     ]);
   });
 
-  it('warns before an export that is filtered or empty, and not before a full one', () => {
+  it('says how many rows a filtered export will hold, and just Export when nothing narrows it', () => {
     const rows = rowsOf();
-    expect(exportWarning(rows, freshPayments, T)).toBeUndefined();
-    expect(exportWarning(rows, { ...freshPayments, query: 'bob' }, T)).toBe(
-      'Only 1 of 4 payments match the current search or filters. Export just those?',
-    );
-    expect(exportWarning(rows, { ...freshPayments, query: 'zzzz' }, T)).toMatch(/^No payments match .* no rows\./);
+    expect(exportButton(rows, freshPayments, T)).toEqual({ label: 'Export', disabled: false });
+    for (const state of [
+      { ...freshPayments, query: 'bob' },
+      { ...freshPayments, picks: { status: 'Refunded' } },
+    ]) {
+      const file = paymentsCsv(filterPayments(rows, state, T))
+        .split('\n')
+        .slice(1);
+      const count = String(file.length);
+      expect(exportButton(rows, state, T).label).toBe(`Export ${count} ${file.length === 1 ? 'row' : 'rows'}`);
+      expect(paymentsHtml(rows, state, T)).toContain(`${count} ${file.length === 1 ? 'result' : 'results'}`);
+    }
+    expect(exportButton(rows, { ...freshPayments, query: 'zzzz' }, T)).toEqual({
+      label: 'Export 0 rows',
+      disabled: true,
+    });
   });
 
-  it('counts only the payments the file will hold, so an in-transit filter warns of an empty file', () => {
+  it('leaves an in-transit payment out of the count and says so beside the results', () => {
     const open = rowsOf({ burns: [burn(T - 60)], failed: [] });
-    expect(exportWarning(open, { ...freshPayments, picks: { status: 'In transit' } }, T)).toMatch(
-      /^No payments match .* no rows\./,
+    const state = { ...freshPayments, query: '7' };
+    const html = paymentsHtml(open, state, T);
+    expect(html).toContain('1 still in transit, not exported.');
+    expect(exportButton(open, state, T).label).toBe(
+      `Export ${String(paymentsCsv(filterPayments(open, state, T)).split('\n').length - 1)} row`,
     );
+  });
+
+  it('calls the money sent back Refund sent, and the arrival it belongs to Refunded', () => {
+    const html = paymentsHtml(rowsOf());
+    expect(html.match(/Refund sent<\/span>/g)).toHaveLength(1);
+    expect(html).toMatch(/<tr class="out"[^>]*>(?:(?!<\/tr>).)*Refund sent/);
+    expect(html.match(/Refunded<\/span>/g)).toHaveLength(1);
+  });
+
+  it('finds the payment that paid an invoice by the invoice number', () => {
+    const credit = stray(
+      { ledgerTime: T - 60, amount: 11_000_220n, hookCustomerId: 999n },
+      { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '43' },
+    );
+    const rows = paymentRows([credit, open], config.treasury, config.customers, undefined, T);
+    expect(filterPayments(rows, { ...freshPayments, query: 'INV-4301' }, T).map((row) => row.customer)).toEqual([
+      'Customer 43',
+    ]);
   });
 
   it('matches a numeric search to the customer id exactly and hides paging when nothing matches', () => {

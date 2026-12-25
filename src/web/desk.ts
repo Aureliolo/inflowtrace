@@ -64,7 +64,7 @@ import { REREAD_MS, idleClock, isLive, onRevisit, onTestPayment, rereadDue, watc
 import { backoff, readAgreeing, rereadTurn, shownTime } from './reread.ts';
 import { customersHtml, mountPayLink, payLinkButton } from './customers.ts';
 import {
-  exportWarning,
+  exportButton,
   filterPayments,
   freshPayments,
   paymentRows,
@@ -79,7 +79,7 @@ import {
   type PaymentRow,
   type PaymentsState,
 } from './payments.ts';
-import { idQuery, rangeOf, searchChipHtml, type Picks } from './filters.ts';
+import { idQuery, pickFacet, rangeOf, searchChipHtml, type Picks } from './filters.ts';
 import { readTransit, sourceTransport, type Transit } from './transit.ts';
 import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
@@ -126,6 +126,7 @@ let sandboxRefresh: (() => Promise<void>) | undefined;
 let approvalsVersion = 0;
 let wallet: Wallet | undefined;
 let noFreighter: boolean | undefined;
+let looking = false;
 let acting: string | undefined;
 let transit: Transit | undefined;
 let rows: readonly PaymentRow[] = [];
@@ -444,6 +445,7 @@ function viewFor(item: StrayItem, desk: DeskView) {
     approval: sent.has(tx) ? 'unanswered' : signing.get(tx),
     failure: failures.get(tx),
     busy: acting !== undefined && acting !== tx,
+    looking,
     progress: progressOf(item, flight, leg, { customers: config.customers, approvers }),
     rule: ruleOf(item.deposit, config.deployments),
     approvers,
@@ -465,7 +467,7 @@ const hooks: DecisionHooks = {
     );
   },
   approve: (action) => void approve(action),
-  connect: () => void connect(),
+  connect: () => void connect(true),
   lookAgain: () => void refresh(),
 };
 
@@ -627,6 +629,10 @@ function showPayments(): void {
   paying.query = control('top-search', HTMLInputElement).value;
   paying.saved = failed ? savedAt() : undefined;
   replace('payments', byId('payments-body'), paymentsHtml(rows, paying, shownAt));
+  const { label, disabled } = exportButton(rows, paying, shownAt);
+  const button = control('export', HTMLButtonElement);
+  button.innerHTML = `${icon('out')}${label}`;
+  button.disabled = disabled;
 }
 
 let chainBalance: readonly ChainBalance[] | undefined;
@@ -753,11 +759,15 @@ function showWallet(): void {
     }, TOAST_MS);
 }
 
-async function connect(): Promise<void> {
+async function connect(fromCard = false): Promise<void> {
   const button = document.querySelector<HTMLButtonElement>('button#connect');
   if (button) button.disabled = true;
+  looking = true;
+  drawCards();
   wallet = await connectApprover(freighter, approvers, TESTNET_PASSPHRASE);
+  looking = false;
   showWallet();
+  if (fromCard && wallet.status === 'missing') byId('wallet-status').replaceChildren();
   if (current) show(current);
   if (button) button.disabled = false;
 }
@@ -968,6 +978,9 @@ function clearSearch(): void {
   searchBox.value = '';
   refilter();
 }
+function clearPicks(): void {
+  for (const key of Object.keys(paying.picks)) paying.picks[key] = '';
+}
 const PAGES: readonly Page[] = [
   ...VIEWS.map(([id, label]) => ({ label, view: id })),
   { label: 'Find a deposit', href: 'deposit.html' },
@@ -997,11 +1010,17 @@ const search = mountSearch({
   pages: PAGES,
   picks: paying.picks,
   rows: () => rows,
+  view: () => view,
   now: () => shownAt,
   menuOpen: () => byId('side').classList.contains('open'),
   setSearching,
-  submit: () => {
-    runSearch();
+  submit: (to) => {
+    if (to === undefined) runSearch();
+    else {
+      if (filterPayments(rows, { ...paying, query: searchBox.value }, shownAt).length === 0) clearPicks();
+      go(to, true);
+      refilter();
+    }
     setSearching(false);
   },
   show: showPick,
@@ -1018,8 +1037,6 @@ document.addEventListener('click', ({ target }) => {
 });
 byId('export').addEventListener('click', () => {
   paying.query = searchBox.value;
-  const warning = exportWarning(rows, paying, shownAt);
-  if (warning !== undefined && !window.confirm(warning)) return;
   download('payments', paymentsCsv(filterPayments(rows, paying, shownAt)));
 });
 function download(name: string, csv: string): void {
@@ -1056,7 +1073,7 @@ byId('payments-body').addEventListener('click', ({ target }) => {
 function wireFacets(id: string, picks: Picks, redraw: () => void): void {
   const host = byId(id);
   const apply = (facet: string, value: string, focus = `[data-facet="${facet}"]`): void => {
-    picks[facet] = value;
+    pickFacet(picks, facet, value);
     asked = true;
     redraw();
     asked = false;

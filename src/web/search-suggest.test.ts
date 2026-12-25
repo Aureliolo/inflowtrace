@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detailId, paymentRows } from './payments.ts';
-import { mountSearch, opensSearch, stepOption, suggestHtml, suggestions, type Page } from './search-suggest.ts';
+import {
+  enterTarget,
+  mountSearch,
+  opensSearch,
+  stepOption,
+  suggestHtml,
+  suggestions,
+  type Page,
+} from './search-suggest.ts';
 import { config, stray } from './testing.ts';
 
 const T = 20_800 * 86_400;
@@ -32,6 +40,42 @@ describe('instant search answers', () => {
     expect(find('99').map((s) => [s.group, s.view])).toContainEqual(['Payments', 'payments']);
     expect(find('99').find((s) => s.group === 'Payments')?.label).toMatch(/^3\.00 USDC, /);
     expect(find('deposit')).toContainEqual({ group: 'Pages', label: 'Find a deposit', href: 'deposit.html' });
+  });
+
+  it('names an invoice with its state and customer, open or paid', () => {
+    expect(find('INV-4301').find((s) => s.group === 'Invoices')).toEqual({
+      group: 'Invoices',
+      label: 'INV-4301, Open, Alice Ltd, Customer 43',
+      view: 'customers',
+      open: '#customers-body tr[data-cid="43"] .xb',
+    });
+    const paidRows = paymentRows(
+      [
+        stray(
+          { ledgerTime: T, amount: 11_000_220n, hookCustomerId: 999n },
+          { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '43' },
+        ),
+      ],
+      config.treasury,
+      config.customers,
+      undefined,
+      T,
+    );
+    const found = suggestions('inv-4301', { customers: config.customers, rows: paidRows, pages }, T);
+    expect(found.map((s) => s.group)).toEqual(['Invoices', 'Payments']);
+    expect(found[0]?.label).toBe('INV-4301, Paid, Alice Ltd, Customer 43');
+  });
+
+  it('sends Enter where the suggestions promised, on every page', () => {
+    const enter = (query: string, view: string) => enterTarget(find(query), query, view, rows);
+    expect(enter('INV-4301', 'payments')).toMatchObject({ group: 'Invoices' });
+    expect(enter('99', 'customers')).toBe('payments');
+    expect(enter('99', 'home')).toBe('payments');
+    expect(enter('99', 'unmatched')).toBeUndefined();
+    expect(enter('alice', 'customers')).toBeUndefined();
+    expect(enter('alice', 'payments')).toMatchObject({ group: 'Customers' });
+    expect(enter('deposit', 'home')).toMatchObject({ group: 'Pages' });
+    expect(enter('zzzz', 'customers')).toBeUndefined();
   });
 
   it('lists the options with listbox roles, marks the active one and escapes the text', () => {
@@ -117,6 +161,7 @@ describe('the search box', () => {
       pages,
       picks,
       rows: () => live(),
+      view: () => 'customers',
       now: () => T,
       menuOpen: () => menu,
       setSearching,
@@ -143,6 +188,16 @@ describe('the search box', () => {
     expect(show).toHaveBeenCalledWith(expect.objectContaining({ group: 'Payments' }));
     expect(picks).toEqual({ status: '' });
     expect([list.hidden, box.blurred]).toEqual([true, 1]);
+  });
+
+  it('takes Enter to the payments it listed when the page has none of its own', () => {
+    const { submit, show, type, key } = mounted();
+    type('99');
+    key('Enter');
+    expect(submit).toHaveBeenCalledWith('payments');
+    type('INV-4301');
+    key('Enter');
+    expect(show).toHaveBeenCalledWith(expect.objectContaining({ group: 'Invoices' }));
   });
 
   it('closes on Escape, then leaves the searching state on the next one', () => {

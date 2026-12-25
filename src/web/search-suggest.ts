@@ -1,11 +1,19 @@
 import { escapeHtml } from '../demo/page.ts';
 import type { Customer } from '../recovery/types.ts';
 import { idQuery, type Picks } from './filters.ts';
-import { detailId, dayOf, filterPayments, freshPayments, shownAmount, type PaymentRow } from './payments.ts';
+import {
+  customerInvoices,
+  detailId,
+  dayOf,
+  filterPayments,
+  freshPayments,
+  shownAmount,
+  type PaymentRow,
+} from './payments.ts';
 import { customerLabel } from './stray-rows.ts';
 
 export interface Suggestion {
-  group: 'Customers' | 'Payments' | 'Pages';
+  group: 'Customers' | 'Invoices' | 'Payments' | 'Pages';
   label: string;
   view?: string;
   href?: string;
@@ -16,6 +24,27 @@ export interface Suggestion {
 export type Page = { label: string } & ({ view: string } | { href: string });
 
 const PER_GROUP = 4;
+const REFERENCE_MIN = 3;
+
+const customerRow = (id: bigint): string => `#customers-body tr[data-cid="${String(id)}"] .xb`;
+
+function invoiceSuggestions(needle: string, customers: readonly Customer[], rows: readonly PaymentRow[]): Suggestion[] {
+  if (needle.length < REFERENCE_MIN) return [];
+  return customers.flatMap((c) => {
+    const { open, settled } = customerInvoices(c, rows);
+    return [
+      ...open.map((invoice) => ({ invoice, state: 'Open' })),
+      ...settled.map(({ invoice }) => ({ invoice, state: 'Paid' })),
+    ]
+      .filter(({ invoice }) => invoice.reference.toLowerCase().includes(needle))
+      .map(({ invoice, state }): Suggestion => ({
+        group: 'Invoices',
+        label: `${invoice.reference}, ${state}, ${customerLabel(c.id, customers)}`,
+        view: 'customers',
+        open: customerRow(c.id),
+      }));
+  });
+}
 
 export function suggestions(
   query: string,
@@ -34,7 +63,7 @@ export function suggestions(
       group: 'Customers',
       label: customerLabel(c.id, customers),
       view: 'customers',
-      open: `#customers-body tr[data-cid="${String(c.id)}"] .xb`,
+      open: customerRow(c.id),
     }));
   const payments = filterPayments(rows, { ...freshPayments, query }, now)
     .slice(0, PER_GROUP)
@@ -48,7 +77,24 @@ export function suggestions(
   const places = pages
     .filter((page) => page.label.toLowerCase().includes(needle))
     .map((page): Suggestion => ({ group: 'Pages', ...page }));
-  return [...people, ...payments, ...places];
+  const invoices = invoiceSuggestions(needle, customers, rows).slice(0, PER_GROUP);
+  return [...people, ...invoices, ...payments, ...places];
+}
+
+export function enterTarget(
+  found: readonly Suggestion[],
+  query: string,
+  view: string,
+  rows: readonly PaymentRow[],
+): Suggestion | 'payments' | undefined {
+  const needle = query.trim().toLowerCase();
+  const invoice = found.find((s) => s.group === 'Invoices' && s.label.toLowerCase().startsWith(`${needle},`));
+  if (invoice) return invoice;
+  if (view === 'customers' && found.some((s) => s.group === 'Customers')) return undefined;
+  if (!found.some((s) => s.group === 'Payments')) return found[0];
+  const unmatched = (): boolean =>
+    filterPayments(rows, { ...freshPayments, query }, 0).some((row) => row.status === 'Unmatched');
+  return view === 'unmatched' && unmatched() ? undefined : 'payments';
 }
 
 export function suggestHtml(found: readonly Suggestion[], active: number): string {
@@ -96,10 +142,11 @@ interface SearchBox {
   pages: readonly Page[];
   picks: Picks;
   rows: () => readonly PaymentRow[];
+  view: () => string;
   now: () => number;
   menuOpen: () => boolean;
   setSearching: (open: boolean) => void;
-  submit: () => void;
+  submit: (to?: 'payments') => void;
   show: (pick: Suggestion) => void;
 }
 
@@ -139,7 +186,6 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
     close();
     box.blur();
     desk.setSearching(false);
-    // Emptied in place: the filter chips hold this object.
     if (pick.find !== undefined) for (const key of Object.keys(desk.picks)) desk.picks[key] = '';
     desk.show(pick);
   }
@@ -163,14 +209,14 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
       active = stepOption(active, key, found.length);
       paint();
     } else if (key === 'Enter') {
-      const pick = found[active];
-      if (pick) {
+      const target = found[active] ?? enterTarget(found, box.value, desk.view(), desk.rows());
+      if (typeof target === 'object') {
         event.preventDefault();
-        choose(pick);
+        choose(target);
         return;
       }
       close();
-      desk.submit();
+      desk.submit(target);
     } else if (key === 'Escape') {
       if (found.length === 0) desk.setSearching(false);
       else {

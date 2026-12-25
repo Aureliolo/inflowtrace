@@ -193,6 +193,15 @@ describe('resolved table', () => {
     expect(table([signed])).not.toContain('Treasury approver');
   });
 
+  it('names the customer or the ID ahead of the approver, for phones', () => {
+    const about = (id: bigint): string | undefined =>
+      /<span class="about">([^<]*)<\/span>/.exec(
+        table([stray({ hookCustomerId: id }, { kind: 'refund', txHash: 'b'.repeat(64) })]),
+      )?.[1];
+    expect(about(999n)).toBe('Unknown customer ID 999');
+    expect(about(43n)).toBe('Alice Ltd, Customer 43');
+  });
+
   it('opens each row into the card of that deposit', () => {
     const done = stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const html = table([done]);
@@ -256,11 +265,11 @@ describe('resolved table', () => {
       { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43', approver: G, at: 1_797_336_000, amount: 10_000_000n },
     );
     const html = table([signed]);
-    expect(html).toContain(`<td><span class="mono muted" title="${G}">`);
+    expect(html).toContain(`</span><span class="mono muted" title="${G}">`);
     expect(html).toContain('<td>15 Dec, 12:00</td>');
     expect(html).not.toContain('Automatic');
     const unknown = table([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })]);
-    expect(unknown).toContain('<td>Not recorded</td><td>Not recorded</td>');
+    expect(unknown).toContain('Not recorded</td><td>Not recorded</td>');
     expect(unknown).not.toContain('Automatic');
   });
 
@@ -282,7 +291,7 @@ describe('resolved table', () => {
 
   it('says a release has no approver recorded on chain, and shows the credit approver when the chain has one', () => {
     const none = stray({}, { kind: 'release', txHash: 'f'.repeat(64), customerId: '43', at: 1_797_336_000 });
-    expect(table([none])).toContain('<td>Not recorded on chain</td>');
+    expect(table([none])).toContain('</span>Not recorded on chain</td>');
     const credited = stray(
       {},
       { kind: 'release', txHash: 'f'.repeat(64), customerId: '43', at: 1_797_336_000, approver: `G${'A'.repeat(54)}Z` },
@@ -307,7 +316,7 @@ describe('resolved table', () => {
     );
     const when = (seconds: number): string => approvedWhen(new Date(seconds * 1000).toISOString());
     const html = table([released]);
-    expect(html).toContain('<td>Credit: GA and <span');
+    expect(html).toContain('</span>Credit: GA and <span');
     expect(html).toContain(`<td>Credit: ${when(1_797_336_000)}<br>Release: ${when(1_797_422_400)}</td>`);
     expect(html).toMatch(/<td>Credit: <a [^>]*tx\/b{64}"[^<]*<\/a><br>Release: <a [^>]*tx\/f{64}"/);
   });
