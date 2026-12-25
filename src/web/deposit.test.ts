@@ -17,7 +17,7 @@ import {
   lookUp,
   signClaim,
   targetsOf,
-  withRefundTime,
+  readLate,
   type Reads,
 } from './deposit-model.ts';
 import {
@@ -539,7 +539,7 @@ describe("Circle's transfer, step by step", () => {
   const times = (html: string): string[] => html.match(/\d\d:\d\d:\d\d UTC/g) ?? [];
   const steps = async (from: Reads, snapshot: Deposit[] = [], tx: string = EXAMPLE_TX): Promise<string> => {
     const found = await lookUp(from, config, tx, snapshot);
-    return stepsHtml((await withRefundTime(from, found)) ?? found);
+    return stepsHtml((await readLate(from, found)) ?? found);
   };
 
   it('lists a refund with four times, each from its own source', async () => {
@@ -548,7 +548,7 @@ describe("Circle's transfer, step by step", () => {
     expect(times(html)).toEqual([BURNED, ARRIVED, SENT, BACK].map(at));
     expect(html).toContain('Refund received on Base Sepolia');
     expect(resultHtml(await lookUp(clocked(), config, EXAMPLE_TX, [deposit(999n, refunded)]))).not.toContain(
-      '<dt>Time</dt>',
+      '<dt>Sent</dt>',
     );
   });
 
@@ -612,9 +612,47 @@ describe("Circle's transfer, step by step", () => {
     expect(times(unread)).toEqual([ARRIVED, SENT].map(at));
     const waiting = await steps({ ...clocked(), iris: irisOf(real()) }, [deposit(999n, refunded)]);
     expect(waiting).toContain('Not found yet.');
+    const refusing: Reads = {
+      ...clocked(),
+      iris: (url) => (url.includes('/27?') ? Promise.resolve(reply(429, {})) : irisOf(real())(url)),
+    };
+    const refused = resultHtml(await lookUp(refusing, config, EXAMPLE_TX, [deposit(999n, refunded)]));
+    expect(refused).toContain("Circle's answer could not be read.");
+    expect(refused).toContain('Check again');
   });
 
-  it('reads the burn time for a Stellar hash only when the burn is recorded', async () => {
+  it('gives a hand match with no recorded time no time, never the release time', async () => {
+    const release = { kind: 'release' as const, txHash: 'c'.repeat(64), customerId: '43', at: SENT };
+    const html = await steps(clocked(), [deposit(999n, { ...release, creditTx: 'e'.repeat(64) })]);
+    expect(html).toContain('Matched by hand');
+    expect(times(html)).toEqual([BURNED, ARRIVED].map(at));
+  });
+
+  it('shows a Stellar hash result before it reads the source network', async () => {
+    const paid = deposit(43n);
+    const { chain } = paid;
+    if (!chain?.cctp) throw new Error('no CCTP record');
+    scanned({ ...paid, chain: { ...chain, cctp: { ...chain.cctp, burnTx: EXAMPLE_TX } } });
+    const sourceTime = vi.fn<Reads['sourceTime']>(() => Promise.resolve(BURNED));
+    const found = await lookUp({ ...clocked(), sourceTime }, config, paid.txHash, []);
+    expect(sourceTime).not.toHaveBeenCalled();
+    expect(stepsHtml(found)).toContain('Reading the time.');
+  });
+
+  it('asks Circle by nonce for a burn the arrival does not record', async () => {
+    const paid = deposit(null);
+    scanned(paid);
+    const from: Reads = {
+      ...clocked(),
+      iris: (url) => Promise.resolve(reply(200, url.includes('?nonce=') ? { sourceTxHash: EXAMPLE_TX } : {})),
+    };
+    const found = await lookUp(from, config, paid.txHash, []);
+    const read = (await readLate(from, found)) ?? found;
+    expect(read.deposit?.chain?.cctp?.burnTx).toBe(EXAMPLE_TX);
+    expect(times(stepsHtml(read))).toEqual([BURNED, ARRIVED].map(at));
+  });
+
+  it('reads the burn time for a Stellar hash, and says when no burn is known', async () => {
     const paid = deposit(43n);
     scanned(paid);
     expect(await steps(clocked(), [], paid.txHash)).toContain('Burn transaction not known.');

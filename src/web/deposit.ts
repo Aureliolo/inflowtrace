@@ -10,7 +10,7 @@ import {
   isStellarHash,
   isTxHash,
   lookUp,
-  withRefundTime,
+  readLate,
   signClaim,
   sourceTime,
   type Found,
@@ -40,12 +40,10 @@ initCopy();
 byId('app').innerHTML = ICONS + pageHtml(tx);
 const result = byId('result');
 
-function offerClaim({ deposit }: Found): void {
-  const form = document.getElementById('claim');
-  if (!deposit || !form) return;
-  form.addEventListener('submit', (event) => {
+function offerClaim(read: Promise<Found>): void {
+  document.getElementById('claim')?.addEventListener('submit', (event) => {
     event.preventDefault();
-    void claim(deposit);
+    void read.then(({ deposit }) => deposit && claim(deposit));
   });
 }
 
@@ -71,10 +69,11 @@ async function show(): Promise<void> {
   try {
     const found = await lookUp(reads, config, tx.toLowerCase(), parseDeposits(snapshotJson));
     result.innerHTML = resultHtml(found);
-    offerClaim(found);
-    const timed = await withRefundTime(reads, found);
+    const late = readLate(reads, found);
+    offerClaim(late.then((read) => read ?? found));
+    const read = await late;
     const steps = result.querySelector('.steps-of');
-    if (timed && steps) steps.outerHTML = stepsHtml(timed);
+    if (read && steps) steps.outerHTML = stepsHtml(read);
   } catch (error) {
     if (!(error instanceof LookupFailed)) throw error;
     result.innerHTML = failureHtml(error.failure);
