@@ -453,9 +453,10 @@ describe('follow', () => {
   });
 
   it('turns delayed once a received payment has waited past the threshold', () => {
-    const received = seen({ held: units('2'), receivedAt: 0, now: 15 * 60_000 });
+    const received = seen({ held: units('2'), receivedAt: 0, now: 18 * 60_000 });
     expect(follow(units('2'), MIN, received).stage).toBe('received');
-    expect(follow(units('2'), MIN, { ...received, now: 15 * 60_000 + 1 }).stage).toBe('delayed');
+    expect(follow(units('2'), MIN, { ...received, now: 30 * 60_000 }).stage).toBe('received');
+    expect(follow(units('2'), MIN, { ...received, now: 30 * 60_000 + 1 }).stage).toBe('delayed');
   });
 
   it('is underpaid below the minimum and says what is left to pay', () => {

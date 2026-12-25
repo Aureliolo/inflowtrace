@@ -11,6 +11,7 @@ import {
 } from '@stellar/stellar-sdk';
 import { STELLAR_DOMAIN } from '../burn/chains.ts';
 import { FORWARDERS } from '../guard/check.ts';
+import { inBatches } from '../in-batches.ts';
 import type { ChainRecord, Deposit, Memo, RecordedDecision, Settled } from '../recovery/types.ts';
 import { mintFrom, transferFrom } from '../relayer/arrival.ts';
 import { depositKey, tallyEvent, withDecisions, type Tally } from './decisions.ts';
@@ -85,13 +86,6 @@ export function filters({ usdc, treasury, receiver }: ScanTarget): object[] {
   ];
 }
 
-async function inBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
-  const done: R[] = [];
-  for (let at = 0; at < items.length; at += PARALLEL)
-    done.push(...(await Promise.all(items.slice(at, at + PARALLEL).map(run))));
-  return done;
-}
-
 export async function fetchEvents(
   fetchFn: RpcFetch,
   rpcUrl: string,
@@ -103,7 +97,7 @@ export async function fetchEvents(
   const starts = [startLedger];
   for (let start = startLedger + SPAN; start <= latestLedger; start += SPAN) starts.push(start);
   const ranges = starts.map((from, i) => ({ from, to: starts[i + 1] }));
-  await inBatches(ranges, async ({ from, to }) => {
+  await inBatches(ranges, PARALLEL, async ({ from, to }) => {
     let cursor: string | undefined;
     for (;;) {
       const pagination = { limit: PAGE, ...(cursor && { cursor }) };
@@ -266,6 +260,7 @@ export function afterCredit(earlier: Settled | undefined, later: Settled): Settl
     creditTx: earlier.txHash,
     ...(earlier.at !== undefined && { creditAt: earlier.at }),
     ...(earlier.approver !== undefined && { approver: earlier.approver }),
+    ...(earlier.firstApprover !== undefined && { firstApprover: earlier.firstApprover }),
     ...(earlier.postQuantum && { postQuantum: true as const }),
   };
 }
@@ -302,7 +297,7 @@ export async function depositsFrom(
     const transfer = transferFrom(topics, scVal(event.value)) ?? mintFrom(topics, scVal(event.value));
     if (transfer) moves.push({ event, transfer });
   }
-  const read = await inBatches(moves, async (move) => {
+  const read = await inBatches(moves, PARALLEL, async (move) => {
     const known = facts.get(move.event.txHash) ?? factsOf(move.event.txHash);
     facts.set(move.event.txHash, known);
     const read = { ...move, ...(await known) };
@@ -349,12 +344,13 @@ export async function depositsFrom(
     [...tally].flatMap(([key, found]) => (found.size ? [[key, [...found.values()]] as const] : [])),
   );
   for (const [key, settled] of settlements) {
+    const decided = settled.creditTx === undefined ? settled.kind : 'credit';
     const first = decisions
       .get(key)
       ?.findLast(
         ({ approver, choice }) =>
           approver.id !== settled.approver &&
-          choice.kind === settled.kind &&
+          choice.kind === decided &&
           (choice.kind !== 'credit' || choice.customerId === settled.customerId),
       );
     if (first) settlements.set(key, { ...settled, firstApprover: first.approver.id });

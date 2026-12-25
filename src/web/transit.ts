@@ -1,5 +1,6 @@
 import { fallback, http, type Hex, type Transport } from 'viem';
 import { CHAINS, type ChainName } from '../burn/chains.ts';
+import { inBatches } from '../in-batches.ts';
 import type { Burn, TimedReader } from '../watch/reader.ts';
 import { cachePut } from './cache.ts';
 
@@ -75,13 +76,6 @@ async function retryOnce<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-async function inBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = [];
-  for (let i = 0; i < items.length; i += PARALLEL_READS)
-    out.push(...(await Promise.all(items.slice(i, i + PARALLEL_READS).map(run))));
-  return out;
-}
-
 const SETTLED_BLOCKS = 12n;
 
 interface StoredBurn {
@@ -136,7 +130,9 @@ async function unarrived(
   const ranges: [bigint, bigint][] = [];
   for (let from = first - (first % logRange); from <= head; from += logRange)
     ranges.push([from, from + logRange - 1n < head ? from + logRange - 1n : head]);
-  const burns = (await inBatches(ranges, (range) => readRange(name, reader, range, head, store))).flat();
+  const burns = (
+    await inBatches(ranges, PARALLEL_READS, (range) => readRange(name, reader, range, head, store))
+  ).flat();
   const answers = await Promise.all(burns.map(async (burn) => ({ burn, arrived: await arrived(domain, burn.tx) })));
   if (answers.some(({ arrived: answer }) => answer === undefined)) throw new Error('arrival unknown');
   const waiting = answers.flatMap(({ burn, arrived: answer }) => (answer === false ? [burn] : []));
