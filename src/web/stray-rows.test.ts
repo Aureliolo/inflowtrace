@@ -164,7 +164,7 @@ describe('resolved table', () => {
     const html = table([{ ...done, approval } as typeof done]);
     for (const head of ['Amount', 'Result', 'ID given', 'Approved by', 'When (UTC)', 'Transaction'])
       expect(html).toContain(`<th>${head}</th>`);
-    expect(html).toContain('Refunded');
+    expect(html).toContain('Refund sent</span>');
     expect(html).toContain('<td>999</td>');
     expect(html).toContain('GCQ4…M7ZA');
     expect(html).not.toContain('Treasu...');
@@ -276,8 +276,15 @@ describe('resolved table', () => {
     expect(html).toContain('<span class="dc-hide-md"> to Unknown customer ID 777</span>');
     expect(html).toContain('<span class="num">0.50 USDC</span>');
     expect(table([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })])).toContain(
-      'Refunded</span><span class="dc-hide-md"> to the sender</span>',
+      'Refund sent</span><span class="dc-hide-md"> to the sender</span>',
     );
+  });
+
+  it('calls a refund Refunded only once its arrival is confirmed', () => {
+    const refund = stray({}, { kind: 'refund', txHash: 'b'.repeat(64) });
+    const arrived = resolvedTable([refund], config.treasury, config.customers, [], new Set(), () => true);
+    expect(table([refund])).not.toContain('Refunded</span>');
+    expect(arrived).toContain('Refunded</span>');
   });
 
   it('says a release has no approver recorded on chain, and shows the credit approver when the chain has one', () => {

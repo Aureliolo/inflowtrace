@@ -13,11 +13,9 @@ export const SETTLED_BADGES = {
   Released: badge('out', 'up', 'Released', RELEASED_HINT),
 } as const;
 
-export type RefundState = 'Refunded' | 'Refund on its way' | 'Refund sent';
+export const REFUND_SENT = badge('ret', 'return', 'Refund sent');
+
+export type RefundState = 'Refunded' | 'Refund sent';
 
 export const refundBadge = (state: RefundState): string =>
-  state === 'Refunded'
-    ? SETTLED_BADGES.Refunded
-    : state === 'Refund sent'
-      ? badge('ret', 'return', state)
-      : badge('info', 'clock', state);
+  state === 'Refunded' ? SETTLED_BADGES.Refunded : REFUND_SENT;

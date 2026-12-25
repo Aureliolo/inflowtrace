@@ -1014,7 +1014,7 @@ describe('a card the visitor is looking at', () => {
   });
 
   it.each([
-    ['not seen yet', 404, {}, 'Refund on its way'],
+    ['not seen yet', 404, {}, 'Refund sent'],
     ['seen', 200, { chain: 'ethereum-sepolia' }, 'Refunded'],
     ['unreadable', 500, {}, 'Refund sent'],
   ])('after a reload calls a refund whose arrival is %s by its state', async (_name, status, body, words) => {
