@@ -40,7 +40,7 @@ describe('instant search answers', () => {
       label: 'INV-4301, Open, Alice Ltd, Customer 43',
       view: 'customers',
       open: '#customers-body tr[data-cid="43"] .xb',
-      exact: ['INV-4301'],
+      exact: ['INV-4301', '4301'],
     });
     const paidRows = paymentRows(
       [

@@ -16,6 +16,7 @@ import {
   replyText,
   resolution,
   resolvedTable,
+  searched,
   statusOf,
   straysCsv,
   visibleOpen,
@@ -74,7 +75,7 @@ describe('unmatched status and reason', () => {
     const unknown = stray({ hookCustomerId: 999n, amount: 20_000_000n });
     expect(reasonOf(unknown, config.treasury)).toBe('Unknown customer ID 999');
     const dust = stray({ amount: 9_999_000n, hookCustomerId: 7n });
-    expect(reasonOf(dust, config.treasury)).toMatch(/^Below \d+\.\d\d minimum$/);
+    expect(reasonOf(dust, config.treasury)).toMatch(/^Below \d+\.\d\d USDC minimum$/);
     const { rows } = view([unknown]);
     expect(rows).toContain('Unknown customer ID 999');
     expect(rows).not.toContain(unknown.exception.reason);
@@ -422,6 +423,26 @@ describe('sharing a deposit', () => {
     expect(view([item], { status: 'Waiting for second approval' }).rows).toContain(label);
     const csv = straysCsv([item], config.treasury, config.customers, [], []);
     expect(csv).toContain(`,${label},`);
+  });
+
+  it('names the first approver in the CSV while the second approval is open', () => {
+    const open = stray({ hookCustomerId: 43n });
+    const choice = { kind: 'refund' as const, burner: '' };
+    const decisions = [{ approver: { kind: 'stellar' as const, id: 'GA' }, choice, ledger: 0 }];
+    const item = { ...open, deposit: { ...open.deposit, decisions } };
+    const csv = straysCsv([item], config.treasury, config.customers, [{ name: 'Ann', publicKey: 'GA' }], []);
+    expect(csv).toContain(',Ann GA,');
+  });
+
+  it('finds an open deposit by its network and its status', () => {
+    const item = stray({ hookCustomerId: 43n });
+    for (const query of ['ethereum sepolia', statusOf(item).label])
+      expect(searched([item], query, config.treasury, config.customers)).toEqual([item]);
+  });
+
+  it('finds a resolved deposit by the result, not the old suggestion', () => {
+    const item = stray({ hookCustomerId: 43n }, { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43' });
+    expect(searched([item], 'matched by hand', config.treasury, config.customers)).toEqual([item]);
   });
 
   it('moves a linked address to the deposit the page now shows', () => {

@@ -52,7 +52,8 @@ const EMPTY_SANDBOX_HINT =
 export const emptyHtml = (): string =>
   `<div class="empty">${icon('check')}<b>${EMPTY_SANDBOX}</b><span>${EMPTY_SANDBOX_HINT}</span></div>`;
 
-export const SANDBOX_DISABLED = 'The Test mode key was disabled or ran out of test XLM. It is restored within a day.';
+export const SANDBOX_DISABLED =
+  'The Test mode key was disabled or ran out of test XLM. It is off until the operator restores it.';
 
 const DISABLED_KEY =
   /Account not found|not the one that must authori[sz]e|not an approver|Error\(Auth|insufficient|bad_auth|underfunded/i;
