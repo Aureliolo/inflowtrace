@@ -1,5 +1,5 @@
 import { Address, StrKey, xdr } from '@stellar/stellar-sdk';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { STELLAR_USDC_ISSUER } from '../cctp.ts';
 import { checkBurn, FORWARDERS, type BurnPlan, type Network, type Route } from './check.ts';
 import { runGuard } from './cli.ts';
@@ -171,9 +171,34 @@ describe('guard check --live', () => {
     ['the network is down', G, { fetch: () => Promise.reject(new Error('down')), sleep: () => Promise.resolve() }],
     ['Horizon answers something else', G, net(200, {}).io],
     ['the RPC answers 500', C, net(500, {}).io],
+    ['a trustline has no balance', G, account(line({ balance: undefined })).io],
+    ['a trustline has no buying liabilities', G, account(line({ buying_liabilities: undefined })).io],
   ])('exits 2 and confirms nothing when %s', async (_name, recipient, io) => {
     const result = await run(['--live', '--json'], recipient, io);
     expect(result.code).toBe(2);
     expect(result.out).toMatch(/^The lookup failed and nothing was confirmed: .+$/);
+  });
+
+  it('looks nothing up for a plan that already fails, and keeps its refusals', async () => {
+    const down = net(503, {});
+    const result = await run(['--live'], FORWARDERS.testnet, down.io);
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('HOOK_RECIPIENT_IS_FORWARDER');
+    expect(down.urls).toEqual([]);
+  });
+
+  it.each([G, C])('exits 2 when the lookup of %s runs out of time', async (recipient) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(new Error('timed out')));
+    const io: LiveIo = {
+      fetch: (_url: string, init: object) => {
+        const { signal } = init as { signal?: AbortSignal };
+        return signal?.aborted === true ? Promise.reject(new Error('timed out')) : new Promise<never>(() => undefined);
+      },
+      sleep: () => Promise.resolve(),
+    };
+    const result = await run(['--live'], recipient, io);
+    timeout.mockRestore();
+    expect(result.code).toBe(2);
+    expect(result.out).toContain('timed out');
   });
 });
