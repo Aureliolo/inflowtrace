@@ -13,17 +13,18 @@ export interface FakeTransfer {
   envelopeXdr: string;
 }
 
-export function transfersRpc(
+export function transferEventAt(
   { usdc, treasury }: { usdc: string; treasury: string },
-  transfers: readonly FakeTransfer[],
-  latestLedger: number,
-): { fetch: RpcFetch; lookups: () => number } {
-  const hashOf = (i: number): string => String(i + 1).padStart(64, '0');
-  const events = transfers.map(({ from, ledger }, i) => ({
-    id: `${String(ledger).padStart(19, '0')}-${String(i).padStart(10, '0')}`,
+  from: string,
+  ledger: number,
+  index: number,
+  txHash: string,
+) {
+  return {
+    id: `${String(ledger).padStart(19, '0')}-${String(index).padStart(10, '0')}`,
     ledger,
     ledgerClosedAt: '2026-12-15T12:00:00Z',
-    txHash: hashOf(i),
+    txHash,
     contractId: usdc,
     topic: [
       nativeToScVal('transfer', { type: 'symbol' }),
@@ -32,7 +33,16 @@ export function transfersRpc(
       nativeToScVal('USDC:G', { type: 'string' }),
     ].map((t) => t.toXdr('base64')),
     value: nativeToScVal(1_0000000n, { type: 'i128' }).toXdr('base64'),
-  }));
+  };
+}
+
+export function transfersRpc(
+  target: { usdc: string; treasury: string },
+  transfers: readonly FakeTransfer[],
+  latestLedger: number,
+): { fetch: RpcFetch; lookups: () => number } {
+  const hashOf = (i: number): string => String(i + 1).padStart(64, '0');
+  const events = transfers.map(({ from, ledger }, i) => transferEventAt(target, from, ledger, i, hashOf(i)));
   let lookups = 0;
   const answer = (body: string): object => {
     const { method, params } = JSON.parse(body) as {

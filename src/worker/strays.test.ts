@@ -1,8 +1,9 @@
-import { Address, Keypair, nativeToScVal } from '@stellar/stellar-sdk';
+import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { SANDBOX_TREASURY, config, envelopeFrom, stray, withSandboxTreasury } from '../web/testing.ts';
 import { liveStrays, sharedStrays, STRAY_SCAN_BUDGET, STRAY_SCAN_LEDGERS } from './strays.ts';
+import { transferEventAt } from './testing.ts';
 
 describe('the shared strays', () => {
   it('reads once however many steps ask', async () => {
@@ -103,20 +104,14 @@ describe('the live strays', () => {
     const EVERY = 360;
     const payer = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
     const envelopeXdr = envelopeFrom(payer);
-    const eventAt = (ledger: number) => ({
-      id: `${String(ledger).padStart(19, '0')}-0000000000`,
-      ledger,
-      ledgerClosedAt: '2026-12-15T12:00:00Z',
-      txHash: String(ledger).padStart(64, '0'),
-      contractId: config.deployments.usdc,
-      topic: [
-        nativeToScVal('transfer', { type: 'symbol' }),
-        new Address(payer).toScVal(),
-        new Address(sandboxId).toScVal(),
-        nativeToScVal('USDC:G', { type: 'string' }),
-      ].map((t) => t.toXdr('base64')),
-      value: nativeToScVal(1_0000000n, { type: 'i128' }).toXdr('base64'),
-    });
+    const eventAt = (ledger: number) =>
+      transferEventAt(
+        { usdc: config.deployments.usdc, treasury: sandboxId },
+        payer,
+        ledger,
+        0,
+        String(ledger).padStart(64, '0'),
+      );
     const history: RpcFetch = (_url, init) => {
       const { method, params } = JSON.parse(init.body) as {
         method: string;
