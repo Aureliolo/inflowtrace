@@ -1,6 +1,6 @@
 import { formatUnits } from 'viem';
 import { CHAINS, USDC_DECIMALS } from '../burn/chains.ts';
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import { VISITOR_DAILY } from '../worker/send-lock.ts';
 import type { Availability, TestPayment } from '../worker/test-payment.ts';
 import { TEST_AMOUNT_UNITS, TEST_INVOICE_UNITS, TEST_LARGE_UNITS } from './sandbox-model.ts';

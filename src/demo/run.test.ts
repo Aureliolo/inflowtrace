@@ -5,7 +5,7 @@ import { ARRIVAL_EVENTS, fakeLive } from '../live/fake.ts';
 import { Keypair, StrKey, encodeMuxedContractAddress } from '@stellar/stellar-sdk';
 import { parseCustomers, parseDeposits } from '../recovery/load.ts';
 import { parseApprovers } from '../recovery/approve.ts';
-import { demoApprovals, deskItems, depositOf, parseArrivals, tell } from './demo.ts';
+import { demoApprovals, deskItems, depositOf, parseArrivals, tell } from '../desk/items.ts';
 import { runDemo, type DemoIo } from './run.ts';
 
 const fixtures = fileURLToPath(new URL('../../test/fixtures/demo', import.meta.url));

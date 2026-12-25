@@ -1,4 +1,4 @@
-import { escapeHtml, when } from '../demo/page.ts';
+import { escapeHtml, when } from '../desk/html.ts';
 import type { Delivery } from '../worker/send-lock.ts';
 import { icon } from './icons.ts';
 

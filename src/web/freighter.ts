@@ -1,8 +1,8 @@
 import { TransactionBuilder, type Transaction } from '@stellar/stellar-sdk';
 import deploymentsJson from '../../data/deployments.json?raw';
-import type { Approver } from '../demo/demo.ts';
+import type { Approver } from '../desk/items.ts';
 import { approverOf, parseDeployments, treasuriesOf } from '../deploy/record.ts';
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import { icon } from './icons.ts';
 import { installWallet } from './shared.ts';
 import type { RemoteSigner } from '../relayer/stellar.ts';

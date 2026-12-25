@@ -1,5 +1,5 @@
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
-import { escapeHtml, type StrayItem } from '../demo/page.ts';
+import { escapeHtml, type StrayItem } from '../desk/html.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { FailedError, RejectedError, VALID_SECONDS } from '../relayer/stellar.ts';
 import { RECORDED, plainSettleError, type Settler } from '../refund/stellar.ts';

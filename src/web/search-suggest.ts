@@ -1,4 +1,4 @@
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import type { Customer } from '../recovery/types.ts';
 import { idQuery, type Picks } from './filters.ts';
 import {
