@@ -406,7 +406,7 @@ describe('following the money', () => {
     expect(late).toContain('If it takes much longer, contact ' + MERCHANT_NAME + '.');
   });
 
-  it('words a plain Stellar payment as credited and keeps the ledger note in Details', () => {
+  it('words a plain Stellar payment as credited and keeps the matching note in Details', () => {
     const html = payHtml(view({ network: 'stellar', sourceTx: 'stellarsent', progress: credited() }));
     expect(html).toContain('<h2>Payment complete</h2>');
     expect(html).toContain('Northwind Supply credited 1.998998 USDC to your account.');

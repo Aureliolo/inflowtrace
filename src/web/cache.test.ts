@@ -25,6 +25,13 @@ describe('cachePut', () => {
     expect([...store.map.keys()]).toEqual(['theme', 'desk-read:c', 'iris:new']);
   });
 
+  it('never gives up the saved desk read for a small write', () => {
+    const store = storage(2);
+    for (const key of ['theme', 'desk-read:c']) store.setItem(key, '1');
+    cachePut(store, 'iris:new', '2');
+    expect([...store.map.keys()]).toEqual(['theme', 'desk-read:c']);
+  });
+
   it('gives up the saved desk read when nothing else makes room', () => {
     const store = storage(2);
     for (const key of ['theme', 'desk-read:c']) store.setItem(key, '1');

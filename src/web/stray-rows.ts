@@ -274,7 +274,7 @@ export function searched(
       amountText(item, treasury),
       reasonOf(item, treasury),
       chainLabel(deposit.sourceChain),
-      statusOf(item).label,
+      item.state === 'done' ? RESOLUTION[deposit.chain?.settled?.kind ?? 'refund'] : statusOf(item).label,
       deposit.sender,
       deposit.txHash,
       deposit.chain?.settled?.txHash ?? '',
@@ -487,7 +487,9 @@ export function straysCsv(
   ];
   const rows = items.map((item) => {
     const { deposit } = item;
-    const by = approvalOf(item, approvers)?.by ?? deposit.decisions?.[0]?.approver.id;
+    const by =
+      approvalOf(item, approvers)?.by ??
+      deposit.decisions?.find(({ choice }) => choice.kind === 'refund' || choice.kind === 'credit')?.approver.id;
     const name = approvers.find((a) => a.publicKey === by)?.name;
     return [
       new Date(deposit.ledgerTime * 1000).toISOString(),

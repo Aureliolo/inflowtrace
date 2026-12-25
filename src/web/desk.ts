@@ -1384,7 +1384,7 @@ if (sandboxed)
             mine = { ...mine, late: true };
             if (current) showHome();
           },
-          (payment.sentAt + GIVE_UP_S) * 1000 - Date.now(),
+          Math.min((payment.sentAt + GIVE_UP_S) * 1000 - Date.now(), GIVE_UP_S * 1000),
         );
     },
     () => {

@@ -21,6 +21,7 @@ export function cachePut(store: CacheStore, key: string, value: string): void {
   if (put()) return;
   drop(reads);
   if (put()) return;
+  if (!key.startsWith('desk-read:')) return;
   drop(old);
   put();
 }
