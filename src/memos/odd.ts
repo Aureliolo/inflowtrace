@@ -1,5 +1,6 @@
 import type { Payment } from './horizon.ts';
-import { historiesBySender } from './rows.ts';
+import { historyOf } from './owner.ts';
+import { historiesBySender, unlessNewMemos } from './rows.ts';
 
 const ENOUGH_MEMOS = 20;
 const ONE_IN = 20;
@@ -18,10 +19,14 @@ export function oddMemos(deposits: readonly Payment[]): OddMemo[] | undefined {
   const memoed = deposits.filter(hasMemo);
   const odd = memoed.filter(({ memo }) => !isNumber(memo));
   if (memoed.length < ENOUGH_MEMOS || odd.length * ONE_IN > memoed.length) return undefined;
-  const senders = historiesBySender(deposits);
+  const account = historyOf(deposits);
+  const senders = historiesBySender(memoed.filter(({ memo }) => isNumber(memo)));
   return odd.map((deposit) => {
-    const used = [...(senders.get(deposit.sender)?.memos ?? [])].filter(isNumber);
-    const [usual, another] = new Set(used.map(bare));
-    return { deposit, ...(usual !== undefined && another === undefined && { usual }) };
+    const sent = senders.get(deposit.sender);
+    const [usual, another] = new Set([...(sent?.memos ?? [])].map(bare));
+    if (sent === undefined || usual === undefined || another !== undefined) return { deposit };
+    const earlier = sent.transactions.size;
+    const { owner } = unlessNewMemos({ answer: 'possible', owner: usual, earlier, memos: 1 }, account);
+    return { deposit, ...(owner !== undefined && { usual: owner }) };
   });
 }

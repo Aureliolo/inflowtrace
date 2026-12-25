@@ -230,6 +230,13 @@ describe('the missing memos page', () => {
     expect(body).toContain('We hid the memo of');
   });
 
+  it('lists memos that are not a number once the whole read is in', async () => {
+    const sent = [...Array.from({ length: 200 }, (_, i) => ({ memo: String(i % 5) })), { memo: 'kraken' }];
+    expect((await read(sent)).body).toContain('Memos that are not a number');
+    const cut = await read(sent, (_, asked) => (asked === 1 ? 200 : 500));
+    expect(cut.body).not.toContain('Memos that are not a number');
+  });
+
   it('warns when most deposits carry no memo', async () => {
     expect((await read([{}, {}, { memo: 'a' }])).body).toContain('may not be a pooled account');
     expect((await read([{}, { memo: 'a' }])).body).not.toContain('may not be a pooled account');

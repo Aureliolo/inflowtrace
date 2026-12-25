@@ -17,7 +17,7 @@ export function oddMemosHtml(
 ): string {
   const found = oddMemos(deposits);
   if (found === undefined) return '';
-  if (found.length === 0) return panel('None. Every memo read is a number.');
+  if (found.length === 0) return panel('None. Every text or ID memo read is a number.');
   const rows = found
     .toSorted((a, b) => Number(b.deposit.token - a.deposit.token))
     .map(({ deposit, usual }) => {
@@ -27,7 +27,7 @@ export function oddMemosHtml(
       const same =
         usual === undefined
           ? ''
-          : `<div class="muted sm">The same sender also used ${usual}. Confirm before crediting.</div>`;
+          : `<div class="muted sm">In the deposits read, this sender's only number was ${usual}. Confirm before crediting.</div>`;
       return (
         `<tr><td class="hide-sm muted">${received}</td><td><span class="num">${money(deposit.amount)} ${deposit.asset}</span>` +
         `<div class="show-sm muted sm">${received}<br>From ${from}<br>Transaction ${transaction}</div></td>` +
@@ -36,7 +36,7 @@ export function oddMemosHtml(
       );
     });
   return panel(
-    "Almost every memo here is a number. These are not. This account's owner may already have solved them.",
+    "Almost every memo here is a number. These are not. This account's owner may already have credited these deposits.",
     `<table><thead><tr><th class="hide-sm">Received</th><th>Amount</th><th class="hide-sm">From</th><th>Memo</th>` +
       `<th class="hide-sm">Transaction</th></tr></thead><tbody>${rows.join('')}</tbody></table>`,
   );

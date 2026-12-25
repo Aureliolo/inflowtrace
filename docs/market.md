@@ -50,7 +50,7 @@ In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 
 - The accounts are the first 100 that the [public StellarExpert directory](https://stellar.expert/directory) tags as memo-required, less those that are not an exchange, wallet or custodian, are marked unsafe or no longer exist. That leaves 76. Payments between two of those 100 are left out.
 - Payments and memos come from Stellar's public Horizon API. Only XLM and Circle's USDC are counted.
 - The ledger shows that the memo is missing. It does not show whether the exchange found the owner another way or sent the money back.
-- An ID that belongs to nobody cannot be seen from outside, so it is not counted. Some wrong memos do show. In the same week 12 more deposits, from 11 senders, carried a memo that is not a number, at accounts with at least 20 memos of which at least 95% are numbers. They held 29,894 XLM and 2,665 USDC and are listed in [not-a-number-week.csv](not-a-number-week.csv). The ledger does not show whether the exchange credited them anyway.
+- An ID that belongs to nobody cannot be seen from outside, so it is not counted. Some unusual memos do show. In the same week 12 more deposits, from 11 senders, carried a text memo that is not a number, at accounts with at least 20 memos of which at least 95% are numbers. They held 29,894 XLM and 2,665 USDC and are listed in [not-a-number-week.csv](not-a-number-week.csv). The ledger does not show whether the exchange credited them anyway.
 
 ## How often a cross-chain deposit carries a customer number
 
