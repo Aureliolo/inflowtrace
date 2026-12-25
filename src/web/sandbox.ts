@@ -672,7 +672,7 @@ export function mountSandbox(
   if (pending.length > 0) watcher.watch();
 
   const card = mountDecisionCard(cardHost, {
-    check: (action, _postQuantum, id) => {
+    check: (action, id) => {
       const item = cards?.find((c) => c.deposit.txHash === id);
       if (!item) return Promise.reject(new Error('The deposit is gone.'));
       return trySettlement(

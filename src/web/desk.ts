@@ -133,6 +133,7 @@ let rows: readonly PaymentRow[] = [];
 let mine: Mine | undefined;
 const landings = landingTracker();
 let reading = 0;
+let sourcesTurn = 0;
 const waits = backoff();
 let shownAt = Math.floor(Date.now() / 1000);
 let readAt = shownAt;
@@ -193,7 +194,7 @@ byId('app').innerHTML =
     ([id, label, glyph]) => `<button type="button" data-go="${id}">${icon(glyph)}${label}${counted(id)}</button>`,
   ).join('\n') +
   `
-<h4>Public</h4>
+<p>Public</p>
 <a href="pay.html?id=43&amp;amount=2">${icon('link')}Pay page</a>
 <a href="deposit.html">${icon('search')}Find a deposit</a>
 </nav>
@@ -288,6 +289,11 @@ mountPayLink(config, () => rows);
 const TESTNET = `${icon('flask')}Testnet. Test USDC only.`;
 const MAINNET = `${icon('search')}Reads public Stellar mainnet. Sends nothing.`;
 
+function markCurrent(element: Element, value: 'page' | 'true' | undefined): void {
+  if (value === undefined) element.removeAttribute('aria-current');
+  else element.setAttribute('aria-current', value);
+}
+
 let view = 'home';
 let memosMounted = false;
 function paint(): void {
@@ -295,7 +301,7 @@ function paint(): void {
   for (const section of document.querySelectorAll<HTMLElement>('[data-view]'))
     section.hidden = section.dataset['view'] !== view;
   for (const button of document.querySelectorAll<HTMLElement>('nav [data-go]'))
-    button.toggleAttribute('aria-current', button.dataset['go'] === view);
+    markCurrent(button, button.dataset['go'] === view ? 'page' : undefined);
   byId('wal').hidden = view !== 'unmatched';
   const memos = view === 'memos';
   byId('net').innerHTML = memos ? MAINNET : TESTNET;
@@ -456,7 +462,7 @@ function viewFor(item: StrayItem, desk: DeskView) {
 }
 
 const hooks: DecisionHooks = {
-  async check(action, _postQuantum, id) {
+  async check(action, id) {
     const item = strays().find((i) => i.deposit.txHash === id);
     if (!item) return { ok: false, unavailable: true, message: 'The deposit is no longer listed.' };
     const treasury = settlingTreasury(item.deposit, config.deployments);
@@ -540,7 +546,7 @@ function showOpen(desk: DeskView): void {
   slots.split.hidden = list.shown.length === 0;
   slots.split.dataset['m'] = detail ? 'detail' : 'list';
   for (const row of slots.list.querySelectorAll<HTMLElement>('.row'))
-    row.toggleAttribute('aria-current', row.dataset['tx'] === selected);
+    markCurrent(row, row.dataset['tx'] === selected ? 'true' : undefined);
   if (focused !== undefined) rowOf(focused)?.focus({ preventScroll: true });
   byId('count-open').textContent = String(visibleOpen(open, strayPicks, shownAt).length);
 }
@@ -705,8 +711,10 @@ function applySearch(): void {
 
 async function readSources(items: DeskView['items']): Promise<void> {
   reading += 1;
+  const turn = ++sourcesTurn;
   try {
     const read = await readTransit(readers, arrivedVia(items, lookup), localStorage);
+    if (turn !== sourcesTurn) return;
     transit = { ...read, at: Math.floor(Date.now() / 1000) };
     if (current) showRows(current);
   } finally {
@@ -1114,13 +1122,11 @@ byId('menu').addEventListener('click', () => {
 });
 byId('menu-close').addEventListener('click', () => {
   setMenu(false);
-  byId('menu').focus();
 });
 document.addEventListener('keydown', (event) => {
   if (!byId('side').classList.contains('open')) return;
   if (event.key === 'Escape') {
     setMenu(false);
-    byId('menu').focus();
     return;
   }
   if (event.key !== 'Tab') return;

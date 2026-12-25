@@ -660,7 +660,7 @@ describe('home page', () => {
 
   it('opens on the balance, with no marketing banner', () => {
     const html = homeHtml(rowsOf([paid(NOW - 100, 10_000_000n)]), undefined, NOW, '7d');
-    expect(html.startsWith('<div class="strip"')).toBe(true);
+    expect(html.startsWith('<div class="strip" role="group"')).toBe(true);
     expect(html).not.toContain('class="pitch"');
   });
 
@@ -711,6 +711,7 @@ describe('loading state', () => {
 
   it('paints skeletons and no figure while the live read runs', () => {
     const html = homeLoadingHtml();
+    expect(html).toContain('class="strip" role="group" aria-label="Treasury summary"');
     expect(html).toContain('class="skel"');
     expect(html.replace(/<[^>]*>/g, '')).not.toMatch(/\d/);
     expect(html).not.toContain('Updated');
