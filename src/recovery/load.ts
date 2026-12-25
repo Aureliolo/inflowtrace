@@ -39,9 +39,9 @@ export function big(value: unknown, what: string): bigint {
   return n;
 }
 
-function ledgerTime(value: unknown): number {
+function whole(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
-    throw new Error('ledgerTime must be a whole number.');
+    throw new Error(`${what} must be a whole number.`);
   return value;
 }
 
@@ -63,14 +63,15 @@ function chainRecord(value: unknown): ChainRecord | undefined {
   if (value === undefined) return undefined;
   const c = fields(value, 'chain');
   if (c['network'] !== 'testnet') throw new Error('chain network must be "testnet".');
-  const ledger = ledgerTime(c['ledger']);
+  const ledger = whole(c['ledger'], 'chain ledger');
   const eventId = text(c['eventId'], 'chain eventId');
   const settled = c['settled'] === undefined ? undefined : settledRecord(c['settled']);
   const base = { network: 'testnet', ledger, eventId, ...(settled && { settled }) } as const;
   if (c['cctp'] === undefined) return base;
   const cctp = fields(c['cctp'], 'chain cctp');
-  const sourceDomain = ledgerTime(cctp['sourceDomain']);
-  const hookLength = cctp['hookLength'] === undefined ? {} : { hookLength: ledgerTime(cctp['hookLength']) };
+  const sourceDomain = whole(cctp['sourceDomain'], 'cctp sourceDomain');
+  const hookLength =
+    cctp['hookLength'] === undefined ? {} : { hookLength: whole(cctp['hookLength'], 'cctp hookLength') };
   const burnTx = cctp['burnTx'] === undefined ? {} : { burnTx: text(cctp['burnTx'], 'cctp burnTx') };
   const deliveredBy =
     cctp['deliveredBy'] === undefined ? {} : { deliveredBy: text(cctp['deliveredBy'], 'cctp deliveredBy') };
@@ -93,9 +94,9 @@ function settledRecord(value: unknown): Settled {
   if (kind === undefined) throw new Error('settled kind must be "refund", "credit", "release" or "payout".');
   const customerId = s['customerId'] === undefined ? undefined : big(s['customerId'], 'settled customerId');
   const creditTx = s['creditTx'] === undefined ? undefined : text(s['creditTx'], 'settled creditTx');
-  const creditAt = s['creditAt'] === undefined ? undefined : ledgerTime(s['creditAt']);
+  const creditAt = s['creditAt'] === undefined ? undefined : whole(s['creditAt'], 'settled creditAt');
   const approver = s['approver'] === undefined ? undefined : text(s['approver'], 'settled approver');
-  const at = s['at'] === undefined ? undefined : ledgerTime(s['at']);
+  const at = s['at'] === undefined ? undefined : whole(s['at'], 'settled at');
   const firstApprover =
     s['firstApprover'] === undefined ? undefined : text(s['firstApprover'], 'settled firstApprover');
   const amount = s['amount'] === undefined ? undefined : big(s['amount'], 'settled amount');
@@ -129,8 +130,8 @@ function decision(value: unknown): RecordedDecision {
         : choice['kind'] === 'credit'
           ? { kind: 'credit', customerId: String(big(choice['customerId'], 'choice customerId')) }
           : { kind: 'payout', amount: big(choice['amount'], 'choice amount'), to: text(choice['to'], 'choice to') },
-    ledger: ledgerTime(d['ledger']),
-    ...(d['at'] !== undefined && { at: ledgerTime(d['at']) }),
+    ledger: whole(d['ledger'], 'decision ledger'),
+    ...(d['at'] !== undefined && { at: whole(d['at'], 'decision at') }),
   };
 }
 
@@ -159,7 +160,7 @@ function deposit(value: unknown): Deposit {
   const decisions = d['decisions'] === undefined ? [] : list(d['decisions'], 'decisions').map(decision);
   return {
     txHash: text(d['txHash'], 'txHash'),
-    ledgerTime: ledgerTime(d['ledgerTime']),
+    ledgerTime: whole(d['ledgerTime'], 'ledgerTime'),
     sourceChain: chain(d['sourceChain']),
     sender: text(d['sender'], 'sender'),
     amount: big(d['amount'], 'amount'),

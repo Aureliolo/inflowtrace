@@ -1,7 +1,7 @@
 import type { Deployments } from '../deploy/record.ts';
 import { parse, usageError } from '../live/args.ts';
 import { mergeDeposits, parseDeposits } from '../recovery/load.ts';
-import type { CliResult } from '../result.ts';
+import { messageOf, type CliResult } from '../result.ts';
 import { pacedFetch } from '../web/iris.ts';
 import { RPC_PACE, TESTNET_RPC, type RpcFetch } from './rpc.ts';
 import { withDecisions } from './decisions.ts';
@@ -61,6 +61,6 @@ export async function runScan(args: string[], io: ScanIo): Promise<CliResult> {
       out: `${moved}Scanned ledgers ${String(result.fromLedger)} to ${String(result.latestLedger)}: ${String(deposits.length)} deposits written to ${out}.${unread}`,
     };
   } catch (error) {
-    return { code: 1, out: `Scan failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { code: 1, out: `Scan failed: ${messageOf(error)}` };
   }
 }

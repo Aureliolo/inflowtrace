@@ -269,8 +269,8 @@ export async function runScheduled(
   const gate = namespaceGate(env.SEND_GATE);
   const lookups = { first: '', max: SETTLE_LOOKUPS };
   const strays = liveStrays(configOf(record), env, undefined, undefined, undefined, lookups);
-  const steps = [
-    async () => {
+  const steps = {
+    'sandbox expiry': async () => {
       if (!record.sandbox || !firstRunOfHour(scheduledTime)) return;
       try {
         const deps = expire(env, strays);
@@ -293,7 +293,7 @@ export async function runScheduled(
         });
       }
     },
-    async () => {
+    'sandbox refill': async () => {
       const { sandbox } = record;
       if (!sandbox) return;
       const deps = { ...refill(env, strays), unarrived: () => unarrived(gate, sandbox.treasury.id) };
@@ -315,9 +315,9 @@ export async function runScheduled(
         });
       }
     },
-    () => relay(env),
+    relay: () => relay(env),
     // Delivery reads events anyone can emit, so a CPU kill there must come after the relay.
-    async () => {
+    'webhook delivery': async () => {
       if (!record.sandbox) return;
       try {
         console.log(await deliverPending(hooks(env, strays)));
@@ -327,11 +327,12 @@ export async function runScheduled(
         });
       }
     },
-  ];
-  for (const step of steps) {
+  };
+  for (const [what, step] of Object.entries(steps)) {
     try {
       await step();
     } catch (error) {
+      console.error(`The ${what} failed: ${errorName(error instanceof Error ? (error.cause ?? error) : error)}`);
       failures.push(error instanceof Error ? error : new Error(String(error)));
     }
   }

@@ -1,7 +1,7 @@
 import { parseUnits } from 'viem';
 import { STELLAR_DECIMALS, STELLAR_EXPLORER } from '../burn/chains.ts';
 import { sentLine } from '../refund/stellar.ts';
-import { notStarted, type CliResult } from '../result.ts';
+import { messageOf, notStarted, type CliResult } from '../result.ts';
 import { customerOf, parse, usageError } from './args.ts';
 import type { Live } from './live.ts';
 
@@ -13,7 +13,7 @@ const REFUSALS: Record<string, string> = {
 };
 
 function plainPayError(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
+  const text = messageOf(error);
   const code = /Error\(Contract, #(\d+)\)/.exec(text)?.[1];
   if (text.includes('Error(Auth')) return 'The receiver refused: the stellar key in use did not authorise the payment.';
   const reason = code === undefined ? undefined : REFUSALS[code];

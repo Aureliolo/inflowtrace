@@ -1,6 +1,7 @@
 import { parseUnits } from 'viem';
 import { STELLAR_DECIMALS, USDC_ASSET } from "../burn/chains.js";
 import { UNIT } from "../recovery/usdc.js";
+import { messageOf } from "../result.js";
 export const NETWORKS = {
     public: {
         url: 'https://horizon.stellar.org',
@@ -64,7 +65,7 @@ export function horizon(network, io, { paceMs = PACE_MS, waitsMs = WAITS_MS } = 
             catch (error) {
                 if (error instanceof RangeError)
                     throw error;
-                failure = error instanceof Error ? error.message : String(error);
+                failure = messageOf(error);
             }
             const wait = waitsMs[attempt];
             if (wait === undefined)

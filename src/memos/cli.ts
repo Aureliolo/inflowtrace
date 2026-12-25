@@ -2,7 +2,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { parse, usageError } from '../live/args.ts';
 import { short } from '../recovery/format.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
-import type { CliResult } from '../result.ts';
+import { messageOf, type CliResult } from '../result.ts';
 import { check, total, type Tally } from './check.ts';
 import { horizon, NETWORKS, type HorizonIo, type Network, type Payment } from './horizon.ts';
 import { ANSWERS, evidence, printable, type Owner } from './owner.ts';
@@ -151,6 +151,6 @@ export async function runMemos(args: string[], io: HorizonIo): Promise<CliResult
   try {
     return { code: 0, out: await read(asked, io) };
   } catch (error) {
-    return { code: 1, out: error instanceof Error ? error.message : String(error) };
+    return { code: 1, out: messageOf(error) };
   }
 }
