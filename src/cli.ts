@@ -362,11 +362,12 @@ const COMMANDS: Record<string, Command<Io>> = {
     summary: 'Check a planned cross-chain burn and refuse one that would strand the USDC.',
     options: [
       'check <plan.json>  The plan file. It names its route, inflowtrace or forwarder.',
+      '--live              Also look the recipient up on the network of the plan. Reads public data only.',
       '--json              Print the result as JSON.',
     ],
     needsLive: false,
     usage: async () => (await import('./guard/cli.ts')).GUARD_USAGE,
-    run: async (args, io) => (await import('./guard/cli.ts')).runGuard(args, io.read),
+    run: async (args, io) => (await import('./guard/cli.ts')).runGuard(args, io.read, { fetch: io.fetch }),
   },
   recover: {
     summary: 'Explain deposits that cannot be attributed, with ranked likely owners.',

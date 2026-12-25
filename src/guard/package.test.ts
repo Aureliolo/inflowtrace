@@ -68,6 +68,23 @@ console.log(verify('s', '{}', 't=' + t + ',v1=' + v1), verify('s', '{} ', 't=' +
     expect(run(verify + sample)).toBe('true false');
   });
 
+  it('loads no viem on import, only on the first lookup', () => {
+    const seen = new Set<string>();
+    const bare: string[] = [];
+    const walk = (path: string): void => {
+      if (seen.has(path)) return;
+      seen.add(path);
+      const statics = /^(?:import|export)\s+(?!type\b)(?:[^;'"]*?\sfrom\s+)?'([^']+)'/gmu;
+      for (const [, name = ''] of readFileSync(path, 'utf8').matchAll(statics)) {
+        if (name.startsWith('.')) walk(join(path, '..', name));
+        else bare.push(name);
+      }
+    };
+    walk(join(root, 'src', 'guard', 'index.ts'));
+    expect(bare).toContain('@stellar/stellar-sdk/base');
+    expect(bare.filter((name) => name.startsWith('viem'))).toEqual([]);
+  });
+
   it('exposes only the guard subpath, so the CLI and web app stay out of reach', () => {
     const source = "import('inflowtrace/guard').then(() => import('inflowtrace')).catch((e) => console.log(e.code));";
     expect(run(source)).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED');

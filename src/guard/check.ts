@@ -40,6 +40,11 @@ export interface BurnPlan {
 
 export type Route = { kind: 'inflowtrace'; receiver: string } | { kind: 'forwarder' };
 
+export type LiveFacts = { network: Network; id: string } & (
+  | { kind: 'account'; exists: boolean; trustline?: { authorized: boolean; room: bigint } }
+  | { kind: 'contract'; exists: boolean | 'not looked up' }
+);
+
 export type RefusalCode =
   | 'DESTINATION_NOT_STELLAR'
   | 'SOURCE_DOMAIN_STELLAR'
@@ -64,7 +69,12 @@ export type RefusalCode =
   | 'MAX_FEE_BELOW_MINIMUM'
   | 'UNKNOWN_CUSTOMER_ID'
   | 'CUSTOMER_ID_MISMATCH'
-  | 'CUSTOMER_ID_IGNORED';
+  | 'CUSTOMER_ID_IGNORED'
+  | 'RECIPIENT_ACCOUNT_MISSING'
+  | 'TRUSTLINE_MISSING'
+  | 'TRUSTLINE_NOT_AUTHORIZED'
+  | 'TRUSTLINE_LIMIT_TOO_LOW'
+  | 'CONTRACT_NOT_FOUND';
 
 interface Finding<C extends string> {
   code: C;
@@ -73,7 +83,9 @@ interface Finding<C extends string> {
 }
 
 type Refusal = Finding<RefusalCode>;
-export type Warning = Finding<'TRUSTLINE_REQUIRED' | 'ISSUED_IDS_NOT_GIVEN' | 'BURN_TOKEN_UNCHECKED' | 'UNKNOWN_FIELD'>;
+export type Warning = Finding<
+  'TRUSTLINE_REQUIRED' | 'ISSUED_IDS_NOT_GIVEN' | 'BURN_TOKEN_UNCHECKED' | 'UNKNOWN_FIELD' | 'CONTRACT_NOT_LOOKED_UP'
+>;
 
 export interface CheckResult {
   ok: boolean;
@@ -302,6 +314,67 @@ function unknownFields(plan: BurnPlan, route: Route): Warning[] {
   }));
 }
 
+function liveRefusal(plan: BurnPlan, live: LiveFacts): Refusal | undefined {
+  if (live.kind === 'contract') {
+    if (live.exists !== false) return undefined;
+    return {
+      code: 'CONTRACT_NOT_FOUND',
+      message: `There is no contract at ${live.id} on ${live.network}.`,
+      fix: 'Check the address and deploy the contract before the burn.',
+    };
+  }
+  if (!live.exists) {
+    return {
+      code: 'RECIPIENT_ACCOUNT_MISSING',
+      message: `The recipient account ${live.id} does not exist on ${live.network}.`,
+      fix: 'Create the account and add a USDC trustline before the burn, or use another recipient.',
+    };
+  }
+  if (!live.trustline) {
+    return {
+      code: 'TRUSTLINE_MISSING',
+      message: `The recipient account ${live.id} has no trustline to Circle's USDC.`,
+      fix: 'Add a USDC trustline to the account before the burn.',
+    };
+  }
+  if (!live.trustline.authorized) {
+    return {
+      code: 'TRUSTLINE_NOT_AUTHORIZED',
+      message: "The recipient account's USDC trustline is not authorized.",
+      fix: 'Have the USDC issuer authorize the trustline before the burn, or use another recipient.',
+    };
+  }
+  const amount = DECIMAL.exec(plan.amount);
+  if (!amount || stellarUnits(amount[1], amount[2]) <= live.trustline.room) return undefined;
+  return {
+    code: 'TRUSTLINE_LIMIT_TOO_LOW',
+    message: `The recipient can take only ${formatUsdc(live.trustline.room)} more USDC under its trustline limit.`,
+    fix: 'Raise the trustline limit or burn a smaller amount.',
+  };
+}
+
+function checkLive(plan: BurnPlan, id: string | undefined, facts: LiveFacts | undefined) {
+  // Facts about another address or network say nothing about this plan.
+  const live = facts?.id === id && facts?.network === plan.network ? facts : undefined;
+  const refusal = live && liveRefusal(plan, live);
+  const warnings: Warning[] =
+    live?.kind === 'contract' && live.exists === 'not looked up'
+      ? [
+          {
+            code: 'CONTRACT_NOT_LOOKED_UP',
+            message: `The contract ${live.id} was not looked up on ${live.network}, so it may not exist.`,
+            fix: 'Check on a Stellar explorer that the contract is deployed.',
+          },
+        ]
+      : [];
+  return { account: live?.kind === 'account', refusals: refusal ? [refusal] : [], warnings };
+}
+
+export const accountOf = (recipient: string): string =>
+  StrKey.isValidMed25519PublicKey(recipient)
+    ? StrKey.encodeEd25519PublicKey(StrKey.decodeMed25519PublicKey(recipient).subarray(0, 32))
+    : recipient;
+
 function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; customerId?: bigint | undefined } {
   const parsed = parseHookData(plan.hookData);
   if (!parsed.ok) {
@@ -376,11 +449,10 @@ function checkHook(plan: BurnPlan): { refusals: Refusal[]; recipient?: string; c
       ),
     );
   }
-  const account = muxed ? StrKey.encodeEd25519PublicKey(muxed.subarray(0, 32)) : recipient;
-  return { refusals, recipient: account, customerId };
+  return { refusals, recipient: accountOf(recipient), customerId };
 }
 
-export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
+export function checkBurn(plan: BurnPlan, route: Route, facts?: LiveFacts): CheckResult {
   const refusals: Refusal[] = [];
   if (plan.destinationDomain !== STELLAR_DOMAIN) {
     refusals.push({
@@ -407,8 +479,9 @@ export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
   refusals.push(...checkAmount(plan), ...checkMaxFee(plan), ...token.refusals);
   const extra = [...token.warnings, ...unknownFields(plan, route)];
   if (route.kind === 'inflowtrace') {
-    refusals.push(...checkReceiverRoute(plan, route.receiver));
-    const warnings = [...uncheckedCustomer(plan, parseCustomerHook(plan.hookData)), ...extra];
+    const live = checkLive(plan, route.receiver, facts);
+    refusals.push(...checkReceiverRoute(plan, route.receiver), ...live.refusals);
+    const warnings = [...uncheckedCustomer(plan, parseCustomerHook(plan.hookData)), ...live.warnings, ...extra];
     return { ok: refusals.length === 0, refusals, warnings };
   }
   const fields = [
@@ -426,8 +499,15 @@ export function checkBurn(plan: BurnPlan, route: Route): CheckResult {
     });
   }
   const hook = checkHook(plan);
-  refusals.push(...hook.refusals);
-  const warning = hook.recipient === undefined ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
-  const warnings = [...uncheckedCustomer(plan, hook.customerId), ...(warning ? [warning] : []), ...extra];
+  const live = checkLive(plan, hook.recipient, facts);
+  refusals.push(...hook.refusals, ...live.refusals);
+  const warning =
+    hook.recipient === undefined || live.account ? undefined : checkTrustline(hook.recipient, plan.hasTrustline);
+  const warnings = [
+    ...uncheckedCustomer(plan, hook.customerId),
+    ...(warning ? [warning] : []),
+    ...live.warnings,
+    ...extra,
+  ];
   return { ok: refusals.length === 0, refusals, warnings };
 }
