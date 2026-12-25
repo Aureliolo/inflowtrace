@@ -284,7 +284,7 @@ function inflowPanel(
     const part = (name: string, value: bigint): string =>
       value === 0n ? '' : `<div class="${name}" style="height:${height(value)}"></div>`;
     return (
-      `<div class="bk" data-tip="${tip}" tabindex="0" role="img" aria-label="${figures.join(', ')}" ` +
+      `<div class="bk" data-tip="${tip}" data-day="${before.date}" tabindex="0" role="img" aria-label="${figures.join(', ')}" ` +
       `style="--h:${height(v > drawn ? v : drawn)}">${part('prev', drawn)}${part('bar', v)}</div>`
     );
   };

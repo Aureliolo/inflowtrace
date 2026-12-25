@@ -1,0 +1,220 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { detailId, paymentRows } from './payments.ts';
+import { mountSearch, opensSearch, stepOption, suggestHtml, suggestions, type Page } from './search-suggest.ts';
+import { config, stray } from './testing.ts';
+
+const T = 20_800 * 86_400;
+const rows = paymentRows(
+  [stray({ ledgerTime: T, amount: 30_000_000n, hookCustomerId: 99n })],
+  config.treasury,
+  config.customers,
+  undefined,
+  T,
+);
+const pages: Page[] = [
+  { label: 'Payments', view: 'payments' },
+  { label: 'Find a deposit', href: 'deposit.html' },
+];
+const find = (query: string) => suggestions(query, { customers: config.customers, rows, pages }, T);
+const press = (key: string, more = {}) => ({
+  key,
+  ctrlKey: false,
+  metaKey: false,
+  altKey: false,
+  shiftKey: false,
+  ...more,
+});
+
+describe('instant search answers', () => {
+  it('groups customers, payments and pages, and says nothing for an empty box', () => {
+    expect(find('  ')).toEqual([]);
+    expect(find('43').map((s) => s.group)).toContain('Customers');
+    expect(find('99').map((s) => [s.group, s.view])).toContainEqual(['Payments', 'payments']);
+    expect(find('99').find((s) => s.group === 'Payments')?.label).toMatch(/^3\.00 USDC, /);
+    expect(find('deposit')).toContainEqual({ group: 'Pages', label: 'Find a deposit', href: 'deposit.html' });
+  });
+
+  it('lists the options with listbox roles, marks the active one and escapes the text', () => {
+    const html = suggestHtml([{ group: 'Pages', label: '<b>', view: 'home' }], 0);
+    expect(html).toContain('role="group" aria-label="Pages"');
+    expect(html).toContain('role="option" id="sugg-0" data-i="0" aria-selected="true">&lt;b&gt;</div>');
+  });
+
+  it('moves through the options with the arrow keys and wraps', () => {
+    expect(stepOption(-1, 'ArrowDown', 3)).toBe(0);
+    expect(stepOption(2, 'ArrowDown', 3)).toBe(0);
+    expect(stepOption(-1, 'ArrowUp', 3)).toBe(2);
+    expect(stepOption(2, 'ArrowUp', 3)).toBe(1);
+  });
+
+  it('opens on Ctrl+K anywhere and on a slash only outside a field', () => {
+    expect(opensSearch(press('/'), false)).toBe(true);
+    expect(opensSearch(press('/'), true)).toBe(false);
+    expect(opensSearch(press('k', { ctrlKey: true }), true)).toBe(true);
+    expect(opensSearch(press('k'), false)).toBe(false);
+    expect(opensSearch(press('k', { ctrlKey: true, shiftKey: true }), false)).toBe(false);
+    expect(opensSearch(press('/', { altKey: true }), false)).toBe(false);
+    expect(opensSearch(press('/', { shiftKey: true }), false)).toBe(true);
+  });
+
+  it('opens the very row the answer named', () => {
+    const [row] = rows;
+    if (!row) throw new Error('no row');
+    expect(find('99').find((s) => s.group === 'Payments')?.open).toBe(
+      `#payments-body .xb[aria-controls="${detailId(row)}"]`,
+    );
+  });
+});
+
+describe('the search box', () => {
+  class Fake {
+    value = '';
+    hidden = true;
+    innerHTML = '';
+    offsetLeft = 0;
+    offsetWidth = 0;
+    readonly style: Record<string, string> = {};
+    readonly parentElement = null;
+    selected = 0;
+    blurred = 0;
+    private readonly heard = new Map<string, ((event: object) => void)[]>();
+    addEventListener = (type: string, listener: (event: object) => void): void => {
+      this.heard.set(type, [...(this.heard.get(type) ?? []), listener]);
+    };
+    fire(type: string, event: object = {}): { prevented: boolean } {
+      const state = { prevented: false };
+      const full = { target: this, preventDefault: () => void (state.prevented = true), ...event };
+      for (const listener of this.heard.get(type) ?? []) listener(full);
+      return state;
+    }
+    setAttribute = (): void => undefined;
+    removeAttribute = (): void => undefined;
+    closest = (): null => null;
+    select = (): void => void (this.selected += 1);
+    blur = (): void => {
+      this.blurred += 1;
+      this.fire('blur');
+    };
+  }
+
+  function mounted(dialog = false, menu = false, live = () => rows) {
+    const box = new Fake();
+    const list = new Fake();
+    const page = Object.assign(new Fake(), {
+      querySelector: () => (dialog ? {} : null),
+      getElementById: () => null,
+    });
+    vi.stubGlobal('document', page);
+    vi.stubGlobal('Element', Fake);
+    const setSearching = vi.fn();
+    const submit = vi.fn();
+    const show = vi.fn();
+    const picks = { status: 'Refunded' };
+    const search = mountSearch({
+      box: box as unknown as HTMLInputElement,
+      list: list as unknown as HTMLElement,
+      customers: config.customers,
+      pages,
+      picks,
+      rows: () => live(),
+      now: () => T,
+      menuOpen: () => menu,
+      setSearching,
+      submit,
+      show,
+    });
+    const type = (value: string): void => {
+      box.value = value;
+      box.fire('input');
+    };
+    const key = (name: string) => box.fire('keydown', { key: name });
+    return { box, list, page, picks, search, setSearching, submit, show, type, key };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('chooses an answer with the arrows and Enter, and empties the filters in place for a payment', () => {
+    const { box, list, picks, show, type, key } = mounted();
+    type('3.00');
+    key('ArrowDown');
+    expect(key('Enter').prevented).toBe(true);
+    expect(show).toHaveBeenCalledWith(expect.objectContaining({ group: 'Payments' }));
+    expect(picks).toEqual({ status: '' });
+    expect([list.hidden, box.blurred]).toEqual([true, 1]);
+  });
+
+  it('closes on Escape, then leaves the searching state on the next one', () => {
+    const { list, setSearching, type, key } = mounted();
+    type('99');
+    expect(list.hidden).toBe(false);
+    expect(key('Escape').prevented).toBe(true);
+    expect(list.hidden).toBe(true);
+    expect(setSearching).not.toHaveBeenCalled();
+    key('Escape');
+    expect(setSearching).toHaveBeenCalledWith(false);
+  });
+
+  it('closes on blur and brings the answers back on focus or an arrow', () => {
+    const { box, list, type, key } = mounted();
+    type('99');
+    box.fire('blur');
+    expect(list.hidden).toBe(true);
+    box.fire('focus');
+    expect(list.hidden).toBe(false);
+    key('Escape');
+    key('ArrowDown');
+    expect(list.hidden).toBe(false);
+  });
+
+  it('keeps the highlight on the same answer when a newer payment arrives above it', () => {
+    let now = rows;
+    const { search, show, type, key } = mounted(false, false, () => now);
+    type('99');
+    key('ArrowDown');
+    const first = now.find((row) => row.customer.includes('99'));
+    if (!first) throw new Error('no payment to copy');
+    now = [{ ...first, key: 'newer', time: first.time + 1 }, ...now];
+    search.refresh();
+    key('Enter');
+    expect(show).toHaveBeenCalledWith(
+      expect.objectContaining({ open: expect.stringContaining(detailId(first)) as string }),
+    );
+  });
+
+  it('redraws an open list when new data lands, and leaves a closed one closed', () => {
+    const { list, search, type, key } = mounted();
+    type('99');
+    list.innerHTML = '';
+    search.refresh();
+    expect(list.innerHTML).toContain('USDC');
+    key('Escape');
+    search.refresh();
+    expect(list.hidden).toBe(true);
+  });
+
+  it('knows when the typed text only names a page', () => {
+    const { search, type } = mounted();
+    type('deposit');
+    expect(search.pagesOnly()).toBe(true);
+    type('99');
+    expect(search.pagesOnly()).toBe(false);
+  });
+
+  it.each([
+    ['/', {}],
+    ['k', { ctrlKey: true }],
+  ])('takes %s, but not while a dialog or the menu is open', (name, more) => {
+    for (const [dialog, menu, taken] of [
+      [false, false, true],
+      [true, false, false],
+      [false, true, false],
+    ] as const) {
+      const { box, page, setSearching } = mounted(dialog, menu);
+      expect(page.fire('keydown', press(name, more)).prevented).toBe(taken);
+      expect(box.selected).toBe(taken ? 1 : 0);
+      expect(setSearching).toHaveBeenCalledTimes(taken ? 1 : 0);
+    }
+  });
+});

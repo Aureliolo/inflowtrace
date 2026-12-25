@@ -15,7 +15,7 @@ import { byId, control, copyHtml, shortId } from './shared.ts';
 import { customerCell, who } from './stray-rows.ts';
 
 const CHAIN_LIST = Object.keys(CHAINS) as ChainName[];
-const COUNTED: ReadonlySet<PaymentRow['status']> = new Set(['Matched', 'Credited']);
+const COUNTED: ReadonlySet<PaymentRow['status']> = new Set(['Matched', 'Matched by hand']);
 const SETTLES: ReadonlySet<PaymentRow['status']> = new Set([...COUNTED, 'Released']);
 const RECENT = 5;
 

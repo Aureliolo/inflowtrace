@@ -93,16 +93,6 @@ export function debounce(run: () => void, ms: number): () => void {
   };
 }
 
-export function redraw(box: HTMLElement, html: string): void {
-  const controls = (): HTMLElement[] => [...box.querySelectorAll<HTMLElement>('a[href], button')];
-  const held = controls().find((c) => c === document.activeElement)?.outerHTML;
-  box.innerHTML = html;
-  if (held !== undefined)
-    controls()
-      .find((c) => c.outerHTML === held)
-      ?.focus();
-}
-
 const PATIENCE_MS = 10_000;
 
 export function untilDrawn(box: Node, drawn: () => boolean): void {
@@ -135,6 +125,126 @@ export function initExpand(): void {
     button.setAttribute('aria-expanded', String(open));
     detail.hidden = !open;
   });
+}
+
+const CONTROLS = 'a, button, input, select, summary, h2, [tabindex]';
+const MARKS = [
+  'id',
+  'href',
+  'aria-controls',
+  'data-facet',
+  'data-end',
+  'data-clear',
+  'data-ppage',
+  'data-copy',
+  'data-go',
+  'data-waiting',
+  'data-review',
+  'data-per',
+  'data-try-send',
+  'data-try-dismiss',
+  'data-day',
+];
+const HALF_ENTERED = 'select, input[type="date"]';
+
+const markOf = (element: Element): string => {
+  const around = element.parentElement?.closest('section, tr[id]');
+  return [
+    element.tagName,
+    around?.getAttribute('id') ?? around?.getAttribute('aria-label') ?? '',
+    ...MARKS.map((name) => element.getAttribute(name) ?? ''),
+  ].join(' ');
+};
+
+const marked = (host: Element, mark: string): HTMLElement[] =>
+  [...host.querySelectorAll<HTMLElement>(CONTROLS)].filter((element) => markOf(element) === mark);
+
+const rowButtons = (host: Element): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('.xb')];
+
+const held = new WeakMap<Element, string>();
+
+function drawHeld(host: Element): void {
+  // A pressed button must still be there when the click lands.
+  if (host.matches(':active')) {
+    addEventListener(
+      'pointerup',
+      () => {
+        setTimeout(() => {
+          drawHeld(host);
+        });
+      },
+      { once: true },
+    );
+    return;
+  }
+  const html = held.get(host);
+  held.delete(host);
+  if (html !== undefined) redraw(host, html);
+}
+
+export function redraw(host: Element, html: string, asked = false): void {
+  const focused = document.activeElement;
+  if (!asked && focused && host.contains(focused) && focused.matches(HALF_ENTERED)) {
+    if (!held.has(host))
+      host.addEventListener(
+        'focusout',
+        () => {
+          setTimeout(() => {
+            drawHeld(host);
+          });
+        },
+        { once: true },
+      );
+    held.set(host, html);
+    return;
+  }
+  held.delete(host);
+
+  const before = rowButtons(host);
+  const known = new Set(before.map((button) => button.getAttribute('aria-controls')));
+  const opened = before.filter((button) => button.getAttribute('aria-expanded') === 'true');
+  const unfolded = [...host.querySelectorAll('details')].map((details) => details.open);
+  const scrolled = [...host.querySelectorAll('.table-wrap')].map((wrap) => wrap.scrollLeft);
+  const inside = focused && host.contains(focused) ? focused : undefined;
+  const mark = inside ? markOf(inside) : '';
+  const place = inside ? marked(host, mark).indexOf(inside as HTMLElement) : -1;
+  const tabindex = inside?.getAttribute('tabindex');
+
+  host.innerHTML = html;
+
+  const now = rowButtons(host);
+  const successor = (old: Element): HTMLElement | undefined => {
+    const id = old.getAttribute('aria-controls');
+    const from = old.getAttribute('data-from');
+    return (
+      now.find((button) => button.getAttribute('aria-controls') === id) ??
+      (from === null
+        ? undefined
+        : now.find(
+            (button) => button.getAttribute('data-from') === from && !known.has(button.getAttribute('aria-controls')),
+          ))
+    );
+  };
+  for (const button of opened.map(successor)) {
+    const detail = document.getElementById(button?.getAttribute('aria-controls') ?? '');
+    if (!button || !detail) continue;
+    button.setAttribute('aria-expanded', 'true');
+    detail.hidden = false;
+  }
+  for (const [i, details] of [...host.querySelectorAll('details')].entries()) if (unfolded[i]) details.open = true;
+  for (const [i, wrap] of [...host.querySelectorAll('.table-wrap')].entries()) wrap.scrollLeft = scrolled[i] ?? 0;
+  if (!inside || place < 0) return;
+  const target =
+    marked(host, mark)[place] ?? (inside.getAttribute('data-from') === null ? undefined : successor(inside));
+  // A heading is only focusable once it is told to be.
+  if (tabindex === '-1') target?.setAttribute('tabindex', '-1');
+  target?.focus({ preventScroll: true });
+}
+
+export function focusHeading(host: Element): void {
+  const heading = host.querySelector<HTMLElement>('h2');
+  heading?.setAttribute('tabindex', '-1');
+  heading?.focus();
 }
 
 export function initCopy(): void {
