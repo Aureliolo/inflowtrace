@@ -134,13 +134,28 @@ describe('unmatched figures', () => {
     expect(figures(paidOut)).toMatchObject({ arrivals: 1, unmatched: 1, settled: 1, median: 600 });
   });
 
-  it('leaves out a settle time the chain read does not have', () => {
+  it('counts a deposit settled at an unknown time as settled, not in the median', () => {
     const timeless = stray({ ledgerTime: arrived }, { kind: 'refund', txHash: 'f'.repeat(64) });
     const released = stray(
       { ledgerTime: arrived },
       { kind: 'release', txHash: 'e'.repeat(64), creditTx: 'b'.repeat(64), customerId: '43', at: arrived + 4000 },
     );
-    expect(figures(timeless, released)).toMatchObject({ unmatched: 2, settled: 0, median: undefined });
+    expect(figures(timeless, released)).toMatchObject({ unmatched: 2, settled: 2, median: undefined });
+    expect(homeHtml(rowsOf([timeless, open]), undefined, NOW, '7d')).toContain('<b>Time unknown, 1 of 2 settled</b>');
+  });
+
+  it('says how many of the unmatched deposits have settled', () => {
+    expect(homeHtml(rowsOf([refunded(95), open]), undefined, NOW, '7d')).toContain('<b>1 min, 1 of 2 settled</b>');
+  });
+
+  it('rounds a share to none or all only when it is', () => {
+    const many = (n: number) => Array.from({ length: n }, () => paid(arrived, 10_000_000n));
+    const html = (strays: number, matched: number) =>
+      homeHtml(rowsOf([...Array.from({ length: strays }, () => open), ...many(matched)]), undefined, NOW, '7d');
+    expect(html(1, 299)).toContain('<b>1 deposit, under 1% of arrivals</b>');
+    expect(html(299, 1)).toContain('<b>299 deposits, over 99% of arrivals</b>');
+    expect(html(0, 1)).toContain('<b>0 deposits, 0% of arrivals</b>');
+    expect(html(1, 0)).toContain('<b>1 deposit, 100% of arrivals</b>');
   });
 
   it('takes only deposits that arrived in the period', () => {
@@ -151,8 +166,8 @@ describe('unmatched figures', () => {
 
   it('writes both figures on Home', () => {
     const html = homeHtml(rowsOf([refunded(720), paid(arrived, 10_000_000n)]), undefined, NOW, '7d');
-    expect(html).toContain('<b>12 min, 1 deposit</b>');
-    expect(html).toContain('<b>1 deposit, 50%</b>');
+    expect(html).toContain('<b>12 min, 1 of 1 settled</b>');
+    expect(html).toContain('<b>1 deposit, 50% of arrivals</b>');
   });
 
   it('says when none settled and shows no percent without deposits', () => {
@@ -304,6 +319,10 @@ describe('home page', () => {
     expect(empty).toContain('No deposits yet.');
     expect(empty).toContain('Route health');
     expect(empty).not.toContain('Recent payments');
+  });
+
+  it('does not say there are no deposits while the read still runs', () => {
+    expect(homeHtml([], undefined, NOW, '7d', false, undefined, NOW)).not.toContain('No deposits yet.');
   });
 
   it('does not say there are no deposits when the read failed', () => {
@@ -499,7 +518,8 @@ describe('home page', () => {
   });
 
   it('writes ages the way the desk reads them', () => {
-    expect([ageText(86_400), ageText(90_000), ageText(4140), ageText(600)]).toEqual([
+    expect([ageText(45), ageText(86_400), ageText(90_000), ageText(4140), ageText(600)]).toEqual([
+      'under 1 min',
       '1 day',
       '1 day 1 hour',
       '1 h 9 min',

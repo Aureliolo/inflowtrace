@@ -25,6 +25,7 @@ import {
   creditedHtml,
   historyHtml,
   testCards,
+  testView,
   waitingRowHtml,
   type Approval,
   type Pins,
@@ -119,6 +120,40 @@ describe('the sandbox cards after a settlement', () => {
     expect(html).toContain('Refunded</span>');
     expect(html).toContain('Post-quantum key');
     expect(html).toContain(`${when({ ledgerTime: 1_797_333_000 })} UTC`);
+  });
+
+  it('counts how often the sender has paid a likely owner before', () => {
+    const past = (c: string) =>
+      ({ ...stray({ txHash: tx(c) }), status: 'paid', customerId: 43n }) as unknown as DeskItem;
+    const item = stray({ hookCustomerId: 443n });
+    const view = testView(item, {
+      config,
+      treasury: config.treasury,
+      issued: ['7', '43'],
+      items: [past('1'), past('2'), past('3')],
+    });
+    expect(view.owners.find((o) => o.id === '43')?.paid).toBe(3);
+  });
+
+  it('counts an approved credit as paid before', () => {
+    const past = (c: string) => stray({ txHash: tx(c) }, { kind: 'credit', customerId: '43', txHash: tx('b') });
+    const view = testView(stray({ hookCustomerId: 443n }), {
+      config,
+      treasury: config.treasury,
+      issued: ['7', '43'],
+      items: [past('1'), past('2'), past('3')],
+    });
+    expect(view.owners.find((o) => o.id === '43')?.paid).toBe(3);
+  });
+
+  it('does not say a release was signed with the key that approved its credit', () => {
+    const released = stray({}, { kind: 'release', txHash: tx('b'), postQuantum: true });
+    const html = historyHtml([released], {
+      treasury: config.treasury,
+      expanded: new Set([released.deposit.txHash]),
+    });
+    expect(html).toContain('Credit approved with');
+    expect(html).not.toContain('Signed with');
   });
 
   it('says when a payout was made from its event, never when the deposit arrived', () => {
@@ -311,6 +346,14 @@ describe('the sandbox desk', () => {
       expect(html).toContain(when({ ledgerTime: T }));
       expect(html.indexOf(when({ ledgerTime: T + 3 * H }))).toBeLessThan(html.indexOf(when({ ledgerTime: T })));
       expect(creditedHtml([stray()])).toBe('');
+    });
+
+    it('gives a booked unmatched payment its arrival time, not its credit time', () => {
+      const at = 1_797_340_000;
+      const item = stray({}, { kind: 'credit', customerId: '43', txHash: tx('b'), at });
+      const html = creditedHtml([item]);
+      expect(html).toContain(`received ${when({ ledgerTime: item.deposit.ledgerTime })} UTC`);
+      expect(html).not.toContain(when({ ledgerTime: at }));
     });
   });
 

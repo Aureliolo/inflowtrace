@@ -318,19 +318,6 @@ code {
   color: inherit;
 }
 
-.trial {
-  font-size: var(--t-sm);
-  color: var(--text);
-  background: var(--surface-2);
-  border-radius: var(--r);
-  padding: var(--s2) var(--s3);
-  overflow-wrap: anywhere;
-}
-
-.trial:empty {
-  display: none;
-}
-
 .skel {
   height: 14px;
   border-radius: 4px;
@@ -1415,13 +1402,6 @@ tr:last-child td {
   height: 12px;
 }
 
-.actcol {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-
 details.dt summary {
   cursor: pointer;
   color: var(--muted);
@@ -1782,10 +1762,6 @@ details.dt pre {
 }
 
 @media (width >= 861px) {
-  .actcol {
-    margin-left: auto;
-  }
-
   .cust .kv {
     grid-template-columns: 220px minmax(0, 1fr);
   }
@@ -2240,10 +2216,6 @@ tr:has(.xb) {
 
   body .hide-sm {
     display: none;
-  }
-
-  .actcol {
-    align-items: flex-start;
   }
 
   .hgrid {

@@ -6,7 +6,6 @@ import {
   decisionView,
   defaultPick,
   evidenceTicks,
-  lateText,
   refusalCode,
   refusalText,
   whyText,
@@ -16,11 +15,12 @@ import {
 } from './decision-card.ts';
 import { CHECK_WAIT_MS, mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
 import type { Simulation } from './simulate.ts';
+import { lateText } from './stray-rows.ts';
 import { config, stray } from './testing.ts';
 
 const NOW = Date.UTC(2026, 11, 24, 9, 0) / 1000;
 const ALICE: Choice = 'credit:43';
-const OK: Simulation = { ok: true, events: [] };
+const OK: Simulation = { ok: true };
 const ISSUED = 'Error(Contract, #5)';
 
 const alice = {
@@ -476,6 +476,78 @@ function mount(hooks: Partial<DecisionHooks> = {}) {
     status: () => text(slots.get('status')?.innerHTML ?? ''),
   };
 }
+
+describe('a held deposit', () => {
+  const held = decisionView(stray({ amount: 9_999_000n, hookCustomerId: 999n }), {
+    customers: config.customers,
+    treasury: config.treasury,
+    issued: ['43'],
+  });
+
+  it('has nothing picked and gives the reason of the policy', () => {
+    expect(defaultPick(held)).toBeUndefined();
+    const shown = text(read(held).html);
+    expect(shown).toContain('Held. Below the minimum or in the wrong asset, so nothing is suggested.');
+    expect(shown).not.toContain('never credited');
+    expect(shown).not.toContain('No likely owner');
+  });
+
+  it('says an approver held it when the approval file does', () => {
+    const item = stray({ amount: 50_000_000n });
+    const approval = { signature: 'valid', verdict: 'hold', choice: { kind: 'hold' } };
+    const view = decisionView({ ...item, approval } as unknown as typeof item, {
+      customers: config.customers,
+      treasury: config.treasury,
+      issued: ['43'],
+    });
+    const shown = text(read(view).html);
+    expect(shown).toContain('Held. An approver decided to hold it.');
+    expect(shown).not.toContain('Stellar account');
+  });
+});
+
+describe('a card while an approval is failed or running', () => {
+  it('gives the reason of a failed approval', () => {
+    const failure = `Stellar transaction ${'ab'.repeat(32)} ended as FAILED`;
+    expect(read({ ...strong, approval: 'failed', failure }).status).toBe(
+      'It did not go through. No money moved. Stellar ran it and it failed. Try again.',
+    );
+  });
+
+  it('gives the advice of a refusal once', () => {
+    const failure = 'Stellar is busy and did not take the transaction. Try again in a minute.';
+    expect(read({ ...strong, approval: 'failed', failure }).status).toBe(
+      `It did not go through. No money moved. ${failure}`,
+    );
+  });
+
+  it('names the key it checked when the post-quantum key is switched on', () => {
+    const view = { ...strong, pqSwitch: true };
+    const status = read(view, { picked: defaultPick(view), check: OK, postQuantum: true }).status;
+    expect(status).toMatch(/^Checked with the Stellar test key\. /);
+  });
+
+  it('turns the button off and says another approval is running', () => {
+    const got = read({ ...strong, busy: true });
+    expect(got.off).toBe(true);
+    expect(got.status).toBe('Another approval is in progress. Approve this one when it is done.');
+  });
+
+  it('drops the declined line once another decision is picked', async () => {
+    vi.useFakeTimers();
+    const view: DecisionView = { ...strong, approval: 'rejected' };
+    const page = mount();
+    page.card.show(view);
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    expect(page.status()).toBe('You did not sign. Nothing was sent.');
+    page.choose('refund');
+    await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+    page.card.show(view);
+    expect(page.status()).toMatch(/^Checked\./);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+});
 
 describe('the decision card on a page', () => {
   beforeEach(() => {

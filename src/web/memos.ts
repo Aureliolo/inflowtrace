@@ -1,5 +1,15 @@
 import type { HorizonIo } from '../memos/horizon.ts';
-import { bodyHtml, EXAMPLES, memosShellHtml, readMemos, statusText, stripHtml, type MemoRead } from './memos-model.ts';
+import {
+  bodyHtml,
+  earlierText,
+  EXAMPLES,
+  memosShellHtml,
+  readMemos,
+  rereadFailedHtml,
+  statusText,
+  stripHtml,
+  type MemoRead,
+} from './memos-model.ts';
 import { browserGet, byId, control } from './shared.ts';
 
 const io: HorizonIo = {
@@ -27,14 +37,19 @@ export function mountMemos(host: HTMLElement): void {
     latest += 1;
     const mine = latest;
     shown = account;
-    const saved = again ? undefined : finished.get(account);
-    if (saved) {
-      show(saved);
+    const earlier = finished.get(account);
+    if (earlier && !again && ![...earlier.owners.values()].includes('failed')) {
+      show(earlier);
       return;
     }
     const read = await readMemos(account, io, () => mine === latest, show);
-    if (mine === latest && read.phase === 'done' && ![...read.owners.values()].includes('failed'))
-      finished.set(account, read);
+    if (mine !== latest) return;
+    const lost = read.phase === 'busy' || read.phase === 'offline' || (read.unreached && !earlier?.unreached);
+    if (earlier && lost) {
+      show(earlier);
+      byId('memo-status').textContent = earlierText(earlier);
+      byId('memo-body').innerHTML = rereadFailedHtml(read) + bodyHtml(earlier);
+    } else if (read.phase === 'done') finished.set(account, read);
   };
   host.addEventListener('submit', (event) => {
     event.preventDefault();
