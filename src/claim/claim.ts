@@ -1,4 +1,5 @@
 import { isHash, recoverMessageAddress, type Address, type Hex } from 'viem';
+import { U64_MAX } from '../cctp.ts';
 import { chainLabel, formatUsdc } from '../recovery/format.ts';
 import { contractOf } from '../recovery/address.ts';
 import type { Deposit, SourceChain } from '../recovery/types.ts';
@@ -31,7 +32,7 @@ type Refusal =
 
 export type Verdict = { ok: true; customerId: string; signer: Address } | { ok: false; reason: Refusal };
 
-export const isCustomerId = (text: string): boolean => /^(0|[1-9]\d{0,19})$/.test(text) && BigInt(text) < 2n ** 64n;
+export const isCustomerId = (text: string): boolean => /^(0|[1-9]\d{0,19})$/.test(text) && BigInt(text) <= U64_MAX;
 
 export function claimFields(deposit: Deposit, customerId: string): ClaimFields | undefined {
   const cctp = deposit.chain?.cctp;

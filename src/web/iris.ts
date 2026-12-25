@@ -3,6 +3,7 @@ import { IRIS_SANDBOX, attestationUrl, type FetchFn } from '../relayer/attestati
 import { chainLabel } from '../recovery/format.ts';
 import type { ChainLink, DeskItem } from '../desk/items.ts';
 import { cachePut } from './cache.ts';
+import { wait } from './retry.ts';
 import type { Deposit } from '../recovery/types.ts';
 
 type IrisQuery = { nonce: string } | { transactionHash: string };
@@ -46,15 +47,15 @@ export function pacedFetch<A extends unknown[], R extends { status: number }>(
     await slot();
     try {
       for (let attempt = 0; ; attempt += 1) {
-        const wait = waits[attempt];
+        const delay = waits[attempt];
         try {
           const response = await fetchFn(...args);
-          if (response.status !== 429 || wait === undefined) return response;
+          if (response.status !== 429 || delay === undefined) return response;
         } catch (error) {
-          if (wait === undefined || (!retryTimeouts && error instanceof Error && error.name === 'TimeoutError'))
+          if (delay === undefined || (!retryTimeouts && error instanceof Error && error.name === 'TimeoutError'))
             throw error;
         }
-        await new Promise((resolve) => setTimeout(resolve, wait));
+        await wait(delay);
       }
     } finally {
       release();

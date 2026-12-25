@@ -11,6 +11,7 @@ import type { WebConfig } from '../web/config.ts';
 import { approvalEvents, eventsOf, originOf, settlementEvents, type WebhookEvent } from '../webhook/events.ts';
 import type { Gate } from './send-lock.ts';
 import { STRAY_SCAN_LEDGERS } from './strays.ts';
+import { errorName } from '../result.ts';
 
 export type Notes = Pick<Gate, 'pending' | 'remember' | 'pendingAll' | 'rememberAll'>;
 
@@ -77,7 +78,7 @@ export function noting<T extends Pick<WatchWiring, 'attestOnce' | 'receiveClient
             const sourceTx = burns.get(hex(message));
             await keepChanged(notes, originKey(sourceDomain, nonce), { sender, hookLength, sourceTx }).catch(
               (error: unknown) => {
-                console.log(`origin: ${error instanceof Error ? error.name : 'Error'}`);
+                console.log(`origin: ${errorName(error)}`);
               },
             );
           }

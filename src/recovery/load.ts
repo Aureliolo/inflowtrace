@@ -1,3 +1,4 @@
+import { U64_MAX } from '../cctp.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { isSupportedChain } from './address.ts';
 import {
@@ -29,8 +30,6 @@ export function text(value: unknown, what: string): string {
   if (typeof value !== 'string') throw new Error(`${what} must be a string.`);
   return value;
 }
-
-const U64_MAX = 2n ** 64n - 1n;
 
 export function big(value: unknown, what: string): bigint {
   if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) throw new Error(`${what} must be an integer string.`);

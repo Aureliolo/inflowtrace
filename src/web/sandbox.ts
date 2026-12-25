@@ -68,7 +68,7 @@ import { mountDecisionCard } from './decision-card-mount.ts';
 import { noDataHtml, staleNotice } from './desk-model.ts';
 import { trySettlement } from './simulate.ts';
 import { attackPanelHtml, mountAttacks } from './try-attack.ts';
-import { retrying } from './retry.ts';
+import { retrying, wait } from './retry.ts';
 import { browserGet, byId, control, redraw, rowsSkeletonHtml, rpcFetch } from './shared.ts';
 import { requestSettlement } from './settle.ts';
 import { deliveriesHtml, readDeliveries } from './webhooks.ts';
@@ -648,15 +648,9 @@ export function mountSandbox(
         render();
         focusPending(payment.txHash);
         watcher.watch();
-        void pokeRelay(
-          (url, init) => fetch(url, init),
-          RELAY_ENDPOINT,
-          result.txHash,
-          (ms) =>
-            new Promise((resolve) => {
-              setTimeout(resolve, ms);
-            }),
-        ).then((done) => (done ? refresh() : undefined));
+        void pokeRelay((url, init) => fetch(url, init), RELAY_ENDPOINT, result.txHash, wait).then((done) =>
+          done ? refresh() : undefined,
+        );
       }
       updateSend();
     });
@@ -668,10 +662,7 @@ export function mountSandbox(
     fetchFn: (url) => fetch(url),
     endpoint: REFUND_LEG_ENDPOINT,
     now: nowSeconds,
-    wait: (ms) =>
-      new Promise((resolve) => {
-        setTimeout(resolve, ms);
-      }),
+    wait,
     render,
     memory: legMemory(localStorage),
   });

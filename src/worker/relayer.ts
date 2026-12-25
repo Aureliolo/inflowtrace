@@ -43,6 +43,7 @@ import {
   visitorKey,
   type TestPaymentDeps,
 } from './test-payment.ts';
+import { errorName } from '../result.ts';
 
 export { SendGateObject };
 
@@ -81,7 +82,7 @@ const LOOKBACK: Record<ChainName, bigint> = {
   'op-sepolia': 9000n,
   'avalanche-fuji': 9000n,
 };
-const LOG_RANGE = { 'base-sepolia': 10_000n } as const;
+const LOG_RANGE = { 'base-sepolia': 10_000n, 'avalanche-fuji': 10_000n } as const;
 const MAX_PENDING = 5;
 const NO_SCAN = 2n ** 64n;
 
@@ -100,7 +101,7 @@ export async function relayOnce(
     problems += await completeRefunds(legs(target), gate, (line) => {
       console.log(line);
     }).catch((error: unknown) => {
-      console.log(`refund legs: ${error instanceof Error ? error.name : 'Error'}`);
+      console.log(`refund legs: ${errorName(error)}`);
       return 1;
     });
   }
@@ -109,8 +110,6 @@ export async function relayOnce(
       `The relayer met ${String(problems)} problem${problems === 1 ? '' : 's'}. See the log lines above.`,
     );
 }
-
-const errorName = (error: unknown): string => (error instanceof Error ? error.name : 'Error');
 
 function readPending(text: string | undefined): WatchState {
   try {
@@ -288,7 +287,7 @@ export async function runScheduled(
           console.log('Test mode expiry: another send holds the approver key, skipped.');
           return;
         }
-        throw new Error(`The sandbox expiry failed: ${error instanceof Error ? error.name : 'Error'}`, {
+        throw new Error(`The sandbox expiry failed: ${errorName(error)}`, {
           cause: error,
         });
       }
@@ -310,7 +309,7 @@ export async function runScheduled(
           console.log('Test mode refill: another send holds the relayer key, skipped.');
           return;
         }
-        throw new Error(`The sandbox refill failed: ${error instanceof Error ? error.name : 'Error'}`, {
+        throw new Error(`The sandbox refill failed: ${errorName(error)}`, {
           cause: error,
         });
       }
@@ -322,7 +321,7 @@ export async function runScheduled(
       try {
         console.log(await deliverPending(hooks(env, strays)));
       } catch (error) {
-        throw new Error(`The webhook delivery failed: ${error instanceof Error ? error.name : 'Error'}`, {
+        throw new Error(`The webhook delivery failed: ${errorName(error)}`, {
           cause: error,
         });
       }
@@ -390,7 +389,7 @@ async function fetchRelay(
   try {
     return Response.json({ done: (await work) === 'done' }, { headers });
   } catch (error) {
-    console.error(`relay now: ${error instanceof Error ? error.name : 'Error'}`);
+    console.error(`relay now: ${errorName(error)}`);
     return new Response('The relay could not run right now.', { status: 502, headers });
   }
 }
@@ -413,15 +412,15 @@ function routePublic(
 ): Promise<Response> {
   const { sandbox } = record;
   const allowHooks = async (key: string): Promise<boolean> => (await bindings.REFUND_LEG_LIMIT.limit({ key })).success;
-  if (sandbox && new URL(request.url).pathname === RECEIVER_PATH)
+  const { pathname } = new URL(request.url);
+  if (sandbox && pathname === RECEIVER_PATH)
     return fetchReceiver(request, namespaceHooks(bindings.SEND_GATE), allowHooks);
-  if (sandbox && new URL(request.url).pathname === DELIVERIES_PATH)
+  if (sandbox && pathname === DELIVERIES_PATH)
     return fetchDeliveries(request, namespaceHooks(bindings.SEND_GATE), allowHooks);
-  if (sandbox && new URL(request.url).pathname === RELAY_PATH)
-    return fetchRelay(request, env, bindings, sandbox, wire, keepAlive);
-  if (sandbox && new URL(request.url).pathname === LEG_PATH) return fetchRefundLeg(request, bindings);
-  if (sandbox && new URL(request.url).pathname === SETTLE_PATH) {
-    const config = parseConfig(JSON.stringify(record), JSON.stringify(customersJson));
+  if (sandbox && pathname === RELAY_PATH) return fetchRelay(request, env, bindings, sandbox, wire, keepAlive);
+  if (sandbox && pathname === LEG_PATH) return fetchRefundLeg(request, bindings);
+  if (sandbox && pathname === SETTLE_PATH) {
+    const config = configOf(record);
     return handleSettle(
       request,
       {
@@ -448,10 +447,8 @@ function routePublic(
       },
     );
   }
-  if (!sandbox || new URL(request.url).pathname !== TEST_PATH)
-    return Promise.resolve(new Response('Not found.', { status: 404 }));
-  const live = (): TestPaymentDeps =>
-    liveTestPayment(env, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)));
+  if (!sandbox || pathname !== TEST_PATH) return Promise.resolve(new Response('Not found.', { status: 404 }));
+  const live = (): TestPaymentDeps => liveTestPayment(env, configOf(record));
   return handleTestPayment(request, live, {
     receiver: sandbox.receiver.id,
     issued: (sandbox.customerIds ?? []).map(BigInt),

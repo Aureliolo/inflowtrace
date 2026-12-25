@@ -1,8 +1,8 @@
 import type { Hex } from 'viem';
 import { arbitrumSepolia, avalancheFuji, baseSepolia, optimismSepolia, sepolia } from 'viem/chains';
-import { STELLAR_USDC_ISSUER, TESTNET_USDC } from '../cctp.ts';
+import { STELLAR_DECIMALS, STELLAR_DOMAIN, STELLAR_USDC_ISSUER, TESTNET_USDC } from '../cctp.ts';
 
-export const STELLAR_DOMAIN = 27;
+export { STELLAR_DECIMALS, STELLAR_DOMAIN };
 
 export const USDC_ASSET = `USDC:${STELLAR_USDC_ISSUER.testnet}`;
 export const STELLAR_EXPLORER = 'https://stellar.expert/explorer/testnet/tx/';
@@ -104,7 +104,6 @@ export function chainOfDomain(domain: unknown): ChainName | undefined {
 }
 
 export const USDC_DECIMALS = 6;
-export const STELLAR_DECIMALS = 7;
 
 export const toCctpAmount = (stellarAmount: bigint): bigint =>
   stellarAmount / 10n ** BigInt(STELLAR_DECIMALS - USDC_DECIMALS);
