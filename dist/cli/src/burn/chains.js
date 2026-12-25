@@ -15,6 +15,7 @@ export const CHAINS = {
         explorer: 'https://sepolia.etherscan.io/tx/',
         explorerName: 'Etherscan',
         rpc: 'https://ethereum-sepolia-rpc.publicnode.com',
+        backup: 'https://sepolia.gateway.tenderly.co',
         logRange: 1000n,
         recentBlocks: 50n,
     },
@@ -68,6 +69,8 @@ export const CHAINS = {
         explorer: 'https://testnet.snowtrace.io/tx/',
         explorerName: 'Snowtrace',
         rpc: 'https://avalanche-fuji-c-chain-rpc.publicnode.com',
+        // viem's default Fuji RPC refuses eth_getLogs over 100 blocks.
+        defaultLogRange: 100n,
         logRange: 10000n,
         recentBlocks: 900n,
     },
