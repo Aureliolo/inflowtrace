@@ -269,7 +269,7 @@ const STATES: Row[] = [
     'out of funds',
     { ...strong, noFunds: true },
     { picked: ALICE },
-    'Test mode cannot sign right now. It is restored within a day.',
+    'Test mode cannot sign right now. It is off until the operator restores it.',
     ALICE,
     'Approve credit',
     true,
