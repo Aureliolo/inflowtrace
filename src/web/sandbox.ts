@@ -100,6 +100,7 @@ export function mountSandbox(
   let checks = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
   let typed = false;
+  let toSettle: string | undefined;
   const pinned: Pins = new Map();
   const sentAt = new Map<string, number>();
   const signedAt = new Map<string, number>();
@@ -144,12 +145,9 @@ export function mountSandbox(
     const id = choice();
     const stray = id !== undefined && !known.includes(String(id));
     const refusal = testRefusal(availability?.refused, stray, false);
-    const note = sendNote(
-      availability,
-      held,
-      stray,
-      cards?.some((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash)) ?? false,
-    );
+    const open = cards?.find((s) => isOpenCard(s) && !pinned.has(s.deposit.txHash))?.deposit.txHash;
+    const note = sendNote(availability, held, stray, open !== undefined);
+    toSettle = !held && refusal !== '' && availability?.refused?.status === 429 ? open : undefined;
     const refused = byId('test-payment-refused');
     if (refused.dataset['html'] !== note) refused.innerHTML = refused.dataset['html'] = note;
     byId('test-payment-wait').textContent =
@@ -159,7 +157,9 @@ export function mountSandbox(
     byId('test-payment-two').hidden = !twice();
     byId('test-payment-amount').textContent = testAmount(id, twice() && large.checked);
     hint.textContent = !held && refusal === '' ? testPaymentHint(id, stray) : '';
-    send.disabled = sending || held || availability === undefined || id === undefined || refusal !== '';
+    send.textContent = toSettle === undefined ? 'Send payment' : 'Settle open deposit';
+    send.disabled =
+      toSettle === undefined && (sending || held || availability === undefined || id === undefined || refusal !== '');
   }
 
   function render(): void {
@@ -401,6 +401,14 @@ export function mountSandbox(
   byId('test-payment-form').addEventListener('submit', (event) => {
     event.preventDefault();
     if (send.disabled) return;
+    if (toSettle !== undefined) {
+      dialog.close();
+      openTx = toSettle;
+      location.hash = '#sandbox';
+      render();
+      card.focusAmount();
+      return;
+    }
     const answer = byId('test-payment-result');
     sending = true;
     updateSend();
