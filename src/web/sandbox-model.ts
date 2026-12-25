@@ -6,7 +6,7 @@ import type { RpcFetch } from '../scan/rpc.ts';
 import type { Lookups } from '../scan/scan.ts';
 import { type Outcome, type StrayAction } from './actions.ts';
 import { approvalsOf, approvedBefore, ruleOf } from './approvals.ts';
-import { badge, SETTLED_BADGES } from './badges.ts';
+import { refundBadge, type RefundState } from './badges.ts';
 import type { WebConfig } from './config.ts';
 import { icon } from './icons.ts';
 import { shortId } from './shared.ts';
@@ -281,6 +281,24 @@ export function loadPending(
   }
 }
 
+const MINE_KEY = 'inflowtrace.test-payments';
+
+export function loadMine(storage: Pick<Storage, 'getItem'>): Set<string> {
+  try {
+    return new Set(JSON.parse(storage.getItem(MINE_KEY) ?? '[]') as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveMine(storage: Pick<Storage, 'setItem'>, mine: ReadonlySet<string>): void {
+  try {
+    storage.setItem(MINE_KEY, JSON.stringify([...mine]));
+  } catch {
+    return;
+  }
+}
+
 export function savePending(storage: Pick<Storage, 'setItem'>, pending: readonly PendingPayment[], now: number): void {
   const kept = pending
     .filter((payment) => !isLate(payment, now))
@@ -508,6 +526,7 @@ export function refundWatcher(deps: WatcherDeps): {
   legs: Map<string, RefundLeg>;
   watch: () => void;
   track: (card: string, burn: string, sentAt: number) => void;
+  again: () => void;
 } {
   const legs = new Map<string, RefundLeg>();
   const inFlight = new Set<RefundLeg>();
@@ -563,6 +582,13 @@ export function refundWatcher(deps: WatcherDeps): {
         return;
       }
       void checkLegs(leg);
+      watch();
+    },
+    again: () => {
+      for (const leg of legs.values())
+        if (leg.answer === undefined && !legWaiting(leg, deps.now()))
+          Object.assign(leg, { checked: false, failures: 0, cooldown: 0 });
+      void checkLegs();
       watch();
     },
   };
@@ -692,8 +718,11 @@ function progressOf(
   leg: RefundLeg | undefined,
   pq: string | undefined,
   needsSecond: boolean,
+  now: number,
 ): Progress {
   const { choice, at, tx, doneAt, postQuantum } = approval;
+  const refund =
+    choice.kind === 'refund' && tx !== undefined && doneAt === undefined ? refundState(leg, now) : undefined;
   const signer = postQuantum ? pq : sandboxApprover.publicKey;
   const first = approvedBefore(item.deposit, choice, signer ?? '')?.id ?? item.deposit.chain?.settled?.firstApprover;
   const before = first === undefined ? '' : `${testName(first, pq)} and `;
@@ -707,8 +736,29 @@ function progressOf(
     ...(needsSecond && first === undefined && doneAt === undefined && { first: true as const }),
     ...(tx !== undefined && { tx }),
     ...(doneAt !== undefined && { doneAt }),
+    ...(refund !== undefined && { refund, unconfirmed: refund === 'Refund sent' }),
     ...(answer?.tx !== undefined &&
       chain !== undefined && { arrival: { hash: answer.tx, url: CHAINS[chain].explorer + answer.tx } }),
+  };
+}
+
+function elsewhereProgress(
+  settled: NonNullable<NonNullable<Deposit['chain']>['settled']>,
+  said: string,
+  leg: RefundLeg | undefined,
+  now: number,
+): Progress {
+  const { kind, customerId } = settled;
+  return {
+    state: 'resolved',
+    said,
+    choice:
+      kind === 'credit' && customerId !== undefined
+        ? { kind: 'credit', customerId: BigInt(customerId) }
+        : { kind: 'refund' },
+    ...(kind === 'refund' && { refund: refundState(leg, now) }),
+    ...(kind === 'release' && { badge: 'Released' as const }),
+    ...(kind === 'payout' && { badge: 'Paid out' as const }),
   };
 }
 
@@ -724,6 +774,8 @@ export function testView(
     unanswered,
     approval,
     leg,
+    elsewhere,
+    now = 0,
   }: {
     config: WebConfig;
     treasury: Treasury;
@@ -734,8 +786,11 @@ export function testView(
     unanswered?: boolean;
     approval?: Approval | undefined;
     leg?: RefundLeg | undefined;
+    elsewhere?: string | undefined;
+    now?: number;
   },
 ): DecisionView {
+  const { settled } = item.deposit.chain ?? {};
   const pqSwitch = pqApproverMatches(config.deployments.pqApprover, sandboxPqKey.publicKey);
   const pq = pqSwitch ? config.deployments.pqApprover : undefined;
   const approvals = approval ? undefined : testApprovals(item.deposit, pq);
@@ -761,8 +816,10 @@ export function testView(
         leg,
         pq,
         ruleOf(item.deposit, config.deployments, approval.postQuantum).needsSecond === true,
+        now,
       ),
     }),
+    ...(elsewhere !== undefined && settled && { progress: elsewhereProgress(settled, elsewhere, leg, now) }),
   };
 }
 
@@ -770,36 +827,30 @@ export function testCards(
   cards: readonly StrayItem[],
   pinned: ReadonlyMap<string, unknown>,
   openTx: string | undefined,
-  approved: ReadonlyMap<string, unknown>,
   limit?: string,
 ): { current: StrayItem | undefined; waiting: StrayItem[]; done: StrayItem[] } {
-  const held = (item: StrayItem): boolean => item.deposit.txHash === openTx && approved.has(openTx);
-  const open = (item: StrayItem): boolean =>
-    held(item) || (isOpenCard(item) && pinned.get(item.deposit.txHash) !== 'settled');
+  const open = (item: StrayItem): boolean => isOpenCard(item) && pinned.get(item.deposit.txHash) !== 'settled';
   const live = cards.filter(open).sort((x, y) => Number(isExample(y, limit)) - Number(isExample(x, limit)));
-  const current = live.find((item) => item.deposit.txHash === openTx) ?? live[0];
-  return { current, waiting: live.filter((item) => item !== current), done: cards.filter((item) => !open(item)) };
+  const current = cards.find((item) => item.deposit.txHash === openTx) ?? live[0];
+  return {
+    current,
+    waiting: live.filter((item) => item !== current),
+    done: cards.filter((item) => item !== current && !open(item)).sort(newestResolved),
+  };
 }
 
 export const YOURS = 'Your test payment';
 
-export const olderLine = (count: number): string =>
+export const waitingLine = (count: number): string =>
   count === 0
     ? ''
-    : `<div class="res info">${icon('clock')}<span>${String(count)} older ` +
+    : `<div class="res info">${icon('clock')}<span>${String(count)} other ` +
       `${count === 1 ? 'deposit is' : 'deposits are'} waiting</span></div>`;
 
-function refundState(leg: RefundLeg | undefined, now: number): 'Refunded' | 'Refund on its way' | 'Refund sent' {
+function refundState(leg: RefundLeg | undefined, now: number): RefundState {
   if (leg?.answer?.kind === 'received') return 'Refunded';
   return !leg || leg.answer || leg.unavailable === true || isDelayed(leg, now) ? 'Refund sent' : 'Refund on its way';
 }
-
-const refundBadge = (state: ReturnType<typeof refundState>): string =>
-  state === 'Refunded'
-    ? SETTLED_BADGES.Refunded
-    : state === 'Refund sent'
-      ? badge('ret', 'return', state)
-      : badge('info', 'clock', state);
 
 export function waitingRowHtml(item: StrayItem, treasury: Treasury, busy = false, arrived = false): string {
   const { label, tone, glyph } = statusOf(item);
@@ -807,7 +858,7 @@ export function waitingRowHtml(item: StrayItem, treasury: Treasury, busy = false
     `<button class="row" type="button" data-open="${escapeHtml(item.deposit.txHash)}"${busy ? ' disabled' : ''}>` +
     `<span class="amt">${escapeHtml(amountText(item, treasury))}</span><span class="badge ${tone}">` +
     `${icon(glyph)}${label}</span><span class="sub"><span>${escapeHtml(reasonOf(item, treasury))}</span>` +
-    `<span>${when(item.deposit)}</span>${arrived ? `<span><b>${YOURS}, just arrived</b></span>` : ''}</span></button>`
+    `<span>${when(item.deposit)}</span>${arrived ? `<span><b>${YOURS}</b></span>` : ''}</span></button>`
   );
 }
 

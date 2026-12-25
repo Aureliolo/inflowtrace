@@ -31,6 +31,9 @@ import {
   legNote,
   isLate,
   isOpenCard,
+  legWaiting,
+  loadMine,
+  saveMine,
   matchPending,
   openSandboxStrays,
   sandboxConfig,
@@ -48,7 +51,7 @@ import {
   settledItems,
   trackSettledRefunds,
   transferClock,
-  olderLine,
+  waitingLine,
   RESOLVED_MORE,
   RESOLVED_SHOWN,
   YOURS,
@@ -87,6 +90,8 @@ import { customerName } from './stray-rows.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 const REREAD_ONCE_MS = 15_000;
+const CHECK_TIMEOUT_MS = 30_000;
+const REST_MS = 60_000;
 
 export function mountSandbox(
   app: HTMLElement,
@@ -149,9 +154,15 @@ export function mountSandbox(
   let opened: string | undefined;
   let done: StrayItem[] = [];
   let shownResolved = RESOLVED_SHOWN;
-  const mine = new Set<string>();
-  const chosen = (): boolean => openTx !== undefined && (openTx === opened || approved.has(openTx));
+  const mine = loadMine(sessionStorage);
   const approved = new Map<string, Approval>();
+  const unansweredOnce = new Set<string>();
+  let resting: string | undefined;
+  let restTimer: ReturnType<typeof setTimeout> | undefined;
+  let rejected = false;
+  const chosen = (): boolean => openTx !== undefined && openTx === opened;
+  const settledElsewhere = (card: StrayItem | undefined): boolean =>
+    card?.deposit.chain?.settled !== undefined && !approved.has(card.deposit.txHash);
   const results = new Map<string, string>();
   const expanded = new Set<string>();
   const top = byId('sandbox-top');
@@ -177,7 +188,11 @@ export function mountSandbox(
     const note = sendNote(availability, held, stray, open !== undefined, (Date.now() - checkedAt) / 1000);
     toSettle = !held && !acting && refusal !== '' && availability?.refused?.status === 409 ? open : undefined;
     const refused = byId('test-payment-refused');
-    if (refused.dataset['html'] !== note) refused.innerHTML = refused.dataset['html'] = note;
+    if (refused.dataset['html'] !== note) {
+      const focused = refused.contains(document.activeElement);
+      refused.innerHTML = refused.dataset['html'] = note;
+      if (focused) customer.focus();
+    }
     byId('test-payment-wait').textContent =
       !held && refusal !== '' && freeAt !== undefined && availability?.refused?.status === 429
         ? testCountdown(Math.max(0, Math.ceil((freeAt - Date.now()) / 1000)))
@@ -190,7 +205,7 @@ export function mountSandbox(
       id === undefined || (!held && refusal === '')
         ? testPaymentHint(id, stray, customer.value.trim() === '', customerName(id ?? 0n, shown.customers))
         : '';
-    byId('test-payment-left').textContent = testLeft(availability?.left);
+    byId('test-payment-left').textContent = held || rejected || refusal !== '' ? '' : testLeft(availability?.left);
     const ready = toSettle === undefined ? 'Send payment' : 'Go to open deposit';
     const label = availability === undefined && !held ? `${spinIcon}Checking` : ready;
     if (send.dataset['label'] !== label) send.innerHTML = send.dataset['label'] = label;
@@ -221,8 +236,9 @@ export function mountSandbox(
       byId('sandbox-balance').innerHTML =
         balance + (saved || failed ? `<div class="kpi-c">${asOfHtml(readAt)}</div>` : '');
     }
-    const view = testCards(cards, pinned, openTx, approved, limitOf(shown.deployments));
-    const folded = !chosen() && pending.some((p) => !isLate(p, now));
+    const view = testCards(cards, pinned, openTx, limitOf(shown.deployments));
+    const kept = chosen() || settledElsewhere(view.current) || mine.has(view.current?.deposit.txHash ?? '');
+    const folded = !kept && pending.some((p) => !isLate(p, now));
     current = folded ? undefined : view.current;
     const waiting = folded && view.current ? [view.current, ...view.waiting] : view.waiting;
     openTx = current?.deposit.txHash;
@@ -235,20 +251,29 @@ export function mountSandbox(
         ? `<div class="res info">${icon('user')}<span>${YOURS}</span></div>`
         : '');
     const focused = (document.activeElement as HTMLElement | null)?.dataset['pending'];
-    // A status line inserted again is read out again.
-    if (top.dataset['html'] !== html) {
-      top.innerHTML = top.dataset['html'] = html;
-      if (focused !== undefined) focusPending(focused);
-    }
+    // A status line inserted again is read out again, so the running clocks do not count as a change.
+    const shape = html.replace(/(<span data-clock>)[^<]*/g, '$1');
+    const rebuilt = top.dataset['html'] !== shape;
+    if (rebuilt) {
+      top.innerHTML = html;
+      top.dataset['html'] = shape;
+    } else tickPending();
     clearInterval(clocking);
     if (pending.length > 0) clocking = setInterval(tickPending, 1000);
     cardHost.hidden = !current;
     let below = '';
+    let finished = false;
     if (current) {
       const tx = current.deposit.txHash;
       const approval = approved.get(tx);
       const leg = legs.get(tx);
       if (approval && leg?.answer?.kind === 'received') approval.doneAt ??= now;
+      const elsewhere = settledElsewhere(current);
+      finished =
+        view.waiting.length > 0 &&
+        approval !== undefined &&
+        (approval.doneAt !== undefined ||
+          (approval.choice.kind === 'refund' && leg !== undefined && !legWaiting(leg, now)));
       card.show(
         testView(current, {
           config: shown,
@@ -260,17 +285,21 @@ export function mountSandbox(
           unanswered: pinned.get(tx) === 'sent',
           approval,
           leg,
+          elsewhere: elsewhere ? (unansweredOnce.has(tx) ? 'Settled' : 'Settled in another tab') : undefined,
+          now,
         }),
       );
       const result = results.get(tx);
       below =
         (result === undefined ? '' : `<div class="res" aria-live="polite">${result}</div>`) +
-        legNote(current, leg, now);
+        legNote(current, leg, now) +
+        (elsewhere || finished ? '<button class="btn" type="button" data-next>Show next deposit</button>' : '');
     }
+    restOn(finished ? current?.deposit.txHash : undefined);
     redraw(
       rest,
       below +
-        (folded ? olderLine(waiting.length) : '') +
+        (folded ? waitingLine(waiting.length) : '') +
         waiting.map((item) => waitingRowHtml(item, table, acting, mine.has(item.deposit.txHash))).join('') +
         (current || pending.length > 0 ? '' : emptyHtml()) +
         historyHtml(done, {
@@ -285,11 +314,29 @@ export function mountSandbox(
         credited +
         deliveries,
     );
+    if (rebuilt && focused !== undefined) {
+      if (pending.some((p) => p.txHash === focused)) focusPending(focused);
+      else if (current) card.focusAmount();
+      else focusPending(pending[0]?.txHash ?? '');
+    }
     updateSend();
   }
 
   function focusPending(tx: string): void {
-    top.querySelector<HTMLElement>(`[data-pending="${tx}"]`)?.focus();
+    top.querySelector<HTMLElement>(`[data-pending="${tx}"]`)?.focus({ preventScroll: true });
+  }
+
+  function restOn(tx: string | undefined): void {
+    if (tx === resting) return;
+    clearTimeout(restTimer);
+    resting = tx;
+    if (tx !== undefined) restTimer = setTimeout(showNext, REST_MS);
+  }
+
+  function showNext(): void {
+    openTx = [...mine].reverse().find((tx) => cards?.some((c) => c.deposit.txHash === tx && isOpenCard(c)));
+    opened = undefined;
+    render();
   }
 
   const readHooks = (): void => {
@@ -320,6 +367,8 @@ export function mountSandbox(
     counted = { items: kept.view.items, held: kept.held, ledger: 0 };
     showBalance();
     render();
+    // A card picked from the saved copy by itself must not count as one the visitor watched.
+    openTx = opened;
   }
 
   let reread = false;
@@ -372,10 +421,12 @@ export function mountSandbox(
         if (deposit) mine.add(deposit.txHash);
         onMine(payment, true);
       }
+      if (arrivals.length > 0) saveMine(sessionStorage, mine);
       if (arrivals.length > 0) {
         landed = arrivals;
         const [first] = arrivedHtml(arrivals, items, read.view.treasury).fresh;
-        if (first !== undefined && !chosen()) openTx = first;
+        const held = chosen() || settledElsewhere(cards.find((c) => c.deposit.txHash === openTx));
+        if (first !== undefined && !held) openTx = first;
       }
       const held = await readBalance(
         rpcFetch,
@@ -456,6 +507,7 @@ export function mountSandbox(
           }, SENT_HOLD_SECONDS * 1000);
         } else if (!outcome.unanswered || outcome.signed) results.set(tx, outcomeHtml(outcome));
         if (outcome.unanswered) {
+          unansweredOnce.add(tx);
           sentAt.set(tx, nowSeconds());
           const signer = postQuantum ? (shown.deployments.pqApprover ?? '') : sandboxApprover.publicKey;
           unheard.set(tx, { action, signer });
@@ -475,7 +527,10 @@ export function mountSandbox(
     checkedAt = Date.now();
     updateSend();
     const turn = ++checks;
-    void checkTestPayment(browserGet, TEST_PAYMENT_ENDPOINT).then((answer) => {
+    void checkTestPayment(
+      (url) => fetch(url, { signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) }),
+      TEST_PAYMENT_ENDPOINT,
+    ).then((answer) => {
       if (turn !== checks) return;
       availability = answer;
       const wait = answer.refused?.retryAfter;
@@ -492,7 +547,10 @@ export function mountSandbox(
 
   for (const open of document.querySelectorAll('.tsend')) {
     open.addEventListener('click', () => {
-      if (!sending) byId('test-payment-result').textContent = '';
+      if (!sending) {
+        byId('test-payment-result').textContent = '';
+        rejected = false;
+      }
       dialog.showModal();
       availability = undefined;
       checkAgain();
@@ -547,6 +605,7 @@ export function mountSandbox(
       twice() && large.checked,
     ).then((result) => {
       sending = false;
+      rejected = !result.ok;
       const hold = holdAfter(result, Date.now());
       if (hold !== undefined) {
         heldUntil = hold;
@@ -615,7 +674,12 @@ export function mountSandbox(
       );
     },
     approve: (action, postQuantum) => {
-      if (current) void settle(action, current, postQuantum);
+      if (!current) return;
+      opened = current.deposit.txHash;
+      void settle(action, current, postQuantum);
+    },
+    touched: () => {
+      opened = openTx;
     },
     connect: () => undefined,
     lookAgain: () => void refresh(),
@@ -624,6 +688,15 @@ export function mountSandbox(
   desk.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest('button') : null;
     if (target instanceof Element && target.closest('#deliveries > summary')) readHooks();
+    if (resting !== undefined) {
+      clearTimeout(restTimer);
+      restTimer = setTimeout(showNext, REST_MS);
+    }
+    if (button?.dataset['next'] !== undefined) {
+      showNext();
+      card.focusAmount();
+      return;
+    }
     const open = button?.dataset['open'];
     if (open !== undefined) {
       openTx = opened = open;
@@ -644,6 +717,9 @@ export function mountSandbox(
     if (!expanded.delete(past)) expanded.add(past);
     render();
     desk.querySelector<HTMLElement>(`[data-hist="${past}"]`)?.focus();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) watcher.again();
   });
   void showSaved().then(() => refresh());
   return () => refresh();

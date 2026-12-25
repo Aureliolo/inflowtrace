@@ -9,7 +9,7 @@ import { CONTRACT_REFUSALS } from '../refund/stellar.ts';
 import { sameAddress } from '../recovery/address.ts';
 import { actionsOf, reasonSentence, type StrayAction } from './actions.ts';
 import type { Approvals } from './approvals.ts';
-import { SETTLED_BADGES, badge } from './badges.ts';
+import { SETTLED_BADGES, badge, refundBadge, type RefundState } from './badges.ts';
 import { icon, type IconName, spinIcon } from './icons.ts';
 import { shortId } from './shared.ts';
 import type { Simulation } from './simulate.ts';
@@ -53,6 +53,7 @@ export interface Progress {
   readonly said?: string;
   readonly first?: true;
   readonly unconfirmed?: boolean;
+  readonly refund?: RefundState;
   readonly tx?: string;
   readonly doneAt?: number;
   readonly arrival?: Link;
@@ -145,6 +146,7 @@ export function whyText(
 
 function badgesHtml(view: DecisionView, now: number): string {
   const { progress, suggested } = view;
+  if (progress?.refund !== undefined) return refundBadge(progress.refund);
   if (progress && progress.state !== 'sending')
     return SETTLED_BADGES[progress.badge ?? (progress.choice.kind === 'refund' ? 'Refunded' : 'Matched by hand')];
   const late = lateText(view.time, now);
