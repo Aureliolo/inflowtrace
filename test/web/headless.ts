@@ -795,7 +795,7 @@ try {
   await noMatch.waitFor({ state: 'detached' });
   await go('home');
   await go('payments');
-  await desk.locator('#payments-body tbody tr:has(.xb)').first().locator('td').nth(1).click();
+  await desk.locator('#payments-body tbody tr:has(.xb)').first().locator('td').nth(2).click();
   if ((await desk.locator('#payments-body .xb[aria-expanded="true"]').count()) === 0)
     problems.push('desk: a click anywhere on a payment row does not open its detail.');
   await go('home');

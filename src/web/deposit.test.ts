@@ -232,7 +232,7 @@ describe('the lookup', () => {
     expect(refunded).toContain('Refunded to the sender');
     expect(refunded).toContain('sepolia.basescan.org/tx/' + refund);
     settledOnChain(new Map([[`6:${NONCE}`, { kind: 'credit', txHash, customerId: '43' }]]));
-    expect(await shown(reads(real()))).toContain('Credited by hand');
+    expect(await shown(reads(real()))).toContain('Matched by hand');
   });
 
   it('links the payout and shows its amount when it is not the whole transfer', async () => {
@@ -298,10 +298,11 @@ describe('the lookup', () => {
     expect(html).not.toContain('never issued');
   });
 
-  it('says credited by hand, from the saved file when the chain no longer has it', async () => {
+  it('says matched by hand, from the saved file when the chain no longer has it', async () => {
     const settled = { kind: 'credit' as const, txHash: 'c'.repeat(64), customerId: '43' };
     const html = await shown(reads(real()), [deposit(999n, settled)]);
-    expect(html).toContain('Credited by hand');
+    expect(html).toContain('Matched by hand');
+    expect(html).toContain('#i-user');
     expect(scan).not.toHaveBeenCalled();
   });
 
@@ -320,7 +321,7 @@ describe('the lookup', () => {
     scanned(deposit(43n, settled));
     expect(await shown(reads(real()))).toContain('Credited to customer ID 43');
     scanned(deposit(999n, { ...settled, creditTx: 'd'.repeat(64) }));
-    expect(await shown(reads(real()))).toContain('Credited by hand');
+    expect(await shown(reads(real()))).toContain('Matched by hand');
   });
 
   it('shows a saved held payment as refunded once only its refund is still on chain', async () => {

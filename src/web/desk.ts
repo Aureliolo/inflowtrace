@@ -35,6 +35,7 @@ import {
   viewOf,
   type DeskView,
 } from './desk-model.ts';
+import { opensSearch, stepOption, suggestHtml, suggestions, type Page, type Suggestion } from './search-suggest.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
 import { ICONS, icon, type IconName } from './icons.ts';
 import { arrivedVia, cachedLookup, irisLookup, pacedFetch } from './iris.ts';
@@ -179,7 +180,8 @@ ${THEME_SWITCH}
 <button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
   `${icon('search')}</button>
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}` +
-  `<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off"></label>
+  `<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="top-suggest"></label>` +
+  `<div class="sugg" id="top-suggest" role="listbox" aria-label="Search results" hidden></div>
 <span class="sp"></span>
 ` +
   `<button type="button" class="btn dc-back" id="dc-back">${icon('back')}Unmatched</button>
@@ -820,7 +822,9 @@ const setSearching = (open: boolean): void => {
   byId('search-open').setAttribute('aria-expanded', String(open));
   if (open) searchBox.focus();
 };
+let applied = '';
 function refilter(): void {
+  applied = searchBox.value;
   applySearch();
   paying.page = 0;
   showPayments();
@@ -832,23 +836,106 @@ function runSearch(): void {
   refilter();
 }
 function clearSearch(): void {
+  suggest('');
   setSearching(false);
   if (searchBox.value === '') return;
   searchBox.value = '';
   refilter();
 }
-const typed = debounce(runSearch, SEARCH_MS);
-searchBox.addEventListener('input', typed);
-searchBox.addEventListener('keydown', ({ key }) => {
-  if (key === 'Enter') {
+const listbox = byId('top-suggest');
+const PAGES: readonly Page[] = [
+  ...VIEWS.map(([id, label]) => ({ label, view: id })),
+  { label: 'Find a deposit', href: 'deposit.html' },
+];
+let found: readonly Suggestion[] = [];
+let active = -1;
+function paintSuggest(): void {
+  const open = found.length > 0;
+  listbox.innerHTML = suggestHtml(found, active);
+  listbox.hidden = !open;
+  searchBox.setAttribute('aria-expanded', String(open));
+  const field = searchBox.parentElement;
+  if (field) {
+    listbox.style.left = `${String(field.offsetLeft)}px`;
+    listbox.style.width = `${String(field.offsetWidth)}px`;
+  }
+  if (active < 0) searchBox.removeAttribute('aria-activedescendant');
+  else searchBox.setAttribute('aria-activedescendant', `sugg-${String(active)}`);
+  document.getElementById(`sugg-${String(active)}`)?.scrollIntoView({ block: 'nearest' });
+}
+function suggest(query: string): void {
+  found = suggestions(query, { customers: config.customers, rows, pages: PAGES }, shownAt);
+  active = -1;
+  paintSuggest();
+}
+function choose(pick: Suggestion): void {
+  suggest('');
+  searchBox.blur();
+  setSearching(false);
+  if (pick.href !== undefined) {
+    location.assign(pick.href);
+    return;
+  }
+  searchBox.value = pick.find ?? '';
+  if (pick.find !== undefined) paying.picks = {};
+  go(pick.view ?? '', true);
+  refilter();
+  const row = pick.open === undefined ? null : document.querySelector<HTMLElement>(pick.open);
+  if (row?.getAttribute('aria-expanded') === 'false') row.click();
+  row?.focus();
+}
+const typed = debounce(() => {
+  if (searchBox.value !== applied) runSearch();
+}, SEARCH_MS);
+searchBox.addEventListener('input', () => {
+  suggest(searchBox.value);
+  typed();
+});
+searchBox.addEventListener('keydown', (event) => {
+  const { key } = event;
+  if ((key === 'ArrowDown' || key === 'ArrowUp') && found.length > 0) {
+    event.preventDefault();
+    active = stepOption(active, key, found.length);
+    paintSuggest();
+  } else if (key === 'Enter') {
+    const pick = found[active];
+    if (pick) {
+      event.preventDefault();
+      choose(pick);
+      return;
+    }
+    suggest('');
     runSearch();
     setSearching(false);
-  } else if (key === 'Escape') setSearching(false);
+  } else if (key === 'Escape') {
+    if (found.length === 0) setSearching(false);
+    else {
+      event.preventDefault();
+      suggest('');
+    }
+  }
+});
+listbox.addEventListener('mousedown', (event) => {
+  event.preventDefault();
+});
+listbox.addEventListener('click', ({ target }) => {
+  const option = target instanceof Element ? target.closest<HTMLElement>('[data-i]') : null;
+  const pick = found[Number(option?.dataset['i'] ?? -1)];
+  if (pick) choose(pick);
+});
+document.addEventListener('keydown', (event) => {
+  const typing =
+    event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]') !== null;
+  if (byId('side').classList.contains('open') || !opensSearch(event, typing)) return;
+  event.preventDefault();
+  setSearching(true);
+  searchBox.select();
 });
 byId('search-open').addEventListener('click', () => {
   setSearching(!(topBar?.classList.contains('searching') ?? false));
 });
 searchBox.addEventListener('blur', () => {
+  suggest('');
   if (searchBox.value === '') setSearching(false);
 });
 document.addEventListener('click', ({ target }) => {
