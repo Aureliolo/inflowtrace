@@ -269,6 +269,36 @@ describe('README at a glance', () => {
       expect(readme).toContain(limit);
   });
 
+  it('states the returned deposits as docs/returned-deposits.csv lists them', () => {
+    const market = read('../docs/market.md');
+    const rows = read('../docs/returned-deposits.csv')
+      .trim()
+      .split('\n')
+      .slice(1)
+      .map((line) => {
+        const [, asset = '', amount = '', , , hours = '', memo = ''] = line.split(',');
+        return { asset, amount: Number(amount), hours: Number(hours), memo };
+      });
+    const sum = (asset: string): string =>
+      rows
+        .reduce((total, row) => total + (row.asset === asset ? row.amount : 0), 0)
+        .toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const hours = rows.map((row) => row.hours).sort((a, b) => a - b);
+    const middle = (hours.length - 1) / 2;
+    const median = ((hours[Math.floor(middle)] ?? 0) + (hours[Math.ceil(middle)] ?? 0)) / 2;
+    const absent = rows.filter((row) => row.memo === 'absent').length;
+    for (const figure of [
+      `${String(rows.length)} came back`,
+      `${String(absent)} had no memo and ${String(rows.length - absent)} had`,
+      `${sum('USDC')} USDC and ${sum('XLM')} XLM`,
+      `median time to come back was ${median.toFixed(1)} hours and the longest ${String(hours.at(-1))} hours`,
+      `${String(hours.filter((h) => h > 24).length)} took more than a day`,
+    ])
+      expect(market).toContain(figure);
+    expect(readme).toContain(`at least ${String(rows.length)} came back`);
+    expect(readme).toContain(`after a median ${median.toFixed(0)} hours`);
+  });
+
   it('says the admin alone can take every booked deposit', () => {
     expect(readme).toContain('The admin alone can take every booked deposit');
     expect(readme).toContain('list its own approver');
@@ -308,15 +338,25 @@ describe('README at a glance', () => {
   it('says what the owner figures leave out and what the desk cannot settle', () => {
     expect(readme).toContain('10 have a possible owner and 100 have none');
     expect(read('../docs/real-deposits.md')).toContain('So this is not a blind test');
-    expect(readme).toContain('Kraken and Binance list only a network fee');
     expect(readme).toContain('at most it names a likely owner');
     expect(readme).toContain('names the wrong issued customer counts as paid');
   });
 
-  it('calls 5% the dearest fee only for a missing memo, beside the fee it means', () => {
-    const paragraph = readme.split('\n').find((line) => line.includes('[charges 5%]')) ?? '';
-    expect(paragraph).toContain('dearest missing-memo fee we found');
-    expect(readme).not.toContain('the dearest fee we found');
+  it('leads with the wrong-digit return and the count, and says they are plain payments', () => {
+    const problem = readme.slice(readme.indexOf('## The problem'), readme.indexOf('## Three links'));
+    for (const sentence of [
+      '3992454321',
+      '399245431',
+      '34 h 35 min',
+      'an account the StellarExpert directory lists as Binance',
+      '20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54',
+      '7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28',
+      '12 more held text where that ID belongs.',
+      'These are plain Stellar payments.',
+    ])
+      expect(problem).toContain(sentence);
+    expect(readme).toContain('at most it names a likely owner and checks a refund');
+    expect(readme).not.toContain('dearest');
   });
 
   it('links the webhook check instead of repeating it', () => {
