@@ -167,7 +167,11 @@ function outcome(found: Found, from: ChainName): string {
         : step('done', `Credited to ${to}`, 'In the same transaction.');
     }
     case 'by-hand':
-      return done('Matched by hand', settled?.creditAt ?? settled?.at, settled?.creditTx ?? settled?.txHash);
+      return done(
+        'Matched by hand',
+        settled?.creditTx === undefined ? settled?.at : settled.creditAt,
+        settled?.creditTx ?? settled?.txHash,
+      );
     case 'paid-out':
       return done('Paid out', settled?.at, state.tx);
     case 'held':
@@ -179,7 +183,7 @@ function outcome(found: Found, from: ChainName): string {
         done('Refund sent from Stellar', settled?.at, settled?.txHash) +
         (refund
           ? step('done', label, stamp(refund.at), txLink(CHAINS[refund.chain].explorer, refund.tx))
-          : step('', label, 'Not found yet.'))
+          : step('', label, state.unread ? "Circle's answer could not be read." : 'Not found yet.'))
       );
     }
     default:
@@ -204,7 +208,9 @@ export function stepsHtml(found: Found): string {
     step(
       'done',
       `Burned on ${label}`,
-      ...(burn === undefined ? ['Burn transaction not known.'] : [stamp(burnAt), txLink(explorer, burn)]),
+      ...(burn === undefined
+        ? [burnAt === 'reading' ? stamp(burnAt) : 'Burn transaction not known.']
+        : [stamp(burnAt), txLink(explorer, burn)]),
     ) +
     step('done', 'Signed by Circle', 'Circle publishes no time for this step.', answer) +
     step(
@@ -247,7 +253,7 @@ function details(found: Found): string {
     network +
     own +
     row('Customer ID on the payment', named === undefined ? 'None' : String(named)) +
-    (steps === '' ? row('Sent', stamp(burnAt ?? (from ? undefined : deposit?.ledgerTime))) : '') +
+    (steps === '' ? row(payment ? 'Swept' : 'Sent', stamp(burnAt ?? (from ? undefined : deposit?.ledgerTime))) : '') +
     (paidInto ? row('Paid into', paidInto.kind === 'test' ? 'Test mode treasury' : 'Main treasury') : '') +
     source +
     (stellar === undefined ? '' : row('Stellar transaction', txLink(STELLAR_EXPLORER, stellar))) +
@@ -326,7 +332,7 @@ export function resultHtml(found: Found): string {
       (found.payment && found.transfer ? SWEPT : '') +
         (more ? MORE : '') +
         details(found) +
-        (WAITING.includes(kind) ? again(CHECK_AGAIN) : ''),
+        (WAITING.includes(kind) || (found.state.kind === 'refunded' && !found.state.refund) ? again(CHECK_AGAIN) : ''),
     ) + claimHtml(found)
   );
 }
