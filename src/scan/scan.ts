@@ -259,6 +259,17 @@ export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string;
   return { key: `${String(data.source_domain)}:0x${Buffer.from(data.nonce).toString('hex')}`, settled };
 }
 
+export function afterCredit(earlier: Settled | undefined, later: Settled): Settled {
+  if (earlier?.kind !== 'credit' || later.kind !== 'release') return later;
+  return {
+    ...later,
+    creditTx: earlier.txHash,
+    ...(earlier.at !== undefined && { creditAt: earlier.at }),
+    ...(earlier.approver !== undefined && { approver: earlier.approver }),
+    ...(earlier.postQuantum && { postQuantum: true as const }),
+  };
+}
+
 export async function depositsFrom(
   events: readonly RawEvent[],
   target: Pick<ScanTarget, 'treasury' | 'receiver'>,
@@ -281,19 +292,7 @@ export async function depositsFrom(
     if (event.contractId === target.treasury) {
       const found = settlement(event, topics);
       if (found) {
-        const credit = settlements.get(found.key);
-        settlements.set(
-          found.key,
-          credit?.kind === 'credit' && found.settled.kind === 'release'
-            ? {
-                ...found.settled,
-                creditTx: credit.txHash,
-                ...(credit.at !== undefined && { creditAt: credit.at }),
-                ...(credit.approver !== undefined && { approver: credit.approver }),
-                ...(credit.postQuantum && { postQuantum: true as const }),
-              }
-            : found.settled,
-        );
+        settlements.set(found.key, afterCredit(settlements.get(found.key), found.settled));
       } else if (topics[0]) {
         const at = Math.floor(Date.parse(event.ledgerClosedAt) / 1000);
         tallyEvent(tally, scValToNative(topics[0]), scValToNative(scVal(event.value)), event.ledger, at);

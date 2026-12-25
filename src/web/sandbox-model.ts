@@ -22,6 +22,7 @@ import {
   resolution,
   RESOLUTION,
   statusOf,
+  pastDeposits,
 } from './stray-rows.ts';
 import { decisionView, type DecisionView, type Progress } from './decision-card.ts';
 import { pqApproverMatches } from '../refund/pq.ts';
@@ -669,9 +670,7 @@ export function testView(
       customers: config.customers,
       treasury,
       issued,
-      history: items.flatMap((i) =>
-        i.status === 'paid' ? [{ sender: i.deposit.sender, customerId: i.customerId, txHash: i.deposit.txHash }] : [],
-      ),
+      history: pastDeposits(item, items),
     }),
     ...ruleOf(item.deposit, config.deployments),
     ...(approvals && { approvals }),

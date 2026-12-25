@@ -14,6 +14,7 @@ import {
   type Choice,
   type DecisionUi,
   type DecisionView,
+  usesPostQuantum,
 } from './decision-card.ts';
 import { trialRuns, type Simulation } from './simulate.ts';
 
@@ -45,7 +46,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
     (find(`[data-f="${key}"]`) ?? find('[data-f="amount"]'))?.focus({ preventScroll: true });
   };
 
-  const usesKey = (v: DecisionView): boolean => (v.approvals ? v.approvals.second === 'postQuantum' : postQuantum);
+  const usesKey = (v: DecisionView): boolean => usesPostQuantum(v, postQuantum);
 
   function draw(): void {
     if (!view) return;

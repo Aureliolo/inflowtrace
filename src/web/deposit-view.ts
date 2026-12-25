@@ -136,7 +136,8 @@ function details({ state, transfer, deposit, time, payment }: Found): string {
   const source = row(payment ? 'Sweep transaction' : 'Source transaction', txLink(chain.explorer, transfer.tx));
   const network = row('Source network', chain.label);
   if (state.kind === 'elsewhere' || state.kind === 'forwarded') return `<dl class="ot">${network}${source}</dl>`;
-  const amount = deposit?.amount ?? transfer.amount;
+  const paid = state.kind === 'paid-out' ? state.amount : undefined;
+  const amount = paid !== undefined && !deposit ? undefined : (deposit?.amount ?? transfer.amount);
   const named = deposit?.hookCustomerId ?? transfer.customerId;
   const stellar = deposit?.txHash ?? transfer.arrivedTx;
   const paidInto = transfer.target ?? transfer.unbooked;
@@ -154,9 +155,7 @@ function details({ state, transfer, deposit, time, payment }: Found): string {
       ? row('Refund transaction', txLink(state.refund.url.slice(0, -state.refund.tx.length), state.refund.tx))
       : '') +
     (state.kind === 'paid-out'
-      ? (state.amount === undefined || state.amount === amount
-          ? ''
-          : row('Paid out amount', `${formatUsdc(state.amount)} USDC`)) +
+      ? (paid === undefined || paid === amount ? '' : row('Paid out amount', `${formatUsdc(paid)} USDC`)) +
         row('Payout transaction', txLink(STELLAR_EXPLORER, state.tx))
       : '') +
     '</dl>'

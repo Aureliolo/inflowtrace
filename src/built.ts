@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
@@ -11,7 +11,7 @@ export const filesIn = (dir: string, skip: string[] = []): Record<string, string
     readdirSync(dir, { recursive: true, withFileTypes: true })
       .filter((e) => e.isFile())
       .map((e) => join(e.parentPath, e.name))
-      .filter((path) => !skip.some((skipped) => path.startsWith(skipped)))
+      .filter((path) => !skip.some((skipped) => path === skipped || path.startsWith(skipped + sep)))
       .map((path) => [relative(dir, path), readFileSync(path, 'utf8')]),
   );
 

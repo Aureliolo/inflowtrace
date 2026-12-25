@@ -735,7 +735,7 @@ async function approve(action: StrayAction): Promise<void> {
     }
   }
   acting = undefined;
-  drawCards();
+  if (!outcome.ok) drawCards();
   await refresh();
 }
 

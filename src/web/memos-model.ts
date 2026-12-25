@@ -35,6 +35,7 @@ export interface MemoRead {
   readonly oldestAt?: string;
   readonly capped: boolean;
   readonly limited?: boolean;
+  readonly unreached?: boolean;
   readonly checking?: readonly [number, number];
 }
 
@@ -136,6 +137,7 @@ export async function readMemos(
     } catch {
       if (status === 429) return update({ phase: 'busy' });
       owners.set(deposit.token, 'failed');
+      read = { ...read, unreached: true };
     }
   }
   return update({ phase: 'done' });
@@ -351,6 +353,13 @@ export function bodyHtml(read: MemoRead): string {
   if (failed(read) && read.deposits.length === 0) return notes;
   return `${notes}${depositsHtml(read)}${checkHtml(read)}`;
 }
+
+export const earlierText = ({ now }: MemoRead): string => `Showing the result read at ${stamp(iso(now))}.`;
+
+export const rereadFailedHtml = (read: MemoRead): string =>
+  failed(read)
+    ? bodyHtml({ ...read, deposits: [], capped: false })
+    : message('warn', 'Could not check every sender.', RETRY);
 
 export const memosShellHtml = (): string =>
   `<div class="titlerow"><h1>Missing memos</h1><span class="upd" id="memo-status" role="status"></span></div>` +
