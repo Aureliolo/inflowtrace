@@ -32,6 +32,7 @@ export interface Mine {
   txHash: string;
   amount: string;
   arrived: boolean;
+  late?: boolean;
 }
 
 export type Period = 'today' | '3d' | '7d';
@@ -416,10 +417,11 @@ export function introHtml(sandboxed: boolean): string {
   );
 }
 
-function mineRow({ amount, arrived }: Mine): string {
+function mineRow({ amount, arrived, late }: Mine): string {
+  const waiting = late === true ? ' is taking longer than usual' : ', in transit';
   return (
     `<div class="res ${arrived ? 'ok' : 'info'} fault mine" role="status">${icon(arrived ? 'check' : 'clock')}<span>` +
-    `<b>Your test payment${arrived ? ' has arrived' : ', in transit'}.</b> ${escapeHtml(usdcText(amount))} USDC. ` +
+    `<b>Your test payment${arrived ? ' has arrived' : waiting}.</b> ${escapeHtml(usdcText(amount))} USDC. ` +
     `<a href="#sandbox" data-go="sandbox">View in Test mode</a></span></div>`
   );
 }
@@ -462,12 +464,9 @@ export function landingTracker(): (
   };
 }
 
-function tryItHtml(offline: boolean, done: readonly TryStep[]): string {
+function tryItHtml(done: readonly TryStep[]): string {
   const steps: Record<TryStep, [string, string]> = {
-    send: [
-      'Send a test payment',
-      `<button class="btn" type="button" data-try-send${offline ? ' disabled title="Offline"' : ''}>Send payment</button>`,
-    ],
+    send: ['Send a test payment', `<button class="btn" type="button" data-try-send>Send payment</button>`],
     settle: ['Settle it in Test mode', '<a class="btn" href="#sandbox" data-go="sandbox">Open Test mode</a>'],
     pay: ['Open a pay page', '<a class="btn" href="pay.html?id=43&amp;amount=2">Open pay page</a>'],
   };
@@ -512,6 +511,10 @@ export function homeHtml(
         : t.waiting > 0
           ? `${String(t.waiting)} ${t.waiting === 1 ? 'payment' : 'payments'} from other networks${t.delayed > 0 ? `, ${String(t.delayed)} delayed` : ''}`
           : 'No payments in transit';
+  const asOf =
+    transit?.at === undefined || updating
+      ? ''
+      : `<div class="kpi-c"><span class="asof">As of ${clock(transit.at)} UTC</span></div>`;
   const empty = rows.length === 0;
   const barred = t.credited + t.unmatched > 0n;
   const bar =
@@ -532,7 +535,7 @@ export function homeHtml(
     ? ''
     : `<section class="cell" aria-label="In transit"><div class="kpi-h">In transit</div><div class="kpi-v">` +
       (transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`) +
-      `</div><div class="kpi-c">${caption}</div></section>`;
+      `</div><div class="kpi-c">${caption}</div>${asOf}</section>`;
   const strip =
     `<div class="strip${updating ? ' stale' : ''}" aria-label="Treasury summary">` +
     `<section class="cell" aria-label="Treasury balance">` +
@@ -544,7 +547,7 @@ export function homeHtml(
     `</section>${moving}</div>`;
   const health = offline
     ? ''
-    : `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2></div>` +
+    : `<section class="panel" id="routes" aria-label="Route health"><div class="ph"><h2>Route health</h2>${asOf}</div>` +
       `<ul class="routes">${routes(rows, transit, now, updating)
         .map((r) => `<li><b>${r.name}</b>${BADGE[r.state]}<span class="when">${r.time}</span></li>`)
         .join('')}</ul><p class="hint">${ROUTE_HINT}</p></section>`;
@@ -557,5 +560,5 @@ export function homeHtml(
     : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period, offline, updating)}${recentPanel(rows, fresh)}</div>` +
       `<div class="rcol">${unmatchedPanel(rows, now)}${health}</div></div>`;
   const row = mine === undefined ? '' : mineRow(mine);
-  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline, guide) : ''}${empty && !offline && !updating ? none : ''}${strip}${grid}`;
+  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(guide) : ''}${empty && !offline && !updating ? none : ''}${strip}${grid}`;
 }

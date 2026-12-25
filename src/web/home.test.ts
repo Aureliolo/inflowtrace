@@ -245,6 +245,11 @@ describe('route health', () => {
 
   const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
 
+  it('says when the source networks were read, on the in-transit card and Route health', () => {
+    const html = homeHtml(rows, { burns: [], failed: [], at: NOW }, NOW, '7d');
+    expect(html.match(/As of 00:13 UTC/g)).toHaveLength(2);
+  });
+
   it('shows the last delivery without a state word before the live read', () => {
     const stellar = routes(rows, undefined, NOW, true)[5];
     expect([stellar?.state, stellar?.time]).toEqual(['wait', '1 min ago']);
@@ -550,7 +555,7 @@ describe('home page', () => {
     expect(html).not.toContain('Route health');
     expect(html).not.toContain('class="asof"');
     expect(html).not.toContain('live read failed');
-    expect(html).toContain('data-try-send disabled title="Offline"');
+    expect(html).toContain('data-try-send>');
     expect(html).not.toContain('class="strip stale"');
   });
 
@@ -594,13 +599,15 @@ describe('home page', () => {
   });
 
   it('shows the visitor own test payment as one row linked to Test mode', () => {
-    const row = (arrived: boolean) =>
+    const row = (arrived: boolean, late = false) =>
       homeHtml(rowsOf([]), undefined, NOW, '7d', false, undefined, undefined, undefined, {
         txHash: 'ab',
         amount: '0.9999',
         arrived,
+        late,
       });
     expect(row(false)).toContain('Your test payment, in transit.</b> 1.00 USDC.');
+    expect(row(false, true)).toContain('Your test payment is taking longer than usual.</b>');
     expect(row(true)).toContain('Your test payment has arrived.');
     expect(row(true).match(/data-go="sandbox">View in Test mode/g)).toHaveLength(1);
     expect(homeHtml(rowsOf([]), undefined, NOW, '7d')).not.toContain('Your test payment');

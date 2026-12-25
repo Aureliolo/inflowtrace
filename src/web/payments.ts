@@ -409,7 +409,7 @@ function paymentRow(move: Movement, i: number): string {
   const stamp = dateOf(at);
   const shownParty =
     party === undefined
-      ? '—'
+      ? 'Not recorded'
       : party === row.customer
         ? escapeHtml(party)
         : `<span class="mono">${escapeHtml(shortId(party))}</span>`;

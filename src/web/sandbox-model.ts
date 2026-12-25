@@ -242,7 +242,7 @@ export interface PendingPayment {
 }
 
 const CLOCK_SLACK_S = 120;
-const GIVE_UP_S = 30 * 60;
+export const GIVE_UP_S = 30 * 60;
 const POLL_MS = 60_000;
 
 export const isLate = (p: { sentAt: number }, now: number): boolean => now - p.sentAt >= GIVE_UP_S;
