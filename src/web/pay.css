@@ -716,6 +716,10 @@
   box-shadow: 0 0 0 1px var(--accent);
 }
 
+.co .mt button[aria-selected='true'] small {
+  color: var(--text);
+}
+
 .co .mt button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
