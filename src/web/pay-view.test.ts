@@ -412,7 +412,7 @@ describe('following the money', () => {
     expect(html).toContain('Northwind Supply credited 1.998998 USDC to your account.');
     expect(html).toContain('You can close this page.');
     expect(html).toContain('<details id="pay-record" class="more"><summary>');
-    expect(html).toContain('not booked on chain');
+    expect(html).toContain('by the customer ID in the address.</p>');
     expect(html).not.toMatch(/ttributed/);
   });
 

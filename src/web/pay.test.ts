@@ -303,6 +303,11 @@ describe('pay page wallet request', () => {
     expect(page.page()).not.toContain('This payment link does not work');
   });
 
+  it('says what is wrong with a link that carries an amount', async () => {
+    const page = await boot('?id=999999&amount=2');
+    expect(page.page()).toContain('No customer has the ID in the link.');
+  });
+
   it('never links to the return address from the invalid page', async () => {
     const page = await boot(
       '?id=999999&amount=2&return=' + encodeURIComponent('https://inflowtrace.paradisia.ch/done'),
