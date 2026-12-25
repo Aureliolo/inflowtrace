@@ -461,6 +461,24 @@ describe('invalid link', () => {
   });
 });
 
+describe('names and marks', () => {
+  it('heads every pay page with the logo file, the shop, a Demo tag and the one Testnet badge', () => {
+    for (const html of [payHtml(view()), demoHtml(), invalidHtml()]) {
+      expect(html).toContain('<img class="logo" src="./favicon.svg"');
+      expect(html).toContain(`<span class="bn">${MERCHANT_NAME}</span><span class="badge">Demo</span>`);
+      expect(html).toContain('<span class="badge tm">');
+    }
+  });
+
+  it('draws the Ethereum, OP and Stellar brand kit marks, readable in both themes', () => {
+    const html = payHtml(view());
+    expect(html).toContain('<svg class="mark eth" viewBox="0 0 1920 1920"');
+    expect(html).toContain('<path class="c1"');
+    expect(html).toContain('<svg class="mark op" viewBox="841 529 817 817"');
+    expect(html).toContain('<svg class="mark xlm" viewBox="0 -12.7 186.54 186.54"');
+  });
+});
+
 describe('the bare pay page', () => {
   it('says it is a demo checkout and offers the example payment and the desk', () => {
     const html = demoHtml();
