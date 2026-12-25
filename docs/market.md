@@ -19,6 +19,9 @@ Who receives cross-chain USDC on Stellar at volume. Circle announced that CCTP i
 - An older Binance guide lists 200 BUSD for unlisted tokens on unsupported EVM networks and 500 BUSD for a cross-address deposit. It says fees are subject to change and that recovery is not guaranteed ([Binance Square](https://www.binance.com/en/square/post/1399469)).
 - Stellar's developer guide says muxed accounts are better in the long term than memos, but "aren't yet supported by all wallets, exchanges, and anchors" ([Stellar docs](https://developers.stellar.org/docs/build/guides/transactions/pooled-accounts-muxed-accounts-memos)).
 - CAP-84 says there is "no protocol-level way to attach a multiplexing identifier to a contract address", and that the only workaround is to "deploy a distinct contract for each balance". Inflowtrace uses the W address it adds ([CAP-84](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0084.md)).
+- Binance says it processes about 4,000 recoveries a month. It does not say which mistakes or chains that counts, and the page gives no date ([Binance](https://www.binance.com/en/square/post/1322585)).
+- Upbit's operator counted 32,770 requests to recover mistaken deposits from October 2017 to December 2021 ([Dunamu](https://dunamu.com/news/463)).
+- MEXC says that recovering a deposit with a missing or wrong memo "requires substantial manual review and processing" ([MEXC](https://www.mexc.com/support/articles/15441726005529)). Crypto.com applies a 50 USDT or USDC fee to recover one by hand ([Crypto.com](https://help.crypto.com/en/articles/5434936-missing-crypto-deposits)).
 - Circle reports that CCTP had processed over 110 billion USD and more than 5.3 million cross-chain transfers by 14 November 2025 ([Circle](https://www.circle.com/blog/cctp-version-updates)).
 
 ## How often it happens on mainnet
@@ -42,6 +45,17 @@ In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 
 - The accounts are the first 100 that the [public StellarExpert directory](https://stellar.expert/directory) tags as memo-required, less those that are not an exchange, wallet or custodian, are marked unsafe or no longer exist. That leaves 76. Payments between two of those 100 are left out.
 - Payments and memos come from Stellar's public Horizon API. Only XLM and Circle's USDC are counted.
 - The ledger shows that the memo is missing. It does not show whether the exchange found the owner another way or sent the money back. A wrong memo cannot be seen from outside, so it is not counted.
+
+## What happens to such a deposit
+
+Binance received 185 deposits from 25 November to 23 December 2026 (UTC) with no memo or with a memo that is not nine digits. Of these, 66 came back to the sender within 14 days, from an account labelled as Binance's own, as the amount less exactly 1 USDC or 0.004 XLM. Each is listed with both transactions in [returned-deposits.csv](returned-deposits.csv).
+
+- 56 had no memo and 10 had a memo that is not nine digits.
+- They held 11,017.64 USDC and 79,857.62 XLM.
+- The median time to come back was 67.2 hours and the longest 224.3 hours. 55 took more than a day.
+- Method: deposits of at least 1 XLM or 1 of Circle's USDC, from senders with no label in the StellarExpert directory. Each deposit and each return was read from Stellar's public Horizon API. One return counts for one deposit only.
+- Control: 150 other Binance deposits with a nine-digit memo, chosen at random and tested the same way. 1 matched. The full 14 days could be read for 57 of them. The others were younger than that or came from very active senders.
+- Limits: these are plain Stellar payments, not cross-chain deposits, and the count is for Binance only. The ledger does not say why money came back. When read on 25 December, 67 of the 185 were less than 14 days old, and for 19 the sender's later payments were too many to read in full, so more may have come back. Nine digits is the form of more than 99.9% of the memos read, not a rule Binance documents.
 
 ## How often a cross-chain deposit carries a customer number
 
