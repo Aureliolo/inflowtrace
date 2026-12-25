@@ -59,6 +59,14 @@ function burnSourceDomain(message: Uint8Array): number | undefined {
 
 export const isUsdcBurn = (message: Uint8Array): boolean => burnSourceDomain(message) !== undefined;
 
+export function isBurnBy(message: Uint8Array, sender: Uint8Array): boolean {
+  return (
+    message.length >= SENDER_AT + 32 &&
+    same(message.subarray(44, 76), STELLAR_TOKEN_MESSENGER_MINTER) &&
+    same(message.subarray(SENDER_AT, SENDER_AT + 32), sender)
+  );
+}
+
 export function isStellarBurn(
   message: Uint8Array,
   destination: ChainName,
@@ -75,10 +83,9 @@ export function isStellarBurn(
     Buffer.from(CHAINS[destination].tokenMessenger.slice(2), 'hex'),
   ]);
   return (
-    same(message.subarray(44, 76), STELLAR_TOKEN_MESSENGER_MINTER) &&
     same(message.subarray(76, 108), tokenMessenger) &&
     BigInt(`0x${hex(message.subarray(AMOUNT_AT, AMOUNT_AT + 32))}`) === amount &&
-    same(message.subarray(SENDER_AT, SENDER_AT + 32), sender)
+    isBurnBy(message, sender)
   );
 }
 
