@@ -27,6 +27,7 @@ import { config, stray } from './testing.ts';
 
 const view = (items: readonly StrayItem[], picks: Record<string, string> = {}, query = '') =>
   openView(items, { treasury: config.treasury, customers: config.customers, picks, now: 0, query });
+const candidate = { customerId: 43n, label: 'Alice', score: 0, evidence: [], kinds: [] };
 const table = (items: readonly StrayItem[]): string => resolvedTable(items, config.treasury, config.customers, []);
 const withChoice = (item: StrayItem, choice: StrayItem['choice']): StrayItem => ({ ...item, choice });
 
@@ -47,6 +48,15 @@ function earlier(item: StrayItem, id: number, settled?: NonNullable<Deposit['cha
   if (made === undefined) throw new Error('expected an item');
   return made;
 }
+
+describe('earlier payments', () => {
+  it('leaves a refunded deposit out of the earlier deposits of a customer', () => {
+    const item = stray({ hookCustomerId: 43n });
+    const refunded = earlier(item, 2, { kind: 'refund', txHash: 'r' });
+    const paid = { ...refunded, status: 'paid', customerId: 43n } as DeskItem;
+    expect(pastDeposits({ ...item, candidates: [{ ...candidate, customerId: 43n }] }, [paid])).toEqual([]);
+  });
+});
 
 describe('unmatched status and reason', () => {
   it('names the status after the preselected decision', () => {

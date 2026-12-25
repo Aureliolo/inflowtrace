@@ -333,6 +333,7 @@ export async function depositsFrom(
       destination: transfer.to,
       memo: memo ?? (transfer.toMuxedText === undefined ? null : { type: 'text', value: transfer.toMuxedText }),
       hookCustomerId: transfer.toMuxedId ?? null,
+      ...(message && message.fee > 0n && { fee: message.fee }),
       chain,
     });
   }

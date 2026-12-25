@@ -281,6 +281,18 @@ describe('scan with synthetic RPC answers', () => {
     }
   });
 
+  it('carries the transfer fee of the message on the deposit, in Stellar units', async () => {
+    const message = burnMessage();
+    message.set([200], 148 + 164 + 31);
+    const { fetchFn } = replay([
+      health(10),
+      eventsPage([transferEvent(1, target.treasury, amount(9n), target.receiver)], 1000),
+      eventsPage([], 1000),
+      transaction(envelope(receiveCall(message))),
+    ]);
+    expect((await scan(fetchFn, target)).deposits[0]?.fee).toBe(2000n);
+  });
+
   describe('settle events from the treasury', () => {
     const NONCE = Buffer.alloc(32, 0x12);
     const message = () => burnMessage((m) => NONCE.copy(m, 12));
@@ -812,5 +824,11 @@ describe('mergeDeposits', () => {
     const merged = mergeDeposits([recorded('old'), recorded('same')], [live]);
     expect(merged.map((d) => d.chain?.eventId)).toEqual(['old', 'same']);
     expect(merged[1]?.amount).toBe(7n);
+  });
+
+  it('takes the transfer fee from the live copy of a deposit recorded without one', () => {
+    expect(mergeDeposits([recorded('same')], [{ ...recorded('same'), fee: 2000n }])).toEqual([
+      { ...recorded('same'), fee: 2000n },
+    ]);
   });
 });

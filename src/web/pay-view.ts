@@ -2,7 +2,7 @@ import { CHAINS, STELLAR_EXPLORER, type ChainName } from '../burn/chains.ts';
 import { escapeHtml } from '../demo/page.ts';
 import { formatRounded, formatUsdc } from '../recovery/format.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
-import { icon, type IconName } from './icons.ts';
+import { LOGO, icon, type IconName } from './icons.ts';
 import {
   NETWORKS,
   SCAN_WAIT,
@@ -17,6 +17,7 @@ import {
   fromStellarUnits,
   headline,
   networkLabel,
+  partText,
   restToPay,
   scanTarget,
   shortTime,
@@ -70,28 +71,32 @@ export interface PayView {
   feeBps?: number;
 }
 
-const MARK = (kind: string, shape: string): string =>
-  `<svg class="mark ${kind}" viewBox="0 0 20 20" aria-hidden="true"><circle class="bg" cx="10" cy="10" r="10"/>${shape}</svg>`;
+const MARK = (letters: string): string =>
+  '<svg class="mark letter" viewBox="0 0 20 20" aria-hidden="true"><circle class="bg" cx="10" cy="10" r="10"/>' +
+  `<text class="fg" x="10" y="10" text-anchor="middle" dominant-baseline="central">${letters}</text></svg>`;
 const MARKS: Record<NetworkId, string> = {
-  'ethereum-sepolia': MARK(
-    'eth',
-    '<path class="fg" d="M10 3.5 6 10.2l4 2.3 4-2.3z"/><path class="fg" d="m6 11.2 4 5.3 4-5.3-4 2.3z" opacity=".8"/>',
-  ),
-  'base-sepolia': MARK(
-    'base',
-    '<path class="fg" d="M10 15.5a5.5 5.5 0 1 1 5.4-6.5H8.2v1.9h7.2a5.5 5.5 0 0 1-5.4 4.6z"/>',
-  ),
-  'arbitrum-sepolia': MARK('arb', '<path class="fg" d="m10 4 5 3v6l-5 3-5-3V7z" opacity=".9"/>'),
-  'op-sepolia': MARK(
-    'op',
-    '<path class="fg" fill-rule="evenodd" d="M10 4.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zm0 2.2a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z"/>',
-  ),
-  'avalanche-fuji': MARK('avax', '<path class="fg" d="M10 4 16 15H4z"/>'),
-  stellar: MARK(
-    'xlm',
-    '<path class="fg" transform="translate(10 10) scale(1.7) translate(-10 -8.15)" ' +
-      'd="m10 4.8.9 2.4 2.5.2-1.9 1.6.6 2.5-2.1-1.4-2.1 1.4.6-2.5-1.9-1.6 2.5-.2z"/>',
-  ),
+  'ethereum-sepolia':
+    '<svg class="mark eth" viewBox="0 0 1920 1920" aria-hidden="true"><circle cx="960" cy="960" r="960" class="disc"/>' +
+    '<path class="c1" d="m959.8 80.7-539.7 895.6 539.7-245.3z"/>' +
+    '<path class="c2" d="m959.8 731-539.7 245.3 539.7 319.1z"/>' +
+    '<path class="c2" d="m1499.6 976.3-539.8-895.6v650.3z"/>' +
+    '<path class="c3" d="m959.8 1295.4 539.8-319.1-539.8-245.3z"/>' +
+    '<path class="c1" d="m420.1 1078.7 539.7 760.6v-441.7z"/>' +
+    '<path class="c2" d="m959.8 1397.6v441.7l540.1-760.6z"/>' +
+    '</svg>',
+  'base-sepolia': MARK('B'),
+  'arbitrum-sepolia': MARK('Ar'),
+  'op-sepolia':
+    '<svg class="mark op" viewBox="841 529 817 817" aria-hidden="true">' +
+    '<rect width="817" height="817" x="841" y="529" class="bg" rx="80"/>' +
+    '<path class="fg" d="M1249.77 576.871c156.99 0 284.3 127.309 284.3 284.304 0 156.995-127.31 284.305-284.3 284.305v152.63c-157 0-284.304-127.31-284.304-284.31 0-156.994 127.304-284.301 284.304-284.301V576.871Zm-1.32 219.963c-30.88 62.008-77.33 108.452-139.34 139.337v2.635c62.01 30.884 108.46 77.334 139.34 139.334h2.64c30.88-62 77.33-108.45 139.33-139.334v-2.635c-62-30.885-108.45-77.329-139.33-139.337h-2.64Z"/>' +
+    '</svg>',
+  'avalanche-fuji': MARK('Av'),
+  stellar:
+    '<svg class="mark xlm" viewBox="0 -12.7 186.54 186.54" aria-hidden="true">' +
+    '<path d="M93.29,0C103.93,0,114.23,2.1,123.97,6.22c5.17,2.19,10.13,4.98,14.74,8.24l-.98.52-12.65,6.48c-9.66-5.41-20.64-8.24-31.79-8.24h-.51c-8.59.09-16.97,1.8-24.87,5.11-7.91,3.35-15,8.11-21.07,14.21-12.39,12.49-19.23,29.06-19.23,46.65,0,2.88.17,5.75.56,8.63l.13.9.81-.43,109.19-55.92,22.61-11.59,25.6-13.13v14.85l-26.37,13.52-12.95,6.61-115.09,59.02-.51.3-5.9,3.01-5.98,3.05v-.04l-.56.26L0,118.03v-14.85l6.5-3.3c5.43-2.79,8.68-8.54,8.21-14.68-.13-2.02-.21-4.03-.21-6.05,0-10.69,2.09-21.07,6.2-30.86,3.97-9.44,9.66-17.9,16.88-25.19,7.22-7.25,15.64-13,25.04-17C72.31,2.1,82.65,0,93.29,0Z"/>' +
+    '<path d="M186.54,42.36v14.85l-6.5,3.3c-5.43,2.79-8.68,8.54-8.21,14.68.17,2.02.21,4.08.21,6.09,0,10.69-2.09,21.07-6.2,30.86-3.97,9.44-9.66,17.9-16.88,25.19-7.22,7.3-15.68,13.01-25.04,17-9.7,4.12-20.04,6.22-30.68,6.22s-20.94-2.1-30.68-6.22c-5.21-2.23-10.17-5.02-14.79-8.28l13.08-6.7.51-.26c9.66,5.41,20.68,8.28,31.88,8.28h.47c8.59-.04,16.97-1.76,24.87-5.11,7.91-3.35,15-8.11,21.07-14.21,12.39-12.45,19.23-29.06,19.23-46.65,0-2.88-.17-5.79-.56-8.67l-.13-.9-.81.43-109.27,55.84-22.61,11.59L0,152.75v-14.85l26.28-13.48,12.95-6.61L186.54,42.36Z"/>' +
+    '</svg>',
 };
 
 const TAB = 'target="_blank" rel="noreferrer noopener"';
@@ -119,8 +124,8 @@ export const FOOT =
   `<a href="./">See the demo desk</a>`;
 
 export const brand = (back: string): string =>
-  `<div class="bar-top">${back}<span class="logo" aria-hidden="true">${escapeHtml(MERCHANT_NAME.slice(0, 1))}` +
-  `</span><span class="bn">${escapeHtml(MERCHANT_NAME)}</span><span class="badge warn tm">` +
+  `<div class="bar-top">${back}${LOGO}<span class="bn">${escapeHtml(MERCHANT_NAME)}</span>` +
+  `<span class="badge">Demo</span><span class="badge tm">` +
   `${icon('flask')}Testnet</span></div>`;
 
 const backLink = (returnUrl: string | undefined, canBack: boolean): string =>
@@ -161,8 +166,14 @@ function offer(v: PayView, method: Method): string {
   return `${price}, under 5 min`;
 }
 
+const invoiced = ({ config, customerId, amount }: PayView): boolean =>
+  config.customers
+    .find((c) => c.id === BigInt(customerId))
+    ?.openInvoices.some((i) => !i.recurring && i.amount === toStellarUnits(amount)) === true;
+
 function feeWarning(v: PayView): string {
   if (v.network === 'stellar' || (plannedFee(v) ?? 1n) === 0n) return '';
+  if (invoiced(v)) return `<p class="hint">Circle's transfer fee is covered by ${MERCHANT_NAME}.</p>`;
   return (
     `<p class="hint">The fee comes out of your payment, so slightly less than ${amountView(v.amount).text} USDC ` +
     'is credited.</p>'
@@ -184,6 +195,14 @@ const viaWallet = (v: PayView): boolean =>
 const fit = (text: string): string =>
   text.length > 20 ? ' s3' : text.length > 16 ? ' s2' : text.length > 12 ? ' s1' : '';
 
+function feeNote(v: PayView): string {
+  const { progress: p } = v;
+  if ((p.stage !== 'credited' && p.stage !== 'overpaid') || p.fee === undefined || p.loose !== undefined) return '';
+  return invoiced(v)
+    ? `<p class="fee-note">Paid in full. ${MERCHANT_NAME} covers the ${exactText(toStellarUnits(v.amount) - p.credited)} USDC transfer fee.</p>`
+    : '';
+}
+
 function summary(v: PayView): string {
   const { progress: p } = v;
   const requested = amountView(v.amount).text;
@@ -200,13 +219,13 @@ function summary(v: PayView): string {
     p.stage === 'overpaid'
       ? formatRounded(p.received)
       : p.stage === 'underpaid' && !p.sent
-        ? formatRounded(p.remaining)
+        ? partText(p.remaining)
         : requested;
   const total =
     p.stage === 'credited' || p.stage === 'overpaid'
       ? row('Credited', usdc(exactText(p.credited)), ' tot')
       : p.stage === 'underpaid'
-        ? row('Remaining', usdc(formatRounded(p.remaining)), ' tot')
+        ? row('Remaining', usdc(partText(p.remaining)), ' tot')
         : row('To be credited', planned(v, viaWallet(v) ? 'wallet' : v.method).credited, ' tot');
   const known = (p.stage === 'credited' || p.stage === 'overpaid') && p.burnKnown === true;
   const feeRow = paid
@@ -225,8 +244,10 @@ function summary(v: PayView): string {
 <dl class="ot"><div class="row th"><dt>Description</dt><dd>Amount</dd></div>
 ` +
     (paid && !known ? '' : row(paid ? 'Paid' : 'Account top-up', usdc(paid ? exactText(p.received) : requested))) +
-    (p.stage === 'underpaid' ? row('Received so far', usdc(formatRounded(p.received))) : '') +
-    `${feeRow}${total}</dl>
+    (p.stage === 'underpaid' ? row('Received so far', usdc(partText(p.received))) : '') +
+    `${feeRow}${total}</dl>` +
+    feeNote(v) +
+    `
 <dl class="ot">${row('Reference', escapeHtml(customerLabel(v.customerId)))}` +
     `${paid ? row('Date', new Date(p.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'long' })) : ''}</dl></details>
 ` +
@@ -471,7 +492,7 @@ const stepHtml = (s: StepView): string =>
 
 function status(v: PayView): string {
   const { progress: p, network } = v;
-  const base = headline(p, toStellarUnits(v.amount), network);
+  const base = headline(p, toStellarUnits(v.amount), network, invoiced(v));
   if (!base) return '';
   const requested = amountView(v.amount).text;
   const credited = p.stage === 'credited' || p.stage === 'overpaid';

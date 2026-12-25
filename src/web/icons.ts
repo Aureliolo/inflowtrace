@@ -9,6 +9,8 @@ const SPRITE =
   '<path d="M2.5 4.5h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM2.5 4.5l9-2v2M10.5 9h1.5"/></symbol>' +
   '<symbol id="i-flask" viewBox="0 0 16 16">' +
   '<path d="M6 2h4M7 2v4.5L3 13a1 1 0 0 0 .9 1.5h8.2A1 1 0 0 0 13 13L9 6.5V2M4.8 10.5h6.4"/></symbol>' +
+  '<symbol id="i-link" viewBox="0 0 16 16">' +
+  '<path d="m6.5 9.5 3-3M7 4.5l1.2-1.2a3.2 3.2 0 0 1 4.5 4.5L11.5 9M9 11.5l-1.2 1.2a3.2 3.2 0 0 1-4.5-4.5L4.5 7"/></symbol>' +
   '<symbol id="i-ext" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5 7 9M11.5 9v4h-9v-9h4"/></symbol>' +
   '<symbol id="i-up" viewBox="0 0 16 16"><path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 13.5h11"/></symbol>' +
   '<symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 11.8 4M13.5 2.5V5H11"/></symbol>' +
@@ -45,6 +47,7 @@ export type IconName =
   | 'wallet'
   | 'flask'
   | 'ext'
+  | 'link'
   | 'up'
   | 'refresh'
   | 'card'
@@ -67,3 +70,5 @@ export type IconName =
 export const icon = (name: IconName): string => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
 export const ICONS = SPRITE;
+
+export const LOGO = '<img class="logo" src="./favicon.svg" alt="" width="28" height="28">';

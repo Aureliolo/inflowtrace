@@ -1,12 +1,13 @@
 import { formatUnits, parseUnits, type Address } from 'viem';
 import { CHAINS, USDC_ASSET, type ChainName } from '../burn/chains.ts';
-import { MAX_FAST_BPS } from '../burn/fee.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import { planBurn, type BurnCall } from '../burn/plan.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
 import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
-import { chainLabel as domainLabel, formatRounded } from '../recovery/format.ts';
+import { chainLabel as domainLabel, exactIfRounded, formatRounded } from '../recovery/format.ts';
+import { closes, covers, unrecorded } from '../recovery/rank.ts';
+import { BURN_TO_STELLAR } from '../scan/message.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { LOCAL_HOSTS, MERCHANT_NAME, RETURN_HOSTS, type WebConfig } from './config.ts';
@@ -127,12 +128,11 @@ export const NETWORKS: readonly NetworkId[] = [...(Object.keys(CHAINS) as ChainN
 
 export const networkLabel = (network: NetworkId): string => (network === 'stellar' ? 'Stellar' : chainLabel(network));
 
-const STELLAR_SCALE = 10n;
 const USDC_DECIMALS = 6;
 
-export const toStellarUnits = (amount: string): bigint => parseUnits(amount, USDC_DECIMALS) * STELLAR_SCALE;
+export const toStellarUnits = (amount: string): bigint => parseUnits(amount, USDC_DECIMALS) * BURN_TO_STELLAR;
 
-export const fromStellarUnits = (units: bigint): string => formatUnits(units / STELLAR_SCALE, USDC_DECIMALS);
+export const fromStellarUnits = (units: bigint): string => formatUnits(units / BURN_TO_STELLAR, USDC_DECIMALS);
 
 export const STELLAR_ISSUER = USDC_ASSET.split(':')[1] ?? '';
 
@@ -159,7 +159,7 @@ export function scanTarget(
     return { kind: 'stellar', address, amount };
   }
   const address = depositAddressOf(deployments, network, id);
-  if (units < MIN_SWEEP * STELLAR_SCALE)
+  if (units < MIN_SWEEP * BURN_TO_STELLAR)
     return {
       kind: 'unavailable',
       reason: `An amount under ${formatUnits(MIN_SWEEP, USDC_DECIMALS)} USDC can only be paid with Connect wallet.`,
@@ -174,7 +174,7 @@ export function scanTarget(
     amount,
     usdc,
     chainId: viemChain.id,
-    uri: `ethereum:${usdc}@${String(viemChain.id)}/transfer?address=${address}&uint256=${String(units / STELLAR_SCALE)}`,
+    uri: `ethereum:${usdc}@${String(viemChain.id)}/transfer?address=${address}&uint256=${String(units / BURN_TO_STELLAR)}`,
   };
 }
 
@@ -182,6 +182,8 @@ const DELAYED_AFTER_MS = 15 * 60_000;
 
 export interface Arrival {
   amount: bigint;
+  fee?: bigint;
+  sourceChain?: ScannedDeposit['sourceChain'];
   txHash: string;
   at: number;
 }
@@ -206,12 +208,12 @@ export type Progress =
       credited: bigint;
       at: number;
       txHash: string;
+      fee?: bigint;
+      loose?: number;
       burnKnown?: true;
     };
 
 const total = (amounts: readonly bigint[]): bigint => amounts.reduce((sum, amount) => sum + amount, 0n);
-
-const feeAllowance = (requested: bigint): bigint => (requested * BigInt(MAX_FAST_BPS)) / 10_000n;
 
 export function follow(requested: bigint, minimum: bigint, seen: Observed): Progress {
   const credited = seen.arrivals.filter((a) => a.amount >= minimum);
@@ -221,27 +223,31 @@ export function follow(requested: bigint, minimum: bigint, seen: Observed): Prog
   const last = credited.at(-1);
   if (last) {
     const paid = total(credited.map((a) => a.amount));
-    if (paid + feeAllowance(requested) < requested)
+    const fee = total(credited.map((a) => a.fee ?? 0n));
+    const margin = credited.some(unrecorded);
+    if (!covers({ amount: paid, fee }, requested, margin))
       return {
         stage: 'underpaid',
         received: paid,
-        remaining: requested - paid,
-        ...(paid + (seen.burn ?? 0n) + feeAllowance(requested) >= requested && { sent: true as const }),
+        remaining: requested - paid - fee,
+        ...(covers({ amount: paid + (seen.burn ?? 0n), fee }, requested, margin) && { sent: true as const }),
       };
     return {
-      stage: received > requested + feeAllowance(requested) ? 'overpaid' : 'credited',
+      stage: received > requested ? 'overpaid' : 'credited',
       received,
       credited: paid,
       at: last.at,
       txHash: last.txHash,
+      ...(paid < requested && fee > 0n && { fee }),
+      ...(!credited.some((a) => closes(a, requested)) && { loose: credited.length }),
       ...(seen.burn !== undefined && seen.burn >= paid && { burnKnown: true as const }),
     };
   }
   if (seen.burn !== undefined && seen.burn > 0n && seen.held === 0n && seen.arrivals.length === 0)
     return { stage: 'sent', sent: seen.burn };
   if (received === 0n) return seen.earlier ? { stage: 'waiting', earlier: seen.earlier } : { stage: 'waiting' };
-  if (received + feeAllowance(requested) < requested) {
-    const together = seen.held + (seen.burn ?? 0n) + feeAllowance(requested);
+  if (received < requested) {
+    const together = seen.held + (seen.burn ?? 0n);
     return {
       stage: 'underpaid',
       received,
@@ -404,7 +410,13 @@ export const saveSession = (store: Pick<Storage, 'setItem'>, key: string, sessio
 export const arrivalsOf = (deposits: readonly ScannedDeposit[], customerId: bigint): Arrival[] =>
   deposits
     .filter((d) => d.hookCustomerId === customerId)
-    .map((d) => ({ amount: d.amount, txHash: d.txHash, at: d.ledgerTime * 1000 }));
+    .map((d) => ({
+      amount: d.amount,
+      ...(d.fee !== undefined && { fee: d.fee }),
+      sourceChain: d.sourceChain,
+      txHash: d.txHash,
+      at: d.ledgerTime * 1000,
+    }));
 
 export function attribute(arrivals: readonly Arrival[], pending: bigint): { mine: Arrival[]; earlier: bigint } {
   const mine: Arrival[] = [];
@@ -420,7 +432,7 @@ export function attribute(arrivals: readonly Arrival[], pending: bigint): { mine
 }
 
 export const restToPay = (remaining: bigint, minimum: bigint, network: NetworkId): bigint => {
-  const least = network === 'stellar' || minimum > MIN_SWEEP * STELLAR_SCALE ? minimum : MIN_SWEEP * STELLAR_SCALE;
+  const least = network === 'stellar' || minimum > MIN_SWEEP * BURN_TO_STELLAR ? minimum : MIN_SWEEP * BURN_TO_STELLAR;
   return remaining > least ? remaining : least;
 };
 
@@ -444,7 +456,15 @@ export const feeOf = (requested: bigint, bps: number): bigint => {
   return (requested * ppm + 999_999n) / 1_000_000n;
 };
 
-export function headline(progress: Progress, requested: bigint, network: NetworkId): Headline | undefined {
+export const partText = (units: bigint): string =>
+  exactIfRounded(units, formatRounded(units)) === undefined ? formatRounded(units) : exactText(units);
+
+export function headline(
+  progress: Progress,
+  requested: bigint,
+  network: NetworkId,
+  invoiced = false,
+): Headline | undefined {
   switch (progress.stage) {
     case 'waiting':
       return undefined;
@@ -471,18 +491,29 @@ export function headline(progress: Progress, requested: bigint, network: Network
             tone: 'info',
             icon: 'clock',
             title: 'Payment sent',
-            sub: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC has arrived so far. The rest is on its way.`,
+            sub: `${partText(progress.received)} of ${formatRounded(requested)} USDC has arrived so far. The rest is on its way.`,
           }
         : {
             tone: 'warn',
             icon: 'alert',
-            title: `${formatRounded(progress.received)} of ${formatRounded(requested)} USDC arrived`,
-            sub: `Pay ${formatRounded(progress.remaining)} USDC more.`,
+            title: `${partText(progress.received)} of ${formatRounded(requested)} USDC arrived`,
+            sub: `Pay ${partText(progress.remaining)} USDC more.`,
           };
     case 'delayed':
       return { tone: 'warn', icon: 'clock', title: 'Delayed', sub: 'Received, not yet credited.' };
     case 'credited':
     case 'overpaid':
+      if (invoiced && progress.loose !== undefined) {
+        const several = progress.loose > 1;
+        return {
+          tone: 'ok',
+          icon: 'check',
+          title: 'Payment received',
+          sub:
+            `${exactText(progress.credited)} USDC received${several ? ` in ${String(progress.loose)} payments` : ''}. ` +
+            `${MERCHANT_NAME} will match ${several ? 'them' : 'it'} to this invoice.`,
+        };
+      }
       return {
         tone: 'ok',
         icon: 'check',
@@ -513,7 +544,7 @@ export function timeline(progress: Progress, network: NetworkId, openedAt: numbe
   const received = stage !== 'waiting' && !sent;
   const detail =
     progress.stage === 'underpaid'
-      ? `${formatRounded(progress.received)} USDC, not yet credited`
+      ? `${partText(progress.received)} USDC, not yet credited`
       : progress.stage === 'overpaid'
         ? `${formatRounded(progress.received)} USDC on ${networkLabel(network)}`
         : networkLabel(network);

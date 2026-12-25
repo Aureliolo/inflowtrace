@@ -10,8 +10,8 @@ const want: Want = {
   customerId: 7n,
   network: 'ethereum-sepolia',
 };
-const deposit = (hookCustomerId: bigint, amount: bigint): ScannedDeposit =>
-  ({ hookCustomerId, amount, txHash: 'tx', ledgerTime: 50 }) as ScannedDeposit;
+const deposit = (hookCustomerId: bigint, amount: bigint, fee?: bigint): ScannedDeposit =>
+  ({ hookCustomerId, amount, fee, txHash: 'tx', ledgerTime: 50 }) as ScannedDeposit;
 
 const reads = (over: Partial<Reads> = {}): Reads => ({
   latestLedger: () => Promise.resolve(100),
@@ -117,7 +117,7 @@ describe('pollOnce', () => {
 
   it('credits the customer arrival and ignores other customers', async () => {
     const polled = await pollOnce(
-      reads({ deposits: () => Promise.resolve([deposit(8n, 500_000_000n), deposit(7n, 19_989_980n)]) }),
+      reads({ deposits: () => Promise.resolve([deposit(8n, 500_000_000n), deposit(7n, 19_989_980n, 10_020n)]) }),
       want,
       { ledger: 100, openedAt: 1, held: 0n, base: 0n },
       9,

@@ -24,9 +24,9 @@ import {
   type SourceReport,
 } from './pay-model.ts';
 import { browserFetch, rpcFetch } from './shared.ts';
+import { BURN_TO_STELLAR } from '../scan/message.ts';
 
 const balanceAbi = parseAbi(['function balanceOf(address account) view returns (uint256)']);
-const STELLAR_SCALE = 10n;
 const LEDGER_MARGIN = 12;
 const LEDGER_LAG_SECONDS = 30;
 
@@ -104,7 +104,7 @@ async function usdcOf(network: ChainName, address: Address): Promise<bigint> {
     functionName: 'balanceOf',
     args: [address],
   });
-  return units * STELLAR_SCALE;
+  return units * BURN_TO_STELLAR;
 }
 
 export async function walletBalance(network: NetworkId, account: string): Promise<bigint | undefined> {

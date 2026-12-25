@@ -10,6 +10,7 @@ const NAMES: Record<IconName, true> = {
   wallet: true,
   flask: true,
   ext: true,
+  link: true,
   up: true,
   refresh: true,
   card: true,
