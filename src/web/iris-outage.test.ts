@@ -28,7 +28,9 @@ const readers = { ...idle, 'ethereum-sepolia': reader([{ tx: arrivedTx, block: 4
 const down: IrisLookup = () => Promise.reject(new IrisUnavailable('429'));
 const up: IrisLookup = (_domain, query) =>
   Promise.resolve(
-    'transactionHash' in query && query.transactionHash === arrivedTx ? { destinationMintTxHash: mint } : undefined,
+    'transactionHash' in query && query.transactionHash === arrivedTx
+      ? { destinationMintTxHash: mint, nonce: '0xabc' }
+      : undefined,
   );
 
 function booked() {
