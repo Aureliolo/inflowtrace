@@ -2,6 +2,14 @@
 
 The buyer is the finance or operations lead of a business that takes USDC into Stellar from other chains, such as an exchange, a wallet or an anchor that credits many customers from one Stellar account. Today that person pays someone to trace each deposit that arrives without a customer, and each one costs support time and unhappy customers.
 
+What you can use today:
+
+| Your step | On the account you have, mainnet | Needs our treasury, testnet only |
+| --- | --- | --- |
+| Find deposits with no memo | Missing memos page, or `inflowtrace memos` with `--json` for your own tools. No key, and no install for the page | Unmatched page |
+| Decide whose it is | Likely owner from earlier payments | Ranked owners with evidence |
+| Settle | In your own system | Credit or refund with approval, signed webhooks to your books |
+
 Pricing is a proposal, not a quote: 200 USD a month for the desk, 0.05 USD per attributed arrival and 5 USD per settled unmatched deposit.
 
 Who receives cross-chain USDC on Stellar at volume. Circle announced that CCTP is live on Stellar and connects it to 23 other chains ([Crowdfund Insider, 31 May 2026](https://www.crowdfundinsider.com/2026/05/282791-circles-cctp-goes-live-on-stellar-enabling-stablecoin-usdc-connectivity-across-blockchains/)). The receivers that Circle's and Stellar's own guides address are services that credit deposits to many customers from one account: custodial services with support staff (SEP-29), exchanges, wallets and anchors (the Stellar developer guide below). A public measurement by another entry counts 4,012 CCTP mints into Stellar mainnet in the 7 days to 19 December 2026, and finds that 2,264 of 12,469 recipient accounts (18.2%) did not exist 24 hours before their first arrival ([Grubstake](https://github.com/tedinroc/grubstake/blob/main/docs/market/arrivals.md)). It does not say how many of those deposits went astray. No public source gives a list of the businesses that receive them or their volume, so the buyer is a segment we argue from those guides and not a count of customers. A merchant that takes one invoice per customer address is served by a plain W address and is not the buyer.
@@ -41,7 +49,8 @@ In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 
 - 28 came from one sender that pays Binance several times a day. Without that sender the count is 86.
 - The accounts are the first 100 that the [public StellarExpert directory](https://stellar.expert/directory) tags as memo-required, less those that are not an exchange, wallet or custodian, are marked unsafe or no longer exist. That leaves 76. Payments between two of those 100 are left out.
 - Payments and memos come from Stellar's public Horizon API. Only XLM and Circle's USDC are counted.
-- The ledger shows that the memo is missing. It does not show whether the exchange found the owner another way or sent the money back. A wrong memo cannot be seen from outside, so it is not counted.
+- The ledger shows that the memo is missing. It does not show whether the exchange found the owner another way or sent the money back.
+- An ID that belongs to nobody cannot be seen from outside, so it is not counted. Some unusual memos do show. In the same week 12 more deposits, from 11 senders, carried a text memo that is not a number, at accounts with at least 20 memos of which at least 95% are numbers. They held 29,894 XLM and 2,665 USDC and are listed in [not-a-number-week.csv](not-a-number-week.csv). The ledger does not show whether the exchange credited them anyway.
 
 ## How often a cross-chain deposit carries a customer number
 
@@ -64,6 +73,6 @@ Our proposed 200 USD a month is under Fireblocks' entry price, and 0.05 USD an a
 
 On cost, a 1,000 USDC deposit recovered at Binance.US's 5% costs 50 USD and a few business days. Settling the same unmatched deposit here is 5 USD under the proposed price. The first is a fee charged to the depositor, and no source gives the staff cost of a manual trace, so the comparison is of price and not of effort.
 
-What the sources do not give: what a manual trace costs in staff time, or how many deposits carry a wrong memo. There is also no free public count of CCTP mints on Stellar mainnet that arrived without a valid customer id: a mint's customer id sits in hook data that only the receiving application can judge, since only it knows which ids it issued.
+What the sources do not give: what a manual trace costs in staff time, or how many deposits carry a wrong memo in all. There is also no free public count of CCTP mints on Stellar mainnet that arrived without a valid customer id: a mint's customer id sits in hook data that only the receiving application can judge, since only it knows which ids it issued.
 
 Evidence and estimate are kept apart. The fees, times and warnings above are quoted from the linked pages. The price at the top of this page and the 5 USD comparison are our proposal. How the Unmatched page and the guard answer the problem is in the [README](../README.md).
