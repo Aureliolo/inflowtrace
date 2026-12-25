@@ -114,6 +114,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
     const state = stateOf(view);
     state.picked = choice;
     state.touched = true;
+    state.moved = true;
     state.expanded = true;
     state.query = '';
     state.active = undefined;
@@ -145,6 +146,7 @@ export function mountDecisionCard(host: HTMLElement, hooks: DecisionHooks, now =
       const action = actionOf(state.picked);
       if (!action || state.pressed) return;
       state.pressed = true;
+      state.moved = false;
       const key = usesKey(view);
       draw();
       hooks.approve(action, key);

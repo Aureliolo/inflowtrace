@@ -860,10 +860,6 @@
   text-decoration: underline;
 }
 
-.co .step::before {
-  content: none;
-}
-
 .co .stat .acts {
   flex-wrap: wrap;
 }

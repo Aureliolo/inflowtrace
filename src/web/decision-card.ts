@@ -7,12 +7,12 @@ import { SCORE, invoiceFor, type Candidate, type PastDeposit } from '../recovery
 import type { Customer, Exception, Treasury } from '../recovery/types.ts';
 import { CONTRACT_REFUSALS } from '../refund/stellar.ts';
 import { sameAddress } from '../recovery/address.ts';
-import { actionsOf, type StrayAction } from './actions.ts';
+import { actionsOf, reasonSentence, type StrayAction } from './actions.ts';
 import { SETTLED_BADGES, badge } from './badges.ts';
 import { icon, type IconName } from './icons.ts';
 import { shortId } from './shared.ts';
 import type { Simulation } from './simulate.ts';
-import { approvedWhen, decided, keyOf, replyText, sharedSenders } from './stray-rows.ts';
+import { approvedWhen, decided, keyOf, lateText, replyText, sharedSenders } from './stray-rows.ts';
 
 export type Choice = 'refund' | 'other' | `credit:${string}`;
 
@@ -77,6 +77,7 @@ export interface DecisionView {
   readonly suggested?: Choice;
   readonly shared?: number;
   readonly noRefund?: string;
+  readonly held?: string;
   readonly direct?: boolean;
   readonly reply: string;
   readonly link?: string;
@@ -93,6 +94,8 @@ export interface DecisionView {
   readonly needsSecond?: boolean;
   readonly approvals?: Approvals;
   readonly approval?: 'signing' | 'rejected' | 'failed' | 'unanswered';
+  readonly failure?: string;
+  readonly busy?: boolean;
   readonly progress?: Progress;
 }
 
@@ -105,6 +108,7 @@ export interface DecisionUi {
   postQuantum?: boolean;
   check?: 'running' | Simulation | undefined;
   pressed?: boolean;
+  moved?: boolean;
   uid?: string;
 }
 
@@ -139,11 +143,6 @@ export function whyText(
   if (reason !== 'HOOK_MALFORMED' && named !== undefined) return `Customer ID ${named} does not exist.`;
   if (reason === 'UNKNOWN_MEMO' && memo !== undefined) return `The memo "${memo}" belongs to no customer.`;
   return 'The customer ID in the payment cannot be read.';
-}
-
-export function lateText(time: number, now: number): string | undefined {
-  const days = Math.floor((now - time) / 86_400);
-  return now - time > 86_400 ? `Late, ${String(days)} ${days === 1 ? 'day' : 'days'}` : undefined;
 }
 
 function badgesHtml(view: DecisionView, now: number): string {
@@ -223,9 +222,9 @@ const refusalOf = ({ check }: DecisionUi): string | undefined =>
 
 export function defaultPick(view: DecisionView): Choice | undefined {
   if (view.approvals) return choiceOf(view.approvals.choice);
-  const { suggested, shared, noRefund, owners, claim } = view;
+  const { suggested, shared, noRefund, held, owners, claim } = view;
   if (suggested?.startsWith('credit:')) return suggested;
-  if (claim !== undefined || shared !== undefined || noRefund !== undefined) return undefined;
+  if ([claim, shared, noRefund, held].some((doubt) => doubt !== undefined)) return undefined;
   return suggested === 'refund' || owners.length === 0 ? 'refund' : undefined;
 }
 
@@ -343,13 +342,17 @@ function statusLine(view: DecisionView, ui: DecisionUi): Status {
   if (view.claimFault && !ui.touched)
     return line('warn', 'alert', escapeHtml(claimLine(view.claimFault.reason, view.claimFault.customerId)));
   if (view.wallet) return walletStatus(view.wallet);
+  if (view.busy) return line('', 'clock', 'Another approval is in progress. Approve this one when it is done.');
   if (picked === 'other') return line('', 'info', 'Pick a customer to credit.');
   if (picked === undefined) return line('', 'info', 'Pick one. It is checked before anything is sent.');
   if (check === undefined || check === 'running')
     return line('', 'clock', 'Checking with the treasury. Nothing is sent.');
   if (!check.ok) return line('warn', 'alert', `The check did not run. ${linkButton('recheck', 'Check again')}`);
-  if (view.approval === 'rejected') return line('', 'info', 'You did not sign. Nothing was sent.');
-  if (view.approval === 'failed') return line('warn', 'alert', 'It did not go through. No money moved. Try again.');
+  if (!ui.moved && view.approval === 'rejected') return line('', 'info', 'You did not sign. Nothing was sent.');
+  if (!ui.moved && view.approval === 'failed') {
+    const reason = view.failure === undefined ? '' : ` ${escapeHtml(reasonSentence(view.failure))}`;
+    return line('warn', 'alert', `It did not go through. No money moved.${reason} Try again.`);
+  }
   return checkedStatus(view, picked);
 }
 
@@ -487,6 +490,7 @@ function saidHtml(view: DecisionView, progress: Progress): string {
 function decisionHtml(view: DecisionView, ui: DecisionUi): string {
   if (view.progress) return saidHtml(view, view.progress);
   if (view.direct) return '';
+  const held = view.held === undefined ? '' : `<div class="dc-said"><p>${view.held}</p></div>`;
   const solo =
     !ui.expanded &&
     !view.approvals &&
@@ -496,7 +500,7 @@ function decisionHtml(view: DecisionView, ui: DecisionUi): string {
     view.noRefund === undefined;
   return solo
     ? `<div class="dc-said"><p>No likely owner. Refund it.</p><div>${linkButton('unsolo', 'Credit a customer instead')}</div></div>`
-    : listHtml(view, ui);
+    : held + listHtml(view, ui);
 }
 
 function approvalsHtml({ approvals, progress }: DecisionView): string {
@@ -590,7 +594,7 @@ function buttonHtml(view: DecisionView, ui: DecisionUi): string {
     return '<button type="button" class="btn primary main-act" data-a="connect" data-f="main">Connect to approve</button>';
   let busy = view.approval === 'signing' ? 'Waiting for wallet' : '';
   if (ui.check === 'running' && view.approval === undefined) busy = 'Checking';
-  const ready = !ui.pressed && checkable(view, ui.picked) && typeof ui.check === 'object' && ui.check.ok;
+  const ready = !ui.pressed && !view.busy && checkable(view, ui.picked) && typeof ui.check === 'object' && ui.check.ok;
   const off = ready && busy === '' ? '' : ` aria-disabled="true" aria-describedby="dc-status${ui.uid ?? ''}"`;
   const label =
     busy === '' ? `Approve ${nounOf(ui.picked)}` : `${icon('refresh').replace('class="ic"', 'class="ic spin"')}${busy}`;
@@ -663,6 +667,10 @@ export function decisionView(
   const refusal = item.viaDepositAddress
     ? 'it came through a deposit address'
     : refundRefusal(deposit.sourceChain, deposit.sender, deposit.amount);
+  const unpayable = exception.belowMinimum === true || ['AMOUNT_DUST', 'WRONG_ASSET'].includes(exception.reason);
+  const held = unpayable
+    ? 'Held. An amount below the minimum or a deposit in the wrong asset is never credited.'
+    : 'Held. A payment from a Stellar account has no burner to refund.';
   const owners = item.candidates.map((c): DecisionOwner => {
     const invoice = invoiceFor(customers.find((x) => x.id === c.customerId)?.openInvoices ?? [], deposit);
     const paid = history.filter(
@@ -701,6 +709,7 @@ export function decisionView(
     ...(suggested !== undefined && { suggested }),
     ...(senders > 1 && { shared: senders }),
     ...(refusal !== undefined && { noRefund: refusal.charAt(0).toLowerCase() + refusal.slice(1) }),
+    ...(preferred.kind === 'hold' && { held }),
     ...(cctp === undefined && { direct: true }),
     reply: replyText(item, treasury),
   };
