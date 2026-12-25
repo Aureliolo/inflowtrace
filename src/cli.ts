@@ -145,12 +145,16 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     const secretFile = options['approver-secret-file'];
     const out = { approver: options['approver-secret-out'], pq: options['pq-secret-out'] };
     const rotate = { approver: options['rotate-approver'] === true, pq: options['rotate-pq-approver'] === true };
-    return rotate.approver || rotate.pq
-      ? rotateSandbox(io, target, rotate, secretFile, out)
-      : deploySandbox(io, target, options.out ?? DEPLOYMENTS, options.force === true, secretFile, out, {
-          approver: options.limit,
-          pq: options['pq-limit'],
-        });
+    if (rotate.approver || rotate.pq) {
+      const ignored = (['limit', 'pq-limit', 'force'] as const).find((name) => options[name] !== undefined);
+      if (ignored !== undefined)
+        return { code: 2, out: `--${ignored} is not used with a rotation.\nUsage: ${DEPLOY_USAGE}` };
+      return rotateSandbox(io, target, rotate, secretFile, out);
+    }
+    return deploySandbox(io, target, options.out ?? DEPLOYMENTS, options.force === true, secretFile, out, {
+      approver: options.limit,
+      pq: options['pq-limit'],
+    });
   }
   try {
     const { StrKey } = await import('@stellar/stellar-sdk/base');

@@ -122,7 +122,7 @@ describe('the search box', () => {
     };
   }
 
-  function mounted(dialog = false, menu = false, live = () => rows) {
+  function mounted(dialog = false, menu = false, live = () => rows, customers = config.customers) {
     const box = new Fake();
     const list = new Fake();
     const page = Object.assign(new Fake(), {
@@ -138,7 +138,7 @@ describe('the search box', () => {
     const search = mountSearch({
       box: box as unknown as HTMLInputElement,
       list: list as unknown as HTMLElement,
-      customers: config.customers,
+      customers,
       pages,
       picks,
       rows: () => live(),
@@ -200,6 +200,31 @@ describe('the search box', () => {
       expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ group }));
     }
     expect(submit).not.toHaveBeenCalled();
+  });
+
+  const owing = (id: bigint, ...references: string[]) => ({
+    id,
+    label: `Payer ${String(id)}`,
+    knownSenders: [],
+    usualAmounts: [],
+    openInvoices: references.map((reference) => ({ amount: 1n, reference })),
+  });
+
+  it('opens the exact invoice number on Enter, also behind four longer ones', () => {
+    const longer = owing(1n, 'INV-14302', 'INV-24302', 'INV-34302', 'INV-43021');
+    const { show, type, key } = mounted(false, false, () => rows, [longer, owing(2n, 'INV-4302')]);
+    type('4302');
+    key('Enter');
+    expect(show).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ exact: ['INV-4302', '4302'] }));
+  });
+
+  it('opens no invoice on Enter when two carry the typed number', () => {
+    const both = [owing(1n, 'INV-4302'), owing(2n, 'RE-4302')];
+    const { show, submit, type, key } = mounted(false, false, () => rows, both);
+    type('4302');
+    key('Enter');
+    expect(show).not.toHaveBeenCalled();
+    expect(submit).toHaveBeenCalledOnce();
   });
 
   it('closes on Escape, then leaves the searching state on the next one', () => {

@@ -551,6 +551,18 @@ describe('inflowtrace CLI', () => {
     expect(exec).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['--limit', ['--rotate-approver', '--limit', '1.5']],
+    ['--pq-limit', ['--rotate-pq-approver', '--pq-limit', '1.5']],
+    ['--force', ['--rotate-approver', '--force']],
+  ])('refuses %s with a rotation and sends nothing', async (flag, flags) => {
+    const exec = vi.fn();
+    const r = await run(['deploy', '--sandbox', ...flags], io({ exec }));
+    expect(r.code).toBe(2);
+    expect(r.out.startsWith(`${flag} is not used with a rotation.`)).toBe(true);
+    expect(exec).not.toHaveBeenCalled();
+  });
+
   it('refuses a mistyped --approver before anything is built', async () => {
     const exec = vi.fn(deployExec);
     const r = await run(['deploy', '--approver', 'GTYPO', '--limit', '1.5'], io({ exec, read: missing }));
