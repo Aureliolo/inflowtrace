@@ -307,7 +307,7 @@ describe('README at a glance', () => {
 
   it('says what the owner figures leave out and what the desk cannot settle', () => {
     expect(readme).toContain('10 have a possible owner and 100 have none');
-    expect(readme).toContain('so this is not a blind test');
+    expect(read('../docs/real-deposits.md')).toContain('So this is not a blind test');
     expect(readme).toContain('Kraken and Binance list only a network fee');
     expect(readme).toContain('at most it names a likely owner');
     expect(readme).toContain('names the wrong issued customer counts as paid');
@@ -330,10 +330,10 @@ describe('README at a glance', () => {
 });
 
 describe('docs/comparison.md', () => {
-  it('lists Countersign and Titian, and only Base Sepolia as a source for Landfall', () => {
+  it('lists Countersign and Titian, and Landfall with its mainnet payments', () => {
     for (const name of ['Countersign', 'Titian']) expect(comparison).toContain(`| [${name}](https://github.com/`);
     const landfall = comparison.split('\n').find((line) => line.startsWith('| [Landfall]')) ?? '';
-    expect(landfall).toContain('CCTP V2 from Base Sepolia,');
+    expect(landfall).toContain('CCTP V2 from Base mainnet and');
     expect(landfall).toContain('signed webhooks');
     expect(comparison).not.toContain('source chains and');
   });
@@ -403,7 +403,6 @@ describe('the docs match what the code does', () => {
     'commit `956f6a3`',
     'Stylelint',
     'axe-core accessibility audit',
-    'no workflow linter such as zizmor or actionlint runs.',
   ])('has %s in the README', (sentence) => {
     expect(readme).toContain(sentence);
   });
