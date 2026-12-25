@@ -533,8 +533,8 @@ describe('inflowtrace CLI', () => {
         read: (path) => (path.endsWith('deployments.json') ? record : JSON.stringify({ publicKey: 'GOLD' })),
       }),
     );
-    expect(r).toEqual({ code: 1, out: 'Rotation failed: no network' });
     const key = JSON.parse(written(write, 'sandbox-approver.json')) as { publicKey: string };
+    expect(r).toEqual({ code: 1, out: `Test mode approver is now ${key.publicKey}\nRotation failed: no network` });
     expect(JSON.parse(written(write, 'deployments.json'))).toMatchObject({ sandbox: { approver: key.publicKey } });
   });
 

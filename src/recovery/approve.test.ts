@@ -138,6 +138,7 @@ describe('approve', () => {
     const r = approve(['--tx', 'tx1', '--decision', 'refund'], { STELLAR_APPROVER_SECRET: second.secret() });
     expect(r.code).toBe(0);
     expect(r.out).not.toContain('Replaced');
+    expect(r.out).toContain(`${approver.publicKey()} also has an approval for this deposit: a refund to`);
     expect(records().map((d) => d.decidedBy)).toEqual([approver.publicKey(), second.publicKey()]);
   });
 
