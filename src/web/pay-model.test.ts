@@ -1,3 +1,4 @@
+import { MERCHANT_NAME } from './config.ts';
 import { describe, expect, it } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
 import { muxedContractAddress } from '../strkey.ts';
@@ -430,6 +431,7 @@ describe('scanTarget', () => {
 });
 
 const arrival = (amount: string, at = 1000): Arrival => ({ amount: units(amount), txHash: 'abc', at });
+const crossed = (amount: string): Arrival => ({ ...arrival(amount), sourceChain: 6 });
 const seen = (over: Partial<Parameters<typeof follow>[2]> = {}): Parameters<typeof follow>[2] => ({
   held: 0n,
   arrivals: [],
@@ -546,6 +548,27 @@ describe('follow', () => {
       title: '1.998 of 2.00 USDC arrived',
       sub: 'Pay 0.002 USDC more.',
     });
+  });
+
+  it('asks no more for a cross-chain arrival whose fee is not recorded', () => {
+    const at = (amount: string) => follow(units('2'), MIN, seen({ arrivals: [crossed(amount)] }));
+    expect(at('1.9998')).toMatchObject({ stage: 'credited' });
+    expect(at('1.9998')).not.toHaveProperty('fee');
+    expect(at('1.9979').stage).toBe('underpaid');
+  });
+
+  it('says what arrived when no one payment closes an invoice', () => {
+    const over = (arrivals: Arrival[]) => follow(units('2'), MIN, seen({ arrivals }));
+    const split = over([arrival('1'), arrival('1')]);
+    expect(headline(split, units('2'), 'stellar', true)).toMatchObject({
+      title: 'Payment received',
+      sub: `2.00 USDC received in 2 payments. ${MERCHANT_NAME} will match them to this invoice.`,
+    });
+    expect(headline(split, units('2'), 'stellar')?.title).toBe('Payment complete');
+    expect(headline(over([arrival('2.5')]), units('2'), 'stellar', true)?.sub).toBe(
+      `2.50 USDC received. ${MERCHANT_NAME} will match it to this invoice.`,
+    );
+    expect(headline(over([arrival('2')]), units('2'), 'stellar', true)?.title).toBe('Payment complete');
   });
 
   it('counts two payments that together reach the amount', () => {

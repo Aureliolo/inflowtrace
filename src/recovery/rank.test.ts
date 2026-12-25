@@ -1,3 +1,4 @@
+import { matchInvoices } from './analyse.ts';
 import * as fc from 'fast-check';
 import deployments from '../../data/deployments.json' with { type: 'json' };
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
@@ -7,7 +8,7 @@ import { classify } from './classify.ts';
 import { parseCustomers } from './load.ts';
 import { suggest } from './policy.ts';
 import { alice, bob, deposit, evmSender, muxedAccount, treasury } from './fixtures.ts';
-import { nearMiss, rankCandidates, type PastDeposit } from './rank.ts';
+import { nearMiss, rankCandidates, type PastDeposit, invoiceFor } from './rank.ts';
 import type { Customer, Deposit, Exception } from './types.ts';
 
 function exceptionOf(changes: Partial<Deposit>): Exception {
@@ -86,7 +87,7 @@ describe('rankCandidates amounts that a fast transfer can lift', () => {
     );
   });
 
-  it.each([[10_010_001n], [9_999_999n]])('does not count %s as the invoice', (amount) => {
+  it.each([[10_010_001n], [9_989_999n]])('does not count %s as the invoice', (amount) => {
     expect(evidence(amount)).toEqual([]);
   });
 
@@ -96,6 +97,16 @@ describe('rankCandidates amounts that a fast transfer can lift', () => {
       'The amount 0.9998 matches open invoice INV-1 (1.00) once the 0.0002 USDC transfer fee is counted.',
     );
     expect(rankCandidates(exceptionOf({ amount: 9_997_999n, fee: 2000n }), [invoiced], [])).toEqual([]);
+  });
+
+  it('names the invoice that crediting closes, the closest one before the first listed', () => {
+    const open = [
+      { reference: 'INV-FAR', amount: 9_999_000n },
+      { reference: 'INV-CLOSE', amount: 10_000_000n },
+    ];
+    const arrived = { amount: 9_998_500n, fee: 2000n, sourceChain: 6 as const, memo: null };
+    expect(invoiceFor(open, arrived)).toBe(open[1]);
+    expect(matchInvoices(open, [arrived]).settled.map((s) => s.invoice)).toEqual([open[1]]);
   });
 
   it('claims no fast transfer for a deposit that did not come by CCTP from an EVM chain', () => {

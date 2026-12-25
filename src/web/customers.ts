@@ -63,8 +63,8 @@ const invoiceList = (title: string, items: readonly PaidInvoice[], note: (item: 
         .join('') +
       `</ul>`;
 
-const paidNote = ({ fee }: PaidInvoice): string =>
-  `<span class="muted">Paid${fee === undefined ? '' : `, ${MERCHANT_NAME} covered the ${formatUsdc(fee)} USDC transfer fee`}</span>`;
+const paidNote = ({ covered }: PaidInvoice): string =>
+  `<span class="muted">Paid${covered === undefined ? '' : `, ${MERCHANT_NAME} covered the ${formatUsdc(covered)} USDC transfer fee`}</span>`;
 
 export function customersHtml(
   deployments: Deployments,
@@ -88,7 +88,7 @@ export function customersHtml(
     const name = who(c.id, customers);
     const { open: invoices, settled } = matchInvoices(
       c.openInvoices,
-      paid.map((row) => ({ amount: row.amount, fee: row.fee, reference: row.memo })),
+      paid.map((row) => ({ amount: row.amount, fee: row.fee, sourceChain: row.domain, reference: row.memo })),
     );
     const owed = invoices.reduce((sum, invoice) => sum + invoice.amount, 0n);
     const detail = (label: string, address: string, extra = ''): string =>

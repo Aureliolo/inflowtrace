@@ -197,8 +197,6 @@ The code was written by AI coding agents (Claude Code) under human direction. A 
 
 Apache-2.0. See `LICENSE`.
 
-"Stellar" is a trademark of the Stellar Development Foundation. All rights reserved. Inflowtrace is independent and not affiliated with or endorsed by Stellar or Circle.
-
 ## Credits
 
 - [Circle CCTP V2](https://developers.circle.com/cctp) moves the USDC between chains.
