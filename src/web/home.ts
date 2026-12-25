@@ -384,7 +384,7 @@ const skeletonPanel = (name: string, body: string): string =>
 
 export function homeLoadingHtml(): string {
   const strip =
-    `<div class="strip" aria-label="Treasury summary"><section class="cell"><div class="kpi-h">Treasury balance</div>` +
+    `<div class="strip" role="group" aria-label="Treasury summary"><section class="cell"><div class="kpi-h">Treasury balance</div>` +
     `${bone('45%', 28, 6)}${bone('100%', 6, 16)}${bone('70%', 14, 12)}</section><section class="cell">` +
     `<div class="kpi-h">In transit</div>${bone('45%', 28, 6)}${bone('70%', 14, 12)}</section></div>`;
   const lines = [100, 80, 60, 90].map((width) => bone(`${String(width)}%`, 14, 12)).join('');
@@ -395,11 +395,13 @@ export function homeLoadingHtml(): string {
   );
 }
 
-const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined): string => {
+const reconHtml = (books: bigint, balances: readonly ChainBalance[] | undefined, unread: boolean): string => {
   if (balances === undefined) return '<div class="kpi-c recon"></div>';
   const chain = balances.reduce((sum, { balance }) => sum + balance, 0n);
   if (books === chain) return `<div class="kpi-c recon">Matches the balance held on Stellar.</div>`;
   const gap = books - chain;
+  if (unread)
+    return `<div class="kpi-c recon">This page can no longer read some older payments. Stellar holds ${usdc(gap < 0n ? -gap : gap)} ${gap < 0n ? 'more' : 'less'} than it shows.</div>`;
   return `<div class="kpi-c recon bad">Books ${usdc(books)}, chain ${usdc(chain)}, difference ${gap < 0n ? '−' : ''}${usdc(gap < 0n ? -gap : gap)}.</div>`;
 };
 
@@ -497,6 +499,7 @@ export function homeHtml(
   guide?: readonly TryStep[],
   mine?: Mine,
   fresh: ReadonlyMap<string, number> = new Map(),
+  unread = false,
 ): string {
   const t = totals(rows);
   const updating = saved !== undefined && !offline;
@@ -537,13 +540,13 @@ export function homeHtml(
       (transit === undefined ? bone('45%', 28) : reading ? '—' : `${amountHtml(t.moving)}<small>USDC</small>`) +
       `</div><div class="kpi-c">${caption}</div>${asOf}</section>`;
   const strip =
-    `<div class="strip${updating ? ' stale' : ''}" aria-label="Treasury summary">` +
+    `<div class="strip${updating ? ' stale' : ''}" role="group" aria-label="Treasury summary">` +
     `<section class="cell" aria-label="Treasury balance">` +
     `<div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div>` +
     split +
     (updating
       ? `<div class="kpi-c recon">${asOfHtml(saved)}</div>`
-      : reconHtml(t.balance, offline ? undefined : chain)) +
+      : reconHtml(t.balance, offline ? undefined : chain, unread)) +
     `</section>${moving}</div>`;
   const health = offline
     ? ''

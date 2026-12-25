@@ -20,6 +20,7 @@ const hold = vi.hoisted(() => ({
   balance: undefined as bigint | Promise<bigint> | undefined,
   progress: undefined as object | undefined,
   source: 'pending',
+  sourceGate: undefined as Promise<void> | undefined,
   bill: undefined as { reference: string; date?: string } | undefined,
   answer: undefined as ((account: string) => void) | undefined,
   refuse: undefined as ((error: unknown) => void) | undefined,
@@ -70,7 +71,10 @@ vi.mock('./pay-stellar.ts', async (original) => ({
 }));
 vi.mock('./pay-paid.ts', () => ({ alreadyPaid: () => Promise.resolve(hold.bill) }));
 vi.mock('./pay-follow.ts', () => ({
-  readsOf: () => ({ latestLedger: () => Promise.resolve(100), source: () => Promise.resolve({ state: hold.source }) }),
+  readsOf: () => ({
+    latestLedger: () => Promise.resolve(100),
+    source: () => (hold.sourceGate ?? Promise.resolve()).then(() => ({ state: hold.source })),
+  }),
   walletNonce: () => Promise.resolve(undefined),
   walletBalance: () => Promise.resolve(hold.balance),
   pollOnce: (_reads: unknown, want: { burn?: bigint; network: string }, previous: object | undefined) =>
@@ -87,9 +91,13 @@ vi.mock('./pay-follow.ts', () => ({
 
 class FakeElement {
   textContent = 'Check now';
+  readonly label = { textContent: 'Copy' };
   readonly dataset: Record<string, string>;
   constructor(dataset: Record<string, string>) {
     this.dataset = dataset;
+  }
+  querySelector(): { textContent: string } {
+    return this.label;
   }
   closest(selector: string): FakeElement | null {
     const name = /\[data-(\w+)\]/.exec(selector)?.[1];
@@ -102,7 +110,7 @@ const store = new Map<string, string>();
 
 interface Tab {
   page: () => string;
-  press: (dataset: Record<string, string>) => Promise<FakeElement>;
+  press: (dataset: Record<string, string>, target?: FakeElement) => Promise<FakeElement>;
   wait: (ms: number) => Promise<void>;
   storage: () => Promise<void>;
   dispatch: (name: string) => void;
@@ -153,8 +161,7 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
   const wait = async (ms: number): Promise<void> => {
     await vi.advanceTimersByTimeAsync(ms);
   };
-  const press = async (dataset: Record<string, string>): Promise<FakeElement> => {
-    const target = new FakeElement(dataset);
+  const press = async (dataset: Record<string, string>, target = new FakeElement(dataset)): Promise<FakeElement> => {
     listeners.get('click')?.({ target, preventDefault: () => undefined });
     await wait(0);
     return target;
@@ -205,6 +212,7 @@ beforeEach(() => {
   hold.progress = undefined;
   hold.balance = undefined;
   hold.source = 'pending';
+  hold.sourceGate = undefined;
   hold.bill = undefined;
 });
 
@@ -332,6 +340,49 @@ describe('pay page Stellar request', () => {
     expect(page.page()).toContain('class="res bad"');
     const again = await boot();
     expect(again.page()).not.toContain('Do not pay again');
+  });
+});
+
+describe('pay page status check', () => {
+  it('keeps checking when the payment is refused while its source is being read', async () => {
+    const page = await openRequest('stellar');
+    let release: () => void = () => undefined;
+    hold.sourceGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    hold.signed?.({ hash: 'cd'.repeat(32), expires: 9_999_999_999 });
+    await page.wait(10_000);
+    hold.rejectStellar?.(new Error('Stellar rejected the transaction cdcd (txBadSeq)'));
+    await page.wait(0);
+    release();
+    await page.wait(0);
+    hold.offline = true;
+    await page.wait(10_000);
+    expect(page.page()).toContain('Cannot check right now.');
+  });
+});
+
+describe('pay page copy button', () => {
+  const clipboard = (writeText: () => Promise<void>): void => {
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+  };
+
+  it('says Not copied when the browser refuses the clipboard', async () => {
+    clipboard(() => Promise.reject(new Error('denied')));
+    const page = await boot();
+    const button = await page.press({ copy: '2' });
+    expect(button.label.textContent).toBe('Not copied');
+    await page.wait(1500);
+    expect(button.label.textContent).toBe('Copy');
+  });
+
+  it('goes back to Copy after being pressed twice', async () => {
+    clipboard(() => Promise.resolve());
+    const page = await boot();
+    const button = await page.press({ copy: '2' });
+    await page.press({ copy: '2' }, button);
+    await page.wait(1500);
+    expect(button.label.textContent).toBe('Copy');
   });
 });
 
