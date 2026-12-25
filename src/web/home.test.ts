@@ -509,6 +509,32 @@ describe('home page', () => {
     expect(homeHtml(rows, undefined, NOW, '7d')).not.toContain('Matches the balance');
   });
 
+  it('words a difference neutrally when some older payments can no longer be read', () => {
+    const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
+    const unread = (balance: bigint, stretch = true): string =>
+      homeHtml(
+        rows,
+        undefined,
+        NOW,
+        '7d',
+        false,
+        [{ treasury: 'C0', balance }],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        stretch,
+      );
+    expect(unread(12_000_000n)).toContain(
+      '<div class="kpi-c recon">This page can no longer read some older payments. ' +
+        'Stellar holds <span title="0.20">0.20</span> USDC more than it shows.</div>',
+    );
+    expect(unread(8_500_000n)).toContain('<span title="0.15">0.15</span> USDC less than it shows.');
+    expect(unread(12_000_000n)).not.toContain('recon bad');
+    expect(unread(10_000_000n)).toContain('Matches the balance held on Stellar.');
+    expect(unread(12_000_000n, false)).toContain('recon bad');
+  });
+
   it('claims no match with the chain while offline', () => {
     const rows = rowsOf([paid(NOW - 100, 10_000_000n)]);
     const held = [{ treasury: 'C0', balance: 10_000_000n }];
