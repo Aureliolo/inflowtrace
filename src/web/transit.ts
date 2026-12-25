@@ -69,6 +69,8 @@ const restingOnFailure =
     }
   };
 
+const MAX_SPANS = 20;
+const PARALLEL_SPANS = 4;
 const inSpans =
   (transport: Transport, span: bigint): Transport =>
   (args) => {
@@ -78,14 +80,16 @@ const inSpans =
       if (call.method !== 'eth_getLogs') return inner.request(body, options);
       const [filter] = call.params;
       const last = BigInt(filter.toBlock);
-      const logs: unknown[] = [];
+      const spans: [bigint, bigint][] = [];
       for (let from = BigInt(filter.fromBlock); from <= last; from += span) {
-        const to = from + span - 1n < last ? from + span - 1n : last;
-        const params = [{ ...filter, fromBlock: numberToHex(from), toBlock: numberToHex(to) }];
-        const page: unknown = await inner.request({ method: call.method, params }, options);
-        logs.push(...(page as unknown[]));
+        if (spans.length === MAX_SPANS) throw new Error('block range too wide for this address');
+        spans.push([from, from + span - 1n < last ? from + span - 1n : last]);
       }
-      return logs as never;
+      const pages = await inBatches(spans, PARALLEL_SPANS, async ([from, to]): Promise<unknown> => {
+        const params = [{ ...filter, fromBlock: numberToHex(from), toBlock: numberToHex(to) }];
+        return inner.request({ method: call.method, params }, options);
+      });
+      return (pages as unknown[][]).flat() as never;
     };
     return { ...inner, request };
   };

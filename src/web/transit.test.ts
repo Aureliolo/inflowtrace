@@ -315,7 +315,7 @@ describe('sourceTransport', () => {
     expect(hosts).toEqual(['api.avax-test.network']);
   });
 
-  const logsFrom = async (refused: boolean) => {
+  const logsFrom = async (refused: boolean, toBlock = 1249n) => {
     const spans: bigint[] = [];
     const fetchFn: typeof fetch = (input, init) => {
       if (hostOf(input).endsWith('publicnode.com')) return Promise.reject(new TypeError('Failed to fetch'));
@@ -330,12 +330,16 @@ describe('sourceTransport', () => {
     const logs = createPublicClient({
       chain: avalancheFuji,
       transport: sourceTransport('avalanche-fuji', { fetchFn, retryDelay: 1 }),
-    }).getLogs({ fromBlock: 1000n, toBlock: 1249n });
+    }).getLogs({ fromBlock: 1000n, toBlock });
     return { logs: await logs.catch(() => 'failed'), spans };
   };
 
   it('asks an address that takes 100 blocks in spans of that size', async () => {
     expect(await logsFrom(false)).toEqual({ logs: [], spans: [100n, 100n, 50n] });
+  });
+
+  it('fails a range that needs more than 20 spans without asking for any of it', async () => {
+    expect(await logsFrom(false, 3000n)).toEqual({ logs: 'failed', spans: [] });
   });
 
   it('fails a refused log range rather than listing nothing', async () => {
