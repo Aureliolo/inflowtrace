@@ -17,9 +17,18 @@ import {
   lookUp,
   signClaim,
   targetsOf,
+  withRefundTime,
   type Reads,
 } from './deposit-model.ts';
-import { badHashHtml, claimedHtml, failureHtml, pageHtml, resultHtml, wrongWalletHtml } from './deposit-view.ts';
+import {
+  badHashHtml,
+  claimedHtml,
+  failureHtml,
+  pageHtml,
+  resultHtml,
+  stepsHtml,
+  wrongWalletHtml,
+} from './deposit-view.ts';
 import { depositAddressOf } from './pay-model.ts';
 import { SANDBOX_TREASURY, config, withSandboxTreasury } from './testing.ts';
 
@@ -512,6 +521,120 @@ describe('the lookup', () => {
   it('puts the focus back in the field after a search, and takes none on a fresh page', () => {
     expect(pageHtml(EXAMPLE_TX)).toContain(' autofocus ');
     expect(pageHtml('')).not.toContain('autofocus');
+  });
+});
+
+describe("Circle's transfer, step by step", () => {
+  const BURNED = 1798104826;
+  const ARRIVED = 1798104849;
+  const SENT = 1798104944;
+  const BACK = 1798104961;
+  const MINT = `0x${'d'.repeat(64)}`;
+  const refunded = { kind: 'refund' as const, txHash: 'c'.repeat(64), at: SENT };
+  const at = (time: number): string => `${new Date(time * 1000).toISOString().slice(11, 19)} UTC`;
+  const clocked = (refund = MINT): Reads => ({
+    ...reads(real(), refund),
+    sourceTime: (_, tx) => Promise.resolve(tx === MINT ? BACK : BURNED),
+  });
+  const times = (html: string): string[] => html.match(/\d\d:\d\d:\d\d UTC/g) ?? [];
+  const steps = async (from: Reads, snapshot: Deposit[] = [], tx: string = EXAMPLE_TX): Promise<string> => {
+    const found = await lookUp(from, config, tx, snapshot);
+    return stepsHtml((await withRefundTime(from, found)) ?? found);
+  };
+
+  it('lists a refund with four times, each from its own source', async () => {
+    const html = await steps(clocked(), [deposit(999n, refunded)]);
+    expect(html).toContain("Circle's transfer, step by step");
+    expect(times(html)).toEqual([BURNED, ARRIVED, SENT, BACK].map(at));
+    expect(html).toContain('Refund received on Base Sepolia');
+    expect(resultHtml(await lookUp(clocked(), config, EXAMPLE_TX, [deposit(999n, refunded)]))).not.toContain(
+      '<dt>Time</dt>',
+    );
+  });
+
+  it('never lends the arrival time to a burn it could not read', async () => {
+    scanned(deposit(43n));
+    const html = await steps({ ...reads(real()), sourceTime: () => Promise.reject(new Error('down')) });
+    expect(html).toContain('Time not read.');
+    expect(times(html)).toEqual([at(ARRIVED)]);
+  });
+
+  it('gives an automatic credit no time of its own', async () => {
+    scanned(deposit(43n));
+    const html = await steps(clocked());
+    expect(html).toContain('In the same transaction.');
+    expect(times(html)).toEqual([BURNED, ARRIVED].map(at));
+  });
+
+  it('gives no time to the step Circle signs', async () => {
+    const html = await steps(clocked(), [deposit(999n, refunded)]);
+    const [signed = ''] = /Signed by Circle.*?<\/li>/.exec(html) ?? [];
+    expect(signed).toContain('Circle publishes no time for this step.');
+    expect(signed).toContain("See Circle's answer");
+    expect(signed).not.toContain('UTC');
+  });
+
+  it('times a release with no earlier credit, and a hand credit before a release', async () => {
+    const release = { kind: 'release' as const, txHash: 'c'.repeat(64), customerId: '43', at: SENT };
+    const alone = await steps(clocked(), [deposit(43n, release)]);
+    expect(alone).toContain('Released for customer ID 43');
+    expect(alone).not.toContain('In the same transaction.');
+    expect(times(alone).at(-1)).toBe(at(SENT));
+    const matched = await steps(clocked(), [deposit(999n, { ...release, creditTx: 'e'.repeat(64), creditAt: BACK })]);
+    expect(matched).toContain('Matched by hand');
+    expect(times(matched).at(-1)).toBe(at(BACK));
+  });
+
+  it('says the time is the second approval when two approvers signed', async () => {
+    const said = 'Two approvers signed. This is the time of the second.';
+    expect(await steps(clocked(), [deposit(999n, { ...refunded, firstApprover: 'G' })])).toContain(said);
+    expect(await steps(clocked(), [deposit(999n, refunded)])).not.toContain(said);
+  });
+
+  it('keeps the recorded arrival and refund times once the RPC has dropped its events', async () => {
+    const recorded = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
+    const html = await steps(clocked(), recorded);
+    expect(html).toContain('24 Dec, 09:34:09 UTC');
+    expect(html).toContain('24 Dec, 09:35:44 UTC');
+  });
+
+  it('shows the result before it reads the refund time', async () => {
+    const sourceTime = vi.fn<Reads['sourceTime']>(() => Promise.resolve(BURNED));
+    const found = await lookUp({ ...clocked(), sourceTime }, config, EXAMPLE_TX, [deposit(999n, refunded)]);
+    expect(sourceTime).toHaveBeenCalledTimes(1);
+    expect(stepsHtml(found)).toContain('Reading the time.');
+  });
+
+  it('keeps the refund link when its time cannot be read, and says when there is no refund yet', async () => {
+    const failing: Reads = { ...clocked(), sourceTime: () => Promise.reject(new Error('down')) };
+    const unread = await steps(failing, [deposit(999n, refunded)]);
+    expect(unread).toContain(`sepolia.basescan.org/tx/${MINT}`);
+    expect(times(unread)).toEqual([ARRIVED, SENT].map(at));
+    const waiting = await steps({ ...clocked(), iris: irisOf(real()) }, [deposit(999n, refunded)]);
+    expect(waiting).toContain('Not found yet.');
+  });
+
+  it('reads the burn time for a Stellar hash only when the burn is recorded', async () => {
+    const paid = deposit(43n);
+    scanned(paid);
+    expect(await steps(clocked(), [], paid.txHash)).toContain('Burn transaction not known.');
+    const { chain } = paid;
+    if (!chain?.cctp) throw new Error('no CCTP record');
+    scanned({ ...paid, chain: { ...chain, cctp: { ...chain.cctp, burnTx: EXAMPLE_TX } } });
+    expect(times(await steps(clocked(), [], paid.txHash))).toEqual([BURNED, ARRIVED].map(at));
+  });
+
+  it('lists nothing before the arrival or for another business, and calls that time Sent', async () => {
+    const onTheWay = await shown(reads({ ...real(), destinationMintTxHash: undefined }));
+    expect(onTheWay).not.toContain('step by step');
+    expect(onTheWay).toContain('<dt>Sent</dt>');
+    expect(onTheWay).toContain(at(BURNED));
+    const other = real();
+    other.message = other.message.replace(
+      /9d4500487d81899ce56f3427e399e47ea9b07be9e42394de9fc723355a25ba90/g,
+      '11'.repeat(32),
+    );
+    expect(await shown(reads(other))).not.toContain('step by step');
   });
 });
 
