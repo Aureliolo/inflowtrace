@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyHtml, debounce, focusHeading, redraw, rpcFetch, untilDrawn } from './shared.ts';
+import { copyHtml, debounce, focusHeading, initCopy, redraw, rpcFetch, untilDrawn } from './shared.ts';
 
 const ask = () => rpcFetch('https://rpc.test', { method: 'POST', headers: {}, body: '{}' });
 
@@ -72,6 +72,50 @@ describe('copyHtml', () => {
     const html = copyHtml('CABC<1>', 'treasury contract ID');
     expect(html).toContain('<span class="mono">CABC&lt;1&gt;</span>');
     expect(html).toContain('data-copy="CABC&lt;1&gt;" aria-label="Copy treasury contract ID"');
+  });
+});
+
+describe('initCopy', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const copied = async (): Promise<{ textContent: string }> => {
+    const box = { textContent: '' };
+    class Button {
+      dataset = { copy: 'x' };
+      innerHTML = '';
+      textContent = '';
+      closest(): this {
+        return this;
+      }
+    }
+    let click: (event: { target: unknown }) => void = () => undefined;
+    vi.stubGlobal('Element', Button);
+    vi.stubGlobal('document', {
+      getElementById: () => box,
+      addEventListener: (_type: string, listener: typeof click) => {
+        click = listener;
+      },
+    });
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
+    initCopy();
+    click({ target: new Button() });
+    await Promise.resolve();
+    return box;
+  };
+
+  it('says Copied to a screen reader, since the label hides the new button text', async () => {
+    expect((await copied()).textContent).toBe('Copied');
+  });
+
+  it('leaves a later message in place when the copy label goes back', async () => {
+    const box = await copied();
+    box.textContent = 'Payment received.';
+    vi.advanceTimersByTime(1500);
+    expect(box.textContent).toBe('Payment received.');
   });
 });
 
@@ -247,6 +291,14 @@ describe('redraw', () => {
     expect(page.activeElement).toBe(nodes.findLast((n) => n.matches('a')));
   });
 
+  it.each(['data-act', 'data-net', 'data-method'])('keeps the focus on the same %s control', (name) => {
+    const at = (value: string): string => `<button type="button" ${name}="${value}"></button>`;
+    draw(at('old'));
+    by(name, 'old')?.focus();
+    draw(at('new') + at('old'));
+    expect(page.activeElement?.getAttribute(name)).toBe('old');
+  });
+
   it.each(['data-open', 'data-hist'])('keeps the focus on its own %s button when a row lands above', (name) => {
     const at = (tx: string): string => `<button type="button" ${name}="${tx}"></button>`;
     draw(at('old'));
@@ -263,6 +315,14 @@ describe('redraw', () => {
     draw(html);
     expect(page.activeElement).toBe(element('h2'));
     expect(page.activeElement?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('leaves the chosen tab in the Tab order when the focused one was not', () => {
+    const tab = (index: string): string => `<button type="button" data-method="wallet" tabindex="${index}"></button>`;
+    draw(tab('-1'));
+    by('data-method', 'wallet')?.focus();
+    draw(tab('0'));
+    expect(page.activeElement?.getAttribute('tabindex')).toBe('0');
   });
 
   it('waits while a date field or select has the focus, and draws once it is left', () => {

@@ -98,6 +98,7 @@ try {
     const records = [deposit(1), deposit(2, '1234'), deposit(6, '1234')];
     return url.pathname.includes(POOL) ? records : [...records, opened];
   };
+  let directoryReads = 0;
   await context.route(
     (url) => !url.href.startsWith(base),
     (route) => {
@@ -109,8 +110,21 @@ try {
       const host = new URL(request.url()).hostname;
       const json = (data: unknown) =>
         route.fulfill({ contentType: 'application/json', headers: cors, body: JSON.stringify(data) });
-      if (host === 'horizon.stellar.org')
-        return json({ _embedded: { records: horizonRecords(new URL(request.url())) } });
+      if ((host === 'horizon.stellar.org' || host === 'api.stellar.expert') && request.method() !== 'GET')
+        problems.push(`memos: ${request.method()} ${request.url()} is not a read.`);
+      if (host === 'api.stellar.expert') {
+        directoryReads += 1;
+        return directoryReads === 1
+          ? route.fulfill({ status: 404, headers: cors })
+          : json({ name: 'Binance', tags: ['exchange'] });
+      }
+      if (host === 'horizon.stellar.org') {
+        const url = new URL(request.url());
+        const [, root, , part] = url.pathname.split('/');
+        if (root === 'accounts' && part === undefined) return json({ sequence: '1', data: {}, balances: [] });
+        const records = horizonRecords(url);
+        return json({ _embedded: { records: root === 'transactions' ? records.slice(0, 1) : records } });
+      }
       if (host === 'soroban-testnet.stellar.org') return json({ jsonrpc: '2.0', id, ...stellarReply(method) });
       if (new URL(request.url()).pathname === '/webhooks')
         return json([
@@ -274,6 +288,26 @@ try {
   await again.catch(() => {
     problems.push('desk: Check account does not read the same account again.');
   });
+  const refund = desk.locator('#memo-body tr.ex');
+  const beforeCheck = problems.length;
+  await desk.locator('[data-memo-check]').click();
+  await refund.locator('h3', { hasText: 'No sign against a refund' }).waitFor({ timeout: 30_000 });
+  if ((await refund.locator('[data-copy]').count()) !== 4)
+    problems.push('desk: a passed refund check does not show four Copy buttons.');
+  if ((await refund.innerText()).includes('Copy unsigned transaction'))
+    problems.push('desk: a mainnet refund check offers a transaction.');
+  // The browser logs the 404 of an unlisted sender itself.
+  const unlisted = problems.findIndex((p, i) => i >= beforeCheck && p.includes('status of 404'));
+  if (unlisted >= 0) problems.splice(unlisted, 1);
+  await desk.locator('[data-memo-check]').first().click();
+  await refund
+    .getByText('StellarExpert lists the sender as Binance.')
+    .waitFor({ timeout: 30_000 })
+    .catch(() => {
+      problems.push('desk: a listed sender is not named.');
+    });
+  if ((await refund.getByRole('button', { name: 'Copy question' }).count()) !== 1)
+    problems.push('desk: a refused refund does not offer the question.');
   await go('home');
   await desk.locator('#home-body [data-per="3d"]').press('Enter');
   if ((await desk.evaluate(() => document.activeElement?.getAttribute('data-per'))) !== '3d')
@@ -1371,7 +1405,7 @@ try {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (
-      !(await refused.getByText('This payment link does not work').isVisible()) ||
+      !(await refused.locator('#app').getByText('This payment link does not work').isVisible()) ||
       (await refused.locator('.left, [data-net], .big').count())
     )
       problems.push('pay: the link ' + bad + ' shows more than the one message.');
@@ -1391,7 +1425,7 @@ try {
   const bare = await open('pay.html');
   await bare.locator('.co.inv').waitFor();
   if (
-    !(await bare.getByText('Demo business checkout').isVisible()) ||
+    !(await bare.locator('#app').getByText('Demo business checkout').isVisible()) ||
     !(await bare.getByRole('link', { name: 'Back to the desk' }).isVisible())
   )
     problems.push('pay: the bare pay page is not the demo checkout with a link to the desk.');
@@ -1410,7 +1444,8 @@ try {
     problems.push('pay: the page scrolls sideways at 390 px wide.');
   const [big, kvl] = await Promise.all(['.big', '.kvl'].map((s) => pay.locator(s).first().boundingBox()));
   if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
-  if (await pay.getByText('Open in wallet').count()) problems.push('pay: the extra Open in wallet button is back.');
+  if (await pay.locator('#app').getByText('Open in wallet').count())
+    problems.push('pay: the extra Open in wallet button is back.');
   await pay.locator('.netd summary').click();
   await pay.locator('[data-net="stellar"]').click();
   await pay.locator('[role=tab][data-method=scan]').click();
@@ -1532,13 +1567,14 @@ try {
     return { asked, shown: shown ? await within(shown, 5000) : true };
   };
   const stillSent = async (): Promise<boolean> =>
-    (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.nets [data-net]').count()) === 0;
+    (await pay.locator('#app').getByText('Do not pay again').isVisible()) &&
+    (await pay.locator('.nets [data-net]').count()) === 0;
   let lostText = '';
   const lostShown = async (): Promise<boolean> =>
-    (await pay.getByText(lostText).isVisible()) && (await pay.locator('.netd summary').isVisible());
+    (await pay.locator('#app').getByText(lostText).isVisible()) && (await pay.locator('.netd summary').isVisible());
   const unfoundShown = async (): Promise<boolean> =>
-    (await pay.getByText('We cannot find this payment').first().isVisible()) &&
-    (await pay.getByText('Check your wallet before paying again.').isVisible()) &&
+    (await pay.locator('#app').getByText('We cannot find this payment').first().isVisible()) &&
+    (await pay.locator('#app').getByText('Check your wallet before paying again.').isVisible()) &&
     (await pay.locator('.nets [data-net]').count()) === 0;
   const min = 60_000;
   const cases: [string, 'none' | 'success' | 'failed' | 'down', number, number, object, 'sent' | 'unfound' | 'lost'][] =
@@ -1586,7 +1622,7 @@ try {
   chain.count = 5;
   await seat(11 * 60_000);
   await settle();
-  if (!(await within(() => pay.getByText('Expected by').isVisible(), 5000)))
+  if (!(await within(() => pay.locator('#app').getByText('Expected by').isVisible(), 5000)))
     problems.push('pay: a slow burn does not say when to expect it.');
   chain.receipt = 'success';
   await settle();
@@ -1622,6 +1658,7 @@ try {
   await pay.reload();
   if (
     !(await pay
+      .locator('#app')
       .getByText('Do not pay again')
       .waitFor({ timeout: 15_000 })
       .then(
@@ -1781,6 +1818,11 @@ try {
           await audit.locator('#main [data-net]').first().waitFor({ state: 'attached' });
         if (path.startsWith('pay.html?id=999') || path === '404.html') await audit.locator('.co.inv').waitFor();
         await checkAccess(where);
+        if (path === '#memos') {
+          await audit.locator('[data-memo-check]').click();
+          await audit.locator('#memo-body h3', { hasText: 'Do not refund yet' }).waitFor({ timeout: 30_000 });
+          await checkAccess(`${where} refund check`);
+        }
         if (path === '#unmatched') {
           await audit.locator('[data-t="done"]').click();
           await checkAccess(`${where} resolved`);

@@ -30,13 +30,12 @@ describe('README quick start', () => {
     expect(block).not.toContain('settle an unmatched deposit yourself');
   });
 
-  it('runs the guard on the stranded plan under How to run and test', () => {
-    const block = section('How to run and test');
-    expect(block).toContain('npm run guard -- examples/plan-stranded.json');
+  it('runs the guard on a real stranded transfer', () => {
+    expect(readme).toContain('npm run guard -- examples/stranded/2026-10-03-base-20.json');
   });
 
   it('limits the guard claim to an inbound burn plan and links the deployment doc', () => {
-    expect(readme).toContain('refuses a cross-chain burn whose');
+    expect(readme).toContain('The guard checks that burn before anything is sent.');
     expect(readme).toContain('[docs/deployment.md](docs/deployment.md)');
   });
 
@@ -62,7 +61,7 @@ describe('test names in the invariants', () => {
       .flatMap((folder) => sources(folder, '.test.ts'))
       .flatMap((text) => [...text.matchAll(/(?:\b(?:it|test)|\]\))\(\s*(['"`])(.*?)\1,/gu)]);
     const existing = new Set([...rust.map((m) => m[1]), ...typescript.map((m) => m[2])]);
-    const lists = [...invariants.matchAll(/Tests?:((?:(?:,| and in the receiver)? `[^`]+`)+)(?:\.|, which)/gu)];
+    const lists = [...invariants.matchAll(/Tests?:((?:,?(?: and in the receiver)? `[^`]+`)+)(?:\.|, which)/gu)];
     expect(lists).toHaveLength([...invariants.matchAll(/Tests?:/gu)].length);
     const named = lists.flatMap((list) => [...(list[1] ?? '').matchAll(/`([^`]+)`/gu)].map((m) => m[1] ?? ''));
     expect(named.filter((name) => !existing.has(name))).toEqual([]);

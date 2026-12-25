@@ -8,7 +8,7 @@ import type { StrayItem } from '../demo/page.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { RECORDED } from '../refund/stellar.ts';
-import { LAPSED_HTML, SENT_HOLD_SECONDS, outcomeHtml, releaseSent, type StrayAction } from './actions.ts';
+import { LAPSED_HTML, SENT_HOLD_SECONDS, outcomeHtml, releaseSent, type Outcome, type StrayAction } from './actions.ts';
 import { holdsVote, limitOf, withApproval } from './approvals.ts';
 import { toCctpAmount } from '../burn/chains.ts';
 import {
@@ -105,6 +105,13 @@ function recordedRunHtml({ treasury }: WebConfig): string {
   const amount = `${moneyText(run.amount, treasury.minAmount)} USDC`;
   const text = `${amount} for unknown ID ${String(run.hookCustomerId)}, credited to customer ${settled.customerId} on ${dayOf(settled.at)}`;
   return `<p class="hint">Recorded run: <a href="${depositHash(run.txHash)}">${text}</a> (main treasury).</p>`;
+}
+
+function spokenOutcome(action: StrayAction, outcome: Outcome): string {
+  if (outcome.ok) return `Approved. The ${action.kind === 'refund' ? 'refund is sent' : 'payment is credited'}.`;
+  if (outcome.message === RECORDED) return 'First approval recorded. A second approver must approve too.';
+  // A link in a hidden region would still take keyboard focus.
+  return outcomeHtml(outcome).replace(/ <a [\s\S]*<\/a>|<\/?span[^>]*>/g, '');
 }
 
 export function mountSandbox(
@@ -217,10 +224,11 @@ export function mountSandbox(
     byId('test-payment-amount').textContent = testAmount(id, twice() && large.checked);
     customer.setAttribute('aria-invalid', String(id === undefined));
     hint.className = id === undefined ? 'hint bad' : 'hint';
-    hint.textContent =
+    const advice =
       id === undefined || (!held && refusal === '')
         ? testPaymentHint(id, stray, customer.value.trim() === '', customerName(id ?? 0n, shown.customers))
         : '';
+    if (hint.textContent !== advice) hint.textContent = advice;
     byId('test-payment-left').textContent = held || rejected || refusal !== '' ? '' : testLeft(availability?.left);
     const ready = toSettle === undefined ? 'Send payment' : 'Go to open deposit';
     const label = availability === undefined && !held ? `${spinIcon}Checking` : ready;
@@ -306,9 +314,7 @@ export function mountSandbox(
         ...(offer && { next: true as const }),
       });
       const result = results.get(tx);
-      below =
-        (result === undefined ? '' : `<div class="res" aria-live="polite">${result}</div>`) +
-        legNote(current, leg, now);
+      below = (result === undefined ? '' : `<div class="res">${result}</div>`) + legNote(current, leg, now);
     }
     redraw(
       rest,
@@ -530,6 +536,7 @@ export function mountSandbox(
     settledSinceRead ||= outcome.ok || outcome.message === RECORDED;
     acting = false;
     render();
+    byId('sandbox-said').innerHTML = spokenOutcome(action, outcome);
     await refresh();
   }
 

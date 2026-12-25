@@ -90,8 +90,12 @@ export const browserGet = (url: string): Promise<Response> => fetch(url, { signa
 
 export const irisFetch = (url: string): Promise<Response> => fetch(url, { signal: AbortSignal.timeout(LOOKUP_MS) });
 
-export const copyHtml = (value: string, what: string): string =>
-  `<span class="mono">${escapeHtml(value)}</span>` +
+export const copyHtml = (
+  value: string,
+  what: string,
+  shown = `<span class="mono">${escapeHtml(value)}</span>`,
+): string =>
+  shown +
   `<button class="btn icb" type="button" data-copy="${escapeHtml(value)}" aria-label="Copy ${what}">${icon('copy')}` +
   `</button>`;
 
@@ -156,11 +160,14 @@ const MARKS = [
   'data-try-send',
   'data-try-dismiss',
   'data-day',
+  'data-act',
+  'data-net',
+  'data-method',
 ];
 const HALF_ENTERED = 'select, input[type="date"]';
 
 const markOf = (element: Element): string => {
-  const around = element.parentElement?.closest('section, tr[id]');
+  const around = element.parentElement?.closest('section, tr[id], details[id]');
   return [
     element.tagName,
     around?.getAttribute('id') ?? around?.getAttribute('aria-label') ?? '',
@@ -252,7 +259,7 @@ export function redraw(host: Element, html: string, asked = false): void {
   const target =
     marked(host, mark)[place] ?? (inside.getAttribute('data-from') === null ? undefined : successor(inside));
   // A heading is only focusable once it is told to be.
-  if (tabindex === '-1') target?.setAttribute('tabindex', '-1');
+  if (tabindex === '-1' && target?.getAttribute('tabindex') === null) target.setAttribute('tabindex', '-1');
   const disabled = (target?.getAttribute('disabled') ?? null) !== null;
   const reachable =
     disabled && target ? target.parentElement?.querySelector<HTMLElement>('button:not([disabled])') : target;
@@ -265,6 +272,16 @@ export function focusHeading(host: Element): void {
   heading?.focus();
 }
 
+export function announce(text: string): void {
+  const box = document.getElementById('said');
+  if (box) box.textContent = text;
+}
+
+export function unsay(text: string): void {
+  const box = document.getElementById('said');
+  if (box?.textContent === text) box.textContent = '';
+}
+
 export function initCopy(): void {
   document.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest<HTMLElement>('[data-copy]') : null;
@@ -273,7 +290,9 @@ export function initCopy(): void {
     button.dataset['label'] = label;
     const say = (text: string): void => {
       button.textContent = text;
+      announce(text);
       setTimeout(() => {
+        unsay(text);
         button.innerHTML = label;
       }, 1500);
     };
