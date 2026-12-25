@@ -1,6 +1,6 @@
 import approvers from '../../data/approvers.json' with { type: 'json' };
 import deployments from '../../data/deployments.json' with { type: 'json' };
-import { shortId } from './shared.ts';
+import { csvText, shortId } from './shared.ts';
 import { StrKey } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { actionsOf } from './actions.ts';
@@ -265,6 +265,46 @@ describe('resolved table', () => {
       { kind: 'release', txHash: 'f'.repeat(64), customerId: '43', at: 1_797_336_000, approver: `G${'A'.repeat(54)}Z` },
     );
     expect(table([credited])).not.toContain('Not recorded on chain');
+  });
+
+  it('keeps the credit of a released deposit apart from the release in the table and the CSV', () => {
+    const by = `G${'A'.repeat(54)}Z`;
+    const released = stray(
+      {},
+      {
+        kind: 'release',
+        txHash: 'f'.repeat(64),
+        creditTx: 'b'.repeat(64),
+        creditAt: 1_797_336_000,
+        customerId: '43',
+        approver: by,
+        firstApprover: 'GA',
+        at: 1_797_422_400,
+      },
+    );
+    const when = (seconds: number): string => approvedWhen(new Date(seconds * 1000).toISOString());
+    const html = table([released]);
+    expect(html).toContain('<td>Credit: GA and <span');
+    expect(html).toContain(`<td>Credit: ${when(1_797_336_000)}<br>Release: ${when(1_797_422_400)}</td>`);
+    expect(html).toMatch(/<td>Credit: <a [^>]*tx\/b{64}"[^<]*<\/a><br>Release: <a [^>]*tx\/f{64}"/);
+    const [head = '', line = ''] = straysCsv([released], config.treasury, config.customers, [], []).split('\n');
+    const columns = [
+      'Settlement transaction',
+      'Settlement date (ISO 8601, UTC)',
+      'Credit transaction',
+      'Credit date (ISO 8601, UTC)',
+      'Credit approved by',
+    ];
+    expect(head.endsWith(csvText(columns, []))).toBe(true);
+    const cells = [
+      'f'.repeat(64),
+      new Date(1_797_422_400_000).toISOString(),
+      'b'.repeat(64),
+      new Date(1_797_336_000_000).toISOString(),
+      `GA and ${by}`,
+    ];
+    expect(line.endsWith(csvText(cells, []))).toBe(true);
+    expect(line.split(by)).toHaveLength(2);
   });
 
   it('shows an amount under the minimum with four decimals', () => {

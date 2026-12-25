@@ -53,7 +53,15 @@ const csvRecords = (csv: string) => {
 const creditedThenReleased = (approver: string) =>
   stray(
     { ledgerTime: T - 60, amount: 4_000_000n },
-    { kind: 'release', txHash: 'ee'.repeat(32), creditTx: 'bb'.repeat(32), customerId: '43', approver, at: T },
+    {
+      kind: 'release',
+      txHash: 'ee'.repeat(32),
+      creditTx: 'bb'.repeat(32),
+      creditAt: T - 30,
+      customerId: '43',
+      approver,
+      at: T,
+    },
   );
 const rowsOf = (transit?: Transit) =>
   paymentRows([paid(T - 100, 10_000_000n), refunded, credited, open], config.treasury, config.customers, transit, T);
@@ -136,8 +144,22 @@ describe('the export for reconciliation', () => {
         'Approved by': '',
         'Settlement transaction': 'ee'.repeat(32),
         'Credit transaction': 'bb'.repeat(32),
+        'Credit date (ISO 8601, UTC)': new Date((T - 30) * 1000).toISOString(),
         'Credit approved by': G,
       });
+  });
+
+  const releasedWith = (extra: object) => {
+    const released = creditedThenReleased(G);
+    const settled = { ...released.deposit.chain?.settled, ...extra };
+    return read([
+      { ...released, deposit: { ...released.deposit, chain: { ...released.deposit.chain, settled } } } as DeskItem,
+    ]);
+  };
+
+  it('gives both approvers of a released credit to the credit', () => {
+    for (const line of releasedWith({ firstApprover: 'GA' }))
+      expect(line).toMatchObject({ 'Approved by': '', 'Credit approved by': `GA and ${G}` });
   });
 
   it('says an approval was post-quantum', () => {
@@ -147,13 +169,7 @@ describe('the export for reconciliation', () => {
   });
 
   it('says the approval of a released credit was post-quantum', () => {
-    const released = creditedThenReleased(G);
-    const settled = { ...released.deposit.chain?.settled, postQuantum: true };
-    const signed = {
-      ...released,
-      deposit: { ...released.deposit, chain: { ...released.deposit.chain, settled } },
-    } as DeskItem;
-    for (const line of read([signed]))
+    for (const line of releasedWith({ postQuantum: true }))
       expect(line).toMatchObject({ 'Approved by': '', 'Credit approved by': `Post-quantum key ${G}` });
   });
 
@@ -347,7 +363,7 @@ describe('payments filters, paging and export', () => {
     expect(head).toContain(
       'Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,"Date (ISO 8601, UTC)",Stellar transaction,',
     );
-    expect(line).toBe(`1.50,1.4998050,In,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(12)}`);
+    expect(line).toBe(`1.50,1.4998050,In,Credited,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(13)}`);
     expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(
       /^0\.9999,0\.9999000,/,
     );

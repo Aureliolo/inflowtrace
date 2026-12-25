@@ -47,13 +47,13 @@ export function settlementEvents(
   key: string,
 ): WebhookEvent[] {
   const customer = settled.customerId !== undefined && { customerId: settled.customerId };
-  const unmatched = (type: string, settlementTx: string): WebhookEvent =>
-    event(`unmatched_deposit.${type}`, at, { ...base, ...origin, ...customer, settlementTx }, key);
+  const unmatched = (type: string, settlementTx: string, created = at): WebhookEvent =>
+    event(`unmatched_deposit.${type}`, created, { ...base, ...origin, ...customer, settlementTx }, key);
   if (settled.kind === 'refund') return [unmatched('refunded', settled.txHash)];
   if (settled.kind === 'credit') return [unmatched('credited', settled.txHash)];
   if (settled.kind !== 'release') return [];
   return [
-    ...(settled.creditTx === undefined ? [] : [unmatched('credited', settled.creditTx)]),
+    ...(settled.creditTx === undefined ? [] : [unmatched('credited', settled.creditTx, settled.creditAt)]),
     event(
       'deposit.released',
       at,
