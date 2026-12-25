@@ -1405,7 +1405,7 @@ try {
     const refused = await open(bad);
     await refused.locator('.co.inv').waitFor();
     if (
-      !(await refused.getByText('This payment link does not work').isVisible()) ||
+      !(await refused.locator('#app').getByText('This payment link does not work').isVisible()) ||
       (await refused.locator('.left, [data-net], .big').count())
     )
       problems.push('pay: the link ' + bad + ' shows more than the one message.');
@@ -1425,7 +1425,7 @@ try {
   const bare = await open('pay.html');
   await bare.locator('.co.inv').waitFor();
   if (
-    !(await bare.getByText('Demo business checkout').isVisible()) ||
+    !(await bare.locator('#app').getByText('Demo business checkout').isVisible()) ||
     !(await bare.getByRole('link', { name: 'Back to the desk' }).isVisible())
   )
     problems.push('pay: the bare pay page is not the demo checkout with a link to the desk.');
@@ -1444,7 +1444,8 @@ try {
     problems.push('pay: the page scrolls sideways at 390 px wide.');
   const [big, kvl] = await Promise.all(['.big', '.kvl'].map((s) => pay.locator(s).first().boundingBox()));
   if (!big || !kvl || !(big.y < kvl.y)) problems.push('pay: at 390 x 844 the amount does not come first.');
-  if (await pay.getByText('Open in wallet').count()) problems.push('pay: the extra Open in wallet button is back.');
+  if (await pay.locator('#app').getByText('Open in wallet').count())
+    problems.push('pay: the extra Open in wallet button is back.');
   await pay.locator('.netd summary').click();
   await pay.locator('[data-net="stellar"]').click();
   await pay.locator('[role=tab][data-method=scan]').click();
@@ -1566,13 +1567,14 @@ try {
     return { asked, shown: shown ? await within(shown, 5000) : true };
   };
   const stillSent = async (): Promise<boolean> =>
-    (await pay.getByText('Do not pay again').isVisible()) && (await pay.locator('.nets [data-net]').count()) === 0;
+    (await pay.locator('#app').getByText('Do not pay again').isVisible()) &&
+    (await pay.locator('.nets [data-net]').count()) === 0;
   let lostText = '';
   const lostShown = async (): Promise<boolean> =>
-    (await pay.getByText(lostText).isVisible()) && (await pay.locator('.netd summary').isVisible());
+    (await pay.locator('#app').getByText(lostText).isVisible()) && (await pay.locator('.netd summary').isVisible());
   const unfoundShown = async (): Promise<boolean> =>
-    (await pay.getByText('We cannot find this payment').first().isVisible()) &&
-    (await pay.getByText('Check your wallet before paying again.').isVisible()) &&
+    (await pay.locator('#app').getByText('We cannot find this payment').first().isVisible()) &&
+    (await pay.locator('#app').getByText('Check your wallet before paying again.').isVisible()) &&
     (await pay.locator('.nets [data-net]').count()) === 0;
   const min = 60_000;
   const cases: [string, 'none' | 'success' | 'failed' | 'down', number, number, object, 'sent' | 'unfound' | 'lost'][] =
@@ -1620,7 +1622,7 @@ try {
   chain.count = 5;
   await seat(11 * 60_000);
   await settle();
-  if (!(await within(() => pay.getByText('Expected by').isVisible(), 5000)))
+  if (!(await within(() => pay.locator('#app').getByText('Expected by').isVisible(), 5000)))
     problems.push('pay: a slow burn does not say when to expect it.');
   chain.receipt = 'success';
   await settle();
@@ -1656,6 +1658,7 @@ try {
   await pay.reload();
   if (
     !(await pay
+      .locator('#app')
       .getByText('Do not pay again')
       .waitFor({ timeout: 15_000 })
       .then(
