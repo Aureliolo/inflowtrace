@@ -75,7 +75,7 @@ export const CHAINS = {
     rpc: 'https://avalanche-fuji-c-chain-rpc.publicnode.com',
     // viem's default Fuji RPC refuses eth_getLogs over 100 blocks.
     defaultLogRange: 100n,
-    logRange: 10_000n,
+    logRange: 2_000n,
     recentBlocks: 900n,
   },
 } as const satisfies Record<

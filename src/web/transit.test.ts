@@ -338,6 +338,12 @@ describe('sourceTransport', () => {
     expect(await logsFrom(false)).toEqual({ logs: [], spans: [100n, 100n, 50n] });
   });
 
+  it('reads a whole Fuji range from the address that takes 100 blocks', async () => {
+    const { logs, spans } = await logsFrom(false, 1000n + CHAINS['avalanche-fuji'].logRange - 1n);
+    expect(logs).toEqual([]);
+    expect(spans).toHaveLength(20);
+  });
+
   it('fails a range that needs more than 20 spans without asking for any of it', async () => {
     expect(await logsFrom(false, 3000n)).toEqual({ logs: 'failed', spans: [] });
   });
