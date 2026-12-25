@@ -131,7 +131,7 @@ async function route(request: Request, deps: SettleDeps, config: SettleConfig): 
   if (text === undefined) return refuse(413, 'The request body is too large.');
   const asked = parseRequest(text);
   if (!asked) return refuse(400, 'Send the treasury, the deposit hash, the action and, for a credit, the customer.');
-  if (asked.treasury !== treasury) return refuse(403, 'That is not the Test mode treasury.');
+  if (asked.treasury !== treasury) return refuse(403, 'This page is out of date. Reload it and try again.');
   const visitor = visitorKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
   if (!(await allow(visitor))) return refuse(429, 'Too many requests.', { 'retry-after': '60' });
   const item = (await deps.strays(asked.deposit)).find((s) => s.deposit.txHash === asked.deposit);

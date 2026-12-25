@@ -80,7 +80,8 @@ export async function openSource(
 
 function depositAddresses({ deployments, customers }: WebConfig, chain: ChainName): Address[] {
   const { history = [], sandbox, ...current } = deployments;
-  return [current, ...history, ...(sandbox ? [sandbox] : [])].flatMap((record: Deployments) =>
+  const test = sandbox ? [sandbox, ...(sandbox.history ?? [])] : [];
+  return [current, ...history, ...test].flatMap((record: Deployments) =>
     (record.customerIds ?? customers.map((c) => String(c.id))).flatMap(
       (id) => depositAddressOf(record, chain, BigInt(id)) ?? [],
     ),

@@ -8,6 +8,7 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { run, type Io } from './cli.ts';
 import { TESTNET_MESSENGER } from './deploy/deploy.ts';
+import { parseDeployments } from './deploy/record.ts';
 import { DEPLOYMENTS, fakeLive } from './live/fake.ts';
 import { verifiedSignatures } from './attack/signatures.ts';
 import { pqKeyId } from './refund/pq.ts';
@@ -36,7 +37,7 @@ const deployExec = vi.fn((_: string, args: string[]) =>
     ? { stdout: 'aa\n', stderr: `/tx/${'a'.repeat(64)}` }
     : args[1] === 'deploy'
       ? { stdout: `${DEPLOYMENTS.receiver.id}\n`, stderr: `/tx/${'b'.repeat(64)}` }
-      : { stdout: 'GX\n', stderr: '' },
+      : { stdout: `${args[1] === 'address' ? DEPLOYMENTS.deployer : 'GX'}\n`, stderr: '' },
 );
 
 describe('inflowtrace CLI', () => {
@@ -753,6 +754,45 @@ describe('inflowtrace CLI', () => {
     expect(twice.out).toContain('--force');
     expect((await run(['deploy', '--sandbox'], io({ write, exec, read: missing }))).code).toBe(1);
     expect(exec).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  const recorded = JSON.stringify({ ...DEPLOYMENTS, sandbox: { ...DEPLOYMENTS, history: [DEPLOYMENTS] } });
+  const withRecord = (path: string): string =>
+    path.endsWith('deployments.json') ? recorded : readFileSync(path, 'utf8');
+
+  it('keeps the Test mode pair it replaces in the history of the new one', async () => {
+    const write = vi.fn();
+    const say = vi.fn();
+    const r = await run(
+      ['deploy', '--sandbox', '--force', ...LIMITS, ...OUT_ARGS],
+      io({ write, say, exec: deployExec, fetch: ok(), read: withRecord }),
+    );
+    expect(r.code).toBe(0);
+    const { sandbox } = parseDeployments(written(write, 'deployments.json'));
+    expect(sandbox?.history?.map((pair) => pair.treasury.id)).toEqual([
+      DEPLOYMENTS.treasury.id,
+      DEPLOYMENTS.treasury.id,
+    ]);
+    expect(say).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['--sandbox is run without the key store', ['--sandbox', ...LIMITS, ...OUT_ARGS], undefined],
+    ['--sandbox is run with another identity', ['--sandbox', ...LIMITS, ...OUT_ARGS], 'GOTHER'],
+    ['the main pair is redeployed without the key store', [...MAIN], undefined],
+  ])('sends nothing and makes no key when %s', async (_, args, address) => {
+    const write = vi.fn();
+    const fetch = ok();
+    const exec = vi.fn((__: string, call: string[]) => {
+      if (call[1] === 'address' && address === undefined) throw new Error('no identity');
+      return { stdout: address ?? '', stderr: '' };
+    });
+    const r = await run(['deploy', '--force', ...args], io({ write, exec, fetch, read: withRecord }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('Nothing was sent.');
+    expect(exec.mock.calls.map(([, call]) => call.slice(0, 2).join(' '))).toEqual(['keys address']);
+    expect(fetch).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
   });
 
