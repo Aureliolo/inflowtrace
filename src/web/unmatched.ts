@@ -1,6 +1,6 @@
 import { CHAINS, chainOfDomain } from '../burn/chains.ts';
-import type { DeskItem, Approver } from '../demo/demo.ts';
-import type { StrayItem } from '../demo/page.ts';
+import type { DeskItem, Approver } from '../desk/items.ts';
+import type { StrayItem } from '../desk/html.ts';
 import type { Deployments } from '../deploy/record.ts';
 import { namedId } from '../recovery/classify.ts';
 import type { Customer, Treasury } from '../recovery/types.ts';

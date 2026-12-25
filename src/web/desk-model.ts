@@ -1,6 +1,6 @@
 import { depositFactoriesOf, type Deployments } from '../deploy/record.ts';
-import { deskItems, type DeskItem } from '../demo/demo.ts';
-import type { Approver } from '../demo/demo.ts';
+import { deskItems, type DeskItem } from '../desk/items.ts';
+import type { Approver } from '../desk/items.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { withDecisions } from '../scan/decisions.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';

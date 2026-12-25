@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { DeskItem } from '../demo/demo.ts';
+import type { DeskItem } from '../desk/items.ts';
 import { customersHtml, payLinkDialog, payLinkHtml, payLinkInvoices } from './customers.ts';
 import { paymentRows, rowAmount } from './payments.ts';
 import { depositAddress } from '../deposit/address.ts';

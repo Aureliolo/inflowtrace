@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { amountHtml, paidTable, strayCards, ownTable } from '../demo/page.ts';
-import { deskItems, type DeskItem } from '../demo/demo.ts';
-import { groupDesk } from '../demo/page.ts';
+import { amountHtml, paidTable, strayCards, ownTable } from '../desk/html.ts';
+import { deskItems, type DeskItem } from '../desk/items.ts';
+import { groupDesk } from '../desk/html.ts';
 import { alice, bob } from '../recovery/fixtures.ts';
 import { treasuriesOf } from '../deploy/record.ts';
 import { paymentRows } from './payments.ts';

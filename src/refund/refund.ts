@@ -10,7 +10,7 @@ import type { Live } from '../live/live.ts';
 import type { Attestation } from '../relayer/attestation.ts';
 import { notStarted, readIfThere, type CliResult } from '../result.ts';
 import type { Deposit } from '../recovery/types.ts';
-import { viaDepositAddress, type Approver } from '../demo/demo.ts';
+import { viaDepositAddress, type Approver } from '../desk/items.ts';
 import type { DepositFactory } from '../deposit/address.ts';
 import { depositFactoriesOf } from '../deploy/record.ts';
 import { plainSettleError, recordedText, type Settler } from './stellar.ts';

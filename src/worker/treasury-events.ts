@@ -1,6 +1,6 @@
 import { STELLAR_DOMAIN } from '../burn/chains.ts';
 import { depositFactoriesOf } from '../deploy/record.ts';
-import { deskItems, type DeskItem } from '../demo/demo.ts';
+import { deskItems, type DeskItem } from '../desk/items.ts';
 import { depositKey } from '../scan/decisions.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 import { parseCctpMessage, type CctpMessage } from '../scan/message.ts';

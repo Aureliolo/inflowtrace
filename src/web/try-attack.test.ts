@@ -123,6 +123,7 @@ describe('tryAttack', () => {
     const html = attackPanelHtml();
     expect(new Set(html.match(/aria-label="Run: [^"]+"/g)).size).toBe(TRIES.length);
     expect(html).toContain('not the Test mode pair');
+    expect(html).toContain('docs/deployment.md#attacks-sent-and-refused');
   });
 
   it('gives the RPC server a time limit', () => {
