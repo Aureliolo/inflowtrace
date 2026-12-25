@@ -811,6 +811,15 @@ describe('a card the visitor is looking at', () => {
     expect(again.rest.innerHTML + again.top.innerHTML).toContain('Your test payment');
   });
 
+  it('empties the spoken arrival once the deposit is settled, so an equal one is said again', async () => {
+    remembered([], travelling(burn, '1'));
+    const { page, arrive } = await reading(older);
+    await arrive(mine);
+    expect(page.byId('sandbox-said').innerHTML).toContain('Held for review');
+    await arrive(settledNow(mine));
+    expect(page.byId('sandbox-said').innerHTML).toBe('');
+  });
+
   it('goes to another deposit after the visitor credits their own payment', async () => {
     remembered([mine.deposit.txHash]);
     const page = await live(settling({ ok: true, hash: 'c'.repeat(64) }), mine, older);
