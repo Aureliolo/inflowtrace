@@ -1,7 +1,7 @@
 import { formatUnits } from 'viem';
 import { CHAINS, STELLAR_EXPLORER, USDC_DECIMALS, chainOfDomain, type ChainName } from '../burn/chains.ts';
 import { claimLink } from '../claim/claim.ts';
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
 import { formatUsdc, joinList } from '../recovery/format.ts';
 import { attestationUrl } from '../relayer/attestation.ts';

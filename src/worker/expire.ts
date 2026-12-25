@@ -1,5 +1,5 @@
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
-import type { StrayItem } from '../demo/page.ts';
+import type { StrayItem } from '../desk/html.ts';
 import { createSettler, RECORDED } from '../refund/stellar.ts';
 import { setting } from '../stellar-cli.ts';
 import { liveSettler, repeats } from './settle.ts';

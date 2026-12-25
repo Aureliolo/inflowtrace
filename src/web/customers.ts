@@ -1,7 +1,7 @@
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn, type Deployments } from '../deploy/record.ts';
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import type { PaidInvoice } from '../recovery/analyse.ts';
 import { formatUsdc, joinList } from '../recovery/format.ts';
 import type { Customer } from '../recovery/types.ts';

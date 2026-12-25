@@ -4,7 +4,7 @@ import { mainAttacks, runAttacks, type Simulate } from '../attack/attack.ts';
 import { realSimulate } from '../attack/simulate.ts';
 import { STELLAR_CONTRACT_EXPLORER } from '../burn/chains.ts';
 import { approverOf } from '../deploy/record.ts';
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import { CONTRACT_REFUSALS } from '../refund/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';

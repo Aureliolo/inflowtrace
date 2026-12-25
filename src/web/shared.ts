@@ -1,4 +1,4 @@
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import { RPC_PACE, type RpcFetch } from '../scan/rpc.ts';
 import { icon } from './icons.ts';
 import { pacedFetch } from './iris.ts';

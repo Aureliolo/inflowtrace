@@ -1,5 +1,5 @@
 import { CHAINS } from '../burn/chains.ts';
-import { amountHtml, escapeHtml } from '../demo/page.ts';
+import { amountHtml, escapeHtml } from '../desk/html.ts';
 import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { SourceChain } from '../recovery/types.ts';
 import { cachePut } from './cache.ts';

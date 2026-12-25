@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Hex } from 'viem';
-import { deskItems } from '../demo/demo.ts';
+import { deskItems } from '../desk/items.ts';
 import { alice, bob, deposit, treasury } from '../recovery/fixtures.ts';
 import type { TimedReader } from '../watch/reader.ts';
 import { homeHtml, routes } from './home.ts';

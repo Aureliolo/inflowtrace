@@ -1,7 +1,7 @@
 import { BURN_TO_STELLAR } from '../scan/message.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
-import type { Approver, DeskItem } from '../demo/demo.ts';
-import { amountHtml, escapeHtml, when, type StrayItem } from '../demo/page.ts';
+import type { Approver, DeskItem } from '../desk/items.ts';
+import { amountHtml, escapeHtml, when, type StrayItem } from '../desk/html.ts';
 import { approverOf, treasuriesOf, type Deployments } from '../deploy/record.ts';
 import { contractOf, displayAddress } from '../recovery/address.ts';
 import { matchInvoices } from '../recovery/analyse.ts';

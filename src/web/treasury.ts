@@ -1,6 +1,6 @@
 import { CHAINS, STELLAR_CONTRACT_EXPLORER } from '../burn/chains.ts';
 import { treasuriesOf, type Deployments } from '../deploy/record.ts';
-import { amountHtml } from '../demo/page.ts';
+import { amountHtml } from '../desk/html.ts';
 import { chainLabel, joinList } from '../recovery/format.ts';
 import type { Treasury } from '../recovery/types.ts';
 import { icon } from './icons.ts';

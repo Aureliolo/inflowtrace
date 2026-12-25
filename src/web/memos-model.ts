@@ -1,5 +1,5 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import { check } from '../memos/check.ts';
 import { horizon, NETWORKS, type GetFetch, type HorizonIo, type Network, type Payment } from '../memos/horizon.ts';
 import { historyOf, printable, type Owner } from '../memos/owner.ts';
