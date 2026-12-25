@@ -111,6 +111,37 @@ describe('delivering events', () => {
   });
 });
 
+describe('a long catch-up', () => {
+  it('posts each of 1500 events once to each of four endpoints', async () => {
+    let posts = 0;
+    const count = (): Target => target(() => Promise.resolve((posts += 1) > 0));
+    const run = deps(
+      Array.from({ length: 1500 }, (_, i) => event(i)),
+      [count(), count(), count(), count()],
+    );
+    for (let n = 0; n < 301; n += 1) await deliverPending(run);
+    expect(posts).toBe(6000);
+  });
+});
+
+describe('the sent list', () => {
+  it('holds a short hash in place of the endpoint URL', async () => {
+    const hooks = memory();
+    const long = { ...target(), key: `https://operator.example/${'x'.repeat(1000)}` };
+    await deliverPending(deps([event(1)], [long], hooks));
+    expect(await hooks.sent()).toEqual([expect.stringMatching(/^[0-9a-f]{16}\|deposit\.credited:1$/)]);
+  });
+
+  it('counts a key stored with the whole URL as sent', async () => {
+    const hooks = memory();
+    const post = vi.fn(() => Promise.resolve(true));
+    const known = target(post);
+    await hooks.mark([`${known.key}|${event(1).id}`]);
+    await deliverPending(deps([event(1)], [known], hooks));
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+
 describe('one dead target', () => {
   it('never stops newer events reaching a healthy target', async () => {
     const reached: string[] = [];
@@ -156,7 +187,7 @@ describe('refused events', () => {
     ],
   ])('never costs the first kind %s', async (_, events) => {
     expect(await neverPosted([...events, paid('bad-test', 'test')])).toEqual([]);
-    const flooded = await neverPosted([...events, ...many('dust', 400, 'test', '0.0000001')]);
+    const flooded = await neverPosted([...events, ...many('dust', 4 * MAX_PER_RUN, 'test', '0.0000001')]);
     expect(flooded.filter((id) => id.startsWith('good'))).toEqual([]);
   });
 
