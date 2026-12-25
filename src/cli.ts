@@ -399,7 +399,7 @@ const COMMANDS: Record<string, Command<Io>> = {
       '--decision <choice>  credit:<id>, refund or hold. Defaults to the suggestion.',
       '--approvers <file>  The public keys that may approve. Required. The tool ships no default list.',
       '--out <file>  Where the approval record goes. Defaults to approvals.json.',
-      '--replace  Add a new approval for an unmatched deposit that already has one. The earlier record stays in the file.',
+      '--replace  Add a new approval for an unmatched deposit you already approved. The earlier record stays in the file.',
     ],
     needsLive: false,
     usage: async () => (await import('./recovery/approve-cli.ts')).APPROVE_USAGE,

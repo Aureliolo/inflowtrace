@@ -1,7 +1,7 @@
 import { Keypair } from '@stellar/stellar-sdk/base';
 import { parse, usageError } from '../live/args.ts';
 import { readIfThere, type CliResult } from '../result.ts';
-import { json, parseApprovals, parseApprovers, parseSuggestions } from './approve.ts';
+import { json, newestApproval, parseApprovals, parseApprovers, parseSuggestions } from './approve.ts';
 import { propose, sign, DecisionRefused, type Choice, type Decision } from './decide.ts';
 import { formatExact } from './format.ts';
 import { SETTLED_DONE } from './types.ts';
@@ -77,7 +77,8 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
     const out = values.out ?? DEFAULT_OUT;
     const source = readIfThere(io.read, out);
     const earlier = source === undefined ? [] : parseApprovals(source);
-    const replaced = earlier.filter((d) => d.txHash === decision.txHash).at(-1);
+    const own = earlier.filter((d) => d.decidedBy === approver);
+    const replaced = newestApproval(own, decision.txHash);
     if (replaced && values.replace !== true) {
       return {
         code: 1,
