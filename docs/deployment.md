@@ -122,6 +122,18 @@ Live proof of two approvers: 2.00 USDC burned on Ethereum Sepolia to the id 999,
 
 Live proof of the post-quantum key alone: a deposit of 1.35 USDC for the id 443 ([receive `5099bf10...425f35`](https://stellar.expert/explorer/testnet/tx/5099bf107aa34e5a246f44eea7546fdca63514d08f8b7add69e7b5fdfd425f35)) was credited to customer 43 with one ML-DSA-44 signature ([credit `5460a931...7a50c9`](https://stellar.expert/explorer/testnet/tx/5460a9319d2dbe92a2e64a973ac8935899ad8b7a50da2c9a6217bd40b27a50c9)).
 
+## Refund of a deposit with no memo
+
+Proof on Stellar testnet of the check in [reference.md](reference.md#check-a-refund), run on 25 December 2026 against the demo account [`GBOZ72DK...LG4N2E`](https://stellar.expert/explorer/testnet/account/GBOZ72DK4DV642KVXCCOBAMUVGF4KRMEMVHNPQ7BRHXDHMDHDQLG4N2E). To repeat a check: `inflowtrace memos GBOZ72DK4DV642KVXCCOBAMUVGF4KRMEMVHNPQ7BRHXDHMDHDQLG4N2E --testnet --send-back <transaction hash>`.
+
+| Case | Deposit with no memo | Answer |
+| --- | --- | --- |
+| The sender used one memo before | 25 XLM [`5b0baa70...411f36`](https://stellar.expert/explorer/testnet/tx/5b0baa70e0f96011b041d5e6d7a4bac18c1de06f81591d027ee70e1200411f36) | No sign against a refund. It was then sent back in [`7e833702...392bac`](https://stellar.expert/explorer/testnet/tx/7e83370230970467ea971242c8bb74ce8d6ef9163aeba934aa37c7dd19392bac), and the check now answers "Sent back" with that transaction |
+| The same, left open | 45 XLM [`d45d69bc...f1ea26`](https://stellar.expert/explorer/testnet/tx/d45d69bc43f181a0d84ddc20d7cb9a738edc00a11aac09101398e36e1bf1ea26) | No sign against a refund, with an unsigned transaction to sign |
+| The sender's account asks for a memo (SEP-29) | 30 XLM [`52374e5c...fe45ee`](https://stellar.expert/explorer/testnet/tx/52374e5ce0228944ace2ef8ef6ef7b24afc976cac7c04d15aa8a419d45fe45ee) | Refused, with a question to send to the sender |
+
+Two refunds of the first deposit were prepared a few seconds apart and both were signed. The first landed. Horizon refused the second, `bd26056d...dc91d6`, with `tx_bad_seq`, because both use the same sequence number. This guards only against refunds prepared before one of them lands. A later one is caught by the check, which looks for a return memo naming the deposit.
+
 ## Keep the contracts alive
 
 Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of the current, the previous and the current Test mode receivers and treasuries in `data/deployments.json` by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It leaves out replaced Test mode pairs under `sandbox.history`. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them. The receiver's own instance lifetime is extended only by `pay`, so without this script an operator extends it with `stellar contract extend`.
