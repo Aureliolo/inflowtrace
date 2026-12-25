@@ -125,6 +125,21 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
   } catch (error) {
     return usageError(error, DEPLOY_USAGE);
   }
+  const unfit: (keyof typeof options)[] = options.sandbox
+    ? ['approver', 'customers']
+    : [
+        'pq-limit',
+        'rotate-approver',
+        'rotate-pq-approver',
+        'approver-secret-file',
+        'approver-secret-out',
+        'pq-secret-out',
+      ];
+  const flag = unfit.find((name) => options[name] !== undefined);
+  if (flag !== undefined) {
+    const why = options.sandbox ? 'is not used with' : 'is only used with';
+    return { code: 2, out: `--${flag} ${why} --sandbox.\nUsage: ${DEPLOY_USAGE}` };
+  }
   const target = options.out ?? root(DEPLOYMENTS);
   if (options.sandbox) {
     const secretFile = options['approver-secret-file'];
@@ -138,6 +153,9 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
         });
   }
   try {
+    const { StrKey } = await import('@stellar/stellar-sdk/base');
+    if (options.approver !== undefined && !StrKey.isValidEd25519PublicKey(options.approver))
+      throw new Error('--approver must be a Stellar account address, which starts with G.');
     if (!options.force && readIfThere(io.read, target) !== undefined) {
       return {
         code: 1,
@@ -256,7 +274,11 @@ async function rotateSandbox(
     const { SANDBOX_PQ_KEY_FILE, pqKeyId } = await import('./refund/pq.ts');
     const { SIGNATURE_FILE, signatureFile } = await import('./attack/signatures.ts');
     const lines: string[] = [];
-    const changed: Record<string, string> = {};
+    let recorded = raw['sandbox'] as object;
+    const record = (field: string, value: string): void => {
+      recorded = { ...recorded, [field]: value };
+      io.write(target, JSON.stringify({ ...raw, sandbox: recorded }, null, 2) + '\n');
+    };
     if (rotate.approver) {
       const old = JSON.parse(io.read(root(SANDBOX_KEY_FILE))) as { publicKey: string };
       const key = newSandboxKey(secretOf(io, secretFile));
@@ -267,7 +289,7 @@ async function rotateSandbox(
         limit: sandbox.approverLimit,
       });
       io.write(root(SANDBOX_KEY_FILE), publicKeyFile(key.publicKey));
-      if (sandbox.approver !== undefined) changed['approver'] = key.publicKey;
+      if (sandbox.approver !== undefined) record('approver', key.publicKey);
       lines.push(`Test mode approver is now ${key.publicKey}`);
     }
     if (rotate.pq) {
@@ -283,14 +305,9 @@ async function rotateSandbox(
         root(SIGNATURE_FILE),
         signatureFile(key.secret, sandbox.treasury.id, parseDeployments(JSON.stringify(raw)).treasury.id),
       );
-      changed['pqApprover'] = pqKeyId(key.publicKey);
+      record('pqApprover', pqKeyId(key.publicKey));
       lines.push(`Test mode post-quantum approver is now ${pqKeyId(key.publicKey)}`);
     }
-    if (Object.keys(changed).length > 0)
-      io.write(
-        target,
-        JSON.stringify({ ...raw, sandbox: { ...(raw['sandbox'] as object), ...changed } }, null, 2) + '\n',
-      );
     return {
       code: 0,
       out: `${lines.join('\n')}\nCommit the public files, set the Worker secrets and run npm run deploy:relayer and npm run deploy:web.`,
