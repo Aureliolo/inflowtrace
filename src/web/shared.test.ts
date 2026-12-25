@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyHtml, debounce, redraw, rpcFetch } from './shared.ts';
+import { copyHtml, debounce, focusHeading, redraw, rpcFetch, untilDrawn } from './shared.ts';
 
 const ask = () => rpcFetch('https://rpc.test', { method: 'POST', headers: {}, body: '{}' });
 
@@ -75,11 +75,72 @@ describe('copyHtml', () => {
   });
 });
 
+describe('untilDrawn', () => {
+  let change: () => void;
+  let watching: boolean;
+  let page: EventTarget;
+  let found: boolean;
+  let looked: number;
+  const look = (): boolean => {
+    looked += 1;
+    return found;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    [watching, found, looked] = [false, false, 0];
+    page = new EventTarget();
+    vi.stubGlobal('window', page);
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        constructor(run: () => void) {
+          change = () => {
+            if (watching) run();
+          };
+        }
+        observe(): void {
+          watching = true;
+        }
+        disconnect(): void {
+          watching = false;
+        }
+      },
+    );
+    untilDrawn({} as Node, look);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('looks again on each change until it is drawn', () => {
+    change();
+    found = true;
+    change();
+    change();
+    expect(looked).toBe(3);
+  });
+
+  it.each(['wheel', 'touchmove', 'keydown', 'pointerdown'])('stops waiting on the first %s', (type) => {
+    page.dispatchEvent(new Event(type));
+    expect(watching).toBe(false);
+  });
+
+  it('stops waiting after ten seconds', () => {
+    vi.advanceTimersByTime(9999);
+    expect(watching).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(watching).toBe(false);
+  });
+});
+
 describe('redraw', () => {
   class Node {
     hidden: boolean;
     open = false;
     scrollLeft = 0;
+    parentElement: { closest: () => Node | undefined } | null = null;
     readonly tagName: string;
     private readonly attributes: Map<string, string>;
     constructor(tagName: string, attributes: string) {
@@ -92,20 +153,42 @@ describe('redraw', () => {
     getAttribute = (name: string): string | null => this.attributes.get(name) ?? null;
     setAttribute = (name: string, value: string): void => void this.attributes.set(name, value);
     focus = (): void => void (page.activeElement = this);
-    matches = (selector: string): boolean =>
-      selector.startsWith('.')
-        ? (this.getAttribute('class') ?? '').split(' ').includes(selector.slice(1))
-        : selector === this.tagName;
+    matches = (selectors: string): boolean =>
+      selectors.split(', ').some((selector) => {
+        if (selector.startsWith('.')) return (this.getAttribute('class') ?? '').split(' ').includes(selector.slice(1));
+        const [, tag = '', name, value] = /^([a-z0-9]*)(?:\[([a-z-]+)(?:="([^"]*)")?\])?$/.exec(selector) ?? [];
+        if (tag !== '' && tag !== this.tagName) return false;
+        return name === undefined
+          ? tag !== ''
+          : value === undefined
+            ? this.attributes.has(name)
+            : this.getAttribute(name) === value;
+      });
   }
   let nodes: Node[] = [];
+  let pressed = false;
+  let left: (() => void) | undefined;
+  let released: (() => void) | undefined;
   const host = {
     set innerHTML(html: string) {
-      nodes = [...html.matchAll(/<([a-z]+)((?:\s+[a-z-]+(?:="[^"]*")?)*)\s*\/?>/g)].map(
-        ([, tag = '', attributes = '']) => new Node(tag, attributes),
+      let section: Node | undefined;
+      nodes = [...html.matchAll(/<([a-z0-9]+)((?:\s+[a-z-]+(?:="[^"]*")?)*)\s*\/?>/g)].map(
+        ([, tag = '', attributes = '']) => {
+          const node = new Node(tag, attributes);
+          const around = section;
+          node.parentElement = { closest: () => around };
+          if (tag === 'section') section = node;
+          return node;
+        },
       );
     },
-    querySelectorAll: (selectors: string) => nodes.filter((n) => selectors.split(', ').some((s) => n.matches(s))),
+    querySelectorAll: (selectors: string) => nodes.filter((n) => n.matches(selectors)),
+    querySelector: (selectors: string) => nodes.find((n) => n.matches(selectors)) ?? null,
     contains: (node: Node) => nodes.includes(node),
+    matches: () => pressed,
+    addEventListener: (_type: string, listener: () => void) => {
+      left = listener;
+    },
   };
   const page = {
     activeElement: null as Node | null,
@@ -121,9 +204,89 @@ describe('redraw', () => {
   const button = (id: string): Node | undefined => nodes.find((n) => n.getAttribute('aria-controls') === id);
   const element = (tag: string): Node | undefined => nodes.find((n) => n.matches(tag));
 
-  beforeEach(() => vi.stubGlobal('document', page));
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('document', page);
+    vi.stubGlobal('addEventListener', (_type: string, listener: () => void) => {
+      released = listener;
+    });
+  });
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
+    pressed = false;
+  });
+
+  const by = (name: string, value: string): Node | undefined => nodes.find((n) => n.getAttribute(name) === value);
+  const leave = (to: Node | null): void => {
+    page.activeElement = to;
+    left?.();
+    vi.runAllTimers();
+  };
+
+  it('knows each control on Home by its data, so a new row never moves the focus to another', () => {
+    const review = (tx: string): string => `<button class="btn" type="button" data-review="${tx}"></button>`;
+    const bar = (day: string, amount: number): string =>
+      `<div class="bk" data-day="${day}" tabindex="0" aria-label="${day}: ${String(amount)} USDC"></div>`;
+    const all = (name: string): string => `<section aria-label="${name}"><a href="#x" data-go="x"></a></section>`;
+    draw(bar('10 Dec', 1) + review('old') + all('Recent payments'));
+    by('data-review', 'old')?.focus();
+    draw(bar('10 Dec', 1) + review('new') + review('old') + all('Recent payments'));
+    expect(page.activeElement?.getAttribute('data-review')).toBe('old');
+    by('data-day', '10 Dec')?.focus();
+    draw(bar('9 Dec', 1) + bar('10 Dec', 2) + all('Recent payments'));
+    expect(page.activeElement?.getAttribute('data-day')).toBe('10 Dec');
+    by('data-go', 'x')?.focus();
+    draw(all('Inflow') + all('Recent payments'));
+    expect(page.activeElement).toBe(nodes.findLast((n) => n.matches('a')));
+  });
+
+  it('puts the focus on the next heading, and keeps it there over a redraw', () => {
+    const html = '<section aria-label="Inflow"><h2></h2></section>';
+    draw(html);
+    focusHeading(host as unknown as Element);
+    expect(page.activeElement?.tagName).toBe('h2');
+    draw(html);
+    expect(page.activeElement).toBe(element('h2'));
+    expect(page.activeElement?.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('waits while a date field or select has the focus, and draws once it is left', () => {
+    const field = '<input type="date" data-facet="date" data-end="from">';
+    draw(field + '<select data-facet="status"></select>');
+    const date = by('data-end', 'from');
+    date?.focus();
+    draw(field + row('new'));
+    expect(button('new')).toBeUndefined();
+    expect(page.activeElement).toBe(date);
+    leave(element('select') ?? null);
+    expect(button('new')).toBeUndefined();
+    pressed = true;
+    leave(null);
+    expect(button('new')).toBeUndefined();
+    pressed = false;
+    released?.();
+    vi.runAllTimers();
+    expect(button('new')).toBeDefined();
+  });
+
+  it("draws at once for the reader's own choice", () => {
+    draw('<select data-facet="status"></select>');
+    element('select')?.focus();
+    redraw(host as unknown as Element, row('picked'), true);
+    expect(button('picked')).toBeDefined();
+  });
+
+  it('keeps a payment in transit open when it arrives and its id changes', () => {
+    const paid = (id: string, from: string): string => row(id).replace('class="xb"', `class="xb" data-from="${from}"`);
+    draw(paid('x-Pending-a', 'a') + paid('x-Pending-b', 'b'));
+    button('x-Pending-a')?.setAttribute('aria-expanded', 'true');
+    button('x-Pending-a')?.focus();
+    draw(paid('x-In-new', 'a') + paid('x-Pending-b', 'b'));
+    expect(button('x-In-new')?.getAttribute('aria-expanded')).toBe('true');
+    expect(page.getElementById('x-In-new')?.hidden).toBe(false);
+    expect(button('x-Pending-b')?.getAttribute('aria-expanded')).toBe('false');
+    expect(page.activeElement).toBe(button('x-In-new'));
   });
 
   it('keeps the opened row, the open answer, the focus and the scroll place when a new row arrives above', () => {
@@ -147,6 +310,13 @@ describe('redraw', () => {
     expect(element('.table-wrap')?.scrollLeft).toBe(40);
     expect(page.activeElement?.getAttribute('data-copy')).toBe('b-address');
     expect(nodes).toContain(page.activeElement);
+  });
+
+  it('takes no focus it did not hold', () => {
+    page.activeElement = null;
+    draw(table(row('a')));
+    draw(table(row('a')));
+    expect(page.activeElement).toBeNull();
   });
 
   it('leaves the focus alone when it was outside the list', () => {

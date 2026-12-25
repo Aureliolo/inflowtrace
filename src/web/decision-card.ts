@@ -307,11 +307,7 @@ function walletStatus(wallet: NonNullable<DecisionView['wallet']>): Status {
       `${escapeHtml(shortId(wallet.address))} cannot approve here. Switch wallet or ${testMode('try it in Test mode')}.`,
     );
   return wallet.missing
-    ? line(
-        'warn',
-        'lock',
-        'No wallet found. Install <a href="https://varialwallet.com" target="_blank" rel="noreferrer noopener">Varial</a>, then reload.',
-      )
+    ? line('warn', 'lock', `No wallet found. ${testMode('Try it in Test mode')}`)
     : line('', 'lock', `Only a listed wallet can approve here. ${testMode('Try it in Test mode')}`);
 }
 

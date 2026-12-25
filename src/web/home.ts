@@ -30,6 +30,7 @@ export interface Mine {
   txHash: string;
   amount: string;
   arrived: boolean;
+  late?: boolean;
 }
 
 export type Period = 'today' | '3d' | '7d';
@@ -245,11 +246,11 @@ function inflowPanel(
   const change =
     flow.change !== undefined ? `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%` : '';
   const arrivals = `${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'}${window}${change}`;
-  const bar = (v: bigint, tip: string): string => {
+  const bar = (v: bigint, tip: string, day: string): string => {
     if (v === 0n) return `<div class="bk" data-tip="${tip}"></div>`;
     const height = `${String((Number(v) / UNIT / peak) * 100)}%`;
     return (
-      `<div class="bk" data-tip="${tip}" tabindex="0" role="img" aria-label="${tip}" style="--h:${height}">` +
+      `<div class="bk" data-tip="${tip}" data-day="${day}" tabindex="0" role="img" aria-label="${tip}" style="--h:${height}">` +
       `<div class="bar" style="height:${height}"></div></div>`
     );
   };
@@ -258,7 +259,7 @@ function inflowPanel(
     ? updating
       ? ''
       : noneText(all, now, period, dated, offline)
-    : flow.bars.map((v, i) => bar(v, `${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC`)).join('');
+    : flow.bars.map((v, i) => bar(v, `${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC`, flow.dates[i] ?? '')).join('');
   const half = String(Number((peak / 2).toFixed(2)));
   const scale = empty ? '' : `<span>${String(peak)}</span><span>${half}</span><span>0</span>`;
   const previousLabel = offline ? flow.previousLabel.replace('Yesterday', 'Day before') : flow.previousLabel;
@@ -384,20 +385,21 @@ export function introHtml(sandboxed: boolean): string {
   );
 }
 
-function mineRow({ amount, arrived }: Mine): string {
+function mineRow({ amount, arrived, late }: Mine): string {
+  const waiting = late === true ? ' is taking longer than usual' : ', in transit';
   return (
     `<div class="res ${arrived ? 'ok' : 'info'} fault mine" role="status">${icon(arrived ? 'check' : 'clock')}<span>` +
-    `<b>Your test payment${arrived ? ' has arrived' : ', in transit'}.</b> ${escapeHtml(usdcText(amount))} USDC. ` +
+    `<b>Your test payment${arrived ? ' has arrived' : waiting}.</b> ${escapeHtml(usdcText(amount))} USDC. ` +
     `<a href="#sandbox" data-go="sandbox">View in Test mode</a></span></div>`
   );
 }
 
 export const TRY_KEY = 'inflowtrace-try-dismissed';
 
-function tryItHtml(offline: boolean): string {
+function tryItHtml(): string {
   return (
     `<section class="panel tryit" aria-label="Try it"><h2>Try it</h2><ol><li>` +
-    `<button class="lnk" type="button" data-try-send${offline ? ' disabled title="Offline"' : ''}>Send a test payment</button></li><li>` +
+    `<button class="lnk" type="button" data-try-send>Send a test payment</button></li><li>` +
     `<a href="#sandbox" data-go="sandbox">Settle it in Test mode</a></li><li>` +
     `<a href="pay.html?id=43&amp;amount=2">Open a pay page</a></li></ol>` +
     `<button class="btn icb" type="button" data-try-dismiss aria-label="Dismiss">${icon('x')}</button></section>`
@@ -473,5 +475,5 @@ export function homeHtml(
     : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period, offline, updating)}${recentPanel(rows)}</div>` +
       `<div class="rcol">${unmatchedPanel(rows, now)}${health}</div></div>`;
   const row = mine === undefined ? '' : mineRow(mine);
-  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline) : ''}${empty && !offline && !updating ? fresh : ''}${strip}${grid}`;
+  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml() : ''}${empty && !offline && !updating ? fresh : ''}${strip}${grid}`;
 }

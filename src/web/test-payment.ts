@@ -72,6 +72,8 @@ export type Check = Partial<Pick<Availability, 'customerId'>> & Pick<Availabilit
 
 export const UNCHECKED = 'The test payment service could not be asked. The desk asks again in a minute.';
 
+export const NO_CONNECTION = 'There is no connection. The desk asks again when it returns.';
+
 export async function checkTestPayment(
   getFn: (url: string) => Promise<Pick<FetchResponse, 'ok' | 'status' | 'json'>>,
   endpoint: string,
@@ -83,7 +85,8 @@ export async function checkTestPayment(
       ? body
       : { refused: { status: response.status, error: body.error ?? UNCHECKED, retryAfter: body.retryAfter ?? 60 } };
   } catch {
-    return { refused: { status: 0, error: UNCHECKED, retryAfter: 60 } };
+    const offline = (navigator as Partial<Navigator>).onLine === false;
+    return { refused: { status: 0, error: offline ? NO_CONNECTION : UNCHECKED, retryAfter: 60 } };
   }
 }
 

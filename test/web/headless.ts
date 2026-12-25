@@ -202,16 +202,21 @@ try {
     problems.push('desk: Home explains how the transit read works.');
   if ((await desk.locator('#routes').innerText()).includes('No recent delivery'))
     problems.push('desk: an idle route says No recent delivery.');
-  const reviewed = async (n: number): Promise<{ want: string; got: string; focused: boolean }> => {
+  const reviewed = async (n: number): Promise<{ want: string; got: string; focused: boolean; ring: string }> => {
     await go('home');
     const button = desk.locator('#home-body [data-review]').nth(n);
     const want = (await button.getAttribute('data-review')) ?? '';
-    await button.click();
+    await button.press('Enter');
     return desk.evaluate((tx) => {
       const rows = [...document.querySelectorAll<HTMLElement>('#strays-open .row')];
       const index = rows.findIndex((row) => row.hasAttribute('aria-current'));
       const amount = document.querySelector('#strays-open .det-wrap [data-f="amount"]');
-      return { want: tx, got: rows[index]?.dataset['tx'] ?? '', focused: document.activeElement === amount };
+      return {
+        want: tx,
+        got: rows[index]?.dataset['tx'] ?? '',
+        focused: document.activeElement === amount,
+        ring: amount === null ? '' : getComputedStyle(amount).outlineStyle,
+      };
     }, want);
   };
   const reviewCount = await desk.locator('#home-body [data-review]').count();
@@ -220,6 +225,8 @@ try {
     const result = await reviewed(n);
     if (result.got !== result.want || !result.focused)
       problems.push(`desk: Review ${String(n)} opens ${result.got} instead of ${result.want}.`);
+    if (result.ring !== 'solid')
+      problems.push(`desk: the focused amount has a ${result.ring} ring, not the solid one.`);
   }
   await go('unmatched');
   await desk.selectOption('#strays-open select[data-facet="date"]', 'day');
@@ -238,15 +245,13 @@ try {
   const heads = await desk.locator('#strays-done th').allInnerTexts();
   if (heads.join('|') !== 'Amount|Result|ID given|Approved by|When (UTC)|Transaction')
     problems.push(`desk: the Resolved columns are ${heads.join('|')}.`);
-  await desk
-    .locator('#strays-open .det-wrap [role="status"]', {
-      hasText: /No wallet found\.|Only a listed wallet can approve here\./,
-    })
-    .first()
-    .waitFor({ state: 'attached', timeout: 15_000 })
-    .catch(() => {
-      problems.push('desk: with no wallet connected an open deposit does not say why it cannot be approved.');
-    });
+  const noWallet = desk
+    .locator('#strays-open .det-wrap [role="status"]', { hasText: 'No wallet found.' })
+    .filter({ has: desk.locator('a[href="#sandbox"]', { hasText: 'Try it in Test mode' }) })
+    .first();
+  await noWallet.waitFor({ state: 'attached', timeout: 15_000 }).catch(() => {
+    problems.push('desk: with no wallet connected an open deposit does not say why it cannot be approved.');
+  });
   if (text.includes('No paid arrivals.') && text.includes('No open deposits.'))
     problems.push('desk: the recorded run is not shown.');
   const [title, tabs0] = await Promise.all([
@@ -267,6 +272,15 @@ try {
     problems.push('desk: Check account does not read the same account again.');
   });
   await go('home');
+  await desk.locator('#home-body [data-per="3d"]').press('Enter');
+  if ((await desk.evaluate(() => document.activeElement?.getAttribute('data-per'))) !== '3d')
+    problems.push('desk: choosing a period loses the focus.');
+  await desk.setViewportSize({ width: 320, height: 844 });
+  await go('treasury');
+  if (
+    await desk.evaluate(() => [...document.querySelectorAll('.tre section')].some((s) => s.scrollWidth > s.clientWidth))
+  )
+    problems.push('desk: a Treasury table is cut at 320 px wide.');
   await desk.setViewportSize({ width: 390, height: 844 });
   for (const view of ['home', 'unmatched', 'payments', 'customers', 'treasury', 'memos']) {
     await go(view);
@@ -332,12 +346,7 @@ try {
   await go('unmatched');
   const row = desk.locator('#strays-open .row').first();
   await row.click();
-  if (
-    !(await desk
-      .locator('#strays-open .det-wrap [role="status"]', { hasText: /No wallet found\.|Only a listed wallet/ })
-      .first()
-      .isVisible())
-  )
+  if (!(await noWallet.isVisible()))
     problems.push('desk: an open deposit shows no reason it cannot be approved at 390 px wide.');
   await desk.goBack();
   if (
@@ -350,6 +359,17 @@ try {
     problems.push('desk: Resolved scrolls sideways at 390 px wide.');
   if (((await desk.locator('#strays-done tbody tr').first().boundingBox())?.height ?? 999) > 110)
     problems.push('desk: a resolved record is not a compact row at 390 px wide.');
+  const apart = await desk
+    .locator('#strays-done tbody tr')
+    .first()
+    .evaluate((row) => {
+      const middle = (selector: string): number => {
+        const box = row.querySelector(selector)?.getBoundingClientRect();
+        return box ? box.top + box.height / 2 : Number.NaN;
+      };
+      return Math.abs(middle('.badge') - middle('.xb .num'));
+    });
+  if (!(apart <= 1)) problems.push('desk: a resolved result badge is not in line with its amount.');
   await desk.locator('#strays-done .xb').first().click();
   if ((await desk.locator('#strays-done tr.ex:not([hidden]) .dc-said:visible').count()) !== 1)
     problems.push('desk: a resolved record does not expand to its card at 390 px wide.');
@@ -653,6 +673,25 @@ try {
     .catch(() => {
       problems.push("desk: the page's older cards keep Send off after the check says clear.");
     });
+  await stale.route('**/test-payment', (route) => route.abort());
+  await context.setOffline(true);
+  await stale
+    .locator('#test-payment-refused', { hasText: 'There is no connection.' })
+    .waitFor({ timeout: 5000 })
+    .catch(() => {
+      problems.push('desk: the dialog does not say at once that there is no connection.');
+    });
+  if (!(await stale.locator('#test-payment-send').isDisabled()))
+    problems.push('desk: Send test payment stays on with no connection.');
+  await stale.unroute('**/test-payment');
+  await stale.route('**/test-payment', (route) => route.fulfill(answers(200, { customerId: '999' })));
+  await context.setOffline(false);
+  await stale
+    .locator('#test-payment-send:enabled')
+    .waitFor({ timeout: 5000 })
+    .catch(() => {
+      problems.push('desk: the dialog does not recover when the connection returns.');
+    });
   await stale.locator('#test-payment-cancel').click();
   await stale.route('**/test-payment', (route) =>
     route.fulfill(
@@ -663,6 +702,7 @@ try {
     ),
   );
   await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await stale.locator('#test-payment-refused', { hasText: 'Each visitor can send 2' }).waitFor({ timeout: 5000 });
   const flows = await stale.locator('#test-payment-refused a').evaluate((link) => {
     const stop = document.createRange();
     if (link.nextSibling) {
@@ -674,12 +714,47 @@ try {
   });
   if (!flows) problems.push('desk: a refusal with a link is split into columns.');
   await stale.close();
+  const waiter = await context.newPage();
+  listen(waiter, () => 'desk: Open Test mode');
+  await waiter.addInitScript(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('desk-read:')) localStorage.removeItem(key);
+  });
+  await waiter.setViewportSize({ width: 1440, height: 400 });
+  await openDeposits(waiter);
+  let drawSandbox: () => void = () => undefined;
+  const clicked = new Promise<void>((done) => {
+    drawSandbox = done;
+  });
+  await waiter.route('https://soroban-testnet.stellar.org/**', async (route) => {
+    if ((route.request().postData() ?? '').includes(at(sandbox.treasury.id))) await clicked;
+    await route.fallback();
+  });
+  await waiter.goto(base + '#home');
+  await waiter.locator('[data-waiting]').click();
+  drawSandbox();
+  await waiter.locator('#sandbox-desk .det.dc').waitFor({ timeout: 60_000 });
+  await waiter
+    .waitForFunction(() => window.scrollY > 0, undefined, { timeout: 5000 })
+    .catch(() => {
+      problems.push('desk: Open Test mode does not scroll to the waiting deposit once it is drawn.');
+    });
+  await waiter.evaluate(() => {
+    location.hash = 'home';
+  });
+  await waiter.locator('#home-body [data-try-dismiss]').press('Enter');
+  if (!(await waiter.evaluate(() => document.querySelector('#home-body')?.contains(document.activeElement) === true)))
+    problems.push('desk: dismissing Try it drops the focus.');
+  await waiter.evaluate(() => {
+    localStorage.removeItem('inflowtrace-try-dismissed');
+  });
+  await waiter.close();
   contractSays = 'accept';
   const both = await context.newPage();
   listen(both, () => 'desk: Test mode and Unmatched');
   await openDeposits(both);
   await both.route('https://soroban-testnet.stellar.org/**', contract);
   await both.goto(base + '#sandbox');
+  await both.locator('#sandbox-desk .det.dc input[type=radio]').first().press('Space');
   await both
     .locator('#sandbox-desk .det.dc', { hasText: 'Cannot be undone.' })
     .waitFor({ timeout: 60_000 })
@@ -692,7 +767,7 @@ try {
   await both.evaluate(() => {
     location.hash = 'unmatched';
   });
-  await both.locator('#strays-open .row').first().click();
+  await both.locator('#strays-open .row', { hasText: 'Needs review' }).first().click();
   await both.locator('#strays-open article input[type=radio]').first().waitFor({ state: 'attached' });
   await both.evaluate(() => {
     location.hash = 'sandbox';
@@ -795,7 +870,7 @@ try {
   await noMatch.waitFor({ state: 'detached' });
   await go('home');
   await go('payments');
-  await desk.locator('#payments-body tbody tr:has(.xb)').first().locator('td').nth(1).click();
+  await desk.locator('#payments-body tbody tr:has(.xb)').first().locator('td').nth(2).click();
   if ((await desk.locator('#payments-body .xb[aria-expanded="true"]').count()) === 0)
     problems.push('desk: a click anywhere on a payment row does not open its detail.');
   await go('home');
@@ -927,6 +1002,8 @@ try {
     )
       problems.push(`desk: the ${view} view does not say it shows saved data with a Retry.`);
   }
+  if (await slow.locator('.tsend').isDisabled())
+    problems.push('desk: a failed read of the main treasury switches off Send test payment.');
   if (/loading/i.test(await slow.locator('#status').innerText()))
     problems.push('desk: Unmatched still says it is loading after the live read failed.');
   await slow
@@ -1166,6 +1243,10 @@ try {
     problems.push('deposit: the page has more or fewer than one main landmark.');
   if ((await lookup.locator('#tx').inputValue()) !== EXAMPLE_TX)
     problems.push('deposit: the field does not hold the hash from the address.');
+  await lookup.locator('#tx').press('Enter');
+  await lookup.getByRole('heading', { name: 'Not found yet' }).waitFor();
+  if ((await lookup.evaluate(() => document.activeElement?.id)) !== 'tx')
+    problems.push('deposit: Find by Enter drops the focus.');
   await lookup.setViewportSize({ width: 390, height: 844 });
   if (await lookup.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))
     problems.push('deposit: the page scrolls sideways on a phone.');
@@ -1595,13 +1676,15 @@ try {
     ];
     for (const [name, title, held, events, extra] of states) {
       Object.assign(money, { held: 0n, events: [] });
-      await audit.goto(base + payPath);
+      // An open pay page writes its session back, so the record is planted from the desk.
+      await audit.goto(base);
       await audit.evaluate(() => {
         for (const key of Object.keys(localStorage))
           if (key.startsWith('inflowtrace-pay:')) localStorage.removeItem(key);
       });
-      await audit.reload();
+      await audit.goto(base + payPath);
       await audit.waitForFunction(stored);
+      await audit.goto(base);
       await audit.evaluate(
         (record) => {
           const key = Object.keys(localStorage).find((n) => n.startsWith('inflowtrace-pay:'));
@@ -1617,7 +1700,7 @@ try {
         }),
       );
       Object.assign(money, { held, events });
-      await audit.reload();
+      await audit.goto(base + payPath);
       await audit
         .locator('.stat h2', { hasText: title })
         .waitFor({ timeout: 30_000 })

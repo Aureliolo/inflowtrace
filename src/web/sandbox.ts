@@ -411,6 +411,11 @@ export function mountSandbox(
   dialog.addEventListener('close', () => {
     clearInterval(ticking);
   });
+  for (const change of ['online', 'offline'] as const) {
+    addEventListener(change, () => {
+      if (dialog.open) checkAgain();
+    });
+  }
   byId('test-payment-refused').addEventListener('click', ({ target }) => {
     if (target instanceof HTMLAnchorElement) dialog.close();
   });

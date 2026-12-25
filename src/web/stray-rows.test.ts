@@ -97,9 +97,18 @@ describe('unmatched status and reason', () => {
       table([
         stray({ hookCustomerId: 43n }, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '43', ...settled }),
       ]).replace(/<[^>]*>/g, '');
-    expect(text({ to })).toContain(`to ${shortId(to)} (booked for Alice Ltd Customer 43)`);
+    expect(text({ to })).toContain(`to ${shortId(to)} (booked for Alice Ltd, Customer 43)`);
     expect(text({})).not.toContain('to Alice Ltd');
     expect(text({})).not.toContain('booked for');
+  });
+
+  it('leaves the customer out of a result when the deposit names none', () => {
+    const credited = stray({}, { kind: 'credit', txHash: 'c'.repeat(64) });
+    const released = stray({}, { kind: 'release', txHash: 'd'.repeat(64), to: deployments.deployer });
+    const html = table([credited, released]);
+    const text = html.replace(/<[^>]*>/g, '');
+    expect(text).toContain(`to ${shortId(deployments.deployer)}`);
+    expect(text).not.toMatch(/to None|to Not recorded|booked for/);
   });
 
   it('calls a released deposit Released here as on every other page', () => {
@@ -177,9 +186,10 @@ describe('resolved table', () => {
   it('opens each row into the card of that deposit', () => {
     const done = stray({ hookCustomerId: 43n }, { kind: 'refund', txHash: 'b'.repeat(64) });
     const html = table([done]);
-    expect(html).toContain('aria-controls="r0"');
+    const id = `r-${done.deposit.txHash}-${done.deposit.chain?.eventId ?? ''}`;
+    expect(html).toContain(`aria-controls="${id}"`);
     expect(html).toContain(
-      `<tr class="ex" id="r0" hidden><td colspan="6"><div data-card="${done.deposit.txHash}"></div></td></tr>`,
+      `<tr class="ex" id="${id}" hidden><td colspan="6"><div data-card="${done.deposit.txHash}"></div></td></tr>`,
     );
   });
 
@@ -202,6 +212,7 @@ describe('resolved table', () => {
     const credited = stray({}, { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43' });
     expect(resolution(credited)).toBe(SETTLED_BADGES.Credited);
     expect(SETTLED_BADGES.Credited).toContain('badge ok');
+    expect(SETTLED_BADGES.Credited).toContain('Matched by hand');
   });
 
   it('lists only the statuses an open deposit can have, and shows a neutral icon for an empty result', () => {
@@ -228,7 +239,7 @@ describe('resolved table', () => {
     expect(view(items, {}, 'nothing like it').empty).toContain('No open deposits match');
   });
 
-  it('shows the approver and time from the chain event, and a dash when none is known', () => {
+  it('shows the approver and time from the chain event, and Not recorded when nothing is known', () => {
     const G = `G${'A'.repeat(54)}Z`;
     const signed = stray(
       { hookCustomerId: 43n },
@@ -239,7 +250,7 @@ describe('resolved table', () => {
     expect(html).toContain('<td>15 Dec, 12:00</td>');
     expect(html).not.toContain('Automatic');
     const unknown = table([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })]);
-    expect(unknown).toContain('<td>—</td><td>—</td>');
+    expect(unknown).toContain('<td>Not recorded</td><td>Not recorded</td>');
     expect(unknown).not.toContain('Automatic');
   });
 
@@ -249,7 +260,9 @@ describe('resolved table', () => {
     const payout = stray({ amount: 20_000_000n }, { kind: 'payout', txHash: 'e'.repeat(64), amount: 5_000_000n });
     const html = table([credited, never, payout]);
     expect(html).toContain('<td>777</td>');
-    expect(html).toContain('<span class="dc-hide-md"> to Alice Ltd Customer 43</span>');
+    expect(html).toContain('<td>None</td>');
+    expect(html).not.toContain('—');
+    expect(html).toContain('<span class="dc-hide-md"> to Alice Ltd, Customer 43</span>');
     expect(html).toContain('<span class="dc-hide-md"> to Unknown customer ID 777</span>');
     expect(html).toContain('<span class="num">0.50 USDC</span>');
     expect(table([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })])).toContain(
@@ -328,8 +341,21 @@ describe('sharing a deposit', () => {
     expect(linkedTx('#unmatched')).toBeUndefined();
     const html = resolvedTable([done], config.treasury, config.customers, [], new Set([done.deposit.txHash]));
     expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('<tr class="ex" id="r0"><td');
-    expect(table([done])).toContain('id="r0" hidden');
+    expect(html).toMatch(/<tr class="ex" id="r-[^"]*"><td/);
+    expect(table([done])).toMatch(/id="r-[^"]*" hidden/);
+  });
+
+  it('keeps the opened row on its own deposit when a newer one is settled above it', () => {
+    const done = stray({ hookCustomerId: 43n }, settled);
+    const newer = stray({ txHash: 'c'.repeat(64), ledgerTime: done.deposit.ledgerTime + 100 }, settled);
+    const opened = new Set([done.deposit.txHash]);
+    const draw = (items: readonly StrayItem[]): string[] =>
+      [
+        ...resolvedTable(items, config.treasury, config.customers, [], opened).matchAll(/<tr class="ex" id="[^>]*>/g),
+      ].map(([row]) => row);
+    const [before = ''] = draw([done]);
+    expect(before).not.toContain('hidden');
+    expect(draw([newer, done])).toEqual([expect.stringContaining(' hidden'), before]);
   });
 
   it('writes a reply for a refunded deposit that names no customer', () => {

@@ -141,9 +141,9 @@ const VIA_WORDS: Record<string, string> = {
 };
 const viaWords = (via: string): string => VIA_WORDS[via] ?? via;
 
-export function amountHtml(units: bigint): string {
+export function amountHtml(units: bigint, exact: bigint = units): string {
   const rounded = formatRounded(units);
-  return `<span title="${formatUsdc(units)}">${rounded === '0.00' && units > 0n ? formatUsdc(units) : rounded}</span>`;
+  return `<span title="${formatUsdc(exact)}">${rounded === '0.00' && units > 0n ? formatUsdc(units) : rounded}</span>`;
 }
 
 const strayAmount = ({ deposit, exception }: StrayItem): string =>

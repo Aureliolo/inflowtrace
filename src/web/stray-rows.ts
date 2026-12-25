@@ -62,13 +62,15 @@ export function reasonOf({ exception, deposit }: StrayItem, { minAmount }: Treas
 const customerOf = (deposit: Deposit, customers: readonly Customer[]): string =>
   customerLabel(namedId(deposit), customers);
 
+const UNKNOWN = 'Not recorded';
+
 export const PAYOUT_LABEL = 'Unrecorded funds paid out';
 
 export function who(
   id: bigint | string | null | undefined,
   customers: readonly Customer[],
 ): { customer: string; customerId?: bigint; name?: string } {
-  if (id === null || id === undefined) return { customer: '—' };
+  if (id === null || id === undefined) return { customer: UNKNOWN };
   const known = customers.find((c) => String(c.id) === String(id));
   return known
     ? {
@@ -86,7 +88,7 @@ export const customerCell = (row: { customer: string; name?: string }): string =
 
 export function customerLabel(id: bigint | string | null | undefined, customers: readonly Customer[]): string {
   const { customer, name } = who(id, customers);
-  return name === undefined ? customer : `${name} ${customer}`;
+  return name === undefined ? customer : `${name}, ${customer}`;
 }
 
 const customerRef = (id: bigint, customers: readonly Customer[]): { customer: string; name?: string } => {
@@ -96,7 +98,7 @@ const customerRef = (id: bigint, customers: readonly Customer[]): { customer: st
 
 export const customerName = (id: bigint, customers: readonly Customer[]): string => {
   const { customer, name } = customerRef(id, customers);
-  return name === undefined ? customer : `${name} ${customer}`;
+  return name === undefined ? customer : `${name}, ${customer}`;
 };
 
 function earlierKind(item: DeskItem, customerId: bigint): 'credited' | 'released' | undefined {
@@ -300,15 +302,16 @@ export function approvedWhen(at: string): string {
 const settledAmount = (deposit: Deposit): bigint =>
   deposit.chain?.settled?.kind === 'payout' ? (deposit.chain.settled.amount ?? deposit.amount) : deposit.amount;
 
-const EMPTY = '—';
+const EMPTY = 'None';
 
 function resolutionParty(item: StrayItem, customers: readonly Customer[]): string {
   const settled = item.deposit.chain?.settled;
-  if (settled?.kind === 'credit') return ` to ${customerLabel(settled.customerId ?? namedId(item.deposit), customers)}`;
+  const id = settled?.customerId ?? namedId(item.deposit);
+  if (settled?.kind === 'credit') return id === null ? '' : ` to ${customerLabel(id, customers)}`;
   if (settled?.kind === 'release') {
     if (settled.to === undefined) return '';
-    const booked = customerLabel(settled.customerId ?? namedId(item.deposit), customers);
-    return ` to ${shortId(settled.to)} (booked for ${booked})`;
+    const booked = id === null ? '' : ` (booked for ${customerLabel(id, customers)})`;
+    return ` to ${shortId(settled.to)}${booked}`;
   }
   if (settled?.kind === 'payout') return settled.to === undefined ? '' : ` to ${shortId(settled.to)}`;
   return ` to sender ${shortId(item.deposit.sender)}`;
@@ -339,7 +342,7 @@ export function approvalOf(
       by: settled.approver,
       ...named(settled.approver),
       short: shortId(settled.approver),
-      at: settled.at === undefined ? EMPTY : ledgerWhen(settled.at),
+      at: settled.at === undefined ? UNKNOWN : ledgerWhen(settled.at),
     };
   return item.approval?.signature === 'valid'
     ? {
@@ -362,13 +365,13 @@ export function resolvedTable(
 ): string {
   if (items.length === 0) return emptyCard('check', 'Nothing resolved yet');
   const newest = items.toSorted((a, b) => settledTime(b) - settledTime(a));
-  const rows = newest.map((item, i) => {
+  const rows = newest.map((item) => {
     const { settled } = item.deposit.chain ?? {};
     const approval = approvalOf(item, approvers);
     const creditTx = settled?.creditTx;
     const link = (tx: string | undefined): string =>
       tx === undefined
-        ? EMPTY
+        ? UNKNOWN
         : `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
     const both = (credit: string, release: string): string =>
       creditTx === undefined ? release : `Credit: ${credit}<br>Release: ${release}`;
@@ -380,14 +383,14 @@ export function resolvedTable(
         `<span class="mono muted" title="${escapeHtml(approval.by)}">${escapeHtml(approval.short)}</span>`
       : settled?.kind === 'release'
         ? 'Not recorded on chain'
-        : EMPTY;
+        : UNKNOWN;
     const shown = moneyText(settledAmount(item.deposit), settled?.kind === 'payout' ? 0n : treasury.minAmount);
     const party =
       settled === undefined || settled.kind === 'refund' ? ' to the sender' : resolutionParty(item, customers);
     const given = settled?.kind === 'payout' ? null : namedId(item.deposit);
     const at = settled?.at === undefined ? approval?.at : ledgerWhen(settled.at);
-    const creditAt = settled?.creditAt === undefined ? EMPTY : ledgerWhen(settled.creditAt);
-    const id = `r${String(i)}`;
+    const creditAt = settled?.creditAt === undefined ? UNKNOWN : ledgerWhen(settled.creditAt);
+    const id = escapeHtml(`r-${item.deposit.txHash}-${item.deposit.chain?.eventId ?? ''}`);
     const open = opened.has(item.deposit.txHash);
     const hash = escapeHtml(item.deposit.txHash);
     return (
@@ -395,7 +398,7 @@ export function resolvedTable(
       `aria-controls="${id}">${icon('chev')}<span class="num">${escapeHtml(shown)} USDC</span></button></td>` +
       `<td>${resolution(item)}<span class="dc-hide-md">${escapeHtml(party)}</span></td>` +
       `<td>${given === null ? EMPTY : String(given)}</td><td>${creditTx !== undefined && approval ? 'Credit: ' : ''}${approver}</td>` +
-      `<td>${both(escapeHtml(creditAt), at === undefined ? EMPTY : escapeHtml(at))}</td>` +
+      `<td>${both(escapeHtml(creditAt), at === undefined ? UNKNOWN : escapeHtml(at))}</td>` +
       `<td>${both(link(creditTx), link(settled?.txHash))}</td></tr>` +
       `<tr class="ex" id="${id}"${open ? '' : ' hidden'}><td colspan="6"><div data-card="${hash}"></div></td></tr>`
     );

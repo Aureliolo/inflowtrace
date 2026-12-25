@@ -15,6 +15,7 @@ import {
   answerTestPayment,
   pokeRelay,
   requestTestPayment,
+  NO_CONNECTION,
   NO_SUCH_CUSTOMER,
   testCustomer,
   testPaymentDialog,
@@ -235,6 +236,14 @@ describe('asking before the press', () => {
     await expect(check(() => Promise.reject(new Error('dns')))).resolves.toEqual({
       refused: { status: 0, error: UNCHECKED, retryAfter: 60 },
     });
+  });
+
+  it('says at once that there is no connection when the browser is offline', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    await expect(check(() => Promise.reject(new Error('offline')))).resolves.toEqual({
+      refused: { status: 0, error: NO_CONNECTION, retryAfter: 60 },
+    });
+    vi.unstubAllGlobals();
   });
 
   it('gives a reason by the button while it is checking or held, and points to the waiting deposit', () => {
