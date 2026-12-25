@@ -1881,10 +1881,6 @@ details.dt pre {
   align-items: flex-end;
 }
 
-.ifig .t {
-  text-align: right;
-}
-
 .ifig .t b {
   display: block;
   font-size: var(--t-lg);
@@ -1894,10 +1890,6 @@ details.dt pre {
 
 .ifig + .ifig {
   margin-top: var(--s3);
-}
-
-.ifig + .ifig .t:first-child {
-  text-align: left;
 }
 
 .cbox {
@@ -2078,7 +2070,7 @@ details.dt pre {
 }
 
 .was::before {
-  opacity: 0.25;
+  background: var(--was);
 }
 
 .routes + .hint {
@@ -2089,9 +2081,8 @@ details.dt pre {
   position: absolute;
   bottom: 0;
   width: 100%;
-  background: var(--accent);
+  background: var(--was);
   border-radius: 3px 3px 0 0;
-  opacity: 0.25;
 }
 
 .bk .bar {
@@ -2389,10 +2380,6 @@ tr:has(.xb) {
     padding-right: var(--s4);
   }
 
-  .ifig .t {
-    text-align: left;
-  }
-
   .bars {
     gap: 3px;
   }
@@ -2533,12 +2520,12 @@ tr:has(.xb) {
   outline-offset: -2px;
 }
 
-.bk:focus-visible .bar {
+.bk:focus .bar {
   opacity: 1;
 }
 
 .bk:hover::after,
-.bk:focus-visible::after {
+.bk:focus::after {
   content: attr(data-tip);
   white-space: pre;
   text-align: left;
@@ -2556,13 +2543,13 @@ tr:has(.xb) {
 }
 
 .bk:nth-child(-n + 2):hover::after,
-.bk:nth-child(-n + 2):focus-visible::after {
+.bk:nth-child(-n + 2):focus::after {
   left: 0;
   transform: none;
 }
 
 .bk:nth-last-child(-n + 2):hover::after,
-.bk:nth-last-child(-n + 2):focus-visible::after {
+.bk:nth-last-child(-n + 2):focus::after {
   left: auto;
   right: 0;
   transform: none;
@@ -2611,6 +2598,10 @@ tr:has(.xb) {
 }
 
 @media (width <= 360px) {
+  .xl span:first-child:nth-last-child(n + 4) + span {
+    visibility: hidden;
+  }
+
   .top .tsend .tl {
     display: none;
   }

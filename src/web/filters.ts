@@ -89,7 +89,11 @@ const rangeHtml = (id: string, picked: string): string => {
 };
 
 export const applyFacets = <T>(rows: readonly T[], facets: readonly Facet<T>[], picks: Picks, now: number): T[] =>
-  rows.filter((row) => facets.every((facet) => !picks[facet.id] || facet.matches(row, picks[facet.id] ?? '', now)));
+  rows.filter((row) =>
+    facets.every(
+      (facet) => !picks[`${facet.id}-bad`] && (!picks[facet.id] || facet.matches(row, picks[facet.id] ?? '', now)),
+    ),
+  );
 
 export const chipsHtml = <T>(facets: readonly Facet<T>[], picks: Picks): string =>
   `<div class="chips" role="group" aria-label="Filters">${facets
