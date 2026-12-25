@@ -111,10 +111,10 @@ The main treasury is read only while an endpoint is set. The first run ever send
 
 | Contract | Id |
 | --- | --- |
-| Treasury | NEW_TREASURY |
-| Receiver | NEW_RECEIVER |
+| Treasury | CB2GMZGDAZTJHS6SHVPHXDOMUI2IRDWSD73TTDD22YTGRWN4F2CO2MVH |
+| Receiver | CDH7HIUCLEO376FO4P47RYTCW3YJ572WJWVXZP67JP32SLNZ7HKWVBBK |
 
-Deployed at ledger NEW_BLOCK. It has one Stellar approver and one ML-DSA-44 approver, each with a limit of 1.50 USDC per deposit.
+Deployed at ledger 6433330. It has one Stellar approver and one ML-DSA-44 approver, each with a limit of 1.50 USDC per deposit.
 
 The treasury has no upgrade path, so the two-approver rule ships as a new Test mode pair. `npm run build:contract` builds the wasm, then `inflowtrace deploy --sandbox --force --limit 1.5 --pq-limit 1.5` deploys the pair and lists two fresh approvers, a Stellar key and an ML-DSA-44 key. It refuses to run without `--approver-secret-out <file>` and `--pq-secret-out <file>`. Both files must sit outside the repository. The public keys go to `data/sandbox-approver.json` and `data/sandbox-pq-approver.json`. It records the id of the post-quantum key as `pqApprover` under `sandbox` in `data/deployments.json`, and the desk shows the post-quantum button only when that field is present. Then write one file outside the repository with a `TEST_MODE_APPROVER_SECRET=` line and a `TEST_MODE_PQ_SECRET=` line from those two files. Publish with `npm run deploy:relayer -- --secrets-file <file>`, so both secrets go live in one go with the Worker, then `npm run deploy:web`. Do not set them one by one with `wrangler secret put`, since each call goes live at once. A replaced Test mode pair is kept under `sandbox.history`. Find a deposit still reads it, but the Worker does not relay, expire or refund on it. To rotate, run `inflowtrace deploy --sandbox --rotate-approver --rotate-pq-approver --approver-secret-out <file> --pq-secret-out <file>` (either rotation alone is fine), then deploy again with the new secrets in the same kind of file. Rotation keeps the recorded limits. The old post-quantum key is retired and can never be listed again, and decisions that wait on a removed key stop counting. A new post-quantum key also rewrites `data/attack-signatures.json`, which the attack check presents, so commit it with the public keys. Until the secrets are set, Test mode settlement and the hourly expiry fail. The Worker bundles `data/deployments.json`, so until the relayer is deployed it keeps burning to, relaying for and expiring on the old Test mode pair. The main pair is not touched.
 
