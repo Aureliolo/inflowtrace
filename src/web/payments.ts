@@ -19,17 +19,7 @@ import {
 } from './filters.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
-import {
-  PAYOUT_LABEL,
-  PQ_LABEL,
-  RESOLUTION,
-  customerCell,
-  ownersOf,
-  reasonOf,
-  signedBy,
-  unitOf,
-  who,
-} from './stray-rows.ts';
+import { PAYOUT_LABEL, RESOLUTION, customerCell, ownersOf, reasonOf, signedBy, unitOf, who } from './stray-rows.ts';
 import { csvText, grouped, shortId } from './shared.ts';
 import { isDelayed, type Transit, type TransitBurn } from './transit.ts';
 
