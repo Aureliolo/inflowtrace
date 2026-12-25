@@ -22,7 +22,7 @@ const PAGE = 200;
 const SPAN = 10_000;
 const PARALLEL = 4;
 // The oldest ledgers are dropped while a scan runs, so the default start keeps clear of them.
-const RETENTION_MARGIN = 100;
+export const RETENTION_MARGIN = 100;
 
 export interface ScanTarget {
   rpcUrl: string;
