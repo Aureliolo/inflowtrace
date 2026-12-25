@@ -210,6 +210,14 @@ describe('parsePayLink', () => {
     expect(parsePayLink('?id=43&amount=2.5', 'inflowtrace.paradisia.ch')).toEqual({ customerId: '43', amount: '2.5' });
   });
 
+  it('reads the invoice reference the link carries', () => {
+    expect(parsePayLink('?id=43&amount=2.5&invoice=INV-4302', 'inflowtrace.paradisia.ch')).toEqual({
+      customerId: '43',
+      amount: '2.5',
+      invoice: 'INV-4302',
+    });
+  });
+
   it('leaves out what the link does not carry', () => {
     expect(parsePayLink('', 'inflowtrace.paradisia.ch')).toEqual({});
     expect(parsePayLink('?id=&amount=', 'inflowtrace.paradisia.ch')).toEqual({});

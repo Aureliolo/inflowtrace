@@ -1146,7 +1146,7 @@
   align-items: center;
   align-content: center;
   row-gap: var(--s2);
-  padding: 16px;
+  padding-block: 16px;
 }
 
 .co .kr.ad > div {

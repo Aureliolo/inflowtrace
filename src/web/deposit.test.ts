@@ -113,6 +113,39 @@ describe('the lookup', () => {
     expect(badHashHtml).toContain('not a transaction hash');
   });
 
+  it('shows a refused hash in the page under the field, with no browser bubble', () => {
+    const html = pageHtml('0x123');
+    expect(html).toContain('aria-invalid="true"><div class="res bad" role="alert">');
+    expect(html).not.toContain('pattern=');
+    expect(html).not.toContain('required');
+    expect(pageHtml(EXAMPLE_TX)).not.toContain('not a transaction hash');
+    expect(pageHtml('b'.repeat(64))).not.toContain('not a transaction hash');
+  });
+
+  it('finds an arrival by its Stellar hash in the books', async () => {
+    const recorded = parseDeposits(readFileSync(new URL('../../data/desk-snapshot.json', import.meta.url), 'utf8'));
+    const direct = recorded.find((d) => d.sourceChain === 'stellar');
+    if (!direct) throw new Error('no Stellar payment in the snapshot');
+    const iris = vi.fn(irisOf(real()));
+    const html = resultHtml(await lookUp({ ...reads(real()), iris }, config, direct.txHash, recorded));
+    expect(html).toContain('Paid out');
+    expect(html).toContain('Source network</dt><dd>Stellar');
+    expect(html).toContain(direct.txHash.slice(0, 6));
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  it('reads Stellar for an arrival the saved books do not hold', async () => {
+    scanned({ ...deposit(43n), chain: { network: 'testnet', ledger: 1, eventId: 'e' } });
+    const html = resultHtml(await lookUp(reads(real()), config, 'b'.repeat(64), []));
+    expect(html).toContain('Credited to customer ID 43');
+  });
+
+  it('says which networks it covers for any other Stellar hash', async () => {
+    const html = resultHtml(await lookUp(reads(real()), config, 'a'.repeat(64), []));
+    expect(html).toContain('No arrival with this Stellar hash');
+    expect(html).toContain('source transactions on Ethereum Sepolia, Base Sepolia');
+  });
+
   it('asks the five source chains once each and reads the one that answers', async () => {
     const iris = vi.fn(irisOf(real()));
     const found = await findTransfer(iris, EXAMPLE_TX, targetsOf(config.deployments));

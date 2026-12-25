@@ -9,6 +9,7 @@ import { chainLabel as domainLabel, exactIfRounded, formatRounded } from '../rec
 import { closes, covers, unrecorded } from '../recovery/rank.ts';
 import { BURN_TO_STELLAR } from '../scan/message.ts';
 import type { ScannedDeposit } from '../scan/scan.ts';
+import type { Invoice } from '../recovery/types.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { LOCAL_HOSTS, MERCHANT_NAME, RETURN_HOSTS, type WebConfig } from './config.ts';
 import { grouped } from './shared.ts';
@@ -28,6 +29,7 @@ export interface PayLink {
   customerId?: string;
   amount?: string;
   returnUrl?: string;
+  invoice?: string;
 }
 
 const returnUrlOf = (raw: string | undefined, pageHost: string): string | undefined => {
@@ -47,12 +49,24 @@ export function parsePayLink(search: string, pageHost: string): PayLink {
   const customerId = params.get('id')?.trim();
   const amount = params.get('amount')?.trim();
   const returnUrl = returnUrlOf(params.get('return')?.trim(), pageHost);
-  return { ...(customerId && { customerId }), ...(amount && { amount }), ...(returnUrl && { returnUrl }) };
+  const invoice = params.get('invoice')?.trim();
+  return {
+    ...(customerId && { customerId }),
+    ...(amount && { amount }),
+    ...(returnUrl && { returnUrl }),
+    ...(invoice && { invoice }),
+  };
 }
 
 const AMOUNT = /^[0-9]+(\.[0-9]{1,6})?$/;
 const WHOLE_ID = /^[0-9]{1,20}$/;
 const MAX_USDC = 10_000_000n;
+
+export function billed({ customers }: WebConfig, customerId: string, units: bigint, reference?: string): Invoice[] {
+  const owed = customers.find((c) => c.id === BigInt(customerId))?.openInvoices.filter((i) => i.amount === units) ?? [];
+  const named = owed.find((i) => i.reference === reference);
+  return named ? [named] : owed.filter((i) => !i.recurring);
+}
 
 export function linkProblem(
   { customerId, amount }: PayLink,

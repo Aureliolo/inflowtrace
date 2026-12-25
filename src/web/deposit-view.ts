@@ -1,29 +1,32 @@
 import { formatUnits } from 'viem';
-import { CHAINS, STELLAR_EXPLORER, USDC_DECIMALS } from '../burn/chains.ts';
+import { CHAINS, STELLAR_EXPLORER, USDC_DECIMALS, chainOfDomain, type ChainName } from '../burn/chains.ts';
 import { claimLink } from '../claim/claim.ts';
 import { escapeHtml } from '../demo/page.ts';
 import { MIN_SWEEP } from '../deposit/sweep.ts';
-import { formatUsdc } from '../recovery/format.ts';
-import { EXAMPLE_TX, type Failure, type Found, type State } from './deposit-model.ts';
+import { formatUsdc, joinList } from '../recovery/format.ts';
+import { EXAMPLE_TX, isStellarHash, isTxHash, type Failure, type Found, type State } from './deposit-model.ts';
 import { icon, type IconName } from './icons.ts';
 import { FOOT, brand, footer } from './pay-view.ts';
 import { dateOf } from './payments.ts';
 import { shortId } from './shared.ts';
 
+const refused = (tx: string): boolean => tx !== '' && !isTxHash(tx) && !isStellarHash(tx);
+
 export const pageHtml = (tx: string): string =>
   `<div class="co inv"><main class="right"><div class="rin">${brand('')}` +
   `<div class="sh"><h1>Find a deposit</h1></div><p class="muted">Paid and cannot see the money? Look it up here.</p>` +
-  `<form class="find" action="deposit.html" method="get"><div class="fld"><label for="tx">Source transaction hash</label>` +
-  `<input class="mono" id="tx" name="tx" value="${escapeHtml(tx)}"${tx === '' ? '' : ' autofocus'} required pattern="\\s*0x[0-9a-fA-F]{64}\\s*" ` +
-  `title="0x and 64 hex digits" placeholder="0x…" autocomplete="off" spellcheck="false" aria-describedby="tx-hint">` +
-  `<p class="hint" id="tx-hint">0x and 64 hex digits, from the wallet or network you paid on.</p></div>` +
+  `<form class="find" action="deposit.html" method="get"><div class="fld"><label for="tx">Transaction hash</label>` +
+  `<input class="mono" id="tx" name="tx" value="${escapeHtml(tx)}"${tx === '' ? '' : ' autofocus'} ` +
+  `placeholder="0x…" autocomplete="off" spellcheck="false" aria-describedby="tx-hint"${refused(tx) ? ' aria-invalid="true"' : ''}>` +
+  (refused(tx) ? badHashHtml : '') +
+  `<p class="hint" id="tx-hint">0x and 64 hex digits from the network you paid on, or the hash of its arrival on Stellar.</p></div>` +
   `<button class="btn primary" type="submit">${icon('search')}Find</button></form>` +
   `<p class="hint"><a href="deposit.html?tx=${EXAMPLE_TX}">Try an example</a></p>` +
   `<div id="result" role="status"></div></div></main>${footer(FOOT)}</div>`;
 
 export const loadingHtml = '<p class="live"><span class="spin" aria-hidden="true"></span> Looking for the payment.</p>';
 
-export const badHashHtml = `<div class="res bad" role="alert">${icon('alert')}<span>That is not a transaction hash. It is 0x and 64 hex digits.</span></div>`;
+export const badHashHtml = `<div class="res bad" role="alert">${icon('alert')}<span>That is not a transaction hash. It is 64 hex digits, with 0x in front on a source network.</span></div>`;
 
 type Tone = 'ok' | 'warn' | 'bad' | 'info';
 
@@ -94,6 +97,13 @@ function headline(state: State): [Tone, IconName, string, string] {
         'Received at the deposit address',
         'This page cannot tell whether it has been swept. Ask the business.',
       ];
+    case 'stellar-unknown':
+      return [
+        'info',
+        'info',
+        'No arrival with this Stellar hash',
+        `For Stellar, this lookup finds only arrivals already in the books. Otherwise it takes source transactions on ${joinList(Object.values(CHAINS).map((c) => c.label))}.`,
+      ];
     case 'swept':
       return ['info', 'clock', 'Swept, on its way to Stellar', 'The sweep is made and has not arrived yet.'];
     case 'confirming':
@@ -125,22 +135,35 @@ const row = (label: string, value: string): string => `<div class="row"><dt>${la
 const txLink = (base: string, tx: string): string =>
   `<a class="mono" href="${escapeHtml(base + tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
 
-function details({ state, transfer, deposit, time, payment }: Found): string {
+const sourceOf = ({ transfer, deposit }: Found): { from?: ChainName | undefined; burn?: string | undefined } =>
+  transfer
+    ? { from: transfer.chain, burn: transfer.tx }
+    : {
+        from: chainOfDomain(deposit?.chain?.cctp?.sourceDomain ?? deposit?.sourceChain),
+        burn: deposit?.chain?.cctp?.burnTx,
+      };
+
+function details(found: Found): string {
+  const { state, transfer, deposit, time, payment, into } = found;
   const own = payment
     ? (payment.amount === undefined ? '' : row('Your amount', `${formatUsdc(payment.amount)} USDC`)) +
       row('Your transaction', txLink(CHAINS[payment.chain].explorer, payment.tx))
     : '';
-  if (!transfer)
+  if (!transfer && !deposit)
     return payment ? `<dl class="ot">${row('Source network', CHAINS[payment.chain].label)}${own}</dl>` : '';
-  const chain = CHAINS[transfer.chain];
-  const source = row(payment ? 'Sweep transaction' : 'Source transaction', txLink(chain.explorer, transfer.tx));
-  const network = row('Source network', chain.label);
+  const { from, burn } = sourceOf(found);
+  const chain = from && CHAINS[from];
+  const source =
+    chain && burn !== undefined
+      ? row(payment ? 'Sweep transaction' : 'Source transaction', txLink(chain.explorer, burn))
+      : '';
+  const network = row('Source network', chain?.label ?? 'Stellar');
   if (state.kind === 'elsewhere' || state.kind === 'forwarded') return `<dl class="ot">${network}${source}</dl>`;
   const paid = state.kind === 'paid-out' ? state.amount : undefined;
-  const amount = paid !== undefined && !deposit ? undefined : (deposit?.amount ?? transfer.amount);
-  const named = deposit?.hookCustomerId ?? transfer.customerId;
-  const stellar = deposit?.txHash ?? transfer.arrivedTx;
-  const paidInto = transfer.target ?? transfer.unbooked;
+  const amount = paid !== undefined && !deposit ? undefined : (deposit?.amount ?? transfer?.amount);
+  const named = deposit?.hookCustomerId ?? transfer?.customerId;
+  const stellar = deposit?.txHash ?? transfer?.arrivedTx;
+  const paidInto = transfer ? (transfer.target ?? transfer.unbooked) : into;
   return (
     '<dl class="ot">' +
     (amount === undefined ? '' : row(payment ? 'Swept amount' : 'Amount', `${formatUsdc(amount)} USDC`)) +
@@ -208,6 +231,7 @@ const WAITING: readonly State['kind'][] = [
   'waiting',
   'received',
   'swept',
+  'stellar-unknown',
 ];
 
 const SWEPT =
