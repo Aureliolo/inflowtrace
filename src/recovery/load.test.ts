@@ -46,6 +46,14 @@ describe('parseDeposits', () => {
   });
 });
 
+describe('parseDeposits decisions', () => {
+  it('reads an empty list as no decision and keeps the unread mark', () => {
+    const [parsed] = parseDeposits(file({ decisions: [], approvalsUnread: true }));
+    expect(parsed).not.toHaveProperty('decisions');
+    expect(parsed).toHaveProperty('approvalsUnread', true);
+  });
+});
+
 describe('parseDeposits settled', () => {
   it('keeps where a payout went', () => {
     const chain = { network: 'testnet', ledger: 1, eventId: 'e' };
@@ -71,7 +79,7 @@ describe('parseDeposits settled', () => {
     expect(parseDeposits(file({ chain: { ...chain, settled } }))[0]?.chain?.settled).toEqual(settled);
   });
   it('reads the credit transaction of a release, and the burn transaction and the delivering account of a CCTP arrival', () => {
-    const settled = { kind: 'release', txHash: 'h', customerId: '43', creditTx: 'c' };
+    const settled = { kind: 'release', txHash: 'h', customerId: '43', creditTx: 'c', creditAt: 1_797_336_000 };
     const cctp = { sourceDomain: 0, nonce: 'n', sender: 's', burnTx: '0xb', deliveredBy: 'GRELAYER' };
     const [deposit] = parseDeposits(file({ chain: { ...chain, settled, cctp } }));
     expect(deposit?.chain?.settled).toEqual(settled);

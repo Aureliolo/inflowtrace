@@ -79,7 +79,7 @@ describe('the events of a desk', () => {
     expect(events[1]?.data['settlementTx']).toBe('e'.repeat(64));
   });
 
-  it('reports each recorded approval once per approver and choice, with the second one needed', () => {
+  it('reports each recorded approval once per decision, with the second one needed', () => {
     const item = stray();
     const decision = {
       approver: { kind: 'pq', id: 'ab' },
@@ -90,7 +90,7 @@ describe('the events of a desk', () => {
     const events = eventsOf([{ ...item, deposit: { ...item.deposit, decisions: [decision] } }]);
     expect(events.map((e) => e.type)).toEqual(['unmatched_deposit.received', 'deposit.approval_recorded']);
     expect(events[1]).toMatchObject({
-      id: `deposit.approval_recorded:0:${NONCE}:ab:credit:7`,
+      id: `deposit.approval_recorded:0:${NONCE}:ab:credit:7:1`,
       created: 1_797_400_000,
       data: {
         choice: 'credit',
@@ -102,7 +102,7 @@ describe('the events of a desk', () => {
       },
     });
     const again = eventsOf([{ ...item, deposit: { ...item.deposit, decisions: [{ ...decision, ledger: 2 }] } }]);
-    expect(again[1]?.id).toBe(events[1]?.id);
+    expect(again[1]?.id).not.toBe(events[1]?.id);
   });
 
   it('adds nothing for a payout', () => {

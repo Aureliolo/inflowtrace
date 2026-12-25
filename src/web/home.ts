@@ -58,12 +58,15 @@ const clock = (time: number): string =>
 const counted = (all: readonly PaymentRow[]): PaymentRow[] =>
   arrivedRows(all).filter((row) => row.time > 1e9 && row.status !== 'Paid out' && row.unrecorded !== true);
 
+const startOf = (now: number, period: Period): number =>
+  Math.floor(now / DAY) * DAY - (period === 'today' ? 0 : period === '3d' ? 2 : 6) * DAY;
+
 export function inflow(all: readonly PaymentRow[], now: number, period: Period): Inflow {
   const rows = counted(all);
   const midnight = Math.floor(now / DAY) * DAY;
   const today = period === 'today';
   const days = period === '3d' ? 3 : 7;
-  const start = today ? midnight : midnight - (days - 1) * DAY;
+  const start = startOf(now, period);
   const step = today ? HOUR : DAY;
   const buckets = today ? 24 : days;
   const end = now + 1;
@@ -94,7 +97,60 @@ export function inflow(all: readonly PaymentRow[], now: number, period: Period):
   };
 }
 
+export interface Unmatched {
+  arrivals: number;
+  unmatched: number;
+  percent: number | undefined;
+  settled: number;
+  median: number | undefined;
+}
+
+const settledTime = (row: PaymentRow): number | undefined => {
+  if (row.creditTx !== undefined) return row.creditAt;
+  if (row.status === 'Refunded') return row.outAt;
+  // Only a payout leaves a stray 'Received', and its time is on the audit alone.
+  return row.status === 'Received' ? row.audit?.settledAt : undefined;
+};
+
+export function unmatchedFigures(all: readonly PaymentRow[], now: number, period: Period): Unmatched {
+  const start = startOf(now, period);
+  const arrivals = counted(all).filter((row) => row.time >= start && row.time <= now);
+  const strays = arrivals.filter((row) => row.audit?.reason !== undefined);
+  const times = strays
+    .flatMap((row) => {
+      const at = settledTime(row);
+      return at === undefined ? [] : [at - row.time];
+    })
+    .toSorted((a, b) => a - b);
+  const [low, high = low] = times.slice(Math.floor((times.length - 1) / 2), Math.floor(times.length / 2) + 1);
+  return {
+    arrivals: arrivals.length,
+    unmatched: strays.length,
+    percent: arrivals.length === 0 ? undefined : Math.round((strays.length * 100) / arrivals.length),
+    settled: strays.filter((row) => row.status !== 'Unmatched').length,
+    median: low === undefined || high === undefined ? undefined : (low + high) / 2,
+  };
+}
+
+const deposits = (n: number): string => `${String(n)} ${n === 1 ? 'deposit' : 'deposits'}`;
+
+function unmatchedHtml(figures: Unmatched, updating: boolean): string {
+  const { arrivals, unmatched, percent, settled, median } = figures;
+  const done = `${String(settled)} of ${String(unmatched)} settled`;
+  const time =
+    settled === 0
+      ? 'None settled in this period'
+      : `${median === undefined ? 'Time unknown' : ageText(median)}, ${done}`;
+  const part =
+    percent === 0 && unmatched > 0 ? 'under 1' : percent === 100 && unmatched < arrivals ? 'over 99' : String(percent);
+  const share = `${deposits(unmatched)}${percent === undefined ? '' : `, ${part}% of arrivals`}`;
+  const tile = (label: string, value: string): string =>
+    `<div class="t"><div class="kpi-h">${label}</div><b>${updating ? '&nbsp;' : value}</b></div>`;
+  return `<div class="ifig">${tile('Median time to settle', time)}${tile('Arrived unmatched', share)}</div>`;
+}
+
 export function ageText(seconds: number): string {
+  if (seconds < 60) return 'under 1 min';
   const days = Math.floor(seconds / DAY);
   const hours = Math.floor((seconds % DAY) / HOUR);
   const minutes = Math.floor((seconds % HOUR) / 60);
@@ -114,25 +170,19 @@ const DOMAINS: readonly SourceChain[] = [...Object.values(CHAINS).map((chain) =>
 const newest = (landed: readonly PaymentRow[], domain: SourceChain): number =>
   Math.max(0, ...landed.filter((row) => domain === 'stellar' || row.domain === domain).map((row) => row.time));
 
-export function routes(
-  rows: readonly PaymentRow[],
-  transit: Transit | undefined,
-  now: number,
-  offline = false,
-): Route[] {
+export function routes(rows: readonly PaymentRow[], transit: Transit | undefined, now: number): Route[] {
   const landed = arrivedRows(rows).filter((row) => row.status !== 'Paid out');
   return DOMAINS.map((domain) => {
     const last = newest(landed, domain);
     const lastText = last > 0 ? `Last delivery ${ageText(now - last)} ago.` : 'No deliveries yet.';
     const late = (transit?.burns ?? []).filter((burn) => burn.domain === domain && isDelayed(burn, now));
-    const unread =
-      offline || (typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain)));
+    const unread = typeof domain === 'number' && (transit === undefined || transit.failed.includes(domain));
     const name = chainLabel(domain);
     if (unread)
       return {
         name,
-        state: transit === undefined && !offline ? 'wait' : 'none',
-        text: transit === undefined && !offline ? 'Still checking.' : 'Unknown, live read failed.',
+        state: transit === undefined ? 'wait' : 'none',
+        text: transit === undefined ? 'Still checking.' : 'Unknown, live read failed.',
       };
     if (late.length > 0)
       return {
@@ -224,7 +274,9 @@ function inflowPanel(
     `${updating ? '&nbsp;' : arrivals}</div>` +
     `<div class="kpi-c">Paid and unmatched arrivals. Direct transfers and payouts are not counted.</div></div>` +
     `<div class="t"><div class="kpi-h">${updating ? '&nbsp;' : previousLabel}</div>` +
-    `<b>${updating ? '&nbsp;' : usdc(flow.previous)}</b></div></div>
+    `<b>${updating ? '&nbsp;' : usdc(flow.previous)}</b></div></div>` +
+    unmatchedHtml(unmatchedFigures(all, now, period), updating) +
+    `
 <div class="cbox"><div class="yl" aria-hidden="true">${scale}` +
     `</div><div class="bars" role="group" aria-label="Inflow, ${name}, ${formatRounded(flow.total)} ` +
     `USDC">${bars}</div><div class="xl" aria-hidden="true">${flow.labels.map((l) => `<span>${l}</span>`).join('')}` +
@@ -377,11 +429,14 @@ export function homeHtml(
           ? `${String(t.waiting)} ${t.waiting === 1 ? 'payment' : 'payments'} from other networks${t.delayed > 0 ? `, ${String(t.delayed)} delayed` : ''}`
           : 'No payments in transit';
   const empty = rows.length === 0;
+  const barred = t.credited + t.unmatched > 0n;
+  const bar =
+    `<div class="split-bar" role="img" aria-label="Matched and unmatched"><i style="width:${String(share)}%"></i>` +
+    `<i style="width:${String(100 - share)}%"></i></div>`;
   const split =
-    t.credited + t.unmatched === 0n
+    !barred && t.received === t.paidOut
       ? ''
-      : `<div class="split-bar" role="img" aria-label="Matched and unmatched"><i style="width:${String(share)}%"></i>` +
-        `<i style="width:${String(100 - share)}%"></i></div><div class="legend"><span>Matched <b>` +
+      : `${barred ? bar : ''}<div class="legend"><span>Matched <b>` +
         `${amountHtml(t.credited)}</b></span><span>Unmatched <b>${amountHtml(t.unmatched)}</b></span>` +
         (t.received === t.paidOut
           ? ''
@@ -399,7 +454,9 @@ export function homeHtml(
     `<section class="cell" aria-label="Treasury balance">` +
     `<div class="kpi-h">Treasury balance</div><div class="kpi-v">${amountHtml(t.balance)}<small>USDC</small></div>` +
     split +
-    (updating ? `<div class="kpi-c recon">${asOfHtml(saved)}</div>` : reconHtml(t.balance, chain)) +
+    (updating
+      ? `<div class="kpi-c recon">${asOfHtml(saved)}</div>`
+      : reconHtml(t.balance, offline ? undefined : chain)) +
     `</section>${moving}</div>`;
   const health = offline
     ? ''
@@ -412,9 +469,9 @@ export function homeHtml(
     `<b>No deposits yet.</b> Share the pay page to receive the first one. <a href="pay.html">Open pay page</a></span>` +
     `</div>`;
   const grid = empty
-    ? `<div class="hgrid solo"><div class="rcol">${health}</div></div>`
+    ? health && `<div class="hgrid solo"><div class="rcol">${health}</div></div>`
     : `<div class="hgrid"><div class="lcol">${inflowPanel(rows, saved ?? now, period, offline, updating)}${recentPanel(rows)}</div>` +
       `<div class="rcol">${unmatchedPanel(rows, now)}${health}</div></div>`;
   const row = mine === undefined ? '' : mineRow(mine);
-  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline) : ''}${empty ? fresh : ''}${strip}${grid}`;
+  return `${delayedBanner(rows, now)}${row}${guide ? tryItHtml(offline) : ''}${empty && !offline && !updating ? fresh : ''}${strip}${grid}`;
 }

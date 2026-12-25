@@ -140,6 +140,49 @@ describe('the export for reconciliation', () => {
       });
   });
 
+  it('says an approval was post-quantum', () => {
+    const settled = { ...item.deposit.chain?.settled, postQuantum: true };
+    const signed = { ...item, deposit: { ...item.deposit, chain: { ...item.deposit.chain, settled } } } as DeskItem;
+    expect(read([signed])[0]?.['Approved by']).toBe(`Post-quantum key ${G}`);
+  });
+
+  it('says the approval of a released credit was post-quantum', () => {
+    const released = creditedThenReleased(G);
+    const settled = { ...released.deposit.chain?.settled, postQuantum: true };
+    const signed = {
+      ...released,
+      deposit: { ...released.deposit, chain: { ...released.deposit.chain, settled } },
+    } as DeskItem;
+    for (const line of read([signed]))
+      expect(line).toMatchObject({ 'Approved by': '', 'Credit approved by': `Post-quantum key ${G}` });
+  });
+
+  it('takes an approver from an approval file only when its signature is valid and for the same decision', () => {
+    const settled = { kind: 'refund', txHash: 'bb'.repeat(32) } as const;
+    const approvedAs = (signature: string, kind: string): string | undefined => {
+      const bare = stray({ ledgerTime: T - 60, amount: 1_000_000n }, settled);
+      const approval = { signature, choice: { kind }, decision: { decidedBy: G } };
+      return read([{ ...bare, approval } as unknown as DeskItem])[0]?.['Approved by'];
+    };
+    expect(approvedAs('valid', 'refund')).toBe(G);
+    expect(approvedAs('unlisted', 'refund')).toBe('');
+    expect(approvedAs('valid', 'credit')).toBe('');
+  });
+
+  it('says who a paid and a released arrival were booked to', () => {
+    const released = creditedThenReleased(G);
+    expect(read([paid(T - 100, 10_000_000n)])[0]?.['Booked to customer ID']).toBe('7');
+    expect(read([released])[0]?.['Booked to customer ID']).toBe('43');
+  });
+
+  it('shows the credit of a released payment that was credited first', () => {
+    const rows = paymentRows([creditedThenReleased(G)], config.treasury, config.customers, undefined, T);
+    const html = paymentsHtml(rows);
+    expect(html).toContain('<p class="matchwhy">Credited to customer ID 43 after review.</p>');
+    expect(html).toContain('<b>Credited</b>');
+    expect(html).toContain('<b>Release payout</b>');
+  });
+
   it('leaves a value the desk does not know empty', () => {
     const [row] = read([open]);
     expect(row).toMatchObject({
@@ -155,6 +198,8 @@ describe('the export for reconciliation', () => {
   it('never lets a cell run as a formula, and keeps signed amounts as numbers', () => {
     const named = config.customers.map((c) => ({ ...c, label: c.id === 43n ? '=1+1' : '@sum' }));
     expect(read([item], named)[0]?.['Booked to customer name']).toBe("'=1+1");
+    const sigil = config.customers.map((c) => ({ ...c, label: '@sum' }));
+    expect(read([item], sigil)[0]?.['Booked to customer name']).toBe("'@sum");
     expect(read([refunded]).map((row) => row['Amount (USDC)'])).toContain('-0.3000');
     const tabbed = config.customers.map((c) => ({ ...c, label: '\t=1' }));
     expect(read([item], tabbed)[0]?.['Booked to customer name']).toBe("'\t=1");

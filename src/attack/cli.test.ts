@@ -129,6 +129,29 @@ const io = ({
   };
 };
 
+const limited = (
+  decisions: unknown,
+  override: (call: Call) => ReturnType<Simulate> | undefined,
+  answer?: World['answer'],
+) => {
+  const run = io({
+    change: {
+      'deployments.json': JSON.stringify({
+        ...deployments,
+        sandbox: { ...deployments.sandbox, deployer: deployments.deployer, approverLimit: '10000000' },
+      }),
+      'data/sandbox-approver.json': JSON.stringify({ publicKey: sandboxApprover }),
+    },
+    ...(answer && { answer }),
+  });
+  const simulate = run.simulate('', '');
+  const held: Simulate = (call) =>
+    call.method === 'decisions'
+      ? Promise.resolve({ error: undefined, value: decisions })
+      : (override(call) ?? simulate(call));
+  return { ...run, simulate: () => held };
+};
+
 describe('runAttack', () => {
   it('runs every attack with no secret and exits 0 when all are refused as planned', async () => {
     const run = io();
@@ -141,53 +164,32 @@ describe('runAttack', () => {
   });
 
   it('reads the Test mode decisions and attacks the two-approver rule when the record has a limit', async () => {
-    const run = io({
-      change: {
-        'deployments.json': JSON.stringify({
-          ...deployments,
-          sandbox: { ...deployments.sandbox, deployer: deployments.deployer, approverLimit: '10000000' },
-        }),
-        'data/sandbox-approver.json': JSON.stringify({ publicKey: sandboxApprover }),
-      },
-      answer: (_call, i) => (i === 0 ? 'Error(Contract, #10)' : refusals[i - 1]),
-    });
     const decisions = [{ approver: ['Stellar', sandboxApprover], choice: ['Credit', 7n] }];
-    const simulate = run.simulate('', '');
-    const { out } = await runAttack([], {
-      ...run,
-      simulate: () => (call) => {
-        if (call.method === 'decisions') return Promise.resolve({ error: undefined, value: decisions });
+    const run = limited(
+      decisions,
+      (call) => {
         if (call.contract === id(3) && ['settle_refund', 'settle_credit'].includes(call.method))
           return Promise.resolve({ error: undefined, value: false });
         if (call.method === 'add_approver') return Promise.resolve({ error: 'Error(Contract, #13)' });
-        return simulate(call);
+        return undefined;
       },
-    });
+      (_call, i) => (i === 0 ? 'Error(Contract, #10)' : refusals[i - 1]),
+    );
+    const { out } = await runAttack([], run);
     expect(out).toContain('the same approver voting twice on a waiting deposit');
     expect(out).toContain('22 refused, 0 accepted, 0 unexpected, 1 skipped.');
   });
 
   it('does not cast the second refund vote when another approver already chose refund', async () => {
-    const run = io({
-      change: {
-        'deployments.json': JSON.stringify({
-          ...deployments,
-          sandbox: { ...deployments.sandbox, deployer: deployments.deployer, approverLimit: '10000000' },
-        }),
-        'data/sandbox-approver.json': JSON.stringify({ publicKey: sandboxApprover }),
-      },
-    });
     const decisions = [{ approver: ['PostQuantum', Buffer.alloc(32)], choice: ['Refund'] }];
-    const simulate = run.simulate('', '');
     const sent: Call[] = [];
-    const { out } = await runAttack([], {
-      ...run,
-      simulate: () => (call) => {
-        if (call.method === 'decisions') return Promise.resolve({ error: undefined, value: decisions });
+    const { out } = await runAttack(
+      [],
+      limited(decisions, (call) => {
         if (call.contract === id(3) && call.method === 'settle_refund') sent.push(call);
-        return simulate(call);
-      },
-    });
+        return undefined;
+      }),
+    );
     expect(out).toContain('already has a refund vote from another approver');
     expect(sent).toHaveLength(0);
   });

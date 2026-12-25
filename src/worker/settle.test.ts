@@ -2,8 +2,12 @@ import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Keypair } from '@stellar/stellar-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { pqKeyId } from '../refund/pq.ts';
+import { RECORDED } from '../refund/stellar.ts';
 import { stray } from '../web/testing.ts';
+import { FailedError, RejectedError } from '../relayer/stellar.ts';
+import { SendLock } from './send-lock.ts';
 import { handleSettle, liveSettler, type SettleConfig, type SettleDeps } from './settle.ts';
+import { memoryStorage } from './testing.ts';
 
 const TREASURY = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const open = stray({ txHash: 'a'.repeat(64) });
@@ -13,12 +17,17 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
   const settleCredit = vi.fn(() => Promise.resolve({ hash: 'credithash', settled: true }));
   const strays = vi.fn(() => Promise.resolve(over.strays ?? [open]));
   const settler = vi.fn((): ReturnType<SettleDeps['settler']> =>
-    over.settler === false ? undefined : { settleRefund, settleCredit },
+    over.settler === false ? undefined : { settleRefund, settleCredit, approver: 'ann' },
   );
+  const clock = { now: Date.UTC(2026, 11, 20) };
+  const lock = new SendLock(memoryStorage());
+  const visitors = new SendLock(memoryStorage(), () => clock.now);
   const config: SettleConfig = {
     treasury: TREASURY,
     issued: ['7', '43'],
     allow: () => Promise.resolve(over.allowed ?? true),
+    lock,
+    visitors,
   };
   const ask = (body: object | string, headers: Record<string, string> = {}, method = 'POST'): Promise<Response> =>
     handleSettle(
@@ -30,10 +39,17 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
       { strays, settler },
       config,
     );
-  return { ask, strays, settler, settleRefund, settleCredit };
+  return { ask, strays, settler, settleRefund, settleCredit, clock, lock, visitors };
 }
 
 const refund = { treasury: TREASURY, deposit: 'a'.repeat(64), action: 'refund' };
+
+const signedThen =
+  (error: Error) =>
+  (...args: unknown[]): Promise<never> => {
+    (args[2] as (hash: string) => void)('signedhash');
+    return Promise.reject(error);
+  };
 
 describe('the settle route', () => {
   it('signs and submits a refund of an open deposit and returns the hash and outcome', async () => {
@@ -53,11 +69,72 @@ describe('the settle route', () => {
     expect(run.settler).toHaveBeenCalledWith(open, true);
   });
 
+  it('credits an issued customer the deposit does not rank', async () => {
+    const run = setup();
+    const response = await run.ask({ ...refund, action: 'credit', customerId: '7' });
+    expect(response.status).toBe(200);
+    expect(run.settleCredit).toHaveBeenCalledWith(0, expect.any(String), 7n, expect.any(Function));
+  });
+
   it('reports a settlement the chain refused as an outcome, not an error', async () => {
     const run = setup();
     run.settleRefund.mockRejectedValueOnce(new Error('no'));
     const answer = (await (await run.ask(refund)).json()) as { ok: boolean };
     expect(answer.ok).toBe(false);
+  });
+
+  it('reports a first approval that only waits as not settled', async () => {
+    const run = setup();
+    run.settleRefund.mockResolvedValueOnce({ hash: 'refundhash', settled: false });
+    const answer: unknown = await (await run.ask(refund)).json();
+    expect(answer).toMatchObject({ ok: false, message: RECORDED, signed: { hash: 'refundhash' } });
+    expect(await run.visitors.visits('settle:unknown')).toBe(1);
+  });
+
+  const holding = (...decisions: [approver: string, customerId?: string][]) => ({
+    ...open,
+    deposit: {
+      ...open.deposit,
+      decisions: decisions.map(([id, customerId]) => ({
+        approver: { kind: 'stellar' as const, id },
+        choice:
+          customerId === undefined
+            ? { kind: 'refund' as const, burner: '0x1' }
+            : { kind: 'credit' as const, customerId },
+        ledger: 1,
+      })),
+    },
+  });
+
+  it('refuses an approval the same approver already holds, before it signs anything', async () => {
+    const run = setup({ strays: [holding(['ann'])] });
+    expect((await run.ask(refund)).status).toBe(409);
+    expect(run.settleRefund).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a credit after a refund', holding(['ann']), { ...refund, action: 'credit', customerId: '43' }],
+    ['a refund after a credit', holding(['ann', '43']), refund],
+    ['a choice neither of two approvers holds', holding(['ann', '7'], ['ben', '43']), refund],
+  ])('refuses %s by the same approver and signs nothing', async (_name, item, body) => {
+    const run = setup({ strays: [item] });
+    const response = await run.ask(body);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: expect.stringContaining('already made a choice') as string,
+    });
+    expect(run.settleRefund).not.toHaveBeenCalled();
+    expect(run.settleCredit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the choice another approver holds, when the two differ', holding(['ann', '7'], ['ben'])],
+    ['the choice of another approver', holding(['ben'])],
+    ['a repeat that another approver agrees with', holding(['ann'], ['ben'])],
+  ])('signs %s', async (_name, item) => {
+    const run = setup({ strays: [item] });
+    expect((await run.ask(refund)).status).toBe(200);
+    expect(run.settleRefund).toHaveBeenCalledOnce();
   });
 
   it('refuses another treasury before it reads any deposit', async () => {
@@ -80,7 +157,6 @@ describe('the settle route', () => {
     ['a refund that names a customer', { ...refund, customerId: '7' }, 400],
     ['a field the route does not know', { ...refund, to: 'GABC' }, 400],
     ['a hash that is not a hash', { ...refund, deposit: 'nope' }, 400],
-    ['a credit to an issued customer the desk does not offer', { ...refund, action: 'credit', customerId: '7' }, 409],
     ['a credit to a customer the treasury never issued', { ...refund, action: 'credit', customerId: '9' }, 409],
   ])('refuses %s', async (_name, body, status) => {
     const run = setup();
@@ -98,7 +174,7 @@ describe('the settle route', () => {
 
   it('refuses any origin but the desk', async () => {
     expect((await setup().ask(refund, { origin: 'https://evil.example' })).status).toBe(403);
-    expect((await setup().ask(refund, { origin: 'https://inflowtrace.pages.dev' })).status).toBe(200);
+    expect((await setup().ask(refund, { origin: 'https://inflowtrace.paradisia.ch' })).status).toBe(200);
   });
 
   it('refuses a call over the rate limit before it reads the chain', async () => {
@@ -117,6 +193,56 @@ describe('the settle route', () => {
     run.strays.mockRejectedValueOnce(new Error('rpc down'));
     expect((await run.ask(refund)).status).toBe(502);
   });
+
+  it('sends nothing while another send holds the lock and asks to try again', async () => {
+    const run = setup();
+    await run.lock.claim(false, 'other');
+    const response = await run.ask(refund);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'Another settlement is being sent. Try again in a moment.' });
+    expect(run.settleRefund).not.toHaveBeenCalled();
+  });
+
+  it('frees the lock after a settlement, a refusal and a failure before signing', async () => {
+    const run = setup();
+    const free = async (): Promise<void> => {
+      expect(await run.lock.claim(false, 'next')).toBe(true);
+      await run.lock.release(false, 'next');
+    };
+    await run.ask(refund);
+    await free();
+    run.settleRefund.mockRejectedValueOnce(new Error('no'));
+    await run.ask(refund);
+    await free();
+    vi.spyOn(run.visitors, 'visits').mockRejectedValueOnce(new Error('down'));
+    expect((await run.ask(refund)).status).toBe(502);
+    await free();
+  });
+
+  it('allows eight settlements a visitor and UTC day', async () => {
+    const run = setup();
+    const from = { 'cf-connecting-ip': '203.0.113.7' };
+    for (let n = 0; n < 8; n += 1) expect((await run.ask(refund, from)).status).toBe(200);
+    const over = await run.ask(refund, from);
+    expect(over.status).toBe(429);
+    expect(await over.json()).toEqual({ error: 'Each visitor can settle 8 deposits a day. Try again tomorrow.' });
+    expect(run.settleRefund).toHaveBeenCalledTimes(8);
+    expect((await run.ask(refund, { 'cf-connecting-ip': '203.0.113.8' })).status).toBe(200);
+    run.clock.now += 86_400_000;
+    expect((await run.ask(refund, from)).status).toBe(200);
+  });
+
+  it.each([
+    ['failed on chain', signedThen(new FailedError('failed')), 1],
+    ['with an unknown result', signedThen(new Error('timeout')), 1],
+    ['rejected by the network', signedThen(new RejectedError('rejected', 'txBadSeq')), 0],
+    ['that never signed', () => Promise.reject(new Error('simulation')), 0],
+  ])('counts only a sent settlement: one %s', async (_name, send, counted) => {
+    const run = setup();
+    run.settleRefund.mockImplementationOnce(send);
+    await run.ask(refund);
+    expect(await run.visitors.visits('settle:unknown')).toBe(counted);
+  });
 });
 
 describe('the live settler', () => {
@@ -129,6 +255,12 @@ describe('the live settler', () => {
     expect(liveSettler({}, TREASURY, undefined)(open, false)).toBeUndefined();
     expect(liveSettler({ TEST_MODE_PQ_SECRET: seed }, TREASURY, pqKeyId(publicKey))(open, true)).toBeUndefined();
     expect(liveSettler(env, TREASURY, undefined)(open, false)).toBeDefined();
+  });
+
+  it('names the approver each settler signs as', () => {
+    const settler = liveSettler(env, TREASURY, pqKeyId(publicKey));
+    expect(settler(open, false)?.approver).toBe(approver.publicKey());
+    expect(settler(open, true)?.approver).toBe(pqKeyId(publicKey));
   });
 
   it('uses the post-quantum key only when the treasury lists it', () => {

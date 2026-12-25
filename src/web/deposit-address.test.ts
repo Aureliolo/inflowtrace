@@ -102,6 +102,30 @@ describe('a plain transfer', () => {
     expect(html).toContain('cannot tell whether it has been swept');
   });
 
+  it('says so when a transaction moved no USDC', async () => {
+    const html = await shown(reads(on(source({ logs: [] }))));
+    expect(html).toContain('No USDC moved in this transaction');
+    expect(html).not.toContain('Check again');
+  });
+
+  it('only says a small payment may be waiting when the search does not reach the head', async () => {
+    const old = source({
+      value: 500_000n,
+      head: () => Promise.resolve(1_000_000n),
+      sent: (_, from, to) =>
+        Promise.resolve(from <= 900_000n && 900_000n <= to ? [{ tx: SWEEP, block: 900_000n, index: 0 }] : []),
+    });
+    const html = await shown(reads(on(old)));
+    expect(html).toContain('May still be waiting at the deposit address');
+    expect(html).toContain('or it may have moved on already');
+    expect(html).not.toContain('It moves on once');
+  });
+
+  it('says so when a transaction pays two deposit addresses', async () => {
+    const two = source({ logs: [transfer(ADDRESS, 2_000_000n), transfer(ADDRESS, 3_000_000n)] });
+    expect(await shown(reads(on(two)))).toContain('more than one payment');
+  });
+
   it('says a transfer to another address did not come here', async () => {
     const html = await shown(reads(on(source({ to: FOREIGN }))));
     expect(html).toContain('This payment did not go to an Inflowtrace address.');

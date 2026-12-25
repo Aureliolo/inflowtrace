@@ -1,16 +1,8 @@
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { escapeHtml, type StrayItem } from '../demo/page.ts';
-import { icon } from './icons.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { FailedError, RejectedError, VALID_SECONDS } from '../relayer/stellar.ts';
 import { RECORDED, plainSettleError, type Settler } from '../refund/stellar.ts';
-
-export const approvalImportHtml = (): string =>
-  `<details class="menu-pop"><summary class="btn">Import approval file</summary><div class="pop">` +
-  `<label class="btn file">${icon('up')}Choose approval file<input id="approvals" type="file" ` +
-  `accept="application/json,.json" aria-label="Signed approval file"></label>` +
-  `<p class="muted">Load an approval that an approver signed on their own device. ` +
-  `The file is read in this browser and never uploaded.</p></div></details>`;
 
 export type StrayAction = { kind: 'refund' } | { kind: 'credit'; customerId: bigint };
 
@@ -43,11 +35,6 @@ export function actionsOf(item: StrayItem): StrayAction[] {
   );
 }
 
-export function suggestsFirst(item: StrayItem): boolean {
-  const { kind } = item.approval?.signature === 'valid' ? item.approval.choice : item.choice;
-  return kind !== 'hold' && kind !== 'review';
-}
-
 interface Signed {
   hash: string;
   url: string;
@@ -67,10 +54,16 @@ export function releaseSent(sent: Map<string, number>, readFrom: number): string
   return lapsed;
 }
 
+export function holdSent(sent: Map<string, number>, tx: string, now: number, retry: () => void): void {
+  sent.set(tx, now);
+  setTimeout(retry, (SENT_HOLD_SECONDS + 1) * 1000);
+}
+
 export async function perform(
   action: StrayAction,
   item: StrayItem,
   settler: Pick<Settler, 'settleRefund' | 'settleCredit'>,
+  sending?: (hash: string) => void,
 ): Promise<Outcome> {
   const arrival = item.deposit.chain?.cctp;
   if (arrival === undefined) return { ok: false, message: 'The deposit has no arrival on chain.' };
@@ -78,6 +71,7 @@ export async function perform(
   let signed: Signed | undefined;
   const onSigned = (hash: string): void => {
     signed = signedOf(hash);
+    sending?.(hash);
   };
   try {
     const { hash, settled } =
@@ -97,26 +91,23 @@ export async function perform(
   }
 }
 
-export function outcomeHtml(outcome: Outcome, headline = 'Settled on chain.'): string {
-  if (!outcome.ok) {
-    const { signed, unanswered, message } = outcome;
-    if (signed === undefined) {
-      return unanswered
-        ? `<span class="bad">${escapeHtml(message)}</span>`
-        : `<span class="bad">Nothing was sent: ${escapeHtml(message)}</span>`;
-    }
-    const said = unanswered
-      ? 'The transaction was sent and its result is unknown, so do not send it again.'
-      : message === RECORDED
-        ? message
-        : `The transaction did not go through: ${escapeHtml(message)}.`;
-    return (
-      `<span><span class="bad">${said}</span> <a href="${escapeHtml(signed.url)}" target="_blank" rel="noreferrer">` +
-      `Check it on stellar.expert</a></span>`
-    );
+export const reasonSentence = (message: string): string =>
+  message
+    .replace(/\n[\s\S]*/, '')
+    .replace(/^Stellar transaction [0-9a-f]+ ended as FAILED$/, 'Stellar ran it and it failed')
+    .replace(/\.?$/, '.');
+
+export function outcomeHtml({ signed, unanswered, message }: Extract<Outcome, { ok: false }>): string {
+  if (signed === undefined) {
+    return unanswered
+      ? `<span class="bad">${escapeHtml(message)}</span>`
+      : `<span class="bad">Nothing was sent: ${escapeHtml(message)}</span>`;
   }
+  const said = unanswered
+    ? 'The transaction was sent and its result is unknown, so do not send it again.'
+    : `The transaction did not go through. ${escapeHtml(reasonSentence(message))}`;
   return (
-    `<span>${escapeHtml(headline)} <a href="${escapeHtml(outcome.url)}" target="_blank" rel="noreferrer">Open the ` +
-    `transaction on stellar.expert</a></span>`
+    `<span><span class="bad">${said}</span> <a href="${escapeHtml(signed.url)}" target="_blank" rel="noreferrer">` +
+    `Check it on stellar.expert</a></span>`
   );
 }

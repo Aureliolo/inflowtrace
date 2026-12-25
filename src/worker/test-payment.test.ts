@@ -10,12 +10,12 @@ import {
   ALLOWED_ORIGIN,
   forgetLimit,
   handleTestPayment,
-  TEST_PATH,
   visitorKey,
   type Availability,
   type TestPayment,
   type TestPaymentDeps,
 } from './test-payment.ts';
+import { TEST_PATH } from './routes.ts';
 import { readSpans } from './refill.ts';
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
@@ -97,6 +97,15 @@ describe('the public test payment route', () => {
     expect(call.amount - call.maxFee).toBeGreaterThanOrEqual(1_000_000n);
     expect(call.amount).toBeLessThanOrEqual(1_000_000n + 1_001n);
     expect(parseCustomerHook(hexToBytes(call.hookData))).toBe(7n);
+  });
+
+  it('burns 2 USDC when a large one is asked for', async () => {
+    const d = deps();
+    const answer = (await (await ask(d, '{"customerId":443,"large":true}')).json()) as TestPayment;
+    expect(answer.amount).toBe('2');
+    const [call] = d.send.mock.calls[0] as [BurnCall];
+    expect(call.amount - call.maxFee).toBeGreaterThanOrEqual(2_000_000n);
+    expect((await ask(deps(), '{"large":false}')).status).toBe(400);
   });
 
   it('says a stray when the id is not issued, and uses an unissued id when none is named', async () => {

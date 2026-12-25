@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
 import { customersHtml, payLinkDialog, payLinkHtml } from './customers.ts';
-import { paymentRows } from './payments.ts';
+import { paymentRows, rowAmount } from './payments.ts';
 import { depositAddress } from '../deposit/address.ts';
 import { depositFactoryOn } from '../deploy/record.ts';
 import { config, stray } from './testing.ts';
@@ -37,6 +37,45 @@ describe('customers list', () => {
   });
 
   const html = customersHtml(config.deployments, config.customers, rows);
+
+  it('counts a released payment, but not in the matched total', () => {
+    const released = paymentRows(
+      [
+        stray(
+          { ledgerTime: 1_797_333_998, amount: 20_000_000n },
+          { kind: 'release', txHash: 'ee'.repeat(32), customerId: '7' },
+        ),
+      ],
+      config.treasury,
+      config.customers,
+      undefined,
+      1_797_334_000,
+    );
+    const only = customersHtml(config.deployments, config.customers, released);
+    const row = only.slice(only.indexOf('data-cid="7"'), only.indexOf('</tr>', only.indexOf('data-cid="7"')));
+    expect(row).not.toContain('No payments yet');
+    expect(row).toContain('<b><span title="0.00">0.00</span> USDC</b>');
+    expect(row).toContain('<td class="hide-sm num">1</td>');
+    expect(row).toContain('<td class="hide-sm muted">15 Dec,');
+  });
+
+  it('formats an amount under the minimum in the last payments as Payments does', () => {
+    const small = paymentRows(
+      [
+        stray(
+          { ledgerTime: 1_797_333_998, amount: 9_999_999n, hookCustomerId: 7n },
+          { kind: 'credit', txHash: 'bb'.repeat(32), customerId: '7' },
+        ),
+      ],
+      config.treasury,
+      config.customers,
+      undefined,
+      1_797_334_000,
+    );
+    expect(small).toHaveLength(1);
+    const html = customersHtml(config.deployments, config.customers, small);
+    for (const row of small) expect(html).toContain(`<b class="num">${rowAmount(row)}</b>`);
+  });
 
   it('lists every customer with what they received', () => {
     for (const { id } of config.customers) expect(html).toContain(`Customer ${String(id)}`);
@@ -208,6 +247,11 @@ describe('customers list', () => {
 describe('pay link', () => {
   const link = (amount: string): string =>
     payLinkHtml(config, 'https://example.test/index.html#customers', '7', amount);
+
+  it('speaks of the amount, not of a link, while the operator types one', () => {
+    expect(link('0.5')).toContain('The amount is below the 1.00 USDC minimum.');
+    expect(link('99999999999')).toContain('The amount is above the 10,000,000 USDC limit.');
+  });
 
   it('offers every customer in the dialog', () => {
     const html = payLinkDialog(config);

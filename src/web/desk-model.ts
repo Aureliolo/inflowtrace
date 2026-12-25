@@ -1,14 +1,16 @@
-import { depositFactoriesOf } from '../deploy/record.ts';
+import { depositFactoriesOf, type Deployments } from '../deploy/record.ts';
 import { deskItems, type DeskItem } from '../demo/demo.ts';
 import type { Approver } from '../demo/demo.ts';
 import type { Decision } from '../recovery/decide.ts';
+import { withDecisions } from '../scan/decisions.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
-import { depositsJson, scan } from '../scan/scan.ts';
+import { afterCredit, depositsJson, scan, type Lookups } from '../scan/scan.ts';
 import { mergeDeposits, parseDeposits } from '../recovery/load.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
+import { cachePut } from './cache.ts';
 import type { WebConfig } from './config.ts';
 import { updatedText } from './home.ts';
-import { dateOf, dayOf } from './payments.ts';
+import { dateOf, dayOf, settlingTreasury } from './payments.ts';
 import { icon } from './icons.ts';
 import { addSourceLinks, type IrisLookup, type KeyValueStore } from './iris.ts';
 
@@ -67,6 +69,26 @@ export async function snapshotDesk(
   };
 }
 
+// The scan counts approvals only for the deposits inside its event window.
+async function recounted(
+  fetchFn: RpcFetch,
+  rpcUrl: string,
+  deployments: Deployments,
+  deposits: Deposit[],
+  live: ReadonlySet<string>,
+): Promise<Deposit[]> {
+  let all = deposits;
+  for (const record of [deployments, ...(deployments.history ?? [])]) {
+    if ((record.approverLimit ?? record.pqApproverLimit) === undefined) continue;
+    const treasury = record.treasury.id;
+    const old = all.filter((d) => !live.has(d.txHash) && settlingTreasury(d, deployments) === treasury);
+    if (old.length === 0) continue;
+    const read = new Map((await withDecisions(fetchFn, rpcUrl, treasury, old)).map((d) => [d.txHash, d]));
+    all = all.map((d) => read.get(d.txHash) ?? d);
+  }
+  return all;
+}
+
 export async function loadDesk(
   fetchFn: RpcFetch,
   config: WebConfig,
@@ -74,6 +96,7 @@ export async function loadDesk(
   signed?: Signed,
   snapshot: readonly Deposit[] = [],
   recentLedgers?: number,
+  lookups?: Lookups,
 ): Promise<DeskView> {
   const { deployments, treasury } = config;
   const read = await scan(fetchFn, {
@@ -82,8 +105,17 @@ export async function loadDesk(
     treasury: deployments.treasury.id,
     receiver: deployments.receiver.id,
     recentLedgers,
+    lookups,
   });
-  const deposits = mergeDeposits(snapshot, read.deposits);
+  const recorded = snapshot.map((deposit) => {
+    const { chain, txHash } = deposit;
+    if (!chain) return deposit;
+    const cctp = chain.cctp;
+    const live = read.settlements.get(cctp ? `${String(cctp.sourceDomain)}:${cctp.nonce}` : txHash);
+    return live ? { ...deposit, chain: { ...chain, settled: afterCredit(chain.settled, live) } } : deposit;
+  });
+  const live = new Set(read.deposits.map((d) => d.txHash));
+  const deposits = await recounted(fetchFn, rpcUrl, deployments, mergeDeposits(recorded, read.deposits), live);
   return {
     items: await arrange(deposits, config, signed),
     treasury,
@@ -93,7 +125,7 @@ export async function loadDesk(
     intro: [
       `Read live from the Stellar testnet. Receiver ${deployments.receiver.id}. Treasury ${deployments.treasury.id}.`,
       SNAPSHOT_NOTE,
-      'It asks the Circle Iris sandbox for the sending transactions and keeps its answers in this browser tab. ' +
+      'It asks the Circle Iris sandbox for the sending transactions and keeps its answers in this browser. ' +
         'A listed approver can settle an unmatched deposit here through Varial (formerly Freighter). ' +
         'Otherwise the page only reads, and the command line tool does the same.',
     ],
@@ -105,6 +137,9 @@ export const recordedAt = (view: Pick<DeskView, 'deposits'>): number =>
 
 export const isSaved = (view: Pick<DeskView, 'recordedOnly' | 'savedAt'>): boolean =>
   view.recordedOnly === true || view.savedAt !== undefined;
+
+export const asSaved = (view: DeskView, readAt: number): DeskView =>
+  isSaved(view) ? view : { ...view, savedAt: readAt };
 
 export function savedNote(view: Pick<DeskView, 'recordedOnly' | 'savedAt' | 'deposits'>): string {
   const from =
@@ -138,11 +173,7 @@ export function keepDesk(
     intro,
     deposits: depositsJson(deposits),
   };
-  try {
-    store.setItem(keptKey(config), JSON.stringify(kept));
-  } catch {
-    return;
-  }
+  cachePut(store, keptKey(config), JSON.stringify(kept));
 }
 
 export async function savedDesk(

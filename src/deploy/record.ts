@@ -58,7 +58,8 @@ export const treasuriesOf = (record: Deployments): { treasury: string; deployedA
     .filter((x, i, all) => all.findIndex((y) => y.treasury === x.treasury) === i);
 
 export function approverOf(record: Deployments, treasury: string): string {
-  const pair = [record, ...(record.history ?? [])].find((x) => x.treasury.id === treasury) ?? record;
+  const pair = [record, ...(record.history ?? [])].find((x) => x.treasury.id === treasury);
+  if (!pair) throw new Error('No approver is recorded for this treasury.');
   return pair.approver ?? pair.deployer;
 }
 

@@ -58,6 +58,17 @@ describe('createPayClient', () => {
 
 const HIGH_FEE = 9_300_000_000n;
 
+describe('a transaction Stellar did not take', () => {
+  it('counts as not sent', async () => {
+    const { server } = testnet(100n, 'TRY_AGAIN_LATER');
+    const poll = vi.spyOn(server, 'pollTransaction');
+    const failure = await call(server).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(RejectedError);
+    expect((failure as Error).message).toContain('did not take the transaction');
+    expect(poll).not.toHaveBeenCalled();
+  });
+});
+
 const AUTH = new xdr.SorobanAuthorizationEntry({
   credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
   rootInvocation: new xdr.SorobanAuthorizedInvocation({

@@ -115,6 +115,74 @@ const receiveCall = (message: Buffer) =>
   );
 const payment = Operation.payment({ destination: payer, asset: Asset.native(), amount: '1' });
 
+describe('scan with a treasury that holds decisions', () => {
+  it('puts them on the open deposit, or says they could not be read', async () => {
+    const event = transferEvent(1, target.treasury, amount(5_000_000n));
+    const found = { ...event, contractId: target.usdc };
+    const answering = (entries: () => unknown): RpcFetch => {
+      const results: Record<string, () => unknown> = {
+        getHealth: () => ({ oldestLedger: 10, latestLedger: 1000 }),
+        getEvents: () => ({ events: [found], cursor: cursorAt(1000), latestLedger: 1000 }),
+        getTransaction: () => ({ envelopeXdr: envelope(plainCall) }),
+        getLedgerEntries: entries,
+      };
+      return (_url, init) => {
+        const { method } = JSON.parse(init.body) as { method: string };
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ result: results[method]?.() }),
+        });
+      };
+    };
+    const [unread] = (
+      await scan(
+        answering(() => ({})),
+        target,
+      )
+    ).deposits;
+    expect(unread).toMatchObject({ txHash: event.txHash, approvalsUnread: true });
+    const [read] = (
+      await scan(
+        answering(() => ({ entries: [] })),
+        target,
+      )
+    ).deposits;
+    expect(read).not.toHaveProperty('approvalsUnread');
+  });
+});
+
+describe('scan with a limit on lookups', () => {
+  it('reads the named transaction first, then arrivals, and keeps the rest as plain transfers', async () => {
+    const toTreasury = (index: number, from: string) => transferEvent(index, target.treasury, amount(5n), from);
+    const events = [
+      toTreasury(1, target.receiver),
+      toTreasury(2, payer),
+      toTreasury(3, target.receiver),
+      toTreasury(4, payer),
+    ];
+    const read = async (max: number, envelopes: string[]) => {
+      const { fetchFn, calls } = replay([
+        health(10),
+        eventsPage(events, 1000),
+        eventsPage([], 1000),
+        ...envelopes.map(transaction),
+      ]);
+      const { deposits } = await scan(fetchFn, { ...target, lookups: { first: String(1).padStart(64, '0'), max } });
+      return { deposits, read: calls.flatMap((c) => (c.method === 'getTransaction' ? [c.params?.['hash']] : [])) };
+    };
+    const arrival = envelope(receiveCall(burnMessage()));
+
+    const one = await read(1, [arrival]);
+    expect(one.read).toEqual([events[0]?.txHash]);
+    expect(one.deposits).toHaveLength(4);
+    expect(one.deposits[0]?.chain.cctp?.sender).toBe(BURNER);
+
+    const two = await read(2, [arrival, arrival]);
+    expect(two.read).toEqual([events[0]?.txHash, events[2]?.txHash]);
+  });
+});
+
 describe('fetchEvents', () => {
   it('asks for a long window as ledger ranges side by side, and merges them in order', async () => {
     const asked: [number, number | undefined][] = [];
@@ -324,6 +392,15 @@ describe('scan with synthetic RPC answers', () => {
         customerId: '43',
         ...pq,
       });
+      const [released] = await scanned([
+        pqEvent(3, 'credited_pq', { customer_id: 43n }),
+        settleEvent(4, 'released', { customer_id: 43n }),
+      ]);
+      expect(released?.chain.settled).toMatchObject({
+        kind: 'release',
+        approver: pq.approver,
+        postQuantum: true,
+      });
     });
 
     it('reads the settlement, its approver and the delivery from fee-bumped transactions', async () => {
@@ -394,6 +471,7 @@ describe('scan with synthetic RPC answers', () => {
         txHash: '4'.padStart(64, '0'),
         customerId: '43',
         creditTx: '3'.padStart(64, '0'),
+        creditAt: 1_797_336_000,
         ...proof,
         ...onChain,
       });

@@ -17,6 +17,11 @@ function choiceOf([variant, first, second]: Enum): RecordedChoice {
   return { kind: 'payout', amount: first as bigint, to: second as string };
 }
 
+const sameChoice = (a: RecordedChoice, b: RecordedChoice): boolean => {
+  const other: Record<string, unknown> = { ...b };
+  return Object.entries(a).every(([field, value]) => other[field] === value);
+};
+
 export const depositKey = ({ txHash, chain }: Pick<Deposit, 'txHash' | 'chain'>): string =>
   chain?.cctp ? `${String(chain.cctp.sourceDomain)}:${chain.cctp.nonce}` : txHash;
 
@@ -45,8 +50,16 @@ export function tallyEvent(tally: Tally, name: unknown, data: unknown, ledger: n
   const choice: RecordedChoice =
     name === 'proposed' ? choiceOf(event.choice) : { kind: 'payout', amount: event.amount, to: event.to };
   const decisions = tally.get(key) ?? new Map<string, RecordedDecision>();
+  const was = decisions.get(approver.id);
+  const began = was && sameChoice(was.choice, choice) ? (was.began ?? was.ledger) : undefined;
   decisions.delete(approver.id);
-  decisions.set(approver.id, { approver, choice, ledger, ...(Number.isFinite(at) && { at }) });
+  decisions.set(approver.id, {
+    approver,
+    choice,
+    ledger,
+    ...(Number.isFinite(at) && { at }),
+    ...(began !== undefined && { began }),
+  });
   tally.set(key, decisions);
 }
 
@@ -70,21 +83,42 @@ const listingKey = ({ kind, id }: ApproverKey): xdr.ScVal =>
 const sameDecision = (a: RecordedDecision, b: RecordedDecision): boolean =>
   a.approver.id === b.approver.id && a.ledger === b.ledger;
 
-// Reads what the contract holds, which outlasts the events. A deposit it holds nothing for keeps what the events said.
+function unmarked<T extends Deposit>(deposit: T): T {
+  const copy: { decisions?: unknown; approvalsUnread?: unknown } = { ...deposit };
+  delete copy.approvalsUnread;
+  if (deposit.chain?.settled) delete copy.decisions;
+  return copy as T;
+}
+
 export async function withDecisions<T extends Deposit>(
   fetchFn: RpcFetch,
   rpcUrl: string,
   treasury: string,
   deposits: readonly T[],
 ): Promise<T[]> {
-  const open = deposits.filter((d) => d.chain && !d.chain.settled && /^[0-9a-f]{64}$/.test(d.txHash));
+  const given = deposits.map(unmarked);
+  const open = given.filter((d) => d.chain && !d.chain.settled && /^[0-9a-f]{64}$/.test(d.txHash));
+  try {
+    return await counted(fetchFn, rpcUrl, treasury, given, open);
+  } catch {
+    return given.map((d) => (open.includes(d) ? { ...d, approvalsUnread: true as const } : d));
+  }
+}
+
+async function counted<T extends Deposit>(
+  fetchFn: RpcFetch,
+  rpcUrl: string,
+  treasury: string,
+  deposits: readonly T[],
+  open: readonly T[],
+): Promise<T[]> {
   const read = await readPersistent(fetchFn, rpcUrl, treasury, open.flatMap(keysOf));
   const held = new Map(
     open.flatMap((deposit, i) => {
-      const list = read[i * 2] as { approver: Enum; choice: Enum; ledger: number }[] | undefined;
-      if (!list) return [];
       // A settled deposit keeps its list, so one that is settled waits for nobody.
-      const decisions = read[i * 2 + 1] === undefined ? list : [];
+      const decisions = (read[i * 2 + 1] === undefined ? read[i * 2] : []) as
+        { approver: Enum; choice: Enum; ledger: number }[] | undefined;
+      if (!decisions) return [];
       return [
         [
           deposit,
@@ -102,9 +136,9 @@ export async function withDecisions<T extends Deposit>(
     const list = held.get(deposit);
     if (!list) return deposit;
     const { decisions: known = [], ...rest } = deposit;
-    const counted: RecordedDecision[] = list
-      .filter((d) => (since.get(d.approver.id) ?? Infinity) <= d.ledger)
+    const listed: RecordedDecision[] = list
+      .filter((d) => (since.get(d.approver.id) ?? Infinity) < d.ledger)
       .map((d) => ({ ...d, ...known.find((k) => sameDecision(k, d)) }));
-    return (counted.length ? { ...rest, decisions: counted } : rest) as T;
+    return (listed.length ? { ...rest, decisions: listed } : rest) as T;
   });
 }

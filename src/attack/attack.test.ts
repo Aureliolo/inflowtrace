@@ -248,7 +248,7 @@ describe('plan', () => {
     const { attacks, skipped } = plan(main, { treasury: CONTRACT(3), open: undefined, two }, { publicKey }, signatures);
     expect(attacks.some((a) => a.name.includes('settle_refund_pq'))).toBe(false);
     expect(skipped).toHaveLength(3);
-    expect(skipped[0]?.why).toContain('Press "Send test payment" on https://inflowtrace.pages.dev');
+    expect(skipped[0]?.why).toContain('Press "Send test payment" on https://inflowtrace.paradisia.ch');
     expect(skipped[0]?.why).toContain('unless today');
     expect(skipped[0]?.why).not.toContain('few minutes');
     expect(failed([])).toBe(false);

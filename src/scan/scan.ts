@@ -31,12 +31,19 @@ export interface ScanTarget {
   receiver: string;
   fromLedger?: number | undefined;
   recentLedgers?: number | undefined;
+  lookups?: Lookups | undefined;
+}
+
+export interface Lookups {
+  first: string;
+  max: number;
 }
 
 export type ScannedDeposit = Deposit & { readonly chain: ChainRecord };
 
 export interface ScanResult {
   deposits: ScannedDeposit[];
+  settlements: Map<string, Settled>;
   fromLedger: number;
   movedFrom?: number;
   latestLedger: number;
@@ -252,6 +259,17 @@ export function settlement(event: RawEvent, topics: xdr.ScVal[]): { key: string;
   return { key: `${String(data.source_domain)}:0x${Buffer.from(data.nonce).toString('hex')}`, settled };
 }
 
+export function afterCredit(earlier: Settled | undefined, later: Settled): Settled {
+  if (earlier?.kind !== 'credit' || later.kind !== 'release') return later;
+  return {
+    ...later,
+    creditTx: earlier.txHash,
+    ...(earlier.at !== undefined && { creditAt: earlier.at }),
+    ...(earlier.approver !== undefined && { approver: earlier.approver }),
+    ...(earlier.postQuantum && { postQuantum: true as const }),
+  };
+}
+
 export async function depositsFrom(
   events: readonly RawEvent[],
   target: Pick<ScanTarget, 'treasury' | 'receiver'>,
@@ -274,17 +292,7 @@ export async function depositsFrom(
     if (event.contractId === target.treasury) {
       const found = settlement(event, topics);
       if (found) {
-        const credit = settlements.get(found.key);
-        settlements.set(
-          found.key,
-          credit?.kind === 'credit' && found.settled.kind === 'release'
-            ? {
-                ...found.settled,
-                creditTx: credit.txHash,
-                ...(credit.approver !== undefined && { approver: credit.approver }),
-              }
-            : found.settled,
-        );
+        settlements.set(found.key, afterCredit(settlements.get(found.key), found.settled));
       } else if (topics[0]) {
         const at = Math.floor(Date.parse(event.ledgerClosedAt) / 1000);
         tallyEvent(tally, scValToNative(topics[0]), scValToNative(scVal(event.value)), event.ledger, at);
@@ -340,6 +348,17 @@ export async function depositsFrom(
   const decisions = new Map(
     [...tally].flatMap(([key, found]) => (found.size ? [[key, [...found.values()]] as const] : [])),
   );
+  for (const [key, settled] of settlements) {
+    const first = decisions
+      .get(key)
+      ?.findLast(
+        ({ approver, choice }) =>
+          approver.id !== settled.approver &&
+          choice.kind === settled.kind &&
+          (choice.kind !== 'credit' || choice.customerId === settled.customerId),
+      );
+    if (first) settlements.set(key, { ...settled, firstApprover: first.approver.id });
+  }
   const open = deposits.map((deposit) => {
     const key = depositKey(deposit);
     const settled = settlements.get(key);
@@ -350,6 +369,19 @@ export async function depositsFrom(
   return { deposits: open, settlements, decisions };
 }
 
+// Anyone can send dust to a treasury, so under a limit the named transaction and the receiver's arrivals are read first.
+function lookedUp(events: readonly RawEvent[], target: ScanTarget, { first, max }: Lookups): ReadonlySet<string> {
+  const rank = (event: RawEvent): number => {
+    if (event.txHash === first) return 0;
+    return transferFrom(event.topic.map(scVal), scVal(event.value))?.from === target.receiver ? 1 : 2;
+  };
+  const ordered = events
+    .filter((event) => event.contractId !== target.receiver && event.contractId !== target.treasury)
+    .map((event) => ({ event, rank: rank(event) }))
+    .sort((a, b) => a.rank - b.rank || b.event.id.localeCompare(a.event.id));
+  return new Set([...new Set(ordered.map(({ event }) => event.txHash))].slice(0, max));
+}
+
 export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanResult> {
   const health = (await rpcCall(fetchFn, target.rpcUrl, 'getHealth')) as { oldestLedger: number; latestLedger: number };
   const fromLedger = Math.max(
@@ -358,10 +390,16 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
     target.recentLedgers === undefined ? 0 : health.latestLedger - target.recentLedgers,
   );
   const events = await fetchEvents(fetchFn, target.rpcUrl, filters(target), fromLedger, health.latestLedger);
-  const found = await depositsFrom(events, target, (hash) => txFacts(fetchFn, target, hash));
-  const deposits = await withDecisions(fetchFn, target.rpcUrl, target.treasury, found.deposits);
+  const wanted = target.lookups && lookedUp(events, target, target.lookups);
+  const { deposits: found, settlements } = await depositsFrom(events, target, (hash) =>
+    wanted?.has(hash) === false
+      ? Promise.resolve({ memo: null, message: undefined, source: '' })
+      : txFacts(fetchFn, target, hash),
+  );
+  const deposits = await withDecisions(fetchFn, target.rpcUrl, target.treasury, found);
   const movedFrom = target.fromLedger !== undefined && target.fromLedger < fromLedger ? target.fromLedger : undefined;
-  return { deposits, fromLedger, latestLedger: health.latestLedger, ...(movedFrom !== undefined && { movedFrom }) };
+  const { latestLedger } = health;
+  return { deposits, settlements, fromLedger, latestLedger, ...(movedFrom !== undefined && { movedFrom }) };
 }
 
 export function depositsJson(deposits: readonly Deposit[]): string {

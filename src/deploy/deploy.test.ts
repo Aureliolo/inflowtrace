@@ -321,6 +321,7 @@ describe('parseDeployments', () => {
     expect(approverOf(parseDeployments(JSON.stringify(current)), TREASURY)).toBe(DEPLOYER);
     const split = parseDeployments(JSON.stringify({ ...current, approver: 'GNEW' }));
     expect(approverOf(split, TREASURY)).toBe('GNEW');
+    expect(() => approverOf(split, 'CUNKNOWN')).toThrow('No approver is recorded for this treasury.');
     expect(approverOf(split, RECEIVER)).toBe(DEPLOYER);
     expect(() => parseDeployments(JSON.stringify({ ...current, approver: 7 }))).toThrow('approver');
   });

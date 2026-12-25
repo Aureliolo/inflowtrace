@@ -1,7 +1,7 @@
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
 import type { Approver, DeskItem } from '../demo/demo.ts';
 import { amountHtml, escapeHtml, when, type StrayItem } from '../demo/page.ts';
-import { treasuriesOf, type Deployments } from '../deploy/record.ts';
+import { approverOf, treasuriesOf, type Deployments } from '../deploy/record.ts';
 import { contractOf, displayAddress } from '../recovery/address.ts';
 import { namedId } from '../recovery/classify.ts';
 import { chainLabel, exactIfRounded, formatExact, moneyText, underMinimum } from '../recovery/format.ts';
@@ -18,7 +18,7 @@ import {
 } from './filters.ts';
 import { SETTLED_BADGES } from './badges.ts';
 import { icon } from './icons.ts';
-import { PAYOUT_LABEL, RESOLUTION, customerCell, ownersOf, reasonOf, unitOf, who } from './stray-rows.ts';
+import { PAYOUT_LABEL, PQ_LABEL, RESOLUTION, customerCell, ownersOf, reasonOf, unitOf, who } from './stray-rows.ts';
 import { csvText, shortId } from './shared.ts';
 import { isDelayed, type Transit } from './transit.ts';
 
@@ -41,6 +41,9 @@ export function settlingTreasury(deposit: { destination: string }, deployments: 
   const own = treasuriesOf(deployments).find((t) => t.treasury === id);
   return own?.treasury ?? deployments.treasury.id;
 }
+
+export const settlingApprover = (deposit: { destination: string }, deployments: Deployments): string =>
+  approverOf(deployments, settlingTreasury(deposit, deployments));
 
 const RECEIVED_LABEL = 'Transfer with no payment record';
 
@@ -77,6 +80,8 @@ interface Audit {
   reason?: string;
   decision?: string;
   approvedBy?: string;
+  firstApprover?: string;
+  postQuantum?: true;
   settlementTx?: string;
   settledAt?: number;
   creditTx?: string;
@@ -164,16 +169,17 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
       { ...base, ...below, status: 'Unmatched', ...who(namedId(deposit), customers), reason: reasonOf(item, treasury) },
     ];
   if (settled.kind === 'payout') return [...out, { ...base, status: 'Received', customer: RECEIVED_LABEL }];
+  const owner = who(settled.customerId ?? namedId(deposit), customers);
+  const id = owner.customerId === undefined ? '' : ` to customer ID ${String(owner.customerId)}`;
+  const why = `Credited${id} after review.`;
   if (settled.kind === 'credit') {
-    const owner = who(settled.customerId ?? namedId(deposit), customers);
-    const id = owner.customerId === undefined ? '' : ` to customer ID ${String(owner.customerId)}`;
     return [
       {
         ...base,
         status: 'Credited',
         ...owner,
         ...below,
-        why: `Credited${id} after review.`,
+        why,
         creditTx: settled.txHash,
         ...(settled.at !== undefined && { creditAt: settled.at }),
       },
@@ -183,9 +189,11 @@ function arrived(item: DeskItem, customers: readonly Customer[], treasury: Treas
     {
       ...base,
       status: settled.kind === 'release' ? 'Released' : 'Refunded',
-      ...who(settled.customerId ?? namedId(deposit), customers),
+      ...owner,
       ...moved,
       ...below,
+      ...(settled.creditTx !== undefined && { why, creditTx: settled.creditTx }),
+      ...(settled.creditAt !== undefined && { creditAt: settled.creditAt }),
     },
   ];
 }
@@ -209,6 +217,8 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
     ...(item.status === 'stray' && { reason: reasonOf(item, treasury) }),
     ...(settled !== undefined && { decision: RESOLUTION[settled.kind], settlementTx: settled.txHash }),
     ...(approvedBy !== undefined && { approvedBy }),
+    ...(settled?.firstApprover !== undefined && { firstApprover: settled.firstApprover }),
+    ...(settled?.postQuantum === true && { postQuantum: true as const }),
     ...(creditTx !== undefined && { creditTx, creditApprovedBy: settled?.approver }),
     ...(settled?.at !== undefined && { settledAt: settled.at }),
   };
@@ -550,11 +560,11 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
         audit.bookedName ?? '',
         audit.reason ?? '',
         audit.decision ?? '',
-        audit.approvedBy ?? '',
+        `${audit.firstApprover === undefined ? '' : `${audit.firstApprover} and `}${audit.postQuantum === true && audit.creditTx === undefined ? `${PQ_LABEL} ` : ''}${audit.approvedBy ?? ''}`,
         audit.settlementTx ?? '',
         audit.settledAt === undefined ? '' : isoTime(audit.settledAt),
         audit.creditTx ?? '',
-        audit.creditApprovedBy ?? '',
+        `${audit.postQuantum === true && audit.creditTx !== undefined ? `${PQ_LABEL} ` : ''}${audit.creditApprovedBy ?? ''}`,
         ...(more?.cells(row) ?? []),
       ];
     });
@@ -588,7 +598,7 @@ export function resolvedCsv(
         isoTime(item.deposit.ledgerTime),
         item.deposit.txHash,
         ...ownersOf(item, earlier, customers),
-        nameOf(row.audit?.approvedBy),
+        [row.audit?.firstApprover, row.audit?.approvedBy].map(nameOf).filter(Boolean).join(' and '),
         nameOf(row.audit?.creditApprovedBy),
       ];
     },

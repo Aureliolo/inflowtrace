@@ -21,6 +21,7 @@ import {
   savedDesk,
   savedNote,
   isSaved,
+  asSaved,
 } from './desk-model.ts';
 import { config, envelopeFrom, stray } from './testing.ts';
 
@@ -53,6 +54,7 @@ function testnet(): { fetchFn: RpcFetch; urls: string[] } {
       getHealth: () => ({ oldestLedger: 10, latestLedger: 1000 }),
       getEvents: () => ({ events: pages++ === 0 ? [event] : [], cursor, latestLedger: 1000 }),
       getTransaction: () => ({ envelopeXdr }),
+      getLedgerEntries: () => ({ entries: [] }),
     };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: results[method]?.() }) });
   };
@@ -119,9 +121,65 @@ describe('the recorded snapshot', () => {
     expect(recordedNotice(view)).toContain('The live read failed. Last saved data.');
   });
 
+  it('reads the approvals of a snapshot deposit under the rule, and says when it cannot', async () => {
+    const noEntries: RpcFetch = (url, init) =>
+      JSON.stringify(init).includes('getLedgerEntries') ? Promise.reject(new Error('down')) : empty(url, init);
+    const open = { ...recorded('old'), txHash: 'a'.repeat(64) };
+    const limited = { ...config, deployments: { ...config.deployments, approverLimit: '15000000' } };
+    const read = await loadDesk(noEntries, limited, undefined, undefined, [open]);
+    expect(read.deposits[0]?.approvalsUnread).toBe(true);
+    const old = await loadDesk(noEntries, config, undefined, undefined, [open]);
+    expect(old.deposits[0]?.approvalsUnread).toBeUndefined();
+  });
+
   it('shows the snapshot beside an empty RPC answer', async () => {
     const view = await loadDesk(empty, config, undefined, undefined, [recorded('old')]);
     expect(view.items).toHaveLength(1);
+  });
+});
+
+describe('a settlement read live for a recorded deposit', () => {
+  it('replaces the recorded credit with a later release', async () => {
+    const nonce = '0x' + '07'.repeat(32);
+    const released = {
+      ...event,
+      contractId: config.deployments.treasury.id,
+      topic: [nativeToScVal('released', { type: 'symbol' }).toXdr('base64')],
+      value: nativeToScVal({
+        amount: 9n,
+        customer_id: 43n,
+        nonce: new Uint8Array(32).fill(7),
+        source_domain: 0,
+      }).toXdr('base64'),
+    };
+    const fetchFn: RpcFetch = (url, init) => {
+      const { method } = JSON.parse(init.body) as { method: string };
+      return method === 'getEvents'
+        ? Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () => Promise.resolve({ result: { events: [released], cursor, latestLedger: 1000 } }),
+          })
+        : empty(url, init);
+    };
+    const base = recorded('old');
+    const credit = { kind: 'credit' as const, txHash: 'cd'.repeat(32), customerId: '43' };
+    const held = {
+      ...base,
+      chain: { ...base.chain, cctp: { sourceDomain: 0, nonce, sender: base.sender }, settled: credit },
+    };
+    const { deposits } = await loadDesk(fetchFn, config, undefined, undefined, [held]);
+    expect(deposits[0]?.chain?.settled).toMatchObject({ kind: 'release', creditTx: credit.txHash });
+  });
+});
+
+describe('a live read that fails after a good one', () => {
+  it('marks the view as saved, and keeps the older mark of one already saved', async () => {
+    const live = await loadDesk(empty, config);
+    expect(isSaved(live)).toBe(false);
+    const saved = asSaved(live, 100);
+    expect(isSaved(saved)).toBe(true);
+    expect(asSaved(saved, 200).savedAt).toBe(100);
   });
 });
 
@@ -133,6 +191,11 @@ describe('loadDesk', () => {
     expect(view.items).toHaveLength(1);
     expect(view.items[0]).toMatchObject({ status: 'stray', deposit: { txHash: event.txHash, amount: 250_0000000n } });
     expect(view).toMatchObject({ fromLedger: 110, latestLedger: 1000 });
+  });
+
+  it('says the answers are kept in this browser', async () => {
+    const { intro } = await loadDesk(testnet().fetchFn, config);
+    expect(intro.join(' ')).toContain('keeps its answers in this browser. ');
   });
 
   it('says when it was updated', async () => {

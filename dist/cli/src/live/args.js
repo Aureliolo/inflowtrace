@@ -1,0 +1,47 @@
+import { parseArgs } from 'node:util';
+const U64_MAX = 2n ** 64n - 1n;
+export function customerOf(text) {
+    if (text === undefined)
+        throw new Error('The customer id is missing.');
+    const id = /^[0-9]+$/.test(text) ? BigInt(text) : -1n;
+    if (id < 0n || id > U64_MAX)
+        throw new Error(`The customer id must be a whole number from 0 to ${String(U64_MAX)}.`);
+    return id;
+}
+function negativeValuesJoined({ args = [], options = {} }) {
+    const out = [];
+    for (const arg of args) {
+        const previous = out.at(-1);
+        const name = previous?.startsWith('--') ? options[previous.slice(2)] : undefined;
+        if (name?.type === 'string' && /^-[\d.]/.test(arg))
+            out[out.length - 1] = `${previous ?? ''}=${arg}`;
+        else
+            out.push(arg);
+    }
+    return out;
+}
+export const unknownOption = (option) => `${option} is not an option of this command.`;
+const OPTION = /'(--?[^\s'<]+)/;
+function parseMessage(error) {
+    const option = OPTION.exec(error.message)?.[1];
+    const code = String(error.code);
+    if (option !== undefined && code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION')
+        return unknownOption(option);
+    if (option !== undefined && code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE')
+        return `${option} needs a value.`;
+    if (code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL')
+        return 'Unexpected argument.';
+    return 'The options are not valid.';
+}
+export function parse(config) {
+    try {
+        return parseArgs({ ...config, args: negativeValuesJoined(config) });
+    }
+    catch (error) {
+        throw error instanceof TypeError ? new Error(parseMessage(error), { cause: error }) : error;
+    }
+}
+export const usageError = (error, usage) => ({
+    code: 2,
+    out: `${error instanceof Error ? error.message : String(error)}\nUsage: ${usage}`,
+});
