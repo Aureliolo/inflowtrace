@@ -64,9 +64,12 @@ export async function deliverPending(deps: WebhookDeps): Promise<string> {
   const done: string[] = [];
   let due = 0;
   for (const target of deps.targets) {
+    const url = await urlHash(target.key);
+    const sentKey = (event: WebhookEvent): string => `${url}|${event.id}`;
     const waiting = events.filter(
       (event) =>
-        !sent.has(sentKey(target, event)) &&
+        !sent.has(sentKey(event)) &&
+        !sent.has(`${target.key}|${event.id}`) &&
         (target.treasury === undefined || event.data['treasury'] === target.treasury),
     );
     const lanes = [0, 1, 2, 3].map((level) => waiting.filter((event) => rank(event, deps.mainTreasury) === level));
@@ -81,7 +84,7 @@ export async function deliverPending(deps: WebhookDeps): Promise<string> {
       const body = JSON.stringify(event);
       const at = deps.now();
       if (await target.post(body, await signPayload(target.secret, body, at), at).catch(() => false))
-        done.push(sentKey(target, event));
+        done.push(sentKey(event));
       else giveWay = true;
     }
   }
@@ -89,7 +92,10 @@ export async function deliverPending(deps: WebhookDeps): Promise<string> {
   return `Webhooks: delivered ${String(done.length)} of ${String(due)} events.`;
 }
 
-const sentKey = (target: Target, event: WebhookEvent): string => `${target.key}|${event.id}`;
+async function urlHash(url: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url));
+  return Buffer.from(digest, 0, 8).toString('hex');
+}
 
 export async function receiveWebhook(request: Request, hooks: HookLog, nowSeconds: number): Promise<Response> {
   const body = await readCapped(request, MAX_BODY);

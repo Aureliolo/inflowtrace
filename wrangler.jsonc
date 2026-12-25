@@ -11,7 +11,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SendGateObject"] }],
   // Three test-payment checks and three sends a minute from one address (one /64 for IPv6), counted apart and checked before any chain read.
   // SETTLE_LIMIT is six Test mode settlements a minute from one address, checked before any chain read. Each one signs and sends a transaction with the Test mode approver, whose secrets TEST_MODE_APPROVER_SECRET and TEST_MODE_PQ_SECRET are Worker secrets.
-  // REFUND_LEG_LIMIT is 60 a minute per address for /refund-leg, the two webhook routes and /relay, each /relay call counted under its own key.
+  // REFUND_LEG_LIMIT is 60 a minute per address. /refund-leg, the two webhook routes and /relay each have their own count.
   // The reads cost no paid call. /relay asks Circle and can send the one Stellar receive for a Test mode burn.
   "ratelimits": [
     { "name": "TEST_PAYMENT_LIMIT", "namespace_id": "2701", "simple": { "limit": 3, "period": 60 } },
