@@ -87,6 +87,15 @@ describe('the test payment send lock', () => {
     expect(RECEIPT_TIMEOUT_MS * 2 + 60_000).toBeLessThan(INFLIGHT_MS);
   });
 
+  it('answers an unknown path with 404 and frees no flag', async () => {
+    const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
+    await object.fetch(new Request('https://gate/claim', { method: 'POST' }));
+    const answer = await object.fetch(new Request('https://gate/relase', { method: 'POST' }));
+    expect(answer.status).toBe(404);
+    const again = await object.fetch(new Request('https://gate/claim?spaced=0', { method: 'POST' }));
+    expect(await again.json()).toBe(false);
+  });
+
   it('serves claim and release through one object and reaches it by one fixed name', async () => {
     const object = new SendGateObject({ storage: memoryStorage(), blockConcurrencyWhile: (work) => work() });
     const names: string[] = [];

@@ -1,15 +1,12 @@
 import { Asset, Networks, StrKey } from '@stellar/stellar-sdk/base';
-import { FAST_FINALITY, STELLAR_USDC_ISSUER, TESTNET_USDC } from '../cctp.ts';
+import { FAST_FINALITY, STELLAR_DECIMALS, STELLAR_DOMAIN, STELLAR_USDC_ISSUER, TESTNET_USDC } from '../cctp.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { formatUsdc } from '../recovery/usdc.ts';
 import { parseCustomerHook, parseHookData } from './hook.ts';
 
 export type Network = 'testnet' | 'mainnet';
 
-const STELLAR_DOMAIN = 27;
-
 // Circle: Stellar USDC has 7 decimals, other CCTP domains 6.
-const STELLAR_DECIMALS = 7;
 const decimalsFor = (domain: number): number => (domain === STELLAR_DOMAIN ? STELLAR_DECIMALS : 6);
 
 export const FORWARDERS: Record<Network, string> = {

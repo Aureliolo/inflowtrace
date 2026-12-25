@@ -92,7 +92,15 @@ vi.mock('./pay-follow.ts', () => ({
 
 class FakeElement {
   textContent = 'Check now';
-  readonly label = { textContent: 'Copy' };
+  readonly label = {
+    textContent: 'Copy',
+    get innerHTML(): string {
+      return this.textContent;
+    },
+    set innerHTML(html: string) {
+      this.textContent = html;
+    },
+  };
   readonly dataset: Record<string, string>;
   constructor(dataset: Record<string, string>) {
     this.dataset = dataset;
@@ -120,6 +128,7 @@ interface Tab {
 
 async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promise<Tab> {
   const listeners = new Map<string, (event: unknown) => void>();
+  const documentListeners = new Map<string, (event: unknown) => void>();
   const windowListeners = new Map<string, (event: unknown) => void>();
   const app = {
     innerHTML: '',
@@ -153,7 +162,7 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
     documentElement: { dataset: {} },
     querySelector: () => null,
     querySelectorAll: () => [],
-    addEventListener: () => undefined,
+    addEventListener: (name: string, fn: (event: unknown) => void) => documentListeners.set(name, fn),
     getElementById: (id: string) => (id === 'app' ? app : id === 'said' ? said : null),
   });
   vi.stubGlobal('window', {
@@ -171,6 +180,7 @@ async function boot(search = `?id=${customerId}&amount=2`, referrer = ''): Promi
   };
   const press = async (dataset: Record<string, string>, target = new FakeElement(dataset)): Promise<FakeElement> => {
     listeners.get('click')?.({ target, preventDefault: () => undefined });
+    documentListeners.get('click')?.({ target });
     await wait(0);
     return target;
   };

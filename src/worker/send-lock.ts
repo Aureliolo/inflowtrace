@@ -217,10 +217,12 @@ export class SendGateObject {
     if (pathname === '/sent') return this.lock.sent().then((value) => Response.json(value));
     if (pathname === '/keep') return request.json().then((entry) => run(() => this.lock.keep(entry as Delivery)));
     if (pathname === '/mark') return request.json().then((ids) => run(() => this.lock.mark(ids as string[])));
-    return run(async () => {
-      await this.lock.release(searchParams.get('sent') === '1', owner, Number(searchParams.get('hold') ?? 0));
-      return true;
-    });
+    if (pathname === '/release')
+      return run(async () => {
+        await this.lock.release(searchParams.get('sent') === '1', owner, Number(searchParams.get('hold') ?? 0));
+        return true;
+      });
+    return new Response('Not found.', { status: 404 });
   }
 }
 
