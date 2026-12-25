@@ -124,7 +124,7 @@ Live proof of the post-quantum key alone: a deposit of 1.35 USDC for the id 443 
 
 ## Attacks sent and refused
 
-"Try to break it" and `npm run attack` only simulate. On 25 December 2026 these six attacks were sent to the Test mode pair as real transactions, all from one throwaway account. Each is in a ledger and ended as failed.
+"Try to break it" and `npm run attack` only simulate. On 25 December 2026 seven attacks were sent to the Test mode pair as real transactions, six of them from one throwaway account. Each is in a ledger and ended as failed. Six are in the table and the seventh is below it.
 
 | Attack | Refusal | Transaction |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ Live proof of the post-quantum key alone: a deposit of 1.35 USDC for the id 443 
 | A stranger names the real approver in a refund, without that approver's signature | Authorisation error. The approver did not sign | [`adddfd16...eec41b`](https://stellar.expert/explorer/testnet/tx/adddfd16acfcd40e3d535c11e6c6a467740df51d2eaaaddc4e1ae8ea3aeec41b) |
 | A stranger changes the nonce of a delivered Circle message and keeps its real attestation | Error 6002, `SignerNotAttester`, from Circle's message contract | [`bc29e80e...50fd48`](https://stellar.expert/explorer/testnet/tx/bc29e80ee579e0e647dcff9d30106ab3f013aacf80435279b698a2b98150fd48) |
 
-The treasury held 5.400108 USDC before and after, and the waiting deposit stayed open with no decision on it. The error numbers were read from each transaction's diagnostic events, which the RPC keeps for about 7 days. The ledger itself keeps only that the call failed. A seventh refusal, a second credit of one deposit, is error 3, `AlreadySettled` ([`9a9e40b4...04a76d`](https://stellar.expert/explorer/testnet/tx/9a9e40b402a01ec7a7c91b8a2a529f627edf4fc580f8711ef0d3583b0604a76d)).
+The treasury held 5.400108 USDC before and after, and the waiting deposit stayed open with no decision on it. The error numbers were read from each transaction's diagnostic events, which the RPC keeps for about 7 days. The ledger itself keeps only that the call failed. The seventh, a second credit of one deposit, is error 3, `AlreadySettled` ([`9a9e40b4...04a76d`](https://stellar.expert/explorer/testnet/tx/9a9e40b402a01ec7a7c91b8a2a529f627edf4fc580f8711ef0d3583b0604a76d)).
 
 ## Refund of a deposit with no memo
 
