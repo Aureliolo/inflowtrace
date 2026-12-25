@@ -33,7 +33,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 
 A plan for `guard check` may also carry `maxFee` (USDC), `minFinalityThreshold` and `burnToken`. The guard refuses a `burnToken` that is not the testnet USDC of the source chain, a `maxFee` that is not below the amount and a `maxFee` that can leave a fast transfer below 1 USDC. On mainnet it only warns that it cannot check `burnToken`. It warns about any field it does not read.
 
-The commands that work on a deployed pair read `data/deployments.json`, or the file given by `--deployments <file>`.
+The commands that work on a deployed pair read `data/deployments.json`. All but `demo`, `w`, `deposit-address` and `deploy-factory` also take another file with `--deployments <file>`.
 
 ### Live use
 
@@ -84,7 +84,7 @@ Any visitor can pick a decision on an open unmatched deposit. On the Test mode p
 
 The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", simulates four attacks on the main treasury and receiver, not the Test mode pair: a refund signed by a key that is not an approver, a second refund of a refunded deposit, a payout of the whole treasury balance, and an altered Circle message with its real attestation. Each line then says whether the contract refused it, with the error number and a link to the contract. Nothing is sent, so there is no transaction. `npm run attack` runs the full set from a clone.
 
-"Export CSV" on the Unmatched page's Resolved tab saves `resolved.csv`, one line per movement of money on the resolved deposits. Its columns are:
+"Export as CSV" under "More" on the Unmatched page's Resolved tab saves `resolved.csv`, one line per movement of money on the resolved deposits. Its columns are:
 
 - The movement: Amount, Exact amount, Movement, Status, Customer, Counterparty, Network, Date (ISO 8601, UTC).
 - The transactions: Stellar transaction, Source transaction, Sender, Reference.
@@ -144,7 +144,7 @@ Every `data` has `treasury` (the contract id), `network`, `amount` and `txHash` 
 
 `deposit.approval_recorded` also has `choice` (`refund`, `credit` or `payout`), `approver`, `approverKind` (`stellar` or `pq`) and `secondApprovalNeeded`. A refund adds `burner`, a credit adds `customerId`, and a payout adds `payoutAmount` and `to`. It has `sender`, `sourceChain` and `sourceTx` when the Worker knows them.
 
-The `id` is the type and then the payment: its CCTP source domain and nonce, or the chain event id of a plain transfer. The `id` of an approval also names the approver and the choice. A payment that arrived before the Worker started watching has no `txHash` in its later events.
+The `id` is the type and then the payment: its CCTP source domain and nonce, or the chain event id of a plain transfer. The `id` of an approval also names the approver and the choice. A cross-chain payment that arrived before the Worker started watching has no `txHash` in its later events. The approval events of any payment from before then have no `amount`.
 
 ## Deposit addresses on the EVM testnets
 
