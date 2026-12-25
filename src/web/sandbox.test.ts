@@ -17,6 +17,7 @@ const chain = vi.hoisted(() => ({
   read: undefined as (() => unknown) | undefined,
   checks: [] as { kind: string; answer: (result: unknown) => void }[],
   limit: undefined as string | undefined,
+  unsaved: false,
 }));
 
 vi.mock('./sandbox-model.ts', async (original) => {
@@ -106,7 +107,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   if (!sandbox) throw new Error('no sandbox');
   const store = new Map<string, string>();
   const storage = {
-    getItem: (key: string) => store.get(key) ?? null,
+    getItem: (key: string) => (chain.unsaved ? null : (store.get(key) ?? null)),
     setItem: (key: string, value: string) => store.set(key, value),
   };
   const items = deposits.length > 0 ? deposits : [stray({ destination: SANDBOX_TREASURY })];
@@ -132,7 +133,9 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   vi.stubGlobal('location', place);
   vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('fetch', fetchFn);
-  const refresh = mountSandbox(byId('app') as unknown as HTMLElement, config);
+  const recovered = vi.fn();
+  const app = byId('app') as unknown as HTMLElement;
+  const refresh = mountSandbox(app, config, undefined, undefined, undefined, recovered);
   const host = byId('sandbox-card');
   const card = (): string => [...host.children.values()].map((slot) => slot.innerHTML).join('');
   const press = (action: string): void => {
@@ -154,6 +157,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
     byId('test-payment-form').listeners.get('submit')?.({ preventDefault: () => undefined });
   };
   return {
+    recovered,
     openSend,
     submit,
     place,
@@ -426,6 +430,7 @@ describe('the decision card on Test mode', () => {
 describe('Test mode on saved data', () => {
   afterEach(() => {
     chain.read = undefined;
+    chain.unsaved = false;
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -475,6 +480,22 @@ describe('Test mode on saved data', () => {
     expect(page.card()).toContain('Test mode cannot sign right now.');
     await vi.advanceTimersByTimeAsync((SENT_HOLD_SECONDS + 2) * 1000);
     expect(page.card()).not.toContain('Test mode cannot sign right now.');
+  });
+
+  it('says it needs a connection when nothing is saved, and recovers by itself', async () => {
+    vi.useFakeTimers();
+    const open: { read?: unknown } = {};
+    chain.read = () => Promise.reject(new TypeError('fetch failed'));
+    chain.unsaved = true;
+    const page = mount(never);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.top.innerHTML).toContain('Test mode needs a connection');
+    expect(page.top.innerHTML).toContain('data-retry');
+    open.read = { view: { items: [], deposits: [], treasury: SANDBOX_TREASURY }, strays: [], config: page.sandbox };
+    chain.read = () => open.read;
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(page.top.innerHTML).not.toContain('needs a connection');
+    expect(page.recovered).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the failure notice and the balance mark when a choice is picked', async () => {

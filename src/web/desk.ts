@@ -1119,4 +1119,7 @@ if (sandboxed)
       mine = { txHash: payment.txHash, amount: payment.amount, arrived };
       if (current) showHome();
     },
+    () => {
+      if (failed) void refresh();
+    },
   );

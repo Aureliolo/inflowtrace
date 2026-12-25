@@ -206,6 +206,11 @@ export const offlineHtml = (message: string): string =>
   `${icon('alert')}<span>${message}</span><button class="btn" type="button" data-retry>Retry</button>`;
 export const staleNotice = (readAt = 0): string => offlineHtml(savedLine(readAt));
 
+export const needsConnectionHtml =
+  `<div class="empty" role="status">${icon('alert')}<b>Test mode needs a connection</b>` +
+  '<span>There is no saved data to show yet. The page tries again by itself.</span>' +
+  '<button class="btn" type="button" data-retry>Retry</button></div>';
+
 export const recordedNotice = (view: Pick<DeskView, 'deposits'>): string => offlineHtml(savedLine(recordedAt(view)));
 
 export const viewOf = (hash: string, views: readonly string[]): string => (views.includes(hash) ? hash : 'home');

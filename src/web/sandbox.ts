@@ -50,7 +50,7 @@ import {
   TEST_LARGE_UNITS,
 } from './sandbox-model.ts';
 import { mountDecisionCard } from './decision-card-mount.ts';
-import { offlineHtml, staleNotice } from './desk-model.ts';
+import { needsConnectionHtml, staleNotice } from './desk-model.ts';
 import { trySettlement } from './simulate.ts';
 import { attackPanelHtml, mountAttacks } from './try-attack.ts';
 import { browserGet, byId, control, redraw, rowsSkeletonHtml, rpcFetch } from './shared.ts';
@@ -75,12 +75,15 @@ import { spinIcon } from './icons.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
+const RETRY_MS = 15_000;
+
 export function mountSandbox(
   app: HTMLElement,
   config: WebConfig,
   lookup?: IrisLookup,
   sent: () => void = () => undefined,
   onMine: (payment: PendingPayment, arrived: boolean) => void = () => undefined,
+  recovered: () => void = () => undefined,
 ): (() => Promise<void>) | undefined {
   if (!config.deployments.sandbox) return undefined;
   app.innerHTML =
@@ -115,6 +118,7 @@ export function mountSandbox(
   let counted: { items: DeskView['items']; held: bigint | undefined } = { items: [], held: undefined };
   let deliveries = '';
   let acting = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   let sending = false;
   let heldUntil = 0;
   let shown: WebConfig = config;
@@ -293,7 +297,9 @@ export function mountSandbox(
         read.config.deployments.usdc,
         read.config.deployments.treasury.id,
       );
+      clearTimeout(retry);
       saved = undefined;
+      if (failed) recovered();
       failed = false;
       readAt = nowSeconds();
       keepDesk(localStorage, read.config, read.view, readAt, held);
@@ -307,6 +313,8 @@ export function mountSandbox(
       });
     } catch {
       failed = true;
+      clearTimeout(retry);
+      retry = setTimeout(() => void refresh(true), RETRY_MS);
       if (cards && treasury) {
         render();
         return;
@@ -315,7 +323,7 @@ export function mountSandbox(
       byId('sandbox-balance').replaceChildren();
       cardHost.hidden = true;
       rest.innerHTML = '';
-      top.innerHTML = `<div class="res warn offline" role="status">${offlineHtml('The live read failed, and Test mode has no saved data to show.')}</div>`;
+      top.innerHTML = needsConnectionHtml;
     }
   }
 
