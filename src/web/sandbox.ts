@@ -1,6 +1,9 @@
 import type { Treasury } from '../recovery/types.ts';
 import { Networks, rpc } from '@stellar/stellar-sdk';
 import sandboxApprover from '../../data/sandbox-approver.json' with { type: 'json' };
+import snapshotJson from '../../data/desk-snapshot.json?raw';
+import { parseDeposits } from '../recovery/load.ts';
+import { moneyText } from '../recovery/format.ts';
 import type { StrayItem } from '../demo/page.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
@@ -16,8 +19,8 @@ import {
   WEBHOOKS_ENDPOINT,
   type WebConfig,
 } from './config.ts';
-import { keepDesk, savedDesk, savedNote, type DeskView } from './desk-model.ts';
-import { asOfHtml } from './payments.ts';
+import { keepDesk, savedDesk, type DeskView } from './desk-model.ts';
+import { asOfHtml, dayOf } from './payments.ts';
 import type { IrisLookup } from './iris.ts';
 import {
   SANDBOX_DISABLED,
@@ -86,12 +89,23 @@ import {
   type Check,
 } from './test-payment.ts';
 import { icon, spinIcon } from './icons.ts';
-import { customerName } from './stray-rows.ts';
+import { customerName, depositHash } from './stray-rows.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 const REREAD_ONCE_MS = 15_000;
 const CHECK_TIMEOUT_MS = 30_000;
-const REST_MS = 60_000;
+const SECOND_TAP_MS = 500;
+
+const RECORDED_RUN = '4b36c1a9f19d1046fe8e017b2019041f8641288935f12cecddb1b4fd66f4558b';
+
+function recordedRunHtml({ treasury }: WebConfig): string {
+  const run = parseDeposits(snapshotJson).find((deposit) => deposit.txHash === RECORDED_RUN);
+  const settled = run?.chain?.settled;
+  if (!run?.hookCustomerId || !settled?.customerId || settled.at === undefined) return '';
+  const amount = `${moneyText(run.amount, treasury.minAmount)} USDC`;
+  const text = `${amount} for unknown ID ${String(run.hookCustomerId)}, credited to customer ${settled.customerId} on ${dayOf(settled.at)}`;
+  return `<p class="hint">Recorded run: <a href="${depositHash(run.txHash)}">${text}</a> (main treasury).</p>`;
+}
 
 export function mountSandbox(
   app: HTMLElement,
@@ -105,7 +119,7 @@ export function mountSandbox(
   app.innerHTML =
     `<section class="panel" id="sandbox-balance" aria-label="Test mode balance">` +
     `<div class="kpi-h">Test mode balance</div><div class="skel" style="width:20%;height:28px;margin-top:6px"></div>` +
-    `</section><div class="card" id="sandbox-desk"><div id="sandbox-top">${rowsSkeletonHtml()}</div>` +
+    `</section><div class="sr" role="status" id="sandbox-said"></div><div class="card" id="sandbox-desk"><div id="sandbox-top">${rowsSkeletonHtml()}</div>` +
     `<div id="sandbox-card" hidden></div><div id="sandbox-rest"></div></div>${attackPanelHtml()}`;
   mountAttacks(byId('try-attack'), config);
   document.body.insertAdjacentHTML('beforeend', testPaymentDialog());
@@ -157,8 +171,7 @@ export function mountSandbox(
   const mine = loadMine(sessionStorage);
   const approved = new Map<string, Approval>();
   const unansweredOnce = new Set<string>();
-  let resting: string | undefined;
-  let restTimer: ReturnType<typeof setTimeout> | undefined;
+  let shownNextAt = 0;
   let rejected = false;
   const chosen = (): boolean => openTx !== undefined && openTx === opened;
   const settledElsewhere = (card: StrayItem | undefined): boolean =>
@@ -228,15 +241,12 @@ export function mountSandbox(
     if (!cards || !treasury) return;
     const table = treasury;
     const now = nowSeconds();
-    const note = failed
-      ? `<div class="res warn offline" role="status">${staleNotice(readAt)}</div>`
-      : saved
-        ? `<div class="res info" role="status">${savedNote(saved)}</div>`
-        : '';
+    const note = failed ? `<div class="res warn offline" role="status">${staleNotice(readAt)}</div>` : '';
     if (balance !== '') {
       byId('sandbox-balance').hidden = false;
       byId('sandbox-balance').innerHTML =
-        balance + (saved || failed ? `<div class="kpi-c">${asOfHtml(readAt)}</div>` : '');
+        `${balance}<div class="kpi-c${saved || failed ? '' : ' off'}">` +
+        `${asOfHtml(readAt)}${failed ? '' : ' Updating.'}</div>`;
     }
     const view = testCards(cards, pinned, openTx, limitOf(shown.deployments));
     const folded = !keeps(view.current) && pending.some((p) => !isLate(p, now));
@@ -244,9 +254,13 @@ export function mountSandbox(
     const waiting = folded && view.current ? [view.current, ...view.waiting] : view.waiting;
     openTx = current?.deposit.txHash;
     done = view.done;
+    const arrival = arrivedHtml(landed, items, table, shown.customers, pinned, openTx);
+    const said = byId('sandbox-said');
+    if (arrival.said !== '' && said.dataset['html'] !== arrival.said)
+      said.innerHTML = said.dataset['html'] = arrival.said;
     const html =
       note +
-      arrivedHtml(landed, items, table, shown.customers, pinned).html +
+      arrival.html +
       pending.map((p) => pendingHtml(p, now, shown.customers)).join('') +
       (openTx !== undefined && mine.has(openTx)
         ? `<div class="res info">${icon('user')}<span>${YOURS}</span></div>`
@@ -263,15 +277,13 @@ export function mountSandbox(
     if (pending.length > 0) clocking = setInterval(tickPending, 1000);
     cardHost.hidden = !current;
     let below = '';
-    let finished = false;
     if (current) {
       const tx = current.deposit.txHash;
       const approval = approved.get(tx);
       const leg = legs.get(tx);
       if (approval && leg?.answer?.kind === 'received') approval.doneAt ??= now;
       const elsewhere = settledElsewhere(current);
-      finished =
-        view.waiting.length > 0 &&
+      const finished =
         approval !== undefined &&
         (approval.doneAt !== undefined ||
           (approval.choice.kind === 'refund' && leg !== undefined && !legWaiting(leg, now)));
@@ -297,13 +309,12 @@ export function mountSandbox(
         (result === undefined ? '' : `<div class="res" aria-live="polite">${result}</div>`) +
         legNote(current, leg, now);
     }
-    restOn(finished ? current?.deposit.txHash : undefined);
     redraw(
       rest,
       below +
         (folded ? waitingLine(waiting.length) : '') +
         waiting.map((item) => waitingRowHtml(item, table, acting, mine.has(item.deposit.txHash))).join('') +
-        (current || pending.length > 0 ? '' : emptyHtml()) +
+        (current || pending.length > 0 ? '' : emptyHtml() + recordedRunHtml(config)) +
         historyHtml(done, {
           treasury: table,
           customers: shown.customers,
@@ -326,21 +337,6 @@ export function mountSandbox(
 
   function focusPending(tx: string): void {
     top.querySelector<HTMLElement>(`[data-pending="${tx}"]`)?.focus({ preventScroll: true });
-  }
-
-  function restOn(tx: string | undefined): void {
-    if (tx === resting) return;
-    clearTimeout(restTimer);
-    resting = tx;
-    if (tx !== undefined) holdRest();
-  }
-
-  function holdRest(): void {
-    clearTimeout(restTimer);
-    restTimer = setTimeout(() => {
-      if (document.hidden || cardHost.contains(document.activeElement)) holdRest();
-      else showNext();
-    }, REST_MS);
   }
 
   function showNext(): void {
@@ -468,7 +464,7 @@ export function mountSandbox(
         if (!before || changed) render();
         return false;
       }
-      const html = noDataHtml(navigator.onLine);
+      const html = noDataHtml(navigator.onLine) + recordedRunHtml(config);
       if (top.dataset['html'] === html) return false;
       byId('sandbox-balance').hidden = true;
       byId('sandbox-balance').replaceChildren();
@@ -689,6 +685,10 @@ export function mountSandbox(
     },
     approve: (action, postQuantum) => {
       if (!current) return;
+      if (Date.now() - shownNextAt < SECOND_TAP_MS) {
+        render();
+        return;
+      }
       opened = current.deposit.txHash;
       void settle(action, current, postQuantum);
     },
@@ -702,8 +702,8 @@ export function mountSandbox(
   desk.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest('button') : null;
     if (target instanceof Element && target.closest('#deliveries > summary')) readHooks();
-    if (resting !== undefined) holdRest();
     if (button?.dataset['next'] !== undefined) {
+      shownNextAt = Date.now();
       showNext();
       card.focusAmount();
       return;

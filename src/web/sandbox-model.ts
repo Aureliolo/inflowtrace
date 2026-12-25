@@ -15,6 +15,7 @@ import { usdcText } from './test-payment.ts';
 import { displayAddress } from '../recovery/address.ts';
 import { loadDesk, type DeskView, type Signed } from './desk-model.ts';
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain, toCctpAmount } from '../burn/chains.ts';
+import { REFUND_WINDOW_LEDGERS } from '../worker/routes.ts';
 import {
   amountText,
   customerLabel,
@@ -352,7 +353,8 @@ export function arrivedHtml(
   treasury: Treasury,
   customers: readonly Customer[] = [],
   pinned: ReadonlyMap<string, unknown> = new Map(),
-): { html: string; fresh: string[] } {
+  open?: string,
+): { html: string; said: string; fresh: string[] } {
   const arrived = matches
     .flatMap(({ payment, deposit }) =>
       deposit === undefined
@@ -360,18 +362,21 @@ export function arrivedHtml(
         : [{ payment, item: items.find((i) => i.deposit.txHash === deposit.txHash), tx: deposit.txHash }],
     )
     .filter(({ item, tx }) => item?.status !== 'stray' || (isOpenCard(item) && pinned.get(tx) !== 'settled'));
-  const held = arrived.some(({ item }) => item?.status === 'stray');
-  const lines = arrived.map(({ payment, item }) =>
+  const lineOf = ({ payment, item }: (typeof arrived)[number]): string =>
     item?.status === 'stray'
       ? `Held for review: ${escapeHtml(amountText(item, treasury))}. ${escapeHtml(reasonOf(item, treasury))}.`
-      : `Credited to ${escapeHtml(customerName(BigInt(payment.customerId), customers))}.`,
-  );
+      : `Credited to ${escapeHtml(customerName(BigInt(payment.customerId), customers))}.`;
+  const listed = arrived.filter(({ tx }) => tx !== open);
+  const held = listed.some(({ item }) => item?.status === 'stray');
+  const lines = listed.map(lineOf);
+  const hidden = arrived.filter(({ tx }) => tx === open).map(lineOf);
+  const said = hidden.length === 0 ? '' : `Arrived. ${hidden.join(' ')}`;
   const html =
     lines.length === 0
       ? ''
       : `<div class="res ${held ? 'warn' : 'ok'}" role="status" aria-live="polite">${icon(held ? 'alert' : 'check')}` +
         `<span>Arrived. ${lines.join(' ')}</span></div>`;
-  return { html, fresh: arrived.map((a) => a.tx) };
+  return { html, said, fresh: arrived.map((a) => a.tx) };
 }
 
 export function pollWhile(
@@ -524,6 +529,8 @@ export interface WatcherDeps {
   memory?: LegMemory;
 }
 
+const LEDGER_SECONDS = 5;
+
 export function refundWatcher(deps: WatcherDeps): {
   legs: Map<string, RefundLeg>;
   watch: () => void;
@@ -551,7 +558,7 @@ export function refundWatcher(deps: WatcherDeps): {
           leg.checked = true;
           leg.unavailable = false;
           leg.failures = 0;
-          if (answer === undefined) leg.unarrived = true;
+          if (answer === undefined) leg.unarrived = deps.now() - leg.sentAt < REFUND_WINDOW_LEDGERS * LEDGER_SECONDS;
           else {
             leg.answer = answer;
             deps.memory?.save(leg.burn, answer);
@@ -678,6 +685,7 @@ function legRow(item: StrayItem, leg: RefundLeg, now: number): [string, string] 
         ? link(CHAINS[chain].explorer + answer.tx, shortId(answer.tx))
         : `Arrived.${recipient}`,
     ];
+  if (leg.unarrived === false) return [`Arrival on ${name}`, `No arrival record.${recipient}`];
   if (isDelayed(leg, now))
     return [
       `Arrival on ${name}`,
