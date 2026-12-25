@@ -11,6 +11,7 @@ import {
   detailId,
   settlingTreasury,
   exportButton,
+  filterLine,
   filterPayments,
   freshPayments,
   paymentRows,
@@ -1116,5 +1117,13 @@ describe('payments table', () => {
       .slice(1)
       .reduce((total, line) => total + BigInt(Math.round(Number(line.split(',')[1]) * 1e7)), 0n);
     expect(csv).toBe(onChain);
+  });
+});
+
+describe('what a filter says', () => {
+  it('counts the results, or says that nothing matches', () => {
+    const rows = paymentRows([paid(T, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    expect(filterLine(rows, freshPayments, T)).toBe('1 result');
+    expect(filterLine(rows, { ...freshPayments, query: 'nobody' }, T)).toBe('No payments match');
   });
 });

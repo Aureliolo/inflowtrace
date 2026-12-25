@@ -129,11 +129,13 @@ class Fake {
   setAttribute = vi.fn();
   toggleAttribute = vi.fn();
   replaceChildren = vi.fn();
-  closest(): null {
-    return null;
-  }
+  closest: (selector: string) => Fake | null = () => null;
+  contains: (node: unknown) => boolean = () => false;
+  isConnected = true;
   focus = vi.fn();
 }
+
+const media = { matches: false, addEventListener: vi.fn() };
 
 async function open(hash = '#unmatched'): Promise<(id: string) => Fake> {
   const elements = new Map<string, Fake>();
@@ -147,7 +149,7 @@ async function open(hash = '#unmatched'): Promise<(id: string) => Fake> {
   for (const name of ['Element', 'HTMLElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement'])
     vi.stubGlobal(name, Fake);
   vi.stubGlobal('window', {
-    matchMedia: () => ({ matches: false }),
+    matchMedia: () => media,
     addEventListener: vi.fn(),
     setTimeout: vi.fn(),
     setInterval: vi.fn(),
@@ -348,6 +350,153 @@ describe('what the desk tells a screen reader and keeps from slow reads', () => 
       setTimeout(done);
     });
     expect(byId('home-body').innerHTML).not.toContain('No data');
+  });
+});
+
+describe('where the keyboard and the screen reader are left', () => {
+  afterEach(() => {
+    desk.down = false;
+    media.matches = false;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  interface Page {
+    activeElement: Fake | null;
+    querySelector: (selector: string) => Fake | null;
+    querySelectorAll: (selector: string) => Fake[];
+    addEventListener: Mock<(...args: unknown[]) => void>;
+  }
+  const page = (): Page => document as unknown as Page;
+
+  const fire = (
+    listened: { addEventListener: { mock: { calls: unknown[][] } } },
+    type: string,
+    target?: Fake,
+  ): void => {
+    for (const [name, listen] of listened.addEventListener.mock.calls)
+      if (name === type) (listen as (event: unknown) => void)({ target, preventDefault: () => undefined });
+  };
+
+  const pressed = (selector: string): Fake => {
+    const target = new Fake();
+    target.closest = (asked) => (asked === selector ? target : null);
+    return target;
+  };
+
+  const found = (wanted: Record<string, Fake>): void => {
+    page().querySelector = (selector) => wanted[selector] ?? null;
+  };
+
+  async function start(hash: string) {
+    desk.hooks = undefined;
+    vi.resetModules();
+    const byId = await open(hash);
+    await vi.waitFor(() => {
+      expect(desk.hooks).toBeDefined();
+    });
+    return byId;
+  }
+
+  it('focuses the heading of a page opened from inside the content', async () => {
+    const byId = await start('#home');
+    byId('main').contains = () => true;
+    const heading = new Fake();
+    found({ '[data-view="treasury"] h1': heading });
+    const link = pressed('[data-go]');
+    link.dataset = { go: 'treasury' };
+    fire(page(), 'click', link);
+    expect(heading.setAttribute).toHaveBeenCalledWith('tabindex', '-1');
+    expect(heading.focus).toHaveBeenCalled();
+  });
+
+  it('empties the result count when another page opens', async () => {
+    const byId = await start('#customers');
+    byId('filtered').textContent = 'No customers match';
+    const link = pressed('[data-go]');
+    link.dataset = { go: 'treasury' };
+    fire(page(), 'click', link);
+    expect(byId('filtered').textContent).toBe('');
+  });
+
+  it('makes the page behind the phone menu inert until the menu closes', async () => {
+    const byId = await start('#home');
+    const main = new Fake();
+    found({ '.main': main });
+    fire(byId('menu'), 'click');
+    expect(main.toggleAttribute).toHaveBeenLastCalledWith('inert', true);
+    fire(byId('menu-close'), 'click');
+    expect(main.toggleAttribute).toHaveBeenLastCalledWith('inert', false);
+  });
+
+  it('gives focus back to the wallet button, and keeps its message while focus is in it', async () => {
+    const byId = await start('#unmatched');
+    const button = new Fake();
+    found({ 'button#connect': button });
+    page().activeElement = button;
+    fire(byId('wal'), 'click', pressed('button#connect'));
+    const again = byId('wal').querySelector('button, a');
+    await vi.waitFor(() => {
+      expect(again.focus).toHaveBeenCalled();
+    });
+
+    const toast = byId('wallet-status');
+    toast.contains = () => true;
+    const { setTimeout } = window as unknown as { setTimeout: Mock };
+    const expire = setTimeout.mock.calls.find(([, after]) => after === 12_000)?.[0] as () => void;
+    expire();
+    expect(toast.replaceChildren).not.toHaveBeenCalled();
+
+    again.focus.mockClear();
+    fire(page(), 'click', pressed('[data-toast-close]'));
+    expect(again.focus).toHaveBeenCalled();
+  });
+
+  it('writes the offline notice once and gives focus back to Retry', async () => {
+    const byId = await start('#unmatched');
+    let writes = 0;
+    const slot = new Fake();
+    Object.defineProperty(slot, 'innerHTML', {
+      set: () => {
+        writes += 1;
+      },
+    });
+    page().querySelectorAll = (selector) => (selector === '[data-offline]' ? [slot] : []);
+    desk.down = true;
+    const retry = pressed('[data-retry]');
+    page().activeElement = retry;
+    for (let press = 1; press <= 2; press += 1) {
+      retry.focus.mockClear();
+      fire(page(), 'click', retry);
+      await vi.waitFor(() => {
+        expect(retry.focus).toHaveBeenCalled();
+      });
+    }
+    expect(writes).toBe(1);
+    expect(byId('app').innerHTML).toContain('id="approvals-status" role="status"');
+  });
+
+  it('puts focus in the search box after Clear search, or on the heading on a phone', async () => {
+    const byId = await start('#payments');
+    const heading = new Fake();
+    found({ '[data-view="payments"] h1': heading });
+    fire(page(), 'click', pressed('[data-clear-search]'));
+    expect(byId('top-search').focus).toHaveBeenCalled();
+    media.matches = true;
+    fire(page(), 'click', pressed('[data-clear-search]'));
+    expect(heading.focus).toHaveBeenCalled();
+  });
+
+  it('says how many customers a search leaves once typing pauses', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const byId = await open('#customers');
+    await vi.advanceTimersByTimeAsync(100);
+    byId('top-search').value = 'nobody';
+    fire(byId('top-search'), 'input');
+    expect(byId('filtered').textContent).toBe('');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(byId('filtered').textContent).toBe('No customers match');
   });
 });
 

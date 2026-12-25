@@ -838,6 +838,9 @@ nav.menu {
 .fchip .fclear {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -1702,6 +1705,7 @@ dialog :is(form, .plink) {
   gap: 6px;
   padding: 0;
   text-align: left;
+  min-height: 24px;
 }
 
 .xb .ic {
@@ -2786,7 +2790,7 @@ tr:has(.xb) {
 }
 
 .resolved :is(.badge, .xb) {
-  min-height: 20px;
+  min-height: 24px;
   vertical-align: top;
 }
 
@@ -3028,7 +3032,6 @@ tr:has(.xb) {
 }
 
 .dc-ev .dc-lnk {
-  min-height: 0;
   line-height: inherit;
 }
 
