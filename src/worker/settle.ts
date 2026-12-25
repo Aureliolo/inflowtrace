@@ -139,6 +139,12 @@ async function sendCounted(
   }
 }
 
+function chosenAction({ action, customerId }: SettleRequest): StrayAction {
+  if (action === 'refund') return { kind: 'refund' };
+  if (customerId === undefined) throw new Error('A credit needs a customer.');
+  return { kind: 'credit', customerId: BigInt(customerId) };
+}
+
 async function route(request: Request, deps: SettleDeps, config: SettleConfig): Promise<Response> {
   const { treasury, issued, allow } = config;
   if (foreignOrigin(request)) return refuse(403, 'This origin may not settle Test mode deposits.');
@@ -155,8 +161,7 @@ async function route(request: Request, deps: SettleDeps, config: SettleConfig): 
   if (over) return over;
   const item = (await deps.strays(asked.deposit)).find((s) => s.deposit.txHash === asked.deposit);
   if (!item) return refuse(409, 'That unmatched deposit is not open.');
-  const action: StrayAction =
-    asked.action === 'refund' ? { kind: 'refund' } : { kind: 'credit', customerId: BigInt(asked.customerId ?? '0') };
+  const action = chosenAction(asked);
   const offered =
     action.kind === 'credit'
       ? issued.includes(String(action.customerId))

@@ -352,9 +352,19 @@ describe('inflowtrace CLI', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it('never overwrites a damaged record, even with --force', async () => {
+    const write = vi.fn();
+    const exec = vi.fn();
+    const r = await run(['deploy', ...MAIN, '--force'], io({ write, exec, read: () => '{"network":' }));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('is damaged, so it is left as it is');
+    expect(exec).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it('overwrites the record with --force', async () => {
     const write = vi.fn();
-    const r = await run(['deploy', ...MAIN, '--force'], io({ write, exec: deployExec }));
+    const r = await run(['deploy', ...MAIN, '--force'], io({ write, exec: deployExec, read: missing }));
     expect(r.code).toBe(0);
     expect(write).toHaveBeenCalledOnce();
   });

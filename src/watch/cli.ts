@@ -4,7 +4,7 @@ import { depositFactoryOn } from '../deploy/record.ts';
 import { parse, usageError } from '../live/args.ts';
 import { receiveAttested } from '../live/commands.ts';
 import type { Live } from '../live/live.ts';
-import { notStarted, type CliResult } from '../result.ts';
+import { messageOf, notStarted, type CliResult } from '../result.ts';
 import { parseState, watch, type WatchDeps, type WatchOptions, type WatchState } from './watch.ts';
 
 const CHAIN_LIST = Object.keys(CHAINS) as ChainName[];
@@ -103,6 +103,6 @@ export async function runWatch(args: string[], io: WatchIo, live: Live): Promise
         : unreported;
     return { code: problems === 0 ? 0 : 1, out: [...lines, ...summary].join('\n') };
   } catch (error) {
-    return { code: 1, out: error instanceof Error ? error.message : String(error) };
+    return { code: 1, out: messageOf(error) };
   }
 }

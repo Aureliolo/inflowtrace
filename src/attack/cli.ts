@@ -2,7 +2,7 @@ import { nativeToScVal } from '@stellar/stellar-sdk';
 import { approverOf, parseDeployments, type Deployments } from '../deploy/record.ts';
 import { parse, usageError } from '../live/args.ts';
 import { pqApproverMatches, SANDBOX_PQ_KEY_FILE } from '../refund/pq.ts';
-import type { CliResult } from '../result.ts';
+import { messageOf, type CliResult } from '../result.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { scan } from '../scan/scan.ts';
@@ -207,6 +207,6 @@ export async function runAttack(args: string[], io: AttackIo): Promise<CliResult
       out: `Attacks against the testnet contracts, simulated only. Nothing is submitted.\n${PROVED_IN_RUST}\n${report(results, skipped)}`,
     };
   } catch (error) {
-    return { code: 1, out: `Attack check failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { code: 1, out: `Attack check failed: ${messageOf(error)}` };
   }
 }
