@@ -626,6 +626,7 @@ describe('Test mode on saved data', () => {
   });
 
   it('keeps the room of the saved note once the read is live', async () => {
+    vi.useFakeTimers();
     const page = await live(never, large());
     await vi.advanceTimersByTimeAsync(10);
     expect(page.balance.innerHTML).toContain('<div class="kpi-c off">');
