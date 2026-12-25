@@ -198,7 +198,7 @@ describe('matchInvoices', () => {
   it('reads payments oldest first, whatever order they are listed in', () => {
     const newer = { amount: 19_998_000n, fee: 2000n, time: 2 };
     const older = { amount: 19_997_000n, fee: 3000n, time: 1 };
-    expect(matchInvoices([invoice], [newer, older]).settled).toEqual([{ invoice, covered: 3000n }]);
+    expect(matchInvoices([invoice], [newer, older]).settled).toEqual([{ invoice, covered: 3000n, time: 1 }]);
   });
 
   it('counts the transfer fee, so an arrival short by it is paid', () => {
