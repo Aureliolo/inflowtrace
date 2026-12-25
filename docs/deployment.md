@@ -124,7 +124,7 @@ Live proof of the post-quantum key alone: a deposit of 1.35 USDC for the id 443 
 
 ## Keep the contracts alive
 
-Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of every receiver and treasury in `data/deployments.json` (current, previous and Test mode) by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them.
+Testnet archives a contract once its time to live runs out. `npm run ttl:extend` extends the instance and the code of every receiver and treasury in `data/deployments.json` (current, previous and Test mode) by 3,000,000 ledgers, about 170 days, and prints each contract's live-until ledger before and after. It needs the stellar CLI and the funded key `inflowtrace-testnet` (or `STELLAR_IDENTITY`). Pass another count as `npm run ttl:extend -- <ledgers>`. Persistent entries are extended to the maximum whenever the contracts write them. The receiver's own instance lifetime is extended only by `pay`, so without this script an operator extends it with `stellar contract extend`.
 
 ## Verify the contract wasm
 
