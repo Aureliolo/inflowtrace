@@ -83,9 +83,10 @@ describe('a re-read on the desk', () => {
     expect(desk).toContain("showRows(current);\n      byId('status').innerHTML = statusLine(current, readAt);");
   });
 
-  it('refreshes in full after falling behind, and backs off while books and chain differ', () => {
-    expect(desk).toContain('if (turn.behind) {\n      await refresh();');
-    expect(desk).toContain('waits.ran(turn.complete && !turn.differs);');
+  it('refreshes in full after falling behind, and keeps the minute pace while books and chain differ', () => {
+    expect(desk).toContain('if (turn.behind) {\n      await fullRefresh.run();');
+    expect(desk).toContain('void (owed ? fullRefresh.run() : reread());');
+    expect(desk).toContain('waits.ran(turn.complete);');
   });
 });
 

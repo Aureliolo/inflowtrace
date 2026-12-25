@@ -107,8 +107,8 @@ describe('analyse', () => {
     expect(suggest(item.exception, item.candidates)).toEqual({ kind: 'review' });
   });
 
-  it('keeps a credited invoice open for an unmatched deposit that arrived before the credit', () => {
-    expect(kindsOfStray([stray, credited('credit')])).toContain('invoice');
+  it('does not offer an invoice that a later credit paid', () => {
+    expect(kindsOfStray([stray, credited('credit')])).not.toContain('invoice');
   });
 
   it('stays fast with many strays', () => {
@@ -170,7 +170,7 @@ describe('analyse', () => {
     );
   });
 
-  it('does not match an unmatched deposit to an invoice an earlier matched payment already paid', () => {
+  it('does not match an unmatched deposit to an invoice a matched payment paid, earlier or later', () => {
     const matched = deposit({
       txHash: 'paid',
       amount: invoiceAmount,
@@ -178,7 +178,9 @@ describe('analyse', () => {
       destination: muxedAccount(alice.id),
     });
     expect(kindsOfStray([matched, stray])).not.toContain('invoice');
-    expect(kindsOfStray([stray, matched])).toContain('invoice');
+    expect(analyse([stray, matched], [alice], treasury)[0]).not.toMatchObject({
+      candidates: [{ invoice: expect.anything() as unknown }],
+    });
   });
 
   it.each(['credit', 'release'] as const)(

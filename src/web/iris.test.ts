@@ -207,7 +207,10 @@ describe('arrivedVia', () => {
   });
 
   it('asks Iris for any other burn, and says unknown when Iris does not answer', async () => {
-    expect(await arrivedVia([], () => Promise.resolve({ destinationMintTxHash: mint }))(0, burn)).toBe(true);
+    const minted: IrisLookup = () => Promise.resolve({ destinationMintTxHash: mint });
+    expect(await arrivedVia([], minted)(0, burn)).toBe(false);
+    const landed = items().map((item) => ({ ...item, deposit: { ...item.deposit, txHash: mint.slice(2) } }));
+    expect(await arrivedVia(landed, minted)(0, burn)).toBe(true);
     expect(await arrivedVia([], () => Promise.resolve(undefined))(0, burn)).toBe(false);
     expect(await arrivedVia([], () => Promise.reject(new IrisUnavailable('429')))(0, burn)).toBeUndefined();
   });
