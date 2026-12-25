@@ -455,7 +455,7 @@ export const memosShellHtml = (): string =>
   `<form class="panel memo-form" id="memo-form" novalidate><div class="fld"><label for="memo-account">Pooled account</label>` +
   `<div class="acts"><input class="mono" id="memo-account" placeholder="G…" autocomplete="off" spellcheck="false">` +
   `<button class="btn primary" type="submit">Check account</button></div></div><div class="acts"><span>Or try</span>` +
-  [...EXAMPLES, ['Testnet demo', DEMO_ACCOUNT]]
+  [...EXAMPLES, ['Testnet demo', DEMO_ACCOUNT] as const]
     .map(([name, address]) => `<button class="btn" type="button" data-memo-example="${address}">${name}</button>`)
     .join('') +
   `</div><p class="hint">Your browser asks Stellar's public Horizon server directly. Checking a refund also asks StellarExpert about the sender. No address is sent to us.</p></form>` +
