@@ -29,6 +29,10 @@ import ownSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { sameAddress } from '../recovery/address.ts';
 import type { Burn } from '../watch/reader.ts';
 import { handleSettle, liveSettler } from './settle.ts';
+import { limitOf } from '../web/approvals.ts';
+import { withDecisions } from '../scan/decisions.ts';
+import { TESTNET_RPC } from '../scan/rpc.ts';
+import { setting } from '../stellar-cli.ts';
 import { DELIVERIES_PATH, LEG_PATH, RECEIVER_PATH, RELAY_PATH, SETTLE_PATH, TEST_PATH } from './routes.ts';
 import {
   ALLOWED_ORIGIN,
@@ -255,7 +259,8 @@ export async function runScheduled(
   scheduledTime: number,
   record: Deployments = recorded(),
   relay: (env: Env) => Promise<void> = (e) => relayOnce(e, namespaceGate(env.SEND_GATE), wireFor, record),
-  refill: (env: Env, strays: SharedStrays) => RefillDeps = (e, strays) => liveRefill(e, strays, RECEIPT_TIMEOUT_MS),
+  refill: (env: Env, strays: SharedStrays) => RefillDeps = (e, strays) =>
+    liveRefill(e, strays, RECEIPT_TIMEOUT_MS, limitOf(record.sandbox)),
   expire: (env: Env, strays: SharedStrays) => ExpireDeps = (e, strays) => liveExpire(configOf(record), e, strays),
   hooks: (env: Env & Pick<Bindings, 'SEND_GATE'>, strays: LiveStrays) => WebhookDeps = (e, scan) =>
     liveWebhooks(e, e.SEND_GATE, scan, configOf(record)),
@@ -414,6 +419,15 @@ function routePublic(
       {
         strays: (first) =>
           liveStrays(config, env, undefined, SETTLE_SCAN_BUDGET, undefined, { first, max: SETTLE_LOOKUPS }).list(),
+        reread: async (item) => {
+          const [deposit = item.deposit] = await withDecisions(
+            (url, init) => fetch(url, init),
+            setting(env, 'STELLAR_RPC_URL') ?? TESTNET_RPC,
+            sandbox.treasury.id,
+            [item.deposit],
+          );
+          return { ...item, deposit };
+        },
         settler: liveSettler(env, sandbox.treasury.id, sandbox.pqApprover),
       },
       {

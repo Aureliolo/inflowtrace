@@ -219,6 +219,15 @@ const STATES: Row[] = [
     false,
   ],
   [
+    'a second approver needed by the post-quantum key alone',
+    { ...strong, needsSecond: false, pqNeedsSecond: true, pqSwitch: true },
+    { picked: ALICE, check: OK, postQuantum: true },
+    'Checked with the Stellar test key. 1.35 USDC is booked to Alice Ltd. A second approver must agree.',
+    ALICE,
+    'Approve credit',
+    false,
+  ],
+  [
     'another customer, none yet',
     strong,
     { picked: 'other' },

@@ -24,6 +24,7 @@ import {
   balanceBreakdown,
   creditedHtml,
   historyHtml,
+  isExample,
   testCards,
   testView,
   waitingRowHtml,
@@ -35,6 +36,7 @@ import type { DeskItem } from '../demo/demo.ts';
 import { when } from '../demo/page.ts';
 import { config, stray } from './testing.ts';
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
+import sandboxApprover from '../../data/sandbox-approver.json' with { type: 'json' };
 
 const pair = { ...config.deployments };
 delete pair.history;
@@ -154,6 +156,50 @@ describe('the sandbox cards after a settlement', () => {
     });
     expect(html).toContain('Credit approved with');
     expect(html).not.toContain('Signed with');
+  });
+
+  it('names both keys of a deposit two approvers settled', () => {
+    const settled = stray(
+      {},
+      { kind: 'refund', txHash: tx('b'), postQuantum: true, firstApprover: sandboxApprover.publicKey },
+    );
+    const item = stray({
+      txHash: tx('c'),
+      decisions: [
+        {
+          approver: { kind: 'stellar', id: sandboxApprover.publicKey },
+          choice: { kind: 'refund', burner: '0x1' },
+          ledger: 1,
+        },
+      ],
+    });
+    const approval: Approval = { choice: { kind: 'refund' }, at: 1_797_333_000, postQuantum: true, tx: tx('b') };
+    for (const [card, approved] of [
+      [settled, new Map<string, Approval>()],
+      [item, new Map([[item.deposit.txHash, approval]])],
+    ] as const) {
+      const html = historyHtml([card], {
+        treasury: config.treasury,
+        approved,
+        expanded: new Set([card.deposit.txHash]),
+      });
+      expect(html).toContain('Stellar test key and Post-quantum key');
+    }
+  });
+
+  it('takes a deposit as the example only from 1.35 USDC up to the approver limit', () => {
+    const paid = (amount: bigint) => stray({ sender: sandboxSender.address, hookCustomerId: 443n, amount });
+    expect(isExample(paid(13_500_000n))).toBe(true);
+    expect(isExample(paid(20_000_000n))).toBe(false);
+    expect(isExample(paid(16_000_000n), '15000000')).toBe(false);
+    expect(isExample(paid(15_000_000n), '15000000')).toBe(true);
+  });
+
+  it('says which key needs a second approver', () => {
+    const limited = { ...config.deployments, approverLimit: '30000000', pqApproverLimit: '15000000' };
+    const facts = { items: [], issued: [], treasury: config.treasury };
+    const view = testView(stray({ amount: 20_000_000n }), { ...facts, config: { ...config, deployments: limited } });
+    expect(view).toMatchObject({ needsSecond: false, pqNeedsSecond: true });
   });
 
   it('says when a payout was made from its event, never when the deposit arrived', () => {

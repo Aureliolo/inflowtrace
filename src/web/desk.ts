@@ -13,7 +13,7 @@ import { parseDeposits } from '../recovery/load.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { RECORDED } from '../refund/stellar.ts';
 import { holdSent, releaseSent, type StrayAction } from './actions.ts';
-import { approvedBefore, ruleOf, withApproval } from './approvals.ts';
+import { approvedBefore, holdsVote, ruleOf, withApproval } from './approvals.ts';
 import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
 import { claimLine, moreHtml } from './decision-card.ts';
 import { mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
@@ -137,6 +137,7 @@ const drawn = new Map<string, string>();
 const phone = window.matchMedia('(max-width: 860px)');
 const sandboxed = config.deployments.sandbox !== undefined;
 const sent = new Map<string, number>();
+const unheard = new Map<string, { action: StrayAction; signer: string }>();
 const TOAST_MS = 12_000;
 let toastTimer: number | undefined;
 
@@ -689,10 +690,11 @@ async function approve(action: StrayAction): Promise<void> {
   const signer = wallet.address;
   const first = approvedBefore(item.deposit, action, signer);
   const by = (first ? `${approverName(first.id, approvers)} and ` : '') + approverLabel(wallet.name, signer);
+  const waits = first === undefined && ruleOf(item.deposit, config.deployments).needsSecond === true;
   const flying = (hash: string): void => {
     held = tx;
     signing.delete(tx);
-    flights.set(tx, { choice: action, by, at: now(), tx: hash });
+    flights.set(tx, { choice: action, by, at: now(), tx: hash, ...(waits && { first: true as const }) });
     drawCards();
   };
   signing.set(tx, 'signing');
@@ -728,8 +730,10 @@ async function approve(action: StrayAction): Promise<void> {
   } else {
     flights.delete(tx);
     console.warn(outcome.message);
-    if (outcome.unanswered) holdSent(sent, tx, now(), () => void refresh());
-    else {
+    if (outcome.unanswered) {
+      unheard.set(tx, { action, signer });
+      holdSent(sent, tx, now(), () => void refresh());
+    } else {
       signing.set(tx, declined ? 'rejected' : 'failed');
       failures.set(tx, outcome.message);
     }
@@ -756,6 +760,12 @@ async function refresh(): Promise<void> {
         : { ...read, items: await arrange(read.deposits, config, { approvals, approvers, lookup }) };
     failed = false;
     keepDesk(localStorage, config, read, readAt);
+    for (const [tx, { action, signer }] of unheard) {
+      const item = current.items.find((i) => i.deposit.txHash === tx);
+      if (!item || !holdsVote(item.deposit, action, signer)) continue;
+      unheard.delete(tx);
+      sent.delete(tx);
+    }
     releaseSent(sent, readFrom);
     show(current);
     void readSources(current.items);

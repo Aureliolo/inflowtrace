@@ -25,7 +25,7 @@ import {
   pastDeposits,
 } from './stray-rows.ts';
 import { decisionView, type DecisionView, type Progress } from './decision-card.ts';
-import { pqApproverMatches } from '../refund/pq.ts';
+import { pqApproverMatches, pqKeyId } from '../refund/pq.ts';
 import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'json' };
 
 import sandboxApprover from '../../data/sandbox-approver.json' with { type: 'json' };
@@ -222,9 +222,10 @@ export function creditedHtml(
 const createdBy = (strays: readonly StrayItem[]): StrayItem[] =>
   strays.filter((item) => item.deposit.sender.toLowerCase() === sandboxSender.address.toLowerCase());
 
-export const isExample = (item: StrayItem): boolean =>
+export const isExample = (item: StrayItem, limit?: string): boolean =>
   item.deposit.hookCustomerId === EXAMPLE_ID &&
   toCctpAmount(item.deposit.amount) >= TEST_INVOICE_UNITS &&
+  (limit === undefined ? toCctpAmount(item.deposit.amount) < TEST_LARGE_UNITS : item.deposit.amount <= BigInt(limit)) &&
   createdBy([item]).length > 0;
 
 const RENEW_AFTER_S = 4 * 3600;
@@ -619,7 +620,13 @@ function testApprovals({ decisions = [] }: Deposit, pq: string | undefined): Dec
   return approvalsOf(decisions, signer, (a) => testName(a.id, pq), signer === pq ? 'postQuantum' : 'stellar');
 }
 
-function progressOf(item: StrayItem, approval: Approval, leg: RefundLeg | undefined, pq: string | undefined): Progress {
+function progressOf(
+  item: StrayItem,
+  approval: Approval,
+  leg: RefundLeg | undefined,
+  pq: string | undefined,
+  needsSecond: boolean,
+): Progress {
   const { choice, at, tx, doneAt, postQuantum } = approval;
   const signer = postQuantum ? pq : sandboxApprover.publicKey;
   const first = approvedBefore(item.deposit, choice, signer ?? '')?.id ?? item.deposit.chain?.settled?.firstApprover;
@@ -631,6 +638,7 @@ function progressOf(item: StrayItem, approval: Approval, leg: RefundLeg | undefi
     choice,
     at,
     by: before + testName(signer, pq),
+    ...(needsSecond && first === undefined && doneAt === undefined && { first: true as const }),
     ...(tx !== undefined && { tx }),
     ...(doneAt !== undefined && { doneAt }),
     ...(answer?.tx !== undefined &&
@@ -665,6 +673,7 @@ export function testView(
   const pqSwitch = pqApproverMatches(config.deployments.pqApprover, sandboxPqKey.publicKey);
   const pq = pqSwitch ? config.deployments.pqApprover : undefined;
   const approvals = approval ? undefined : testApprovals(item.deposit, pq);
+  const pqNeedsSecond = ruleOf(item.deposit, config.deployments, true).needsSecond;
   return {
     ...decisionView(item, {
       customers: config.customers,
@@ -673,12 +682,21 @@ export function testView(
       history: pastDeposits(item, items),
     }),
     ...ruleOf(item.deposit, config.deployments),
+    ...(pqNeedsSecond !== undefined && { pqNeedsSecond }),
     ...(approvals && { approvals }),
     ...(pqSwitch && { pqSwitch }),
     ...(saved === true && { saved }),
     ...(noFunds === true && { noFunds }),
     ...(unanswered === true && { approval: 'unanswered' as const }),
-    ...(approval && { progress: progressOf(item, approval, leg, pq) }),
+    ...(approval && {
+      progress: progressOf(
+        item,
+        approval,
+        leg,
+        pq,
+        ruleOf(item.deposit, config.deployments, approval.postQuantum).needsSecond === true,
+      ),
+    }),
   };
 }
 
@@ -687,11 +705,12 @@ export function testCards(
   pinned: ReadonlyMap<string, unknown>,
   openTx: string | undefined,
   approved: ReadonlyMap<string, unknown>,
+  limit?: string,
 ): { current: StrayItem | undefined; waiting: StrayItem[]; done: StrayItem[] } {
   const held = (item: StrayItem): boolean => item.deposit.txHash === openTx && approved.has(openTx);
   const open = (item: StrayItem): boolean =>
     held(item) || (isOpenCard(item) && pinned.get(item.deposit.txHash) !== 'settled');
-  const live = cards.filter(open).sort((x, y) => Number(isExample(y)) - Number(isExample(x)));
+  const live = cards.filter(open).sort((x, y) => Number(isExample(y, limit)) - Number(isExample(x, limit)));
   const current = live.find((item) => item.deposit.txHash === openTx) ?? live[0];
   return { current, waiting: live.filter((item) => item !== current), done: cards.filter((item) => !open(item)) };
 }
@@ -710,6 +729,7 @@ function settledOf(item: StrayItem, approval: Approval | undefined): Deposit['ch
   const { chain } = item.deposit;
   if (!chain || chain.settled || approval?.tx === undefined) return chain;
   const { choice, tx, at, postQuantum } = approval;
+  const first = approvedBefore(item.deposit, choice, postQuantum ? '' : sandboxApprover.publicKey)?.id;
   return {
     ...chain,
     settled: {
@@ -717,10 +737,16 @@ function settledOf(item: StrayItem, approval: Approval | undefined): Deposit['ch
       txHash: tx,
       at,
       ...(postQuantum && { postQuantum }),
+      ...(first !== undefined && { firstApprover: first }),
       ...(choice.kind === 'credit' && { customerId: String(choice.customerId) }),
     },
   };
 }
+
+const keyName = (id: string): string => {
+  if (id === sandboxApprover.publicKey) return 'Stellar test key';
+  return id === pqKeyId(sandboxPqKey.publicKey) ? PQ_LABEL : 'Another approver';
+};
 
 export function historyHtml(
   done: readonly StrayItem[],
@@ -759,7 +785,8 @@ export function historyHtml(
       [RESOLUTION[settled.kind], to + link(escapeHtml(shortId(settled.txHash)))],
       [
         settled.kind === 'release' && settled.postQuantum === true ? 'Credit approved with' : 'Signed with',
-        settled.postQuantum === true ? PQ_LABEL : 'Stellar test key',
+        (settled.firstApprover === undefined ? '' : `${keyName(settled.firstApprover)} and `) +
+          (settled.postQuantum === true ? PQ_LABEL : 'Stellar test key'),
       ],
     ];
     return (

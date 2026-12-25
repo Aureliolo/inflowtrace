@@ -93,6 +93,7 @@ export function liveRefill(
   env: Record<string, string | undefined>,
   strays: SharedStrays,
   receiptTimeoutMs?: number,
+  limit?: string,
 ): RefillDeps {
   const account = privateKeyToAccount(evmKey(env));
   const transport = http(watchRpc(env, 'ethereum-sepolia'));
@@ -100,7 +101,7 @@ export function liveRefill(
   const client = createPublicClient({ chain: viemChain, transport });
   return {
     openStrays: async () => countCreated(await strays.list(), Date.now() / 1000),
-    waiting: async () => (await strays.list()).some(isExample),
+    waiting: async () => (await strays.list()).some((item) => isExample(item, limit)),
     head: () => client.getBlockNumber(),
     feeBps: () => fetchFastFeeBps((url) => fetch(url), domain, STELLAR_DOMAIN),
     visitorBurns: (from, to) =>

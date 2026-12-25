@@ -37,7 +37,7 @@ Test mode is shared by all visitors, so you may meet a limit:
 
 - 20 test payments a day across everyone, two for each visitor and one every 10 minutes.
 - Five open unmatched deposits at most. A payment to a listed customer still works.
-- Each visitor can settle 8 deposits a day in Test mode. A 2.00 USDC deposit uses two.
+- Each visitor can approve 8 times a day in Test mode. A 2.00 USDC deposit takes two.
 - The refill that keeps the ID 443 deposit waiting looks every five minutes. It shares the 20 a day and stops once 10 have left in a day.
 
 The full rules are in [public routes and abuse](docs/threat-model.md#public-routes-and-abuse).
