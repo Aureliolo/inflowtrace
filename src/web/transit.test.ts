@@ -338,8 +338,8 @@ describe('sourceTransport', () => {
     expect(await logsFrom(false)).toEqual({ logs: [], spans: [100n, 100n, 50n] });
   });
 
-  it('reads a whole Fuji range from the address that takes 100 blocks', async () => {
-    const { logs, spans } = await logsFrom(false, 1000n + CHAINS['avalanche-fuji'].logRange - 1n);
+  it('takes the whole range the desk asks Fuji for at once', async () => {
+    const { logs, spans } = await logsFrom(false, 999n + CHAINS['avalanche-fuji'].logRange);
     expect(logs).toEqual([]);
     expect(spans).toHaveLength(20);
   });

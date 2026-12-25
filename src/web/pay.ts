@@ -665,7 +665,5 @@ if (problem === undefined && link.customerId && link.amount) start(link.customer
 else
   app.innerHTML =
     `${ICONS}<div class="co inv">` +
-    (link.customerId === undefined && link.amount === undefined
-      ? demoHtml()
-      : invalidHtml(link.amount === undefined ? problem : undefined)) +
+    (link.customerId === undefined && link.amount === undefined ? demoHtml() : invalidHtml(problem)) +
     `</div>`;

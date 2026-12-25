@@ -1,5 +1,6 @@
+import { fileURLToPath } from 'node:url';
 import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain, type ChainName } from '../burn/chains.ts';
-import { json, newestApproval, parseApprovals, parseApprovers, parseDecision } from '../recovery/approve.ts';
+import { choiceOf, json, newestApproval, parseApprovals, parseApprovers, parseDecision } from '../recovery/approve.ts';
 import { refundRefusal, verify, type Decision } from '../recovery/decide.ts';
 import { fields, list, parseDeposits, text } from '../recovery/load.ts';
 import { formatExact } from '../recovery/format.ts';
@@ -31,7 +32,7 @@ interface Pending {
 export interface RefundRecord {
   readonly stray: string;
   readonly approval: Decision;
-  readonly settlePending?: Pending;
+  readonly settlePending?: Pending | undefined;
   readonly settleTx?: string;
   readonly burnTx?: string;
   readonly receiveTx?: string;
@@ -101,6 +102,7 @@ export function depositRefusal(decision: Decision, deposits: readonly Deposit[])
 export interface Approved {
   readonly decision: Decision;
   readonly arrival: { readonly sourceDomain: number; readonly nonce: string };
+  readonly agreed: readonly Decision[];
 }
 
 export function loadApproved(
@@ -110,7 +112,10 @@ export function loadApproved(
   kind: 'refund' | 'credit',
   factories: readonly Pick<DepositFactory, 'address' | 'initCodeHash'>[] = [],
 ): Approved | CliResult {
-  const decision = newestApproval(parseApprovals(read(path)), values.stray);
+  const approvals = parseApprovals(read(path));
+  const approvers = parseApprovers(read(values.approvers));
+  const listed = approvals.filter((d) => approvers.some((a) => a.publicKey === d.decidedBy));
+  const decision = newestApproval(listed, values.stray) ?? newestApproval(approvals, values.stray);
   if (!decision) return { code: 1, out: `Refused: no approval for deposit ${values.stray} in ${path}.` };
   const deposits = parseDeposits(read(values.deposits));
   const deposit = deposits.find((d) => d.txHash === decision.txHash);
@@ -118,13 +123,32 @@ export function loadApproved(
     kind === 'refund' && deposit !== undefined && viaDepositAddress(deposit, factories)
       ? 'The deposit came through a deposit address, so a refund would go back to the deposit contract and be swept again to the same customer id. Credit it to its owner or hold it.'
       : undefined;
-  const refusal =
-    refusalOf(decision, parseApprovers(read(values.approvers)), kind) ?? depositRefusal(decision, deposits) ?? loop;
+  const latest = approvers.flatMap(
+    (a) =>
+      newestApproval(
+        listed.filter((d) => d.decidedBy === a.publicKey),
+        values.stray,
+      ) ?? [],
+  );
+  const other = latest.find((d) => choiceOf(d) !== choiceOf(decision));
+  const clash =
+    other === undefined
+      ? undefined
+      : `${decision.decidedBy} chose ${choiceOf(decision)}, ${other.decidedBy} chose ${choiceOf(other)}. One of them must approve again with --replace.`;
+  const invalid = (d: Decision): string | undefined => refusalOf(d, approvers, kind) ?? depositRefusal(d, deposits);
+  const refusal = clash ?? invalid(decision) ?? loop;
   const cctp = deposit?.chain?.cctp;
   return refusal === undefined && cctp !== undefined
-    ? { decision, arrival: { sourceDomain: cctp.sourceDomain, nonce: cctp.nonce } }
+    ? {
+        decision,
+        arrival: { sourceDomain: cctp.sourceDomain, nonce: cctp.nonce },
+        agreed: latest.filter((d) => invalid(d) === undefined),
+      }
     : { code: 1, out: `Refused: ${refusal ?? 'the deposit has no arrival.'}` };
 }
+
+export const ownApproval = ({ agreed, decision }: Approved, approver: string): Decision =>
+  agreed.find((d) => d.decidedBy === approver) ?? decision;
 
 export function approverRefusal(decision: Decision, approver: string): string | undefined {
   return decision.decidedBy === approver
@@ -139,7 +163,7 @@ export interface RefundIo {
 }
 
 const DEFAULT_RECORD = 'refunds.json';
-const DEMO_RECORD = 'test/fixtures/demo/refunds.json';
+const DEMO_RECORD = fileURLToPath(new URL('../../test/fixtures/demo/refunds.json', import.meta.url));
 
 export function readRefunds(read: (path: string) => string, path: string): RefundRecord[] {
   const source = readIfThere(read, path);
@@ -188,10 +212,7 @@ async function execute(
         step({ settleTx: sent.hash });
       } catch (error) {
         if (error instanceof RejectedError) {
-          record = Object.fromEntries(
-            Object.entries(record).filter(([key]) => key !== 'settlePending'),
-          ) as unknown as RefundRecord;
-          save(record);
+          step({ settlePending: undefined });
         }
         throw error;
       }
@@ -242,13 +263,13 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
       depositFactoriesOf(live.deployments()),
     );
     if ('code' in approved) return approved;
-    const { decision } = approved;
     let approver: string;
     try {
       approver = live.preflight({ evm: true });
     } catch (error) {
       return notStarted(error);
     }
+    const decision = ownApproval(approved, approver);
     const mismatch = approverRefusal(decision, approver);
     if (mismatch !== undefined) return { code: 1, out: `Refused: ${mismatch}` };
     const file = values.record ?? DEFAULT_RECORD;
@@ -275,7 +296,7 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
     };
     const done = await execute(
       earlier ?? { stray: decision.txHash, approval: decision },
-      approved,
+      { ...approved, decision },
       live.refundClient(),
       save,
     );

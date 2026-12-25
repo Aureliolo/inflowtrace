@@ -212,8 +212,8 @@ ${THEME_SWITCH}
 <a class="brand" href="#home" data-go="home" aria-label="Inflowtrace">${LOGO}<span class="bn">Inflowtrace</span></a>
 <button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
   `${icon('search')}</button>
-<label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}` +
-  `<input id="top-search" type="search" placeholder="Search customers, transactions" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="top-suggest"><kbd aria-hidden="true">/</kbd></label>` +
+<label class="search"><span class="sr">Search customers, invoices, transactions</span>${icon('search')}` +
+  `<input id="top-search" type="search" placeholder="Search customers, invoices, transactions" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="top-suggest"><kbd aria-hidden="true">/</kbd></label>` +
   `<div class="sugg" id="top-suggest" role="listbox" aria-label="Search results" hidden></div>
 <span class="sp"></span>
 ` +
@@ -1375,11 +1375,14 @@ if (sandboxed)
       mine = next;
       if (current) showHome();
       if (!arrived)
-        setTimeout(() => {
-          if (mine?.txHash !== payment.txHash || mine.arrived) return;
-          mine = { ...mine, late: true };
-          if (current) showHome();
-        }, GIVE_UP_S * 1000);
+        setTimeout(
+          () => {
+            if (mine?.txHash !== payment.txHash || mine.arrived) return;
+            mine = { ...mine, late: true };
+            if (current) showHome();
+          },
+          Math.min((payment.sentAt + GIVE_UP_S) * 1000 - Date.now(), GIVE_UP_S * 1000),
+        );
     },
     () => {
       if (failed) void refresh();

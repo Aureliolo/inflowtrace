@@ -127,9 +127,8 @@ export function testPaymentHint(customerId: bigint | undefined, stray: boolean, 
 }
 
 export const testLeft = (left?: number): string =>
-  left === undefined
-    ? `You can send ${String(VISITOR_DAILY)} test payments a day.`
-    : `${String(left)} of ${String(VISITOR_DAILY)} test payments left today.`;
+  `Each internet connection can send ${String(VISITOR_DAILY)} test payments a day.` +
+  (left === undefined ? '' : ` ${String(left)} left today.`);
 
 export const testCustomer = (text: string, known: readonly string[]): bigint | undefined => {
   const id = text.trim() === '' ? (known[0] ?? '') : text.trim();

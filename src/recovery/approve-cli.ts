@@ -1,7 +1,7 @@
 import { Keypair } from '@stellar/stellar-sdk/base';
 import { parse, usageError } from '../live/args.ts';
 import { readIfThere, type CliResult } from '../result.ts';
-import { json, parseApprovals, parseApprovers, parseSuggestions } from './approve.ts';
+import { choiceOf, json, newestApproval, parseApprovals, parseApprovers, parseSuggestions } from './approve.ts';
 import { propose, sign, DecisionRefused, type Choice, type Decision } from './decide.ts';
 import { formatExact } from './format.ts';
 import { SETTLED_DONE } from './types.ts';
@@ -57,7 +57,8 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
       return { code: 2, out: 'STELLAR_APPROVER_SECRET is not a valid Stellar secret key.' };
     }
     const approver = signer.publicKey();
-    if (!parseApprovers(io.read(values.approvers)).some((a) => a.publicKey === approver)) {
+    const approvers = parseApprovers(io.read(values.approvers));
+    if (!approvers.some((a) => a.publicKey === approver)) {
       return { code: 1, out: `${approver} is not on the approvers list, so its approval would not count.` };
     }
     const { customerIds, strays, settled } = parseSuggestions(io.read(path));
@@ -77,7 +78,8 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
     const out = values.out ?? DEFAULT_OUT;
     const source = readIfThere(io.read, out);
     const earlier = source === undefined ? [] : parseApprovals(source);
-    const replaced = earlier.filter((d) => d.txHash === decision.txHash).at(-1);
+    const own = earlier.filter((d) => d.decidedBy === approver);
+    const replaced = newestApproval(own, decision.txHash);
     if (replaced && values.replace !== true) {
       return {
         code: 1,
@@ -88,9 +90,16 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
     const note = replaced
       ? `\nReplaced the approval of ${replaced.kind} by ${replaced.decidedBy} at ${replaced.decidedAt}. It stays in the file, and the desk shows the newer record.`
       : '';
+    const others = approvers
+      .flatMap((a) => {
+        const theirs = earlier.filter((d) => d.decidedBy === a.publicKey && a.publicKey !== approver);
+        return newestApproval(theirs, decision.txHash) ?? [];
+      })
+      .map((d) => `\n${d.decidedBy} also has an approval for this deposit: ${choiceOf(d)}.`)
+      .join('');
     return {
       code: 0,
-      out: `Approved ${decision.kind} for ${decision.txHash} as ${approver}, who is on the approvers list.\nSigned: ${formatExact(decision.amount)} ${decision.asset}, ${target(decision)}.\nRecord written to ${out}.${note}`,
+      out: `Approved ${decision.kind} for ${decision.txHash} as ${approver}, who is on the approvers list.\nSigned: ${formatExact(decision.amount)} ${decision.asset}, ${target(decision)}.\nRecord written to ${out}.${note}${others}`,
     };
   } catch (error) {
     return error instanceof DecisionRefused ? { code: 1, out: error.message } : usageError(error, APPROVE_USAGE);
