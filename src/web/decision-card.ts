@@ -1,5 +1,5 @@
 import { CHAINS, STELLAR_EXPLORER, chainOfDomain } from '../burn/chains.ts';
-import { escapeHtml, type StrayItem } from '../demo/page.ts';
+import { escapeHtml, type StrayItem } from '../desk/html.ts';
 import { namedId } from '../recovery/classify.ts';
 import { refundRefusal } from '../recovery/decide.ts';
 import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/format.ts';

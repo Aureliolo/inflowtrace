@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { USDC_ASSET } from '../burn/chains.ts';
-import { deskItems } from '../demo/demo.ts';
-import type { StrayItem } from '../demo/page.ts';
+import { deskItems } from '../desk/items.ts';
+import type { StrayItem } from '../desk/html.ts';
 import type { Deposit } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';
 import { Account, Asset, Networks, Operation, StrKey, TransactionBuilder } from '@stellar/stellar-sdk';

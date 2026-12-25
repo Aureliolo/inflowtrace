@@ -1,5 +1,5 @@
 import { CHAINS, STELLAR_EXPLORER, type ChainName } from '../burn/chains.ts';
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import { formatRounded, formatUsdc } from '../recovery/format.ts';
 import { MERCHANT_NAME, type WebConfig } from './config.ts';
 import type { AlreadyPaid } from './pay-paid.ts';

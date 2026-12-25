@@ -4,7 +4,7 @@ import sandboxApprover from '../../data/sandbox-approver.json' with { type: 'jso
 import snapshotJson from '../../data/desk-snapshot.json?raw';
 import { parseDeposits } from '../recovery/load.ts';
 import { moneyText } from '../recovery/format.ts';
-import type { StrayItem } from '../demo/page.ts';
+import type { StrayItem } from '../desk/html.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { RECORDED } from '../refund/stellar.ts';

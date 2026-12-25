@@ -1,6 +1,6 @@
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Keypair, Networks, rpc } from '@stellar/stellar-sdk';
-import type { StrayItem } from '../demo/page.ts';
+import type { StrayItem } from '../desk/html.ts';
 import type { RecordedDecision } from '../recovery/types.ts';
 import { createPqSettler, pqApproverMatches, pqKeyId } from '../refund/pq.ts';
 import { createSettler, type Settler } from '../refund/stellar.ts';

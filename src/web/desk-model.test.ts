@@ -2,7 +2,7 @@ import { Address, Keypair, nativeToScVal } from '@stellar/stellar-sdk';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { RpcFetch } from '../scan/rpc.ts';
-import { deskBody } from '../demo/page.ts';
+import { deskBody } from '../desk/html.ts';
 import { decide } from '../recovery/decide.ts';
 import { json, parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { deposit } from '../recovery/fixtures.ts';
