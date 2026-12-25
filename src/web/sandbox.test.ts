@@ -131,6 +131,7 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   });
   const place = { hash: '' };
   vi.stubGlobal('location', place);
+  vi.stubGlobal('addEventListener', () => undefined);
   vi.stubGlobal('localStorage', storage);
   vi.stubGlobal('fetch', fetchFn);
   const recovered = vi.fn();
