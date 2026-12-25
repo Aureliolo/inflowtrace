@@ -68,9 +68,10 @@ export function progressOf(
       settled.kind === 'credit' && booked !== null
         ? { kind: 'credit', customerId: BigInt(booked) }
         : { kind: 'refund' },
-    ...(approval && {
-      by: `${before}${settled.postQuantum === true ? `${PQ_LABEL} ` : ''}${approval.name === undefined ? '' : `${approval.name} `}${approval.short}`,
-    }),
+    ...(approval &&
+      settled.creditTx === undefined && {
+        by: `${before}${settled.postQuantum === true ? `${PQ_LABEL} ` : ''}${approval.name === undefined ? '' : `${approval.name} `}${approval.short}`,
+      }),
     ...(at !== undefined && { at }),
     ...(said !== undefined && { said }),
     ...((settled.kind === 'refund' || settled.kind === 'credit') && { tx: settled.txHash }),

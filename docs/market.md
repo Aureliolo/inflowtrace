@@ -43,6 +43,23 @@ In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 
 - Payments and memos come from Stellar's public Horizon API. Only XLM and Circle's USDC are counted.
 - The ledger shows that the memo is missing. It does not show whether the exchange found the owner another way or sent the money back. A wrong memo cannot be seen from outside, so it is not counted.
 
+## How often a cross-chain deposit carries a customer number
+
+Of 63,298 CCTP deliveries to Stellar mainnet through Circle's forwarder between 27 April and 24 December 2026, 3 carried a muxed address and 63,268 went to a plain account. The count holds every fast transfer in that span but standard transfers only from 17 December, and it leaves out failed calls and burns never submitted.
+
+So today's cross-chain deposits almost never carry a customer number. The product offers a way to add one. There is no proof yet that such deposits go astray.
+
+## Who already earns from matching payments
+
+Read on 25 December 2026:
+
+- Stripe charges 0.5% per successful SEPA bank transfer, capped at 5 EUR, with up to 1,000 virtual bank account numbers included ([price list](https://stripe.com/en-de/pricing/local-payment-methods)). It says these numbers automate reconciliation ([docs](https://docs.stripe.com/payments/bank-transfers)).
+- Fireblocks identifies each user's deposits by their own address or memo ([docs](https://developers.fireblocks.com/docs/manage-deposits-at-scale)). Its platform starts at 999 USD a month for up to 6 months ([price list](https://www.fireblocks.com/pricing)).
+- BVNK gives each customer a named virtual IBAN, to match incoming payments to the right account ([docs](https://docs.bvnk.com/bvnk/use-cases/virtual-accounts/va-overview/)). The page gives no price.
+- Modern Treasury sells virtual accounts with auto-reconciliation ([product page](https://www.moderntreasury.com/products/virtual-accounts)). It prices by usage and gives no figure ([pricing](https://www.moderntreasury.com/pricing)).
+
+Our proposed 200 USD a month is under Fireblocks' entry price, and 0.05 USD an arrival is under Stripe's 0.5% on transfers above about 10 EUR, though both firms do far more than we do.
+
 ## What it costs
 
 On cost, a 1,000 USDC deposit recovered at Binance.US's 5% costs 50 USD and a few business days. Settling the same unmatched deposit here is 5 USD under the proposed price. The first is a fee charged to the depositor, and no source gives the staff cost of a manual trace, so the comparison is of price and not of effort.

@@ -320,6 +320,11 @@ export function approverName(id: string, approvers: readonly Approver[]): string
   return id.startsWith('G') ? shortId(id) : `${PQ_LABEL} ${shortId(id)}`;
 }
 
+export const signedBy = (first: string | undefined, postQuantum: true | undefined, key: string | undefined): string =>
+  `${first === undefined ? '' : `${first} and `}${postQuantum === true ? `${PQ_LABEL} ` : ''}${key ?? ''}`;
+
+const ledgerWhen = (seconds: number): string => approvedWhen(new Date(seconds * 1000).toISOString());
+
 export function approvalOf(
   item: StrayItem,
   approvers: readonly Approver[],
@@ -334,7 +339,7 @@ export function approvalOf(
       by: settled.approver,
       ...named(settled.approver),
       short: shortId(settled.approver),
-      at: settled.at === undefined ? EMPTY : approvedWhen(new Date(settled.at * 1000).toISOString()),
+      at: settled.at === undefined ? EMPTY : ledgerWhen(settled.at),
     };
   return item.approval?.signature === 'valid'
     ? {
@@ -360,11 +365,13 @@ export function resolvedTable(
   const rows = newest.map((item, i) => {
     const { settled } = item.deposit.chain ?? {};
     const approval = approvalOf(item, approvers);
-    const tx = settled?.txHash;
-    const link =
+    const creditTx = settled?.creditTx;
+    const link = (tx: string | undefined): string =>
       tx === undefined
         ? EMPTY
         : `<a class="mono" href="${STELLAR_EXPLORER}${escapeHtml(tx)}" target="_blank" rel="noreferrer noopener">${escapeHtml(shortId(tx))}</a>`;
+    const both = (credit: string, release: string): string =>
+      creditTx === undefined ? release : `Credit: ${credit}<br>Release: ${release}`;
     const first = settled?.firstApprover;
     const approver = approval
       ? (first === undefined ? '' : `${escapeHtml(approverName(first, approvers))} and `) +
@@ -378,7 +385,8 @@ export function resolvedTable(
     const party =
       settled === undefined || settled.kind === 'refund' ? ' to the sender' : resolutionParty(item, customers);
     const given = settled?.kind === 'payout' ? null : namedId(item.deposit);
-    const at = settled?.at === undefined ? approval?.at : approvedWhen(new Date(settled.at * 1000).toISOString());
+    const at = settled?.at === undefined ? approval?.at : ledgerWhen(settled.at);
+    const creditAt = settled?.creditAt === undefined ? EMPTY : ledgerWhen(settled.creditAt);
     const id = `r${String(i)}`;
     const open = opened.has(item.deposit.txHash);
     const hash = escapeHtml(item.deposit.txHash);
@@ -386,8 +394,9 @@ export function resolvedTable(
       `<tr data-tx="${hash}"><td><button class="xb" type="button" aria-expanded="${String(open)}" ` +
       `aria-controls="${id}">${icon('chev')}<span class="num">${escapeHtml(shown)} USDC</span></button></td>` +
       `<td>${resolution(item)}<span class="dc-hide-md">${escapeHtml(party)}</span></td>` +
-      `<td>${given === null ? EMPTY : String(given)}</td><td>${approver}</td>` +
-      `<td>${at === undefined ? EMPTY : escapeHtml(at)}</td><td>${link}</td></tr>` +
+      `<td>${given === null ? EMPTY : String(given)}</td><td>${creditTx !== undefined && approval ? 'Credit: ' : ''}${approver}</td>` +
+      `<td>${both(escapeHtml(creditAt), at === undefined ? EMPTY : escapeHtml(at))}</td>` +
+      `<td>${both(link(creditTx), link(settled?.txHash))}</td></tr>` +
       `<tr class="ex" id="${id}"${open ? '' : ' hidden'}><td colspan="6"><div data-card="${hash}"></div></td></tr>`
     );
   });
@@ -427,7 +436,13 @@ export function straysCsv(
     'Approver',
     'Arrival transaction',
     'Settlement transaction',
+    'Settlement date (ISO 8601, UTC)',
+    'Credit transaction',
+    'Credit date (ISO 8601, UTC)',
+    'Credit approved by',
   ];
+  const isoTime = (seconds: number | undefined): string =>
+    seconds === undefined ? '' : new Date(seconds * 1000).toISOString();
   const rows = items.map((item) => {
     const { deposit } = item;
     const settled = deposit.chain?.settled;
@@ -442,9 +457,15 @@ export function straysCsv(
       reasonOf(item, treasury),
       ...ownersOf(item, earlier, customers),
       settled === undefined ? statusOf(item).label : `${RESOLUTION[settled.kind]}${resolutionParty(item, customers)}`,
-      approval === undefined ? '' : `${first}${approval.name === undefined ? '' : `${approval.name} `}${approval.by}`,
+      approval === undefined || settled?.creditTx !== undefined
+        ? ''
+        : `${first}${approval.name === undefined ? '' : `${approval.name} `}${approval.by}`,
       deposit.txHash,
       settled?.txHash ?? '',
+      isoTime(settled?.at),
+      settled?.creditTx ?? '',
+      isoTime(settled?.creditAt),
+      settled?.creditTx === undefined ? '' : signedBy(settled.firstApprover, settled.postQuantum, settled.approver),
     ];
   });
   return csvText(head, rows);

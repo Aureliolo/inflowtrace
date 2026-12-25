@@ -64,6 +64,9 @@ export function control<T extends HTMLElement>(id: string, kind: new () => T): T
   return element;
 }
 
+export const grouped = (text: string): string =>
+  text.replace(/(?<![.\d])\d{4,}/g, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ','));
+
 export function shortId(text: string): string {
   const lead = text.startsWith('0x') ? 6 : 4;
   return text.length <= lead + 5 ? text : `${text.slice(0, lead)}…${text.slice(-4)}`;

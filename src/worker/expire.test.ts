@@ -140,6 +140,16 @@ describe('the sandbox expiry', () => {
     run.refund.mockResolvedValueOnce({ ok: false, message: 'no' });
     expect(await expireStale(run, NOW)).toContain('refunded 0 of 1');
   });
+
+  it('stops after a refund with no known result and keeps its summary', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const run = deps([at(STALE_SECONDS + 2, 'a'), at(STALE_SECONDS + 1, 'b'), at(10, 'c')]);
+    run.refund.mockResolvedValueOnce({ ok: false, message: 'no answer', unanswered: true });
+    expect(await expireStale(run, NOW)).toContain('refunded 0 of 2');
+    expect(run.refund).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith('Sandbox expiry: a refund has no known result yet, so this run sends no more.');
+    log.mockRestore();
+  });
 });
 
 describe('the live expiry', () => {

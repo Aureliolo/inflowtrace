@@ -138,7 +138,7 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     };
   }
   try {
-    const { deploy } = await import('./deploy/deploy.ts');
+    const { deploy, requireDeployer } = await import('./deploy/deploy.ts');
     const ids = options.customers === undefined ? [] : options.customers.split(',');
     if (!ids.every((id) => /^[0-9]+$/.test(id)))
       throw new Error('--customers must be whole numbers separated by commas.');
@@ -147,7 +147,10 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     if (approver === undefined)
       throw new Error('--approver <address> is needed. The admin cannot be the approver, so name a separate key.');
     const limit = await limitOf(options.limit, '--limit');
-    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids, { key: approver, limit });
+    const kept = ', kept from the current record. Pass --approver <address> to name another';
+    io.say(`The new treasury's approver will be ${approver}${options.approver === undefined ? kept : ''}.`);
+    if (sandbox) requireDeployer(io.exec, io.env, root('contracts'), sandbox.deployer);
+    const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids, { key: approver, limit }, undefined, io.say);
     const record =
       'network' in previous
         ? { ...fresh, history: [...(history ?? []), previous], ...(sandbox && { sandbox }) }
@@ -313,10 +316,11 @@ async function deploySandbox(
       await import('./deploy/sandbox-key.ts');
     const key = newSandboxKey(secretOf(io, secretFile));
     if (secretFile !== undefined) refusePublicKey(io, key.publicKey, raw);
-    const { deploy } = await import('./deploy/deploy.ts');
+    const { deploy, requireDeployer } = await import('./deploy/deploy.ts');
     const { SANDBOX_PQ_KEY_FILE } = await import('./refund/pq.ts');
     const pq = newPqKey();
     const { SIGNATURE_FILE, signatureFile } = await import('./attack/signatures.ts');
+    if (main.sandbox) requireDeployer(io.exec, io.env, root('contracts'), main.sandbox.deployer);
     await fundApprover(io, key.publicKey);
     keepSecret(io, approverOut, key.secret);
     keepSecret(io, pqOut, pq.secret);
@@ -328,11 +332,14 @@ async function deploySandbox(
       SANDBOX_CUSTOMERS,
       { key: key.publicKey, limit },
       { key: pq.publicKey, limit: pqLimit },
+      io.say,
     );
+    const { history = [], ...replaced } = main.sandbox ?? {};
+    const sandbox = main.sandbox ? { ...fresh, history: [...history, replaced] } : fresh;
     io.write(root(SANDBOX_KEY_FILE), publicKeyFile(key.publicKey));
     io.write(root(SANDBOX_PQ_KEY_FILE), publicKeyFile(pq.publicKey, PQ_NOTE));
     io.write(root(SIGNATURE_FILE), signatureFile(pq.secret, fresh.treasury.id, main.treasury.id));
-    io.write(target, JSON.stringify({ ...raw, sandbox: fresh }, null, 2) + '\n');
+    io.write(target, JSON.stringify({ ...raw, sandbox }, null, 2) + '\n');
     return {
       code: 0,
       out:

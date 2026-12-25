@@ -74,7 +74,7 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(unread).toMatch(
       /href="https:\/\/sepolia\.etherscan\.io\/token\/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\?a=0x9eF2513068b57e791e193D9bB176216cA7182Fc6"[^>]*>Etherscan<\/a>/,
     );
-    expect(panel({ ...leg, checked: true }, leg.sentAt + 1800)).toMatch(
+    expect(panel({ ...leg, checked: true }, leg.sentAt + 1801)).toMatch(
       /sepolia\.etherscan\.io\/token\/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238\?a=0x/,
     );
     expect(panel({ ...leg, answer: { kind: 'received' } })).toMatch(
@@ -84,7 +84,8 @@ describe('the refund legs on a settled sandbox card', () => {
   });
 
   it('says Delayed with a next step once the expected time has passed and the route has been asked', () => {
-    const html = panel({ ...leg, checked: true }, leg.sentAt + 1800);
+    const html = panel({ ...leg, checked: true }, leg.sentAt + 1801);
+    expect(panel({ ...leg, checked: true }, leg.sentAt + 1800)).toContain('Arriving on Ethereum Sepolia');
     expect(html).toContain(
       'Delayed past the expected 5 minutes. The relayer retries every minute, so check back shortly. ' +
         'The Stellar transaction shows the refund was sent.',

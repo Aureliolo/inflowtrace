@@ -41,7 +41,8 @@ interface Signed {
 }
 
 export type Outcome =
-  ({ ok: true } & Signed) | { ok: false; message: string; signed?: Signed; code?: string; unanswered?: true };
+  | ({ ok: true } & Signed)
+  | { ok: false; message: string; signed?: Signed; code?: string; refused?: true; unanswered?: true };
 
 export const SENT_HOLD_SECONDS = VALID_SECONDS + 30;
 
@@ -86,6 +87,7 @@ export async function perform(
       message: plainSettleError(error),
       ...(signed && { signed }),
       ...(signed && !(error instanceof RejectedError || error instanceof FailedError) && { unanswered: true }),
+      ...(error instanceof RejectedError && { refused: true }),
       ...(error instanceof RejectedError && error.code !== undefined && { code: error.code }),
     };
   }

@@ -4,6 +4,12 @@
 
 Inflowtrace gets USDC sent to Stellar from another chain to the right customer, for a business that credits many customers from one Stellar account, such as an exchange, a wallet or an anchor.
 
+With Node 24 or newer, this installs and replays a recorded testnet run, with no keys:
+
+```sh
+npm ci && npm run demo
+```
+
 - [Live desk](https://inflowtrace.paradisia.ch), on testnet
 - [Pay page](https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2), on testnet
 - [Demo video](docs/inflowtrace-demo.mp4), 2 min 12 s, with [subtitles](docs/inflowtrace-demo.srt)
@@ -14,9 +20,9 @@ Inflowtrace gets USDC sent to Stellar from another chain to the right customer, 
 
 A deposit that names no customer sits in a shared account until someone traces the sender by hand.
 
-We counted one week on Stellar mainnet, 16 to 22 December 2026. Of 25,886 deposits of at least 1 XLM or 1 USDC to exchange accounts that require a memo, 114 had no memo and no muxed address. They held 20,424 USDC and 122,340 XLM. The [list](docs/missing-memo-week.csv) and the [method](docs/market.md#how-often-it-happens-on-mainnet) are in the repo.
+We counted one week on Stellar mainnet, 16 to 22 December 2026. Of 25,886 deposits of at least 1 XLM or 1 USDC to exchange accounts that require a memo, 114 had no memo and no muxed address. They held 20,424 USDC and 122,340 XLM. The [list](docs/missing-memo-week.csv) and the [method](docs/market.md#how-often-it-happens-on-mainnet) are included.
 
-The limits of that figure:
+Its limits:
 
 - 28 of the 114 come from one sender.
 - 27 left an account labelled as Binance's own.
@@ -55,11 +61,11 @@ The full rules are in [public routes and abuse](docs/threat-model.md#public-rout
 
 - **Guard.** It refuses a cross-chain burn whose `destinationCaller` or recipient would strand the mint, before anything is sent. It also refuses bad hook data, a customer ID never issued, a wrong destination domain, a bad amount, a `burnToken` that is not testnet USDC and a `maxFee` that could leave a fast transfer under 1 USDC. It warns about fields it does not read. Use it from the command line or [in your own sender](docs/guard.md).
 - **Deposit from another chain.** Circle CCTP V2 brings USDC from five EVM testnets into our receiver contract, with the customer ID attached.
-- **One contract, many deposit addresses.** The treasury contract books each customer at a muxed W address (CAP-84). Each customer ID also has an address on each of the five EVM testnets that takes a plain transfer. See [deposit addresses](docs/reference.md#deposit-addresses-on-the-evm-testnets).
+- **One contract, many deposit addresses.** The treasury contract books each customer at a muxed contract address (CAP-84), the W address. Each customer ID also has an address on each of the five EVM testnets that takes a plain transfer. See [deposit addresses](docs/reference.md#deposit-addresses-on-the-evm-testnets).
 - **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain. Above a set limit, two approvers must agree.
 - **[Find a deposit](https://inflowtrace.paradisia.ch/deposit.html).** It shows where a payment is from its source transaction hash. On a payment the main treasury holds, an ordinary paying wallet can sign a claim link for the business. The link proves only that this wallet asks, and a person still decides.
 - **Missing memos.** `inflowtrace memos <G address>` and the desk's Missing memos page list what a pooled account received with no memo, and whose each likely is. On 10,148 real mainnet deposits with the memo hidden, it named a likely owner for 665 and was right for 657 ([method](docs/real-deposits.md)). We saw that whole week before we set the rule, so this is not a blind test.
-- **Post-quantum key.** On Test mode only, an ML-DSA-44 key (CAP-87) can approve a settlement. To try it, open the Test mode page, pick a decision, turn on Post-quantum key and approve. See [the post-quantum approver](docs/reference.md#post-quantum-approver-on-test-mode).
+- **Post-quantum signatures.** On Test mode only, an ML-DSA-44 key (CAP-87) can approve a settlement. To try it, open the Test mode page, pick a decision, turn on Post-quantum key and approve. See [the post-quantum approver](docs/reference.md#post-quantum-approver-on-test-mode).
 
 ## Add it to your stack
 
@@ -87,13 +93,7 @@ console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
 
 ## How to run and test
 
-You need Node 24 or newer. One command installs and replays a recorded testnet run, with no keys:
-
-```sh
-npm ci && npm run demo
-```
-
-The replay holds 5 paid arrivals and 9 unmatched deposits. Five of those are real testnet transactions. Four are hand-written, and the output marks them. Then:
+The replay from the command at the top holds 5 paid arrivals and 9 unmatched deposits. Five of those are real testnet transactions. Four are hand-written, and the output marks them. Then:
 
 ```sh
 npm run demo -- --html desk.html
