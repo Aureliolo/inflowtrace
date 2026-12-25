@@ -373,8 +373,8 @@ function delayedBanner(rows: readonly PaymentRow[], now: number): string {
   }).join('');
 }
 
-export function delayedNews(): (rows: readonly PaymentRow[], failed?: readonly number[]) => string | undefined {
-  let heard: readonly number[] = [];
+export function delayedNews(): (rows: readonly PaymentRow[], failed?: readonly SourceChain[]) => string | undefined {
+  let heard: readonly SourceChain[] = [];
   return (rows, failed = []) => {
     const late = DOMAINS.filter((domain) => rows.some((row) => row.status === 'Delayed' && row.domain === domain));
     const fresh = late.filter((domain) => !heard.includes(domain));
