@@ -1,13 +1,15 @@
 extern crate std;
 
 use super::{
-    ArrivalRecord, Credited, Error, Key, PaidOut, Refunded, Released, Settlement, Treasury,
-    TreasuryClient,
+    Approver, ApproverAdded, ApproverRemoved, ArrivalRecord, Choice, Credited, CreditedPq,
+    CustomerIssued, Error, Key, PaidOut, PayoutProposed, Proposed, ReceiverBound, Refunded,
+    RefundedPq, Released, Settlement, Treasury, TreasuryClient,
 };
 use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::{
-    Address, BytesN, Env, Event, IntoVal, Vec, contract, contractimpl, contracttype, token,
+    Address, BytesN, Env, Event, IntoVal, Symbol, Vec, contract, contractimpl, contracttype, token,
+    vec,
 };
 
 type Outcome = Result<bool, Result<soroban_sdk::Error, soroban_sdk::InvokeError>>;
@@ -278,14 +280,8 @@ fn a_refund_emits_one_event_and_marks_the_arrival_settled() {
         burner: burner(&f.env),
         approver: f.approver.clone(),
     };
-    assert!(
-        f.env
-            .events()
-            .all()
-            .filter_by_contract(&f.treasury.address)
-            .events()
-            .contains(&event.to_xdr(&f.env, &f.treasury.address))
-    );
+    assert!(f.emitted(&event));
+    assert_eq!(event.topics(&f.env).len(), 2);
     assert_eq!(
         f.treasury.settlement(&DOMAIN, &nonce(&f.env, 1)),
         Some(Settlement::Refunded)
@@ -884,6 +880,168 @@ fn the_arrival_record_matches_the_receivers() {
 fn the_receiver_binds_once() {
     let f = Fixture::new();
     f.treasury.bind_receiver(&Address::generate(&f.env));
+}
+
+#[test]
+fn issuing_a_customer_emits_one_event_once() {
+    let f = Fixture::new();
+    let event = CustomerIssued { customer_id: 500 };
+    f.treasury.issue_customer(&500);
+    assert!(f.emitted(&event));
+    assert_eq!(event.topics(&f.env).len(), 2);
+    f.treasury.issue_customer(&500);
+    assert!(!f.emitted(&event));
+}
+
+#[test]
+fn binding_the_receiver_emits_one_event() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let treasury = TreasuryClient::new(
+        &env,
+        &env.register(Treasury, (&admin, &admin, &admin, &MINIMUM)),
+    );
+    let receiver = Address::generate(&env);
+    treasury.bind_receiver(&receiver);
+    let event = ReceiverBound { receiver };
+    assert_eq!(
+        env.events().all().events(),
+        [event.to_xdr(&env, &treasury.address)]
+    );
+    assert_eq!(event.topics(&env).len(), 2);
+}
+
+#[test]
+#[allow(clippy::too_many_lines, reason = "one table over every event")]
+fn every_treasury_event_is_indexed_by_the_field_that_identifies_it() {
+    let env = Env::default();
+    let who = Address::generate(&env);
+    let id = nonce(&env, 1);
+    let other = burner(&env);
+    let approver = Approver::Stellar(who.clone());
+    macro_rules! indexed {
+        ($name:literal, $field:expr, $event:expr) => {
+            assert_eq!(
+                $event.topics(&env),
+                vec![
+                    &env,
+                    Symbol::new(&env, $name).into_val(&env),
+                    $field.into_val(&env)
+                ],
+                $name
+            );
+        };
+    }
+    indexed!(
+        "refunded",
+        id,
+        Refunded {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            burner: other.clone(),
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "refunded_pq",
+        id,
+        RefundedPq {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            burner: other.clone(),
+            approver: other.clone()
+        }
+    );
+    indexed!(
+        "credited",
+        id,
+        Credited {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            customer_id: 7,
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "credited_pq",
+        id,
+        CreditedPq {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            customer_id: 7,
+            approver: other.clone()
+        }
+    );
+    indexed!(
+        "released",
+        id,
+        Released {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            customer_id: 7,
+            to: who.clone()
+        }
+    );
+    indexed!(
+        "proposed",
+        id,
+        Proposed {
+            source_domain: DOMAIN,
+            nonce: id.clone(),
+            amount: 1,
+            choice: Choice::Credit(7),
+            approver: approver.clone()
+        }
+    );
+    indexed!(
+        "paid_out",
+        id,
+        PaidOut {
+            deposit: id.clone(),
+            amount: 1,
+            to: who.clone(),
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "payout_proposed",
+        id,
+        PayoutProposed {
+            deposit: id.clone(),
+            amount: 1,
+            to: who.clone(),
+            approver: who.clone()
+        }
+    );
+    indexed!(
+        "approver_added",
+        approver,
+        ApproverAdded {
+            approver: approver.clone(),
+            limit: 1
+        }
+    );
+    indexed!(
+        "approver_removed",
+        approver,
+        ApproverRemoved {
+            approver: approver.clone()
+        }
+    );
+    indexed!("customer_issued", 7u64, CustomerIssued { customer_id: 7 });
+    indexed!(
+        "receiver_bound",
+        who,
+        ReceiverBound {
+            receiver: who.clone()
+        }
+    );
 }
 
 #[test]

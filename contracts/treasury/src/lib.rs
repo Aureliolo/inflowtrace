@@ -128,6 +128,7 @@ const ACTION_CREDIT: u8 = 2;
 #[contractevent]
 pub struct Refunded {
     pub source_domain: u32,
+    #[topic]
     pub nonce: BytesN<32>,
     pub amount: i128,
     pub burner: BytesN<32>,
@@ -137,6 +138,7 @@ pub struct Refunded {
 #[contractevent]
 pub struct RefundedPq {
     pub source_domain: u32,
+    #[topic]
     pub nonce: BytesN<32>,
     pub amount: i128,
     pub burner: BytesN<32>,
@@ -146,6 +148,7 @@ pub struct RefundedPq {
 #[contractevent]
 pub struct CreditedPq {
     pub source_domain: u32,
+    #[topic]
     pub nonce: BytesN<32>,
     pub amount: i128,
     pub customer_id: u64,
@@ -155,6 +158,7 @@ pub struct CreditedPq {
 #[contractevent]
 pub struct Released {
     pub source_domain: u32,
+    #[topic]
     pub nonce: BytesN<32>,
     pub amount: i128,
     pub customer_id: u64,
@@ -163,6 +167,7 @@ pub struct Released {
 
 #[contractevent]
 pub struct PaidOut {
+    #[topic]
     pub deposit: BytesN<32>,
     pub amount: i128,
     pub to: Address,
@@ -172,6 +177,7 @@ pub struct PaidOut {
 #[contractevent]
 pub struct Credited {
     pub source_domain: u32,
+    #[topic]
     pub nonce: BytesN<32>,
     pub amount: i128,
     pub customer_id: u64,
@@ -181,6 +187,7 @@ pub struct Credited {
 #[contractevent]
 pub struct Proposed {
     pub source_domain: u32,
+    #[topic]
     pub nonce: BytesN<32>,
     pub amount: i128,
     pub choice: Choice,
@@ -189,6 +196,7 @@ pub struct Proposed {
 
 #[contractevent]
 pub struct PayoutProposed {
+    #[topic]
     pub deposit: BytesN<32>,
     pub amount: i128,
     pub to: Address,
@@ -197,13 +205,27 @@ pub struct PayoutProposed {
 
 #[contractevent]
 pub struct ApproverAdded {
+    #[topic]
     pub approver: Approver,
     pub limit: i128,
 }
 
 #[contractevent]
 pub struct ApproverRemoved {
+    #[topic]
     pub approver: Approver,
+}
+
+#[contractevent]
+pub struct CustomerIssued {
+    #[topic]
+    pub customer_id: u64,
+}
+
+#[contractevent]
+pub struct ReceiverBound {
+    #[topic]
+    pub receiver: Address,
 }
 
 const FINALITY_STANDARD: u32 = 2000;
@@ -538,6 +560,7 @@ impl Treasury {
             panic_with_error!(&env, Error::ReceiverAlreadyBound);
         }
         env.storage().instance().set(&Key::Receiver, &receiver);
+        ReceiverBound { receiver }.publish(&env);
     }
 
     pub fn record_arrival(env: Env, amount: i128) {
@@ -643,6 +666,7 @@ impl Treasury {
             keep(&env, &key);
         } else {
             put(&env, &key, &env.ledger().sequence());
+            CustomerIssued { customer_id }.publish(&env);
         }
     }
 

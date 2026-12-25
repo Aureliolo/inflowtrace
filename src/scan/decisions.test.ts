@@ -1,5 +1,5 @@
 import { Address, Keypair, StrKey, nativeToScVal, xdr } from '@stellar/stellar-sdk';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { deposit } from '../recovery/fixtures.ts';
 import type { Settled } from '../recovery/types.ts';
 import { resolvedCsv } from '../web/payments.ts';
@@ -38,17 +38,31 @@ const map = (fields: Record<string, xdr.ScVal>): xdr.ScVal =>
       .map(([key, val]) => new xdr.ScMapEntry({ key: sym(key), val })),
   );
 
+const IDENTIFIES: Record<string, string> = {
+  proposed: 'nonce',
+  refunded: 'nonce',
+  credited: 'nonce',
+  released: 'nonce',
+  paid_out: 'deposit',
+  payout_proposed: 'deposit',
+  approver_added: 'approver',
+  approver_removed: 'approver',
+};
+
 let count = 0;
+let inTopic = false;
 function event(name: string, data: Record<string, xdr.ScVal>, ledger: number): RawEvent {
   count += 1;
+  const field = inTopic ? IDENTIFIES[name] : undefined;
+  const { [field ?? '']: id, ...rest } = data;
   return {
     id: String(count).padStart(19, '0'),
     contractId: treasury,
     ledger,
     ledgerClosedAt: '2026-12-20T12:00:00Z',
     txHash: 'b'.repeat(64),
-    topic: [sym(name).toXdr('base64')],
-    value: map(data).toXdr('base64'),
+    topic: [sym(name), ...(id ? [id] : [])].map((t) => t.toXdr('base64')),
+    value: map(rest).toXdr('base64'),
   };
 }
 
@@ -82,7 +96,14 @@ const arrivalProposed = (approver: xdr.ScVal, customer: number, ledger: number):
 const read = (events: RawEvent[]) =>
   depositsFrom(events, { treasury, receiver }, () => Promise.resolve({ memo: null, message: undefined, source: '' }));
 
-describe('decisions from events', () => {
+describe.each([
+  ['in the data', false],
+  ['in a topic', true],
+])('decisions from events with the identifying field %s', (_, topical) => {
+  beforeEach(() => {
+    inTopic = topical;
+  });
+
   it('counts a repeat once, lets a later choice replace an earlier one and keeps the kind of approver', async () => {
     const { decisions } = await read([
       arrivalProposed(stellar(ann), 7, 101),

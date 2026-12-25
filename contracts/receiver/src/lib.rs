@@ -57,6 +57,7 @@ pub enum Error {
 #[contractevent]
 pub struct Arrival {
     pub source_domain: u32,
+    #[topic]
     pub nonce: BytesN<32>,
     pub customer_id: Option<u64>,
     pub amount: i128,
