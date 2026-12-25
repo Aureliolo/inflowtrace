@@ -67,6 +67,7 @@ import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { mountMemos } from './memos.ts';
 import { mountSandbox } from './sandbox.ts';
+import { GIVE_UP_S } from './sandbox-model.ts';
 import {
   depositHash,
   linkedTx,
@@ -89,6 +90,8 @@ import {
   initExpand,
   initTheme,
   listLoadingHtml,
+  redraw,
+  untilDrawn,
 } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
@@ -175,7 +178,7 @@ ${THEME_SWITCH}
 <header class="top">
 <button class="btn icb mbtn" type="button" id="menu" aria-expanded="false" aria-controls="side" ` +
   `aria-label="Menu">${icon('menu')}</button>
-<a class="brand" href="#home" data-go="home"><span class="logo">${icon('down')}</span><span class="bn">Inflowtrace</span></a>
+<a class="brand" href="#home" data-go="home" aria-label="Inflowtrace"><span class="logo">${icon('down')}</span><span class="bn">Inflowtrace</span></a>
 <button class="btn icb sbtn" type="button" id="search-open" aria-label="Search" aria-expanded="false">` +
   `${icon('search')}</button>
 <label class="search"><span class="sr">Search customers, transactions</span>${icon('search')}` +
@@ -409,7 +412,7 @@ function viewFor(item: StrayItem, desk: DeskView) {
     customers: config.customers,
     issued: issuedBy(config.deployments, settlingTreasury(item.deposit, config.deployments)),
     earlier: [...paid, ...done],
-    wallet,
+    wallet: wallet ?? (noFreighter === true ? { status: 'missing' } : undefined),
     approver: settlingApprover(item.deposit, config.deployments),
     saved: isSaved(desk),
     claim: claims.get(tx),
@@ -564,11 +567,6 @@ function showOffline(next: DeskView): void {
     slot.classList.toggle('info', !failed);
     slot.innerHTML = !failed && slot.closest('[data-view="home"]') ? '' : notice;
   }
-  const send = document.querySelector<HTMLButtonElement>('.tsend');
-  if (send) {
-    send.disabled = failed;
-    send.title = failed ? 'Offline' : '';
-  }
 }
 
 function showRows(next: DeskView): void {
@@ -610,17 +608,8 @@ function savedAt(): number | undefined {
 }
 
 function showHome(): void {
-  byId('home-body').innerHTML = homeHtml(
-    rows,
-    transit,
-    shownAt,
-    period,
-    failed,
-    chainBalance,
-    savedAt(),
-    sandboxed && localStorage.getItem(TRY_KEY) === null,
-    mine,
-  );
+  const guide = sandboxed && localStorage.getItem(TRY_KEY) === null;
+  redraw(byId('home-body'), homeHtml(rows, transit, shownAt, period, failed, chainBalance, savedAt(), guide, mine));
   const updated = failed ? '' : current && isSaved(current) ? 'Updating' : updatedText(readAt);
   for (const slot of document.querySelectorAll('[data-upd]'))
     slot.innerHTML = updated === '' ? '' : `${icon('clock')}${updated}`;
@@ -804,6 +793,7 @@ byId('home-body').addEventListener('click', ({ target }) => {
   if (target.closest('[data-try-dismiss]')) {
     localStorage.setItem(TRY_KEY, '1');
     showHome();
+    byId('home-body').querySelector<HTMLElement>('a[href], button')?.focus();
   }
 });
 document.addEventListener('change', ({ target }) => {
@@ -927,6 +917,7 @@ document.addEventListener('click', ({ target }) => {
   if (next) {
     period = next;
     showHome();
+    byId('home-body').querySelector<HTMLElement>(`[data-per="${next}"]`)?.focus();
   }
 });
 byId('menu').addEventListener('click', () => {
@@ -1045,6 +1036,14 @@ function review(tx: string): void {
   go('unmatched', true);
   if (openDeposit(tx)) addressDeposit(tx);
 }
+function showWaiting(): void {
+  const scrolled = (): boolean => {
+    const card = document.querySelector('#sandbox-body .det:not(.hist-row, .pending)');
+    card?.scrollIntoView({ block: 'nearest' });
+    return card !== null;
+  };
+  untilDrawn(byId('sandbox-body'), () => view !== 'sandbox' || scrolled());
+}
 document.addEventListener('click', (event) => {
   const { target } = event;
   const reviewing = target instanceof Element ? target.closest<HTMLElement>('[data-review]') : null;
@@ -1056,8 +1055,7 @@ document.addEventListener('click', (event) => {
   if (go_?.dataset['go']) {
     event.preventDefault();
     go(go_.dataset['go'], true);
-    if (go_.dataset['waiting'] !== undefined)
-      document.querySelector('#sandbox-body .det:not(.hist-row, .pending)')?.scrollIntoView({ block: 'nearest' });
+    if (go_.dataset['waiting'] !== undefined) showWaiting();
   }
 });
 window.addEventListener('hashchange', () => {
@@ -1092,5 +1090,11 @@ if (sandboxed)
       if (arrived && payment.txHash !== mine?.txHash) return;
       mine = { txHash: payment.txHash, amount: payment.amount, arrived };
       if (current) showHome();
+      if (!arrived)
+        setTimeout(() => {
+          if (mine?.txHash !== payment.txHash || mine.arrived) return;
+          mine = { ...mine, late: true };
+          if (current) showHome();
+        }, GIVE_UP_S * 1000);
     },
   );
