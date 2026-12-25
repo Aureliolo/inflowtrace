@@ -2,7 +2,7 @@
 
 ## Use the guard in your own sender
 
-The plan guard is a separate entry point of this package. Install it with `npm install --allow-git=root github:Aureliolo/inflowtrace` (Node 24 or newer) and import it as `inflowtrace/guard`. The import loads only the guard files and `@stellar/stellar-sdk`. The built guard in `dist/` is committed, so an install from git needs no build step.
+The plan guard is a separate entry point of this package. Install it with `npm install --allow-git=root github:Aureliolo/inflowtrace` (Node 24 or newer) and import it as `inflowtrace/guard`. The import loads only the guard files, the small readers they use, `@stellar/stellar-sdk` and `viem`. The built guard in `dist/` is committed, so an install from git needs no build step.
 
 ```js
 import { buildCustomerHook, checkBurn } from 'inflowtrace/guard';
@@ -22,6 +22,21 @@ for (const w of warnings) console.log(w.message);
 This prints `DESTINATION_CALLER_NOT_RECEIVER`, because the all-zero `destinationCaller` would let anyone deliver the message. Set it to `receiverBytes` and it prints `safe to burn`. Without `issuedCustomerIds` the guard only warns that it could not check the id. The test `src/guard/package.test.ts` runs this block as written.
 
 A plan may also carry `maxFee`, `minFinalityThreshold` and `burnToken`. What the guard refuses or warns about for them is in [reference.md](reference.md#commands).
+
+## Look the recipient up
+
+`guard check <plan.json> --live` also reads public data for the network in the plan, then runs the same checks. Without `--live` nothing touches the network.
+
+- A G or muxed recipient on the forwarder route is read from Horizon. It is refused when the account does not exist (`RECIPIENT_ACCOUNT_MISSING`), has no trustline to Circle's USDC (`TRUSTLINE_MISSING`), has one that is not authorized (`TRUSTLINE_NOT_AUTHORIZED`) or cannot take the amount under its limit (`TRUSTLINE_LIMIT_TOO_LOW`). A good trustline removes the `TRUSTLINE_REQUIRED` warning.
+- A contract recipient, and the receiver of the inflowtrace route, is read from the testnet RPC and refused when no contract exists there (`CONTRACT_NOT_FOUND`). On mainnet it is not looked up, and the guard warns (`CONTRACT_NOT_LOOKED_UP`).
+- A lookup that fails exits 2 and confirms nothing.
+
+The answer holds for the moment of the lookup. The account can change before the mint. In your own sender, pass what the lookup found to the check, and treat a thrown error as not checked:
+
+```js
+const facts = await lookupRecipient(plan, route);
+const result = checkBurn(plan, route, facts);
+```
 
 ## On the account you already have
 
