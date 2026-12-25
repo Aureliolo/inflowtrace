@@ -7,7 +7,6 @@ import {
   depositOf,
   memoOf,
   NETWORKS,
-  PAGE,
   PAYMENT_TYPES,
   type AccountRecord,
   type horizon,
@@ -55,20 +54,7 @@ interface Listing {
   tags?: string[];
 }
 
-interface Reads {
-  account: string;
-  network: Network;
-  deposit: Payment;
-  muxed: string | undefined;
-  count: number;
-  sender: AccountRecord | undefined;
-  listing: Listing | undefined;
-  recent: readonly HorizonOperation[];
-  owner: Owner;
-  sequence: string | undefined;
-}
-
-export const utc = (time: string): string => `${time.slice(0, 10)} ${time.slice(11, 16)} UTC`;
+const utc = (time: string): string => `${time.slice(0, 10)} ${time.slice(11, 16)} UTC`;
 
 const hexOf = (base64: string): string =>
   Array.from(atob(base64), (byte) => byte.charCodeAt(0).toString(16).padStart(2, '0')).join('');
@@ -98,7 +84,12 @@ type Counted = ReturnType<typeof counted>[number];
 
 const memosIn = (payments: readonly Counted[]): number => new Set(payments.flatMap((p) => p.memo ?? [])).size;
 
-function sharedText(payments: readonly Counted[], sender: string, owner: Owner): string | undefined {
+function sharedText(
+  payments: readonly Counted[],
+  recent: readonly HorizonOperation[],
+  sender: string,
+  owner: Owner,
+): string | undefined {
   const big = payments.filter((p) => p.amount >= UNIT);
   const paid = Map.groupBy(
     big.filter((p) => p.from === sender && p.to !== sender),
@@ -111,11 +102,13 @@ function sharedText(payments: readonly Counted[], sender: string, owner: Owner):
     return `The sender receives payments with ${String(received)} different memos, so customers may share it.`;
   if (paid.size > MANY_ADDRESSES)
     return `The sender paid ${String(paid.size)} addresses in its last 200 payments, so customers may share it.`;
-  return undefined;
+  const muxed = recent.some(
+    (op) => (op.from === sender && op.from_muxed !== undefined) || (op.to === sender && op.to_muxed !== undefined),
+  );
+  return muxed ? 'The sender uses muxed addresses, so it may pay for several customers.' : undefined;
 }
 
 function listedText({ name, tags = [] }: Listing): string {
-  if (tags.includes('malicious') || tags.includes('unsafe')) return 'StellarExpert marks the sender as unsafe.';
   const memo = tags.includes('memo-required') ? ' It needs a memo, and we do not know which one.' : '';
   return `StellarExpert lists the sender as ${printable(name)}. Its customers may share that account.${memo}`;
 }
@@ -139,44 +132,6 @@ function refusal(code: Refusal, text: string, deposit?: Payment, link?: string):
   };
 }
 
-function decide(reads: Reads): SendBack {
-  const { account, network, deposit, muxed, count, sender, listing, recent, owner, sequence } = reads;
-  const refuse = (code: Refusal, text: string, link?: string): SendBack => refusal(code, text, deposit, link);
-  const payments = recent.flatMap((op) => counted(op, network));
-  const back = payments.filter(
-    (p) => p.from === account && p.to === deposit.sender && p.asset === deposit.asset && p.token > deposit.token,
-  );
-  const sent = back.find((p) => p.returns === deposit.hash);
-  if (sent) return refuse('already', `Sent back on ${utc(sent.time)} in transaction ${sent.hash}.`, `tx/${sent.hash}`);
-  if (count > 1)
-    return refuse('several', 'This transaction holds several payments to this account. Handle it by hand.');
-  if (muxed !== undefined)
-    return refuse('muxed', `The sender paid from ${muxed}, one customer of a shared account.`, `account/${muxed}`);
-  if (sender === undefined) return refuse('closed', "The sender's account no longer exists.");
-  if (listing) return refuse('listed', listedText(listing));
-  if (sender.data['config.memo_required'] === btoa('1'))
-    return refuse('flag', "The sender's account needs a memo, and we do not know which one.");
-  const shared = sharedText(payments, deposit.sender, owner);
-  if (shared !== undefined) return refuse('shared', shared);
-  if (!canReceive(sender, deposit, network))
-    return refuse('trustline', `The sender cannot receive ${formatUsdc(deposit.amount)} USDC now.`);
-  const maybe = back.find((p) => p.returns === undefined);
-  if (maybe)
-    return refuse(
-      'maybe',
-      `This account paid the sender ${formatUsdc(maybe.amount)} ${maybe.asset} on ${utc(maybe.time)}, after the deposit. ` +
-        `That may be the refund. Check transaction ${maybe.hash}.`,
-      `tx/${maybe.hash}`,
-    );
-  const oldest = recent.at(-1);
-  if (recent.length === PAGE && oldest && BigInt(oldest.paging_token) > deposit.token)
-    return refuse(
-      'busy',
-      "The sender's last 200 payments do not reach back to this deposit, so an earlier refund could be missed.",
-    );
-  return { ok: true, deposit, owner, ...(sequence !== undefined && { sequence }) };
-}
-
 export async function checkSendBack(
   ledger: ReturnType<typeof horizon>,
   io: HorizonIo,
@@ -188,38 +143,76 @@ export async function checkSendBack(
   try {
     // The sequence is read first, so a refund sent after this read makes ours fail.
     const pooled = 'passphrase' in network ? await ledger.account(account) : undefined;
+    if ('passphrase' in network && pooled === undefined) throw new Error('The pooled account was not read.');
     const found = ((await ledger.paymentsIn(hash)) ?? []).flatMap((op) => {
       const deposit = depositOf(op, account, network);
       return deposit?.memo === null ? [{ deposit, muxed: op.from_muxed }] : [];
     });
     const [first] = found;
-    if (!first) return refusal('not-found', `Transaction ${hash} holds no deposit without a memo to this account.`);
+    if (!first)
+      return refusal(
+        'not-found',
+        `Horizon shows no deposit of 1 unit or more without a memo to this account in transaction ${hash}.`,
+      );
     const { deposit, muxed } = first;
-    if ('passphrase' in network && pooled === undefined) throw new Error('The pooled account was not read.');
     const sender = await ledger.account(deposit.sender);
     let listing: Listing | undefined;
     if ('directory' in network) {
       service = 'StellarExpert';
       const response = await io.fetch(network.directory + deposit.sender, { method: 'GET', headers: {} });
-      if (response.ok) listing = (await response.json()) as Listing;
-      else if (response.status !== 404) throw new Error('StellarExpert did not answer.');
+      if (response.status !== 404) {
+        const body = response.ok ? ((await response.json()) as Listing | null) : null;
+        if (body === null) throw new Error('StellarExpert did not answer.');
+        listing = body;
+      }
       service = 'Horizon';
     }
-    const recent = await ledger.recent(deposit.sender);
-    if (sender !== undefined && recent === undefined) throw new Error("The sender's payments were not read.");
+    const recent = (await ledger.recent(deposit.sender)) ?? [];
     const owner = await ownerOfDeposit(ledger, account, deposit.time, [], deposit);
-    return decide({
-      account,
-      network,
-      deposit,
-      muxed,
-      count: found.length,
-      sender,
-      listing,
-      recent: recent ?? [],
-      owner,
-      sequence: pooled?.sequence,
-    });
+
+    const refuse = (code: Refusal, text: string, link?: string): SendBack => refusal(code, text, deposit, link);
+    const payments = recent.flatMap((op) => counted(op, network));
+    const later = payments.filter((p) => p.from === account && p.to === deposit.sender && p.token > deposit.token);
+    const returns = later.filter((p) => p.returns === deposit.hash);
+    const [sent] = returns;
+    if (sent) {
+      const returned = returns.reduce((sum, p) => (p.asset === deposit.asset ? sum + p.amount : sum), 0n);
+      const part =
+        sent.asset === deposit.asset && returned < deposit.amount
+          ? ` Only ${formatUsdc(returned)} of ${formatUsdc(deposit.amount)} ${deposit.asset} came back.`
+          : '';
+      return refuse(
+        'already',
+        `Sent back ${formatUsdc(sent.amount)} ${sent.asset} on ${utc(sent.time)} in transaction ${sent.hash}.${part}`,
+        `tx/${sent.hash}`,
+      );
+    }
+    if (found.length > 1)
+      return refuse('several', 'This transaction holds several payments to this account. Handle it by hand.');
+    if (muxed !== undefined)
+      return refuse('muxed', `The sender paid from ${muxed}, one customer of a shared account.`, `account/${muxed}`);
+    if (sender === undefined) return refuse('closed', "The sender's account no longer exists.");
+    if (listing !== undefined) return refuse('listed', listedText(listing));
+    if (sender.data['config.memo_required'] === btoa('1'))
+      return refuse('flag', "The sender's account needs a memo, and we do not know which one.");
+    const shared = sharedText(payments, recent, deposit.sender, owner);
+    if (shared !== undefined) return refuse('shared', shared);
+    if (!canReceive(sender, deposit, network))
+      return refuse('trustline', `The sender cannot receive ${formatUsdc(deposit.amount)} USDC now.`);
+    const maybe = later.find((p) => p.asset === deposit.asset && p.returns === undefined);
+    if (maybe)
+      return refuse(
+        'maybe',
+        `This account paid the sender ${formatUsdc(maybe.amount)} ${maybe.asset} on ${utc(maybe.time)}, after the deposit. ` +
+          `That may be the refund. Check transaction ${maybe.hash}.`,
+        `tx/${maybe.hash}`,
+      );
+    if (!recent.some((op) => op.paging_token === String(deposit.token)))
+      return refuse(
+        'busy',
+        "The sender's recent payments do not include this deposit, so an earlier refund could be missed.",
+      );
+    return { ok: true, deposit, owner, ...(pooled && { sequence: pooled.sequence }) };
   } catch {
     return refusal('unread', `${service} gave no answer, so the check is not finished.`);
   }
@@ -269,12 +262,12 @@ export function passLines({ deposit, owner }: Extract<SendBack, { ok: true }>, n
     'directory' in network
       ? 'StellarExpert does not list it.'
       : 'StellarExpert lists mainnet accounts only, so it was not asked.',
-    `Its last 200 payments show no sign of several customers. This account has not paid it ${deposit.asset} since the deposit.`,
-    'This is not proof. An exchange that nobody has listed can pass. Check your own books first.',
+    `Its last 200 payments show no sign of several customers. Since the deposit, this account has sent it no ${deposit.asset}, apart from any refund whose return memo names another transaction.`,
+    'This is not proof. An exchange that nobody has listed can pass. Check your own books first. It does not see claimable balances or refunds from or to other accounts.',
   ];
   if (owner.answer === 'likely' || owner.answer === 'possible')
     lines.push(
-      `The sender used memo "${printable(owner.owner ?? '')}" before. Crediting that customer may be the better step. Ask first.`,
+      `The sender used memo ${printable(JSON.stringify(owner.owner ?? ''))} before. Crediting that customer may be the better step. Ask first.`,
     );
   return lines;
 }

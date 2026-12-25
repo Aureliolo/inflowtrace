@@ -29,7 +29,7 @@ export const record = (balances: AccountRecord['balances'] = [], data: Record<st
 export interface World {
   sent: Sent[];
   accounts: Partial<Record<string, AccountRecord>>;
-  directory: { status: number; body: object };
+  directory: { status: number; body: object | null };
   failing: { part: string; status: number } | undefined;
 }
 

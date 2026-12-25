@@ -11,6 +11,14 @@ class FakeElement {
   textContent = '';
   value = '';
   dataset: Record<string, string> = {};
+  focused = '';
+  querySelector(selector: string): { focus: () => void } {
+    return {
+      focus: () => {
+        this.focused = selector;
+      },
+    };
+  }
   readonly listeners = new Map<string, (event: unknown) => void>();
   addEventListener(type: string, listener: (event: unknown) => void): void {
     this.listeners.set(type, listener);
@@ -80,8 +88,8 @@ async function withDeposit(directory = { status: 404, body: {} as object }) {
   await page.shows('Done. 0 deposits read');
   const fake = fakeWorld({ directory, sent: [{ tx: HASH, to: POOLED }], accounts: { [DEPOSITOR]: record() } });
   vi.stubGlobal('fetch', async (url: string) => {
-    const { status, json } = await fake.io.fetch(url, { method: 'GET', headers: {} });
-    return Response.json(await json(), { status });
+    const response = await fake.io.fetch(url, { method: 'GET', headers: {} });
+    return Response.json(await response.json(), { status: response.status });
   });
   page.submit(POOLED);
   await page.shows('Check refund');
@@ -94,6 +102,7 @@ describe('checking a refund on the page', () => {
     click('memoCheck', TOKEN);
     await shows('No sign against a refund');
     const body = byId('memo-body').innerHTML;
+    expect(byId('memo-body').focused).toBe(`[data-memo-check="${TOKEN}"]`);
     for (const label of ['pay to', 'asset', 'amount', 'return memo'])
       expect(body).toContain(`aria-label="Copy ${label}"`);
     expect(body).not.toContain('Copy unsigned transaction');
@@ -113,8 +122,8 @@ describe('checking a refund on the page', () => {
   it('drops the answer when another account is opened', async () => {
     const { byId, click, submit, shows } = await withDeposit();
     click('memoCheck', TOKEN);
-    submit(StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 9)));
-    await shows('Done. 0 deposits read');
+    submit(POOLED);
+    await shows('Done. 1 deposit read');
     await vi.advanceTimersByTimeAsync(60_000);
     expect(byId('memo-body').innerHTML).not.toContain('No sign against a refund');
   });
