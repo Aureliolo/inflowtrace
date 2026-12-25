@@ -32,8 +32,8 @@ import {
   type Pins,
 } from './sandbox-model.ts';
 import { formatRounded } from '../recovery/format.ts';
-import type { DeskItem } from '../demo/demo.ts';
-import { when } from '../demo/page.ts';
+import type { DeskItem } from '../desk/items.ts';
+import { when } from '../desk/html.ts';
 import { config, stray } from './testing.ts';
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import sandboxApprover from '../../data/sandbox-approver.json' with { type: 'json' };

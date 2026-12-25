@@ -4,12 +4,13 @@ import { mainAttacks, runAttacks, type Simulate } from '../attack/attack.ts';
 import { realSimulate } from '../attack/simulate.ts';
 import { STELLAR_CONTRACT_EXPLORER } from '../burn/chains.ts';
 import { approverOf } from '../deploy/record.ts';
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import { CONTRACT_REFUSALS } from '../refund/stellar.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import type { WebConfig } from './config.ts';
 
 const README_URL = 'https://github.com/Aureliolo/inflowtrace#quality';
+const SENT_URL = 'https://github.com/Aureliolo/inflowtrace/blob/main/docs/deployment.md#attacks-sent-and-refused';
 const RPC_TIMEOUT_MS = 20_000;
 
 export const TRIES: readonly { attack: string; story: string; meaning?: string; unproven?: string }[] = [
@@ -134,6 +135,8 @@ export function attackPanelHtml(): string {
     `<button class="btn" type="button" data-attack="all">Run all</button></div>${rows}` +
     `<p class="note">These attack the main treasury and receiver, not the Test mode pair. ` +
     `They are simulations, so they leave no transaction. ` +
+    `<a href="${SENT_URL}" target="_blank" rel="noreferrer noopener">Seven attacks were also sent for real and refused</a>, ` +
+    `as testnet transactions. ` +
     `<a href="${README_URL}" target="_blank" rel="noreferrer noopener">Run the full set from a clone</a>.</p></section>`
   );
 }

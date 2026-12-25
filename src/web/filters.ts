@@ -1,4 +1,4 @@
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import { icon } from './icons.ts';
 
 export type Picks = Record<string, string>;

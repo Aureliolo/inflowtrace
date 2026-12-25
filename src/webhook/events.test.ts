@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DeskItem } from '../demo/demo.ts';
+import type { DeskItem } from '../desk/items.ts';
 import { NONCE, plain, stray } from '../web/testing.ts';
 import { eventsOf as eventsFrom } from './events.ts';
 

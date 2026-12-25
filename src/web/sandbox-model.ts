@@ -1,5 +1,5 @@
-import type { DeskItem } from '../demo/demo.ts';
-import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
+import type { DeskItem } from '../desk/items.ts';
+import { escapeHtml, when, type StrayItem } from '../desk/html.ts';
 import { chainLabel, formatRounded } from '../recovery/format.ts';
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import type { RpcFetch } from '../scan/rpc.ts';

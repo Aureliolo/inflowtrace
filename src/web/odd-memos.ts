@@ -1,4 +1,4 @@
-import { escapeHtml } from '../demo/page.ts';
+import { escapeHtml } from '../desk/html.ts';
 import type { Payment } from '../memos/horizon.ts';
 import { oddMemos } from '../memos/odd.ts';
 import { printable } from '../memos/owner.ts';

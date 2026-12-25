@@ -1,5 +1,5 @@
 import { rpc, type Account, type Transaction } from '@stellar/stellar-sdk';
-import type { StrayItem } from '../demo/page.ts';
+import type { StrayItem } from '../desk/html.ts';
 import { plainSettleError, createSettler } from '../refund/stellar.ts';
 import type { RemoteSigner } from '../relayer/stellar.ts';
 import { perform, type StrayAction } from './actions.ts';

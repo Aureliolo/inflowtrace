@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { depositAddress } from '../deposit/address.ts';
-import { deskItems } from '../demo/demo.ts';
-import type { StrayItem } from '../demo/page.ts';
+import { deskItems } from '../desk/items.ts';
+import type { StrayItem } from '../desk/html.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { readFileSync } from 'node:fs';
 import {

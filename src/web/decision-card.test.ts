@@ -18,7 +18,7 @@ import type { Simulation } from './simulate.ts';
 import { SETTLED_LINK } from './home-live.ts';
 import { lateText } from './stray-rows.ts';
 import { config, stray } from './testing.ts';
-import { deskItems } from '../demo/demo.ts';
+import { deskItems } from '../desk/items.ts';
 
 const NOW = Date.UTC(2026, 11, 24, 9, 0) / 1000;
 const ALICE: Choice = 'credit:43';
