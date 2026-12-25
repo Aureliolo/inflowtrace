@@ -412,15 +412,15 @@ function routePublic(
 ): Promise<Response> {
   const { sandbox } = record;
   const allowHooks = async (key: string): Promise<boolean> => (await bindings.REFUND_LEG_LIMIT.limit({ key })).success;
-  if (sandbox && new URL(request.url).pathname === RECEIVER_PATH)
+  const { pathname } = new URL(request.url);
+  if (sandbox && pathname === RECEIVER_PATH)
     return fetchReceiver(request, namespaceHooks(bindings.SEND_GATE), allowHooks);
-  if (sandbox && new URL(request.url).pathname === DELIVERIES_PATH)
+  if (sandbox && pathname === DELIVERIES_PATH)
     return fetchDeliveries(request, namespaceHooks(bindings.SEND_GATE), allowHooks);
-  if (sandbox && new URL(request.url).pathname === RELAY_PATH)
-    return fetchRelay(request, env, bindings, sandbox, wire, keepAlive);
-  if (sandbox && new URL(request.url).pathname === LEG_PATH) return fetchRefundLeg(request, bindings);
-  if (sandbox && new URL(request.url).pathname === SETTLE_PATH) {
-    const config = parseConfig(JSON.stringify(record), JSON.stringify(customersJson));
+  if (sandbox && pathname === RELAY_PATH) return fetchRelay(request, env, bindings, sandbox, wire, keepAlive);
+  if (sandbox && pathname === LEG_PATH) return fetchRefundLeg(request, bindings);
+  if (sandbox && pathname === SETTLE_PATH) {
+    const config = configOf(record);
     return handleSettle(
       request,
       {
@@ -447,10 +447,8 @@ function routePublic(
       },
     );
   }
-  if (!sandbox || new URL(request.url).pathname !== TEST_PATH)
-    return Promise.resolve(new Response('Not found.', { status: 404 }));
-  const live = (): TestPaymentDeps =>
-    liveTestPayment(env, parseConfig(JSON.stringify(record), JSON.stringify(customersJson)));
+  if (!sandbox || pathname !== TEST_PATH) return Promise.resolve(new Response('Not found.', { status: 404 }));
+  const live = (): TestPaymentDeps => liveTestPayment(env, configOf(record));
   return handleTestPayment(request, live, {
     receiver: sandbox.receiver.id,
     issued: (sandbox.customerIds ?? []).map(BigInt),
