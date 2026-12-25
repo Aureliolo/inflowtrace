@@ -71,6 +71,7 @@ import {
   testRefusal,
   type Check,
 } from './test-payment.ts';
+import { spinIcon } from './icons.ts';
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
@@ -157,8 +158,12 @@ export function mountSandbox(
         : '';
     byId('test-payment-two').hidden = !twice();
     byId('test-payment-amount').textContent = testAmount(id, twice() && large.checked);
-    hint.textContent = !held && refusal === '' ? testPaymentHint(id, stray) : '';
-    send.textContent = toSettle === undefined ? 'Send payment' : 'Settle open deposit';
+    customer.setAttribute('aria-invalid', String(id === undefined));
+    hint.className = id === undefined ? 'hint bad' : 'hint';
+    hint.textContent = id === undefined || (!held && refusal === '') ? testPaymentHint(id, stray) : '';
+    const ready = toSettle === undefined ? 'Send payment' : 'Settle open deposit';
+    const label = availability === undefined && !held ? `${spinIcon}Checking` : ready;
+    if (send.dataset['label'] !== label) send.innerHTML = send.dataset['label'] = label;
     send.disabled =
       toSettle === undefined && (sending || held || availability === undefined || id === undefined || refusal !== '');
   }

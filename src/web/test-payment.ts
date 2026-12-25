@@ -115,7 +115,7 @@ export const usdcText = (amount: string): string => Number(amount).toFixed(2);
 
 export const NO_SUCH_CUSTOMER = 'No such customer. Lands in Test mode unmatched.';
 
-export const BAD_ID = 'Type the customer ID as a whole number.';
+export const BAD_ID = 'Use a whole number, such as 443.';
 
 export const testPaymentHint = (customerId: bigint | undefined, stray: boolean): string =>
   customerId === undefined ? BAD_ID : stray ? NO_SUCH_CUSTOMER : '';
@@ -160,7 +160,7 @@ export const testPaymentDialog = (customerId = TEST_CUSTOMER): string =>
   `<dialog id="test-payment-dialog" aria-labelledby="test-payment-title">` +
   `<form id="test-payment-form" method="dialog"><h2 id="test-payment-title">Send test payment</h2>
 <div class="fld"><label for="test-payment-customer">Customer ID</label>` +
-  `<input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off">` +
+  `<input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off" aria-describedby="test-payment-hint">` +
   `<div class="hint" id="test-payment-hint" role="status"></div>` +
   `</div>
 <label class="dc-sw" id="test-payment-two" hidden><input type="checkbox" role="switch" id="test-payment-large">Send 2.00 USDC, which needs two approvers</label>

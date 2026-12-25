@@ -1533,6 +1533,14 @@ dialog :is(form, .plink) {
   font-weight: 400;
 }
 
+.fld input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+
+.fld .hint.bad {
+  color: var(--bad);
+}
+
 .dfoot {
   display: flex;
   justify-content: flex-end;
