@@ -8,7 +8,7 @@ import type { StrayItem } from '../demo/page.ts';
 import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { RECORDED } from '../refund/stellar.ts';
-import { LAPSED_HTML, SENT_HOLD_SECONDS, outcomeHtml, releaseSent, type StrayAction } from './actions.ts';
+import { LAPSED_HTML, SENT_HOLD_SECONDS, outcomeHtml, releaseSent, type Outcome, type StrayAction } from './actions.ts';
 import { holdsVote, limitOf, withApproval } from './approvals.ts';
 import { toCctpAmount } from '../burn/chains.ts';
 import {
@@ -105,6 +105,13 @@ function recordedRunHtml({ treasury }: WebConfig): string {
   const amount = `${moneyText(run.amount, treasury.minAmount)} USDC`;
   const text = `${amount} for unknown ID ${String(run.hookCustomerId)}, credited to customer ${settled.customerId} on ${dayOf(settled.at)}`;
   return `<p class="hint">Recorded run: <a href="${depositHash(run.txHash)}">${text}</a> (main treasury).</p>`;
+}
+
+function spokenOutcome(action: StrayAction, outcome: Outcome): string {
+  if (outcome.ok) return `Approved. The ${action.kind === 'refund' ? 'refund is sent' : 'payment is credited'}.`;
+  if (outcome.message === RECORDED) return 'First approval recorded. A second approver must approve too.';
+  // A link in a hidden region would still take keyboard focus.
+  return outcomeHtml(outcome).replace(/ <a [\s\S]*<\/a>|<\/?span[^>]*>/g, '');
 }
 
 export function mountSandbox(
@@ -531,6 +538,7 @@ export function mountSandbox(
     settledSinceRead ||= outcome.ok || outcome.message === RECORDED;
     acting = false;
     render();
+    byId('sandbox-said').innerHTML = spokenOutcome(action, outcome);
     await refresh();
   }
 
