@@ -141,6 +141,7 @@ describe('the settle route', () => {
     const run = setup();
     const response = await run.ask({ ...refund, treasury: 'CAAAA' });
     expect(response.status).toBe(403);
+    expect(await response.text()).toContain('This page is out of date. Reload it');
     expect(run.strays).not.toHaveBeenCalled();
     expect(run.settler).not.toHaveBeenCalled();
   });

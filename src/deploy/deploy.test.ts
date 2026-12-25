@@ -155,6 +155,31 @@ describe('deploy', () => {
     );
   });
 
+  it('says each contract id and transaction as soon as it exists, even when the deploy then fails', () => {
+    const { exec } = fakeStellar({ identityExists: true });
+    const failing: Exec = (command, args, cwd) => {
+      if (args.includes('bind_receiver')) throw new Error('network down');
+      return exec(command, args, cwd);
+    };
+    const said: string[] = [];
+    expect(() =>
+      deploy(
+        failing,
+        {},
+        '/contracts',
+        () => new Date(),
+        [],
+        APPROVER,
+        undefined,
+        (line) => said.push(line),
+      ),
+    ).toThrow('network down');
+    expect(said).toEqual([
+      `treasury ${TREASURY} deployed in transaction ${'3'.repeat(64)}`,
+      `receiver ${RECEIVER} deployed in transaction ${'4'.repeat(64)}`,
+    ]);
+  });
+
   it('stamps the record after the last transaction, not before the first', () => {
     const { exec, calls } = fakeStellar({ identityExists: true });
     let callsAtStamp = -1;
@@ -279,7 +304,7 @@ describe('parseDeployments', () => {
     ).toThrow(/baseDepositFactory/);
   });
 
-  it('keeps a sandbox pair without its own history or sandbox, and none when absent', () => {
+  it('keeps a sandbox pair with its earlier pairs but without its own sandbox, and none when absent', () => {
     const base = {
       network: 'testnet',
       deployedAt: 'x',
@@ -300,7 +325,8 @@ describe('parseDeployments', () => {
     const record = parseDeployments(JSON.stringify({ ...base, sandbox: pair }));
     expect(record.sandbox).toMatchObject({ treasury: { id: RECEIVER }, customerIds: ['7', '43'] });
     expect(record.sandbox).not.toHaveProperty('sandbox');
-    expect(record.sandbox).not.toHaveProperty('history');
+    expect(record.sandbox?.history).toMatchObject([{ treasury: { id: TREASURY } }]);
+    expect(() => parseDeployments(JSON.stringify({ ...base, sandbox: { ...base, history: [{}] } }))).toThrow(/network/);
     expect(parseDeployments(JSON.stringify(base)).sandbox).toBeUndefined();
     expect(() => parseDeployments(JSON.stringify({ ...base, sandbox: { ...base, treasury: { id: 'nope' } } }))).toThrow(
       /treasury.id/,
