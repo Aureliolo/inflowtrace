@@ -71,9 +71,11 @@ The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", si
 "Export CSV" on the Unmatched page's Resolved tab saves `resolved.csv`, one line per movement of money on the resolved deposits. Its columns are:
 
 - The movement: Amount, Exact amount, Asset, Movement, Status, Customer, Counterparty, Network, Date (ISO 8601, UTC).
-- The transactions: Stellar transaction, Source transaction, Sender, Arrival date (ISO 8601, UTC), Arrival transaction.
+- The transactions: Stellar transaction, Source transaction, Sender, Reference, Arrival date (ISO 8601, UTC), Arrival transaction.
 - The decision: Customer ID first named, Booked to customer ID, Booked to customer name, Unmatched reason, Likely owner, Evidence, Decision.
 - The settlement: Approved by, Approver name, Settlement transaction, Settlement date (ISO 8601, UTC), Credit transaction, Credit approved by, Credit approver name.
+
+Status and Decision read "Matched by hand" for a deposit an approver credited to a customer, and the Credit columns name that credit. The Payments page's "Export" has the same columns up to Credit approved by, with amounts in USDC, including Reference, the memo the payment carried.
 
 The Resolved export has no date filter: it holds every resolved deposit, and the date columns let you cut a period in a spreadsheet. A From and To date range, in UTC, is on the Payments page, whose "Export" follows the filters, and on the open Unmatched list.
 
