@@ -3406,8 +3406,12 @@ tr:has(.xb) {
   margin-top: var(--s3);
 }
 
-#sandbox-rest > .btn {
-  margin: 0 var(--s5) var(--s3);
+#sandbox-top > .res + .res {
+  margin-top: var(--s2);
+}
+
+#sandbox-rest > .res {
+  margin: var(--s3) var(--s5);
 }
 
 .dc-hr .kv {

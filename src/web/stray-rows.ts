@@ -5,7 +5,8 @@ import { chainLabel, formatExact, formatRounded, moneyText } from '../recovery/f
 import type { Customer, Deposit, Treasury } from '../recovery/types.ts';
 import { escapeHtml, when, type StrayItem } from '../demo/page.ts';
 import type { Approver, DeskItem } from '../demo/demo.ts';
-import { REFUND_SENT, SETTLED_BADGES } from './badges.ts';
+import { SETTLED_BADGES, refundBadge, refundState } from './badges.ts';
+import type { RefundLeg } from './sandbox-model.ts';
 import type { StrayAction } from './actions.ts';
 import { amountFacet, applyFacets, chipsHtml, dateFacet, type Facet, type Picks } from './filters.ts';
 import { icon, type IconName } from './icons.ts';
@@ -203,14 +204,14 @@ export function replyText(item: StrayItem, treasury: Treasury): string {
 export const sharedSenders = ({ candidates }: StrayItem): number =>
   candidates.filter((c) => c.kinds.includes('sender') || c.kinds.includes('steadySender')).length;
 
-function strayRow(item: StrayItem, treasury: Treasury, now: number): string {
+function strayRow(item: StrayItem, treasury: Treasury, now: number, leg: RefundLeg | undefined): string {
   const settled = item.state === 'done';
   const { label, tone, glyph } = statusOf(item);
   const late = settled ? undefined : lateText(item.deposit.ledgerTime, now);
   return (
     `<button class="row" type="button" data-tx="${escapeHtml(item.deposit.txHash)}"><span class="amt">` +
     `${escapeHtml(moneyText(item.deposit.amount, treasury.minAmount))} USDC</span>` +
-    (settled ? resolution(item) : `<span class="badge ${tone}">${icon(glyph)}${label}</span>`) +
+    (settled ? resolution(item, leg, now) : `<span class="badge ${tone}">${icon(glyph)}${label}</span>`) +
     `<span class="sub"><span>${escapeHtml(reasonOf(item, treasury))}</span>` +
     (late === undefined ? `<span>${when(item.deposit)}</span>` : `<span class="late">${icon('clock')}${late}</span>`) +
     '</span></button>'
@@ -292,14 +293,22 @@ export function openView(
     picks,
     now,
     query = '',
-  }: { treasury: Treasury; customers: readonly Customer[]; picks: Picks; now: number; query?: string },
+    legs = new Map(),
+  }: {
+    treasury: Treasury;
+    customers: readonly Customer[];
+    picks: Picks;
+    now: number;
+    query?: string;
+    legs?: ReadonlyMap<string, RefundLeg>;
+  },
 ): { chips: string; empty: string; rows: string; shown: readonly StrayItem[] } {
   if (items.length === 0) return { chips: '', empty: emptyCard('check', 'No open deposits'), rows: '', shown: [] };
   const shown = listOrder(searched(visibleOpen(items, picks, now), query, treasury, customers));
   return {
     chips: chipsHtml(strayFacets(items, picks), picks),
     empty: shown.length === 0 ? emptyCard('search', 'No open deposits match') : '',
-    rows: shown.map((item) => strayRow(item, treasury, now)).join(''),
+    rows: shown.map((item) => strayRow(item, treasury, now, legs.get(item.deposit.txHash))).join(''),
     shown,
   };
 }
@@ -311,9 +320,10 @@ export const RESOLUTION = {
   payout: 'Paid out',
 } as const;
 
-export const resolution = (item: StrayItem, arrived = false): string => {
-  const kind = item.deposit.chain?.settled?.kind ?? 'refund';
-  return kind === 'refund' && !arrived ? REFUND_SENT : SETTLED_BADGES[RESOLUTION[kind]];
+export const resolution = (item: StrayItem, leg?: RefundLeg, now = 0): string => {
+  const { settled } = item.deposit.chain ?? {};
+  const kind = settled?.kind ?? 'refund';
+  return kind === 'refund' ? refundBadge(refundState(leg, settled?.at, now)) : SETTLED_BADGES[RESOLUTION[kind]];
 };
 
 export function approvedWhen(at: string): string {
@@ -392,7 +402,8 @@ export function resolvedTable(
   customers: readonly Customer[],
   approvers: readonly Approver[],
   opened: ReadonlySet<string> = new Set(),
-  arrived: (tx: string) => boolean = () => false,
+  legs: ReadonlyMap<string, RefundLeg> = new Map(),
+  now = 0,
 ): string {
   if (items.length === 0) return emptyCard('check', 'Nothing resolved yet');
   const newest = items.toSorted((a, b) => settledTime(b) - settledTime(a));
@@ -429,7 +440,7 @@ export function resolvedTable(
     return (
       `<tr data-tx="${hash}"><td><button class="xb" type="button" aria-expanded="${String(open)}" ` +
       `aria-controls="${id}">${icon('chev')}<span class="num">${escapeHtml(shown)} USDC</span></button></td>` +
-      `<td>${resolution(item, arrived(item.deposit.txHash))}<span class="dc-hide-md">${escapeHtml(party)}</span></td>` +
+      `<td>${resolution(item, legs.get(item.deposit.txHash), now)}<span class="dc-hide-md">${escapeHtml(party)}</span></td>` +
       `<td>${given === null ? EMPTY : String(given)}</td><td><span class="about">${escapeHtml(about)}</span>${creditTx !== undefined && approval ? 'Credit: ' : ''}${approver}</td>` +
       `<td>${both(escapeHtml(creditAt), at === undefined ? UNKNOWN : escapeHtml(at))}</td>` +
       `<td>${both(link(creditTx), link(settled?.txHash))}</td></tr>` +

@@ -755,6 +755,87 @@ describe('a card the visitor is looking at', () => {
   };
   const cardShown = (page: ReturnType<typeof mount>): boolean => !page.byId('sandbox-card').hidden;
 
+  const travelling = (hash: string, amount: string) => ({
+    hash,
+    chain: 'ethereum-sepolia',
+    id: '999',
+    amount,
+    sentAt: NOW,
+  });
+  const remembered = (marks: string[], ...pending: ReturnType<typeof travelling>[]): void => {
+    tab.set('inflowtrace.test-payments', JSON.stringify([...marks, ...pending]));
+    tab.set('inflowtrace.test-marks', JSON.stringify(marks));
+  };
+
+  it('keeps the mark of an arrival over a later read and a reload', async () => {
+    remembered([], travelling(burn, '1'));
+    const first = await reading(older);
+    await first.arrive(older, mine);
+    await first.arrive(older, mine);
+    const again = await live(service, older, mine);
+    expect(again.rest.innerHTML + again.top.innerHTML).toContain('Your test payment');
+  });
+
+  it('goes to another deposit after the visitor credits their own payment', async () => {
+    remembered([mine.deposit.txHash]);
+    const page = await live(settling({ ok: true, hash: 'c'.repeat(64) }), mine, older);
+    chain.read = () => new Promise(() => undefined);
+    expect(page.card()).toContain(mine.deposit.txHash);
+    page.pick('credit:7');
+    await approve(page);
+    await vi.advanceTimersByTimeAsync(10);
+    click(page, { next: '' });
+    expect(page.card()).toContain(older.deposit.txHash);
+    expect(page.card()).not.toContain(mine.deposit.txHash);
+  });
+
+  it('drops the unknown result and the lapsed line once a read shows the deposit settled', async () => {
+    const page = await live(
+      settleWith(() => Promise.reject(new Error('lost'))),
+      older,
+    );
+    const before = chain.read?.() as { view: DeskView };
+    page.pick('refund');
+    await approve(page);
+    await vi.advanceTimersByTimeAsync(10);
+    const done = settledNow(older);
+    chain.read = () => ({ ...before, view: { ...before.view, items: [done], deposits: [done.deposit] } });
+    await page.refresh?.();
+    await vi.advanceTimersByTimeAsync(200_000);
+    await page.refresh?.();
+    await vi.advanceTimersByTimeAsync(10);
+    const shown = page.card() + page.rest.innerHTML;
+    expect(shown).toContain('Settled');
+    expect(shown).not.toContain('No answer yet');
+    expect(shown).not.toContain('result is unknown');
+    expect(shown).not.toContain('can no longer go through');
+  });
+
+  it('keeps a card picked on the saved copy when the first live read lands', async () => {
+    const reads: ((value: unknown) => void)[] = [];
+    chain.read = () => new Promise((resolve) => reads.push(resolve));
+    const page = mount(service, older);
+    const saved = await savedDesk(page.storage, page.sandbox);
+    await vi.advanceTimersByTimeAsync(10);
+    page.pick('refund');
+    const newer = deposit('4', NOW - 60);
+    const items = [newer, older];
+    const view = { ...saved?.view, items, deposits: items.map((item) => item.deposit) };
+    for (const resolve of reads) resolve({ view, strays: [], config: page.sandbox });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.rest.innerHTML).toContain(`data-open="${newer.deposit.txHash}"`);
+    expect(page.card()).toContain(older.deposit.txHash);
+  });
+
+  it('keeps their untouched card when their next payment lands', async () => {
+    remembered([older.deposit.txHash], travelling(burn, '1'));
+    const { page, arrive } = await reading(older);
+    click(page, {});
+    await arrive(older, mine);
+    expect(page.card()).toContain(older.deposit.txHash);
+    expect(page.rest.innerHTML).toContain(`data-open="${mine.deposit.txHash}"`);
+  });
+
   it('folds older deposits into rows while the payment travels, then opens the arrival as theirs', async () => {
     const { page, arrive } = await reading(older);
     expect(cardShown(page)).toBe(true);
@@ -888,12 +969,19 @@ describe('a card the visitor is looking at', () => {
     await arrive(settledNow(older), other);
     expect(page.card()).toContain('Settled in another tab');
     expect(page.card()).not.toContain('data-a="approve"');
-    expect(page.rest.innerHTML).toContain('data-next');
+    expect(page.card()).toContain('data-next');
     expect(page.rest.innerHTML).toContain(`data-open="${other.deposit.txHash}"`);
     click(page, { next: '' });
     expect(page.card()).not.toContain('Settled in another tab');
     expect(page.rest.innerHTML).not.toContain(`data-open="${other.deposit.txHash}"`);
-    expect(page.rest.innerHTML).not.toContain('data-next');
+    expect(page.card()).not.toContain('data-next');
+  });
+
+  it('offers no next deposit when no other one waits', async () => {
+    const { page, arrive } = await reading(older);
+    await arrive(settledNow(older));
+    expect(page.card()).toContain('Settled in another tab');
+    expect(page.card() + page.rest.innerHTML).not.toContain('data-next');
   });
 
   const settling = (answer: unknown) => (url?: string, init?: { body: string }) => {
@@ -960,14 +1048,23 @@ describe('a card the visitor is looking at', () => {
     page.pick('credit:7');
     await approve(page);
     await vi.advanceTimersByTimeAsync(10);
-    expect(page.rest.innerHTML).toContain('data-next');
+    expect(page.card()).toContain('data-next');
+    Object.assign(document, { hidden: true });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(page.rest.innerHTML).toContain(`data-open="${other.deposit.txHash}"`);
+    Object.assign(document, { hidden: false });
+    page.byId('sandbox-card').contains = () => true;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(page.rest.innerHTML).toContain(`data-open="${other.deposit.txHash}"`);
+    page.byId('sandbox-card').contains = () => false;
+    click(page, {});
     await vi.advanceTimersByTimeAsync(59_000);
     click(page, {});
     await vi.advanceTimersByTimeAsync(59_000);
     expect(page.rest.innerHTML).toContain(`data-open="${other.deposit.txHash}"`);
     await vi.advanceTimersByTimeAsync(1000);
     expect(page.rest.innerHTML).not.toContain(`data-open="${other.deposit.txHash}"`);
-    expect(page.rest.innerHTML).not.toContain('data-next');
+    expect(page.card()).not.toContain('data-next');
   });
 
   it('focuses the block in transit once and leaves the page alone while its clock runs', async () => {

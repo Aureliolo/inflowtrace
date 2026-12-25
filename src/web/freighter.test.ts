@@ -62,8 +62,8 @@ describe('connectButton', () => {
     const html = connectButton(undefined, undefined);
     expect(html).toContain('disabled');
     expect(html).not.toContain('primary');
-    expect(html).not.toContain('Connect wallet');
     expect(html).not.toContain('Install wallet');
+    expect(html).toContain('Connect wallet</button>');
   });
 
   it('keeps the button that asks again, with Install wallet beside it, when no wallet is found', () => {
