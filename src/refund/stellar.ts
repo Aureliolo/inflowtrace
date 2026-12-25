@@ -1,6 +1,7 @@
 import { nativeToScVal, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { STELLAR_EXPLORER } from '../burn/chains.ts';
 import { FailedError, RejectedError, VALID_SECONDS, invoke, type StellarAccess } from '../relayer/stellar.ts';
+import { messageOf } from '../result.ts';
 
 export interface Sent {
   hash: string;
@@ -134,7 +135,7 @@ export function sentLine(signed: string | undefined, error: unknown): string {
 }
 
 export function plainSettleError(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
+  const text = messageOf(error);
   const code = /Error\(Contract, #(\d+)\)/.exec(text)?.[1];
   if (text.includes('Error(Crypto'))
     return 'The treasury refused: the post-quantum signature does not match this deposit and decision.';

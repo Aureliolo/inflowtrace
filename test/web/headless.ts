@@ -750,12 +750,14 @@ try {
     route.fulfill(
       answers(200, {
         customerId: '999',
-        refused: { status: 429, error: 'Each visitor can send 2 test payments a day.', retryAfter: 600 },
+        refused: { status: 429, error: 'Each internet connection can send 2 test payments a day.', retryAfter: 600 },
       }),
     ),
   );
   await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
-  await stale.locator('#test-payment-refused', { hasText: 'Each visitor can send 2' }).waitFor({ timeout: 5000 });
+  await stale
+    .locator('#test-payment-refused', { hasText: 'Each internet connection can send 2' })
+    .waitFor({ timeout: 5000 });
   const flows = await stale.locator('#test-payment-refused a').evaluate((link) => {
     const stop = document.createRange();
     if (link.nextSibling) {
@@ -1403,7 +1405,7 @@ try {
       (await refused.locator('.left, [data-net], .big').count())
     )
       problems.push('pay: the link ' + bad + ' shows more than the one message.');
-    if ((await refused.locator('.stat .muted').innerText()) !== 'Ask Northwind Supply for a new one.')
+    if (!(await refused.locator('.stat .muted').innerText()).endsWith('Ask Northwind Supply for a new one.'))
       problems.push('pay: the link ' + bad + ' does not say who to ask.');
     const card = await refused.locator('.co.inv .rin').boundingBox();
     const wide = refused.viewportSize()?.width ?? 0;

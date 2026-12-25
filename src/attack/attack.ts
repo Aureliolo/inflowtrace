@@ -4,7 +4,7 @@ import { STELLAR_DOMAIN } from '../burn/chains.ts';
 import { MIN_ATTRIBUTABLE } from '../minimum.ts';
 import { signApproval, type ApprovalFields } from '../refund/pq.ts';
 import type { Deposit } from '../recovery/types.ts';
-import { formatAmount } from '../recovery/format.ts';
+import { formatExact } from '../recovery/format.ts';
 import { MADE_UP, type Signatures } from './signatures.ts';
 
 export interface Call {
@@ -318,7 +318,7 @@ function twoApproverAttacks(
       ...TWO.above,
       why: two.aboveWaiting
         ? 'every open unmatched deposit above the limit already has a refund vote from another approver'
-        : `no open unmatched deposit is above the limit of ${formatAmount(two.limit)} USDC`,
+        : `no open unmatched deposit is above the limit of ${formatExact(two.limit)} USDC`,
     });
   else attacks.push({ ...TWO.above, call: settle('settle_refund', above), expect: '', waits: true });
   if (voted === undefined) skipped.push({ ...TWO.voted, why: 'no deposit is waiting on the Stellar approver' });

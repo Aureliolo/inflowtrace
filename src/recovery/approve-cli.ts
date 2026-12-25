@@ -1,9 +1,9 @@
 import { Keypair } from '@stellar/stellar-sdk/base';
 import { parse, usageError } from '../live/args.ts';
-import type { CliResult } from '../result.ts';
+import { readIfThere, type CliResult } from '../result.ts';
 import { json, parseApprovals, parseApprovers, parseSuggestions } from './approve.ts';
 import { propose, sign, DecisionRefused, type Choice, type Decision } from './decide.ts';
-import { formatAmount } from './format.ts';
+import { formatExact } from './format.ts';
 import { SETTLED_DONE } from './types.ts';
 
 export const APPROVE_USAGE =
@@ -75,7 +75,8 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
       signer,
     });
     const out = values.out ?? DEFAULT_OUT;
-    const earlier = existing(io.read, out);
+    const source = readIfThere(io.read, out);
+    const earlier = source === undefined ? [] : parseApprovals(source);
     const replaced = earlier.filter((d) => d.txHash === decision.txHash).at(-1);
     if (replaced && values.replace !== true) {
       return {
@@ -89,7 +90,7 @@ export function runApprove(args: string[], io: ApproveIo): CliResult {
       : '';
     return {
       code: 0,
-      out: `Approved ${decision.kind} for ${decision.txHash} as ${approver}, who is on the approvers list.\nSigned: ${formatAmount(decision.amount)} ${decision.asset}, ${target(decision)}.\nRecord written to ${out}.${note}`,
+      out: `Approved ${decision.kind} for ${decision.txHash} as ${approver}, who is on the approvers list.\nSigned: ${formatExact(decision.amount)} ${decision.asset}, ${target(decision)}.\nRecord written to ${out}.${note}`,
     };
   } catch (error) {
     return error instanceof DecisionRefused ? { code: 1, out: error.message } : usageError(error, APPROVE_USAGE);
@@ -100,14 +101,4 @@ function target(d: Decision): string {
   if (d.kind === 'credit') return `credit to customer ${String(d.customerId)}`;
   if (d.kind === 'refund') return `refund to ${String(d.refundTo)}`;
   return 'held, nothing is paid';
-}
-
-function existing(read: (path: string) => string, path: string): Decision[] {
-  let source: string;
-  try {
-    source = read(path);
-  } catch {
-    return [];
-  }
-  return parseApprovals(source);
 }

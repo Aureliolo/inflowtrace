@@ -9,7 +9,7 @@ import { parse, usageError } from './live/args.ts';
 import { dispatch, netIo, type Command } from './help.ts';
 import { memosCommand } from './memos/command.ts';
 import type { Live } from './live/live.ts';
-import type { CliResult } from './result.ts';
+import { messageOf, readIfThere, type CliResult } from './result.ts';
 import type { RpcFetch } from './scan/rpc.ts';
 import { realExec, setting, type Exec } from './stellar-cli.ts';
 
@@ -64,20 +64,26 @@ function takeDeployments(args: string[]): { path: string | undefined; rest: stri
   return { path, rest: [...args.slice(0, at), ...args.slice(at + 2)] };
 }
 
-function recordExists(io: Io, path: string): boolean {
+async function withDeployments(
+  args: string[],
+  usage: string,
+  run: (rest: string[], path: string | undefined) => CliResult | Promise<CliResult>,
+): Promise<CliResult> {
   try {
-    io.read(path);
-    return true;
-  } catch {
-    return false;
+    const { path, rest } = takeDeployments(args);
+    return await run(rest, path);
+  } catch (error) {
+    return usageError(error, usage);
   }
 }
 
 function earlierDeployment(io: Io, path: string): Partial<Deployments> {
+  const source = readIfThere(io.read, path);
+  if (source === undefined) return {};
   try {
-    return parseDeployments(io.read(path));
-  } catch {
-    return {};
+    return parseDeployments(source);
+  } catch (error) {
+    throw new Error(`${path} is damaged, so it is left as it is. ${messageOf(error)}`, { cause: error });
   }
 }
 
@@ -131,13 +137,13 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
           pq: options['pq-limit'],
         });
   }
-  if (!options.force && recordExists(io, target)) {
-    return {
-      code: 1,
-      out: `${options.out ?? DEPLOYMENTS} already exists. Pass --force to overwrite it or --out <file> to write elsewhere.`,
-    };
-  }
   try {
+    if (!options.force && readIfThere(io.read, target) !== undefined) {
+      return {
+        code: 1,
+        out: `${options.out ?? DEPLOYMENTS} already exists. Pass --force to overwrite it or --out <file> to write elsewhere.`,
+      };
+    }
     const { deploy, requireDeployer } = await import('./deploy/deploy.ts');
     const ids = options.customers === undefined ? [] : options.customers.split(',');
     if (!ids.every((id) => /^[0-9]+$/.test(id)))
@@ -166,7 +172,7 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
       out: `receiver ${record.receiver.id}\ntreasury ${record.treasury.id}\nwritten to ${options.out ?? DEPLOYMENTS}${stale}`,
     };
   } catch (error) {
-    return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { code: 1, out: `Deploy failed: ${messageOf(error)}` };
   }
 }
 
@@ -290,7 +296,7 @@ async function rotateSandbox(
       out: `${lines.join('\n')}\nCommit the public files, set the Worker secrets and run npm run deploy:relayer and npm run deploy:web.`,
     };
   } catch (error) {
-    return { code: 1, out: `Rotation failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { code: 1, out: `Rotation failed: ${messageOf(error)}` };
   }
 }
 
@@ -347,7 +353,7 @@ async function deploySandbox(
         `Worker secrets TEST_MODE_APPROVER_SECRET and TEST_MODE_PQ_SECRET from the secret files.`,
     };
   } catch (error) {
-    return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { code: 1, out: `Deploy failed: ${messageOf(error)}` };
   }
 }
 
@@ -379,12 +385,9 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./recovery/cli.ts')).RECOVER_USAGE,
     run: async (args, io) => {
       const { runRecover, RECOVER_USAGE } = await import('./recovery/cli.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return runRecover(rest, io.read, io.write, treasuryContext(io, path));
-      } catch (error) {
-        return usageError(error, RECOVER_USAGE);
-      }
+      return withDeployments(args, RECOVER_USAGE, (rest, path) =>
+        runRecover(rest, io.read, io.write, treasuryContext(io, path)),
+      );
     },
   },
   approve: {
@@ -445,12 +448,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./live/commands.ts')).BURN_USAGE,
     run: async (args, io) => {
       const { runBurn, BURN_USAGE } = await import('./live/commands.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runBurn(rest, io.live(path), io.read);
-      } catch (error) {
-        return usageError(error, BURN_USAGE);
-      }
+      return withDeployments(args, BURN_USAGE, (rest, path) => runBurn(rest, io.live(path), io.read));
     },
   },
   relay: {
@@ -464,12 +462,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./live/commands.ts')).RELAY_USAGE,
     run: async (args, io) => {
       const { runRelay, RELAY_USAGE } = await import('./live/commands.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runRelay(rest, io.live(path));
-      } catch (error) {
-        return usageError(error, RELAY_USAGE);
-      }
+      return withDeployments(args, RELAY_USAGE, (rest, path) => runRelay(rest, io.live(path)));
     },
   },
   watch: {
@@ -488,16 +481,9 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./watch/cli.ts')).WATCH_USAGE,
     run: async (args, io) => {
       const { runWatch, WATCH_USAGE } = await import('./watch/cli.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runWatch(
-          rest,
-          { ...io, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) },
-          io.live(path),
-        );
-      } catch (error) {
-        return usageError(error, WATCH_USAGE);
-      }
+      return withDeployments(args, WATCH_USAGE, (rest, path) =>
+        runWatch(rest, { ...io, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }, io.live(path)),
+      );
     },
   },
   refund: {
@@ -518,12 +504,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./refund/refund.ts')).REFUND_USAGE,
     run: async (args, io) => {
       const { runRefund, REFUND_USAGE } = await import('./refund/refund.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runRefund(rest, io, io.live(path));
-      } catch (error) {
-        return usageError(error, REFUND_USAGE);
-      }
+      return withDeployments(args, REFUND_USAGE, (rest, path) => runRefund(rest, io, io.live(path)));
     },
   },
   'receive-refund': {
@@ -538,12 +519,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./refund/receive.ts')).RECEIVE_REFUND_USAGE,
     run: async (args, io) => {
       const { runReceiveRefund, RECEIVE_REFUND_USAGE } = await import('./refund/receive.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runReceiveRefund(rest, io.live(path));
-      } catch (error) {
-        return usageError(error, RECEIVE_REFUND_USAGE);
-      }
+      return withDeployments(args, RECEIVE_REFUND_USAGE, (rest, path) => runReceiveRefund(rest, io.live(path)));
     },
   },
   credit: {
@@ -560,12 +536,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./refund/credit.ts')).CREDIT_USAGE,
     run: async (args, io) => {
       const { runCredit, CREDIT_USAGE } = await import('./refund/credit.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runCredit(rest, io.read, io.live(path));
-      } catch (error) {
-        return usageError(error, CREDIT_USAGE);
-      }
+      return withDeployments(args, CREDIT_USAGE, (rest, path) => runCredit(rest, io.read, io.live(path)));
     },
   },
   release: {
@@ -581,12 +552,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./refund/release.ts')).RELEASE_USAGE,
     run: async (args, io) => {
       const { runRelease, RELEASE_USAGE } = await import('./refund/release.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runRelease(rest, io.read, io.live(path));
-      } catch (error) {
-        return usageError(error, RELEASE_USAGE);
-      }
+      return withDeployments(args, RELEASE_USAGE, (rest, path) => runRelease(rest, io.read, io.live(path)));
     },
   },
   payout: {
@@ -603,12 +569,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./refund/release.ts')).PAYOUT_USAGE,
     run: async (args, io) => {
       const { runPayout, PAYOUT_USAGE } = await import('./refund/release.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runPayout(rest, io.read, io.live(path));
-      } catch (error) {
-        return usageError(error, PAYOUT_USAGE);
-      }
+      return withDeployments(args, PAYOUT_USAGE, (rest, path) => runPayout(rest, io.read, io.live(path)));
     },
   },
   pay: {
@@ -623,12 +584,7 @@ const COMMANDS: Record<string, Command<Io>> = {
     usage: async () => (await import('./live/pay.ts')).PAY_USAGE,
     run: async (args, io) => {
       const { runPay, PAY_USAGE } = await import('./live/pay.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runPay(rest, io.live(path));
-      } catch (error) {
-        return usageError(error, PAY_USAGE);
-      }
+      return withDeployments(args, PAY_USAGE, (rest, path) => runPay(rest, io.live(path)));
     },
   },
   scan: {
@@ -674,19 +630,16 @@ const COMMANDS: Record<string, Command<Io>> = {
     run: async (args, io) => {
       const { runAttack, ATTACK_USAGE, scanDeposits } = await import('./attack/cli.ts');
       const { realSimulate } = await import('./attack/simulate.ts');
-      try {
-        const { path, rest } = takeDeployments(args);
-        return await runAttack(rest, {
+      return withDeployments(args, ATTACK_USAGE, (rest, path) =>
+        runAttack(rest, {
           read: io.read,
           deposits: scanDeposits(io.fetch),
           simulate: realSimulate,
           rpcUrl: setting(io.env, 'STELLAR_RPC_URL'),
           root,
           deploymentsPath: path ?? root(DEPLOYMENTS),
-        });
-      } catch (error) {
-        return usageError(error, ATTACK_USAGE);
-      }
+        }),
+      );
     },
   },
   memos: memosCommand,

@@ -5,7 +5,7 @@ import { CHAINS, STELLAR_DOMAIN } from '../burn/chains.ts';
 import type { BurnCall } from '../burn/plan.ts';
 import { evmKey, sendBurn } from '../burn/send.ts';
 import { parseDeployments, type Deployments } from '../deploy/record.ts';
-import { receiveOnEvm } from '../refund/evm.ts';
+import { receivedOnEvm, receiveOnEvm } from '../refund/evm.ts';
 import type { RefundClient } from '../refund/refund.ts';
 import type { CreditClient } from '../refund/credit.ts';
 import type { ReleaseClient } from '../refund/release.ts';
@@ -71,6 +71,7 @@ export function realLive(
         ...settler(),
         attest: (burnTx) =>
           waitForAttestation((url) => fetch(url), STELLAR_DOMAIN, burnTx, { intervalMs: POLL_MS, timeoutMs: WAIT_MS }),
+        received: (chain, message) => receivedOnEvm(chain, message, watchRpc(env, chain)),
         receive: (chain, { message, attestation }) =>
           receiveOnEvm(chain, message as Hex, attestation as Hex, { env, rpcUrl: watchRpc(env, chain) }),
       };

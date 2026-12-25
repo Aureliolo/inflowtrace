@@ -1,15 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Account, Contract, Keypair, nativeToScVal, Networks, TransactionBuilder } from '@stellar/stellar-sdk';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { bytesToHex, hexToBytes, LimitExceededRpcError } from 'viem';
 import { BurnSentError } from '../burn/send.ts';
 import type { BurnCall } from '../burn/plan.ts';
 import { parseCustomerHook } from '../guard/hook.ts';
 import { SANDBOX_FULL } from '../web/sandbox-model.ts';
+import { envelopeFrom, SANDBOX_TREASURY, withSandboxTreasury } from '../web/testing.ts';
+import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { INFLIGHT_MS, SendLock } from './send-lock.ts';
 import {
   ALLOWED_ORIGIN,
   forgetLimit,
   handleTestPayment,
+  liveTestPayment,
   visitorKey,
   type Availability,
   type TestPayment,
@@ -17,6 +21,7 @@ import {
 } from './test-payment.ts';
 import { TEST_PATH } from './routes.ts';
 import { readSpans } from './refill.ts';
+import { transfersRpc } from './testing.ts';
 
 const RECEIVER = 'CBQC4IJRPQKJCBIPXLLQ7VFNQKR2COS4O4SD2C7BQNLZXD43HFAIFE7X';
 const HEAD = 10_000n;
@@ -572,7 +577,7 @@ describe('asking whether a test payment can be sent', () => {
     const at = (visits: number) => ({ gate: { ...config.gate, visits: vi.fn(() => Promise.resolve(visits)) } });
     expect((await look(deps(), at(1))).refused).toBeUndefined();
     const answer = await look(deps({ head }), at(2));
-    expect(answer.refused?.error).toBe('Each visitor can send 2 test payments a day.');
+    expect(answer.refused?.error).toBe('Each internet connection can send 2 test payments a day.');
     expect(answer.refused?.retryAfter).toBeGreaterThan(0);
     expect(head).not.toHaveBeenCalled();
   });
@@ -708,5 +713,50 @@ describe('reading the visitor burn spans', () => {
     await caught;
     vi.useRealTimers();
     await expect(readSpans(0n, 9n, 10n, vi.fn().mockRejectedValue(new Error('x')))).rejects.toThrow('x');
+  });
+});
+
+describe('the open deposits a live test payment counts', () => {
+  const LATEST = 100_000;
+  const web = withSandboxTreasury(SANDBOX_TREASURY);
+  const { usdc, receiver } = web.deployments.sandbox ?? web.deployments;
+  const stranger = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
+  const dust = Array.from({ length: 40 }, (_, i) => ({
+    from: stranger,
+    ledger: LATEST - i,
+    envelopeXdr: envelopeFrom(stranger),
+  }));
+
+  const arrival = (): string => {
+    const message = Buffer.alloc(148 + 228);
+    Buffer.from('8fe6b999dc680ccfdd5bf7eb0974218be2542daa', 'hex').copy(message, 56);
+    Buffer.from(StrKey.decodeContract('CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP')).copy(message, 76);
+    Buffer.from(StrKey.decodeContract(receiver.id)).copy(message, 184);
+    Buffer.from(sandboxSender.address.slice(2), 'hex').copy(message, 260);
+    return new TransactionBuilder(new Account(stranger, '1'), { fee: '100', networkPassphrase: Networks.TESTNET })
+      .addOperation(new Contract(receiver.id).call('receive', nativeToScVal(message)))
+      .setTimeout(0)
+      .build()
+      .toEnvelope()
+      .toXdr('base64');
+  };
+
+  const count = async (transfers: Parameters<typeof transfersRpc>[1]): Promise<number> => {
+    const chain = transfersRpc({ usdc, treasury: SANDBOX_TREASURY }, transfers, LATEST);
+    vi.stubGlobal('fetch', chain.fetch);
+    try {
+      return await liveTestPayment({ EVM_PRIVATE_KEY: `0x${'11'.repeat(32)}` }, web).openStrays();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  };
+
+  it('stays inside its request budget under many small foreign transfers', async () => {
+    await expect(count(dust)).resolves.toBe(0);
+  });
+
+  it('still counts a test deposit of its own that is older than the dust', async () => {
+    const own = { from: receiver.id, ledger: LATEST - 1000, envelopeXdr: arrival() };
+    await expect(count([...dust, own])).resolves.toBe(1);
   });
 });

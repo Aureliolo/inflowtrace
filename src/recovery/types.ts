@@ -66,6 +66,7 @@ export interface ChainRecord {
   network: 'testnet';
   ledger: number;
   eventId: string;
+  unread?: true;
   cctp?: {
     sourceDomain: number;
     nonce: string;

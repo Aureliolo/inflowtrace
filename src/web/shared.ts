@@ -38,6 +38,10 @@ export function initTheme(): void {
 const FORMULA = /^[=+\-@\t\r]/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
+export const isTxHash = (text: string): boolean => /^0x[0-9a-f]{64}$/i.test(text);
+
+export const isStellarHash = (text: string): boolean => /^[0-9a-f]{64}$/i.test(text);
+
 const csvCell = (value: string): string => {
   const safe = FORMULA.test(value) && !NUMBER.test(value) ? `'${value}` : value;
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
@@ -253,7 +257,10 @@ export function redraw(host: Element, html: string, asked = false): void {
     marked(host, mark)[place] ?? (inside.getAttribute('data-from') === null ? undefined : successor(inside));
   // A heading is only focusable once it is told to be.
   if (tabindex === '-1') target?.setAttribute('tabindex', '-1');
-  target?.focus({ preventScroll: true });
+  const disabled = (target?.getAttribute('disabled') ?? null) !== null;
+  const reachable =
+    disabled && target ? target.parentElement?.querySelector<HTMLElement>('button:not([disabled])') : target;
+  reachable?.focus({ preventScroll: true });
 }
 
 export function focusHeading(host: Element): void {

@@ -2,12 +2,12 @@ import { CHAINS, STELLAR_EXPLORER, USDC_ASSET, chainOfDomain, type ChainName } f
 import { json, newestApproval, parseApprovals, parseApprovers, parseDecision } from '../recovery/approve.ts';
 import { refundRefusal, verify, type Decision } from '../recovery/decide.ts';
 import { fields, list, parseDeposits, text } from '../recovery/load.ts';
-import { formatAmount } from '../recovery/format.ts';
+import { formatExact } from '../recovery/format.ts';
 import { RejectedError } from '../relayer/stellar.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import type { Attestation } from '../relayer/attestation.ts';
-import { notStarted, type CliResult } from '../result.ts';
+import { notStarted, readIfThere, type CliResult } from '../result.ts';
 import type { Deposit } from '../recovery/types.ts';
 import { viaDepositAddress, type Approver } from '../demo/demo.ts';
 import type { DepositFactory } from '../deposit/address.ts';
@@ -19,6 +19,7 @@ export const REFUND_USAGE =
 
 export interface RefundClient extends Pick<Settler, 'settleRefund' | 'settle'> {
   attest: (burnTx: string) => Promise<Attestation>;
+  received: (chain: ChainName, message: string) => Promise<boolean>;
   receive: (chain: ChainName, attestation: Attestation) => Promise<string>;
 }
 
@@ -32,7 +33,6 @@ export interface RefundRecord {
   readonly approval: Decision;
   readonly settlePending?: Pending;
   readonly settleTx?: string;
-  readonly withdrawTx?: string;
   readonly burnTx?: string;
   readonly receiveTx?: string;
 }
@@ -60,7 +60,6 @@ function parseRefunds(source: string): RefundRecord[] {
       approval: parseDecision(r['approval']),
       ...pending('settlePending'),
       ...hash('settleTx'),
-      ...hash('withdrawTx'),
       ...hash('burnTx'),
       ...hash('receiveTx'),
     };
@@ -143,21 +142,27 @@ const DEFAULT_RECORD = 'refunds.json';
 const DEMO_RECORD = 'test/fixtures/demo/refunds.json';
 
 export function readRefunds(read: (path: string) => string, path: string): RefundRecord[] {
-  try {
-    return parseRefunds(read(path));
-  } catch (error) {
-    const code = error as { code?: unknown; cause?: { code?: unknown } };
-    if (code.code === 'ENOENT' || code.cause?.code === 'ENOENT') return [];
-    throw error;
-  }
+  const source = readIfThere(read, path);
+  return source === undefined ? [] : parseRefunds(source);
 }
+
+function sourceOf(domain: Decision['sourceChain']): ChainName {
+  const chain = chainOfDomain(domain);
+  if (chain === undefined) throw new Error(`No chain is known for source ${String(domain)}.`);
+  return chain;
+}
+
+export const alreadyReceived = (chain: ChainName, burnTx: string): CliResult => ({
+  code: 0,
+  out: `The refund had already been received on ${chain}.\n  Burned by the treasury on Stellar: ${burnTx} ${STELLAR_EXPLORER}${burnTx}`,
+});
 
 async function execute(
   earlier: RefundRecord,
   { decision, arrival }: Approved,
   client: RefundClient,
   save: (record: RefundRecord) => void,
-): Promise<RefundRecord | { recorded: string }> {
+): Promise<RefundRecord | { recorded: string } | CliResult> {
   const { sourceChain } = decision;
   let record: RefundRecord = { ...earlier, approval: decision };
   const step = (next: Partial<RefundRecord>): void => {
@@ -192,8 +197,12 @@ async function execute(
       }
     }
   }
-  const attestation = await client.attest(record.settleTx ?? '');
-  step({ receiveTx: await client.receive(chainOfDomain(sourceChain) ?? 'ethereum-sepolia', attestation) });
+  const { settleTx } = record;
+  if (settleTx === undefined) throw new Error('The refund record has no settle transaction to attest.');
+  const chain = sourceOf(sourceChain);
+  const attestation = await client.attest(settleTx);
+  if (await client.received(chain, attestation.message)) return alreadyReceived(chain, settleTx);
+  step({ receiveTx: await client.receive(chain, attestation) });
   return record;
 }
 
@@ -270,6 +279,7 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
       live.refundClient(),
       save,
     );
+    if ('code' in done) return done;
     if ('recorded' in done) {
       writeRecords(decision.txHash, []);
       return { code: 0, out: recordedText('Settle transaction', done.recorded) };
@@ -288,9 +298,9 @@ export async function runRefund(args: string[], io: RefundIo, live: Live): Promi
 
 function summary(record: RefundRecord, file: string): string {
   const { amount, refundTo, sourceChain } = record.approval;
-  const chain = CHAINS[chainOfDomain(sourceChain) ?? 'ethereum-sepolia'];
+  const chain = CHAINS[sourceOf(sourceChain)];
   return [
-    `Refunded ${formatAmount(amount)} USDC of deposit ${record.stray} to ${refundTo ?? ''}.`,
+    `Refunded ${formatExact(amount)} USDC of deposit ${record.stray} to ${refundTo ?? ''}.`,
     `  Burned by the treasury on Stellar: ${record.settleTx ?? ''} ${STELLAR_EXPLORER}${record.settleTx ?? ''}`,
     `  Receive on the source chain: ${record.receiveTx ?? ''} ${chain.explorer}${record.receiveTx ?? ''}`,
     `Record written to ${file}.`,

@@ -64,6 +64,7 @@ export interface TxFacts {
   memo: Memo | null;
   message: CctpMessage | undefined;
   source: string;
+  unread?: true;
 }
 
 const scVal = (b64: string): xdr.ScVal => xdr.ScVal.fromXdr(b64, 'base64');
@@ -317,7 +318,7 @@ export async function depositsFrom(
     const read = { ...move, ...(await known) };
     return receivedBy ? { ...read, message: await receivedBy(move.event.id) } : read;
   });
-  for (const { event, transfer, memo, message: received, source } of read) {
+  for (const { event, transfer, memo, message: received, source, unread } of read) {
     // The message belongs only to the transfer the receiver's receive made into the treasury. A sweep or any other transfer in the transaction never carries it.
     const toTreasury =
       transfer.to === target.treasury ||
@@ -328,7 +329,15 @@ export async function depositsFrom(
       transfer.from === '' || transfer.from === target.receiver || Object.values(FORWARDERS).includes(transfer.from);
     const chain: ChainRecord = { network: 'testnet', ledger: event.ledger, eventId: event.id };
     const arrival = booked.get(event.id);
-    if (arrival?.sourceDomain === STELLAR_DOMAIN) chain.cctp = { ...arrival, sender: transfer.from };
+    const fromStellar = arrival?.sourceDomain === STELLAR_DOMAIN;
+    if (arrival && (fromStellar || unread)) chain.cctp = { ...arrival, sender: fromStellar ? transfer.from : '' };
+    else if (
+      unread &&
+      transfer.from !== target.receiver &&
+      transfer.toMuxedId === undefined &&
+      transfer.toMuxedText === undefined
+    )
+      chain.unread = true;
     if (message)
       chain.cctp = {
         sourceDomain: message.sourceDomain,
@@ -340,7 +349,11 @@ export async function depositsFrom(
     deposits.push({
       txHash: event.txHash,
       ledgerTime: Math.floor(Date.parse(event.ledgerClosedAt) / 1000),
-      sourceChain: message ? message.sourceDomain : 'stellar',
+      sourceChain: message
+        ? message.sourceDomain
+        : unread && arrival && !fromStellar
+          ? arrival.sourceDomain
+          : 'stellar',
       sender: message
         ? message.sender
         : relayed
@@ -384,7 +397,8 @@ export async function depositsFrom(
 function lookedUp(events: readonly RawEvent[], target: ScanTarget, { first, max }: Lookups): ReadonlySet<string> {
   const rank = (event: RawEvent): number => {
     if (event.txHash === first) return 0;
-    return transferFrom(event.topic.map(scVal), scVal(event.value))?.from === target.receiver ? 1 : 2;
+    const transfer = transferFrom(event.topic.map(scVal), scVal(event.value));
+    return transfer?.from === target.receiver && transfer.amount > 0n ? 1 : 2;
   };
   const ordered = events
     .filter((event) => event.contractId !== target.receiver && event.contractId !== target.treasury)
@@ -404,7 +418,7 @@ export async function scan(fetchFn: RpcFetch, target: ScanTarget): Promise<ScanR
   const wanted = target.lookups && lookedUp(events, target, target.lookups);
   const { deposits: found, settlements } = await depositsFrom(events, target, (hash) =>
     wanted?.has(hash) === false
-      ? Promise.resolve({ memo: null, message: undefined, source: '' })
+      ? Promise.resolve({ memo: null, message: undefined, source: '', unread: true })
       : txFacts(fetchFn, target, hash),
   );
   const deposits = await withDecisions(fetchFn, target.rpcUrl, target.treasury, found);
