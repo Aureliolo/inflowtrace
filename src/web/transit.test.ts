@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Hex } from 'viem';
 import type { TimedReader } from '../watch/reader.ts';
-import { createPublicClient } from 'viem';
-import { arbitrumSepolia, sepolia } from 'viem/chains';
+import { createPublicClient, type Transport } from 'viem';
+import { arbitrumSepolia, avalancheFuji, sepolia } from 'viem/chains';
+import { CHAINS } from '../burn/chains.ts';
 import { DELAYED_AFTER, isDelayed, readTransit, sourceTransport } from './transit.ts';
 
 const tx = (n: number): Hex => `0x${String(n).repeat(64)}`;
@@ -242,16 +243,103 @@ describe('sourceTransport', () => {
     const read = () =>
       createPublicClient({
         chain: arbitrumSepolia,
-        transport: sourceTransport('arbitrum-sepolia', { fetchFn: blocked, retryDelay: 1 }),
+        transport: sourceTransport('arbitrum-sepolia', { fetchFn: blocked }),
       }).getBlockNumber({ cacheTime: 0 });
     const asked = () => hosts.filter((host) => host === 'arbitrum-sepolia-rpc.publicnode.com').length;
     await read();
+    const first = asked();
     await read();
-    expect(asked()).toBe(1);
+    expect(asked()).toBe(first);
     vi.setSystemTime(Date.now() + 10 * 60 * 1000);
     await read();
     vi.useRealTimers();
-    expect(asked()).toBe(2);
+    expect(asked()).toBeGreaterThan(first);
+  });
+
+  const hostOf = (input: Parameters<typeof fetch>[0]): string =>
+    new URL(input instanceof Request ? input.url : String(input)).host;
+  const blockNumber = (name: 'ethereum-sepolia' | 'op-sepolia' | 'avalanche-fuji', transport: Transport) =>
+    createPublicClient({ chain: CHAINS[name].viemChain, transport }).getBlockNumber({ cacheTime: 0 });
+
+  it('asks resting addresses again in the same read when every other one fails', async () => {
+    let online = false;
+    const fetchFn: typeof fetch = (input) => {
+      if (!online) return Promise.reject(new TypeError('Failed to fetch'));
+      const host = hostOf(input);
+      return Promise.resolve(host.endsWith('thirdweb.com') ? new Response('slow down', { status: 429 }) : answer());
+    };
+    const transport = sourceTransport('ethereum-sepolia', { fetchFn, retryDelay: 1 });
+    await expect(blockNumber('ethereum-sepolia', transport)).rejects.toThrow();
+    online = true;
+    expect(await blockNumber('ethereum-sepolia', transport)).toBe(16n);
+  });
+
+  it('forgets every rest when the browser comes back online', async () => {
+    const browser = new EventTarget();
+    vi.stubGlobal('window', browser);
+    vi.resetModules();
+    const fresh = await import('./transit.ts');
+    const hosts: string[] = [];
+    let blocked = true;
+    const fetchFn: typeof fetch = (input) => {
+      hosts.push(hostOf(input));
+      return blocked && hostOf(input).startsWith('optimism')
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve(answer());
+    };
+    const transport = fresh.sourceTransport('op-sepolia', { fetchFn, retryDelay: 1 });
+    await blockNumber('op-sepolia', transport);
+    blocked = false;
+    browser.dispatchEvent(new Event('online'));
+    hosts.length = 0;
+    await blockNumber('op-sepolia', transport);
+    vi.unstubAllGlobals();
+    expect(hosts).toEqual(['optimism-sepolia-rpc.publicnode.com']);
+  });
+
+  it('rests an address that timed out', async () => {
+    const hosts: string[] = [];
+    const hanging: typeof fetch = (input, init) => {
+      hosts.push(hostOf(input));
+      if (!hostOf(input).endsWith('publicnode.com')) return Promise.resolve(answer());
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    };
+    const transport = sourceTransport('avalanche-fuji', { fetchFn: hanging, retryDelay: 1, timeout: 20 });
+    await blockNumber('avalanche-fuji', transport);
+    hosts.length = 0;
+    await blockNumber('avalanche-fuji', transport);
+    expect(hosts).toEqual(['api.avax-test.network']);
+  });
+
+  const logsFrom = async (refused: boolean) => {
+    const spans: bigint[] = [];
+    const fetchFn: typeof fetch = (input, init) => {
+      if (hostOf(input).endsWith('publicnode.com')) return Promise.reject(new TypeError('Failed to fetch'));
+      const { id, params } = JSON.parse(init?.body as string) as {
+        id: number;
+        params: [{ fromBlock: Hex; toBlock: Hex }];
+      };
+      spans.push(BigInt(params[0].toBlock) - BigInt(params[0].fromBlock) + 1n);
+      const reply = refused ? { error: { code: -32602, message: 'block range too large' } } : { result: [] };
+      return Promise.resolve(Response.json({ jsonrpc: '2.0', id, ...reply }));
+    };
+    const logs = createPublicClient({
+      chain: avalancheFuji,
+      transport: sourceTransport('avalanche-fuji', { fetchFn, retryDelay: 1 }),
+    }).getLogs({ fromBlock: 1000n, toBlock: 1249n });
+    return { logs: await logs.catch(() => 'failed'), spans };
+  };
+
+  it('asks an address that takes 100 blocks in spans of that size', async () => {
+    expect(await logsFrom(false)).toEqual({ logs: [], spans: [100n, 100n, 50n] });
+  });
+
+  it('fails a refused log range rather than listing nothing', async () => {
+    expect((await logsFrom(true)).logs).toBe('failed');
   });
 
   it('falls back to a second public endpoint when the first keeps answering 429', async () => {

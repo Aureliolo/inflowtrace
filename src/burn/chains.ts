@@ -73,6 +73,8 @@ export const CHAINS = {
     explorer: 'https://testnet.snowtrace.io/tx/',
     explorerName: 'Snowtrace',
     rpc: 'https://avalanche-fuji-c-chain-rpc.publicnode.com',
+    // viem's default Fuji RPC refuses eth_getLogs over 100 blocks.
+    defaultLogRange: 100n,
     logRange: 10_000n,
     recentBlocks: 900n,
   },
@@ -89,6 +91,7 @@ export const CHAINS = {
     explorerName: string;
     rpc: string;
     backup?: string;
+    defaultLogRange?: bigint;
     logRange: bigint;
     recentBlocks: bigint;
   }
