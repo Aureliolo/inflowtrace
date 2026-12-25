@@ -257,7 +257,7 @@ describe('pinAfterSettle', () => {
     const unanswered = { ok: false, message: 'late', signed, unanswered: true } as const;
     const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, unanswered);
     readCards(cards, [a, b], pinned);
-    expect(testCards(cards, pinned, undefined, new Map()).current?.deposit.txHash).toBe(a.deposit.txHash);
+    expect(testCards(cards, pinned, undefined).current?.deposit.txHash).toBe(a.deposit.txHash);
   });
 
   it('keeps a pinned stray pinned while the chain reads it settled', () => {
@@ -271,7 +271,7 @@ describe('pinAfterSettle', () => {
     const cards = pinAfterSettle([a, b], pinned, a.deposit.txHash, { ok: true, ...signed });
     const read = readCards(cards, [a, b], pinned);
     expect(pinned.has(a.deposit.txHash)).toBe(true);
-    expect(testCards(read, pinned, undefined, new Map()).current?.deposit.txHash).toBe(b.deposit.txHash);
+    expect(testCards(read, pinned, undefined).current?.deposit.txHash).toBe(b.deposit.txHash);
     expect(read.filter((c) => !pinned.has(c.deposit.txHash) && isOpenStray(c))).toHaveLength(1);
   });
 
@@ -309,7 +309,7 @@ describe('the sandbox desk', () => {
       hookCustomerId: 443n,
       amount: 13_500_000n,
     });
-    const view = testCards([other, waiting], new Map(), undefined, new Map());
+    const view = testCards([other, waiting], new Map(), undefined);
     expect(view.current).toBe(waiting);
     expect(view.waiting).toEqual([other]);
     const row = waitingRowHtml(other, config.treasury);
@@ -321,13 +321,20 @@ describe('the sandbox desk', () => {
   it('opens the pressed row, and keeps the approved deposit open once it is settled', () => {
     const a = stray({ txHash: tx('1') });
     const b = stray({ txHash: tx('2') });
-    expect(testCards([a, b], new Map(), tx('2'), new Map()).current).toBe(b);
+    expect(testCards([a, b], new Map(), tx('2')).current).toBe(b);
     const settled = stray({ txHash: tx('2') }, { kind: 'refund', txHash: tx('b') });
     const pins = new Map([[tx('2'), 'settled']]);
-    expect(testCards([a, settled], pins, tx('2'), new Map([[tx('2'), {}]])).current).toBe(settled);
-    const after = testCards([a, settled], pins, tx('2'), new Map());
+    expect(testCards([a, settled], pins, tx('2')).current).toBe(settled);
+    const after = testCards([a, settled], pins, undefined);
     expect(after.current).toBe(a);
     expect(after.done).toEqual([settled]);
+  });
+
+  it('lists the newest settlement first', () => {
+    const at = (digit: string, when: number) =>
+      stray({ txHash: tx(digit) }, { kind: 'refund', txHash: tx('b'), at: when });
+    const [early, late] = [at('1', 100), at('2', 200)];
+    expect(testCards([early, late], new Map(), undefined).done).toEqual([late, early]);
   });
 
   it('says so when no stray is open', () => {
