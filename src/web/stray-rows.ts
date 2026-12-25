@@ -68,7 +68,7 @@ export function who(
   id: bigint | string | null | undefined,
   customers: readonly Customer[],
 ): { customer: string; customerId?: bigint; name?: string } {
-  if (id === null || id === undefined) return { customer: '—' };
+  if (id === null || id === undefined) return { customer: 'None' };
   const known = customers.find((c) => String(c.id) === String(id));
   return known
     ? {
@@ -86,7 +86,7 @@ export const customerCell = (row: { customer: string; name?: string }): string =
 
 export function customerLabel(id: bigint | string | null | undefined, customers: readonly Customer[]): string {
   const { customer, name } = who(id, customers);
-  return name === undefined ? customer : `${name} ${customer}`;
+  return name === undefined ? customer : `${name}, ${customer}`;
 }
 
 const customerRef = (id: bigint, customers: readonly Customer[]): { customer: string; name?: string } => {
@@ -96,7 +96,7 @@ const customerRef = (id: bigint, customers: readonly Customer[]): { customer: st
 
 export const customerName = (id: bigint, customers: readonly Customer[]): string => {
   const { customer, name } = customerRef(id, customers);
-  return name === undefined ? customer : `${name} ${customer}`;
+  return name === undefined ? customer : `${name}, ${customer}`;
 };
 
 function earlierKind(item: DeskItem, customerId: bigint): 'credited' | 'released' | undefined {
@@ -300,7 +300,7 @@ export function approvedWhen(at: string): string {
 const settledAmount = (deposit: Deposit): bigint =>
   deposit.chain?.settled?.kind === 'payout' ? (deposit.chain.settled.amount ?? deposit.amount) : deposit.amount;
 
-const EMPTY = '—';
+const EMPTY = 'None';
 
 function resolutionParty(item: StrayItem, customers: readonly Customer[]): string {
   const settled = item.deposit.chain?.settled;

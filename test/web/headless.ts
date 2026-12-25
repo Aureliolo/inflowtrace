@@ -267,6 +267,15 @@ try {
     problems.push('desk: Check account does not read the same account again.');
   });
   await go('home');
+  await desk.locator('#home-body [data-per="3d"]').press('Enter');
+  if ((await desk.evaluate(() => document.activeElement?.getAttribute('data-per'))) !== '3d')
+    problems.push('desk: choosing a period loses the focus.');
+  await desk.setViewportSize({ width: 320, height: 844 });
+  await go('treasury');
+  if (
+    await desk.evaluate(() => [...document.querySelectorAll('.tre section')].some((s) => s.scrollWidth > s.clientWidth))
+  )
+    problems.push('desk: a Treasury table is cut at 320 px wide.');
   await desk.setViewportSize({ width: 390, height: 844 });
   for (const view of ['home', 'unmatched', 'payments', 'customers', 'treasury', 'memos']) {
     await go(view);
@@ -350,6 +359,17 @@ try {
     problems.push('desk: Resolved scrolls sideways at 390 px wide.');
   if (((await desk.locator('#strays-done tbody tr').first().boundingBox())?.height ?? 999) > 110)
     problems.push('desk: a resolved record is not a compact row at 390 px wide.');
+  const apart = await desk
+    .locator('#strays-done tbody tr')
+    .first()
+    .evaluate((row) => {
+      const middle = (selector: string): number => {
+        const box = row.querySelector(selector)?.getBoundingClientRect();
+        return box ? box.top + box.height / 2 : Number.NaN;
+      };
+      return Math.abs(middle('.badge') - middle('.xb .num'));
+    });
+  if (!(apart <= 1)) problems.push('desk: a resolved result badge is not in line with its amount.');
   await desk.locator('#strays-done .xb').first().click();
   if ((await desk.locator('#strays-done tr.ex:not([hidden]) .dc-said:visible').count()) !== 1)
     problems.push('desk: a resolved record does not expand to its card at 390 px wide.');
@@ -653,6 +673,25 @@ try {
     .catch(() => {
       problems.push("desk: the page's older cards keep Send off after the check says clear.");
     });
+  await stale.route('**/test-payment', (route) => route.abort());
+  await context.setOffline(true);
+  await stale
+    .locator('#test-payment-refused', { hasText: 'There is no connection.' })
+    .waitFor({ timeout: 5000 })
+    .catch(() => {
+      problems.push('desk: the dialog does not say at once that there is no connection.');
+    });
+  if (!(await stale.locator('#test-payment-send').isDisabled()))
+    problems.push('desk: Send test payment stays on with no connection.');
+  await stale.unroute('**/test-payment');
+  await stale.route('**/test-payment', (route) => route.fulfill(answers(200, { customerId: '999' })));
+  await context.setOffline(false);
+  await stale
+    .locator('#test-payment-send:enabled')
+    .waitFor({ timeout: 5000 })
+    .catch(() => {
+      problems.push('desk: the dialog does not recover when the connection returns.');
+    });
   await stale.locator('#test-payment-cancel').click();
   await stale.route('**/test-payment', (route) =>
     route.fulfill(
@@ -663,6 +702,7 @@ try {
     ),
   );
   await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
+  await stale.locator('#test-payment-refused', { hasText: 'Each visitor can send 2' }).waitFor({ timeout: 5000 });
   const flows = await stale.locator('#test-payment-refused a').evaluate((link) => {
     const stop = document.createRange();
     if (link.nextSibling) {
@@ -672,14 +712,34 @@ try {
     const [end, dot] = [[...link.getClientRects()].at(-1), stop.getBoundingClientRect()];
     return end !== undefined && Math.abs(dot.left - end.right) <= 1 && Math.abs(dot.top - end.top) <= 2;
   });
-  if (!flows) problems.push('desk: a refusal with a link is split into columns.');
+  if (!flows)
+    problems.push(
+      'desk: a refusal with a link is split into columns.' + (await stale.locator('#test-payment-refused').innerHTML()),
+    );
   await stale.close();
+  const waiter = await context.newPage();
+  await waiter.setViewportSize({ width: 1440, height: 400 });
+  await openDeposits(waiter);
+  await waiter.route('https://soroban-testnet.stellar.org/**', async (route) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await route.fallback();
+  });
+  await waiter.goto(base + '#home');
+  await waiter.locator('[data-waiting]').click();
+  await waiter.locator('#sandbox-desk .det.dc').waitFor({ timeout: 60_000 });
+  await waiter
+    .waitForFunction(() => window.scrollY > 0, undefined, { timeout: 5000 })
+    .catch(() => {
+      problems.push('desk: Open Test mode does not scroll to the waiting deposit once it is drawn.');
+    });
+  await waiter.close();
   contractSays = 'accept';
   const both = await context.newPage();
   listen(both, () => 'desk: Test mode and Unmatched');
   await openDeposits(both);
   await both.route('https://soroban-testnet.stellar.org/**', contract);
   await both.goto(base + '#sandbox');
+  await both.locator('#sandbox-desk .det.dc input[type=radio]').first().press('Space');
   await both
     .locator('#sandbox-desk .det.dc', { hasText: 'Cannot be undone.' })
     .waitFor({ timeout: 60_000 })
@@ -692,7 +752,7 @@ try {
   await both.evaluate(() => {
     location.hash = 'unmatched';
   });
-  await both.locator('#strays-open .row').first().click();
+  await both.locator('#strays-open .row', { hasText: 'Needs review' }).first().click();
   await both.locator('#strays-open article input[type=radio]').first().waitFor({ state: 'attached' });
   await both.evaluate(() => {
     location.hash = 'sandbox';
@@ -927,6 +987,8 @@ try {
     )
       problems.push(`desk: the ${view} view does not say it shows saved data with a Retry.`);
   }
+  if (await slow.locator('.tsend').isDisabled())
+    problems.push('desk: a failed read of the main treasury switches off Send test payment.');
   if (/loading/i.test(await slow.locator('#status').innerText()))
     problems.push('desk: Unmatched still says it is loading after the live read failed.');
   await slow
@@ -1595,13 +1657,15 @@ try {
     ];
     for (const [name, title, held, events, extra] of states) {
       Object.assign(money, { held: 0n, events: [] });
-      await audit.goto(base + payPath);
+      // An open pay page writes its session back, so the record is planted from the desk.
+      await audit.goto(base);
       await audit.evaluate(() => {
         for (const key of Object.keys(localStorage))
           if (key.startsWith('inflowtrace-pay:')) localStorage.removeItem(key);
       });
-      await audit.reload();
+      await audit.goto(base + payPath);
       await audit.waitForFunction(stored);
+      await audit.goto(base);
       await audit.evaluate(
         (record) => {
           const key = Object.keys(localStorage).find((n) => n.startsWith('inflowtrace-pay:'));
@@ -1617,7 +1681,7 @@ try {
         }),
       );
       Object.assign(money, { held, events });
-      await audit.reload();
+      await audit.goto(base + payPath);
       await audit
         .locator('.stat h2', { hasText: title })
         .waitFor({ timeout: 30_000 })

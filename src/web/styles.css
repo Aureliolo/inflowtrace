@@ -2599,10 +2599,26 @@ tr:has(.xb) {
 }
 
 @media (width <= 600px) {
+  #payments-body td {
+    padding-block: var(--s1);
+  }
+
+  #payments-body .xb + .show-sm {
+    margin-top: calc(-1 * var(--s2));
+  }
+
   .tre th,
   .tre td {
     padding-left: var(--s2);
     padding-right: var(--s2);
+  }
+}
+
+@media (width <= 360px) {
+  .tre th,
+  .tre td {
+    padding-left: var(--s1);
+    padding-right: var(--s1);
   }
 }
 
@@ -2623,8 +2639,9 @@ tr:has(.xb) {
   display: none;
 }
 
-.resolved .badge {
-  vertical-align: middle;
+.resolved :is(.badge, .xb) {
+  min-height: 20px;
+  vertical-align: top;
 }
 
 .dc .det-h {

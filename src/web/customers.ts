@@ -84,8 +84,8 @@ export function customersHtml(
       `${icon('chev')}${customerCell(name)}</button></td><td class="hide-sm mono">${shortId(stellar)}</td><td class="num">` +
       (paid.length === 0 ? '<span class="muted">No payments yet</span>' : `<b>${usdc(total)}</b>`) +
       `</td><td class="hide-sm num">${String(paid.length)}</td><td class="hide-sm num">` +
-      (invoices.length === 0 ? '—' : usdc(owed)) +
-      `</td><td class="hide-sm muted">${last > 0 ? dateOf(last) : '—'}</td></tr><tr class="ex" id="${id}" hidden>` +
+      (invoices.length === 0 ? 'None' : usdc(owed)) +
+      `</td><td class="hide-sm muted">${last > 0 ? dateOf(last) : 'None'}</td></tr><tr class="ex" id="${id}" hidden>` +
       `<td colspan="6">${payLinkButton(String(c.id))}` +
       (invoices.length === 0
         ? ''

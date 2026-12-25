@@ -97,7 +97,7 @@ describe('unmatched status and reason', () => {
       table([
         stray({ hookCustomerId: 43n }, { kind: 'release', txHash: 'ee'.repeat(32), customerId: '43', ...settled }),
       ]).replace(/<[^>]*>/g, '');
-    expect(text({ to })).toContain(`to ${shortId(to)} (booked for Alice Ltd Customer 43)`);
+    expect(text({ to })).toContain(`to ${shortId(to)} (booked for Alice Ltd, Customer 43)`);
     expect(text({})).not.toContain('to Alice Ltd');
     expect(text({})).not.toContain('booked for');
   });
@@ -228,7 +228,7 @@ describe('resolved table', () => {
     expect(view(items, {}, 'nothing like it').empty).toContain('No open deposits match');
   });
 
-  it('shows the approver and time from the chain event, and a dash when none is known', () => {
+  it('shows the approver and time from the chain event, and None when nothing is known', () => {
     const G = `G${'A'.repeat(54)}Z`;
     const signed = stray(
       { hookCustomerId: 43n },
@@ -239,7 +239,7 @@ describe('resolved table', () => {
     expect(html).toContain('<td>15 Dec, 12:00</td>');
     expect(html).not.toContain('Automatic');
     const unknown = table([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })]);
-    expect(unknown).toContain('<td>—</td><td>—</td>');
+    expect(unknown).toContain('<td>None</td><td>None</td>');
     expect(unknown).not.toContain('Automatic');
   });
 
@@ -249,7 +249,9 @@ describe('resolved table', () => {
     const payout = stray({ amount: 20_000_000n }, { kind: 'payout', txHash: 'e'.repeat(64), amount: 5_000_000n });
     const html = table([credited, never, payout]);
     expect(html).toContain('<td>777</td>');
-    expect(html).toContain('<span class="dc-hide-md"> to Alice Ltd Customer 43</span>');
+    expect(html).toContain('<td>None</td>');
+    expect(html).not.toContain('—');
+    expect(html).toContain('<span class="dc-hide-md"> to Alice Ltd, Customer 43</span>');
     expect(html).toContain('<span class="dc-hide-md"> to Unknown customer ID 777</span>');
     expect(html).toContain('<span class="num">0.50 USDC</span>');
     expect(table([stray({}, { kind: 'refund', txHash: 'b'.repeat(64) })])).toContain(

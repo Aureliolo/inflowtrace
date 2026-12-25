@@ -103,7 +103,7 @@ describe('the sandbox cards after a settlement', () => {
       customers: config.customers,
       expanded: new Set([txHash]),
     });
-    expect(html).toContain('Alice Ltd Customer 43, <a');
+    expect(html).toContain('Alice Ltd, Customer 43, <a');
     expect(html).toContain('Stellar test key');
     expect(html).toContain('Time not recorded');
   });
