@@ -133,6 +133,28 @@ describe('the recorded snapshot', () => {
   });
 });
 
+describe('the stretch between the recorded run and the oldest ledger read', () => {
+  const upTo = (ledger: number) => {
+    const old = recorded('old');
+    return { ...old, chain: { ...old.chain, ledger } };
+  };
+  const unread = async (ledger: number): Promise<boolean | undefined> =>
+    (await loadDesk(empty, config, undefined, undefined, [upTo(ledger)])).unread;
+
+  it('is unread once the recorded run ends before it, and stays so on a later read', async () => {
+    expect(await unread(50)).toBe(true);
+    const view = await loadDesk(empty, config, undefined, undefined, [upTo(50)]);
+    expect((await readNewer(empty, config, view)).view.unread).toBe(true);
+  });
+
+  it('does not exist while the recorded run still overlaps the read', async () => {
+    expect(await unread(900)).toBe(false);
+    expect(await unread(109)).toBe(false);
+    const view = await loadDesk(empty, config, undefined, undefined, [upTo(900)]);
+    expect((await readNewer(empty, config, view)).view.unread).toBe(false);
+  });
+});
+
 describe('a settlement read live for a recorded deposit', () => {
   it('replaces the recorded credit with a later release', async () => {
     const nonce = '0x' + '07'.repeat(32);
