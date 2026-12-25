@@ -28,6 +28,7 @@ const NAMES: Record<IconName, true> = {
   plus: true,
   out: true,
   vault: true,
+  user: true,
 };
 
 it('draws a symbol for every icon name and names no icon the sprite lacks', () => {

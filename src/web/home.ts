@@ -246,11 +246,11 @@ function inflowPanel(
   const change =
     flow.change !== undefined ? `, ${flow.change < 0 ? 'down' : 'up'} ${String(Math.abs(flow.change))}%` : '';
   const arrivals = `${String(flow.count)} ${flow.count === 1 ? 'arrival' : 'arrivals'}${window}${change}`;
-  const bar = (v: bigint, tip: string): string => {
+  const bar = (v: bigint, tip: string, day: string): string => {
     if (v === 0n) return `<div class="bk" data-tip="${tip}"></div>`;
     const height = `${String((Number(v) / UNIT / peak) * 100)}%`;
     return (
-      `<div class="bk" data-tip="${tip}" tabindex="0" role="img" aria-label="${tip}" style="--h:${height}">` +
+      `<div class="bk" data-tip="${tip}" data-day="${day}" tabindex="0" role="img" aria-label="${tip}" style="--h:${height}">` +
       `<div class="bar" style="height:${height}"></div></div>`
     );
   };
@@ -259,7 +259,7 @@ function inflowPanel(
     ? updating
       ? ''
       : noneText(all, now, period, dated, offline)
-    : flow.bars.map((v, i) => bar(v, `${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC`)).join('');
+    : flow.bars.map((v, i) => bar(v, `${flow.dates[i] ?? ''}: ${formatRounded(v)} USDC`, flow.dates[i] ?? '')).join('');
   const half = String(Number((peak / 2).toFixed(2)));
   const scale = empty ? '' : `<span>${String(peak)}</span><span>${half}</span><span>0</span>`;
   const previousLabel = offline ? flow.previousLabel.replace('Yesterday', 'Day before') : flow.previousLabel;

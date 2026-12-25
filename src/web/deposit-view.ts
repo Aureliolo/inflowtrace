@@ -112,7 +112,7 @@ function headline(state: State): [Tone, IconName, string, string] {
     case 'held':
       return ['warn', 'alert', 'Held for review', heldId(state.badId) + REVIEW];
     case 'by-hand':
-      return ['ok', 'check', 'Credited by hand', 'A person at the business credited this payment.'];
+      return ['ok', 'user', 'Matched by hand', 'A person at the business matched this payment.'];
     case 'paid-out':
       return ['ok', 'check', 'Paid out', 'The business paid this money out of its treasury.'];
     case 'refunded':
