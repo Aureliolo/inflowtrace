@@ -295,6 +295,24 @@ describe('the decision card on Test mode', () => {
     expect(page.card()).toContain('Approve refund');
   });
 
+  it.each([
+    ['credit', '0.00 open unmatched, 8.00 held for customers'],
+    ['refund', '0.00 open unmatched, 6.65 held for customers'],
+  ])('counts a %s in the total before the next read shows it', async (kind, total) => {
+    const fetchFn = settleWith(() =>
+      Promise.resolve({ json: () => Promise.resolve({ ok: true, hash: 'c'.repeat(64) }) }),
+    );
+    const page = await live(fetchFn, exact());
+    expect(page.balance.innerHTML).toContain('1.35 open unmatched, 6.65 held for customers');
+    if (kind === 'refund') {
+      chain.read = never;
+      page.pick('refund');
+    }
+    await approve(page);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.balance.innerHTML).toContain(total);
+  });
+
   it('shows the steps and no second button once Approve is pressed', async () => {
     const page = await live(never, exact());
     await approve(page);

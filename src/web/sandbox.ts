@@ -42,6 +42,7 @@ import {
   sandboxOutcome,
   testCards,
   testView,
+  settledItems,
   waitingRowHtml,
   type Approval,
   type PendingPayment,
@@ -108,6 +109,7 @@ export function mountSandbox(
   let cards: StrayItem[] | undefined;
   let credited = '';
   let balance = '';
+  let counted: { items: DeskView['items']; held: bigint | undefined } = { items: [], held: undefined };
   let deliveries = '';
   let acting = false;
   let sending = false;
@@ -218,9 +220,11 @@ export function mountSandbox(
     updateSend();
   }
 
-  function showBalance(view: DeskView, held: bigint | undefined): void {
-    credited = creditedHtml(view.items, held, shown.customers);
-    if (held !== undefined) balance = balanceHtml(held, balanceBreakdown(held, view.items));
+  function showBalance(): void {
+    const { held } = counted;
+    const now = settledItems(counted.items, approved);
+    credited = creditedHtml(now, held, shown.customers);
+    if (held !== undefined) balance = balanceHtml(held, balanceBreakdown(held, now));
   }
 
   async function showSaved(): Promise<void> {
@@ -233,7 +237,8 @@ export function mountSandbox(
     treasury = kept.view.treasury;
     cards = readAndTrack([], kept.view.items, pinned, signedAt, legs, () => undefined, nowSeconds());
     items = kept.view.items;
-    showBalance(kept.view, kept.held);
+    counted = { items: kept.view.items, held: kept.held };
+    showBalance();
     render();
   }
 
@@ -276,7 +281,8 @@ export function mountSandbox(
       failed = false;
       readAt = nowSeconds();
       keepDesk(localStorage, read.config, read.view, readAt, held);
-      showBalance(read.view, held);
+      counted = { items: read.view.items, held };
+      showBalance();
       render();
       void readDeliveries(browserGet, WEBHOOKS_ENDPOINT).then((hooks) => {
         if (!hooks) return;
@@ -326,6 +332,8 @@ export function mountSandbox(
       if (outcome.ok) {
         approval.tx = outcome.hash;
         if (action.kind === 'credit') approval.doneAt = nowSeconds();
+        else if (counted.held !== undefined) counted.held -= item.deposit.amount;
+        showBalance();
       } else {
         approved.delete(tx);
         if (outcome.message === SANDBOX_DISABLED) {
