@@ -46,7 +46,7 @@ describe('the refund legs on a settled sandbox card', () => {
     expect(html).toContain('Arrived on Ethereum Sepolia');
     expect(html).toContain('Refunded</span>');
     expect(html).not.toContain('>Arrived</span>');
-    expect(panel(leg)).toContain('Refund on its way</span>');
+    expect(panel(leg)).toContain('Refund sent</span>');
     expect(panel(leg)).not.toContain('Refunded');
     expect(panel({ ...leg, unavailable: true })).toContain('Refund sent</span>');
     expect(panel(leg, leg.sentAt + 1801)).not.toContain('Refunded');

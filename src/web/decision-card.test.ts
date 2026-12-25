@@ -320,7 +320,10 @@ describe('the decision card', () => {
   it('shows the resolved and sending states in words with the approver', () => {
     const sending = read({ ...strong, progress: { ...sent, state: 'sending' } }, {});
     expect(text(sending.html)).toContain('Refund to the sender Approved by Treasury approver GCKL…CILM, 24 Dec, 08:58');
-    expect(sending.html).toContain('Sending refund');
+    expect(sending.html).toContain('Refund sent</span>');
+    const { choice, by, at } = sent;
+    const unsent = read({ ...strong, progress: { choice, by, at, state: 'sending' } }, {});
+    expect(unsent.html).toContain('Sending refund');
     const done = read({ ...strong, progress: { ...sent, state: 'resolved', choice: approvals.choice } }, {});
     expect(text(done.html)).toContain('Matched by hand to Alice Ltd, Customer 43');
   });
@@ -714,6 +717,8 @@ describe('what the Unmatched page asks of the card', () => {
     const view: DecisionView = { ...strong, progress: { ...sent, state: 'resolved', unconfirmed: true } };
     const shown = text(read(view).html);
     expect(shown).toContain('Arrival not confirmed yet');
+    expect(read(view).html).toContain('Refund sent</span>');
+    expect(read(view).html).not.toContain('Refunded</span>');
     expect(read(view).html).toContain('<li class=""><span class="sd"></span><b>Arrived</b>');
   });
 });

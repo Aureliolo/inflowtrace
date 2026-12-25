@@ -9,7 +9,7 @@ import { CONTRACT_REFUSALS } from '../refund/stellar.ts';
 import { sameAddress } from '../recovery/address.ts';
 import { actionsOf, reasonSentence, type StrayAction } from './actions.ts';
 import type { Approvals } from './approvals.ts';
-import { SETTLED_BADGES, badge, refundBadge, type RefundState } from './badges.ts';
+import { REFUND_SENT, SETTLED_BADGES, badge } from './badges.ts';
 import { icon, type IconName, spinIcon } from './icons.ts';
 import { shortId } from './shared.ts';
 import type { Simulation } from './simulate.ts';
@@ -53,7 +53,6 @@ export interface Progress {
   readonly said?: string;
   readonly first?: true;
   readonly unconfirmed?: boolean;
-  readonly refund?: RefundState;
   readonly tx?: string;
   readonly doneAt?: number;
   readonly arrival?: Link;
@@ -146,7 +145,9 @@ export function whyText(
 
 function badgesHtml(view: DecisionView, now: number): string {
   const { progress, suggested } = view;
-  if (progress?.refund !== undefined) return refundBadge(progress.refund);
+  const refund = progress?.choice.kind === 'refund' && progress.badge === undefined && progress.first !== true;
+  if (refund && (progress.state === 'sending' ? progress.tx !== undefined : progress.unconfirmed === true))
+    return REFUND_SENT;
   if (progress && progress.state !== 'sending')
     return SETTLED_BADGES[progress.badge ?? (progress.choice.kind === 'refund' ? 'Refunded' : 'Matched by hand')];
   const late = lateText(view.time, now);
@@ -270,17 +271,17 @@ function duration(seconds: number): string {
   return whole < 60 ? `${String(whole)} s` : `${String(Math.floor(whole / 60))} min ${String(whole % 60)} s`;
 }
 
-export function elapsedText(elapsed: number, limit: number, about: string): string {
+export function elapsedText(elapsed: number, limit: number, usual: string): string {
   const seconds = Math.max(0, Math.floor(elapsed));
   const clock = `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
-  return seconds > limit ? `Taking longer than usual, ${clock}` : `${clock} of about ${about}`;
+  return seconds > limit ? `Taking longer than usual, ${clock}` : `${clock}${usual}`;
 }
 
 export function clockText(progress: Progress, now: number): string {
   const elapsed = now - (progress.at ?? now);
-  if (progress.choice.kind !== 'refund') return elapsedText(elapsed, 10, '10 s');
-  const text = elapsedText(elapsed, 300, '5 min');
-  return text.replace(' of about 5 min', ', usually 1 to 5 minutes');
+  return progress.choice.kind === 'refund'
+    ? elapsedText(elapsed, 300, ', usually 1 to 5 minutes')
+    : elapsedText(elapsed, 10, ' of about 10 s');
 }
 
 export const stepHtml = (state: string, label: string, lines: readonly string[]): string =>

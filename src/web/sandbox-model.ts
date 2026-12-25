@@ -399,7 +399,7 @@ export function pollWhile(
 }
 
 export const transferClock = ({ sentAt }: { sentAt: number }, now: number): string =>
-  elapsedText(now - sentAt, LONGER_S, '2 min');
+  elapsedText(now - sentAt, LONGER_S, ' of about 2 min');
 
 export const pendingHtml = (payment: PendingPayment, now: number, customers: readonly Customer[] = []): string => {
   const { txHash, customerId, outcome, amount } = payment;
@@ -721,8 +721,6 @@ function progressOf(
   now: number,
 ): Progress {
   const { choice, at, tx, doneAt, postQuantum } = approval;
-  const refund =
-    choice.kind === 'refund' && tx !== undefined && doneAt === undefined ? refundState(leg, now) : undefined;
   const signer = postQuantum ? pq : sandboxApprover.publicKey;
   const first = approvedBefore(item.deposit, choice, signer ?? '')?.id ?? item.deposit.chain?.settled?.firstApprover;
   const before = first === undefined ? '' : `${testName(first, pq)} and `;
@@ -736,7 +734,7 @@ function progressOf(
     ...(needsSecond && first === undefined && doneAt === undefined && { first: true as const }),
     ...(tx !== undefined && { tx }),
     ...(doneAt !== undefined && { doneAt }),
-    ...(refund !== undefined && { refund, unconfirmed: refund === 'Refund sent' }),
+    ...(choice.kind === 'refund' && tx !== undefined && doneAt === undefined && { unconfirmed: stalled(leg, now) }),
     ...(answer?.tx !== undefined &&
       chain !== undefined && { arrival: { hash: answer.tx, url: CHAINS[chain].explorer + answer.tx } }),
   };
@@ -746,7 +744,6 @@ function elsewhereProgress(
   settled: NonNullable<NonNullable<Deposit['chain']>['settled']>,
   said: string,
   leg: RefundLeg | undefined,
-  now: number,
 ): Progress {
   const { kind, customerId } = settled;
   return {
@@ -756,7 +753,7 @@ function elsewhereProgress(
       kind === 'credit' && customerId !== undefined
         ? { kind: 'credit', customerId: BigInt(customerId) }
         : { kind: 'refund' },
-    ...(kind === 'refund' && { refund: refundState(leg, now) }),
+    ...(kind === 'refund' && { unconfirmed: refundState(leg) !== 'Refunded' }),
     ...(kind === 'release' && { badge: 'Released' as const }),
     ...(kind === 'payout' && { badge: 'Paid out' as const }),
   };
@@ -819,7 +816,7 @@ export function testView(
         now,
       ),
     }),
-    ...(elsewhere !== undefined && settled && { progress: elsewhereProgress(settled, elsewhere, leg, now) }),
+    ...(elsewhere !== undefined && settled && { progress: elsewhereProgress(settled, elsewhere, leg) }),
   };
 }
 
@@ -847,10 +844,11 @@ export const waitingLine = (count: number): string =>
     : `<div class="res info">${icon('clock')}<span>${String(count)} other ` +
       `${count === 1 ? 'deposit is' : 'deposits are'} waiting</span></div>`;
 
-function refundState(leg: RefundLeg | undefined, now: number): RefundState {
-  if (leg?.answer?.kind === 'received') return 'Refunded';
-  return !leg || leg.answer || leg.unavailable === true || isDelayed(leg, now) ? 'Refund sent' : 'Refund on its way';
-}
+const refundState = (leg: RefundLeg | undefined): RefundState =>
+  leg?.answer?.kind === 'received' ? 'Refunded' : 'Refund sent';
+
+const stalled = (leg: RefundLeg | undefined, now: number): boolean =>
+  !leg || leg.answer !== undefined || leg.unavailable === true || isDelayed(leg, now);
 
 export function waitingRowHtml(item: StrayItem, treasury: Treasury, busy = false, arrived = false): string {
   const { label, tone, glyph } = statusOf(item);
@@ -941,7 +939,7 @@ export function historyHtml(
     const facts: [string, string][] = [
       ...(leg ? [legRow(item, leg, now)] : []),
       [
-        settled.kind === 'refund' ? refundState(leg, now) : RESOLUTION[settled.kind],
+        settled.kind === 'refund' ? refundState(leg) : RESOLUTION[settled.kind],
         to + link(escapeHtml(shortId(settled.txHash))),
       ],
       [
@@ -954,7 +952,7 @@ export function historyHtml(
       `<div class="dc-hr"><button type="button" class="xb" aria-expanded="${String(open)}" data-hist="${tx}">` +
       `${icon('chev')}${escapeHtml(amountText(item, treasury))}</button>` +
       (settled.kind === 'refund'
-        ? refundBadge(refundState(leg, now))
+        ? refundBadge(refundState(leg))
         : resolution({ ...item, deposit: { ...item.deposit, chain } })) +
       `<span class="muted">${settled.at === undefined ? 'Time not recorded' : `${when({ ledgerTime: settled.at })} UTC`}</span>` +
       link('View') +
