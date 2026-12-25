@@ -10,6 +10,7 @@ import {
   isStellarHash,
   isTxHash,
   lookUp,
+  readLate,
   signClaim,
   sourceTime,
   type Found,
@@ -22,7 +23,9 @@ import {
   failureHtml,
   loadingHtml,
   pageHtml,
+  readingHtml,
   resultHtml,
+  stepsHtml,
   wrongWalletHtml,
 } from './deposit-view.ts';
 import { ICONS } from './icons.ts';
@@ -38,13 +41,23 @@ initCopy();
 byId('app').innerHTML = ICONS + pageHtml(tx);
 const result = byId('result');
 
-function offerClaim({ deposit }: Found): void {
+function offerClaim(read: Promise<Found>): void {
   const form = document.getElementById('claim');
-  if (!deposit || !form) return;
-  form.addEventListener('submit', (event) => {
+  const button = form?.querySelector('button');
+  form?.addEventListener('submit', (event) => {
     event.preventDefault();
-    void claim(deposit);
+    if (button) void press(button, read);
   });
+}
+
+async function press(button: HTMLButtonElement, read: Promise<Found>): Promise<void> {
+  const out = byId('claimed');
+  button.disabled = true;
+  out.innerHTML = readingHtml;
+  const { deposit } = await read;
+  out.innerHTML = '';
+  if (deposit) await claim(deposit);
+  button.disabled = false;
 }
 
 async function claim(deposit: NonNullable<Found['deposit']>): Promise<void> {
@@ -55,7 +68,7 @@ async function claim(deposit: NonNullable<Found['deposit']>): Promise<void> {
     return;
   }
   try {
-    const signed = await signClaim(ethereum, deposit, control('customer', HTMLInputElement).value);
+    const signed = await signClaim(ethereum, deposit, control('customer', HTMLInputElement).value, reads.iris);
     if ('code' in signed) out.innerHTML = claimedHtml(signed.code, location.href);
     else if ('badId' in signed) out.innerHTML = claimNoteHtml('bad', 'That is not a customer ID. Check the number.');
     else out.innerHTML = wrongWalletHtml(signed.wrongWallet, deposit.sender);
@@ -69,7 +82,11 @@ async function show(): Promise<void> {
   try {
     const found = await lookUp(reads, config, tx.toLowerCase(), parseDeposits(snapshotJson));
     result.innerHTML = resultHtml(found);
-    offerClaim(found);
+    const late = readLate(reads, found);
+    offerClaim(late.then((read) => read ?? found));
+    const read = await late;
+    const steps = result.querySelector('.steps-of');
+    if (read && steps) steps.outerHTML = stepsHtml(read);
   } catch (error) {
     if (!(error instanceof LookupFailed)) throw error;
     result.innerHTML = failureHtml(error.failure);
