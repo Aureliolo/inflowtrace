@@ -43,7 +43,7 @@ function invoiceSuggestions(needle: string, customers: readonly Customer[], rows
         label: `${invoice.reference}, ${state}, ${customerLabel(c.id, customers)}`,
         view: 'customers',
         open: customerRow(c.id),
-        exact: [invoice.reference],
+        exact: [invoice.reference, invoice.reference.replace(/^\D+/, '')],
       }));
   });
 }
