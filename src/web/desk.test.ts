@@ -15,6 +15,7 @@ interface Desk {
   answer: () => Promise<unknown>;
   reads: number;
   down: boolean;
+  transits: ((read: unknown) => void)[];
   again: Mock<() => void>;
   test: Mock<() => Promise<void>>;
 }
@@ -32,6 +33,7 @@ const desk = vi.hoisted((): Desk => ({
   answer: () => new Promise(() => undefined),
   reads: 0,
   down: false,
+  transits: [],
   again: vi.fn(),
   test: vi.fn(() => Promise.resolve()),
 }));
@@ -46,7 +48,10 @@ vi.mock('./sandbox.ts', () => ({ mountSandbox: () => desk.test }));
 vi.mock('./customers.ts', () => ({ mountPayLink: vi.fn(), customersHtml: () => '', payLinkButton: () => '' }));
 vi.mock('./transit.ts', async (original) => ({
   ...(await original<object>()),
-  readTransit: () => new Promise(() => undefined),
+  readTransit: () =>
+    new Promise((done) => {
+      desk.transits.push(done);
+    }),
 }));
 vi.mock('../scan/balance.ts', () => ({ readBalance: () => Promise.reject(new Error('down')) }));
 vi.mock('@stellar/freighter-api', () => ({ isConnected: () => new Promise(() => undefined) }));
@@ -265,6 +270,67 @@ describe('approving on the main desk above the approver limit', () => {
     });
     expect(view().progress).toBeUndefined();
     expect(view().approvals?.second).toBe('you');
+  });
+});
+
+describe('what the desk tells a screen reader and keeps from slow reads', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('marks the current page and the open deposit with a value', async () => {
+    vi.resetModules();
+    const byId = await open();
+    await vi.waitFor(() => {
+      expect(desk.hooks).toBeDefined();
+    });
+    const { stray } = await import('./testing.ts');
+    const [current, other] = [new Fake(), new Fake()];
+    current.dataset = { go: 'unmatched', tx: stray().deposit.txHash };
+    other.dataset = { go: 'home', tx: 'other' };
+    const list = byId('strays-open').children[2]?.firstElementChild;
+    if (list) list.querySelectorAll = () => [current, other] as never[];
+    hooks().lookAgain();
+    await vi.waitFor(() => {
+      expect(current.setAttribute).toHaveBeenCalledWith('aria-current', 'true');
+    });
+    expect(other.removeAttribute).toHaveBeenCalledWith('aria-current');
+
+    current.setAttribute.mockClear();
+    (document as unknown as { querySelectorAll: () => Fake[] }).querySelectorAll = () => [current, other];
+    const { addEventListener } = window as unknown as { addEventListener: Mock<(...args: unknown[]) => void> };
+    for (const [type, listen] of addEventListener.mock.calls) if (type === 'hashchange') (listen as () => void)();
+    expect(current.setAttribute).toHaveBeenCalledWith('aria-current', 'page');
+  });
+
+  it('puts no heading in the side menu before the page heading', async () => {
+    vi.resetModules();
+    const byId = await open();
+    expect(byId('app').innerHTML).toContain('<p>Public</p>');
+    expect(byId('app').innerHTML).not.toContain('<h4');
+  });
+
+  it('keeps the newer source read when an older one answers last', async () => {
+    vi.resetModules();
+    desk.transits = [];
+    const byId = await open('#home');
+    await vi.waitFor(() => {
+      expect(desk.transits).toHaveLength(1);
+    });
+    const [older] = desk.transits;
+    hooks().lookAgain();
+    await vi.waitFor(() => {
+      expect(desk.transits).toHaveLength(2);
+    });
+    desk.transits[1]?.({ burns: [], failed: [] });
+    await vi.waitFor(() => {
+      expect(byId('home-body').innerHTML).toContain('No payments in transit');
+    });
+    older?.({ burns: [], failed: [0, 6, 3, 2, 1] });
+    await new Promise((done) => {
+      setTimeout(done);
+    });
+    expect(byId('home-body').innerHTML).not.toContain('No data');
   });
 });
 
