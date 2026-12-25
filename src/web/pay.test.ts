@@ -660,6 +660,15 @@ describe('pay page announcements', () => {
     await page.press({ copy: '2' });
     expect(page.said.textContent).toBe('Copied');
   });
+
+  it('leaves a later message in place when the copy label goes back', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
+    const page = await boot();
+    await page.press({ copy: '2' });
+    page.said.textContent = 'Payment received.';
+    await page.wait(1500);
+    expect(page.said.textContent).toBe('Payment received.');
+  });
 });
 
 describe('pay page wallet button focus', () => {
@@ -678,6 +687,19 @@ describe('pay page wallet button focus', () => {
     expect(page.page()).not.toMatch(/data-act="connect"[^>]* disabled/);
     await page.press({ act: 'connect' });
     expect(hold.connects).toBe(1);
+  });
+
+  it('keeps the focus on Change through a redraw, never moving it to Pay', async () => {
+    const page = await connected();
+    const focus = vi.fn();
+    vi.stubGlobal('document', {
+      activeElement: new FakeElement({ act: 'change' }),
+      getElementById: () => null,
+      querySelector: (selector: string) => (selector === '[data-act="change"]' ? { focus } : null),
+    });
+    hold.offline = true;
+    await page.wait(10_000);
+    expect(focus).toHaveBeenCalled();
   });
 });
 
