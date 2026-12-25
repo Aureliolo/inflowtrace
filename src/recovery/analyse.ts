@@ -16,6 +16,7 @@ export type Analysed =
 export interface PaidInvoice {
   invoice: Invoice;
   covered?: bigint;
+  time?: number;
 }
 
 export function matchInvoices(
@@ -29,12 +30,13 @@ export function matchInvoices(
     left.splice(left.indexOf(invoice), 1);
     settled.push({
       invoice,
+      ...(p.time !== undefined && { time: p.time }),
       ...(p.amount < invoice.amount && p.fee !== undefined && { covered: invoice.amount - p.amount }),
     });
   };
   const named = (p: Paid): number => Number(p.reference !== undefined);
   const others: Paid[] = [];
-  for (const p of paid.toSorted((a, b) => named(b) - named(a))) {
+  for (const p of paid.toSorted((a, b) => named(b) - named(a) || (a.time ?? 0) - (b.time ?? 0))) {
     const exact = exactInvoice(left, p);
     if (exact) close(p, exact);
     else others.push(p);
@@ -49,21 +51,18 @@ export function matchInvoices(
   return { open: left, settled };
 }
 
-function withoutPaidInvoices(customers: readonly Customer[], earlier: readonly Deposit[]): Customer[] {
-  const paid = earlier.flatMap((d) => {
-    const s = d.chain?.settled;
-    return (s?.kind === 'credit' || s?.kind === 'release') && s.customerId !== undefined
-      ? [
-          {
-            customerId: s.customerId,
-            amount: d.amount,
-            fee: d.fee,
-            sourceChain: d.sourceChain,
-            reference: d.memo?.value,
-          },
-        ]
-      : [];
-  });
+type CustomerPaid = Paid & { customerId: string };
+
+function paidFor(deposit: Deposit, result: ReturnType<typeof classify>): CustomerPaid[] {
+  const settled = deposit.chain?.settled;
+  if (settled?.kind === 'refund') return [];
+  const customerId = result.status === 'attributed' ? String(result.customerId) : settled?.customerId;
+  if (customerId === undefined || (result.status !== 'attributed' && settled?.kind === 'payout')) return [];
+  const { amount, fee, sourceChain, memo, ledgerTime: time } = deposit;
+  return [{ customerId, amount, fee, sourceChain, reference: memo?.value, time }];
+}
+
+function withoutPaidInvoices(customers: readonly Customer[], paid: readonly CustomerPaid[]): Customer[] {
   return customers.map((c) => ({
     ...c,
     openInvoices: matchInvoices(
@@ -128,19 +127,23 @@ export function analyse(deposits: readonly Deposit[], customers: readonly Custom
   });
   const history = bySender(attributed);
   const named = bySender(unattributed);
-  const settled = deposits.flatMap((d, at) => (d.chain?.settled ? [{ at, deposit: d }] : []));
+  const paid = results.flatMap(({ deposit, result }, at) =>
+    result.status === 'own' ? [] : paidFor(deposit, result).map((p) => ({ ...p, at })),
+  );
   return results.map(({ deposit, result }, at): Analysed => {
     if (result.status === 'own') return { status: 'own', deposit };
     if (result.status === 'attributed')
       return { status: 'attributed', deposit, customerId: result.customerId, via: result.via };
     const before = arrivedBefore(deposits, at);
-    const earlier = settled.filter((s) => before(s.at)).map((s) => s.deposit);
     return {
       status: 'exception',
       exception: result,
       candidates: rankCandidates(
         result,
-        withoutPaidInvoices(customers, earlier),
+        withoutPaidInvoices(
+          customers,
+          paid.filter((p) => p.at !== at),
+        ),
         history(deposit.sender).filter((h) => before(h.at)),
         named(deposit.sender).filter((n) => before(n.at)),
       ).slice(0, TOP),

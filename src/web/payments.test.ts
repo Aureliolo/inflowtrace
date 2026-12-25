@@ -449,9 +449,7 @@ describe('payments table', () => {
   });
 
   it('says a released payment was matched by hand', () => {
-    expect(SETTLED_BADGES.Released).toContain(
-      'title="Matched by hand to the customer, then sent out of the treasury."',
-    );
+    expect(SETTLED_BADGES.Released).toContain('title="Matched to the customer, then sent out of the treasury."');
   });
 
   it('finds a reference of digits, and a hand match by either word or the Matched filter', () => {

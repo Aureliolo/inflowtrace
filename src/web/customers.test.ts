@@ -196,6 +196,18 @@ describe('customers list', () => {
     expect(out).toContain('<span class="muted">Paid, Northwind Supply covered the 0.0002 USDC transfer fee</span>');
   });
 
+  it('lets the older of two near payments close an invoice', () => {
+    const invoiced = config.customers.map((c) =>
+      c.id === 7n ? { ...c, openInvoices: [{ reference: 'INV-9', amount: 20_000_000n }] } : c,
+    );
+    const at = (ledgerTime: number, fee: bigint): DeskItem => ({
+      ...paid,
+      deposit: { ...paid.deposit, ledgerTime, fee, amount: 20_000_000n - fee, txHash: String(ledgerTime).repeat(8) },
+    });
+    const made = paymentRows([at(1, 3000n), at(2, 2000n)], config.treasury, invoiced, undefined, 1_797_334_000);
+    expect(customersHtml(config.deployments, invoiced, made)).toContain('covered the 0.0003 USDC transfer fee');
+  });
+
   it('closes an invoice once its amount is matched, credited or released to the customer', () => {
     const reference = (n: number): { reference: string; amount: bigint } => ({
       reference: `INV-${String(n)}`,
