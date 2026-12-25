@@ -1,5 +1,6 @@
 import { formatUnits, parseUnits, type Address } from 'viem';
 import { CHAINS, USDC_ASSET, type ChainName } from '../burn/chains.ts';
+import { U64_MAX } from '../cctp.ts';
 import { BurnRevertedError } from '../burn/send.ts';
 import { planBurn, type BurnCall } from '../burn/plan.ts';
 import { depositAddress } from '../deposit/address.ts';
@@ -22,8 +23,6 @@ export interface PaymentInput {
 }
 
 export type PaymentPlan = { ok: true; call: BurnCall } | { ok: false; reasons: string[] };
-
-const U64_MAX = 2n ** 64n - 1n;
 
 export interface PayLink {
   customerId?: string;

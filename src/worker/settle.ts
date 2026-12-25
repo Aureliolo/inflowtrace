@@ -9,6 +9,7 @@ import { setting } from '../stellar-cli.ts';
 import { actionsOf, perform, type Outcome, type StrayAction } from '../web/actions.ts';
 import { guarded, SendBusy, type SendGate, type Visitors } from './send-lock.ts';
 import { foreignOrigin, readCapped, refuse, reply, visitorKey } from './test-payment.ts';
+import { errorName } from '../result.ts';
 
 const DECIMAL = /^\d{1,20}$/;
 const TX_HASH = /^[0-9a-f]{64}$/;
@@ -95,7 +96,7 @@ export async function handleSettle(request: Request, deps: SettleDeps, config: S
   try {
     return await route(request, deps, config);
   } catch (error) {
-    console.error(`Settlement request failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
+    console.error(`Settlement request failed: ${errorName(error, 'unknown error')}.`);
     return refuse(502, 'The settlement service hit an error before anything was signed. Try again later.');
   }
 }

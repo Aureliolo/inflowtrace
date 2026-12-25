@@ -153,8 +153,9 @@ export type Sweep = { kind: 'swept'; tx: Hex } | { kind: 'waiting'; low: boolean
 export async function findSweep({ chain, source, to, amount, block, index }: Payment): Promise<Sweep> {
   const { logRange } = CHAINS[chain];
   const head = await source.head();
+  const windows = chain === 'avalanche-fuji' ? 50 : SWEEP_WINDOWS;
   let from = block;
-  for (let window = 0; window < SWEEP_WINDOWS && from <= head; window += 1) {
+  for (let window = 0; window < windows && from <= head; window += 1) {
     const end = from + logRange - 1n < head ? from + logRange - 1n : head;
     const out = (await source.sent(to, from, end)).find((l) => l.block > block || l.index > index);
     if (out) return { kind: 'swept', tx: out.tx };

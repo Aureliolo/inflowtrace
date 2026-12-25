@@ -1,7 +1,6 @@
 import { parseArgs, type ParseArgsConfig } from 'node:util';
+import { U64_MAX } from '../cctp.ts';
 import { messageOf, type CliResult } from '../result.ts';
-
-const U64_MAX = 2n ** 64n - 1n;
 
 export function customerOf(text: string | undefined): bigint {
   if (text === undefined) throw new Error('The customer id is missing.');

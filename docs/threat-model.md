@@ -1,6 +1,6 @@
 # Threat model
 
-Testnet only today. Each section says what a key can do, what it cannot, and what a leak costs. The money rules are in `docs/invariants.md`. The names in brackets are the checks that enforce each claim.
+Testnet only today. Each section says what a key can do, what it cannot, and what a leak costs. The money rules are in `docs/invariants.md`. The names in brackets are the checks that enforce each claim. The contracts have had no outside audit.
 
 ## Contract admin and deployer
 

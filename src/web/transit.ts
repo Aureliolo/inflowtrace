@@ -3,6 +3,7 @@ import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { inBatches } from '../in-batches.ts';
 import type { Burn, TimedReader } from '../watch/reader.ts';
 import { cachePut } from './cache.ts';
+import { wait } from './retry.ts';
 
 export interface TransitBurn {
   tx: Hex;
@@ -131,7 +132,7 @@ async function retryOnce<T>(read: () => Promise<T>): Promise<T> {
     return await read();
   } catch (error) {
     if (!rateLimited(error)) throw error;
-    await new Promise((resolve) => setTimeout(resolve, RETRY_WAIT_MS));
+    await wait(RETRY_WAIT_MS);
     return read();
   }
 }
