@@ -279,7 +279,7 @@ export function announce(text: string): void {
   if (box) box.textContent = text;
 }
 
-export function unsay(text: string): void {
+function unsay(text: string): void {
   const box = document.getElementById('said');
   if (box?.textContent === text) box.textContent = '';
 }
