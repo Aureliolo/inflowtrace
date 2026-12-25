@@ -349,6 +349,7 @@ fn receive_emits_the_muxed_id_in_the_transfer_and_one_arrival() {
         amount: 10_000_000,
     };
     assert_eq!(receiver_events, [arrival.to_xdr(&f.env, &f.receiver)]);
+    assert_eq!(arrival.topics(&f.env).len(), 2);
 }
 
 #[test]
