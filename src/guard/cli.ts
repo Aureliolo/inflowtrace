@@ -2,7 +2,7 @@ import { parse, usageError } from '../live/args.ts';
 import { messageOf, type CliResult } from '../result.ts';
 import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.ts';
 import { lookupRecipient, type LiveIo } from './live.ts';
-import { readSentBurn, sentResult, type SentResult } from './sent.ts';
+import { formatSent, readSentBurn, sentResult } from './sent.ts';
 
 const hex = (value: unknown, field: string): Uint8Array => {
   if (typeof value !== 'string' || !/^(?:0x)?(?:[0-9a-f]{2})*$/i.test(value))
@@ -66,13 +66,6 @@ function formatResult(result: CheckResult): string {
   return lines.join('\n');
 }
 
-function formatSent({ ok, refusals, warnings }: SentResult): string {
-  const lines = [ok ? 'Nothing in this burn stops the mint.' : 'This burn would strand the USDC:'];
-  for (const r of refusals) lines.push(`- ${r.code}: ${r.message}`);
-  for (const w of warnings) lines.push(`- warning ${w.code}: ${w.message}`);
-  return lines.join('\n');
-}
-
 export const GUARD_USAGE = 'inflowtrace guard check (<plan.json> | --tx <hash> --chain <name>) [--live] [--json]';
 
 export async function runGuard(
@@ -115,7 +108,7 @@ export async function runGuard(
     return { code: 2, out: `Cannot read the ${sent ? 'burn' : 'plan'}: ${reason}` };
   }
   const { plan, route, offline } = checked;
-  const judge = (found: CheckResult) => (sent ? sentResult(plan, found) : found);
+  const judge = (found: CheckResult) => (sent ? sentResult(plan, route, found) : found);
   let result = judge(offline);
   if (live === true && result.ok) {
     try {
@@ -125,6 +118,7 @@ export async function runGuard(
       return { code: 2, out: `The lookup failed and nothing was confirmed: ${reason}` };
     }
   }
-  const text = (): string => (sent ? formatSent(result) : formatResult(result as CheckResult));
+  const unread = live !== true && route.kind === 'forwarder';
+  const text = (): string => (sent ? formatSent(result, unread) : formatResult(result as CheckResult));
   return { code: result.ok ? 0 : 1, out: json === true ? JSON.stringify(result, null, 2) : text() };
 }
