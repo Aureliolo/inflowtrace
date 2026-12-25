@@ -372,7 +372,7 @@ describe('payments filters, paging and export', () => {
       'Amount (USDC),Exact amount (USDC),Movement,Status,Customer,Counterparty,Network,"Date (ISO 8601, UTC)",Stellar transaction,',
     );
     expect(line).toBe(
-      `1.50,1.4998050,In,Matched by hand,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(13)}`,
+      `1.50,1.4998050,In,Matched by hand,Customer 7,,Stellar,2026-12-15T11:26:38.000Z,${','.repeat(14)}`,
     );
     expect(paymentsCsv([{ ...exact, amount: 9_999_000n, belowMinimum: true }]).split('\n')[1]).toMatch(
       /^0\.9999,0\.9999000,/,
