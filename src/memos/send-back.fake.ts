@@ -1,0 +1,102 @@
+import { StrKey } from '@stellar/stellar-sdk/base';
+import { NETWORKS, type AccountRecord, type GetFetch, type HorizonIo, type Operation } from './horizon.ts';
+
+export const address = (seed: number): string => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, seed));
+export const [POOL, SENDER, OTHER] = [1, 2, 3].map(address) as [string, string, string];
+export const HASH = 'ab'.repeat(32);
+export const HASH_BASE64 = Buffer.from(HASH, 'hex').toString('base64');
+
+export interface Sent {
+  from?: string;
+  to?: string;
+  amount?: string;
+  day?: number;
+  memo?: string;
+  memoType?: string;
+  muxed?: string;
+  asset?: 'USDC';
+  tx?: string;
+}
+
+export const DEPOSIT: Sent = { tx: HASH };
+
+export const record = (balances: AccountRecord['balances'] = [], data: Record<string, string> = {}): AccountRecord => ({
+  sequence: '100',
+  data,
+  balances,
+});
+
+export interface World {
+  sent: Sent[];
+  accounts: Partial<Record<string, AccountRecord>>;
+  directory: { status: number; body: object | null };
+  failing: { part: string; status: number } | undefined;
+}
+
+function operation(sent: Sent, index: number): Operation {
+  const { from = SENDER, to = POOL, amount = '5.0000000', day = 20, memo, memoType, muxed, asset, tx } = sent;
+  return {
+    paging_token: String((BigInt(day) << 32n) + BigInt(index)),
+    type: 'payment',
+    transaction_successful: true,
+    created_at: `2026-12-${String(day).padStart(2, '0')}T10:00:00Z`,
+    transaction_hash: tx ?? `tx${String(index)}`,
+    from,
+    to,
+    ...(muxed !== undefined && { from_muxed: muxed }),
+    amount,
+    ...(asset === undefined
+      ? { asset_type: 'native' }
+      : { asset_type: 'credit_alphanum4', asset_code: asset, asset_issuer: NETWORKS.public.usdcIssuer }),
+    transaction: {
+      memo_type: memoType ?? (memo === undefined ? 'none' : 'text'),
+      ...(memo !== undefined && { memo }),
+    },
+  };
+}
+
+export function fakeWorld(changes: Partial<World> = {}) {
+  const world: World = {
+    sent: [DEPOSIT],
+    accounts: { [POOL]: record(), [SENDER]: record() },
+    directory: { status: 404, body: {} },
+    failing: undefined,
+    ...changes,
+  };
+  const urls: string[] = [];
+  const answer = (body: unknown, status = 200) =>
+    Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body) });
+  const found = (records: Operation[]) => answer({ _embedded: { records } });
+  const fetch: GetFetch = (url) => {
+    urls.push(url);
+    if (world.failing && url.includes(world.failing.part)) {
+      if (world.failing.status === 0) return Promise.reject(new TypeError('Failed to fetch'));
+      return answer({}, world.failing.status);
+    }
+    const { hostname, pathname, searchParams } = new URL(url);
+    if (hostname === 'api.stellar.expert') return answer(world.directory.body, world.directory.status);
+    const [, root, id = '', part] = pathname.split('/');
+    const ops = world.sent.map(operation);
+    if (root === 'transactions') return found(ops.filter((op) => op.transaction_hash === id));
+    if (part === undefined) {
+      const account = world.accounts[id];
+      return account ? answer(account) : answer({}, 404);
+    }
+    const cursor = searchParams.get('cursor');
+    return found(
+      ops
+        .filter(
+          (op) => (op.from === id || op.to === id) && (cursor === null || BigInt(op.paging_token) < BigInt(cursor)),
+        )
+        .sort((a, b) => Number(BigInt(b.paging_token) - BigInt(a.paging_token)))
+        .slice(0, 200),
+    );
+  };
+  const io: HorizonIo = {
+    fetch,
+    now: () => new Date('2026-12-22T15:00:00Z'),
+    sleep: () => Promise.resolve(),
+    say: () => undefined,
+  };
+  return { io, urls, world };
+}
