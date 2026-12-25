@@ -1488,6 +1488,10 @@ details.dt .kv {
   margin-top: 2px;
 }
 
+.kpi-c.off {
+  visibility: hidden;
+}
+
 dialog {
   border: 1px solid var(--border);
   border-radius: 10px;

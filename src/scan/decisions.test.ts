@@ -168,7 +168,9 @@ describe.each([
     const settled = settlements.get(`6:0x${nonce.toString('hex')}`);
     expect(settled).toMatchObject({ kind: 'release', approver: ben, firstApprover: ann });
     const item = stray({}, settled);
-    const exports = [resolvedCsv([item], config.treasury, config.customers, [{ publicKey: ann, name: 'Ann' }], [item])];
+    const exports = [
+      resolvedCsv([item], config.treasury, config.customers, [{ publicKey: ann, name: 'Ann' }], [item], 0),
+    ];
     for (const csv of exports) expect(csv).toContain(`${ann} and ${ben}`);
     expect(exports[0]).toMatch(/,,Ann$/m);
     const recorded: Settled = { kind: 'credit', txHash, approver: ben, firstApprover: ann };

@@ -235,7 +235,7 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
     ...(booked?.name !== undefined && { bookedName: booked.name }),
     ...(item.status === 'stray' && { reason: reasonOf(item, treasury) }),
     ...(settled !== undefined && {
-      decision: RESOLUTION[settled.kind],
+      decision: settled.kind === 'refund' ? 'Refund' : RESOLUTION[settled.kind],
       settlementTx: settled.txHash,
     }),
     ...(approvedBy !== undefined && { approvedBy }),
@@ -246,11 +246,23 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
   };
 }
 
-const landedRows = (items: readonly DeskItem[], customers: readonly Customer[], treasury: Treasury): PaymentRow[] =>
+const landedRows = (
+  items: readonly DeskItem[],
+  customers: readonly Customer[],
+  treasury: Treasury,
+  now: number,
+  legs: ReadonlyMap<string, RefundLeg>,
+): PaymentRow[] =>
   items.flatMap((item) => {
     const audit = auditOf(item, customers, treasury);
     const key = `${item.deposit.txHash}-${item.deposit.chain?.eventId ?? ''}`;
-    return arrived(item, customers, treasury).map((row) => ({ ...row, key, audit }));
+    return arrived(item, customers, treasury).map((row): PaymentRow => ({
+      ...row,
+      key,
+      audit,
+      ...(row.status === 'Refunded' &&
+        refundState(legs.get(row.stellarTx ?? ''), row.outAt, now) === 'Refund sent' && { refundSent: true as const }),
+    }));
   });
 
 export const SETTLES: ReadonlySet<PaymentRow['status']> = new Set(['Matched', 'Matched by hand', 'Released']);
@@ -276,6 +288,8 @@ export function paymentRows(
     items.filter((item) => treasury.assets.includes(item.deposit.asset)),
     customers,
     treasury,
+    now,
+    legs,
   );
   const burns = transit?.burns ?? [];
   const sameAs = (burn: TransitBurn): string => [burn.tx, burn.amount, burn.customerId].join('-');
@@ -288,12 +302,7 @@ export function paymentRows(
     sourceTx: burn.tx,
     ...who(burn.customerId, customers),
   }));
-  const unseen = landed.map((row): PaymentRow =>
-    row.status === 'Refunded' && refundState(legs.get(row.stellarTx ?? ''), row.outAt, now) === 'Refund sent'
-      ? { ...row, refundSent: true }
-      : row,
-  );
-  const all = [...unseen, ...waiting].sort((a, b) => b.time - a.time);
+  const all = [...landed, ...waiting].sort((a, b) => b.time - a.time);
   for (const customer of customers)
     for (const { invoice, time } of customerInvoices(customer, all).settled) {
       const payer = all.find(
@@ -532,7 +541,7 @@ const paymentFacets: readonly Facet<PaymentRow>[] = [
   {
     id: 'status',
     label: 'Status',
-    options: STATUSES.map((status) => [status, status]),
+    options: STATUSES.map((status) => [status, status === 'Refunded' ? 'Refunds' : status]),
     matches: (row, value) => row.status === value || (value === 'Matched' && row.status === 'Matched by hand'),
   },
   {
@@ -669,11 +678,13 @@ export function resolvedCsv(
   customers: readonly Customer[],
   approvers: readonly Approver[],
   earlier: readonly DeskItem[],
+  now: number,
+  legs: ReadonlyMap<string, RefundLeg> = new Map(),
 ): string {
   const items = new Map(done.map((item) => [item.deposit.txHash, item]));
   const nameOf = (key: string | undefined): string => approvers.find((a) => a.publicKey === key)?.name ?? '';
   const namesOf = (...keys: (string | undefined)[]): string => keys.map(nameOf).filter(Boolean).join(' and ');
-  return paymentsCsv(landedRows(done, customers, treasury), {
+  return paymentsCsv(landedRows(done, customers, treasury, now, legs), {
     head: [
       'Asset',
       'Arrival date (ISO 8601, UTC)',

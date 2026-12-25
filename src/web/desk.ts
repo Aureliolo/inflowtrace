@@ -1041,6 +1041,9 @@ function download(name: string, csv: string): void {
   link.click();
   URL.revokeObjectURL(link.href);
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) watcher.again();
+});
 document.addEventListener('click', ({ target }) => {
   if (!(target instanceof Element) || !target.closest('#export-strays') || !current) return;
   const { paid, open, done } = groupDesk(current.items);
@@ -1049,7 +1052,7 @@ document.addEventListener('click', ({ target }) => {
   download(
     resolved ? 'resolved' : 'unmatched',
     resolved
-      ? resolvedCsv(done, current.treasury, config.customers, approvers, earlier)
+      ? resolvedCsv(done, current.treasury, config.customers, approvers, earlier, now(), watcher.legs)
       : straysCsv(
           searched(visibleOpen(open, strayPicks, shownAt), searchText(), current.treasury, config.customers),
           current.treasury,

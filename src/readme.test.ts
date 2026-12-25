@@ -4,6 +4,7 @@ import { resolvedCsv } from './web/payments.ts';
 import { TRIES } from './web/try-attack.ts';
 import { MAX_OPEN_STRAYS, TEST_INVOICE_UNITS, TEST_LARGE_UNITS } from './web/sandbox-model.ts';
 import { config } from './web/testing.ts';
+import { REFUND_WINDOW_LEDGERS } from './worker/routes.ts';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 const readme = read('../README.md');
@@ -358,8 +359,14 @@ describe('the Try to break it panel and the Resolved export', () => {
     }
   });
 
+  it('gives the look-back window of a refund in hours', () => {
+    expect(reference).toContain(
+      `look-back window (about ${String(Math.round((REFUND_WINDOW_LEDGERS * 5) / 3600))} hours)`,
+    );
+  });
+
   it('lists every column of the Resolved export', () => {
-    const [header = ''] = resolvedCsv([], config.treasury, [], [], []).split('\n');
+    const [header = ''] = resolvedCsv([], config.treasury, [], [], [], 0).split('\n');
     const columns = [...header.matchAll(/"([^"]*)"|([^,]+)/gu)].map((m) => m[1] ?? m[2] ?? '');
     expect(columns.length).toBeGreaterThan(20);
     for (const column of columns) expect(reference).toContain(column);

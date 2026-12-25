@@ -291,7 +291,8 @@ export const stepHtml = (state: string, label: string, lines: readonly string[])
 function progressStatus({ progress }: DecisionView): Status {
   if (!progress || progress.state === 'resolved') return { tone: '', html: '' };
   if (progress.first) return line('sr', 'clock', 'Recording the first approval. No money moves yet.');
-  if (progress.state === 'sending') return line('sr', 'check', 'Sent. Confirming.');
+  if (progress.state === 'sending')
+    return line('sr', 'check', progress.refund === 'Refunded' ? 'Refunded.' : 'Sent. Confirming.');
   const what = progress.choice.kind === 'refund' ? 'Refund arrived' : 'Matched by hand';
   const after =
     progress.doneAt === undefined || progress.at === undefined || progress.doneAt - progress.at < 1
@@ -504,8 +505,11 @@ const utc = (at: number): string => `${approvedWhen(new Date(at * 1000).toISOStr
 
 function saidHtml(view: DecisionView, progress: Progress): string {
   const { choice } = progress;
-  const now = progress.state === 'sending';
-  const verb = choice.kind === 'refund' ? ['Refund to', 'Refunded to'] : ['Credit to', 'Matched by hand to'];
+  const now = progress.state === 'sending' && progress.refund !== 'Refunded';
+  const verb =
+    choice.kind === 'refund'
+      ? ['Refund to', progress.refund === 'Refund sent' ? 'Refund sent to' : 'Refunded to']
+      : ['Credit to', 'Matched by hand to'];
   const id = choice.kind === 'credit' ? String(choice.customerId) : undefined;
   const who = id === undefined ? 'the sender' : `${escapeHtml(nameOf(view, id))}, Customer ${id}`;
   const approved =
@@ -565,14 +569,17 @@ function stepsHtml(view: DecisionView, now: number): string {
   const { progress } = view;
   if (!progress || progress.first || (progress.tx === undefined && progress.state === 'resolved')) return '';
   const refund = progress.choice.kind === 'refund';
-  const done = progress.state !== 'sending' && progress.unconfirmed !== true;
+  const done =
+    progress.refund === undefined
+      ? progress.state !== 'sending' && progress.unconfirmed !== true
+      : progress.refund === 'Refunded';
   let confirming = [`<span data-clock>${clockText(progress, now)}</span>`];
   if (done)
     confirming =
       progress.doneAt === undefined || progress.at === undefined
         ? []
         : [`Took ${duration(progress.doneAt - progress.at)}`];
-  if (progress.unconfirmed) confirming = ['Arrival not confirmed yet'];
+  if (progress.unconfirmed && !done) confirming = ['Arrival not confirmed yet'];
   const place = refund
     ? [`On ${escapeHtml(view.chain)}`]
     : [`To ${escapeHtml(nameOf(view, String(progress.choice.customerId)))}`];
