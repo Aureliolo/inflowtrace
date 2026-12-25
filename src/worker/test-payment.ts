@@ -31,6 +31,7 @@ import {
   type Visitors,
 } from './send-lock.ts';
 import { TEST_PATH } from './routes.ts';
+import { errorName } from '../result.ts';
 
 export const ALLOWED_ORIGIN = 'https://inflowtrace.paradisia.ch';
 export const ALLOWED_ORIGINS = [ALLOWED_ORIGIN, 'https://inflowtrace.pages.dev'];
@@ -169,7 +170,7 @@ export async function handleTestPayment(
   try {
     return await route(request, makeDeps, config);
   } catch (error) {
-    console.error(`Test payment request failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
+    console.error(`Test payment request failed: ${errorName(error, 'unknown error')}.`);
     return nothingSent('The test payment service hit an error before it sent anything. Try again later.');
   }
 }
@@ -265,7 +266,7 @@ async function attempt(
   try {
     return await send(deps, receiver, issued, asked, gate, visitor);
   } catch (error) {
-    console.error(`Test payment failed: ${error instanceof Error ? error.name : 'unknown error'}.`);
+    console.error(`Test payment failed: ${errorName(error, 'unknown error')}.`);
     if (burnWasSent(error)) return refuse(502, 'The test payment may still be sending.');
     return nothingSent('The test payment could not be sent, so nothing was sent. Try again later.');
   }

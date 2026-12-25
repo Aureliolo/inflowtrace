@@ -1,7 +1,7 @@
 import { custom, encodeAbiParameters, encodeEventTopics, erc20Abi, pad, type Address, type Hex, type Log } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import { CHAINS } from '../burn/chains.ts';
-import { openSource, paysDepositAddress, type OpenSource, type SourceTx } from './deposit-address.ts';
+import { findSweep, openSource, paysDepositAddress, type OpenSource, type SourceTx } from './deposit-address.ts';
 import { lookUp, type Reads } from './deposit-model.ts';
 import { resultHtml } from './deposit-view.ts';
 import { depositAddressOf } from './pay-model.ts';
@@ -129,6 +129,25 @@ describe('a plain transfer', () => {
     expect(html).toContain('May still be waiting at the deposit address');
     expect(html).toContain('or it may have moved on already');
     expect(html).not.toContain('It moves on once');
+  });
+
+  it('finds a Fuji sweep made 90,000 blocks after the payment', async () => {
+    const late = source({
+      head: () => Promise.resolve(100_099n),
+      sent: (_, from, to) =>
+        Promise.resolve(from <= 90_100n && 90_100n <= to ? [{ tx: SWEEP, block: 90_100n, index: 0 }] : []),
+    });
+    const payment = {
+      chain: 'avalanche-fuji',
+      source: late,
+      tx: pad('0x01'),
+      to: ADDRESS,
+      amount: 1n,
+      more: false,
+      block: 100n,
+      index: 0,
+    } as const;
+    expect(await findSweep(payment)).toEqual({ kind: 'swept', tx: SWEEP });
   });
 
   it('says so when a transaction pays two deposit addresses', async () => {

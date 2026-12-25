@@ -9,15 +9,15 @@ import { receivedOnEvm, receiveOnEvm } from '../refund/evm.ts';
 import { classifyAttestations, type Attestation } from '../relayer/attestation.ts';
 import { isStellarBurn } from '../scan/message.ts';
 import { rpcCall, TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
-import { fetchEvents, settlement } from '../scan/scan.ts';
+import { fetchEvents, RETENTION_MARGIN, settlement } from '../scan/scan.ts';
 import { setting } from '../stellar-cli.ts';
 import { watchRpc } from '../watch/wiring.ts';
 import { REFUND_WINDOW_LEDGERS } from './routes.ts';
 import { guarded, SendBusy, type Gate } from './send-lock.ts';
+import { errorName } from '../result.ts';
 
 export const MAX_LEGS = 2;
 const MAX_CHECKED = 20;
-const RETENTION_MARGIN = 100;
 
 export interface PendingRefund {
   burnTx: string;
@@ -72,7 +72,7 @@ export async function completeRefunds(deps: RefundLegDeps, gate: Gate, say: (lin
         break;
       }
       problems += 1;
-      say(`refund ${burnTx} on ${chain}: ${error instanceof Error ? error.name : 'Error'}`);
+      say(`refund ${burnTx} on ${chain}: ${errorName(error)}`);
     }
   }
   return problems;

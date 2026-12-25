@@ -91,6 +91,9 @@ describe('initCopy', () => {
       closest(): this {
         return this;
       }
+      querySelector(): null {
+        return null;
+      }
     }
     let click: (event: { target: unknown }) => void = () => undefined;
     vi.stubGlobal('Element', Button);

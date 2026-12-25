@@ -87,7 +87,7 @@ import { evmReader, receiverBytes32, type TimedReader } from '../watch/reader.ts
 import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { mountMemos } from './memos.ts';
 import { mountSandbox } from './sandbox.ts';
-import { retrying } from './retry.ts';
+import { retrying, wait } from './retry.ts';
 import { GIVE_UP_S } from './sandbox-model.ts';
 import {
   depositHash,
@@ -442,10 +442,7 @@ const watcher = refundWatcher({
   fetchFn: (url) => fetch(url),
   endpoint: REFUND_LEG_ENDPOINT,
   now,
-  wait: (ms) =>
-    new Promise((resolve) => {
-      window.setTimeout(resolve, ms);
-    }),
+  wait,
   render: () => {
     queueMicrotask(() => {
       showUnmatched();

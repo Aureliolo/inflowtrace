@@ -1,6 +1,11 @@
 const WAITS_MS = [15_000, 30_000, 60_000, 120_000, 300_000];
 const IDLE_MS = 30 * 60_000;
 
+export const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
 export function retrying(read: (auto: boolean) => Promise<boolean>): (auto?: boolean) => Promise<void> {
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;

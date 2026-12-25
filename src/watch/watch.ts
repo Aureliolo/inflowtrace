@@ -4,7 +4,7 @@ import { formatExact } from '../recovery/format.ts';
 import type { Attestation, Attested } from '../relayer/attestation.ts';
 import type { DeliverResult } from '../relayer/deliver.ts';
 import { MIN_SWEEP, type DepositSweeps } from '../deposit/sweep.ts';
-import { messageOf } from '../result.ts';
+import { errorName, messageOf } from '../result.ts';
 import type { Burn, ChainReader } from './reader.ts';
 
 interface ChainState {
@@ -78,8 +78,7 @@ export function parseState(text: string): WatchState {
 export async function watch(deps: WatchDeps, options: WatchOptions): Promise<number> {
   const state = deps.load();
   let problems = 0;
-  const why = (error: unknown): string =>
-    options.errorNamesOnly ? (error instanceof Error ? error.name : 'Error') : messageOf(error);
+  const why = (error: unknown): string => (options.errorNamesOnly ? errorName(error) : messageOf(error));
   const problem = (line: string): void => {
     problems += 1;
     deps.say(line);

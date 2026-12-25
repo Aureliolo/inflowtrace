@@ -288,14 +288,15 @@ export function initCopy(): void {
   document.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest<HTMLElement>('[data-copy]') : null;
     if (!button) return;
-    const label = button.dataset['label'] ?? button.innerHTML;
+    const part = button.querySelector('span') ?? button;
+    const label = button.dataset['label'] ?? part.innerHTML;
     button.dataset['label'] = label;
     const say = (text: string): void => {
-      button.textContent = text;
+      part.textContent = text;
       announce(text);
       setTimeout(() => {
         unsay(text);
-        button.innerHTML = label;
+        part.innerHTML = label;
       }, 1500);
     };
     const value = button.dataset['copy'] ?? '';
