@@ -63,6 +63,9 @@ export function approverOf(record: Deployments, treasury: string): string {
   return pair.approver ?? pair.deployer;
 }
 
+export const receiversOf = ({ history = [], sandbox, ...current }: Deployments): string[] =>
+  [current, ...history, ...(sandbox ? [sandbox, ...(sandbox.history ?? [])] : [])].map((x) => x.receiver.id);
+
 export const depositFactoryOn = (record: Deployments, chain: ChainName): DepositFactory | undefined =>
   record[FACTORY_FIELD[chain]];
 

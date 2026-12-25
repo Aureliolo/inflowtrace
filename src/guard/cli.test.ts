@@ -89,7 +89,7 @@ describe('guard CLI', () => {
     const unknown = await run(['check', 'p.json', '--verbose'], plan());
     expect(unknown.code).toBe(2);
     expect(unknown.out).toBe(
-      '--verbose is not an option of this command.\nUsage: inflowtrace guard check <plan.json> [--live] [--json]',
+      '--verbose is not an option of this command.\nUsage: inflowtrace guard check (<plan.json> | --tx <hash> --chain <name>) [--live] [--json]',
     );
     expect((await run(['check', 'p.json', 'extra'], plan())).code).toBe(2);
   });

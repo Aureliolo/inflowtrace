@@ -9,7 +9,7 @@ Run `npx inflowtrace <command> --help` for every option. An unknown option print
 
 | Command | What it does |
 | --- | --- |
-| `guard check <plan.json>` | Checks a burn plan. `--live` also [looks the recipient up](guard.md#look-the-recipient-up). `--json` for machine output. |
+| `guard check <plan.json>` | Checks a burn plan. `--tx <hash> --chain <name>` [checks a testnet burn already sent](guard.md#check-a-burn-that-was-already-sent). `--live` also [looks the recipient up](guard.md#look-the-recipient-up). `--json` for machine output. |
 | `w <customerId>` | Prints the customer's W address on the treasury. |
 | `burn --chain <ethereum-sepolia\|base-sepolia\|arbitrum-sepolia\|op-sepolia\|avalanche-fuji> --amount <usdc> --customer <id>` | Runs the guard, then sends the burn. `--dry-run` sends nothing. |
 | `burn ... --fast` | Uses Circle's fast finality, so the USDC arrives about 30 seconds after the burn when `watch` is running. The amount is grossed up by Circle's fee so the customer gets at least what you asked, and the fee is capped at 10 basis points. Above the cap the burn is refused. |

@@ -25,7 +25,7 @@ A plan may also carry `maxFee`, `minFinalityThreshold` and `burnToken`. What the
 
 ## Look the recipient up
 
-`guard check <plan.json> --live` also reads public data for the network in the plan, then runs the same checks. Without `--live` nothing touches the network.
+In a clone of the repo, after `npm ci`, `npx inflowtrace guard check <plan.json> --live` also reads public data for the network in the plan, then runs the same checks. Without `--live` nothing touches the network.
 
 - A G or muxed recipient on the forwarder route is read from Horizon. It is refused when the account does not exist (`RECIPIENT_ACCOUNT_MISSING`), has no trustline to Circle's USDC (`TRUSTLINE_MISSING`), has one that is not authorized (`TRUSTLINE_NOT_AUTHORIZED`) or cannot take the amount under its limit (`TRUSTLINE_LIMIT_TOO_LOW`). A good trustline removes the `TRUSTLINE_REQUIRED` warning.
 - A contract recipient, and the receiver of the inflowtrace route, is read from the testnet RPC and refused when no contract exists there (`CONTRACT_NOT_FOUND`). On mainnet it is not looked up, and the guard warns (`CONTRACT_NOT_LOOKED_UP`).
@@ -35,13 +35,36 @@ A plan may also carry `maxFee`, `minFinalityThreshold` and `burnToken`. What the
 The answer holds for the moment of the lookup. The account can change before the mint. In your own sender, pass what the lookup found to the check, and treat a thrown error as not checked:
 
 ```js
+import { checkBurn, lookupRecipient } from 'inflowtrace/guard';
+
 const facts = await lookupRecipient(plan, route);
 const result = checkBurn(plan, route, facts);
 ```
 
+## Check a burn that was already sent
+
+`guard check --tx <burn transaction hash> --chain <source chain name>` reads a testnet burn from the source chain's public RPC, rebuilds the plan and runs the same checks. It signs and sends nothing. The chain names are those of `burn --chain`. It takes `--live` and `--json` too.
+
+In a clone of the repo, after `npm ci`:
+
+```sh
+npx inflowtrace guard check --chain ethereum-sepolia --tx 0x992d6154648ba851838d22b135e0118d62b265fabde16d44b76083f909137d5e
+```
+
+This is [a burn of ours to customer 7](deployment.md), and it prints `Nothing in this burn stops the mint.` Otherwise it exits 1 with the refusal codes under one of four lines:
+
+- `This burn would strand the USDC:`
+- `The receiver cannot deliver this burn:` The burn names another caller. Only that address can deliver it.
+- `This burn mints to a contract the guard does not know.` The USDC is stuck unless that contract exists and can pay it out.
+- `This burn cannot be delivered yet. The USDC is not lost:` With `--live`, when only the account or its trustline is at fault. Each code says what to do.
+
+A burn that cannot be read exits 2. A burn that names no caller shows as a warning, because anyone can deliver it. So does a refusal that only concerns the desk, such as an amount below 1 USDC on the inflowtrace route.
+
+A burn to one of the receivers recorded in `data/deployments.json` is checked on the inflowtrace route, and any other on the forwarder route. Without `--live`, a forwarder burn's recipient is not looked up, and the printed answer says so, `--json` does not. It does not look up whether the burn has already arrived. Mainnet burns are not read.
+
 ## On the account you already have
 
-Circle's forwarder, the contract that passes a CCTP mint on to a Stellar account, pays a muxed address too: your G account plus a customer number. You need no contract of ours. Of 63,298 CCTP deliveries to Stellar mainnet through it between 27 April and 24 December 2026, [3 carried a muxed address](market.md#how-often-a-cross-chain-deposit-carries-a-customer-number).
+Circle's forwarder, the contract that passes a CCTP mint on to a Stellar account, pays a muxed address too: your G account plus a customer number. You need no contract of ours. Of 63,298 CCTP deliveries to Stellar mainnet through it between 27 April and 24 December 2026 (standard transfers only from 17 December), [3 carried a muxed address](market.md#how-often-a-cross-chain-deposit-carries-a-customer-number).
 
 This runs offline and sends nothing. Install the package as above, save the code as `check.mjs` and pass your own account: `node check.mjs <your G address>`. The code reads it from `process.argv[2]`, so there is no sample address to send money to by mistake.
 

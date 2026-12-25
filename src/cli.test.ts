@@ -93,7 +93,7 @@ describe('inflowtrace CLI', () => {
   });
 
   it.each([
-    ['guard', 'inflowtrace guard check <plan.json> [--live] [--json]', '--json'],
+    ['guard', 'inflowtrace guard check (<plan.json> | --tx <hash> --chain <name>) [--live] [--json]', '--json'],
     [
       'recover',
       'inflowtrace recover <deposits.json> <customers.json> [--html <out.html>] [--decisions <out.json>]',
