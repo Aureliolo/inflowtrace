@@ -28,6 +28,7 @@ import {
   sessionKey,
   toStellarUnits,
   walletAdvice,
+  withInvoiceAmount,
   type NetworkId,
   type Progress,
   type Sent,
@@ -51,9 +52,10 @@ const CONFIRM_MS = 5000;
 const COPIED_MS = 1500;
 const STUCK_MS = 60_000;
 const FEE_WAIT_MS = 5000;
+const CHECK_WAIT_MS = 2000;
 const REFUSED_TTL_MS = 24 * 60 * 60_000;
 const config = parseConfig(deploymentsJson, customersJson);
-const link = parsePayLink(location.search, location.hostname);
+const link = withInvoiceAmount(parsePayLink(location.search, location.hostname), config);
 const phoneQuery = matchMedia('(max-width: 900px)');
 const touchQuery = matchMedia('(pointer: coarse)');
 const app = byId('app');
@@ -81,6 +83,7 @@ function start(customerId: string, amount: string): void {
   let alreadyPaid: AlreadyPaid | undefined;
   let anyway = false;
   let { invoice } = link;
+  let checking = !sent && invoiced({ config, customerId, amount, ...(invoice && { invoice }) });
   const unreadable = new Set<NetworkId>();
   let paymentOpen = false;
   let attempts = 0;
@@ -118,6 +121,7 @@ function start(customerId: string, amount: string): void {
       method,
       wallet: { ...wallet, stuck },
       progress,
+      ...(checking && { checking }),
       ...(alreadyPaid && !sent && !paymentOpen && { paid: { ...alreadyPaid, ...(anyway && { anyway }) } }),
       openedAt: session?.openedAt ?? Date.now(),
       ...(sent && {
@@ -142,24 +146,29 @@ function start(customerId: string, amount: string): void {
     const wasFolded = shown.includes('<details class="netd">');
     shown = html;
     const held = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : undefined;
-    const focus = held?.['net'] ?? held?.['method'];
     const act = held?.['act'];
+    const netFocus = held?.['net'] ?? (act === 'anyway' ? network : undefined);
+    const focus = netFocus ?? held?.['method'];
+    const onSummary = held !== undefined && document.activeElement === document.querySelector('.netd summary');
     const netsOpen =
       wasFolded && document.querySelector(`.netd[open] [data-net="${network}"][aria-pressed="true"]`) !== null;
-    const selector = act
-      ? act === 'check'
-        ? '[data-act="check"]'
-        : '.pay'
-      : phoneQuery.matches && held?.['net'] && !netsOpen
-        ? '.netd summary'
-        : focus && `[data-net="${focus}"],[data-method="${focus}"]`;
+    const selector =
+      act && act !== 'anyway'
+        ? act === 'check'
+          ? '[data-act="check"]'
+          : '.pay'
+        : onSummary || (phoneQuery.matches && netFocus && !netsOpen)
+          ? '.netd summary'
+          : focus && `[data-net="${focus}"],[data-method="${focus}"]`;
+    const logo = document.querySelector('.logo');
     app.innerHTML = `${ICONS}<div class="co">${html}</div>`;
+    if (logo) document.querySelector('.logo')?.replaceWith(logo);
     const nets = netsOpen ? document.querySelector<HTMLDetailsElement>('.netd') : null;
     if (nets) nets.open = true;
     if (selector)
       (
         document.querySelector<HTMLElement>(selector) ??
-        (act ? document.querySelector<HTMLElement>('[data-act]') : null)
+        (act && act !== 'anyway' ? document.querySelector<HTMLElement>('[data-act]') : null)
       )?.focus();
     fillEta();
   };
@@ -285,6 +294,7 @@ function start(customerId: string, amount: string): void {
       network: session?.network ?? sent?.network ?? network,
       ...(sent && { burn: sent.units }),
     };
+    const askedTx = sent?.tx;
     const polled = await pollOnce(reads, want, session, Date.now());
     if (polled?.progress) {
       unreadable.delete(want.network);
@@ -293,7 +303,7 @@ function start(customerId: string, amount: string): void {
     if (polled) {
       session = { ...polled.session, sent };
       save();
-      if (polled.progress) progress = polled.progress;
+      if (polled.progress && sentNow()?.tx === askedTx) progress = polled.progress;
     }
     if (wallet.account && wallet.balance !== undefined && wallet.balance < payUnits()) void loadBalance(wallet.account);
     render();
@@ -628,7 +638,7 @@ function start(customerId: string, amount: string): void {
     for (const details of document.querySelectorAll('details')) details.open = true;
   });
   const checkPaid = async (): Promise<void> => {
-    if (sent || !invoiced({ config, customerId, amount, ...(invoice && { invoice }) })) return;
+    if (!checking) return;
     const read = await import('./pay-paid.ts');
     const bill = await read.alreadyPaid(rpcFetch, config, BigInt(customerId), requested, invoice);
     if (bill === undefined) return;
@@ -637,10 +647,18 @@ function start(customerId: string, amount: string): void {
     render();
   };
 
+  const checked = (): void => {
+    checking = false;
+    render();
+  };
+
   loadFee();
   render();
   void poll();
-  void checkPaid().catch(() => undefined);
+  window.setTimeout(checked, CHECK_WAIT_MS);
+  void checkPaid()
+    .catch(() => undefined)
+    .finally(checked);
 }
 
 document.addEventListener('click', (event) => {
@@ -657,5 +675,7 @@ if (problem === undefined && link.customerId && link.amount) start(link.customer
 else
   app.innerHTML =
     `${ICONS}<div class="co inv">` +
-    (link.customerId === undefined && link.amount === undefined ? demoHtml() : invalidHtml()) +
+    (link.customerId === undefined && link.amount === undefined
+      ? demoHtml()
+      : invalidHtml(link.amount === undefined ? problem : undefined)) +
     `</div>`;

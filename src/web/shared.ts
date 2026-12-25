@@ -249,7 +249,11 @@ export function redraw(host: Element, html: string, asked = false): void {
     marked(host, mark)[place] ?? (inside.getAttribute('data-from') === null ? undefined : successor(inside));
   // A heading is only focusable once it is told to be.
   if (tabindex === '-1') target?.setAttribute('tabindex', '-1');
-  target?.focus({ preventScroll: true });
+  // A disabled control takes no focus, so its neighbour gets it.
+  const disabled = (target?.getAttribute('disabled') ?? null) !== null;
+  const reachable =
+    disabled && target ? target.parentElement?.querySelector<HTMLElement>('button:not([disabled])') : target;
+  reachable?.focus({ preventScroll: true });
 }
 
 export function focusHeading(host: Element): void {
