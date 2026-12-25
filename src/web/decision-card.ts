@@ -366,7 +366,8 @@ function statusLine(view: DecisionView, ui: DecisionUi): Status {
       'alert',
       `The approvals could not be read, so approving is off. ${linkButton('look', 'Look again')}`,
     );
-  if (view.noFunds) return line('warn', 'alert', 'Test mode cannot sign right now. It is restored within a day.');
+  if (view.noFunds)
+    return line('warn', 'alert', 'Test mode cannot sign right now. It is off until the operator restores it.');
   if (view.claimFault && !ui.touched)
     return line('warn', 'alert', escapeHtml(claimLine(view.claimFault.reason, view.claimFault.customerId)));
   if (view.wallet) return walletStatus(view.wallet);

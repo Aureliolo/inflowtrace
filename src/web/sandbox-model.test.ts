@@ -509,6 +509,7 @@ describe('the sandbox desk', () => {
       message: SANDBOX_DISABLED,
     });
     expect(sandboxOutcome({ ok: false, ...failure })).toEqual({ ok: false, message: SANDBOX_DISABLED });
+    expect(SANDBOX_DISABLED).toContain('It is off until the operator restores it.');
   });
 
   it('keeps the text of another rejection', async () => {
