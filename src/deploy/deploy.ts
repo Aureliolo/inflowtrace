@@ -53,6 +53,26 @@ export interface Listed {
   limit: bigint;
 }
 
+export function requireDeployer(
+  exec: Exec,
+  env: Record<string, string | undefined>,
+  contractsDir: string,
+  recorded: string,
+): void {
+  const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
+  let found: string | undefined;
+  try {
+    found = exec(stellarBin(env), ['keys', 'address', identity], contractsDir).stdout.trim();
+  } catch {
+    found = undefined;
+  }
+  if (found !== recorded)
+    throw new Error(
+      `The Test mode pair was deployed by ${recorded}, but the identity ${identity} is ${found ?? 'missing'}. ` +
+        'Check STELLAR_CONFIG_HOME and STELLAR_IDENTITY. Nothing was sent.',
+    );
+}
+
 export function deploy(
   exec: Exec,
   env: Record<string, string | undefined>,
@@ -61,6 +81,7 @@ export function deploy(
   customerIds: readonly string[],
   approver: Listed,
   pqApprover?: Listed,
+  say?: (line: string) => void,
 ): Deployments {
   const stellar = stellarBin(env);
   const identity = setting(env, 'STELLAR_IDENTITY') ?? DEFAULT_IDENTITY;
@@ -82,8 +103,10 @@ export function deploy(
     const created = stellarCmd('contract', 'deploy', '--wasm-hash', wasmHash, ...source, '--', ...constructorArgs);
     const uploadTx = txOf(upload.stderr);
     const deployTx = txOf(created.stderr);
+    const id = created.stdout.trim();
+    say?.(`${name} ${id} deployed in transaction ${deployTx ?? 'unknown'}`);
     if (!deployTx) throw new Error('The stellar CLI printed no transaction link for the deploy.');
-    return { id: created.stdout.trim(), wasmHash, ...(uploadTx && { uploadTx }), deployTx };
+    return { id, wasmHash, ...(uploadTx && { uploadTx }), deployTx };
   };
   const treasury = publish('treasury', [
     '--admin',
