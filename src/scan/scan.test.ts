@@ -825,4 +825,10 @@ describe('mergeDeposits', () => {
     expect(merged.map((d) => d.chain?.eventId)).toEqual(['old', 'same']);
     expect(merged[1]?.amount).toBe(7n);
   });
+
+  it('takes the transfer fee from the live copy of a deposit recorded without one', () => {
+    expect(mergeDeposits([recorded('same')], [{ ...recorded('same'), fee: 2000n }])).toEqual([
+      { ...recorded('same'), fee: 2000n },
+    ]);
+  });
 });

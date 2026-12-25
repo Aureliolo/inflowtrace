@@ -472,12 +472,15 @@ describe('follow', () => {
   });
 
   it('is credited when the arrival reaches the treasury', () => {
-    expect(follow(units('2'), MIN, seen({ held: units('2'), arrivals: [arrival('1.998998', 5)] }))).toEqual({
+    expect(
+      follow(units('2'), MIN, seen({ held: units('2'), arrivals: [{ ...arrival('1.998998', 5), fee: 10_020n }] })),
+    ).toEqual({
       stage: 'credited',
       received: units('2'),
       credited: units('1.998998'),
       at: 5,
       txHash: 'abc',
+      fee: 10_020n,
     });
   });
 
@@ -485,7 +488,7 @@ describe('follow', () => {
     const result = follow(
       units('2.5'),
       MIN,
-      seen({ burn: units('1'), arrivals: [arrival('1.4985', 4), arrival('1', 5)] }),
+      seen({ burn: units('1'), arrivals: [{ ...arrival('1.4985', 4), fee: 15_000n }, arrival('1', 5)] }),
     );
     expect(result).toMatchObject({ stage: 'credited', credited: units('2.4985') });
     expect(result).not.toHaveProperty('burnKnown');
@@ -528,7 +531,7 @@ describe('follow', () => {
 
   it('does not call a fee-sized excess more than requested', () => {
     expect(follow(units('2'), MIN, seen({ burn: units('2.00008'), arrivals: [arrival('2.00004')] }))).toMatchObject({
-      stage: 'credited',
+      stage: 'overpaid',
       received: units('2.00008'),
       credited: units('2.00004'),
       burnKnown: true,
@@ -536,10 +539,28 @@ describe('follow', () => {
     expect(follow(units('2'), MIN, seen({ arrivals: [arrival('2.5')] })).stage).toBe('overpaid');
   });
 
+  it('is short when a plain Stellar payment misses the amount, and says what is missing', () => {
+    const progress = follow(units('2'), MIN, seen({ arrivals: [arrival('1.998')] }));
+    expect(progress).toEqual({ stage: 'underpaid', received: units('1.998'), remaining: units('0.002') });
+    expect(headline(progress, units('2'), 'stellar')).toMatchObject({
+      title: '1.998 of 2.00 USDC arrived',
+      sub: 'Pay 0.002 USDC more.',
+    });
+  });
+
+  it('counts two payments that together reach the amount', () => {
+    expect(follow(units('2'), MIN, seen({ arrivals: [arrival('1'), arrival('1')] })).stage).toBe('credited');
+  });
+
   it('keeps the transfer fee of a payment that sent the whole amount', () => {
     const short = (amount: string) => follow(units('2'), MIN, seen({ arrivals: [{ ...arrival(amount), fee: 2000n }] }));
     expect(short('1.9998')).toMatchObject({ stage: 'credited', fee: 2000n });
-    expect(short('1.999799')).not.toHaveProperty('fee');
+    expect(short('1.999799')).toEqual({
+      stage: 'underpaid',
+      received: units('1.999799'),
+      remaining: units('0.000001'),
+    });
+    expect(short('2')).not.toHaveProperty('fee');
   });
 
   it('does not count an arrival below the minimum as credited', () => {
@@ -829,13 +850,11 @@ describe('attribute', () => {
 });
 
 describe('the rest of a part payment', () => {
-  it('treats a held amount within the bridge fee of the request as received, never part paid', () => {
-    expect(
-      follow(toStellarUnits('2'), 10_000_000n, { held: toStellarUnits('1.9995'), arrivals: [], now: 0 }).stage,
-    ).toBe('received');
-    expect(follow(toStellarUnits('2'), 10_000_000n, { held: toStellarUnits('1.5'), arrivals: [], now: 0 }).stage).toBe(
-      'underpaid',
-    );
+  it('treats a held amount as received only when it reaches the request', () => {
+    const stage = (held: string) =>
+      follow(toStellarUnits('2'), 10_000_000n, { held: toStellarUnits(held), arrivals: [], now: 0 }).stage;
+    expect(stage('2')).toBe('received');
+    expect(stage('1.9995')).toBe('underpaid');
   });
   it('marks an unfound sent step in the warning colour', () => {
     expect(timeline({ stage: 'sent', sent: 1n }, 'ethereum-sepolia', 1, true)[1]?.state).toBe('warn');

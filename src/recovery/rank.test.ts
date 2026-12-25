@@ -90,6 +90,14 @@ describe('rankCandidates amounts that a fast transfer can lift', () => {
     expect(evidence(amount)).toEqual([]);
   });
 
+  it('counts a deposit the transfer fee makes up to the invoice, and says so', () => {
+    const [line] = rankCandidates(exceptionOf({ amount: 9_998_000n, fee: 2000n }), [invoiced], [])[0]?.evidence ?? [];
+    expect(line).toBe(
+      'The amount 0.9998 matches open invoice INV-1 (1.00) once the 0.0002 USDC transfer fee is counted.',
+    );
+    expect(rankCandidates(exceptionOf({ amount: 9_997_999n, fee: 2000n }), [invoiced], [])).toEqual([]);
+  });
+
   it('claims no fast transfer for a deposit that did not come by CCTP from an EVM chain', () => {
     expect(rankCandidates(exceptionOf({ amount: 10_000_001n, sourceChain: 'stellar' }), [invoiced], [])).toEqual([]);
   });
