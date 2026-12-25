@@ -153,6 +153,12 @@ function details({ state, transfer, deposit, time, payment }: Found): string {
     (state.kind === 'refunded' && state.refund
       ? row('Refund transaction', txLink(state.refund.url.slice(0, -state.refund.tx.length), state.refund.tx))
       : '') +
+    (state.kind === 'paid-out'
+      ? (state.amount === undefined || state.amount === amount
+          ? ''
+          : row('Paid out amount', `${formatUsdc(state.amount)} USDC`)) +
+        row('Payout transaction', txLink(STELLAR_EXPLORER, state.tx))
+      : '') +
     '</dl>'
   );
 }

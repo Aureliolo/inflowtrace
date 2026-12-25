@@ -37,6 +37,7 @@ Test mode is shared by all visitors, so you may meet a limit:
 
 - 20 test payments a day across everyone, two for each visitor and one every 10 minutes.
 - Five open unmatched deposits at most. A payment to a listed customer still works.
+- Each visitor can settle 8 deposits a day in Test mode.
 - The refill that keeps the ID 443 deposit waiting looks every five minutes. It shares the 20 a day and stops once 10 have left in a day.
 
 The dialog names the limit you meet. The full rules are in [public routes and abuse](docs/threat-model.md#public-routes-and-abuse).
@@ -58,12 +59,12 @@ The dialog names the limit you meet. The full rules are in [public routes and ab
 - **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain.
 - **[Find a deposit](https://inflowtrace.paradisia.ch/deposit.html).** It shows where a payment is from its source transaction hash. On a payment the main treasury holds, an ordinary paying wallet can sign a claim link for the business. The link proves only that this wallet asks, and a person still decides.
 - **Missing memos.** `inflowtrace memos <G address>` and the desk's Missing memos page list what a pooled account received with no memo, and whose each likely is. On 10,148 real mainnet deposits with the memo hidden, it named a likely owner for 665 and was right for 657 ([method](docs/real-deposits.md)). We saw that whole week before we set the rule, so this is not a blind test.
-- **Post-quantum key.** On Test mode only, an ML-DSA-44 key (CAP-87) can approve a settlement. It is an approver, not an account. See [the post-quantum approver](docs/reference.md#post-quantum-approver-on-test-mode).
+- **Post-quantum key.** On Test mode only, an ML-DSA-44 key (CAP-87) can approve a settlement. It is an approver, not an account. To try it, open the Test mode page, pick a decision, turn on Post-quantum key and approve. See [the post-quantum approver](docs/reference.md#post-quantum-approver-on-test-mode).
 - **Webhooks.** Signed `POST` requests tell your own system about each event. See [docs/webhooks.md](docs/webhooks.md).
 
 ## Add it to your stack
 
-Both need Node 24 or newer. Save each as an `.mjs` file and run it with `node`.
+The example below needs Node 24 or newer. Save it as an `.mjs` file and run it with `node`.
 
 **Check a transfer before you send it.** Install with `npm install --allow-git=root github:Aureliolo/inflowtrace`. It prints `safe to burn`. The ids are our testnet receiver. More in [docs/guard.md](docs/guard.md).
 
@@ -83,25 +84,7 @@ const { ok, refusals } = checkBurn(
 console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
 ```
 
-**Verify a webhook.** It needs no install. It prints `true false`: the signed body passes and a changed one fails. Keep `verify` and give it the raw body and the `Inflowtrace-Signature` header.
-
-```js
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
-export function verify(secret, rawBody, header, toleranceSeconds = 300) {
-  const parts = Object.fromEntries(header.split(',').map((part) => part.split('=')));
-  if (!/^\d+$/.test(parts.t ?? '') || Math.abs(Date.now() / 1000 - Number(parts.t)) > toleranceSeconds) return false;
-  const expected = createHmac('sha256', secret).update(`${parts.t}.${rawBody}`).digest();
-  const given = Buffer.from(parts.v1 ?? '', 'hex');
-  return given.length === expected.length && timingSafeEqual(given, expected);
-}
-
-const secret = 'your-webhook-secret';
-const body = '{"id":"deposit.credited:0:1"}';
-const t = Math.floor(Date.now() / 1000);
-const v1 = createHmac('sha256', secret).update(`${t}.${body}`).digest('hex');
-console.log(verify(secret, body, `t=${t},v1=${v1}`), verify(secret, `${body} `, `t=${t},v1=${v1}`));
-```
+**Verify a webhook.** Each request carries an `Inflowtrace-Signature` header. [docs/webhooks.md](docs/webhooks.md) has a `verify` function to copy, with no install.
 
 ## How to run and test
 
@@ -129,11 +112,13 @@ rustup toolchain install stable --profile minimal --component rustfmt --componen
 cargo install cargo-shear
 ```
 
+To check any Stellar account without a clone, run `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>`, which lists each deposit that arrived with no memo and whose it likely is. npm 11 needs no `--allow-git` flag.
+
 Every command is in [docs/reference.md](docs/reference.md). Testnet ids, recorded cases and the wasm check, with the exact versions for `npm run build:contract`, are in [docs/deployment.md](docs/deployment.md).
 
 ### Quality
 
-`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, vitest, unused-code and duplicate checks. `npm run check:web` loads the pages in a headless browser and is run separately. The treasury has a seeded sequence test (`random_sequences_keep_the_treasury_invariants`) of 2,000 random steps over five seeds, and a proptest (`any_mix_of_settlement_routes_conserves_the_balance_and_settles_each_deposit_once`).
+`npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code and duplicate checks. `npm run check:web` loads the pages in a headless browser with an axe-core accessibility audit, and is run separately. So is `npm run mutants`, a [mutation check](docs/reference.md#mutation-check) of the contracts: in its last run no mutant survived, with 66 caught in the receiver and 62 in the treasury. There is one workflow, with read-only permission and actions pinned by commit, so no workflow linter such as zizmor or actionlint runs. The treasury has a seeded sequence test (`random_sequences_keep_the_treasury_invariants`) of 2,000 random steps over five seeds, and a proptest (`any_mix_of_settlement_routes_conserves_the_balance_and_settles_each_deposit_once`).
 
 `npm run attack` simulates attacks on the deployed testnet contracts, submits nothing and needs no secret. It exits 1 if an attack is accepted or fails for an unexpected reason. A skipped attack is reported and does not fail the run. The post-quantum attacks need an open unmatched deposit in Test mode: if there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
 
@@ -152,7 +137,7 @@ burn on an EVM testnet --(Circle attests)--> receiver --> treasury, W(treasury, 
 
 - **Guard.** `inflowtrace guard check` and `inflowtrace burn` read a burn plan before anything is sent. `burn` refuses less than 1 USDC.
 - **Arrival.** The burn names our receiver as `mintRecipient` and as the only allowed `destinationCaller`, with the 8-byte customer ID as hook data. The receiver reads the ID from the attested message, pays the treasury at `W(treasury, id)` and stores the arrival under its source domain and CCTP nonce. A Stellar payment made through the receiver's `pay` is booked the same way. A plain transfer that skips it is matched by its W address off chain only.
-- **Recovery.** The desk shows each unmatched deposit with a suggested decision. A listed approver signs one decision with their own key, and `refund`, `credit`, `release` or `payout` settles it on chain.
+- **Recovery.** The desk shows each unmatched deposit with a suggested decision. A listed approver signs one decision with their own key, and `refund`, `credit` or `payout` settles it on chain. Only the admin can `release` a paid or credited arrival.
 
 ## What the contract enforces
 
@@ -194,13 +179,14 @@ A summary of public repos. The [full table](docs/comparison.md) gives the commit
 ## What is not covered
 
 - Testnet only. There is no mainnet deployment. Only the Missing memos page and `inflowtrace memos` read mainnet, and they send nothing.
-- The desk settles only what reaches the treasury through CCTP or `pay`. For a missing memo at another account, such as the 114, it only names an owner. We have no figure for how often a CCTP transfer carries a wrong customer ID.
+- The desk settles only what reaches the treasury through CCTP or `pay`. For a missing memo at another account, such as the 114, at most it names a likely owner. We have no figure for how often a CCTP transfer carries a wrong customer ID.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck. The pay page warns about this after connecting.
 - The hosted relayer (a scheduled Cloudflare Worker) reads only the last 150 blocks of Ethereum Sepolia (about 30 minutes), the last 9,000 blocks of Base Sepolia (about 5 hours) and as far back as 2 to 5 hours on the other three, and only the 10 newest burns of at least 1 USDC per chain. One it saw but could not finish is retried for 24 hours (at most 5 per chain). One never seen, such as during an outage, or smaller, needs `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
 - The hosted relayer delivers within about 1 to 2 minutes of a fast transfer on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
-- Four of the replay's nine unmatched deposits are hand-written, because testnet cannot make them cheaply.
-- The main treasury's admin lists approvers and cannot settle. Earlier treasuries keep one key for both. Production needs the admin on a multisig account that is not in the approver set, and more approvers. The contract does not require two approvers to agree on a decision: that agreement would be kept off chain. The contract sets no spending limit for an approver beyond the open total.
+- Three of the replay's eight unmatched deposits are hand-written, because testnet cannot make them cheaply.
+- The main treasury's admin lists approvers and cannot settle an unmatched deposit. Earlier treasuries keep one key for both. Production needs the admin on a multisig account that is not in the approver set, and more approvers. The contract does not require two approvers to agree on a decision: that agreement would be kept off chain. The contract sets no spending limit for an approver beyond the open total.
+- The main treasury runs older code than the source here. It was built from commit `956f6a3`, before the post-quantum approver.
 - `scan` sees only about seven days of events. The demo replay keeps the recorded run.
 
 ## How AI was used

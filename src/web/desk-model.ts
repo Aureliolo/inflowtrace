@@ -4,7 +4,7 @@ import type { Approver } from '../demo/demo.ts';
 import type { Decision } from '../recovery/decide.ts';
 import { withDecisions } from '../scan/decisions.ts';
 import { TESTNET_RPC, type RpcFetch } from '../scan/rpc.ts';
-import { depositsJson, scan } from '../scan/scan.ts';
+import { depositsJson, scan, type Lookups } from '../scan/scan.ts';
 import { mergeDeposits, parseDeposits } from '../recovery/load.ts';
 import type { Deposit, Treasury } from '../recovery/types.ts';
 import { cachePut } from './cache.ts';
@@ -96,6 +96,7 @@ export async function loadDesk(
   signed?: Signed,
   snapshot: readonly Deposit[] = [],
   recentLedgers?: number,
+  lookups?: Lookups,
 ): Promise<DeskView> {
   const { deployments, treasury } = config;
   const read = await scan(fetchFn, {
@@ -104,6 +105,7 @@ export async function loadDesk(
     treasury: deployments.treasury.id,
     receiver: deployments.receiver.id,
     recentLedgers,
+    lookups,
   });
   const recorded = snapshot.map((deposit) => {
     const { chain, txHash } = deposit;

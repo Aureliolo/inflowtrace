@@ -20,6 +20,6 @@ export function verify(secret, rawBody, header, toleranceSeconds = 300) {
 }
 ```
 
-`verifySignature` in `src/webhook/sign.ts` is the same check for TypeScript and Workers, and it accepts several `v1` values for a secret rotation. Answer with any 2xx. A delivery that fails is tried again on a later run. An event is dropped after about 7 days in Test mode and 6 to 7 hours for the main treasury. The operator sets the secret and the endpoints as Worker secrets, as in [deployment.md](deployment.md#webhooks).
+`verifySignature` in `src/webhook/sign.ts` is the same check for TypeScript and Workers, and it accepts several `v1` values for a secret rotation. Answer with any 2xx. A delivery that fails is tried again on a later run. A Test mode event can be delivered for about 7 days after its payment arrived, and a main treasury event for 6 to 7 hours. Then it is dropped. After a long pause, such as with no endpoint set, the Worker reads the main treasury on from where it stopped, up to the about 7 days the RPC keeps. What it missed can then be delivered for about 6 more hours. The operator sets the secret and the endpoints as Worker secrets, as in [deployment.md](deployment.md#webhooks).
 
 To see it with no key, open the Test mode page and its "Webhook deliveries" section. The Worker sends the Test mode treasury's events to its own `/webhook-receiver` route, which verifies the signature and keeps the last ten. The page shows each event, its time, whether the signature was valid and the payload behind Details.

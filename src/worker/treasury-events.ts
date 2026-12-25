@@ -17,6 +17,8 @@ export type Notes = Pick<Gate, 'pending' | 'remember'>;
 // getEvents returns at most 10000 events in one call.
 const LIMIT = 10_000;
 const SLACK_LEDGERS = 720;
+// One call looks at 10,000 ledgers at most, so this covers all the RPC keeps.
+const READ_BUDGET = 14;
 
 type Origin = Pick<CctpMessage, 'sender' | 'hookLength'> & { sourceTx?: string };
 
@@ -87,11 +89,31 @@ export async function traced(items: readonly DeskItem[], notes: Notes): Promise<
   );
 }
 
+async function readOn(fetchFn: RpcFetch, rpcUrl: string, filter: object[], startLedger: number, requests: number) {
+  const events: RawEvent[] = [];
+  let cursor: string | undefined;
+  for (let left = requests; ; left -= 1) {
+    // The RPC refuses a start ledger together with a cursor.
+    const page = (await rpcCall(fetchFn, rpcUrl, 'getEvents', {
+      ...(cursor === undefined && { startLedger }),
+      filters: filter,
+      pagination: { limit: LIMIT, ...(cursor && { cursor }) },
+    })) as { events: RawEvent[]; cursor: string; latestLedger: number };
+    events.push(...page.events);
+    const at = Number(BigInt(page.cursor.split('-')[0] ?? 0) >> 32n);
+    const done = page.events.length < LIMIT && at >= page.latestLedger;
+    if (done || left <= 1 || page.cursor === cursor)
+      return { events, done, latestLedger: page.latestLedger, readTo: at };
+    cursor = page.cursor;
+  }
+}
+
 export async function treasuryEvents(
   config: WebConfig,
   notes: Notes,
   fetchFn: RpcFetch,
   rpcUrl: string,
+  requests = READ_BUDGET,
 ): Promise<WebhookEvent[]> {
   const { deployments, customers, treasury } = config;
   const target = {
@@ -101,24 +123,26 @@ export async function treasuryEvents(
     receiver: deployments.receiver.id,
   };
   const watchKey = `watch:${target.treasury}`;
-  const watch = await recall<{ from: number; seen: number }>(notes, watchKey);
+  const watch = await recall<{ from: number; seen: number; until?: number }>(notes, watchKey);
   if (!watch) {
     const { latestLedger } = (await rpcCall(fetchFn, rpcUrl, 'getHealth')) as { latestLedger: number };
     await keep(notes, watchKey, { from: latestLedger, seen: latestLedger - 1 });
     return [];
   }
-  let read: { events: RawEvent[]; latestLedger: number };
-  try {
-    read = (await rpcCall(fetchFn, rpcUrl, 'getEvents', {
-      startLedger: watch.from,
-      filters: filters(target),
-      pagination: { limit: LIMIT },
-    })) as typeof read;
-  } catch (error) {
-    // The RPC drops old ledgers, so after a long stop the watch starts again from the newest one.
-    if (error instanceof Error && error.message.includes('ledger range')) await notes.remember(watchKey, '');
-    throw error;
-  }
+  let start = watch.from;
+  const readFrom = () => readOn(fetchFn, rpcUrl, filters(target), start, requests);
+  const read = await readFrom().catch(async (error: unknown) => {
+    if (!(error instanceof Error && error.message.includes('ledger range'))) throw error;
+    const { oldestLedger } = (await rpcCall(fetchFn, rpcUrl, 'getHealth')) as { oldestLedger: number };
+    if (oldestLedger <= start) throw error;
+    const unread = watch.until === undefined ? start : watch.until - STRAY_SCAN_LEDGERS + 1;
+    if (oldestLedger > unread)
+      console.log(
+        `main treasury events: the RPC no longer holds ledgers ${String(unread)} to ${String(oldestLedger - 1)}, so any event in them that was not sent is lost.`,
+      );
+    start = oldestLedger;
+    return readFrom();
+  });
   const booked = bookedArrivals(read.events, target.receiver);
   const receivedBy = async (eventId: string): Promise<CctpMessage | undefined> => {
     const arrival = booked.get(eventId);
@@ -141,11 +165,16 @@ export async function treasuryEvents(
     await keep(notes, `arrived:${key}`, arrived);
     seen = Math.max(seen, chain.ledger);
   }
-  const from =
-    read.latestLedger - watch.from > STRAY_SCAN_LEDGERS + SLACK_LEDGERS
-      ? read.latestLedger - STRAY_SCAN_LEDGERS
-      : watch.from;
-  if (from !== watch.from || seen !== watch.seen) await keep(notes, watchKey, { from, seen });
+  const { done, latestLedger } = read;
+  const paused = latestLedger - (watch.until ?? start + STRAY_SCAN_LEDGERS) > 2 * SLACK_LEDGERS;
+  const held = watch.until !== undefined && latestLedger < watch.until ? watch.until : undefined;
+  const until = done ? (paused ? latestLedger + STRAY_SCAN_LEDGERS : held) : undefined;
+  let from = start;
+  if (!done) from = Math.max(start, read.readTo);
+  else if (until === undefined && latestLedger - start > STRAY_SCAN_LEDGERS + SLACK_LEDGERS)
+    from = latestLedger - STRAY_SCAN_LEDGERS;
+  if (from !== watch.from || seen !== watch.seen || until !== watch.until)
+    await keep(notes, watchKey, { from, seen, until });
 
   const source = { treasury: target.treasury, network: deployments.network };
   const items = deskItems({
