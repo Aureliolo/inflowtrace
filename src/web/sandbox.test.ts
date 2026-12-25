@@ -284,6 +284,37 @@ describe('the decision card on Test mode', () => {
     expect(page.card()).toContain('Test mode and Test mode with a post-quantum key');
   });
 
+  it.each([
+    ['a success', { ok: true, hash: 'c'.repeat(64) }, 'Approved. The payment is credited.'],
+    [
+      'a first approval',
+      { ok: false, message: RECORDED },
+      'First approval recorded. A second approver must approve too.',
+    ],
+    [
+      'a refusal',
+      { ok: false, message: 'The settlement was refused.' },
+      'Nothing was sent: The settlement was refused.',
+    ],
+    [
+      'an error',
+      { ok: false, message: 'Lost.', unanswered: true, signed: { hash: 'd', url: 'https://example.org' } },
+      'The transaction was sent and its result is unknown, so do not send it again.',
+    ],
+  ])('says the outcome of %s once', async (_name, answer, line) => {
+    const page = await live(
+      settleWith(() => Promise.resolve({ json: () => Promise.resolve(answer) })),
+      exact(),
+    );
+    const said = page.byId('sandbox-said');
+    const written: string[] = [];
+    Object.defineProperty(said, 'innerHTML', { set: (html: string) => written.push(html) });
+    await approve(page);
+    await vi.advanceTimersByTimeAsync(10);
+    await page.refresh?.();
+    expect(written.filter((html) => html !== '')).toEqual([line]);
+  });
+
   it('says a first approval is being recorded, with no money on its way', async () => {
     chain.limit = '15000000';
     const page = await live(never, large());
@@ -583,6 +614,23 @@ describe('the decision card on Test mode', () => {
     type('43');
     expect(input.dataset['aria-invalid']).toBe('false');
     expect(page.byId('test-payment-hint').className).toBe('hint');
+  });
+
+  it('writes the dialog hint only when it changes', async () => {
+    const page = await live(availability(), exact());
+    await page.openSend();
+    const hint = page.byId('test-payment-hint');
+    let text = hint.textContent;
+    let writes = 0;
+    Object.defineProperty(hint, 'textContent', {
+      get: () => text,
+      set: (next: string) => {
+        text = next;
+        writes += 1;
+      },
+    });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(writes).toBe(0);
   });
 
   it('shows the steps and no second button once Approve is pressed', async () => {

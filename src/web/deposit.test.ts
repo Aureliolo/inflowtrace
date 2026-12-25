@@ -515,7 +515,8 @@ describe('the lookup', () => {
     expect(html).toContain('method="get"');
     expect(html).toContain(`deposit.html?tx=${EXAMPLE_TX}`);
     expect(html).not.toContain('<b>');
-    expect(html).toContain('role="status"');
+    expect(html).not.toContain('role="status"');
+    expect(readFileSync(new URL('deposit.html', import.meta.url), 'utf8')).toContain('id="said" role="status"');
   });
 
   it('puts the focus back in the field after a search, and takes none on a fresh page', () => {
@@ -564,6 +565,13 @@ describe("Circle's transfer, step by step", () => {
     const html = await steps(clocked());
     expect(html).toContain('In the same transaction.');
     expect(times(html)).toEqual([BURNED, ARRIVED].map(at));
+  });
+
+  it('names the state of a step, not by its icon alone', async () => {
+    expect(await steps(clocked(), [deposit(999n, refunded)])).toContain('<span class="sr">Done</span>');
+    scanned(deposit(null));
+    const held = await steps(clocked());
+    expect(held).toContain('aria-current="step"><span class="sd"><span class="sr">In progress</span>');
   });
 
   it('gives no time to the step Circle signs', async () => {

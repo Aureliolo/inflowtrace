@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DeskItem } from '../demo/demo.ts';
 import {
   ageText,
+  delayedNews,
   homeHtml,
   homeLoadingHtml,
   inflow,
@@ -404,6 +405,25 @@ describe('route health', () => {
   });
 });
 
+describe('the spoken delay', () => {
+  it('says a route once when it becomes delayed, and again only after it cleared', () => {
+    const say = delayedNews();
+    const late = rowsOf([], { burns: [burn(0, NOW - 4140)], failed: [] });
+    expect(say(late)).toBe('Ethereum Sepolia delayed.');
+    expect(say(late)).toBeUndefined();
+    expect(say([])).toBe('');
+    expect(say(late)).toBe('Ethereum Sepolia delayed.');
+  });
+
+  it('does not repeat a route whose read failed in between', () => {
+    const say = delayedNews();
+    const late = rowsOf([], { burns: [burn(0, NOW - 4140)], failed: [] });
+    say(late);
+    expect(say([], [0])).toBe('');
+    expect(say(late)).toBeUndefined();
+  });
+});
+
 describe('home page', () => {
   const open = stray({ ledgerTime: NOW - 2 * DAY - 10 * 3600, amount: 1_100_000n });
   const rows = rowsOf([paid(NOW - 100, 10_000_000n), open], { burns: [burn(0, NOW - 4140)], failed: [] });
@@ -414,6 +434,7 @@ describe('home page', () => {
     expect(html).toContain('Matched <b>');
     expect(html).toContain('1 payment from other networks, 1 delayed');
     expect(html).toContain('<b>Ethereum Sepolia delayed 1 h 9 min.</b>');
+    expect(html).not.toContain('<div class="res warn fault" role="status">');
     expect(html).toContain('Usually clears in 30 min.');
     expect(html).toContain('>6.50');
     expect(html).toContain('for Customer 7 is waiting.');

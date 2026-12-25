@@ -22,7 +22,7 @@ export const pageHtml = (tx: string): string =>
   `<p class="hint" id="tx-hint">0x and 64 hex digits from the network you paid on, or the hash of its arrival on Stellar.</p></div>` +
   `<button class="btn primary" type="submit">${icon('search')}Find</button></form>` +
   `<p class="hint"><a href="deposit.html?tx=${EXAMPLE_TX}">Try an example</a></p>` +
-  `<div id="result" role="status"></div></div></main>${footer(FOOT)}</div>`;
+  `<div id="result"></div></div></main>${footer(FOOT)}</div>`;
 
 export const loadingHtml = '<p class="live"><span class="spin" aria-hidden="true"></span> Looking for the payment.</p>';
 
@@ -152,8 +152,14 @@ const stamp = (time: number | 'reading' | undefined): string => {
   return `${new Date(time * 1000).toLocaleString('en-GB', { ...parts, timeZone: 'UTC' })} UTC`;
 };
 
-const step = (mark: 'done' | 'warn' | '', label: string, ...lines: string[]): string =>
-  `<li class="step ${mark}"><span class="sd">${mark === 'done' ? icon('check') : mark === 'warn' ? icon('alert') : ''}</span>` +
+const STEP_MARKS = {
+  done: `<span class="sr">Done</span>${icon('check')}`,
+  warn: `<span class="sr">In progress</span>${icon('alert')}`,
+  '': '',
+};
+
+const step = (mark: keyof typeof STEP_MARKS, label: string, ...lines: string[]): string =>
+  `<li class="step ${mark}"${mark === 'warn' ? ' aria-current="step"' : ''}><span class="sd">${STEP_MARKS[mark]}</span>` +
   `<div class="st"><b>${label}</b>${lines.map((line) => line && `<span>${line}</span>`).join('')}</div></li>`;
 
 function outcome(found: Found, from: ChainName): string {

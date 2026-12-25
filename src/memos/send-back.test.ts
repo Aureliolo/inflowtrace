@@ -246,6 +246,7 @@ describe('memos --send-back', () => {
     expect(out).not.toContain('Unsigned transaction');
     expect(out).not.toContain('AAAA');
     expect(out).toContain('apart from any refund whose return memo names another transaction.');
+    expect(out).toContain('This check does not see claimable balances');
   });
 
   it('keeps an earlier memo on its own line', async () => {

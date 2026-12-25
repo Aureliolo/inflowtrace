@@ -313,3 +313,12 @@ describe('treasury list', () => {
     expect(html).toContain('<span title="1.20">1.20</span><small>USDC</small>');
   });
 });
+
+it('keeps the small controls at least 24 px', () => {
+  const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  const rule = (selector: string): string => css.split(`\n${selector} {\n`)[1]?.split('}')[0] ?? '';
+  expect(rule('.fchip .fclear')).toContain('min-width: 24px;\n  min-height: 24px;');
+  expect(rule('.xb')).toContain('min-height: 24px;');
+  expect(rule('.resolved :is(.badge, .xb)')).toContain('min-height: 24px;');
+  expect(rule('.dc-ev .dc-lnk')).not.toContain('min-height');
+});
