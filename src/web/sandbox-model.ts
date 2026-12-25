@@ -724,6 +724,13 @@ export function waitingRowHtml(item: StrayItem, treasury: Treasury, busy = false
   );
 }
 
+export const settledItems = (items: readonly DeskItem[], approved: ReadonlyMap<string, Approval>): DeskItem[] =>
+  items.map((item) => {
+    if (item.status !== 'stray') return item;
+    const chain = settledOf(item, approved.get(item.deposit.txHash));
+    return chain ? { ...item, deposit: { ...item.deposit, chain } } : item;
+  });
+
 function settledOf(item: StrayItem, approval: Approval | undefined): Deposit['chain'] {
   const { chain } = item.deposit;
   if (!chain || chain.settled || approval?.tx === undefined) return chain;
