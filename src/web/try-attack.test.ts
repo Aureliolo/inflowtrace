@@ -9,6 +9,10 @@ const serverOptions = vi.hoisted((): unknown[] => []);
 vi.mock('@stellar/stellar-sdk', async (original) => {
   const real = await original<typeof import('@stellar/stellar-sdk')>();
   class Server extends real.rpc.Server {
+    override getAccount(): Promise<never> {
+      return Promise.reject(new Error('offline'));
+    }
+
     constructor(...args: ConstructorParameters<typeof real.rpc.Server>) {
       super(...args);
       serverOptions.push(args[1]);
@@ -124,6 +128,39 @@ describe('tryAttack', () => {
   it('gives the RPC server a time limit', () => {
     mountAttacks({ querySelectorAll: () => [], addEventListener: () => undefined } as unknown as HTMLElement, config);
     expect(serverOptions).toContainEqual({ timeout: 20_000 });
+  });
+
+  it('gives the focus back to the Run button once the check is done', async () => {
+    const page = { activeElement: undefined as unknown, body: {} };
+    class Control {
+      readonly dataset = { attack: '0' };
+      set disabled(on: boolean) {
+        if (on && page.activeElement === this) page.activeElement = page.body;
+      }
+      focus(): void {
+        page.activeElement = this;
+      }
+      closest(): this {
+        return this;
+      }
+    }
+    const button = new Control();
+    let click: ((event: { target: unknown }) => void) | undefined;
+    const panel = {
+      querySelectorAll: (selector: string) => (selector === '[data-attack]' ? [button] : []),
+      addEventListener: (_: string, listener: typeof click) => {
+        click = listener;
+      },
+    };
+    vi.stubGlobal('document', page);
+    vi.stubGlobal('Element', Control);
+    mountAttacks(panel as unknown as HTMLElement, config);
+    button.focus();
+    click?.({ target: button });
+    await vi.waitFor(() => {
+      expect(page.activeElement).toBe(button);
+    });
+    vi.unstubAllGlobals();
   });
 
   it('does not call another error a refusal', async () => {

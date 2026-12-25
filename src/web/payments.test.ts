@@ -64,7 +64,12 @@ describe('payment rows', () => {
   });
 
   it('names the customer, or says the id is unknown', () => {
-    expect(rowsOf().map((row) => row.customer)).toEqual(['Unknown customer ID 99', '—', 'Customer 43', 'Customer 7']);
+    expect(rowsOf().map((row) => row.customer)).toEqual([
+      'Unknown customer ID 99',
+      'None',
+      'Customer 43',
+      'Customer 7',
+    ]);
   });
 
   it('adds burns still on their way as In transit, or Delayed after half an hour', () => {
