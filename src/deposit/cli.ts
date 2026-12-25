@@ -3,7 +3,7 @@ import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { customerOf, parse, usageError } from '../live/args.ts';
 import { chainOf } from '../live/commands.ts';
 import { chainLabel, joinList } from '../recovery/format.ts';
-import type { CliResult } from '../result.ts';
+import { messageOf, type CliResult } from '../result.ts';
 import { privateKeyToAccount } from 'viem/accounts';
 import { http } from 'viem';
 import { evmKey } from '../burn/send.ts';
@@ -53,7 +53,7 @@ export async function runDeployFactory(
     const deployed = depositFactoryOn(record, network);
     return { code: 0, out: `factory ${deployed?.address ?? ''}\ntransaction ${deployed?.deployTx ?? ''}` };
   } catch (error) {
-    return { code: 1, out: `Deploy failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { code: 1, out: `Deploy failed: ${messageOf(error)}` };
   }
 }
 

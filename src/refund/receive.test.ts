@@ -10,6 +10,7 @@ function setup(settle: 'success' | 'recorded' | 'failed' | 'unknown' = 'success'
     settle: vi.fn(() => Promise.resolve(settle)),
     settleRefund: vi.fn(() => Promise.resolve({ hash: 'x', settled: true })),
     attest: vi.fn(() => Promise.resolve({ message: '0x0102', attestation: '0x03' })),
+    received: vi.fn(() => Promise.resolve(false)),
     receive: vi.fn(() => Promise.resolve(`0x${'e'.repeat(64)}`)),
   };
   return {

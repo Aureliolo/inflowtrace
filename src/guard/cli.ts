@@ -1,5 +1,5 @@
 import { parse, usageError } from '../live/args.ts';
-import type { CliResult } from '../result.ts';
+import { messageOf, type CliResult } from '../result.ts';
 import { checkBurn, type BurnPlan, type CheckResult, type Route } from './check.ts';
 
 const hex = (value: unknown, field: string): Uint8Array => {
@@ -83,6 +83,6 @@ export function runGuard(args: string[], readFile: (path: string) => string): Cl
     const result = checkBurn(plan, route);
     return { code: result.ok ? 0 : 1, out: json === true ? JSON.stringify(result, null, 2) : formatResult(result) };
   } catch (error) {
-    return { code: 2, out: `Cannot read the plan: ${error instanceof Error ? error.message : String(error)}` };
+    return { code: 2, out: `Cannot read the plan: ${messageOf(error)}` };
   }
 }
