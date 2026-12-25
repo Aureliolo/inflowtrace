@@ -1,7 +1,8 @@
 extern crate std;
 
-use super::{Arrival, ArrivalRecord, Error, Receiver, ReceiverClient, Swept};
+use super::{Arrival, ArrivalRecord, Error, Key, Receiver, ReceiverClient, Swept};
 use proptest::prelude::*;
+use soroban_sdk::testutils::storage::Persistent as _;
 use soroban_sdk::testutils::{Address as _, ContractEvents, Events as _};
 use soroban_sdk::{
     Address, Bytes, BytesN, Env, Event, InvokeError, MuxedAddress, address_payload::AddressPayload,
@@ -392,6 +393,17 @@ fn receive_stores_the_arrival_under_its_domain_and_nonce() {
             ledger: f.env.ledger().sequence(),
         })
     );
+}
+
+#[test]
+fn a_stored_arrival_keeps_the_longest_lifetime() {
+    let f = Fixture::new();
+    f.receive(&Message::new(&f, 5, &[])).unwrap();
+    let ttl = f.env.as_contract(&f.receiver, || {
+        let key = Key::Arrival(6, nonce(&f, 1));
+        f.env.storage().persistent().get_ttl(&key)
+    });
+    assert_eq!(ttl, f.env.storage().max_ttl());
 }
 
 #[test]

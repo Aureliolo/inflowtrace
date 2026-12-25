@@ -680,7 +680,15 @@ fn only_a_listed_approver_pays_out_a_positive_amount() {
 #[test]
 fn only_the_bound_receiver_records_an_arrival() {
     let f = Fixture::new();
-    f.env.set_auths(&[]);
+    f.env.mock_auths(&[MockAuth {
+        address: &f.admin,
+        invoke: &MockAuthInvoke {
+            contract: &f.treasury.address,
+            fn_name: "record_arrival",
+            args: (5i128,).into_val(&f.env),
+            sub_invokes: &[],
+        },
+    }]);
     assert!(f.treasury.try_record_arrival(&5).is_err());
 }
 
@@ -695,6 +703,18 @@ fn a_non_admin_cannot_issue_remove_or_bind() {
             .try_bind_receiver(&Address::generate(&f.env))
             .is_err()
     );
+}
+
+#[test]
+fn nobody_but_the_admin_binds_an_unbound_treasury() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let other = Address::generate(&env);
+    let treasury = TreasuryClient::new(
+        &env,
+        &env.register(Treasury, (&admin, &other, &other, &MINIMUM)),
+    );
+    assert!(treasury.try_bind_receiver(&other).is_err());
 }
 
 #[test]
@@ -734,6 +754,18 @@ fn only_a_listed_approver_settles() {
             .try_settle_refund(&f.admin, &DOMAIN, &nonce)
             .map(Result::unwrap),
         refused(Error::NotApprover)
+    );
+}
+
+#[test]
+fn a_credit_needs_the_approvers_authorisation() {
+    let f = Fixture::new();
+    f.arrive(1, 300, None);
+    f.env.set_auths(&[]);
+    assert!(
+        f.treasury
+            .try_settle_credit(&f.approver, &DOMAIN, &nonce(&f.env, 1), &43)
+            .is_err()
     );
 }
 

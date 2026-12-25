@@ -226,6 +226,13 @@ fn a_removed_or_unlisted_key_settles_nothing() {
 }
 
 #[test]
+fn nobody_but_the_admin_removes_a_post_quantum_key() {
+    let (f, key) = listed();
+    f.env.set_auths(&[]);
+    assert!(f.treasury.try_remove_pq_approver(&key).is_err());
+}
+
+#[test]
 fn a_bad_signature_is_refused() {
     let (f, key) = listed();
     let mut bytes = sign(&f.env, 1, &refund_of(&f, 300)).to_array();
