@@ -73,7 +73,7 @@ const outLines = (rows: readonly PaymentRow[]): string[] =>
     .slice(0, RECENT)
     .map(
       ({ row, at }) =>
-        `<tr><td>${dateOf(at)}</td><td class="num">${usdc(row.amount)}</td><td>${statusBadge(row.status)}</td></tr>`,
+        `<tr><td>${dateOf(at)}</td><td class="num">${usdc(row.amount)}</td><td>${statusBadge(row.status, true)}</td></tr>`,
     );
 
 export function treasuryList(

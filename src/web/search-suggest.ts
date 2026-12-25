@@ -81,22 +81,6 @@ export function suggestions(
   return [...people, ...invoices, ...payments, ...places];
 }
 
-export function enterTarget(
-  found: readonly Suggestion[],
-  query: string,
-  view: string,
-  rows: readonly PaymentRow[],
-): Suggestion | 'payments' | undefined {
-  const needle = query.trim().toLowerCase();
-  const invoice = found.find((s) => s.group === 'Invoices' && s.label.toLowerCase().startsWith(`${needle},`));
-  if (invoice) return invoice;
-  if (view === 'customers' && found.some((s) => s.group === 'Customers')) return undefined;
-  if (!found.some((s) => s.group === 'Payments')) return found[0];
-  const unmatched = (): boolean =>
-    filterPayments(rows, { ...freshPayments, query }, 0).some((row) => row.status === 'Unmatched');
-  return view === 'unmatched' && unmatched() ? undefined : 'payments';
-}
-
 export function suggestHtml(found: readonly Suggestion[], active: number): string {
   return [...new Set(found.map((s) => s.group))]
     .map(
@@ -142,11 +126,10 @@ interface SearchBox {
   pages: readonly Page[];
   picks: Picks;
   rows: () => readonly PaymentRow[];
-  view: () => string;
   now: () => number;
   menuOpen: () => boolean;
   setSearching: (open: boolean) => void;
-  submit: (to?: 'payments') => void;
+  submit: () => void;
   show: (pick: Suggestion) => void;
 }
 
@@ -209,14 +192,15 @@ export function mountSearch(desk: SearchBox): { refresh: () => void; close: () =
       active = stepOption(active, key, found.length);
       paint();
     } else if (key === 'Enter') {
-      const target = found[active] ?? enterTarget(found, box.value, desk.view(), desk.rows());
-      if (typeof target === 'object') {
+      if (found.length === 0) answer(box.value);
+      const pick = found[active] ?? found[0];
+      if (pick) {
         event.preventDefault();
-        choose(target);
+        choose(pick);
         return;
       }
       close();
-      desk.submit(target);
+      desk.submit();
     } else if (key === 'Escape') {
       if (found.length === 0) desk.setSearching(false);
       else {

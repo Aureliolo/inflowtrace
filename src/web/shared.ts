@@ -6,6 +6,9 @@ import { pacedFetch } from './iris.ts';
 const THEMES = ['light', 'dark', 'system'] as const;
 type Theme = (typeof THEMES)[number];
 
+export const installWallet = (): string =>
+  `<a class="btn wget" href="https://varialwallet.com" target="_blank" rel="noreferrer noopener">${icon('ext')}Install wallet</a>`;
+
 export const THEME_SWITCH =
   `<div class="themes"><span>Theme</span><div class="seg" id="theme" role="group" aria-label="Theme">` +
   THEMES.map(

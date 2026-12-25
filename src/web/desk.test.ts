@@ -103,6 +103,9 @@ class Fake {
     return [];
   }
   addEventListener = vi.fn();
+  removeAttribute = vi.fn();
+  blur = vi.fn();
+  scrollIntoView = vi.fn();
   setAttribute = vi.fn();
   toggleAttribute = vi.fn();
   replaceChildren = vi.fn();
@@ -112,7 +115,7 @@ class Fake {
   focus = vi.fn();
 }
 
-async function open(): Promise<void> {
+async function open(): Promise<(id: string) => Fake> {
   const elements = new Map<string, Fake>();
   const byId = (id: string): Fake => {
     const found = elements.get(id) ?? new Fake();
@@ -121,7 +124,8 @@ async function open(): Promise<void> {
     elements.set(id, found);
     return found;
   };
-  for (const name of ['Element', 'HTMLElement', 'HTMLInputElement', 'HTMLSelectElement']) vi.stubGlobal(name, Fake);
+  for (const name of ['Element', 'HTMLElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement'])
+    vi.stubGlobal(name, Fake);
   vi.stubGlobal('window', {
     matchMedia: () => ({ matches: false }),
     addEventListener: vi.fn(),
@@ -152,6 +156,7 @@ async function open(): Promise<void> {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   await import('./desk.ts');
+  return byId;
 }
 
 const hooks = (): DecisionHooks => desk.hooks as DecisionHooks;
@@ -174,6 +179,27 @@ describe('approving on the main desk above the approver limit', () => {
     desk.down = false;
     await vi.advanceTimersByTimeAsync(15_000);
     expect(desk.reads).toBe(before + 1);
+  });
+
+  it('takes Enter from Unmatched to the payment the search suggested, also after Escape', async () => {
+    vi.resetModules();
+    const byId = await open();
+    await vi.waitFor(() => {
+      expect(desk.hooks).toBeDefined();
+    });
+    const box = byId('top-search');
+    const pushState = vi.fn();
+    vi.stubGlobal('history', { state: null, replaceState: vi.fn(), pushState });
+    const press = (key: string): void => {
+      for (const [type, listen] of box.addEventListener.mock.calls as [string, (event: unknown) => void][])
+        if (type === 'keydown') listen({ key, preventDefault: vi.fn() });
+    };
+    for (const keys of [['Enter'], ['ArrowDown', 'Escape', 'Enter']]) {
+      pushState.mockClear();
+      box.value = '2.00';
+      for (const key of keys) press(key);
+      expect(pushState).toHaveBeenLastCalledWith(null, '', '#payments');
+    }
   });
 
   it('records the first approval, then keeps it when the second one is refused', async () => {
