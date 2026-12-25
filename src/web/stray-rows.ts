@@ -49,7 +49,7 @@ export function statusOf(item: StrayItem): {
 
 export function reasonOf({ exception, deposit }: StrayItem, { minAmount }: Treasury): string {
   const id = namedId(deposit);
-  if (exception.belowMinimum === true) return `Below ${formatRounded(minAmount)} minimum`;
+  if (exception.belowMinimum === true) return `Below ${formatRounded(minAmount)} USDC minimum`;
   if (
     id !== null &&
     (exception.reason === 'UNKNOWN_MEMO' ||
@@ -195,7 +195,7 @@ export function replyText(item: StrayItem, treasury: Treasury): string {
     '',
     `We received ${amountText(item, treasury)} from you on ${chainLabel(deposit.sourceChain)}` +
       `${date === '' ? '' : ` on ${date} UTC`}.`,
-    `We could not match it to an account. Reason: ${reasonOf(item, treasury).replace(/(?<=\d) minimum$/, ' USDC minimum')}.`,
+    `We could not match it to an account. Reason: ${reasonOf(item, treasury)}.`,
     replyOutcome(item),
     ...(links.length === 0 ? [] : ['', 'Transactions:', ...links]),
   ].join('\n');
@@ -273,6 +273,8 @@ export function searched(
       formatExact(deposit.amount),
       amountText(item, treasury),
       reasonOf(item, treasury),
+      chainLabel(deposit.sourceChain),
+      statusOf(item).label,
       deposit.sender,
       deposit.txHash,
       deposit.chain?.settled?.txHash ?? '',
@@ -485,7 +487,8 @@ export function straysCsv(
   ];
   const rows = items.map((item) => {
     const { deposit } = item;
-    const approval = approvalOf(item, approvers);
+    const by = approvalOf(item, approvers)?.by ?? deposit.decisions?.[0]?.approver.id;
+    const name = approvers.find((a) => a.publicKey === by)?.name;
     return [
       new Date(deposit.ledgerTime * 1000).toISOString(),
       formatExact(deposit.amount),
@@ -495,7 +498,7 @@ export function straysCsv(
       reasonOf(item, treasury),
       ...ownersOf(item, earlier, customers),
       statusOf(item).label,
-      approval === undefined ? '' : `${approval.name === undefined ? '' : `${approval.name} `}${approval.by}`,
+      by === undefined ? '' : `${name === undefined ? '' : `${name} `}${by}`,
       deposit.txHash,
     ];
   });

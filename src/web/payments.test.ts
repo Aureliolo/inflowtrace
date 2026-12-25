@@ -570,7 +570,7 @@ describe('payments table', () => {
       paymentRows([item], config.treasury, config.customers, undefined, T)[0]?.why;
     expect(why(memo(reference))).toBe(`Matched by invoice ${reference} in the memo.`);
     expect(why(memo('7'))).toBe('Matched by customer ID 7 in the memo.');
-    expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Not matched. Below 1.00 minimum.</p>');
+    expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Not matched. Below 1.00 USDC minimum.</p>');
     expect(paymentsHtml(rowsOf())).toContain('<p class="matchwhy">Matched by hand to customer ID 43 after review.</p>');
   });
 
