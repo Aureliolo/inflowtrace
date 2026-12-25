@@ -118,6 +118,7 @@ Where the credits and the misses came from:
 The limits:
 
 - These are plain Stellar payments. The desk mostly receives cross-chain burns, and that the rule carries over to them is an inference.
+- A sender's history outranks another customer's exact open invoice. The real deposits carry no invoices, so this order was not measured.
 - A few busy senders give many of the credits, so the answers are not independent trials.
 - A deposit that lost its memo may differ from one that has it. Nobody outside an exchange can check.
 - The memo is what the sender wrote. It is not proof of who owns the money.
