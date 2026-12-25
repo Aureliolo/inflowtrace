@@ -1,6 +1,7 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { describe, expect, it, vi } from 'vitest';
 import { NETWORKS, type HorizonIo } from '../memos/horizon.ts';
+import { shortId } from './shared.ts';
 import { bodyHtml, EXAMPLES, memosShellHtml, readMemos, statusText, stripHtml, type MemoRead } from './memos-model.ts';
 
 const address = (seed: number): string => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, seed));
@@ -334,6 +335,20 @@ describe('the missing memos page', () => {
     await readMemos(DESK, io, () => current, show);
     expect(urls).toHaveLength(1);
     expect(show).toHaveBeenCalledTimes(2);
+  });
+
+  it('names each Check refund button and says whether its answer is open', async () => {
+    const { last, body } = await read([{ from: BOB }]);
+    expect(body).toContain(`aria-label="Check refund of 1,000.50 XLM from ${shortId(BOB)}" aria-expanded="false"`);
+    const token = last.deposits[0]?.token ?? 0n;
+    expect(bodyHtml(last, { token, html: '' })).toContain('aria-expanded="true"');
+  });
+
+  it('raises an alert for an error and not for a note', async () => {
+    const note = await read(Array.from({ length: 4200 }, () => ({ memo: 'a' })));
+    expect(note.body).toContain('Very busy account.');
+    expect(note.body).not.toContain('role="alert"');
+    expect((await read([], () => 429)).body).toContain('role="alert"');
   });
 
   it('offers the four examples, Kraken first', () => {

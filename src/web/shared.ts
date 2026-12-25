@@ -160,6 +160,8 @@ const MARKS = [
   'data-try-send',
   'data-try-dismiss',
   'data-day',
+  'data-memo-check',
+  'data-memo-retry',
 ];
 const HALF_ENTERED = 'select, input[type="date"]';
 
