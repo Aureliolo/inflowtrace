@@ -720,12 +720,14 @@ try {
     route.fulfill(
       answers(200, {
         customerId: '999',
-        refused: { status: 429, error: 'Each visitor can send 2 test payments a day.', retryAfter: 600 },
+        refused: { status: 429, error: 'Each network address can send 2 test payments a day.', retryAfter: 600 },
       }),
     ),
   );
   await stale.getByRole('banner').getByRole('button', { name: 'Send test payment' }).click();
-  await stale.locator('#test-payment-refused', { hasText: 'Each visitor can send 2' }).waitFor({ timeout: 5000 });
+  await stale
+    .locator('#test-payment-refused', { hasText: 'Each network address can send 2' })
+    .waitFor({ timeout: 5000 });
   const flows = await stale.locator('#test-payment-refused a').evaluate((link) => {
     const stop = document.createRange();
     if (link.nextSibling) {

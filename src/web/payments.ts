@@ -22,6 +22,7 @@ import { REFUND_SENT, SETTLED_BADGES, refundState } from './badges.ts';
 import { icon } from './icons.ts';
 import { PAYOUT_LABEL, RESOLUTION, customerCell, ownersOf, reasonOf, signedBy, unitOf, who } from './stray-rows.ts';
 import { csvText, grouped, shortId } from './shared.ts';
+import { isStellarHash, isTxHash } from './deposit-model.ts';
 import { isDelayed, type Transit, type TransitBurn } from './transit.ts';
 import type { RefundLeg } from './sandbox-model.ts';
 
@@ -766,6 +767,11 @@ export function paymentsHtml(
   const shown = shownMoves.slice(first, first + PAGE_SIZE);
   const chips = `${searchChipHtml(state.query)}${chipsHtml(paymentFacets, state.picks)}`;
   const referenced = rows.some((row) => row.memo !== undefined);
+  const asked = state.query.trim();
+  const lookUp =
+    isTxHash(asked) || isStellarHash(asked)
+      ? `<a class="btn" href="deposit.html?tx=${asked}">Look it up in Find a deposit</a>`
+      : '';
   const table =
     shown.length === 0
       ? `<div class="empty">` +
@@ -773,7 +779,7 @@ export function paymentsHtml(
           ? '<b>No payments match</b><span>Clear a filter above to see more.</span>'
           : `<b>No payments match "${escapeHtml(state.query.trim())}"</b>` +
             '<span>Search by customer, amount, reference, invoice, network, sender or transaction.</span>' +
-            '<button class="btn" type="button" data-clear-search>Clear search</button>') +
+            `${lookUp}<button class="btn" type="button" data-clear-search>Clear search</button>`) +
         `</div>`
       : `<table><thead><tr><th>Amount</th><th>Status</th><th>Customer</th>${referenced ? '<th class="hide-sm">Reference</th>' : ''}` +
         `<th class="hide-sm">Counterparty</th><th class="hide-sm">Network</th><th class="hide-sm">Date (UTC)</th></tr>` +

@@ -75,6 +75,7 @@ export interface PayView {
   canBack: boolean;
   feeBps?: number;
   paid?: AlreadyPaid & { anyway?: true };
+  checking?: true;
 }
 
 const MARK = (letters: string): string =>
@@ -504,6 +505,7 @@ function picker(v: PayView, target: ScanTarget): string {
       `${lostNote(v)}${paidNotice(paid)}` +
       '<div class="acts"><button class="btn" type="button" data-act="anyway">Pay anyway</button></div>'
     );
+  if (v.checking) return `${lostNote(v)}<p class="hint" role="status">Checking this invoice.</p>`;
   const open = v.wallet.paying === true;
   const nets = NETWORKS.map(
     (n) =>
@@ -680,11 +682,11 @@ export function demoHtml(): string {
   );
 }
 
-export function invalidHtml(): string {
+export function invalidHtml(why?: string): string {
   return (
     `<main class="right" id="main" aria-label="Payment"><div class="rin">${brand('')}<div class="stat">` +
     `<div class="sh"><span class="badge-i bad">${icon('x')}</span><h2>This payment link does not work</h2></div>` +
-    `<p class="muted">Ask ${MERCHANT_NAME} for a new one.</p></div></div></main>` +
+    `<p class="muted">${why ? `${why} ` : ''}Ask ${MERCHANT_NAME} for a new one.</p></div></div></main>` +
     footer('<span>Powered by Inflowtrace</span>')
   );
 }
