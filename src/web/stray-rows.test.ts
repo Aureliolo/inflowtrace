@@ -440,6 +440,11 @@ describe('sharing a deposit', () => {
       expect(searched([item], query, config.treasury, config.customers)).toEqual([item]);
   });
 
+  it('finds a resolved deposit by the result, not the old suggestion', () => {
+    const item = stray({ hookCustomerId: 43n }, { kind: 'credit', txHash: 'b'.repeat(64), customerId: '43' });
+    expect(searched([item], 'matched by hand', config.treasury, config.customers)).toEqual([item]);
+  });
+
   it('moves a linked address to the deposit the page now shows', () => {
     expect(movedAddress('#unmatched/aa', 'aa')).toBeUndefined();
     expect(movedAddress('#unmatched', 'bb')).toBeUndefined();
