@@ -112,6 +112,41 @@ export function initExpand(): void {
   });
 }
 
+const CONTROLS = 'a, button, input, select, summary';
+const MARKS = ['id', 'href', 'aria-controls', 'data-facet', 'data-end', 'data-clear', 'data-ppage', 'data-copy'];
+
+const markOf = (element: Element): string =>
+  [element.tagName, ...MARKS.map((name) => element.getAttribute(name) ?? '')].join(' ');
+
+const marked = (host: Element, mark: string): HTMLElement[] =>
+  [...host.querySelectorAll<HTMLElement>(CONTROLS)].filter((element) => markOf(element) === mark);
+
+export function redraw(host: Element, html: string): void {
+  const rows = new Set(
+    [...host.querySelectorAll('.xb')]
+      .filter((button) => button.getAttribute('aria-expanded') === 'true')
+      .map((button) => button.getAttribute('aria-controls')),
+  );
+  const unfolded = [...host.querySelectorAll('details')].map((details) => details.open);
+  const scrolled = [...host.querySelectorAll('.table-wrap')].map((wrap) => wrap.scrollLeft);
+  const focused = document.activeElement;
+  const mark = focused && host.contains(focused) ? markOf(focused) : '';
+  const place = mark === '' ? -1 : marked(host, mark).findIndex((element) => element === focused);
+
+  host.innerHTML = html;
+
+  for (const button of host.querySelectorAll('.xb')) {
+    const id = button.getAttribute('aria-controls');
+    const detail = rows.has(id) ? document.getElementById(id ?? '') : null;
+    if (!detail) continue;
+    button.setAttribute('aria-expanded', 'true');
+    detail.hidden = false;
+  }
+  for (const [i, details] of [...host.querySelectorAll('details')].entries()) if (unfolded[i]) details.open = true;
+  for (const [i, wrap] of [...host.querySelectorAll('.table-wrap')].entries()) wrap.scrollLeft = scrolled[i] ?? 0;
+  if (place >= 0) marked(host, mark)[place]?.focus({ preventScroll: true });
+}
+
 export function initCopy(): void {
   document.addEventListener('click', ({ target }) => {
     const button = target instanceof Element ? target.closest<HTMLElement>('[data-copy]') : null;

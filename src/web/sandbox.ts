@@ -52,7 +52,7 @@ import { mountDecisionCard } from './decision-card-mount.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
 import { trySettlement } from './simulate.ts';
 import { attackPanelHtml, mountAttacks } from './try-attack.ts';
-import { browserGet, byId, control, rowsSkeletonHtml, rpcFetch } from './shared.ts';
+import { browserGet, byId, control, redraw, rowsSkeletonHtml, rpcFetch } from './shared.ts';
 import { requestSettlement } from './settle.ts';
 import { deliveriesHtml, readDeliveries } from './webhooks.ts';
 import {
@@ -206,13 +206,15 @@ export function mountSandbox(
         (result === undefined ? '' : `<div class="res" aria-live="polite">${result}</div>`) +
         legNote(current, leg, now);
     }
-    rest.innerHTML =
+    redraw(
+      rest,
       below +
-      view.waiting.map((item) => waitingRowHtml(item, table, acting)).join('') +
-      (current || pending.length > 0 ? '' : emptyHtml()) +
-      historyHtml(view.done, { treasury: table, customers: shown.customers, approved, legs, expanded, now }) +
-      credited +
-      deliveries;
+        view.waiting.map((item) => waitingRowHtml(item, table, acting)).join('') +
+        (current || pending.length > 0 ? '' : emptyHtml()) +
+        historyHtml(view.done, { treasury: table, customers: shown.customers, approved, legs, expanded, now }) +
+        credited +
+        deliveries,
+    );
     updateSend();
   }
 
