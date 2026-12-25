@@ -1,12 +1,5 @@
-import { dispatch, netIo } from './help.ts';
+import { CLONE_ONLY, dispatch, netIo } from './help.ts';
 import { memosCommand } from './memos/command.ts';
-
-const CLONE_ONLY = new Set(
-  (
-    'guard recover approve w deposit-address burn relay watch refund receive-refund credit release ' +
-    'payout pay scan attack demo deploy-factory deploy'
-  ).split(' '),
-);
 
 const args = process.argv.slice(2);
 const [name = ''] = args;
