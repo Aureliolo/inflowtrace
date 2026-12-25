@@ -58,6 +58,13 @@ export function parsePayLink(search: string, pageHost: string): PayLink {
   };
 }
 
+export function withInvoiceAmount(link: PayLink, { customers }: WebConfig): PayLink {
+  if (link.amount !== undefined) return link;
+  const customer = customers.find((c) => String(c.id) === link.customerId);
+  const invoice = customer?.openInvoices.find((i) => i.reference === link.invoice);
+  return invoice ? { ...link, amount: fromStellarUnits(invoice.amount) } : link;
+}
+
 const AMOUNT = /^[0-9]+(\.[0-9]{1,6})?$/;
 const WHOLE_ID = /^[0-9]{1,20}$/;
 const MAX_USDC = 10_000_000n;

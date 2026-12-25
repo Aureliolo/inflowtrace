@@ -22,6 +22,7 @@ const hold = vi.hoisted(() => ({
   source: 'pending',
   sourceGate: undefined as Promise<void> | undefined,
   bill: undefined as { reference: string; date?: string } | undefined,
+  billRead: undefined as Promise<undefined> | undefined,
   answer: undefined as ((account: string) => void) | undefined,
   refuse: undefined as ((error: unknown) => void) | undefined,
   rejectStellar: undefined as ((error: unknown) => void) | undefined,
@@ -69,7 +70,7 @@ vi.mock('./pay-stellar.ts', async (original) => ({
     });
   },
 }));
-vi.mock('./pay-paid.ts', () => ({ alreadyPaid: () => Promise.resolve(hold.bill) }));
+vi.mock('./pay-paid.ts', () => ({ alreadyPaid: () => hold.billRead ?? Promise.resolve(hold.bill) }));
 vi.mock('./pay-follow.ts', () => ({
   readsOf: () => ({
     latestLedger: () => Promise.resolve(100),
@@ -214,6 +215,7 @@ beforeEach(() => {
   hold.source = 'pending';
   hold.sourceGate = undefined;
   hold.bill = undefined;
+  hold.billRead = undefined;
 });
 
 afterEach(() => {
@@ -383,6 +385,25 @@ describe('pay page copy button', () => {
     await page.press({ copy: '2' }, button);
     await page.wait(1500);
     expect(button.label.textContent).toBe('Copy');
+  });
+});
+
+describe('pay page refusal during a poll', () => {
+  it('does not show the refused payment as sent', async () => {
+    const page = await openRequest('stellar');
+    hold.signed?.({ hash: 'ab'.repeat(32), expires: Date.now() / 1000 + 600 });
+    await page.wait(0);
+    let release: () => void = () => undefined;
+    hold.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.wait(10_000);
+    hold.rejectStellar?.(new Error('declined'));
+    await page.wait(0);
+    release();
+    await page.wait(0);
+    expect(page.page()).not.toContain('On its way to');
+    hold.gate = undefined;
   });
 });
 
@@ -1012,7 +1033,9 @@ describe('pay page small faults', () => {
     Object.assign(document, {
       activeElement: new FakeElement({ net: 'base-sepolia' }),
       querySelector: (selector: string) =>
-        selector.startsWith('.eta') ? null : { open: false, focus: () => focused.push(selector) },
+        selector === '.logo' || selector.startsWith('.eta')
+          ? null
+          : { open: false, focus: () => focused.push(selector) },
     });
     await redraw(page);
     expect(focused).toEqual(['[data-net="base-sepolia"],[data-method="base-sepolia"]']);
@@ -1088,6 +1111,34 @@ describe('pay page invoice link', () => {
     hold.bill = { reference: 'INV-4301', date: '14 Dec 2026' };
     const page = await boot('?id=43&amount=1.100022');
     expect(page.page()).toContain('Invoice INV-4301 is already paid.');
+  });
+
+  it('keeps focus on the network after Pay anyway', async () => {
+    hold.bill = { reference: 'INV-4301', date: '14 Dec 2026' };
+    const page = await boot('?id=43&amount=1.100022');
+    const focused: string[] = [];
+    const button = new FakeElement({ act: 'anyway' });
+    Object.assign(document, {
+      activeElement: button,
+      querySelector: (selector: string) => (selector.startsWith('[') ? { focus: () => focused.push(selector) } : null),
+    });
+    await page.press({ act: 'anyway' }, button);
+    expect(focused).toEqual(['[data-net="ethereum-sepolia"],[data-method="ethereum-sepolia"]']);
+  });
+
+  it('takes the amount from the named invoice when the link has none', async () => {
+    const page = await boot('?id=43&invoice=INV-4301');
+    await page.wait(2000);
+    expect(page.page()).toContain('data-copy="1.100022"');
+    expect((await boot('?id=43&invoice=INV-9')).page()).toContain('The link has no amount.');
+  });
+
+  it('holds the deposit address back until the paid check answers, for 2 seconds at most', async () => {
+    hold.billRead = new Promise(() => undefined);
+    const page = await boot('?id=43&amount=1.100022');
+    expect(page.page()).not.toContain('Deposit address');
+    await page.wait(2000);
+    expect(page.page()).toContain('Deposit address');
   });
 
   it('keeps the payment of one invoice off the link of another with the same amount', async () => {

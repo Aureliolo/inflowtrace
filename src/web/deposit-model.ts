@@ -15,15 +15,12 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import type { WebConfig } from './config.ts';
 import { findPayment, findSweep, paysDepositAddress, type OpenSource } from './deposit-address.ts';
 import { irisLookup, withBurn } from './iris.ts';
+import { isStellarHash } from './shared.ts';
 import { sourceTransport } from './transit.ts';
 import { connect } from './wallet.ts';
 import { BURN_TO_STELLAR } from '../scan/message.ts';
 
 export const EXAMPLE_TX = '0xc73cf0c66b836c017fd0a1e1f349087cce82ea0f6f920b869e8407f38612a7a8';
-
-export const isTxHash = (text: string): boolean => /^0x[0-9a-f]{64}$/i.test(text);
-
-export const isStellarHash = (text: string): boolean => /^[0-9a-f]{64}$/i.test(text);
 
 type TreasuryKind = 'main' | 'test';
 

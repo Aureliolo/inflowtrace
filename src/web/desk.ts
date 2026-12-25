@@ -134,6 +134,7 @@ let mine: Mine | undefined;
 const landings = landingTracker();
 let reading = 0;
 let sourcesTurn = 0;
+let sourcesShown = 0;
 const waits = backoff();
 let shownAt = Math.floor(Date.now() / 1000);
 let readAt = shownAt;
@@ -714,7 +715,8 @@ async function readSources(items: DeskView['items']): Promise<void> {
   const turn = ++sourcesTurn;
   try {
     const read = await readTransit(readers, arrivedVia(items, lookup), localStorage);
-    if (turn !== sourcesTurn) return;
+    if (turn < sourcesShown) return;
+    sourcesShown = turn;
     transit = { ...read, at: Math.floor(Date.now() / 1000) };
     if (current) showRows(current);
   } finally {

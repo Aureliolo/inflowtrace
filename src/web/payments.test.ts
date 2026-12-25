@@ -21,6 +21,7 @@ import {
   totals,
   type PaymentRow,
 } from './payments.ts';
+import { pickFacet } from './filters.ts';
 import { config, plain, stray } from './testing.ts';
 import type { Transit } from './transit.ts';
 
@@ -272,6 +273,26 @@ describe('a date range over money that arrived and left in different months', ()
     }
     expect(exported('2026-11-01..2026-12-31')).toEqual(['Out', 'In']);
     expect(exported('2027-01-01..')).toEqual([]);
+  });
+});
+
+describe('a reversed date range', () => {
+  it('lists no rows and turns the export off', () => {
+    const rows = paymentRows([paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    const state = { picks: {}, query: '', page: 0 };
+    pickFacet(state.picks, 'date', '2026-12-24..2026-12-20');
+    expect(exportButton(rows, state, T)).toEqual({ label: 'Export 0 rows', disabled: true });
+    expect(paymentsHtml(rows, state, T)).toContain('No payments match');
+  });
+});
+
+describe('a searched hash with no match', () => {
+  it('offers Find a deposit with the hash filled in', () => {
+    const rows = paymentRows([paid(T - 100, 10_000_000n)], config.treasury, config.customers, undefined, T);
+    const hash = `0x${'6d'.repeat(32)}`;
+    expect(paymentsHtml(rows, { query: hash, picks: {}, page: 0 }, T)).toContain(
+      `href="deposit.html?tx=${hash}">Look it up in Find a deposit</a>`,
+    );
   });
 });
 

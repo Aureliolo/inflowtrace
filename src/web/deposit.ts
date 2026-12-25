@@ -7,8 +7,6 @@ import { parseConfig } from './config.ts';
 import {
   LookupFailed,
   codeOf,
-  isStellarHash,
-  isTxHash,
   lookUp,
   readLate,
   signClaim,
@@ -30,7 +28,7 @@ import {
 } from './deposit-view.ts';
 import { ICONS } from './icons.ts';
 import { pacedFetch } from './iris.ts';
-import { byId, control, initCopy, initTheme, irisFetch, rpcFetch } from './shared.ts';
+import { byId, control, initCopy, initTheme, irisFetch, isStellarHash, isTxHash, rpcFetch } from './shared.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const tx = (new URLSearchParams(location.search).get('tx') ?? '').trim();

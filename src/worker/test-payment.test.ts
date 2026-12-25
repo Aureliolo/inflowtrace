@@ -572,7 +572,7 @@ describe('asking whether a test payment can be sent', () => {
     const at = (visits: number) => ({ gate: { ...config.gate, visits: vi.fn(() => Promise.resolve(visits)) } });
     expect((await look(deps(), at(1))).refused).toBeUndefined();
     const answer = await look(deps({ head }), at(2));
-    expect(answer.refused?.error).toBe('Each visitor can send 2 test payments a day.');
+    expect(answer.refused?.error).toBe('Each internet connection can send 2 test payments a day.');
     expect(answer.refused?.retryAfter).toBeGreaterThan(0);
     expect(head).not.toHaveBeenCalled();
   });

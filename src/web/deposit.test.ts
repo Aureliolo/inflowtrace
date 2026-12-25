@@ -13,7 +13,6 @@ import {
   EXAMPLE_TX,
   LookupFailed,
   findTransfer,
-  isTxHash,
   lookUp,
   signClaim,
   targetsOf,
@@ -29,6 +28,7 @@ import {
   stepsHtml,
   wrongWalletHtml,
 } from './deposit-view.ts';
+import { isTxHash } from './shared.ts';
 import { depositAddressOf } from './pay-model.ts';
 import { SANDBOX_TREASURY, config, withSandboxTreasury } from './testing.ts';
 
