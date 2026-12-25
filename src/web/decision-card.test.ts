@@ -115,7 +115,7 @@ const STATES: Row[] = [
     'no wallet program',
     { ...strong, wallet: { kind: 'none', missing: true } },
     undefined,
-    'No wallet found. Install Varial, then reload.',
+    'No wallet found. Try it in Test mode',
     ALICE,
     'Connect to approve',
     false,
