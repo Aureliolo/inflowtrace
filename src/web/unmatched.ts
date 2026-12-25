@@ -12,6 +12,7 @@ import type { ClaimRead } from './claim-reader.ts';
 import { decisionView, type DecisionView, type Progress } from './decision-card.ts';
 import type { Wallet } from './freighter.ts';
 import type { RefundLeg } from './sandbox-model.ts';
+import { refundState } from './badges.ts';
 import { shortId } from './shared.ts';
 import { PQ_LABEL, approvalOf, approverName, customerName, depositHash, pastDeposits } from './stray-rows.ts';
 
@@ -41,12 +42,17 @@ export function progressOf(
   item: StrayItem,
   flight: Flight | undefined,
   leg: RefundLeg | undefined,
-  { customers, approvers }: { customers: readonly Customer[]; approvers: readonly Approver[] },
+  { customers, approvers, now = 0 }: { customers: readonly Customer[]; approvers: readonly Approver[]; now?: number },
 ): Progress | undefined {
   const received = leg?.answer?.kind === 'received';
   if (flight) {
     const arrived = flight.choice.kind === 'refund' ? received : flight.doneAt !== undefined;
-    return { ...flight, state: arrived ? 'arrived' : 'sending', ...arrivalOf(item, leg) };
+    return {
+      ...flight,
+      state: arrived ? 'arrived' : 'sending',
+      ...(flight.choice.kind === 'refund' && { refund: refundState(leg, flight.at, now) }),
+      ...arrivalOf(item, leg),
+    };
   }
   const settled = item.deposit.chain?.settled;
   if (!settled) return undefined;
@@ -77,6 +83,7 @@ export function progressOf(
     ...(at !== undefined && { at }),
     ...(said !== undefined && { said }),
     ...((settled.kind === 'refund' || settled.kind === 'credit') && { tx: settled.txHash }),
+    ...(settled.kind === 'refund' && { refund: refundState(leg, settled.at, now) }),
     ...(settled.kind === 'refund' && !received && { unconfirmed: true }),
     ...arrivalOf(item, leg),
   };

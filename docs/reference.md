@@ -92,7 +92,7 @@ The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", si
 - The settlement: Approved by, Settlement transaction, Settlement date (ISO 8601, UTC), Credit transaction, Credit date (ISO 8601, UTC), Credit approved by.
 - The deposit: Asset, Arrival date (ISO 8601, UTC), Arrival transaction, Likely owner, Evidence, Approver name, Credit approver name.
 
-The Payments page's "Export" saves the same columns without the last group, and its two amount columns are Amount (USDC) and Exact amount (USDC). Reference is the memo the payment carried. The money sent back has the status Refund sent, and the arrival it belongs to Refunded.
+The Payments page's "Export" saves the same columns without the last group, and its two amount columns are Amount (USDC) and Exact amount (USDC). Reference is the memo the payment carried. The money sent back always has the status Refund sent. The arrival it belongs to reads Refunded once the refund is seen on the source chain. It also reads Refunded an hour after the refund was sent, if no read says it has not arrived. Until then it reads Refund sent. Unmatched, Resolved, Test mode and History use the same rule.
 
 Status and Decision read "Matched by hand" for a deposit an approver matched to a customer, and the settlement columns name that decision. The Credit columns stay empty until the deposit is released. Status then reads "Released" and they name the match.
 

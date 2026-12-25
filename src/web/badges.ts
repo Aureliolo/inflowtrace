@@ -1,4 +1,5 @@
 import { icon, type IconName } from './icons.ts';
+import type { RefundLeg } from './sandbox-model.ts';
 
 const RELEASED_HINT = 'Matched to the customer, then sent out of the treasury.';
 
@@ -16,6 +17,18 @@ export const SETTLED_BADGES = {
 export const REFUND_SENT = badge('ret', 'return', 'Refund sent');
 
 export type RefundState = 'Refunded' | 'Refund sent';
+
+const UNREAD_REFUND_S = 60 * 60;
+
+export function refundState(
+  leg: Pick<RefundLeg, 'answer' | 'unarrived'> | undefined,
+  sentAt: number | undefined,
+  now: number,
+): RefundState {
+  if (leg?.answer !== undefined) return leg.answer.kind === 'received' ? 'Refunded' : 'Refund sent';
+  const old = sentAt !== undefined && now - sentAt > UNREAD_REFUND_S;
+  return old && leg?.unarrived !== true ? 'Refunded' : 'Refund sent';
+}
 
 export const refundBadge = (state: RefundState): string =>
   state === 'Refunded' ? SETTLED_BADGES.Refunded : REFUND_SENT;
