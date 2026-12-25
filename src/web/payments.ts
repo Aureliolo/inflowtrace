@@ -218,7 +218,7 @@ function auditOf(item: DeskItem, customers: readonly Customer[], treasury: Treas
     ...(settled !== undefined && { decision: RESOLUTION[settled.kind], settlementTx: settled.txHash }),
     ...(approvedBy !== undefined && { approvedBy }),
     ...(settled?.firstApprover !== undefined && { firstApprover: settled.firstApprover }),
-    ...(creditTx === undefined && settled?.postQuantum === true && { postQuantum: true as const }),
+    ...(settled?.postQuantum === true && { postQuantum: true as const }),
     ...(creditTx !== undefined && { creditTx, creditApprovedBy: settled?.approver }),
     ...(settled?.at !== undefined && { settledAt: settled.at }),
   };
@@ -560,11 +560,11 @@ export function paymentsCsv(rows: readonly PaymentRow[], more?: ExtraColumns): s
         audit.bookedName ?? '',
         audit.reason ?? '',
         audit.decision ?? '',
-        `${audit.firstApprover === undefined ? '' : `${audit.firstApprover} and `}${audit.postQuantum === true ? `${PQ_LABEL} ` : ''}${audit.approvedBy ?? ''}`,
+        `${audit.firstApprover === undefined ? '' : `${audit.firstApprover} and `}${audit.postQuantum === true && audit.creditTx === undefined ? `${PQ_LABEL} ` : ''}${audit.approvedBy ?? ''}`,
         audit.settlementTx ?? '',
         audit.settledAt === undefined ? '' : isoTime(audit.settledAt),
         audit.creditTx ?? '',
-        audit.creditApprovedBy ?? '',
+        `${audit.postQuantum === true && audit.creditTx !== undefined ? `${PQ_LABEL} ` : ''}${audit.creditApprovedBy ?? ''}`,
         ...(more?.cells(row) ?? []),
       ];
     });

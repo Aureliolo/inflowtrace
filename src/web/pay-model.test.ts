@@ -274,7 +274,7 @@ describe('linkProblem', () => {
     );
     expect(linkProblem({ customerId: issued, amount: '10000000' }, config)).toBeUndefined();
     expect(linkProblem({ customerId: issued, amount: '99999999999' }, config)).toBe(
-      'The amount in the link is above the 10,000,000 USDC this page accepts.',
+      'The amount in the link is above the 10,000,000 USDC limit.',
     );
   });
 

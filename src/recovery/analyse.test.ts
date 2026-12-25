@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyse } from './analyse.ts';
-import { alice, bob, deposit, evmSender, muxedAccount, treasury } from './fixtures.ts';
+import { account, alice, bob, contract, deposit, evmSender, muxedAccount, treasury } from './fixtures.ts';
 import { suggest } from './policy.ts';
 import type { Deposit } from './types.ts';
 
@@ -124,6 +124,22 @@ describe('analyse', () => {
     analyse(many, [alice], treasury);
     expect(process.cpuUsage(start).user).toBeLessThan(5_000_000);
   });
+
+  it('stays fast when a stranger sends thousands of dust transfers', () => {
+    const many = Array.from({ length: 4000 }, (_, i) =>
+      deposit({
+        txHash: `d${String(i)}`,
+        sourceChain: 'stellar',
+        sender: account,
+        amount: 1n,
+        destination: contract,
+        chain: { network: 'testnet', ledger: i + 1, eventId: `e${String(i)}` },
+      }),
+    );
+    const start = process.cpuUsage();
+    expect(analyse(many, [alice], treasury)).toHaveLength(4000);
+    expect(process.cpuUsage(start).user).toBeLessThan(10_000_000);
+  }, 120_000);
 
   it('matches an unmatched deposit to an invoice that is still open', () => {
     expect(kindsOfStray([stray])).toContain('invoice');

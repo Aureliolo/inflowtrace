@@ -27,14 +27,18 @@ export function mountMemos(host: HTMLElement): void {
     latest += 1;
     const mine = latest;
     shown = account;
-    const saved = again ? undefined : finished.get(account);
-    if (saved) {
-      show(saved);
+    const earlier = finished.get(account);
+    if (earlier && !again) {
+      show(earlier);
       return;
     }
     const read = await readMemos(account, io, () => mine === latest, show);
-    if (mine === latest && read.phase === 'done' && ![...read.owners.values()].includes('failed'))
-      finished.set(account, read);
+    if (mine !== latest) return;
+    if (read.phase === 'done' && ![...read.owners.values()].includes('failed')) finished.set(account, read);
+    else if (earlier && (read.phase === 'busy' || read.phase === 'offline')) {
+      show(earlier);
+      byId('memo-body').innerHTML = bodyHtml({ ...read, deposits: [], capped: false }) + bodyHtml(earlier);
+    }
   };
   host.addEventListener('submit', (event) => {
     event.preventDefault();

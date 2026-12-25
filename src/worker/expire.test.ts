@@ -168,15 +168,17 @@ describe('the live expiry', () => {
     expect(await shared.list()).toEqual([old, fresh]);
   });
 
-  it('adds the post-quantum vote above the approver limit, so later deposits are reached', async () => {
+  function pqSandbox() {
     const seed = Buffer.alloc(32, 5).toString('hex');
     const pqApprover = pqKeyId(Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex'));
     const { sandbox } = withSandbox.deployments;
     if (!sandbox) throw new Error('no sandbox');
-    const limited = {
-      ...withSandbox,
-      deployments: { ...withSandbox.deployments, sandbox: { ...sandbox, pqApprover } },
-    };
+    const deployments = { ...withSandbox.deployments, sandbox: { ...sandbox, pqApprover } };
+    return { seed, pqApprover, limited: { ...withSandbox, deployments } };
+  }
+
+  it('adds the post-quantum vote above the approver limit, so later deposits are reached', async () => {
+    const { limited, seed } = pqSandbox();
     const large = (age: number, c: string) => stray({ txHash: tx(c), ledgerTime: NOW - age, amount: 20_000_000n });
     const shared = sharedStrays(() =>
       Promise.resolve([large(9000, 'a'), large(8000, 'b'), at(STALE_SECONDS + 1, 'c'), fresh]),
@@ -195,14 +197,7 @@ describe('the live expiry', () => {
   });
 
   it('does not repeat a vote that is already recorded, and casts only the missing one', async () => {
-    const seed = Buffer.alloc(32, 5).toString('hex');
-    const pqApprover = pqKeyId(Buffer.from(ml_dsa44.keygen(Buffer.from(seed, 'hex')).publicKey).toString('hex'));
-    const { sandbox } = withSandbox.deployments;
-    if (!sandbox) throw new Error('no sandbox');
-    const limited = {
-      ...withSandbox,
-      deployments: { ...withSandbox.deployments, sandbox: { ...sandbox, pqApprover } },
-    };
+    const { limited, seed, pqApprover } = pqSandbox();
     const held = {
       ...old,
       deposit: {
