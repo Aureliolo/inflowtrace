@@ -4,8 +4,8 @@ import { STELLAR_DECIMALS, STELLAR_EXPLORER } from '../burn/chains.ts';
 import { parse, usageError } from '../live/args.ts';
 import type { Live } from '../live/live.ts';
 import { parseDeposits } from '../recovery/load.ts';
-import { formatAmount } from '../recovery/format.ts';
-import { notStarted, type CliResult } from '../result.ts';
+import { formatExact } from '../recovery/format.ts';
+import { messageOf, notStarted, type CliResult } from '../result.ts';
 import { plainSettleError, recordedText, sentLine, type Settler } from './stellar.ts';
 
 export const RELEASE_USAGE =
@@ -70,7 +70,7 @@ export async function runRelease(args: string[], read: (path: string) => string,
         const sum = found.reduce((total, { amount }) => total + amount, 0n);
         return {
           code: 0,
-          out: `Released ${formatAmount(sum)} USDC of ${String(found.length)} deposits to ${to}.\n${hashLine('Release transaction', hash)}`,
+          out: `Released ${formatExact(sum)} USDC of ${String(found.length)} deposits to ${to}.\n${hashLine('Release transaction', hash)}`,
         };
       } catch (error) {
         if (signed !== undefined || !String(error).includes(NO_SUCH_FUNCTION)) throw error;
@@ -80,7 +80,7 @@ export async function runRelease(args: string[], read: (path: string) => string,
       signed = undefined;
       const hash = await client.releasePaid(domain, nonce, to, onSigned);
       lines.push(
-        `Released ${formatAmount(amount)} USDC of deposit ${stray} to ${to}.\n${hashLine('Release transaction', hash)}`,
+        `Released ${formatExact(amount)} USDC of deposit ${stray} to ${to}.\n${hashLine('Release transaction', hash)}`,
       );
     }
     return { code: 0, out: lines.join('\n') };
@@ -117,7 +117,7 @@ export async function runPayout(args: string[], read: (path: string) => string, 
   try {
     found = parseDeposits(read(deposits)).find((d) => d.txHash.toLowerCase() === deposit.toLowerCase());
   } catch (error) {
-    return { code: 1, out: `Refused: ${error instanceof Error ? error.message : String(error)}` };
+    return { code: 1, out: `Refused: ${messageOf(error)}` };
   }
   if (found === undefined) return { code: 1, out: `Refused: no deposit ${deposit} in ${deposits}.` };
   if (found.chain?.cctp !== undefined)
@@ -125,7 +125,7 @@ export async function runPayout(args: string[], read: (path: string) => string, 
   if (found.chain?.settled !== undefined)
     return { code: 1, out: `Refused: the deposit was already settled (${found.chain.settled.kind}).` };
   if (units > found.amount)
-    return { code: 1, out: `Refused: the amount is more than the deposit of ${formatAmount(found.amount)} USDC.` };
+    return { code: 1, out: `Refused: the amount is more than the deposit of ${formatExact(found.amount)} USDC.` };
   try {
     live.preflight({ evm: false });
   } catch (error) {

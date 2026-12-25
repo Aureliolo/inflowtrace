@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { messageOf } from "../result.js";
 const U64_MAX = 2n ** 64n - 1n;
 export function customerOf(text) {
     if (text === undefined)
@@ -43,5 +44,5 @@ export function parse(config) {
 }
 export const usageError = (error, usage) => ({
     code: 2,
-    out: `${error instanceof Error ? error.message : String(error)}\nUsage: ${usage}`,
+    out: `${messageOf(error)}\nUsage: ${usage}`,
 });

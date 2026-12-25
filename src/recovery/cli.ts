@@ -2,7 +2,7 @@ import { deskItems, historyNote, ownLines, strayLines, type DeploymentRef } from
 import { renderPage } from '../demo/document.ts';
 import type { DepositFactory } from '../deposit/address.ts';
 import { parse, usageError } from '../live/args.ts';
-import type { CliResult } from '../result.ts';
+import { messageOf, type CliResult } from '../result.ts';
 import { parseApprovals, parseApprovers, suggestionsJson } from './approve.ts';
 import { exportDecisions } from './export.ts';
 import { parseCustomers, parseDeposits } from './load.ts';
@@ -98,6 +98,6 @@ export function runRecover(
     const report = shown.length ? [...shown, historyNote(items)].filter(Boolean).join('\n') : 'No exceptions.';
     return { code: 0, out: [report, ...written].join('\n') + '\n' };
   } catch (error) {
-    return { code: 2, out: `Cannot read the files: ${error instanceof Error ? error.message : String(error)}\n` };
+    return { code: 2, out: `Cannot read the files: ${messageOf(error)}\n` };
   }
 }
