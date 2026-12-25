@@ -50,8 +50,11 @@ describe('the guard as a package', () => {
 
   it('checks a muxed address on the account the reader passes, as docs/guard.md shows', () => {
     expect(ownAccount).toContain("from 'inflowtrace/guard'");
-    expect(run(ownAccount, account)).toBe('safe to burn');
-    expect(run(ownAccount.replace("'43'", "'443'"), account)).toBe('UNKNOWN_CUSTOMER_ID');
+    const unchecked = 'The recipient account may have no USDC trustline.';
+    expect(run(ownAccount, account).split('\n')).toEqual(['safe to burn', unchecked]);
+    expect(run(ownAccount.replace("'43'", "'443'"), account).split('\n')).toEqual(['UNKNOWN_CUSTOMER_ID', unchecked]);
+    const trusted = ownAccount.replace('issuedCustomerIds:', 'hasTrustline: true, issuedCustomerIds:');
+    expect(run(trusted, account)).toBe('safe to burn');
   });
 
   it('runs the verify function of docs/webhooks.md', () => {

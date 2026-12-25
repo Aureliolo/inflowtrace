@@ -39,13 +39,16 @@ const forwarder = StrKey.decodeContract(FORWARDERS.mainnet);
 const plan = {
   sourceDomain: 0, destinationDomain: 27, sourceDecimals: 6, network: 'mainnet', amount: '25',
   mintRecipient: forwarder, destinationCaller: forwarder, hookData: buildHookData({ recipient }),
-  issuedCustomerIds: [7n, 43n, 258n], hasTrustline: true,
+  issuedCustomerIds: [7n, 43n, 258n],
 };
-const { ok, refusals } = checkBurn(plan, { kind: 'forwarder' });
+const { ok, refusals, warnings } = checkBurn(plan, { kind: 'forwarder' });
 console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
+for (const w of warnings) console.log(w.message);
 ```
 
-It prints `safe to burn`. Change `'43'` to `'443'` and it prints `UNKNOWN_CUSTOMER_ID`. Use the plan's `mintRecipient`, `destinationCaller` and `hookData` in your call to Circle's `depositForBurnWithHook`.
+It prints `safe to burn` and warns that the account may have no USDC trustline. Add `hasTrustline: true` to the plan only once your account holds one. Change `'43'` to `'443'` and the first line is `UNKNOWN_CUSTOMER_ID`. Use the plan's `mintRecipient`, `destinationCaller` and `hookData` in your call to Circle's `depositForBurnWithHook`, as 0x hex and with the amount in 6-decimal units.
+
+Somebody must then fetch Circle's attestation and call `mint_and_forward` on the forwarder, which is [publicly callable](https://developers.circle.com/cctp/references/stellar). Neither Circle nor Inflowtrace does that for you here.
 
 When it arrives, Horizon shows the number as `destination_muxed_id` on the transfer. [This mainnet arrival](https://horizon.stellar.org/transactions/3d9ee633a13c1c4b1c01b0108b171e541aa3e9dc278861ecd6ae2c4b688813d0/operations) of 0.50 USDC carries 10019. It is not ours.
 

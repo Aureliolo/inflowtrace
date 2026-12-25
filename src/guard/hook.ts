@@ -52,7 +52,7 @@ export function parseHookData(data: Uint8Array): HookParse {
   if (rest !== 0 && rest !== ID_BYTES) return { ok: false, reason: 'payload is not an 8-byte customer id' };
   let recipient: string;
   try {
-    recipient = new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(HEADER, end));
+    recipient = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data.subarray(HEADER, end));
   } catch {
     return { ok: false, reason: 'recipient is not valid UTF-8' };
   }

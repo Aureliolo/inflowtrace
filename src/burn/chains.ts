@@ -1,10 +1,10 @@
 import type { Hex } from 'viem';
 import { arbitrumSepolia, avalancheFuji, baseSepolia, optimismSepolia, sepolia } from 'viem/chains';
-import { TESTNET_USDC } from '../cctp.ts';
+import { STELLAR_USDC_ISSUER, TESTNET_USDC } from '../cctp.ts';
 
 export const STELLAR_DOMAIN = 27;
 
-export const USDC_ASSET = 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+export const USDC_ASSET = `USDC:${STELLAR_USDC_ISSUER.testnet}`;
 export const STELLAR_EXPLORER = 'https://stellar.expert/explorer/testnet/tx/';
 export const STELLAR_CONTRACT_EXPLORER = 'https://stellar.expert/explorer/testnet/contract/';
 
