@@ -259,18 +259,23 @@ function start(customerId: string, amount: string): void {
   const payUnits = (): bigint =>
     progress.stage === 'underpaid' ? restToPay(progress.remaining, config.treasury.minAmount, network) : requested;
 
+  const sentNow = (): Sent | undefined => sent;
+
   const poll = async (): Promise<void> => {
     window.clearTimeout(timer);
     adopt();
     if (sent && (progress.stage === 'sent' || progress.stage === 'underpaid') && !sent.confirmed) {
-      const report = await reads.source(sent, Date.now() / 1000);
-      const judged = judgeSent(sent, report, Date.now());
-      if (judged.lost)
-        remember(undefined, report.state === 'failed' || report.state === 'dropped' ? 'failed' : 'unfound');
-      else {
-        sent = judged.sent;
-        session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
-        save();
+      const asked = sent;
+      const report = await reads.source(asked, Date.now() / 1000);
+      if (sentNow()?.tx === asked.tx) {
+        const judged = judgeSent(sent, report, Date.now());
+        if (judged.lost)
+          remember(undefined, report.state === 'failed' || report.state === 'dropped' ? 'failed' : 'unfound');
+        else {
+          sent = judged.sent;
+          session = { ...(session ?? { openedAt: Date.now(), held: 0n, base: 0n }), sent };
+          save();
+        }
       }
     }
     const want: Want = {
@@ -552,14 +557,23 @@ function start(customerId: string, amount: string): void {
 
   const copy = (button: HTMLElement): void => {
     const label = button.querySelector('span');
-    void navigator.clipboard.writeText(button.dataset['copy'] ?? '').then(() => {
-      if (!label) return;
-      const before = label.textContent;
-      label.textContent = 'Copied';
+    if (!label) return;
+    const before = button.dataset['label'] ?? label.textContent;
+    button.dataset['label'] = before;
+    const say = (text: string): void => {
+      label.textContent = text;
       window.setTimeout(() => {
         label.textContent = before;
       }, COPIED_MS);
-    });
+    };
+    navigator.clipboard.writeText(button.dataset['copy'] ?? '').then(
+      () => {
+        say('Copied');
+      },
+      () => {
+        say('Not copied');
+      },
+    );
   };
 
   const checkNow = async (button: HTMLElement): Promise<void> => {
