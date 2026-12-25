@@ -72,7 +72,7 @@ export interface AccountRecord {
   }[];
 }
 
-export const PAGE = 200;
+const PAGE = 200;
 const PACE_MS = 1000;
 const WAITS_MS = [5000, 15_000, 60_000];
 const FEW_PAGES = 3;

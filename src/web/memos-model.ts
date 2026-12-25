@@ -26,7 +26,7 @@ export const EXAMPLES = [
   ['Gate.io', 'GBC6NRTTQLRCABQHIR5J4R4YDJWFWRAO4ZRQIM2SVI5GSIZ2HZ42RINW'],
 ] as const;
 
-export const DEMO_ACCOUNT = 'REPLACE_WITH_TESTNET_DEMO_ACCOUNT';
+export const DEMO_ACCOUNT = 'GBOZ72DK4DV642KVXCCOBAMUVGF4KRMEMVHNPQ7BRHXDHMDHDQLG4N2E';
 
 export const networkOf = (account: string): Network => (account === DEMO_ACCOUNT ? NETWORKS.testnet : NETWORKS.public);
 
@@ -173,8 +173,10 @@ const periodOf = (read: MemoRead): string =>
   read.capped ? `since ${shortDay(backTo(read))}` : `in the last ${String(daysOf(read))} days`;
 
 export function statusText(read: MemoRead): string {
-  if (read.phase === 'reading') const back = read.oldestAt === undefined ? '' : ` Back to ${stamp(backTo(read))}.`;
-  return `Reading the last ${String(daysOf(read))} days.${back}`;
+  if (read.phase === 'reading') {
+    const back = read.oldestAt === undefined ? '' : ` Back to ${stamp(backTo(read))}.`;
+    return `Reading the last ${String(daysOf(read))} days.${back}`;
+  }
   if (read.phase === 'checking') {
     const [at, of] = read.checking ?? [];
     return at === undefined ? 'Checking senders.' : `Checking deposit ${String(at)} of ${String(of)}.`;

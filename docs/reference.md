@@ -124,13 +124,13 @@ For one deposit that arrived with no memo, the Missing memos page and `inflowtra
 - **S1.** On mainnet no transaction is built, shown or signed, on the page or in the CLI. `NETWORKS.public` has no passphrase, so the code cannot build one.
 - **S2.** A go-ahead needs every read finished and every check passed in the same run. A read that fails is a refusal. Only a 404 means not listed.
 - **S3.** A sender that is listed, asks for a memo or looks shared is refused, with no override. A return memo never counts as the memo it asks for.
-- **S4.** Any later payment of that asset from the account to the sender stops the refund, whatever the amount, unless its return memo names another deposit.
+- **S4.** Any later payment of that asset from the account to the sender stops the refund, whatever the amount, unless its return memo names another deposit. A later payment in any asset whose return memo names this deposit means it was sent back.
 - **S5.** The refund goes to the deposit's sender, in the same asset, for the full amount, with the deposit's transaction hash as return memo. No input changes these.
 - **S6.** The account's sequence number is read before the sender's payments. A refund sent after that read uses the number, so our transaction fails.
 - **S7.** The unsigned transaction is valid for one hour and costs at most 0.001 XLM. Nothing is sent without a signature from the account's owner.
 - **S8.** A pass says "no sign", never that a refund is safe. A refund from another account, a claimable balance or a credit in the books is not seen.
 
-A sender looks shared when its last 200 payments show two or more memos used at one address, two or more memos received, or more than 20 addresses paid. Only payments of at least 1 XLM or 1 USDC count.
+A sender looks shared when its last 200 payments show two or more memos used at one address, two or more memos received, more than 20 addresses paid, or the sender's own muxed addresses. The memo and address counts take only payments of at least 1 XLM or 1 USDC.
 
 ## Find a deposit
 

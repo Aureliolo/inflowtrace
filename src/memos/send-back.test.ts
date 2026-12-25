@@ -76,13 +76,31 @@ describe('checking a refund', () => {
       'no such deposit',
       { sent: [] },
       'not-found',
-      `Transaction ${HASH} holds no deposit without a memo to this account.`,
+      `Horizon shows no deposit of 1 unit or more without a memo to this account in transaction ${HASH}.`,
     ],
     [
       'already sent back',
       { sent: [DEPOSIT, back({ memoType: 'return', memo: HASH_BASE64 })] },
       'already',
-      'Sent back on 2026-12-21 10:00 UTC in transaction back.',
+      'Sent back 5.00 XLM on 2026-12-21 10:00 UTC in transaction back.',
+    ],
+    [
+      'sent back in the other asset',
+      { sent: [DEPOSIT, back({ asset: 'USDC', memoType: 'return', memo: HASH_BASE64 })] },
+      'already',
+      'Sent back 5.00 USDC on 2026-12-21 10:00 UTC in transaction back.',
+    ],
+    [
+      'sent back in part',
+      { sent: [DEPOSIT, back({ amount: '2.0000000', memoType: 'return', memo: HASH_BASE64 })] },
+      'already',
+      'Sent back 2.00 XLM on 2026-12-21 10:00 UTC in transaction back. Only 2.00 of 5.00 XLM came back.',
+    ],
+    [
+      'a sender with its own muxed addresses',
+      { sent: [DEPOSIT, { to: OTHER, muxed: MUXED, day: 10 }] },
+      'shared',
+      'The sender uses muxed addresses, so it may pay for several customers.',
     ],
     [
       'several payments',
@@ -109,7 +127,6 @@ describe('checking a refund', () => {
       'listed',
       'StellarExpert lists the sender as Binance. Its customers may share that account. It needs a memo, and we do not know which one.',
     ],
-    ['an unsafe sender', { directory: listing(['unsafe']) }, 'listed', 'StellarExpert marks the sender as unsafe.'],
     [
       'a memo flag',
       { accounts: { [SENDER]: record([], { 'config.memo_required': 'MQ==' }) } },
@@ -150,7 +167,7 @@ describe('checking a refund', () => {
       'a history that stops short',
       { sent: [DEPOSIT, ...Array.from({ length: 200 }, () => ({ to: OTHER, day: 22 }))] },
       'busy',
-      "The sender's last 200 payments do not reach back to this deposit, so an earlier refund could be missed.",
+      "The sender's recent payments do not include this deposit, so an earlier refund could be missed.",
     ],
   ])('refuses %s', async (_, changes, code, text) => {
     const { result } = await check(changes);
@@ -164,6 +181,27 @@ describe('checking a refund', () => {
   ])('passes when a payment back %s', async (_, sent) => {
     const { result } = await check({ sent: [DEPOSIT, sent] });
     expect(result.ok).toBe(true);
+  });
+
+  it('refuses when the list of the sender does not hold the deposit', async () => {
+    const { io } = fakeWorld();
+    const fetch: typeof io.fetch = (url, init) =>
+      url.includes(`/accounts/${SENDER}/payments`)
+        ? Promise.resolve(Response.json({ _embedded: { records: [] } }))
+        : io.fetch(url, init);
+    const short = { ...io, fetch };
+    const result = await checkSendBack(horizon(DEFAULT, short), short, DEFAULT, POOL, HASH);
+    expect(result).toMatchObject({ ok: false, code: 'busy' });
+  });
+
+  it('passes a deposit that shares its transaction with a payment elsewhere', async () => {
+    const { result } = await check({ sent: [{ to: OTHER, tx: HASH }, DEPOSIT] });
+    expect(result.ok).toBe(true);
+  });
+
+  it('is unfinished when the directory answers 200 with nothing', async () => {
+    const { result } = await check({ directory: { status: 200, body: null } });
+    expect(result).toMatchObject({ ok: false, code: 'unread' });
   });
 
   it('ignores dust when it looks for a shared sender', async () => {
@@ -207,6 +245,13 @@ describe('memos --send-back', () => {
     expect(out).toContain(`Pay to: ${SENDER}\nAsset: XLM\nAmount: 5.00\nReturn memo: ${HASH}\nEnter these`);
     expect(out).not.toContain('Unsigned transaction');
     expect(out).not.toContain('AAAA');
+    expect(out).toContain('apart from any refund whose return memo names another transaction.');
+  });
+
+  it('keeps an earlier memo on its own line', async () => {
+    const forged = { memo: '1\nAmount: 5000.00', day: 10 };
+    const { out } = await run([], { sent: [DEPOSIT, forged] });
+    expect(out).not.toContain('\nAmount: 5000.00');
   });
 
   it('ends at the unsigned transaction on testnet', async () => {

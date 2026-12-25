@@ -289,12 +289,16 @@ try {
     problems.push('desk: Check account does not read the same account again.');
   });
   const refund = desk.locator('#memo-body tr.ex');
+  const beforeCheck = problems.length;
   await desk.locator('[data-memo-check]').click();
   await refund.locator('h3', { hasText: 'No sign against a refund' }).waitFor({ timeout: 30_000 });
   if ((await refund.locator('[data-copy]').count()) !== 4)
     problems.push('desk: a passed refund check does not show four Copy buttons.');
   if ((await refund.innerText()).includes('Copy unsigned transaction'))
     problems.push('desk: a mainnet refund check offers a transaction.');
+  // The browser logs the 404 of an unlisted sender itself.
+  const unlisted = problems.findIndex((p, i) => i >= beforeCheck && p.includes('status of 404'));
+  if (unlisted >= 0) problems.splice(unlisted, 1);
   await desk.locator('[data-memo-check]').first().click();
   await refund
     .getByText('StellarExpert lists the sender as Binance.')

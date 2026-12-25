@@ -295,7 +295,7 @@ function markCurrent(element: Element, value: 'page' | 'true' | undefined): void
   else element.setAttribute('aria-current', value);
 }
 
-const DEMO = `${icon('flask')}Testnet. Nothing is sent until you sign.`;
+const DEMO = `${icon('flask')}Testnet. Nothing is sent from this page.`;
 
 let view = 'home';
 let memosMounted = false;

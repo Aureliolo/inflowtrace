@@ -48,19 +48,24 @@ export function mountMemos(host: HTMLElement, banner: (testnet: boolean) => void
     byId('memo-strip').innerHTML = stripHtml(read);
     draw();
   };
+  const drawPanel = (token: bigint, html: string): void => {
+    panel = { token, html };
+    draw();
+    byId('memo-body')
+      .querySelector<HTMLElement>(`[data-memo-check="${String(token)}"]`)
+      ?.focus();
+  };
   const check = async (token: bigint): Promise<void> => {
     const read = drawn;
     const deposit = read?.deposits.find((found) => found.token === token);
     if (!read || !deposit || checking === latest) return;
     const mine = latest;
     checking = mine;
-    panel = { token, html: CHECKING_HTML };
-    draw();
+    drawPanel(token, CHECKING_HTML);
     const result = await checkSendBack(horizon(read.network, io, PACE), io, read.network, shown, deposit.hash);
     if (mine !== latest) return;
     checking = 0;
-    panel = { token, html: panelHtml(result, token, shown, read.network, io.now()) };
-    draw();
+    drawPanel(token, panelHtml(result, token, shown, read.network, io.now()));
   };
   const open = async (account: string, again = false): Promise<void> => {
     latest += 1;
