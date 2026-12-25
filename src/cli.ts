@@ -147,6 +147,8 @@ async function runDeploy(args: string[], io: Io): Promise<CliResult> {
     if (approver === undefined)
       throw new Error('--approver <address> is needed. The admin cannot be the approver, so name a separate key.');
     const limit = await limitOf(options.limit, '--limit');
+    const kept = ', kept from the current record. Pass --approver <address> to name another';
+    io.say(`The new treasury's approver will be ${approver}${options.approver === undefined ? kept : ''}.`);
     if (sandbox) requireDeployer(io.exec, io.env, root('contracts'), sandbox.deployer);
     const fresh = deploy(io.exec, io.env, root('contracts'), io.now, ids, { key: approver, limit }, undefined, io.say);
     const record =

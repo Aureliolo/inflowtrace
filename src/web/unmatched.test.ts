@@ -108,6 +108,14 @@ describe('the card on Unmatched', () => {
     expect(arrived?.arrival?.hash).toBe('0xfeed');
   });
 
+  it('names no approver for the release of a credited deposit', () => {
+    const who = { customers: config.customers, approvers: [] };
+    const release = { kind: 'release', txHash: 'd'.repeat(64), customerId: '43', approver: 'GB' } as const;
+    expect(progressOf(stray({}, release), undefined, undefined, who)).toHaveProperty('by');
+    const credited = stray({}, { ...release, creditTx: 'c'.repeat(64) });
+    expect(progressOf(credited, undefined, undefined, who)).not.toHaveProperty('by');
+  });
+
   it('keeps a second approval off when no answer comes after sending', async () => {
     const { outcome } = await approveChoice(
       { kind: 'refund' },

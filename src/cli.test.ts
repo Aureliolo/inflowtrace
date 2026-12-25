@@ -319,6 +319,21 @@ describe('inflowtrace CLI', () => {
     }
   }, 60_000);
 
+  it('names the approver a forced deploy keeps before anything is sent', async () => {
+    const order: string[] = [];
+    const say = vi.fn((line: string) => order.push(line));
+    const exec = vi.fn((command: string, args: string[]) => {
+      order.push('sent');
+      return deployExec(command, args);
+    });
+    const read = () => JSON.stringify({ ...DEPLOYMENTS, approver: 'GKEPT' });
+    await run(['deploy', '--force', '--limit', '1.5'], io({ say, exec, read }));
+    expect(order[0]).toBe(
+      "The new treasury's approver will be GKEPT, kept from the current record. Pass --approver <address> to name another.",
+    );
+    expect(order).toContain('sent');
+  });
+
   it('deploys and writes the record to data/deployments.json', async () => {
     const write = vi.fn();
     const r = await run(['deploy', ...MAIN], io({ write, exec: deployExec, read: missing }));
