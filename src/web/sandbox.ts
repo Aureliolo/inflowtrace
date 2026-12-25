@@ -314,9 +314,7 @@ export function mountSandbox(
         ...(offer && { next: true as const }),
       });
       const result = results.get(tx);
-      below =
-        (result === undefined ? '' : `<div class="res" aria-live="polite">${result}</div>`) +
-        legNote(current, leg, now);
+      below = (result === undefined ? '' : `<div class="res">${result}</div>`) + legNote(current, leg, now);
     }
     redraw(
       rest,
