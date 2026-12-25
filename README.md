@@ -4,23 +4,26 @@
 
 Inflowtrace gets USDC sent to Stellar from another chain to the right customer, for a business that credits many customers from one Stellar account, such as an exchange, a wallet or an anchor.
 
-With Node 24 or newer, this installs and replays a recorded testnet run, with no keys:
+- **A misdirected test deposit came back.** On testnet, 1.1 USDC [left OP Sepolia](https://sepolia-optimism.etherscan.io/tx/0x3ebd3bea206eed270bd83dc174d3a5ba4c941b777c0b36db733ee51d6e06a6a5) for a customer ID nobody holds. The treasury contract [refunded it](https://stellar.expert/explorer/testnet/tx/3813088b9828ae7cf80797734a19d8025dff42ec904cf9f92686059b4ebd6e57) and it [reached its sender](https://sepolia-optimism.etherscan.io/tx/0x924a05c918f649b86a3101a75d292bf99806f6730714a429d34d50df41556b2b).
+- **Five real mainnet transfers are stuck.** [Each](docs/stranded-usdc.md) went to a Stellar address with no contract, the largest with [20 USDC](https://stellar.expert/explorer/public/tx/ccffffd34d95b34514f4f4c934bd7c0fa051fb30a7d0196d1ee50da53506f4a3). The guard refuses all five plans.
+
+With Node 24 or newer and no keys, the first command installs and replays a recorded testnet run. The second refuses the plan of that 20 USDC transfer and exits 1:
 
 ```sh
 npm ci && npm run demo
+npm run guard -- examples/stranded/2026-10-03-base-20.json
 ```
 
-- [Live desk](https://inflowtrace.paradisia.ch), on testnet
-- [Pay page](https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2), on testnet
+- [Live desk](https://inflowtrace.paradisia.ch) and [Pay page](https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2), both on testnet
 - [Demo video](docs/inflowtrace-demo.mp4), 2 min 12 s, with [subtitles](docs/inflowtrace-demo.srt)
 
-![The Unmatched page of the live desk: three open unmatched deposits, one selected with its reason, its likely owner and the result of the check](docs/desk.png)
+![The Unmatched page of the live desk, one deposit selected with its reason and likely owner](docs/desk.png)
 
 ## The problem
 
 A deposit that names no customer sits in a shared account until someone traces the sender by hand.
 
-We counted one week on Stellar mainnet, 16 to 22 December 2026. Of 25,886 deposits of at least 1 XLM or 1 USDC to exchange accounts that require a memo, 114 had no memo and no muxed address. They held 20,424 USDC and 122,340 XLM. The [list](docs/missing-memo-week.csv) and the [method](docs/market.md#how-often-it-happens-on-mainnet) are included.
+We [counted one week](docs/market.md#how-often-it-happens-on-mainnet) on Stellar mainnet, 16 to 22 December 2026. Of 25,886 deposits of at least 1 XLM or 1 USDC to exchange accounts that require a memo, 114 had no memo and no muxed address. They held 20,424 USDC and 122,340 XLM.
 
 Its limits:
 
@@ -29,14 +32,14 @@ Its limits:
 - Only 4 have a likely owner by the sender's past payments. 10 have a possible owner and 100 have none.
 - It does not say whether an exchange later found the owner.
 
-Recovery can cost the depositor money. Binance.US, for one, [charges 5%](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool) to recover a deposit sent without a memo, the dearest missing-memo fee we found. Kraken and Binance list only a network fee for one ([fees and times](docs/market.md)). A cross-chain burn with a wrong recipient can strand the money altogether. Five mainnet transfers have already made this mistake: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md) lists them and runs the guard on each. They burned 26.1 USDC, which is a lower bound.
+Binance.US [charges 5%](https://support.binance.us/en/articles/9842793-how-to-use-the-deposit-recovery-tool) to recover a deposit sent without a memo, the dearest missing-memo fee we found. Kraken and Binance list only a network fee for one ([fees and times](docs/market.md)). A cross-chain burn with a wrong recipient can strand the money altogether. [USDC stranded on Stellar mainnet](docs/stranded-usdc.md) lists five such transfers, at least 26.1 USDC in all. They look like developers testing.
 
 ## Three links, two minutes
 
-No wallet and no account are needed.
+No wallet or account is needed.
 
 1. **[Test mode](https://inflowtrace.paradisia.ch/#sandbox).** A 1.35 USDC deposit for ID 443 waits, unmatched, because that ID was never issued. The desk ranks Alice Ltd first, since her customer ID 43 is one edit away. "Credit Alice Ltd" is already picked. Press "Approve credit", then open the transaction link on stellar.expert. One press settles it, since 1.35 is under the 1.50 USDC limit. If none is waiting, press "Send test payment". It takes about 1 to 2 minutes to arrive. For two approvers, turn on "Send 2.00 USDC, which needs two approvers" there. Press "Approve credit", then again when the card has turned on the post-quantum key. Alice Ltd and her invoices are demo data.
-2. Pay page: https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2 tops up customer 43 at the demo business Northwind Supply, which credits many customers from one Stellar account. Choose a network to see the deposit address and QR code. Each network also has "Connect wallet". On Stellar it works with Varial (formerly Freighter).
+2. Pay page: https://inflowtrace.paradisia.ch/pay.html?id=43&amount=2 tops up customer 43 at the demo business Northwind Supply. Choose a network to see the deposit address and QR code. Each network also has "Connect wallet". On Stellar it works with Varial (formerly Freighter).
 3. **[Live desk](https://inflowtrace.paradisia.ch).** Open Home. The treasury balance says the books agree with the USDC balance on chain. Payments holds the statement behind that figure.
 
 Test mode is shared by all visitors, so you may meet a limit:
@@ -46,20 +49,24 @@ Test mode is shared by all visitors, so you may meet a limit:
 - Each visitor can approve 8 times a day in Test mode. A 2.00 USDC deposit takes two.
 - The refill that keeps the ID 443 deposit waiting looks every five minutes. It shares the 20 a day and stops once 10 have left in a day.
 
-The full rules are in [public routes and abuse](docs/threat-model.md#public-routes-and-abuse).
+Full rules: [public routes and abuse](docs/threat-model.md#public-routes-and-abuse).
 
 ## What you can check
 
-| Criterion | What you can open or run |
-| --- | --- |
-| Working product | The three links above, and a recorded [credit](https://stellar.expert/explorer/testnet/tx/00d747cfa3bb4748eab5250537c7b30b374b1bfdd188580ef2128ab1114e36ba) and [refund to OP Sepolia](https://stellar.expert/explorer/testnet/tx/3813088b9828ae7cf80797734a19d8025dff42ec904cf9f92686059b4ebd6e57) on testnet |
-| Innovation | `npm run guard -- examples/plan-stranded.json` refuses a burn before it is sent. The owner ranking is measured in [docs/ranking-eval.md](docs/ranking-eval.md) |
-| Market fit | The [week of missing memos](docs/missing-memo-week.csv) and [who pays](docs/market.md) |
-| Code quality | The gate badge above, the [contract rules](docs/invariants.md), the [threat model](docs/threat-model.md) and [Quality](#quality) |
+The contracts are on testnet only. The recorded refund and credit ran on the main treasury, which keeps an [older build](#what-the-contract-enforces). Test mode runs the source in this repo.
+
+| Claim | How to check it | What you see |
+| --- | --- | --- |
+| **Working product:** a person settles an unmatched deposit on chain | Step 1 above, or a recorded [credit](https://stellar.expert/explorer/testnet/tx/00d747cfa3bb4748eab5250537c7b30b374b1bfdd188580ef2128ab1114e36ba) | A testnet transaction on stellar.expert |
+| The main contracts refuse four attacks | Press "Run all" under "Try to break it", at the end of the Test mode page | "Refused by the contract" and an error number for each. The attacks are simulated and nothing is sent |
+| **Innovation:** the guard stops a burn that would strand USDC | The second command at the top | `Refused: do not send this burn.` and `MINT_RECIPIENT_NOT_FORWARDER` |
+| A sender's history can name the customer | `npm run eval:senders` ([method](docs/ranking-eval.md#real-deposits-the-steady-sender-rule)) | On 57,848 mainnet deposits not seen when the rule was set, 3,745 right, 30 wrong, the rest left to a person. These are plain Stellar payments, not cross-chain burns |
+| **Market fit:** deposits arrive with no memo | Any row of the [one-week list](docs/missing-memo-week.csv) | 114 mainnet deposits, each with its transaction. [Who pays](docs/market.md) is argued, not tested |
+| **Code quality:** each contract rule has a test | [Contract rules](docs/invariants.md), [threat model](docs/threat-model.md), [Quality](#quality) and the gate badge | The test names beside each rule, and the last gate run |
 
 ## What it does
 
-- **Guard.** It refuses a cross-chain burn whose `destinationCaller` or recipient would strand the mint, before anything is sent. It also refuses bad hook data, a customer ID never issued, a wrong destination domain, a bad amount, a `burnToken` that is not testnet USDC and a `maxFee` that could leave a fast transfer under 1 USDC. It warns about fields it does not read. Use it from the command line or [in your own sender](docs/guard.md).
+- **Guard.** It refuses a cross-chain burn whose `destinationCaller` or recipient would strand the mint, before anything is sent. It also refuses bad hook data, a customer ID never issued, a wrong destination domain, and a bad amount, token or fee. Use it from the command line or [in your own sender](docs/guard.md).
 - **Deposit from another chain.** Circle CCTP V2 brings USDC from five EVM testnets into our receiver contract, with the customer ID attached.
 - **One contract, many deposit addresses.** The treasury contract books each customer at a muxed contract address (CAP-84), the W address. Each customer ID also has an address on each of the five EVM testnets that takes a plain transfer. See [deposit addresses](docs/reference.md#deposit-addresses-on-the-evm-testnets).
 - **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain. Above a set limit, two approvers must agree.
@@ -69,9 +76,7 @@ The full rules are in [public routes and abuse](docs/threat-model.md#public-rout
 
 ## Add it to your stack
 
-Save this example as an `.mjs` file and run it with Node 24 or newer.
-
-**Check a transfer before you send it.** Install with `npm install --allow-git=root github:Aureliolo/inflowtrace`. It prints `safe to burn`. The ids are our testnet receiver.
+**Check a transfer before you send it.** Install with `npm install --allow-git=root github:Aureliolo/inflowtrace`, save this as an `.mjs` file and run it. It prints `safe to burn`. The ids are our testnet receiver.
 
 ```js
 import { buildCustomerHook, checkBurn } from 'inflowtrace/guard';
@@ -89,11 +94,11 @@ const { ok, refusals } = checkBurn(
 console.log(ok ? 'safe to burn' : refusals.map((r) => r.code).join(' '));
 ```
 
-**Receive webhooks.** Your system gets a request for each event, with an `Inflowtrace-Signature` header. [docs/webhooks.md](docs/webhooks.md) has a `verify` function to copy, with no install.
+**Receive webhooks.** Your system gets a request for each event, with an `Inflowtrace-Signature` header. [docs/webhooks.md](docs/webhooks.md) has a `verify` function to copy.
 
 ## How to run and test
 
-The replay from the command at the top holds 5 paid arrivals and 9 unmatched deposits. Five of those are real testnet transactions. Four are hand-written, and the output marks them. Then:
+The demo replay holds 5 paid arrivals and 9 unmatched deposits. Of the 9, five are real testnet transactions from an earlier contract pair. Four are hand-written, and the output marks them. Then:
 
 ```sh
 npm run demo -- --html desk.html
@@ -103,22 +108,22 @@ npm test
 ```
 
 - `plan.json` is safe. `plan-stranded.json` names an ordinary account as recipient, so the guard prints `MINT_RECIPIENT_NOT_RECEIVER` and exits 1.
-- `npm test` needs no Rust. `npm run gate` runs every check and needs Rust stable with `rustfmt`, `clippy`, the `wasm32v1-none` target and `cargo-shear`:
+- `npm test` needs no Rust. `npm run gate` runs every check and needs Rust stable, set up like this:
 
 ```sh
 rustup toolchain install stable --profile minimal --component rustfmt --component clippy --target wasm32v1-none
 cargo install cargo-shear
 ```
 
-To check any Stellar account without a clone, run `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>`, which lists each deposit that arrived with no memo and whose it likely is. npm 11 needs no `--allow-git` flag.
+To check any Stellar account without a clone, run `npx --allow-git=root github:Aureliolo/inflowtrace memos <address> --from <date> --to <date>`. npm 11 needs no `--allow-git` flag.
 
-Every command is in [docs/reference.md](docs/reference.md). Testnet ids, recorded cases and the wasm check, with the exact versions for `npm run build:contract`, are in [docs/deployment.md](docs/deployment.md).
+Every command is in [docs/reference.md](docs/reference.md). Testnet ids, recorded cases and the wasm check are in [docs/deployment.md](docs/deployment.md).
 
 ### Quality
 
 `npm run gate` runs Rust format, clippy pedantic and tests, solhint and the EVM tests, strict TypeScript, strict eslint, Stylelint, vitest, unused-code and duplicate checks. `npm run check:web` loads the pages in a headless browser with an axe-core accessibility audit, and is run separately. So is `npm run mutants`, a [mutation check](docs/reference.md#mutation-check) of the contracts. There is one workflow, with read-only permission and actions pinned by commit, so no workflow linter such as zizmor or actionlint runs.
 
-`npm run attack` simulates attacks on the deployed testnet contracts, submits nothing and needs no secret. It exits 1 if an attack is accepted or fails for an unexpected reason. A skipped attack is reported and does not fail the run. The post-quantum attacks need an open unmatched deposit in Test mode: if there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
+`npm run attack` simulates attacks on the deployed testnet contracts, submits nothing and needs no secret. It exits 1 if an attack is accepted or fails for an unexpected reason. The post-quantum attacks need an open unmatched deposit in Test mode: if there is none, press "Send test payment" on https://inflowtrace.paradisia.ch, wait about two minutes and run it again. Cases that need the secret key are proved by the Rust tests `a_listed_post_quantum_key_refunds_with_a_signature`, `a_signature_for_another_deposit_amount_or_customer_is_refused` and `a_signature_for_another_contract_is_refused`.
 
 ## How it works
 
@@ -133,15 +138,12 @@ burn on an EVM testnet --(Circle attests)--> receiver --> treasury, W(treasury, 
                                               payout: only for USDC that has no arrival record
 ```
 
-- **Guard.** `inflowtrace guard check` and `inflowtrace burn` read a burn plan before anything is sent. `burn` refuses less than 1 USDC.
 - **Arrival.** The burn names our receiver as `mintRecipient` and as the only allowed `destinationCaller`, with the 8-byte customer ID as hook data. The receiver reads the ID from the attested message, pays the treasury at `W(treasury, id)` and stores the arrival under its source domain and CCTP nonce. A Stellar payment made through the receiver's `pay` is booked the same way. A plain transfer that skips it is matched by its W address off chain only.
-- **Recovery.** The desk shows each unmatched deposit with a suggested decision. A listed approver signs one decision with their own key, and `refund`, `credit` or `payout` settles it on chain. Only the admin can `release` a paid or credited arrival.
+- **Release.** Only the admin can `release` a paid or credited arrival.
 
 ## What the contract enforces
 
-The money rules are in the contract, not the CLI. Each has a test, listed in [docs/invariants.md](docs/invariants.md).
-
-Testnet runs two builds of the treasury. The **main treasury** keeps an older one, built from commit `956f6a3` before the post-quantum approver: its approver settles any amount alone, pays out unrecorded funds alone, and there is no batch release. The **Test mode treasury** runs the source in this repo, with approval limits.
+The **main treasury** keeps an older build, from commit `956f6a3` before the post-quantum approver: its approver settles any amount alone, pays out unrecorded funds alone, and there is no batch release. The **Test mode treasury** runs the source in this repo, with approval limits.
 
 Both enforce that:
 
@@ -165,15 +167,15 @@ It does not enforce these:
 
 ## How well the suggestions work
 
-This is measured on 216 generated unmatched deposits, not real ones. Refunding every deposit would be right in 54 and would make 162 wrong refunds.
+`npm run eval:ranking` measures this on 216 generated unmatched deposits, not real ones ([method](docs/ranking-eval.md)). Refunding every deposit would be right in 54 and would make 162 wrong refunds.
 
-The desk decided 76 itself, 54 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 140 to a person. It suggests a credit only when the evidence is strong.
+The desk decided 76 itself, 54 correctly, 2 wrong credits and 20 refunds where an owner existed, and sent 140 to a person.
 
-In its ranked list, the true owner is in the top three in 64% of owner cases (first in 56%). Where no owner exists, it still names someone in 54% of cases. Run it with `npm run eval:ranking`. The details, and a second test on real mainnet payments, are in [docs/ranking-eval.md](docs/ranking-eval.md).
+In its ranked list, the true owner is in the top three in 64% of owner cases (first in 56%). Where no owner exists, it still names someone in 54% of cases.
 
 ## How it compares
 
-A summary of public repos. The [full table](docs/comparison.md) gives the commits and dates read.
+The [full table](docs/comparison.md) gives the commits and dates read.
 
 | | A deposit with no valid customer | Where it leads |
 | --- | --- | --- |
@@ -184,14 +186,13 @@ A summary of public repos. The [full table](docs/comparison.md) gives the commit
 
 ## What is not covered
 
-- Testnet only. There is no mainnet deployment. Only the Missing memos page and `inflowtrace memos` read mainnet, and they send nothing.
+- There is no mainnet deployment. Only the Missing memos page and `inflowtrace memos` read mainnet, and they send nothing.
 - The desk settles only what reaches the treasury through CCTP or `pay`. For a missing memo at another account, such as the 114, at most it names a likely owner. We have no figure for how often a CCTP transfer carries a wrong customer ID.
 - A refund is burned back to the burn's sender. A payer that is a contract (a smart wallet or a router) gets the refund at that contract, where it may be stuck. The pay page warns about this after connecting.
-- The hosted relayer (a scheduled Cloudflare Worker) reads only the last 150 blocks of Ethereum Sepolia (about 30 minutes), the last 9,000 blocks of Base Sepolia (about 5 hours) and as far back as 2 to 5 hours on the other three, and only the 10 newest burns of at least 1 USDC per chain. One it saw but could not finish is retried for 24 hours (at most 5 per chain). One never seen, such as during an outage, or smaller, needs `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`.
-- The hosted relayer delivers within about 1 to 2 minutes of a fast transfer on testnet. An older burn needs `inflowtrace relay`, which needs the stellar CLI and a funded Stellar key.
+- The hosted relayer (a scheduled Cloudflare Worker) reads only the last 150 blocks of Ethereum Sepolia (about 30 minutes), the last 9,000 blocks of Base Sepolia (about 5 hours) and as far back as 2 to 5 hours on the other three, and only the 10 newest burns of at least 1 USDC per chain. One it saw but could not finish is retried for 24 hours (at most 5 per chain). One never seen, such as during an outage, or smaller, needs `inflowtrace relay --chain <chain> <burnTxHash>` or `inflowtrace watch --once --from-block <chain>:<block>`. `relay` needs the stellar CLI and a funded Stellar key.
+- `scan` sees only about seven days of events.
 - A burn below 1 USDC is refused unless you pass `--allow-dust`.
-- The main treasury's admin lists approvers and cannot settle an unmatched deposit. Earlier treasuries keep one key for both. Production needs the admin on a multisig account that is not in the approver set, and approvers held by different people.
-- `scan` sees only about seven days of events. The demo replay keeps the recorded run.
+- The main treasury's admin lists approvers and cannot settle an unmatched deposit. Production needs the admin on a multisig account that is not in the approver set, and approvers held by different people.
 
 ## How AI was used
 
@@ -204,6 +205,5 @@ Apache-2.0. See `LICENSE`.
 ## Credits
 
 - [Circle CCTP V2](https://developers.circle.com/cctp) moves the USDC between chains.
-- [Stellar](https://stellar.org) and [Soroban](https://developers.stellar.org/docs/build/smart-contracts) host the receiver and the treasury, built with `soroban-sdk`.
-- `@stellar/stellar-sdk` and `@stellar/freighter-api` for Stellar, `viem` for the EVM chains, `uqr` for QR codes, and Cloudflare Workers and Pages for the relayer and the web app.
+- [Soroban](https://developers.stellar.org/docs/build/smart-contracts) on Stellar hosts the receiver and the treasury, built with `soroban-sdk`.
 - Music in the demo video: "Aerosol of my Love" by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
