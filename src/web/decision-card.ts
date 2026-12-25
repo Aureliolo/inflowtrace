@@ -304,7 +304,10 @@ function walletStatus(wallet: NonNullable<DecisionView['wallet']>): Status {
     : line('', 'lock', `Only a listed wallet can approve here. ${testMode('Try it in Test mode')}`);
 }
 
-function checkedStatus(view: DecisionView, choice: Choice): Status {
+export const usesPostQuantum = (view: DecisionView, switched = false): boolean =>
+  view.approvals ? view.approvals.second === 'postQuantum' : switched;
+
+function checkedStatus(view: DecisionView, choice: Choice, postQuantum: boolean): Status {
   const { approvals } = view;
   if (approvals && choiceOf(approvals.choice) !== choice)
     return line('warn', 'alert', 'You chose differently. Two approvers must pick the same.');
@@ -314,7 +317,8 @@ function checkedStatus(view: DecisionView, choice: Choice): Status {
     id === undefined
       ? `${view.amount} USDC goes back to the sender in about 5 minutes.`
       : `${view.amount} USDC is booked to ${escapeHtml(nameOf(view, id))}.`;
-  return line('ok-i', 'check', `Checked. ${approvals ? 'If you approve, ' : ''}${goes} ${tail}`);
+  const checked = postQuantum ? 'Checked with the Stellar test key.' : 'Checked.';
+  return line('ok-i', 'check', `${checked} ${approvals ? 'If you approve, ' : ''}${goes} ${tail}`);
 }
 
 function statusLine(view: DecisionView, ui: DecisionUi): Status {
@@ -351,9 +355,10 @@ function statusLine(view: DecisionView, ui: DecisionUi): Status {
   if (!ui.moved && view.approval === 'rejected') return line('', 'info', 'You did not sign. Nothing was sent.');
   if (!ui.moved && view.approval === 'failed') {
     const reason = view.failure === undefined ? '' : ` ${escapeHtml(reasonSentence(view.failure))}`;
-    return line('warn', 'alert', `It did not go through. No money moved.${reason} Try again.`);
+    const again = reason.includes('Try again') ? '' : ' Try again.';
+    return line('warn', 'alert', `It did not go through. No money moved.${reason}${again}`);
   }
-  return checkedStatus(view, picked);
+  return checkedStatus(view, picked, usesPostQuantum(view, ui.postQuantum));
 }
 
 const tick = (glyph: IconName, words: string, tone = ''): string =>
@@ -557,7 +562,7 @@ function stepsHtml(view: DecisionView, now: number): string {
 
 function switchHtml(view: DecisionView, ui: DecisionUi): string {
   if (!view.pqSwitch || view.progress || view.direct) return '';
-  const on = view.approvals ? view.approvals.second === 'postQuantum' : ui.postQuantum;
+  const on = usesPostQuantum(view, ui.postQuantum);
   const uid = ui.uid ?? '';
   return (
     `<div class="dc-pq"><label class="dc-sw"><input type="checkbox" role="switch" data-f="pq" aria-describedby="dc-pqh${uid}"` +
@@ -667,10 +672,10 @@ export function decisionView(
   const refusal = item.viaDepositAddress
     ? 'it came through a deposit address'
     : refundRefusal(deposit.sourceChain, deposit.sender, deposit.amount);
-  const unpayable = exception.belowMinimum === true || ['AMOUNT_DUST', 'WRONG_ASSET'].includes(exception.reason);
-  const held = unpayable
-    ? 'Held. An amount below the minimum or a deposit in the wrong asset is never credited.'
-    : 'Held. A payment from a Stellar account has no burner to refund.';
+  const held =
+    item.approval?.signature === 'valid'
+      ? 'Held. An approver decided to hold it.'
+      : 'Held. Below the minimum or in the wrong asset, so nothing is suggested.';
   const owners = item.candidates.map((c): DecisionOwner => {
     const invoice = invoiceFor(customers.find((x) => x.id === c.customerId)?.openInvoices ?? [], deposit);
     const paid = history.filter(

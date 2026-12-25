@@ -676,6 +676,7 @@ try {
   await stale.close();
   contractSays = 'accept';
   const both = await context.newPage();
+  listen(both, () => 'desk: Test mode and Unmatched');
   await openDeposits(both);
   await both.route('https://soroban-testnet.stellar.org/**', contract);
   await both.goto(base + '#sandbox');
