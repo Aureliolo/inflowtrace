@@ -1,0 +1,190 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RECORDED } from '../refund/stellar.ts';
+import type { Outcome } from './actions.ts';
+import type { DecisionView } from './decision-card.ts';
+import type { DecisionHooks } from './decision-card-mount.ts';
+import type * as Model from './desk-model.ts';
+import type * as Unmatched from './unmatched.ts';
+import deployments from '../../data/deployments.json' with { type: 'json' };
+
+interface Desk {
+  hooks: unknown;
+  views: unknown[];
+  decisions: unknown[];
+  answer: () => Promise<unknown>;
+}
+
+const voted = (kind: 'stellar' | 'pq', id: string): unknown => ({
+  approver: { kind, id },
+  choice: { kind: 'refund', burner: '0x1' },
+  ledger: 1,
+});
+
+const desk = vi.hoisted((): Desk => ({
+  hooks: undefined,
+  views: [],
+  decisions: [],
+  answer: () => new Promise(() => undefined),
+}));
+
+vi.mock('../../data/deployments.json?raw', async () => {
+  const { default: record } = await import('../../data/deployments.json');
+  return { default: JSON.stringify({ ...record, approverLimit: '10000000' }) };
+});
+vi.mock('./polyfill.ts', () => ({}));
+vi.mock('./memos.ts', () => ({ mountMemos: vi.fn() }));
+vi.mock('./sandbox.ts', () => ({ mountSandbox: () => () => Promise.resolve() }));
+vi.mock('./customers.ts', () => ({ mountPayLink: vi.fn(), customersHtml: () => '', payLinkButton: () => '' }));
+vi.mock('./transit.ts', async (original) => ({
+  ...(await original<object>()),
+  readTransit: () => new Promise(() => undefined),
+}));
+vi.mock('../scan/balance.ts', () => ({ readBalance: () => Promise.reject(new Error('down')) }));
+vi.mock('@stellar/freighter-api', () => ({ isConnected: () => new Promise(() => undefined) }));
+vi.mock('./freighter.ts', async (original) => ({
+  ...(await original<object>()),
+  connectApprover: () =>
+    Promise.resolve({ status: 'approver', address: deployments.approver, name: 'Ann', signer: {} }),
+}));
+vi.mock('./decision-card-mount.ts', () => ({
+  mountDecisionCard: (_host: unknown, hooks: unknown) => {
+    desk.hooks = hooks;
+    return { show: (view: unknown) => desk.views.push(view), focusAmount: vi.fn() };
+  },
+}));
+vi.mock('./unmatched.ts', async (original) => ({
+  ...(await original<typeof Unmatched>()),
+  approveChoice: (...args: Parameters<typeof Unmatched.approveChoice>) => {
+    args[4]('h'.repeat(64));
+    return desk.answer();
+  },
+}));
+vi.mock('./desk-model.ts', async (original) => {
+  const real = await original<typeof Model>();
+  const { stray } = await import('./testing.ts');
+  const read = (config: Parameters<typeof real.snapshotDesk>[1]) => {
+    const { deposit } = stray({ destination: config.deployments.treasury.id, amount: 20_000_000n });
+    return real.snapshotDesk([{ ...deposit, decisions: desk.decisions as never }], config);
+  };
+  return {
+    ...real,
+    keepDesk: vi.fn(),
+    savedDesk: async (_storage: unknown, config: Parameters<typeof read>[0]) => ({ view: await read(config) }),
+    loadDesk: (_fetch: unknown, config: Parameters<typeof read>[0]) => read(config),
+  };
+});
+
+class Fake {
+  innerHTML = '';
+  textContent = '';
+  value = '';
+  hidden = false;
+  disabled = false;
+  dataset: Record<string, string> = {};
+  classList = { toggle: vi.fn(), contains: () => false };
+  children: Fake[] = [];
+  private readonly found = new Map<string, Fake>();
+  get firstElementChild(): Fake {
+    return this.querySelector('first');
+  }
+  querySelector(selector: string): Fake {
+    const child = this.found.get(selector) ?? new Fake();
+    this.found.set(selector, child);
+    return child;
+  }
+  querySelectorAll(): Fake[] {
+    return [];
+  }
+  addEventListener = vi.fn();
+  setAttribute = vi.fn();
+  toggleAttribute = vi.fn();
+  replaceChildren = vi.fn();
+  closest(): null {
+    return null;
+  }
+  focus = vi.fn();
+}
+
+async function open(): Promise<void> {
+  const elements = new Map<string, Fake>();
+  const byId = (id: string): Fake => {
+    const found = elements.get(id) ?? new Fake();
+    if (id === 'strays-open')
+      found.children = found.children.length > 0 ? found.children : [new Fake(), new Fake(), new Fake()];
+    elements.set(id, found);
+    return found;
+  };
+  for (const name of ['Element', 'HTMLElement', 'HTMLInputElement', 'HTMLSelectElement']) vi.stubGlobal(name, Fake);
+  vi.stubGlobal('window', {
+    matchMedia: () => ({ matches: false }),
+    addEventListener: vi.fn(),
+    setTimeout: vi.fn(),
+    clearTimeout: vi.fn(),
+    scrollTo: vi.fn(),
+  });
+  vi.stubGlobal('document', {
+    body: new Fake(),
+    documentElement: new Fake(),
+    activeElement: null,
+    getElementById: byId,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: vi.fn(),
+  });
+  vi.stubGlobal('location', { hash: '#unmatched' });
+  vi.stubGlobal('history', { state: null, replaceState: vi.fn(), pushState: vi.fn() });
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
+  vi.stubGlobal('CSS', { escape: (value: string) => value });
+  await import('./desk.ts');
+}
+
+const hooks = (): DecisionHooks => desk.hooks as DecisionHooks;
+const view = (): DecisionView => desk.views.at(-1) as DecisionView;
+
+describe('approving on the main desk above the approver limit', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('records the first approval, then keeps it when the second one is refused', async () => {
+    await open();
+    await vi.waitFor(() => {
+      expect(desk.hooks).toBeDefined();
+    });
+    hooks().connect();
+    await vi.waitFor(() => {
+      expect(view().wallet).toBeUndefined();
+    });
+
+    let answer: (outcome: Outcome) => void = () => undefined;
+    desk.answer = () =>
+      new Promise((done) => {
+        answer = (outcome) => {
+          done({ outcome, declined: false });
+        };
+      });
+    hooks().approve({ kind: 'refund' }, false);
+    expect(view().progress?.first).toBe(true);
+    desk.decisions = [voted('stellar', deployments.approver)];
+    answer({ ok: false, message: RECORDED });
+    await vi.waitFor(() => {
+      expect(view().approvals?.second).toBe('other');
+    });
+    expect(view().progress).toBeUndefined();
+
+    desk.decisions = [voted('pq', 'second')];
+    hooks().lookAgain();
+    await vi.waitFor(() => {
+      expect(view().approvals?.second).toBe('you');
+    });
+    hooks().approve({ kind: 'refund' }, false);
+    expect(view().progress).toBeDefined();
+    expect(view().progress?.first).toBeUndefined();
+    answer({ ok: false, message: 'Error(Contract, #5)' });
+    await vi.waitFor(() => {
+      expect(view().failure).toBe('Error(Contract, #5)');
+    });
+    expect(view().progress).toBeUndefined();
+    expect(view().approvals?.second).toBe('you');
+  });
+});

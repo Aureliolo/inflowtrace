@@ -50,6 +50,7 @@ export interface Progress {
   readonly by?: string;
   readonly at?: number;
   readonly said?: string;
+  readonly first?: true;
   readonly unconfirmed?: boolean;
   readonly tx?: string;
   readonly doneAt?: number;
@@ -86,6 +87,7 @@ export interface DecisionView {
   readonly noFunds?: boolean;
   readonly pqSwitch?: boolean;
   readonly needsSecond?: boolean;
+  readonly pqNeedsSecond?: boolean;
   readonly unread?: boolean;
   readonly approvals?: Approvals;
   readonly approval?: 'signing' | 'rejected' | 'failed' | 'unanswered';
@@ -146,6 +148,7 @@ function badgesHtml(view: DecisionView, now: number): string {
     return SETTLED_BADGES[progress.choice.kind === 'refund' ? 'Refunded' : 'Credited'];
   const late = lateText(view.time, now);
   const state = (): string => {
+    if (progress?.first) return badge('info', 'clock', 'Recording the first approval');
     if (progress) return badge('info', 'clock', `Sending ${progress.choice.kind}`);
     if (view.approvals) return badge('info', 'clock', '1 of 2 approvals');
     if (suggested?.startsWith('credit:')) return badge('info', 'check', 'Credit suggested');
@@ -272,6 +275,7 @@ export function clockText(progress: Progress, now: number): string {
 
 function progressStatus({ progress }: DecisionView): Status {
   if (!progress || progress.state === 'resolved') return { tone: '', html: '' };
+  if (progress.first) return line('sr', 'clock', 'Recording the first approval. No money moves yet.');
   if (progress.state === 'sending') return line('sr', 'check', 'Sent. Confirming.');
   const what = progress.choice.kind === 'refund' ? 'Refund arrived' : 'Credit booked';
   const after =
@@ -311,7 +315,8 @@ function checkedStatus(view: DecisionView, choice: Choice, postQuantum: boolean)
   if (approvals && choiceOf(approvals.choice) !== choice)
     return line('warn', 'alert', 'You chose differently. Two approvers must pick the same.');
   const id = creditId(choice);
-  const tail = !approvals && view.needsSecond ? 'A second approver must agree.' : 'Cannot be undone.';
+  const needsSecond = postQuantum ? (view.pqNeedsSecond ?? view.needsSecond) : view.needsSecond;
+  const tail = !approvals && needsSecond ? 'A second approver must agree.' : 'Cannot be undone.';
   const goes =
     id === undefined
       ? `${view.amount} USDC goes back to the sender in about 5 minutes.`
@@ -547,7 +552,7 @@ const external = (link: Link, label: string, key: string): string =>
 
 function stepsHtml(view: DecisionView, now: number): string {
   const { progress } = view;
-  if (!progress || (progress.tx === undefined && progress.state === 'resolved')) return '';
+  if (!progress || progress.first || (progress.tx === undefined && progress.state === 'resolved')) return '';
   const refund = progress.choice.kind === 'refund';
   const done = progress.state !== 'sending' && progress.unconfirmed !== true;
   const step = (state: string, label: string, lines: readonly string[]): string =>

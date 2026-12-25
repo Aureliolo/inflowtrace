@@ -43,10 +43,23 @@ export function approvalsOf(
   return { ...first, second: signer === undefined ? 'open' : next, ...(older && { against: said(older) }) };
 }
 
-export function ruleOf(deposit: Deposit, deployments: Deployments): { needsSecond?: boolean; unread?: true } {
+export function limitOf(
+  record: Pick<Deployments, 'approverLimit' | 'pqApproverLimit'> | undefined,
+  postQuantum = false,
+): string | undefined {
+  return postQuantum
+    ? (record?.pqApproverLimit ?? record?.approverLimit)
+    : (record?.approverLimit ?? record?.pqApproverLimit);
+}
+
+export function ruleOf(
+  deposit: Deposit,
+  deployments: Deployments,
+  postQuantum = false,
+): { needsSecond?: boolean; unread?: true } {
   const treasury = settlingTreasury(deposit, deployments);
   const record = [deployments, ...(deployments.history ?? [])].find((r) => r.treasury.id === treasury);
-  const limit = record?.approverLimit ?? record?.pqApproverLimit;
+  const limit = limitOf(record, postQuantum);
   if (limit === undefined) return {};
   return {
     needsSecond: deposit.amount > BigInt(limit),
@@ -66,6 +79,13 @@ export function withApproval<T extends { readonly deposit: Deposit }>(
       : { kind: 'credit', customerId: String(action.customerId) };
   const others = (item.deposit.decisions ?? []).filter((d) => d.approver.id !== approver.id);
   return { ...item, deposit: { ...item.deposit, decisions: [...others, { approver, choice, ledger: 0, at }] } };
+}
+
+export function holdsVote(deposit: Deposit, action: StrayAction, signer: string): boolean {
+  return (deposit.decisions ?? []).some((d) => {
+    const choice = actionFor(d.choice);
+    return d.approver.id === signer && choice !== undefined && keyOf(choice) === keyOf(action);
+  });
 }
 
 export function approvedBefore(deposit: Deposit, action: StrayAction, signer: string): ApproverKey | undefined {

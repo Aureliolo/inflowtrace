@@ -99,6 +99,14 @@ describe('the sandbox expiry', () => {
     expect(refundedHashes(small)).toEqual([tx('d')]);
   });
 
+  it('keeps the 1.35 USDC example beside a newer 2.00 USDC deposit for the same ID', async () => {
+    const paid = (age: number, c: string, amount: bigint) =>
+      stray({ txHash: tx(c), ledgerTime: NOW - age, sender: sandboxSender.address, hookCustomerId: 443n, amount });
+    const run = deps([paid(3700, 'a', 13_500_000n), paid(3650, 'b', 20_000_000n), at(10, 'c')]);
+    await expireStale(run, NOW);
+    expect(refundedHashes(run)).toEqual([tx('b')]);
+  });
+
   it('refunds an example nobody settled after five days, so the refill sends a new one', async () => {
     const example = (age: number) =>
       stray({
@@ -194,6 +202,23 @@ describe('the live expiry', () => {
     await expireStale(run, NOW);
     await expireStale(run, NOW);
     expect(await shared.list()).toEqual([fresh]);
+  });
+
+  it.each([
+    ['is not set', undefined],
+    ['belongs to another key', Buffer.alloc(32, 6).toString('hex')],
+  ])('handles later stale deposits when the post-quantum secret %s', async (_name, secret) => {
+    const { limited } = pqSandbox();
+    const large = (age: number, c: string) => stray({ txHash: tx(c), ledgerTime: NOW - age, amount: 20_000_000n });
+    const later = at(STALE_SECONDS + 1, 'c');
+    const shared = sharedStrays(() => Promise.resolve([large(9000, 'a'), large(8000, 'b'), later, fresh]));
+    perform.mockImplementation((_action, item: ReturnType<typeof stray>) =>
+      Promise.resolve(
+        item.deposit.amount > 15_000_000n ? { ok: false, message: RECORDED } : { ok: true, hash: 'h', url: 'u' },
+      ),
+    );
+    await expireStale(liveExpire(limited, { ...env, ...(secret && { TEST_MODE_PQ_SECRET: secret }) }, shared), NOW);
+    expect(await shared.list()).not.toContain(later);
   });
 
   it('does not repeat a vote that is already recorded, and casts only the missing one', async () => {

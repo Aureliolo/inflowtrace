@@ -5,7 +5,7 @@ import type { StrayItem } from '../demo/page.ts';
 import { pqKeyId } from '../refund/pq.ts';
 import type { RecordedDecision } from '../recovery/types.ts';
 import { withDecisions } from '../scan/decisions.ts';
-import { approvalsOf, withApproval } from './approvals.ts';
+import { approvalsOf, holdsVote, ruleOf, withApproval } from './approvals.ts';
 import { decisionCard, defaultPick, type DecisionView } from './decision-card.ts';
 import type { Wallet } from './freighter.ts';
 import { sandboxConfig, testView } from './sandbox-model.ts';
@@ -147,5 +147,24 @@ describe('the two-approver rule on Unmatched', () => {
     expect(progressOf(done, undefined, undefined, { customers: config.customers, approvers })?.by).toBe(
       'Ann GA and Ben GB',
     );
+  });
+});
+
+describe('the vote the chain holds', () => {
+  const item = deposit(20_000_000n, {
+    decisions: [{ approver: { kind: 'stellar', id: 'GA' }, choice: { kind: 'refund', burner: '0x1' }, ledger: 1 }],
+  });
+
+  it('is found by signer and choice', () => {
+    expect(holdsVote(item.deposit, { kind: 'refund' }, 'GA')).toBe(true);
+    expect(holdsVote(item.deposit, { kind: 'refund' }, 'GB')).toBe(false);
+    expect(holdsVote(item.deposit, { kind: 'credit', customerId: 43n }, 'GA')).toBe(false);
+  });
+
+  it('follows the limit of the key that signs', () => {
+    const { deployments } = limited();
+    const own = { ...deployments, approverLimit: '30000000', pqApproverLimit: '15000000' };
+    expect(ruleOf(item.deposit, own).needsSecond).toBe(false);
+    expect(ruleOf(item.deposit, own, true).needsSecond).toBe(true);
   });
 });

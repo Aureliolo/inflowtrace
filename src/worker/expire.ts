@@ -5,6 +5,7 @@ import { setting } from '../stellar-cli.ts';
 import { liveSettler, repeats } from './settle.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { actionsOf, perform, type Outcome } from '../web/actions.ts';
+import { limitOf } from '../web/approvals.ts';
 import type { WebConfig } from '../web/config.ts';
 import { isExample, isOpenCard, sandboxConfig } from '../web/sandbox-model.ts';
 import type { SharedStrays } from './strays.ts';
@@ -17,22 +18,29 @@ export const EXAMPLE_STALE_SECONDS = 5 * 86_400;
 export interface ExpireDeps {
   strays: () => Promise<StrayItem[]>;
   refund: (item: StrayItem) => Promise<Outcome>;
+  limit?: string | undefined;
 }
 
 export async function expireStale(deps: ExpireDeps, nowSeconds: number): Promise<string> {
   const open = (await deps.strays()).filter(isOpenCard).sort((x, y) => x.deposit.ledgerTime - y.deposit.ledgerTime);
-  const example = open.findLast(isExample);
+  const example = open.findLast((item) => isExample(item, deps.limit));
   const isStale = (item: StrayItem, index: number): boolean => {
     const age = nowSeconds - item.deposit.ledgerTime;
     if (item === example) return age >= EXAMPLE_STALE_SECONDS;
     return index < open.length - 1 && age >= STALE_SECONDS;
   };
-  const stale = open
-    .filter((item, index) => isStale(item, index) && actionsOf(item).some((a) => a.kind === 'refund'))
-    .slice(0, MAX_EXPIRED);
+  const stale = open.filter((item, index) => isStale(item, index) && actionsOf(item).some((a) => a.kind === 'refund'));
+  let tried = 0;
+  let waiting = 0;
   let refunded = 0;
-  for (const item of stale) if ((await deps.refund(item)).ok) refunded += 1;
-  return `Sandbox expiry: refunded ${String(refunded)} of ${String(stale.length)} unmatched deposits older than an hour.`;
+  for (const item of stale) {
+    if (tried === MAX_EXPIRED) break;
+    const outcome = await deps.refund(item);
+    if (!outcome.ok && outcome.message === RECORDED) waiting += 1;
+    else tried += 1;
+    if (outcome.ok) refunded += 1;
+  }
+  return `Sandbox expiry: refunded ${String(refunded)} of ${String(tried + waiting)} unmatched deposits older than an hour.`;
 }
 
 export function liveExpire(
@@ -53,6 +61,7 @@ export function liveExpire(
   });
   const settlers = liveSettler(env, sandbox.deployments.treasury.id, sandbox.deployments.pqApprover);
   return {
+    limit: limitOf(sandbox.deployments),
     strays: strays.list,
     refund: async (item) => {
       let outcome: Outcome = repeats(item, signer.publicKey(), { kind: 'refund' })

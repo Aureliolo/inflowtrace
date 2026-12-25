@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseDeployments } from '../deploy/record.ts';
 import deployments from '../../data/deployments.json' with { type: 'json' };
+import { limitOf } from '../web/approvals.ts';
 import { runScheduled } from './relayer.ts';
 import { RECEIPT_TIMEOUT_MS, SendLock } from './send-lock.ts';
 
@@ -33,6 +34,7 @@ describe('the scheduled sandbox refill', () => {
       expect.anything(),
       expect.objectContaining({ list: expect.any(Function) as unknown }),
       RECEIPT_TIMEOUT_MS,
+      limitOf(record),
     );
     log.mockRestore();
   });

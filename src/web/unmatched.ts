@@ -27,6 +27,7 @@ export interface Flight {
   readonly by: string;
   readonly at: number;
   readonly tx: string;
+  readonly first?: true;
   doneAt?: number;
 }
 

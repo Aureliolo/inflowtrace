@@ -163,7 +163,7 @@ export const testPaymentDialog = (customerId = TEST_CUSTOMER): string =>
   `<input id="test-payment-customer" inputmode="numeric" value="${escapeHtml(customerId)}" autocomplete="off">` +
   `<div class="hint" id="test-payment-hint" role="status"></div>` +
   `</div>
-<label class="dc-sw"><input type="checkbox" role="switch" id="test-payment-large">Send 2.00 USDC, which needs two approvers</label>
+<label class="dc-sw" id="test-payment-two" hidden><input type="checkbox" role="switch" id="test-payment-large">Send 2.00 USDC, which needs two approvers</label>
 <div class="hint" id="test-payment-amount">${testAmount(testCustomer(customerId, []))}</div>
 <div class="hint">You can send ${String(VISITOR_DAILY)} test payments a day.</div>
 <div class="res" id="test-payment-refused" role="status"></div><div class="hint" id="test-payment-wait"></div>

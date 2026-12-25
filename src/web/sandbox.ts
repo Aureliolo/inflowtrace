@@ -6,7 +6,8 @@ import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { RECORDED } from '../refund/stellar.ts';
 import { LAPSED_HTML, SENT_HOLD_SECONDS, outcomeHtml, releaseSent, type StrayAction } from './actions.ts';
-import { withApproval } from './approvals.ts';
+import { holdsVote, limitOf, withApproval } from './approvals.ts';
+import { toCctpAmount } from '../burn/chains.ts';
 import {
   REFUND_LEG_ENDPOINT,
   RELAY_ENDPOINT,
@@ -45,6 +46,7 @@ import {
   type Approval,
   type PendingPayment,
   type Pins,
+  TEST_LARGE_UNITS,
 } from './sandbox-model.ts';
 import { mountDecisionCard } from './decision-card-mount.ts';
 import { offlineHtml, staleNotice } from './desk-model.ts';
@@ -127,6 +129,13 @@ export function mountSandbox(
 
   const known = config.deployments.sandbox.customerIds ?? [];
   const choice = (): bigint | undefined => testCustomer(customer.value, known);
+  const pairLimit = limitOf(config.deployments.sandbox);
+  const splits = pairLimit !== undefined && toCctpAmount(BigInt(pairLimit)) < TEST_LARGE_UNITS;
+  const twice = (): boolean => {
+    const id = choice();
+    return splits && id !== undefined && !known.includes(String(id));
+  };
+  const unheard = new Map<string, { action: StrayAction; signer: string }>();
 
   function updateSend(): void {
     const held = Date.now() < heldUntil;
@@ -145,7 +154,8 @@ export function mountSandbox(
       !held && refusal !== '' && freeAt !== undefined && availability?.refused?.status === 429
         ? testCountdown(Math.max(0, Math.ceil((freeAt - Date.now()) / 1000)))
         : '';
-    byId('test-payment-amount').textContent = testAmount(id, large.checked);
+    byId('test-payment-two').hidden = !twice();
+    byId('test-payment-amount').textContent = testAmount(id, twice() && large.checked);
     hint.textContent = !held && refusal === '' ? testPaymentHint(id, stray) : '';
     send.disabled = sending || held || availability === undefined || id === undefined || refusal !== '';
   }
@@ -168,7 +178,7 @@ export function mountSandbox(
       note +
       arrivedHtml(landed, items, table, shown.customers, pinned).html +
       pending.map((p) => pendingHtml(p, isLate(p, now), shown.customers)).join('');
-    const view = testCards(cards, pinned, openTx, approved);
+    const view = testCards(cards, pinned, openTx, approved, limitOf(shown.deployments));
     current = view.current;
     openTx = current?.deposit.txHash;
     cardHost.hidden = !current;
@@ -232,6 +242,11 @@ export function mountSandbox(
       if (!read) return;
       shown = read.config;
       if (!keepPinned) pinned.clear();
+      for (const [tx, { action, signer }] of unheard) {
+        const item = read.view.items.find((i) => i.deposit.txHash === tx);
+        if (!item || !holdsVote(item.deposit, action, signer)) continue;
+        for (const held of [unheard, sentAt, pinned, results]) held.delete(tx);
+      }
       for (const tx of releaseSent(sentAt, readFrom))
         if (pinned.get(tx) === 'sent') {
           pinned.delete(tx);
@@ -320,15 +335,16 @@ export function mountSandbox(
         } else if (!outcome.unanswered || outcome.signed) results.set(tx, outcomeHtml(outcome));
         if (outcome.unanswered) {
           sentAt.set(tx, nowSeconds());
+          const signer = postQuantum ? (shown.deployments.pqApprover ?? '') : sandboxApprover.publicKey;
+          unheard.set(tx, { action, signer });
           setTimeout(() => void refresh(true), (SENT_HOLD_SECONDS + 1) * 1000);
         }
       }
       if (action.kind === 'refund') noteRefund(tx, outcome, signedAt, watcher.track, nowSeconds());
     }
-    render();
-    await refresh(true);
     acting = false;
     render();
+    await refresh(true);
   }
 
   function checkAgain(): void {
@@ -379,44 +395,47 @@ export function mountSandbox(
     sending = true;
     updateSend();
     answer.textContent = 'Sending. This takes up to a minute.';
-    void answerTestPayment((url, init) => fetch(url, init), TEST_PAYMENT_ENDPOINT, choice(), large.checked).then(
-      (result) => {
-        sending = false;
-        const hold = holdAfter(result, Date.now());
-        if (hold !== undefined) {
-          heldUntil = hold;
-          setTimeout(updateSend, hold - Date.now());
-        }
-        if (!result.ok) answer.innerHTML = testPaymentHtml(result);
-        if (result.ok) {
-          const payment: PendingPayment = {
-            txHash: result.txHash,
-            customerId: result.customerId,
-            outcome: result.outcome,
-            amount: result.amount,
-            sentAt: nowSeconds(),
-          };
-          pending = [...pending, payment];
-          landed = [];
-          dialog.close();
-          answer.textContent = '';
-          onMine(payment, false);
-          sent();
-          render();
-          watcher.watch();
-          void pokeRelay(
-            (url, init) => fetch(url, init),
-            RELAY_ENDPOINT,
-            result.txHash,
-            (ms) =>
-              new Promise((resolve) => {
-                setTimeout(resolve, ms);
-              }),
-          ).then((done) => (done ? refresh(true) : undefined));
-        }
-        updateSend();
-      },
-    );
+    void answerTestPayment(
+      (url, init) => fetch(url, init),
+      TEST_PAYMENT_ENDPOINT,
+      choice(),
+      twice() && large.checked,
+    ).then((result) => {
+      sending = false;
+      const hold = holdAfter(result, Date.now());
+      if (hold !== undefined) {
+        heldUntil = hold;
+        setTimeout(updateSend, hold - Date.now());
+      }
+      if (!result.ok) answer.innerHTML = testPaymentHtml(result);
+      if (result.ok) {
+        const payment: PendingPayment = {
+          txHash: result.txHash,
+          customerId: result.customerId,
+          outcome: result.outcome,
+          amount: result.amount,
+          sentAt: nowSeconds(),
+        };
+        pending = [...pending, payment];
+        landed = [];
+        dialog.close();
+        answer.textContent = '';
+        onMine(payment, false);
+        sent();
+        render();
+        watcher.watch();
+        void pokeRelay(
+          (url, init) => fetch(url, init),
+          RELAY_ENDPOINT,
+          result.txHash,
+          (ms) =>
+            new Promise((resolve) => {
+              setTimeout(resolve, ms);
+            }),
+        ).then((done) => (done ? refresh(true) : undefined));
+      }
+      updateSend();
+    });
   });
 
   const watcher = refundWatcher({

@@ -35,6 +35,7 @@ export interface SettleConfig {
 
 export interface SettleDeps {
   strays: (deposit: string) => Promise<StrayItem[]>;
+  reread: (item: StrayItem) => Promise<StrayItem>;
   settler: (item: StrayItem, postQuantum: boolean) => ApproverSettler | undefined;
 }
 
@@ -105,14 +106,18 @@ const wasSent = (outcome: Outcome): boolean =>
 async function sendCounted(
   { lock, visitors }: SettleConfig,
   visitor: string,
-  send: () => Promise<Outcome>,
+  send: () => Promise<Outcome | Response>,
 ): Promise<Response> {
   const counted = `settle:${visitor}`;
   try {
     return await guarded(lock, async () => {
       if ((await visitors.visits(counted)) >= SETTLE_DAILY)
-        return refuse(429, `Each visitor can settle ${String(SETTLE_DAILY)} deposits a day. Try again tomorrow.`);
+        return refuse(
+          429,
+          `Each visitor can approve ${String(SETTLE_DAILY)} times a day in Test mode. A 2.00 USDC deposit takes two.`,
+        );
       const outcome = await send();
+      if (outcome instanceof Response) return outcome;
       if (wasSent(outcome)) await visitors.note(counted).catch(() => undefined);
       return reply(200, outcome);
     });
@@ -145,12 +150,15 @@ async function route(request: Request, deps: SettleDeps, config: SettleConfig): 
   if (!offered) return refuse(409, 'The desk does not offer that action for this deposit.');
   const settler = deps.settler(item, asked.postQuantum === true);
   if (!settler) return refuse(503, 'Test mode settlement is unavailable.');
-  if (!mayChoose(item, settler.approver, action))
-    return refuse(
-      409,
-      'This approver has already made a choice for this deposit. Two approvers must now agree on one.',
-    );
-  const work = sendCounted(config, visitor, () => perform(action, item, settler));
+  const work = sendCounted(config, visitor, async () => {
+    const now = await deps.reread(item);
+    if (!mayChoose(now, settler.approver, action))
+      return refuse(
+        409,
+        'This approver has already made a choice for this deposit. Two approvers must now agree on one.',
+      );
+    return perform(action, now, settler);
+  });
   config.keepAlive?.(work.catch(() => undefined));
   return work;
 }

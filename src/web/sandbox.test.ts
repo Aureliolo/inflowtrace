@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import sandboxApprover from '../../data/sandbox-approver.json' with { type: 'json' };
 import sandboxPqKey from '../../data/sandbox-pq-approver.json' with { type: 'json' };
 import sandboxSender from '../../data/sandbox-sender.json' with { type: 'json' };
 import { CHECK_WAIT_MS } from './decision-card-mount.ts';
@@ -120,6 +121,8 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
   const host = byId('sandbox-card');
   const card = (): string => [...host.children.values()].map((slot) => slot.innerHTML).join('');
   const press = (action: string): void => {
+    const shown = new RegExp(`<button[^>]*data-a="${action}"[^>]*>`).exec(card())?.[0];
+    if (shown?.includes('aria-disabled="true"')) return;
     const button = new FakeElement();
     button.dataset = { a: action };
     host.listeners.get('click')?.({ target: { closest: (s: string) => (s === '[data-a]' ? button : null) } });
@@ -138,7 +141,16 @@ function mount(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typeof s
     storage,
     sandbox,
     refresh,
+    byId,
   };
+}
+
+const large = () =>
+  stray({ destination: SANDBOX_TREASURY, sender: sandboxSender.address, hookCustomerId: 443n, amount: 20_000_000n });
+
+function settleWith(answer: () => Promise<unknown>) {
+  return (url?: string, init?: { body: string }): Promise<unknown> =>
+    init && url?.includes('settle') ? answer() : never();
 }
 
 const exact = () =>
@@ -157,6 +169,13 @@ async function live(fetchFn: () => Promise<unknown>, ...deposits: ReturnType<typ
   open.read = { view: saved?.view, strays: [], config: page.sandbox };
   await vi.advanceTimersByTimeAsync(10);
   return page;
+}
+
+async function approve(page: ReturnType<typeof mount>): Promise<void> {
+  await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+  chain.checks.at(-1)?.answer({ ok: true });
+  await vi.advanceTimersByTimeAsync(10);
+  page.press('approve');
 }
 
 const checked = (html: string): string | undefined => /value="([^"]+)" data-f="[^"]+" checked/.exec(html)?.[1];
@@ -198,26 +217,72 @@ describe('the decision card on Test mode', () => {
       sent.push(JSON.parse(init.body) as { postQuantum?: boolean });
       return Promise.resolve({ json: () => Promise.resolve(answers.shift()) });
     };
-    const page = await live(
-      fetchFn,
-      stray({
-        destination: SANDBOX_TREASURY,
-        sender: sandboxSender.address,
-        hookCustomerId: 443n,
-        amount: 20_000_000n,
-      }),
-    );
-    chain.read = () => Promise.reject(new Error('down'));
+    const page = await live(fetchFn, large());
+    chain.read = never;
     page.pick('refund');
-    page.press('approve');
+    await approve(page);
     await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('1 of 2 approvals');
     expect(page.card()).toContain('checked disabled');
     expect(page.card()).not.toContain('did not go through');
-    page.press('approve');
+    await approve(page);
     await vi.advanceTimersByTimeAsync(10);
     expect(sent.map((s) => s.postQuantum === true)).toEqual([false, true]);
     expect(page.card()).toContain('Test mode and Test mode with a post-quantum key');
+  });
+
+  it('says a first approval is being recorded, with no money on its way', async () => {
+    chain.limit = '15000000';
+    const page = await live(never, large());
+    page.pick('refund');
+    await approve(page);
+    expect(page.card()).toContain('Recording the first approval');
+    expect(page.card()).not.toContain('Sending refund');
+    expect(page.card()).not.toContain('aria-label="Progress"');
+  });
+
+  it('shows a first approval the chain records after its answer was lost', async () => {
+    chain.limit = '15000000';
+    const page = await live(
+      settleWith(() => Promise.reject(new Error('lost'))),
+      large(),
+    );
+    page.pick('refund');
+    await approve(page);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.card()).toContain('No answer yet');
+    const saved = await savedDesk(page.storage, page.sandbox);
+    const items = saved?.view.items.map((item) => ({
+      ...item,
+      deposit: {
+        ...item.deposit,
+        decisions: [
+          {
+            approver: { kind: 'stellar', id: sandboxApprover.publicKey },
+            choice: { kind: 'refund', burner: '0x1' },
+            ledger: 1,
+          },
+        ],
+      },
+    }));
+    chain.read = () => ({ view: { ...saved?.view, items }, strays: [], config: page.sandbox });
+    await page.refresh?.();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(page.card()).toContain('1 of 2 approvals');
+    expect(page.card()).not.toContain('No answer yet');
+  });
+
+  it.each([
+    ['an unmatched ID', '999', '15000000', false],
+    ['an issued ID', '43', '15000000', true],
+    ['a pair without a limit', '999', undefined, true],
+    ['a limit above 2.00 USDC', '999', '30000000', true],
+  ])('offers the 2.00 USDC switch only where two approvers are needed: %s', async (_name, id, limit, hidden) => {
+    chain.limit = limit;
+    const page = await live(never, exact());
+    page.byId('test-payment-customer').value = id;
+    page.byId('test-payment-customer').listeners.get('input')?.({});
+    expect(page.byId('test-payment-two').hidden).toBe(hidden);
   });
 
   it('opens a deposit with no owner on the refund', async () => {
@@ -232,7 +297,7 @@ describe('the decision card on Test mode', () => {
 
   it('shows the steps and no second button once Approve is pressed', async () => {
     const page = await live(never, exact());
-    page.press('approve');
+    await approve(page);
     expect(page.card()).toContain('aria-label="Progress"');
     expect(page.card()).not.toContain('data-a="approve"');
   });
@@ -282,7 +347,7 @@ describe('Test mode on saved data', () => {
     vi.useFakeTimers();
     const page = await live(() => Promise.reject(new TypeError('fetch failed')));
     page.pick('refund');
-    page.press('approve');
+    await approve(page);
     await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('do not approve it again');
     expect(page.card()).toContain('aria-disabled="true"');
@@ -309,7 +374,7 @@ describe('Test mode on saved data', () => {
       reply = never;
       return Promise.resolve(new Response(JSON.stringify(answer)));
     };
-    page.press('approve');
+    await approve(page);
     await vi.advanceTimersByTimeAsync(10);
     expect(page.card()).toContain('Test mode cannot sign right now.');
     await vi.advanceTimersByTimeAsync((SENT_HOLD_SECONDS + 2) * 1000);

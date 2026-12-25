@@ -19,6 +19,7 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
   const settler = vi.fn((): ReturnType<SettleDeps['settler']> =>
     over.settler === false ? undefined : { settleRefund, settleCredit, approver: 'ann' },
   );
+  const reread = vi.fn((item: ReturnType<typeof stray>) => Promise.resolve(item));
   const clock = { now: Date.UTC(2026, 11, 20) };
   const lock = new SendLock(memoryStorage());
   const visitors = new SendLock(memoryStorage(), () => clock.now);
@@ -36,10 +37,10 @@ function setup(over: { strays?: ReturnType<typeof stray>[]; allowed?: boolean; s
         headers,
         ...(method === 'POST' && { body: typeof body === 'string' ? body : JSON.stringify(body) }),
       }),
-      { strays, settler },
+      { strays, reread, settler },
       config,
     );
-  return { ask, strays, settler, settleRefund, settleCredit, clock, lock, visitors };
+  return { ask, strays, reread, settler, settleRefund, settleCredit, clock, lock, visitors };
 }
 
 const refund = { treasury: TREASURY, deposit: 'a'.repeat(64), action: 'refund' };
@@ -125,6 +126,15 @@ describe('the settle route', () => {
     });
     expect(run.settleRefund).not.toHaveBeenCalled();
     expect(run.settleCredit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a vote recorded while it waited for the send lock, without counting it', async () => {
+    const run = setup();
+    run.reread.mockResolvedValueOnce(holding(['ann']));
+    const response = await run.ask(refund);
+    expect(response.status).toBe(409);
+    expect(run.settleRefund).not.toHaveBeenCalled();
+    expect(await run.visitors.visits('settle:unknown')).toBe(0);
   });
 
   it.each([
@@ -225,7 +235,9 @@ describe('the settle route', () => {
     for (let n = 0; n < 8; n += 1) expect((await run.ask(refund, from)).status).toBe(200);
     const over = await run.ask(refund, from);
     expect(over.status).toBe(429);
-    expect(await over.json()).toEqual({ error: 'Each visitor can settle 8 deposits a day. Try again tomorrow.' });
+    expect(await over.json()).toEqual({
+      error: 'Each visitor can approve 8 times a day in Test mode. A 2.00 USDC deposit takes two.',
+    });
     expect(run.settleRefund).toHaveBeenCalledTimes(8);
     expect((await run.ask(refund, { 'cf-connecting-ip': '203.0.113.8' })).status).toBe(200);
     run.clock.now += 86_400_000;
