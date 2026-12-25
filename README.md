@@ -167,7 +167,7 @@ We read 17 other entries. None had ranked likely owners or the guard's full chec
 | | A deposit with no valid customer | Where it leads |
 | --- | --- | --- |
 | Inflowtrace | Typed reason, ranked likely owners, refund or credit on chain | Guard before the burn, the Unmatched desk |
-| [Cubby](https://github.com/blockchaincali/cubby) | Flagged for review | Real mainnet USDC, approval threshold and daily limit |
+| [Cubby](https://cubby.up.railway.app/app) | "Needs review" in its app | Real mainnet USDC, approval threshold and daily limit |
 | [Landfall](https://github.com/angelraph/landfall) | Unassigned pool | Real USDC from Base mainnet and back to the payer's chain, automatic relayer |
 | [Countersign](https://github.com/DiegoPoveda01/countersign) | None described | Two signatures on every withdrawal, mainnet deployment |
 
