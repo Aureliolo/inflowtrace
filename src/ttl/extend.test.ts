@@ -20,7 +20,12 @@ const current: Deployments = {
 const record: Deployments = {
   ...current,
   history: [{ ...current, treasury: contract(OLD_TREASURY, HASH), receiver: contract(OLD_RECEIVER, HASH) }],
-  sandbox: { ...current, treasury: contract(SANDBOX_TREASURY, HASH), receiver: contract(SANDBOX_RECEIVER, HASH) },
+  sandbox: {
+    ...current,
+    treasury: contract(SANDBOX_TREASURY, HASH),
+    receiver: contract(SANDBOX_RECEIVER, HASH),
+    history: [current],
+  },
 };
 
 describe('targetsOf', () => {

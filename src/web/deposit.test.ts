@@ -405,6 +405,24 @@ describe('the lookup', () => {
     expect(html).toContain('Test mode treasury');
   });
 
+  it('finds a burn to the receiver of an earlier Test mode pair', async () => {
+    const test = withSandboxTreasury(SANDBOX_TREASURY);
+    const { sandbox } = test.deployments;
+    if (!sandbox) throw new Error('no Test mode treasury');
+    const earlier = { ...sandbox, receiver: { ...sandbox.receiver, id: config.deployments.receiver.id } };
+    const only = {
+      ...test,
+      deployments: {
+        ...test.deployments,
+        receiver: { ...sandbox.receiver, id: SANDBOX_TREASURY },
+        history: [],
+        sandbox: { ...sandbox, receiver: { ...sandbox.receiver, id: SANDBOX_TREASURY }, history: [earlier] },
+      },
+    };
+    const html = resultHtml(await lookUp(reads({ ...real(), destinationMintTxHash: undefined }), only, EXAMPLE_TX, []));
+    expect(html).toContain('Test mode treasury');
+  });
+
   it.each([
     [429, 'rate-limited'],
     [500, 'iris-down'],

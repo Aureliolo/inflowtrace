@@ -35,7 +35,7 @@ export interface Deployments extends Partial<Record<FactoryField, DepositFactory
   pqApproverLimit?: string;
   note?: string;
   history?: Omit<Deployments, 'history' | 'sandbox'>[];
-  sandbox?: Omit<Deployments, 'history' | 'sandbox'>;
+  sandbox?: Omit<Deployments, 'sandbox'>;
 }
 
 function contract(value: unknown, what: string): DeployedContract {
@@ -123,10 +123,7 @@ export function parseDeployments(json: string): Deployments {
     return parsed;
   });
   const sandbox = raw['sandbox'] === undefined ? undefined : parseDeployments(JSON.stringify(raw['sandbox']));
-  if (sandbox) {
-    delete sandbox.history;
-    delete sandbox.sandbox;
-  }
+  if (sandbox) delete sandbox.sandbox;
   const factories = Object.values(FACTORY_FIELD).flatMap((field) => {
     const parsed = factory(raw[field], field);
     return parsed ? [[field, parsed] as const] : [];
