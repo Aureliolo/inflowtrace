@@ -30,20 +30,22 @@ describe('the pending test payment', () => {
   });
 
   it('names the customer like the desk, never from the payment', () => {
-    expect(pendingHtml(sent, false, [{ id: 7n, name: 'Bob' }] as never)).toContain(
+    expect(pendingHtml(sent, sent.sentAt, [{ id: 7n, name: 'Bob' }] as never)).toContain(
       '<div class="muted">Customer 7</div>',
     );
-    expect(pendingHtml({ ...sent, customerId: '888' })).toContain('<div class="muted">Unknown customer ID 888</div>');
-    expect(pendingHtml(sent)).not.toContain('from the payment');
-    expect(pendingHtml(sent)).toContain('1.00<small>USDC');
-    expect(pendingHtml({ ...sent, amount: '1.35' })).toContain('1.35<small>USDC');
+    expect(pendingHtml({ ...sent, customerId: '888' }, sent.sentAt)).toContain(
+      '<div class="muted">Unknown customer ID 888</div>',
+    );
+    expect(pendingHtml(sent, sent.sentAt)).not.toContain('from the payment');
+    expect(pendingHtml(sent, sent.sentAt)).toContain('1.00<small>USDC');
+    expect(pendingHtml({ ...sent, amount: '1.35' }, sent.sentAt)).toContain('1.35<small>USDC');
   });
 
   it('says it is taking longer than usual after 30 minutes, with the burn link', () => {
     expect(isLate(sent, sent.sentAt + 1799)).toBe(false);
     expect(isLate(sent, sent.sentAt + 1800)).toBe(true);
-    expect(pendingHtml(sent)).toContain('In transit');
-    const late = pendingHtml(sent, true);
+    expect(pendingHtml(sent, sent.sentAt)).toContain('In transit');
+    const late = pendingHtml(sent, sent.sentAt + 1800);
     expect(late).toContain('Taking longer than usual');
     expect(late).toContain(`https://sepolia.etherscan.io/tx/${sent.txHash}`);
   });
@@ -102,9 +104,10 @@ describe('pollWhile', () => {
     expect(ticks).toBe(2);
   });
 
-  it('says a test payment arrives in about 2 minutes, as the dialog does', () => {
-    const html = pendingHtml(sent);
-    expect(html).toContain('It arrives in about 2 minutes.');
-    expect(html).not.toContain('5 minutes');
+  it('shows three steps with the running time and says when it takes longer than usual', () => {
+    const html = pendingHtml(sent, sent.sentAt + 42);
+    expect([...html.matchAll(/<b>(\w+)<\/b>/g)].map((m) => m[1])).toEqual(['Sent', 'Confirming', 'Arrived']);
+    expect(html).toContain('<span data-clock>0:42 of about 2 min</span>');
+    expect(pendingHtml(sent, sent.sentAt + 121)).toContain('<span data-clock>Taking longer than usual, 2:01</span>');
   });
 });
