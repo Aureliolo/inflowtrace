@@ -150,9 +150,9 @@ The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", si
 - The decision: Customer ID first named, Credited to customer ID, Credited to customer name, Unmatched reason, Decision.
 - The settlement: Approved by, Settlement transaction, Settlement date (ISO 8601, UTC), Credit transaction, Credit date (ISO 8601, UTC), Credit approved by.
 - The deposit: Asset, Arrival date (ISO 8601, UTC), Arrival transaction, Likely owner, Evidence, Approver name, Credit approver name.
-- The source chain, always last: Gross sent (USDC) and CCTP fee (USDC). Gross minus fee is the amount that arrived. Both are filled on the arrival's line where the record holds the fee, and are empty elsewhere.
+- The transfer fee, always last: Gross sent (USDC) and CCTP fee (USDC). Gross minus fee is the amount that arrived. Both are filled on the arrival's line where the record holds the fee, and are empty elsewhere.
 
-Every CSV file starts with a UTF-8 byte order mark, so that a spreadsheet reads umlauts. IDs and memos are written as plain digits, since a machine reads them too. A spreadsheet must import the ID and memo columns (Customer ID first named, Credited to customer ID and Reference, or customerId and candidates) as text, or it cuts long numbers and leading zeros.
+Every CSV file starts with a UTF-8 byte order mark, so that a spreadsheet reads umlauts. IDs and memos are written as they are, since a machine reads them too. A spreadsheet must import the ID and memo columns (Customer ID first named, Credited to customer ID and Reference, or customerId and candidates) as text, or it cuts long numbers and leading zeros.
 
 The Payments page's "Export" saves the same columns without the group of deposit facts, and its two amount columns are Amount (USDC) and Exact amount (USDC). Reference is the memo the payment carried. The money sent back always has the status Refund sent. The arrival it belongs to reads Refunded once the refund is seen on the source chain. It also reads Refunded an hour after the refund was sent, if no read says it has not arrived. Until then it reads Refund sent. A read that finds no record counts as "not arrived" only while the refund is inside the relayer's look-back window (about 7 hours). Unmatched, Resolved, Test mode and History use the same rule.
 
