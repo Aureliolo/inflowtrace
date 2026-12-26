@@ -232,7 +232,7 @@ async function sendBackResult(account: string, hash: string, asked: Request, io:
   };
 }
 
-function passText({ address, memo = '', asset }: Withdrawal, network: Before['network']): string {
+function passText({ address, memo = '', asset }: Withdrawal, network: Before['network'], listedAs?: string): string {
   const numbered = StrKey.isValidMed25519PublicKey(address) || !isBlankMemo(memo);
   return [
     'Clear on these checks only.',
@@ -242,9 +242,15 @@ function passText({ address, memo = '', asset }: Withdrawal, network: Before['ne
       : 'The account does not ask for a memo on chain.',
     network === 'testnet'
       ? 'StellarExpert lists mainnet accounts only, so it was not asked.'
-      : `StellarExpert does not mark it unsafe${numbered ? '' : ' or list it as needing a memo or holding money for others'}. It does not list every exchange.`,
+      : [
+          ...(listedAs === undefined ? [] : [`StellarExpert lists the address as ${listedAs}.`]),
+          `StellarExpert does not mark it unsafe${numbered ? '' : ' or list it as needing a memo or holding money for others'}.`,
+          ...(listedAs === undefined ? ['It does not list every exchange.'] : []),
+        ].join(' '),
   ].join(' ');
 }
+
+const errorJson = (error: string): string => printable(JSON.stringify({ error }, null, 2));
 
 async function beforeSending({ before, network, json }: Before, { fetch, sleep }: HorizonIo): Promise<CliResult> {
   try {
@@ -254,12 +260,13 @@ async function beforeSending({ before, network, json }: Before, { fetch, sleep }
       ...result.warnings.map((w) => `- warning ${w.code}: ${w.text}`),
     ];
     const heading = result.ok ? 'Not refused, but check this first.' : 'Refused: do not send this payment.';
-    const text = result.ok && notes.length === 0 ? passText(before, network) : [heading, ...notes].join('\n');
+    const text = result.ok && notes.length === 0 ? passText(before, network, result.listedAs) : [heading, ...notes].join('\n');
     const out = json ? printable(JSON.stringify(result, null, 2)) : text;
     return { code: result.ok ? 0 : 1, out };
   } catch (error) {
     const reason = messageOf(error).replaceAll(/\s+/g, ' ');
-    return { code: 2, out: `The lookup failed and nothing was confirmed: ${reason}` };
+    const text = `The lookup failed and nothing was confirmed: ${reason}`;
+    return { code: 2, out: json ? errorJson(text) : text };
   }
 }
 
@@ -268,7 +275,7 @@ export async function runMemos(args: string[], io: HorizonIo): Promise<CliResult
   try {
     asked = request(args, io.now());
   } catch (error) {
-    return usageError(error, MEMOS_USAGE);
+    return args.includes('--json') ? { code: 2, out: errorJson(messageOf(error)) } : usageError(error, MEMOS_USAGE);
   }
   if ('before' in asked) return beforeSending(asked, io);
   try {
