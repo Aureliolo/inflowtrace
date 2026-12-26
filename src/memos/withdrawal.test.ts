@@ -1,6 +1,7 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { STELLAR_USDC_ISSUER } from '../cctp.ts';
 import { FORWARDERS } from '../guard/check.ts';
 import { muxedContractAddress } from '../strkey.ts';
 import { runMemos } from './cli.ts';
@@ -135,10 +136,121 @@ describe('checking a withdrawal', () => {
     expect(await check(kraken, asked)).toMatchObject({ ok, refusals: ok ? [] : ['BAD_MEMO'] });
   });
 
-  it('refuses a missing account', async () => {
-    const { options } = net({});
-    const { refusals } = await checkWithdrawal({ address: address(9), asset: 'XLM' }, options);
-    expect(refusals.map((r) => r.code)).toEqual(['ACCOUNT_MISSING']);
+  const missing = (asked: Partial<Withdrawal>, listing?: Listing) =>
+    checkWithdrawal({ address: address(9), ...asked }, net({ listing }).options);
+
+  it.each([undefined, '1', '101.996'])('warns that XLM opens a missing account, amount %s', async (amount) => {
+    const { ok, refusals, warnings } = await missing({ asset: 'XLM', amount });
+    expect({ ok, refusals }).toEqual({ ok: true, refusals: [] });
+    expect(warnings).toEqual([
+      {
+        code: 'NEW_ACCOUNT',
+        text: `The account ${address(9)} does not exist yet on mainnet. A plain payment to it fails. XLM opens it only through a create account operation of at least 1 XLM.`,
+      },
+    ]);
+  });
+
+  it('refuses under 1 XLM to a missing account and names the minimum', async () => {
+    const { refusals, warnings } = await missing({ asset: 'XLM', amount: '0.9999999' });
+    expect(refusals).toMatchObject([{ code: 'ACCOUNT_MISSING' }]);
+    expect(refusals[0]?.text).toContain('at least 1 XLM');
+    expect(warnings).toEqual([]);
+  });
+
+  it('refuses XLM to the M address of a missing account', async () => {
+    const { ok, refusals, warnings } = await missing({ address: muxed(address(9)), asset: 'XLM', amount: '100' });
+    expect({ ok, warnings }).toEqual({ ok: false, warnings: [] });
+    expect(refusals).toMatchObject([{ code: 'ACCOUNT_MISSING' }]);
+    expect(refusals[0]?.text).toContain('cannot carry the customer number');
+  });
+
+  it.each([
+    ['memo-required', 'MEMO_REQUIRED'],
+    ['exchange', 'POOLED_WITHOUT_MEMO'],
+  ])('refuses XLM with no memo to a missing account listed as %s', async (tag, code) => {
+    const listing = { name: 'Binance', tags: [tag] };
+    expect(await missing({ asset: 'XLM', amount: '100' }, listing)).toMatchObject({ ok: false, refusals: [{ code }] });
+  });
+
+  it('says an XLM payment to the USDC issuer goes to the issuer', async () => {
+    const { options } = net({ account: binance.account });
+    const asked = { address: STELLAR_USDC_ISSUER.mainnet, asset: 'XLM', memo: '12345' } as const;
+    const { ok, warnings } = await checkWithdrawal(asked, options);
+    expect(ok).toBe(true);
+    expect(warnings).toMatchObject([{ code: 'ISSUER_ADDRESS' }]);
+    expect(warnings[0]?.text).toContain("issues Circle's USDC");
+  });
+
+  it('refuses no address as BAD_ADDRESS', async () => {
+    const { refusals } = await checkWithdrawal({} as Withdrawal, net({}).options);
+    expect(refusals).toMatchObject([{ code: 'BAD_ADDRESS' }]);
+  });
+
+  it.each([`${kraken.address}\u{200B}`, `\u{FEFF}${kraken.address}`])(
+    'names the invisible character around %j',
+    async (to) => {
+      const { refusals } = await checkWithdrawal({ address: to }, net({}).options);
+      expect(refusals).toMatchObject([{ code: 'BAD_ADDRESS' }]);
+      expect(refusals[0]?.text).toContain('an invisible character at its start or end');
+    },
+  );
+
+  it('refuses USDC to a missing account', async () => {
+    expect(await missing({ amount: '25' })).toMatchObject({ ok: false, refusals: [{ code: 'ACCOUNT_MISSING' }] });
+  });
+
+  it.each(['XLM', 'USDC'] as const)('calls a missing account listed as unsafe unsafe, for %s', async (asset) => {
+    const { ok, refusals } = await missing({ asset }, { name: 'SCAM', tags: ['unsafe'] });
+    expect(ok).toBe(false);
+    expect(refusals.map((r) => r.code)).toContain('LISTED_AS_UNSAFE');
+  });
+
+  it.each([
+    ['mainnet', STELLAR_USDC_ISSUER.mainnet],
+    ['testnet', STELLAR_USDC_ISSUER.testnet],
+  ] as const)('says USDC sent to its %s issuer is destroyed, and nothing about a memo', async (network, issuer) => {
+    const account = { ...binance.account, balances: [], data: { 'config.memo_required': btoa('1') } };
+    const { options } = net({ account, listing: { name: 'Centre', tags: ['anchor', 'memo-required'] } });
+    const { refusals } = await checkWithdrawal({ address: issuer }, { ...options, network });
+    expect(refusals.map((r) => r.code)).toEqual(['ISSUER_ADDRESS']);
+    expect(refusals[0]?.text).toContain('USDC sent to its issuer is destroyed');
+  });
+
+  it.each(['123456789\u{200B}', '1234\u{2060}56', '\u{FEFF}123', '12\n34', '12\u{0}'])(
+    'says a memo of %j holds an invisible character',
+    async (memo) => {
+      for (const memoType of ['text', 'id'] as const) {
+        const { refusals } = await checkWithdrawal(
+          { address: kraken.address, memo, memoType },
+          net({ account: kraken.account }).options,
+        );
+        expect(refusals).toEqual([{ code: 'BAD_MEMO', text: 'The memo holds an invisible character. Type it again.' }]);
+      }
+    },
+  );
+
+  it('returns the directory name as listedAs, made printable', async () => {
+    const listing = { name: 'Bin\u{202E}ance', tags: ['exchange'] };
+    const { options } = net({ account: binance.account, listing });
+    const { listedAs } = await checkWithdrawal({ address: binance.address, memo: '7' }, options);
+    expect(listedAs).toBe(`Bin${String.fromCodePoint(92)}u202eance`);
+  });
+
+  it.each([
+    ['TRUSTLINE_MISSING', { ...binance.account, balances: [] }],
+    ['TRUSTLINE_NOT_AUTHORIZED', line({ is_authorized: false })],
+    ['TRUSTLINE_LIMIT_TOO_LOW', line({ limit: '100.0000000', balance: '100.0000000' })],
+  ])('names the network read in %s', async (code, account) => {
+    const { options } = net({ account });
+    const { refusals } = await checkWithdrawal({ address: binance.address, memo: '1' }, options);
+    expect(refusals).toMatchObject([{ code }]);
+    expect(refusals[0]?.text).toContain('on mainnet');
+  });
+
+  it.each([`${kraken.address} `, `\n${kraken.address}`])('names the space around %j', async (to) => {
+    const { refusals } = await checkWithdrawal({ address: to }, net({}).options);
+    expect(refusals).toMatchObject([{ code: 'BAD_ADDRESS' }]);
+    expect(refusals[0]?.text).toContain('a space or a line break at its start or end');
   });
 
   it('refuses an unauthorised or full trustline', async () => {
@@ -178,6 +290,8 @@ describe('checking a withdrawal', () => {
     { amount: '1.00000001' },
     { amount: '0' },
     { amount: '0.0000000' },
+    { amount: '922337203685.4775808' },
+    { amount: '99999999999999999', asset: 'XLM' },
     { asset: 'EURC' },
     { memo: 7 },
     { memo: 'abc', memoType: 'hash' },
@@ -217,8 +331,11 @@ describe('memos --before-sending', () => {
   it('exits 0 when clear and 1 when refused, with the codes', async () => {
     expect(await run(kraken, ['--memo', '7', '--amount', '25'])).toEqual({
       code: 0,
-      out: 'Clear on these checks only. The account exists and its USDC trustline can take the payment. Whether the memo or the number in the address is the right one was not checked. StellarExpert does not mark it unsafe. It does not list every exchange.',
+      out: `Clear on these checks only. The account exists and its USDC trustline can take the payment. Whether the memo or the number in the address is the right one was not checked. StellarExpert lists the address as ${kraken.listing.name}. StellarExpert does not mark it unsafe.`,
     });
+    expect((await run(binance, ['--memo', '7'], { listing: undefined })).out).toContain(
+      'StellarExpert does not mark it unsafe. It does not list every exchange.',
+    );
     const refused = await run(kraken);
     expect(refused.code).toBe(1);
     expect(refused.out).toMatch(/^Refused: do not send this payment\.\n- MEMO_REQUIRED: StellarExpert lists/);
@@ -235,6 +352,24 @@ describe('memos --before-sending', () => {
     const { code, out } = await run(binance, [], { failing: 'directory' });
     expect(code).toBe(2);
     expect(out).toBe('The lookup failed and nothing was confirmed: StellarExpert did not answer.');
+  });
+
+  it('prints one JSON object for a failed lookup with --json', async () => {
+    const { code, out } = await run(binance, ['--json'], { failing: 'directory' });
+    expect(code).toBe(2);
+    expect(JSON.parse(out)).toEqual({
+      error: 'The lookup failed and nothing was confirmed: StellarExpert did not answer.',
+    });
+  });
+
+  it.each([
+    ['--amount', '0'],
+    ['--amount', '922337203685.4775808'],
+    ['--nope', '1'],
+  ])('prints one JSON object for the usage error of %s %s', async (option, value) => {
+    const { code, out } = await runMemos(['--before-sending', address(1), '--json', option, value], fakeWorld().io);
+    expect(code).toBe(2);
+    expect(Object.keys(JSON.parse(out) as object)).toEqual(['error']);
   });
 
   it.each([

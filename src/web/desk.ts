@@ -6,7 +6,7 @@ import deploymentsJson from '../../data/deployments.json?raw';
 import approversJson from '../../data/approvers.json?raw';
 import { approverOf } from '../deploy/record.ts';
 import snapshotJson from '../../data/desk-snapshot.json?raw';
-import { groupDesk } from '../desk/html.ts';
+import { groupDesk, type StrayItem } from '../desk/html.ts';
 import { REFUND_LEG_ENDPOINT, parseConfig } from './config.ts';
 import { parseApprovals, parseApprovers } from '../recovery/approve.ts';
 import { parseDeposits } from '../recovery/load.ts';
@@ -17,7 +17,7 @@ import { linkedClaim, readDeskClaim, type ClaimRead } from './claim-reader.ts';
 import { claimLine, moreHtml } from './decision-card.ts';
 import { mountDecisionCard, type DecisionHooks } from './decision-card-mount.ts';
 import { approveChoice, approverLabel, issuedBy, progressOf, unmatchedView, type Flight } from './unmatched.ts';
-import { legMemory, refundWatcher } from './sandbox-model.ts';
+import { GIVE_UP_S, legMemory, refundWatcher } from './sandbox-model.ts';
 import {
   approvalsNote,
   arrange,
@@ -37,6 +37,7 @@ import {
   viewOf,
   type DeskView,
 } from './desk-model.ts';
+import { mountDeskMenu } from './desk-menu.ts';
 import { applySearch, mountDeskSearch } from './desk-search.ts';
 import { deskShell, type DeskViews } from './desk-shell.ts';
 import { connectApprover, connectButton, walletHtml, type Wallet } from './freighter.ts';
@@ -46,7 +47,6 @@ import { readBalance } from '../scan/balance.ts';
 import { TESTNET_RPC } from '../scan/rpc.ts';
 import { createSettler } from '../refund/stellar.ts';
 import { trySettlement } from './simulate.ts';
-import type { StrayItem } from '../desk/html.ts';
 import {
   delayedNews,
   homeHtml,
@@ -85,7 +85,6 @@ import { CHAINS, type ChainName } from '../burn/chains.ts';
 import { mountMemos } from './memos.ts';
 import { mountSandbox } from './sandbox.ts';
 import { retrying, wait } from './retry.ts';
-import { GIVE_UP_S } from './sandbox-model.ts';
 import {
   depositHash,
   linkedTx,
@@ -111,6 +110,7 @@ import {
   redraw,
   untilDrawn,
 } from './shared.ts';
+import { mountWalletToast } from './wallet-toast.ts';
 
 const config = parseConfig(deploymentsJson, customersJson);
 const lookup = cachedLookup(irisLookup(pacedFetch(irisFetch)), localStorage);
@@ -134,7 +134,8 @@ let reading = 0;
 let sourcesTurn = 0;
 let sourcesShown = 0;
 const waits = backoff();
-let shownAt = Math.floor(Date.now() / 1000);
+const now = (): number => Math.floor(Date.now() / 1000);
+let shownAt = now();
 let readAt = shownAt;
 let period: Period = '7d';
 const paying: PaymentsState = { ...freshPayments, picks: {} };
@@ -164,8 +165,7 @@ const sayDelayed = delayedNews();
 const sandboxed = config.deployments.sandbox !== undefined;
 const sent = new Map<string, number>();
 const unheard = new Map<string, { action: StrayAction; signer: string }>();
-const TOAST_MS = 12_000;
-let toastTimer: number | undefined;
+const showToast = mountWalletToast();
 let view = 'home';
 let memosMounted = false;
 let memoDemo = false;
@@ -236,14 +236,6 @@ function markOpen(): void {
     'data-open',
     view === 'unmatched' && tab === 'open' && detail && selected !== undefined,
   );
-}
-function setMenu(open: boolean): void {
-  const wasOpen = byId('side').classList.contains('open');
-  byId('side').classList.toggle('open', open);
-  byId('menu').setAttribute('aria-expanded', String(open));
-  document.querySelector('.main')?.toggleAttribute('inert', open);
-  if (open) byId('menu-close').focus();
-  else if (wasOpen) byId('menu').focus();
 }
 function focusTitle(): void {
   const heading = document.querySelector<HTMLElement>(`[data-view="${view}"] h1`);
@@ -329,8 +321,6 @@ const inDetail = (): boolean => (history.state as { stray?: boolean } | null)?.s
 const strays = (): StrayItem[] => current?.items.filter((i): i is StrayItem => i.status === 'stray') ?? [];
 
 const searchText = (): string => control('top-search', HTMLInputElement).value;
-
-const now = (): number => Math.floor(Date.now() / 1000);
 
 const watcher = refundWatcher({
   pending: () => [],
@@ -614,7 +604,7 @@ async function readSources(items: DeskView['items']): Promise<void> {
     const read = await readTransit(readers, arrivedVia(items, lookup), localStorage);
     if (turn < sourcesShown) return;
     sourcesShown = turn;
-    transit = { ...read, at: Math.floor(Date.now() / 1000) };
+    transit = { ...read, at: now() };
     if (current) showRows(current);
   } finally {
     reading -= 1;
@@ -659,19 +649,8 @@ async function reread(): Promise<void> {
 }
 
 function showWallet(): void {
-  const toast = byId('wallet-status');
-  window.clearTimeout(toastTimer);
-  toast.innerHTML = wallet
-    ? `<span>${walletHtml(wallet, sandboxed)}</span><button class="btn icb" type="button" data-toast-close aria-label="Dismiss">${icon('x')}</button>`
-    : '';
+  showToast(wallet ? walletHtml(wallet, sandboxed) : '');
   byId('wal').innerHTML = connectButton(wallet, noFreighter);
-  if (wallet) toastTimer = window.setTimeout(expireToast, TOAST_MS);
-}
-
-function expireToast(): void {
-  const toast = byId('wallet-status');
-  if (toast.contains(document.activeElement)) toastTimer = window.setTimeout(expireToast, TOAST_MS);
-  else toast.replaceChildren();
 }
 
 function focusWallet(): void {
@@ -766,7 +745,7 @@ async function readDesk(auto: boolean): Promise<boolean> {
   reading += 1;
   try {
     const version = approvalsVersion;
-    const readFrom = Math.floor(Date.now() / 1000);
+    const readFrom = now();
     const [read, chain] = await readAgreeing(
       () => loadDesk(rpcFetch, config, { signed: { approvals, approvers, lookup }, snapshot }),
       readChain,
@@ -974,31 +953,7 @@ document.addEventListener('click', ({ target }) => {
     showHome();
   }
 });
-byId('menu').addEventListener('click', () => {
-  setMenu(!byId('side').classList.contains('open'));
-});
-byId('menu-close').addEventListener('click', () => {
-  setMenu(false);
-});
-phone.addEventListener('change', () => {
-  setMenu(false);
-});
-document.addEventListener('keydown', (event) => {
-  if (!byId('side').classList.contains('open')) return;
-  if (event.key === 'Escape') {
-    setMenu(false);
-    return;
-  }
-  if (event.key !== 'Tab') return;
-  const items = [...byId('side').querySelectorAll<HTMLElement>('button, a[href], input')].filter(
-    (element) => element.offsetParent !== null,
-  );
-  const edge = items[event.shiftKey ? 0 : items.length - 1];
-  if (document.activeElement === edge || !byId('side').contains(document.activeElement)) {
-    event.preventDefault();
-    items[event.shiftKey ? items.length - 1 : 0]?.focus();
-  }
-});
+const setMenu = mountDeskMenu(phone);
 function setTab(next: 'open' | 'done'): void {
   tab = next;
   for (const other of document.querySelectorAll<HTMLElement>('[data-t]'))
