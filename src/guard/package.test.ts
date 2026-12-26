@@ -72,7 +72,11 @@ function save(source: string): string {
 }
 
 function run(source: string, ...args: string[]): string {
-  return execFileSync(process.execPath, [save(source), ...args], { encoding: 'utf8', timeout: 60_000 }).trim();
+  return execFileSync(process.execPath, [save(source), ...args], {
+    encoding: 'utf8',
+    stdio: 'pipe',
+    timeout: 60_000,
+  }).trim();
 }
 
 function typeCheck(config: object): string {

@@ -65,8 +65,15 @@ it('gives a shared link a preview on both pages, with an image the build emits',
   expect(read('../../vite.config.ts')).toContain("'desk.png'");
 });
 
-it('titles the desk page', () => {
-  expect(read('./index.html')).toContain('<title>Inflowtrace desk</title>');
+it('titles and describes the desk page by what it is for', () => {
+  const page = read('./index.html');
+  const title = 'Inflowtrace: deposits with a missing or wrong customer ID';
+  expect(page).toContain(`<title>${title}</title>`);
+  for (const tag of ['og:title', 'twitter:title']) expect(page).toContain(`="${tag}" content="${title}"`);
+  const description =
+    'See which deposits reached a Stellar account without a customer ID, who may own them, and settle one on testnet.';
+  for (const tag of ['description', 'og:description', 'twitter:description'])
+    expect(page).toContain(`="${tag}" content="${description}"`);
 });
 
 it('sends framing and base-uri protection headers with every page', () => {
