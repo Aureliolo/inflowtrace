@@ -1050,7 +1050,8 @@ function openDeposit(tx: string): boolean {
   }
   if (!open.some((i) => i.deposit.txHash === tx) && held !== tx) return false;
   setTab('open');
-  if (!visibleOpen(open, strayPicks, shownAt).some((i) => i.deposit.txHash === tx))
+  const listed = open.some((i) => i.deposit.txHash === tx);
+  if (listed && !visibleOpen(open, strayPicks, shownAt).some((i) => i.deposit.txHash === tx))
     for (const key of Object.keys(strayPicks)) strayPicks[key] = '';
   select(tx);
   openCard?.focusAmount();
