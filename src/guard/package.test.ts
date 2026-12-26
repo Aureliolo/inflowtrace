@@ -75,6 +75,12 @@ function run(source: string, ...args: string[]): string {
   return execFileSync(process.execPath, [save(source), ...args], { encoding: 'utf8', timeout: 60_000 }).trim();
 }
 
+function typeCheck(config: object): string {
+  writeFileSync(join(scratch, 'tsconfig.json'), JSON.stringify(config));
+  const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+  return spawnSync(process.execPath, [tsc, '-p', scratch], { encoding: 'utf8' }).stdout;
+}
+
 describe('the guard and the memo checks as a package', () => {
   beforeAll(() => {
     mkdirSync(scratch, { recursive: true });
@@ -118,9 +124,7 @@ export const address: string = depositAddress(43n, network);
     writeFileSync(join(scratch, 'stranger.mts'), code);
     const compilerOptions = { strict: true, noEmit: true, module: 'nodenext', target: 'es2022', types: [] };
     const config = { compilerOptions: { ...compilerOptions, skipLibCheck: true }, files: ['stranger.mts'] };
-    writeFileSync(join(scratch, 'tsconfig.json'), JSON.stringify(config));
-    const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
-    expect(spawnSync(process.execPath, [tsc, '-p', scratch], { encoding: 'utf8' }).stdout).toBe('');
+    expect(typeCheck(config)).toBe('');
   }, 120_000);
 
   it('passes the same plan once destinationCaller is the receiver', () => {
@@ -180,9 +184,7 @@ export const address: string = depositAddress(43n, network);
     const pasted = { 'example.mts': example + lookup, 'burn.mts': burn, 'attest.mts': attest };
     for (const [name, code] of Object.entries(pasted)) writeFileSync(join(scratch, name), code);
     const config = { extends: '../../tsconfig.json', include: [], files: Object.keys(pasted) };
-    writeFileSync(join(scratch, 'tsconfig.json'), JSON.stringify(config));
-    const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
-    expect(spawnSync(process.execPath, [tsc, '-p', scratch], { encoding: 'utf8' }).stdout).toBe('');
+    expect(typeCheck(config)).toBe('');
   }, 120_000);
 
   it('runs the live lookup pasted under the first block as far as the network', () => {
