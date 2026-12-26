@@ -542,6 +542,16 @@ describe('the live webhook step and the main treasury', () => {
     expect(sent).toEqual(['https://hooks.example/a']);
   });
 
+  it.each([
+    { env: { WEBHOOK_URLS: 'https://hooks.example/a' }, missing: 'WEBHOOK_SECRET is not set' },
+    { env: { WEBHOOK_SECRET: 'whsec_op', WEBHOOK_URLS: 'http://hooks.example/a' }, missing: 'it has no https URL' },
+  ])('says why nothing reaches the endpoints: $missing', ({ env, missing }) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    liveWebhooks(env, namespace(), strays, config, rpc);
+    expect(log).toHaveBeenCalledWith(`WEBHOOK_URLS is set, but no event is sent to it: ${missing}.`);
+    log.mockRestore();
+  });
+
   it('has only the operator endpoints when no sandbox is recorded', () => {
     const deployments = { ...config.deployments };
     delete deployments.sandbox;
