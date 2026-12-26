@@ -49,7 +49,7 @@ describe('the table of memos that are not a number', () => {
     const sent = [payment('399245431', ALICE, 3_000_000n)];
     const deposits = [...numbered(500), payment('3992454321')];
     const token = deposits.at(-1)?.token ?? 0n;
-    const sentBy = new Map([[token, { payments: sent, opened: true, oldestAt: undefined }]]);
+    const sentBy = new Map([[token, { payments: sent, opened: true, oldestAt: undefined, left: [] }]]);
     const shown = oddMemosHtml(deposits, String, String, sentBy);
     expect(shown).toContain('<h2>Memos that do not fit</h2>');
     expect(shown).toContain('These are not, or have an unusual number of digits.');

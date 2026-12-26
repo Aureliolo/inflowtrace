@@ -92,7 +92,6 @@ export interface Operation extends Asset {
   from?: string;
   to?: string;
   into?: string;
-  asset_balance_changes?: { to?: string }[];
   from_muxed?: string;
   to_muxed?: string;
   amount?: string;
