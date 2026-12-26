@@ -177,8 +177,9 @@ const reviewButtons = async (run: Run): Promise<void> => {
 
 const unmatchedDeposits = async (run: Run): Promise<void> => {
   const { problems, desk } = run;
-  const text = (await desk.locator('#app').textContent()) ?? '';
-  if (((await desk.locator('#strays-open').textContent()) ?? '').includes('Approved by'))
+  const open = (await desk.locator('#strays-open').textContent()) ?? '';
+  const done = (await desk.locator('#strays-done').textContent()) ?? '';
+  if (open.includes('Approved by'))
     problems.push('desk: an approval was shown for an open deposit the file does not sign.');
   if ((await desk.locator('#strays-done td:nth-child(4) .mono').count()) < 1)
     problems.push('desk: Resolved shows no approver for a settlement an approver signed.');
@@ -189,7 +190,7 @@ const unmatchedDeposits = async (run: Run): Promise<void> => {
   await noWallet.waitFor({ state: 'attached', timeout: 15_000 }).catch(() => {
     problems.push('desk: with no wallet connected an open deposit does not say why it cannot be approved.');
   });
-  if (text.includes('No paid arrivals.') && text.includes('No open deposits.'))
+  if (open.includes('No open deposits') || done.includes('Nothing resolved yet'))
     problems.push('desk: the recorded run is not shown.');
   const [title, tabs0] = await Promise.all([
     desk.locator('[data-view="unmatched"] h1').boundingBox(),

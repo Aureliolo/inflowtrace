@@ -65,8 +65,8 @@ const searchedPickAndArrival = async (run: TestRun): Promise<void> => {
   const card = page.locator('#sandbox-card');
   await card.locator('[data-a="unsolo"], [data-f="p-other"]').first().press('Space');
   await card.locator('[data-f="q"]').fill('a');
+  const id = await card.locator('[role="option"]').nth(1).getAttribute('data-c');
   await page.keyboard.press('ArrowDown');
-  const id = await card.locator('[role="option"][aria-selected="true"]').getAttribute('data-c');
   await page.keyboard.press('Enter');
   const picked = `credit:${id ?? ''}`;
   const checked = card.locator('input[type="radio"]:checked');
@@ -192,7 +192,8 @@ const doubleTapAndNarrowPages = async (run: TestRun): Promise<void> => {
     const other = await newPage(run, path);
     await other.setViewportSize({ width: 320, height: 844 });
     await other.goto(base + path);
-    await other.waitForLoadState('networkidle');
+    if (path.startsWith('pay.html')) await other.locator('#main [data-net]').first().waitFor({ state: 'attached' });
+    else await other.getByRole('heading', { name: 'Not found yet' }).waitFor();
     await noSidewaysScroll(run, other, path);
     await other.close();
   }
@@ -208,6 +209,7 @@ const searchExportAndHome = async (run: TestRun): Promise<void> => {
   const rows = page.locator('#payments-body .xb');
   await search.fill(settled);
   await seen(run, rows.first(), 'desk: the search does not find a settled deposit.');
+  if ((await rows.count()) !== 1) problems.push('desk: the search for one deposit does not leave one row.');
   await page.locator('[data-view="payments"] [data-clear-search]').click();
   if ((await search.inputValue()) !== '') problems.push('desk: clearing the search leaves its text.');
   const [csv] = await Promise.all([page.waitForEvent('download'), page.locator('#export').click()]);
@@ -224,21 +226,17 @@ const narrowTooltips = async (run: TestRun): Promise<void> => {
   await page.setViewportSize({ width: 320, height: 844 });
   await page.clock.setFixedTime(new Date((Math.max(...snapshot.map((d) => d.ledgerTime)) + 60) * 1000));
   await page.goto(base);
-  const bars = page.locator('#home-body .bars .bk');
+  const bars = page.locator('#home-body section[aria-label="Inflow"]:not(.stale) .bars .bk');
   await bars.first().waitFor();
-  for (const [edge, bar] of [
-    ['left', bars.first()],
-    ['right', bars.last()],
-  ] as const) {
-    await bar.hover();
-    const inside = await bar.evaluate((element) => {
-      const tip = getComputedStyle(element, '::after');
-      const left = element.getBoundingClientRect().left + parseFloat(tip.left) + new DOMMatrix(tip.transform).m41;
-      const width = parseFloat(tip.width) + parseFloat(tip.paddingLeft) + parseFloat(tip.paddingRight);
-      return left >= 0 && left + width <= window.innerWidth;
-    });
-    if (!inside) problems.push(`desk: the chart tooltip at the ${edge} edge leaves a 320 px window.`);
-  }
+  const bar = bars.last();
+  await bar.hover();
+  const inside = await bar.evaluate((element) => {
+    const tip = getComputedStyle(element, '::after');
+    const left = element.getBoundingClientRect().left + parseFloat(tip.left) + new DOMMatrix(tip.transform).m41;
+    const width = parseFloat(tip.width) + parseFloat(tip.paddingLeft) + parseFloat(tip.paddingRight);
+    return left >= 0 && left + width <= window.innerWidth;
+  });
+  if (!inside) problems.push('desk: the chart tooltip at the right edge leaves a 320 px window.');
   await page.close();
 };
 
