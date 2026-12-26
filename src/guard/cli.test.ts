@@ -84,11 +84,25 @@ describe('guard CLI', () => {
     expect([r.code, codesOf(r.out).filter((c) => !usual.includes(c))]).toEqual([code, expected]);
   });
 
-  it('asks for a customer id to be a string when a number would be rounded', async () => {
+  it('asks for the big customer id of a real plan in quotes, since a number is rounded', async () => {
     const r = await run(['check', 'p.json'], real('v03'));
-    expect(r.code).toBe(2);
-    expect(r.out).toContain('Write it as a string');
+    expect([r.code, r.out]).toEqual([2, 'Cannot read the plan: issuedCustomerIds[0] must be a whole number in quotes']);
   });
+
+  it.each(['', ' 7', '0x7', '-7', '18446744073709551616', 7, null])('exits 2 on the issued id %j', async (id) => {
+    const r = await run(['check', 'p.json'], plan({ issuedCustomerIds: ['7', id] }));
+    expect([r.code, r.out]).toEqual([2, 'Cannot read the plan: issuedCustomerIds[1] must be a whole number in quotes']);
+  });
+
+  it.each(['sourceDomain', 'destinationDomain', 'sourceDecimals', 'minFinalityThreshold'])(
+    'exits 2 when %s is not a whole number that reads exactly',
+    async (field) => {
+      for (const value of [6.5, -1, 2 ** 53]) {
+        const r = await run(['check', 'p.json'], plan({ [field]: value }));
+        expect([r.code, r.out]).toEqual([2, `Cannot read the plan: The ${field} must be a whole number`]);
+      }
+    },
+  );
 
   it('says that nothing was looked up when the plan already fails', async () => {
     const line = 'The recipient was not looked up, because the plan already fails.';
