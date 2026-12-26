@@ -627,7 +627,7 @@ describe('the Try to break it panel and the Resolved export', () => {
   });
 
   it('lists every column of the Resolved export', () => {
-    const [header = ''] = resolvedCsv([], config.treasury, [], [], [], 0).split('\n');
+    const [header = ''] = resolvedCsv([], config.treasury, [], [], [], 0).replace('\u{FEFF}', '').split('\n');
     const columns = [...header.matchAll(/"([^"]*)"|([^,]+)/gu)].map((m) => m[1] ?? m[2] ?? '');
     expect(columns.length).toBeGreaterThan(20);
     for (const column of columns) expect(reference).toContain(column);
