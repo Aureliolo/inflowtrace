@@ -159,7 +159,7 @@ async function withDeposit(directory = { status: 404, body: {} as object }, earl
     return Response.json(await response.json(), { status: response.status });
   });
   page.submit(POOLED);
-  await page.shows('Done. 1 deposit read');
+  await page.shows(`Done. ${String(1 + earlier.length)} deposit`);
   page.click('memoRow', TOKEN);
   await page.shows('Check before refunding');
   return { ...page, fake };
