@@ -1172,34 +1172,23 @@ describe('the webhook routes and step', () => {
     log.mockRestore();
   });
 
-  it('delivers the main pair events without a sandbox once endpoints are set', async () => {
+  it.each([
+    { name: 'delivers once endpoints are set', urls: 'https://hooks.example/a', calls: 1 },
+    { name: 'skips delivery with no endpoint', urls: undefined, calls: 0 },
+  ])('$name when no sandbox is recorded', async ({ urls, calls }) => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const events = vi.fn(() => Promise.resolve([]));
     await runScheduled(
-      Object.assign(withGate(), { WEBHOOK_URLS: 'https://hooks.example/a' }),
+      Object.assign(withGate(), { WEBHOOK_URLS: urls }),
       0,
       main(),
       () => Promise.resolve(),
       () => fakeRefill({}),
       noExpiry,
-      () => ({ events, hooks: memory(), targets: [], now: () => 0 }),
+      () => ({ ...noHooks(), events }),
     );
-    expect(events).toHaveBeenCalledOnce();
+    expect(events).toHaveBeenCalledTimes(calls);
     log.mockRestore();
-  });
-
-  it('skips delivery when neither a sandbox nor an endpoint is there', async () => {
-    const events = vi.fn(() => Promise.resolve([]));
-    await runScheduled(
-      withGate(),
-      0,
-      main(),
-      () => Promise.resolve(),
-      () => fakeRefill({}),
-      noExpiry,
-      () => ({ events, hooks: memory(), targets: [], now: () => 0 }),
-    );
-    expect(events).not.toHaveBeenCalled();
   });
 });
 

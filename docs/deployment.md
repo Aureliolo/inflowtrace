@@ -95,7 +95,7 @@ The admin of the main treasury is the `deployer` and its approver is the `approv
 
 ## Webhooks
 
-For your own pair, deploy it first, so that `data/deployments.json` names it. Then set four Worker secrets and deploy the Worker:
+For your own pair, first follow [Your own pair](reference.md#your-own-pair), so that `data/deployments.json` names it. The Worker reads your customers from `data/customers.json`, so list them there before you deploy it, or their payments are reported as unmatched. Then set four Worker secrets and deploy the Worker:
 
 ```sh
 npx wrangler secret put EVM_PRIVATE_KEY
