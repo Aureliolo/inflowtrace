@@ -20,7 +20,7 @@ export const memoIsId = (memo: string, id: bigint): boolean => /^[0-9]+$/.test(m
 
 function fromMemo(memo: Memo, customers: readonly Customer[]): Classification | Reason {
   if (memo.type === 'id') {
-    return attribute(customers.find((c) => String(c.id) === memo.value)?.id, 'memo', 'UNKNOWN_MEMO');
+    return attribute(customers.find((c) => memoIsId(memo.value, c.id))?.id, 'memo', 'UNKNOWN_MEMO');
   }
   if (memo.type !== 'text') return 'MEMO_WRONG_TYPE';
   const invoiced = customers.find((c) => c.openInvoices.some((i) => i.reference === memo.value));

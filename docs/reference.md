@@ -173,7 +173,7 @@ Amounts are strings of whole units of 0.0000001 USDC, so 50 USDC is `"500000000"
 | `usualAmounts` | Amounts the customer often pays. May be empty. |
 | `openInvoices` | The unpaid invoices. May be empty. |
 | `openInvoices[].amount` | The amount owed. |
-| `openInvoices[].reference` | The invoice reference, as a payer writes it in a memo. Two customers cannot share one. |
+| `openInvoices[].reference` | The invoice reference, as a payer writes it in a memo. Two customers cannot share one, and it cannot be another customer's ID. |
 | `openInvoices[].recurring` | Optional. `true` for a charge that stays open after it is paid. |
 
 A customer or an invoice with any other key is refused.
@@ -211,7 +211,7 @@ The Test mode page ends with a panel, "Try to break it". "Run", or "Run all", si
 - The deposit: Asset, Arrival date (ISO 8601, UTC), Arrival transaction, Likely owner, Evidence, Approver name, Credit approver name.
 - The transfer fee, always last: Gross sent (USDC) and CCTP fee (USDC). Gross minus fee is the amount that arrived. Both are filled on the arrival's line where the record holds the fee, and are empty elsewhere.
 
-Every CSV file starts with a UTF-8 byte order mark, so that a spreadsheet reads umlauts. IDs and memos are written as they are, since a machine reads them too. A spreadsheet must import the ID and memo columns (Customer ID first named, Credited to customer ID and Reference, or customerId and candidates) as text, or it cuts long numbers and leading zeros.
+Every CSV file starts with a UTF-8 byte order mark, so that a spreadsheet reads umlauts. IDs and memos are written as they are, since a machine reads them too. The one exception is a `'` before text that a spreadsheet would run as a formula, at the start of a cell, after a semicolon or after a line break. A spreadsheet must import the ID and memo columns (Customer ID first named, Credited to customer ID and Reference, or customerId and candidates) as text, or it cuts long numbers and leading zeros.
 
 The Payments page's "Export" saves the same columns without the group of deposit facts, and its two amount columns are Amount (USDC) and Exact amount (USDC). Reference is the memo the payment carried. The money sent back always has the status Refund sent. The arrival it belongs to reads Refunded once the refund is seen on the source chain. It also reads Refunded an hour after the refund was sent, if no read says it has not arrived. Until then it reads Refund sent. A read that finds no record counts as "not arrived" only while the refund is inside the relayer's look-back window (about 7 hours). Unmatched, Resolved, Test mode and History use the same rule.
 
