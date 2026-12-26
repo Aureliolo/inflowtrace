@@ -55,6 +55,7 @@ In the seven days from 16 to 22 December 2026 (UTC), 114 deposits of at least 1 
 - Payments and memos come from Stellar's public Horizon API. Only XLM and Circle's USDC are counted.
 - The ledger shows that the memo is missing. This count does not show whether the exchange found the owner another way. Some deposits came back, [as counted below](#what-happens-to-such-a-deposit).
 - An ID that belongs to nobody cannot be seen from outside, so it is not counted. Some unusual memos do show. In the same week 12 more deposits, from 11 senders, carried a text memo that is not a number, at accounts with at least 20 memos of which at least 95% are numbers. They held 29,894 XLM and 2,665 USDC and are listed in [not-a-number-week.csv](not-a-number-week.csv). The ledger does not show whether the exchange credited them anyway.
+- A number with an unusual number of digits shows too, where one length covers at least 99% of at least 500 number memos. Three accounts pass: Binance, MEXC and Changelly. From 2 to 22 December 2026 the rule lists 14 deposits there. 5 had a matching return or repeat payment, none looked like a real customer and 9 are unknown. Over the 29 days from 25 November to 23 December it lists 19, of which 6 had a matching return or repeat payment, 1 looked like a real customer and 12 are unknown. A wrong digit that keeps the length is not seen.
 
 ## What happens to such a deposit
 

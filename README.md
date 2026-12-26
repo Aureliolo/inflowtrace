@@ -33,9 +33,8 @@ Its limits:
 
 USDC from another chain almost never names a customer: only [3 of 63,298 deliveries we counted](docs/market.md#how-often-a-cross-chain-deposit-carries-a-customer-number) through Circle's forwarder did. Inflowtrace adds the ID. We have not yet found a wrong ID there.
 
-Some depositors already pay for this. Of the 66 returns above, 24 were 1 USDC short and 42 were 0.004 XLM short. Binance.US takes [5% to recover a deposit sent without a memo](docs/market.md). What a trace costs the business is not public.
-
-One wrong digit happens on mainnet too. On 13 December 2026 a sender paid Binance 20.14 USDC with [memo 3992454321](https://stellar.expert/explorer/public/tx/20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54), one digit more than the 399245431 on its payment 12 minutes before. 19.14 USDC [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later, from an account the StellarExpert directory lists as Binance. The Missing memos page does not flag a wrong digit. The desk settles only USDC from another chain.
+Some depositors already pay for this. Of the 66 returns above, 24 were 1 USDC short and 42 were 0.004 XLM short. Binance.US takes [5% to recover a deposit sent without a memo](docs/market.md).
+One wrong digit happens on mainnet too. On 13 December 2026 a sender paid Binance 20.14 USDC with [memo 3992454321](https://stellar.expert/explorer/public/tx/20654beaae4e3592fa8c5fa86c5f89e734ab24c34c1fb0f752e9140b46a00e54), one digit more than on its payment 12 minutes before, 399245431. 19.14 USDC [came back](https://stellar.expert/explorer/public/tx/7f0210362e79eb29421e775b8cef7e977bbe36c7fd9e60834a29b3b2e6686e28) 34 h 35 min later, from an account the StellarExpert directory lists as Binance. Missing memos lists it, since almost every number there has 9 digits. A wrong digit that keeps the length is not seen. The desk settles only USDC from another chain.
 
 We found five stuck mainnet transfers from other chains, 26.1 USDC, likely developers testing. Each went to a Stellar address where no contract exists. Our guard refuses all five: [USDC stranded on Stellar mainnet](docs/stranded-usdc.md).
 
@@ -73,11 +72,11 @@ The contracts are on testnet only. The credit and refund at the top ran in Test 
 ## What it does
 
 - **Guard.** Circle's CCTP burns USDC on one chain and mints it on another. The guard checks that burn before anything is sent. It refuses a recipient, or a `destinationCaller` (the one address allowed to finish the transfer), that would strand the mint. It also refuses bad hook data, an ID not on your list, a wrong domain, amount or fee and, on testnet, a wrong token. With `--live` it also refuses an account that is missing or cannot take the USDC.
-- **Deposit from another chain.** Circle CCTP V2 brings USDC from five EVM testnets into our receiver contract, with the customer ID attached.
+- **Deposit from another chain.** Circle CCTP V2 brings USDC from five EVM testnets, with the customer ID attached.
 - **One contract, many deposit addresses.** The treasury contract books each customer at a muxed contract address (CAP-84), the W address. Each customer ID also has [an address on each of the five EVM testnets](docs/reference.md#deposit-addresses-on-the-evm-testnets) that takes a plain transfer.
 - **Recovery.** A deposit with no valid customer is called unmatched. It gets a reason in plain words and ranked likely owners with the evidence. An approver then refunds it to the burner through CCTP or credits it, on chain.
 - **[Find a deposit](https://inflowtrace.paradisia.ch/deposit.html).** It shows where a payment is from its source transaction hash. On a payment the main treasury holds, the paying wallet can sign a claim link. It proves only that this wallet asks, and a person decides.
-- **Missing memos.** `inflowtrace memos <G address>` and the desk's Missing memos page list what a pooled account received with no memo, and whose each likely is. [Tested on real deposits](docs/real-deposits.md).
+- **Missing memos.** `inflowtrace memos <G address>` and the desk's Missing memos page list what a pooled account received with no memo or one that does not fit, and whose each likely is. [Tested on real deposits](docs/real-deposits.md).
 - **Post-quantum signatures.** An ML-DSA-44 key (CAP-87) can approve a settlement. In Test mode, pick a decision, turn on Post-quantum key and approve.
 
 ## Add it to your stack

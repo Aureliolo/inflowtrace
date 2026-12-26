@@ -16,6 +16,8 @@ function attribute(
   return customerId === undefined ? otherwise : { status: 'attributed', customerId, via };
 }
 
+export const memoIsId = (memo: string, id: bigint): boolean => /^[0-9]+$/.test(memo) && BigInt(memo) === id;
+
 function fromMemo(memo: Memo, customers: readonly Customer[]): Classification | Reason {
   if (memo.type === 'id') {
     return attribute(customers.find((c) => String(c.id) === memo.value)?.id, 'memo', 'UNKNOWN_MEMO');
@@ -23,7 +25,7 @@ function fromMemo(memo: Memo, customers: readonly Customer[]): Classification | 
   if (memo.type !== 'text') return 'MEMO_WRONG_TYPE';
   const invoiced = customers.find((c) => c.openInvoices.some((i) => i.reference === memo.value));
   if (invoiced) return attribute(invoiced.id, 'memo', 'UNKNOWN_MEMO');
-  return customers.some((c) => String(c.id) === memo.value) ? 'MEMO_WRONG_TYPE' : 'UNKNOWN_MEMO';
+  return customers.some((c) => memoIsId(memo.value, c.id)) ? 'MEMO_WRONG_TYPE' : 'UNKNOWN_MEMO';
 }
 
 function route(deposit: Deposit, customers: readonly Customer[]): Classification | Reason {

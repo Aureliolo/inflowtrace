@@ -172,7 +172,7 @@ describe.each([
       resolvedCsv([item], config.treasury, config.customers, [{ publicKey: ann, name: 'Ann' }], [item], 0),
     ];
     for (const csv of exports) expect(csv).toContain(`${ann} and ${ben}`);
-    expect(exports[0]).toMatch(/,,Ann$/m);
+    expect(exports[0]).toMatch(/,,Ann,,$/m);
     const recorded: Settled = { kind: 'credit', txHash, approver: ben, firstApprover: ann };
     expect(afterCredit(recorded, { kind: 'release', txHash })).toMatchObject({ firstApprover: ann });
   });

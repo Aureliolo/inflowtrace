@@ -1,5 +1,5 @@
 import type { Decision } from './decide.ts';
-import { chainLabel, formatUsdc } from './format.ts';
+import { BOM, chainLabel, formatUsdc } from './format.ts';
 
 const HEADER = [
   'txHash',
@@ -35,5 +35,5 @@ export function exportDecisions(decisions: readonly Decision[]): string {
     d.decidedAt,
     d.signature,
   ]);
-  return [HEADER, ...rows].map((row) => row.map(cell).join(',')).join('\n') + '\n';
+  return BOM + [HEADER, ...rows].map((row) => row.map(cell).join(',')).join('\n') + '\n';
 }
