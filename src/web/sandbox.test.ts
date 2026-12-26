@@ -1058,7 +1058,7 @@ describe('a card the visitor is looking at', () => {
     const before = reads;
     const on = (match: string): void => {
       const target = new FakeElement();
-      target.closest = ((selector: string) => (selector === match ? target : null)) as () => FakeElement;
+      target.closest = (selector) => (selector === match ? target : null);
       page.desk.listeners.get('click')?.({ target });
     };
     on('button');

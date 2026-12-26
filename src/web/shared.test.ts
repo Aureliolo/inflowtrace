@@ -208,15 +208,14 @@ describe('untilDrawn', () => {
 });
 
 describe('redraw', () => {
-  class Node extends FakeElement {
-    override hidden: boolean;
+  class Node {
+    hidden: boolean;
     open = false;
     scrollLeft = 0;
     parentElement: { closest: () => Node | undefined; querySelector: (selector: string) => Node | null } | null = null;
     readonly tagName: string;
     private readonly attributes: Map<string, string>;
     constructor(tagName: string, attributes: string) {
-      super();
       this.tagName = tagName;
       this.attributes = new Map(
         [...attributes.matchAll(/([a-z-]+)(?:="([^"]*)")?/g)].map(([, name = '', value = '']) => [name, value]),
